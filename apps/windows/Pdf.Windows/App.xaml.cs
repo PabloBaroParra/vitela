@@ -29,6 +29,29 @@ public partial class App : Application
         // Files named on the command line — Explorer's "Open with" on one or
         // several PDFs — open as document tabs once the window is ready.
         var files = Environment.GetCommandLineArgs().Skip(1).Where(File.Exists).ToList();
+        if (files.Count == 0) files = FileActivationPaths();
         if (files.Count > 0) window.OpenAtStartup(files);
+    }
+
+    /// <summary>
+    /// Files from a packaged file-type activation (the MSIX's .pdf association),
+    /// for when Windows delivers them as activation data instead of argv.
+    /// </summary>
+    private static List<string> FileActivationPaths()
+    {
+        try
+        {
+            var activation = Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().GetActivatedEventArgs();
+            if (activation.Kind == Microsoft.Windows.AppLifecycle.ExtendedActivationKind.File
+                && activation.Data is global::Windows.ApplicationModel.Activation.IFileActivatedEventArgs file)
+            {
+                return file.Files.Select(item => item.Path).Where(File.Exists).ToList();
+            }
+        }
+        catch (Exception)
+        {
+            // Unpackaged runs may have no activation data; argv is all they get.
+        }
+        return [];
     }
 }
