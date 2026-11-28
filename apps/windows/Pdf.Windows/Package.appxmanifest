@@ -48,6 +48,21 @@
         <uap:DefaultTile Wide310x150Logo="Package\Images\Wide310x150Logo.png" />
         <uap:SplashScreen Image="Package\Images\SplashScreen.png" />
       </uap:VisualElements>
+      <!--
+        Registers Vitela as a .pdf handler, so it shows in Settings > Default
+        apps and in Explorer's "Open with". A full-trust app receives the
+        opened file as a command-line argument (see App.OnLaunched).
+      -->
+      <Extensions>
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="pdf">
+            <uap:DisplayName>PDF document</uap:DisplayName>
+            <uap:SupportedFileTypes>
+              <uap:FileType ContentType="application/pdf">.pdf</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
+      </Extensions>
     </Application>
   </Applications>
 
