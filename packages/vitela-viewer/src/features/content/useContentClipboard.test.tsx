@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
-import type { ContentClip, ContentImage, ContentMembers, Edit, Engine } from '@vitela/core';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ContentClip, ContentImage, ContentItem, ContentMembers, ContentRun, Edit, Engine } from '@vitela/core';
 import { fakeEngine } from '../../test/fakeEngine';
 import type { Session } from '../annotations/useAnnotationEdits';
 import type { ClipStore } from './clipStore';
@@ -29,16 +29,22 @@ const clipOf = (fromEncrypted = false): ContentClip => ({
 });
 
 interface Options {
-  readonly selected?: ContentImage | null;
+  readonly selected?: ContentItem | null;
   readonly group?: ContentGroup | null;
   readonly clip?: ContentClip | null;
   readonly pending?: boolean;
   readonly pointer?: PagePointer | null;
   readonly engine?: Partial<Engine>;
   readonly removal?: 'changed' | 'failed';
+  /** The turn of page 1 as drawn. */
+  readonly rotation?: number;
 }
 
-function setup({ selected = photo, group = null, clip = null, pending = false, pointer = null, engine: overrides = {}, removal = 'changed' }: Options = {}) {
+const hello: ContentRun = { kind: 'run', id: 7, pageIndex: 0, rect: photo.rect, fontName: 'F1', fontKind: 'standard14', text: 'Hello', editable: true, pending: false };
+
+function setup({ selected = photo, group = null, clip = null, pending = false, pointer = null, engine: overrides = {}, removal = 'changed', rotation = 0 }: Options = {}) {
+  const shown = { ...info, pages: info.pages.map((page, index) => (index === 0 ? { ...page, rotationDegrees: rotation } : page)) };
+  const written: string[] = [];
   const copies: [number, ContentMembers, boolean | undefined][] = [];
   const applied: (Edit | null)[] = [];
   const kept: ContentClip[] = [];
@@ -74,9 +80,9 @@ function setup({ selected = photo, group = null, clip = null, pending = false, p
   };
   const store: ClipStore = { clip, keep: (next) => void kept.push(next) };
   const hook = renderHook(() =>
-    useContentClipboard({ engine, handle: 1, info, content, group: groupState, queue, store, pointer: () => pointer, visible: { first: 1, last: 1 } }),
+    useContentClipboard({ engine, handle: 1, info: shown, content, group: groupState, queue, store, pointer: () => pointer, visible: { first: 1, last: 1 }, writeText: async (text) => void written.push(text) }),
   );
-  return { hook, copies, applied, kept, notices, pasted, cleared: () => cleared };
+  return { hook, written, copies, applied, kept, notices, pasted, cleared: () => cleared };
 }
 
 describe('useContentClipboard', () => {
@@ -154,6 +160,79 @@ describe('useContentClipboard', () => {
     await waitFor(() => expect(applied).toHaveLength(1));
     await Promise.resolve();
     expect(kept).toEqual([]);
+  });
+
+  it('puts the copied text on the system clipboard once the copy is in', async () => {
+    const { hook, kept, written } = setup({ selected: null, group: { pageIndex: 0, key: 'B', items: [photo, hello] } });
+    act(() => hook.result.current.copy());
+    await waitFor(() => expect(kept).toEqual([clipOf()]));
+    expect(written).toEqual(['Hello']);
+  });
+
+  it('reads the copied text in the order of the page’s own frame when it is drawn turned', async () => {
+    // Upright, "first" is above "second"; turned 90° clockwise, it is drawn to the right of it.
+    const first: ContentRun = { ...hello, id: 1, text: 'first', rect: { left: 500, top: 100, width: 12, height: 40 } };
+    const second: ContentRun = { ...hello, id: 2, text: 'second', rect: { left: 480, top: 100, width: 12, height: 50 } };
+    const { hook, written } = setup({ selected: null, rotation: 90, group: { pageIndex: 0, key: 'B', items: [second, first] } });
+    act(() => hook.result.current.copy());
+    await waitFor(() => expect(written).toEqual(['first\nsecond']));
+  });
+
+  it('puts a cut’s text on the system clipboard only once the removal is in', async () => {
+    const done = setup({ selected: hello });
+    act(() => done.hook.result.current.cut());
+    await waitFor(() => expect(done.written).toEqual(['Hello']));
+    const refused = setup({ selected: hello, removal: 'failed' });
+    act(() => refused.hook.result.current.cut());
+    await waitFor(() => expect(refused.applied).toHaveLength(1));
+    await Promise.resolve();
+    expect(refused.written).toEqual([]);
+  });
+
+  it('leaves the system clipboard alone for a copy with no text, or one the core refuses', async () => {
+    const images = setup();
+    act(() => images.hook.result.current.copy());
+    await waitFor(() => expect(images.kept).toEqual([clipOf()]));
+    expect(images.written).toEqual([]);
+    const denied = setup({
+      selected: hello,
+      engine: {
+        copyContentSelection: async () => {
+          throw new Error('this document does not permit copying its text');
+        },
+      },
+    });
+    act(() => denied.hook.result.current.copy());
+    await waitFor(() => expect(denied.notices).toHaveLength(1));
+    expect(denied.written).toEqual([]);
+  });
+
+  it('keeps the in-app copy when the system clipboard refuses the text', async () => {
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    const kept: ContentClip[] = [];
+    const notices: string[] = [];
+    const content = { active: true, following: false, selected: { pageIndex: 0, key: 'A', item: hello }, clear: () => {} } as unknown as ContentMode;
+    const group = { group: null, following: false, clear: () => {}, followPasted: () => {} } as unknown as ContentGroupState;
+    const hook = renderHook(() =>
+      useContentClipboard({
+        engine: fakeEngine({ copyContentSelection: async () => clipOf() }),
+        handle: 1,
+        info,
+        content,
+        group,
+        queue: { pending: false, apply: async () => ({ status: 'changed' }), notify: (message: string) => void notices.push(message) },
+        store: { clip: null, keep: (next) => void kept.push(next) },
+        pointer: () => null,
+        visible: { first: 0, last: 0 },
+        writeText: () => Promise.reject(new DOMException('Document is not focused.', 'NotAllowedError')),
+      }),
+    );
+    act(() => hook.result.current.copy());
+    await waitFor(() => expect(hook.result.current.message).toBe('Copied 1 item.'));
+    expect(kept).toEqual([clipOf()]);
+    await waitFor(() => expect(debug).toHaveBeenCalled());
+    expect(notices).toEqual([]);
+    debug.mockRestore();
   });
 
   it('pastes at the pointer over a page, and follows what it adds there', async () => {

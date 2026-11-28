@@ -18,7 +18,7 @@ export interface Segment {
 }
 
 /** A page's turn as 0, 90, 180 or 270. */
-function quarterTurn(rotationDegrees: number): 0 | 90 | 180 | 270 {
+export function quarterTurn(rotationDegrees: number): 0 | 90 | 180 | 270 {
   const turn = (((Math.round(rotationDegrees / 90) * 90) % 360) + 360) % 360;
   return turn as 0 | 90 | 180 | 270;
 }
