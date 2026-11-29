@@ -80,6 +80,21 @@ describe('ContentLayer', () => {
     ]);
   });
 
+  it('Shift or Ctrl with a press on a page still being read toggles there once it is; a drag from it is still a marquee', () => {
+    const { calls, press, move, release } = setup({ state: { status: 'loading' } });
+    press(110, 105, { shiftKey: true });
+    release(110, 105);
+    expect(calls).toEqual([['toggle', 0, { x: 110, y: 105 }]]);
+    calls.length = 0;
+    press(110, 105, { ctrlKey: true });
+    move(250, 130);
+    release(250, 130);
+    expect(calls).toEqual([
+      ['toggle', 0, { x: 110, y: 105 }],
+      ['gather', 0, { left: 110, top: 105, width: 140, height: 25 }, true],
+    ]);
+  });
+
   it('outlines every member of a group inside its box, and drags the group by any point of that box', () => {
     const { calls, layer, press, move, release } = setup({ group: [hello, photo] });
     expect(layer.querySelectorAll('.content-outline[data-state="selected"]')).toHaveLength(2);

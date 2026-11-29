@@ -76,9 +76,14 @@ export function useContentGroup({ content, paused }: ContentGroupInput) {
     [shown, content.selected],
   );
 
-  /** A SHIFT/CTRL+click: the item under `point` joins the selection on its page, or leaves it. */
+  /**
+   * A SHIFT/CTRL+click: the item under `point` joins the selection on its
+   * page, or leaves it. On a page not read yet it is held until the read
+   * lands (see `pendingPress`); any press held before it is let go.
+   */
   const toggle = useCallback(
     (pageIndex: number, point: PagePoint) => {
+      if (content.hold('toggle', pageIndex, point)) return;
       const picked = content.itemAt(pageIndex, point);
       if (!picked) return;
       setFollow(null);
@@ -101,10 +106,20 @@ export function useContentGroup({ content, paused }: ContentGroupInput) {
     [keyAt, stateAt, settle, selectionOn],
   );
 
+  // A SHIFT/CTRL press held for its page toggles there once that page is read.
+  const { toggleReady } = content;
+  useEffect(() => {
+    if (toggleReady) toggle(toggleReady.pageIndex, toggleReady.point);
+  }, [toggleReady, toggle]);
+
+  // Like the single selection's clear, it lets a press held for its page go
+  // (Escape on a group never reaches that one).
+  const { dropPress } = content;
   const clear = useCallback(() => {
     setGroup(null);
     setFollow(null);
-  }, []);
+    dropPress();
+  }, [dropPress]);
   // Leaving the mode lets it go.
   useEffect(() => {
     if (!active) clear();

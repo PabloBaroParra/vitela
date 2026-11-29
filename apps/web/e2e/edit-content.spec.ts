@@ -156,6 +156,31 @@ test('a press on a page still being read selects what is there once it is read',
   await expect(layer(page).locator('.content-outline[data-state="selected"]')).toHaveAttribute('data-kind', 'run');
 });
 
+test('a Shift press on a page still being read toggles what is there once it is read', async ({ page }) => {
+  await holdContentReads(page);
+  await loadApp(page);
+  await openBytes(page, 'content.pdf', buildPdf([LETTER]));
+  await toolsButton(page).click();
+  await expect(item(page)).not.toHaveAttribute('aria-disabled', 'true', { timeout: 30_000 });
+  await item(page).click();
+  await expect(layer(page)).toHaveAttribute('data-state', 'loading');
+
+  const lineTop = LETTER.heightPt - lineBaseline(LETTER, 0) - LINE_FONT_PT / 2;
+  await pointAt(page, 1, 90, lineTop);
+  await page.keyboard.down('Shift');
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  await expect(layer(page).locator('.content-outline[data-state="selected"]')).toHaveCount(0);
+
+  // The read lands: the toggle is applied where it was made, once.
+  await page.evaluate(() => (window as unknown as { releaseContentReads: () => void }).releaseContentReads());
+  await expect(layer(page)).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
+  await expect(status(page)).toHaveText('Text “Vitela content line” selected on page 1.');
+  await expect(layer(page).locator('.content-outline[data-state="selected"]')).toHaveCount(1);
+  await expect(layer(page).locator('.content-outline[data-state="selected"]')).toHaveAttribute('data-kind', 'run');
+});
+
 test('an image is outlined as an image and selected as one', async ({ page }) => {
   await loadApp(page);
   await openFixture(page, 'compress/scan_200dpi.pdf');
