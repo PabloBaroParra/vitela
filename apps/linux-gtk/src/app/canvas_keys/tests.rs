@@ -1,0 +1,313 @@
+//! The keys over a real window: which controller reads them, who keeps
+//! them, and how far the canvas moves.
+
+use super::rule::PAGE_SHARE;
+use super::*;
+use crate::app::layout::{set_zoom, Zoom};
+use crate::app::test_support::{pump, wait_until, FileDocument};
+
+const NONE: gdk::ModifierType = gdk::ModifierType::empty();
+
+/// A document tall enough to scroll, in a window that is on screen.
+fn scrollable(name: &str) -> FileDocument {
+    let document = FileDocument::new(name);
+    document.open_file();
+    set_zoom(&document.built.viewer, Zoom::Custom(2.0));
+    let vertical = document.built.viewer.scroll.vadjustment();
+    assert!(
+        wait_until(|| {
+            vertical.page_size() > 1.0
+                && vertical.upper() - vertical.page_size() > vertical.page_size()
+        }),
+        "the zoomed document must be more than two windows tall"
+    );
+    document
+}
+
+fn press(document: &FileDocument, key: gdk::Key) -> glib::Propagation {
+    handle_key(&document.built.viewer, key, NONE)
+}
+
+/// The observed defect: with the focus on a control, as after a click
+/// on the toolbar, the canvas's scroller is not on the key's path and
+/// its own bindings never saw it.
+#[gtk::test]
+fn gtk_ui_page_down_and_end_scroll_the_canvas_with_the_focus_elsewhere() {
+    let document = scrollable("keys-paging");
+    let viewer = &document.built.viewer;
+    let vertical = viewer.scroll.vadjustment();
+    let canvas: &gtk::Widget = viewer.scroll.upcast_ref();
+    assert!(viewer.print_button.grab_focus(), "the button takes focus");
+    pump();
+    let focused = focused(viewer);
+    assert!(
+        !focused
+            .as_ref()
+            .is_some_and(|focused| focused == canvas || focused.is_ancestor(canvas)),
+        "the canvas does not hold the focus, which is why its bindings never ran"
+    );
+    assert_ne!(
+        focus(viewer, focused.as_ref()),
+        Focus::Keyed,
+        "after an open the focus rests on {:?}, which must not keep the paging keys",
+        focused.map(|focused| focused.type_().name().to_owned())
+    );
+    assert_eq!(vertical.value(), 0.0);
+
+    assert_eq!(
+        press(&document, gdk::Key::Page_Down),
+        glib::Propagation::Stop
+    );
+    let paged = vertical.value();
+    assert!(
+        (paged - vertical.page_size() * PAGE_SHARE).abs() < 1.0,
+        "one page down, not {paged}"
+    );
+
+    assert_eq!(press(&document, gdk::Key::Page_Up), glib::Propagation::Stop);
+    assert_eq!(vertical.value(), 0.0);
+
+    let last_page_top = {
+        let state = viewer.state.borrow();
+        let heights = &state.session.as_ref().expect("a session").page_heights;
+        page_top(heights, heights.len() - 1)
+    };
+    let bottom = vertical.upper() - vertical.page_size();
+    let expected = end_target(0.0, last_page_top, bottom);
+    assert_eq!(press(&document, gdk::Key::End), glib::Propagation::Stop);
+    assert_eq!(vertical.value(), expected);
+    assert!(vertical.value() > paged, "End goes past one page");
+    assert_eq!(press(&document, gdk::Key::End), glib::Propagation::Stop);
+    assert_eq!(vertical.value(), bottom, "and then to the very end");
+
+    assert_eq!(press(&document, gdk::Key::Home), glib::Propagation::Stop);
+    assert_eq!(vertical.value(), 0.0);
+}
+
+/// A key the canvas takes is stopped at the end of the document too:
+/// it must not go on to move the focus.
+#[gtk::test]
+fn gtk_ui_a_paging_key_is_taken_even_at_the_top_of_the_document() {
+    let document = scrollable("keys-top");
+
+    assert_eq!(press(&document, gdk::Key::Page_Up), glib::Propagation::Stop);
+    assert_eq!(document.built.viewer.scroll.vadjustment().value(), 0.0);
+}
+
+/// A document that has just been opened scrolls with the arrows: the
+/// canvas has the focus without a click on the page first.
+#[gtk::test]
+fn gtk_ui_a_document_just_opened_scrolls_with_the_arrows() {
+    let document = scrollable("keys-arrival");
+    let viewer = &document.built.viewer;
+
+    assert_eq!(
+        focused(viewer).as_ref(),
+        Some(viewer.scroll.upcast_ref::<gtk::Widget>()),
+        "the open gave the canvas the focus"
+    );
+    assert_eq!(press(&document, gdk::Key::Down), glib::Propagation::Stop);
+    assert!(viewer.scroll.vadjustment().value() > 0.0);
+}
+
+#[gtk::test]
+fn gtk_ui_the_arrows_scroll_once_the_canvas_has_the_focus() {
+    let document = scrollable("keys-arrows");
+    let viewer = &document.built.viewer;
+    let vertical = viewer.scroll.vadjustment();
+    assert!(viewer.print_button.grab_focus(), "the button takes focus");
+    pump();
+    assert_eq!(press(&document, gdk::Key::Down), glib::Propagation::Proceed);
+
+    focus_canvas(viewer);
+    pump();
+    assert_eq!(
+        focused(viewer).as_ref(),
+        Some(viewer.scroll.upcast_ref::<gtk::Widget>()),
+        "a click on the page gives the canvas the focus"
+    );
+
+    assert_eq!(press(&document, gdk::Key::Down), glib::Propagation::Stop);
+    let line = step(Nav::LineDown, vertical.page_size()).expect("a step");
+    assert!((vertical.value() - line).abs() < 1.0);
+    assert_eq!(press(&document, gdk::Key::Up), glib::Propagation::Stop);
+    assert_eq!(vertical.value(), 0.0);
+}
+
+/// With the focus on a button the arrows are the button's — they move
+/// the focus — while Page Down still scrolls the document.
+#[gtk::test]
+fn gtk_ui_a_focused_button_keeps_the_arrows_but_not_page_down() {
+    let document = scrollable("keys-button");
+    let viewer = &document.built.viewer;
+    assert!(viewer.print_button.grab_focus(), "the button takes focus");
+    pump();
+
+    assert_eq!(press(&document, gdk::Key::Down), glib::Propagation::Proceed);
+    assert_eq!(viewer.scroll.vadjustment().value(), 0.0);
+    assert_eq!(
+        press(&document, gdk::Key::Page_Down),
+        glib::Propagation::Stop
+    );
+    assert!(viewer.scroll.vadjustment().value() > 0.0);
+}
+
+/// A slider moves its own value with these keys, and a list its cursor.
+#[gtk::test]
+fn gtk_ui_a_slider_and_a_list_keep_every_key() {
+    let document = scrollable("keys-slider");
+    let viewer = &document.built.viewer;
+    let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 10.0, 1.0);
+    let list = gtk::ListBox::new();
+    list.append(&gtk::Label::new(Some("row")));
+    viewer.pages.append(&scale);
+    viewer.pages.append(&list);
+    pump();
+
+    for widget in [scale.upcast_ref::<gtk::Widget>(), list.upcast_ref()] {
+        assert!(widget.grab_focus(), "{} takes focus", widget.type_().name());
+        pump();
+        for key in [gdk::Key::Page_Down, gdk::Key::End, gdk::Key::Down] {
+            assert_eq!(press(&document, key), glib::Propagation::Proceed, "{key:?}");
+        }
+    }
+    assert_eq!(viewer.scroll.vadjustment().value(), 0.0);
+}
+
+/// A text field keeps Home, End and the arrows for its own cursor, and
+/// a click on the page does not take the cursor out of it.
+#[gtk::test]
+fn gtk_ui_a_text_field_keeps_every_key_and_its_cursor() {
+    let document = scrollable("keys-field");
+    let viewer = &document.built.viewer;
+    let spin = gtk::SpinButton::with_range(4.0, 400.0, 1.0);
+    viewer.pages.append(&spin);
+    pump();
+    assert!(spin.grab_focus(), "the field takes focus");
+    pump();
+    let before = focused(viewer);
+
+    for key in [
+        gdk::Key::Page_Down,
+        gdk::Key::End,
+        gdk::Key::Home,
+        gdk::Key::Down,
+        gdk::Key::Left,
+    ] {
+        assert_eq!(press(&document, key), glib::Propagation::Proceed, "{key:?}");
+    }
+    assert_eq!(viewer.scroll.vadjustment().value(), 0.0);
+
+    focus_canvas(viewer);
+    pump();
+    assert_eq!(focused(viewer), before, "the cursor stays in the field");
+}
+
+#[gtk::test]
+fn gtk_ui_the_keys_are_left_alone_while_the_palette_is_open_or_on_home() {
+    let document = scrollable("keys-elsewhere");
+    let viewer = &document.built.viewer;
+
+    document.built.palette.open();
+    pump();
+    assert_eq!(
+        press(&document, gdk::Key::Page_Down),
+        glib::Propagation::Proceed
+    );
+    document.built.palette.close();
+    pump();
+
+    crate::app::home::show_home(viewer);
+    assert_eq!(
+        press(&document, gdk::Key::Page_Down),
+        glib::Propagation::Proceed
+    );
+    assert_eq!(viewer.scroll.vadjustment().value(), 0.0);
+}
+
+/// The window's key controllers that run in the capture phase.
+fn capture_key_controllers(window: &gtk::ApplicationWindow) -> Vec<EventControllerKey> {
+    let controllers = window.observe_controllers();
+    (0..controllers.n_items())
+        .filter_map(|index| {
+            controllers
+                .item(index)?
+                .downcast::<EventControllerKey>()
+                .ok()
+        })
+        .filter(|keys| keys.propagation_phase() == PropagationPhase::Capture)
+        .collect()
+}
+
+/// The keys reach `handle_key` only through a controller on the window
+/// that runs in the capture phase — ahead of whatever has the focus.
+/// Found on the built window and fired as GTK fires it, by its
+/// `key-pressed` signal: a controller that is missing, attached
+/// elsewhere or in another phase leaves Page Down unscrolled. (GTK 4
+/// offers no public way to synthesize a key event, so the signal is as
+/// close to a real press as the suite can get.)
+#[gtk::test]
+fn gtk_ui_the_window_reads_the_paging_keys_in_the_capture_phase() {
+    let document = scrollable("keys-controller");
+    let viewer = &document.built.viewer;
+    assert!(viewer.print_button.grab_focus(), "the button takes focus");
+    pump();
+    let vertical = viewer.scroll.vadjustment();
+    assert_eq!(vertical.value(), 0.0);
+
+    let taken: Vec<bool> = capture_key_controllers(&document.built.window)
+        .iter()
+        .map(|keys| {
+            use gtk::glib::translate::IntoGlib;
+            keys.emit_by_name::<bool>(
+                "key-pressed",
+                &[&gdk::Key::Page_Down.into_glib(), &0u32, &NONE],
+            )
+        })
+        .collect();
+
+    assert_eq!(
+        taken.iter().filter(|taken| **taken).count(),
+        1,
+        "one capture-phase controller on the window takes Page Down: {taken:?}"
+    );
+    assert!(vertical.value() > 0.0, "and the canvas scrolled");
+}
+
+/// A press on the page hands the canvas the focus through a click
+/// gesture on the document area: any button, in the capture phase, so
+/// the page's own gestures still get the press.
+#[gtk::test]
+fn gtk_ui_a_press_on_the_page_gives_the_canvas_the_focus() {
+    let document = scrollable("keys-click");
+    let viewer = &document.built.viewer;
+    let page_area = viewer.scroll.parent().expect("the document area");
+    let controllers = page_area.observe_controllers();
+    let click = (0..controllers.n_items())
+        .find_map(|index| controllers.item(index)?.downcast::<GestureClick>().ok())
+        .expect("the document area must have the focus click");
+    assert_eq!(click.propagation_phase(), PropagationPhase::Capture);
+    assert_eq!(click.button(), 0);
+    assert!(viewer.print_button.grab_focus(), "the button takes focus");
+    pump();
+
+    click.emit_by_name::<()>("pressed", &[&1i32, &10.0f64, &10.0f64]);
+    pump();
+
+    assert_eq!(
+        focused(viewer).as_ref(),
+        Some(viewer.scroll.upcast_ref::<gtk::Widget>()),
+        "the press gave the canvas the focus"
+    );
+}
+
+#[gtk::test]
+fn gtk_ui_a_window_with_no_document_takes_no_key() {
+    let built = crate::app::ui_tests::built_ui();
+
+    assert_eq!(
+        handle_key(&built.viewer, gdk::Key::Page_Down, NONE),
+        glib::Propagation::Proceed
+    );
+    built.window.close();
+}
