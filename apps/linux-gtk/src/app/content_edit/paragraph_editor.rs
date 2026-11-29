@@ -657,7 +657,17 @@ Second line changed",
 
         assert!(fixture.field().is_none(), "the focus-out closed the box");
         assert_eq!(fixture.entries().len(), 1, "and recorded the paragraph");
-        assert!(button.has_focus(), "the focus landed on the button");
+        // `is_focus`, not `has_focus`: the latter also needs the window to be
+        // active, and the compositor moves activation between test windows
+        // on its own schedule, so it failed under load with the focus right.
+        assert!(
+            button.is_focus(),
+            "the focus landed on the button (window active: {})",
+            button
+                .root()
+                .and_downcast::<gtk::Window>()
+                .is_some_and(|window| window.is_active())
+        );
     }
 
     /// The paragraph unchanged is not an edit.
