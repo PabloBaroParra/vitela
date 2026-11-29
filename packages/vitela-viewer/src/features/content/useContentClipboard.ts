@@ -26,8 +26,11 @@
 //   selected, and a paste with no clip, are left to the browser.
 // - A copy or cut that lands also puts the copied text on the operating
 //   system's clipboard (`plainTextOf`, best effort through
-//   `writeSystemText`), so it pastes into other apps; a paste here still
-//   pastes the clip, never that text.
+//   `beginSystemText`), so it pastes into other apps; a paste here still
+//   pastes the clip, never that text. The write is begun in the press,
+//   before anything is waited on (Safari refuses one begun later), and given
+//   the text once the copy (and a cut's removal) is in, or failed. Every
+//   write begun is settled, so none is left waiting.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorMessage, type ContentItem, type DocumentHandle, type DocumentInfo, type Engine } from '@vitela/core';
@@ -40,7 +43,7 @@ import { plainTextOf } from './plainText';
 import { clipboardAction, membersOf, pastedRect, pastePoint, type PagePointer } from './selection';
 import type { ContentGroupState } from './useContentGroup';
 import type { ContentMode } from './useContentMode';
-import { writeSystemText, type SystemTextWriter } from './systemClipboard';
+import { beginSystemText, type SystemTextStarter } from './systemClipboard';
 
 const PAGE_CHANGED = 'The page changed before the content could be pasted or cut. Nothing was changed.';
 
@@ -58,8 +61,8 @@ interface ContentClipboardInput {
   readonly visible: { readonly first: number; readonly last: number } | null;
   /** Whose keys the editor takes. */
   readonly scope?: EditorScope;
-  /** Puts a copy's text on the system clipboard; the browser's Clipboard API by default. */
-  readonly writeText?: SystemTextWriter;
+  /** Begins putting a copy's text on the system clipboard, inside the press; the browser's Clipboard API by default. */
+  readonly beginWrite?: SystemTextStarter;
 }
 
 /** What is selected now, on one page: the group, or the one item. */
@@ -70,7 +73,7 @@ interface Held {
 
 const counted = (count: number) => (count === 1 ? '1 item' : `${count} items`);
 
-export function useContentClipboard({ engine, handle, info, content, group, queue, store, pointer, visible, scope = WHOLE_DOCUMENT, writeText }: ContentClipboardInput) {
+export function useContentClipboard({ engine, handle, info, content, group, queue, store, pointer, visible, scope = WHOLE_DOCUMENT, beginWrite = beginSystemText }: ContentClipboardInput) {
   // Two presses in one render see the same `clipping`: the ref holds the second off.
   const [clipping, setClipping] = useState(false);
   const clippingNow = useRef(false);
@@ -99,18 +102,24 @@ export function useContentClipboard({ engine, handle, info, content, group, queu
   const copy = useCallback(() => {
     if (!canCopy || !held || !startClip()) return;
     const { pageIndex, items } = held;
+    // Begun before anything is waited on: inside the key press or click.
+    const system = beginWrite();
     engine
       .copyContentSelection(handle, pageIndex, membersOf(items))
       .then(
         (copied) => {
           keep(copied);
-          writeSystemText(plainTextOf(items, info.pages[pageIndex]?.rotationDegrees), writeText);
+          system.resolve(plainTextOf(items, info.pages[pageIndex]?.rotationDegrees));
           setMessage(`Copied ${counted(items.length)}.`);
         },
         (error: unknown) => notify(sentence(errorMessage(error))),
       )
-      .finally(endClip);
-  }, [canCopy, held, startClip, endClip, info, engine, handle, keep, writeText, notify]);
+      .finally(() => {
+        // A copy that did not land leaves the system clipboard as it was.
+        system.reject(new Error('Nothing was copied.'));
+        endClip();
+      });
+  }, [canCopy, held, startClip, endClip, info, engine, handle, keep, beginWrite, notify]);
 
   const { clear: clearSingle } = content;
   const { clear: clearGroup, followPasted } = group;
@@ -119,6 +128,8 @@ export function useContentClipboard({ engine, handle, info, content, group, queu
     const { pageIndex, items } = held;
     const expected = pageKey(info, pageIndex);
     const members = membersOf(items);
+    // Begun before anything is waited on: inside the key press or click.
+    const system = beginWrite();
     engine
       .copyContentSelection(handle, pageIndex, members, true)
       .then(async (copied) => {
@@ -130,13 +141,17 @@ export function useContentClipboard({ engine, handle, info, content, group, queu
         });
         if (changed(outcome)) {
           keep(copied);
-          writeSystemText(plainTextOf(items, info.pages[pageIndex]?.rotationDegrees), writeText);
+          system.resolve(plainTextOf(items, info.pages[pageIndex]?.rotationDegrees));
           setMessage(`Cut ${counted(items.length)}.`);
         }
       }, (error: unknown) => notify(sentence(errorMessage(error))))
       // Busy until the removal is in (or refused): a second cut would remove the same ids.
-      .finally(endClip);
-  }, [canCopy, held, startClip, endClip, info, engine, handle, clearGroup, clearSingle, apply, keep, writeText, notify]);
+      .finally(() => {
+        // A cut that did not land leaves the system clipboard as it was.
+        system.reject(new Error('Nothing was cut.'));
+        endClip();
+      });
+  }, [canCopy, held, startClip, endClip, info, engine, handle, clearGroup, clearSingle, apply, keep, beginWrite, notify]);
 
   /** Pastes the clip: at the pointer over a page when `atPointer`, else where it was copied from on the first page in view. */
   const paste = useCallback(

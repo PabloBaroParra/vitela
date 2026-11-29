@@ -6,6 +6,7 @@ import type { Session } from '../annotations/useAnnotationEdits';
 import type { ClipStore } from './clipStore';
 import { ContentStatus } from './ContentStatus';
 import type { PagePointer } from './selection';
+import { beginSystemText } from './systemClipboard';
 import { useContentClipboard } from './useContentClipboard';
 import type { ContentGroup, ContentGroupState } from './useContentGroup';
 import type { ContentMode } from './useContentMode';
@@ -44,7 +45,23 @@ const hello: ContentRun = { kind: 'run', id: 7, pageIndex: 0, rect: photo.rect, 
 
 function setup({ selected = photo, group = null, clip = null, pending = false, pointer = null, engine: overrides = {}, removal = 'changed', rotation = 0 }: Options = {}) {
   const shown = { ...info, pages: info.pages.map((page, index) => (index === 0 ? { ...page, rotationDegrees: rotation } : page)) };
+  // The system clipboard writes begun: what each was given, in order. Empty text leaves the clipboard alone.
   const written: string[] = [];
+  const begun: { settled: 'pending' | 'written' | 'rejected' }[] = [];
+  const beginWrite = () => {
+    const write = { settled: 'pending' as 'pending' | 'written' | 'rejected' };
+    begun.push(write);
+    return {
+      resolve: (text: string) => {
+        if (write.settled !== 'pending') return;
+        write.settled = text ? 'written' : 'rejected';
+        if (text) written.push(text);
+      },
+      reject: () => {
+        if (write.settled === 'pending') write.settled = 'rejected';
+      },
+    };
+  };
   const copies: [number, ContentMembers, boolean | undefined][] = [];
   const applied: (Edit | null)[] = [];
   const kept: ContentClip[] = [];
@@ -80,9 +97,9 @@ function setup({ selected = photo, group = null, clip = null, pending = false, p
   };
   const store: ClipStore = { clip, keep: (next) => void kept.push(next) };
   const hook = renderHook(() =>
-    useContentClipboard({ engine, handle: 1, info: shown, content, group: groupState, queue, store, pointer: () => pointer, visible: { first: 1, last: 1 }, writeText: async (text) => void written.push(text) }),
+    useContentClipboard({ engine, handle: 1, info: shown, content, group: groupState, queue, store, pointer: () => pointer, visible: { first: 1, last: 1 }, beginWrite }),
   );
-  return { hook, written, copies, applied, kept, notices, pasted, cleared: () => cleared };
+  return { hook, written, begun, copies, applied, kept, notices, pasted, cleared: () => cleared };
 }
 
 describe('useContentClipboard', () => {
@@ -169,6 +186,46 @@ describe('useContentClipboard', () => {
     expect(written).toEqual(['Hello']);
   });
 
+  it('starts the system clipboard write inside the press, before the core’s copy answers', async () => {
+    let release: (clip: ContentClip) => void = () => {};
+    const { hook, begun, written } = setup({
+      selected: hello,
+      engine: { copyContentSelection: () => new Promise<ContentClip>((resolve) => (release = resolve)) },
+    });
+    act(() => hook.result.current.copy());
+    expect(begun).toEqual([{ settled: 'pending' }]);
+    expect(written).toEqual([]);
+    await act(async () => release(clipOf()));
+    await waitFor(() => expect(written).toEqual(['Hello']));
+    expect(begun).toHaveLength(1);
+  });
+
+  it('starts a cut’s write inside the press too', () => {
+    const { hook, begun } = setup({
+      selected: hello,
+      engine: { copyContentSelection: () => new Promise<ContentClip>(() => {}) },
+    });
+    act(() => hook.result.current.cut());
+    expect(begun).toEqual([{ settled: 'pending' }]);
+  });
+
+  it('starts the write from the key press itself', () => {
+    const { begun } = setup({ selected: hello, engine: { copyContentSelection: () => new Promise<ContentClip>(() => {}) } });
+    const press = new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, cancelable: true, bubbles: true });
+    act(() => void window.dispatchEvent(press));
+    expect(press.defaultPrevented).toBe(true);
+    expect(begun).toEqual([{ settled: 'pending' }]);
+  });
+
+  it('starts no write when nothing may be copied', () => {
+    const { hook, begun } = setup({ selected: null });
+    act(() => {
+      hook.result.current.copy();
+      hook.result.current.cut();
+    });
+    expect(begun).toEqual([]);
+  });
+
   it('reads the copied text in the order of the page’s own frame when it is drawn turned', async () => {
     // Upright, "first" is above "second"; turned 90° clockwise, it is drawn to the right of it.
     const first: ContentRun = { ...hello, id: 1, text: 'first', rect: { left: 500, top: 100, width: 12, height: 40 } };
@@ -185,7 +242,7 @@ describe('useContentClipboard', () => {
     const refused = setup({ selected: hello, removal: 'failed' });
     act(() => refused.hook.result.current.cut());
     await waitFor(() => expect(refused.applied).toHaveLength(1));
-    await Promise.resolve();
+    await waitFor(() => expect(refused.begun).toEqual([{ settled: 'rejected' }]));
     expect(refused.written).toEqual([]);
   });
 
@@ -194,6 +251,7 @@ describe('useContentClipboard', () => {
     act(() => images.hook.result.current.copy());
     await waitFor(() => expect(images.kept).toEqual([clipOf()]));
     expect(images.written).toEqual([]);
+    expect(images.begun).toEqual([{ settled: 'rejected' }]);
     const denied = setup({
       selected: hello,
       engine: {
@@ -205,6 +263,7 @@ describe('useContentClipboard', () => {
     act(() => denied.hook.result.current.copy());
     await waitFor(() => expect(denied.notices).toHaveLength(1));
     expect(denied.written).toEqual([]);
+    expect(denied.begun).toEqual([{ settled: 'rejected' }]);
   });
 
   it('keeps the in-app copy when the system clipboard refuses the text', async () => {
@@ -224,7 +283,8 @@ describe('useContentClipboard', () => {
         store: { clip: null, keep: (next) => void kept.push(next) },
         pointer: () => null,
         visible: { first: 0, last: 0 },
-        writeText: () => Promise.reject(new DOMException('Document is not focused.', 'NotAllowedError')),
+        beginWrite: () =>
+          beginSystemText({ write: () => Promise.reject(new DOMException('Document is not focused.', 'NotAllowedError')) }, class {} as unknown as typeof ClipboardItem),
       }),
     );
     act(() => hook.result.current.copy());

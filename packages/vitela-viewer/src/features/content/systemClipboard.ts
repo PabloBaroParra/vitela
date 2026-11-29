@@ -4,23 +4,102 @@
 // permission or a page without focus leaves the system clipboard as it was,
 // with a debug line only. Empty text is never written, so a copy of images
 // or paths does not clobber what the user had there.
+//
+// Safari, and Firefox once the press is a moment old, refuse a write that
+// does not start inside the user's gesture, yet the text is known only once
+// the core's copy (and a cut's removal) is in. So the write starts in the
+// press (`beginSystemText`) with a `ClipboardItem` whose text is a promise,
+// settled later: resolved with the text, or rejected (the copy refused or
+// holding no text), which fails the write before anything reaches the
+// clipboard: the Clipboard API's write() rejects and aborts on a rejected
+// representation, and writes only once every one has resolved. A browser
+// without promise items writes the text once known (`writeSystemText`)
+// instead, never both.
 
 /** Puts text on the system clipboard (`navigator.clipboard.writeText` by default). */
 export type SystemTextWriter = (text: string) => Promise<void>;
 
+/** A system clipboard write begun inside the user's gesture, its text to come. Only the first answer counts. */
+export interface SystemTextWrite {
+  /** The text to put there; empty text leaves the clipboard as it was. */
+  resolve(text: string): void;
+  /** Leaves the clipboard as it was: the copy was refused, failed or holds no text. */
+  reject(reason?: unknown): void;
+}
+
+/** Begins a system clipboard write; called from the press itself, before anything is waited on. */
+export type SystemTextStarter = () => SystemTextWrite;
+
+/** The part of the Clipboard API a write uses. */
+export interface ClipboardLike {
+  write?(data: ClipboardItem[]): Promise<void>;
+  writeText?(text: string): Promise<void>;
+}
+
+const skipped = (error: unknown) => console.debug('The copied text was not put on the system clipboard:', error);
+
+function browserClipboard(): ClipboardLike | undefined {
+  return typeof navigator === 'undefined' ? undefined : navigator.clipboard;
+}
+
+function browserClipboardItem(): typeof ClipboardItem | undefined {
+  return typeof ClipboardItem === 'undefined' ? undefined : ClipboardItem;
+}
+
 /** The browser's own writer, or `null` when it has no Clipboard API. */
 function browserWriter(): SystemTextWriter | null {
-  const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
-  return clipboard?.writeText ? (text) => clipboard.writeText(text) : null;
+  return textWriterOf(browserClipboard());
+}
+
+function textWriterOf(clipboard: ClipboardLike | undefined): SystemTextWriter | null {
+  const writeText = clipboard?.writeText;
+  return writeText ? (text) => writeText.call(clipboard, text) : null;
 }
 
 /** Writes `text` to the system clipboard without waiting on it or letting it fail. */
 export function writeSystemText(text: string, writer: SystemTextWriter | null = browserWriter()): void {
   if (!text || !writer) return;
-  const skipped = (error: unknown) => console.debug('The copied text was not put on the system clipboard:', error);
   try {
     writer(text).catch(skipped);
   } catch (error) {
     skipped(error);
   }
+}
+
+/**
+ * Starts a write of text not known yet, synchronously, so it is inside the
+ * gesture that called it. With `ClipboardItem` the write is asked for now and
+ * fed later; without it, the text is written once given.
+ */
+export function beginSystemText(
+  clipboard: ClipboardLike | undefined = browserClipboard(),
+  Item: typeof ClipboardItem | undefined = browserClipboardItem(),
+): SystemTextWrite {
+  if (!clipboard?.write || !Item) {
+    const writer = textWriterOf(clipboard);
+    let settled = false;
+    return {
+      resolve: (text) => {
+        if (settled) return;
+        settled = true;
+        writeSystemText(text, writer);
+      },
+      reject: () => {
+        settled = true;
+      },
+    };
+  }
+  let answer: SystemTextWrite = { resolve: () => {}, reject: () => {} };
+  const text = new Promise<string>((resolve, reject) => {
+    answer = { resolve, reject };
+  });
+  const blob = text.then((value) => (value ? new Blob([value], { type: 'text/plain' }) : Promise.reject(new Error('The copy holds no text.'))));
+  // The browser handles the item's rejection; this only keeps it from being reported as unhandled.
+  blob.catch(() => {});
+  try {
+    clipboard.write([new Item({ 'text/plain': blob })]).catch(skipped);
+  } catch (error) {
+    skipped(error);
+  }
+  return answer;
 }
