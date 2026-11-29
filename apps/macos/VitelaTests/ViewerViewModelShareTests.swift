@@ -98,26 +98,4 @@ final class ViewerViewModelShareTests: XCTestCase {
         XCTAssertEqual(model.store.editStatus, "Open a PDF before sharing.")
         XCTAssertFalse(model.isSaving)
     }
-
-    func testShareFileNamesAreSafeAndEndInPdf() {
-        XCTAssertEqual(ViewerViewModel.shareFileName(for: "report"), "report.pdf")
-        XCTAssertEqual(ViewerViewModel.shareFileName(for: "Report.PDF"), "Report.PDF")
-        XCTAssertEqual(ViewerViewModel.shareFileName(for: " a/b:c.pdf "), "a_b_c.pdf")
-        XCTAssertEqual(ViewerViewModel.shareFileName(for: "  "), "document.pdf")
-        XCTAssertEqual(ViewerViewModel.shareFileName(for: ".."), "document.pdf")
-    }
-
-    func testEachShareGetsItsOwnFolderAndOldOnesAreSwept() throws {
-        let first = try ViewerViewModel.writeShareCopy(Data("1".utf8), named: "a.pdf", under: root)
-        let second = try ViewerViewModel.writeShareCopy(Data("2".utf8), named: "a.pdf", under: root)
-        XCTAssertNotEqual(first.deletingLastPathComponent(), second.deletingLastPathComponent())
-        XCTAssertEqual(try String(contentsOf: first), "1", "a recent copy may still be read by its target")
-
-        let later = Date().addingTimeInterval(ViewerViewModel.shareCopyLifetime + 60)
-        let third = try ViewerViewModel.writeShareCopy(Data("3".utf8), named: "a.pdf", under: root, now: later)
-
-        XCTAssertFalse(FileManager.default.fileExists(atPath: first.path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: second.path))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: third.path))
-    }
 }

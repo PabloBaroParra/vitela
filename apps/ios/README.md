@@ -18,12 +18,18 @@ apps/apple/Shared/        Shared with the macOS shell. Foundation/CoreGraphics
   UniFfiPdfCoreClient.swift  The only source that calls the generated UniFFI API
   ViewerStore.swift       Page slots, zoom, render generations, apply/retry
   RenderedPage+CGImage.swift  RGBA buffer to CGImage
+  ShareCopies.swift       Private copies a share hands to another app
 apps/apple/SharedTests/   Store tests, compiled into both platforms' test targets
 apps/ios/Vitela/
   VitelaApp.swift         Entry point only
   ViewerViewModel.swift   Document picking (fileImporter), render queueing,
                           and opening the bundled sample document
-  Views/                  ViewerRootView, PageView, RenderedPage+Image (UIKit)
+  ViewerViewModel+Pages.swift   Page edits (rotate, delete, insert, move), undo/redo
+  ViewerViewModel+Export.swift  Save (fileExporter) and Share (share sheet)
+  ViewerViewModel+UnsavedChanges.swift  The guard before replacing an edited document
+  PdfFileDocument.swift   The bytes a save hands to fileExporter
+  Views/                  ViewerRootView, PageView, PageHeader (per-page menu),
+                          DocumentDialogs, ShareSheet, RenderedPage+Image (UIKit)
 apps/ios/VitelaTests/     iOS-only view-model tests
 apps/ios/Tests/           Portable shell tests for the deployment-floor gate
 ```

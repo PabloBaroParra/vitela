@@ -50,6 +50,21 @@ struct ViewerRootView: View {
                         .keyboardShortcut("c", modifiers: .command)
                         .disabled(model.store.selectedText == nil)
                     }
+                    // Editing and output live in the bottom bar: the top
+                    // bar is already full on an iPhone in portrait (see the
+                    // notes on the items above).
+                    ToolbarItemGroup(placement: .bottomBar) {
+                        Button(action: model.undo) { Label("Undo", systemImage: "arrow.uturn.backward") }
+                            .disabled(!model.store.canUndo)
+                        Button(action: model.redo) { Label("Redo", systemImage: "arrow.uturn.forward") }
+                            .disabled(!model.store.canRedo)
+                        Spacer()
+                        Button(action: model.share) { Label("Share", systemImage: "square.and.arrow.up") }
+                            .disabled(!model.canExport)
+                        Button(action: model.save) { Label("Save", systemImage: "square.and.arrow.down") }
+                            .keyboardShortcut("s", modifiers: .command)
+                            .disabled(!model.canExport)
+                    }
                     ToolbarItemGroup(placement: .navigationBarTrailing) {
                         Button("−") { model.store.setZoom(model.store.zoom - Self.zoomStep) }
                             .accessibilityLabel("Zoom out")
@@ -83,6 +98,7 @@ struct ViewerRootView: View {
                 Text(ViewerFailure.wrongPassword.message)
             }
         }
+        .modifier(DocumentDialogs(model: model))
         .accessibilityIdentifier("viewer-root")
     }
 
@@ -122,6 +138,13 @@ struct ViewerRootView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            // What the last edit, save or share did — or why it could not.
+            if !model.store.editStatus.isEmpty {
+                Text(model.store.editStatus)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("edit-status")
+            }
         }
         .padding(.horizontal)
         .padding(.vertical, 8)
@@ -150,35 +173,39 @@ struct ViewerRootView: View {
                 ScrollView {
                     LazyVStack(spacing: 16) {
                         ForEach(model.store.pageSlots, id: \.index) { slot in
-                            ZStack(alignment: .topLeading) {
-                                PageView(slot: slot, zoom: model.store.zoom) { model.retry(page: slot.index) }
-                                    // `render` is a no-op when the slot is already
-                                    // current, so re-appearing during scroll costs
-                                    // nothing. A zoom change makes every visible
-                                    // slot stale, which is what re-renders them at
-                                    // the new DPI instead of upscaling.
-                                    .onAppear { model.render(page: slot.index) }
-                                    .onChange(of: model.store.zoom) { _ in model.render(page: slot.index) }
-                                SelectionOverlay(
-                                    dimensions: slot.dimensions,
-                                    zoom: model.store.zoom,
-                                    selectionRects: model.store.selectionRects(forPage: slot.index),
-                                    matchRects: model.store.searchMatchRects(forPage: slot.index),
-                                    currentMatchRects: model.store.currentSearchMatchRects(forPage: slot.index),
-                                    onDragBegan: { location in
-                                        model.beginSelection(
-                                            page: slot.index, location: location,
-                                            dimensions: slot.dimensions, zoom: model.store.zoom
-                                        )
-                                    },
-                                    onDragChanged: { location in
-                                        model.extendSelection(
-                                            page: slot.index, location: location,
-                                            dimensions: slot.dimensions, zoom: model.store.zoom
-                                        )
-                                    }
-                                )
-                                .frame(width: pageWidth(slot), height: pageHeight(slot))
+                            VStack(spacing: 4) {
+                                pageHeader(slot)
+                                    .frame(width: pageWidth(slot))
+                                ZStack(alignment: .topLeading) {
+                                    PageView(slot: slot, zoom: model.store.zoom) { model.retry(page: slot.index) }
+                                        // `render` is a no-op when the slot is already
+                                        // current, so re-appearing during scroll costs
+                                        // nothing. A zoom change makes every visible
+                                        // slot stale, which is what re-renders them at
+                                        // the new DPI instead of upscaling.
+                                        .onAppear { model.render(page: slot.index) }
+                                        .onChange(of: model.store.zoom) { _ in model.render(page: slot.index) }
+                                    SelectionOverlay(
+                                        dimensions: slot.dimensions,
+                                        zoom: model.store.zoom,
+                                        selectionRects: model.store.selectionRects(forPage: slot.index),
+                                        matchRects: model.store.searchMatchRects(forPage: slot.index),
+                                        currentMatchRects: model.store.currentSearchMatchRects(forPage: slot.index),
+                                        onDragBegan: { location in
+                                            model.beginSelection(
+                                                page: slot.index, location: location,
+                                                dimensions: slot.dimensions, zoom: model.store.zoom
+                                            )
+                                        },
+                                        onDragChanged: { location in
+                                            model.extendSelection(
+                                                page: slot.index, location: location,
+                                                dimensions: slot.dimensions, zoom: model.store.zoom
+                                            )
+                                        }
+                                    )
+                                    .frame(width: pageWidth(slot), height: pageHeight(slot))
+                                }
                             }
                             // `pageSlots` reuses the same `index` values across
                             // documents, so without a generation-keyed identity
@@ -204,6 +231,18 @@ struct ViewerRootView: View {
                 }
             }
         }
+    }
+
+    private func pageHeader(_ slot: PageSlot) -> some View {
+        PageHeader(
+            page: slot.index,
+            pageCount: model.store.pageSlots.count,
+            enabled: model.store.canEditPages,
+            onRotate: { clockwise in model.rotate(page: slot.index, clockwise: clockwise) },
+            onInsertBlank: { model.insertBlankPage(after: slot.index) },
+            onMove: { step in model.move(page: slot.index, by: step) },
+            onDelete: { model.delete(page: slot.index) }
+        )
     }
 
     private func pageId(_ slot: PageSlot) -> String { pageId(page: slot.index) }
