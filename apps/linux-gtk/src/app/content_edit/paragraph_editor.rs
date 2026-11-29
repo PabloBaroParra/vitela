@@ -582,7 +582,7 @@ GARANTÍA: Instalación incluida",
 
         assert!(fixture.field().is_none());
         assert!(fixture.entries().is_empty());
-        assert_eq!(fixture.viewer().status.text(), tr("edit-cancelled"));
+        assert_eq!(fixture.viewer().last_said(), tr("edit-cancelled"));
     }
 
     /// The view draws the theme's font, not the PDF's, so a paragraph whose
@@ -628,15 +628,7 @@ GARANTÍA: Instalación incluida",
     /// that regression aborts the run instead of hanging it.
     #[gtk::test]
     fn gtk_ui_focusing_a_toolbar_button_commits_the_paragraph_without_hanging() {
-        // Restored on the way out, pass or fail: every gtk_ui_ test shares
-        // this one thread, and the next one's criticals are not ours.
-        struct RestoreFatal(glib::LogLevels);
-        impl Drop for RestoreFatal {
-            fn drop(&mut self) {
-                glib::log_set_always_fatal(self.0);
-            }
-        }
-        let _restore = RestoreFatal(glib::log_set_always_fatal(glib::LogLevels::LEVEL_CRITICAL));
+        let _criticals = crate::app::test_support::fatal_criticals();
         let fixture = Fixture::open();
         fixture.view().buffer().set_text(
             "First line
@@ -657,7 +649,17 @@ Second line changed",
 
         assert!(fixture.field().is_none(), "the focus-out closed the box");
         assert_eq!(fixture.entries().len(), 1, "and recorded the paragraph");
-        assert!(button.has_focus(), "the focus landed on the button");
+        // `is_focus`, not `has_focus`: the latter also needs the window to be
+        // active, and the compositor moves activation between test windows
+        // on its own schedule, so it failed under load with the focus right.
+        assert!(
+            button.is_focus(),
+            "the focus landed on the button (window active: {})",
+            button
+                .root()
+                .and_downcast::<gtk::Window>()
+                .is_some_and(|window| window.is_active())
+        );
     }
 
     /// The paragraph unchanged is not an edit.

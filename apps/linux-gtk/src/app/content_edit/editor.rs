@@ -83,7 +83,7 @@ pub(crate) fn open_editor(viewer: &Viewer, page_index: usize, run: TextRun, bloc
         .chain(&block)
         .find(|run| run.font_kind == FontKind::EmbeddedComposite)
     {
-        viewer.status.set_text(
+        viewer.refuse(
             &EditError::CompositeFontNotEditable {
                 resource_font_name: run.resource_font_name.clone(),
             }
@@ -138,7 +138,7 @@ pub(crate) fn open_editor(viewer: &Viewer, page_index: usize, run: TextRun, bloc
         // `pdf-edit` has a combined command for, unlike two retypes of the
         // same run.
         PendingText::Nothing if moved && no_checkpoint => {
-            viewer.status.set_text(&tr("edit-text-moved-unsaved"));
+            viewer.refuse(&tr("edit-text-moved-unsaved"));
             return;
         }
         PendingText::Nothing => None,
@@ -147,7 +147,7 @@ pub(crate) fn open_editor(viewer: &Viewer, page_index: usize, run: TextRun, bloc
         // base, checkpoints the paste into a new one and retries there.
         PendingText::NeedsCheckpoint if !no_checkpoint => None,
         PendingText::NeedsCheckpoint => {
-            viewer.status.set_text(&tr("edit-text-edit-unavailable"));
+            viewer.refuse(&tr("edit-text-edit-unavailable"));
             return;
         }
         // A run the overlay showed against a log that no longer holds the
@@ -156,7 +156,7 @@ pub(crate) fn open_editor(viewer: &Viewer, page_index: usize, run: TextRun, bloc
         // produce a command `pdf-edit` fails to resolve at save time —
         // refused here, same posture as the composite-font case above.
         PendingText::Unresolvable => {
-            viewer.status.set_text(&tr("edit-text-edit-unavailable"));
+            viewer.refuse(&tr("edit-text-edit-unavailable"));
             return;
         }
     };
@@ -311,7 +311,7 @@ pub(crate) fn open_insert_editor(viewer: &Viewer, page_index: usize, point: (f64
                 Ok(content) => model::unused_font_resource_name(content, &reserved),
                 Err(error) => {
                     drop(state);
-                    viewer.status.set_text(&error.to_string());
+                    viewer.refuse(&error.to_string());
                     return;
                 }
             };
@@ -411,14 +411,26 @@ pub(crate) fn keep_refused_editor(viewer: &Viewer) -> bool {
     let Some(field) = field else {
         return false;
     };
-    focus_without_scrolling(&viewer.scroll, &field);
+    // The box comes back as the user left it. A plain `grab_focus` selects
+    // all of an entry's text, so the next key would replace the refused
+    // retype the user is about to fix.
+    hold_scroll(&viewer.scroll, || match field.downcast_ref::<Entry>() {
+        Some(entry) => entry.grab_focus_without_selecting(),
+        None => field.grab_focus(),
+    });
     true
 }
 
 fn focus_without_scrolling(scroll: &ScrolledWindow, field: &impl IsA<gtk::Widget>) {
+    hold_scroll(scroll, || field.grab_focus());
+}
+
+/// Runs `focus` and puts the canvas back where it was: GTK scrolls a newly
+/// focused child into view.
+fn hold_scroll(scroll: &ScrolledWindow, focus: impl FnOnce() -> bool) {
     let (horizontal, vertical) = (scroll.hadjustment(), scroll.vadjustment());
     let (left, top) = (horizontal.value(), vertical.value());
-    field.grab_focus();
+    focus();
     horizontal.set_value(left);
     vertical.set_value(top);
 }
@@ -851,7 +863,7 @@ fn wire_entry(viewer: &Viewer, entry: &Entry, draggable: bool) {
 /// Safe to call with no editor open (focus-out and Enter both route here).
 pub(crate) fn commit(viewer: &Viewer) {
     if let Some(refusal) = viewer.content_edit_refusal() {
-        viewer.status.set_text(&refusal);
+        viewer.refuse(&refusal);
         return;
     }
 
@@ -910,7 +922,7 @@ pub(crate) fn commit(viewer: &Viewer) {
         // The editor stays open holding what was typed, and says why.
         Err(error) => {
             drop(state);
-            viewer.status.set_text(&error);
+            viewer.refuse(&error);
         }
     }
 }
@@ -927,11 +939,11 @@ pub(crate) fn commit(viewer: &Viewer) {
 /// depends on window activation to keep what was typed.
 ///
 /// `false` is a retype the core refused: the box stays open holding the
-/// text, and the status line already says why. A write should stop there
+/// text, and a toast already says why. A write should stop there
 /// rather than write the document without it.
 ///
 /// A no-op with no box open — deliberately not [`commit`] then, which would
-/// put a refusal on the status line of a document that may not be edited.
+/// raise a refusal over a document that may not be edited.
 pub(crate) fn commit_open_retype(viewer: &Viewer) -> bool {
     if !retype_open(viewer) {
         return true;
@@ -971,7 +983,7 @@ pub(crate) const INSERTION_NOT_DELETABLE: &str = "edit-insertion-not-deletable";
 /// — or refused where none may be taken, see [`INSERTION_NOT_DELETABLE`].
 pub(crate) fn delete_open_run(viewer: &Viewer) {
     if let Some(refusal) = viewer.content_edit_refusal() {
-        viewer.status.set_text(&refusal);
+        viewer.refuse(&refusal);
         return;
     }
 
@@ -997,7 +1009,7 @@ pub(crate) fn delete_open_run(viewer: &Viewer) {
         }
         Err(error) => {
             drop(state);
-            viewer.status.set_text(&error);
+            viewer.refuse(&error);
         }
     }
 }
@@ -1046,7 +1058,7 @@ pub(crate) fn cancel(viewer: &Viewer) {
     };
     if let Some(editor) = editor {
         detach(viewer, &editor);
-        viewer.status.set_text(&tr("edit-cancelled"));
+        viewer.info(&tr("edit-cancelled"));
     }
 }
 
@@ -1541,7 +1553,7 @@ mod tests {
                 .as_ref()
                 .is_some_and(|session| session.content_editor.is_none()),
             "the commit has to land and close the box: {:?}",
-            built.viewer.status.text()
+            built.viewer.last_said()
         );
         (PARKED, (horizontal.value(), vertical.value()))
     }
@@ -1866,19 +1878,27 @@ mod tests {
         // Read before the loop runs: a queued render that fails, or a change
         // in the visible page range, writes to the same status line.
         assert!(
-            built.viewer.status.text().contains("cannot represent"),
+            built.viewer.last_said().contains("cannot represent"),
             "the fixture's font has to refuse the ő, or this test proves nothing: {:?}",
-            built.viewer.status.text()
+            built.viewer.last_said()
         );
 
         open_editor(&built.viewer, 0, runs[1].clone(), Vec::new());
+        // Read before the loop runs: the box has the keyboard focus on a real
+        // display, so a key pressed on the desktop while the loop pumps would
+        // land in it.
+        assert_eq!(entry.text(), "Kőszeg", "the user's text must survive");
+        assert_eq!(
+            entry.selection_bounds(),
+            None,
+            "refocusing the refused box selected its text, so the next key replaces all of it"
+        );
         pump();
 
         let (run_text, still_open) =
             open_entry(&built.viewer).expect("the refused box must stay open");
         assert_eq!(run_text, runs[0].text, "a second editor was opened over it");
         assert_eq!(still_open, entry);
-        assert_eq!(entry.text(), "Kőszeg", "the user's text must survive");
         let mut frames = 0;
         let mut child = overlay.first_child();
         while let Some(widget) = child {
@@ -1973,7 +1993,7 @@ mod tests {
         let entry = window.open_entry().unwrap_or_else(|| {
             panic!(
                 "the pasted run opens no box: {:?}",
-                window.viewer().status.text()
+                window.viewer().last_said()
             )
         });
         entry.set_text("Hello there");
@@ -2000,7 +2020,7 @@ mod tests {
 
         assert!(window.open_entry().is_none());
         assert_eq!(
-            window.viewer().status.text(),
+            window.viewer().last_said(),
             tr("edit-text-edit-unavailable")
         );
     }
