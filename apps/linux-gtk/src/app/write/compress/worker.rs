@@ -217,12 +217,28 @@ mod tests {
         // which holds the tab for a reason of its own.
         let jobs_after = built.viewer.jobs_in_flight.get();
 
-        for window in gtk::Window::list_toplevels() {
-            if let Ok(window) = window.downcast::<gtk::Window>() {
-                if window.transient_for().as_ref() == Some(built.window.upcast_ref()) {
-                    window.destroy();
-                }
+        let dialogs: Vec<gtk::Window> = gtk::Window::list_toplevels()
+            .into_iter()
+            .filter_map(|window| window.downcast::<gtk::Window>().ok())
+            .filter(|window| window.transient_for().as_ref() == Some(built.window.upcast_ref()))
+            .collect();
+        // A reduction's chooser: destroyed while still reading its folder,
+        // GTK itself raises a critical.
+        for dialog in &dialogs {
+            if dialog.type_().name() == "GtkFileChooserDialog" {
+                crate::app::test_support::wait_for_path_bar(dialog);
             }
+        }
+        {
+            // Fatal for the teardown alone, not the setup's pumps, so a
+            // critical an earlier case left pending has less room to abort
+            // the run from here.
+            let _criticals = crate::app::test_support::fatal_criticals();
+            for dialog in dialogs {
+                dialog.destroy();
+            }
+            // The teardown runs here, not in whichever case comes next.
+            crate::app::test_support::pump_for(std::time::Duration::from_millis(200));
         }
         built.viewer.state.borrow_mut().session = None;
         built.viewer.tabs.borrow_mut().clear_for_test();

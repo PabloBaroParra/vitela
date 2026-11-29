@@ -55,6 +55,62 @@ pub(crate) fn pump_for(span: Duration) {
     }
 }
 
+/// Makes every GTK critical abort the run until the guard drops, so a case
+/// can prove it raises none. Restored on the way out, pass or fail: every
+/// `gtk_ui_` case shares this one thread, and the next one's criticals are
+/// not this one's.
+#[must_use = "criticals are fatal only while the guard lives"]
+pub(crate) fn fatal_criticals() -> impl Drop {
+    struct Restore(glib::LogLevels);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            glib::log_set_always_fatal(self.0);
+        }
+    }
+    Restore(glib::log_set_always_fatal(glib::LogLevels::LEVEL_CRITICAL))
+}
+
+/// Waits until a GTK file chooser's path bar shows the folder the chooser is
+/// in, so the chooser can be destroyed. Destroyed earlier, GTK's own path
+/// bar raises a `gtk_box_remove` critical: its dispose cancels the folder
+/// query, and the cancelled callback (`gtk_path_bar_get_info_callback`,
+/// GTK 4.22) still removes buttons from the box dispose has already torn
+/// down. Until the query ends the bar holds a lone placeholder button, so
+/// "has a button" is not enough: the folder's own name must be on one.
+pub(crate) fn wait_for_path_bar(chooser: &gtk::Window) {
+    #[allow(deprecated)] // GtkFileChooser is deprecated, and the only way to ask.
+    let folder = chooser
+        .dynamic_cast_ref::<gtk::FileChooser>()
+        .and_then(|chooser| chooser.current_folder())
+        .and_then(|folder| folder.basename())
+        .expect("the chooser is in a folder");
+    let folder = folder.to_string_lossy().into_owned();
+    fn find(widget: &gtk::Widget, matches: &dyn Fn(&gtk::Widget) -> bool) -> bool {
+        if matches(widget) {
+            return true;
+        }
+        let mut child = widget.first_child();
+        while let Some(next) = child {
+            if find(&next, matches) {
+                return true;
+            }
+            child = next.next_sibling();
+        }
+        false
+    }
+    let loaded = || {
+        find(chooser.upcast_ref(), &|widget| {
+            widget.type_().name() == "GtkPathBar"
+                && find(widget, &|inner| {
+                    inner
+                        .downcast_ref::<gtk::Label>()
+                        .is_some_and(|label| label.text() == folder)
+                })
+        })
+    };
+    assert!(wait_until(loaded), "the chooser's path bar never loaded");
+}
+
 /// Every message the shell says from now on, on the status line or on a
 /// toast (`feedback`). A later message — the page range of an editor just
 /// shown, a render error — may replace one before a test looks, so tests

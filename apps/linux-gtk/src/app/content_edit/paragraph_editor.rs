@@ -628,15 +628,7 @@ GARANTÍA: Instalación incluida",
     /// that regression aborts the run instead of hanging it.
     #[gtk::test]
     fn gtk_ui_focusing_a_toolbar_button_commits_the_paragraph_without_hanging() {
-        // Restored on the way out, pass or fail: every gtk_ui_ test shares
-        // this one thread, and the next one's criticals are not ours.
-        struct RestoreFatal(glib::LogLevels);
-        impl Drop for RestoreFatal {
-            fn drop(&mut self) {
-                glib::log_set_always_fatal(self.0);
-            }
-        }
-        let _restore = RestoreFatal(glib::log_set_always_fatal(glib::LogLevels::LEVEL_CRITICAL));
+        let _criticals = crate::app::test_support::fatal_criticals();
         let fixture = Fixture::open();
         fixture.view().buffer().set_text(
             "First line
