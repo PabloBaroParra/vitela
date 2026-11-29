@@ -18,7 +18,7 @@ import { errorMessage, type ContentItem, type DocumentHandle, type Engine, type 
 import { sentence } from '../../ui/text';
 import { followImage } from './images';
 import { followPath } from './paths';
-import { pressWaits, settlePress, type PendingPress } from './pendingPress';
+import { holdPress, settlePress, type PendingPress, type PressKind } from './pendingPress';
 import { followRun } from './textRuns';
 import {
   CONTENT_HINT,
@@ -174,7 +174,7 @@ export function useContentMode({
 
   const [hovered, setHovered] = useState<Picked | null>(null);
   const [selected, setSelected] = useState<Picked | null>(null);
-  /** A press on a page still being read, selected once it is (see `pendingPress`). */
+  /** A press on a page still being read, selected or toggled once it is (see `pendingPress`). */
   const [pending, setPending] = useState<PendingPress | null>(null);
   // Leaving the mode, or another document, lets both go.
   useEffect(() => {
@@ -218,6 +218,20 @@ export function useContentMode({
   // found there by place (ids hold only for the read they came from).
   const [following, setFollowing] = useState<Following | null>(null);
   /**
+   * Holds a `kind` press at `point` of page `index` when that page is not
+   * read yet (the newest press only), and lets go of any held one otherwise;
+   * `true` when it was held.
+   */
+  const hold = useCallback(
+    (kind: PressKind, index: number, point: PagePoint) => {
+      const key = keyAt(index);
+      const press = holdPress(kind, index, point, key, key === undefined ? undefined : held.get(key), paused);
+      setPending(press);
+      return press !== null;
+    },
+    [keyAt, held, paused],
+  );
+  /**
    * A press selects what is under it, and wins over an edit still waiting
    * to select its run again (a press beside an open editor commits it, then
    * selects). Every page's read goes stale when the edit lands, so an item
@@ -229,8 +243,7 @@ export function useContentMode({
       const next = pick(index, point);
       setSelected(next);
       // On a page not read yet it picks nothing now: it is held until the read lands.
-      const key = keyAt(index);
-      setPending(key !== undefined && !paused && pressWaits(held.get(key)) ? { pageIndex: index, key, point } : null);
+      hold('select', index, point);
       setFollowing((waiting) => {
         if (!waiting) return waiting;
         if (!next) return null;
@@ -248,7 +261,7 @@ export function useContentMode({
         };
       });
     },
-    [pick, keyAt, paused, held],
+    [pick, hold],
   );
   const clear = useCallback(() => {
     setSelected(null);
@@ -332,16 +345,21 @@ export function useContentMode({
   // A press held for its page is resolved once that read lands, and let go
   // when it fails or the page at its position changes. While a step runs it
   // waits; a step that repaints its page drops it.
+  const settled = useMemo(
+    () => (pending && !paused ? settlePress(pending, keyAt(pending.pageIndex), held.get(pending.key), active && wants(pending.pageIndex)) : null),
+    [pending, paused, keyAt, held, active, wants],
+  );
   useEffect(() => {
-    if (!pending || paused) return;
-    const wantedNow = visible === null || wanted.some(({ index }) => index === pending.pageIndex);
-    const outcome = settlePress(pending, keyAt(pending.pageIndex), held.get(pending.key), active && wantedNow);
-    if (outcome.kind === 'wait') return;
+    if (!pending || !settled || settled.kind === 'wait') return;
+    if (settled.kind === 'drop') return void setPending(null);
+    // A toggle is the several-item selection's (`useContentGroup`), which lets it go.
+    if (pending.kind === 'toggle') return;
     setPending(null);
-    if (outcome.kind === 'drop') return;
-    const item = itemAt(outcome.content, pending.point);
+    const item = itemAt(settled.content, pending.point);
     setSelected(item && { pageIndex: pending.pageIndex, key: pending.key, item });
-  }, [pending, paused, visible, wanted, keyAt, held, active]);
+  }, [pending, settled]);
+  /** A SHIFT/CTRL press held for its page, now read: to be toggled there. */
+  const toggleReady = pending?.kind === 'toggle' && settled?.kind === 'resolve' ? pending : null;
 
   // A pick holds only while its page still shows the parse it was found in:
   // an edit, an undo or a move elsewhere makes it name something else.
@@ -368,6 +386,8 @@ export function useContentMode({
     clear,
     choose,
     dropPress,
+    hold,
+    toggleReady,
     /** What is under `point` on page `index` in the read held now; `null` over nothing or while a step runs. */
     itemAt: pick,
     wants,

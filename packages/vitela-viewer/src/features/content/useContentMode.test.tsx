@@ -4,6 +4,8 @@ import type { Engine, PageContent } from '@vitela/core';
 import { fakeEngine } from '../../test/fakeEngine';
 import { ContentStatus } from './ContentStatus';
 import { CONTENT_HINT } from './contentModel';
+import { useContentGroup } from './useContentGroup';
+import { useGroupEditing } from './useGroupEditing';
 import { useContentGate, useContentMode } from './useContentMode';
 
 afterEach(cleanup);
@@ -568,6 +570,170 @@ describe('useContentMode: a press while its page is read', () => {
     await fail(2);
     expect(result.current.stateAt(0)?.status).toBe('failed');
     expect(result.current.selected).toBeNull();
+  });
+});
+
+describe('useContentMode: a SHIFT/CTRL press while its page is read', () => {
+  /** An engine whose reads answer (or fail) only when the test says so. */
+  function heldEngine() {
+    const settle: { resolve: () => void; reject: () => void }[] = [];
+    const engine: Engine = fakeEngine({
+      readPageContent: (_document, pageIndex) =>
+        new Promise((resolve, reject) => {
+          settle.push({ resolve: () => resolve(contentOf(pageIndex)), reject: () => reject(new Error('broken page')) });
+        }),
+    });
+    const answer = async (n: number) => act(async () => settle[n]!.resolve());
+    const fail = async (n: number) => act(async () => settle[n]!.reject());
+    return { engine, answer, fail };
+  }
+  /** The mode with its several-item selection, as the viewer wires them. */
+  function editing(engine: Engine, initial: Props) {
+    return renderHook(
+      ({ active = true, visible, paintRevision = 0, paused = false }: Props) => {
+        const content = useContentMode({ engine, handle: 1, active, pageIds: IDS, rotations: UPRIGHT, paused, paintRevision, baseGeneration: 0, visible });
+        const group = useContentGroup({ content, paused });
+        const groupEdits = useGroupEditing({ info: GROUP_INFO, group, queue: { apply: async () => {}, notify: () => {}, pending: paused }, clipping: false });
+        return { content, group, groupEdits };
+      },
+      { initialProps: initial },
+    );
+  }
+  const GROUP_INFO = { pages: [{ widthPt: 612, heightPt: 792, rotationDegrees: 0 }], pageIds: [IDS[0]!] };
+  const ON_RUN = { x: 80, y: 78 };
+  const ON_IMAGE = { x: 100, y: 350 };
+  const ON_NOTHING = { x: 500, y: 700 };
+  const VIEW = { visible: { first: 0, last: 0 } };
+
+  it('toggles what is under the press once the page is read, as a press on a read page would', async () => {
+    const { engine, answer } = heldEngine();
+    const { result } = editing(engine, VIEW);
+    await act(async () => {});
+    // Page 1 is read and its run selected; page 2 is still being read.
+    await answer(0);
+    act(() => result.current.content.select(0, ON_RUN));
+    act(() => result.current.group.toggle(1, ON_IMAGE));
+    expect(result.current.content.selected?.item).toMatchObject({ kind: 'run', text: 'Page 1' });
+    await answer(1);
+    expect(result.current.content.selected).toMatchObject({ pageIndex: 1, item: { kind: 'image' } });
+    // Toggled once: it stays selected, and the same toggle again takes it out.
+    await act(async () => {});
+    expect(result.current.content.selected).toMatchObject({ pageIndex: 1, item: { kind: 'image' } });
+  });
+
+  it('over nothing it leaves the selection as it is', async () => {
+    const { engine, answer } = heldEngine();
+    const { result } = editing(engine, VIEW);
+    await act(async () => {});
+    await answer(0);
+    act(() => result.current.content.select(0, ON_RUN));
+    act(() => result.current.group.toggle(1, ON_NOTHING));
+    await answer(1);
+    expect(result.current.content.selected).toMatchObject({ pageIndex: 0, item: { kind: 'run' } });
+  });
+
+  it('keeps only the newest press, plain or additive', async () => {
+    const { engine, answer } = heldEngine();
+    const { result } = editing(engine, VIEW);
+    await act(async () => {});
+    act(() => result.current.content.select(0, ON_RUN));
+    act(() => result.current.group.toggle(0, ON_IMAGE));
+    act(() => result.current.group.toggle(0, ON_RUN));
+    await answer(0);
+    expect(result.current.content.selected?.item).toMatchObject({ kind: 'run' });
+    expect(result.current.group.group).toBeNull();
+
+    // A plain press after it wins over it.
+    act(() => result.current.group.toggle(1, ON_RUN));
+    act(() => result.current.content.select(1, ON_IMAGE));
+    await answer(1);
+    expect(result.current.content.selected).toMatchObject({ pageIndex: 1, item: { kind: 'image' } });
+  });
+
+  it('waits while an edit runs, and toggles once it has landed', async () => {
+    const { engine, answer } = heldEngine();
+    const { result, rerender } = editing(engine, VIEW);
+    await act(async () => {});
+    act(() => result.current.group.toggle(0, ON_RUN));
+    rerender({ ...VIEW, paused: true });
+    await answer(0);
+    expect(result.current.content.selected).toBeNull();
+    rerender({ ...VIEW, paused: false });
+    await act(async () => {});
+    expect(result.current.content.selected?.item).toMatchObject({ kind: 'run', text: 'Page 1' });
+  });
+
+  it('forgets the press on Escape, another choice, a marquee or an insert, or when the mode is left', async () => {
+    const { engine, answer } = heldEngine();
+    const { result, rerender } = editing(engine, VIEW);
+    await act(async () => {});
+    act(() => result.current.group.toggle(0, ON_RUN));
+    act(() => result.current.content.clear());
+    await answer(0);
+    expect(result.current.content.selected).toBeNull();
+
+    act(() => result.current.group.toggle(1, ON_RUN));
+    act(() => result.current.content.choose(null));
+    await answer(1);
+    expect(result.current.content.selected).toBeNull();
+
+    rerender({ ...VIEW, paintRevision: 1 });
+    await act(async () => {});
+    act(() => result.current.group.toggle(0, ON_RUN));
+    // What a marquee or an armed insert does with a later press.
+    act(() => result.current.content.dropPress());
+    await answer(2);
+    expect(result.current.content.selected).toBeNull();
+
+    rerender({ ...VIEW, paintRevision: 2 });
+    await act(async () => {});
+    act(() => result.current.group.toggle(0, ON_RUN));
+    rerender({ ...VIEW, paintRevision: 2, active: false });
+    rerender({ ...VIEW, paintRevision: 2, active: true });
+    await answer(4);
+    await answer(5);
+    expect(result.current.content.selected).toBeNull();
+  });
+
+  it('forgets the press on Escape while a group is shown', async () => {
+    const { engine, answer } = heldEngine();
+    const { result } = editing(engine, VIEW);
+    await act(async () => {});
+    await answer(0);
+    // Page 1's run and image are a group; page 2 is still being read.
+    act(() => result.current.group.gather(0, { left: 60, top: 60, width: 300, height: 400 }, false));
+    expect(result.current.group.group?.items).toHaveLength(2);
+    act(() => result.current.group.toggle(1, ON_RUN));
+    act(() => void result.current.groupEdits.onKey('Escape', false));
+    expect(result.current.group.group).toBeNull();
+    await answer(1);
+    await act(async () => {});
+    expect(result.current.content.selected).toBeNull();
+    expect(result.current.group.group).toBeNull();
+  });
+
+  it('drops the press when its page changes, leaves the pages read, or its read fails', async () => {
+    const { engine, answer, fail } = heldEngine();
+    const { result, rerender } = editing(engine, VIEW);
+    await act(async () => {});
+    act(() => result.current.group.toggle(0, ON_RUN));
+    rerender({ ...VIEW, paintRevision: 1 });
+    await answer(0);
+    await answer(1);
+    await act(async () => {});
+    expect(result.current.content.selected).toBeNull();
+
+    act(() => result.current.group.toggle(0, ON_RUN));
+    await fail(2);
+    expect(result.current.content.selected).toBeNull();
+
+    // Page 2 is still being read: the view moves far away from it.
+    act(() => result.current.group.toggle(1, ON_RUN));
+    rerender({ visible: { first: 900, last: 900 }, paintRevision: 1 });
+    await answer(3);
+    rerender({ ...VIEW, paintRevision: 1 });
+    await act(async () => {});
+    expect(result.current.content.selected).toBeNull();
   });
 });
 

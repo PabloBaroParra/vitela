@@ -13,6 +13,7 @@ import type { ContentItem, PagePoint, PageRect } from '@vitela/core';
 import { useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { toPagePoint } from '../text/pageRects';
 import { hits, itemAt, type PageContentState } from './contentModel';
+import { pressWaits } from './pendingPress';
 import { boundsOf, marqueeRect } from './selection';
 import { isDrag } from './textRuns';
 
@@ -103,6 +104,10 @@ export function ContentLayer({ pageIndex, scale, state, hovered, selected, group
         if (!additive && onDraggable(point)) return start('drag');
         const onItem = state?.status === 'ready' && itemAt(state.content, point) !== null;
         if (additive && onItem) return input.onToggle(pageIndex, point);
+        // No read shows here: the page is not read yet, or an edit runs (no page reads as ready
+        // then). The toggle goes to the container, which holds it for an unread page and drops
+        // it while an edit runs; a drag from it is still a marquee.
+        if (additive && pressWaits(state)) input.onToggle(pageIndex, point);
         // From where nothing is, a drag is a marquee; a press there still lets go of the selection.
         if (!additive) input.onSelect(pageIndex, point);
         if (!onItem) start('marquee');

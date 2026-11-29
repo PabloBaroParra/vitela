@@ -51,6 +51,9 @@ function setup(content: PageContent) {
         const item = itemAt(state.content, point);
         return item && { pageIndex, key, item };
       },
+      hold: () => false,
+      dropPress: () => {},
+      toggleReady: null,
       choose: (picked: Picked | null) => void chosen.push(picked),
       clear: () => void cleared++,
     }) as unknown as ContentMode;
