@@ -9,9 +9,7 @@ struct SharePrompts {
     /// Shows the share picker for `file`; `false` when it could not be shown.
     var present: (_ file: URL) -> Bool
     /// Where shared copies are written, one fresh folder per share.
-    var root: URL = FileManager.default.temporaryDirectory
-        .appendingPathComponent("Vitela", isDirectory: true)
-        .appendingPathComponent("Share", isDirectory: true)
+    var root: URL = ShareCopies.defaultRoot
 
     static let modal = SharePrompts(
         confirmSignatureLoss: {
@@ -45,14 +43,9 @@ struct SharePrompts {
 /// File ▸ Share…: the document as a save would write it, pending edits
 /// included, handed to the macOS share picker (Mail, Messages, AirDrop and
 /// any installed extension). Mirrors Windows' `MainWindow.Share.cs`: the
-/// signature question first, the bytes computed off the main thread, written
-/// to a fresh private folder the target reads from, and copies older than
-/// an hour swept on the next share — the picker returns while a target may
-/// still be reading the file.
+/// signature question first, the bytes computed off the main thread, then a
+/// private copy the target reads from (`ShareCopies`, shared with iOS).
 extension ViewerViewModel {
-    /// How long a shared copy outlives its share — Windows' `ShareCopyLifetime`.
-    static let shareCopyLifetime: TimeInterval = 60 * 60
-
     var canShare: Bool { store.pageCount > 0 && !isSaving }
 
     func share() {
@@ -82,13 +75,13 @@ extension ViewerViewModel {
         guard let request = store.beginSave(acknowledgingSignatureLoss: acknowledgingSignatureLoss) else {
             return finishShare("The document is no longer open.")
         }
-        let fileName = Self.shareFileName(for: documentName ?? "")
+        let fileName = ShareCopies.fileName(for: documentName ?? "")
         let root = sharePrompts.root
         operationQueue.addOperation { [weak self] in
             guard let self else { return }
             let written: Result<URL, Error> = self.store.saveResult(for: request)
                 .mapError { $0 as Error }
-                .flatMap { bytes in Result { try Self.writeShareCopy(bytes, named: fileName, under: root) } }
+                .flatMap { bytes in Result { try ShareCopies.write(bytes, named: fileName, under: root) } }
             DispatchQueue.main.async {
                 switch written {
                 case let .failure(error):
@@ -103,38 +96,5 @@ extension ViewerViewModel {
     private func finishShare(_ status: String) {
         isSaving = false
         store.editStatus = status
-    }
-
-    /// `"report"` → `"report.pdf"`; never a path, never empty — Windows'
-    /// `ShareFileName.For` with the characters a macOS file name cannot hold.
-    static func shareFileName(for displayName: String) -> String {
-        let cleaned = String(displayName.trimmingCharacters(in: .whitespacesAndNewlines).map { "/:".contains($0) ? "_" : $0 })
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let name = cleaned.isEmpty || cleaned == "." || cleaned == ".." ? "document" : cleaned
-        return name.lowercased().hasSuffix(".pdf") ? name : name + ".pdf"
-    }
-
-    /// One fresh folder per share, so two shares never race over one name.
-    static func writeShareCopy(_ bytes: Data, named fileName: String, under root: URL, now: Date = Date()) throws -> URL {
-        sweepShareCopies(under: root, now: now)
-        let folder = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let file = folder.appendingPathComponent(fileName)
-        try bytes.write(to: file, options: .atomic)
-        return file
-    }
-
-    /// Removes share folders older than `shareCopyLifetime`. One a target
-    /// still holds stays for the next sweep.
-    static func sweepShareCopies(under root: URL, now: Date = Date()) {
-        let folders = (try? FileManager.default.contentsOfDirectory(
-            at: root, includingPropertiesForKeys: [.creationDateKey], options: [.skipsHiddenFiles]
-        )) ?? []
-        for folder in folders {
-            guard let created = try? folder.resourceValues(forKeys: [.creationDateKey]).creationDate,
-                  now.timeIntervalSince(created) > shareCopyLifetime
-            else { continue }
-            try? FileManager.default.removeItem(at: folder)
-        }
     }
 }

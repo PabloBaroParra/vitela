@@ -13,9 +13,33 @@ final class ViewerViewModel: ObservableObject {
     /// `false` back when the picker is dismissed by a gesture rather than by a
     /// selection, and that dismissal must not leave the flag stuck on.
     @Published var isSelectingDocument = false
+    /// The file name the open document was read from — what Save and Share
+    /// suggest. `nil` before anything is opened.
+    @Published private(set) var documentName: String?
+
+    // Export state (`ViewerViewModel+Export.swift`). Stored here because
+    // extensions cannot add stored properties.
+    /// True from the moment Save or Share starts until it is answered, so a
+    /// second tap cannot start a parallel export.
+    @Published var isExporting = false
+    /// Set while the signature-loss question is up, naming what it is for.
+    @Published var signatureQuestion: ExportPurpose?
+    /// The bytes waiting on the system's save panel (`.fileExporter`).
+    @Published var pendingSave: PendingSave?
+    /// A save whose panel closed before it reported a result. Kept so a
+    /// result that arrives after the close still marks the document saved.
+    var unansweredSave: PendingSave?
+    /// The copy waiting on the share sheet.
+    @Published var pendingShare: PendingShare?
+    /// Where shared copies are written; a test points it somewhere private.
+    var shareRoot = ShareCopies.defaultRoot
+
+    /// An open waiting for the user to discard unsaved changes
+    /// (`ViewerViewModel+UnsavedChanges.swift`).
+    @Published var pendingOpen: PendingOpen?
 
     let store: ViewerStore
-    private let operationQueue: OperationQueue
+    let operationQueue: OperationQueue
     private let sampleLoader: () throws -> Data
     private var subscriptions = Set<AnyCancellable>()
 
@@ -48,7 +72,7 @@ final class ViewerViewModel: ObservableObject {
     }
 
     func selectDocument() {
-        isSelectingDocument = true
+        proceedPastUnsavedChanges { [weak self] in self?.isSelectingDocument = true }
     }
 
     /// Called by the view with whatever `.fileImporter` produced.
@@ -74,7 +98,7 @@ final class ViewerViewModel: ObservableObject {
     }
 
     func open(url: URL) {
-        loadAndOpen {
+        loadAndOpen(named: url.lastPathComponent) {
             // The picker hands back a file outside the app's container. Without
             // claiming the security-scoped resource first, the read fails with
             // a permissions error that reads like a missing file — and unlike
@@ -89,28 +113,42 @@ final class ViewerViewModel: ObservableObject {
     /// build phase in `VitelaIOS.xcodeproj`), so a fresh install has something
     /// to render without the user supplying a PDF first.
     func openSample() {
-        loadAndOpen(sampleLoader)
+        proceedPastUnsavedChanges { [weak self] in
+            guard let self else { return }
+            self.loadAndOpen(named: "vitela-sample.pdf", self.sampleLoader)
+        }
     }
 
     /// Opens the AES-128 encrypted sample bundled alongside the plain one, to
     /// exercise the password prompt. User password: `user-aes-pass` (see
     /// `tests/fixtures/README.md`).
     func openAes128Sample() {
-        loadAndOpen { try Self.loadBundledResource(named: "aes_128_user_and_owner") }
+        openBundledSample(named: "aes_128_user_and_owner")
     }
 
     /// Opens the RC4-128 encrypted sample. User password: `user-rc4-pass`.
     func openRc4128Sample() {
-        loadAndOpen { try Self.loadBundledResource(named: "rc4_128_user_and_owner") }
+        openBundledSample(named: "rc4_128_user_and_owner")
     }
 
-    private func loadAndOpen(_ load: @escaping () throws -> Data) {
+    private func openBundledSample(named name: String) {
+        proceedPastUnsavedChanges { [weak self] in
+            self?.loadAndOpen(named: "\(name).pdf") { try Self.loadBundledResource(named: name) }
+        }
+    }
+
+    private func loadAndOpen(named name: String, _ load: @escaping () throws -> Data) {
         operationQueue.cancelAllOperations()
         operationQueue.addOperation { [weak self] in
             guard let self else { return }
             do {
                 let bytes = try load()
-                DispatchQueue.main.async { self.store.open(bytes: bytes) }
+                DispatchQueue.main.async {
+                    // Named only once the bytes were read: a read failure
+                    // keeps the open document, and with it its name.
+                    self.documentName = name
+                    self.store.open(bytes: bytes)
+                }
             } catch {
                 // A disk-read failure is not a malformed PDF. Reporting it as
                 // one would discard the real reason (permissions, missing file)
