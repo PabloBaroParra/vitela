@@ -277,3 +277,43 @@ test('a clip outlives its document: copied in one PDF, pasted into the next one 
   await select(page, 1, IMAGE.left + 50, IMAGE.top + 25, 'Image selected on page 1.');
   await select(page, 1, LINE.left + 10, LINE.top + 8, 'Text “Second page line” selected on page 1.');
 });
+
+test.describe('the system clipboard', () => {
+  // Only Chromium lets a test grant clipboard-read, which reading the text back needs.
+  test.beforeEach(async ({ browserName, context }) => {
+    test.skip(browserName !== 'chromium', 'only Chromium can grant clipboard-read and clipboard-write to a test');
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  });
+
+  const systemText = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
+
+  test('a copy with the keys also puts the copied text there, and Paste still pastes the clip', async ({ page }) => {
+    await loadApp(page);
+    await openBytes(page, 'system-copy.pdf', buildPdf([PAGE, SECOND]));
+    await enterMode(page);
+    await page.evaluate(() => navigator.clipboard.writeText('before'));
+
+    await marquee(page, 1, [50, 125], [420, 250]);
+    await expect(status(page)).toHaveText(TWO_SELECTED, { timeout: 30_000 });
+    await page.keyboard.press(`${modifier}+c`);
+    await expect(status(page)).toHaveText('Copied 2 items.', { timeout: 30_000 });
+    await expect.poll(() => systemText(page), { timeout: 10_000 }).toBe('Copy me');
+
+    await showPage(page, 2);
+    await clipboardButton(page, 'Paste').click();
+    await expect(status(page)).toHaveText('Pasted on page 2. Drag it into place.', { timeout: 30_000 });
+    await expect(selected(page, 2)).toHaveCount(2, { timeout: 30_000 });
+  });
+
+  test('a copy of an image alone leaves what was there', async ({ page }) => {
+    await loadApp(page);
+    await openBytes(page, 'system-image.pdf', buildPdf([PAGE]));
+    await enterMode(page);
+    await page.evaluate(() => navigator.clipboard.writeText('before'));
+
+    await select(page, 1, IMAGE.left + 50, IMAGE.top + 25, 'Image selected on page 1.');
+    await page.keyboard.press(`${modifier}+c`);
+    await expect(status(page)).toHaveText('Copied 1 item.', { timeout: 30_000 });
+    expect(await systemText(page)).toBe('before');
+  });
+});
