@@ -39,11 +39,14 @@ const TOOL_ROUTE = '/edit';
 const JAVASCRIPT = ['text/javascript', 'application/javascript'];
 const HTML = ['text/html'];
 
+/** Tries for every request after the shell, against a transient failure of the edge. */
+const TRANSIENT_TRIES = 3;
+
 /**
  * @typedef {object} SmokeOptions
  * @property {string} [headers] public/_headers' text (default: the file).
  * @property {number} [attempts] Tries for the first request, while a new deployment comes up.
- * @property {number} [retryDelayMs] Wait between those tries.
+ * @property {number} [retryDelayMs] Wait between those tries, and between the retries of a later request.
  * @property {(line: string) => void} [log] Where each checked path is reported.
  */
 
@@ -94,10 +97,16 @@ export async function smoke(base, options = {}) {
    * @param {string} path
    * @param {{ status?: number, types?: string[], tries?: number }} [expect]
    */
-  async function check(path, { status = 200, types, tries = 1 } = {}) {
+  async function check(path, { status = 200, types, tries } = {}) {
     checked.push(path);
+    // The shell (given `tries`) also waits out a 404 while a deployment comes up; any later
+    // request only retries what a busy edge gives: no answer, or a 5xx.
+    const coming = tries !== undefined;
+    const limit = tries ?? TRANSIENT_TRIES;
+    /** @param {Awaited<ReturnType<typeof get>>} got */
+    const retry = (got) => 'error' in got || got.response.status >= 500 || (coming && got.response.status === 404);
     let got = await get(path);
-    for (let attempt = 1; attempt < tries && ('error' in got || got.response.status >= 500 || got.response.status === 404); attempt++) {
+    for (let attempt = 1; attempt < limit && retry(got); attempt++) {
       await wait(retryDelayMs);
       got = await get(path);
     }

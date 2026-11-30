@@ -10,7 +10,7 @@ import { smoke } from '../scripts/smoke.mjs';
 test('the production build passes the post-deploy smoke test', async ({ baseURL, browserName }) => {
   // Plain HTTP from Node, no browser: one run is enough.
   test.skip(browserName !== 'chromium', 'HTTP checks only; run once, in the Chromium project');
-  const { checked, failures } = await smoke(baseURL!, { attempts: 1, log: () => {} });
+  const { checked, failures } = await smoke(baseURL!, { attempts: 1, retryDelayMs: 100, log: () => {} });
   expect(failures).toEqual([]);
   // It found the hashed assets: the entry script, the worker and both WASM files.
   expect(checked.filter((path) => /^\/assets\/index-[^/]+\.js$/.test(path))).toHaveLength(1);
