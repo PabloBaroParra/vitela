@@ -67,7 +67,7 @@ async function serve(files: Record<string, Served>, { headersText = HEADERS, fal
   return `http://127.0.0.1:${(server!.address() as AddressInfo).port}`;
 }
 
-const run = (base: string) => smoke(base, { headers: HEADERS, attempts: 1, log: () => {} });
+const run = (base: string) => smoke(base, { headers: HEADERS, attempts: 1, retryDelayMs: 0, log: () => {} });
 
 describe('smoke (the deployed site)', () => {
   it('passes a site served right, having checked the shell, a tool route, the hashed assets, the worker and both WASM files', async () => {
@@ -137,6 +137,44 @@ describe('smoke (the deployed site)', () => {
     files['/'] = { type: 'text/html', body: '<div id="root"></div>' };
     const { failures } = await run(await serve(files));
     expect(failures).toContain('/: no /assets/*.js entry script in the page');
+  });
+
+  it('retries a later request the edge answers with a 5xx once, and passes', async () => {
+    const base = await serve(site());
+    let failedOnce = false;
+    const real = server!.listeners('request')[0] as (...args: unknown[]) => void;
+    server!.removeAllListeners('request');
+    server!.on('request', (request, response) => {
+      if (!failedOnce && request.url === '/sw.js') {
+        failedOnce = true;
+        response.statusCode = 503;
+        response.end('busy');
+        return;
+      }
+      real(request, response);
+    });
+    const { failures } = await smoke(base, { headers: HEADERS, attempts: 1, retryDelayMs: 0, log: () => {} });
+    expect(failedOnce).toBe(true);
+    expect(failures).toEqual([]);
+  });
+
+  it('fails a later request that keeps answering with a 5xx', async () => {
+    const files = site();
+    files['/sw.js'] = { type: 'text/plain', body: 'down', status: 502 };
+    const { failures } = await smoke(await serve(files), { headers: HEADERS, attempts: 1, retryDelayMs: 0, log: () => {} });
+    expect(failures).toContain('/sw.js: status 502, expected 200');
+  });
+
+  it('does not retry a 404 after the shell answered', async () => {
+    const files = site();
+    delete files['/sw.js'];
+    const base = await serve(files);
+    let asked = 0;
+    server!.prependListener('request', (request) => {
+      if (request.url === '/sw.js') asked++;
+    });
+    await smoke(base, { headers: HEADERS, attempts: 1, retryDelayMs: 0, log: () => {} });
+    expect(asked).toBe(1);
   });
 
   it('fails when the site does not answer at all', async () => {
