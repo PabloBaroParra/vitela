@@ -135,6 +135,7 @@ pub(crate) fn model_session(document: Document) -> DocumentSession {
         physical_width: 800,
         physical_height: 600,
         scale_factor: 1,
+        page_column: None,
         pages: Vec::new(),
         page_heights: Vec::new(),
         last_visible: None,

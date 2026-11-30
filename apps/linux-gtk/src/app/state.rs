@@ -1680,6 +1680,11 @@ pub(crate) struct DocumentSession {
     pub(crate) physical_width: u32,
     pub(crate) physical_height: u32,
     pub(crate) scale_factor: i32,
+    /// The boxes `pages`' widgets live in, which the window carries while
+    /// this session is active and which go with it when its tab is parked
+    /// (`document::PageColumn`). `None` until the session is first shown —
+    /// a document opened into a background tab has no widgets yet.
+    pub(crate) page_column: Option<super::document::PageColumn>,
     pub(crate) pages: Vec<PageSlot>,
     /// Cached logical heights, one per page — recomputed only when the fit
     /// changes (`show_document`/`refresh_layout`) so the per-scroll

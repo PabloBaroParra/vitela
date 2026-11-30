@@ -10,6 +10,7 @@
 //! below, which is the one place lifecycle has to run a save itself.
 
 mod install;
+mod page_column;
 
 use std::collections::HashMap;
 use std::fs;
@@ -26,9 +27,10 @@ use pdf_manip::ManipError;
 use pdf_render::{DocumentHandle, PdfiumRenderer, Priority, RenderError};
 
 pub(crate) use install::{
-    build_pages, cancel_renders, clear_page_widgets, install_session, parked_session,
-    retire_active_session, show_document, show_no_document, BuiltPages, PageShape,
+    cancel_renders, clear_page_widgets, install_session, parked_session, retire_active_session,
+    show_document, show_no_document, PageShape,
 };
+pub(crate) use page_column::{build_pages, release_pixels, trace_build, BuiltPages, PageColumn};
 
 use super::home::abandon_pending_tool;
 use super::i18n::{tr, tr_args};

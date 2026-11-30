@@ -152,6 +152,17 @@ fn settle() {
 
 use crate::app::test_support::wait_until;
 
+/// The page widgets on the window: those of the page column it carries.
+fn page_widgets_on_window(viewer: &Viewer) -> usize {
+    let mut count = 0;
+    let mut column = viewer.pages.first_child();
+    while let Some(widget) = column {
+        count += widget.observe_children().n_items() as usize;
+        column = widget.next_sibling();
+    }
+    count
+}
+
 #[gtk::test]
 fn gtk_ui_opening_a_second_document_parks_the_first_in_its_own_tab() {
     let tabbed = Tabbed::new();
@@ -195,10 +206,7 @@ fn gtk_ui_switching_back_reuses_the_open_handle_and_its_zoom() {
     let session = state.session.as_ref().expect("the first document is back");
     assert!(session.document == handle, "no reopen from disk");
     assert_eq!(session.pages.len(), pages);
-    assert_eq!(
-        tabbed.viewer().pages.observe_children().n_items() as usize,
-        pages
-    );
+    assert_eq!(page_widgets_on_window(tabbed.viewer()), pages);
     assert!(session.zoom == crate::app::layout::Zoom::Custom(1.5));
     drop(state);
     assert_eq!(
@@ -208,6 +216,106 @@ fn gtk_ui_switching_back_reuses_the_open_handle_and_its_zoom() {
             .map(|tab| tab.active)
             .collect::<Vec<_>>(),
         [true, false]
+    );
+}
+
+/// A tab switch parks the page widgets with the session and puts them back:
+/// the handle is the same, so are its pages, and rebuilding one widget set
+/// per page on every switch was most of what a switch cost.
+#[gtk::test]
+fn gtk_ui_switching_back_keeps_the_page_widgets_it_left() {
+    let tabbed = Tabbed::new();
+    tabbed.open_sample();
+    let page_widgets = || {
+        let state = tabbed.viewer().state.borrow();
+        let session = state.session.as_ref().expect("a session");
+        session
+            .pages
+            .iter()
+            .map(|page| (page.overlay.clone(), page.highlights.clone()))
+            .collect::<Vec<_>>()
+    };
+    let before = page_widgets();
+    tabbed.open_blank();
+
+    tabbed.strip()[0].select.emit_clicked();
+    settle();
+
+    assert!(
+        page_widgets() == before,
+        "every page widget is the one it was"
+    );
+    let state = tabbed.viewer().state.borrow();
+    let session = state.session.as_ref().expect("a session");
+    assert!(
+        session.pages[0].overlay.is_ancestor(&tabbed.viewer().pages),
+        "and back on the window"
+    );
+}
+
+/// A page's text load still in flight when its tab is parked lands on
+/// another document and is dropped. Switched back, the page must ask again,
+/// or selecting and copying on it silently stop working.
+#[gtk::test]
+fn gtk_ui_a_text_load_cut_off_by_a_switch_is_asked_for_again() {
+    let tabbed = Tabbed::new();
+    tabbed.open_sample();
+    if let Some(session) = tabbed.viewer().state.borrow_mut().session.as_mut() {
+        session.pages[0].characters = None;
+        session.pages[0].characters_requested = true;
+    }
+    tabbed.open_blank();
+
+    tabbed.strip()[0].select.emit_clicked();
+    settle();
+
+    let state = tabbed.viewer().state.borrow();
+    let page = &state.session.as_ref().expect("a session").pages[0];
+    assert!(
+        page.characters.is_some() || !page.characters_requested,
+        "the page can load its text again"
+    );
+}
+
+/// A parked tab keeps its page widgets but not their pixels: memory must not
+/// grow with every tab left open. The pages are rendered again on return.
+#[gtk::test]
+fn gtk_ui_a_parked_tab_lets_go_of_its_bitmaps_and_tiles() {
+    let tabbed = Tabbed::new();
+    tabbed.open_sample();
+    let first = tabbed.active().expect("a tab");
+    {
+        let mut state = tabbed.viewer().state.borrow_mut();
+        let page = &mut state.session.as_mut().expect("a session").pages[0];
+        let pixbuf = gtk::gdk_pixbuf::Pixbuf::new(gtk::gdk_pixbuf::Colorspace::Rgb, true, 8, 1, 1)
+            .expect("a 1x1 pixbuf");
+        page.picture.set_pixbuf(Some(&pixbuf));
+        let tile = gtk::Picture::for_pixbuf(&pixbuf);
+        page.overlay.add_overlay(&tile);
+        page.tiles.insert(
+            crate::app::layout::TileRect {
+                left: 0,
+                top: 0,
+                width: 1,
+                height: 1,
+            },
+            tile,
+        );
+        page.tile_dpi = 300;
+    }
+    tabbed.open_blank();
+
+    let tabs = tabbed.viewer().tabs.borrow();
+    let parked = &tabs.parked.get(&first).expect("parked").session;
+    for page in &parked.pages {
+        assert!(page.picture.paintable().is_none(), "no bitmap kept");
+        assert!(page.tiles.is_empty(), "no tile kept");
+        assert_eq!(page.tile_dpi, 0);
+    }
+    assert_eq!(
+        parked.pages[0].overlay.observe_children().n_items(),
+        2,
+        "the tile left the overlay"
     );
 }
 
@@ -624,10 +732,7 @@ fn gtk_ui_a_tab_opened_in_the_background_shows_its_pages_when_activated() {
     let state = tabbed.viewer().state.borrow();
     let session = state.session.as_ref().expect("the background tab is shown");
     assert!(!session.pages.is_empty());
-    assert_eq!(
-        tabbed.viewer().pages.observe_children().n_items() as usize,
-        session.pages.len()
-    );
+    assert_eq!(page_widgets_on_window(tabbed.viewer()), session.pages.len());
 }
 
 /// Blocker: a file held by a parked tab, opened from Home, lands on the

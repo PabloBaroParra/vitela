@@ -6,8 +6,8 @@ use gtk::prelude::*;
 
 use super::{normalised, Arrival, ParkedTab, TabId};
 use crate::app::document::{
-    build_pages, cancel_renders, clear_page_widgets, install_session, parked_session, BuiltPages,
-    PageShape,
+    build_pages, cancel_renders, clear_page_widgets, install_session, parked_session,
+    release_pixels, trace_build, BuiltPages, PageShape,
 };
 use crate::app::i18n::tr_args;
 use crate::app::layout::Zoom;
@@ -17,9 +17,10 @@ use crate::app::write::{restore_view_state, take_view_state};
 
 /// Parks the active document in its tab and leaves the window with none.
 ///
-/// Its renders are cancelled and its page widgets removed; everything the
-/// user made — the edit log, the selections, the zoom — goes with the
-/// session. Bumps `generation` and `session_id`, so whatever was still in
+/// Its renders are cancelled and its page widgets taken off the window;
+/// they go with the session, as does everything the user made — the edit
+/// log, the selections, the zoom. Its pages let go of their bitmaps and
+/// tiles. Bumps `generation` and `session_id`, so whatever was still in
 /// flight for it is dropped when it lands. A session no tab knows about (a
 /// test that installs one directly) gets a tab here.
 ///
@@ -34,6 +35,13 @@ pub(super) fn park_active(viewer: &Viewer) -> Option<TabId> {
     session.active.clear();
     session.active_tiles.clear();
     forget_gestures(&mut session);
+    // The widgets stay with the session, their pixels do not: a parked tab
+    // costs no bitmap or tile memory. The pages on screen are rendered again
+    // when the tab returns, and that render is what `tab.first_page` waits
+    // for.
+    for page in &mut session.pages {
+        release_pixels(page);
+    }
     let shapes = shapes_of(&session);
     let path = session.origin_path.as_deref().map(normalised);
     let parked_at = super::retire_counters(viewer);
@@ -95,9 +103,10 @@ pub(super) fn park_new(viewer: &Viewer, document: OpenedDocument) -> TabId {
     id
 }
 
-/// Makes the parked tab `id` the active document again: rebuilds its page
-/// widgets from its still-open pdfium handle, re-installs the session, and
-/// puts back its zoom and reading position.
+/// Makes the parked tab `id` the active document again: puts its page
+/// widgets back on the window (or builds them, for a tab opened in the
+/// background), re-installs the session, and puts back its zoom and reading
+/// position.
 ///
 /// Where the user ends up depends on `arrival`. A strip click keeps the
 /// screen on show — Organize too, unless this document refuses it. An open
@@ -125,46 +134,44 @@ pub(super) fn unpark(viewer: &Viewer, id: TabId, arrival: Arrival) -> bool {
         return false;
     };
 
-    // The editor stays on show for the rebuild — the measuring in
-    // `build_pages` and the scroll restore read allocations the stack only
-    // hands the page it is showing — and the screen is put back after.
+    // The editor stays on show while the pages go back — the measuring and
+    // the scroll restore read allocations the stack only hands the page it
+    // is showing — and the screen is put back after.
     let screen = viewer.view_stack.visible_child_name();
     crate::app::home::show_editor(viewer);
     clear_page_widgets(viewer);
 
-    // The pdfium handle is the same one, so what was read off its pages is
-    // still true of them: carried over rather than loaded again. A tab that
-    // was parked on arrival has none to carry.
-    let caches: Vec<_> = session
-        .pages
-        .drain(..)
-        .map(|page| (page.characters, page.content))
-        .collect();
-    let BuiltPages {
-        mut slots,
-        page_heights,
-        fit,
-    } = build_pages(viewer, &shapes);
-    for (slot, (characters, content)) in slots.iter_mut().zip(caches) {
-        // A load that was in flight when the tab was parked may never land;
-        // asking again is cheaper than a page that never learns its text.
-        slot.characters_requested = characters.is_some();
-        slot.characters = characters;
-        slot.content = content;
-    }
-    session.pages = slots;
-    session.page_heights = page_heights;
-    session.physical_width = fit.available_width;
-    session.physical_height = fit.available_height;
-    session.scale_factor = fit.scale_factor;
-    // The pages were just laid out at fit-width; the view restore below
-    // takes them to the zoom the tab was left at.
-    session.zoom = Zoom::FitWidth;
+    // `shapes` were read off `session.pages` at park time, so a column, when
+    // there is one, always holds one slot per shape.
+    let kept_widgets = match session.page_column.clone() {
+        Some(column) => {
+            let started = crate::app::perf::now();
+            column.attach(viewer);
+            for page in &mut session.pages {
+                // A text load in flight when the tab was parked landed on
+                // another document and was dropped: ask again on first use.
+                page.characters_requested = page.characters.is_some();
+            }
+            trace_build(started, shapes.len(), shapes.len());
+            true
+        }
+        None => {
+            lay_out_parked(viewer, &mut session, &shapes);
+            false
+        }
+    };
     session.zoom_generation += 1;
     session.last_visible = None;
 
     let (_, generation) = super::retire_counters(viewer);
     install_session(viewer, session);
+    if kept_widgets {
+        // Laid out for the window the tab was left in; refitted only when it
+        // has changed size since (`refresh_layout`'s own guard). The zoom
+        // label shows the document now on screen.
+        crate::app::layout::refresh_layout(viewer);
+        crate::app::layout::update_zoom_label(viewer);
+    }
     // The adjustment still holds the previous tab's offset; a tab never read
     // starts at the top, and a read one is scrolled from there.
     viewer.scroll.vadjustment().set_value(0.0);
@@ -185,6 +192,39 @@ pub(super) fn unpark(viewer: &Viewer, id: TabId, arrival: Arrival) -> bool {
     }
     crate::app::home::apply_pending_tool(viewer);
     true
+}
+
+/// Builds `session`'s page widgets from `shapes`, at fit-width, for a tab
+/// that has none of its own on the window yet. What was read off a page
+/// that already had a slot is carried over: the handle is the same one.
+fn lay_out_parked(viewer: &Viewer, session: &mut DocumentSession, shapes: &[PageShape]) {
+    let caches: Vec<_> = session
+        .pages
+        .drain(..)
+        .map(|page| (page.characters, page.content))
+        .collect();
+    let BuiltPages {
+        column,
+        mut slots,
+        page_heights,
+        fit,
+    } = build_pages(viewer, shapes);
+    for (slot, (characters, content)) in slots.iter_mut().zip(caches) {
+        // A load that was in flight when the tab was parked may never land;
+        // asking again is cheaper than a page that never learns its text.
+        slot.characters_requested = characters.is_some();
+        slot.characters = characters;
+        slot.content = content;
+    }
+    session.page_column = Some(column);
+    session.pages = slots;
+    session.page_heights = page_heights;
+    session.physical_width = fit.available_width;
+    session.physical_height = fit.available_height;
+    session.scale_factor = fit.scale_factor;
+    // The pages were just laid out at fit-width; the view restore takes
+    // them to the zoom the tab was left at.
+    session.zoom = Zoom::FitWidth;
 }
 
 /// The drawn size and turn of every page `session` has widgets for.

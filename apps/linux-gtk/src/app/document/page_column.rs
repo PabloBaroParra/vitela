@@ -1,0 +1,521 @@
+//! The page widgets of one document, kept together so they can outlive the
+//! moment they are shown.
+//!
+//! Every page costs a picture, an overlay, a highlight layer and a
+//! navigation button — about half a millisecond on the main thread, so
+//! hundreds of milliseconds for a long document. A [`PageColumn`] holds a
+//! session's page widgets in two boxes of their own, which the window's
+//! `viewer.pages` and `viewer.page_navigation` carry one at a time. That
+//! makes the expensive moments cheap:
+//!
+//! - A tab switch takes the whole column off the window and puts the other
+//!   tab's back: one remove and one append, whatever the page count.
+//! - A rebuild of the document on screen (the reopen after a save, a preview
+//!   refresh that changed the layout, a reload) reuses the page widgets it
+//!   already has, position by position, and only creates or removes the
+//!   pages the new document has more or fewer of ([`lay_out_pages`]).
+//! - A first open builds every page's slot at once — the canvas needs their
+//!   sizes to scroll — but only the first [`EAGER_BUTTONS`] navigation
+//!   buttons. Those buttons were most of the build's cost (~375 ms of the
+//!   ~440 ms an instrumented release build took at 1600 pages); the rest are added a few at a time at idle
+//!   priority, so a redraw or a landing render always goes first.
+//!
+//! Page widgets are positional: the highlight layer and the navigation
+//! button of page `n` are wired to index `n`, never to a page identity, so
+//! the widget at position `n` can show whatever page is `n` now.
+
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use gtk::glib;
+use gtk::prelude::*;
+use gtk::{Box as GtkBox, Button, ContentFit, Orientation, Picture};
+
+use super::{go_to_page, page_overlay, PageShape};
+use crate::app::layout::set_placeholder_size;
+use crate::app::state::{FitRequest, PageSlot, PageState, Viewer};
+
+/// How many navigation buttons a layout builds before it returns.
+const EAGER_BUTTONS: usize = 100;
+
+/// How many more each idle turn adds after that.
+const BUTTONS_PER_IDLE: usize = 50;
+
+/// The two boxes one session's page widgets live in: the pages themselves
+/// and their navigation buttons.
+///
+/// Clones share the boxes and the button bookkeeping.
+#[derive(Clone, Debug)]
+pub(crate) struct PageColumn {
+    pub(crate) pages: GtkBox,
+    pub(crate) navigation: GtkBox,
+    /// The buttons `navigation` holds — page `n`'s is its `n`th child.
+    buttons: Rc<Cell<usize>>,
+    /// The buttons it should hold: one per page.
+    wanted: Rc<Cell<usize>>,
+    /// Whether an idle job is adding the missing ones.
+    filling: Rc<Cell<bool>>,
+}
+
+impl PageColumn {
+    pub(crate) fn new() -> Self {
+        Self {
+            pages: GtkBox::new(Orientation::Vertical, crate::app::PAGE_GAP),
+            navigation: GtkBox::new(Orientation::Vertical, 4),
+            buttons: Rc::default(),
+            wanted: Rc::default(),
+            filling: Rc::default(),
+        }
+    }
+
+    /// Puts the column on the window. The window must carry no other.
+    pub(crate) fn attach(&self, viewer: &Viewer) {
+        if self.pages.parent().is_none() {
+            viewer.pages.append(&self.pages);
+        }
+        if self.navigation.parent().is_none() {
+            viewer.page_navigation.append(&self.navigation);
+        }
+    }
+}
+
+/// The page widgets [`lay_out_pages`] settled on, and the measurement they
+/// were fitted to.
+pub(crate) struct BuiltPages {
+    pub(crate) column: PageColumn,
+    pub(crate) slots: Vec<PageSlot>,
+    pub(crate) page_heights: Vec<i32>,
+    pub(crate) fit: FitRequest,
+}
+
+/// Lays `shapes` out in `column` at fit-width — the zoom a freshly installed
+/// session starts at — reusing `previous`, the slots already in it, position
+/// by position.
+///
+/// A reused slot comes out as a freshly built one would (both go through
+/// `fresh_slot`): no bitmap, no tiles, nothing read from the handle it was
+/// showing, and no overlay child a feature put on it (a retype box, say).
+/// The one deliberate difference is its tile generation, which moves on
+/// rather than back to 0. Pages past the new count are removed; pages past
+/// the old one are built.
+///
+/// Reports `pages.build` with how many slots were `reused` and `built`.
+pub(crate) fn lay_out_pages(
+    viewer: &Viewer,
+    column: PageColumn,
+    mut previous: Vec<PageSlot>,
+    shapes: &[PageShape],
+) -> BuiltPages {
+    let started = crate::app::perf::now();
+    let fit = FitRequest::measure(viewer);
+    let reused = previous.len().min(shapes.len());
+    for surplus in previous.drain(reused..) {
+        column.pages.remove(&surplus.overlay);
+    }
+
+    let mut slots = Vec::with_capacity(shapes.len());
+    let mut page_heights = Vec::with_capacity(shapes.len());
+    for (slot, shape) in previous.into_iter().zip(shapes) {
+        let (slot, height) = refit_slot(slot, *shape, fit);
+        slots.push(slot);
+        page_heights.push(height);
+    }
+    for (page_index, shape) in shapes.iter().enumerate().skip(reused) {
+        let (slot, height) = build_slot(viewer, &column, page_index, *shape, fit);
+        slots.push(slot);
+        page_heights.push(height);
+    }
+    fill_navigation(viewer, &column, shapes.len());
+    column.attach(viewer);
+    trace_build(started, shapes.len(), reused);
+    BuiltPages {
+        column,
+        slots,
+        page_heights,
+        fit,
+    }
+}
+
+/// Reports a `pages.build` that reused `reused` of `pages` page widgets and
+/// built the rest. Nothing when the traces are off.
+pub(crate) fn trace_build(started: Option<std::time::Instant>, pages: usize, reused: usize) {
+    crate::app::perf::finish(
+        "pages.build",
+        started,
+        &[
+            ("pages", pages.into()),
+            ("reused", reused.into()),
+            ("built", (pages - reused).into()),
+        ],
+    );
+}
+
+/// Gives `column` one navigation button per page for `count` pages: the
+/// ones past `count` go now, and of the missing ones the first
+/// [`EAGER_BUTTONS`] are built now and the rest when the window is idle.
+///
+/// The idle job holds the navigation box weakly: once nothing else does —
+/// the tab was closed — it stops rather than fill a column no one will see.
+fn fill_navigation(viewer: &Viewer, column: &PageColumn, count: usize) {
+    column.wanted.set(count);
+    while column.buttons.get() > count {
+        let Some(last) = column.navigation.last_child() else {
+            break;
+        };
+        column.navigation.remove(&last);
+        column.buttons.set(column.buttons.get() - 1);
+    }
+    let eager = count.min(column.buttons.get().max(EAGER_BUTTONS));
+    add_buttons(viewer, &column.navigation, &column.buttons, eager);
+    if column.buttons.get() < count && !column.filling.replace(true) {
+        let viewer = viewer.clone();
+        let navigation = column.navigation.downgrade();
+        let (buttons, wanted, filling) = (
+            column.buttons.clone(),
+            column.wanted.clone(),
+            column.filling.clone(),
+        );
+        // Below the redraw and the render results, which run first whenever
+        // they are ready.
+        glib::idle_add_local_full(glib::Priority::DEFAULT_IDLE, move || {
+            let Some(navigation) = navigation.upgrade() else {
+                filling.set(false);
+                return glib::ControlFlow::Break;
+            };
+            let target = wanted.get().min(buttons.get() + BUTTONS_PER_IDLE);
+            add_buttons(&viewer, &navigation, &buttons, target);
+            if buttons.get() < wanted.get() {
+                glib::ControlFlow::Continue
+            } else {
+                filling.set(false);
+                glib::ControlFlow::Break
+            }
+        });
+    }
+}
+
+/// Appends navigation buttons to `navigation`, which holds `buttons` of
+/// them, until it holds `target`.
+fn add_buttons(viewer: &Viewer, navigation: &GtkBox, buttons: &Cell<usize>, target: usize) {
+    while buttons.get() < target {
+        let page_index = buttons.get();
+        let page_number = page_index + 1;
+        let page_button = Button::with_label(&page_number.to_string());
+        let go_to = go_to_page(page_number);
+        page_button.set_tooltip_text(Some(&go_to));
+        page_button.update_property(&[gtk::accessible::Property::Label(&go_to)]);
+        page_button.connect_clicked({
+            let viewer = viewer.clone();
+            move |_| crate::app::navigate_to_page(&viewer, page_index)
+        });
+        navigation.append(&page_button);
+        buttons.set(page_number);
+    }
+}
+
+/// Builds page `page_index`'s widgets into `column`. Returns the slot and
+/// its fit-width height. Its navigation button is [`fill_navigation`]'s.
+fn build_slot(
+    viewer: &Viewer,
+    column: &PageColumn,
+    page_index: usize,
+    shape: PageShape,
+    fit: FitRequest,
+) -> (PageSlot, i32) {
+    let picture = Picture::new();
+    picture.set_can_shrink(true);
+    picture.set_content_fit(ContentFit::Contain);
+    let overlay = page_overlay(&picture);
+    // Added after the child, so it sits above the rendered page. The tile
+    // pipeline slips its tiles in under it (`render::put_tile`).
+    let highlights = crate::app::selection::build_highlight_layer(viewer, page_index);
+    overlay.add_overlay(&highlights);
+    column.pages.append(&overlay);
+    fresh_slot(overlay, picture, highlights, shape, fit, 0)
+}
+
+/// Turns a slot that was showing another page (or the same page from
+/// another handle) into a fresh one for `shape`: the same widgets, wiped,
+/// and every other field as [`fresh_slot`] sets it. Returns the slot and its
+/// fit-width height.
+fn refit_slot(slot: PageSlot, shape: PageShape, fit: FitRequest) -> (PageSlot, i32) {
+    // Only the widgets and the tile generation outlive the reuse; whatever
+    // else the slot held is dropped with it (its tile pictures leave the
+    // overlay in `strip_overlay`).
+    let PageSlot {
+        overlay,
+        picture,
+        highlights,
+        tile_generation,
+        ..
+    } = slot;
+    picture.set_paintable(gtk::gdk::Paintable::NONE);
+    strip_overlay(&overlay, &picture, &highlights);
+    // What an armed tool put on the page; `install_session` re-arms the
+    // tool for the new session as it would over fresh widgets.
+    highlights.set_cursor(None);
+    highlights.queue_draw();
+    // Moved on, never back to 0: a tile batch still in flight for the old
+    // handle must not find its generation again.
+    fresh_slot(
+        overlay,
+        picture,
+        highlights,
+        shape,
+        fit,
+        tile_generation + 1,
+    )
+}
+
+/// The one definition of a slot that has shown nothing yet: `shape` at
+/// fit-width over the given widgets. Returns it with its logical height.
+fn fresh_slot(
+    overlay: gtk::Overlay,
+    picture: Picture,
+    highlights: gtk::DrawingArea,
+    shape: PageShape,
+    fit: FitRequest,
+    tile_generation: u64,
+) -> (PageSlot, i32) {
+    let height = set_placeholder_size(&picture, shape.width_pt, shape.height_pt, fit);
+    let box_ = crate::app::layout::resolve_page_box(
+        crate::app::layout::Zoom::FitWidth,
+        shape.width_pt,
+        shape.height_pt,
+        fit.viewport(),
+    );
+    let slot = PageSlot {
+        overlay,
+        picture,
+        highlights,
+        characters: None,
+        characters_requested: false,
+        content: None,
+        width_pt: shape.width_pt,
+        height_pt: shape.height_pt,
+        rotation: shape.rotation,
+        state: PageState::Idle,
+        target_dpi: box_.base_dpi,
+        budget: box_.budget(),
+        tiles: HashMap::new(),
+        tile_dpi: 0,
+        tile_generation,
+        tile_failed_dpi: 0,
+    };
+    (slot, height)
+}
+
+/// Removes every overlay child but the page and its highlight layer: tiles,
+/// and whatever a feature hung on the page.
+fn strip_overlay(overlay: &gtk::Overlay, picture: &Picture, highlights: &gtk::DrawingArea) {
+    let picture = picture.upcast_ref::<gtk::Widget>();
+    let highlights = highlights.upcast_ref::<gtk::Widget>();
+    let mut child = overlay.first_child();
+    while let Some(widget) = child {
+        child = widget.next_sibling();
+        if &widget != picture && &widget != highlights {
+            overlay.remove_overlay(&widget);
+        }
+    }
+}
+
+/// What a page of a parked tab lets go of: its bitmap and its deep-zoom
+/// tiles, which only the tab on screen needs. The widgets, size and text
+/// stay; the page is rendered again when the tab comes back.
+pub(crate) fn release_pixels(slot: &mut PageSlot) {
+    // Only where there is one: clearing a picture queues a resize even when
+    // it was already empty, and the 1600 resizes that left queued on a
+    // long document were paid back on its return (`tab.switch` 25 ms, not
+    // 11).
+    if slot.picture.paintable().is_some() {
+        slot.picture.set_paintable(gtk::gdk::Paintable::NONE);
+    }
+    for tile in std::mem::take(&mut slot.tiles).into_values() {
+        slot.overlay.remove_overlay(&tile);
+    }
+    slot.state = PageState::Idle;
+    slot.tile_dpi = 0;
+    slot.tile_failed_dpi = 0;
+    slot.tile_generation += 1;
+}
+
+/// A fresh column over `shapes`, at fit-width — what a document shown for
+/// the first time is laid out in.
+pub(crate) fn build_pages(viewer: &Viewer, shapes: &[PageShape]) -> BuiltPages {
+    lay_out_pages(viewer, PageColumn::new(), Vec::new(), shapes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{build_pages, lay_out_pages, PageColumn};
+    use crate::app::document::{clear_page_widgets, PageShape};
+    use crate::app::state::PageState;
+    use crate::app::test_support::wait_until;
+    use crate::app::ui_tests::built_ui;
+    use gtk::prelude::*;
+    use gtk::{gdk_pixbuf, Picture};
+    use pdf_render::PageRotation;
+
+    fn portrait() -> PageShape {
+        PageShape {
+            width_pt: 612.0,
+            height_pt: 792.0,
+            rotation: PageRotation::None,
+        }
+    }
+
+    fn turned() -> PageShape {
+        PageShape {
+            width_pt: 792.0,
+            height_pt: 612.0,
+            rotation: PageRotation::Clockwise90,
+        }
+    }
+
+    fn children(widget: &impl IsA<gtk::Widget>) -> usize {
+        widget.as_ref().observe_children().n_items() as usize
+    }
+
+    /// A preview refresh that turned a page and removed another lays the
+    /// new document out over the widgets it had: same widgets where a page
+    /// still is, the new shape on them, and nothing left of what they showed.
+    #[gtk::test]
+    fn gtk_ui_a_relayout_reuses_each_position_and_forgets_what_it_showed() {
+        let built = built_ui();
+        let viewer = &built.viewer;
+        let first = build_pages(viewer, &[portrait(), portrait(), portrait()]);
+        let kept = (
+            first.slots[0].overlay.clone(),
+            first.slots[1].highlights.clone(),
+        );
+        let mut previous = first.slots;
+        let pixbuf = gdk_pixbuf::Pixbuf::new(gdk_pixbuf::Colorspace::Rgb, true, 8, 1, 1)
+            .expect("a 1x1 pixbuf");
+        previous[1].picture.set_pixbuf(Some(&pixbuf));
+        previous[1].state = PageState::Rendered;
+        previous[1].characters_requested = true;
+        let stray = Picture::new();
+        previous[1].overlay.add_overlay(&stray);
+
+        let laid_out = lay_out_pages(viewer, first.column, previous, &[portrait(), turned()]);
+
+        assert_eq!(laid_out.slots.len(), 2);
+        assert!(laid_out.slots[0].overlay == kept.0);
+        assert!(laid_out.slots[1].highlights == kept.1);
+        let turned_slot = &laid_out.slots[1];
+        assert!(turned_slot.rotation == PageRotation::Clockwise90);
+        assert_eq!(turned_slot.width_pt, 792.0);
+        assert!(turned_slot.state == PageState::Idle);
+        assert!(turned_slot.picture.paintable().is_none(), "no old bitmap");
+        assert!(!turned_slot.characters_requested);
+        assert!(
+            stray.parent().is_none(),
+            "what a feature hung on it is gone"
+        );
+        assert_eq!(
+            children(&turned_slot.overlay),
+            2,
+            "the page and its highlights"
+        );
+        assert!(
+            laid_out.page_heights[1] < laid_out.page_heights[0],
+            "the turned page is laid out landscape"
+        );
+        assert_eq!(children(&laid_out.column.pages), 2, "the surplus page left");
+        assert_eq!(children(&laid_out.column.navigation), 2);
+        clear_page_widgets(viewer);
+        built.window.close();
+    }
+
+    /// More pages than before: the existing positions are reused and only
+    /// the new ones built, buttons included.
+    #[gtk::test]
+    fn gtk_ui_a_relayout_builds_only_the_pages_it_did_not_have() {
+        let built = built_ui();
+        let viewer = &built.viewer;
+        let first = build_pages(viewer, &[portrait()]);
+        let kept = first.slots[0].overlay.clone();
+
+        let laid_out = lay_out_pages(viewer, first.column, first.slots, &[portrait(); 3]);
+
+        assert!(laid_out.slots[0].overlay == kept);
+        assert_eq!(children(&laid_out.column.pages), 3);
+        assert_eq!(children(&laid_out.column.navigation), 3);
+        assert!(laid_out.column.pages.parent().as_ref() == Some(viewer.pages.upcast_ref()));
+        clear_page_widgets(viewer);
+        built.window.close();
+    }
+
+    /// Every navigation button under `root`, depth first.
+    fn navigation_buttons(root: &gtk::Widget) -> usize {
+        let mut count = usize::from(root.is::<gtk::Button>());
+        let mut child = root.first_child();
+        while let Some(widget) = child {
+            count += navigation_buttons(&widget);
+            child = widget.next_sibling();
+        }
+        count
+    }
+
+    /// The navigation buttons were nearly all of what laying out a long
+    /// document cost (~375 of ~440 ms at 1600 pages). The first ones come at
+    /// once; the rest are added once the window is idle, so the first page
+    /// does not wait for the last button.
+    #[gtk::test]
+    fn gtk_ui_a_long_document_gets_its_later_navigation_buttons_when_idle() {
+        let built = built_ui();
+        let viewer = &built.viewer;
+
+        let laid_out = build_pages(viewer, &[portrait(); 160]);
+
+        assert_eq!(laid_out.slots.len(), 160, "every page has its slot at once");
+        let at_once = navigation_buttons(viewer.page_navigation.upcast_ref());
+        assert!(
+            at_once > 0 && at_once < 160,
+            "not every button at once: {at_once}"
+        );
+        assert!(
+            wait_until(|| { navigation_buttons(viewer.page_navigation.upcast_ref()) == 160 }),
+            "every button lands once the window is idle"
+        );
+        clear_page_widgets(viewer);
+        built.window.close();
+    }
+
+    /// A column nobody holds any more — its tab closed — is not filled on:
+    /// the idle job stops instead of building buttons for nothing.
+    #[gtk::test]
+    fn gtk_ui_buttons_stop_being_added_once_the_column_is_gone() {
+        let built = built_ui();
+        let viewer = &built.viewer;
+        let laid_out = build_pages(viewer, &[portrait(); 300]);
+        let (buttons, filling) = (
+            laid_out.column.buttons.clone(),
+            laid_out.column.filling.clone(),
+        );
+        clear_page_widgets(viewer);
+        drop(laid_out);
+
+        assert!(wait_until(|| !filling.get()), "the idle job ends");
+        assert!(buttons.get() < 300, "and builds no more: {}", buttons.get());
+        built.window.close();
+    }
+
+    /// The buttons still being added when the document shrinks stop at the
+    /// new page count.
+    #[gtk::test]
+    fn gtk_ui_buttons_added_when_idle_stop_at_the_current_page_count() {
+        let built = built_ui();
+        let viewer = &built.viewer;
+        let long = build_pages(viewer, &[portrait(); 300]);
+        let column: PageColumn = long.column.clone();
+
+        let shorter = lay_out_pages(viewer, long.column, long.slots, &[portrait(); 150]);
+        assert!(wait_until(|| !shorter.column.filling.get()));
+
+        assert_eq!(children(&column.navigation), 150);
+        clear_page_widgets(viewer);
+        built.window.close();
+    }
+}

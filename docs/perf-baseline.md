@@ -54,7 +54,7 @@ on screen after the event that started them.
 | `open.model` | Building the editable model from the lopdf document. | `pages` |
 | `open.geometry` | The batched page-geometry round-trip. | |
 | `open.first_page` | An open's turn starting → first page visible. Not reported for a document opened into a background tab, nor for one that needed a password. | `page` |
-| `pages.build` | Building the page widgets and navigation buttons (`build_pages`): on open, on a tab switch, on a rebuild after save. | `pages` |
+| `pages.build` | Laying the page widgets out (`document::page_column`): on open, on a rebuild after save or a layout-changing preview refresh (reusing the widgets on screen position by position), and on a tab switch (putting the parked tab's widgets back, or building them for a tab opened in the background). Only the first 100 navigation buttons are built inside it; the rest are added on idle. | `pages`, `reused`, `built` |
 | `session.install` | Installing a session: control updates plus the first viewport pass. | `pages` |
 | `preview.save` | The in-memory preview save (refresh worker). | `bytes` |
 | `preview.reopen` | pdfium reopening the preview bytes, with page geometry (refresh worker). | |
@@ -198,3 +198,42 @@ Recorded 2026-11-27. Numbers are `median (min–max, n)` in milliseconds.
   render until the search returned. Consistent with search blocking
   rendering, but a single probe.
 - **Cold disk cache** and **a real GPU**.
+
+## Phase 2: page widgets kept and reused
+
+Recorded 2026-11-29, same machine and settings as the baseline, release
+build, driven through the window's D-Bus actions (`gdbus call ...
+org.gtk.Actions.Activate next-tab` / `save`) instead of xdotool. Before is
+`main` at `82bf2dd` measured in the same session with the same driver; the
+1600-page fixture opens much faster on this box today than in the baseline
+above (`open.geometry` ~170 ms, not ~1260 ms), so compare the two columns
+here, not with the table above.
+
+What changed: a session's page widgets live in a `PageColumn` of their own
+(`document/page_column.rs`). A tab switch takes the column off the window
+and puts the other tab's back (a parked tab keeps its widgets but drops
+their bitmaps and tiles); a save's reopen, a reload and a
+layout-changing preview refresh lay the new document out over the widgets
+already on screen; and only the first 100 navigation buttons are built
+before the first paint — in one instrumented release run at 1600 pages
+they took ~375 ms of a ~440 ms `pages.build` (458 ms median uninstrumented,
+table below).
+
+| Span (1600 pages) | Before | After |
+| --- | --- | --- |
+| `pages.build` on open | 458 (452–466, n=6) | 69 (63–79, n=6), `built=1600` |
+| `open.first_page` | 994 (706–1014, n=6) | 562 (270–666, n=6) |
+| `tab.switch` | 449 (445–452, n=5) | 12.2 (11.6–12.6, n=5), `pages.build` 8.7 with `reused=1600` |
+| `tab.first_page` | 530 (526–535, n=5) | 59 (58.5–60.5, n=5) |
+| `tab.switch` to the 10-page doc | 32 (29–33, n=5) | 11.3 (10.8–14.2, n=5; the 14.2 is the tab's first showing, which builds) |
+| `save.rebuild` | 471 (462–517, n=5) | 4.2 (3.9–4.3, n=5), `pages.build` 1.45 with `reused=1600` |
+| `save.total` | 630 (615–666, n=5) | 167 (156–182, n=5) |
+
+The tab rows were measured after parked tabs started dropping their page
+bitmaps and tiles (`page_column::release_pixels`); the other After rows
+come from the run just before that change, which does not touch them.
+
+Not measured: `preview.install` with `in_place=false` (a page op that
+changes the layout). No window action rotates or deletes pages, and the
+Organize screen could not be driven by pointer this session. That path goes
+through the same `show_document` → `lay_out_pages` as the save reopen.

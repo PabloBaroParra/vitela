@@ -350,7 +350,7 @@ pub(crate) fn current_zoom_factor(viewer: &Viewer) -> f64 {
 /// Keeps the toolbar's "100%" readout in step with [`current_zoom_factor`].
 /// Called from [`refresh_layout`], the one place a zoom change or a resize
 /// actually recomputes page geometry.
-fn update_zoom_label(viewer: &Viewer) {
+pub(crate) fn update_zoom_label(viewer: &Viewer) {
     let percent = (current_zoom_factor(viewer) * 100.0).round() as i64;
     viewer.zoom_label.set_text(&format!("{percent}%"));
 }
