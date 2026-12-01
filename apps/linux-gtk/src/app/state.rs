@@ -857,7 +857,7 @@ impl Cards {
     pub(crate) fn take_all(&self) -> Vec<Card> {
         let mut order = self.0.borrow_mut();
         order.positions.clear();
-        order.cards.drain(..).collect()
+        std::mem::take(&mut order.cards)
     }
 
     /// Replaces the whole order with `cards`, for a grid brought in line with
