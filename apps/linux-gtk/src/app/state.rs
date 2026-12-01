@@ -811,40 +811,72 @@ pub(crate) struct Card {
 /// in a block. That is the whole reason it is a type and not a plain
 /// `Rc<RefCell<Vec<Card>>>`.
 #[derive(Clone)]
-pub(crate) struct Cards(Rc<RefCell<Vec<Card>>>);
+pub(crate) struct Cards(Rc<RefCell<CardOrder>>);
+
+/// The order behind [`Cards`], plus a widget → position index kept in step
+/// with it.
+///
+/// The index exists for the grid's sort function: GTK calls it O(n log n)
+/// times per sort and once per neighbour on every `append`, and a linear scan
+/// per comparison made a 1600-page build and every drop quadratic. Mutations
+/// pay to keep the index current instead — they run once per gesture, not
+/// once per comparison.
+#[derive(Default)]
+struct CardOrder {
+    cards: Vec<Card>,
+    positions: HashMap<GtkBox, usize>,
+}
+
+impl CardOrder {
+    /// Re-indexes every card from `from` onward — the only positions a
+    /// `push`, `remove` or `insert` at `from` can have shifted.
+    fn reindex_from(&mut self, from: usize) {
+        for (index, card) in self.cards.iter().enumerate().skip(from) {
+            self.positions.insert(card.root.clone(), index);
+        }
+    }
+}
 
 impl Cards {
     pub(crate) fn new() -> Self {
-        Self(Rc::new(RefCell::new(Vec::new())))
+        Self(Rc::new(RefCell::new(CardOrder::default())))
     }
 
     /// The cards as they stand. A clone rather than a borrow, so a caller can
     /// walk it while touching the grid — the common shape of the work here.
     pub(crate) fn snapshot(&self) -> Vec<Card> {
-        self.0.borrow().clone()
+        self.0.borrow().cards.clone()
     }
 
     pub(crate) fn len(&self) -> usize {
-        self.0.borrow().len()
+        self.0.borrow().cards.len()
     }
 
     /// Empties the order and returns what was in it, for the caller to
     /// unparent outside the borrow.
     pub(crate) fn take_all(&self) -> Vec<Card> {
-        self.0.borrow_mut().drain(..).collect()
+        let mut order = self.0.borrow_mut();
+        order.positions.clear();
+        std::mem::take(&mut order.cards)
     }
 
     /// Replaces the whole order with `cards`, for a grid brought in line with
     /// a changed page list in one step. Call this *before* appending any card
     /// in it that is new to the grid, for the same reason as [`Self::push`].
     pub(crate) fn replace_all(&self, cards: Vec<Card>) {
-        *self.0.borrow_mut() = cards;
+        let mut order = self.0.borrow_mut();
+        order.cards = cards;
+        order.positions.clear();
+        order.reindex_from(0);
     }
 
     /// Appends `card` at the end. Call this *before* handing the card to the
     /// grid: the sort function can only place a card this already holds.
     pub(crate) fn push(&self, card: Card) {
-        self.0.borrow_mut().push(card);
+        let mut order = self.0.borrow_mut();
+        let index = order.cards.len();
+        order.positions.insert(card.root.clone(), index);
+        order.cards.push(card);
     }
 
     /// Moves the card at `from` to `to` — a `remove` then an `insert`, the
@@ -856,29 +888,97 @@ impl Cards {
     /// is a bug worth a wrong-looking grid — not worth taking the window down
     /// with an unwrap in a drop handler.
     pub(crate) fn move_card(&self, from: usize, to: usize) {
-        let mut cards = self.0.borrow_mut();
-        if from >= cards.len() || to >= cards.len() {
+        let mut order = self.0.borrow_mut();
+        if from >= order.cards.len() || to >= order.cards.len() {
             return;
         }
-        let card = cards.remove(from);
-        cards.insert(to, card);
+        let card = order.cards.remove(from);
+        order.cards.insert(to, card);
+        order.reindex_from(from.min(to));
     }
 
     /// Drops the card at `index`, ignoring an out-of-range one for the same
     /// reason [`Self::move_card`] does.
     pub(crate) fn remove(&self, index: usize) {
-        let mut cards = self.0.borrow_mut();
-        if index < cards.len() {
-            cards.remove(index);
+        let mut order = self.0.borrow_mut();
+        if index < order.cards.len() {
+            let card = order.cards.remove(index);
+            order.positions.remove(&card.root);
+            order.reindex_from(index);
         }
     }
 
     /// Where `root`'s card sits right now, by widget identity.
     ///
     /// Read fresh on every drag, drop and delete rather than cached on the
-    /// card, so it can never disagree with what is on screen.
+    /// card, so it can never disagree with what is on screen. O(1): this is
+    /// the grid's sort key — see [`CardOrder`].
     pub(crate) fn position(&self, root: &GtkBox) -> Option<usize> {
-        self.0.borrow().iter().position(|card| &card.root == root)
+        self.0.borrow().positions.get(root).copied()
+    }
+}
+
+#[cfg(test)]
+mod card_order_tests {
+    use super::{Card, Cards};
+    use gtk::{Box as GtkBox, Label, Orientation, Picture};
+    use pdf_document::PageId;
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    fn card(id: u32) -> Card {
+        Card {
+            id: PageId(id),
+            root: GtkBox::new(Orientation::Vertical, 0),
+            number: Label::new(None),
+            source: Label::new(None),
+            picture: Picture::new(),
+            thumbnail_request: Rc::new(Cell::new(Default::default())),
+        }
+    }
+
+    /// The index answers exactly what a scan of the order would — for every
+    /// card in it, and `None` for a card it no longer holds.
+    fn assert_index_matches(cards: &Cards, gone: &[&Card]) {
+        for (index, card) in cards.snapshot().iter().enumerate() {
+            assert_eq!(
+                cards.position(&card.root),
+                Some(index),
+                "page {:?}",
+                card.id
+            );
+        }
+        for card in gone {
+            assert_eq!(cards.position(&card.root), None, "page {:?}", card.id);
+        }
+    }
+
+    #[gtk::test]
+    fn gtk_ui_the_position_index_follows_every_mutation() {
+        let cards = Cards::new();
+        let all: Vec<Card> = (0..6).map(card).collect();
+        for card in &all {
+            cards.push(card.clone());
+        }
+        assert_index_matches(&cards, &[]);
+
+        cards.move_card(0, 4);
+        assert_index_matches(&cards, &[]);
+        cards.move_card(5, 1);
+        assert_index_matches(&cards, &[]);
+        cards.move_card(9, 0);
+        assert_index_matches(&cards, &[]);
+
+        let removed = cards.snapshot()[2].clone();
+        cards.remove(2);
+        assert_index_matches(&cards, &[&removed]);
+
+        cards.replace_all(vec![all[3].clone(), all[0].clone()]);
+        assert_index_matches(&cards, &[&all[1], &all[2], &all[4], &all[5]]);
+
+        let taken = cards.take_all();
+        assert_eq!(taken.len(), 2);
+        assert_index_matches(&cards, &all.iter().collect::<Vec<_>>());
     }
 }
 
