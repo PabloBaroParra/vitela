@@ -9,6 +9,7 @@ use super::super::*;
 use super::rotations;
 use crate::app::organize::command::rotate_all_pages;
 use crate::app::state::PageAssemblyAccess;
+use crate::app::write::PreviewChange;
 use pdf_document::Rotation;
 
 /// Every page turns, one press of Undo takes them all back, and nothing
@@ -53,7 +54,7 @@ fn gtk_ui_turning_every_page_re_renders_every_card() {
             assert!(card.picture.paintable().is_none(), "card {:?}", card.id);
         }
 
-        refresh_after_reopen(viewer);
+        refresh_after_reopen(viewer, PreviewChange::PagesOnly, turn_mark(viewer));
 
         assert_eq!(render_count(), rendered_on_open + 3);
         assert_grid(viewer, &[0, 1, 2]);

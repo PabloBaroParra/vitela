@@ -92,7 +92,10 @@ pub(crate) fn confirm_destination_for_test(
 
 pub(crate) use compress::begin_compress;
 pub(crate) use extract::begin_extract;
-pub(crate) use preview::{refresh_preview, restore_view_state, take_view_state, ViewState};
+pub(crate) use preview::{
+    refresh_preview, refresh_preview_with, restore_view_state, take_view_state, PreviewChange,
+    ViewState,
+};
 pub(crate) use protect::{begin_protect, ProtectRequest};
 pub(crate) use save::{save, save_as, save_then};
 pub(crate) use sign::{begin_sign, SignRequest};

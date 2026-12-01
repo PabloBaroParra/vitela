@@ -54,7 +54,7 @@ on screen after the event that started them.
 | `open.model` | Building the editable model from the lopdf document. | `pages` |
 | `open.geometry` | The batched page-geometry round-trip. | |
 | `open.first_page` | An open's turn starting → first page visible. Not reported for a document opened into a background tab, nor for one that needed a password. | `page` |
-| `pages.build` | Building the page widgets and navigation buttons (`build_pages`): on open, on a tab switch, on a rebuild after save. | `pages` |
+| `pages.build` | Laying the page widgets out (`document::page_column`): on open, on a rebuild after save or a layout-changing preview refresh (reusing the widgets on screen position by position), and on a tab switch (putting the parked tab's widgets back, or building them for a tab opened in the background). Only the first 100 navigation buttons are built inside it; the rest are added on idle. | `pages`, `reused`, `built` |
 | `session.install` | Installing a session: control updates plus the first viewport pass. | `pages` |
 | `preview.save` | The in-memory preview save (refresh worker). | `bytes` |
 | `preview.reopen` | pdfium reopening the preview bytes, with page geometry (refresh worker). | |
@@ -71,9 +71,10 @@ on screen after the event that started them.
 | `viewport.update` | One `update_viewport` (every scroll tick). **Only reported at 2 ms or more.** | `renders`, `tile_batches` (jobs dispatched) |
 | `tab.switch` | Parking the active tab and putting the other on screen. | `pages` |
 | `tab.first_page` | A tab switch → first page visible in the new tab. | `page` |
-| `organize.show` | Showing an Organize view (entering the screen, or switching Documents/Pages), including building its cards. | `view` |
-| `organize.grid` | A full rebuild of the Pages grid (`populate_grid`). | `pages` |
-| `organize.thumbnails` | Showing an Organize view → the last thumbnail it dispatched landing. Not reported when every card came from the cache. | `count` |
+| `organize.show` | Showing an Organize view (entering the screen, or switching Documents/Pages), including building the cards it builds before returning. | `view` |
+| `organize.grid` | Building the Pages grid from scratch (`grid::build::populate_grid`) — the part that blocks: the first `built` cards. The rest are built on idle (`organize.cards`). Not reported when the grid's cards are kept, which is every visit and every edit after the first for a document. | `pages`, `built` |
+| `organize.cards` | A Pages grid build starting → its last card built, on idle or by an edit that needed the whole grid first. Only reported when cards were left for idle. | `pages` |
+| `organize.thumbnails` | Showing an Organize view → the last thumbnail it dispatched landing. On the Pages view only the cards near the viewport are dispatched; a first visit dispatches the first `4 × CARDS_PER_ROW` (20) before the grid is laid out, and the pass after the layout (and any after a scroll) is not counted. Not reported when every card came from the cache. | `count` |
 | `search.worker` | A search being dispatched → pdfium's answer. | `matches`, `query_chars` |
 | `search.results` | A search being dispatched → results applied to the window. | `matches`, `query_chars` |
 | `render.page` | One page render as the shell sees it: dispatched → bitmap back on the main thread, queueing included. | `page`, `dpi`, `visible`, `ok` |
@@ -198,3 +199,131 @@ Recorded 2026-11-27. Numbers are `median (min–max, n)` in milliseconds.
   render until the search returned. Consistent with search blocking
   rendering, but a single probe.
 - **Cold disk cache** and **a real GPU**.
+
+## Phase 2: page widgets kept and reused
+
+Recorded 2026-11-29, same machine and settings as the baseline, release
+build, driven through the window's D-Bus actions (`gdbus call ...
+org.gtk.Actions.Activate next-tab` / `save`) instead of xdotool. Before is
+`main` at `82bf2dd` measured in the same session with the same driver; the
+1600-page fixture opens much faster on this box today than in the baseline
+above (`open.geometry` ~170 ms, not ~1260 ms), so compare the two columns
+here, not with the table above.
+
+What changed: a session's page widgets live in a `PageColumn` of their own
+(`document/page_column.rs`). A tab switch takes the column off the window
+and puts the other tab's back (a parked tab keeps its widgets but drops
+their bitmaps and tiles); a save's reopen, a reload and a
+layout-changing preview refresh lay the new document out over the widgets
+already on screen; and only the first 100 navigation buttons are built
+before the first paint — in one instrumented release run at 1600 pages
+they took ~375 ms of a ~440 ms `pages.build` (458 ms median uninstrumented,
+table below).
+
+| Span (1600 pages) | Before | After |
+| --- | --- | --- |
+| `pages.build` on open | 458 (452–466, n=6) | 69 (63–79, n=6), `built=1600` |
+| `open.first_page` | 994 (706–1014, n=6) | 562 (270–666, n=6) |
+| `tab.switch` | 449 (445–452, n=5) | 12.2 (11.6–12.6, n=5), `pages.build` 8.7 with `reused=1600` |
+| `tab.first_page` | 530 (526–535, n=5) | 59 (58.5–60.5, n=5) |
+| `tab.switch` to the 10-page doc | 32 (29–33, n=5) | 11.3 (10.8–14.2, n=5; the 14.2 is the tab's first showing, which builds) |
+| `save.rebuild` | 471 (462–517, n=5) | 4.2 (3.9–4.3, n=5), `pages.build` 1.45 with `reused=1600` |
+| `save.total` | 630 (615–666, n=5) | 167 (156–182, n=5) |
+
+The tab rows were measured after parked tabs started dropping their page
+bitmaps and tiles (`page_column::release_pixels`); the other After rows
+come from the run just before that change, which does not touch them.
+
+Not measured: `preview.install` with `in_place=false` (a page op that
+changes the layout). No window action rotates or deletes pages, and the
+Organize screen could not be driven by pointer this session. That path goes
+through the same `show_document` → `lay_out_pages` as the save reopen.
+
+## Phase 2: the Organize Pages view
+
+Recorded 2026-11-30, same machine and settings, release build, 1600-page
+reference, window 1000x720 (the Pages grid is 968 px wide). Before is
+`937a87b`; after is the working tree on top of it. Both were driven by the
+same temporary window actions (`organize::show`, the Pages/Documents
+toggles, a card's own Rotate button via `emit_clicked`, and the drop
+handler's `move_page` + card reorder, activated over D-Bus with `gdbus ...
+org.gtk.Actions.Activate`), not committed. n=3 fresh processes each.
+
+### Where the time went
+
+Measured inside `populate_grid` with temporary timers, release build:
+
+- Building the cards was 1152 ms of the 1205 ms `organize.grid`; appending
+  them to the `FlowBox` 46 ms; dispatching 1600 thumbnail futures 8 ms.
+- Inside a card, `set_tooltip_text` on the three footer buttons was 915 ms:
+  on a visible widget it re-runs the tooltip query at the pointer, a
+  synchronous X server round trip (~0.19 ms) each. Set while the button is
+  hidden it costs nothing (whole build: 143 ms). The GTK tests never showed
+  it — under them the build was 125 ms in total.
+- Every page op in Organize rebuilt the whole grid and re-rendered every
+  thumbnail: a preview refresh reinstalls the session through the same
+  path as an open, which called `organize::document_changed` — cache
+  emptied, grid rebuilt (~1200 ms inside `preview.install`), 1600 renders
+  queued. The GTK tests never ran that path (their sessions have no
+  `save_backing`).
+- Thumbnails were rendered at 3x the card's logical size, and because the
+  `FlowBox` is homogeneous and flows at its children's *natural* width — a
+  `Picture`'s natural width is its texture's — the 3x textures also set
+  the layout: 2 columns of 448 px cards at this window.
+
+### What changed
+
+- Footer tooltips are set while the button is hidden
+  (`grid/card.rs::footer_button`).
+- The first 60 cards are built before the view shows; the rest in batches
+  of 100 on idle (`grid/build.rs`). Picking a card up to drag it finishes
+  the build first (the card's drag source `prepare`), so a drop is always
+  resolved against the whole grid; a delete does the same, and
+  `handle_drop`'s own call is only a fallback.
+- Only cards near the viewport are rendered — the rows on screen, then a
+  screen below, then a screen above — on every scroll and relayout, at the
+  width the picture is drawn at times the scale factor
+  (`grid/viewport.rs`); before the first layout, the first
+  `4 × CARDS_PER_ROW` (20) at the
+  card's logical width. A card remembers the width it was asked for, so a
+  pass never asks twice.
+- A preview refresh reinstalls the same document under
+  `organize::SameDocument`, so the grid keeps its cards and its cache; it
+  says whether pages may have been repainted (`write::PreviewChange`) and
+  only a content edit (or a form field) empties the pictures. An edit that
+  changed the page list behind the grid (undo, redo, import) reorders, adds
+  and removes cards by `PageId` instead of rebuilding (`build::reconcile`).
+
+| Span (1600 pages) | Before | After |
+| --- | --- | --- |
+| Organize → Pages, first time: `organize.grid` | 1206 (1197–1209) | 4.5 (4.3–4.6), `built=60` |
+| `organize.show` | 1206 (1198–1209) | 4.6 (4.5–4.7) |
+| `organize.thumbnails` | 3009 (2994–3018), `count=1600` | 28.2 (27.8–28.4), `count=20` |
+| `organize.cards` (on idle, not blocking) | — | 664 (641–736) |
+| Organize → Pages again: `organize.show` | 11.2 (11.1–11.3) | 11.2 (11.0–11.8) |
+| Rotate one page in Pages: `preview.install` | 1235 (1230–1251), of which `organize.grid` ~1180 | 32.0 (31.3–32.1) |
+| `preview.refresh` | 1391 (1373–1395) | 181 (174–185) |
+| `preview.first_page` | 1556 (1535–1559) | 250 (240–251) |
+| Move one page (0 → 7): `preview.install` | 1236 (1231–1267) | 33.8 (32.7–34.3) |
+| `preview.refresh` | 1395 (1385–1421) | 190 (187–192) |
+| `preview.first_page` | 1556 (1548–1589) | 255 (253–257) |
+
+After, the rotate re-rendered one thumbnail and the move none (counted with
+a temporary trace in the render pass); before, both re-rendered all 1600,
+which no span reports. A jump to the middle of the grid rendered 24.
+
+`organize.thumbnails` after counts the first pass only: the first
+`4 × CARDS_PER_ROW` (20) cards
+at the card's logical 140 px, before any layout. Their textures widen the
+cards' natural width enough to reflow the grid from 5 to 4 columns (202 px
+pictures), and the pass after the layout renders the 16 cards near the
+viewport at that width (seen with a temporary trace in an earlier build of
+this change; waiting a frame for the layout before the first pass did not
+avoid it, because the reflow comes from the first textures themselves).
+The grid is stable from there.
+
+**Visible change:** the Pages grid at this window size now shows 4 columns
+of ~200 px cards instead of 2 of ~450 px. The column count was never set
+by the card size constants (`CARD_WIDTH_PX`, `CARDS_PER_ROW`): it fell out
+of the texture size. Not checked on a HiDPI display, where the textures are
+twice as wide again.

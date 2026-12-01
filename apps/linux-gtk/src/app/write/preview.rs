@@ -12,6 +12,7 @@
 //! twins in [`super`], and a stale one is discarded exactly the way a stale
 //! disk save is.
 
+mod change;
 mod edits;
 mod swap;
 mod view;
@@ -20,6 +21,7 @@ use gtk::{gio, glib};
 use pdf_document::Document;
 use pdf_render::{PdfiumRenderer, Priority};
 
+pub(crate) use change::PreviewChange;
 use edits::{restore_edit_state, take_edit_state};
 use view::{restore_screen, take_screen};
 pub(crate) use view::{restore_view_state, take_view_state, ViewState};
@@ -90,7 +92,22 @@ use crate::app::i18n::{tr, tr_args};
 /// updated.", "Image moved.", "Edit undone.") — no "pending save" suffix,
 /// because once this call has run that is no longer true of the *canvas*.
 /// The file on disk is still behind, which is what `unsaved_to_disk` tracks.
+///
+/// Defaults to [`PreviewChange::Content`], which costs the Organize grid
+/// every thumbnail when the reopen lands. An edit that only moves, adds,
+/// drops or turns pages calls [`refresh_preview_with`] with
+/// [`PreviewChange::PagesOnly`] instead.
 pub(crate) fn refresh_preview(viewer: &Viewer, message: impl Into<String>) {
+    refresh_preview_with(viewer, message, PreviewChange::Content);
+}
+
+/// [`refresh_preview`] for an edit that says what it changed — see
+/// [`change`] for how that travels to the reopen.
+pub(crate) fn refresh_preview_with(
+    viewer: &Viewer,
+    message: impl Into<String>,
+    change: PreviewChange,
+) {
     let message = message.into();
     let (token, document, backing, sources, carried) = {
         let mut state = viewer.state.borrow_mut();
@@ -104,6 +121,9 @@ pub(crate) fn refresh_preview(viewer: &Viewer, message: impl Into<String>) {
         // below) keeps exactly one rebuild in flight at a time.
         if state.preview_refresh_in_flight {
             state.preview_refresh_pending = Some(message);
+            drop(state);
+            // Carried by the replay, whatever message ends up on it.
+            change::defer(viewer, change);
             return;
         }
         let Some(session) = state.session.as_ref() else {
@@ -132,6 +152,12 @@ pub(crate) fn refresh_preview(viewer: &Viewer, message: impl Into<String>) {
         state.preview_refresh_in_flight = true;
         (token, document, backing, sources, carried)
     };
+    // Taken by the refresh that will write the bytes holding the edit; put
+    // back below if those bytes never reach the screen.
+    let change = change::take(viewer, change);
+    // Which page turns these bytes will hold, for the Organize grid to tell
+    // them from turns made while this refresh runs.
+    let turns = crate::app::organize::turn_mark(viewer);
 
     viewer.info(&tr("preview-refreshing"));
     let started = perf::now();
@@ -156,6 +182,10 @@ pub(crate) fn refresh_preview(viewer: &Viewer, message: impl Into<String>) {
                     // them; see `swap` for why a full rebuild froze large
                     // documents. A page op that changed the layout falls
                     // through to the rebuild.
+                    // The document being reinstalled is the one on screen:
+                    // the Organize grid keeps its cards across the install
+                    // path a real open shares with this one.
+                    let same_document = crate::app::organize::SameDocument::hold(&viewer);
                     let swapped = swap::swap_in_place(&viewer, reopened);
                     let swapped_in_place = swapped.is_none();
                     let still_editing = match swapped {
@@ -180,13 +210,14 @@ pub(crate) fn refresh_preview(viewer: &Viewer, message: impl Into<String>) {
                             still_editing
                         }
                     };
+                    drop(same_document);
                     // The reopen replaced the handle every thumbnail on the
                     // Organize screen was rendered against, and with it the
                     // backend page order those cards were indexed by. Usually
                     // that costs the grid nothing — see the function's own
                     // doc for what it does and does not repaint. Does nothing
                     // when that screen is not the one on show.
-                    crate::app::organize::refresh_after_reopen(&viewer);
+                    crate::app::organize::refresh_after_reopen(&viewer, change, turns);
                     // The reopened session's `PageSlot::content` caches start
                     // out empty again (`show_document` builds fresh
                     // `PageSlot`s) — without re-parsing now, the composite-
@@ -206,7 +237,10 @@ pub(crate) fn refresh_preview(viewer: &Viewer, message: impl Into<String>) {
                     perf::finish("preview.refresh", started, &fields);
                     viewer.info(&refresh_status(&viewer, token, &message, &warnings));
                 }
-                Ok((reopened, _)) => close_document_in_background(reopened.document),
+                Ok((reopened, _)) => {
+                    close_document_in_background(reopened.document);
+                    change::keep(&viewer, change, token);
+                }
                 // The command that triggered this refresh stays recorded in
                 // `pending_edits` either way: undo can still remove it, and
                 // if the error is a real problem (not just a stale token) an
@@ -219,11 +253,14 @@ pub(crate) fn refresh_preview(viewer: &Viewer, message: impl Into<String>) {
                 // caller sets it when it *records* the command, not when the
                 // preview catches up, precisely so a failed refresh still
                 // reports the document as dirty.
-                Err(error) if session_matches(&viewer, token) => viewer.fail(&tr_args(
-                    "preview-failed",
-                    &[("error", error.as_str().into())],
-                )),
-                Err(_) => {}
+                Err(error) if session_matches(&viewer, token) => {
+                    change::keep(&viewer, change, token);
+                    viewer.fail(&tr_args(
+                        "preview-failed",
+                        &[("error", error.as_str().into())],
+                    ));
+                }
+                Err(_) => change::keep(&viewer, change, token),
             }
 
             // Replay a refresh that arrived while this one was running
@@ -235,8 +272,12 @@ pub(crate) fn refresh_preview(viewer: &Viewer, message: impl Into<String>) {
                 state.preview_refresh_in_flight = false;
                 state.preview_refresh_pending.take()
             };
+            // `PagesOnly`: a content edit among the deferred ones already
+            // waits in `DocumentSession::preview_content_pending`, which the
+            // replay takes (`change::take`) — the merged change, Content
+            // winning.
             if let Some(pending_message) = pending {
-                refresh_preview(&viewer, pending_message);
+                refresh_preview_with(&viewer, pending_message, PreviewChange::PagesOnly);
             }
         }
     });

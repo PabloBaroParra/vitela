@@ -60,21 +60,26 @@ pub(super) fn command(
         viewer.refuse(&refusal);
         return false;
     }
-    commit(viewer, operation)
+    commit(viewer, &[], operation)
 }
 
 /// The narrower funnel: the assembly permission and nothing else, for the
 /// operations that change a page's angle without changing the page list. See
 /// this module's header for why the other two gates are deliberately absent.
+///
+/// `turned` are the pages the operation turns: their thumbnails are
+/// invalidated once it succeeds, before the refresh it starts — see
+/// [`commit`].
 fn rotation_command(
     viewer: &Viewer,
+    turned: &[PageId],
     operation: impl FnOnce(&mut DocumentSession) -> Result<String, String>,
 ) -> bool {
     if let Some(refusal) = rotation_refusal(viewer) {
         viewer.refuse(&refusal);
         return false;
     }
-    commit(viewer, operation)
+    commit(viewer, turned, operation)
 }
 
 /// Why a page turn is refused right now, or `None` when it may run: the one
@@ -89,6 +94,7 @@ pub(crate) fn rotation_refusal(viewer: &Viewer) -> Option<String> {
 /// the preview from the model.
 fn commit(
     viewer: &Viewer,
+    turned: &[PageId],
     operation: impl FnOnce(&mut DocumentSession) -> Result<String, String>,
 ) -> bool {
     let result = {
@@ -114,7 +120,21 @@ fn commit(
             // resolved through `DocumentSession::backend_pages` would name the
             // new one. Bails out on its own (leaving the message above intact)
             // when there is no `save_backing` to replay against.
-            crate::app::write::refresh_preview(viewer, message);
+            //
+            // `PagesOnly`: every operation through this funnel moves, adds,
+            // drops or turns whole pages. The turned pages' thumbnails are
+            // invalidated just below, before the refresh starts, so the
+            // refresh counts the turn among the ones its bytes hold
+            // (`organize::turns::TurnMark`) and its reopen repaints those
+            // cards; every other picture the Organize grid holds is kept.
+            // Invalidated after, the reopen would leave them waiting for one
+            // that never comes.
+            super::invalidate_turned_pages(viewer, turned);
+            crate::app::write::refresh_preview_with(
+                viewer,
+                message,
+                crate::app::write::PreviewChange::PagesOnly,
+            );
             true
         }
         Err(error) => {
@@ -219,7 +239,7 @@ pub(super) fn delete_block(viewer: &Viewer, index: usize, count: usize) -> bool 
 /// what lets four clockwise clicks undo back through 270, 180 and 90 instead
 /// of collapsing into one step at zero.
 pub(super) fn rotate_page(viewer: &Viewer, page: PageId, delta_degrees: i32) -> bool {
-    let rotated = rotation_command(viewer, |session| {
+    let rotated = rotation_command(viewer, &[page], |session| {
         let document = model(session)?;
         // Validated here rather than left to `EditLog::apply`, which is the
         // one command that cannot report this for itself: `RotatePage` on an
@@ -247,13 +267,9 @@ pub(super) fn rotate_page(viewer: &Viewer, page: PageId, delta_degrees: i32) -> 
         };
         Ok(tr_args(key, &[("page", (position + 1).into())]))
     });
-    if rotated {
-        // Before the reopen `commit` has just scheduled, and only for this
-        // page: a turn changes what one page *looks like* without changing
-        // which page it is, so its cached pixels still match a key that is
-        // still correct. See `super::invalidate_page_thumbnail`.
-        super::invalidate_page_thumbnail(viewer, page);
-    }
+    // Only this page's thumbnails are invalidated (by `commit`, before the
+    // refresh it starts): a turn changes what one page *looks like* without
+    // changing which page it is. See `super::invalidate_turned_pages`.
     rotated
 }
 
@@ -281,7 +297,11 @@ pub(super) fn rotate_block(
         viewer.refuse(&tr("organize-pages-gone"));
         return false;
     };
-    let turned = rotation_command(viewer, {
+    // Every page of the block is invalidated, not just the cover: the
+    // block's pages are cached under their own ids for the *Pages* view too.
+    // The narrow invalidation is still the right one — a ten-page block on a
+    // four-hundred-page assembly forgets ten entries, not four hundred.
+    rotation_command(viewer, &pages, {
         let pages = pages.clone();
         move |session| {
             let document = model(session)?;
@@ -301,18 +321,7 @@ pub(super) fn rotate_block(
             };
             Ok(tr_args(key, &[("count", count.into())]))
         }
-    });
-    if turned {
-        // Every page of the block, not just the cover: the block's pages are
-        // cached under their own ids for the *Pages* view too, and each of
-        // them is now a picture of an angle its page no longer has. The
-        // narrow twin is still the right one — a ten-page block on a
-        // four-hundred-page assembly forgets ten entries, not four hundred.
-        for page in pages {
-            super::invalidate_page_thumbnail(viewer, page);
-        }
-    }
-    turned
+    })
 }
 
 /// Every page of the document turned `delta_degrees` as one undoable step —

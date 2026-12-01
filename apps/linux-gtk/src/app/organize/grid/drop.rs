@@ -21,13 +21,17 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gtk::prelude::*;
-use gtk::{gdk, glib, Box as GtkBox, DropTarget, FlowBox};
+use gtk::{gdk, glib, Box as GtkBox, DropTarget};
 use pdf_document::PageId;
 
 use crate::app::state::Viewer;
 
 use super::super::command::move_page;
-use super::card::renumber;
+use super::card::show_order;
+
+use slots::{card_rects, destination, slot_at};
+
+mod slots;
 
 /// The accent drawn on the edge of the card the dragged page would land
 /// beside — see this module's header for why the slot is shown on a card
@@ -81,14 +85,21 @@ pub(in crate::app::organize) fn handle_drop(
     let Some(from) = page_position(viewer, PageId(id)) else {
         return false;
     };
+    // The slot the accent showed: read by the same function, from the same
+    // cells (see [`drop_slot`]).
+    let slot = drop_slot(viewer, x, y);
+    // Normally a no-op: the drag finished the build when the card was picked up
+    // ([`drag_started`]). A drop that arrives some other way still needs the
+    // whole page list on the grid before a position in it is trusted, and a
+    // slot read from the cards already there means the same position after.
+    super::complete_build(viewer);
     let cards = &viewer.organize.cards;
     // A grid that has drifted from the model has no position to move a card
-    // to; a rebuild is the only honest answer, and `fill_missing_thumbnails`
-    // is where it happens.
+    // to; refuse, and let the next `fill_grid` bring the cards back in line
+    // with the page list (`build::reconcile`).
     if cards.len() != page_count(viewer) {
         return false;
     }
-    let slot = slot_at(&card_rects(&viewer.organize.grid), x, y);
     let Some(to) = destination(from, slot, cards.len()) else {
         return false;
     };
@@ -120,89 +131,46 @@ fn page_count(viewer: &Viewer) -> usize {
         .map_or(0, |model| model.pages.len())
 }
 
-/// One grid cell's place in the `FlowBox`, in the same coordinates a drop
-/// reports its pointer in.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct CardRect {
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
+/// A card has been picked up (its drag source's `prepare`, wired in
+/// `card::build_card`): the cards a background build still owes are built
+/// now (`build::complete_build`), so by the time the user drops — frames
+/// later — every card exists and has been laid out, and the accent and the
+/// landing are read from the whole grid.
+pub(in crate::app::organize) fn drag_started(viewer: &Viewer) {
+    super::complete_build(viewer);
 }
 
-/// Every card's cell, in `cards` order — which is also the order the grid
-/// lays them out in, since [`super::sort_position`] is what sorts it.
-fn card_rects(grid: &FlowBox) -> Vec<CardRect> {
-    let mut rects = Vec::new();
-    let mut index = 0;
-    while let Some(child) = grid.child_at_index(index) {
-        let allocation = child.allocation();
-        rects.push(CardRect {
-            x: f64::from(allocation.x()),
-            y: f64::from(allocation.y()),
-            width: f64::from(allocation.width()),
-            height: f64::from(allocation.height()),
-        });
-        index += 1;
-    }
-    rects
-}
-
-/// The insertion slot the pointer is over: `k` means "before the page at
-/// `k`", `cells.len()` means "after the last page".
+/// The insertion slot under the pointer, for both the accent and the drop.
 ///
-/// Rows are walked in layout order, so the first cell whose bottom edge is
-/// below the pointer identifies the pointer's row, and the walk stops at the
-/// end of that row — without that stop, a pointer resting in the right half
-/// of a row's last card would be claimed again by the left half of the card
-/// below it. The two readings are the same slot anyway ("after this row's
-/// last" and "before the next row's first" are one position), which is what
-/// makes the column gaps and the row gaps resolve without a special case.
-///
-/// A pointer below every row — the empty space under a part-filled last row —
-/// is the "after the last card" slot, and is the reason a drop past the final
-/// card is not simply dropped on the floor.
-fn slot_at(cells: &[CardRect], x: f64, y: f64) -> usize {
-    let Some(first) = cells.iter().position(|cell| y < cell.y + cell.height) else {
-        return cells.len();
-    };
-    let row = cells[first].y;
-    let mut slot = first;
-    for (index, cell) in cells.iter().enumerate().skip(first) {
-        if cell.y > row {
-            break;
-        }
-        if x < cell.x + cell.width / 2.0 {
-            return index;
-        }
-        slot = index + 1;
-    }
-    slot
-}
-
-/// Where the page at `from` must be re-inserted for it to land in `slot` —
-/// the `to` of `Command::MovePage`, which re-inserts into a page list one
-/// shorter than the one the slot was read against.
-///
-/// `None` for the two slots that would not move it: its own, and the one
-/// immediately after it.
-fn destination(from: usize, slot: usize, len: usize) -> Option<usize> {
-    if from >= len || slot > len || slot == from || slot == from + 1 {
-        return None;
-    }
-    Some(if slot > from { slot - 1 } else { slot })
+/// Read from the cards the grid has laid out ([`card_rects`]). Normally
+/// that is every card; in the frame after cards were added and before they
+/// were laid out it is a prefix of them, and the slot past the last one is
+/// "right after the last card on screen" — which is where the accent says
+/// and where the drop lands.
+fn drop_slot(viewer: &Viewer, x: f64, y: f64) -> usize {
+    slot_at(&card_rects(&viewer.organize.grid), x, y)
 }
 
 /// Paints the drop accent on the edge of the card the page would land beside,
 /// and takes it off the card that wore it before.
-fn highlight_slot(viewer: &Viewer, highlighted: &Rc<RefCell<Option<GtkBox>>>, x: f64, y: f64) {
+pub(in crate::app::organize) fn highlight_slot(
+    viewer: &Viewer,
+    highlighted: &Rc<RefCell<Option<GtkBox>>>,
+    x: f64,
+    y: f64,
+) {
     let cards = viewer.organize.cards.snapshot();
-    let slot = slot_at(&card_rects(&viewer.organize.grid), x, y);
-    let Some((card, class)) = (match cards.get(slot) {
-        Some(card) => Some((card, DROP_BEFORE)),
-        // Past the last card: the accent goes on the trailing edge of the one
-        // the page would land after.
-        None => cards.last().map(|card| (card, DROP_AFTER)),
+    let laid_out = card_rects(&viewer.organize.grid).len();
+    let slot = drop_slot(viewer, x, y);
+    let Some((card, class)) = (if slot < laid_out {
+        cards.get(slot).map(|card| (card, DROP_BEFORE))
+    } else {
+        // Past the last card on screen: the accent goes on the trailing edge
+        // of the one the page would land after.
+        laid_out
+            .checked_sub(1)
+            .and_then(|last| cards.get(last))
+            .map(|card| (card, DROP_AFTER))
     }) else {
         clear_highlight(highlighted);
         return;
@@ -250,86 +218,12 @@ fn clear_highlight(highlighted: &Rc<RefCell<Option<GtkBox>>>) {
 /// `append` of that widget back into the same grid then fails
 /// `gtk_flow_box_child_set_child`'s assertion and silently drops the card.
 /// Sorting never asks the grid to move anything, so it never meets that bug.
+///
+/// Not `build::reconcile`, which ends the same way: that one rereads the
+/// whole page list and matches every card by `PageId`, for a list that moved
+/// behind the grid's back. Here the move is known exactly, and the order is
+/// changed the way `Command::MovePage` changes the model, step for step.
 fn reorder_cards(viewer: &Viewer, from: usize, to: usize) {
     viewer.organize.cards.move_card(from, to);
-    viewer.organize.grid.invalidate_sort();
-    renumber(&viewer.organize.cards);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Three cards per row, 100 wide and 50 tall, with 10px of spacing —
-    /// close enough to the real `FlowBox` layout that the gaps between
-    /// columns and between rows are both real gaps.
-    fn cells(count: usize) -> Vec<CardRect> {
-        (0..count)
-            .map(|index| CardRect {
-                x: (index % 3) as f64 * 110.0,
-                y: (index / 3) as f64 * 60.0,
-                width: 100.0,
-                height: 50.0,
-            })
-            .collect()
-    }
-
-    #[test]
-    fn the_half_of_a_card_the_pointer_is_over_picks_the_side_it_lands_on() {
-        let cells = cells(3);
-
-        assert_eq!(slot_at(&cells, 10.0, 25.0), 0, "left half of the first");
-        assert_eq!(slot_at(&cells, 90.0, 25.0), 1, "right half of the first");
-        assert_eq!(slot_at(&cells, 120.0, 25.0), 1, "left half of the second");
-        assert_eq!(slot_at(&cells, 200.0, 25.0), 2, "right half of the second");
-    }
-
-    #[test]
-    fn the_space_between_two_columns_resolves_to_the_slot_between_them() {
-        let cells = cells(3);
-
-        // x = 105 is in neither card: it is the column spacing. Both
-        // neighbours agree on what that position means.
-        assert_eq!(slot_at(&cells, 105.0, 25.0), 1);
-    }
-
-    #[test]
-    fn a_row_s_trailing_edge_and_the_next_row_s_leading_edge_are_one_slot() {
-        let cells = cells(6);
-
-        assert_eq!(slot_at(&cells, 290.0, 25.0), 3, "after the first row");
-        assert_eq!(slot_at(&cells, 10.0, 85.0), 3, "before the second row");
-        // The row spacing itself belongs to the row below it, which is the
-        // same slot again.
-        assert_eq!(slot_at(&cells, 10.0, 55.0), 3);
-    }
-
-    #[test]
-    fn the_empty_space_past_the_last_card_is_the_end_of_the_list() {
-        let cells = cells(4);
-
-        assert_eq!(slot_at(&cells, 200.0, 85.0), 4, "beside the last card");
-        assert_eq!(slot_at(&cells, 10.0, 400.0), 4, "well below every row");
-        assert_eq!(slot_at(&[], 10.0, 10.0), 0, "an empty grid");
-    }
-
-    #[test]
-    fn a_slot_becomes_the_move_s_destination_in_the_shortened_page_list() {
-        assert_eq!(destination(0, 3, 3), Some(2), "to the very end");
-        assert_eq!(destination(2, 0, 3), Some(0), "to the very front");
-        assert_eq!(destination(0, 2, 3), Some(1));
-        assert_eq!(destination(2, 1, 3), Some(1));
-    }
-
-    #[test]
-    fn the_two_slots_that_would_not_move_a_page_are_refused() {
-        assert_eq!(destination(1, 1, 3), None, "its own slot");
-        assert_eq!(destination(1, 2, 3), None, "the slot just after it");
-    }
-
-    #[test]
-    fn a_slot_or_page_outside_the_list_is_refused() {
-        assert_eq!(destination(0, 4, 3), None);
-        assert_eq!(destination(3, 0, 3), None);
-    }
+    show_order(viewer);
 }

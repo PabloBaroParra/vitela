@@ -204,6 +204,40 @@ fn gtk_ui_a_save_keeps_the_zoom_and_the_reading_position() {
     );
 }
 
+/// The reopen a save ends on shows the same pages it was written from, so
+/// it re-uses the page widgets on screen rather than building every one of
+/// them again: on a long document that rebuild was most of the save's time.
+#[gtk::test]
+fn gtk_ui_a_save_keeps_the_page_widgets_it_reopens_over() {
+    let saving = FileDocument::new("widgets");
+    saving.open_file();
+    let viewer = &saving.built.viewer;
+    let page_widgets = || {
+        let state = viewer.state.borrow();
+        let session = state.session.as_ref().expect("a session");
+        session
+            .pages
+            .iter()
+            .map(|page| (page.overlay.clone(), page.highlights.clone()))
+            .collect::<Vec<_>>()
+    };
+    let before = page_widgets();
+    let handle = viewer.state.borrow().session.as_ref().map(|s| s.document);
+    saving.mark_dirty();
+
+    save(&saving.built.window, viewer);
+    saving.wait_for_the_save();
+
+    assert!(
+        viewer.state.borrow().session.as_ref().map(|s| s.document) != handle,
+        "the save reopened the document"
+    );
+    assert!(
+        page_widgets() == before,
+        "every page widget is the one it was"
+    );
+}
+
 /// A document opened through a symbolic link is saved into the file the
 /// link points at; the link itself is left a link.
 #[gtk::test]

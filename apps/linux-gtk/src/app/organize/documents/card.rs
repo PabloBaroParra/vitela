@@ -10,7 +10,7 @@ use crate::app::icons::{build_icon, Icon, ACCENT_TINT};
 use crate::app::state::Viewer;
 
 use super::super::command::{delete_block, rotate_block};
-use super::super::grid::thumbnail::spawn_thumbnail;
+use super::super::grid::thumbnail::{display_width, spawn_thumbnail, ThumbnailJob};
 use super::gap::drop_block;
 use super::{rebuilt, rows, Row};
 
@@ -164,8 +164,12 @@ fn build_cover(viewer: &Viewer, row: &Row, handle: DocumentHandle) -> GtkBox {
             handle,
             row.anchor,
             cover_index as u32,
-            picture,
-            (COVER_WIDTH_PX, COVER_HEIGHT_PX),
+            picture.clone(),
+            ThumbnailJob {
+                logical: (COVER_WIDTH_PX, COVER_HEIGHT_PX),
+                display_width: display_width(&picture, COVER_WIDTH_PX),
+                request: None,
+            },
         );
     }
     cover

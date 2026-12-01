@@ -7,6 +7,9 @@
 //! what a card *is*, that half owns where a dragged one lands, and the parent
 //! owns the grid they live in.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gtk::prelude::*;
 use gtk::{gdk, glib, Box as GtkBox, Button, DragSource, FlowBox, Label, Orientation, Picture};
 use pdf_document::{BlockSource, PageId};
@@ -14,6 +17,8 @@ use pdf_document::{BlockSource, PageId};
 use crate::app::i18n::tr;
 use crate::app::icons::{build_icon, Icon, ACCENT_TINT};
 use crate::app::state::{Card, Cards, Viewer};
+
+use super::request::ThumbnailRequest;
 
 use super::super::command::{delete_page, rotate_page};
 use super::super::documents::source_name;
@@ -90,8 +95,14 @@ pub(super) fn build_card(viewer: &Viewer, grid: &FlowBox, cards: &Cards, id: Pag
     let drag_source = DragSource::new();
     drag_source.set_actions(gdk::DragAction::MOVE);
     // The page's own id, not the card's position: see [`super`]'s header.
-    drag_source.connect_prepare(move |_, _, _| {
-        Some(gdk::ContentProvider::for_value(&glib::Value::from(id.0)))
+    // And the rest of the grid built first (`drop::drag_started`): the drop
+    // is resolved against every card.
+    drag_source.connect_prepare({
+        let viewer = viewer.clone();
+        move |_, _, _| {
+            super::drop::drag_started(&viewer);
+            Some(gdk::ContentProvider::for_value(&glib::Value::from(id.0)))
+        }
     });
     card.add_controller(drag_source);
 
@@ -119,6 +130,9 @@ pub(super) fn build_card(viewer: &Viewer, grid: &FlowBox, cards: &Cards, id: Pag
         let cards = cards.clone();
         let card = card.clone();
         move |_| {
+            // The whole page list on the grid before a position in it is
+            // trusted to name the same page in the model.
+            super::build::complete_build(&viewer);
             let Some(index) = cards.position(&card) else {
                 return;
             };
@@ -140,18 +154,36 @@ pub(super) fn build_card(viewer: &Viewer, grid: &FlowBox, cards: &Cards, id: Pag
         number: number_label,
         source: source_label,
         picture,
+        thumbnail_request: Rc::new(Cell::new(ThumbnailRequest::NONE)),
     }
 }
 
 /// One flat, icon-only button of a card's footer, named for screen readers
 /// and for the tooltip with the same words.
+///
+/// The tooltip is set while the button is hidden. On a visible widget,
+/// `set_tooltip_text` asks GTK to re-run the tooltip query at the pointer,
+/// and on X11 that is a synchronous round trip to the server for the pointer
+/// position. Three buttons a card made it 0.6 ms of every card's 0.7 ms, and
+/// 900 ms of blocked main loop for the Pages grid of a 1600-page document
+/// (measured in the release build, `docs/perf-baseline.md`). A button that
+/// is not on screen yet has no tooltip to update, so nothing is lost.
 fn footer_button(icon: Icon, label: &str) -> Button {
     let button = Button::new();
     button.set_child(Some(&build_icon(icon, FOOTER_ICON_PX, ACCENT_TINT)));
     button.add_css_class("flat");
     button.update_property(&[gtk::accessible::Property::Label(label)]);
+    button.set_visible(false);
     button.set_tooltip_text(Some(label));
+    button.set_visible(true);
     button
+}
+
+/// Makes the grid show the order `cards` now holds: the sort re-read, and
+/// every page number current. The shared end of every reorder.
+pub(super) fn show_order(viewer: &Viewer) {
+    viewer.organize.grid.invalidate_sort();
+    renumber(&viewer.organize.cards);
 }
 
 /// Relabels every card's page-number to its current position — cheap text
@@ -165,14 +197,19 @@ pub(super) fn renumber(cards: &Cards) {
 /// Rewrites every card's provenance line from the model as it stands, and
 /// hides the line on the cards that have nothing to say.
 ///
-/// Called after a rebuild and after a delete — the two things that can change
-/// *how many* sources the page list holds. A move cannot: it permutes pages
+/// Called after a rebuild, a reconcile, each batch of a background build and
+/// a delete — the things that can change *how many* sources the page list
+/// holds, or which cards there are to label. A move cannot: it permutes pages
 /// that keep the source they came in with, and each line travels with the
 /// card it belongs to.
 pub(super) fn relabel_sources(viewer: &Viewer) {
     let names = source_names(viewer);
     let cards = viewer.organize.cards.snapshot();
-    if names.len() != cards.len() {
+    // Fewer cards than pages is a grid still being built (`super::build`):
+    // the cards it holds are the first pages, in order, and are labelled.
+    // More cards than pages is a grid that has drifted from the model, and
+    // naming its cards from it would put the wrong file on them.
+    if names.len() < cards.len() {
         return;
     }
     for (card, name) in cards.iter().zip(names) {

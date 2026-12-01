@@ -1,28 +1,27 @@
 //! Putting a document session on screen — and taking the last one off.
 //!
 //! Two ways in share one tail. [`show_document`] turns a freshly opened (or
-//! reopened) pdfium handle into a new session; a tab switch
-//! (`tabs::park`) re-installs a session that was parked with its handle
-//! still open. Both rebuild the page widgets with [`build_pages`] and hand
-//! the session over through [`install_session`], which is the one place the
-//! window's controls are brought in line with whichever document is now
-//! active.
+//! reopened) pdfium handle into a new session, laying its pages out over the
+//! page widgets already on screen (`page_column`); a tab switch
+//! (`tabs::park`) re-installs a session that was parked with its handle and
+//! its page widgets. Both hand the session over through [`install_session`],
+//! which is the one place the window's controls are brought in line with
+//! whichever document is now active.
 
 use std::collections::HashMap;
 
 use gtk::prelude::*;
-use gtk::{Button, ContentFit, Picture};
 use pdf_render::PageRotation;
 
+use super::page_column::{lay_out_pages, PageColumn};
 use super::{
-    backend_page_order, close_document_in_background, go_to_page, is_current, next_form_field_id,
-    page_overlay, rendered_field_values,
+    backend_page_order, close_document_in_background, is_current, next_form_field_id,
+    rendered_field_values,
 };
 use crate::app::i18n::tr;
-use crate::app::layout::set_placeholder_size;
 use crate::app::render::update_viewport;
 use crate::app::search::update_search_controls;
-use crate::app::state::{DocumentSession, FitRequest, OpenedDocument, PageSlot, PageState, Viewer};
+use crate::app::state::{DocumentSession, FitRequest, OpenedDocument, PageSlot, Viewer};
 
 /// A page's drawn size and turn — all the page widgets are built from.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -30,14 +29,6 @@ pub(crate) struct PageShape {
     pub(crate) width_pt: f32,
     pub(crate) height_pt: f32,
     pub(crate) rotation: PageRotation,
-}
-
-/// The page widgets [`build_pages`] appended, and the measurement they were
-/// fitted to.
-pub(crate) struct BuiltPages {
-    pub(crate) slots: Vec<PageSlot>,
-    pub(crate) page_heights: Vec<i32>,
-    pub(crate) fit: FitRequest,
 }
 
 pub(crate) fn show_document(viewer: &Viewer, generation: u64, document: OpenedDocument) {
@@ -60,12 +51,28 @@ pub(crate) fn show_document(viewer: &Viewer, generation: u64, document: OpenedDo
     // widgets before building the new layout. A document in another tab is
     // not "the previous one": opening into a new tab parks it first
     // (`tabs::land_in_new_tab`), so there is nothing here to replace.
+    //
+    // Its page widgets are kept, though: whatever the new document is — the
+    // same one reopened after a save or a preview refresh, a reload, another
+    // file — its pages are laid out over them (`page_column`).
+    let (column, previous) = take_page_widgets(viewer);
     retire_active_session(viewer);
-    clear_page_widgets(viewer);
+    clear_page_widgets_except(viewer, column.as_ref());
 
     let shapes = shapes_of(&document);
-    let built = build_pages(viewer, &shapes);
-    let session = new_session(document, built);
+    let built = lay_out_pages(
+        viewer,
+        column.unwrap_or_else(PageColumn::new),
+        previous,
+        &shapes,
+    );
+    let session = new_session(
+        document,
+        Some(built.column),
+        built.slots,
+        built.page_heights,
+        built.fit,
+    );
     install_session(viewer, session);
     // Last, so a tool armed on Home before there was a document to apply it
     // to lands on controls whose sensitivity `install_session` has already
@@ -81,12 +88,11 @@ pub(crate) fn parked_session(
     document: OpenedDocument,
 ) -> (DocumentSession, Vec<PageShape>) {
     let shapes = shapes_of(&document);
-    let unbuilt = BuiltPages {
-        slots: Vec::new(),
-        page_heights: Vec::new(),
-        fit: FitRequest::measure(viewer),
-    };
-    (new_session(document, unbuilt), shapes)
+    let fit = FitRequest::measure(viewer);
+    (
+        new_session(document, None, Vec::new(), Vec::new(), fit),
+        shapes,
+    )
 }
 
 fn shapes_of(document: &OpenedDocument) -> Vec<PageShape> {
@@ -121,87 +127,52 @@ pub(crate) fn cancel_renders(session: &DocumentSession) {
     }
 }
 
-/// Removes every page widget and page-navigation button.
+/// The active session's page column and slots, taken out of it so they
+/// outlive the session. Nothing when there is no session or it has no
+/// column of its own.
+fn take_page_widgets(viewer: &Viewer) -> (Option<PageColumn>, Vec<PageSlot>) {
+    let mut state = viewer.state.borrow_mut();
+    let Some(session) = state.session.as_mut() else {
+        return (None, Vec::new());
+    };
+    match session.page_column.take() {
+        Some(column) => (Some(column), std::mem::take(&mut session.pages)),
+        None => (None, Vec::new()),
+    }
+}
+
+/// Takes every page widget and page-navigation button off the window. A
+/// parked session keeps its own (`DocumentSession::page_column`).
 pub(crate) fn clear_page_widgets(viewer: &Viewer) {
-    while let Some(child) = viewer.pages.first_child() {
-        viewer.pages.remove(&child);
+    clear_page_widgets_except(viewer, None);
+}
+
+/// [`clear_page_widgets`], leaving `kept` where it is.
+fn clear_page_widgets_except(viewer: &Viewer, kept: Option<&PageColumn>) {
+    let mut child = viewer.pages.first_child();
+    while let Some(widget) = child {
+        child = widget.next_sibling();
+        if kept.is_none_or(|kept| widget != *kept.pages.upcast_ref::<gtk::Widget>()) {
+            viewer.pages.remove(&widget);
+        }
     }
-    while let Some(child) = viewer.page_navigation.first_child() {
-        viewer.page_navigation.remove(&child);
+    let mut child = viewer.page_navigation.first_child();
+    while let Some(widget) = child {
+        child = widget.next_sibling();
+        if kept.is_none_or(|kept| widget != *kept.navigation.upcast_ref::<gtk::Widget>()) {
+            viewer.page_navigation.remove(&widget);
+        }
     }
 }
 
-/// Appends one placeholder page widget and one navigation button per shape,
-/// fitted to the canvas at fit-width — the zoom a freshly installed session
-/// starts at.
-pub(crate) fn build_pages(viewer: &Viewer, shapes: &[PageShape]) -> BuiltPages {
-    let started = crate::app::perf::now();
-    let fit = FitRequest::measure(viewer);
-    let mut slots = Vec::with_capacity(shapes.len());
-    let mut page_heights = Vec::with_capacity(shapes.len());
-    for (page_index, shape) in shapes.iter().enumerate() {
-        let (width_pt, height_pt) = (shape.width_pt, shape.height_pt);
-        let picture = Picture::new();
-        picture.set_can_shrink(true);
-        picture.set_content_fit(ContentFit::Contain);
-        let logical_height = set_placeholder_size(&picture, width_pt, height_pt, fit);
-        let overlay = page_overlay(&picture);
-        // Added after the child, so it sits above the rendered page. The tile
-        // pipeline slips its tiles in under it (`render::put_tile`).
-        let highlights = crate::app::selection::build_highlight_layer(viewer, page_index);
-        overlay.add_overlay(&highlights);
-        viewer.pages.append(&overlay);
-        let page_number = page_index + 1;
-        let page_button = Button::with_label(&page_number.to_string());
-        let go_to = go_to_page(page_number);
-        page_button.set_tooltip_text(Some(&go_to));
-        page_button.update_property(&[gtk::accessible::Property::Label(&go_to)]);
-        page_button.connect_clicked({
-            let viewer = viewer.clone();
-            move |_| crate::app::navigate_to_page(&viewer, page_index)
-        });
-        viewer.page_navigation.append(&page_button);
-        let box_ = crate::app::layout::resolve_page_box(
-            crate::app::layout::Zoom::FitWidth,
-            width_pt,
-            height_pt,
-            fit.viewport(),
-        );
-        slots.push(PageSlot {
-            overlay,
-            picture,
-            highlights,
-            characters: None,
-            characters_requested: false,
-            content: None,
-            width_pt,
-            height_pt,
-            rotation: shape.rotation,
-            state: PageState::Idle,
-            target_dpi: box_.base_dpi,
-            budget: box_.budget(),
-            tiles: HashMap::new(),
-            tile_dpi: 0,
-            tile_generation: 0,
-            tile_failed_dpi: 0,
-        });
-        page_heights.push(logical_height);
-    }
-    crate::app::perf::finish("pages.build", started, &[("pages", shapes.len().into())]);
-    BuiltPages {
-        slots,
-        page_heights,
-        fit,
-    }
-}
-
-/// A fresh session over `document`, laid out on `built`.
-fn new_session(document: OpenedDocument, built: BuiltPages) -> DocumentSession {
-    let BuiltPages {
-        slots,
-        page_heights,
-        fit,
-    } = built;
+/// A fresh session over `document`, laid out on `slots` in `page_column`.
+fn new_session(
+    document: OpenedDocument,
+    page_column: Option<PageColumn>,
+    slots: Vec<PageSlot>,
+    page_heights: Vec<i32>,
+    fit: FitRequest,
+) -> DocumentSession {
     let next_form_field_id = next_form_field_id(document.document_model.as_ref());
     // The handle installed below and the model beside it were read from the
     // same bytes, so pdfium's page order *is* this model's page order. A
@@ -228,6 +199,7 @@ fn new_session(document: OpenedDocument, built: BuiltPages) -> DocumentSession {
         save_backing: document.save_backing,
         imported_sources: Vec::new(),
         content_checkpoints: Default::default(),
+        preview_content_pending: false,
         import_warning_revision: None,
         // Freshly shown: whatever is on screen right now is exactly what
         // this session's bytes came from, which for an ordinary open or a
@@ -262,6 +234,7 @@ fn new_session(document: OpenedDocument, built: BuiltPages) -> DocumentSession {
         physical_width: fit.available_width,
         physical_height: fit.available_height,
         scale_factor: fit.scale_factor,
+        page_column,
         pages: slots,
         page_heights,
         last_visible: None,

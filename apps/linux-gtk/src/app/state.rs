@@ -9,7 +9,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use crate::app::i18n::tr;
-use crate::app::organize::Thumbnails;
+use crate::app::organize::{PendingCards, ThumbnailRequest, Thumbnails, Turns};
 use crate::app::signature::SignatureStore;
 use gtk::prelude::*;
 use gtk::{
@@ -791,6 +791,9 @@ pub(crate) struct Card {
     pub(crate) number: Label,
     pub(crate) source: Label,
     pub(crate) picture: Picture,
+    /// The thumbnail `picture` was last asked for — see
+    /// `organize::grid::request`.
+    pub(crate) thumbnail_request: Rc<Cell<ThumbnailRequest>>,
 }
 
 /// The Organize grid's running order — which page sits at which position —
@@ -829,6 +832,13 @@ impl Cards {
     /// unparent outside the borrow.
     pub(crate) fn take_all(&self) -> Vec<Card> {
         self.0.borrow_mut().drain(..).collect()
+    }
+
+    /// Replaces the whole order with `cards`, for a grid brought in line with
+    /// a changed page list in one step. Call this *before* appending any card
+    /// in it that is new to the grid, for the same reason as [`Self::push`].
+    pub(crate) fn replace_all(&self, cards: Vec<Card>) {
+        *self.0.borrow_mut() = cards;
     }
 
     /// Appends `card` at the end. Call this *before* handing the card to the
@@ -903,20 +913,38 @@ pub(crate) struct OrganizePanel {
     /// worth preserving across one.
     pub(crate) documents_list: GtkBox,
     pub(crate) grid: FlowBox,
+    /// The Pages view's scroller: its vertical adjustment says which cards
+    /// are on screen, and so which get a thumbnail (`organize::grid::viewport`).
+    pub(crate) pages_scroll: ScrolledWindow,
     pub(crate) cards: Cards,
+    /// The cards a large grid has yet to build, on idle, after the first
+    /// screen (`organize::grid::build`).
+    pub(crate) pending: PendingCards,
+    /// Set when the session on screen became another document: the cards are
+    /// pictures of the one left behind, under `PageId`s the new one reuses,
+    /// so the next fill rebuilds the grid. `organize::grid::populate_grid`
+    /// clears it.
+    pub(crate) cards_stale: Rc<Cell<bool>>,
     /// Set when something that changes a page's *pixels* — as opposed to the
     /// page set's order — has landed while the grid still holds the cards it
-    /// rendered before. `organize::refresh_after_reopen` reads it to decide
-    /// between re-rendering every card and merely filling in the ones that
-    /// never got a thumbnail; `organize::grid::populate_grid` clears it, because a
-    /// full rebuild is exactly what it means.
+    /// rendered before. The next fill of the grid empties every card's
+    /// picture for the render pass to paint again, and clears it.
     pub(crate) thumbnails_stale: Rc<Cell<bool>>,
+    /// Whether a render pass is already queued for the next idle callback, so a
+    /// burst of scroll and layout signals asks for one pass, not one each.
+    pub(crate) render_pass_scheduled: Rc<Cell<bool>>,
+    /// Held while a preview refresh reinstalls the document already on
+    /// screen (`organize::SameDocument`), so the install path it shares with a
+    /// real open does not mark the grid as another document's.
+    pub(crate) same_document: Rc<Cell<bool>>,
     /// Rendered thumbnails kept by page, size and scale factor, so switching
     /// between the two views — or coming back to the screen — repaints from
     /// pixels already in hand instead of asking pdfium again (checklist
     /// §11). `organize::invalidate_thumbnails` empties it; so does opening a
     /// different document, whose `PageId`s start over at 0.
     pub(crate) thumbnails: Thumbnails,
+    /// Page turns the open handle does not show yet (`organize::turns`).
+    pub(crate) turns: Turns,
     pub(crate) add_pdfs_button: Button,
     pub(crate) import_progress: ProgressBar,
     pub(crate) cancel_import_button: Button,
@@ -1567,6 +1595,10 @@ pub(crate) struct DocumentSession {
     /// so the core reports the same collision again until a real save resets
     /// the session.
     pub(crate) import_warning_revision: Option<u64>,
+    /// A content edit to this document still waiting for a preview refresh
+    /// that shows it — see `write::preview::change`. On the session, so it is
+    /// parked with its tab and never mistaken for another document's.
+    pub(crate) preview_content_pending: bool,
     /// Whether the in-memory model — and, since T-163, the pdfium handle
     /// currently rendering `document` — has diverged from whatever is on
     /// disk.
@@ -1680,6 +1712,11 @@ pub(crate) struct DocumentSession {
     pub(crate) physical_width: u32,
     pub(crate) physical_height: u32,
     pub(crate) scale_factor: i32,
+    /// The boxes `pages`' widgets live in, which the window carries while
+    /// this session is active and which go with it when its tab is parked
+    /// (`document::PageColumn`). `None` until the session is first shown —
+    /// a document opened into a background tab has no widgets yet.
+    pub(crate) page_column: Option<super::document::PageColumn>,
     pub(crate) pages: Vec<PageSlot>,
     /// Cached logical heights, one per page — recomputed only when the fit
     /// changes (`show_document`/`refresh_layout`) so the per-scroll

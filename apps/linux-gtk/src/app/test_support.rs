@@ -76,15 +76,18 @@ pub(crate) fn fatal_criticals() -> impl Drop {
 /// query, and the cancelled callback (`gtk_path_bar_get_info_callback`,
 /// GTK 4.22) still removes buttons from the box dispose has already torn
 /// down. Until the query ends the bar holds a lone placeholder button, so
-/// "has a button" is not enough: the folder's own name must be on one.
+/// "has a button" is not enough: the folder's own name must be on one. The
+/// chooser may not have settled on a folder yet when this starts, so the
+/// folder is read again on every poll rather than once up front.
 pub(crate) fn wait_for_path_bar(chooser: &gtk::Window) {
-    #[allow(deprecated)] // GtkFileChooser is deprecated, and the only way to ask.
-    let folder = chooser
-        .dynamic_cast_ref::<gtk::FileChooser>()
-        .and_then(|chooser| chooser.current_folder())
-        .and_then(|folder| folder.basename())
-        .expect("the chooser is in a folder");
-    let folder = folder.to_string_lossy().into_owned();
+    let folder = || {
+        #[allow(deprecated)] // GtkFileChooser is deprecated, and the only way to ask.
+        chooser
+            .dynamic_cast_ref::<gtk::FileChooser>()
+            .and_then(|chooser| chooser.current_folder())
+            .and_then(|folder| folder.basename())
+            .map(|folder| folder.to_string_lossy().into_owned())
+    };
     fn find(widget: &gtk::Widget, matches: &dyn Fn(&gtk::Widget) -> bool) -> bool {
         if matches(widget) {
             return true;
@@ -99,6 +102,9 @@ pub(crate) fn wait_for_path_bar(chooser: &gtk::Window) {
         false
     }
     let loaded = || {
+        let Some(folder) = folder() else {
+            return false;
+        };
         find(chooser.upcast_ref(), &|widget| {
             widget.type_().name() == "GtkPathBar"
                 && find(widget, &|inner| {

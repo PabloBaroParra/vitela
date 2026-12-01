@@ -100,7 +100,7 @@ impl Row {
 /// gaps described in this module's header.
 ///
 /// Safe to call with no session or no model: the list is left empty, the
-/// same way `grid::populate_grid` leaves the grid.
+/// same way `grid::populate_grid` leaves the Pages grid.
 pub(super) fn populate(viewer: &Viewer) {
     let list = viewer.organize.documents_list.clone();
     while let Some(child) = list.first_child() {

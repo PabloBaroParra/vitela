@@ -111,6 +111,12 @@ pub(super) fn populate_visible(viewer: &Viewer) {
     }
 }
 
+/// Whether the Organize screen is the page of the window's view stack on
+/// show — the gate for every refresh that only matters to a visible screen.
+pub(super) fn organize_on_show(viewer: &Viewer) -> bool {
+    viewer.view_stack.visible_child_name().as_deref() == Some(super::ORGANIZE_PAGE)
+}
+
 pub(super) fn showing_documents(viewer: &Viewer) -> bool {
     viewer.organize.views.visible_child_name().as_deref() == Some(DOCUMENTS_VIEW)
 }

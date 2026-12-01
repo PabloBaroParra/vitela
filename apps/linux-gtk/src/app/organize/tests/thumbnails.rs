@@ -75,32 +75,6 @@ fn gtk_ui_returning_to_an_unchanged_grid_keeps_the_cards_it_built() {
     });
 }
 
-/// The reuse is only allowed while the cards still say what the model says.
-/// `move_page` on its own is that disagreement: a real drag pairs it with the
-/// `reorder_cards` that moves the card to match, and without one the grid is
-/// holding an order the document no longer has.
-#[gtk::test]
-fn gtk_ui_a_model_that_moved_behind_the_grids_back_rebuilds_it() {
-    with_organize_of(PAGES, |viewer| {
-        let built_on_open = viewer.organize.cards.snapshot();
-
-        assert!(move_page(viewer, 0, 2));
-
-        switch(viewer, true);
-        switch(viewer, false);
-
-        assert_ne!(
-            viewer.organize.cards.snapshot(),
-            built_on_open,
-            "a grid that disagrees with the model must be rebuilt, not reused"
-        );
-        let mut expected: Vec<u32> = (0..PAGES).collect();
-        expected.remove(0);
-        expected.insert(2, 0);
-        assert_grid(viewer, &expected);
-    });
-}
-
 /// The trap under the identity check: `PageId`s start over at 0 in the next
 /// document, so two documents of the same length present *the same ids in the
 /// same order*. Nothing about the page list can tell them apart, and a grid
@@ -118,27 +92,6 @@ fn gtk_ui_another_document_does_not_inherit_the_previous_ones_cards() {
             viewer.organize.cards.snapshot(),
             built_for_the_previous_document,
             "a new document must render its own cards, id collision or not"
-        );
-    });
-}
-
-/// A content edit leaves every card holding a picture of a page that no
-/// longer looks like that. The page *order* is untouched, so the identity
-/// check alone would wave the grid through — `thumbnails_stale` is the second
-/// half of the condition, and this is the case it exists for.
-#[gtk::test]
-fn gtk_ui_a_grid_whose_pages_were_repainted_is_rebuilt_not_reused() {
-    with_organize_of(PAGES, |viewer| {
-        let built_on_open = viewer.organize.cards.snapshot();
-
-        invalidate_thumbnails(viewer);
-        switch(viewer, true);
-        switch(viewer, false);
-
-        assert_ne!(
-            viewer.organize.cards.snapshot(),
-            built_on_open,
-            "repainted pages must be rendered onto fresh cards"
         );
     });
 }

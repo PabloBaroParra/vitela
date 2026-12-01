@@ -15,7 +15,7 @@ use crate::app::i18n::{tr, tr_args};
 use crate::app::state::{ImportedSource, SessionToken, Viewer};
 
 use super::command::{apply_command, command, model};
-use super::grid::populate_grid;
+use super::grid::fill_grid;
 use super::NO_DOCUMENT;
 
 const IMPORT_CANCELLED: &str = "organize-import-cancelled";
@@ -632,7 +632,9 @@ fn apply(viewer: &Viewer, token: SessionToken, prepared: PreparedImport) {
         ))
     });
     if result {
-        populate_grid(viewer);
+        // The pages already on the grid keep their cards and thumbnails; the
+        // imported ones get cards of their own at the end.
+        fill_grid(viewer);
     }
 }
 

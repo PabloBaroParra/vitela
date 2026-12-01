@@ -33,6 +33,11 @@ fn gtk_ui_measure_a_large_documents_grid_and_view_switch() {
         let start = Instant::now();
         populate_grid(viewer);
         let populate = start.elapsed();
+
+        // The cards past the first screen, which the shell builds on idle.
+        let start = Instant::now();
+        super::super::grid::complete_build(viewer);
+        let the_rest = start.elapsed();
         assert_eq!(viewer.organize.cards.len(), PAGES as usize);
 
         let start = Instant::now();
@@ -45,11 +50,12 @@ fn gtk_ui_measure_a_large_documents_grid_and_view_switch() {
 
         println!("\n{PAGES} pages, thumbnail cache warm\n");
         for (label, elapsed) in [
-            ("populate the grid", populate),
+            ("populate (first screen)", populate),
+            ("build the rest", the_rest),
             ("switch to Documents", to_documents),
             ("switch back to Pages", to_pages),
         ] {
-            println!("  {label:<22} {:>9.1} ms", elapsed.as_secs_f64() * 1000.0);
+            println!("  {label:<24} {:>9.1} ms", elapsed.as_secs_f64() * 1000.0);
         }
     });
 }

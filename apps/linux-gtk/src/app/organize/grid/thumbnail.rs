@@ -4,25 +4,26 @@
 //! Split from [`super`], which owns the cards themselves — both views of the
 //! Organize screen render through this, at their own two different sizes.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gtk::prelude::*;
 use gtk::{gdk_pixbuf, gio, glib, Picture};
 use pdf_document::PageId;
 use pdf_render::{DocumentHandle, PdfiumRenderer, Priority, RenderOptions};
 
+use super::request::{ThumbnailRequest, Unpainted};
 use crate::app::organize::cache::ThumbnailKey;
 use crate::app::render::render_result;
 use crate::app::state::{RenderedPage, Viewer};
 
 const POINTS_PER_INCH: f64 = 72.0;
 
-/// A card stretched past its logical size needs pixels to stretch into.
-/// `grid` is homogeneous (see `super::super::build_organize_panel`), so a row
-/// with fewer than `super::super::CARDS_PER_ROW` cards stretches each card
-/// well past the size it asked for to fill the line, and GTK4 CSS has no
-/// `max-width`/`max-height` to cap that. Rendering at this multiple of the
-/// logical size instead of 1x is what keeps the stretch from going blocky;
-/// the DPI is still clamped in [`thumbnail_dpi`].
-const RENDER_HEADROOM: i32 = 3;
+/// How much smaller than the width it is drawn at a cached thumbnail may be
+/// and still be used: down to 90 %. A cell up to about 11 % wider than the
+/// one a thumbnail was rendered for does not need pdfium again; a wider one
+/// does.
+const REUSE_RATIO: f64 = 0.9;
 
 /// Whether a render that has just come back off the thread pool still
 /// belongs on screen: the thumbnail cache must not have been invalidated
@@ -59,6 +60,16 @@ pub(in crate::app::organize) fn render_is_current(
 /// handle swap — see [`super::super::cache`] for why keying the cache on the
 /// index would show a moved page somebody else's picture.
 ///
+/// `logical` names the card size the cache files the thumbnail under; the
+/// render itself is sized by `display_width`, the logical width the picture
+/// is drawn at, times the monitor's scale factor. A page is drawn to fit its
+/// cell's width (the grid is homogeneous, so a cell's height follows from
+/// the tallest page's aspect, never limits the width), which makes that width
+/// the most pixels the picture can show. Rendering more — this used to be
+/// three times the card's logical size, to cover cells stretched past it —
+/// was nine times the pixels on every card. The render width now follows the
+/// width the cell is actually drawn at.
+///
 /// The `cfg(test)` seam below is the module's one test hook, and it is here
 /// rather than in the tests because this is the only line where the pairing
 /// under test — *which* pdfium page index a given card asked for — still
@@ -74,24 +85,43 @@ pub(in crate::app::organize) fn spawn_thumbnail(
     page: PageId,
     pdfium_page_index: u32,
     picture: Picture,
-    (width_px, height_px): (i32, i32),
+    job: ThumbnailJob,
 ) {
+    let ThumbnailJob {
+        logical: (width_px, height_px),
+        display_width,
+        request: asked_record,
+    } = job;
     let key = ThumbnailKey {
         page,
         width: width_px,
         height: height_px,
         scale: picture.scale_factor().max(1),
     };
+    let target_width = display_width.max(1) * key.scale;
+    // A render that never paints settles its own request on the card: a
+    // stale one hands the card back to the next pass, a failed one is
+    // remembered until the next reopen (see `request`).
+    let request = asked_record.as_ref().map(|record| record.get());
+    let is_card = asked_record.is_some();
+    let unpainted = move |how: Unpainted| {
+        if let (Some(record), Some(request)) = (&asked_record, request) {
+            record.set(record.get().settle(request, how));
+        }
+    };
     if let Some(pixbuf) = viewer.organize.thumbnails.get(&key) {
-        picture.set_pixbuf(Some(&pixbuf));
-        return;
+        if covers(pixbuf.width(), target_width) {
+            picture.set_pixbuf(Some(&pixbuf));
+            return;
+        }
     }
     #[cfg(test)]
-    if let Some(pixbuf) = super::super::tests::capture_thumbnail(pdfium_page_index, &picture) {
+    if let Some(pixbuf) =
+        super::super::tests::capture_thumbnail(pdfium_page_index, &picture, target_width)
+    {
         viewer.organize.thumbnails.insert(key, &pixbuf);
         return;
     }
-    let scale_factor = key.scale * RENDER_HEADROOM;
     // Captured before the render starts, checked when it lands: a content
     // edit between the two makes this result stale, and caching it would
     // outlive the card it was meant for.
@@ -105,10 +135,10 @@ pub(in crate::app::organize) fn spawn_thumbnail(
             let _traced = traced;
             let job = move || -> Result<RenderedPage, pdf_render::RenderError> {
                 let renderer = PdfiumRenderer::new();
-                let (width_pt, height_pt) = renderer
+                let (width_pt, _) = renderer
                     .page_size(handle, pdfium_page_index, Priority::Thumbnail)
                     .wait()?;
-                let dpi = thumbnail_dpi(width_pt, height_pt, scale_factor, (width_px, height_px));
+                let dpi = thumbnail_dpi(width_pt, target_width);
                 render_result(renderer.render_page(
                     handle,
                     pdfium_page_index,
@@ -118,12 +148,23 @@ pub(in crate::app::organize) fn spawn_thumbnail(
                     Priority::Thumbnail,
                 ))
             };
-            let Ok(Ok(page)) = gio::spawn_blocking(job).await else {
-                return;
-            };
+            let result = gio::spawn_blocking(job).await;
+            // Staleness first: a render asked against a handle a reopen has
+            // since closed can fail *because* that handle is gone, and that
+            // is not a page that cannot render.
             if !render_is_current(&viewer, generation, handle) {
+                unpainted(Unpainted::Stale);
+                // The card was handed back; ask for it again in the next
+                // pass rather than leave it until the next scroll.
+                if is_card {
+                    super::viewport::schedule(&viewer);
+                }
                 return;
             }
+            let Ok(Ok(page)) = result else {
+                unpainted(Unpainted::Failed);
+                return;
+            };
             let pixbuf = gdk_pixbuf::Pixbuf::from_bytes(
                 &glib::Bytes::from_owned(page.pixels),
                 gdk_pixbuf::Colorspace::Rgb,
@@ -139,26 +180,74 @@ pub(in crate::app::organize) fn spawn_thumbnail(
     });
 }
 
-/// The DPI that fits a `width_pt` x `height_pt` page inside `width_px` x
-/// `height_px` at `scale_factor` — the organize-grid twin of
-/// `home::recents::thumbnail_dpi`. Kept as its own copy rather than shared:
-/// two call sites and a ten-line pure function is not worth an abstraction.
+/// One thumbnail to render: at what size, and which card request to settle
+/// when it does not land.
+pub(in crate::app::organize) struct ThumbnailJob {
+    /// The card size the cache files the thumbnail under.
+    pub(in crate::app::organize) logical: (i32, i32),
+    /// The logical width the picture is drawn at ([`display_width`]).
+    pub(in crate::app::organize) display_width: i32,
+    /// The card's request record (`Card::thumbnail_request`), settled when the
+    /// render never paints.
+    pub(in crate::app::organize) request: Option<Rc<Cell<ThumbnailRequest>>>,
+}
+
+/// Whether a thumbnail `rendered_width` device pixels wide is sharp enough
+/// to draw `target_width` pixels wide — within [`REUSE_RATIO`] of it.
+pub(in crate::app::organize) fn covers(rendered_width: i32, target_width: i32) -> bool {
+    f64::from(rendered_width) >= f64::from(target_width) * REUSE_RATIO
+}
+
+/// The logical width `picture` is drawn at: its allocation once it has one,
+/// `fallback` before the first layout gives it any.
+pub(in crate::app::organize) fn display_width(picture: &Picture, fallback: i32) -> i32 {
+    match picture.width() {
+        width if width > 0 => width,
+        _ => fallback,
+    }
+}
+
+/// The DPI that renders a `width_pt`-wide page `target_width` device
+/// pixels wide — the organize-grid twin of `home::recents::thumbnail_dpi`,
+/// which fits a frame instead. Kept as its own copy rather than shared: two
+/// call sites and a few-line pure function is not worth an abstraction.
 ///
-/// The target size is a parameter rather than [`CARD_WIDTH_PX`]/
-/// [`CARD_HEIGHT_PX`] because the Documents view renders the same pages onto
-/// a smaller block cover (`documents::COVER_WIDTH_PX`).
-fn thumbnail_dpi(
-    width_pt: f32,
-    height_pt: f32,
-    scale_factor: i32,
-    (width_px, height_px): (i32, i32),
-) -> u32 {
-    let scale = f64::from(scale_factor.max(1));
-    let fit = |pixels: i32, points: f32| {
-        f64::from(pixels) * scale * POINTS_PER_INCH / f64::from(points.max(1.0))
-    };
-    fit(width_px, width_pt)
-        .min(fit(height_px, height_pt))
+/// Clamped to 8–300 DPI: a postage-stamp page is not rendered at thousands
+/// of DPI to fill a card, and a degenerate page size still gets a picture.
+fn thumbnail_dpi(width_pt: f32, target_width: i32) -> u32 {
+    (f64::from(target_width.max(1)) * POINTS_PER_INCH / f64::from(width_pt.max(1.0)))
         .floor()
         .clamp(8.0, 300.0) as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_is_rendered_as_wide_as_the_cell_it_is_drawn_in() {
+        // One inch wide: the DPI is the pixel width.
+        assert_eq!(thumbnail_dpi(72.0, 180), 180);
+        assert_eq!(thumbnail_dpi(72.0, 360), 300, "clamped at the top");
+    }
+
+    #[test]
+    fn an_a4_page_in_a_typical_cell_is_not_rendered_three_times_over() {
+        let dpi = thumbnail_dpi(595.0, 180);
+        let width_px = 595.0 * f64::from(dpi) / POINTS_PER_INCH;
+        assert!((170.0..=180.0).contains(&width_px), "{width_px}");
+    }
+
+    #[test]
+    fn a_degenerate_page_or_cell_still_gets_a_picture() {
+        assert_eq!(thumbnail_dpi(0.0, 180), 300, "a zero-width page");
+        assert_eq!(thumbnail_dpi(595.0, 0), 8, "a cell with no width yet");
+    }
+
+    #[test]
+    fn a_thumbnail_a_little_narrower_than_its_cell_is_reused_and_a_much_narrower_one_is_not() {
+        assert!(covers(180, 180));
+        assert!(covers(171, 190));
+        assert!(!covers(140, 180));
+    }
 }
