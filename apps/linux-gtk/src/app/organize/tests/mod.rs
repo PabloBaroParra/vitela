@@ -29,16 +29,25 @@ thread_local! {
 /// The returned pixbuf is what the caller caches, exactly as it caches a real
 /// render's result — which is what lets the assertions about the thumbnail
 /// cache be about the same code path the shell runs. The pixel itself is
-/// meaningless; what matters is that the card now *has* a paintable, because
-/// `fill_missing_thumbnails` reads exactly that to tell a card it must render
-/// from one it must leave alone. Without it every card in a test would look
-/// like a placeholder for ever.
-pub(super) fn capture_thumbnail(index: u32, picture: &Picture) -> Option<gdk_pixbuf::Pixbuf> {
+/// meaningless; what matters is that the card now *has* a paintable, as a
+/// card whose render landed does — a reopen keeps a card's request only for
+/// the picture it actually shows (`grid::request::forget_dropped_requests`).
+/// Without it every card in a test would look like a placeholder for ever.
+///
+/// `width` is the device-pixel width the real render would have produced, and
+/// the stand-in is that wide (and one pixel tall): the cache serves a
+/// thumbnail only to a card it is wide enough for, and a 1x1 stand-in would
+/// make every cached card look too small to reuse.
+pub(super) fn capture_thumbnail(
+    index: u32,
+    picture: &Picture,
+    width: i32,
+) -> Option<gdk_pixbuf::Pixbuf> {
     THUMBNAILS.with_borrow_mut(|requests| {
         let requests = requests.as_mut()?;
         requests.push((index, picture.clone()));
-        let pixbuf = gdk_pixbuf::Pixbuf::new(gdk_pixbuf::Colorspace::Rgb, true, 8, 1, 1)
-            .expect("a 1x1 pixbuf");
+        let pixbuf = gdk_pixbuf::Pixbuf::new(gdk_pixbuf::Colorspace::Rgb, true, 8, width.max(1), 1)
+            .expect("a stand-in pixbuf");
         picture.set_pixbuf(Some(&pixbuf));
         Some(pixbuf)
     })
@@ -270,7 +279,7 @@ fn drop_at_slot(viewer: &Viewer, id: u32, slot: usize) -> bool {
     let grid = &viewer.organize.grid;
     // Picking requires mapped widgets, not just an allocation.
     assert!(grid.is_mapped());
-    grid.allocate(800, 600, -1, None);
+    lay_out(grid);
     let count = viewer.organize.cards.len();
     let (x, y) = if slot < count {
         let bounds = grid.child_at_index(slot as i32).unwrap().allocation();
@@ -282,6 +291,15 @@ fn drop_at_slot(viewer: &Viewer, id: u32, slot: usize) -> bool {
         (10, below)
     };
     handle_drop(viewer, &id.to_value(), f64::from(x), f64::from(y))
+}
+
+/// Lays the grid out 800 px wide and as tall as its cards need (600 px at
+/// least), the layout a frame would give it. A fixed height would squash a
+/// few hundred cards into rows of negative height, which GTK reports as
+/// criticals.
+fn lay_out(grid: &gtk::FlowBox) {
+    let (_, natural, _, _) = grid.measure(gtk::Orientation::Vertical, 800);
+    grid.allocate(800, natural.max(600), -1, None);
 }
 
 /// Drags the card at `from` and drops it so its page ends up at index `to`.
@@ -326,12 +344,15 @@ fn with_documents(
 mod add_pdfs;
 mod blocks;
 mod documents;
+mod drag;
 mod extract;
 mod header;
 mod history;
+mod lazy;
 mod measure;
 mod motion;
 mod pages;
+mod races;
 mod refusals;
 mod resolution;
 mod rotation;

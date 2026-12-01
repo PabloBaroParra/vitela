@@ -72,6 +72,7 @@ pub(super) struct EditState {
     imported_sources: Vec<ImportedSource>,
     content_checkpoints: pdf_save::Checkpoints<SaveBacking>,
     import_warning_revision: Option<u64>,
+    preview_content_pending: bool,
     next_annotation_id: u64,
     selected_annotation: Option<pdf_document::AnnotationId>,
     next_form_field_id: u64,
@@ -129,6 +130,7 @@ pub(super) fn take_edit_state(viewer: &Viewer) -> Option<EditState> {
         // back across the bases it replaced.
         content_checkpoints: std::mem::take(&mut session.content_checkpoints),
         import_warning_revision: session.import_warning_revision,
+        preview_content_pending: session.preview_content_pending,
         next_annotation_id: session.next_annotation_id,
         selected_annotation: session.selected_annotation,
         next_form_field_id: session.next_form_field_id,
@@ -175,6 +177,7 @@ pub(super) fn restore_edit_state(viewer: &Viewer, preserved: Option<EditState>) 
                 session.imported_sources = preserved.imported_sources;
                 session.content_checkpoints = preserved.content_checkpoints;
                 session.import_warning_revision = preserved.import_warning_revision;
+                session.preview_content_pending = preserved.preview_content_pending;
                 session.next_annotation_id = preserved.next_annotation_id;
                 session.selected_annotation = selected_annotation;
                 session.next_form_field_id = preserved.next_form_field_id;

@@ -8,6 +8,7 @@ use super::super::*;
 use super::rotations;
 use crate::app::organize::command::{model, rotate_page};
 use crate::app::state::PageAssemblyAccess;
+use crate::app::write::PreviewChange;
 use pdf_document::Rotation;
 
 #[gtk::test]
@@ -111,7 +112,7 @@ fn gtk_ui_a_turn_re_renders_only_the_page_that_turned() {
             "the page beside it did not turn, so its picture is still current"
         );
 
-        refresh_after_reopen(viewer);
+        refresh_after_reopen(viewer, PreviewChange::PagesOnly, turn_mark(viewer));
 
         assert_eq!(
             render_count(),

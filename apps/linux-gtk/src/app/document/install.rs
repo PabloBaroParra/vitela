@@ -199,6 +199,7 @@ fn new_session(
         save_backing: document.save_backing,
         imported_sources: Vec::new(),
         content_checkpoints: Default::default(),
+        preview_content_pending: false,
         import_warning_revision: None,
         // Freshly shown: whatever is on screen right now is exactly what
         // this session's bytes came from, which for an ordinary open or a

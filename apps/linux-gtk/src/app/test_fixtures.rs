@@ -106,6 +106,7 @@ pub(crate) fn model_session(document: Document) -> DocumentSession {
         save_backing: None,
         imported_sources: Vec::new(),
         content_checkpoints: Default::default(),
+        preview_content_pending: false,
         import_warning_revision: None,
         unsaved_to_disk: false,
         unsaved_base: false,

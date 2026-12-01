@@ -10,7 +10,7 @@ use pdf_document::{AnnotationId, Command, Document, FormFieldId};
 use crate::app::i18n::tr;
 use crate::app::selection;
 use crate::app::state::{annotation_model_unavailable, DocumentSession, Viewer};
-use crate::app::write::refresh_preview;
+use crate::app::write::{refresh_preview_with, PreviewChange};
 
 use super::toolbar::update_annotation_controls;
 
@@ -81,7 +81,7 @@ fn history(viewer: &Viewer, undo: bool) {
         // does.
         let is_page_structure_edit = next_command.is_some_and(Command::is_page_structure_edit);
         // Which pages a rotation turns, so exactly the cards holding them can
-        // be repainted — see `organize::invalidate_page_thumbnail`. The ids
+        // be repainted — see `organize::invalidate_turned_pages`. The ids
         // rather than a `bool` because the whole point is that a turn costs
         // the cards it touched their thumbnails and leaves every other one
         // alone: one card for a page's quarter-turn, the block's pages for a
@@ -192,23 +192,17 @@ fn history(viewer: &Viewer, undo: bool) {
     if is_page_structure_edit {
         crate::app::organize::refresh_if_visible(viewer);
     }
-    // A content edit is the one step that can change what a page *looks* like
-    // while the Organize grid is holding a card it already rendered — this
-    // screen's own header carries Undo/Redo, so it needs no trip to the
-    // editor. The refresh below cannot tell that apart on its own, so say so
-    // here, where the kind of step is already known.
-    if is_content_edit {
-        crate::app::organize::invalidate_thumbnails(viewer);
-    }
-    // A rotation is the other step that changes a page's pixels without
-    // changing which page it is, and the narrow answer is the right one: the
-    // cards it names are pictures of an angle their pages no longer have, and
-    // every other card on the grid is still correct. Done here and not left
-    // to the refresh below for the same reason as the content edit above — by
-    // the time the reopen lands, which command moved is no longer known.
-    for page in &rotated_pages {
-        crate::app::organize::invalidate_page_thumbnail(viewer, *page);
-    }
+    // A content or form-field step can change what any page *looks* like
+    // while the Organize grid holds cards it already rendered — this screen's
+    // own header carries Undo/Redo. Its thumbnails are invalidated by the
+    // refresh below, which says so with `PreviewChange::Content`, when the
+    // reopen that shows the new pixels lands (`organize::refresh_after_reopen`).
+    // A rotation changes only the pages it names, and the narrow answer is
+    // the right one: those cards are pictures of an angle their pages no
+    // longer have, every other card is still correct. They are marked here,
+    // before the refresh starts, so that refresh counts the turn among the
+    // ones its bytes hold (`organize::turns`).
+    crate::app::organize::invalidate_turned_pages(viewer, &rotated_pages);
 
     // Only a full refresh shows the real result of undoing/redoing a content
     // edit (T-163, decision 6) or a form-field one — an annotation's overlay
@@ -227,13 +221,22 @@ fn history(viewer: &Viewer, undo: bool) {
     // the angle the current bytes have it.
     if is_content_edit || is_page_structure_edit || is_form_field_edit || !rotated_pages.is_empty()
     {
-        refresh_preview(
+        // A step that only moved, added, dropped or turned pages leaves every
+        // other page's pixels as they were — the turned ones were invalidated
+        // above — so the Organize grid keeps its thumbnails across the reopen.
+        let change = if is_content_edit || is_form_field_edit {
+            PreviewChange::Content
+        } else {
+            PreviewChange::PagesOnly
+        };
+        refresh_preview_with(
             viewer,
             tr(if undo {
                 "annotate-undone"
             } else {
                 "annotate-redone"
             }),
+            change,
         );
     } else {
         viewer.info(&tr(if undo {

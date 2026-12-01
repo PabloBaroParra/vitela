@@ -349,7 +349,10 @@ pub(crate) fn current_zoom_factor(viewer: &Viewer) -> f64 {
 
 /// Keeps the toolbar's "100%" readout in step with [`current_zoom_factor`].
 /// Called from [`refresh_layout`], the one place a zoom change or a resize
-/// actually recomputes page geometry.
+/// actually recomputes page geometry, and from `tabs::park` when a tab whose
+/// page widgets were kept comes back: its geometry is still the one it was
+/// parked with, so `refresh_layout` refits only if the window changed size
+/// meanwhile, and the readout would otherwise still show the tab left behind.
 pub(crate) fn update_zoom_label(viewer: &Viewer) {
     let percent = (current_zoom_factor(viewer) * 100.0).round() as i64;
     viewer.zoom_label.set_text(&format!("{percent}%"));

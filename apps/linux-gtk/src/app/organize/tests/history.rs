@@ -6,6 +6,8 @@
 //! thumbnail, a reopen renders only the cards that never got one, and a
 //! hidden grid waits until it is shown.
 
+use crate::app::write::PreviewChange;
+
 use super::*;
 
 #[gtk::test]
@@ -157,7 +159,7 @@ fn gtk_ui_a_reopen_only_renders_the_cards_that_never_got_a_thumbnail() {
     with_organize(|viewer| {
         let rendered_on_open = render_count();
 
-        refresh_after_reopen(viewer);
+        refresh_after_reopen(viewer, PreviewChange::PagesOnly, turn_mark(viewer));
         assert_eq!(
             render_count(),
             rendered_on_open,
@@ -173,7 +175,7 @@ fn gtk_ui_a_reopen_only_renders_the_cards_that_never_got_a_thumbnail() {
                 .set_paintable(gdk::Paintable::NONE)
         };
         blank();
-        refresh_after_reopen(viewer);
+        refresh_after_reopen(viewer, PreviewChange::PagesOnly, turn_mark(viewer));
         assert_eq!(
             render_count(),
             rendered_on_open,
@@ -191,7 +193,7 @@ fn gtk_ui_a_reopen_only_renders_the_cards_that_never_got_a_thumbnail() {
         // can hold — the same card is the one and only render.
         viewer.organize.thumbnails.clear();
         blank();
-        refresh_after_reopen(viewer);
+        refresh_after_reopen(viewer, PreviewChange::PagesOnly, turn_mark(viewer));
 
         assert_eq!(
             render_count(),
@@ -212,7 +214,7 @@ fn gtk_ui_an_invalidated_grid_re_renders_every_card_on_the_next_reopen() {
         let rendered_on_open = render_count();
 
         invalidate_thumbnails(viewer);
-        refresh_after_reopen(viewer);
+        refresh_after_reopen(viewer, PreviewChange::PagesOnly, turn_mark(viewer));
 
         assert_eq!(
             render_count(),
@@ -236,7 +238,7 @@ fn gtk_ui_a_reopen_leaves_a_hidden_grid_alone() {
         viewer.view_stack.set_visible_child_name(EDITOR_PAGE);
 
         invalidate_thumbnails(viewer);
-        refresh_after_reopen(viewer);
+        refresh_after_reopen(viewer, PreviewChange::PagesOnly, turn_mark(viewer));
 
         assert_eq!(render_count(), rendered_on_open);
     });
