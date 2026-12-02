@@ -31,7 +31,11 @@ pub(super) struct CardRect {
 /// "Not laid out" is read off the cell's size, not off a zero allocation: a
 /// child GTK has never allocated reports a small placeholder box (a few
 /// pixels at a negative offset), not an empty one. The grid is homogeneous,
-/// so every laid-out cell has the first one's size.
+/// so every laid-out cell has the first one's size — give or take the one
+/// pixel GTK adds to the first cells of a row when the width does not divide
+/// by the column count. Demanding an exact match there cut the read short at
+/// the first narrower cell, and a drop past the end landed after it instead
+/// (page moved "to the last position" landing third).
 pub(super) fn card_rects(grid: &FlowBox) -> Vec<CardRect> {
     let mut rects = Vec::new();
     let mut index = 0;
@@ -39,7 +43,8 @@ pub(super) fn card_rects(grid: &FlowBox) -> Vec<CardRect> {
     while let Some(child) = grid.child_at_index(index) {
         let allocation = child.allocation();
         let size = (allocation.width(), allocation.height());
-        if size.0 <= 0 || size.1 <= 0 || *cell_size.get_or_insert(size) != size {
+        let (width, height) = *cell_size.get_or_insert(size);
+        if size.0 <= 0 || size.1 <= 0 || (size.0 - width).abs() > 1 || (size.1 - height).abs() > 1 {
             break;
         }
         rects.push(CardRect {

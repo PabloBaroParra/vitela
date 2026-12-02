@@ -153,3 +153,31 @@ fn gtk_ui_a_card_not_laid_out_yet_keeps_the_accent_and_the_landing_together() {
         assert_eq!(page_ids_of(viewer), expected, "accent showed slot {slot}");
     });
 }
+
+/// A grid width the column count does not divide: GTK hands the leftover
+/// pixels to the first cells of each row, so the cells of one homogeneous
+/// grid are not all the same width. A drop below every row must still be
+/// "after the last page", not after whichever card first came out a pixel
+/// narrower.
+#[gtk::test]
+fn gtk_ui_a_drop_past_the_end_lands_last_whatever_the_grid_width() {
+    for width in 801..=806 {
+        with_organize_of(PAGES, |viewer| {
+            pick_up(viewer, 0);
+            let grid = &viewer.organize.grid;
+            let (_, natural, _, _) = grid.measure(gtk::Orientation::Vertical, width);
+            grid.allocate(width, natural.max(600), -1, None);
+            let last = last_cell(viewer);
+            let y = f64::from(last.y() + last.height() + 10);
+
+            assert!(
+                handle_drop(viewer, &0u32.to_value(), 10.0, y),
+                "width {width}"
+            );
+
+            let mut expected: Vec<u32> = (1..PAGES).collect();
+            expected.push(0);
+            assert_eq!(page_ids_of(viewer), expected, "width {width}");
+        });
+    }
+}
