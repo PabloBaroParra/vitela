@@ -110,9 +110,14 @@ fn gtk_ui_cards_far_from_the_viewport_give_their_pictures_back() {
             wait_until(|| adjustment.upper() > adjustment.page_size() * 4.0),
             "the grid is laid out taller than a few screens"
         );
-        adjustment.set_value(adjustment.upper());
+        // Held at the bottom, not scrolled there once: the grid can still be
+        // reflowing to the width of its first textures, and rows that grow
+        // after a single scroll leave the view screens above the last card.
         assert!(
-            wait_until(|| last.picture.paintable().is_some()),
+            wait_until(|| {
+                adjustment.set_value(adjustment.upper());
+                last.picture.paintable().is_some()
+            }),
             "the bottom of the grid is painted"
         );
         assert!(
