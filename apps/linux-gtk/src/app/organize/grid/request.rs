@@ -127,6 +127,7 @@ pub(in crate::app::organize) fn forget_dropped_requests(viewer: &Viewer) {
 /// Empties every card's picture, for a grid whose pages were repainted: the
 /// cards are still the right pages, their pixels are not.
 pub(in crate::app::organize) fn clear_pictures(viewer: &Viewer) {
+    viewer.organize.card_renders.clear();
     for card in viewer.organize.cards.snapshot() {
         forget_picture(&card);
     }

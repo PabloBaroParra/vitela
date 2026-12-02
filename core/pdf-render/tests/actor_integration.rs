@@ -246,3 +246,66 @@ fn cancel_before_raster_skips_rendering_against_the_real_executor() {
 
     let _ = std::fs::remove_file(&path);
 }
+
+#[test]
+fn render_page_then_hands_the_bitmap_to_its_callback() {
+    let path = small_fixture_path();
+    let renderer = PdfiumRenderer::new();
+    let doc = renderer.open_document(&path, None).expect("open fixture");
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    renderer.render_page_then(
+        doc,
+        0,
+        72,
+        None,
+        RenderOptions::default(),
+        Priority::Thumbnail,
+        move |result| tx.send(result).unwrap(),
+    );
+
+    let bitmap = rx.recv().unwrap().expect("the render succeeds");
+    assert!(bitmap.width().unwrap() > 0);
+    assert!(!bitmap.get_pixels().unwrap().is_empty());
+
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn a_queued_render_page_then_can_be_taken_back_and_reports_cancelled() {
+    // Queue pressure as in the test above: 40 real renders outlast the
+    // submission and cancellation of one more.
+    let path = small_fixture_path();
+    let renderer = PdfiumRenderer::new();
+    let doc = renderer.open_document(&path, None).expect("open fixture");
+    let occupying: Vec<_> = (0..40)
+        .map(|i| {
+            renderer.render_page(
+                doc,
+                i % PAGE_COUNT,
+                150,
+                None,
+                RenderOptions::default(),
+                Priority::Thumbnail,
+            )
+        })
+        .collect();
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let cancellation = renderer.render_page_then(
+        doc,
+        0,
+        150,
+        None,
+        RenderOptions::default(),
+        Priority::Thumbnail,
+        move |result| tx.send(result).unwrap(),
+    );
+
+    assert!(cancellation.try_cancel(), "still queued behind 40 renders");
+    assert!(matches!(rx.recv().unwrap(), Err(RenderError::Cancelled)));
+    for handle in occupying {
+        let _ = handle.wait();
+    }
+    let _ = std::fs::remove_file(&path);
+}

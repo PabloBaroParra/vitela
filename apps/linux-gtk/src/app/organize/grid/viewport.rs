@@ -17,6 +17,12 @@
 //! (`Card::thumbnail_request`), so a pass never asks again for a card already
 //! painted, or in flight, at a width that still covers its cell.
 //!
+//! A pass also tidies up behind a scroll ([`super::renders`]): renders still
+//! queued for cards it no longer wants are taken back, a render an earlier
+//! pass queued behind this pass's nearest cards is sent again in its place
+//! ([`order`]), and pictures far from the viewport ([`rows::kept`]) are
+//! emptied so a long scroll does not keep every page's texture alive.
+//!
 //! Before the grid has been laid out there is no geometry to read. The
 //! first [`rows::FIRST_SCREEN_CARDS`] cards are rendered then — the top of
 //! the grid is where a view opens — at the card's logical width, and the
@@ -31,8 +37,11 @@
 //! and it made the render timing depend on whether a frame had run, which
 //! the GTK tests cannot control.
 
+use std::collections::HashSet;
+
 use gtk::glib;
 use gtk::prelude::*;
+use pdf_document::PageId;
 
 use crate::app::state::Viewer;
 
@@ -41,8 +50,10 @@ use super::request::ThumbnailRequest;
 use super::thumbnail::{display_width, spawn_thumbnail, ThumbnailJob};
 use super::{CARD_HEIGHT_PX, CARD_WIDTH_PX};
 
-use rows::{wanted, Window};
+use order::{steps, Slot, Step};
+use rows::{kept, wanted, Window};
 
+mod order;
 mod rows;
 
 /// Wires the pass to the Pages scroller: a scroll moves the window over the
@@ -57,6 +68,10 @@ pub(in crate::app::organize) fn connect(viewer: &Viewer) {
     adjustment.connect_changed({
         let viewer = viewer.clone();
         move |_| schedule(&viewer)
+    });
+    crate::app::perf::watch_frames(&viewer.organize.pages_scroll, "organize.frame", {
+        let viewer = viewer.clone();
+        move || showing_pages(&viewer)
     });
 }
 
@@ -91,6 +106,7 @@ fn render(viewer: &Viewer) {
     if !showing_pages(viewer) {
         return;
     }
+    let started = crate::app::perf::now();
     let cards = viewer.organize.cards.snapshot();
     if cards.is_empty() {
         return;
@@ -103,17 +119,54 @@ fn render(viewer: &Viewer) {
         session.document
     };
     let window = window(viewer);
+    let renders = &viewer.organize.card_renders;
+    let wanted = wanted(cards.len(), window);
+
+    // Renders for cards the user has scrolled away from first: whatever is
+    // still queued for them only delays the ones on screen now.
+    let wanted_pages: HashSet<PageId> = wanted.iter().map(|&index| cards[index].id).collect();
+    let taken_back = renders.take_back_all_but(&wanted_pages);
+    let kept: HashSet<PageId> = cards[kept(cards.len(), window)]
+        .iter()
+        .map(|card| card.id)
+        .collect();
+    let forgotten = renders.forget_all_but(&kept);
+
     // The grid is homogeneous: a card not laid out yet is about to be drawn
     // as wide as the first one, or at the card's logical width on a grid
     // nobody has laid out.
     let fallback = display_width(&cards[0].picture, CARD_WIDTH_PX);
-    for index in wanted(cards.len(), window) {
+    let mut asks = Vec::with_capacity(wanted.len());
+    let mut slots = Vec::with_capacity(wanted.len());
+    for &index in &wanted {
         let card = &cards[index];
         let width = display_width(&card.picture, fallback);
         let target = width * card.picture.scale_factor().max(1);
-        if !card.thumbnail_request.get().wants(target) {
-            continue;
-        }
+        let slot = if card.thumbnail_request.get().wants(target) {
+            Slot::Missing
+        } else if renders.is_queued(card.id) {
+            Slot::Queued
+        } else {
+            Slot::Done
+        };
+        slots.push(slot);
+        asks.push((index, width, target));
+    }
+
+    let mut asked = 0_usize;
+    for step in steps(&slots) {
+        let (index, width, target) = match step {
+            Step::Ask(position) => asks[position],
+            Step::Requeue(position) => {
+                let ask = asks[position];
+                // A render the actor has started is left to land.
+                if !renders.take_back(cards[ask.0].id) {
+                    continue;
+                }
+                ask
+            }
+        };
+        let card = &cards[index];
         // The page's place in the open handle, looked up per card asked for
         // rather than for the whole grid: a pass runs on every scroll.
         let backend = viewer
@@ -128,6 +181,7 @@ fn render(viewer: &Viewer) {
             continue;
         };
         card.thumbnail_request.set(ThumbnailRequest::new(target));
+        asked += 1;
         spawn_thumbnail(
             viewer,
             handle,
@@ -139,6 +193,24 @@ fn render(viewer: &Viewer) {
                 display_width: width,
                 request: Some(card.thumbnail_request.clone()),
             },
+        );
+    }
+    if started.is_some() {
+        let painted = cards
+            .iter()
+            .filter(|card| card.picture.paintable().is_some())
+            .count();
+        crate::app::perf::finish(
+            "organize.pass",
+            started,
+            &[
+                ("cards", cards.len().into()),
+                ("at", crate::app::perf::since_start().into()),
+                ("asked", asked.into()),
+                ("taken_back", taken_back.into()),
+                ("forgotten", forgotten.into()),
+                ("painted", painted.into()),
+            ],
         );
     }
 }

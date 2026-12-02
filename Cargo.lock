@@ -1540,6 +1540,7 @@ version = "0.1.0"
 dependencies = [
  "fluent-bundle",
  "fluent-syntax",
+ "futures-channel",
  "gen-fixtures",
  "gtk4",
  "image",

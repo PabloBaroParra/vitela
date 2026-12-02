@@ -17,12 +17,17 @@
 //! - **A batch of futures** — the Organize thumbnails, timed to the last one
 //!   through [`thumbnails_begin`]/[`thumbnails_join`]/[`thumbnails_sealed`].
 //!
+//! - **Frame timing** — [`watch_frames`] reports every frame of a window
+//!   while a view says it is the one being measured.
+//!
 //! The logic under those — parsing, formatting, mark and batch bookkeeping —
 //! is in the submodules, free of GTK and of this module's globals, and
-//! tested there against explicit instants and an in-memory sink.
+//! tested there against explicit instants and an in-memory sink. The one
+//! exception is [`frames`], which is nothing but frame-clock wiring.
 
 mod batch;
 mod enablement;
+mod frames;
 mod line;
 mod marks;
 
@@ -33,6 +38,7 @@ use std::time::{Duration, Instant};
 
 use pdf_render::DocumentHandle;
 
+pub(crate) use frames::watch as watch_frames;
 pub(crate) use line::Field;
 
 /// The environment variable that switches the traces on.
@@ -78,6 +84,14 @@ pub(crate) fn enabled() -> bool {
 /// The clock, when the traces are on. `None` otherwise — without reading it.
 pub(crate) fn now() -> Option<Instant> {
     enabled().then(Instant::now)
+}
+
+/// Milliseconds since the first measurement of the process — a timeline
+/// field for spans that are read against each other (the Organize grid's
+/// passes and landings), not a span of its own.
+pub(crate) fn since_start() -> f64 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0
 }
 
 /// Reports the time since `started` as span `name`.

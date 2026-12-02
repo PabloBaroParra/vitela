@@ -93,6 +93,42 @@ fn gtk_ui_a_large_grid_renders_only_the_cards_near_the_viewport() {
     });
 }
 
+/// A long scroll does not keep every card's texture alive: once the grid
+/// is laid out, cards far behind the viewport go back to their placeholder,
+/// and come back painted when the user returns to them.
+#[gtk::test]
+fn gtk_ui_cards_far_from_the_viewport_give_their_pictures_back() {
+    with_organize_of(PAGES, |viewer| {
+        assert!(wait_until(|| viewer.organize.cards.len() == PAGES as usize));
+        let cards = viewer.organize.cards.snapshot();
+        let first = cards[0].clone();
+        let last = cards[cards.len() - 1].clone();
+        assert!(wait_until(|| first.picture.paintable().is_some()));
+
+        let adjustment = viewer.organize.pages_scroll.vadjustment();
+        assert!(
+            wait_until(|| adjustment.upper() > adjustment.page_size() * 4.0),
+            "the grid is laid out taller than a few screens"
+        );
+        adjustment.set_value(adjustment.upper());
+        assert!(
+            wait_until(|| last.picture.paintable().is_some()),
+            "the bottom of the grid is painted"
+        );
+        assert!(
+            wait_until(|| first.picture.paintable().is_none()),
+            "the top of the grid is emptied"
+        );
+        assert!(
+            !first.thumbnail_request.get().is_asked(),
+            "and asked for again on the way back"
+        );
+
+        adjustment.set_value(0.0);
+        assert!(wait_until(|| first.picture.paintable().is_some()));
+    });
+}
+
 #[gtk::test]
 fn gtk_ui_a_drop_during_the_background_build_lands_on_the_whole_grid() {
     with_organize_of(PAGES, |viewer| {

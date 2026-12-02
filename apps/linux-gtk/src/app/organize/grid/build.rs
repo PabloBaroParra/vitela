@@ -124,6 +124,7 @@ impl PendingCards {
 pub(in crate::app::organize) fn populate_grid(viewer: &Viewer) {
     let organize = &viewer.organize;
     organize.pending.cancel();
+    organize.card_renders.clear();
     for card in organize.cards.take_all() {
         organize.grid.remove(&card.root);
     }
@@ -242,9 +243,18 @@ fn build_on_idle(viewer: &Viewer, epoch: u64) {
             if !pending.is_current(epoch) {
                 return glib::ControlFlow::Break;
             }
+            let started = crate::app::perf::now();
             let batch = pending.take(IDLE_BATCH);
             append_cards(&viewer, &batch);
             relabel_sources(&viewer);
+            crate::app::perf::finish(
+                "organize.batch",
+                started,
+                &[
+                    ("built", batch.len().into()),
+                    ("cards", viewer.organize.cards.len().into()),
+                ],
+            );
             if !pending.is_empty() {
                 return glib::ControlFlow::Continue;
             }

@@ -9,7 +9,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use crate::app::i18n::tr;
-use crate::app::organize::{PendingCards, ThumbnailRequest, Thumbnails, Turns};
+use crate::app::organize::{CardRenders, PendingCards, ThumbnailRequest, Thumbnails, Turns};
 use crate::app::signature::SignatureStore;
 use gtk::prelude::*;
 use gtk::{
@@ -1043,6 +1043,10 @@ pub(crate) struct OrganizePanel {
     /// §11). `organize::invalidate_thumbnails` empties it; so does opening a
     /// different document, whose `PageId`s start over at 0.
     pub(crate) thumbnails: Thumbnails,
+    /// The Pages cards' renders still on the pdfium queue and the cards
+    /// whose picture shows one (`organize::grid::renders`): what a pass takes
+    /// back when the user scrolls away, and empties when it is far.
+    pub(crate) card_renders: CardRenders,
     /// Page turns the open handle does not show yet (`organize::turns`).
     pub(crate) turns: Turns,
     pub(crate) add_pdfs_button: Button,

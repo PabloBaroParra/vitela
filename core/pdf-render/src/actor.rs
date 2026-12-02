@@ -16,7 +16,7 @@
 
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
-use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
+use std::sync::atomic::{AtomicU8, Ordering as AtomicOrdering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
@@ -66,8 +66,12 @@ impl<S> Ord for QueuedJob<S> {
     ///   this satisfies the scenario without needing a requeue mechanism.
     /// - Within any other tier (`Prefetch`, `Thumbnail`), **older
     ///   submissions win** (FIFO) — fairness among non-urgent background
-    ///   work, since there's no "staleness" concern for prefetch/thumbnail
-    ///   jobs the way there is for the visible page.
+    ///   work, and the order a caller submits a batch in is the order it is
+    ///   served in. A caller whose older thumbnails can go stale (the Linux
+    ///   shell's Organize grid, on a scroll) takes them back with
+    ///   [`CancellationHandle::try_cancel`] and resubmits what it still
+    ///   wants, rather than this tier turning LIFO: newest-first would serve
+    ///   every batch back to front.
     fn cmp(&self, other: &Self) -> Ordering {
         match other.priority.cmp(&self.priority) {
             Ordering::Equal => {
@@ -180,16 +184,53 @@ impl<S: Send + 'static> Actor<S> {
         F: FnOnce(&mut S) -> Result<T, RenderError> + Send + 'static,
     {
         let (tx, rx) = mpsc::channel();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let job_cancel = Arc::clone(&cancel);
+        let cancellation = self.submit_then(priority, job, move |result| {
+            let _ = tx.send(result);
+        });
+        JobHandle {
+            receiver: rx,
+            cancellation,
+        }
+    }
+
+    /// [`Self::submit`], but the result is handed to `deliver` instead of
+    /// being waited for: `deliver` runs on the actor's thread, right after the
+    /// job (or right after a cancelled job is dequeued, with
+    /// [`RenderError::Cancelled`]), exactly once.
+    ///
+    /// For callers that would otherwise park a thread of their own on
+    /// [`JobHandle::wait`] per queued job — a UI that asks for a hundred
+    /// thumbnails would hold a hundred blocked threads, and the pool they
+    /// come from hands them out in its own order, not the actor's.
+    /// `deliver` should only pass the result on (to a channel, a main loop):
+    /// every job queued behind it waits while it runs.
+    pub fn submit_then<T, F, D>(&self, priority: Priority, job: F, deliver: D) -> CancellationHandle
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut S) -> Result<T, RenderError> + Send + 'static,
+        D: FnOnce(Result<T, RenderError>) + Send + 'static,
+    {
+        let cancellation = CancellationHandle::queued();
+        let job_state = Arc::clone(&cancellation.state);
 
         let run: BoxedJob<S> = Box::new(move |state: &mut S, dequeue_cancelled: bool| {
-            let result = if dequeue_cancelled || job_cancel.load(AtomicOrdering::SeqCst) {
-                Err(RenderError::Cancelled)
-            } else {
+            // Claimed by the same compare-and-swap `try_cancel` races
+            // against, so a job is either cancelled or started, never both.
+            let started = !dequeue_cancelled
+                && job_state
+                    .compare_exchange(
+                        JOB_QUEUED,
+                        JOB_STARTED,
+                        AtomicOrdering::SeqCst,
+                        AtomicOrdering::SeqCst,
+                    )
+                    .is_ok();
+            let result = if started {
                 job(state)
+            } else {
+                Err(RenderError::Cancelled)
             };
-            let _ = tx.send(result);
+            deliver(result);
         });
 
         let sequence = self
@@ -204,10 +245,7 @@ impl<S: Send + 'static> Actor<S> {
         });
         self.shared.condvar.notify_one();
 
-        JobHandle {
-            receiver: rx,
-            cancel,
-        }
+        cancellation
     }
 
     /// Number of jobs currently queued (not yet dequeued). Test/diagnostic
@@ -234,8 +272,14 @@ impl<S> Drop for Actor<S> {
 /// A cancellable handle to a single submitted job's eventual result.
 pub struct JobHandle<T> {
     receiver: Receiver<Result<T, RenderError>>,
-    cancel: Arc<AtomicBool>,
+    cancellation: CancellationHandle,
 }
+
+/// Where a job is in its life, as [`CancellationHandle`] and the worker see
+/// it. It only ever leaves [`JOB_QUEUED`], and only once.
+const JOB_QUEUED: u8 = 0;
+const JOB_CANCELLED: u8 = 1;
+const JOB_STARTED: u8 = 2;
 
 /// A cloneable cancellation token for a queued actor job.
 ///
@@ -243,13 +287,45 @@ pub struct JobHandle<T> {
 /// for the one-shot result.
 #[derive(Clone)]
 pub struct CancellationHandle {
-    cancel: Arc<AtomicBool>,
+    state: Arc<AtomicU8>,
 }
 
 impl CancellationHandle {
+    fn queued() -> Self {
+        Self {
+            state: Arc::new(AtomicU8::new(JOB_QUEUED)),
+        }
+    }
+
+    /// A handle for a job that will never run: cancelling it does nothing.
+    pub(crate) fn settled() -> Self {
+        Self {
+            state: Arc::new(AtomicU8::new(JOB_STARTED)),
+        }
+    }
+
     /// Requests cancellation before the actor dequeues the associated job.
     pub fn cancel(&self) {
-        self.cancel.store(true, AtomicOrdering::SeqCst);
+        let _ = self.try_cancel();
+    }
+
+    /// Cancels the job if the actor has not started it yet, and says whether
+    /// that worked: `true` means the job will never run and delivers
+    /// [`RenderError::Cancelled`]; `false` means it had already started,
+    /// finished or been cancelled, and delivers whatever that produced.
+    ///
+    /// The answer is what lets a caller ask for the same work again without
+    /// paying for it twice: a job that could not be cancelled is still going
+    /// to deliver.
+    pub fn try_cancel(&self) -> bool {
+        self.state
+            .compare_exchange(
+                JOB_QUEUED,
+                JOB_CANCELLED,
+                AtomicOrdering::SeqCst,
+                AtomicOrdering::SeqCst,
+            )
+            .is_ok()
     }
 }
 
@@ -263,7 +339,7 @@ impl<T> JobHandle<T> {
         let _ = tx.send(Err(error));
         JobHandle {
             receiver: rx,
-            cancel: Arc::new(AtomicBool::new(false)),
+            cancellation: CancellationHandle::settled(),
         }
     }
 
@@ -271,14 +347,12 @@ impl<T> JobHandle<T> {
     /// dequeued and started running (mid-raster abort is a documented future
     /// optimization, not MVP behavior — see `spec.md`).
     pub fn cancel(&self) {
-        self.cancel.store(true, AtomicOrdering::SeqCst);
+        self.cancellation.cancel();
     }
 
     /// Returns cancellation control without consuming this result handle.
     pub fn cancellation_handle(&self) -> CancellationHandle {
-        CancellationHandle {
-            cancel: Arc::clone(&self.cancel),
-        }
+        self.cancellation.clone()
     }
 
     /// Blocks until the job completes (or was cancelled), returning its
@@ -432,6 +506,103 @@ mod tests {
         blocker.wait().unwrap();
 
         assert!(matches!(queued.wait(), Err(RenderError::Cancelled)));
+    }
+
+    /// Holds the actor busy until the returned gate is released, so whatever
+    /// is submitted meanwhile is provably still queued.
+    fn block(actor: &Actor<()>) -> (JobHandle<()>, Arc<(Mutex<bool>, Condvar)>) {
+        let gate = Arc::new((Mutex::new(false), Condvar::new()));
+        let gate_clone = Arc::clone(&gate);
+        let blocker = actor.submit(Priority::Visible, move |_state: &mut ()| {
+            let (lock, cvar) = &*gate_clone;
+            let mut released = lock.lock().unwrap();
+            while !*released {
+                released = cvar.wait(released).unwrap();
+            }
+            Ok::<_, RenderError>(())
+        });
+        (blocker, gate)
+    }
+
+    fn release(gate: &(Mutex<bool>, Condvar)) {
+        *gate.0.lock().unwrap() = true;
+        gate.1.notify_all();
+    }
+
+    #[test]
+    fn submit_then_hands_the_result_to_its_callback() {
+        let actor = Actor::spawn(());
+        let (tx, rx) = mpsc::channel();
+        actor.submit_then(
+            Priority::Thumbnail,
+            |_state: &mut ()| Ok::<_, RenderError>(7),
+            move |result| tx.send(result).unwrap(),
+        );
+        assert_eq!(rx.recv().unwrap().unwrap(), 7);
+    }
+
+    #[test]
+    fn try_cancel_on_a_queued_job_keeps_it_from_running() {
+        let actor = Actor::spawn(());
+        let (blocker, gate) = block(&actor);
+        let executed = Arc::new(AtomicU32::new(0));
+        let (tx, rx) = mpsc::channel();
+        let cancellation = actor.submit_then(
+            Priority::Thumbnail,
+            {
+                let executed = Arc::clone(&executed);
+                move |_state: &mut ()| {
+                    executed.fetch_add(1, AtomicOrdering::SeqCst);
+                    Ok::<_, RenderError>(())
+                }
+            },
+            move |result| tx.send(result).unwrap(),
+        );
+
+        assert!(cancellation.try_cancel(), "a queued job can be cancelled");
+        assert!(!cancellation.try_cancel(), "but only once");
+        release(&gate);
+        blocker.wait().unwrap();
+
+        assert!(matches!(rx.recv().unwrap(), Err(RenderError::Cancelled)));
+        assert_eq!(executed.load(AtomicOrdering::SeqCst), 0);
+    }
+
+    #[test]
+    fn try_cancel_on_a_running_job_says_so_and_the_job_completes() {
+        let actor = Actor::spawn(());
+        let (started_tx, started_rx) = mpsc::channel();
+        let gate = Arc::new((Mutex::new(false), Condvar::new()));
+        let gate_clone = Arc::clone(&gate);
+        let running = actor.submit(Priority::Thumbnail, move |_state: &mut ()| {
+            started_tx.send(()).unwrap();
+            let (lock, cvar) = &*gate_clone;
+            let mut released = lock.lock().unwrap();
+            while !*released {
+                released = cvar.wait(released).unwrap();
+            }
+            Ok::<_, RenderError>(5)
+        });
+        started_rx.recv().unwrap();
+
+        assert!(!running.cancellation_handle().try_cancel());
+        release(&gate);
+
+        assert_eq!(running.wait().unwrap(), 5);
+    }
+
+    #[test]
+    fn try_cancel_after_the_job_finished_says_it_was_too_late() {
+        let actor = Actor::spawn(());
+        let (tx, rx) = mpsc::channel();
+        let cancellation = actor.submit_then(
+            Priority::Thumbnail,
+            |_state: &mut ()| Ok::<_, RenderError>(()),
+            move |result| tx.send(result).unwrap(),
+        );
+        rx.recv().unwrap().unwrap();
+
+        assert!(!cancellation.try_cancel());
     }
 
     /// Regression test for the lost-wakeup deadlock in [`Actor::drop`] that

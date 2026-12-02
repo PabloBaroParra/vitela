@@ -10,6 +10,10 @@ publish = false
 # GTK 4.10 provides asynchronous ColorDialog and FileDialog APIs.
 gtk = { package = "gtk4", version = "0.9.5", features = ["v4_10"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+# The Organize grid hands each thumbnail render from the pdfium actor back
+# to the main loop through a one-shot channel instead of a blocked thread
+# per render (`organize::grid::thumbnail`). Already in the tree under glib.
+futures-channel = "0.3"
 # Rendering comes from pdfium; the document's *permissions* do not — pdfium
 # has no view of the lopdf security model. `pdf-manip` supplies both the
 # security context and the rule applied to it, so a document that forbids

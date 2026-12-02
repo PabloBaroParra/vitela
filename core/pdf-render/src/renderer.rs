@@ -11,7 +11,7 @@ use std::sync::{Mutex, OnceLock};
 
 use pdfium_render::prelude::Pdfium;
 
-use crate::actor::{Actor, JobHandle};
+use crate::actor::{Actor, CancellationHandle, JobHandle};
 use crate::bitmap::BitmapHandle;
 use crate::error::RenderError;
 use crate::jobs::{
@@ -183,6 +183,37 @@ impl PdfiumRenderer {
                 render_page_job(state, doc, page_index, dpi, region, options)
             }),
             Err(error) => JobHandle::failed(error),
+        }
+    }
+
+    /// [`Self::render_page`] for a caller that does not want to wait: the
+    /// result is handed to `deliver`, on the actor's thread, once the render
+    /// has run or — cancelled through the returned handle before it started —
+    /// was dropped. `deliver` should only pass it on; every job queued behind
+    /// it waits while it runs.
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_page_then(
+        &self,
+        doc: DocumentHandle,
+        page_index: u32,
+        dpi: u32,
+        region: Option<Rect>,
+        options: RenderOptions,
+        priority: Priority,
+        deliver: impl FnOnce(Result<BitmapHandle, RenderError>) + Send + 'static,
+    ) -> CancellationHandle {
+        match global_actor() {
+            Ok(actor) => actor.submit_then(
+                priority,
+                move |state: &mut PdfiumState| {
+                    render_page_job(state, doc, page_index, dpi, region, options)
+                },
+                deliver,
+            ),
+            Err(error) => {
+                deliver(Err(error));
+                CancellationHandle::settled()
+            }
         }
     }
 
