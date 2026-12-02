@@ -252,7 +252,7 @@ mod tests {
     /// dropped, what is keyed to an id that outlives it is carried.
     #[gtk::test]
     fn gtk_ui_a_preview_refresh_keeps_id_keyed_caches_and_drops_backend_keyed_state() {
-        use crate::app::state::{SearchState, Selection};
+        use crate::app::state::{SearchProgress, SearchState, Selection};
         use gtk::cairo;
         use gtk::prelude::GtkWindowExt;
 
@@ -277,6 +277,7 @@ mod tests {
                 query: "find me".to_string(),
                 matches: Vec::new(),
                 current: 0,
+                progress: SearchProgress::Done,
             });
             state.session = Some(session);
         }

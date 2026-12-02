@@ -27,6 +27,8 @@ pub use raster::full_page_raster_fits;
 pub(crate) use raster::{render_page_bitmap, render_page_tiles_bitmaps};
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use raster::{render_page_job, render_page_tiles_job};
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use text::search_pages_job;
 pub(crate) use text::{search_job, text_runs_job};
 
 pub(crate) fn map_pdfium_error(err: PdfiumError) -> RenderError {

@@ -3,7 +3,9 @@
 //! must expose per-run text position/font data so a later text-editing
 //! phase doesn't require a render-layer rewrite.
 
-use pdfium_render::prelude::{PdfPageText, PdfPoints, PdfRect, PdfiumError};
+use std::ops::Range;
+
+use pdfium_render::prelude::{PdfPageText, PdfPageTextChar, PdfPoints, PdfRect, PdfiumError};
 
 /// A run of consecutive characters sharing the same font and font size,
 /// with PDF-space bounds for every character.
@@ -41,12 +43,14 @@ pub struct TextMatch {
 /// Runs concatenate into the page's text, and `collect_text_runs` guarantees
 /// exactly one rect per Unicode scalar, so a match's rects are simply the
 /// character-indexed slice of the flattened bounds. `match_indices` yields
-/// byte offsets, hence the `chars().count()` conversion to a character index.
+/// byte offsets, hence the conversion to character indices
+/// ([`match_character_ranges`]).
 ///
-/// This is the single implementation of the match algorithm: it lives beside
-/// `TextRun` (the data it operates on) so every shell — the GTK client that
-/// links this crate directly and the `pdf-ffi` boundary that other shells
-/// cross — shares one behavior instead of keeping private copies.
+/// The matching itself is [`match_character_ranges`], the one copy every
+/// shell shares — the GTK client that links this crate directly and the
+/// `pdf-ffi` boundary that other shells cross. This front end feeds it the
+/// text of built runs; [`find_page_matches`] feeds it the same characters
+/// read straight off pdfium's text page ([`page_character`] for both).
 pub(crate) fn find_matches(runs: &[TextRun], query: &str, page_index: u32) -> Vec<TextMatch> {
     if query.is_empty() {
         return Vec::new();
@@ -57,21 +61,83 @@ pub(crate) fn find_matches(runs: &[TextRun], query: &str, page_index: u32) -> Ve
         .iter()
         .flat_map(|run| run.character_bounds.iter().copied())
         .collect();
-    let query_character_count = query.chars().count();
 
-    page_text
-        .match_indices(query)
-        .filter_map(|(byte_index, _)| {
-            let character_index = page_text[..byte_index].chars().count();
+    match_character_ranges(&page_text, query)
+        .into_iter()
+        .filter_map(|range| {
             // `get`, not indexing: a run whose bounds are shorter than its
             // text would otherwise panic the whole document's search.
-            let bounds =
-                character_bounds.get(character_index..character_index + query_character_count)?;
+            let bounds = character_bounds.get(range)?;
             Some(TextMatch {
                 page_index,
                 text: query.to_string(),
                 character_bounds: bounds.to_vec(),
             })
+        })
+        .collect()
+}
+
+/// [`find_matches`] read straight off pdfium's text page, without runs.
+///
+/// Building runs asks pdfium for every character's font name, size and
+/// bounds — about half of what a whole-document search cost on the
+/// 1600-page reference. Matching needs only each character's code point, so
+/// that is all this reads up front; bounds are read for matched characters
+/// alone. The page text is the same character sequence `collect_text_runs`
+/// concatenates (the same iterator, the same [`page_character`]), so the
+/// matches and their rects are identical.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub(crate) fn find_page_matches(
+    text: &PdfPageText,
+    query: &str,
+    page_index: u32,
+) -> Vec<TextMatch> {
+    if query.is_empty() {
+        return Vec::new();
+    }
+
+    let characters = text.chars();
+    let page_text: String = characters.iter().map(|ch| page_character(&ch)).collect();
+
+    match_character_ranges(&page_text, query)
+        .into_iter()
+        .filter_map(|range| {
+            // A character pdfium cannot hand back drops the match, as a
+            // short run does in `find_matches`.
+            let bounds = range
+                .map(|index| {
+                    let ch = characters.get(index).ok()?;
+                    Some(character_rect(ch.loose_bounds(), ch.origin()))
+                })
+                .collect::<Option<Vec<_>>>()?;
+            Some(TextMatch {
+                page_index,
+                text: query.to_string(),
+                character_bounds: bounds,
+            })
+        })
+        .collect()
+}
+
+/// One pdfium character as page text: its code point, or `U+FFFD` for a
+/// glyph pdfium cannot map to one, so that character still takes its place
+/// and every later index still lines up with pdfium's.
+fn page_character(ch: &PdfPageTextChar) -> char {
+    ch.unicode_char().unwrap_or('\u{FFFD}')
+}
+
+/// Where `query` occurs in `page_text`, as character (not byte) ranges, in
+/// order. Each match's character index is counted on from the previous
+/// match's, not from the start of the page.
+fn match_character_ranges(page_text: &str, query: &str) -> Vec<Range<usize>> {
+    let query_character_count = query.chars().count();
+    let (mut counted_to_byte, mut character_index) = (0, 0);
+    page_text
+        .match_indices(query)
+        .map(|(byte_index, _)| {
+            character_index += page_text[counted_to_byte..byte_index].chars().count();
+            counted_to_byte = byte_index;
+            character_index..character_index + query_character_count
         })
         .collect()
 }
@@ -123,7 +189,7 @@ pub(crate) fn collect_text_runs(text: &PdfPageText) -> Vec<TextRun> {
     for ch in text.chars().iter() {
         let font_name = ch.font_name();
         let font_size_pt = ch.scaled_font_size().value;
-        let unicode = ch.unicode_char().unwrap_or('\u{FFFD}');
+        let unicode = page_character(&ch);
         let character_bounds = character_rect(ch.loose_bounds(), ch.origin());
 
         let same_run = current

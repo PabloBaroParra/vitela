@@ -140,6 +140,8 @@ search-running = Buscando «{ $query }»...
 search-no-matches = No hay coincidencias para «{ $query }».
 search-failed = No se pudo buscar: { $error }
 search-match = Coincidencia { $index } de { $total } para «{ $query }».
+search-match-progress = Coincidencia { $index } de { $total } por ahora para «{ $query }» (revisadas { $page } de { $pages } páginas)...
+search-stopped = Búsqueda de «{ $query }» detenida tras revisar { $page } de { $pages } páginas.
 
 ## Tools panel: page headings
 
