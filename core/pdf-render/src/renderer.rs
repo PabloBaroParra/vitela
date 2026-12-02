@@ -6,6 +6,7 @@
 //! needs threads and a filesystem path to the pdfium library, so it is not
 //! built for wasm32.
 
+use std::ops::Range;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
@@ -16,7 +17,7 @@ use crate::bitmap::BitmapHandle;
 use crate::error::RenderError;
 use crate::jobs::{
     open_from_bytes_job, open_from_path_job, page_count_job, page_geometry_job, page_size_job,
-    render_page_job, render_page_tiles_job, search_job, text_runs_job,
+    render_page_job, render_page_tiles_job, search_job, search_pages_job, text_runs_job,
 };
 use crate::library::resolve_library_path;
 use crate::options::{Priority, Rect, RenderOptions, Tile};
@@ -300,6 +301,29 @@ impl PdfiumRenderer {
         match global_actor() {
             Ok(actor) => actor.submit(priority, move |state: &mut PdfiumState| {
                 search_job(state, doc, &query)
+            }),
+            Err(error) => JobHandle::failed(error),
+        }
+    }
+
+    /// Finds what [`search`](Self::search) finds, but only on the pages in
+    /// `pages` (clamped to the document), in one actor job.
+    ///
+    /// The actor runs one job at a time, so a whole-document search holds
+    /// every render behind it until it ends. A chunk of pages per job,
+    /// submitted below the priority of the pages on screen, lets renders run
+    /// in between, and lets a caller stop by cancelling the chunks still
+    /// queued. Same permission note as `search`: this is the raw capability.
+    pub fn search_pages(
+        &self,
+        doc: DocumentHandle,
+        query: String,
+        pages: Range<u32>,
+        priority: Priority,
+    ) -> JobHandle<Vec<TextMatch>> {
+        match global_actor() {
+            Ok(actor) => actor.submit(priority, move |state: &mut PdfiumState| {
+                search_pages_job(state, doc, &query, pages)
             }),
             Err(error) => JobHandle::failed(error),
         }

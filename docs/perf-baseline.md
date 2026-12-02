@@ -75,8 +75,9 @@ on screen after the event that started them.
 | `organize.grid` | Building the Pages grid from scratch (`grid::build::populate_grid`) — the part that blocks: the first `built` cards. The rest are built on idle (`organize.cards`). Not reported when the grid's cards are kept, which is every visit and every edit after the first for a document. | `pages`, `built` |
 | `organize.cards` | A Pages grid build starting → its last card built, on idle or by an edit that needed the whole grid first. Only reported when cards were left for idle. | `pages` |
 | `organize.thumbnails` | Showing an Organize view → the last thumbnail it dispatched landing. On the Pages view only the cards near the viewport are dispatched; a first visit dispatches the first `4 × CARDS_PER_ROW` (20) before the grid is laid out, and the pass after the layout (and any after a scroll) is not counted. Not reported when every card came from the cache. | `count` |
-| `search.worker` | A search being dispatched → pdfium's answer. | `matches`, `query_chars` |
-| `search.results` | A search being dispatched → results applied to the window. | `matches`, `query_chars` |
+| `search.first_match` | A search being dispatched → the first chunk with matches applied to the window. Not reported for a search that finds nothing or is stopped first. | `page` (of the first match), `query_chars` |
+| `search.results` | A search being dispatched → its last chunk applied to the window. Not reported for a search that was replaced or stopped. | `matches`, `query_chars` |
+| `search.cancel` | A running search being dropped (a new query, Find closed, the document replaced) → its loop seeing that, when the chunk it was waiting for comes back. | `page` (first page of that chunk) |
 | `render.page` | One page render as the shell sees it: dispatched → bitmap back on the main thread, queueing included. | `page`, `dpi`, `visible`, `ok` |
 | `render.tiles` | One deep-zoom tile batch, likewise. | `page`, `dpi`, `tiles`, `ok` |
 
@@ -389,3 +390,83 @@ from the page width the session already has) handed back through
 longer wants are taken back (`CancellationHandle::try_cancel`); and a render
 an earlier pass queued behind this pass's nearest cards is sent again in its
 place (`viewport/order.rs`).
+
+## Phase 2: search in chunks
+
+Recorded 2026-12-01, same machine and settings, release build, 1600-page
+reference, 1280x800 Xvfb screen. Before is `8512227`; after is the working
+tree on top of it. Both were driven in one fresh process each by the same
+temporary window actions (`perf-search <query>` setting the Find entry and
+running the search, `perf-goto <page>` scrolling a page to the top,
+`perf-stop` closing Find's search), activated over D-Bus with `gdbus ...
+org.gtk.Actions.Activate`, not committed. `search.worker` is gone: a search
+is no longer one worker job.
+
+### Where the time went
+
+One search was one pdfium actor job looping over every page. The actor
+runs one job at a time, so every render dispatched meanwhile — a page
+scrolled to included — waited for the whole search; that is what the
+baseline's "Not measured" probe saw. Measured inside that loop with
+temporary timers (release, `vellum`, n=1): loading the 1600 pages 195 ms,
+pdfium's text page (`FPDFText_LoadPage`) 608 ms, building text runs —
+font name, size and bounds for each of 4.58 M characters — 609 ms,
+matching 25 ms. Reading only each character's code point costs 42 ms.
+
+### What changed
+
+- Core (`pdf-render`): `PdfiumRenderer::search_pages(doc, query, pages,
+  priority)`, one actor job for a page range (clamped to the document). It
+  matches on the characters' code points and reads bounds only for matched
+  characters (`text::find_page_matches`), with the same matcher and the
+  same results as `search` (pinned by a page-for-page comparison test).
+  `search` itself is unchanged.
+- Shell (`search/job.rs`): a search is 16-page chunks at
+  `Priority::Thumbnail`, all queued when the search starts, waited for in
+  order by a thread of the search's own (see below). Matches land and are
+  highlighted as each chunk ends; the first one scrolls into view; Next and
+  F3 step through what has landed. A new query, closing Find, or anything
+  that drops the search state (document replaced, tab parked) cancels the
+  queued chunks; a stopped search's matches stay, and the same query again
+  searches anew.
+
+| Scenario (1600 pages, n=3 each) | Before | After |
+| --- | --- | --- |
+| `Reference` (1600 matches): first match on screen | 1298 (1286–1314) | 10.2 (10.0–16.4) `search.first_match` |
+| all matches, `search.results` | 1298 (1286–1314) | 776 (765–809) |
+| `vellum` (21 978 matches): first match on screen | 1274 (1260–1275) | 9.7 (9.4–9.9) |
+| all matches, `search.results` | 1274 (1260–1275) | 795 (774–832) |
+| A page scrolled to 300 ms into a search: its `render.page` | 1003 (1002–1046) | 7.7 (2.4–16.1) |
+| A new query 300 ms into another: its first match | 2265 (2253–2279) | 15.3 (14.9–20.4) |
+| its `search.results` | 2265 (2253–2279) | 812 (811–831) |
+| the replaced search stopping, `search.cancel` | — (ran to the end) | 9.9 (4.0–14.4) |
+| Find closed 300 ms into a search, `search.cancel` | — (ran to the end, 1283 (1278–1296)) | 3.8 (3.4–12.7) |
+
+Before, the first match and all matches are the same instant. The pages
+scrolled to were 400, 800 and 1200 (`visible=true`), during `harbor`,
+`quartz` and `ledger`; the replacing queries were `Reference`, `of 1600`
+and `Reference page`, each after a body word.
+
+Why the chunks are not waited for on GIO's blocking pool: the first
+version awaited each chunk with `gio::spawn_blocking`. Alone it measured
+like the table, but in the full `linux-gtk` suite three of the new cases
+stalled at ~100 of 300 pages for 20 s: earlier cases leave waiters holding
+the shared pool, which then grows a thread only every few seconds. With 64
+waiters parked on the pool, one search in a window took 13.8 s that way;
+a waiter thread of the search's own does not touch the pool
+(`search::job::tests::gtk_ui_chunk_answers_do_not_wait_on_a_busy_blocking_pool`).
+Queuing every chunk at once also keeps the actor from idling while the
+main loop applies the last answer; the cost is that other `Thumbnail` work
+queued during a search (Organize thumbnails, Home previews) waits for it.
+
+Measured on `8512227`; the change was then carried onto `697bc66`
+(Organize scrolling, #697) and the gate rerun there, but the table was not
+re-measured on that base.
+
+Not measured: a search and the Organize thumbnails at the same time. Since
+#697 the thumbnails are actor jobs at `Priority::Thumbnail` too, and the
+tier is first come, first served: a thumbnail batch queued during a search
+waits for the chunks queued before it (at most the rest of the search,
+~0.8 s at 1600 pages), and a search started behind a batch waits for that
+batch. Neither starves the other for longer than one full search or one
+batch, but the delay was not measured.

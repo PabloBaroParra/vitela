@@ -1849,8 +1849,23 @@ pub(crate) struct DocumentSession {
 
 pub(crate) struct SearchState {
     pub(crate) query: String,
+    /// In page order. While the search runs, the pages searched so far.
     pub(crate) matches: Vec<TextMatch>,
     pub(crate) current: usize,
+    pub(crate) progress: SearchProgress,
+}
+
+/// How far a search got. A search runs a chunk of pages at a time
+/// (`search::job`), so its matches land while it is still going.
+pub(crate) enum SearchProgress {
+    /// More chunks to come. Dropping the state — a new query, a document
+    /// replaced, a tab parked — cancels the chunks still queued.
+    Running(crate::app::search::job::RunningSearch),
+    /// Every page was searched.
+    Done,
+    /// Find was closed while it ran: the matches cover only the pages
+    /// searched until then.
+    Stopped,
 }
 
 /// A drag-selection on one page, stored as the two PDF-space points the

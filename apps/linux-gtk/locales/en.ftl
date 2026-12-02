@@ -150,6 +150,9 @@ search-no-matches = No matches for "{ $query }".
 search-failed = Could not search: { $error }
 # $index, $total (Number) - one-based match index and total matches.
 search-match = Match { $index } of { $total } for "{ $query }".
+# $page, $pages (Number) - pages searched so far, and in the document.
+search-match-progress = Match { $index } of { $total } so far for "{ $query }" (searched { $page } of { $pages } pages)...
+search-stopped = Stopped searching for "{ $query }" after { $page } of { $pages } pages.
 
 ## Tools panel: page headings
 

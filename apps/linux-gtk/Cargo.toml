@@ -12,7 +12,9 @@ gtk = { package = "gtk4", version = "0.9.5", features = ["v4_10"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 # The Organize grid hands each thumbnail render from the pdfium actor back
 # to the main loop through a one-shot channel instead of a blocked thread
-# per render (`organize::grid::thumbnail`). Already in the tree under glib.
+# per render (`organize::grid::thumbnail`); a search's waiter thread sends
+# each chunk's matches to the main loop the same way (`search::job`).
+# Already in the tree under glib.
 futures-channel = "0.3"
 # Rendering comes from pdfium; the document's *permissions* do not — pdfium
 # has no view of the lopdf security model. `pdf-manip` supplies both the
