@@ -5,10 +5,12 @@
 //!   have, so a case can act on a partial set of matches. The landing loop
 //!   runs on the main thread, and so does every GTK case, so the hold is
 //!   thread-local; its guard lifts it, pass or fail.
-//! - [`take_answers`] lists the chunk answers the waiter threads received,
-//!   in order, with the thread that received them.
+//! - [`watch`] lists the chunk answers the waiter threads received for the
+//!   searches started under it, in order, with the thread that received
+//!   them.
 
 use std::cell::Cell;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -48,25 +50,101 @@ pub(crate) struct Answer {
     pub(crate) thread: Option<String>,
 }
 
-static ANSWERS: Mutex<Vec<Answer>> = Mutex::new(Vec::new());
+thread_local! {
+    static WATCHING: Cell<Option<u64>> = const { Cell::new(None) };
+}
 
-pub(super) fn record(answer: &ChunkAnswer) {
+static NEXT_WATCH: AtomicU64 = AtomicU64::new(1);
+
+/// Every answer recorded, tagged with the watch its search started under.
+static ANSWERS: Mutex<Vec<(u64, Answer)>> = Mutex::new(Vec::new());
+
+/// The answers of the searches started while it lives, and only those: an
+/// earlier case's waiter that is still answering records under its own
+/// watch, not this one.
+#[must_use = "only searches started while the watch lives are recorded"]
+pub(crate) struct Watch {
+    id: u64,
+}
+
+/// Starts recording the answers of every search started from here on, on
+/// this thread, until the returned watch drops.
+pub(crate) fn watch() -> Watch {
+    let id = NEXT_WATCH.fetch_add(1, Ordering::Relaxed);
+    WATCHING.with(|watching| watching.set(Some(id)));
+    Watch { id }
+}
+
+impl Watch {
+    /// This watch's answers received since the last call, oldest first.
+    /// Other watches' answers stay for them: a plain test can run beside a
+    /// GTK case.
+    pub(crate) fn answers(&self) -> Vec<Answer> {
+        let mut answers = lock_answers();
+        let (own, others): (Vec<_>, Vec<_>) = std::mem::take(&mut *answers)
+            .into_iter()
+            .partition(|(watch, _)| *watch == self.id);
+        *answers = others;
+        own.into_iter().map(|(_, answer)| answer).collect()
+    }
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        WATCHING.with(|watching| {
+            if watching.get() == Some(self.id) {
+                watching.set(None);
+            }
+        });
+    }
+}
+
+/// The watch a search started now belongs to, read on the thread that
+/// starts it and handed to its waiter.
+pub(super) fn watching() -> Option<u64> {
+    WATCHING.with(Cell::get)
+}
+
+/// Records `answer` for `watch`; an answer no watch asked for is not kept.
+pub(super) fn record(watch: Option<u64>, answer: &ChunkAnswer) {
+    let Some(watch) = watch else {
+        return;
+    };
     let entry = Answer {
         at: Instant::now(),
         cancelled: matches!(answer, Err(RenderError::Cancelled)),
         thread: std::thread::current().name().map(str::to_owned),
     };
+    lock_answers().push((watch, entry));
+}
+
+fn lock_answers() -> std::sync::MutexGuard<'static, Vec<(u64, Answer)>> {
     ANSWERS
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .push(entry);
 }
 
-/// The answers received since the last call, oldest first.
-pub(crate) fn take_answers() -> Vec<Answer> {
-    std::mem::take(
-        &mut *ANSWERS
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()),
-    )
+mod tests {
+    use super::*;
+
+    /// An earlier case's waiter can still be answering when the next case
+    /// starts; its answers must not count towards the new case.
+    #[test]
+    fn a_watch_sees_only_the_answers_of_searches_started_under_it() {
+        let earlier = watch();
+        let late = watching();
+        let current = watch();
+        let own = watching();
+
+        record(late, &Err(RenderError::Cancelled));
+        record(own, &Ok(Vec::new()));
+        record(None, &Ok(Vec::new()));
+
+        let answers = current.answers();
+        assert_eq!(answers.len(), 1, "only the current watch's answer");
+        assert!(!answers[0].cancelled);
+        let late = earlier.answers();
+        assert_eq!(late.len(), 1, "the late answer stays the earlier watch's");
+        assert!(late[0].cancelled);
+    }
 }

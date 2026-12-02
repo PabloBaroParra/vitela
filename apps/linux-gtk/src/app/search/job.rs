@@ -198,13 +198,15 @@ fn wait_in_order_on(
         receivers.push(receiver);
         waits.push((handle, sender));
     }
+    #[cfg(test)]
+    let watch = super::test_seam::watching();
     spawn(Box::new(move || {
         for (handle, sender) in waits {
             // A cancelled chunk answers at once; a receiver gone (the
             // search stopped) only means nobody reads this answer.
             let answer = handle.wait();
             #[cfg(test)]
-            super::test_seam::record(&answer);
+            super::test_seam::record(watch, &answer);
             let _ = sender.send(answer);
         }
     }))?;
@@ -437,7 +439,7 @@ mod tests {
             .expect("write the reference document");
         let renderer = PdfiumRenderer::new();
         let document = renderer.open_document(&path, None).expect("open it");
-        let _ = super::super::test_seam::take_answers();
+        let watch = super::super::test_seam::watch();
 
         let chunks = [0..CHUNK_PAGES, CHUNK_PAGES..2 * CHUNK_PAGES]
             .into_iter()
@@ -455,7 +457,7 @@ mod tests {
             }
             found
         });
-        let received = super::super::test_seam::take_answers();
+        let received = watch.answers();
 
         let _ = renderer.close_document(document);
         let _ = std::fs::remove_file(path);

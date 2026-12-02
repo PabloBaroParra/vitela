@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use gtk::prelude::*;
 use pdf_render::{PdfiumRenderer, Priority, RenderOptions};
 
-use super::test_seam::{hold_after, take_answers};
+use super::test_seam::{hold_after, watch};
 use super::{find_again, show_find, submit_entry};
 use crate::app::i18n::tr_args;
 use crate::app::state::{DocumentSource, Viewer};
@@ -70,10 +70,11 @@ fn current(viewer: &Viewer) -> Option<usize> {
 }
 
 /// The matches show up while the search is still going: each chunk's
-/// matches land and are counted before the next chunk's. Read from what the status line said,
-/// not by polling the matches: answers that are ready together land in one
-/// main-loop turn, so a poll can miss the partial counts. Stepping through
-/// a partial set is `gtk_ui_f3_after_closing_find_steps_through_the_kept_matches`.
+/// matches land and are counted before the next chunk's. Read from what the
+/// status line said, not by polling the matches: answers that are ready
+/// together land in one main-loop turn, so a poll can miss the partial
+/// counts. Stepping through a partial set is
+/// `gtk_ui_f3_after_closing_find_steps_through_the_kept_matches`.
 #[gtk::test]
 fn gtk_ui_matches_land_chunk_by_chunk() {
     let document = open_reference("search-progressive");
@@ -137,7 +138,7 @@ fn gtk_ui_a_page_render_does_not_wait_for_a_running_search() {
         .as_ref()
         .expect("a session")
         .document;
-    let _ = take_answers();
+    let answers_seen = watch();
 
     search_for(viewer, ONE_PER_PAGE);
     // What `update_viewport` dispatches for a page scrolled into view.
@@ -168,7 +169,7 @@ fn gtk_ui_a_page_render_does_not_wait_for_a_running_search() {
         .expect("lock")
         .expect("the render was answered by the time the search was");
     assert!(ok, "the render succeeded");
-    let answers = take_answers();
+    let answers = answers_seen.answers();
     assert_eq!(answers.len(), chunks());
     let before = answers
         .iter()
@@ -187,7 +188,7 @@ fn gtk_ui_a_page_render_does_not_wait_for_a_running_search() {
 fn gtk_ui_a_new_query_cancels_the_running_search() {
     let document = open_reference("search-replace");
     let viewer = &document.built.viewer;
-    let _ = take_answers();
+    let answers_seen = watch();
 
     search_for(viewer, "vellum");
     search_for(viewer, ONE_PER_PAGE);
@@ -210,7 +211,7 @@ fn gtk_ui_a_new_query_cancels_the_running_search() {
 
     assert!(!*stale.borrow(), "the replaced query's matches never land");
     assert_eq!(landed_for(viewer, ONE_PER_PAGE), PAGES as usize);
-    let answers = take_answers();
+    let answers = answers_seen.answers();
     let cancelled = answers.iter().filter(|answer| answer.cancelled).count();
     assert_eq!(answers.len(), 2 * chunks(), "both searches answered");
     assert!(

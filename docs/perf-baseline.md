@@ -453,8 +453,10 @@ like the table, but in the full `linux-gtk` suite three of the new cases
 stalled at ~100 of 300 pages for 20 s: earlier cases leave waiters holding
 the shared pool, which then grows a thread only every few seconds. With 64
 waiters parked on the pool, one search in a window took 13.8 s that way;
-a waiter thread of the search's own does not touch the pool
-(`search::job::tests::gtk_ui_chunk_answers_do_not_wait_on_a_busy_blocking_pool`).
+so every chunk answer is now received on a waiter thread of the search's
+own, never on the pool
+(`search::job::tests::gtk_ui_chunk_answers_are_received_on_the_searchs_own_thread`
+checks that each answer arrives on the `search-waiter` thread).
 Queuing every chunk at once also keeps the actor from idling while the
 main loop applies the last answer; the cost is that other `Thumbnail` work
 queued during a search (Organize thumbnails, Home previews) waits for it.
