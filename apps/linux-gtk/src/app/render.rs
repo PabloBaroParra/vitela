@@ -314,7 +314,13 @@ fn schedule_render(
 }
 
 pub(crate) fn render_result(handle: pdf_render::RenderHandle) -> Result<RenderedPage, RenderError> {
-    let bitmap = handle.wait()?;
+    rendered_page(&handle.wait()?)
+}
+
+/// A finished render's pixels, copied out of pdfium's bitmap registry.
+pub(crate) fn rendered_page(
+    bitmap: &pdf_render::BitmapHandle,
+) -> Result<RenderedPage, RenderError> {
     Ok(RenderedPage {
         width: bitmap.width()?,
         height: bitmap.height()?,

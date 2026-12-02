@@ -65,7 +65,7 @@ mod views;
 
 pub(crate) use cache::Thumbnails;
 pub(crate) use command::{rotate_all_pages, rotation_refusal};
-pub(crate) use grid::{PendingCards, ThumbnailRequest};
+pub(crate) use grid::{CardRenders, PendingCards, ThumbnailRequest};
 pub(crate) use import::{import_refusal, show_chooser as show_import_chooser};
 /// The screen's tests repaint the grid the way a content edit's reopen does.
 #[cfg(test)]
@@ -168,6 +168,7 @@ pub(crate) fn build_organize_panel() -> (OrganizePanel, GtkBox) {
             render_pass_scheduled: Rc::new(Cell::new(false)),
             same_document: Rc::new(Cell::new(false)),
             thumbnails: Thumbnails::new(),
+            card_renders: CardRenders::new(),
             turns: Turns::new(),
             add_pdfs_button: controls.add_pdfs,
             import_progress: controls.import_progress,

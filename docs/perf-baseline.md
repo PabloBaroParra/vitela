@@ -327,3 +327,65 @@ of ~200 px cards instead of 2 of ~450 px. The column count was never set
 by the card size constants (`CARD_WIDTH_PX`, `CARDS_PER_ROW`): it fell out
 of the texture size. Not checked on a HiDPI display, where the textures are
 twice as wide again.
+
+## Phase 2: scrolling the Organize Pages view
+
+Recorded 2026-12-01, release build, under Xvfb (1280x800x24, no GPU; GTK
+on X11 with software rendering), window 1000x720 (4 columns), 1600-page
+reference. Driven with xdotool: Organize from the command palette, the
+Pages toggle, then 2000 wheel clicks (button 5) 16 ms apart, top of the
+grid to the bottom in ~33 s. Before is `286b448` with the spans below added;
+after is the working tree. n=2 runs each (a third "before" run was
+discarded: a compile ran beside it).
+
+New spans, all `VITELA_PERF` only:
+
+| Span | Measures | Fields |
+| --- | --- | --- |
+| `organize.frame` | One frame of the window while the Pages view is on show: the interval since the previous frame. Read off the frame clock (`perf/frames.rs`). | `layout`, `paint` (snapshot + render), `busy` (whole frame), ms |
+| `organize.pass` | One render pass (`grid/viewport.rs`). | `cards`, `at` (ms since the first trace), `asked`, `taken_back`, `forgotten`, `painted` (cards holding a texture) |
+| `organize.land` | Putting one thumbnail on its card (cache insert + `set_pixbuf`). | `page`, `at`, `wait` (asked → landed, ms) |
+| `organize.batch` | One idle batch of the background card build. | `built`, `cards` |
+
+| Measure (1600 pages, whole scroll) | Before | After |
+| --- | --- | --- |
+| Frame interval, median / p90 / p99 | 16.7 / 17.5–17.7 / 33.7–33.9 | 16.7 / 17.5 / 27.8–31.0 |
+| `layout`, median / p99 | 0.54 / 5.8–7.0 | 0.61 / 4.9–5.4 |
+| `paint` median, first → last quarter of the scroll | 3.7–3.8 → 3.9–4.3 | 3.8–4.0 → 3.9–4.1 |
+| `organize.pass` median | 0.12 | 0.10–0.11 |
+| `organize.land` `wait`, median / p99 | 2.9–3.3 / 20.8–22.9 | 1.9–2.1 / 15.0–21.1 |
+| Cards holding a texture at the bottom | 1600 | 32 |
+| RSS at the start → end of the scroll | ~500 MB → ~1146 MB, linear | ~498 MB → ~606 MB, flat after ~10 s |
+
+On the 200-page image fixture (`perf_200pg.pdf`), 300 clicks 4 ms apart,
+3 queued renders were taken back; on this machine pdfium keeps up with the
+scroll, so the queue rarely holds stale work.
+
+What the numbers say:
+
+- **Textures never left the pictures**: confirmed. Every card scrolled past
+  kept its texture (~400 KB per page). Cards more than three screens from
+  the viewport now go back to the placeholder (`grid/renders.rs`,
+  `viewport/rows.rs::kept`); the thumbnail cache refills them on the way back.
+- **A landing re-lays the whole grid**: only while textures change the cells'
+  natural size. The first landings reflow the grid (layout 22–38 ms for
+  ~10 frames after the Pages view opens); after that a landing costs ~0.6 ms
+  of layout with 1600 children.
+- **The idle card build competes with scrolling**: for the ~0.7 s it runs.
+  Each batch of 100 is 6–15 ms (growing with the grid) plus a ~7 ms relayout,
+  so frames are 44–62 ms apart while it runs. Not changed.
+- **Snapshot walks every child**: not measurable here — `paint` grows ~5 %
+  from the first quarter of the scroll to the last.
+- **The pass clones the card list**: 0.1 ms per pass. Not a cost.
+- Frame time on this machine does not grow with scroll distance, before or
+  after; the growth was memory. Not measured: a real GPU (WSLg or native),
+  where 1600 live textures also cost GPU memory, and a document whose pages
+  render slowly enough for the take-back and requeue to matter.
+
+Also changed, from reading the code: a thumbnail is one actor job (its DPI
+from the page width the session already has) handed back through
+`PdfiumRenderer::render_page_then` instead of a pool thread blocked on
+`page_size` and then `render_page`; queued renders of cards the pass no
+longer wants are taken back (`CancellationHandle::try_cancel`); and a render
+an earlier pass queued behind this pass's nearest cards is sent again in its
+place (`viewport/order.rs`).

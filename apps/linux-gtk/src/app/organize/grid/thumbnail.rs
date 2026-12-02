@@ -10,11 +10,11 @@ use std::rc::Rc;
 use gtk::prelude::*;
 use gtk::{gdk_pixbuf, gio, glib, Picture};
 use pdf_document::PageId;
-use pdf_render::{DocumentHandle, PdfiumRenderer, Priority, RenderOptions};
+use pdf_render::{CancellationHandle, DocumentHandle, PdfiumRenderer, Priority, RenderOptions};
 
 use super::request::{ThumbnailRequest, Unpainted};
 use crate::app::organize::cache::ThumbnailKey;
-use crate::app::render::render_result;
+use crate::app::render::{render_result, rendered_page};
 use crate::app::state::{RenderedPage, Viewer};
 
 const POINTS_PER_INCH: f64 = 72.0;
@@ -104,6 +104,7 @@ pub(in crate::app::organize) fn spawn_thumbnail(
     // remembered until the next reopen (see `request`).
     let request = asked_record.as_ref().map(|record| record.get());
     let is_card = asked_record.is_some();
+    let card = asked_record.clone().zip(request);
     let unpainted = move |how: Unpainted| {
         if let (Some(record), Some(request)) = (&asked_record, request) {
             record.set(record.get().settle(request, how));
@@ -111,7 +112,7 @@ pub(in crate::app::organize) fn spawn_thumbnail(
     };
     if let Some(pixbuf) = viewer.organize.thumbnails.get(&key) {
         if covers(pixbuf.width(), target_width) {
-            picture.set_pixbuf(Some(&pixbuf));
+            show(viewer, page, &picture, &pixbuf, card.as_ref());
             return;
         }
     }
@@ -120,6 +121,7 @@ pub(in crate::app::organize) fn spawn_thumbnail(
         super::super::tests::capture_thumbnail(pdfium_page_index, &picture, target_width)
     {
         viewer.organize.thumbnails.insert(key, &pixbuf);
+        show(viewer, page, &picture, &pixbuf, card.as_ref());
         return;
     }
     // Captured before the render starts, checked when it lands: a content
@@ -127,28 +129,32 @@ pub(in crate::app::organize) fn spawn_thumbnail(
     // outlive the card it was meant for.
     let generation = viewer.organize.thumbnails.generation();
     let traced = crate::app::perf::thumbnails_join();
+    let asked_at = crate::app::perf::now();
+    let (sent, landed) = futures_channel::oneshot::channel();
+    let cancellation = send_render(viewer, handle, pdfium_page_index, target_width, sent);
+    if let (Some((record, request)), Some(cancellation)) = (&card, cancellation) {
+        viewer
+            .organize
+            .card_renders
+            .queued(page, *request, Rc::clone(record), cancellation);
+    }
     glib::spawn_future_local({
         let viewer = viewer.clone();
         async move {
             // Held to the end of the future, whichever way it ends — see
             // `perf::thumbnails_join`.
             let _traced = traced;
-            let job = move || -> Result<RenderedPage, pdf_render::RenderError> {
-                let renderer = PdfiumRenderer::new();
-                let (width_pt, _) = renderer
-                    .page_size(handle, pdfium_page_index, Priority::Thumbnail)
-                    .wait()?;
-                let dpi = thumbnail_dpi(width_pt, target_width);
-                render_result(renderer.render_page(
-                    handle,
-                    pdfium_page_index,
-                    dpi,
-                    None,
-                    RenderOptions::new(),
-                    Priority::Thumbnail,
-                ))
-            };
-            let result = gio::spawn_blocking(job).await;
+            let result = landed
+                .await
+                .unwrap_or(Err(pdf_render::RenderError::ActorShutDown));
+            if let Some(request) = request {
+                viewer.organize.card_renders.returned(page, request);
+            }
+            // Taken back by a pass (`renders::CardRenders::take_back`), which
+            // has already settled the card's request.
+            if matches!(result, Err(pdf_render::RenderError::Cancelled)) {
+                return;
+            }
             // Staleness first: a render asked against a handle a reopen has
             // since closed can fail *because* that handle is gone, and that
             // is not a page that cannot render.
@@ -161,23 +167,132 @@ pub(in crate::app::organize) fn spawn_thumbnail(
                 }
                 return;
             }
-            let Ok(Ok(page)) = result else {
+            let Ok(rendered) = result else {
                 unpainted(Unpainted::Failed);
                 return;
             };
             let pixbuf = gdk_pixbuf::Pixbuf::from_bytes(
-                &glib::Bytes::from_owned(page.pixels),
+                &glib::Bytes::from_owned(rendered.pixels),
                 gdk_pixbuf::Colorspace::Rgb,
                 true,
                 8,
-                page.width as i32,
-                page.height as i32,
-                page.stride as i32,
+                rendered.width as i32,
+                rendered.height as i32,
+                rendered.stride as i32,
             );
+            let landing = crate::app::perf::now();
             viewer.organize.thumbnails.insert(key, &pixbuf);
-            picture.set_pixbuf(Some(&pixbuf));
+            show(&viewer, page, &picture, &pixbuf, card.as_ref());
+            if let (Some(asked_at), Some(landing)) = (asked_at, landing) {
+                crate::app::perf::finish(
+                    "organize.land",
+                    Some(landing),
+                    &[
+                        ("page", pdfium_page_index.into()),
+                        ("at", crate::app::perf::since_start().into()),
+                        (
+                            "wait",
+                            (landing.duration_since(asked_at).as_secs_f64() * 1000.0).into(),
+                        ),
+                    ],
+                );
+            }
         }
     });
+}
+
+/// Puts `pixbuf` on `picture` and, for a Pages card, records the card as
+/// painted — the record the render pass empties far-away cards from
+/// (`renders::CardRenders::forget_all_but`).
+fn show(
+    viewer: &Viewer,
+    page: PageId,
+    picture: &Picture,
+    pixbuf: &gdk_pixbuf::Pixbuf,
+    card: Option<&(Rc<Cell<ThumbnailRequest>>, ThumbnailRequest)>,
+) {
+    picture.set_pixbuf(Some(pixbuf));
+    if let Some((record, _)) = card {
+        viewer
+            .organize
+            .card_renders
+            .painted(page, picture, Rc::clone(record));
+    }
+}
+
+/// Sends the render of page `index` at `target_width` device pixels, whose
+/// result goes to `sent`, and returns the handle that takes it back while
+/// it is still queued.
+///
+/// One actor job when the session already knows the page's width — it
+/// does, from the geometry it was opened with (`DocumentSession::pages`) —
+/// and the result is handed over from the actor's own thread: no thread of
+/// this process waits for it. Asking pdfium for the size first, as this did
+/// for every card, put each thumbnail through the queue twice and parked a
+/// pool thread on each; and since the pool hands its threads out in its own
+/// order, a card only reached the actor's queue once a thread freed up for
+/// it, whatever the queue's priorities said.
+///
+/// Without the width (a page index the open handle's geometry does not
+/// cover), that two-step render is still the fallback; it cannot be taken
+/// back.
+fn send_render(
+    viewer: &Viewer,
+    handle: DocumentHandle,
+    index: u32,
+    target_width: i32,
+    sent: futures_channel::oneshot::Sender<Result<RenderedPage, pdf_render::RenderError>>,
+) -> Option<CancellationHandle> {
+    let Some(width_pt) = page_width_pt(viewer, handle, index) else {
+        drop(gio::spawn_blocking(move || {
+            let _ = sent.send(measure_and_render(handle, index, target_width));
+        }));
+        return None;
+    };
+    Some(PdfiumRenderer::new().render_page_then(
+        handle,
+        index,
+        thumbnail_dpi(width_pt, target_width),
+        None,
+        RenderOptions::new(),
+        Priority::Thumbnail,
+        move |result| {
+            let _ = sent.send(result.and_then(|bitmap| rendered_page(&bitmap)));
+        },
+    ))
+}
+
+/// The width, in points, the session's geometry gives page `index` of
+/// `handle` — `None` when the session on screen is not that handle's, or
+/// does not cover the page.
+fn page_width_pt(viewer: &Viewer, handle: DocumentHandle, index: u32) -> Option<f32> {
+    let state = viewer.state.borrow();
+    let session = state
+        .session
+        .as_ref()
+        .filter(|session| session.document == handle)?;
+    session.pages.get(index as usize).map(|slot| slot.width_pt)
+}
+
+/// The fallback of [`send_render`]: the page's size, then the render, both
+/// waited for on the calling thread.
+fn measure_and_render(
+    handle: DocumentHandle,
+    index: u32,
+    target_width: i32,
+) -> Result<RenderedPage, pdf_render::RenderError> {
+    let renderer = PdfiumRenderer::new();
+    let (width_pt, _) = renderer
+        .page_size(handle, index, Priority::Thumbnail)
+        .wait()?;
+    render_result(renderer.render_page(
+        handle,
+        index,
+        thumbnail_dpi(width_pt, target_width),
+        None,
+        RenderOptions::new(),
+        Priority::Thumbnail,
+    ))
 }
 
 /// One thumbnail to render: at what size, and which card request to settle

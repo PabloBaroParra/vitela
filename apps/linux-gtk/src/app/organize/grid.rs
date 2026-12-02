@@ -7,8 +7,10 @@
 //! [`drop`] where a dragged page lands, [`viewport`] which cards get a
 //! thumbnail and [`thumbnail`] the pdfium render behind each one — the same
 //! split [`super::documents`] makes for the block view, plus the two halves
-//! a grid of a thousand pages needs and a list of three blocks does not. The
-//! screen's own build/connect/show stays in the parent module.
+//! a grid of a thousand pages needs and a list of three blocks does not —
+//! and [`renders`], which keeps the renders a pass may take back and the
+//! pictures it may empty. The screen's own build/connect/show stays in the
+//! parent module.
 
 use gtk::prelude::*;
 use gtk::Box as GtkBox;
@@ -23,6 +25,7 @@ use card::{relabel_sources, renumber};
 /// for to look its own thumbnail up in the cache.
 pub(in crate::app::organize) use card::{CARD_HEIGHT_PX, CARD_WIDTH_PX};
 pub(in crate::app::organize) use drop::connect_drop;
+pub(crate) use renders::CardRenders;
 pub(crate) use request::ThumbnailRequest;
 pub(in crate::app::organize) use request::{
     clear_pictures, forget_dropped_requests, forget_picture,
@@ -34,6 +37,7 @@ mod card;
 /// a synthetic `GtkDropTarget` drag is not something a `#[gtk::test]` can
 /// stage.
 pub(in crate::app::organize) mod drop;
+mod renders;
 mod request;
 pub(in crate::app::organize) mod thumbnail;
 pub(in crate::app::organize) mod viewport;
