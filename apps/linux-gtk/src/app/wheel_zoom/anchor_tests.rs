@@ -19,6 +19,15 @@ fn wait_until(condition: impl Fn() -> bool) -> bool {
 }
 
 fn prepared() -> (crate::app::BuiltUi, Rc<Cell<Option<Anchor>>>) {
+    prepared_with(&[(595., 842.), (842., 595.)], 1)
+}
+
+/// `pages` laid out at 150%, scrolled so `target`'s top sits 70px below the
+/// viewport's and 150px in from its left edge.
+fn prepared_with(
+    pages: &[(f32, f32)],
+    target: usize,
+) -> (crate::app::BuiltUi, Rc<Cell<Option<Anchor>>>) {
     let built = built_ui();
     let viewer = &built.viewer;
     let area = viewer
@@ -29,7 +38,7 @@ fn prepared() -> (crate::app::BuiltUi, Rc<Cell<Option<Anchor>>>) {
         .unwrap();
     let pending = connect(&area, viewer);
     let mut session = test_fixtures::model_session(pdf_document::Document::blank());
-    for (width, height) in [(595., 842.), (842., 595.)] {
+    for &(width, height) in pages {
         let overlay = gtk::Overlay::new();
         let mut page = test_fixtures::page_slot(overlay);
         page.width_pt = width;
@@ -53,13 +62,13 @@ fn prepared() -> (crate::app::BuiltUi, Rc<Cell<Option<Anchor>>>) {
     viewer.scroll.hadjustment().set_value(150.);
     let top = layout::page_top(
         &viewer.state.borrow().session.as_ref().unwrap().page_heights,
-        1,
+        target,
     );
     viewer.scroll.vadjustment().set_value(top - 70.);
     assert!(
         wait_until(|| {
             let state = viewer.state.borrow();
-            let page = &state.session.as_ref().unwrap().pages[1].picture;
+            let page = &state.session.as_ref().unwrap().pages[target].picture;
             page.compute_point(&viewer.scroll, &graphene::Point::zero())
                 .is_some_and(|origin| (origin.y() - 70.).abs() < 2.)
         }),
@@ -217,4 +226,132 @@ fn gtk_ui_wheel_zoom_discards_an_anchor_after_replacement_or_another_zoom() {
         )
     );
     built.window.close();
+}
+
+/// Pages far enough apart that a refit read against the old scroll offset
+/// lands dozens of pages away from the one under the pointer.
+const LONG_DOCUMENT: usize = 60;
+const DEEP_PAGE: usize = 40;
+
+fn prepared_long() -> (crate::app::BuiltUi, Rc<Cell<Option<Anchor>>>) {
+    prepared_with(&[(595., 842.); LONG_DOCUMENT], DEEP_PAGE)
+}
+
+/// The visible range `update_viewport` would compute right now.
+fn visible_now(viewer: &Viewer) -> Option<(usize, usize)> {
+    let adjustment = viewer.scroll.vadjustment();
+    layout::visible_range(
+        &viewer.state.borrow().session.as_ref().unwrap().page_heights,
+        adjustment.value(),
+        adjustment.page_size(),
+    )
+}
+
+fn wheel_in(viewer: &Viewer, pending: &Cell<Option<Anchor>>, pointer: (f32, f32)) {
+    super::super::handle_at(
+        viewer,
+        pending,
+        gdk::ModifierType::CONTROL_MASK,
+        -1.,
+        Some(pointer),
+    );
+}
+
+/// A refit used to run its viewport pass with the new page heights but the
+/// old scroll offset, before the anchor restored it. Deep in a document that
+/// pass saw pages far above the pointer and evicted the bitmap of the page
+/// actually under it, which then painted blank until re-rendered.
+#[gtk::test]
+fn gtk_ui_wheel_zoom_keeps_the_bitmap_of_the_page_under_the_pointer() {
+    let (built, pending) = prepared_long();
+    let viewer = &built.viewer;
+    let pointer = (180., 160.);
+    let anchor = Anchor::capture(viewer, pointer).unwrap();
+    assert_eq!(anchor.page, DEEP_PAGE);
+    let picture = viewer.state.borrow().session.as_ref().unwrap().pages[DEEP_PAGE]
+        .picture
+        .clone();
+    let bitmap = gtk::gdk_pixbuf::Pixbuf::new(gtk::gdk_pixbuf::Colorspace::Rgb, true, 8, 4, 4);
+    picture.set_pixbuf(bitmap.as_ref());
+    let cleared = Rc::new(Cell::new(false));
+    let watch = picture.connect_paintable_notify({
+        let cleared = cleared.clone();
+        move |picture| cleared.set(cleared.get() || picture.paintable().is_none())
+    });
+
+    wheel_in(viewer, &pending, pointer);
+    assert!(wait_until(|| pending.get().is_none()), "the anchor settles");
+    picture.disconnect(watch);
+    assert!(
+        !cleared.get(),
+        "the page under the pointer lost its bitmap during the zoom step"
+    );
+    assert!(picture.paintable().is_some());
+    built.window.close();
+}
+
+/// Only the anchored pass may queue renders: everything requested over the
+/// step lies within the final visible range plus its prefetch neighbours.
+#[gtk::test]
+fn gtk_ui_wheel_zoom_renders_only_pages_around_the_settled_viewport() {
+    let (built, pending) = prepared_long();
+    let viewer = &built.viewer;
+    let pointer = (180., 160.);
+    crate::app::render::take_requested_renders();
+
+    wheel_in(viewer, &pending, pointer);
+    assert!(wait_until(|| pending.get().is_none()), "the anchor settles");
+    let requested = crate::app::render::take_requested_renders();
+    let (first, last) = visible_now(viewer).unwrap();
+    assert!(
+        (first..=last).contains(&DEEP_PAGE),
+        "the anchor kept page {DEEP_PAGE} on screen, saw {first}..={last}"
+    );
+    let wanted = layout::nearby_range(first, last, LONG_DOCUMENT, 1);
+    assert!(!requested.is_empty(), "the refit re-renders the viewport");
+    assert!(
+        requested.iter().all(|page| wanted.contains(page)),
+        "renders {requested:?} outside the settled range {wanted:?}"
+    );
+    built.window.close();
+}
+
+/// A deferred viewport pass is owed to the refit, not to the anchor: when
+/// the anchor is discarded (another document, or Ctrl let go) before the
+/// layout phase, the pass still runs against the scroll offset as it is.
+#[gtk::test]
+fn gtk_ui_wheel_zoom_updates_the_viewport_when_the_anchor_is_discarded() {
+    let (built, pending) = prepared_long();
+    let viewer = &built.viewer;
+    let pointer = (180., 160.);
+    for discard in [Discard::Replaced, Discard::Released] {
+        wheel_in(viewer, &pending, pointer);
+        match discard {
+            Discard::Replaced => viewer.state.borrow_mut().session_id += 1,
+            Discard::Released => {
+                super::super::handle_at(
+                    viewer,
+                    &pending,
+                    gdk::ModifierType::empty(),
+                    -1.,
+                    Some(pointer),
+                );
+            }
+        }
+        assert!(
+            wait_until(|| pending.get().is_none()
+                && viewer.state.borrow().session.as_ref().unwrap().last_visible
+                    == visible_now(viewer)),
+            "{discard:?}: viewport {:?}, scroll shows {:?}",
+            viewer.state.borrow().session.as_ref().unwrap().last_visible,
+            visible_now(viewer)
+        );
+    }
+    built.window.close();
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Discard {
+    Replaced,
+    Released,
 }
