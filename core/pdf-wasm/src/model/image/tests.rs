@@ -512,3 +512,179 @@ fn an_insert_whose_samples_do_not_decode_is_refused_without_a_step() {
     assert_eq!(refused.kind, ErrorKind::InvalidImage);
     assert!(!model.can_undo());
 }
+
+/// Inserts a blank page after the first one.
+fn insert_blank_page(model: &mut DocumentModel) {
+    model
+        .apply_edit(crate::model::PageEdit::InsertBlank {
+            index: 1,
+            orientation: pdf_document::Orientation::Portrait,
+        })
+        .expect("inserts a blank page");
+}
+
+fn page_images(model: &DocumentModel, page: u32) -> Vec<ContentImageView> {
+    model.read_page_content(page).expect("reads").images
+}
+
+/// An image inserted on a page inserted in this session is replaced before
+/// any save: it is checked on, and named as, the page the save will write.
+#[test]
+fn an_image_inserted_on_a_new_page_can_be_replaced_before_a_save() {
+    let mut model = open(&pdfs::content_document());
+    insert_blank_page(&mut model);
+    model
+        .apply_image_edit(ImageEdit::Insert {
+            page: 1,
+            at: (100.0, 700.0),
+            bytes: png(4, 2),
+        })
+        .expect("inserts");
+    let inserted = page_images(&model, 1).remove(0);
+
+    model
+        .check_image_replacement(1, inserted.id)
+        .expect("replaceable");
+    model
+        .apply_image_edit(ImageEdit::Replace {
+            page: 1,
+            image: inserted.id,
+            bytes: png(8, 4),
+        })
+        .expect("replaces");
+    assert_eq!(page_images(&model, 1)[0].bbox, inserted.bbox);
+
+    let bytes = model.save_to_bytes(false).expect("saves");
+    assert!(
+        saved_image_widths(&bytes).contains(&8),
+        "{:?}",
+        saved_image_widths(&bytes)
+    );
+    let saved = page_images(&open(&bytes), 1);
+    assert_eq!(saved.len(), 1);
+    assert!(near(saved[0].bbox, inserted.bbox), "{:?}", saved[0].bbox);
+
+    assert!(model.undo());
+    assert!(!saved_image_widths(&model.save_to_bytes(false).expect("saves")).contains(&8));
+}
+
+/// An image pasted onto a page inserted in this session is replaced before
+/// any save, although the save writes it under a name of its own.
+#[test]
+fn an_image_pasted_on_a_new_page_can_be_replaced_before_a_save() {
+    let mut model = open(&pdfs::content_document());
+    let clip = model
+        .copy_content_selection(
+            0,
+            &crate::model::ContentMembers {
+                images: vec![the_image(&model).id],
+                ..crate::model::ContentMembers::default()
+            },
+            false,
+        )
+        .expect("copies");
+    insert_blank_page(&mut model);
+    model
+        .paste_content(1, clip, (200.0, 400.0))
+        .expect("pastes");
+    let pasted = page_images(&model, 1).remove(0);
+
+    model
+        .check_image_replacement(1, pasted.id)
+        .expect("replaceable");
+    model
+        .apply_image_edit(ImageEdit::Replace {
+            page: 1,
+            image: pasted.id,
+            bytes: png(8, 4),
+        })
+        .expect("replaces");
+
+    let bytes = model.save_to_bytes(false).expect("saves");
+    assert!(
+        saved_image_widths(&bytes).contains(&8),
+        "{:?}",
+        saved_image_widths(&bytes)
+    );
+    let saved = page_images(&open(&bytes), 1);
+    assert_eq!(saved.len(), 1);
+    assert!(near(saved[0].bbox, pasted.bbox), "{:?}", saved[0].bbox);
+}
+
+/// The content page's image pasted onto a new page 1 at `(200, 400)`; the
+/// pasted image as page 1 reads it.
+fn pasted_on_a_new_page(model: &mut DocumentModel) -> ContentImageView {
+    let clip = model
+        .copy_content_selection(
+            0,
+            &crate::model::ContentMembers {
+                images: vec![the_image(model).id],
+                ..crate::model::ContentMembers::default()
+            },
+            false,
+        )
+        .expect("copies");
+    insert_blank_page(model);
+    model
+        .paste_content(1, clip, (200.0, 400.0))
+        .expect("pastes");
+    page_images(model, 1).remove(0)
+}
+
+/// An image pasted onto a page inserted in this session is moved and
+/// resized before any save, and the save writes it where it reads.
+#[test]
+fn an_image_pasted_on_a_new_page_moves_and_resizes_before_a_save() {
+    let mut model = open(&pdfs::content_document());
+    let pasted = pasted_on_a_new_page(&mut model);
+    model
+        .apply_image_edit(ImageEdit::Move {
+            page: 1,
+            image: pasted.id,
+            dx: 30.0,
+            dy: -20.0,
+        })
+        .expect("moves");
+    let moved = page_images(&model, 1).remove(0);
+    assert!(near(
+        moved.bbox,
+        rect(
+            pasted.bbox.x + 30.0,
+            pasted.bbox.y - 20.0,
+            pasted.bbox.width,
+            pasted.bbox.height
+        )
+    ));
+    let to = rect(moved.bbox.x, moved.bbox.y, 40.0, 20.0);
+    model
+        .apply_image_edit(ImageEdit::Resize {
+            page: 1,
+            image: moved.id,
+            to,
+        })
+        .expect("resizes");
+    assert!(near(page_images(&model, 1)[0].bbox, to));
+
+    let saved = page_images(&open(&model.save_to_bytes(false).expect("saves")), 1);
+    assert_eq!(saved.len(), 1, "{saved:?}");
+    assert!(near(saved[0].bbox, to), "{:?}", saved[0].bbox);
+}
+
+/// An image pasted onto a page inserted in this session is removed before
+/// any save, and the save leaves the page without it.
+#[test]
+fn an_image_pasted_on_a_new_page_is_removed_before_a_save() {
+    let mut model = open(&pdfs::content_document());
+    let pasted = pasted_on_a_new_page(&mut model);
+    model
+        .apply_image_edit(ImageEdit::Remove {
+            page: 1,
+            image: pasted.id,
+        })
+        .expect("removes");
+    assert!(page_images(&model, 1).is_empty());
+
+    let saved = open(&model.save_to_bytes(false).expect("saves"));
+    assert!(page_images(&saved, 1).is_empty());
+    assert_eq!(page_images(&saved, 0).len(), 1);
+}

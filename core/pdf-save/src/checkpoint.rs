@@ -50,7 +50,9 @@ use pdf_manip::LopdfDocument;
 
 use crate::bridge::{document_from_lopdf, populate_document, ImportedSources};
 use crate::clipboard::{copy_from, copy_selection_content, has_edited_member};
-use crate::origin::{read_page_content_of, read_pending_page_content_of};
+use crate::origin::{
+    is_blank_page, read_page_content_of, read_pending_page_content_of, written_blank_page,
+};
 use crate::record::RecordError;
 use crate::security::SaveIntent;
 use crate::strategy::{save_document, SaveInput, SignatureAcknowledgement};
@@ -212,6 +214,33 @@ enum Item {
     Path(PathItem),
 }
 
+impl Item {
+    fn id(&self) -> pdf_document::ContentItemId {
+        match self {
+            Item::Run(item) => item.id,
+            Item::Image(item) => item.id,
+            Item::Path(item) => item.id,
+        }
+    }
+
+    fn with_id(self, id: pdf_document::ContentItemId) -> Self {
+        match self {
+            Item::Run(item) => Item::Run(TextRun { id, ..item }),
+            Item::Image(item) => Item::Image(ImageItem { id, ..item }),
+            Item::Path(item) => Item::Path(PathItem { id, ..item }),
+        }
+    }
+
+    /// Whether `content` holds this very item.
+    fn is_on(&self, content: &PageContent) -> bool {
+        match self {
+            Item::Run(item) => content.text_runs.contains(item),
+            Item::Image(item) => content.images.contains(item),
+            Item::Path(item) => content.paths.contains(item),
+        }
+    }
+}
+
 /// How far a rebound item may sit from the item the caller held. A retyped
 /// run's overlaid box keeps its origin but estimates its width, and a moved
 /// item lands where the move put it, so the origin is what identifies it.
@@ -364,6 +393,11 @@ pub fn edits_a_replaced_inline_image<S: CheckpointSession>(session: &S, command:
 /// A cut's removal that follows records like any other edit, checkpointing
 /// on its own if it needs to.
 ///
+/// A blank page the session inserted never checkpoints — its insertion is
+/// not a content edit — so what was queued on it is copied from the page the
+/// save will write instead ([`crate::origin::written_blank_page`]), its
+/// members rebound the same way.
+///
 /// Where the session may not checkpoint, or a member cannot be told apart in
 /// the written base, the refusal stands.
 ///
@@ -377,7 +411,9 @@ pub fn copy_selection<S: CheckpointSession>(
 ) -> Result<ContentClip, RecordError> {
     let mut copied = copy_selection_content(session.document(), session.base(), sources, selection);
     if copied.is_err() && has_edited_member(session.document(), selection) {
-        copied = copy_from_written_queue(session, selection).unwrap_or(copied);
+        copied = copy_from_written_queue(session, selection)
+            .or_else(|| copy_from_written_blank_page(session, selection))
+            .unwrap_or(copied);
     }
     copied.map(|clip| ContentClip {
         from_encrypted: holds_encrypted_content(
@@ -430,7 +466,7 @@ fn copy_from_written_queue<S: CheckpointSession>(
     }
     let (base, _) = write_queue(session)?;
     let (rebound, _) = rebind_against(session.document(), &base, held);
-    let members = written_members(session.document(), &base, &rebound)?;
+    let members = written_members(&rebound, page_reader(session.document(), &base))?;
     // `may_checkpoint` ruled out imported PDFs.
     Some(copy_from(
         session.document(),
@@ -441,23 +477,119 @@ fn copy_from_written_queue<S: CheckpointSession>(
     ))
 }
 
-/// The selection `removal` names, when every item it names is one `base`
-/// holds as it is. A target [`rebind`] could not tell apart is still the
-/// held one, which `base` does not hold.
-fn written_members(
-    document: &Document,
-    base: &LopdfDocument,
-    removal: &Command,
-) -> Option<Selection> {
+/// [`copy_selection`]'s copy of members on a blank page the session
+/// inserted, from the page the save will write; `None` when `selection` is
+/// not on such a page, or cannot be told apart there, and the refusal stands.
+fn copy_from_written_blank_page<S: CheckpointSession>(
+    session: &S,
+    selection: &Selection,
+) -> Option<Result<ContentClip, RecordError>> {
+    if !selection.is_on_one_page() {
+        return None;
+    }
+    let held = pdf_edit::remove_selection(selection)?;
+    let page = targets(&held).first().map(Target::page)?;
+    if !is_blank_page(session.document(), page) || !targets_are_current(session, &held) {
+        return None;
+    }
+    let (written, object) = written_blank_page(session.document(), page).ok()?;
+    let rebound = rebind_on_written_page(page, &written, object, held)?;
+    let members = written_members(&rebound, written_page_reader(page, &written, object))?;
+    Some(
+        pdf_edit::copy_selection(written.as_lopdf(), object, &members)
+            .map_err(|error| RecordError::Invalid(error.into())),
+    )
+}
+
+/// `command`, every target of which is on the blank page `page`, rebound to
+/// the items `written` — that page as the save will write it
+/// ([`crate::origin::written_blank_page`]) — holds; `None` when any target
+/// cannot be told apart there.
+///
+/// What a caller holds is the page as [`read_pending_page_content_of`]
+/// overlays it: synthetic ids, and the names the pending edits carry rather
+/// than the ones the save gives (a paste's resources are renamed). Rebound,
+/// the command names what the save's replay will find on the page.
+pub(crate) fn rebind_on_written_page(
+    page: PageId,
+    written: &LopdfDocument,
+    object: lopdf::ObjectId,
+    command: Command,
+) -> Option<Command> {
+    let (rebound, _) = rebind_with(command, written_page_reader(page, written, object));
+    written_members(&rebound, written_page_reader(page, written, object))?;
+    Some(rebound)
+}
+
+/// `command`, every target of which is on the blank page `page`, with each
+/// target rebound to the item `written` holds for it — but keeping the id
+/// the caller held; `None` when any target cannot be told apart there.
+///
+/// For an edit recorded on a blank page
+/// (`crate::record::record_content_command`): the save resolves an item by
+/// what it paints and where, which the rebinding corrects — a pasted
+/// resource's `/VClip{n}` name, an inline image a replacement wrote as an
+/// XObject — while the pending read overlays the edit onto the item with the
+/// id it names, which is the caller's (often synthetic) one.
+pub(crate) fn rebind_for_replay(
+    page: PageId,
+    written: &LopdfDocument,
+    object: lopdf::ObjectId,
+    command: Command,
+) -> Option<Command> {
+    let mut content = written_page_reader(page, written, object);
+    let mut found = true;
+    let rebound = map_targets(command, &mut |held| {
+        let id = held.id();
+        let rebound = rebind_item(held, &mut content);
+        found &= content(page).is_some_and(|page| rebound.is_on(&page));
+        rebound.with_id(id)
+    });
+    found.then_some(rebound)
+}
+
+/// Reads `page` — and only `page` — from `written`, the page a save writes
+/// for it.
+fn written_page_reader<'a>(
+    page: PageId,
+    written: &'a LopdfDocument,
+    object: lopdf::ObjectId,
+) -> impl FnMut(PageId) -> Option<PageContent> + 'a {
+    let mut read: Option<Option<PageContent>> = None;
+    move |wanted: PageId| {
+        if wanted != page {
+            return None;
+        }
+        read.get_or_insert_with(|| {
+            pdf_edit::read_page_object_content(written.as_lopdf(), object, page).ok()
+        })
+        .clone()
+    }
+}
+
+/// Reads each page from `base` through its origin, once.
+fn page_reader<'a>(
+    document: &'a Document,
+    base: &'a LopdfDocument,
+) -> impl FnMut(PageId) -> Option<PageContent> + 'a {
     let mut pages: HashMap<PageId, Option<PageContent>> = HashMap::new();
-    let mut content = |page: PageId| -> Option<PageContent> {
+    move |page: PageId| -> Option<PageContent> {
         pages
             .entry(page)
             .or_insert_with(|| {
                 read_page_content_of(document, page, base, ImportedSources::none()).ok()
             })
             .clone()
-    };
+    }
+}
+
+/// The selection `removal` names, when every item it names is one `content`
+/// reads as it is. A target [`rebind`] could not tell apart is still the
+/// held one, which the page does not hold.
+fn written_members(
+    removal: &Command,
+    mut content: impl FnMut(PageId) -> Option<PageContent>,
+) -> Option<Selection> {
     let mut members = Selection::default();
     for target in targets(removal) {
         match target {
@@ -692,15 +824,14 @@ fn rebind_against(
     base: &LopdfDocument,
     command: Command,
 ) -> (Command, Vec<(Item, Item)>) {
-    let mut pages: HashMap<PageId, Option<PageContent>> = HashMap::new();
-    let mut content = |page: PageId| -> Option<PageContent> {
-        pages
-            .entry(page)
-            .or_insert_with(|| {
-                read_page_content_of(document, page, base, ImportedSources::none()).ok()
-            })
-            .clone()
-    };
+    rebind_with(command, page_reader(document, base))
+}
+
+/// [`rebind`] against the pages `content` reads.
+fn rebind_with(
+    command: Command,
+    mut content: impl FnMut(PageId) -> Option<PageContent>,
+) -> (Command, Vec<(Item, Item)>) {
     let mut aliases = Vec::new();
     let command = map_targets(command, &mut |held| {
         let rebound = rebind_item(held.clone(), &mut content);
@@ -879,6 +1010,16 @@ enum Target<'a> {
     Run(&'a TextRun),
     Image(&'a ImageItem),
     Path(&'a PathItem),
+}
+
+impl Target<'_> {
+    fn page(&self) -> PageId {
+        match self {
+            Target::Run(item) => item.page,
+            Target::Image(item) => item.page,
+            Target::Path(item) => item.page,
+        }
+    }
 }
 
 /// Every item `command` names. Empty for an edit that names none (an

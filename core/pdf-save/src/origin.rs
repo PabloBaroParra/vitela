@@ -207,6 +207,35 @@ fn blank_page_stand_in(
     Ok((stand_in, object))
 }
 
+/// Whether `page` is a blank page the model inserted, with no bytes behind
+/// it until a save writes it. `false` for a page the model does not carry.
+pub(crate) fn is_blank_page(document: &Document, page: PageId) -> bool {
+    document
+        .pages
+        .iter()
+        .any(|candidate| candidate.id == page && candidate.origin == PageOrigin::Blank)
+}
+
+/// The page a save writes for the blank model page `page`, and its object:
+/// [`blank_page_stand_in`] with every page-content edit pending on `page`
+/// written into it, in log order, by the save's own replay
+/// (`content::replay_content_edits`).
+///
+/// What [`read_pending_page_content_of`] overlays as pending items with
+/// synthetic ids are real items here, with the names the save gives them —
+/// a pasted resource under its `/VClip{n}` name — so an operation that needs
+/// bytes (a copy, an image-replacement probe) reads them from this page.
+/// The checkpoint other pages use to get the same bytes is never available
+/// on a blank page: the page's own insertion is not a content edit.
+pub(crate) fn written_blank_page(
+    document: &Document,
+    page: PageId,
+) -> Result<(LopdfDocument, ObjectId), SaveError> {
+    let (mut written, object) = blank_page_stand_in(document, page)?;
+    crate::content::replay_page_content_edits(written.as_lopdf_mut(), document, page, object)?;
+    Ok((written, object))
+}
+
 /// The batch that retypes the text block `runs` make up to `text`: a one-line
 /// block as [`pdf_edit::retype_block`] builds it, a paragraph wrapped to its
 /// width by [`pdf_edit::retype_paragraph`], measured in the fonts of the
