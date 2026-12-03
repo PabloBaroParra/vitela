@@ -17,6 +17,7 @@ use crate::bridge::ImportedSources;
 use crate::content::{validate_content_command, validate_content_command_after_pending};
 use crate::error::SaveError;
 
+mod blank_page;
 mod restyle;
 
 /// Why an edit was not recorded.
@@ -48,7 +49,22 @@ impl std::error::Error for RecordError {}
 
 /// Records one page-content edit: folded into the queued edit of the same
 /// item when there is one, validated against `base`, then applied.
+///
+/// An edit of a blank page the session inserted is held to the save's own
+/// replay of that page instead (see [`blank_page`]).
 pub fn record_content_command(
+    document: &mut Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    command: Command,
+) -> Result<(), RecordError> {
+    blank_page::record(document, command, |document, command| {
+        record_single(document, base, sources, command)
+    })
+}
+
+/// [`record_content_command`] against the queue as it stands.
+fn record_single(
     document: &mut Document,
     base: &LopdfDocument,
     sources: ImportedSources<'_, '_>,
@@ -105,7 +121,22 @@ pub fn record_content_command(
 /// Records one batch (a text block, a selection) as one undo step: folded
 /// into the queued batch for the same items, or checked against every
 /// pending edit and appended.
+///
+/// A batch on a blank page the session inserted is held to the save's own
+/// replay of that page instead (see [`blank_page`]).
 pub fn record_content_batch(
+    document: &mut Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    command: Command,
+) -> Result<(), RecordError> {
+    blank_page::record(document, command, |document, command| {
+        record_batch(document, base, sources, command)
+    })
+}
+
+/// [`record_content_batch`] against the queue as it stands.
+fn record_batch(
     document: &mut Document,
     base: &LopdfDocument,
     sources: ImportedSources<'_, '_>,

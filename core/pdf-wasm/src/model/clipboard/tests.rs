@@ -360,3 +360,43 @@ fn a_paste_onto_a_page_inserted_in_the_same_session_reads_pending() {
     assert!((read.images[0].bbox.x - 310.0).abs() < 1e-3);
     assert!(read.runs.iter().any(|run| run.text == "Hello"));
 }
+
+/// What is pasted onto a page inserted in this session copies back off it
+/// before any save — the page never checkpoints, so it is copied from the
+/// page the save will write — and that copy pastes and saves elsewhere.
+#[test]
+fn a_paste_on_a_page_inserted_in_the_same_session_copies_and_pastes_elsewhere() {
+    let mut model = open(&pdfs::content_document());
+    let clip = model
+        .copy_content_selection(0, &hello_and_image(&model), false)
+        .expect("copies");
+    model
+        .apply_edit(crate::model::PageEdit::InsertBlank {
+            index: 1,
+            orientation: pdf_document::Orientation::Portrait,
+        })
+        .expect("inserts a blank page");
+    model
+        .paste_content(1, clip, (300.0, 600.0))
+        .expect("pastes");
+
+    let again = model
+        .copy_content_selection(1, &pending_members(&model, 1), false)
+        .expect("copies off the unsaved page");
+    assert!((again.bbox.x - 300.0).abs() < 1e-3, "{:?}", again.bbox);
+    let before = content(&model, 0);
+    model
+        .paste_content(0, again, (300.0, 300.0))
+        .expect("pastes onto the first page");
+
+    let saved = open(&model.save_to_bytes(false).expect("saves"));
+    let first = content(&saved, 0);
+    assert_eq!(first.images.len(), before.images.len() + 1);
+    assert_eq!(
+        first.runs.iter().filter(|run| run.text == "Hello").count(),
+        2
+    );
+    let inserted = content(&saved, 1);
+    assert_eq!(inserted.images.len(), 1);
+    assert!(inserted.runs.iter().any(|run| run.text == "Hello"));
+}

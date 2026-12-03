@@ -150,6 +150,18 @@ pub fn replay_content_edits(
     Ok(())
 }
 
+/// [`replay_content_edits`] for one page: every pending page-content edit on
+/// `page` written into `page_object` of `working`, in log order, exactly as
+/// the save writes them there. Edits of every other page are skipped.
+pub(crate) fn replay_page_content_edits(
+    working: &mut LopdfDoc,
+    document: &Document,
+    page: PageId,
+    page_object: ObjectId,
+) -> Result<(), SaveError> {
+    replay_content_edits(working, document, &HashMap::from([(page, page_object)]))
+}
+
 /// Writes one command that edits a single page's content, skipping anything
 /// else and any page deleted since.
 fn replay_item_edit(
@@ -357,7 +369,7 @@ fn probe_in_sequence(
 
 /// The page a content command targets, or `None` if it is not a content
 /// command at all.
-fn content_page(command: &Command) -> Option<PageId> {
+pub(crate) fn content_page(command: &Command) -> Option<PageId> {
     match command {
         Command::ReplaceTextRunContent { item, .. } => Some(item.page),
         Command::ReplaceTextRunWithInsertedFont { item, .. } => Some(item.page),
@@ -381,7 +393,9 @@ fn content_page(command: &Command) -> Option<PageId> {
     }
 }
 
-fn apply(
+/// Writes `command` into `page_object` of `working`, as the save's replay
+/// writes it.
+pub(crate) fn apply(
     working: &mut LopdfDoc,
     command: &Command,
     page_object: ObjectId,

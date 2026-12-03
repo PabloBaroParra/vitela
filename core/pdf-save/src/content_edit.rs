@@ -17,7 +17,7 @@ use pdf_document::{Command, ContentItemId, Document, ImageItem, PageId, Security
 use crate::bridge::ImportedSources;
 use crate::checkpoint::{self, CheckpointSession};
 use crate::error::SaveError;
-use crate::origin::{page_backing, PageBacking};
+use crate::origin::{is_blank_page, page_backing, written_blank_page, PageBacking};
 use crate::rewrite::full_rewrite_blocker;
 
 /// Why a page-content edit, or a question asked before one, was refused. Its
@@ -37,7 +37,7 @@ pub enum ContentEditRefusal {
     /// The image already has an unsaved edit, in a session that may not
     /// checkpoint.
     ImagePendingEdit,
-    /// The page the image is checked against has no original content.
+    /// The page the image is checked against does not paint it.
     NoOriginalImage,
     /// The edit names an inline image whose queued replacement no save could
     /// replay it after, in a session that may not checkpoint
@@ -119,11 +119,21 @@ pub fn record_content<S: CheckpointSession, E: From<ContentEditRefusal>>(
     command: Command,
     apply: impl FnMut(&mut S, Command) -> Result<(), E>,
 ) -> Result<(), E> {
-    if checkpoint::edits_a_replaced_inline_image(session, &command) {
+    // On a blank page the save's own replay is the check, and it rebinds an
+    // inline image to the XObject its replacement wrote
+    // (`crate::record::record_content_command`).
+    if checkpoint::edits_a_replaced_inline_image(session, &command)
+        && !edits_a_blank_page(session.document(), &command)
+    {
         let refusal = ContentEditRefusal::ReplacedInlineImage.into();
         return checkpoint::record_after_checkpoint(session, command, refusal, apply);
     }
     checkpoint::record(session, command, apply)
+}
+
+/// Whether `command` edits an item on a blank page the session inserted.
+fn edits_a_blank_page(document: &Document, command: &Command) -> bool {
+    crate::content::content_page(command).is_some_and(|page| is_blank_page(document, page))
 }
 
 /// Whether `item` could be replaced now, asked before a shell opens its file
@@ -136,6 +146,10 @@ pub fn record_content<S: CheckpointSession, E: From<ContentEditRefusal>>(
 /// that may checkpoint is accepted without reading the file: the file does
 /// not hold it as the reader sees it, and recording the replacement writes
 /// the queue into a new base and validates it against that.
+///
+/// An image on a blank page the session inserted is checked on the page the
+/// save will write, every edit queued on it included; it is refused only
+/// when that page does not paint it.
 pub fn check_image_replacement<'a, S, E>(
     session: &'a S,
     sources: ImportedSources<'_, 'a>,
@@ -148,6 +162,11 @@ where
     let document = session.document();
     if !content_editing_allowed(document.security.as_ref()) {
         return Err(ContentEditRefusal::ImageReplacement.into());
+    }
+    // A blank page the session inserted has no file to check against and
+    // never checkpoints; what it holds is what the save will write on it.
+    if is_blank_page(document, item.page) {
+        return check_on_written_blank_page(document, item);
     }
     // An image only a pending edit added — a paste — is not in the file to
     // be checked against; a checkpoint writes it there first.
@@ -165,6 +184,29 @@ where
             pdf_edit::check_image_source(document.as_lopdf(), object, item).map_err(E::from)
         }
         PageBacking::Empty => Err(ContentEditRefusal::NoOriginalImage.into()),
+    }
+}
+
+/// [`check_image_replacement`] for an image on a blank page the session
+/// inserted: checked on the page the save will write
+/// ([`crate::origin::written_blank_page`]), with every edit queued on it —
+/// an insertion, a paste, a move, an earlier replacement — already written,
+/// so an image with a pending edit is no reason to refuse.
+/// [`ContentEditRefusal::NoOriginalImage`] when that page does not paint it.
+fn check_on_written_blank_page<E>(document: &Document, item: &ImageItem) -> Result<(), E>
+where
+    E: From<ContentEditRefusal> + From<SaveError> + From<pdf_edit::EditError>,
+{
+    let (written, object) = written_blank_page(document, item.page)?;
+    let held = Command::RemoveImage {
+        item: item.clone(),
+        source: None,
+    };
+    match checkpoint::rebind_on_written_page(item.page, &written, object, held) {
+        Some(Command::RemoveImage { item, .. }) => {
+            pdf_edit::check_image_source(written.as_lopdf(), object, &item).map_err(E::from)
+        }
+        _ => Err(ContentEditRefusal::NoOriginalImage.into()),
     }
 }
 
