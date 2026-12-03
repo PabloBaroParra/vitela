@@ -497,6 +497,7 @@ fn build_ui(application: &Application) -> BuiltUi {
             generation: 0,
             session_id: 0,
             session: None,
+            viewport_deferred: false,
             active_tool: None,
             content_edit_mode: false,
             content_insert_mode: None,

@@ -472,3 +472,48 @@ waits for the chunks queued before it (at most the rest of the search,
 ~0.8 s at 1600 pages), and a search started behind a batch waits for that
 batch. Neither starves the other for longer than one full search or one
 batch, but the delay was not measured.
+
+## Phase 2: Ctrl+wheel zoom bursts
+
+Recorded 2026-12-02, release build, under Xvfb (1280x800, llvmpipe),
+driven by xdotool Ctrl+wheel: 10 steps in and 10 steps out, deep into the
+document (300 wheel clicks into the 1600-page reference, about page 396;
+30 clicks into a 10-page file), with 1 ms and 25 ms between clicks. n=3 processes per row, so
+6 bursts; counts are totals over them.
+
+A debounce was considered and dropped. One refit (`layout.refresh`) is
+1–2 ms on 1600 pages, and GTK reallocates the page widgets once per frame
+however many steps arrive, so a fast burst already collapses into one
+frame. The frame layout phase is ~6.7 ms at 1600 pages against ~1.8 ms at
+10; that cost is per frame and a debounce would not touch it.
+
+What was wrong was the order. `refresh_layout` ran `update_viewport` with
+the new page heights but the old scroll value; the pointer anchor restores
+the scroll only on the next frame-clock layout. That first pass queued
+renders for pages far above the pointer and cleared bitmaps outside
+±`CACHE_PAGES`, including the page under the pointer, which then painted
+blank for one or two frames. A wheel step now defers the viewport pass
+(`ViewerState.viewport_deferred`) and exactly one pass is released: after
+the anchor restores the scroll, when it is discarded, on unmap, or at once
+when the step leaves no anchor (Ctrl released, step refused)
+(`wheel_zoom/anchor.rs`, `wheel_zoom.rs`). Toolbar and keyboard zoom have no anchor and are
+unchanged.
+
+| Case | Renders started | Wrong-page | Thrown away | Cancelled | Bursts with a visible page blanked |
+| --- | --- | --- | --- | --- | --- |
+| 1600 pages, 25 ms, before | 196 | 94 | 122 | 31 | 6/6 |
+| 1600 pages, 25 ms, after | 82 | 0 | 61 | 3 | 0/6 |
+| 1600 pages, 1 ms, before | 87 | 72 | 27 | 45 | 6/6 |
+| 1600 pages, 1 ms, after | 20 | 0 | 7 | 0 | 0/6 |
+| 10 pages, 25 ms, before | 145 | 36 | 53 | 32 | 0/6 |
+| 10 pages, 25 ms, after | 86 | 0 | 33 | 7 | 0/6 |
+
+- First wheel to the final page painted is unchanged at the 25 ms cadence
+  (258 → 259 ms on 1600 pages); it is mostly the wheel cadence itself. The
+  1 ms rows vary with how many frames xdotool's clicks span and are not
+  comparable run to run.
+- Frame gaps are unchanged within noise (1600 pages, 25 ms: 29 of 55 over
+  17.5 ms before, 26 of 57 after).
+- The renders still thrown away are the right pages at an in-between zoom,
+  replaced by the next step. Only a render debounce would remove them.
+- Not measured: toolbar zoom, a real GPU, HiDPI.

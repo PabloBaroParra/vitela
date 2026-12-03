@@ -33,6 +33,11 @@ pub(crate) fn update_viewport(viewer: &Viewer) {
     let mut rejected_visible_page = None;
     let visible = {
         let mut state = viewer.state.borrow_mut();
+        // A wheel anchor will move the scroll offset this frame; its restore
+        // runs the pass instead (`ViewerState::viewport_deferred`).
+        if state.viewport_deferred {
+            return;
+        }
         let Some(session) = state.session.as_mut() else {
             return;
         };
@@ -254,6 +259,8 @@ fn schedule_render(
     priority: Priority,
     generation: u64,
 ) {
+    #[cfg(test)]
+    REQUESTED_RENDERS.with(|requested| requested.borrow_mut().push(page_index));
     let handle = PdfiumRenderer::new().render_page(
         document,
         page_index as u32,
@@ -623,6 +630,21 @@ fn put_tile(overlay: &gtk::Overlay, highlights: &gtk::DrawingArea, tile: &gtk::P
     } else {
         overlay.add_overlay(tile);
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Every page index `schedule_render` was asked for, in order. GTK tests
+    /// share one thread, so a test drains it before the step it observes.
+    static REQUESTED_RENDERS: std::cell::RefCell<Vec<usize>> = const {
+        std::cell::RefCell::new(Vec::new())
+    };
+}
+
+/// Drains the pages requested from the renderer since the last call.
+#[cfg(test)]
+pub(crate) fn take_requested_renders() -> Vec<usize> {
+    REQUESTED_RENDERS.with(|requested| requested.take())
 }
 
 #[cfg(test)]

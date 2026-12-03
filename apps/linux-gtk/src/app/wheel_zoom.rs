@@ -99,12 +99,16 @@ fn handle_at(
 ) -> glib::Propagation {
     if !modifiers.contains(gdk::ModifierType::CONTROL_MASK) {
         pending.set(None);
+        anchor::release_viewport(viewer);
         return glib::Propagation::Proceed;
     }
     let saved = pending.take().filter(|saved| saved.is_current(viewer));
     let saved = saved
         .filter(|saved| Some(saved.viewport) == pointer)
         .or_else(|| pointer.and_then(|point| anchor::Anchor::capture(viewer, point)));
+    if saved.is_some() {
+        anchor::defer_viewport(viewer);
+    }
     let result = handle_scroll(
         viewer,
         modifiers,
@@ -117,6 +121,12 @@ fn handle_at(
             pending.set(Some(saved));
             viewer.scroll.queue_allocate();
         }
+    }
+    // An earlier step's anchor was taken above; with none left pending, no
+    // layout phase will pay the deferred pass, so pay it against the offset
+    // as it stands.
+    if pending.get().is_none() {
+        anchor::release_viewport(viewer);
     }
     result
 }

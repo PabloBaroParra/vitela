@@ -319,6 +319,13 @@ pub(crate) struct ViewerState {
     /// installs one, or a tab switch parks one and installs another.
     pub(crate) session_id: u64,
     pub(crate) session: Option<DocumentSession>,
+    /// Set while a Ctrl+wheel step waits for its cursor anchor: the refit
+    /// already holds the new page heights, but the scroll offset is restored
+    /// only in the frame clock's layout phase. `render::update_viewport`
+    /// skips every pass until then, because one read against the old offset
+    /// targets — and evicts — the wrong pages. `wheel_zoom::anchor` owns it
+    /// and runs the one pass owed once it clears it.
+    pub(crate) viewport_deferred: bool,
     /// The creation tool armed on the toolbar, if any. A drag on a page while
     /// this is set draws an annotation instead of selecting text.
     ///

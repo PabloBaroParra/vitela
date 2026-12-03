@@ -8,6 +8,7 @@ use gtk::prelude::*;
 use gtk::{gdk, glib, graphene};
 
 use crate::app::layout::{reading_position, Zoom};
+use crate::app::render::update_viewport;
 use crate::app::state::Viewer;
 
 #[derive(Clone, Copy)]
@@ -107,6 +108,29 @@ impl Anchor {
     }
 }
 
+/// Holds back `update_viewport` until the anchor about to be pending restores
+/// the scroll offset. Call before the zoom step refits: that refit's own pass
+/// would read new page heights against the old offset.
+///
+/// The deferral is owed by whoever holds the anchor: the layout handler that
+/// takes it, `wheel_zoom::handle_at` when a step leaves none pending, or
+/// unmap. Only while mapped, since the layout handler is connected on map.
+pub(super) fn defer_viewport(viewer: &Viewer) {
+    if viewer.scroll.is_mapped() {
+        viewer.state.borrow_mut().viewport_deferred = true;
+    }
+}
+
+/// Clears the deferral and runs the one viewport pass it held back, whether
+/// the anchor restored, was discarded, or was dropped, and also when the
+/// restore left the offset unchanged and so emitted no `value-changed`.
+pub(super) fn release_viewport(viewer: &Viewer) {
+    let owed = std::mem::take(&mut viewer.state.borrow_mut().viewport_deferred);
+    if owed {
+        update_viewport(viewer);
+    }
+}
+
 pub(super) fn connect(area: &gtk::Overlay, viewer: &Viewer) -> Rc<Cell<Option<Anchor>>> {
     let pending = Rc::new(Cell::new(None::<Anchor>));
     let connection = Rc::new(RefCell::new(
@@ -124,9 +148,13 @@ pub(super) fn connect(area: &gtk::Overlay, viewer: &Viewer) -> Rc<Cell<Option<An
             let viewer = viewer.clone();
             // Tick callbacks run BEFORE allocation. Restore after GTK's layout
             // handlers so both the new page boxes and scroll limits are valid.
+            // The restore's own `set_value` is still deferred: the release
+            // after it is the single pass of the step. A stale anchor does
+            // not restore, but its deferral is released all the same.
             let id = clock.connect_local("layout", true, move |_| {
                 if let Some(anchor) = pending.take() {
                     anchor.restore(&viewer);
+                    release_viewport(&viewer);
                 }
                 None
             });
@@ -135,11 +163,13 @@ pub(super) fn connect(area: &gtk::Overlay, viewer: &Viewer) -> Rc<Cell<Option<An
     });
     area.connect_unmap({
         let pending = pending.clone();
+        let viewer = viewer.clone();
         move |_| {
             pending.set(None);
             if let Some((clock, id)) = connection.take() {
                 clock.disconnect(id);
             }
+            release_viewport(&viewer);
         }
     });
     pending
