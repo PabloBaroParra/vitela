@@ -163,6 +163,7 @@ export interface CoreEngine extends CoreText {
   documentAssemblyAllowed(doc: number): boolean;
   annotationEditingAllowed(doc: number): boolean;
   formFillAllowed(doc: number): boolean;
+  printAllowed(doc: number): boolean;
   saveToBytes(doc: number, invalidateSignatures: boolean): Uint8Array;
   /** `undefined` (wasm-bindgen's `None`) when the document can be compressed. */
   compressionRefusal(doc: number): CoreCompressRefusal | null | undefined;
@@ -735,6 +736,7 @@ function documentInfo(core: CoreEngine, doc: number): DocumentInfo {
     importRefusal: core.importRefusal(doc) ?? null,
     annotationEditingAllowed: core.annotationEditingAllowed(doc),
     formFillAllowed: core.formFillAllowed(doc),
+    printAllowed: core.printAllowed(doc),
   };
 }
 

@@ -141,7 +141,7 @@ async fn a_document_that_withholds_extraction_is_refused() {
 }
 
 #[wasm_bindgen_test]
-async fn a_print_snapshot_asks_no_permission_and_draws_like_an_export() {
+async fn a_print_snapshot_asks_the_print_permission_not_extraction_and_draws_like_an_export() {
     let mut engine = engine().await;
     let doc = engine
         .open(
@@ -149,6 +149,7 @@ async fn a_print_snapshot_asks_no_permission_and_draws_like_an_export() {
             Some(pdfs::USER_PASSWORD.into()),
         )
         .unwrap();
+    assert!(engine.print_allowed(doc).unwrap());
     let opened = engine.open_print_snapshot(doc).unwrap();
     assert_eq!(opened.page_count(), 1);
     let print = opened.id();
@@ -157,6 +158,22 @@ async fn a_print_snapshot_asks_no_permission_and_draws_like_an_export() {
         .unwrap();
     assert_eq!(&png[..8], PNG_SIGNATURE);
     assert!(engine.close_image_export(print));
+}
+
+#[wasm_bindgen_test]
+async fn a_document_that_withholds_printing_is_refused_a_print_snapshot() {
+    let mut engine = engine().await;
+    let doc = engine
+        .open(
+            pdfs::unprintable_document(),
+            Some(pdfs::USER_PASSWORD.into()),
+        )
+        .unwrap();
+    assert!(!engine.print_allowed(doc).unwrap());
+    assert_eq!(
+        error_name(engine.open_print_snapshot(doc).unwrap_err()),
+        "UnsupportedOperation"
+    );
 }
 
 #[wasm_bindgen_test]

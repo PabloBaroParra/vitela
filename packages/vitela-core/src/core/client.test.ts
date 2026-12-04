@@ -57,6 +57,7 @@ describe('EngineClient', () => {
         importRefusal: null,
         annotationEditingAllowed: true,
         formFillAllowed: true,
+        printAllowed: true,
       },
     };
     reply({ type: 'result', id: message.id, value });
@@ -445,6 +446,7 @@ describe('EngineClient', () => {
       importRefusal: null,
       annotationEditingAllowed: true,
       formFillAllowed: true,
+      printAllowed: true,
     };
     const value = { info, canUndo: true, canRedo: false, annotations: [], addedAnnotationId: null, formFields: [] };
     reply({ type: 'result', id: sent[0]!.message.id, value });

@@ -23,6 +23,7 @@ function openDocument(textExtractionAllowed = true): OpenDocument {
       importRefusal: null,
       annotationEditingAllowed: true,
       formFillAllowed: true,
+      printAllowed: true,
     },
   };
 }

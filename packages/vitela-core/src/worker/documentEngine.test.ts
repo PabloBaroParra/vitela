@@ -154,6 +154,8 @@ function fakeCore(
     restricted?: boolean;
     pages?: number;
     assembly?: boolean;
+    /** `false`: the document withholds printing. */
+    print?: boolean;
     annotate?: boolean;
     failRefresh?: boolean;
     /** Emulates a core whose stale flag only ever clears on a refresh. */
@@ -391,6 +393,7 @@ function fakeCore(
     documentAssemblyAllowed: (doc) => (known(doc), options.assembly ?? true),
     annotationEditingAllowed: (doc) => (known(doc), options.annotate ?? true),
     formFillAllowed: (doc) => (known(doc), options.annotate ?? true),
+    printAllowed: (doc) => (known(doc), options.print ?? true),
     renderPage: (doc) => {
       // The "pixel" is the first byte of the document, so a test can tell
       // which document a render came from.
@@ -823,6 +826,7 @@ describe('documentEngine', () => {
       importRefusal: null,
       annotationEditingAllowed: true,
       formFillAllowed: true,
+      printAllowed: true,
     });
     expect(closed).toEqual([]);
     // Each render reaches the document its handle names, not the newest one.
@@ -1198,6 +1202,12 @@ describe('documentEngine', () => {
     const { core, edits } = fakeCore({ assembly: false });
     const { info } = await documentEngine(core, geometry, edits).open(new Uint8Array([10]));
     expect(info.documentAssemblyAllowed).toBe(false);
+  });
+
+  it('reports whether the document lets itself be printed', async () => {
+    const { core, edits } = fakeCore({ print: false });
+    const { info } = await documentEngine(core, geometry, edits).open(new Uint8Array([10]));
+    expect(info.printAllowed).toBe(false);
   });
 
   it('applies a page edit, refreshes the preview and answers with the edited pages', async () => {

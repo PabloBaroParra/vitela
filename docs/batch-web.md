@@ -2950,6 +2950,14 @@ que condiciona lo que sigue:
   `object-fit: contain`); sin vista previa propia ni elección de páginas (son del diálogo del
   navegador); un anfitrión con CSP `style-src` estricta bloquearía el `<style>` del marco (la app no
   tiene CSP); el bit de impresión de `/P` no se honra (ver arriba).
+- **Permiso de impresión (rama `feat/web-print-permission`, decisión posterior a T-257).** Vitela
+  ahora respeta el bit 3 de `/P`: regla nueva del core `pdf_manip::printing_is_allowed` (owner o
+  sin cifrar: permitido, como los demás predicados). `pdf-wasm`: `printAllowed` y
+  `print_snapshot_bytes`/`openPrintSnapshot` rechazan con `UnsupportedOperation`; el bit 12 no pide
+  nada más (el tope de 150 DPI ya es la impresión degradada). Web: `DocumentInfo.printAllowed`,
+  **Print** desactivado en Tools con "This document does not permit printing.", y Ctrl/⌘+P en el
+  editor se sigue tomando (no imprime nada) para que el navegador no imprima las páginas en
+  pantalla. Lo anterior sobre "sin puerta de permiso" queda sustituido.
 - **Revisión de T-257 (rama `fix/web-print-review`).**
   - **Cancel print** se oía solo antes de cada página. Ahora también tras la última y mientras el
     marco decodifica (`decodeInOrder` corta, y `usePrint` mira la parada antes de `job.print()`):

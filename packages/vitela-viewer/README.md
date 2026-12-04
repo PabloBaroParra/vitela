@@ -148,7 +148,9 @@ With the default `eventScope: 'editor'`:
 - Ctrl/⌘+P in the editor prints the editor's pages, not your page: they go
   into a hidden frame inside the editor's root, which prints itself, so your
   page's print styles are never involved. Pressed elsewhere on your page, the
-  key is the browser's and prints your page as usual.
+  key is the browser's and prints your page as usual. On a document whose
+  permissions withhold printing the editor still takes the key there, and
+  prints nothing.
 - Only files dropped **on the editor** open in it. A file dropped anywhere
   else on your page is your page's business: the editor does not cancel the
   event, so unless your page handles it, the browser does what it does with

@@ -492,9 +492,17 @@ What prints is what a save would write now, as on GTK and Windows (which
 print an annotated session from its output snapshot): Print waits for the
 queued edits, then `openPrintSnapshot` takes the same snapshot as Export
 images, so pending page edits, annotations, fills and watermarks are on the
-paper. Unlike the export it asks **no permission**: the core has no rule for
-the `/P` print bit and no native shell asks one, so a document that withholds
-printing still prints (a decision for the core, not the web, if it changes).
+paper. Unlike the export it does not ask the extraction permission but the
+**print** one (`/P` bit 3, `pdf_manip::printing_is_allowed`; an owner-password
+open and an unencrypted document always may): `DocumentInfo.printAllowed`
+says so at open, and a document that withholds printing keeps **Print** in
+Tools off, described as "This document does not permit printing."
+(`openPrintSnapshot` refuses it with `UnsupportedOperation` anyway). Ctrl+P
+in the editor is still taken on such a document — it prints nothing and
+shows that sentence — so the browser does not print the restricted pages on
+screen instead; aimed at a host's page it stays the browser's, as always.
+Bit 12 (high-quality print) asks nothing more: the 150 DPI cap below already
+is the degraded print a document without it permits.
 The pages are drawn at 150 DPI, lowered for a long document so that every
 page together stays within 128 Mpx (`printDpi`: the frame keeps each page
 decoded until the dialog closes, ~512 MB at that budget, about 60 Letter
@@ -531,7 +539,9 @@ px and the turned one 1650 × 1275, on `612pt 792pt` and `792pt 612pt` sheets;
 in Chromium the frame's document printed to PDF has those two page sizes; a
 pending watermark adds ink to the printed page and the document stays
 unsaved; Ctrl+P with focus in the app prints the frame and never the app; a
-document whose `/P` withholds printing and copying still prints; embedded,
+document whose `/P` withholds printing has **Print** off with its reason and
+Ctrl+P prints nothing (no frame, no page); one that withholds only copying
+still prints; embedded,
 Ctrl+P on a host button prints nothing of the editor's, and in the editor
 prints one image from a frame inside `#host-frame` with only its own
 stylesheet.

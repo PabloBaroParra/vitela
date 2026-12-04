@@ -28,6 +28,7 @@ const document: OpenDocument = {
     importRefusal: null,
     annotationEditingAllowed: true,
     formFillAllowed: true,
+    printAllowed: true,
   },
 };
 
@@ -103,10 +104,20 @@ function fakeSurface(log: string[], frameGate?: () => Promise<void>) {
 }
 
 /** The workspace's wiring: Print in the Tools menu (a stand-in button here), its status in the bar, its key on the editor. */
-function Harness({ engine, host, scope }: { engine: Engine; host: Omit<PrintHost, 'frameHost'>; scope?: EditorScope }) {
+function Harness({
+  engine,
+  host,
+  scope,
+  doc = document,
+}: {
+  engine: Engine;
+  host: Omit<PrintHost, 'frameHost'>;
+  scope?: EditorScope;
+  doc?: OpenDocument;
+}) {
   const root = useRef<HTMLDivElement>(null);
   const frameHost = useCallback(() => root.current, []);
-  const session = usePrint(engine, document, { ...host, frameHost });
+  const session = usePrint(engine, doc, { ...host, frameHost });
   usePrintKey(() => void session.print(), scope);
   const busy = printBusy(session.activity);
   return (
@@ -295,6 +306,31 @@ describe('Print', () => {
     await waitFor(() => expect(log).toContain('close:40'));
     expect(log).not.toContain('frame');
     expect(revoked).toEqual(created);
+  });
+});
+
+describe('a document that withholds printing', () => {
+  const unprintable: OpenDocument = { ...document, info: { ...document.info, printAllowed: false } };
+
+  it('prints nothing and says why: no queued edits waited for, no snapshot opened, no frame', async () => {
+    const { engine, log } = printEngine();
+    const { surface } = fakeSurface(log);
+    const settleEdits = async () => void log.push('settled');
+    render(<Harness engine={engine} host={{ settleEdits, surface }} doc={unprintable} />);
+    fireEvent.click(printButton());
+    expect(await screen.findByText('This document does not permit printing.')).toBeTruthy();
+    expect(log).toEqual([]);
+  });
+
+  it('still takes the key in the editor, so the browser does not print the restricted pages either', async () => {
+    const { engine, log } = printEngine();
+    const { surface } = fakeSurface(log);
+    render(<Harness engine={engine} host={{ settleEdits: async () => {}, surface }} doc={unprintable} />);
+    const event = new KeyboardEvent('keydown', { key: 'p', ctrlKey: true, bubbles: true, cancelable: true });
+    printButton().dispatchEvent(event);
+    await act(async () => {});
+    expect(event.defaultPrevented).toBe(true);
+    expect(log).toEqual([]);
   });
 });
 
