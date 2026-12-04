@@ -535,6 +535,17 @@ fn save_full_rewrite(
     );
     ensure_trailer_id(working.as_lopdf_mut(), options.id_generator.as_ref());
 
+    // Several stages above replace objects instead of editing them in place
+    // — a text removal copies the page's content stream before splicing it,
+    // an image replacement registers a fresh XObject — and the classic
+    // writer serialises the whole object table, referenced or not. Without
+    // this, the text the user deleted stays in the file, invisible but
+    // readable. Reachability starts at the trailer, so `/Info`, the catalog
+    // and everything it holds (AcroForm, outlines, struct tree, names,
+    // signatures) stay. Run before encryption, which adds its own `/Encrypt`
+    // dictionary.
+    pdf_compress::drop_unreachable_objects(working.as_lopdf_mut());
+
     security::apply_encryption_for_full_rewrite(
         working.as_lopdf_mut(),
         input.document.security.as_ref(),
