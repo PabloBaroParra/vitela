@@ -528,6 +528,7 @@ pub(crate) fn open_document(
     let annotation_access = annotation_access_from(&security, document_model.is_some());
     let content_edit_access = content_edit_access_from(&security, document_model.is_some());
     let page_assembly_access = page_assembly_access_from(&security);
+    let print_access = super::print::print_access_from(&security);
     // One batched actor round-trip for every page size, instead of N
     // serialized `page_size` round-trips — first paint no longer waits on
     // a per-page metadata sweep for large documents.
@@ -548,6 +549,7 @@ pub(crate) fn open_document(
             annotation_access,
             content_edit_access,
             page_assembly_access,
+            print_access,
             document_model,
             save_backing,
         }),

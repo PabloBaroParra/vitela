@@ -6,7 +6,7 @@ use pdf_document::{Document, Orientation, Page, PageId, PageSize, Rotation};
 use super::*;
 use crate::app::home::{EDITOR_PAGE, HOME_PAGE};
 use crate::app::i18n::{has_message, speak};
-use crate::app::state::{AnnotationAccess, ContentEditAccess, PageAssemblyAccess};
+use crate::app::state::{AnnotationAccess, ContentEditAccess, PageAssemblyAccess, PrintAccess};
 use crate::app::test_fixtures::model_session;
 use crate::app::tools_panel::{ANNOTATE_PAGE, FILL_SIGN_PAGE};
 use crate::app::ui_tests::built_ui;
@@ -689,6 +689,27 @@ fn gtk_ui_rotate_all_turns_every_page_as_one_undo_step_and_stays_put() {
         .expect("assembly is allowed");
     assert_eq!(rotations(&ui.viewer), [Rotation::Clockwise270; 3]);
     assert_eq!(ui.viewer.last_said().as_str(), "Rotated 3 pages left.");
+}
+
+/// A document that withholds printing refuses the Print entry with the
+/// toolbar button's own sentence, before anything is committed or snapshotted.
+#[gtk::test]
+fn gtk_ui_print_is_refused_when_the_document_withholds_printing() {
+    let built = window();
+    let ui = &built.0;
+    open_document(&ui.viewer);
+    let print = entry(Target::Action(WindowAction::Print));
+    assert_eq!(print.availability(&ui.viewer), Availability::Available);
+
+    if let Some(session) = ui.viewer.state.borrow_mut().session.as_mut() {
+        session.print_access = PrintAccess::Forbidden;
+    }
+    let refusal = "This document does not permit printing.";
+    assert_eq!(
+        print.availability(&ui.viewer),
+        Availability::Refused(refusal.to_owned())
+    );
+    assert_eq!(print.run(&ui.window, &ui.viewer), Err(refusal.to_owned()));
 }
 
 /// A document that forbids assembly refuses both entries with the rotate

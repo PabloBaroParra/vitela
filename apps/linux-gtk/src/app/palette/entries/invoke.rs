@@ -105,7 +105,9 @@ fn action_refusal(action: WindowAction, viewer: &Viewer, has_document: bool) -> 
         WindowAction::Save | WindowAction::SaveAs => {
             document_then(has_document, "save-no-document", || None)
         }
-        WindowAction::Print => document_then(has_document, "print-open-first", || None),
+        WindowAction::Print => {
+            document_then(has_document, "print-open-first", || viewer.print_refusal())
+        }
         WindowAction::CloseTab => document_then(has_document, "tabs-no-document", || None),
         // A step needs a neighbour to go to; with one document, or none,
         // the key does nothing and the entry says why.

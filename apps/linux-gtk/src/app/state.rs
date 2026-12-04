@@ -10,6 +10,9 @@ use std::sync::Arc;
 
 use crate::app::i18n::tr;
 use crate::app::organize::{CardRenders, PendingCards, ThumbnailRequest, Thumbnails, Turns};
+/// Lives with the print chain that asks it; re-exported beside the sibling
+/// permissions every session carries.
+pub(crate) use crate::app::print::PrintAccess;
 use crate::app::signature::SignatureStore;
 use gtk::prelude::*;
 use gtk::{
@@ -232,6 +235,16 @@ impl Viewer {
             .session
             .as_ref()
             .and_then(|session| session.page_assembly_access.refusal())
+    }
+
+    /// Why the open document may not be printed, or `None` when it may (or
+    /// when no document is open — Print reports that in its own words).
+    pub(crate) fn print_refusal(&self) -> Option<String> {
+        self.state
+            .borrow()
+            .session
+            .as_ref()
+            .and_then(|session| session.print_access.refusal())
     }
 
     /// Why an edit that rewrites the whole file cannot be started on this
@@ -1636,6 +1649,8 @@ pub(crate) struct DocumentSession {
     pub(crate) annotation_access: AnnotationAccess,
     pub(crate) content_edit_access: ContentEditAccess,
     pub(crate) page_assembly_access: PageAssemblyAccess,
+    /// Whether Print may run — see `print::PrintAccess`.
+    pub(crate) print_access: PrintAccess,
     /// The editable core model. Rendering remains backed by pdfium until a
     /// future save/reopen refresh, but every annotation command is recorded in
     /// this model's EditLog immediately.
@@ -2048,6 +2063,7 @@ pub(crate) struct OpenedDocument {
     pub(crate) annotation_access: AnnotationAccess,
     pub(crate) content_edit_access: ContentEditAccess,
     pub(crate) page_assembly_access: PageAssemblyAccess,
+    pub(crate) print_access: PrintAccess,
     pub(crate) document_model: Option<Document>,
     pub(crate) save_backing: Option<SaveBacking>,
 }

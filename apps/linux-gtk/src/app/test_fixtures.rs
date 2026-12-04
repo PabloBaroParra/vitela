@@ -8,7 +8,8 @@
 //! the other one does.
 
 use super::state::{
-    AnnotationAccess, ContentEditAccess, DocumentSession, PageAssemblyAccess, TextAccess,
+    AnnotationAccess, ContentEditAccess, DocumentSession, PageAssemblyAccess, PrintAccess,
+    TextAccess,
 };
 use pdf_document::{
     Annotation, AnnotationId, AnnotationKind, Color, Document, FieldOrigin, FieldValue, FontFamily,
@@ -97,6 +98,7 @@ pub(crate) fn model_session(document: Document) -> DocumentSession {
         annotation_access: AnnotationAccess::Allowed,
         content_edit_access: ContentEditAccess::Allowed,
         page_assembly_access: PageAssemblyAccess::Allowed,
+        print_access: PrintAccess::Allowed,
         document_model: Some(document),
         // Model-only fixture: no pdfium handle, so nothing is rasterized and
         // there is no rendered value for the overlay to defer to. Every field
@@ -316,6 +318,39 @@ pub(crate) fn one_password_security() -> pdf_document::SecurityContext {
         credentials: pdf_document::EncryptionCredentials::user("only-the-user-password"),
         permissions: pdf_document::Permissions(0xFFFF_FFFC),
     }
+}
+
+/// The user password of [`unprintable_pdf`].
+pub(crate) const UNPRINTABLE_USER_PASSWORD: &str = "user-print-pass";
+/// The owner password of [`unprintable_pdf`].
+pub(crate) const UNPRINTABLE_OWNER_PASSWORD: &str = "owner-print-pass";
+
+/// A one-page blank PDF, RC4-128 encrypted, granting every permission **but**
+/// printing: a user-password open must refuse to print it, an owner-password
+/// open may.
+pub(crate) fn unprintable_pdf() -> Vec<u8> {
+    use lopdf::{EncryptionState, EncryptionVersion, Object, Permissions};
+    use pdf_document::{Orientation, PageSize};
+
+    let base = pdf_manip::create_blank_document(PageSize::A4, Orientation::Portrait);
+    let base = pdf_manip::insert_blank_page(&base, 0, PageSize::A4, Orientation::Portrait)
+        .expect("a blank page");
+    let mut document = base.into_lopdf();
+    // The keys derive from the file ID; a fixed one keeps the bytes stable.
+    let file_id = Object::string_literal("linux-gtk-print-test");
+    document.trailer.set("ID", vec![file_id.clone(), file_id]);
+    let state = EncryptionState::try_from(EncryptionVersion::V2 {
+        document: &document,
+        owner_password: UNPRINTABLE_OWNER_PASSWORD,
+        user_password: UNPRINTABLE_USER_PASSWORD,
+        key_length: 128,
+        permissions: Permissions::all() - Permissions::PRINTABLE,
+    })
+    .expect("an encryption state");
+    document.encrypt(&state).expect("it encrypts");
+    let mut bytes = Vec::new();
+    document.save_to(&mut bytes).expect("it saves");
+    bytes
 }
 
 /// An A4 page slot around `overlay`, drawn 1:1 and never

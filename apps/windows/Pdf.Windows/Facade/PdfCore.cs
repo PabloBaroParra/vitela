@@ -377,6 +377,14 @@ internal interface IPdfCore
     bool TextExtractionAllowed(IPdfCoreDocument document);
 
     /// <summary>
+    /// Whether the document lets itself be printed — <c>/P</c> bit 3, or the
+    /// owner password; an unencrypted document always prints. The core has
+    /// no print entry point to refuse on its own: a print renders the output
+    /// snapshot, which export reads too, so the facade asks this first.
+    /// </summary>
+    bool PrintingAllowed(IPdfCoreDocument document);
+
+    /// <summary>
     /// Reads a one-based page range such as <c>"1-3,7"</c> into ascending,
     /// deduplicated zero-based positions. Takes no document: the grammar is
     /// the core's, shared with every shell, so <c>"7-3"</c> means the same

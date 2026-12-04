@@ -32,6 +32,7 @@ internal enum PaletteCommand
 /// <param name="SigningLoaded">Whether the signing snapshot for this session has arrived.</param>
 /// <param name="SigningRefusal">The core's signing refusal, when it has one.</param>
 /// <param name="TextExtractionRefusal">The search's own refusal (<c>/P</c> bit 5), when the document has one.</param>
+/// <param name="PrintingAllowed">The session's print permission (<c>/P</c> bit 3).</param>
 internal sealed record PaletteContext(
     bool HasDocument,
     int PageCount,
@@ -42,9 +43,10 @@ internal sealed record PaletteContext(
     string? SigningRefusal,
     bool CanUndo,
     bool CanRedo,
-    string? TextExtractionRefusal)
+    string? TextExtractionRefusal,
+    bool PrintingAllowed)
 {
-    public static readonly PaletteContext NoDocument = new(false, 0, null, false, null, false, null, false, false, null);
+    public static readonly PaletteContext NoDocument = new(false, 0, null, false, null, false, null, false, false, null, false);
 
     public bool HasPages => HasDocument && PageCount > 0;
 }
@@ -100,6 +102,7 @@ internal static class PaletteCatalog
     public const string ContentRefusal = "This document does not permit content changes.";
     public const string FormRefusal = "This document does not permit creating form fields.";
     public const string ProtectRefusal = "This document does not permit changes to its protection.";
+    public const string PrintRefusal = "This document does not permit printing.";
     public const string StillOpening = "This document is still opening.";
     public const string SplitNeedsTwoPages = "Split needs a document with at least two pages.";
 
@@ -219,7 +222,7 @@ internal static class PaletteCatalog
         PaletteCommand.ModeProtect => context.HasDocument && !context.ContentEditingAllowed ? ProtectRefusal : null,
         PaletteCommand.Open or PaletteCommand.New or PaletteCommand.Compress => null,
         PaletteCommand.Save => Pages(context, "Open a PDF before saving."),
-        PaletteCommand.Print => Pages(context, "Open a PDF before printing."),
+        PaletteCommand.Print => Pages(context, "Open a PDF before printing.") ?? (context.PrintingAllowed ? null : PrintRefusal),
         PaletteCommand.Find => Pages(context, "Open a PDF before searching.") ?? context.TextExtractionRefusal,
         PaletteCommand.Undo => context.CanUndo ? null : "Nothing to undo.",
         PaletteCommand.Redo => context.CanRedo ? null : "Nothing to redo.",

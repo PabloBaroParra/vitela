@@ -152,7 +152,7 @@ public sealed partial class PdfDocumentFacade
             }
 
             var document = await Task.Run(() => _core.OpenFromBytes(source.Bytes, null)).ConfigureAwait(false);
-            var session = new SessionEntry(Guid.NewGuid().ToString("N"), source.DisplayName, document, _core.ContentEditingAllowed(document), (ulong)source.Bytes.LongLength)
+            var session = new SessionEntry(Guid.NewGuid().ToString("N"), source.DisplayName, document, _core.ContentEditingAllowed(document), _core.PrintingAllowed(document), (ulong)source.Bytes.LongLength)
             {
                 // Every edit the bytes hold is unsaved; none is in the new history.
                 EditRevision = 1,

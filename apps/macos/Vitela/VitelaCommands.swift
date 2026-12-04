@@ -50,7 +50,7 @@ struct VitelaCommands: Commands {
         CommandGroup(replacing: .printItem) {
             Button("Print…", action: model.printDocument)
                 .keyboardShortcut("p", modifiers: .command)
-                .disabled(model.store.document == nil)
+                .disabled(model.store.document == nil || model.store.printingRefusal != nil)
             Button("Share…", action: model.share)
                 .disabled(!model.canShare)
         }

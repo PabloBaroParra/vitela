@@ -59,7 +59,7 @@ public sealed partial class PdfDocumentFacade
             var bytes = await Task.Run(() => _core.SignToBytes(session.Document, certificate, identityId)).ConfigureAwait(false);
             await replaceDestination(bytes).ConfigureAwait(false);
             var document = await Task.Run(() => _core.ReopenSignedDocument(session.Document, bytes)).ConfigureAwait(false);
-            var reopened = new SessionEntry(Guid.NewGuid().ToString("N"), displayName, document, _core.ContentEditingAllowed(document), (ulong)bytes.LongLength);
+            var reopened = new SessionEntry(Guid.NewGuid().ToString("N"), displayName, document, _core.ContentEditingAllowed(document), _core.PrintingAllowed(document), (ulong)bytes.LongLength);
             lock (_gate)
             {
                 RetireCurrentSessionLocked();

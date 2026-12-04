@@ -193,6 +193,7 @@ fn new_session(
         annotation_access: document.annotation_access,
         content_edit_access: document.content_edit_access,
         page_assembly_access: document.page_assembly_access,
+        print_access: document.print_access,
         document_model: document.document_model,
         backend_pages,
         rendered_field_values,
@@ -282,15 +283,16 @@ pub(crate) fn install_session(viewer: &Viewer, session: DocumentSession) {
     // while it is on has to be given the same start `set_mode` would have —
     // see `content_edit::rearm_for_session`.
     crate::app::content_edit::rearm_for_session(viewer);
-    viewer.print_button.set_sensitive(page_count > 0);
+    // Pages to print, and a document that permits printing them.
+    crate::app::print::update_print_button(viewer, page_count > 0);
     // `save_button` was wired to the save chain from the start (see
     // `mod.rs`'s `connect_clicked`) but never got the other half of the pair
     // its own comment already describes: nothing ever flipped it back on
     // after `editor_toolbar::build_editor_toolbar`'s initial `set_sensitive
     // (false)`, so the toolbar's Save button stayed permanently greyed out —
-    // saving only ever worked through the `Ctrl+S` accelerator. Same gate as
-    // `print_button` right above: there is nothing to save or print with no
-    // pages on screen.
+    // saving only ever worked through the `Ctrl+S` accelerator. Same page
+    // gate as `print_button` right above: there is nothing to save or print
+    // with no pages on screen.
     viewer.save_button.set_sensitive(page_count > 0);
     // Same gate again: there are no pages to rasterize into images
     // either. The permission question the export also asks is left to
@@ -326,7 +328,7 @@ pub(crate) fn show_no_document(viewer: &Viewer) {
     crate::app::update_content_edit_controls(viewer);
     crate::app::forms::update_forms_controls(viewer);
     crate::app::sign::update_sign_controls(viewer);
-    viewer.print_button.set_sensitive(false);
+    crate::app::print::update_print_button(viewer, false);
     viewer.save_button.set_sensitive(false);
     viewer.export_button.set_sensitive(false);
     viewer.undo_action.set_enabled(false);

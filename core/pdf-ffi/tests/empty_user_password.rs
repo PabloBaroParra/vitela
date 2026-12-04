@@ -57,6 +57,15 @@ fn a_promptless_open_reports_every_restriction() {
     );
 }
 
+/// The fixture grants the print bit and nothing else, so printing is the one
+/// permission a promptless open keeps.
+#[test]
+fn a_promptless_open_keeps_the_print_bit_it_grants() {
+    let handle = open_from_bytes(promptless_pdf(), None).expect("opens with no password");
+
+    assert!(handle.printing_allowed());
+}
+
 #[test]
 fn a_promptless_open_withholds_text() {
     let handle = open_from_bytes(promptless_pdf(), None).unwrap();

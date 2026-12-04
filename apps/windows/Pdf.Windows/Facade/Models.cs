@@ -13,7 +13,13 @@ public sealed record DocumentSource(string DisplayName, byte[] Bytes);
 /// annotation editing (<see cref="AnnotationState.EditingAllowed"/>): a
 /// document can allow one and refuse the other.
 /// </param>
-public sealed record DocumentSession(string SessionId, string DisplayName, uint PageCount, uint PageIndex, DocumentSessionState State, IReadOnlyList<PageDimensions> Pages, bool ContentEditingAllowed, ulong? SourceByteCount = null);
+/// <param name="PrintingAllowed">
+/// Whether this document permits printing (<c>/P</c> bit 3, or the owner
+/// password). Session-lifetime for the same reason as
+/// <paramref name="ContentEditingAllowed"/>; the Print button and Ctrl+P read
+/// it, and <c>PreparePrintAsync</c> refuses without it.
+/// </param>
+public sealed record DocumentSession(string SessionId, string DisplayName, uint PageCount, uint PageIndex, DocumentSessionState State, IReadOnlyList<PageDimensions> Pages, bool ContentEditingAllowed, bool PrintingAllowed, ulong? SourceByteCount = null);
 
 /// <summary>
 /// One page's layout size in PDF points (1/72 inch), as it is drawn: a

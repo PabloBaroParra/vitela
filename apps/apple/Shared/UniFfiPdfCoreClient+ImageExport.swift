@@ -20,6 +20,10 @@ extension UniFfiPdfCoreClient {
         }
     }
 
+    func printingAllowed(document: any PdfDocument) -> Bool {
+        (try? handle(of: document).printingAllowed()) ?? false
+    }
+
     func firstPageTooLargeToExport(document: any PdfDocument, pages: [Int], dpi: Int) -> Int? {
         guard let handle = try? handle(of: document) else { return nil }
         return Vitela.firstPageTooLargeToExport(handle: handle, pages: pages.map(UInt32.init), dpi: UInt32(dpi)).map(Int.init)
