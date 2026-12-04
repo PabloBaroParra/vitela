@@ -114,6 +114,13 @@ impl DocumentModel {
         pdf_manip::document_assembly_is_allowed(self.document.security.as_ref())
     }
 
+    /// Whether the document lets itself be printed — the permission
+    /// `print_snapshot_bytes` asks before a print, so a shell can say so
+    /// before the user tries one.
+    pub fn print_allowed(&self) -> bool {
+        pdf_manip::printing_is_allowed(self.document.security.as_ref())
+    }
+
     /// Whether the document lets its text be copied or extracted.
     pub fn text_extraction_allowed(&self) -> bool {
         pdf_manip::text_extraction_is_allowed(self.document.security.as_ref())

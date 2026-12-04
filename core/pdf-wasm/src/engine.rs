@@ -169,6 +169,16 @@ impl Engine {
             .map_err(js_error)
     }
 
+    /// Whether the document lets itself be printed (`/P` bit 3, or the owner
+    /// password) — what the UI checks to offer Print at all.
+    /// `openPrintSnapshot` refuses with `UnsupportedOperation` when not.
+    #[wasm_bindgen(js_name = printAllowed)]
+    pub fn print_allowed(&self, doc: u32) -> Result<bool, JsValue> {
+        self.document(doc)
+            .map(|open| open.model.print_allowed())
+            .map_err(js_error)
+    }
+
     /// Whether the document lets its text be read — what the UI checks to
     /// offer search and selection at all.
     #[wasm_bindgen(js_name = textExtractionAllowed)]

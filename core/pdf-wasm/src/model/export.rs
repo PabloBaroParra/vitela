@@ -20,8 +20,9 @@
 //! reason. Exporting is not an edit: nothing is recorded.
 //!
 //! Printing (B26 T-257) draws from the same snapshot, rendered the same way,
-//! but without the extraction gate (see [`DocumentModel::print_snapshot_bytes`])
-//! and no finer than [`PRINT_MAX_DPI`].
+//! but behind the print permission instead of the extraction gate (see
+//! [`DocumentModel::print_snapshot_bytes`]) and no finer than
+//! [`PRINT_MAX_DPI`].
 
 use pdf_save::ExportFormat;
 
@@ -126,13 +127,24 @@ impl DocumentModel {
         self.snapshot_bytes()
     }
 
-    /// The same snapshot for printing (B26 T-257), with no permission asked:
-    /// `pdf-ffi`'s `output_snapshot` asks none, and neither does any native
-    /// shell before its print dialog — the core has no rule for the `/P`
-    /// print bit, so the web does not invent one. What keeps it from being
-    /// a way around the extraction gate is [`SnapshotUse::Print`]: its pages
-    /// are drawn no finer than [`PRINT_MAX_DPI`].
+    /// The same snapshot for printing (B26 T-257), behind the print
+    /// permission (`/P` bit 3, `pdf_manip::printing_is_allowed`) rather than
+    /// the extraction one: a document may forbid copying its text and still
+    /// be printed, and the reverse. Refused with `UnsupportedOperation`, as
+    /// an export the document withholds is.
+    ///
+    /// What keeps a print from being a way around the extraction gate is
+    /// [`SnapshotUse::Print`]: its pages are drawn no finer than
+    /// [`PRINT_MAX_DPI`]. That cap is also why bit 12 (high-quality print)
+    /// asks nothing more here: a 150 DPI raster already is the degraded
+    /// print a document without bit 12 permits.
     pub fn print_snapshot_bytes(&self) -> Result<Vec<u8>, EngineError> {
+        if !self.print_allowed() {
+            return Err(EngineError::new(
+                ErrorKind::UnsupportedOperation,
+                "this document does not permit printing",
+            ));
+        }
         self.snapshot_bytes()
     }
 
@@ -145,9 +157,9 @@ impl DocumentModel {
 }
 
 /// The finest a print snapshot's pages are drawn (B26 T-257), in DPI: the
-/// web's print resolution. A print snapshot asks no extraction permission,
-/// so it must not become a way to draw a restricted document's pages at
-/// export quality.
+/// web's print resolution. A print snapshot asks the print permission, not
+/// the extraction one, so it must not become a way to draw a copy-restricted
+/// document's pages at export quality.
 pub const PRINT_MAX_DPI: u32 = 150;
 
 /// What a snapshot was opened for, and so how finely its pages may be drawn.
@@ -156,7 +168,8 @@ pub enum SnapshotUse {
     /// `openImageExport`: behind the extraction gate, any DPI the raster
     /// ceiling allows.
     Export,
-    /// `openPrintSnapshot`: no gate, at most [`PRINT_MAX_DPI`].
+    /// `openPrintSnapshot`: behind the print permission, at most
+    /// [`PRINT_MAX_DPI`].
     Print,
 }
 
@@ -348,13 +361,47 @@ mod tests {
     }
 
     #[test]
-    fn printing_asks_no_permission_as_no_native_shell_does() {
+    fn a_document_that_withholds_printing_is_refused_a_print_snapshot() {
+        let model = DocumentModel::open(
+            &pdfs::unprintable_document(),
+            &OpenCredentials::Password(pdfs::USER_PASSWORD.into()),
+        )
+        .unwrap();
+        assert!(!model.print_allowed());
+        let err = model.print_snapshot_bytes().unwrap_err();
+        assert_eq!(err.kind, ErrorKind::UnsupportedOperation);
+        assert_eq!(err.message, "this document does not permit printing");
+        // Printing is its own permission: the same document still exports.
+        assert!(model.export_snapshot_bytes().is_ok());
+    }
+
+    #[test]
+    fn the_owner_password_prints_a_document_that_withholds_printing() {
+        let model = DocumentModel::open(
+            &pdfs::unprintable_document(),
+            &OpenCredentials::Password(pdfs::OWNER_PASSWORD.into()),
+        )
+        .unwrap();
+        assert!(model.print_allowed());
+        assert!(model.print_snapshot_bytes().is_ok());
+    }
+
+    #[test]
+    fn a_document_that_grants_printing_prints_without_the_extraction_permission() {
         let model = DocumentModel::open(
             &pdfs::restricted_document(),
             &OpenCredentials::Password(pdfs::USER_PASSWORD.into()),
         )
         .unwrap();
         assert!(model.ensure_image_export_allowed().is_err());
+        assert!(model.print_allowed());
+        assert!(model.print_snapshot_bytes().is_ok());
+    }
+
+    #[test]
+    fn an_unencrypted_document_prints() {
+        let model = open(&pdfs::text_document(&["one"]));
+        assert!(model.print_allowed());
         assert!(model.print_snapshot_bytes().is_ok());
     }
 }

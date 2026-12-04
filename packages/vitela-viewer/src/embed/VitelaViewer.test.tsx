@@ -31,6 +31,7 @@ function info(pageCount: number): DocumentInfo {
     importRefusal: null,
     annotationEditingAllowed: true,
     formFillAllowed: true,
+    printAllowed: true,
   };
 }
 const page: RenderedPage = { width: 1, height: 1, rgba: new Uint8ClampedArray(4) };

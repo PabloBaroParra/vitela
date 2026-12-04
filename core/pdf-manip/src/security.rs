@@ -32,6 +32,20 @@ const MODIFY_CONTENTS: u32 = 1 << 3;
 /// 1.7 table 22: "assemble the document (insert, rotate, or delete pages and
 /// create bookmarks or thumbnail images)".
 const ASSEMBLE: u32 = 1 << 10;
+/// `/P` bit 3 (0-indexed bit 2, `lopdf::Permissions::PRINTABLE`) per PDF
+/// 1.7 table 22: "print the document".
+const PRINT: u32 = 1 << 2;
+/// `/P` bit 12 (0-indexed bit 11) per PDF 1.7 table 22: with a revision 3 or
+/// later handler and bit 3 set, print "to a representation from which a
+/// faithful digital copy of the PDF content could be generated". Clear, the
+/// document may still be printed, but only at a degraded quality.
+///
+/// Not part of [`printing_is_allowed`]: it refines bit 3, it never grants
+/// printing on its own. A shell that prints a raster no finer than an
+/// ordinary print resolution (the web prints at 150 DPI at most) already
+/// prints the low-quality copy bit 12 asks for.
+#[cfg(test)]
+const HIGH_QUALITY_PRINT: u32 = 1 << 11;
 
 /// Whether the document permits copying/extracting its text.
 ///
@@ -130,6 +144,21 @@ pub fn document_assembly_is_allowed(security: Option<&SecurityContext>) -> bool 
         Some(security) => {
             security.credential == Credential::Owner
                 || security.permissions.0 & (ASSEMBLE | MODIFY_CONTENTS) != 0
+        }
+        None => true,
+    }
+}
+
+/// Whether the document permits printing it (PDF 1.7 table 22, bit 3).
+///
+/// As everywhere else in this module, an owner credential bypasses the
+/// bitmask and an unencrypted document permits it. Whether the print may be
+/// at full quality (bit 12) is a separate, narrower question that this
+/// predicate does not answer (see the note on `HIGH_QUALITY_PRINT`).
+pub fn printing_is_allowed(security: Option<&SecurityContext>) -> bool {
+    match security {
+        Some(security) => {
+            security.credential == Credential::Owner || security.permissions.0 & PRINT != 0
         }
         None => true,
     }
@@ -316,6 +345,38 @@ mod tests {
             Credential::User,
             COPY_OR_EXTRACT
         ))));
+    }
+
+    #[test]
+    fn an_unencrypted_document_permits_printing() {
+        assert!(printing_is_allowed(None));
+    }
+
+    #[test]
+    fn a_user_open_follows_the_print_bit() {
+        assert!(!printing_is_allowed(Some(&context(Credential::User, 0))));
+        assert!(printing_is_allowed(Some(&context(Credential::User, PRINT))));
+    }
+
+    /// No other bit carries printing with it — not the copy bit a
+    /// print-restricted document still commonly grants, and not bit 12
+    /// (high-quality print), which only refines bit 3.
+    #[test]
+    fn no_other_bit_permits_printing() {
+        let everything_but_print = !PRINT;
+        assert!(!printing_is_allowed(Some(&context(
+            Credential::User,
+            everything_but_print
+        ))));
+        assert!(!printing_is_allowed(Some(&context(
+            Credential::User,
+            HIGH_QUALITY_PRINT
+        ))));
+    }
+
+    #[test]
+    fn an_owner_open_may_print_without_the_print_bit() {
+        assert!(printing_is_allowed(Some(&context(Credential::Owner, 0))));
     }
 
     #[test]

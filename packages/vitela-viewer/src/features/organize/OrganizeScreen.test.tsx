@@ -40,6 +40,7 @@ function info(pages: readonly FakePage[], allowed = true, importRefusal: string 
     importRefusal: allowed ? importRefusal : (importRefusal ?? 'this document does not permit inserting pages'),
     annotationEditingAllowed: true,
     formFillAllowed: true,
+    printAllowed: true,
   };
 }
 

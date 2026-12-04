@@ -311,8 +311,10 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   holds the engine's memory until then. It records no edit.
   Print: `openPrintSnapshot(handle)` opens the same snapshot **for printing
   only** — same answer, pages drawn with `exportPageImage`, freed with
-  `closeImageExport` — but asks no permission: no native shell asks one
-  before printing, and the core has no rule for the `/P` print bit. It is
+  `closeImageExport` — behind the print permission instead of the
+  extraction one: `DocumentInfo.printAllowed` (`/P` bit 3, or the owner
+  password) says whether it is allowed, and when it is not it rejects with
+  `UnsupportedOperation`. It is
   not a second way to export: its pages are drawn at 150 DPI at most, and a
   finer `exportPageImage` on it is refused with `UnsupportedOperation`. Use
   `openImageExport` to write images.

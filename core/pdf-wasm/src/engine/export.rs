@@ -92,10 +92,11 @@ impl Engine {
 
     /// Starts a print (B26 T-257) — for printing only: the same snapshot as
     /// `openImageExport`, pages drawn with `exportPageImage` and closed with
-    /// `closeImageExport`, but asked no permission — no native shell asks
-    /// one before printing, and the core has no print-bit rule. In exchange,
-    /// its pages are drawn at `PRINT_MAX_DPI` (150) at most: a finer
-    /// `exportPageImage` is refused with `UnsupportedOperation`.
+    /// `closeImageExport`, but behind the print permission (`printAllowed`)
+    /// instead of the extraction one: refused with `UnsupportedOperation`
+    /// when the document withholds printing. Its pages are drawn at
+    /// `PRINT_MAX_DPI` (150) at most: a finer `exportPageImage` is refused
+    /// with `UnsupportedOperation`.
     #[wasm_bindgen(js_name = openPrintSnapshot)]
     pub fn open_print_snapshot(&mut self, doc: u32) -> Result<OpenedImageExport, JsValue> {
         let bytes = self

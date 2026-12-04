@@ -13,6 +13,7 @@ const info = {
   importRefusal: null,
   annotationEditingAllowed: true,
   formFillAllowed: true,
+  printAllowed: true,
 };
 const edited = { info, canUndo: true, canRedo: false, annotations: [], addedAnnotationId: null, formFields: [] };
 const opened = { handle: 5, info };

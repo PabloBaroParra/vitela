@@ -23,6 +23,7 @@ function info(pageCount: number): DocumentInfo {
     importRefusal: null,
     annotationEditingAllowed: true,
     formFillAllowed: true,
+    printAllowed: true,
   };
 }
 

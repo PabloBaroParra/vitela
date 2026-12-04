@@ -24,6 +24,7 @@ const doc: OpenDocument = {
     importRefusal: null,
     annotationEditingAllowed: true,
     formFillAllowed: true,
+    printAllowed: true,
   },
   handle: 1,
   generation: 1,

@@ -24,6 +24,7 @@ function openDocument(pageCount: number): OpenDocument {
       importRefusal: null,
       annotationEditingAllowed: true,
       formFillAllowed: true,
+      printAllowed: true,
     },
   };
 }

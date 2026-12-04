@@ -42,6 +42,7 @@ function openDocument(annotations: readonly Annotation[], allowed: boolean): Ope
       importRefusal: null,
       annotationEditingAllowed: allowed,
       formFillAllowed: true,
+      printAllowed: true,
     },
     handle: 1,
     generation: 1,

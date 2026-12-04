@@ -17,6 +17,7 @@ const info = (annotationEditingAllowed = true) => ({
   importRefusal: null,
   annotationEditingAllowed,
   formFillAllowed: true,
+  printAllowed: true,
 });
 
 const doc = (overrides: Partial<OpenDocument> = {}): OpenDocument => ({

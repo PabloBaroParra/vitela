@@ -22,6 +22,7 @@ import { splitBusy, useSplit } from '../extract/useSplit';
 import { PrintControls } from '../print/PrintControls';
 import { printBusy, usePrint } from '../print/usePrint';
 import { usePrintKey } from '../print/usePrintKey';
+import { PRINT_NOT_PERMITTED } from '../print/printText';
 import { ProtectControls } from '../protect/ProtectControls';
 import { protectBusy, useProtect } from '../protect/useProtect';
 import { PropertiesControls } from '../properties/PropertiesControls';
@@ -147,7 +148,9 @@ export function DocumentWorkspace({
   const exportImages = useExportImages(engine, document, delivery ?? browserDelivery, save.settleEdits, readCurrentPage);
   // Print draws what a save would write, after the same queued edits, into a
   // frame inside the editor (never elsewhere on a host's page). Ctrl/⌘+P
-  // prints it too while the key is the editor's.
+  // prints it too while the key is the editor's. A document that withholds
+  // printing keeps Print off with its reason; the key is still taken there
+  // (Print says why), so the browser does not print the pages on screen.
   const frameHost = useCallback(() => rootRef.current, [rootRef]);
   const print = usePrint(engine, document, { settleEdits: save.settleEdits, frameHost });
   const startPrint = print.print;
@@ -256,7 +259,12 @@ export function DocumentWorkspace({
               tools={[
                 { label: 'Compress', disabled: compressBusy(compress.activity), onSelect: () => void compress.open() },
                 { label: 'Export images', disabled: exportBusy(exportImages.activity), onSelect: () => void exportImages.open() },
-                { label: 'Print', disabled: printBusy(print.activity), onSelect: () => void print.print() },
+                {
+                  label: 'Print',
+                  disabled: !document.info.printAllowed || printBusy(print.activity),
+                  description: document.info.printAllowed ? undefined : PRINT_NOT_PERMITTED,
+                  onSelect: () => void print.print(),
+                },
                 { label: 'Protect', disabled: protectBusy(protect.activity), onSelect: () => void protect.open() },
                 { label: 'Watermark', disabled: watermarkBusy(watermark.activity), onSelect: () => void watermark.open() },
                 {

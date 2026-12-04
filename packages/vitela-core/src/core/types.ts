@@ -102,6 +102,13 @@ export interface DocumentInfo {
    * reading the fields still works.
    */
   readonly formFillAllowed: boolean;
+  /**
+   * Whether the document lets itself be printed (PDF permission bit 3, or
+   * opened with the owner password). When `false` the engine refuses
+   * `openPrintSnapshot` with `UnsupportedOperation`, and the UI keeps Print
+   * off.
+   */
+  readonly printAllowed: boolean;
 }
 
 /** Which PDF a block's pages come from. */
@@ -875,10 +882,10 @@ export interface Engine {
   /**
    * Starts a print — **for printing only**, not a way to export: the same
    * snapshot as `openImageExport` (what a save would write now), drawn with
-   * `exportPageImage` and ended with `closeImageExport`, but asked no
-   * permission — no native shell asks one before printing, and the core has
-   * no rule for the print bit. In exchange its pages are drawn at 150 DPI at
-   * most: a finer `exportPageImage` on it is refused with
+   * `exportPageImage` and ended with `closeImageExport`, but behind the
+   * print permission (`DocumentInfo.printAllowed`) instead of the extraction
+   * one: refused with `UnsupportedOperation` when the document withholds
+   * printing. Its pages are drawn at 150 DPI at most: a finer `exportPageImage` on it is refused with
    * `UnsupportedOperation`, so a document that withholds extraction cannot
    * be drawn at export quality through it.
    */

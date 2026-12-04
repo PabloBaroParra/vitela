@@ -9,7 +9,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { HOST_PORT } from './host/vite.config';
 import { buildPdf, COPY_PROHIBITED, type PageSpec } from './pdf';
 import { pageMediaBoxes } from './pdfObjects';
-import { expectOpened, expectPagePainted, loadApp, openBytes, openTool } from './support';
+import { expectOpened, expectPagePainted, loadApp, openBytes, openTool, toolsButton } from './support';
 
 const LETTER: PageSpec = { widthPt: 612, heightPt: 792, lines: ['Printed page'] };
 const HOST = `http://127.0.0.1:${HOST_PORT}/`;
@@ -197,17 +197,43 @@ test('Ctrl+P with focus in the editor prints its pages, not the app around them'
   await closeDialog(page);
 });
 
-test('a document whose permissions withhold printing still prints, as on every native shell', async ({ page }) => {
-  // The core has no rule for the print bit, and no native shell asks one before printing.
-  const locked = buildPdf([LETTER], { encrypt: { permissions: PRINT_PROHIBITED, userPassword: 'user-e2e' } });
-  await stubPrinting(page);
-  await loadApp(page);
-  await page.getByLabel('Open PDF').setInputFiles({ name: 'locked.pdf', mimeType: 'application/pdf', buffer: locked });
+/** Opens `bytes` as `name`, encrypted under the user password `user-e2e`. */
+async function openLocked(page: Page, name: string, bytes: Buffer): Promise<void> {
+  await page.getByLabel('Open PDF').setInputFiles({ name, mimeType: 'application/pdf', buffer: bytes });
   const prompt = page.getByRole('dialog', { name: 'Password required' });
   await expect(prompt).toBeVisible({ timeout: 30_000 });
   await prompt.getByLabel('Password').fill('user-e2e');
   await prompt.getByLabel('Password').press('Enter');
-  await expectOpened(page, 'locked.pdf');
+  await expectOpened(page, name);
+}
+
+test('a document whose permissions withhold printing cannot be printed: Print is off, and Ctrl+P prints nothing', async ({ page }) => {
+  const locked = buildPdf([LETTER], { encrypt: { permissions: PRINT_PROHIBITED, userPassword: 'user-e2e' } });
+  await stubPrinting(page);
+  await loadApp(page);
+  await openLocked(page, 'locked.pdf', locked);
+  await expectPagePainted(page, 1);
+
+  await toolsButton(page).click();
+  const item = page.getByRole('menu', { name: 'Tools' }).getByRole('menuitem', { name: 'Print', exact: true });
+  await expect(item).toHaveAttribute('aria-disabled', 'true');
+  await expect(item).toHaveAccessibleDescription('This document does not permit printing.');
+  await page.keyboard.press('Escape');
+
+  // The key in the editor is taken: neither the editor's frame nor the browser's own print of the page.
+  await page.getByRole('button', { name: 'Select', exact: true }).focus();
+  await page.keyboard.press('ControlOrMeta+P');
+  await expect(page.getByText('This document does not permit printing.')).toBeVisible();
+  await expect(printFrame(page)).toHaveCount(0);
+  expect(await prints(page)).toEqual([]);
+});
+
+test('a document that withholds copying but grants printing still prints', async ({ page }) => {
+  // Printing is its own permission (bit 3): the copy bit (bit 5) does not decide it.
+  const locked = buildPdf([LETTER], { encrypt: { permissions: COPY_PROHIBITED, userPassword: 'user-e2e' } });
+  await stubPrinting(page);
+  await loadApp(page);
+  await openLocked(page, 'locked.pdf', locked);
 
   const printed = await printFromMenu(page);
   expect(printed.images!.map(({ width, height }) => [width, height])).toEqual([[1275, 1650]]);

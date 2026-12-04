@@ -109,6 +109,7 @@ describe('real pdfium chromium/7763 + core/pdf-wasm', () => {
     const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);
     const { handle, info } = await engine.open(readFileSync(fixture));
     expect(info.documentAssemblyAllowed).toBe(true);
+    expect(info.printAllowed).toBe(true);
     expect(info.pageIds).toHaveLength(1);
 
     const turned = await engine.applyEdit(handle, { kind: 'rotate', from: 0, count: 1, degrees: 90 });
@@ -471,6 +472,7 @@ describe('real pdfium chromium/7763 + core/pdf-wasm', () => {
       expect(copy.info.pageCount).toBe(2);
       expect(copy.info.textExtractionAllowed).toBe(true);
       expect(copy.info.documentAssemblyAllowed).toBe(true);
+      expect(copy.info.printAllowed).toBe(true);
       expect((await engine.renderPage(copy.handle, 0, 36)).width).toBeGreaterThan(0);
       await engine.close(copy.handle);
     }

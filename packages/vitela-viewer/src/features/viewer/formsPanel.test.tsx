@@ -30,6 +30,7 @@ function info(formFillAllowed: boolean) {
     importRefusal: null,
     annotationEditingAllowed: formFillAllowed,
     formFillAllowed,
+    printAllowed: true,
   };
 }
 

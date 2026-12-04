@@ -18,6 +18,7 @@ const info: DocumentInfo = {
   importRefusal: null,
   annotationEditingAllowed: true,
   formFillAllowed: true,
+  printAllowed: true,
 };
 const page: RenderedPage = { width: 1, height: 1, rgba: new Uint8ClampedArray(4) };
 const engine = fakeEngine({
@@ -566,6 +567,33 @@ describe('DocumentWorkspace', () => {
     expect(document.getElementById(item.getAttribute('aria-describedby')!)?.textContent).toBe('Content editing is not permitted.');
     fireEvent.click(item);
     expect(queryByRole('group', { name: 'Edit content' })).toBeNull();
+  });
+
+  it('keeps Print off on a document that withholds printing, described, and Ctrl/⌘+P prints nothing', async () => {
+    const opened: number[] = [];
+    const unprintable = fakeEngine({
+      open: async () => ({ handle: 1, info: { ...info, printAllowed: false } }),
+      renderPage: async () => page,
+      openPrintSnapshot: async (handle) => (opened.push(handle), { handle: 40, pageCount: 2 }),
+    });
+    const printed = vi.spyOn(window, 'print').mockImplementation(() => {});
+    const { getByLabelText, getByRole } = render(<DocumentWorkspace engine={unprintable} intro={(action) => action} />);
+    openPdf(getByLabelText);
+    fireEvent.click(await waitFor(() => getByRole('button', { name: 'Tools' })));
+    const item = getByRole('menuitem', { name: 'Print' });
+    expect(item.getAttribute('aria-disabled')).toBe('true');
+    expect(document.getElementById(item.getAttribute('aria-describedby')!)?.textContent).toBe(
+      'This document does not permit printing.',
+    );
+    fireEvent.click(item);
+
+    // The key is the editor's: taken, so the browser does not print the restricted pages on screen either.
+    const key = new KeyboardEvent('keydown', { key: 'p', ctrlKey: true, bubbles: true, cancelable: true });
+    act(() => void getByRole('button', { name: 'Tools' }).dispatchEvent(key));
+    expect(key.defaultPrevented).toBe(true);
+    await act(async () => {});
+    expect(opened).toEqual([]);
+    expect(printed).not.toHaveBeenCalled();
   });
 
   it('tells the host whether the open document has unsaved edits, and a new document starts clean', async () => {

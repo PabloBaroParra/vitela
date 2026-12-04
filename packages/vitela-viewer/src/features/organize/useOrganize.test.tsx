@@ -19,6 +19,7 @@ function info(pageCount: number, documentAssemblyAllowed = true): DocumentInfo {
     importRefusal: null,
     annotationEditingAllowed: true,
     formFillAllowed: true,
+    printAllowed: true,
   };
 }
 

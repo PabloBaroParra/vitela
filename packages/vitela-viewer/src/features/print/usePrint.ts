@@ -16,9 +16,10 @@
 // dialog and nothing kept. The sheets go into a hidden print frame inside the
 // editor (`printFrame.ts`), which prints itself and is taken away, with its
 // images, once the dialog closes — or by the next print, a new document or
-// the editor going away, whichever comes first. No permission is asked: the
-// core has no rule for the print bit and no native shell asks one. Container
-// logic only, no markup.
+// the editor going away, whichever comes first. A document whose permissions
+// withhold printing (`printAllowed`, the core's print-bit rule) prints
+// nothing: Print says why and asks the engine for nothing, not even the
+// queued edits. Container logic only, no markup.
 
 import { useCallback, useRef, useState } from 'react';
 import { errorMessage, type Engine } from '@vitela/core';
@@ -28,7 +29,7 @@ import { PageNotDrawn, drawPages, withSnapshot } from '../snapshot/snapshotJob';
 import { useSnapshotJob } from '../snapshot/useSnapshotJob';
 import { iframeSurface, type PrintJob, type PrintSurface } from './printFrame';
 import { pngSize, printDpi, sheetOf, type PrintSheet } from './printSheets';
-import { NO_PAGES, PRINT_CANCELLED, pageFailed, pageTooLarge, printFailed } from './printText';
+import { NO_PAGES, PRINT_CANCELLED, PRINT_NOT_PERMITTED, pageFailed, pageTooLarge, printFailed } from './printText';
 
 export type PrintActivity =
   | { readonly kind: 'idle' }
@@ -84,7 +85,9 @@ export function usePrint(engine: Engine, document: OpenDocument | null, { settle
   const job = useSnapshotJob(generation, takeAway);
 
   const print = useCallback(async () => {
-    if (!document || !job.claim()) return;
+    if (!document) return;
+    if (!document.info.printAllowed) return setActivity({ kind: 'failed', message: PRINT_NOT_PERMITTED });
+    if (!job.claim()) return;
     // One print frame at a time: a dialog that never reported closing gives way.
     takeAway();
     const guard = job.guard(document.generation);
