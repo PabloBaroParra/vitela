@@ -72,6 +72,15 @@ pub(crate) fn pass(document: &mut Document) -> Work {
     }
 }
 
+/// Only the [`sweep`] half: deletes what the trailer cannot reach, merges
+/// nothing. See [`crate::drop_unreachable_objects`].
+pub(crate) fn sweep_unreachable(document: &mut Document) -> usize {
+    let Some(roots) = sweep::trailer_references(document) else {
+        return 0;
+    };
+    sweep::pass(document, &roots)
+}
+
 /// The `/Type` of an object's dictionary, stream or not.
 ///
 /// Shared because both halves ask it: [`merge`] to decide what may never

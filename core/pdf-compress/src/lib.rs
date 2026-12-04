@@ -66,8 +66,8 @@ pub use report::{CompressReport, Outcome, Refusal, Work};
 
 /// Compresses `input` as far as `preset` allows, or hands it straight back.
 ///
-/// The only entry point. Never returns bytes larger than `input`; see the
-/// crate header.
+/// The only entry point that produces bytes. Never returns bytes larger than
+/// `input`; see the crate header.
 ///
 /// `signed` is the caller's position on a document that already carries a
 /// signature, and it is an argument rather than a default so that every call
@@ -88,6 +88,19 @@ pub fn compress(
     guarantee::compress_with(input, preset, |bytes, preset| {
         pipeline::run(bytes, preset, signed)
     })
+}
+
+/// Deletes every object the trailer cannot reach, directly or transitively,
+/// and returns how many went.
+///
+/// The sweep half of [`compress`]'s prune, offered on its own to a writer
+/// that serialises a document it has just rewritten: an edit that replaces an
+/// object leaves the old one unreferenced, and a classic writer would put it
+/// in the file anyway. No merging, no repack, no other policy — only what no
+/// reader can reach is removed. A document whose trailer names no `/Root` is
+/// left alone, as the prune leaves it.
+pub fn drop_unreachable_objects(document: &mut lopdf::Document) -> usize {
+    prune::sweep_unreachable(document)
 }
 
 #[cfg(test)]
