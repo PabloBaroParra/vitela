@@ -29,11 +29,16 @@ struct PrintRequest {
 extension ViewerStore {
     static let printingRefusalMessage = "This document does not permit printing."
 
-    /// `nil` when the open document may be printed, or none is open — what
-    /// the Print button and ⌘P ask before offering a print at all.
-    var printingRefusal: String? {
-        guard let document, !client.printingAllowed(document: document) else { return nil }
-        return Self.printingRefusalMessage
+    /// Called by `resetEditing` once a document has replaced the previous
+    /// one: reads the permission into `printingRefusal` once, so the Print
+    /// button, ⌘P and the share sheet never ask the core — whose call takes
+    /// the document lock a background save or compress holds — on a redraw.
+    func resetPrinting() {
+        guard let document, !client.printingAllowed(document: document) else {
+            printingRefusal = nil
+            return
+        }
+        printingRefusal = Self.printingRefusalMessage
     }
 
     /// Full-quality rasterization for the printer; the platform scales the

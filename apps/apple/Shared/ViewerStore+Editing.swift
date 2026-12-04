@@ -40,6 +40,7 @@ extension ViewerStore {
         resetForms()
         resetContentEditing()
         resetDocumentBlocks()
+        resetPrinting()
         guard let document else {
             documentInfo = nil
             editingAllowed = false

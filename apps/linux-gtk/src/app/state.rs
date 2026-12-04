@@ -10,9 +10,6 @@ use std::sync::Arc;
 
 use crate::app::i18n::tr;
 use crate::app::organize::{CardRenders, PendingCards, ThumbnailRequest, Thumbnails, Turns};
-/// Lives with the print chain that asks it; re-exported beside the sibling
-/// permissions every session carries.
-pub(crate) use crate::app::print::PrintAccess;
 use crate::app::signature::SignatureStore;
 use gtk::prelude::*;
 use gtk::{
@@ -1614,6 +1611,33 @@ impl PageAssemblyAccess {
     }
 }
 
+/// Whether the open document may be printed — the PDF print permission
+/// (`/P` bit 3, `pdf_manip::printing_is_allowed`), read once at open time by
+/// `print::print_access_from`. Printing never needs the editable model — a
+/// session without one prints straight from the pdfium handle.
+///
+/// Unlike its siblings there is no `Unreadable`: a security dictionary that
+/// cannot be read does not refuse printing (see `print_access_from`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum PrintAccess {
+    /// Unencrypted, the permissions (or an owner credential) allow it, or
+    /// the permissions could not be read at all.
+    Allowed,
+    /// The document's `/P` withholds the print permission.
+    Forbidden,
+}
+
+impl PrintAccess {
+    /// The message to show instead of printing, or `None` when printing is
+    /// allowed.
+    pub(crate) fn refusal(self) -> Option<String> {
+        match self {
+            PrintAccess::Allowed => None,
+            PrintAccess::Forbidden => Some(tr("refusal-print-forbidden")),
+        }
+    }
+}
+
 pub(crate) struct DocumentSession {
     pub(crate) document: DocumentHandle,
     /// What to call the PDF this session was opened with — the file name for
@@ -1649,7 +1673,7 @@ pub(crate) struct DocumentSession {
     pub(crate) annotation_access: AnnotationAccess,
     pub(crate) content_edit_access: ContentEditAccess,
     pub(crate) page_assembly_access: PageAssemblyAccess,
-    /// Whether Print may run — see `print::PrintAccess`.
+    /// Whether Print may run — see [`PrintAccess`].
     pub(crate) print_access: PrintAccess,
     /// The editable core model. Rendering remains backed by pdfium until a
     /// future save/reopen refresh, but every annotation command is recorded in

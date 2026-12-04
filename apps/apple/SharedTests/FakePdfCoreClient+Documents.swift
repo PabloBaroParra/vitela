@@ -6,7 +6,10 @@ import Foundation
 
 extension FakePdfCoreClient {
     func textExtractionAllowed(document: any PdfDocument) -> Bool { textExtractionPermitted }
-    func printingAllowed(document: any PdfDocument) -> Bool { printingPermitted }
+    func printingAllowed(document: any PdfDocument) -> Bool {
+        printingPermissionReads += 1
+        return printingPermitted
+    }
     func fullRewriteAllowed(document: any PdfDocument) -> Bool { fullRewritePermitted }
     func extractSourceIsSigned(document: any PdfDocument) -> Bool { sourceIsSigned }
 

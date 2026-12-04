@@ -43,6 +43,27 @@ final class ViewerStorePrintTests: XCTestCase {
         XCTAssertNil(store.printingRefusal)
     }
 
+    /// Read once when the document opens, not on every toolbar or menu
+    /// redraw: the core call takes the document lock a background save or
+    /// compress holds.
+    func testThePrintPermissionIsReadOnceWhenTheDocumentOpens() {
+        let client = FakePdfCoreClient(pages: [letter])
+        let store = ViewerStore(client: client)
+        store.open(bytes: Data([1]))
+        let readsAtOpen = client.printingPermissionReads
+
+        client.printingPermitted = false
+        _ = store.printingRefusal
+        _ = store.printingRefusal
+
+        XCTAssertEqual(readsAtOpen, 1)
+        XCTAssertEqual(client.printingPermissionReads, 1, "asking again must not reach the core")
+        XCTAssertNil(store.printingRefusal, "the permission the document opened with")
+
+        store.open(bytes: Data([1]))
+        XCTAssertEqual(store.printingRefusal, "This document does not permit printing.")
+    }
+
     func testBeginPrintCarriesEveryPageInOrder() throws {
         let store = ViewerStore(client: FakePdfCoreClient(pages: [letter, a4Landscape]))
         store.open(bytes: Data([1]))

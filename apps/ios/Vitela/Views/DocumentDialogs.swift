@@ -16,7 +16,7 @@ struct DocumentDialogs: ViewModifier {
                 onCompletion: model.finishSave
             )
             .sheet(item: $model.pendingShare, onDismiss: model.finishShare) { share in
-                ShareSheet(file: share.file, onFinish: model.finishShare)
+                ShareSheet(file: share.file, allowsPrinting: share.allowsPrinting, onFinish: model.finishShare)
             }
             .alert(signatureTitle, isPresented: isAskingAboutSignature) {
                 // Cancel first and as the cancel role: the safe answer is the
