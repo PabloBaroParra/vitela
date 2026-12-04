@@ -1075,6 +1075,7 @@ metadata-component-not-number = { $field } is not a number
 ## Refusals the facade writes, shared with the GTK shell
 
 refusal-text-forbidden = This document does not permit copying or extracting its text.
+refusal-print-forbidden = This document does not permit printing.
 annotate-color-stale = Color selection is no longer current.
 edit-text-moved-unsaved = This text was moved and not yet saved — save and reopen before retyping it.
 extract-no-pages = This document has no pages to extract.

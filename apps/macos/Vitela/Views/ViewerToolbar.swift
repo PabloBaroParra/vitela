@@ -27,10 +27,11 @@ struct ViewerToolbar: View {
                     .labelStyle(.iconOnly)
                     .help("Save as (⌘S)")
                     .disabled(model.store.document == nil || model.isSaving)
+                // Off on a document that withholds printing; the tooltip says why.
                 Button(action: model.printDocument) { Label("Print…", shellIcon: .print) }
                     .labelStyle(.iconOnly)
-                    .help("Print (⌘P)")
-                    .disabled(model.store.document == nil)
+                    .help(model.store.printingRefusal ?? "Print (⌘P)")
+                    .disabled(model.store.document == nil || model.store.printingRefusal != nil)
                 Button(action: model.share) { Label("Share…", shellIcon: .share) }
                     .help("Send a copy with your changes through Mail, Messages, AirDrop…")
                     .disabled(!model.canShare)

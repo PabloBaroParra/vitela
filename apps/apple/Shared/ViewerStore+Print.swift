@@ -22,7 +22,20 @@ struct PrintRequest {
 /// An annotated session prints its output snapshot, as Linux and Windows do,
 /// or the printout would miss what the overlay draws — see
 /// `ViewerStore+OutputSnapshot.swift`.
+///
+/// A document that withholds printing (`/P` bit 3, the core's
+/// `printing_is_allowed`) is refused before anything is rasterized, with the
+/// sentence the web and Windows show.
 extension ViewerStore {
+    static let printingRefusalMessage = "This document does not permit printing."
+
+    /// `nil` when the open document may be printed, or none is open — what
+    /// the Print button and ⌘P ask before offering a print at all.
+    var printingRefusal: String? {
+        guard let document, !client.printingAllowed(document: document) else { return nil }
+        return Self.printingRefusalMessage
+    }
+
     /// Full-quality rasterization for the printer; the platform scales the
     /// bitmap onto the paper.
     static let printDpi = 300
@@ -38,6 +51,10 @@ extension ViewerStore {
         }
         guard !document.pages.isEmpty else {
             editStatus = "The PDF has no pages to print."
+            return nil
+        }
+        if let refusal = printingRefusal {
+            editStatus = refusal
             return nil
         }
         // On the main thread: `NSPrintOperation` draws there anyway, and the

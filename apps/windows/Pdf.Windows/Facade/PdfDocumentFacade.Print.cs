@@ -12,6 +12,9 @@ namespace Pdf.Windows.Facade;
 /// </remarks>
 public sealed partial class PdfDocumentFacade
 {
+    /// <summary>Why a document that withholds <c>/P</c> bit 3 cannot be printed.</summary>
+    internal static string PrintingRefusalMessage => I18n.T("refusal-print-forbidden");
+
     /// <summary>
     /// Readies <paramref name="sessionId"/> for a print job and returns how
     /// many pages it will print. Call once per job, before the first
@@ -33,6 +36,11 @@ public sealed partial class PdfDocumentFacade
                 if (!TryGetCurrentSession(sessionId, out session))
                 {
                     return OperationResult<uint>.Failure(CreateError(I18n.T("error-document-unavailable"), PdfCoreError.DocumentNotFound, "print_prepare", sessionId, null));
+                }
+                // Asked before the snapshot: a refused print builds nothing.
+                if (!session.PrintingAllowed)
+                {
+                    return OperationResult<uint>.Failure(CreateError(PrintingRefusalMessage, PdfCoreError.UnsupportedOperation, "print_prepare", sessionId, null));
                 }
             }
 

@@ -91,6 +91,8 @@ final class FakePdfCoreClient: PdfCoreClient {
     var saveAcknowledgements: [Bool] = []
     // Extracting pages.
     var textExtractionPermitted = true
+    // Printing (`/P` bit 3).
+    var printingPermitted = true
     var fullRewritePermitted = true
     var sourceIsSigned = false
     var extractedBytes = Data("%PDF-extract".utf8)

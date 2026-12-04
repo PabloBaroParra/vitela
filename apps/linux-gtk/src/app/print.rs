@@ -1,7 +1,12 @@
 //! Printing: driving the platform print dialog and rasterizing each page at
 //! print quality onto the printer's cairo surface, independent of the
 //! viewer's coalesced render queue — from a snapshot that carries the
-//! annotations the canvas only ever overlays.
+//! annotations the canvas only ever overlays. Only when the document's own
+//! print permission allows it ([`access`]).
+
+mod access;
+
+pub(crate) use access::{print_access_from, PrintAccess};
 
 use std::sync::Arc;
 
@@ -18,6 +23,7 @@ use pdf_render::{DocumentHandle, PdfiumRenderer, Priority, RenderOptions};
 use super::content_edit::editor::commit_open_retype;
 use super::document::close_document_in_background;
 use super::render::{raster_dimensions, render_result};
+use super::shortcuts;
 use super::state::Viewer;
 use super::write::{snapshot_for_output, OutputSource};
 
@@ -33,7 +39,15 @@ const PRINT_DPI: u32 = 300;
 /// session with an editable model prints a throwaway reopen of its full save
 /// instead, built on a worker thread before the dialog opens and closed once
 /// the job is done.
+///
+/// The button, `Ctrl+P` and the palette all arrive here, so this is where a
+/// document that withholds printing is refused — before the open retype is
+/// committed, so a refused print changes nothing.
 pub(crate) fn print_document(window: &ApplicationWindow, viewer: &Viewer) {
+    if let Some(refusal) = viewer.print_refusal() {
+        viewer.refuse(&refusal);
+        return;
+    }
     if !commit_open_retype(viewer) {
         return;
     }
@@ -98,6 +112,25 @@ pub(crate) fn print_document(window: &ApplicationWindow, viewer: &Viewer) {
             });
         }
     }
+}
+
+/// Brings the toolbar's Print button in line with the active session: on
+/// only with pages to print and a document that permits printing, and when
+/// the permission is what greys it out, its tooltip says so.
+///
+/// Called wherever a session is installed — an open, a reopen, a tab switch
+/// — or the last one goes (`document::install_session`,
+/// `document::show_no_document`). The `win.print` action itself stays
+/// enabled, as it is with no document at all: `Ctrl+P` then reaches
+/// [`print_document`], which states the refusal instead of doing nothing.
+pub(crate) fn update_print_button(viewer: &Viewer, has_pages: bool) {
+    let refusal = viewer.print_refusal();
+    viewer
+        .print_button
+        .set_sensitive(has_pages && refusal.is_none());
+    let tooltip =
+        refusal.unwrap_or_else(|| shortcuts::tooltip_for("editor-print", shortcuts::PRINT));
+    viewer.print_button.set_tooltip_text(Some(&tooltip));
 }
 
 /// Whether the open session still stands on `base`, the backing a print was
@@ -211,9 +244,97 @@ fn draw_print_page(
 
 #[cfg(test)]
 mod tests {
-    use super::print_document;
+    use super::{print_document, update_print_button, PrintAccess};
     use crate::app::content_edit::test_support::OpenRetype;
     use crate::app::i18n::tr;
+    use crate::app::shortcuts;
+    use crate::app::state::{DocumentSource, Viewer};
+    use crate::app::test_support::FileDocument;
+    use gtk::prelude::*;
+
+    fn set_print_access(viewer: &Viewer, access: PrintAccess) {
+        viewer
+            .state
+            .borrow_mut()
+            .session
+            .as_mut()
+            .expect("a document is open")
+            .print_access = access;
+    }
+
+    /// Neither the button nor `Ctrl+P` prints a document that withholds
+    /// printing: both say why, and the open retype is left as it was — a
+    /// refused print changes nothing.
+    #[gtk::test]
+    fn gtk_ui_a_document_that_withholds_printing_is_refused() {
+        let window = OpenRetype::new();
+        set_print_access(window.viewer(), PrintAccess::Forbidden);
+
+        print_document(window.window(), window.viewer());
+        assert_eq!(window.viewer().last_said(), tr("refusal-print-forbidden"));
+        assert!(window.box_open(), "a refused print commits nothing");
+
+        window.viewer().info("");
+        // What `Ctrl+P` activates.
+        window
+            .window()
+            .lookup_action(shortcuts::PRINT.action)
+            .expect("the print action is installed")
+            .activate(None);
+        assert_eq!(window.viewer().last_said(), tr("refusal-print-forbidden"));
+        assert!(window.box_open());
+    }
+
+    /// The button greys out for the permission, with the reason as its
+    /// tooltip, and gets its ordinary tooltip back once printing is allowed.
+    #[gtk::test]
+    fn gtk_ui_the_print_button_follows_the_print_permission() {
+        let file = FileDocument::new("print-permission-button");
+        file.open(DocumentSource::Embedded(crate::app::document::SAMPLE_PDF));
+        let viewer = &file.built.viewer;
+        let ordinary = shortcuts::tooltip_for("editor-print", shortcuts::PRINT);
+        assert!(viewer.print_button.is_sensitive());
+
+        set_print_access(viewer, PrintAccess::Forbidden);
+        update_print_button(viewer, true);
+        assert!(!viewer.print_button.is_sensitive());
+        assert_eq!(
+            viewer.print_button.tooltip_text().as_deref(),
+            Some(tr("refusal-print-forbidden").as_str())
+        );
+
+        set_print_access(viewer, PrintAccess::Allowed);
+        update_print_button(viewer, true);
+        assert!(viewer.print_button.is_sensitive());
+        assert_eq!(
+            viewer.print_button.tooltip_text().as_deref(),
+            Some(ordinary.as_str())
+        );
+    }
+
+    /// Each tab carries its own permission: switching tabs re-reads it.
+    #[gtk::test]
+    fn gtk_ui_a_tab_switch_refreshes_the_print_gate() {
+        let file = FileDocument::new("print-permission-tabs");
+        let viewer = &file.built.viewer;
+        file.open(DocumentSource::Embedded(crate::app::document::SAMPLE_PDF));
+        file.open(DocumentSource::Embedded(crate::app::document::SAMPLE_PDF));
+        assert_eq!(file.tab_count(), 2);
+        set_print_access(viewer, PrintAccess::Forbidden);
+
+        crate::app::tabs::switch_to(viewer, 0);
+        assert!(viewer.print_button.is_sensitive(), "the first tab prints");
+
+        crate::app::tabs::switch_to(viewer, 1);
+        assert!(
+            !viewer.print_button.is_sensitive(),
+            "the second tab withholds printing"
+        );
+        assert_eq!(
+            viewer.print_button.tooltip_text().as_deref(),
+            Some(tr("refusal-print-forbidden").as_str())
+        );
+    }
 
     /// Print snapshots the model before any dialog opens, so no focus leave
     /// ever committed the box for it: the typed text is in the model, and the

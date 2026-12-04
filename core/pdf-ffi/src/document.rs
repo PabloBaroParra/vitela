@@ -1100,6 +1100,18 @@ impl DocumentHandle {
         self.lock().text_extraction_allowed()
     }
 
+    /// Whether the document lets itself be printed — `/P` bit 3, or the
+    /// owner password; an unencrypted document always prints. The rule is
+    /// `pdf_manip::printing_is_allowed`, shared with the web.
+    ///
+    /// No FFI call refuses on it: printing has no core entry point of its
+    /// own. A shell prints by rendering [`crate::output_snapshot`], which
+    /// image export and other output paths use too, so the shell asks this
+    /// before offering Print instead.
+    pub fn printing_allowed(&self) -> bool {
+        pdf_manip::printing_is_allowed(self.lock().document.security.as_ref())
+    }
+
     /// Every AcroForm field the document holds, in `/Fields` write order —
     /// **the side panel's API** (T-140). Fields the opened file already had
     /// are in here too: `pdf_save::document_from_lopdf` populates the set at
@@ -1448,6 +1460,37 @@ mod tests {
                 color: crate::types::FfiColor { r: 0, g: 0, b: 0 },
             },
         }
+    }
+
+    /// `/P` bit 3, print. The rule's own cases live with the rule
+    /// (`pdf_manip::security`); this asserts the handle is wired to it.
+    const PRINT_BIT: u32 = 1 << 2;
+
+    #[test]
+    fn printing_follows_the_print_bit_on_a_user_open() {
+        assert!(!restricted_handle(0).printing_allowed());
+        assert!(!restricted_handle(!PRINT_BIT).printing_allowed());
+        assert!(restricted_handle(PRINT_BIT).printing_allowed());
+    }
+
+    #[test]
+    fn an_owner_open_may_print_without_the_print_bit() {
+        let handle = restricted_handle(0);
+        handle
+            .lock()
+            .document
+            .security
+            .as_mut()
+            .expect("restricted")
+            .credential = Credential::Owner;
+        assert!(handle.printing_allowed());
+    }
+
+    #[test]
+    fn an_unencrypted_document_may_print() {
+        let handle = restricted_handle(0);
+        handle.lock().document.security = None;
+        assert!(handle.printing_allowed());
     }
 
     /// The document that makes the form gate worth having: ISO 32000-1

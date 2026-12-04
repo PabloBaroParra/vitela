@@ -40,7 +40,7 @@ public sealed partial class PdfDocumentFacade : IDisposable
             }
 
             var document = await Task.Run(() => _core.OpenFromBytes(source.Bytes, password)).ConfigureAwait(false);
-            var session = new SessionEntry(Guid.NewGuid().ToString("N"), source.DisplayName, document, _core.ContentEditingAllowed(document), (ulong)source.Bytes.LongLength);
+            var session = new SessionEntry(Guid.NewGuid().ToString("N"), source.DisplayName, document, _core.ContentEditingAllowed(document), _core.PrintingAllowed(document), (ulong)source.Bytes.LongLength);
             lock (_gate)
             {
                 RetireCurrentSessionLocked();
@@ -89,7 +89,7 @@ public sealed partial class PdfDocumentFacade : IDisposable
             }
 
             var document = await Task.Run(_core.CreateBlank).ConfigureAwait(false);
-            var session = new SessionEntry(Guid.NewGuid().ToString("N"), I18n.T("editor-untitled"), document, _core.ContentEditingAllowed(document));
+            var session = new SessionEntry(Guid.NewGuid().ToString("N"), I18n.T("editor-untitled"), document, _core.ContentEditingAllowed(document), _core.PrintingAllowed(document));
             lock (_gate)
             {
                 RetireCurrentSessionLocked();
@@ -1230,7 +1230,7 @@ public sealed partial class PdfDocumentFacade : IDisposable
             }
 
             var document = await Task.Run(() => _core.OpenWithPasswordsFromBytes(bytes, openPassword, permissionsPassword)).ConfigureAwait(false);
-            var session = new SessionEntry(Guid.NewGuid().ToString("N"), displayName, document, _core.ContentEditingAllowed(document), (ulong)bytes.LongLength);
+            var session = new SessionEntry(Guid.NewGuid().ToString("N"), displayName, document, _core.ContentEditingAllowed(document), _core.PrintingAllowed(document), (ulong)bytes.LongLength);
             lock (_gate)
             {
                 RetireCurrentSessionLocked();
@@ -1629,12 +1629,13 @@ public sealed partial class PdfDocumentFacade : IDisposable
     {
         private readonly Dictionary<uint, PageRenderState> _pages = [];
 
-        public SessionEntry(string id, string displayName, IPdfCoreDocument document, bool contentEditingAllowed, ulong? sourceByteCount = null)
+        public SessionEntry(string id, string displayName, IPdfCoreDocument document, bool contentEditingAllowed, bool printingAllowed, ulong? sourceByteCount = null)
         {
             Id = id;
             DisplayName = displayName;
             Document = document;
             ContentEditingAllowed = contentEditingAllowed;
+            PrintingAllowed = printingAllowed;
             SourceByteCount = sourceByteCount;
         }
 
@@ -1685,6 +1686,9 @@ public sealed partial class PdfDocumentFacade : IDisposable
 
         /// <summary>Whether the document's permissions allow rewriting page content.</summary>
         public bool ContentEditingAllowed { get; }
+
+        /// <summary>Whether the document's permissions allow printing it (<c>/P</c> bit 3).</summary>
+        public bool PrintingAllowed { get; }
 
         /// <summary>
         /// Whether this session has ever recorded an edit the PDF itself paints
@@ -1764,6 +1768,7 @@ public sealed partial class PdfDocumentFacade : IDisposable
             Document.PageCount == 0 ? DocumentSessionState.Empty : DocumentSessionState.Ready,
             [.. Document.PageDimensions.Select(page => new PageDimensions(page.WidthPt, page.HeightPt, page.Rotation))],
             ContentEditingAllowed,
+            PrintingAllowed,
             SourceByteCount);
 
         public AnnotationState AnnotationState(IPdfCore core) => new(

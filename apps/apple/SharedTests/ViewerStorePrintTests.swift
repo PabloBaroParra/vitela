@@ -21,6 +21,28 @@ final class ViewerStorePrintTests: XCTestCase {
         XCTAssertEqual(store.editStatus, "The PDF has no pages to print.")
     }
 
+    /// `/P` bit 3 withheld: no job, and the reason on the status line — the
+    /// web's and Windows' sentence.
+    func testBeginPrintRefusesADocumentThatWithholdsPrinting() {
+        let client = FakePdfCoreClient(pages: [letter])
+        client.printingPermitted = false
+        let store = ViewerStore(client: client)
+        store.open(bytes: Data([1]))
+
+        XCTAssertEqual(store.printingRefusal, "This document does not permit printing.")
+        XCTAssertNil(store.beginPrint())
+        XCTAssertEqual(store.editStatus, "This document does not permit printing.")
+        XCTAssertEqual(client.snapshotsTaken, 0, "a refused print must not build an output snapshot")
+    }
+
+    func testPrintingRefusalIsNilWhenTheDocumentPermitsPrintingOrNoneIsOpen() {
+        let store = ViewerStore(client: FakePdfCoreClient(pages: [letter]))
+        XCTAssertNil(store.printingRefusal)
+
+        store.open(bytes: Data([1]))
+        XCTAssertNil(store.printingRefusal)
+    }
+
     func testBeginPrintCarriesEveryPageInOrder() throws {
         let store = ViewerStore(client: FakePdfCoreClient(pages: [letter, a4Landscape]))
         store.open(bytes: Data([1]))

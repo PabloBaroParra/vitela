@@ -405,6 +405,9 @@ internal sealed partial class GeneratedPdfCore : IPdfCore
     public bool TextExtractionAllowed(IPdfCoreDocument document) =>
         ((GeneratedDocument)document).Handle.TextExtractionAllowed();
 
+    public bool PrintingAllowed(IPdfCoreDocument document) =>
+        ((GeneratedDocument)document).Handle.PrintingAllowed();
+
     public PdfCoreWatermark DefaultWatermark(IReadOnlyList<uint> pages, string text)
     {
         var look = PdfFfiMethods.DefaultWatermark([.. pages], text);

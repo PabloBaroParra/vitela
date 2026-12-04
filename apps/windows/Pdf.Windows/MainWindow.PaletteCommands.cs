@@ -32,7 +32,8 @@ public sealed partial class MainWindow
             SigningRefusal: signing?.Refusal,
             CanUndo: UndoButton.IsEnabled,
             CanRedo: RedoButton.IsEnabled,
-            TextExtractionRefusal: extraction is { IsSuccess: false } ? extraction.Error!.Message : null);
+            TextExtractionRefusal: extraction is { IsSuccess: false } ? extraction.Error!.Message : null,
+            PrintingAllowed: session?.PrintingAllowed == true);
     }
 
     /// <summary>

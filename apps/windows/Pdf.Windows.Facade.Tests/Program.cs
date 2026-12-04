@@ -88,6 +88,8 @@ var tests = new (string Name, Func<Task> Run)[]
     ("prints an annotated session from a reopened save", PrintsAnnotatedSessionFromSnapshotAsync),
     ("prints an unannotated session from its own document", PrintsUnannotatedSessionFromItsDocumentAsync),
     ("keeps a released print snapshot open until its render completes", KeepsReleasedPrintSnapshotUntilRenderCompletesAsync),
+    ("carries the print permission on the session", CarriesThePrintPermissionOnTheSessionAsync),
+    ("refuses to prepare a print the document forbids", RefusesToPrepareAForbiddenPrintAsync),
     ("exports an annotated session from the core's output snapshot", ExportsAnnotatedSessionFromSnapshotAsync),
     ("exports an unannotated session from its own document", ExportsUnannotatedSessionFromItsDocumentAsync),
     ("discards stale search results", DiscardsStaleSearchResultAsync),
@@ -572,6 +574,35 @@ static async Task PrintsUnannotatedSessionFromItsDocumentAsync()
     Assert(ReferenceEquals(core.RenderedDocuments.Last(), live), "an unannotated session prints its own document");
     facade.ReleasePrint(session.SessionId);
     Assert(!live.Disposed, "releasing must never close the session's own document");
+}
+
+static async Task CarriesThePrintPermissionOnTheSessionAsync()
+{
+    using var open = new PdfDocumentFacade(new FakeCore(), new RecordingLogger());
+    var allowed = (await open.OpenAsync(new DocumentSource("sample.pdf", [1]))).Value!;
+    Assert(allowed.PrintingAllowed, "an unrestricted document should permit printing");
+
+    using var locked = new PdfDocumentFacade(new FakeCore { PrintingPermitted = false }, new RecordingLogger());
+    var refused = (await locked.OpenAsync(new DocumentSource("locked.pdf", [1]))).Value!;
+    Assert(!refused.PrintingAllowed, "the session should carry the document's print refusal");
+}
+
+/// <summary>
+/// The button is off on such a document; the facade still refuses, so no
+/// path into a print job (Ctrl+P, the palette) can rasterize it.
+/// </summary>
+static async Task RefusesToPrepareAForbiddenPrintAsync()
+{
+    var core = new FakeCore { PageCount = 1, PrintingPermitted = false };
+    using var facade = new PdfDocumentFacade(core, new RecordingLogger());
+    var session = (await facade.OpenAsync(new DocumentSource("locked.pdf", [1]))).Value!;
+    await facade.EditAnnotationAsync(session.SessionId, new PdfCoreEdit.Add(PdfCoreAnnotationKind.Highlight, 0, new PdfCoreRect(10, 20, 30, 40), new PdfCoreColor(255, 220, 0)));
+
+    var prepared = await facade.PreparePrintAsync(session.SessionId);
+
+    Assert(!prepared.IsSuccess, "a document that forbids printing must not be prepared for a print job");
+    Assert(prepared.Error!.Message == "This document does not permit printing.", "the refusal should be user safe");
+    Assert(core.SnapshottedDocuments.IsEmpty, "a refused print must not build an output snapshot");
 }
 
 static async Task KeepsReleasedPrintSnapshotUntilRenderCompletesAsync()
@@ -4369,6 +4400,11 @@ sealed partial class FakeCore : IPdfCore
     /// <c>/P</c> bits.
     /// </summary>
     public bool ContentEditingPermitted { get; init; } = true;
+
+    /// <summary>What <see cref="PrintingAllowed"/> answers — the document's <c>/P</c> bit 3.</summary>
+    public bool PrintingPermitted { get; init; } = true;
+
+    public bool PrintingAllowed(IPdfCoreDocument document) => PrintingPermitted;
 
     /// <summary>A character the fake's font cannot encode, mirroring the core's own refusal.</summary>
     public string? UnencodableCharacter { get; init; }

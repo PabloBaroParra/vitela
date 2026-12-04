@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Pdf.Windows.Facade;
 using Pdf.Windows.Localization;
 
@@ -52,7 +53,11 @@ public sealed partial class MainWindow
         ZoomOutButton.IsEnabled = hasPages;
         FitWidthButton.IsEnabled = hasPages;
         FitPageButton.IsEnabled = hasPages;
-        PrintButton.IsEnabled = hasPages;
+        // Off, not hidden, on a document that withholds /P bit 3; the
+        // tooltip says why, and Ctrl+P states it on the print status line.
+        var printingAllowed = _session?.PrintingAllowed != false;
+        PrintButton.IsEnabled = hasPages && printingAllowed;
+        ToolTipService.SetToolTip(PrintButton, printingAllowed ? I18n.T("editor-print-tooltip") : I18n.T("refusal-print-forbidden"));
         ShareButton.IsEnabled = hasPages && !_sharingDocument;
         UpdateSearchControls();
         SaveButton.IsEnabled = hasPages;

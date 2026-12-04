@@ -159,6 +159,11 @@ protocol PdfCoreClient {
     /// reopened as a throwaway for print and export — see
     /// `ViewerStore+OutputSnapshot.swift`. The open document is unchanged.
     func outputSnapshot(document: any PdfDocument) throws -> any PdfDocument
+    /// Whether the document lets itself be printed (`/P` bit 3, or the owner
+    /// password) — see `ViewerStore+Print.swift`. The core has no print entry
+    /// point to refuse on its own: a print renders `outputSnapshot`, which
+    /// export reads too, so the shell asks this first.
+    func printingAllowed(document: any PdfDocument) -> Bool
     /// The first of `pages` over the core's raster ceiling at `dpi`, if any.
     func firstPageTooLargeToExport(document: any PdfDocument, pages: [Int], dpi: Int) -> Int?
     /// `"report.pdf"` page 3 of 12 as JPEG → `"report-03.jpg"`; always one
@@ -330,6 +335,8 @@ extension PdfCoreClient {
     func outputSnapshot(document: any PdfDocument) throws -> any PdfDocument {
         throw EditFailure.failed("this client does not support output snapshots")
     }
+
+    func printingAllowed(document: any PdfDocument) -> Bool { false }
 
     func pageImageFileName(documentName: String, page: Int, totalPages: Int, format: ImageFormat) -> String {
         "page-\(page + 1).\(format == .png ? "png" : "jpg")"

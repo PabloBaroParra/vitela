@@ -30,7 +30,7 @@ use super::super::document::{close_document_in_background, show_document};
 use super::super::perf;
 use super::super::state::{
     AnnotationAccess, ContentEditAccess, ImportedSource, OpenedDocument, PageAssemblyAccess,
-    SaveBacking, SessionToken, TextAccess, Viewer,
+    PrintAccess, SaveBacking, SessionToken, TextAccess, Viewer,
 };
 use super::imported_sources;
 use super::worker::{
@@ -148,6 +148,7 @@ pub(crate) fn refresh_preview_with(
             annotation_access: session.annotation_access,
             content_edit_access: session.content_edit_access,
             page_assembly_access: session.page_assembly_access,
+            print_access: session.print_access,
         };
         state.preview_refresh_in_flight = true;
         (token, document, backing, sources, carried)
@@ -361,6 +362,7 @@ fn refresh_snapshot_and_reopen(
         annotation_access: carried.annotation_access,
         content_edit_access: carried.content_edit_access,
         page_assembly_access: carried.page_assembly_access,
+        print_access: carried.print_access,
         document_model: Some(document),
         // Restored from the session by every path that installs this handle
         // (`swap` never replaces it, `restore_edit_state` puts it back).
@@ -383,6 +385,7 @@ struct CarriedSession {
     annotation_access: AnnotationAccess,
     content_edit_access: ContentEditAccess,
     page_assembly_access: PageAssemblyAccess,
+    print_access: PrintAccess,
 }
 
 fn refresh_status(

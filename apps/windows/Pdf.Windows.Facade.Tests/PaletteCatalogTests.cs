@@ -49,6 +49,7 @@ internal static class PaletteCatalogTests
         SigningEntriesStateTheSigningRefusal();
         OrganizeAsksTheOpenRefusal();
         FindAsksTheTextExtractionRefusal();
+        PrintStatesThePrintRefusal();
         return Task.CompletedTask;
     }
 
@@ -79,7 +80,8 @@ internal static class PaletteCatalogTests
         SigningRefusal: null,
         CanUndo: true,
         CanRedo: true,
-        TextExtractionRefusal: null);
+        TextExtractionRefusal: null,
+        PrintingAllowed: true);
 
     private static string? Refusal(PaletteCommand command, PaletteContext context) => Entry(command).Refusal(context);
 
@@ -341,6 +343,14 @@ internal static class PaletteCatalogTests
         const string refusal = "This document does not permit copying or extracting its text.";
         Equal(refusal, Refusal(PaletteCommand.Find, Allowed() with { TextExtractionRefusal = refusal }), "find refused");
         Equal("Open a PDF before searching.", Refusal(PaletteCommand.Find, PaletteContext.NoDocument with { TextExtractionRefusal = refusal }), "no document first");
+    }
+
+    /// <summary>The print permission (<c>/P</c> bit 3) the Print button and Ctrl+P ask.</summary>
+    private static void PrintStatesThePrintRefusal()
+    {
+        Equal("This document does not permit printing.", Refusal(PaletteCommand.Print, Allowed() with { PrintingAllowed = false }), "print refused");
+        Equal(null, Refusal(PaletteCommand.Print, Allowed()), "print allowed");
+        Equal("Open a PDF before printing.", Refusal(PaletteCommand.Print, PaletteContext.NoDocument), "no document first");
     }
 
     private static string FindRepoFile(params string[] parts)
