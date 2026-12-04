@@ -59,6 +59,7 @@ pub(super) fn swap_in_place(viewer: &Viewer, reopened: OpenedDocument) -> Option
         session.annotation_access = reopened.annotation_access;
         session.content_edit_access = reopened.content_edit_access;
         session.page_assembly_access = reopened.page_assembly_access;
+        session.print_access = reopened.print_access;
         // The pdfium pages are in the order the session's own model was
         // written in, and pdfium paints the field values the reopened model
         // read back out of them — the same split `show_document` +

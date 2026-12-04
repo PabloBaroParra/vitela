@@ -805,7 +805,6 @@ refusal-content-model-unavailable = This document could not be prepared for cont
 refusal-assembly-forbidden = This document does not permit adding, removing or reordering its pages.
 refusal-assembly-unreadable = This document's permissions could not be read, so its pages cannot be changed.
 refusal-print-forbidden = This document does not permit printing.
-refusal-print-unreadable = This document's permissions could not be read, so it cannot be printed.
 refusal-rewrite-needs-passwords = Changing this encrypted document's pages rewrites the whole file, which needs both its user and owner passwords. Reopen it with both to continue.
 refusal-rewrite-unsupported-encryption = This document's encryption cannot yet be reproduced when the file is rewritten, so its pages cannot be changed.
 refusal-page-no-longer-present = That page is no longer part of the document.

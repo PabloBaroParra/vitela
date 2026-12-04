@@ -197,6 +197,34 @@ final class ViewerViewModelEditingTests: XCTestCase {
         XCTAssertTrue(model.store.hasUnsavedChanges, "sharing a copy is not saving")
     }
 
+    /// A document that withholds printing (`/P` bit 3) keeps Print out of the
+    /// share sheet, as the Print button keeps it out of the toolbar.
+    func testShareOfAnUnprintableDocumentLeavesPrintOutOfTheSheet() throws {
+        let client = twoPages()
+        client.printingPermitted = false
+        let model = openModel(client)
+
+        model.share()
+
+        waitUntil({ model.pendingShare != nil }, "the shared copy never arrived")
+        let share = try XCTUnwrap(model.pendingShare)
+        XCTAssertFalse(share.allowsPrinting)
+        XCTAssertEqual(ShareSheet.excludedActivityTypes(allowsPrinting: share.allowsPrinting), [.print])
+        model.finishShare()
+    }
+
+    func testShareOfAPrintableDocumentKeepsPrintInTheSheet() throws {
+        let model = openModel(twoPages())
+
+        model.share()
+
+        waitUntil({ model.pendingShare != nil }, "the shared copy never arrived")
+        let share = try XCTUnwrap(model.pendingShare)
+        XCTAssertTrue(share.allowsPrinting)
+        XCTAssertEqual(ShareSheet.excludedActivityTypes(allowsPrinting: share.allowsPrinting), [])
+        model.finishShare()
+    }
+
     func testShareBeforeOpeningAnythingExplainsWhy() {
         let model = ViewerViewModel(store: ViewerStore(client: twoPages()))
 

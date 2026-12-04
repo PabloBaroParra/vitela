@@ -105,6 +105,10 @@ final class ViewerStore: ObservableObject {
     @Published var signingRefusal: String?
     /// Whether the open document carries a digital signature.
     @Published var isSigned = false
+    // Print state, owned by `ViewerStore+Print.swift`.
+    /// Why the open document may not be printed, or `nil` when it may (or
+    /// none is open) — what the Print button, ⌘P and the share sheet ask.
+    @Published var printingRefusal: String?
     // Page-structure state, owned by `ViewerStore+Pages.swift`.
     /// A page edit or preview refresh is running on the shell's queue.
     @Published var pageWorkInFlight = false

@@ -55,9 +55,11 @@ public sealed partial class MainWindow
         FitPageButton.IsEnabled = hasPages;
         // Off, not hidden, on a document that withholds /P bit 3; the
         // tooltip says why, and Ctrl+P states it on the print status line.
-        var printingAllowed = _session?.PrintingAllowed != false;
-        PrintButton.IsEnabled = hasPages && printingAllowed;
-        ToolTipService.SetToolTip(PrintButton, printingAllowed ? I18n.T("editor-print-tooltip") : I18n.T("refusal-print-forbidden"));
+        // Fail-closed like ContentEditingAllowed below; with no session the
+        // tooltip stays the plain one, since there is no document to refuse.
+        PrintButton.IsEnabled = hasPages && _session?.PrintingAllowed == true;
+        var printingRefused = _session is { PrintingAllowed: false };
+        ToolTipService.SetToolTip(PrintButton, printingRefused ? I18n.T("refusal-print-forbidden") : I18n.T("editor-print-tooltip"));
         ShareButton.IsEnabled = hasPages && !_sharingDocument;
         UpdateSearchControls();
         SaveButton.IsEnabled = hasPages;

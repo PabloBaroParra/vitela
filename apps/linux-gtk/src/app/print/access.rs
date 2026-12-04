@@ -5,36 +5,13 @@
 use pdf_document::SecurityContext;
 use pdf_manip::ManipError;
 
-use crate::app::i18n::tr;
+use crate::app::state::PrintAccess;
 
-/// Shaped like [`crate::app::state::TextAccess`]: a pure permission question,
-/// answered from the security probe alone. Printing never needs the editable
-/// model — a session without one prints straight from the pdfium handle.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum PrintAccess {
-    /// Unencrypted, or the permissions (or an owner credential) allow it.
-    Allowed,
-    /// The document's `/P` withholds the print permission.
-    Forbidden,
-    /// The document's security could not be read at all. Refused rather than
-    /// assumed permissive, for the same reason as `TextAccess::Unreadable`;
-    /// the document still renders and can still be read.
-    Unreadable,
-}
-
-impl PrintAccess {
-    /// The message to show instead of printing, or `None` when printing is
-    /// allowed.
-    pub(crate) fn refusal(self) -> Option<String> {
-        match self {
-            PrintAccess::Allowed => None,
-            PrintAccess::Forbidden => Some(tr("refusal-print-forbidden")),
-            PrintAccess::Unreadable => Some(tr("refusal-print-unreadable")),
-        }
-    }
-}
-
-/// The print twin of `document::page_assembly_access_from`.
+/// The print twin of `document::page_assembly_access_from` — except that a
+/// security dictionary lopdf cannot read does not refuse. Such a file still
+/// opens and renders (pdfium reads or repairs it), and it printed before the
+/// permission was honoured; Print is only refused when a readable `/P`
+/// withholds it.
 ///
 /// Whether the print may be at full quality (`/P` bit 12) is not asked: the
 /// core's predicate does not answer it either (see
@@ -43,18 +20,19 @@ pub(crate) fn print_access_from(
     security: &Result<Option<SecurityContext>, ManipError>,
 ) -> PrintAccess {
     match security {
-        Ok(security) if pdf_manip::printing_is_allowed(security.as_ref()) => PrintAccess::Allowed,
-        Ok(_) => PrintAccess::Forbidden,
-        Err(_) => PrintAccess::Unreadable,
+        Ok(security) if !pdf_manip::printing_is_allowed(security.as_ref()) => {
+            PrintAccess::Forbidden
+        }
+        Ok(_) | Err(_) => PrintAccess::Allowed,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{print_access_from, PrintAccess};
+    use super::print_access_from;
     use crate::app::document::open_document;
     use crate::app::i18n::tr;
-    use crate::app::state::DocumentSource;
+    use crate::app::state::{DocumentSource, PrintAccess};
     use crate::app::test_fixtures::{
         one_password_security, unprintable_pdf, UNPRINTABLE_OWNER_PASSWORD,
         UNPRINTABLE_USER_PASSWORD,
@@ -87,12 +65,14 @@ mod tests {
         assert_eq!(print_access_from(&Ok(Some(security))), PrintAccess::Allowed);
     }
 
+    /// lopdf could not read the security, yet pdfium rendered (or repaired)
+    /// the file: there is no `/P` withholding printing that we can see, so
+    /// Print runs as it did before the permission was honoured.
     #[test]
-    fn an_unreadable_policy_refuses_like_a_forbidding_one() {
+    fn an_unreadable_policy_still_prints() {
         let unreadable = print_access_from(&Err(pdf_manip::ManipError::UnsupportedSecurityHandler));
-        assert_eq!(unreadable, PrintAccess::Unreadable);
-        assert!(unreadable.refusal().is_some());
-        assert_ne!(unreadable.refusal(), PrintAccess::Forbidden.refusal());
+        assert_eq!(unreadable, PrintAccess::Allowed);
+        assert_eq!(unreadable.refusal(), None);
     }
 
     #[test]

@@ -6,7 +6,7 @@
 
 mod access;
 
-pub(crate) use access::{print_access_from, PrintAccess};
+pub(crate) use access::print_access_from;
 
 use std::sync::Arc;
 
@@ -244,11 +244,11 @@ fn draw_print_page(
 
 #[cfg(test)]
 mod tests {
-    use super::{print_document, update_print_button, PrintAccess};
+    use super::{print_document, update_print_button};
     use crate::app::content_edit::test_support::OpenRetype;
     use crate::app::i18n::tr;
     use crate::app::shortcuts;
-    use crate::app::state::{DocumentSource, Viewer};
+    use crate::app::state::{DocumentSource, PrintAccess, Viewer};
     use crate::app::test_support::FileDocument;
     use gtk::prelude::*;
 

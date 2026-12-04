@@ -24,6 +24,10 @@ struct PendingSave {
 /// A shared copy waiting on the share sheet.
 struct PendingShare: Identifiable {
     let file: URL
+    /// Whether the document lets itself be printed (`/P` bit 3) — the
+    /// store's cached `printingRefusal`, read when the share began. The share
+    /// sheet leaves Print out when it does not.
+    let allowsPrinting: Bool
     var id: URL { file }
 }
 
@@ -126,6 +130,7 @@ extension ViewerViewModel {
         }
         let fileName = suggestedFileName
         let root = shareRoot
+        let allowsPrinting = store.printingRefusal == nil
         operationQueue.addOperation { [weak self] in
             guard let self else { return }
             let bytes = self.store.saveResult(for: request).mapError { $0 as Error }
@@ -144,7 +149,7 @@ extension ViewerViewModel {
                 DispatchQueue.main.async {
                     switch written {
                     case let .success(file):
-                        self.pendingShare = PendingShare(file: file)
+                        self.pendingShare = PendingShare(file: file, allowsPrinting: allowsPrinting)
                     case let .failure(error):
                         self.finishExport("Could not share: \(error.localizedDescription)")
                     }
