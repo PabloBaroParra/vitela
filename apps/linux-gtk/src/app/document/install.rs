@@ -19,6 +19,7 @@ use super::{
     rendered_field_values,
 };
 use crate::app::i18n::tr;
+use crate::app::page_stack::PageStack;
 use crate::app::render::update_viewport;
 use crate::app::search::update_search_controls;
 use crate::app::state::{DocumentSession, FitRequest, OpenedDocument, PageSlot, Viewer};
@@ -70,7 +71,7 @@ pub(crate) fn show_document(viewer: &Viewer, generation: u64, document: OpenedDo
         document,
         Some(built.column),
         built.slots,
-        built.page_heights,
+        built.page_stack,
         built.fit,
     );
     install_session(viewer, session);
@@ -90,7 +91,7 @@ pub(crate) fn parked_session(
     let shapes = shapes_of(&document);
     let fit = FitRequest::measure(viewer);
     (
-        new_session(document, None, Vec::new(), Vec::new(), fit),
+        new_session(document, None, Vec::new(), PageStack::default(), fit),
         shapes,
     )
 }
@@ -170,7 +171,7 @@ fn new_session(
     document: OpenedDocument,
     page_column: Option<PageColumn>,
     slots: Vec<PageSlot>,
-    page_heights: Vec<i32>,
+    page_stack: PageStack,
     fit: FitRequest,
 ) -> DocumentSession {
     let next_form_field_id = next_form_field_id(document.document_model.as_ref());
@@ -237,7 +238,8 @@ fn new_session(
         scale_factor: fit.scale_factor,
         page_column,
         pages: slots,
-        page_heights,
+        page_stack,
+        resident: Default::default(),
         last_visible: None,
         search: None,
         next_search_id: 0,

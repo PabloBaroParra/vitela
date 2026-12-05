@@ -7,7 +7,6 @@ use gtk::prelude::*;
 
 use super::home::EDITOR_PAGE;
 use super::i18n::{tr, tr_args};
-use super::layout::page_top;
 use super::shortcuts;
 use super::state::{SearchProgress, Viewer};
 
@@ -226,7 +225,7 @@ pub(super) fn scroll_to_current_match(viewer: &Viewer) {
         let Some(found) = search.matches.get(search.current) else {
             return;
         };
-        page_top(&session.page_heights, found.page_index as usize)
+        session.page_stack.top(found.page_index as usize)
     };
     // The borrow above must end before this: `set_value` synchronously
     // emits `value_changed`, whose handler borrows the state again.

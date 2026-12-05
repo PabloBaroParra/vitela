@@ -1484,7 +1484,7 @@ mod tests {
         session
             .pages
             .push(crate::app::test_fixtures::page_slot(overlay));
-        session.page_heights.push(1_500);
+        session.page_stack.push(1_500);
         {
             let mut state = built.viewer.state.borrow_mut();
             state.session = Some(session);
@@ -1626,7 +1626,7 @@ mod tests {
         let mut slot = crate::app::test_fixtures::page_slot(overlay.clone());
         slot.budget.factor = scale;
         session.pages.push(slot);
-        session.page_heights.push((842.0 * scale) as i32);
+        session.page_stack.push((842.0 * scale) as i32);
         {
             let mut state = built.viewer.state.borrow_mut();
             state.session = Some(session);
@@ -1854,7 +1854,7 @@ mod tests {
         session
             .pages
             .push(crate::app::test_fixtures::page_slot(overlay.clone()));
-        session.page_heights.push(842);
+        session.page_stack.push(842);
         built.viewer.state.borrow_mut().session = Some(session);
         pump();
 
@@ -1954,7 +1954,7 @@ mod tests {
             overlay.set_child(Some(&Picture::new()));
             built.viewer.pages.append(&overlay);
             session.pages.push(page_slot(overlay));
-            session.page_heights.push(842);
+            session.page_stack.push(842);
             built.viewer.state.borrow_mut().session = Some(session);
             built.viewer.state.borrow_mut().content_edit_mode = true;
             pump();

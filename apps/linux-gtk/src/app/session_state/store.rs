@@ -188,7 +188,8 @@ pub(crate) mod tests {
 
     use super::super::model::{DocumentView, WindowGeometry};
     use super::*;
-    use crate::app::layout::{ReadingPosition, Zoom};
+    use crate::app::layout::Zoom;
+    use crate::app::page_stack::ReadingPosition;
 
     /// A scratch directory that removes itself when dropped, panics
     /// included. Never the user's own state directory.

@@ -9,9 +9,7 @@ use gtk::prelude::*;
 use gtk::{gdk_pixbuf, gio, glib};
 use pdf_render::{DocumentHandle, PdfiumRenderer, Priority, RenderError, RenderOptions, Tile};
 
-use super::layout::{
-    page_top, render_range, tile_placement, tile_plan, visible_range, ViewportRect,
-};
+use super::layout::{render_range, tile_placement, tile_plan, ViewportRect};
 use super::state::{ActiveRender, PageState, RenderedPage, Viewer};
 
 const POINTS_PER_INCH: f64 = 72.0;
@@ -41,11 +39,10 @@ pub(crate) fn update_viewport(viewer: &Viewer) {
         let Some(session) = state.session.as_mut() else {
             return;
         };
-        let Some((first, last)) = visible_range(
-            &session.page_heights,
-            adjustment.value(),
-            adjustment.page_size(),
-        ) else {
+        let Some((first, last)) = session
+            .page_stack
+            .visible_range(adjustment.value(), adjustment.page_size())
+        else {
             return;
         };
         let page_count = session.pages.len();
@@ -72,28 +69,20 @@ pub(crate) fn update_viewport(viewer: &Viewer) {
                 false
             }
         });
-        for (page_index, page) in session.pages.iter_mut().enumerate() {
-            if cache_range.contains(&page_index) {
-                continue;
+        // Only pages that may hold something are visited, not the whole
+        // document: on a long one this pass runs on every scroll tick.
+        for page_index in session.resident.take_outside(cache_range.clone()) {
+            if let Some(page) = session.pages.get_mut(page_index) {
+                evict(page);
             }
-            if page.state == PageState::Rendered {
-                page.state = PageState::Idle;
-            }
-            // Not keyed on `Rendered` alone: a preview refresh marks pages
-            // `Idle` but leaves their old bitmap up until the re-render lands
-            // (`write::preview::swap`), and that bitmap must leave too.
-            if page.picture.paintable().is_some() {
-                page.picture.set_pixbuf(None);
-            }
-            // Tiles are the deep-zoom surfaces: each full one pins
-            // `TILE_EDGE_PX` squared pixels of RGBA. They leave with the page
-            // for the same reason the base pixbuf does — otherwise every page
-            // ever zoomed into stays resident until the next zoom change.
-            for tile in page.tiles.drain().map(|(_, picture)| picture) {
-                page.overlay.remove_overlay(&tile);
-            }
-            page.tile_dpi = 0;
-            page.tile_failed_dpi = 0;
+        }
+        #[cfg(test)]
+        for (page_index, page) in session.pages.iter().enumerate() {
+            assert!(
+                cache_range.contains(&page_index)
+                    || !super::resident_pages::holds_resources(page),
+                "page {page_index} holds resources outside the cache window {cache_range:?} but was never marked resident"
+            );
         }
         let document = session.document;
         let scale_factor = f64::from(session.scale_factor);
@@ -114,7 +103,7 @@ pub(crate) fn update_viewport(viewer: &Viewer) {
                 page.height_pt,
                 ViewportRect::new(
                     (horizontal - page_left).max(0.0),
-                    (adjustment.value() - page_top(&session.page_heights, page_index)).max(0.0),
+                    (adjustment.value() - session.page_stack.top(page_index)).max(0.0),
                     viewer.scroll.width().max(1) as f64,
                     adjustment.page_size(),
                 ),
@@ -127,6 +116,7 @@ pub(crate) fn update_viewport(viewer: &Viewer) {
                 continue;
             }
             if page.tile_dpi != plan.dpi {
+                session.resident.mark(page_index);
                 page.tile_dpi = plan.dpi;
                 page.tile_generation += 1;
                 page.tile_failed_dpi = 0;
@@ -336,6 +326,28 @@ pub(crate) fn rendered_page(
     })
 }
 
+/// Lets `page` go of everything it holds once it leaves the cache window.
+fn evict(page: &mut super::state::PageSlot) {
+    if page.state == PageState::Rendered {
+        page.state = PageState::Idle;
+    }
+    // Not keyed on `Rendered` alone: a preview refresh marks pages `Idle`
+    // but leaves their old bitmap up until the re-render lands
+    // (`write::preview::swap`), and that bitmap must leave too.
+    if page.picture.paintable().is_some() {
+        page.picture.set_pixbuf(None);
+    }
+    // Tiles are the deep-zoom surfaces: each full one pins `TILE_EDGE_PX`
+    // squared pixels of RGBA. They leave with the page for the same reason
+    // the base pixbuf does — otherwise every page ever zoomed into stays
+    // resident until the next zoom change.
+    for tile in page.tiles.drain().map(|(_, picture)| picture) {
+        page.overlay.remove_overlay(&tile);
+    }
+    page.tile_dpi = 0;
+    page.tile_failed_dpi = 0;
+}
+
 fn apply_render_result(
     viewer: &Viewer,
     document: DocumentHandle,
@@ -385,6 +397,7 @@ fn apply_render_result(
             );
             slot.picture.set_pixbuf(Some(&pixbuf));
             slot.state = PageState::Rendered;
+            session.resident.mark(page_index);
             perf::page_landed(document, page_index);
         }
         Err(RenderError::Cancelled) => {}
@@ -553,6 +566,10 @@ fn apply_tile_result(
     if page.tile_generation != tile_generation || page.tile_dpi != dpi {
         return;
     }
+    // Already marked when its tile DPI was set; again here because every
+    // outcome below leaves the page holding something (a failed DPI or
+    // tiles), and the eviction must not depend on that earlier mark.
+    session.resident.mark(page_index);
     let rendered = match result {
         Ok(rendered) => rendered,
         Err(RenderError::Cancelled) => return,
@@ -684,3 +701,6 @@ mod gtk_tests {
         assert!(at(highlights.upcast_ref()) < at(editor.upcast_ref()));
     }
 }
+
+#[cfg(test)]
+mod eviction_tests;

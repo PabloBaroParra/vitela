@@ -7,7 +7,7 @@ use std::rc::Rc;
 use gtk::prelude::*;
 use gtk::{gdk, glib, graphene};
 
-use crate::app::layout::{reading_position, Zoom};
+use crate::app::layout::Zoom;
 use crate::app::render::update_viewport;
 use crate::app::state::Viewer;
 
@@ -24,11 +24,10 @@ impl Anchor {
     pub(super) fn capture(viewer: &Viewer, viewport: (f32, f32)) -> Option<Self> {
         let state = viewer.state.borrow();
         let session = state.session.as_ref()?;
-        let page = reading_position(
-            &session.page_heights,
-            viewer.scroll.vadjustment().value() + f64::from(viewport.1),
-        )
-        .page_index;
+        let page = session
+            .page_stack
+            .reading_position(viewer.scroll.vadjustment().value() + f64::from(viewport.1))
+            .page_index;
         let picture = &session.pages.get(page)?.picture;
         if picture.width() <= 0 || picture.height() <= 0 {
             return None;

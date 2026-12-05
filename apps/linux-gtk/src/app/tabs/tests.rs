@@ -286,7 +286,9 @@ fn gtk_ui_a_parked_tab_lets_go_of_its_bitmaps_and_tiles() {
     let first = tabbed.active().expect("a tab");
     {
         let mut state = tabbed.viewer().state.borrow_mut();
-        let page = &mut state.session.as_mut().expect("a session").pages[0];
+        let session = state.session.as_mut().expect("a session");
+        session.resident.mark(0);
+        let page = &mut session.pages[0];
         let pixbuf = gtk::gdk_pixbuf::Pixbuf::new(gtk::gdk_pixbuf::Colorspace::Rgb, true, 8, 1, 1)
             .expect("a 1x1 pixbuf");
         page.picture.set_pixbuf(Some(&pixbuf));

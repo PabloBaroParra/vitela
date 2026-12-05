@@ -53,7 +53,7 @@ use model::{clamp_reading, DocumentView, Panels, RecordMark, State, WindowGeomet
 pub(crate) use store::Store;
 
 use super::document::is_current;
-use super::layout::{page_top, position_offset, ReadingPosition};
+use super::page_stack::ReadingPosition;
 use super::side_panel::{self, Column};
 use super::state::Viewer;
 use super::write::{restore_view_state, take_view_state, ViewState};
@@ -396,11 +396,11 @@ pub(crate) fn restore_view(viewer: &Viewer, generation: u64) {
 /// now, and how tall those pages are together.
 fn laid_out(viewer: &Viewer, reading: ReadingPosition) -> Option<(f64, f64)> {
     let state = viewer.state.try_borrow().ok()?;
-    let heights = &state.session.as_ref()?.page_heights;
-    let last = heights.len().checked_sub(1)?;
+    let stack = &state.session.as_ref()?.page_stack;
+    let last = stack.len().checked_sub(1)?;
     Some((
-        position_offset(heights, reading),
-        page_top(heights, last) + f64::from(heights[last]),
+        stack.position_offset(reading),
+        stack.top(last) + f64::from(stack.height(last)?),
     ))
 }
 

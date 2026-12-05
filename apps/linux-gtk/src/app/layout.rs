@@ -4,9 +4,9 @@
 use gtk::prelude::*;
 use gtk::Picture;
 
+use super::page_stack::PageStack;
 use super::render::update_viewport;
 use super::state::{FitRequest, PageState, Viewer, Viewport};
-use super::PAGE_GAP;
 
 pub(crate) const MIN_RENDER_DPI: u32 = 24;
 const MAX_RENDER_DPI: u32 = 600;
@@ -247,7 +247,8 @@ fn usable(value: f32) -> bool {
 }
 
 /// Sizes a page's placeholder to the logical fit width and returns the
-/// logical height it set, so callers can cache it in `page_heights`.
+/// logical height it set, so callers can cache it in the session's
+/// `page_stack`.
 pub(crate) fn set_placeholder_size(
     picture: &Picture,
     width_pt: f32,
@@ -290,8 +291,10 @@ pub(crate) fn refresh_layout(viewer: &Viewer) {
         session.last_visible = None;
         super::perf::mark(super::perf::Mark::Zoom(session.document), started);
         super::perf::mark(super::perf::Mark::ZoomTiles(session.document), started);
-        for index in 0..session.pages.len() {
-            let page = &mut session.pages[index];
+        // Collected and stacked once at the end: re-stacking per page would
+        // make a re-fit quadratic in the page count.
+        let mut heights = Vec::with_capacity(session.pages.len());
+        for page in &mut session.pages {
             page.state = PageState::Idle;
             let box_ = resolve_page_box(session.zoom, page.width_pt, page.height_pt, viewport);
             page.picture.set_width_request(box_.logical_width);
@@ -308,8 +311,9 @@ pub(crate) fn refresh_layout(viewer: &Viewer) {
             for tile in page.tiles.drain().map(|(_, picture)| picture) {
                 page.overlay.remove_overlay(&tile);
             }
-            session.page_heights[index] = box_.logical_height;
+            heights.push(box_.logical_height);
         }
+        session.page_stack = PageStack::from_heights(heights);
         session.pages.len()
     };
     update_viewport(viewer);
@@ -381,26 +385,6 @@ pub(crate) fn set_zoom(viewer: &Viewer, zoom: Zoom) {
     }
 }
 
-pub(crate) fn visible_range(
-    page_heights: &[i32],
-    viewport_top: f64,
-    viewport_height: f64,
-) -> Option<(usize, usize)> {
-    let viewport_bottom = viewport_top + viewport_height.max(1.0);
-    let mut page_top = 0.0;
-    let mut first = None;
-    let mut last = 0;
-    for (index, height) in page_heights.iter().enumerate() {
-        let page_bottom = page_top + f64::from(*height);
-        if page_bottom >= viewport_top && page_top <= viewport_bottom {
-            first.get_or_insert(index);
-            last = index;
-        }
-        page_top = page_bottom + f64::from(PAGE_GAP);
-    }
-    first.map(|first| (first, last))
-}
-
 pub(crate) fn nearby_range(
     first: usize,
     last: usize,
@@ -408,80 +392,6 @@ pub(crate) fn nearby_range(
     radius: usize,
 ) -> std::ops::Range<usize> {
     first.saturating_sub(radius)..(last + radius + 1).min(page_count)
-}
-
-/// Distance from the top of the page box to the top of `page_index`,
-/// mirroring the stacking `visible_range` walks: each page contributes its
-/// height plus the box's inter-page gap.
-pub(crate) fn page_top(page_heights: &[i32], page_index: usize) -> f64 {
-    page_heights
-        .iter()
-        .take(page_index)
-        .map(|height| f64::from(*height) + f64::from(PAGE_GAP))
-        .sum()
-}
-
-/// Where the user is reading, as a page plus how far into that page the
-/// viewport's top edge sits.
-///
-/// Deliberately *not* a raw scroll offset. An offset only means something
-/// against one particular set of `page_heights`, and the two moments that
-/// need to survive a rebuild — `write::refresh_preview`
-/// re-showing the same document — are exactly the moments those heights are
-/// recomputed. Expressed this way the position stays meaningful across a
-/// zoom change too, which a pixel offset does not.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) struct ReadingPosition {
-    pub(crate) page_index: usize,
-    /// How far down that page the viewport's top edge sits, `0.0` at its top
-    /// edge and `1.0` at its bottom. Clamped, so an offset that landed in the
-    /// gap *between* two pages reads as the bottom of the earlier one.
-    pub(crate) fraction: f64,
-}
-
-/// The page-relative reading position `offset` corresponds to, walking the
-/// same stacking as [`page_top`] and [`visible_range`].
-pub(crate) fn reading_position(page_heights: &[i32], offset: f64) -> ReadingPosition {
-    let mut top = 0.0;
-    for (page_index, height) in page_heights.iter().enumerate() {
-        let height = f64::from(*height);
-        let next_top = top + height + f64::from(PAGE_GAP);
-        // The last page absorbs anything past its own top: an offset can sit
-        // below the final page when the viewport is taller than what is left
-        // to scroll, and there is no later page to attribute it to.
-        if offset < next_top || page_index + 1 == page_heights.len() {
-            let fraction = if height > 0.0 {
-                ((offset - top) / height).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            return ReadingPosition {
-                page_index,
-                fraction,
-            };
-        }
-        top = next_top;
-    }
-    // Only reachable for a document with no pages, which has nowhere to be.
-    ReadingPosition {
-        page_index: 0,
-        fraction: 0.0,
-    }
-}
-
-/// The scroll offset that puts `position` back under the viewport's top edge,
-/// against a possibly-different set of `page_heights` — the inverse of
-/// [`reading_position`].
-///
-/// A `page_index` past the end resolves to the top of the document rather
-/// than to the last page: it means the rebuild produced *fewer* pages than
-/// the position was taken against, and guessing at a substitute page would
-/// silently land the user somewhere they never were.
-pub(crate) fn position_offset(page_heights: &[i32], position: ReadingPosition) -> f64 {
-    let Some(height) = page_heights.get(position.page_index) else {
-        return 0.0;
-    };
-    page_top(page_heights, position.page_index) + position.fraction * f64::from(*height)
 }
 
 #[cfg(test)]
@@ -621,120 +531,7 @@ mod tests {
     }
 
     #[test]
-    fn visible_range_includes_pages_intersecting_the_viewport_edges() {
-        // Viewport [95, 115): page 0 spans [0, 100), page 1 [112, 212)
-        // after the 12pt gap — both touch the viewport, page 2 does not.
-        assert_eq!(visible_range(&[100, 100, 100], 95.0, 20.0), Some((0, 1)));
-    }
-
-    #[test]
-    fn visible_range_is_empty_without_pages() {
-        assert_eq!(visible_range(&[], 0.0, 20.0), None);
-    }
-
-    #[test]
     fn nearby_range_stays_within_document_bounds() {
         assert_eq!(nearby_range(0, 0, 3, 3), 0..3);
-    }
-
-    #[test]
-    fn page_top_stacks_heights_and_gaps_like_visible_range() {
-        // Page 0 starts at 0; page 2 sits below two pages and two gaps.
-        assert_eq!(page_top(&[100, 100, 100], 0), 0.0);
-        assert_eq!(
-            page_top(&[100, 100, 100], 2),
-            2.0 * (100.0 + f64::from(PAGE_GAP))
-        );
-    }
-
-    // --- reading_position / position_offset -------------------------------
-
-    #[test]
-    fn an_offset_inside_a_page_reports_that_page_and_how_far_into_it() {
-        let heights = [100, 100, 100];
-        let quarter_into_page_1 = page_top(&heights, 1) + 25.0;
-
-        let position = reading_position(&heights, quarter_into_page_1);
-        assert_eq!(position.page_index, 1);
-        assert!((position.fraction - 0.25).abs() < 1e-9);
-    }
-
-    #[test]
-    fn the_top_of_the_document_is_the_top_of_page_zero() {
-        let position = reading_position(&[100, 100], 0.0);
-        assert_eq!(
-            position,
-            ReadingPosition {
-                page_index: 0,
-                fraction: 0.0
-            }
-        );
-    }
-
-    /// An offset landing in the gap between two pages belongs to the earlier
-    /// one — there is no page there to be a fraction of.
-    #[test]
-    fn an_offset_in_the_inter_page_gap_clamps_to_the_bottom_of_the_page_above() {
-        let heights = [100, 100];
-        let inside_the_gap = 100.0 + f64::from(PAGE_GAP) / 2.0;
-
-        let position = reading_position(&heights, inside_the_gap);
-        assert_eq!(position.page_index, 0);
-        assert!((position.fraction - 1.0).abs() < 1e-9);
-    }
-
-    /// Scrolled to the very bottom, the viewport's top edge can sit past the
-    /// last page's top with nothing below to attribute it to.
-    #[test]
-    fn an_offset_past_the_last_page_stays_on_the_last_page() {
-        let position = reading_position(&[100, 100], 10_000.0);
-        assert_eq!(position.page_index, 1);
-        assert!((position.fraction - 1.0).abs() < 1e-9);
-    }
-
-    #[test]
-    fn an_empty_document_reads_as_the_top() {
-        assert_eq!(
-            reading_position(&[], 500.0),
-            ReadingPosition {
-                page_index: 0,
-                fraction: 0.0
-            }
-        );
-    }
-
-    /// The round trip that matters: same heights in and out, same offset.
-    #[test]
-    fn a_position_round_trips_back_to_the_offset_it_came_from() {
-        let heights = [120, 90, 300];
-        let offset = page_top(&heights, 2) + 150.0;
-
-        let restored = position_offset(&heights, reading_position(&heights, offset));
-        assert!((restored - offset).abs() < 1e-9);
-    }
-
-    /// The whole reason this is a page+fraction and not a pixel offset: after
-    /// a zoom change the pages are taller, and the same reading position has
-    /// to resolve against the *new* stacking.
-    #[test]
-    fn a_position_survives_pages_being_resized_under_it() {
-        let before = [100, 100, 100];
-        let after = [200, 200, 200];
-        let position = reading_position(&before, page_top(&before, 1) + 50.0);
-
-        // Halfway into page 1 stays halfway into page 1, now 100pt in.
-        assert!((position_offset(&after, position) - (page_top(&after, 1) + 100.0)).abs() < 1e-9);
-    }
-
-    /// A rebuild that produced fewer pages than the position was taken
-    /// against goes to the top rather than to an invented substitute page.
-    #[test]
-    fn a_position_past_the_new_page_count_falls_back_to_the_top() {
-        let position = ReadingPosition {
-            page_index: 7,
-            fraction: 0.5,
-        };
-
-        assert_eq!(position_offset(&[100, 100], position), 0.0);
     }
 }

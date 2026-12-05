@@ -55,7 +55,6 @@ use gtk::prelude::*;
 use gtk::{gdk, glib, EventControllerKey, GestureClick, PropagationPhase};
 
 use super::home::EDITOR_PAGE;
-use super::layout::page_top;
 use super::state::Viewer;
 
 pub(crate) use bindings::{Nav, BINDINGS};
@@ -135,10 +134,8 @@ fn go(viewer: &Viewer, nav: Nav) {
             let top = {
                 let state = viewer.state.borrow();
                 state.session.as_ref().map(|session| {
-                    page_top(
-                        &session.page_heights,
-                        session.page_heights.len().saturating_sub(1),
-                    )
+                    let stack = &session.page_stack;
+                    stack.top(stack.len().saturating_sub(1))
                 })
             };
             if let Some(top) = top {
