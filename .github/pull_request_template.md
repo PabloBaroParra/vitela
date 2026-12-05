@@ -52,7 +52,7 @@ Tick only what applies, and explain in one line if any is unticked.
 
 - [ ] README status table updated — only for capabilities that ship **and**
       whose tests pass
-- [ ] Shell layout still follows the no-monolithic-shells rule in CLAUDE.md
+- [ ] Shell layout still follows "Shells are never one file" in CONTRIBUTING.md
 - [ ] `apps/apple/Shared/` still imports only Foundation and CoreGraphics
 
 ## Anything reviewers should look at first

@@ -5,8 +5,8 @@ contract, presents ordered page slots in one vertical scroll view, and clamps
 zoom to `0.5...4.0`. `scripts/build-macos.sh --assemble` produces an ad-hoc
 signed development bundle; `scripts/package-macos.sh` signs that bundle for
 distribution — Developer ID with notarization, or the sandboxed Mac App Store
-build. The Apple credentials both need, and how to get them, are in
-[docs/macos-distribution.md](../../docs/macos-distribution.md).
+build. The Apple credentials both need are listed at the top of
+`scripts/package-macos.sh`.
 
 **Minimum macOS is 12.0**, not 11.0: the pinned PDFium 7763 build declares
 `minos 12.0`, and Vitela cannot claim a floor its own bundled renderer does

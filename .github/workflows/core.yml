@@ -132,7 +132,7 @@ jobs:
       # fails and panics without one). This runner has no Xvfb, so they run
       # separately under linux-gtk-ui.yml instead. They are identified by the
       # `gtk_ui_` name prefix rather than by module, because they live beside
-      # the code they cover (CLAUDE.md) and so are spread across several
+      # the code they cover and so are spread across several
       # modules — the prefix is the contract both workflows filter on, and a
       # #[gtk::test] added without it will fail here rather than be skipped.
       - name: Run tests (workspace)

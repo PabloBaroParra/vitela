@@ -1,6 +1,7 @@
 name: docs
 
-# Guards the README status tables against silent drift: every crate named in
+# Guards the README status tables against silent drift, keeps shell main.rs
+# files entry-point only, and checks PR commit subjects. Every crate named in
 # the "Tools & features" table must exist, and both tables must use only the
 # documented status symbols. See scripts/check_readme_tables.py for what this
 # does and does not verify.
@@ -22,3 +23,29 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Validate README status tables
         run: python3 scripts/check_readme_tables.py
+
+  shell-entrypoints:
+    name: Shell main.rs files are entry points only
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Test the entry-point check
+        run: python3 -m unittest discover -s scripts/tests -p "test_shell_entrypoints.py"
+      - name: Enforce "Shells are never one file" (CONTRIBUTING.md)
+        run: python3 scripts/check_shell_entrypoints.py
+
+  commit-messages:
+    name: PR commits are Conventional Commits
+    # Only a pull request has its own commit range. Dependabot writes its own
+    # subjects (e.g. `build(deps-dev)`) from .github/dependabot.yml.
+    if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Validate commit subjects against CONTRIBUTING.md
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: python3 scripts/check_commit_messages.py "origin/${BASE_REF}..HEAD"

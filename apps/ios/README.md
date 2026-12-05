@@ -6,7 +6,7 @@ are all out of scope until there is a paid Apple Developer account.
 
 ## Layout
 
-Per the no-monolithic-shells rule in [CLAUDE.md](../../CLAUDE.md), the shell is
+Per "Shells are never one file" in [CONTRIBUTING.md](../../CONTRIBUTING.md), the shell is
 split by responsibility, and the model layer is shared with macOS rather than
 duplicated:
 

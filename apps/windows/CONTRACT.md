@@ -19,7 +19,7 @@ No view calls generated bindings directly. All binding calls pass through the fa
 
 The generated C# bindings and native `pdf-ffi` library are one compatibility unit. Use `uniffi-bindgen-cs v0.11.0+v0.31.0` with `uniffi = "=0.31.0"`; regenerate bindings from the exact library shipped with the application. Update generator and UniFFI together, then validate the generated binding/library pair. Mismatches can fail at runtime with UniFFI contract version or checksum exceptions.
 
-Evidence: [`core/pdf-ffi/Cargo.toml`](../../core/pdf-ffi/Cargo.toml), [`spikes/uniffi-cs/README.md`](../../spikes/uniffi-cs/README.md), [`docs/batches-b8-b13.md`](../../docs/batches-b8-b13.md).
+Evidence: [`core/pdf-ffi/Cargo.toml`](../../core/pdf-ffi/Cargo.toml), [`spikes/uniffi-cs/README.md`](../../spikes/uniffi-cs/README.md).
 
 ## Facade Operations
 
