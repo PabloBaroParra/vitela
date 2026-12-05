@@ -16,8 +16,9 @@ use crate::actor::{Actor, CancellationHandle, JobHandle};
 use crate::bitmap::BitmapHandle;
 use crate::error::RenderError;
 use crate::jobs::{
-    open_from_bytes_job, open_from_path_job, page_count_job, page_geometry_job, page_size_job,
-    render_page_job, render_page_tiles_job, search_job, search_pages_job, text_runs_job,
+    open_from_bytes_job, open_from_path_job, page_count_job, page_geometry_job,
+    page_geometry_pages_job, page_size_job, page_sizes_job, render_page_job, render_page_tiles_job,
+    search_job, search_pages_job, text_runs_job,
 };
 use crate::library::resolve_library_path;
 use crate::options::{Priority, Rect, RenderOptions, Tile};
@@ -157,6 +158,49 @@ impl PdfiumRenderer {
         match global_actor() {
             Ok(actor) => actor.submit(priority, move |state: &mut PdfiumState| {
                 page_geometry_job(state, doc)
+            }),
+            Err(error) => JobHandle::failed(error),
+        }
+    }
+
+    /// [`page_geometry`](Self::page_geometry) for the pages in `pages` only,
+    /// clamped to the document.
+    ///
+    /// Reading a page's turn means loading the page, which parses its
+    /// content stream — over a second for a long document, during which no
+    /// render could run. Read a chunk per job, below the priority of the
+    /// pages on screen, and renders run in between.
+    ///
+    /// Each page answers for itself, in order: a page pdfium cannot load is
+    /// an `Err` in its own place, and the rest of the range is still read.
+    /// Only a document that is not open fails the whole job.
+    pub fn page_geometry_pages(
+        &self,
+        doc: DocumentHandle,
+        pages: Range<u32>,
+        priority: Priority,
+    ) -> JobHandle<Vec<Result<PageGeometry, RenderError>>> {
+        match global_actor() {
+            Ok(actor) => actor.submit(priority, move |state: &mut PdfiumState| {
+                page_geometry_pages_job(state, doc, pages)
+            }),
+            Err(error) => JobHandle::failed(error),
+        }
+    }
+
+    /// Every page's size in PDF points, already turned by its `/Rotate`, in
+    /// one actor round-trip and without loading any page — the sizes
+    /// [`page_geometry`](Self::page_geometry) reports, at a fraction of its
+    /// cost on a long document, minus the turn, which pdfium only reports
+    /// for a loaded page.
+    pub fn page_sizes(
+        &self,
+        doc: DocumentHandle,
+        priority: Priority,
+    ) -> JobHandle<Vec<(f32, f32)>> {
+        match global_actor() {
+            Ok(actor) => actor.submit(priority, move |state: &mut PdfiumState| {
+                page_sizes_job(state, doc)
             }),
             Err(error) => JobHandle::failed(error),
         }

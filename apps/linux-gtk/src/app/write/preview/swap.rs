@@ -13,7 +13,7 @@
 use pdf_render::PageGeometry;
 
 use crate::app::document::{
-    backend_page_order, close_document_in_background, rendered_field_values,
+    backend_page_order, close_document_in_background, read_unread_turns, rendered_field_values,
 };
 use crate::app::state::{OpenedDocument, PageSlot, PageState, Viewer};
 
@@ -53,6 +53,12 @@ pub(super) fn swap_in_place(viewer: &Viewer, reopened: OpenedDocument) -> Option
             reset_slot(page);
         }
 
+        // The turns are the reopened handle's from here on — the same ones,
+        // `same_layout` has just checked, but read from the handle the slots
+        // now show rather than the one being closed.
+        for (page, page_index) in session.pages.iter().zip(0..) {
+            page.turn.set(reopened.turn(page_index));
+        }
         let previous = std::mem::replace(&mut session.document, reopened.document);
         close_document_in_background(previous);
         session.text_access = reopened.text_access;
@@ -94,13 +100,24 @@ pub(super) fn swap_in_place(viewer: &Viewer, reopened: OpenedDocument) -> Option
 
 /// Whether every page of the reopened document is drawn at the size and turn
 /// of the slot already holding it — the condition for keeping the slots.
+///
+/// A slot whose turn the open has not read yet is compared on its real one:
+/// the sizes are checked first, and only when they all match are the unread
+/// turns read — together, in one pdfium job, from the handle still on
+/// screen.
 fn same_layout(pages: &[PageSlot], geometry: &[PageGeometry]) -> bool {
-    pages.len() == geometry.len()
+    let same_sizes = pages.len() == geometry.len()
         && pages.iter().zip(geometry).all(|(page, geometry)| {
-            page.width_pt == geometry.width_pt
-                && page.height_pt == geometry.height_pt
-                && page.rotation == geometry.rotation
-        })
+            page.width_pt == geometry.width_pt && page.height_pt == geometry.height_pt
+        });
+    if !same_sizes {
+        return false;
+    }
+    read_unread_turns(pages);
+    pages
+        .iter()
+        .zip(geometry)
+        .all(|(page, geometry)| page.rotation() == geometry.rotation)
 }
 
 /// Forgets everything a slot learned from the old handle.
@@ -128,9 +145,10 @@ fn reset_slot(page: &mut PageSlot) {
 #[cfg(test)]
 mod tests {
     use super::{reset_slot, same_layout};
-    use crate::app::state::{PageSlot, PageState};
+    use crate::app::state::{PageSlot, PageState, PageTurn};
     use gtk::{gdk_pixbuf, Overlay, Picture};
     use pdf_document::PageContent;
+    use pdf_render::PdfiumRenderer;
     use pdf_render::{PageGeometry, PageRotation};
 
     fn slot(width_pt: f32, height_pt: f32) -> PageSlot {
@@ -146,7 +164,7 @@ mod tests {
             content: None,
             width_pt,
             height_pt,
-            rotation: PageRotation::None,
+            turn: std::cell::Cell::new(PageTurn::Known(PageRotation::None)),
             state: PageState::Idle,
             target_dpi: 72,
             budget: crate::app::layout::TileBudget {
@@ -184,6 +202,37 @@ mod tests {
             !same_layout(&pages, &[geometry(595.0, 842.0), geometry(595.0, 842.0)]),
             "a page changed size or was swapped for a different one"
         );
+    }
+
+    /// A slot whose turn the open has not read yet is compared on its real
+    /// turn, read from the handle it shows: a page turned half round must
+    /// not keep the bitmap of the page it was.
+    #[gtk::test]
+    fn gtk_ui_a_slot_whose_turn_is_unread_is_compared_on_its_real_turn() {
+        let renderer = PdfiumRenderer::new();
+        let document = renderer
+            .open_document_from_bytes(crate::app::document::rotations_tests::turned_pdf(), None)
+            .expect("the fixture opens");
+        // Page 2 of the fixture: Letter, turned half round.
+        let pages = [slot(612.0, 792.0)];
+        pages[0].turn.set(PageTurn::Unread {
+            document,
+            page_index: 2,
+        });
+        let turned = PageGeometry {
+            rotation: PageRotation::Clockwise180,
+            ..geometry(612.0, 792.0)
+        };
+
+        let upright_matches = same_layout(&pages, &[geometry(612.0, 792.0)]);
+        let turned_matches = same_layout(&pages, &[turned]);
+        let _ = renderer.close_document(document);
+
+        assert!(
+            !upright_matches,
+            "the old page was turned; the new one is not"
+        );
+        assert!(turned_matches);
     }
 
     /// The swap's whole point: the bitmap stays up so the page does not flash

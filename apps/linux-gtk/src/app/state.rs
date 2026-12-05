@@ -1991,10 +1991,15 @@ pub(crate) struct PageSlot {
     /// `/MediaBox`.
     pub(crate) width_pt: f32,
     pub(crate) height_pt: f32,
-    /// The page's `/Rotate`. Kept beside the size rather than derived from
-    /// the document model, because the overlays this feeds have to agree with
-    /// the *raster*, and the raster is pdfium's — see [`PageSlot::placement`].
-    pub(crate) rotation: PageRotation,
+    /// The page's `/Rotate`, or where to read it from. Kept beside the size
+    /// rather than derived from the document model, because the overlays
+    /// this feeds have to agree with the *raster*, and the raster is
+    /// pdfium's — see [`PageSlot::placement`]. Whatever *uses* the turn goes
+    /// through [`PageSlot::rotation`], which reads one not read yet rather
+    /// than guess it. The field itself is only for code that carries a turn
+    /// as it stands — a tab parking its page shapes — or asks whether it was
+    /// read yet.
+    pub(crate) turn: Cell<PageTurn>,
     pub(crate) state: PageState,
     pub(crate) target_dpi: u32,
     pub(crate) budget: super::layout::TileBudget,
@@ -2020,10 +2025,69 @@ impl PageSlot {
         PagePlacement {
             width_pt: self.width_pt,
             height_pt: self.height_pt,
-            rotation: self.rotation,
+            rotation: self.rotation(),
             scale: self.budget.factor,
         }
     }
+
+    /// The page's `/Rotate`. A turn the open did not read yet is read from
+    /// pdfium now, for this one page, and kept — see [`PageTurn`].
+    ///
+    /// **May block the calling thread** while pdfium loads that page: the
+    /// read is queued ahead of everything else, but waits for the job
+    /// pdfium is already running — at most a render, or one chunk of the
+    /// background read (`document::rotations`), which makes this rare.
+    ///
+    /// A read that fails is not kept, and answers upright for this call
+    /// only. It fails for a page pdfium cannot load — which pdfium draws
+    /// nothing for either, so no overlay can disagree with its raster, and
+    /// upright is what a page with no `/Rotate` means — or for a handle no
+    /// session holds any more. Not keeping it means the next use asks again
+    /// rather than building on the guess.
+    pub(crate) fn rotation(&self) -> PageRotation {
+        match self.turn.get() {
+            PageTurn::Known(rotation) => rotation,
+            PageTurn::Unread {
+                document,
+                page_index,
+            } => match super::document::read_page_rotation(document, page_index) {
+                Some(rotation) => {
+                    self.turn.set(PageTurn::Known(rotation));
+                    rotation
+                }
+                None => PageRotation::None,
+            },
+        }
+    }
+
+    /// Records the page's `/Rotate`, read from pdfium.
+    pub(crate) fn set_rotation(&self, rotation: PageRotation) {
+        self.turn.set(PageTurn::Known(rotation));
+    }
+}
+
+/// What a page slot knows of its page's `/Rotate`.
+///
+/// An open asks pdfium for every page's size only
+/// (`PdfiumRenderer::page_sizes`): the sizes come already turned, so they are
+/// all the layout needs, and reading a turn means loading the page, which on
+/// a long document costs a few hundred milliseconds the first paint should
+/// not wait for.
+/// The turns are read behind it (`document::rotations`), and until a page's
+/// lands, the slot holds where to read it from instead.
+///
+/// Nothing may place, hit-test or write against a guessed turn, so there is
+/// no guess: [`PageSlot::rotation`] — and [`PageSlot::placement`], every
+/// overlay's way to the turn — reads an unread one from pdfium on the spot,
+/// one page, before answering.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum PageTurn {
+    Known(PageRotation),
+    /// Not read yet: page `page_index` of `document` has it.
+    Unread {
+        document: DocumentHandle,
+        page_index: u32,
+    },
 }
 
 /// Render lifecycle of a single page slot. `Skipped`/`Failed` are terminal
@@ -2088,7 +2152,11 @@ pub(crate) struct OpenedDocument {
     pub(crate) origin_path: Option<PathBuf>,
     /// See [`DocumentSession::origin_stamp`], which this becomes.
     pub(crate) origin_stamp: Option<FileStamp>,
+    /// Every page's drawn size and turn. The turns mean something only when
+    /// `rotations_read` says so: an open reads the sizes alone and leaves
+    /// the turns to be read behind it — see [`PageTurn`].
     pub(crate) page_geometry: Vec<PageGeometry>,
+    pub(crate) rotations_read: bool,
     pub(crate) text_access: TextAccess,
     pub(crate) annotation_access: AnnotationAccess,
     pub(crate) content_edit_access: ContentEditAccess,
@@ -2096,6 +2164,21 @@ pub(crate) struct OpenedDocument {
     pub(crate) print_access: PrintAccess,
     pub(crate) document_model: Option<Document>,
     pub(crate) save_backing: Option<SaveBacking>,
+}
+
+impl OpenedDocument {
+    /// What a slot showing page `page_index` of this document knows of its
+    /// turn: the one read with the sizes, or where to read it.
+    pub(crate) fn turn(&self, page_index: u32) -> PageTurn {
+        if self.rotations_read {
+            PageTurn::Known(self.page_geometry[page_index as usize].rotation)
+        } else {
+            PageTurn::Unread {
+                document: self.document,
+                page_index,
+            }
+        }
+    }
 }
 
 #[cfg(test)]

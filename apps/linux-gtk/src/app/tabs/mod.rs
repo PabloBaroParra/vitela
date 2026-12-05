@@ -100,6 +100,26 @@ pub(crate) struct Tabs {
     claims: Rc<RefCell<Vec<(u64, PathBuf)>>>,
 }
 
+/// Hands the parked tab over `document`, when there is one, to `adopt`:
+/// its session, and the page shapes its widgets are built from when it is
+/// shown again. `false` when no parked tab holds `document`.
+pub(crate) fn with_parked_document(
+    viewer: &Viewer,
+    document: pdf_render::DocumentHandle,
+    adopt: impl FnOnce(&mut DocumentSession, &mut [PageShape]),
+) -> bool {
+    let mut tabs = viewer.tabs.borrow_mut();
+    let Some(tab) = tabs
+        .parked
+        .values_mut()
+        .find(|tab| tab.session.document == document)
+    else {
+        return false;
+    };
+    adopt(&mut tab.session, &mut tab.shapes);
+    true
+}
+
 #[cfg(test)]
 impl Tabs {
     pub(crate) fn is_opening(&self) -> bool {

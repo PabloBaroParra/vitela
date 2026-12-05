@@ -368,7 +368,9 @@ pub(crate) fn page_slot(overlay: gtk::Overlay) -> super::state::PageSlot {
         content: None,
         width_pt: 595.0,
         height_pt: 842.0,
-        rotation: pdf_render::PageRotation::None,
+        turn: std::cell::Cell::new(super::state::PageTurn::Known(
+            pdf_render::PageRotation::None,
+        )),
         state: super::state::PageState::Idle,
         target_dpi: 72,
         budget: super::layout::TileBudget {
