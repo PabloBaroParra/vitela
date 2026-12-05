@@ -21,8 +21,8 @@ use pdfium_render::prelude::Pdfium;
 use crate::bitmap::Bitmap;
 use crate::error::RenderError;
 use crate::jobs::{
-    open_from_bytes_job, page_count_job, page_geometry_job, page_size_job, render_page_bitmap,
-    render_page_tiles_bitmaps, search_job, text_runs_job,
+    open_from_bytes_job, page_count_job, page_geometry_job, page_size_job, page_sizes_job,
+    render_page_bitmap, render_page_tiles_bitmaps, search_job, text_runs_job,
 };
 use crate::options::{Rect, RenderOptions, Tile};
 use crate::selection::PageGeometry;
@@ -99,6 +99,12 @@ impl SyncRenderer {
     /// Every page's drawn size and turn, in one pass.
     pub fn page_geometry(&mut self, doc: DocHandle) -> Result<Vec<PageGeometry>, RenderError> {
         page_geometry_job(&mut self.state, doc)
+    }
+
+    /// Every page's size, already turned, without loading any page — see the
+    /// native `PdfiumRenderer::page_sizes`.
+    pub fn page_sizes(&mut self, doc: DocHandle) -> Result<Vec<(f32, f32)>, RenderError> {
+        page_sizes_job(&mut self.state, doc)
     }
 
     /// Renders a page (or a region of it, in PDF points) at `dpi` into an

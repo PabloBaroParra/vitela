@@ -11,6 +11,7 @@
 
 mod install;
 mod page_column;
+mod rotations;
 
 use std::collections::HashMap;
 use std::fs;
@@ -24,13 +25,18 @@ use gtk::{
 };
 use pdf_document::{Document, FieldValue, Orientation, PageSize, SecurityContext};
 use pdf_manip::ManipError;
-use pdf_render::{DocumentHandle, PdfiumRenderer, Priority, RenderError};
+use pdf_render::{
+    DocumentHandle, PageGeometry, PageRotation, PdfiumRenderer, Priority, RenderError,
+};
 
 pub(crate) use install::{
     cancel_renders, clear_page_widgets, install_session, parked_session, retire_active_session,
     show_document, show_no_document, PageShape,
 };
 pub(crate) use page_column::{build_pages, release_pixels, trace_build, BuiltPages, PageColumn};
+#[cfg(test)]
+pub(crate) use rotations::tests as rotations_tests;
+pub(crate) use rotations::{read_page_rotation, read_unread_turns};
 
 use super::home::abandon_pending_tool;
 use super::i18n::{tr, tr_args};
@@ -529,14 +535,15 @@ pub(crate) fn open_document(
     let content_edit_access = content_edit_access_from(&security, document_model.is_some());
     let page_assembly_access = page_assembly_access_from(&security);
     let print_access = super::print::print_access_from(&security);
-    // One batched actor round-trip for every page size, instead of N
-    // serialized `page_size` round-trips — first paint no longer waits on
-    // a per-page metadata sweep for large documents.
+    // Every page size in one actor round-trip and without loading a page:
+    // the sizes come already turned, which is all the layout needs. The
+    // turns themselves cost a load per page — a few hundred ms on a long
+    // document — and are read behind the first paint instead (`rotations`).
     let started = perf::now();
-    let page_geometry = renderer.page_geometry(document, Priority::Visible).wait();
+    let page_sizes = renderer.page_sizes(document, Priority::Visible).wait();
     perf::finish("open.geometry", started, &[]);
-    match page_geometry {
-        Ok(page_geometry) => Ok(OpenedDocument {
+    match page_sizes {
+        Ok(page_sizes) => Ok(OpenedDocument {
             document,
             name: source_name(source),
             origin_path: match source {
@@ -544,7 +551,8 @@ pub(crate) fn open_document(
                 DocumentSource::Embedded(_) | DocumentSource::Bytes(_) => None,
             },
             origin_stamp,
-            page_geometry,
+            page_geometry: sizes_without_turns(page_sizes),
+            rotations_read: false,
             text_access,
             annotation_access,
             content_edit_access,
@@ -558,6 +566,20 @@ pub(crate) fn open_document(
             Err(error)
         }
     }
+}
+
+/// Page sizes as the geometry an [`OpenedDocument`] carries, before any turn
+/// is read: each one says upright, and `rotations_read: false` beside them
+/// says not to believe it.
+fn sizes_without_turns(page_sizes: Vec<(f32, f32)>) -> Vec<PageGeometry> {
+    page_sizes
+        .into_iter()
+        .map(|(width_pt, height_pt)| PageGeometry {
+            width_pt,
+            height_pt,
+            rotation: PageRotation::None,
+        })
+        .collect()
 }
 
 /// What to call the document this source opens — see
