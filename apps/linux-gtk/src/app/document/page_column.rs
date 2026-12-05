@@ -295,7 +295,7 @@ fn fresh_slot(
         content: None,
         width_pt: shape.width_pt,
         height_pt: shape.height_pt,
-        rotation: shape.rotation,
+        turn: Cell::new(shape.turn),
         state: PageState::Idle,
         target_dpi: box_.base_dpi,
         budget: box_.budget(),
@@ -351,7 +351,7 @@ pub(crate) fn build_pages(viewer: &Viewer, shapes: &[PageShape]) -> BuiltPages {
 mod tests {
     use super::{build_pages, lay_out_pages, PageColumn};
     use crate::app::document::{clear_page_widgets, PageShape};
-    use crate::app::state::PageState;
+    use crate::app::state::{PageState, PageTurn};
     use crate::app::test_support::wait_until;
     use crate::app::ui_tests::built_ui;
     use gtk::prelude::*;
@@ -362,7 +362,7 @@ mod tests {
         PageShape {
             width_pt: 612.0,
             height_pt: 792.0,
-            rotation: PageRotation::None,
+            turn: PageTurn::Known(PageRotation::None),
         }
     }
 
@@ -370,7 +370,7 @@ mod tests {
         PageShape {
             width_pt: 792.0,
             height_pt: 612.0,
-            rotation: PageRotation::Clockwise90,
+            turn: PageTurn::Known(PageRotation::Clockwise90),
         }
     }
 
@@ -405,7 +405,7 @@ mod tests {
         assert!(laid_out.slots[0].overlay == kept.0);
         assert!(laid_out.slots[1].highlights == kept.1);
         let turned_slot = &laid_out.slots[1];
-        assert!(turned_slot.rotation == PageRotation::Clockwise90);
+        assert!(turned_slot.rotation() == PageRotation::Clockwise90);
         assert_eq!(turned_slot.width_pt, 792.0);
         assert!(turned_slot.state == PageState::Idle);
         assert!(turned_slot.picture.paintable().is_none(), "no old bitmap");

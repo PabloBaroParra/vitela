@@ -11,7 +11,6 @@
 use std::collections::HashMap;
 
 use gtk::prelude::*;
-use pdf_render::PageRotation;
 
 use super::page_column::{lay_out_pages, PageColumn};
 use super::{
@@ -22,14 +21,14 @@ use crate::app::i18n::tr;
 use crate::app::page_stack::PageStack;
 use crate::app::render::update_viewport;
 use crate::app::search::update_search_controls;
-use crate::app::state::{DocumentSession, FitRequest, OpenedDocument, PageSlot, Viewer};
+use crate::app::state::{DocumentSession, FitRequest, OpenedDocument, PageSlot, PageTurn, Viewer};
 
 /// A page's drawn size and turn — all the page widgets are built from.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct PageShape {
     pub(crate) width_pt: f32,
     pub(crate) height_pt: f32,
-    pub(crate) rotation: PageRotation,
+    pub(crate) turn: PageTurn,
 }
 
 pub(crate) fn show_document(viewer: &Viewer, generation: u64, document: OpenedDocument) {
@@ -61,6 +60,7 @@ pub(crate) fn show_document(viewer: &Viewer, generation: u64, document: OpenedDo
     clear_page_widgets_except(viewer, column.as_ref());
 
     let shapes = shapes_of(&document);
+    super::rotations::read_in_background(viewer, &document);
     let built = lay_out_pages(
         viewer,
         column.unwrap_or_else(PageColumn::new),
@@ -89,6 +89,7 @@ pub(crate) fn parked_session(
     document: OpenedDocument,
 ) -> (DocumentSession, Vec<PageShape>) {
     let shapes = shapes_of(&document);
+    super::rotations::read_in_background(viewer, &document);
     let fit = FitRequest::measure(viewer);
     (
         new_session(document, None, Vec::new(), PageStack::default(), fit),
@@ -100,10 +101,11 @@ fn shapes_of(document: &OpenedDocument) -> Vec<PageShape> {
     document
         .page_geometry
         .iter()
-        .map(|geometry| PageShape {
+        .zip(0..)
+        .map(|(geometry, page_index)| PageShape {
             width_pt: geometry.width_pt,
             height_pt: geometry.height_pt,
-            rotation: geometry.rotation,
+            turn: document.turn(page_index),
         })
         .collect()
 }

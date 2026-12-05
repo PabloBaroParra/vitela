@@ -358,6 +358,9 @@ fn refresh_snapshot_and_reopen(
         origin_path: carried.origin_path,
         origin_stamp: carried.origin_stamp,
         page_geometry,
+        // The whole geometry, turns included: a swap compares them to decide
+        // whether the slots on screen can stay.
+        rotations_read: true,
         text_access: carried.text_access,
         annotation_access: carried.annotation_access,
         content_edit_access: carried.content_edit_access,

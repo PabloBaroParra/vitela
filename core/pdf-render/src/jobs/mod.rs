@@ -11,6 +11,7 @@
 mod raster;
 mod text;
 
+use std::ops::Range;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 
@@ -105,28 +106,68 @@ pub(crate) fn page_count_job(state: &mut PdfiumState, doc: DocHandle) -> Result<
     Ok(document(state, doc)?.pages().len() as u32)
 }
 
+/// Every page's size in points, already turned by its `/Rotate`, without
+/// loading a single page.
+///
+/// `FPDF_GetPageSizeByIndexF` reads the page dictionary's boxes and turn and
+/// stops there; [`page_geometry_job`] loads each page, which parses its
+/// content stream — about 11 ms against 184 ms on a 1600-page document. The
+/// price is the turn itself, which pdfium only reports for a loaded page.
+pub(crate) fn page_sizes_job(
+    state: &mut PdfiumState,
+    doc: DocHandle,
+) -> Result<Vec<(f32, f32)>, RenderError> {
+    let sizes = document(state, doc)?
+        .pages()
+        .page_sizes()
+        .map_err(|error| RenderError::OpenDocument(error.to_string()))?;
+    Ok(sizes
+        .iter()
+        .map(|size| (size.width().value, size.height().value))
+        .collect())
+}
+
 pub(crate) fn page_geometry_job(
     state: &mut PdfiumState,
     doc: DocHandle,
 ) -> Result<Vec<PageGeometry>, RenderError> {
+    page_geometry_pages_job(state, doc, 0..u32::MAX)?
+        .into_iter()
+        .collect()
+}
+
+/// [`page_geometry_job`] for the pages in `pages` only, clamped to the
+/// document — so a caller can read a long document's turns a chunk per
+/// actor job, letting renders run in between.
+///
+/// Each page answers for itself: a page pdfium cannot load is an `Err` in
+/// its own place and the pages around it are still read. Only a document
+/// that is not open fails the whole call.
+pub(crate) fn page_geometry_pages_job(
+    state: &mut PdfiumState,
+    doc: DocHandle,
+    pages: Range<u32>,
+) -> Result<Vec<Result<PageGeometry, RenderError>>, RenderError> {
     let document = document(state, doc)?;
     let count = document.pages().len() as u32;
-    let mut geometry = Vec::with_capacity(count as usize);
-    for page_index in 0..count {
-        let page = page(document, page_index)?;
-        geometry.push(PageGeometry {
-            // Already turned: pdfium swaps a page's width and height for a
-            // quarter turn, which is why `rotation` below is extra
-            // information and not a second way of saying the same thing.
-            width_pt: page.width().value,
-            height_pt: page.height().value,
-            // A page whose `/Rotate` pdfium cannot read is drawn upright, so
-            // treating the failure as "no turn" keeps the overlay transform
-            // agreeing with the raster rather than guessing against it.
-            rotation: page.rotation().map_or(PageRotation::None, page_rotation),
-        });
-    }
-    Ok(geometry)
+    let pages = pages.start.min(count)..pages.end.min(count);
+    Ok(pages
+        .map(|page_index| {
+            let page = page(document, page_index)?;
+            Ok(PageGeometry {
+                // Already turned: pdfium swaps a page's width and height for
+                // a quarter turn, which is why `rotation` below is extra
+                // information and not a second way of saying the same thing.
+                width_pt: page.width().value,
+                height_pt: page.height().value,
+                // A page whose `/Rotate` pdfium cannot read is drawn upright,
+                // so treating the failure as "no turn" keeps the overlay
+                // transform agreeing with the raster rather than guessing
+                // against it.
+                rotation: page.rotation().map_or(PageRotation::None, page_rotation),
+            })
+        })
+        .collect())
 }
 
 fn page_rotation(rotation: PdfPageRenderRotation) -> PageRotation {
@@ -164,6 +205,166 @@ mod tests {
             })
             .wait();
         assert_eq!(count.unwrap(), 3);
+    }
+
+    /// Four Letter pages, every one turned differently: the page tree's root
+    /// carries `/Rotate 270`, which page 3 inherits, and pages 0–2 override
+    /// it with an explicit 0, 90 and 180.
+    fn turned_fixture_bytes() -> Vec<u8> {
+        let mut doc = gen_fixtures::build_multi_page_document(4, "pdf-render-turned");
+        let pages: Vec<_> = doc.get_pages().into_values().collect();
+        let root = doc
+            .get_dictionary(pages[0])
+            .and_then(|page| page.get(b"Parent"))
+            .and_then(|parent| parent.as_reference())
+            .expect("page tree root");
+        doc.get_dictionary_mut(root)
+            .expect("page tree root")
+            .set("Rotate", 270);
+        for (page, degrees) in pages.iter().zip([0, 90, 180]) {
+            doc.get_dictionary_mut(*page)
+                .expect("page")
+                .set("Rotate", degrees);
+        }
+        let mut bytes = Vec::new();
+        doc.save_to(&mut bytes).expect("serialize fixture");
+        bytes
+    }
+
+    /// Runs `job` on the actor over a fresh copy of `bytes`, closing the
+    /// document after.
+    fn on_document<T: Send + 'static>(
+        bytes: Vec<u8>,
+        job: impl FnOnce(&mut PdfiumState, DocHandle) -> Result<T, RenderError> + Send + 'static,
+    ) -> T {
+        global_actor()
+            .expect("bind pdfium")
+            .submit(Priority::Visible, move |state| {
+                let doc = open_from_bytes_job(state, bytes, None)?;
+                let result = job(state, doc);
+                state.close_document(doc);
+                result
+            })
+            .wait()
+            .expect("job over the fixture")
+    }
+
+    #[test]
+    fn the_turned_fixture_is_turned_the_way_it_says() {
+        // Guards the fixture itself: the tests below compare sizes, which
+        // would agree vacuously on a document pdfium reads as upright.
+        let geometry = on_document(turned_fixture_bytes(), page_geometry_job);
+
+        let turns: Vec<_> = geometry.iter().map(|page| page.rotation).collect();
+        assert_eq!(
+            turns,
+            [
+                PageRotation::None,
+                PageRotation::Clockwise90,
+                PageRotation::Clockwise180,
+                PageRotation::Clockwise270,
+            ]
+        );
+        assert_eq!(
+            (geometry[1].width_pt, geometry[1].height_pt),
+            (792.0, 612.0)
+        );
+    }
+
+    #[test]
+    fn page_sizes_job_reads_the_sizes_page_geometry_reads_already_turned() {
+        let (sizes, geometry) = on_document(turned_fixture_bytes(), |state, doc| {
+            Ok((page_sizes_job(state, doc)?, page_geometry_job(state, doc)?))
+        });
+
+        let expected: Vec<_> = geometry
+            .iter()
+            .map(|page| (page.width_pt, page.height_pt))
+            .collect();
+        assert_eq!(sizes, expected);
+    }
+
+    #[test]
+    fn page_sizes_job_reports_an_unknown_document() {
+        let result = global_actor()
+            .expect("bind pdfium")
+            .submit(Priority::Visible, |state| {
+                page_sizes_job(state, DocHandle(u64::MAX))
+            })
+            .wait();
+        assert!(matches!(result, Err(RenderError::DocumentNotFound)));
+    }
+
+    /// Each page's outcome, with the failures as their messages so two
+    /// reads can be compared.
+    fn outcomes(
+        pages: Vec<Result<PageGeometry, RenderError>>,
+    ) -> Vec<Result<PageGeometry, String>> {
+        pages
+            .into_iter()
+            .map(|page| page.map_err(|error| error.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn page_geometry_pages_job_reads_a_slice_of_what_page_geometry_reads() {
+        let (whole, middle, tail, past_the_end) =
+            on_document(turned_fixture_bytes(), |state, doc| {
+                Ok((
+                    page_geometry_job(state, doc)?,
+                    page_geometry_pages_job(state, doc, 1..3)?,
+                    // Clamped to the document, like `search_pages`.
+                    page_geometry_pages_job(state, doc, 2..99)?,
+                    page_geometry_pages_job(state, doc, 7..9)?,
+                ))
+            });
+
+        let read = |pages: &[PageGeometry]| -> Vec<Result<PageGeometry, String>> {
+            pages.iter().copied().map(Ok).collect()
+        };
+        assert_eq!(outcomes(middle), read(&whole[1..3]));
+        assert_eq!(outcomes(tail), read(&whole[2..]));
+        assert!(past_the_end.is_empty());
+    }
+
+    #[test]
+    fn page_geometry_pages_job_reports_an_unknown_document() {
+        let result = global_actor()
+            .expect("bind pdfium")
+            .submit(Priority::Visible, |state| {
+                page_geometry_pages_job(state, DocHandle(u64::MAX), 0..1)
+            })
+            .wait();
+        assert!(matches!(result, Err(RenderError::DocumentNotFound)));
+    }
+
+    /// Three pages whose middle `/Kids` entry is no page at all: pdfium
+    /// counts it (the tree's `/Count` says 3) and cannot load it.
+    fn broken_middle_page_bytes() -> Vec<u8> {
+        let mut doc = gen_fixtures::build_multi_page_document(3, "pdf-render-broken");
+        let pages: Vec<_> = doc.get_pages().into_values().collect();
+        doc.objects.insert(pages[1], 7.into());
+        let mut bytes = Vec::new();
+        doc.save_to(&mut bytes).expect("serialize fixture");
+        bytes
+    }
+
+    #[test]
+    fn a_page_pdfium_cannot_load_fails_alone() {
+        let (count, pages) = on_document(broken_middle_page_bytes(), |state, doc| {
+            Ok((
+                page_count_job(state, doc)?,
+                page_geometry_pages_job(state, doc, 0..3)?,
+            ))
+        });
+
+        assert_eq!(count, 3, "the fixture must keep the broken page counted");
+        assert!(pages[0].is_ok());
+        assert!(matches!(
+            pages[1],
+            Err(RenderError::PageIndexOutOfBounds(1))
+        ));
+        assert!(pages[2].is_ok(), "the page after it is still read");
     }
 
     #[test]

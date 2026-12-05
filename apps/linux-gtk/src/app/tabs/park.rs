@@ -238,7 +238,7 @@ fn shapes_of(session: &DocumentSession) -> Vec<PageShape> {
         .map(|page| PageShape {
             width_pt: page.width_pt,
             height_pt: page.height_pt,
-            rotation: page.rotation,
+            turn: page.turn.get(),
         })
         .collect()
 }

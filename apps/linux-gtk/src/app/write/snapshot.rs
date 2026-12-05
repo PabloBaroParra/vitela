@@ -102,24 +102,23 @@ pub(crate) fn snapshot_for_output(
     let handle = renderer
         .open_document_from_bytes(bytes, backing.password.as_deref())
         .map_err(|error| error.to_string())?;
-    let geometry = match renderer.page_geometry(handle, Priority::Visible).wait() {
-        Ok(geometry) => geometry,
+    // Sizes alone, already turned, are all printing and exporting lay out:
+    // no page is loaded for a turn nothing here reads.
+    let page_sizes = match renderer.page_sizes(handle, Priority::Visible).wait() {
+        Ok(page_sizes) => page_sizes,
         Err(error) => {
             let _ = renderer.close_document(handle);
             return Err(error.to_string());
         }
     };
-    if let Err(error) = reopened_matches_model(document, geometry.len()) {
+    if let Err(error) = reopened_matches_model(document, page_sizes.len()) {
         let _ = renderer.close_document(handle);
         return Err(error);
     }
 
     Ok(OutputSnapshot {
         document: handle,
-        page_sizes: geometry
-            .iter()
-            .map(|page| (page.width_pt, page.height_pt))
-            .collect(),
+        page_sizes,
     })
 }
 
