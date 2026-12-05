@@ -20,7 +20,7 @@ honest way to review it as one unit.
 
 Most of this codebase was written with AI agents, so there is nothing to
 apologise for in using them — the project's own agent rules live in
-[CLAUDE.md](CLAUDE.md) and [AGENTS.md](AGENTS.md). What does not change is who
+[CLAUDE.md](CLAUDE.md), and the rules that can be checked are checked in CI. What does not change is who
 is accountable: **you are, for every line in your PR.**
 
 That means you read the whole diff before opening it, you can explain why each
@@ -88,8 +88,8 @@ For advisory size, control-flow, and duplication review prompts:
 python3 scripts/check_maintainability.py
 ```
 
-See [Maintainability review prompts](docs/maintainability.md) for how to
-justify a retained warning or change a narrowly scoped exclusion. These prompts
+To keep a finding, say in the PR why the code stays cohesive; to change
+`.maintainabilityignore`, keep the pattern narrow and say why. These prompts
 inform review; they are not a substitute for preserving behaviour with tests.
 
 Shell-specific gates, when you touched that shell:
@@ -132,7 +132,8 @@ gets big". The reference layout is `apps/linux-gtk/src/`: `main.rs` declares
 modules and launches, nothing else; `app/mod.rs` bootstraps and wires signals;
 `app/state.rs` holds types that cross module boundaries; then one module per
 feature. A file growing past a few hundred lines is the signal to split it, not
-to keep appending. Full rationale in [CLAUDE.md](CLAUDE.md).
+to keep appending. CI enforces the `main.rs` part
+(`scripts/check_shell_entrypoints.py`).
 
 ### The Apple shells share a core
 
@@ -162,7 +163,12 @@ docs: mark completed Linux/Windows shell tasks in B8/B10
 ```
 
 Scopes in use: `core`, `ffi`, `linux`, `windows`, `macos`, `ios`, `android`,
-`apple`, `web`, `ci`, `deps`, `docs`.
+`apple`, `web`, `sign`, `store`, `ci`, `deps`, `docs`.
+
+CI checks every commit in a pull request with
+`python3 scripts/check_commit_messages.py origin/main..HEAD`. It reads the
+scopes from the sentence above, and the allowed types from `TYPES` in that
+script.
 
 Explain **why** in the body, not what — the diff already says what. If a fix is
 subtle, the commit message is where the next person finds out what went wrong

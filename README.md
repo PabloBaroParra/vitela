@@ -55,8 +55,8 @@ Vitela is written with heavy AI assistance. Most of the code, the tests and this
 documentation were produced by AI coding agents working from the architecture,
 conventions and reviews of a human maintainer, who owns every change that lands.
 The rules those agents follow are checked into the repository — see
-[CLAUDE.md](CLAUDE.md) for the architectural constraints and
-[AGENTS.md](AGENTS.md) for the workflow.
+[CONTRIBUTING.md](CONTRIBUTING.md) for the architecture rules and workflow, and
+[CLAUDE.md](CLAUDE.md) for the short agent brief.
 
 That is a statement about *how* the project is built, not an excuse for what it
 does. Every change passes the same gates regardless of who or what wrote it:
@@ -112,8 +112,6 @@ assets/          Product assets packaged into the shells — currently the
                  built-in sample document (see assets/README.md).
 ```
 
-Key design decisions and per-batch acceptance criteria are documented in
-[docs/batches-b8-b13.md](docs/batches-b8-b13.md).
 
 ## Tools & features
 
@@ -183,7 +181,7 @@ written straight into the corresponding field on the PDF, live. The same panel
 works for forms authored by other tools — Vitela reads existing AcroForm fields
 and lets you fill them the same way. Output is standard AcroForm, so the filled
 document renders correctly in Acrobat, Preview, and other spec-compliant
-viewers (see [docs/batch-forms.md](docs/batch-forms.md)).
+viewers.
 
 ## Platform status
 
@@ -231,7 +229,7 @@ evidence, but it is not the same as a validated product — no test has yet run
 on a physical Mac or iPhone. Each release attaches an unsigned universal Mac
 build to its GitHub Release; notarization, the Mac App Store and any iOS
 distribution wait for a paid Apple Developer account
-([docs/macos-distribution.md](docs/macos-distribution.md)). The two shells share their model layer (`apps/apple/Shared`); only the
+(see `scripts/package-macos.sh`). The two shells share their model layer (`apps/apple/Shared`); only the
 app entry point, document picking and views are per-platform.
 
 Android's `✅` cells were each exercised end to end on an Android emulator
@@ -397,11 +395,10 @@ Rendering, page operations, annotations, encrypted save, and the FFI surface
 are done. In progress / upcoming: the five platform shells, drawn signatures,
 PKCS#7/PAdES cryptographic signing (offline — no TSA/OCSP), fillable AcroForm
 forms — create, style, and fill standard form fields, including forms authored
-by other tools (see [docs/batch-forms.md](docs/batch-forms.md)) — and in-place
+by other tools — and in-place
 page-body editing: replacing an existing text run's content (same font, size
 and position — no paragraph reflow) plus moving, resizing, replacing and
-inserting images as real page content (see
-[docs/batch-content-edit.md](docs/batch-content-edit.md)). Later, post-MVP:
+inserting images as real page content. Later, post-MVP:
 OCR and redaction. See [Tools & features](#tools--features) for the full,
 per-tool status. Rendering remote web pages to PDF stays out of scope — it
 would break the offline-first, zero-network guarantee.
