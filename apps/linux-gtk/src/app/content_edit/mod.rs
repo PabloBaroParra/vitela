@@ -741,11 +741,10 @@ pub(crate) fn load_visible_page_content(viewer: &Viewer) {
         let Some(session) = state.session.as_mut() else {
             return;
         };
-        let Some((first, last)) = crate::app::layout::visible_range(
-            &session.page_heights,
-            adjustment.value(),
-            adjustment.page_size(),
-        ) else {
+        let Some((first, last)) = session
+            .page_stack
+            .visible_range(adjustment.value(), adjustment.page_size())
+        else {
             return;
         };
         let range = crate::app::layout::nearby_range(

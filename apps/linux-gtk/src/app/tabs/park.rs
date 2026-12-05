@@ -42,6 +42,7 @@ pub(super) fn park_active(viewer: &Viewer) -> Option<TabId> {
     for page in &mut session.pages {
         release_pixels(page);
     }
+    session.resident.clear();
     let shapes = shapes_of(&session);
     let path = session.origin_path.as_deref().map(normalised);
     let parked_at = super::retire_counters(viewer);
@@ -206,7 +207,7 @@ fn lay_out_parked(viewer: &Viewer, session: &mut DocumentSession, shapes: &[Page
     let BuiltPages {
         column,
         mut slots,
-        page_heights,
+        page_stack,
         fit,
     } = build_pages(viewer, shapes);
     for (slot, (characters, content)) in slots.iter_mut().zip(caches) {
@@ -218,7 +219,9 @@ fn lay_out_parked(viewer: &Viewer, session: &mut DocumentSession, shapes: &[Page
     }
     session.page_column = Some(column);
     session.pages = slots;
-    session.page_heights = page_heights;
+    // New slots under the old indices: none of them holds anything yet.
+    session.resident.clear();
+    session.page_stack = page_stack;
     session.physical_width = fit.available_width;
     session.physical_height = fit.available_height;
     session.scale_factor = fit.scale_factor;

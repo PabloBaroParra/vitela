@@ -288,7 +288,7 @@ mod tests {
         session
             .pages
             .push(test_fixtures::page_slot(gtk::Overlay::new()));
-        session.page_heights.push(842);
+        session.page_stack.push(842);
         built.viewer.state.borrow_mut().session = Some(session);
 
         for (start, dy, expected) in [

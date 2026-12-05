@@ -34,6 +34,7 @@ use gtk::{Box as GtkBox, Button, ContentFit, Orientation, Picture};
 
 use super::{go_to_page, page_overlay, PageShape};
 use crate::app::layout::set_placeholder_size;
+use crate::app::page_stack::PageStack;
 use crate::app::state::{FitRequest, PageSlot, PageState, Viewer};
 
 /// How many navigation buttons a layout builds before it returns.
@@ -85,7 +86,7 @@ impl PageColumn {
 pub(crate) struct BuiltPages {
     pub(crate) column: PageColumn,
     pub(crate) slots: Vec<PageSlot>,
-    pub(crate) page_heights: Vec<i32>,
+    pub(crate) page_stack: PageStack,
     pub(crate) fit: FitRequest,
 }
 
@@ -115,16 +116,16 @@ pub(crate) fn lay_out_pages(
     }
 
     let mut slots = Vec::with_capacity(shapes.len());
-    let mut page_heights = Vec::with_capacity(shapes.len());
+    let mut page_stack = PageStack::default();
     for (slot, shape) in previous.into_iter().zip(shapes) {
         let (slot, height) = refit_slot(slot, *shape, fit);
         slots.push(slot);
-        page_heights.push(height);
+        page_stack.push(height);
     }
     for (page_index, shape) in shapes.iter().enumerate().skip(reused) {
         let (slot, height) = build_slot(viewer, &column, page_index, *shape, fit);
         slots.push(slot);
-        page_heights.push(height);
+        page_stack.push(height);
     }
     fill_navigation(viewer, &column, shapes.len());
     column.attach(viewer);
@@ -132,7 +133,7 @@ pub(crate) fn lay_out_pages(
     BuiltPages {
         column,
         slots,
-        page_heights,
+        page_stack,
         fit,
     }
 }
@@ -419,7 +420,7 @@ mod tests {
             "the page and its highlights"
         );
         assert!(
-            laid_out.page_heights[1] < laid_out.page_heights[0],
+            laid_out.page_stack.height(1) < laid_out.page_stack.height(0),
             "the turned page is laid out landscape"
         );
         assert_eq!(children(&laid_out.column.pages), 2, "the surplus page left");

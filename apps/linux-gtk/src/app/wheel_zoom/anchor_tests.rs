@@ -47,7 +47,7 @@ fn prepared_with(
         page.overlay.set_halign(gtk::Align::Center);
         viewer.pages.append(&page.overlay);
         session.pages.push(page);
-        session.page_heights.push(height as i32);
+        session.page_stack.push(height as i32);
     }
     viewer.state.borrow_mut().session = Some(session);
     viewer
@@ -60,10 +60,14 @@ fn prepared_with(
         "initial allocation"
     );
     viewer.scroll.hadjustment().set_value(150.);
-    let top = layout::page_top(
-        &viewer.state.borrow().session.as_ref().unwrap().page_heights,
-        target,
-    );
+    let top = viewer
+        .state
+        .borrow()
+        .session
+        .as_ref()
+        .unwrap()
+        .page_stack
+        .top(target);
     viewer.scroll.vadjustment().set_value(top - 70.);
     assert!(
         wait_until(|| {
@@ -240,11 +244,14 @@ fn prepared_long() -> (crate::app::BuiltUi, Rc<Cell<Option<Anchor>>>) {
 /// The visible range `update_viewport` would compute right now.
 fn visible_now(viewer: &Viewer) -> Option<(usize, usize)> {
     let adjustment = viewer.scroll.vadjustment();
-    layout::visible_range(
-        &viewer.state.borrow().session.as_ref().unwrap().page_heights,
-        adjustment.value(),
-        adjustment.page_size(),
-    )
+    viewer
+        .state
+        .borrow()
+        .session
+        .as_ref()
+        .unwrap()
+        .page_stack
+        .visible_range(adjustment.value(), adjustment.page_size())
 }
 
 fn wheel_in(viewer: &Viewer, pending: &Cell<Option<Anchor>>, pointer: (f32, f32)) {
@@ -273,6 +280,14 @@ fn gtk_ui_wheel_zoom_keeps_the_bitmap_of_the_page_under_the_pointer() {
         .clone();
     let bitmap = gtk::gdk_pixbuf::Pixbuf::new(gtk::gdk_pixbuf::Colorspace::Rgb, true, 8, 4, 4);
     picture.set_pixbuf(bitmap.as_ref());
+    viewer
+        .state
+        .borrow_mut()
+        .session
+        .as_mut()
+        .unwrap()
+        .resident
+        .mark(DEEP_PAGE);
     let cleared = Rc::new(Cell::new(false));
     let watch = picture.connect_paintable_notify({
         let cleared = cleared.clone();

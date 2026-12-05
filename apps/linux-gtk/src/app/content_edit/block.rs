@@ -361,7 +361,7 @@ mod tests {
             session
                 .pages
                 .push(crate::app::test_fixtures::page_slot(overlay));
-            session.page_heights.push(842);
+            session.page_stack.push(842);
             built.viewer.state.borrow_mut().session = Some(session);
             built.viewer.state.borrow_mut().content_edit_mode = true;
             Self { built, runs }

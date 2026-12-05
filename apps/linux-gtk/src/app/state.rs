@@ -1868,10 +1868,16 @@ pub(crate) struct DocumentSession {
     /// a document opened into a background tab has no widgets yet.
     pub(crate) page_column: Option<super::document::PageColumn>,
     pub(crate) pages: Vec<PageSlot>,
-    /// Cached logical heights, one per page — recomputed only when the fit
-    /// changes (`show_document`/`refresh_layout`) so the per-scroll
-    /// `update_viewport` never re-queries every widget's size request.
-    pub(crate) page_heights: Vec<i32>,
+    /// Cached logical heights and stacked tops, one per page — recomputed
+    /// only when the fit changes (`show_document`/`refresh_layout`) so the
+    /// per-scroll `update_viewport` never re-queries every widget's size
+    /// request, and answers its page queries without walking every page.
+    pub(crate) page_stack: super::page_stack::PageStack,
+    /// The pages that may hold a bitmap, tiles or a tile DPI, so scroll-time
+    /// eviction visits only those (`render::update_viewport`). Marked by
+    /// every path that gives a page one; cleared when `pages` is replaced or
+    /// every page lets go of its pixels.
+    pub(crate) resident: super::resident_pages::ResidentPages,
     /// The last `(first, last)` range reported to the status label, so a
     /// scroll tick that doesn't move the visible range skips the redundant
     /// `format!` + `set_text`.

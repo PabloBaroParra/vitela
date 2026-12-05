@@ -44,7 +44,8 @@ use std::path::{Path, PathBuf};
 use gtk::gio;
 use gtk::prelude::FileExt;
 
-use crate::app::layout::{ReadingPosition, Zoom};
+use crate::app::layout::Zoom;
+use crate::app::page_stack::ReadingPosition;
 
 /// The first line of the file: its name and format version. Written, not
 /// checked on reading — see the module documentation.

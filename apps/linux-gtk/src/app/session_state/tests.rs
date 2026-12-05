@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use super::model::{Panels, State, WindowGeometry};
 use super::store::tests::ScratchDir;
 use super::*;
-use crate::app::layout::{page_top, set_zoom, Zoom};
+use crate::app::layout::{set_zoom, Zoom};
 use crate::app::side_panel::Column;
 use crate::app::state::DocumentSource;
 use crate::app::test_support::{pump, wait_until, FileDocument};
@@ -487,9 +487,9 @@ fn gtk_ui_a_position_past_the_end_of_a_shorter_document_is_clamped() {
     let vertical = viewer.scroll.vadjustment();
     let last_page_top = || {
         let state = viewer.state.borrow();
-        let heights = &state.session.as_ref().expect("a session").page_heights;
-        assert_eq!(heights.len(), 3, "the sample has three pages");
-        page_top(heights, 2)
+        let stack = &state.session.as_ref().expect("a session").page_stack;
+        assert_eq!(stack.len(), 3, "the sample has three pages");
+        stack.top(2)
     };
     assert!(
         wait_until(|| last_page_top() > 0.0 && (vertical.value() - last_page_top()).abs() < 2.0),

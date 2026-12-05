@@ -57,7 +57,7 @@ pub(super) fn restore_screen(viewer: &Viewer, preserved: Option<glib::GString>) 
 #[derive(Clone, Copy)]
 pub(crate) struct ViewState {
     zoom: crate::app::layout::Zoom,
-    reading: crate::app::layout::ReadingPosition,
+    reading: crate::app::page_stack::ReadingPosition,
 }
 
 impl ViewState {
@@ -65,7 +65,7 @@ impl ViewState {
     /// from an earlier run (`session_state`).
     pub(crate) fn new(
         zoom: crate::app::layout::Zoom,
-        reading: crate::app::layout::ReadingPosition,
+        reading: crate::app::page_stack::ReadingPosition,
     ) -> Self {
         Self { zoom, reading }
     }
@@ -74,7 +74,7 @@ impl ViewState {
         self.zoom
     }
 
-    pub(crate) fn reading(&self) -> crate::app::layout::ReadingPosition {
+    pub(crate) fn reading(&self) -> crate::app::page_stack::ReadingPosition {
         self.reading
     }
 }
@@ -91,7 +91,7 @@ pub(crate) fn take_view_state(viewer: &Viewer) -> Option<ViewState> {
     let session = state.session.as_ref()?;
     Some(ViewState {
         zoom: session.zoom,
-        reading: crate::app::layout::reading_position(&session.page_heights, offset),
+        reading: session.page_stack.reading_position(offset),
     })
 }
 
@@ -99,7 +99,7 @@ pub(crate) fn take_view_state(viewer: &Viewer) -> Option<ViewState> {
 /// them to "freshly opened": fit-width, scrolled to the top.
 ///
 /// Order matters. `set_zoom` recomputes every page's box and with it
-/// `page_heights`, so the reading position must be resolved *after* it —
+/// `page_stack`, so the reading position must be resolved *after* it —
 /// against the stacking the user will actually be scrolling through, not the
 /// fit-width one `show_document` left behind.
 pub(crate) fn restore_view_state(viewer: &Viewer, generation: u64, preserved: Option<ViewState>) {
@@ -115,7 +115,7 @@ pub(crate) fn restore_view_state(viewer: &Viewer, generation: u64, preserved: Op
         let Some(session) = state.session.as_ref() else {
             return;
         };
-        crate::app::layout::position_offset(&session.page_heights, preserved.reading)
+        session.page_stack.position_offset(preserved.reading)
     };
     if target <= 0.0 {
         return;

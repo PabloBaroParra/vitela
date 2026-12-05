@@ -69,8 +69,8 @@ fn gtk_ui_page_down_and_end_scroll_the_canvas_with_the_focus_elsewhere() {
 
     let last_page_top = {
         let state = viewer.state.borrow();
-        let heights = &state.session.as_ref().expect("a session").page_heights;
-        page_top(heights, heights.len() - 1)
+        let stack = &state.session.as_ref().expect("a session").page_stack;
+        stack.top(stack.len() - 1)
     };
     let bottom = vertical.upper() - vertical.page_size();
     let expected = end_target(0.0, last_page_top, bottom);

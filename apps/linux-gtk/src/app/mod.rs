@@ -26,6 +26,7 @@ mod layout;
 mod metadata;
 mod mode_bar;
 mod organize;
+mod page_stack;
 mod palette;
 mod pan;
 mod perf;
@@ -33,6 +34,7 @@ mod print;
 mod protect;
 mod recovery;
 mod render;
+mod resident_pages;
 mod search;
 mod selection;
 mod session_state;
@@ -685,10 +687,10 @@ pub(crate) fn navigate_to_page(viewer: &Viewer, page_index: usize) {
         let Some(session) = state.session.as_ref() else {
             return;
         };
-        if page_index >= session.page_heights.len() {
+        if page_index >= session.page_stack.len() {
             return;
         }
-        layout::page_top(&session.page_heights, page_index)
+        session.page_stack.top(page_index)
     };
     viewer.scroll.vadjustment().set_value(offset);
 }
