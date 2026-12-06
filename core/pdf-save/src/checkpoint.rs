@@ -15,12 +15,27 @@
 //! sends is the one [`crate::read_pending_page_content_of`] overlaid on the
 //! old base, whose box is partly an estimate and whose id may be synthetic.
 //!
-//! **Undo walks through a checkpoint.** The old base, its bytes and its queue
+//! **Undo walks through a checkpoint.** The old base's bytes and its queue
 //! are kept. An undo that finds the queue empty steps back to them and undoes
 //! the last queued edit there, so the reader sees one step at a time, exactly
 //! as without the checkpoint. A redo that runs out steps forward again, but
 //! only to the state it left: any other edit in between drops that future, as
 //! a fresh edit always drops the redo stack.
+//!
+//! **A parked base keeps its bytes, not its parse.** A parse costs about
+//! three times its bytes in memory (some 5.8 MB against 1.8 MB on a
+//! 1600-page file), and the history is never capped, so a base behind or
+//! ahead of the live one keeps only the bytes it was parsed from. Undo or
+//! redo parses them again when it steps back into that base, and the shell
+//! rebuilds its base from that parse
+//! ([`CheckpointSession::checkpointed_base`]). Where the parse fails, the
+//! step does not happen: undo or redo returns `false` and the session and
+//! both stacks stay as they were. No password is needed: only an
+//! unencrypted session may checkpoint ([`may_checkpoint`]), and every base
+//! parked after that is one a checkpoint wrote, unencrypted too. A base whose
+//! bytes the shell cannot lend ([`CheckpointSession::original_bytes`] is
+//! `None`) is kept whole instead; [`may_checkpoint`] already rules such a
+//! session out.
 //!
 //! **What may checkpoint.** Only a session whose queue holds page-content
 //! edits and nothing else, on an unencrypted, unsigned file opened from bytes,
@@ -91,7 +106,7 @@ pub trait CheckpointSession {
 /// One step back: the base an edit queue was recorded against, and that
 /// queue.
 struct Checkpoint<B> {
-    base: B,
+    base: Parked<B>,
     log: EditLog,
     /// For a step forward only: the queue the session must still hold for
     /// the step to be the one it left. See [`redo`].
@@ -99,6 +114,26 @@ struct Checkpoint<B> {
     /// For a checkpoint just taken only: the aliases it replaced, put back
     /// if the retried edit fails after all.
     aliases: Vec<(Item, Item)>,
+}
+
+/// A base kept behind or ahead of the live one.
+enum Parked<B> {
+    /// The base as the shell keeps it, parse included: only where the shell
+    /// had no bytes to lend for it.
+    Base(B),
+    /// Only the bytes the base was parsed from, parsed again when undo or
+    /// redo steps back into it.
+    Bytes(Vec<u8>),
+}
+
+impl<B> Parked<B> {
+    /// `base`, parked as `bytes` when there are any.
+    fn lean(base: B, bytes: Option<Vec<u8>>) -> Self {
+        match bytes {
+            Some(bytes) => Parked::Bytes(bytes),
+            None => Parked::Base(base),
+        }
+    }
 }
 
 /// The checkpoints behind and ahead of a session's live state. A shell keeps
@@ -277,37 +312,41 @@ pub fn retry_after_checkpoint<S: CheckpointSession, E>(
     refusal: E,
     mut apply: impl FnMut(&mut S, Command) -> Result<(), E>,
 ) -> Result<(), E> {
-    if !may_checkpoint(session)
-        || !targets_are_current(session, &command)
-        || take_checkpoint(session).is_none()
-    {
+    if !may_checkpoint(session) || !targets_are_current(session, &command) {
         return Err(refusal);
     }
+    let Some(replaced) = take_checkpoint(session) else {
+        return Err(refusal);
+    };
     let (rebound, aliases) = rebind(session, command);
     match apply(session, rebound) {
         Ok(()) => {
-            let checkpoints = session.checkpoints_mut();
-            let checkpoint = checkpoints
-                .behind
-                .last_mut()
-                .expect("a checkpoint was just taken");
+            let Replaced {
+                base,
+                bytes,
+                mut log,
+                aliases: _,
+            } = replaced;
             // The retried edit is a fresh edit, so what the old queue could
             // still redo is no longer a future of this session.
-            checkpoint.log.discard_redo();
+            log.discard_redo();
+            let checkpoints = session.checkpoints_mut();
+            checkpoints.behind.push(Checkpoint {
+                base: Parked::lean(base, bytes),
+                log,
+                resume_log: None,
+                aliases: Vec::new(),
+            });
             checkpoints.ahead.clear();
             checkpoints.aliases = aliases;
             checkpoints.generation += 1;
             Ok(())
         }
         Err(_) => {
-            let behind = session
-                .checkpoints_mut()
-                .behind
-                .pop()
-                .expect("a checkpoint was just taken");
-            let aliases = behind.aliases.clone();
-            swap_in(session, behind);
-            session.checkpoints_mut().aliases = aliases;
+            // The replaced base is still whole: put it back as it was, with
+            // no parse to redo.
+            swap_in(session, replaced.base, replaced.log);
+            session.checkpoints_mut().aliases = replaced.aliases;
             Err(refusal)
         }
     }
@@ -633,8 +672,15 @@ pub fn undo<S: CheckpointSession>(session: &mut S) -> bool {
     let Some(behind) = session.checkpoints_mut().behind.pop() else {
         return false;
     };
-    let resume_log = behind.log.clone();
-    let current = swap_in(session, behind);
+    let (base, log) = match unpark(session, behind) {
+        Ok(unparked) => unparked,
+        Err(behind) => {
+            session.checkpoints_mut().behind.push(*behind);
+            return false;
+        }
+    };
+    let resume_log = log.clone();
+    let current = park(session, base, log);
     let checkpoints = session.checkpoints_mut();
     checkpoints.generation += 1;
     checkpoints.ahead.push(Checkpoint {
@@ -663,7 +709,14 @@ pub fn redo<S: CheckpointSession>(session: &mut S) -> bool {
         .ahead
         .pop()
         .expect("checked above");
-    let current = swap_in(session, ahead);
+    let (base, log) = match unpark(session, ahead) {
+        Ok(unparked) => unparked,
+        Err(ahead) => {
+            session.checkpoints_mut().ahead.push(*ahead);
+            return false;
+        }
+    };
+    let current = park(session, base, log);
     let checkpoints = session.checkpoints_mut();
     checkpoints.generation += 1;
     checkpoints.behind.push(current);
@@ -704,23 +757,30 @@ pub fn can_checkpoint(
         && populate_document(base).is_ok_and(|pages| pages == document.pages)
 }
 
-/// Writes the queue into a new base and empties the queue, keeping what it
-/// replaced as the newest checkpoint behind. `None` when the rewrite fails or
-/// does not read back as the same pages and form fields.
-fn take_checkpoint<S: CheckpointSession>(session: &mut S) -> Option<()> {
+/// What a checkpoint just taken replaced, whole until the retried edit
+/// lands: put back as it is when it does not, parked when it does.
+struct Replaced<B> {
+    base: B,
+    /// The replaced base's bytes, read before the swap.
+    bytes: Option<Vec<u8>>,
+    log: EditLog,
+    aliases: Vec<(Item, Item)>,
+}
+
+/// Writes the queue into a new base and empties the queue, handing back
+/// what it replaced. `None` when the rewrite fails or does not read back as
+/// the same pages and form fields; the session is then left as it was.
+fn take_checkpoint<S: CheckpointSession>(session: &mut S) -> Option<Replaced<S::Base>> {
     let (base, bytes) = write_queue(session)?;
+    let replaced_bytes = session.original_bytes().map(<[u8]>::to_vec);
     let base = session.checkpointed_base(base, bytes);
-    let checkpoint = swap_in(
-        session,
-        Checkpoint {
-            base,
-            log: EditLog::new(),
-            resume_log: None,
-            aliases: Vec::new(),
-        },
-    );
-    session.checkpoints_mut().behind.push(checkpoint);
-    Some(())
+    let (base, log, aliases) = swap_in(session, base, EditLog::new());
+    Some(Replaced {
+        base,
+        bytes: replaced_bytes,
+        log,
+        aliases,
+    })
 }
 
 /// The queue written into a new base: its parse and its bytes. `None` when
@@ -747,21 +807,64 @@ fn write_queue<S: CheckpointSession>(session: &S) -> Option<(LopdfDocument, Vec<
     Some((base, bytes))
 }
 
-/// Makes `checkpoint` the live base and queue, handing back the ones it
-/// replaced, aliases included.
+/// Makes `base` and `log` the live base and queue, handing back the ones
+/// they replaced and the aliases, which no longer apply.
 fn swap_in<S: CheckpointSession>(
     session: &mut S,
-    checkpoint: Checkpoint<S::Base>,
-) -> Checkpoint<S::Base> {
-    let base = session.replace_base(checkpoint.base);
-    let log = std::mem::replace(&mut session.document_mut().pending_edits, checkpoint.log);
+    base: S::Base,
+    log: EditLog,
+) -> (S::Base, EditLog, Vec<(Item, Item)>) {
+    let base = session.replace_base(base);
+    let log = std::mem::replace(&mut session.document_mut().pending_edits, log);
     let aliases = std::mem::take(&mut session.checkpoints_mut().aliases);
+    (base, log, aliases)
+}
+
+/// [`swap_in`], parking what it replaced: as the live base's bytes, read
+/// before the swap, rather than its parse.
+fn park<S: CheckpointSession>(session: &mut S, base: S::Base, log: EditLog) -> Checkpoint<S::Base> {
+    let bytes = session.original_bytes().map(<[u8]>::to_vec);
+    let (replaced, log, aliases) = swap_in(session, base, log);
     Checkpoint {
-        base,
+        base: Parked::lean(replaced, bytes),
         log,
         resume_log: None,
         aliases,
     }
+}
+
+/// What [`unpark`] hands back: the shell base and its queue, or the
+/// checkpoint as it was.
+type Unparked<B> = Result<(B, EditLog), Box<Checkpoint<B>>>;
+
+/// The shell base `checkpoint` parked — parsed again from its bytes when
+/// that is all it kept — and its queue. `checkpoint` back, as it was, when
+/// the bytes no longer parse.
+///
+/// No password: only an unencrypted session ever parks a base (see the
+/// module docs).
+fn unpark<S: CheckpointSession>(session: &S, checkpoint: Checkpoint<S::Base>) -> Unparked<S::Base> {
+    let Checkpoint {
+        base,
+        log,
+        resume_log,
+        aliases,
+    } = checkpoint;
+    let base = match base {
+        Parked::Base(base) => base,
+        Parked::Bytes(bytes) => match pdf_manip::open_document_from_bytes(&bytes, None) {
+            Ok((parse, _)) => session.checkpointed_base(parse, bytes),
+            Err(_) => {
+                return Err(Box::new(Checkpoint {
+                    base: Parked::Bytes(bytes),
+                    log,
+                    resume_log,
+                    aliases,
+                }))
+            }
+        },
+    };
+    Ok((base, log))
 }
 
 /// Whether every item `command` targets is one the page shows right now, as
@@ -1080,6 +1183,9 @@ fn step_log(document: &mut Document, step: fn(&mut EditLog, &mut Document) -> bo
     document.pending_edits = log;
     stepped
 }
+
+#[cfg(test)]
+mod parked_tests;
 
 #[cfg(test)]
 mod tests {
