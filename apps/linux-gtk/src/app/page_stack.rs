@@ -50,17 +50,23 @@ impl PageStack {
         self.tops.push(next_top(top, height));
     }
 
-    /// Changes page `index`'s height and re-stacks every page below it.
+    /// Changes the height of each `(index, height)` page — a later entry for
+    /// the same page wins — and re-stacks once, from the highest page
+    /// changed: a turn of a few pages laid out in place, without rebuilding
+    /// the whole stack or re-stacking once per page.
     ///
     /// # Panics
     ///
-    /// If `index` is out of bounds, like slice indexing.
-    // Every caller today re-fits all pages at once (`from_heights`); this is
-    // the single-page path, kept so tops can only change through re-stacking.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn set(&mut self, index: usize, height: i32) {
-        self.heights[index] = height;
-        self.recompute_tops_from(index);
+    /// If an index is out of bounds, like slice indexing.
+    pub(crate) fn set_heights(&mut self, changes: impl IntoIterator<Item = (usize, i32)>) {
+        let mut first = None::<usize>;
+        for (index, height) in changes {
+            self.heights[index] = height;
+            first = Some(first.map_or(index, |first| first.min(index)));
+        }
+        if let Some(first) = first {
+            self.recompute_tops_from(first);
+        }
     }
 
     pub(crate) fn len(&self) -> usize {
@@ -412,7 +418,7 @@ mod tests {
     }
 
     #[test]
-    fn set_keeps_every_top_consistent_with_a_full_rebuild() {
+    fn set_heights_of_one_page_keeps_every_top_consistent_with_a_full_rebuild() {
         let mut rng = Lcg(23);
         for heights in height_sets() {
             if heights.is_empty() {
@@ -423,11 +429,36 @@ mod tests {
             for _ in 0..10 {
                 let index = rng.below(expected.len() as u64) as usize;
                 let height = rng.below(1_500) as i32;
-                stack.set(index, height);
+                stack.set_heights([(index, height)]);
                 expected[index] = height;
                 assert_eq!(stack, PageStack::from_heights(expected.clone()));
                 assert_eq!(stack.height(index), Some(height));
             }
+        }
+    }
+
+    /// Several pages re-fitted at once — a turn of a few pages laid out in
+    /// place — re-stack as one full rebuild would, whatever order they come in.
+    #[test]
+    fn set_heights_of_several_pages_matches_a_full_rebuild() {
+        let mut rng = Lcg(31);
+        for heights in height_sets() {
+            if heights.is_empty() {
+                continue;
+            }
+            let mut stack = PageStack::from_heights(heights.clone());
+            let mut expected = heights;
+            let changes: Vec<(usize, i32)> = (0..5)
+                .map(|_| {
+                    let index = rng.below(expected.len() as u64) as usize;
+                    (index, rng.below(1_500) as i32)
+                })
+                .collect();
+            for (index, height) in &changes {
+                expected[*index] = *height;
+            }
+            stack.set_heights(changes);
+            assert_eq!(stack, PageStack::from_heights(expected));
         }
     }
 

@@ -380,6 +380,10 @@ pub(crate) struct ViewerState {
     /// observe a widget the other side is mutating. `refresh_preview`
     /// checks this flag and defers instead of starting a concurrent rebuild.
     pub(crate) preview_refresh_in_flight: bool,
+    /// A view restore still waiting for the editor's scroller to be laid
+    /// out for the pages it is resolved against — see
+    /// `write::preview::view::PendingView`.
+    pub(crate) pending_view: Option<crate::app::write::PendingView>,
     /// A refresh message queued because one arrived while
     /// `preview_refresh_in_flight` was already set. Replayed once the
     /// in-flight refresh finishes, so the second edit's preview still lands
@@ -1939,6 +1943,27 @@ pub(crate) struct Selection {
 }
 
 impl DocumentSession {
+    /// Drops every half-finished gesture and transient pointer state: they
+    /// were made against page widgets, or page frames, that are about to go —
+    /// a tab parked, or pages turned under them. What the user *chose* — the
+    /// selected annotation, field, image or text block — stays.
+    pub(crate) fn forget_gestures(&mut self) {
+        self.placement = None;
+        self.annotation_drag = None;
+        self.form_placement = None;
+        self.form_field_drag = None;
+        self.image_drag = None;
+        self.path_drag = None;
+        self.text_drag = None;
+        self.selection_gesture = None;
+        self.content_pointer = None;
+        self.content_hover_pointer = None;
+        self.selection = None;
+        self.search = None;
+        self.last_visible = None;
+        crate::app::content_edit::hover::forget(self);
+    }
+
     /// The pdfium page index currently holding `id`, or `None` when the open
     /// handle does not hold that page — a page recorded by an insert whose
     /// preview refresh has not landed yet, or one a `RemovePage` took out.

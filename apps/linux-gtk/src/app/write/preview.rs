@@ -23,8 +23,10 @@ use pdf_render::{PdfiumRenderer, Priority};
 
 pub(crate) use change::PreviewChange;
 use edits::{restore_edit_state, take_edit_state};
+pub(crate) use view::{
+    connect_pending_view, restore_view_state, take_view_state, PendingView, ViewState,
+};
 use view::{restore_screen, take_screen};
-pub(crate) use view::{restore_view_state, take_view_state, ViewState};
 
 use super::super::document::{close_document_in_background, show_document};
 use super::super::perf;
@@ -178,11 +180,12 @@ pub(crate) fn refresh_preview_with(
                     let installing = perf::now();
                     let page_count = reopened.page_geometry.len();
                     perf::mark(perf::Mark::Preview(reopened.document), started);
-                    // The common case — every page still the size it was —
-                    // keeps the page widgets and only swaps the handle under
-                    // them; see `swap` for why a full rebuild froze large
-                    // documents. A page op that changed the layout falls
-                    // through to the rebuild.
+                    // The common case — the same pages in the same places,
+                    // at most some of them turned — keeps the page widgets
+                    // and only swaps the handle under them; see `swap` for
+                    // why a full rebuild froze large documents. A page op
+                    // that added, removed or reordered pages of different
+                    // sizes falls through to the rebuild.
                     // The document being reinstalled is the one on screen:
                     // the Organize grid keeps its cards across the install
                     // path a real open shares with this one.

@@ -34,9 +34,9 @@ pub(crate) use install::{
     show_document, show_no_document, PageShape,
 };
 pub(crate) use page_column::{build_pages, release_pixels, trace_build, BuiltPages, PageColumn};
+pub(crate) use rotations::read_page_rotation;
 #[cfg(test)]
 pub(crate) use rotations::tests as rotations_tests;
-pub(crate) use rotations::{read_page_rotation, read_unread_turns};
 
 use super::home::abandon_pending_tool;
 use super::i18n::{tr, tr_args};

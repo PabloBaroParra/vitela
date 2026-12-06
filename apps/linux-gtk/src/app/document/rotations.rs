@@ -71,46 +71,6 @@ pub(crate) fn read_page_rotation(
     }
 }
 
-/// Reads every turn among `pages` not read yet, in one actor job rather than
-/// one per page — for a caller about to need them all at once. A page that
-/// cannot be read stays unread.
-pub(crate) fn read_unread_turns(pages: &[PageSlot]) {
-    let unread = |page: &PageSlot| match page.turn.get() {
-        PageTurn::Unread {
-            document,
-            page_index,
-        } => Some((document, page_index)),
-        PageTurn::Known(_) => None,
-    };
-    // A session's slots are all one handle's; the first unread one names it.
-    let Some((document, _)) = pages.iter().find_map(unread) else {
-        return;
-    };
-    let indices = || {
-        pages
-            .iter()
-            .filter_map(unread)
-            .filter(move |&(of, _)| of == document)
-            .map(|(_, page_index)| page_index)
-    };
-    let (first, last) = (indices().min().unwrap_or(0), indices().max().unwrap_or(0));
-    let Ok(read) = PdfiumRenderer::new()
-        .page_geometry_pages(document, first..last + 1, Priority::Visible)
-        .wait()
-    else {
-        return;
-    };
-    for page in pages {
-        if let Some((of, page_index)) = unread(page) {
-            if let (true, Some(Ok(geometry))) =
-                (of == document, read.get((page_index - first) as usize))
-            {
-                page.set_rotation(geometry.rotation);
-            }
-        }
-    }
-}
-
 /// Reads every turn of `document` behind the session just installed over
 /// it, when its open left them unread, and puts each chunk's on the session
 /// as it lands ([`land`]).
@@ -288,10 +248,7 @@ fn adopt_on_shapes(
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use super::{
-        adopt_on_shapes, adopt_on_slots, land, read_page_rotation, read_unread_turns,
-        ON_DEMAND_READS,
-    };
+    use super::{adopt_on_shapes, adopt_on_slots, land, read_page_rotation, ON_DEMAND_READS};
     use crate::app::document::{open_document, PageShape};
     use crate::app::state::{DocumentSource, PageTurn, Viewer};
     use crate::app::test_fixtures::page_slot;
@@ -302,6 +259,11 @@ pub(crate) mod tests {
     use pdf_render::{
         DocumentHandle, PageGeometry, PageRotation, PdfiumRenderer, Priority, RenderError,
     };
+
+    /// How many turns [`read_page_rotation`] has read on this thread so far.
+    pub(crate) fn on_demand_reads() -> usize {
+        ON_DEMAND_READS.with(|reads| reads.get())
+    }
 
     pub(crate) const TURNS: [PageRotation; 4] = [
         PageRotation::None,
@@ -508,31 +470,6 @@ pub(crate) mod tests {
             slot.turn.get(),
             unread(handle.0, 1),
             "asked again next time"
-        );
-    }
-
-    #[gtk::test]
-    fn gtk_ui_unread_turns_are_read_together_and_failures_stay_unread() {
-        let handle = Handle::open(broken_middle_page_pdf());
-        let pages: Vec<_> = (0..3)
-            .map(|page_index| {
-                let slot = page_slot(gtk::Overlay::new());
-                slot.turn.set(unread(handle.0, page_index));
-                slot
-            })
-            .collect();
-        pages[2].set_rotation(PageRotation::Clockwise180);
-
-        read_unread_turns(&pages);
-
-        let after: Vec<_> = pages.iter().map(|page| page.turn.get()).collect();
-        assert_eq!(
-            after,
-            [
-                PageTurn::Known(PageRotation::None),
-                unread(handle.0, 1),
-                PageTurn::Known(PageRotation::Clockwise180),
-            ]
         );
     }
 

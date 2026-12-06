@@ -505,6 +505,7 @@ fn build_ui(application: &Application) -> BuiltUi {
             content_insert_mode: None,
             content_clip: None,
             preview_refresh_in_flight: false,
+            pending_view: None,
             preview_refresh_pending: None,
             form_edit_mode: false,
             form_field_kind: None,
@@ -542,6 +543,7 @@ fn build_ui(application: &Application) -> BuiltUi {
     viewer.view_stack.set_visible_child_name(HOME_PAGE);
     connect_viewport_updates(&viewer);
     tabs::connect(&viewer);
+    write::connect_pending_view(&viewer);
     search::connect(application, &window, &viewer);
     annotations::connect_annotation_toolbar(&viewer);
     content_edit::connect_toggle(&viewer);
