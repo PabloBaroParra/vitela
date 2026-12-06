@@ -337,7 +337,18 @@ fn refresh_snapshot_and_reopen(
     let handle = renderer
         .open_document_from_bytes(outcome.bytes, backing.password.as_deref())
         .map_err(|error| error.to_string())?;
-    let page_geometry = renderer.page_geometry(handle, Priority::Visible).wait();
+    // The sizes alone, with each page's turn taken from the model these
+    // bytes were written from wherever the model settles it — loading every
+    // page just to read its `/Rotate` was most of a refresh on a long
+    // document. The result is still the whole geometry pdfium would report.
+    let page_geometry = pdf_save::preview_page_geometry(
+        &renderer,
+        handle,
+        &document,
+        &backing.base,
+        pdf_save::ImportedSources::new(&source_refs),
+        Priority::Visible,
+    );
     perf::finish("preview.reopen", started, &[]);
     let page_geometry = match page_geometry {
         Ok(page_geometry) => page_geometry,
@@ -358,8 +369,9 @@ fn refresh_snapshot_and_reopen(
         origin_path: carried.origin_path,
         origin_stamp: carried.origin_stamp,
         page_geometry,
-        // The whole geometry, turns included: a swap compares them to decide
-        // whether the slots on screen can stay.
+        // The whole geometry, turns included (`preview_page_geometry` reads
+        // from pdfium every turn the model cannot vouch for): a swap compares
+        // them to decide whether the slots on screen can stay.
         rotations_read: true,
         text_access: carried.text_access,
         annotation_access: carried.annotation_access,
@@ -512,5 +524,75 @@ mod refresh_status_tests {
 
         assert!(first.contains("Name-imported"));
         assert_eq!(later, "Text updated.");
+    }
+}
+
+#[cfg(test)]
+mod reopen_tests {
+    use super::{refresh_snapshot_and_reopen, CarriedSession};
+    use crate::app::document::open_document;
+    use crate::app::document::rotations_tests::turned_pdf;
+    use crate::app::state::DocumentSource;
+    use pdf_document::{Command, PageId};
+    use pdf_render::{PdfiumRenderer, Priority};
+
+    /// Four pages, each turned on its own dictionary — the shape a preview
+    /// reopen takes every turn of from the model.
+    fn own_turns_pdf() -> Vec<u8> {
+        let mut doc = gen_fixtures::build_multi_page_document(4, "linux-gtk-own-turns");
+        let pages: Vec<_> = doc.get_pages().into_values().collect();
+        for (page, degrees) in pages.iter().zip([0, 90, -90, 180]) {
+            doc.get_dictionary_mut(*page)
+                .expect("page")
+                .set("Rotate", degrees);
+        }
+        let mut bytes = Vec::new();
+        doc.save_to(&mut bytes).expect("serialize fixture");
+        bytes
+    }
+
+    /// The reopened handle's geometry is every page's real size and turn —
+    /// what loading every page reads — and says so (`rotations_read`), so
+    /// every slot a refresh installs or keeps holds a known turn. Checked
+    /// with a page turned in the session, on a fixture whose turns are all
+    /// the pages' own and on one where a page inherits its turn.
+    #[test]
+    fn a_preview_reopen_reads_every_turn_pdfium_would() {
+        for bytes in [own_turns_pdf(), turned_pdf()] {
+            let opened = open_document(&DocumentSource::Bytes(bytes), None).expect("opens");
+            let renderer = PdfiumRenderer::new();
+            let _ = renderer.close_document(opened.document);
+            let mut document = opened.document_model.expect("an editable model");
+            let backing = opened.save_backing.expect("a save backing");
+            let mut log = std::mem::take(&mut document.pending_edits);
+            log.apply(
+                &mut document,
+                Command::RotatePages {
+                    pages: vec![PageId(1), PageId(3)],
+                    delta_degrees: 90,
+                },
+            );
+            document.pending_edits = log;
+            let carried = CarriedSession {
+                name: opened.name,
+                origin_path: None,
+                origin_stamp: None,
+                text_access: opened.text_access,
+                annotation_access: opened.annotation_access,
+                content_edit_access: opened.content_edit_access,
+                page_assembly_access: opened.page_assembly_access,
+                print_access: opened.print_access,
+            };
+
+            let (reopened, _) = refresh_snapshot_and_reopen(document, &backing, &[], carried)
+                .expect("the preview reopens");
+            let full = renderer
+                .page_geometry(reopened.document, Priority::Visible)
+                .wait();
+            let _ = renderer.close_document(reopened.document);
+
+            assert!(reopened.rotations_read);
+            assert_eq!(reopened.page_geometry, full.expect("every page loads"));
+        }
     }
 }

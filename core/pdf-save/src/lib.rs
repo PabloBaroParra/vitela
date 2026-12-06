@@ -75,6 +75,9 @@ pub mod metadata;
 pub mod origin;
 pub mod prepared_source;
 pub mod preview;
+// Reopens through pdfium, which pdf-render only builds off wasm32.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod preview_geometry;
 pub mod protect;
 pub mod record;
 pub mod rewrite;
@@ -131,6 +134,8 @@ pub use origin::{
 };
 pub use prepared_source::{prepare_source, PrepareError, PreparedSource};
 pub use preview::{session_preview, shows_in_session_preview};
+#[cfg(not(target_arch = "wasm32"))]
+pub use preview_geometry::{preview_page_geometry, preview_page_turns};
 pub use protect::{
     protected_bytes, protection_will_invalidate_signatures, ProtectError,
     GRANTED_PROTECTION_PERMISSIONS,
