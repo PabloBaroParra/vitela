@@ -79,9 +79,51 @@ impl ViewState {
     }
 }
 
+/// A restore the scroller could not take yet: the one place a view waits.
+///
+/// The position is page-anchored ([`ViewState`]) and turned into a scroll
+/// offset only when applied, against the pages as laid out at that moment —
+/// a pixel offset taken before a page above it changed height would put the
+/// reader somewhere else. It waits while the scroller has not been laid out
+/// for those pages yet: a document just shown, pages resized while the
+/// editor is not on show (a turn made from Organize), a grown page whose new
+/// extent the scroller has not caught up with.
+///
+/// There is at most one, owned by the window: a later restore replaces it,
+/// and it is dropped as soon as it lands. It lapses on its own once another
+/// session is installed, or the zoom it was taken at is no longer the
+/// session's.
+///
+/// Keyed by the session, not the generation. A page op or a save from
+/// Organize starts a new generation before its reopen lands, and its own
+/// `take_view_state` must still find the restore waiting from the op before
+/// — the scroller's offset is the clamped one. That cannot restore a stale
+/// position: every way another document reaches the screen (an open, a
+/// reload, a rebuild, a tab switch) installs a new session and so lapses it,
+/// and every restore that comes after replaces it. Within one session the
+/// position is a page and a point in it, resolved against the pages as laid
+/// out when it is applied, so turns and edits in between only move where it
+/// lands to where that page now is.
+#[derive(Clone, Copy)]
+pub(crate) struct PendingView {
+    session_id: u64,
+    view: ViewState,
+}
+
+/// The pending restore, if it is still the session's.
+fn live_pending(state: &crate::app::state::ViewerState) -> Option<PendingView> {
+    let pending = state.pending_view?;
+    let session = state.session.as_ref()?;
+    (pending.session_id == state.session_id && pending.view.zoom == session.zoom).then_some(pending)
+}
+
 /// Reads the current zoom and reading position. Pure observation — unlike
 /// `edits::take_edit_state` there is nothing to move out, because
 /// `document::show_document` rebuilds these from scratch rather than carrying them.
+///
+/// While a restore is still waiting for the scroller ([`PendingView`]), that
+/// restore *is* where the reader is: the scroller's offset has not been
+/// moved there yet, and may have been measured against other page heights.
 pub(crate) fn take_view_state(viewer: &Viewer) -> Option<ViewState> {
     // Read before the borrow: `vadjustment()` touches the widget tree, not
     // `viewer.state`, but keeping the two apart is what lets the borrow below
@@ -89,6 +131,9 @@ pub(crate) fn take_view_state(viewer: &Viewer) -> Option<ViewState> {
     let offset = viewer.scroll.vadjustment().value();
     let state = viewer.state.borrow();
     let session = state.session.as_ref()?;
+    if let Some(pending) = live_pending(&state) {
+        return Some(pending.view);
+    }
     Some(ViewState {
         zoom: session.zoom,
         reading: session.page_stack.reading_position(offset),
@@ -96,64 +141,85 @@ pub(crate) fn take_view_state(viewer: &Viewer) -> Option<ViewState> {
 }
 
 /// Puts the zoom and reading position back after `document::show_document` has reset
-/// them to "freshly opened": fit-width, scrolled to the top.
+/// them to "freshly opened": fit-width, scrolled to the top — or after a
+/// preview refresh changed the height of pages above the reader.
 ///
 /// Order matters. `set_zoom` recomputes every page's box and with it
 /// `page_stack`, so the reading position must be resolved *after* it —
 /// against the stacking the user will actually be scrolling through, not the
 /// fit-width one `show_document` left behind.
+///
+/// Scrolls at once when the scroller can take it, and otherwise leaves it
+/// pending ([`PendingView`]) for [`connect_pending_view`] to apply once the
+/// scroller has been laid out for these pages.
 pub(crate) fn restore_view_state(viewer: &Viewer, generation: u64, preserved: Option<ViewState>) {
     let Some(preserved) = preserved else {
         return;
     };
+    if !is_current(viewer, generation) {
+        return;
+    }
     // A no-op when the zoom already matches `show_document`'s fresh default;
     // a full `refresh_layout` when it does not (see its own guard).
     crate::app::layout::set_zoom(viewer, preserved.zoom);
+    {
+        let mut state = viewer.state.borrow_mut();
+        if state.session.is_none() {
+            return;
+        }
+        let session_id = state.session_id;
+        state.pending_view = Some(PendingView {
+            session_id,
+            view: preserved,
+        });
+    }
+    apply_pending_view(viewer);
+}
 
-    let target = {
-        let state = viewer.state.borrow();
-        let Some(session) = state.session.as_ref() else {
+/// Applies the pending restore each time the scroller's extent changes —
+/// the moment it is laid out for the pages the restore is resolved against.
+pub(crate) fn connect_pending_view(viewer: &Viewer) {
+    viewer.scroll.vadjustment().connect_changed({
+        let viewer = viewer.clone();
+        move |_| apply_pending_view(&viewer)
+    });
+}
+
+/// Scrolls to the pending restore, resolved against the pages as laid out
+/// now, and drops it once it has landed: when the scroller shows it, or has
+/// been laid out for these pages and cannot come any closer. Until then it
+/// is left for the next change of extent, and a scroller that clamps it in
+/// the meantime does not count as having landed it.
+fn apply_pending_view(viewer: &Viewer) {
+    let (target, extent) = {
+        let Ok(mut state) = viewer.state.try_borrow_mut() else {
             return;
         };
-        session.page_stack.position_offset(preserved.reading)
-    };
-    if target <= 0.0 {
-        return;
-    }
-
-    // The borrow above must end before this: `set_value` synchronously emits
-    // `value_changed`, whose handler borrows the state again — the same
-    // sequencing `search::scroll_to_current_match` documents.
-    viewer.scroll.vadjustment().set_value(target);
-
-    // Then again on the next idle, because one attempt cannot be enough here.
-    // `set_value` clamps to the adjustment's `upper`, and `upper` only tracks
-    // the page widgets `show_document` just rebuilt as of the next
-    // size-allocate — so the call above lands when the adjustment still holds
-    // the pre-rebuild extent (the common case: same document, same page
-    // sizes, so the old extent is also the right one) and is clamped short
-    // when it does not. Whether GTK clamps synchronously or on its next
-    // configure is not something worth depending on, so this re-asserts
-    // rather than testing for it. Setting it eagerly first is what keeps the
-    // restore from visibly flickering through the top of page 1.
-    glib::idle_add_local_once({
-        let viewer = viewer.clone();
-        move || {
-            // A document opened in the meantime owns the scroll position now;
-            // this one's is stale.
-            if !is_current(&viewer, generation) {
-                return;
-            }
-            let adjustment = viewer.scroll.vadjustment();
-            // Only ever scrolls further down, never back up: if the eager
-            // call already landed, this is a no-op, and if something else
-            // moved past `target` in between, that is more current than what
-            // this closure captured.
-            if adjustment.value() < target {
-                adjustment.set_value(target);
-            }
+        if state.pending_view.is_none() {
+            return;
         }
-    });
+        let Some(pending) = live_pending(&state) else {
+            state.pending_view = None;
+            return;
+        };
+        let stack = &state.session.as_ref().expect("a live restore").page_stack;
+        let extent = stack.len().checked_sub(1).map_or(0.0, |last| {
+            stack.top(last) + f64::from(stack.height(last).unwrap_or(0))
+        });
+        (stack.position_offset(pending.view.reading), extent)
+    };
+    // No borrow held: `set_value` emits `value_changed`, whose handlers
+    // borrow the state again.
+    let adjustment = viewer.scroll.vadjustment();
+    if (adjustment.value() - target).abs() > 0.5 {
+        adjustment.set_value(target);
+    }
+    let landed = (adjustment.value() - target).abs() <= 0.5;
+    // An extent left over from taller pages is not these pages laid out.
+    let laid_out = (adjustment.upper() - extent.max(adjustment.page_size())).abs() <= 1.0;
+    if landed || laid_out {
+        viewer.state.borrow_mut().pending_view = None;
+    }
 }
 
 #[cfg(test)]

@@ -6,7 +6,7 @@ use gtk::Picture;
 
 use super::page_stack::PageStack;
 use super::render::update_viewport;
-use super::state::{FitRequest, PageState, Viewer, Viewport};
+use super::state::{FitRequest, PageSlot, PageState, Viewer, Viewport};
 
 pub(crate) const MIN_RENDER_DPI: u32 = 24;
 const MAX_RENDER_DPI: u32 = 600;
@@ -261,6 +261,29 @@ pub(crate) fn set_placeholder_size(
     box_.logical_height
 }
 
+/// Sizes `page` for `zoom` in `viewport` from its own `width_pt`/`height_pt`,
+/// queues it for a render at that size and drops the tiles cut for the old
+/// one. Returns its logical height, for the session's `page_stack`.
+pub(crate) fn refit_page(page: &mut PageSlot, zoom: Zoom, viewport: Viewport) -> i32 {
+    page.state = PageState::Idle;
+    let box_ = resolve_page_box(zoom, page.width_pt, page.height_pt, viewport);
+    page.picture.set_width_request(box_.logical_width);
+    page.picture.set_height_request(box_.logical_height);
+    page.target_dpi = if would_use_tiles(box_.budget(), viewport.scale_factor) {
+        bridge_dpi(page.width_pt, page.height_pt, box_.base_dpi)
+    } else {
+        box_.base_dpi
+    };
+    page.budget = box_.budget();
+    page.tile_generation += 1;
+    page.tile_dpi = 0;
+    page.tile_failed_dpi = 0;
+    for tile in page.tiles.drain().map(|(_, picture)| picture) {
+        page.overlay.remove_overlay(&tile);
+    }
+    box_.logical_height
+}
+
 pub(crate) fn refresh_layout(viewer: &Viewer) {
     let started = super::perf::now();
     let fit = FitRequest::measure(viewer);
@@ -295,23 +318,7 @@ pub(crate) fn refresh_layout(viewer: &Viewer) {
         // make a re-fit quadratic in the page count.
         let mut heights = Vec::with_capacity(session.pages.len());
         for page in &mut session.pages {
-            page.state = PageState::Idle;
-            let box_ = resolve_page_box(session.zoom, page.width_pt, page.height_pt, viewport);
-            page.picture.set_width_request(box_.logical_width);
-            page.picture.set_height_request(box_.logical_height);
-            page.target_dpi = if would_use_tiles(box_.budget(), viewport.scale_factor) {
-                bridge_dpi(page.width_pt, page.height_pt, box_.base_dpi)
-            } else {
-                box_.base_dpi
-            };
-            page.budget = box_.budget();
-            page.tile_generation += 1;
-            page.tile_dpi = 0;
-            page.tile_failed_dpi = 0;
-            for tile in page.tiles.drain().map(|(_, picture)| picture) {
-                page.overlay.remove_overlay(&tile);
-            }
-            heights.push(box_.logical_height);
+            heights.push(refit_page(page, session.zoom, viewport));
         }
         session.page_stack = PageStack::from_heights(heights);
         session.pages.len()

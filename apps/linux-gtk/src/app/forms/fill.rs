@@ -341,8 +341,7 @@ pub(super) fn connect_settle(viewer: &Viewer) {
             // another call's stack. `refresh_preview` takes `viewer.state`
             // mutably, and a borrow still held further down that stack would
             // make this a panic rather than a refresh. Nothing else needs
-            // the delay; the same idle-defer `write::preview::carry::restore_view_state`
-            // uses for its own re-entrancy.
+            // the delay.
             gtk::glib::idle_add_local_once({
                 let viewer = viewer.clone();
                 move || {

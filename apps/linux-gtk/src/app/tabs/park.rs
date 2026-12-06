@@ -34,7 +34,7 @@ pub(super) fn park_active(viewer: &Viewer) -> Option<TabId> {
     cancel_renders(&session);
     session.active.clear();
     session.active_tiles.clear();
-    forget_gestures(&mut session);
+    session.forget_gestures();
     // The widgets stay with the session, their pixels do not: a parked tab
     // costs no bitmap or tile memory. The pages on screen are rendered again
     // when the tab returns, and that render is what `tab.first_page` waits
@@ -260,24 +260,4 @@ fn restore_screen(viewer: &Viewer, screen: &str) {
         return;
     }
     viewer.view_stack.set_visible_child_name(screen);
-}
-
-/// Drops every half-finished gesture and transient pointer state: they were
-/// made against page widgets that are about to be destroyed. What the user
-/// *chose* — the selected annotation, field, image or text block — stays.
-fn forget_gestures(session: &mut DocumentSession) {
-    session.placement = None;
-    session.annotation_drag = None;
-    session.form_placement = None;
-    session.form_field_drag = None;
-    session.image_drag = None;
-    session.path_drag = None;
-    session.text_drag = None;
-    session.selection_gesture = None;
-    session.content_pointer = None;
-    session.content_hover_pointer = None;
-    session.selection = None;
-    session.search = None;
-    session.last_visible = None;
-    crate::app::content_edit::hover::forget(session);
 }

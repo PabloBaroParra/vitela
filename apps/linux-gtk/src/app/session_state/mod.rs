@@ -52,8 +52,6 @@ use gtk::{gio, glib, ApplicationWindow, Paned, ToggleButton};
 use model::{clamp_reading, DocumentView, Panels, RecordMark, State, WindowGeometry};
 pub(crate) use store::Store;
 
-use super::document::is_current;
-use super::page_stack::ReadingPosition;
 use super::side_panel::{self, Column};
 use super::state::Viewer;
 use super::write::{restore_view_state, take_view_state, ViewState};
@@ -388,72 +386,10 @@ pub(crate) fn restore_view(viewer: &Viewer, generation: u64) {
     let Some(view) = saved else {
         return;
     };
+    // A document just opened: the scroller still has the extent of whatever
+    // was there before, so the restore waits for it to be laid out for these
+    // pages (`write::restore_view_state`).
     restore_view_state(viewer, generation, Some(view));
-    follow_layout(viewer, generation, view.reading());
-}
-
-/// Where `reading` is against the document's pages as they are laid out
-/// now, and how tall those pages are together.
-fn laid_out(viewer: &Viewer, reading: ReadingPosition) -> Option<(f64, f64)> {
-    let state = viewer.state.try_borrow().ok()?;
-    let stack = &state.session.as_ref()?.page_stack;
-    let last = stack.len().checked_sub(1)?;
-    Some((
-        stack.position_offset(reading),
-        stack.top(last) + f64::from(stack.height(last)?),
-    ))
-}
-
-/// Scrolls to `reading` once the scroller has caught up with the document.
-///
-/// `restore_view_state` scrolls at once and again on the next idle. That is
-/// enough when the same document is being shown again — the scroller
-/// already has room for where it was. A document just opened is another
-/// matter: the scroller still has the extent of whatever was there before
-/// — nothing at all, in a window that has just started — and clamps the
-/// position to it both times. So the position is asked for once more, when
-/// the scroller reports an extent that holds every page as now laid out,
-/// and then left alone: one scroll, not a tug-of-war with the reader.
-///
-/// The position is worked out again at that moment rather than carried
-/// over: a first open is measured before the window has its size, and the
-/// pages are laid out again when it gets one.
-fn follow_layout(viewer: &Viewer, generation: u64, reading: ReadingPosition) {
-    let adjustment = viewer.scroll.vadjustment();
-    // Already room for every page: the scroll above landed, and a handler
-    // left waiting would only fire at some later resize, under the reader.
-    let has_room =
-        laid_out(viewer, reading).is_some_and(|(_, extent)| adjustment.upper() >= extent - 1.0);
-    if has_room {
-        return;
-    }
-    let handler = Rc::new(Cell::new(None));
-    let id = adjustment.connect_changed({
-        let viewer = viewer.clone();
-        let handler = handler.clone();
-        move |adjustment| {
-            let placed = if is_current(&viewer, generation) {
-                laid_out(&viewer, reading)
-            } else {
-                // Another document owns the scroller now.
-                None
-            };
-            if let Some((_, extent)) = placed {
-                if adjustment.upper() < extent - 1.0 {
-                    return;
-                }
-            }
-            if let Some(id) = handler.take() {
-                adjustment.disconnect(id);
-            }
-            if let Some((target, _)) = placed {
-                if adjustment.value() < target - 1.0 {
-                    adjustment.set_value(target);
-                }
-            }
-        }
-    });
-    handler.set(Some(id));
 }
 
 /// What a write's outcome changes: on success, the records it carried stop

@@ -223,9 +223,27 @@ pub(crate) fn pointer_to_pdf(
     Some((f64::from(x), f64::from(y)))
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times each page's highlight layer has been drawn — so a test
+    /// can tell a layer that was asked to repaint from one left painted as it
+    /// was.
+    static HIGHLIGHT_DRAWS: std::cell::RefCell<HashMap<usize, usize>> =
+        std::cell::RefCell::new(HashMap::new());
+}
+
+/// How many times page `page_index`'s highlight layer has been drawn on this
+/// thread so far.
+#[cfg(test)]
+pub(crate) fn highlight_draws(page_index: usize) -> usize {
+    HIGHLIGHT_DRAWS.with_borrow(|draws| draws.get(&page_index).copied().unwrap_or(0))
+}
+
 /// Paints one page's search matches and selection, in that order, so a
 /// selection over a match stays visible.
 fn draw_highlights(viewer: &Viewer, page_index: usize, context: &cairo::Context) {
+    #[cfg(test)]
+    HIGHLIGHT_DRAWS.with_borrow_mut(|draws| *draws.entry(page_index).or_default() += 1);
     // Draw funcs run from the frame clock, never re-entrantly from inside a
     // handler that already holds the state — a plain borrow is safe here.
     let state = viewer.state.borrow();

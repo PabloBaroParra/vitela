@@ -214,6 +214,187 @@ fn gtk_ui_a_block_turn_lands_with_its_own_refresh() {
     );
 }
 
+/// A quarter turn changes one page's shape and nothing else, so its reopen
+/// lays that page out again in place rather than rebuilding the document:
+/// the session on screen is kept, and the view stack never leaves Organize —
+/// the trip to the editor and back that a rebuild makes cost most of a
+/// turn's install on a long document.
+#[gtk::test]
+fn gtk_ui_a_turn_is_laid_out_in_place_without_leaving_organize() {
+    let window = FileDocument::new("organize-turn-in-place");
+    window.open_file();
+    let viewer = &window.built.viewer;
+    show(viewer);
+    viewer.organize.pages_toggle.set_active(true);
+    let card = viewer.organize.cards.snapshot()[0].clone();
+    assert!(wait_until(|| card.picture.paintable().is_some()));
+    pump_for(Duration::from_millis(300));
+    let (session_id, upright) = {
+        let state = viewer.state.borrow();
+        let page = &state.session.as_ref().unwrap().pages[0];
+        (state.session_id, (page.width_pt, page.height_pt))
+    };
+    let switches = std::rc::Rc::new(std::cell::Cell::new(0));
+    let handler = viewer.view_stack.connect_visible_child_name_notify({
+        let switches = switches.clone();
+        move |_| switches.set(switches.get() + 1)
+    });
+
+    rotate_right_button(viewer, 0).emit_clicked();
+    assert!(wait_until(|| !viewer
+        .state
+        .borrow()
+        .preview_refresh_in_flight));
+    viewer.view_stack.disconnect(handler);
+
+    assert_eq!(switches.get(), 0, "the stack never left Organize");
+    let state = viewer.state.borrow();
+    assert_eq!(state.session_id, session_id, "the session was kept");
+    let session = state.session.as_ref().unwrap();
+    let page = &session.pages[0];
+    assert_eq!((page.height_pt, page.width_pt), upright, "laid out turned");
+    assert!(page.rotation() == pdf_render::PageRotation::Clockwise90);
+    assert_eq!(
+        session.page_stack.height(0),
+        Some(page.picture.height_request()),
+        "the stack holds the turned page's height"
+    );
+}
+
+/// While the background read of an open has not reached them, the slots'
+/// turns are unread. A turn landing then must not read them all on the main
+/// thread to compare the layout: the reopened handle knows every turn, and
+/// every slot ends up holding it.
+#[gtk::test]
+fn gtk_ui_a_turn_over_unread_turns_reads_none_of_them() {
+    use crate::app::document::rotations_tests::on_demand_reads;
+    use crate::app::state::PageTurn;
+    use pdf_render::PageRotation;
+    let window = FileDocument::new("organize-turn-unread");
+    window.open_file();
+    let viewer = &window.built.viewer;
+    show(viewer);
+    viewer.organize.pages_toggle.set_active(true);
+    let card = viewer.organize.cards.snapshot()[0].clone();
+    assert!(wait_until(|| card.picture.paintable().is_some()));
+    pump_for(Duration::from_millis(300));
+    {
+        let state = viewer.state.borrow();
+        let session = state.session.as_ref().unwrap();
+        for (page, page_index) in session.pages.iter().zip(0..) {
+            page.turn.set(PageTurn::Unread {
+                document: session.document,
+                page_index,
+            });
+        }
+    }
+    let reads = on_demand_reads();
+
+    rotate_right_button(viewer, 0).emit_clicked();
+    assert!(wait_until(|| !viewer
+        .state
+        .borrow()
+        .preview_refresh_in_flight));
+
+    assert_eq!(on_demand_reads(), reads, "no turn read on the main thread");
+    let turns: Vec<PageTurn> = session(viewer)
+        .pages
+        .iter()
+        .map(|page| page.turn.get())
+        .collect();
+    assert_eq!(
+        turns,
+        [
+            PageTurn::Known(PageRotation::Clockwise90),
+            PageTurn::Known(PageRotation::None),
+            PageTurn::Known(PageRotation::None),
+        ]
+    );
+}
+
+/// A half turn keeps the page's size, so nothing about its slot's box
+/// changes — but every outline its highlight layer paints is placed by the
+/// turn, and must be painted again at the new one.
+#[gtk::test]
+fn gtk_ui_a_half_turn_repaints_the_pages_outlines() {
+    use crate::app::selection::highlight_draws;
+    let window = FileDocument::new("half-turn-outlines");
+    window.open_file();
+    let viewer = &window.built.viewer;
+    let page = {
+        let mut session = session(viewer);
+        let document = session.document_model.as_mut().unwrap();
+        let page = document.pages[0].id;
+        document
+            .annotations
+            .insert(crate::app::test_fixtures::a_highlight(1, page));
+        page
+    };
+    crate::app::selection::redraw(viewer);
+    assert!(wait_until(|| highlight_draws(0) > 0), "the page is on show");
+    pump_for(Duration::from_millis(200));
+    let drawn = highlight_draws(0);
+
+    assert!(super::command::rotate_page(viewer, page, 180));
+    assert!(wait_until(|| !viewer
+        .state
+        .borrow()
+        .preview_refresh_in_flight));
+
+    assert!(
+        wait_until(|| highlight_draws(0) > drawn),
+        "the outlines were painted again"
+    );
+}
+
+/// An annotation drag in flight when a turn of its page lands in place was
+/// measured against the old turn: finishing it would move the annotation by
+/// a distance read off two different frames. It is dropped, as a rebuild
+/// drops it.
+#[gtk::test]
+fn gtk_ui_a_drag_in_flight_is_dropped_by_a_turn_of_its_page() {
+    use crate::app::annotations::{
+        begin_annotation_drag, extend_annotation_drag, finish_annotation_drag,
+    };
+    let window = FileDocument::new("drag-across-turn");
+    window.open_file();
+    let viewer = &window.built.viewer;
+    let page = {
+        let mut session = session(viewer);
+        let document = session.document_model.as_mut().unwrap();
+        let page = document.pages[0].id;
+        document
+            .annotations
+            .insert(crate::app::test_fixtures::a_highlight(1, page));
+        page
+    };
+    let before = session(viewer)
+        .document_model
+        .as_ref()
+        .unwrap()
+        .annotations
+        .get(pdf_document::AnnotationId(1))
+        .cloned();
+    assert!(begin_annotation_drag(viewer, 0, (10.0, 10.0), 4.0));
+    assert!(extend_annotation_drag(viewer, (60.0, 80.0)));
+
+    assert!(super::command::rotate_page(viewer, page, 90));
+    assert!(wait_until(|| !viewer
+        .state
+        .borrow()
+        .preview_refresh_in_flight));
+    finish_annotation_drag(viewer);
+
+    let after = session(viewer)
+        .document_model
+        .as_ref()
+        .unwrap()
+        .annotations
+        .get(pdf_document::AnnotationId(1))
+        .cloned();
+    assert!(after == before, "the annotation did not move");
+}
+
 /// The sample's pages are portrait; a quarter-turn shows them landscape.
 fn assert_landscape(card: &crate::app::state::Card) {
     let picture = card.picture.paintable().expect("painted");
