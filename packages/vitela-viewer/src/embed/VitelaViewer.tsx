@@ -11,6 +11,9 @@ import { DocumentWorkspace, type DocumentScreen, type WorkspaceHandle } from '..
 import type { EventScope } from '../features/document/editorScope';
 import type { PdfSource } from '../features/document/useDocument';
 import { callbackDelivery, type SaveCallback } from '../features/save/callbackDelivery';
+import { detectLocale, resolveLocale } from '../i18n/locale';
+import type { ViewerT } from '../i18n/catalog';
+import { LocaleProvider, useT } from '../i18n/LocaleContext';
 import { StatusLine } from '../ui/StatusLine';
 import { toPdfSource, type ViewerSource } from './source';
 
@@ -49,6 +52,13 @@ export interface VitelaViewerProps {
    * it. `'window'` for a page that is all editor.
    */
   readonly eventScope?: EventScope;
+  /**
+   * The editor's language, a BCP 47 tag (read once per value): `es` and every
+   * `es-*` are Spanish, anything else English. Default: the first of the
+   * browser's preferred languages (`navigator.languages`) Vitela has, else
+   * English.
+   */
+  readonly locale?: string;
   readonly ref?: Ref<VitelaViewerHandle>;
 }
 
@@ -69,7 +79,16 @@ interface Request {
 const NEVER_READY = new Promise<void>(() => {});
 const READY = Promise.resolve();
 
-export function VitelaViewer({
+export function VitelaViewer({ locale, ...props }: VitelaViewerProps) {
+  const language = useMemo(() => (locale === undefined ? detectLocale() : resolveLocale(locale)), [locale]);
+  return (
+    <LocaleProvider locale={language}>
+      <Viewer {...props} />
+    </LocaleProvider>
+  );
+}
+
+function Viewer({
   source,
   name,
   engine,
@@ -79,7 +98,8 @@ export function VitelaViewer({
   initialScreen,
   eventScope = 'editor',
   ref,
-}: VitelaViewerProps) {
+}: Omit<VitelaViewerProps, 'locale'>) {
+  const t = useT();
   const own = useOwnEngine(engine === undefined, engineOptions);
   const active: ViewerEngine | null = engine ?? (own.kind === 'running' ? own.engine : null);
   const status = useEngineStatus(
@@ -128,7 +148,7 @@ export function VitelaViewer({
     [hasOnSave],
   );
 
-  const standIn = standInFor(failure, status.kind === 'ready');
+  const standIn = standInFor(failure, status.kind === 'ready', t);
   if (!active) {
     // No engine yet (it starts after mount) or it could not start: the root, with the stand-in.
     return <div className="vitela workspace">{emptyState(standIn)}</div>;
@@ -165,9 +185,9 @@ function emptyState(action: ReactNode): ReactNode {
   return <div className="workspace__empty">{action}</div>;
 }
 
-function standInFor(failure: string | null, ready: boolean): ReactNode | undefined {
-  if (failure !== null) return <StatusLine tone="error">{`The PDF engine failed to load: ${failure}`}</StatusLine>;
-  return ready ? undefined : <StatusLine>Loading the PDF engine…</StatusLine>;
+function standInFor(failure: string | null, ready: boolean, t: ViewerT): ReactNode | undefined {
+  if (failure !== null) return <StatusLine tone="error">{t('common.engineFailed', { reason: failure })}</StatusLine>;
+  return ready ? undefined : <StatusLine>{t('common.engineLoading')}</StatusLine>;
 }
 
 type OwnEngine =
