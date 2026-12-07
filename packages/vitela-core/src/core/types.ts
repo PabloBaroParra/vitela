@@ -285,6 +285,40 @@ export interface FormEdit {
   readonly value: FieldValue;
 }
 
+/** The kinds of form field a document can be given (the four `FormField` kinds). */
+export type FormFieldKind = 'text' | 'checkbox' | 'radio' | 'dropdown';
+
+/**
+ * Creates or changes a form field rather than filling one in, recorded as
+ * one undo step (T-270). Geometry is on the page as drawn (see `PageRect`):
+ * the engine turns it into the page's PDF space whatever its `/Rotate`.
+ * Like a fill it changes the pixels, so the engine refreshes the preview
+ * inside the same request. Rejects with `EditNotPermitted` as
+ * `formFieldEditingRefusal` says (asked first), then `PageIndexOutOfBounds`
+ * (placing) or `FormFieldNotFound`, then `UnsupportedOperation` for a box
+ * with no area or a name that is blank or another field's.
+ */
+export type FormAuthoringEdit =
+  /**
+   * Places a field of `fieldKind` on page `page`: a single-line text field,
+   * an unchecked checkbox, a radio group of two buttons ("Option 1" over
+   * "Option 2") stacked in the box, or a dropdown offering the same two.
+   * Named `name` (trimmed) or, when `null`, after its kind (`Text_1`).
+   */
+  | {
+      readonly kind: 'addFormField';
+      readonly page: number;
+      readonly fieldKind: FormFieldKind;
+      readonly rect: PageRect;
+      readonly name: string | null;
+    }
+  /** Puts the field at `rect`; a radio group's buttons go with it. */
+  | { readonly kind: 'moveFormField'; readonly fieldId: number; readonly rect: PageRect }
+  /** Gives the field the box `rect`; a radio group's buttons scale with it. */
+  | { readonly kind: 'resizeFormField'; readonly fieldId: number; readonly rect: PageRect }
+  | { readonly kind: 'renameFormField'; readonly fieldId: number; readonly name: string }
+  | { readonly kind: 'removeFormField'; readonly fieldId: number };
+
 /**
  * The text keys of the document's `/Info` (its properties, as the native
  * shells' Document properties dialog shows them). `null` is an absent key.
@@ -363,6 +397,7 @@ export type Edit =
   | PageEdit
   | AnnotationEdit
   | FormEdit
+  | FormAuthoringEdit
   | MetadataEdit
   | WatermarkEdit
   | TextRunEdit
@@ -440,8 +475,8 @@ interface FormFieldBase {
   /** Its widget on the page as drawn (a radio group's whole group: see `buttons`). */
   readonly rect: PageRect;
   /**
-   * The opened file already had it, so pdfium paints it (always, for now:
-   * the web cannot add fields).
+   * The opened file already had it; `false` for a field placed this
+   * session (`addFormField`), the only ones the web authoring UI changes.
    */
   readonly existing: boolean;
 }
@@ -740,6 +775,13 @@ export interface Engine {
    * permission every content read is behind.
    */
   contentEditingRefusal(document: DocumentHandle): Promise<string | null>;
+  /**
+   * Why `document`'s form fields cannot be created, moved, resized, renamed
+   * or removed, as the core's lower-case clause, or `null` when they can
+   * (the annotate and modify-contents permissions; filling may still be
+   * allowed: see `formFillAllowed`). Ask before offering to add a field.
+   */
+  formFieldEditingRefusal(document: DocumentHandle): Promise<string | null>;
   /**
    * What page `pageIndex` paints — its text runs, images and vector paths —
    * as the reader sees it, every pending content edit laid on. Parsed on

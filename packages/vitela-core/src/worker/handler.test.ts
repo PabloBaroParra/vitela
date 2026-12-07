@@ -80,6 +80,7 @@ function fakeEngine(overrides: Partial<Engine> = {}): Engine {
     watermarkDefaults: async () => look,
     watermarkRefusal: async () => null,
     contentEditingRefusal: async () => null,
+    formFieldEditingRefusal: async () => null,
     readPageContent: async () => ({ runs: [], images: [], paths: [] }),
     readTextBlocks: async () => [],
     readParagraphBlocks: async () => [],

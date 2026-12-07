@@ -44,6 +44,7 @@ import type {
   Edit,
   EditedDocument,
   Engine,
+  FormAuthoringEdit,
   FormEdit,
   MetadataEdit,
   WatermarkEdit,
@@ -81,7 +82,14 @@ import {
   type CoreCompressedSave,
   type CoreCompressRefusal,
 } from './compress.js';
-import { formFieldCommand, formFields, type CoreFormEdits, type CoreFormField } from './forms.js';
+import {
+  formAuthoringCommand,
+  formFieldCommand,
+  formFields,
+  type CoreFormAuthoringEdits,
+  type CoreFormEdits,
+  type CoreFormField,
+} from './forms.js';
 import {
   documentProperties,
   metadataCommand,
@@ -128,6 +136,7 @@ import { PageText, type CoreGeometry, type CoreText, type Owned } from './pageTe
 export interface CoreEdits
   extends CoreAnnotationEdits,
     CoreFormEdits,
+    CoreFormAuthoringEdits,
     CoreMetadataEdits,
     CoreWatermarkEdits,
     CoreTextRunEdits,
@@ -178,6 +187,8 @@ export interface CoreEngine extends CoreText {
   watermarkRefusal(doc: number): string | null | undefined;
   /** `undefined` (wasm-bindgen's `None`) when an editor of the page content can be offered. */
   contentEditingRefusal(doc: number): string | null | undefined;
+  /** `undefined` (wasm-bindgen's `None`) when a form field can be created or changed. */
+  formFieldEditingRefusal(doc: number): string | null | undefined;
   readPageContent(doc: number, page: number): CorePageContent;
   readTextBlocks(doc: number, page: number): CoreTextBlock[];
   readParagraphBlocks(doc: number, page: number): CoreTextBlock[];
@@ -413,6 +424,10 @@ export function documentEngine(core: CoreEngine, functions: CoreFunctions, edits
       assertOpen(document);
       return core.contentEditingRefusal(document) ?? null;
     },
+    async formFieldEditingRefusal(document: DocumentHandle) {
+      assertOpen(document);
+      return core.formFieldEditingRefusal(document) ?? null;
+    },
     // The frame is the page as the UI last saw it described, which is the
     // page the core reads now: every step re-describes the document.
     async readPageContent(document: DocumentHandle, pageIndex: number) {
@@ -541,6 +556,14 @@ export function documentEngine(core: CoreEngine, functions: CoreFunctions, edits
             ? pageCommand(edits, edit)
             : isFormEdit(edit)
               ? formFieldCommand(edits, edit, () => core.formFillAllowed(document))
+              : isFormAuthoringEdit(edit)
+                ? formAuthoringCommand(
+                    edits,
+                    edit,
+                    frameOf(document),
+                    (id) => fieldPage(document, id),
+                    () => core.formFieldEditingRefusal(document) == null,
+                  )
               : isMetadataEdit(edit)
                 ? metadataCommand(edits, edit)
                 : isWatermarkEdit(edit)
@@ -647,6 +670,16 @@ export function documentEngine(core: CoreEngine, functions: CoreFunctions, edits
     },
   };
 
+  /** Where form field `id`'s page is now, or `undefined` when the document holds no such field. */
+  function fieldPage(document: DocumentHandle, id: number): number | undefined {
+    let page: number | undefined;
+    for (const entry of core.formFields(document)) {
+      if (entry.id === id) page = entry.page;
+      entry.free();
+    }
+    return page;
+  }
+
   /** Where annotation `id`'s page is now, or `undefined` when the session holds no such annotation. */
   function annotationPage(document: DocumentHandle, id: number): number | undefined {
     let page: number | undefined;
@@ -664,6 +697,16 @@ function isPageEdit(edit: Edit): edit is PageEdit {
 
 function isFormEdit(edit: Edit): edit is FormEdit {
   return edit.kind === 'setFieldValue';
+}
+
+function isFormAuthoringEdit(edit: Edit): edit is FormAuthoringEdit {
+  return (
+    edit.kind === 'addFormField' ||
+    edit.kind === 'moveFormField' ||
+    edit.kind === 'resizeFormField' ||
+    edit.kind === 'renameFormField' ||
+    edit.kind === 'removeFormField'
+  );
 }
 
 function isMetadataEdit(edit: Edit): edit is MetadataEdit {

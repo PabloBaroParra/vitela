@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { PageFrame } from './annotations.js';
 import { FORM_FIELD_NOT_FOUND } from '../core/errors.js';
-import { formFieldCommand, formFields, type CoreFormEdits, type CoreFormField } from './forms.js';
+import { formAuthoringCommand, formFieldCommand, formFields, type CoreFormAuthoringEdits, type CoreFormEdits, type CoreFormField } from './forms.js';
+import type { FormAuthoringEdit } from '../core/types.js';
 import type { CoreGeometry, Owned } from './pageText.js';
 
 /** An upright page: PDF y grows up from the bottom, drawn y down from the top. */
@@ -152,5 +153,70 @@ describe('formFieldCommand', () => {
     sent.length = 0;
     formFieldCommand(edits, { kind: 'setFieldValue', fieldId: -1, value: { kind: 'checked', checked: true } }, () => false);
     expect(sent).toHaveLength(1);
+  });
+});
+
+describe('formAuthoringCommand', () => {
+  const sent: unknown[][] = [];
+  const owned = (...args: unknown[]): Owned => (sent.push(args), { free: () => {} });
+  const edits: CoreFormAuthoringEdits = {
+    addTextField: (...args) => owned('addTextField', ...args),
+    addCheckbox: (...args) => owned('addCheckbox', ...args),
+    addRadioGroup: (...args) => owned('addRadioGroup', ...args),
+    addDropdown: (...args) => owned('addDropdown', ...args),
+    removeFormField: (...args) => owned('removeFormField', ...args),
+    moveFormField: (...args) => owned('moveFormField', ...args),
+    resizeFormField: (...args) => owned('resizeFormField', ...args),
+    renameFormField: (...args) => owned('renameFormField', ...args),
+  };
+  /** Field 7 is on page 0; no other field exists. */
+  const pageOfField = (id: number) => (id === 7 ? 0 : undefined);
+  const drawn = { left: 72, top: 90, width: 144, height: 36 };
+  const send = (edit: FormAuthoringEdit, editable = true) => formAuthoringCommand(edits, edit, frameOf, pageOfField, () => editable);
+
+  it('places each kind with its box turned into PDF space, an absent name as undefined', () => {
+    sent.length = 0;
+    send({ kind: 'addFormField', page: 0, fieldKind: 'text', rect: drawn, name: 'Full name' });
+    send({ kind: 'addFormField', page: 0, fieldKind: 'checkbox', rect: drawn, name: null });
+    send({ kind: 'addFormField', page: 0, fieldKind: 'radio', rect: drawn, name: null });
+    send({ kind: 'addFormField', page: 0, fieldKind: 'dropdown', rect: drawn, name: null });
+    // 792 - 90 - 36 = 666.
+    expect(sent).toEqual([
+      ['addTextField', 0, 72, 666, 144, 36, 'Full name'],
+      ['addCheckbox', 0, 72, 666, 144, 36, undefined],
+      ['addRadioGroup', 0, 72, 666, 144, 36, undefined],
+      ['addDropdown', 0, 72, 666, 144, 36, undefined],
+    ]);
+  });
+
+  it("moves and resizes on the field's own page, and removes and renames by id", () => {
+    sent.length = 0;
+    send({ kind: 'moveFormField', fieldId: 7, rect: drawn });
+    send({ kind: 'resizeFormField', fieldId: 7, rect: { ...drawn, height: 46 } });
+    send({ kind: 'renameFormField', fieldId: 7, name: 'Signatory' });
+    send({ kind: 'removeFormField', fieldId: 7 });
+    expect(sent).toEqual([
+      ['moveFormField', 7, 72, 666, 144, 36],
+      ['resizeFormField', 7, 72, 656, 144, 46],
+      ['renameFormField', 7, 'Signatory'],
+      ['removeFormField', 7],
+    ]);
+  });
+
+  it.each([-1, 1.5, 2 ** 32, 8])('refuses field %s as FormFieldNotFound before the core', (fieldId) => {
+    sent.length = 0;
+    for (const edit of [
+      { kind: 'moveFormField', fieldId, rect: drawn },
+      { kind: 'resizeFormField', fieldId, rect: drawn },
+    ] as const) {
+      expect(() => send(edit)).toThrow(expect.objectContaining({ name: FORM_FIELD_NOT_FOUND }));
+    }
+    expect(sent).toEqual([]);
+  });
+
+  it('leaves an unknown field to the core when authoring is not permitted, so the permission is named first', () => {
+    sent.length = 0;
+    send({ kind: 'moveFormField', fieldId: 8, rect: drawn }, false);
+    expect(sent).toEqual([['moveFormField', 8, 72, 90, 144, 36]]);
   });
 });

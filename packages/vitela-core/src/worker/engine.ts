@@ -65,6 +65,14 @@ export const coreEdits: CoreEdits = {
   setFieldText: (id, text) => core.EditCommand.setFieldText(id, text),
   setFieldChecked: (id, checked) => core.EditCommand.setFieldChecked(id, checked),
   setFieldChoice: (id, option) => core.EditCommand.setFieldChoice(id, option),
+  addTextField: (page, x, y, w, h, name) => core.EditCommand.addTextField(page, x, y, w, h, name),
+  addCheckbox: (page, x, y, w, h, name) => core.EditCommand.addCheckbox(page, x, y, w, h, name),
+  addRadioGroup: (page, x, y, w, h, name) => core.EditCommand.addRadioGroup(page, x, y, w, h, name),
+  addDropdown: (page, x, y, w, h, name) => core.EditCommand.addDropdown(page, x, y, w, h, name),
+  removeFormField: (id) => core.EditCommand.removeFormField(id),
+  moveFormField: (id, x, y, w, h) => core.EditCommand.moveFormField(id, x, y, w, h),
+  resizeFormField: (id, x, y, w, h) => core.EditCommand.resizeFormField(id, x, y, w, h),
+  renameFormField: (id, name) => core.EditCommand.renameFormField(id, name),
   setDocumentProperties: (title, author, subject, keywords, creator, producer) =>
     core.EditCommand.setDocumentProperties(title, author, subject, keywords, creator, producer),
   addTextWatermark: (pages, text, fontSize, opacity, rotation, behind) =>

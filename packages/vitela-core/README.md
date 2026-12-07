@@ -116,6 +116,24 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   cannot hold (the wrong kind, a choice it does not offer, text past its
   `maxLength`) with `UnsupportedOperation`. Filling a field with the value
   it already has is still a step: compare before you send.
+  Form authoring (T-270): `applyEdit` also creates and changes fields, each
+  as one undo step that refreshes the preview like a fill.
+  `{ kind: 'addFormField', page, fieldKind, rect, name }` places a `text`
+  field (single-line), an unchecked `checkbox`, a `radio` group of two
+  buttons ("Option 1" over "Option 2", stacked in the box) or a `dropdown`
+  offering the same two, in 12 pt black Helvetica, named `name` (trimmed)
+  or, when `null`, after its kind (`Text_1`, `Checkbox_1`, ...: the native
+  shells' names). `moveFormField` and `resizeFormField` (`fieldId`, `rect`)
+  give it a new box — a radio group's buttons go and scale with it —
+  `renameFormField` (`fieldId`, `name`) a new `/T`, and `removeFormField`
+  (`fieldId`) takes it away. Boxes are on the page as drawn, so a field
+  placed on a turned page lands where it was drawn. A field placed this
+  session lists with `existing: false`. `formFieldEditingRefusal(handle)`
+  says why the document refuses all of these (it needs the modify-contents
+  permission on top of the fill one), or `null`; a refused edit rejects
+  with `EditNotPermitted` (asked first), then `PageIndexOutOfBounds` or
+  `FormFieldNotFound`, then `UnsupportedOperation` for a box with no area
+  or a name that is blank or another field's.
   Adding other PDFs takes two steps: `prepareImport(bytes, password?)` opens
   one source (a locked one rejects with `PasswordRequired`/`WrongPassword`
   until given its password), and `importPrepared(handle, ids, index)` adds

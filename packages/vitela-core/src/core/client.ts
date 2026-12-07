@@ -177,6 +177,10 @@ export class EngineClient implements Engine {
     return this.send({ kind: 'contentEditingRefusal', document });
   }
 
+  formFieldEditingRefusal(document: DocumentHandle): Promise<string | null> {
+    return this.send({ kind: 'formFieldEditingRefusal', document });
+  }
+
   readPageContent(document: DocumentHandle, pageIndex: number): Promise<PageContent> {
     return this.send({ kind: 'readPageContent', document, pageIndex });
   }
