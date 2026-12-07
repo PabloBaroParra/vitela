@@ -13,7 +13,7 @@
 // area are mounted (and so rendered); the rest are empty space.
 
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { Annotation, DocumentHandle, EditedDocument, Engine, MarkupKind } from '@vitela/core';
+import type { Annotation, DocumentHandle, EditedDocument, Engine, MarkupKind, PageRect } from '@vitela/core';
 import { AnnotationDialog } from '../annotations/AnnotationDialog';
 import { AnnotationToolbar } from '../annotations/AnnotationToolbar';
 import { DraftDialog } from '../annotations/DraftDialog';
@@ -25,6 +25,7 @@ import { pageKey, useAnnotationEdits } from '../annotations/useAnnotationEdits';
 import { useDrawing } from '../annotations/useDrawing';
 import { useSignature } from '../annotations/useSignature';
 import { useStamps } from '../annotations/useStamps';
+import { signatureBox } from '../certificate/certificateText';
 import { CommentsPanel } from '../comments/CommentsPanel';
 import { NavigationToolbar } from '../comments/NavigationToolbar';
 import { NoteDialog, type ReadableNote } from '../comments/NoteDialog';
@@ -92,6 +93,17 @@ interface DocumentViewerProps {
   readonly signing?: boolean;
   /** Closes the signature pad: Use, Use last signature or Cancel. */
   readonly onSigningEnd?: () => void;
+  /**
+   * A certificate is unlocked (from the workspace's Tools menu): the next
+   * click on a page places its visible signature there, Escape lets it go.
+   */
+  readonly certificatePlacement?: CertificatePlacement | null;
+}
+
+/** Where a click places a certificate signature, and how its placement is cancelled. */
+export interface CertificatePlacement {
+  readonly onPlace: (pageIndex: number, rect: PageRect) => void;
+  readonly onCancel: () => void;
 }
 
 const NOTHING = () => {};
@@ -105,6 +117,7 @@ export function DocumentViewer({
   onContentEditingEnd = NOTHING,
   signing = false,
   onSigningEnd = NOTHING,
+  certificatePlacement = null,
 }: DocumentViewerProps) {
   const t = useT();
   const scroller = useRef<HTMLDivElement>(null);
@@ -316,15 +329,34 @@ export function DocumentViewer({
     if (content.active || !formsShown) disarmField();
   }, [content.active, formsShown, disarmField]);
   const fieldClick = authoring.click;
+  // An unlocked certificate (T-277) takes the pointer the same way, ahead of
+  // everything else: its click places the signature box, on any page.
+  useEffect(() => {
+    if (!certificatePlacement) return;
+    clearSelection();
+    chooseTool('select');
+    deselectAnnotation();
+    disarmField();
+  }, [certificatePlacement, clearSelection, chooseTool, deselectAnnotation, disarmField]);
   const fieldPlacement = useMemo<FieldPlacementInput | null>(
     () =>
-      fieldArmed && {
-        mode: fieldArmed.mode,
-        pageIndex: fieldArmed.mode === 'move' ? fieldArmed.pageIndex : null,
-        busy: editing.pending,
-        onClick: (pageIndex, key, point) => void fieldClick(pageIndex, key, point),
-      },
-    [fieldArmed, editing.pending, fieldClick],
+      certificatePlacement
+        ? {
+            mode: 'place',
+            pageIndex: null,
+            busy: false,
+            onClick: (pageIndex, _key, point) => {
+              const page = shownPages.current[pageIndex];
+              if (page) certificatePlacement.onPlace(pageIndex, signatureBox(point, page));
+            },
+          }
+        : fieldArmed && {
+            mode: fieldArmed.mode,
+            pageIndex: fieldArmed.mode === 'move' ? fieldArmed.pageIndex : null,
+            busy: editing.pending,
+            onClick: (pageIndex, key, point) => void fieldClick(pageIndex, key, point),
+          },
+    [certificatePlacement, fieldArmed, editing.pending, fieldClick],
   );
   // A field focused in the panel is ringed on its page, unless an annotation already is.
   const ringed = marked ?? (formsShown ? forms.spot : null);
@@ -445,7 +477,8 @@ export function DocumentViewer({
             aria-label={t('viewer.pages')}
             data-zoom={zoom}
             data-tool={drawing.tool}
-            data-field-armed={fieldArmed?.mode}
+            data-field-armed={certificatePlacement ? 'place' : fieldArmed?.mode}
+            data-certificate-armed={certificatePlacement ? true : undefined}
             onKeyDown={(event) => {
               // The selected item's keys, pressed on the pages themselves (not on its toolbar).
               if (content.active && event.target === event.currentTarget && contentEdits.onKey(event.key, event.shiftKey)) {
@@ -453,6 +486,7 @@ export function DocumentViewer({
                 return;
               }
               if (event.key !== 'Escape') return;
+              certificatePlacement?.onCancel();
               disarmField();
               clearSelection();
               navigation.unmark();

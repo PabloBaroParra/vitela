@@ -6,6 +6,7 @@
 
 import type { Catalog, Catalogs, Translate, Translation } from './translate';
 import * as annotations from './messages/annotations';
+import * as certificate from './messages/certificate';
 import * as comments from './messages/comments';
 import * as common from './messages/common';
 import * as compress from './messages/compress';
@@ -27,6 +28,7 @@ import * as watermark from './messages/watermark';
 
 const SOURCES = [
   annotations,
+  certificate,
   comments,
   common,
   compress,

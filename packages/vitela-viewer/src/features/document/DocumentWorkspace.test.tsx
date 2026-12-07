@@ -322,6 +322,45 @@ describe('DocumentWorkspace', () => {
     expect(delivered).toEqual([{ bytes, name: 'two-protected.pdf', destination: { kind: 'newFile' } }]);
   });
 
+  it('arms a certificate placement on the pages from the Tools menu, and Cancel lets it go', async () => {
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+      this.setAttribute('open', '');
+    };
+    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+      this.removeAttribute('open');
+    };
+    const closed: number[] = [];
+    const signing = fakeEngine({
+      open: async () => ({ handle: 1, info }),
+      renderPage: async () => page,
+      signingRefusal: async () => null,
+      openSigningCertificate: async () => ({ id: 4, identities: [{ id: 'k', displayName: 'alias', signerName: 'Ana' }] }),
+      closeSigningCertificate: async (id) => (closed.push(id), true),
+    });
+    const { getByLabelText, getByRole, findByRole, findByText, container } = render(
+      <DocumentWorkspace engine={signing} intro={(action) => action} initialScreen="organize" />,
+    );
+    openPdf(getByLabelText);
+    await waitFor(() => expect(getByRole('button', { name: 'Organize' }).getAttribute('aria-pressed')).toBe('true'));
+
+    await chooseTool(getByRole, 'Sign with certificate…');
+    const dialog = await findByRole('dialog', { name: 'Sign with a certificate' });
+    const pfx = new File([new Uint8Array([48])], 'me.pfx');
+    fireEvent.change(getByLabelText('Signing certificate (.pfx, .p12)'), { target: { files: [pfx] } });
+    fireEvent.change(getByLabelText('Certificate password'), { target: { value: 'pw' } });
+    fireEvent.click(dialog.querySelector('button[type="submit"]')!);
+
+    expect(await findByText('Click a page to place the signature of Ana.')).toBeTruthy();
+    // The placement is armed on the pages, so the viewer comes back.
+    await waitFor(() => expect(getByRole('button', { name: 'View' }).getAttribute('aria-pressed')).toBe('true'));
+    await waitFor(() => expect(container.querySelector('[data-certificate-armed]')).not.toBeNull());
+
+    fireEvent.click(getByRole('button', { name: 'Cancel' }));
+    expect(await findByText('Signing cancelled.')).toBeTruthy();
+    expect(closed).toEqual([4]);
+    expect(container.querySelector('[data-certificate-armed]')).toBeNull();
+  });
+
   it('edits the document properties from the Tools menu as an undoable edit that Save writes', async () => {
     HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
       this.setAttribute('open', '');
@@ -529,6 +568,7 @@ describe('DocumentWorkspace', () => {
       'Watermark',
       'Document properties',
       'Draw signature',
+      'Sign with certificate…',
     ]);
     fireEvent.click(getByRole('menuitem', { name: 'Export images' }));
     expect(queryByRole('menu')).toBeNull();
