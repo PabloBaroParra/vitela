@@ -69,6 +69,8 @@ data class ViewerState(
     val annotationEditingAllowed: Boolean = false,
     val selectedAnnotationId: Long? = null,
     val activeAnnotationTool: AnnotationTool = AnnotationTool.Pointer,
+    /** Whether the image the armed [AnnotationTool.Stamp] places is a drawn signature; only read while it is armed. */
+    val armedStampIsSignature: Boolean = false,
     val textSelection: TextSelection? = null,
     val canUndoAnnotations: Boolean = false,
     val canRedoAnnotations: Boolean = false,

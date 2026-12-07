@@ -358,6 +358,7 @@ private fun VitelaApp(
         onAnnotationRevealConsumed = viewModel::consumeAnnotationReveal,
         onAnnotationStep = viewModel::stepAnnotation,
         onAnnotationTool = viewModel::setAnnotationTool,
+        onDisarmTool = viewModel::disarmAnnotationTool,
         onFreeTextConfirm = viewModel::confirmFreeText,
         onFreeTextCancel = viewModel::cancelFreeText,
         onEditText = viewModel::openFreeTextEditor,
@@ -395,6 +396,7 @@ private fun VitelaApp(
                 context.startActivity(Intent.createChooser(send, null))
             }
         },
+        onClearSelection = viewModel::clearSelection,
         onOpenMetadata = viewModel::openMetadata,
         onMetadataChange = viewModel::editMetadata,
         onMetadataApply = viewModel::applyMetadata,

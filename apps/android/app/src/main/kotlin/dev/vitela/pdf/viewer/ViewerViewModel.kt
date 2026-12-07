@@ -108,7 +108,7 @@ class ViewerViewModel(
         // One mode claims a page tap at a time, as with any other tool.
         contentEditing.close()
         formAuthoring.disarm()
-        annotations.selectImageStamp(png, SIGNATURE_STAMP_PROMPT, SIGNATURE_PLACED)
+        annotations.selectImageStamp(png, SIGNATURE_STAMP_PROMPT, SIGNATURE_PLACED, signature = true)
     }
     private val signing = Signing(session, { bytes, password -> openSigningCertificate(bytes, password) }, ::reopenSigned)
     private val autosaving = Autosaving(session, recovery, clock, elapsed)
@@ -259,7 +259,8 @@ class ViewerViewModel(
         if (pageCount > 0) when (startTool) {
             DocumentStartTool.EditText -> openContentEdit()
             DocumentStartTool.Highlight -> setAnnotationTool(AnnotationTool.Highlight)
-            DocumentStartTool.Sign -> openSign()
+            // The reader opens on the Sign tab, where a signature is drawn; the certificate dialog is one of its tiles.
+            DocumentStartTool.Sign -> Unit
             DocumentStartTool.Organize -> openOrganize()
             DocumentStartTool.Compress -> openCompress()
             null -> Unit
@@ -634,6 +635,8 @@ class ViewerViewModel(
         formAuthoring.disarm()
         annotations.setTool(tool)
     }
+    /** Puts the armed annotation tool down, leaving Edit content and the form panel as they are. */
+    fun disarmAnnotationTool() = annotations.disarm()
     fun selectAnnotation(pageIndex: Int, point: AnnotationPoint) = annotations.select(pageIndex, point)
     fun handlePageGesture(pageIndex: Int, origin: AnnotationPoint, current: AnnotationPoint, points: List<AnnotationPoint>, handleReach: Double) =
         annotations.handlePageGesture(pageIndex, origin, current, points, handleReach)
@@ -690,6 +693,13 @@ class ViewerViewModel(
     fun grabSelectionHandle(handle: SelectionHandle, point: AnnotationPoint) = selection.grab(handle, point)
     fun selectWordAt(pageIndex: Int, point: AnnotationPoint) = selection.selectWord(pageIndex, point)
     fun clearTextSelection() = selection.clear()
+
+    /** Lets go of whatever is selected on the page — text, an annotation, page content — without editing anything. */
+    fun clearSelection() {
+        selection.clear()
+        annotations.deselect()
+        contentEditing.selections.clear()
+    }
 
     private fun handleOpenFailure(error: PdfCoreError) {
         if (error !is PdfCoreError.PasswordRequired && error !is PdfCoreError.WrongPassword) sourceStartTool = null

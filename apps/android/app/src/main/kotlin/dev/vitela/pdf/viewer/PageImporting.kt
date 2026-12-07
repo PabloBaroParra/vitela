@@ -57,7 +57,7 @@ internal class PageImporting(
         val availableCore = core ?: return
         val openDocument = session.document ?: return
         val organize = state.value.organize ?: return
-        if (organize.busy || sources.isEmpty()) return
+        if (organize.busy || annotations.historyRunning || sources.isEmpty()) return
         abandon()
         queue.addAll(sources)
         state.value = state.value.copy(organize = organize.copy(busy = true, importPassword = null, importWarnings = emptyList()), status = UiText.Resource(R.string.status_import_checking))

@@ -1,9 +1,11 @@
 package dev.vitela.pdf.viewer
 
 import dev.vitela.pdf.R
+import dev.vitela.pdf.core.ContentSelection
 import dev.vitela.pdf.resources.StringResources
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -43,6 +45,82 @@ class ReaderModesTest {
         val state = ViewerState(activeAnnotationTool = AnnotationTool.Stamp)
 
         assertEquals(ModeExit(disarmTool = true, closeContentEdit = false, closeFormFields = false), modeExit(ReaderMode.Sign, ReaderMode.Read, state))
+    }
+
+    private val open = ViewerState(pageCount = 3, documentId = 1, annotationEditingAllowed = true)
+
+    @Test
+    fun backLeavesADocumentWithNothingToCancel() {
+        assertEquals(BackAction.LeaveDocument, backAction(open, searchOpen = false))
+    }
+
+    @Test
+    fun backPutsAnArmedToolDownBeforeAnythingElse() {
+        val armed = open.copy(activeAnnotationTool = AnnotationTool.Ink, selectedAnnotationId = 7)
+
+        assertEquals(BackAction.DisarmTool, backAction(armed, searchOpen = true))
+        assertEquals(BackAction.DisarmTool, backAction(open.copy(contentEdit = ContentEditState(adding = ContentAddition.Text)), searchOpen = false))
+        assertEquals(BackAction.DisarmTool, backAction(open.copy(formFields = FormFieldsState(armed = FormFieldTap.Move(1, 0))), searchOpen = false))
+    }
+
+    @Test
+    fun backClearsASelectionBeforeItClosesAnything() {
+        val text = open.copy(textSelection = TextSelection(0, emptyList(), "hello", 0, 5))
+        val annotation = open.copy(selectedAnnotationId = 7)
+        val content = open.copy(contentEdit = ContentEditState(selection = ContentSelection(0)))
+
+        assertTrue(hasSelection(text) && hasSelection(annotation) && hasSelection(content))
+        assertFalse(hasSelection(open))
+        listOf(text, annotation, content).forEach { assertEquals(BackAction.ClearSelection, backAction(it, searchOpen = true)) }
+    }
+
+    @Test
+    fun backThenClosesSearchContentEditingAndTheFormPanelInTurn() {
+        val both = open.copy(contentEdit = ContentEditState(), formFields = FormFieldsState())
+
+        assertEquals(BackAction.CloseSearch, backAction(both, searchOpen = true))
+        assertEquals(BackAction.CloseContentEdit, backAction(both, searchOpen = false))
+        assertEquals(BackAction.CloseFormFields, backAction(both.copy(contentEdit = null), searchOpen = false))
+    }
+
+    @Test
+    fun backOverThePageGridReturnsToTheReader() {
+        // The grid hides the search row and every selection, so none of them may take a press first.
+        val grid = open.copy(organize = OrganizeState(), selectedAnnotationId = 7)
+
+        assertEquals(BackAction.CloseOrganize, backAction(grid, searchOpen = true))
+    }
+
+    @Test
+    fun eachBackActionReachesItsOwnHandler() {
+        val ran = mutableListOf<BackAction>()
+        val actions = BackActions(
+            onCloseOrganize = { ran += BackAction.CloseOrganize }, onDisarmTool = { ran += BackAction.DisarmTool },
+            onClearSelection = { ran += BackAction.ClearSelection }, onCloseSearch = { ran += BackAction.CloseSearch },
+            onCloseContentEdit = { ran += BackAction.CloseContentEdit }, onCloseFormFields = { ran += BackAction.CloseFormFields },
+            onLeaveDocument = { ran += BackAction.LeaveDocument },
+        )
+
+        BackAction.entries.forEach(actions::run)
+
+        assertEquals(BackAction.entries, ran)
+    }
+
+    @Test
+    fun theBackActionsAreListedInTheOrderTheyAreTried() {
+        assertEquals(
+            listOf(
+                BackAction.CloseOrganize, BackAction.DisarmTool, BackAction.ClearSelection, BackAction.CloseSearch,
+                BackAction.CloseContentEdit, BackAction.CloseFormFields, BackAction.LeaveDocument,
+            ),
+            BackAction.entries,
+        )
+    }
+
+    @Test
+    fun backDoesNothingWhileTheDocumentCannotBeLeft() {
+        assertNull(backAction(open.copy(isLoading = true, activeAnnotationTool = AnnotationTool.Ink), searchOpen = true))
+        assertNull(backAction(open.copy(signRunning = true), searchOpen = false))
     }
 
     @Test

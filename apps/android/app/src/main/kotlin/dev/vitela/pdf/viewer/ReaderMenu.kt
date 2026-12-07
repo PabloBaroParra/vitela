@@ -44,6 +44,9 @@ internal enum class DocumentMenuItem(
     Close(R.string.reader_menu_close, null, startsGroup = true, enabled = ::documentCloseEnabled),
 }
 
+/** The title bar's search toggle, for the menu to carry while the bar has no room for its button. */
+internal class MenuSearch(val open: Boolean, val onToggle: () -> Unit)
+
 internal data class DocumentMenuActions(
     val onOpen: () -> Unit,
     val onSave: () -> Unit,
@@ -78,8 +81,19 @@ internal data class DocumentMenuActions(
 }
 
 @Composable
-internal fun DocumentMenu(state: ViewerState, expanded: Boolean, onDismiss: () -> Unit, actions: DocumentMenuActions) {
+internal fun DocumentMenu(state: ViewerState, expanded: Boolean, onDismiss: () -> Unit, actions: DocumentMenuActions, search: MenuSearch? = null) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        if (search != null) {
+            DropdownMenuItem(
+                text = { Text(stringResource(if (search.open) R.string.reader_search_close else R.string.reader_search_find)) },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_shell_search), contentDescription = null, modifier = Modifier.size(20.dp)) },
+                onClick = {
+                    onDismiss()
+                    search.onToggle()
+                },
+            )
+            HorizontalDivider()
+        }
         DocumentMenuItem.entries.forEach { item ->
             if (item.startsGroup) HorizontalDivider()
             DropdownMenuItem(

@@ -134,7 +134,7 @@ class FreeTextTest {
     @Test
     fun editTextIsOfferedFirstForAnEditableSelectedFreeText() {
         val state = ViewerState(pageCount = 1, annotations = listOf(note), selectedAnnotationId = 7, annotationEditingAllowed = true)
-        val controls = annotationControls(true, note, false, false)
+        val controls = annotationControls(true, note)
 
         assertEquals(
             listOf(ContextChip.EditText, ContextChip.Grow, ContextChip.Resize, ContextChip.MoveTo, ContextChip.Delete),
@@ -148,8 +148,8 @@ class FreeTextTest {
         val highlight = Annotation(8, 0, AnnotationKind.Highlight, AnnotationRect(1.0, 1.0, 5.0, 5.0), DEFAULT_ANNOTATION_COLOR)
         val other = ViewerState(pageCount = 1, annotations = listOf(highlight), selectedAnnotationId = 8, annotationEditingAllowed = true)
 
-        assertTrue(contextChips(readOnly, annotationControls(false, note, false, false)).isEmpty())
-        assertTrue(ContextChip.EditText !in contextChips(other, annotationControls(true, highlight, false, false)))
+        assertTrue(contextChips(readOnly, annotationControls(false, note)).isEmpty())
+        assertTrue(ContextChip.EditText !in contextChips(other, annotationControls(true, highlight)))
     }
 
     @Test

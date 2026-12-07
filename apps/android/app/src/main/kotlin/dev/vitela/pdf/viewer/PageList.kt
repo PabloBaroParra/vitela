@@ -491,15 +491,21 @@ private fun PageSlot(
                                 origin = point(slopChange.position)
                                 current = origin
                                 stroke = listOf(requireNotNull(origin))
-                                val completed = drag(slopChange.id) { change ->
-                                    change.consume()
-                                    current = point(change.position)
-                                    if (state.activeAnnotationTool == AnnotationTool.Ink) stroke = stroke + requireNotNull(current)
+                                // Cleared even when the gesture is cut short: putting the tool down mid-drag
+                                // restarts this block, and a preview left behind would be drawn as a ghost
+                                // the next time a tool is armed.
+                                try {
+                                    val completed = drag(slopChange.id) { change ->
+                                        change.consume()
+                                        current = point(change.position)
+                                        if (state.activeAnnotationTool == AnnotationTool.Ink) stroke = stroke + requireNotNull(current)
+                                    }
+                                    val start = origin
+                                    val end = current
+                                    if (completed && start != null && end != null) onAnnotationGesture(pageIndex, start, end, stroke, reach)
+                                } finally {
+                                    origin = null; current = null; stroke = emptyList()
                                 }
-                                val start = origin
-                                val end = current
-                                if (completed && start != null && end != null) onAnnotationGesture(pageIndex, start, end, stroke, reach)
-                                origin = null; current = null; stroke = emptyList()
                             }
                         }
                     }

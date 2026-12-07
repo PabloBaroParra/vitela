@@ -141,6 +141,25 @@ draws, while an unselected pointer drag remains available to scroll the page
 list. Image stamps are picked through SAF and use the core's placement policy,
 so Android does not invent its own aspect-ratio or anchor rules.
 
+Highlight, Underline, Strikeout, Draw and Shape **stay armed** after a mark, since
+marks come in runs, and a tap or a drag under 4 pt with one of them marks
+nothing; Note, Text box and Stamp are spent by their tap
+(`staysArmed` in [`viewer/ArmedTool.kt`](app/src/main/kotlin/dev/vitela/pdf/viewer/ArmedTool.kt)).
+While anything is armed — an annotation tool, a signature, a content insert or
+move, a form field — a banner above the pages names it, says what the next
+gesture does and offers **Cancel**, because the armed tile may be scrolled out of
+the tray. Tapping the armed tool's tile again (Stamp and Draw signature included), or
+picking another, also puts it down. **Back** cancels before it leaves (`backAction` in `viewer/ReaderModes.kt`):
+it puts down an armed tool, then clears a selection, then closes search, Edit
+content or the form panel, and only then leaves the document. **Undo** and
+**Redo** are in the title bar in every tab and over the Organize grid, and each
+says so in the status line, since the edit taken back may not be on screen.
+They take turns with the grid, whose cards are page positions: a step waits
+while a grid edit or an import is with the core, and the cards wait for a step.
+Below 360 dp the one-tap Save gives way to them and stays in the menu; from there up to 480 dp, Save takes the Search button's place while there are unsaved changes and the menu carries **Find text**. The **Sign**
+shortcuts, on Home and in the Read tray, open the Sign tab — Fill forms, Draw
+signature, Sign with certificate — rather than the certificate dialog.
+
 **Note** asks for text after the tap or drag chooses its rectangle, like the
 Windows shell. Notes accept multiple lines and the text is kept exactly as
 typed; **Add** stays disabled while it is blank. Cancel closes the prompt
@@ -477,7 +496,7 @@ are kept (`move_text_block`, by the offset from the old corner to the tap) — t
 core re-places the original show operands rather than re-encoding them, so a
 composite-font block keeps its font too, and every run of the line goes by the
 same offset. The armed block's outline is
-drawn heavier and **Cancel move** disarms it. Instead of tapping, the armed
+drawn heavier and the banner's **Cancel** disarms it. Instead of tapping, the armed
 outline can be dragged: the run's pixels, lifted off the rendered page, follow
 the finger, and lifting it sends the same edit a tap on the new corner would — a
 drag that starts off the outline still scrolls. The same goes for an armed
@@ -511,7 +530,7 @@ corner there at the same size (`MoveImage`). The image stays on its own page —
 a tap on another page moves nothing and keeps the move armed — and, like a
 resize, it is not kept on the page. The tap spends the move before the core
 answers, so a double tap queues one edit; a refusal is reported in the status
-line. **Cancel move** next to Done editing disarms it, and an undo or redo
+line. The banner's **Cancel** disarms it, and an undo or redo
 disarms it too, since the image it held may have moved back. A move is one
 undoable entry and redraws the page like a resize. Moving it again before a
 save folds into the queued move, so all the moves stay one undo step, and so does
@@ -610,7 +629,7 @@ document does not permit copying content.") is shown in the status line and the
 selection kept. **Paste content**, a tile beside Add text and Add image (named
 apart from Paste, which stamps the system clipboard's picture), is enabled only
 while a clip is held and arms the next page tap: that tap is where the clip box's
-top-left corner goes (`paste_content`), on any page, and Cancel insert disarms it.
+top-left corner goes (`paste_content`), on any page, and the banner's Cancel disarms it.
 A paste is one undo step. Afterwards the items it added are selected — found as
 the items the fresh read has that the page's previous read did not, since the
 core does not say which are the paste's — so a drag moves all of them and the
@@ -629,7 +648,7 @@ something new, painted as page content rather than as an annotation
 ([`viewer/ContentInserting.kt`](app/src/main/kotlin/dev/vitela/pdf/viewer/ContentInserting.kt)).
 The tap names the new item's top-left corner, as a moved image's — the Windows
 shell types coordinates instead, but a finger already points at the page. It
-claims the tap even over existing text, is spent by it, and **Cancel insert**
+claims the tap even over existing text, is spent by it, and the banner's **Cancel**
 disarms it; arming one drops an armed move or an open dialog. For text the tap
 opens a dialog for one line and its size, 1–72 pt, 14 by default; blank text,
 a size out of range, or a character Helvetica cannot show keeps the dialog open

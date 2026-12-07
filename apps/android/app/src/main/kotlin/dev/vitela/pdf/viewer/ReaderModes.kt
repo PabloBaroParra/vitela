@@ -35,6 +35,53 @@ internal fun modeExit(from: ReaderMode, to: ReaderMode, state: ViewerState): Mod
     )
 }
 
+/** What one press of Back does, listed in the order [backAction] tries them. */
+internal enum class BackAction { CloseOrganize, DisarmTool, ClearSelection, CloseSearch, CloseContentEdit, CloseFormFields, LeaveDocument }
+
+/** The handler of each [BackAction]. */
+internal class BackActions(
+    val onCloseOrganize: () -> Unit,
+    val onDisarmTool: () -> Unit,
+    val onClearSelection: () -> Unit,
+    val onCloseSearch: () -> Unit,
+    val onCloseContentEdit: () -> Unit,
+    val onCloseFormFields: () -> Unit,
+    val onLeaveDocument: () -> Unit,
+) {
+    fun run(action: BackAction) = when (action) {
+        BackAction.CloseOrganize -> onCloseOrganize()
+        BackAction.DisarmTool -> onDisarmTool()
+        BackAction.ClearSelection -> onClearSelection()
+        BackAction.CloseSearch -> onCloseSearch()
+        BackAction.CloseContentEdit -> onCloseContentEdit()
+        BackAction.CloseFormFields -> onCloseFormFields()
+        BackAction.LeaveDocument -> onLeaveDocument()
+    }
+}
+
+/** Whether something on the page is selected: text, an annotation, or page content. */
+internal fun hasSelection(state: ViewerState): Boolean =
+    state.textSelection != null || state.selectedAnnotationId != null || state.contentEdit?.selection != null
+
+/**
+ * Back cancels before it leaves: over the page grid it returns to the reader;
+ * otherwise it puts down an armed tool, then lets go of a selection, then
+ * closes search, Edit content or the form panel, and only then leaves the
+ * document — a press meant to drop the highlighter must never close the file
+ * instead. The grid comes first because it hides everything the later steps
+ * would act on. Null while the document cannot be left, as its close button is.
+ */
+internal fun backAction(state: ViewerState, searchOpen: Boolean): BackAction? = when {
+    !documentCloseEnabled(state) -> null
+    state.organize != null -> BackAction.CloseOrganize
+    armedSource(state) != null -> BackAction.DisarmTool
+    hasSelection(state) -> BackAction.ClearSelection
+    searchOpen -> BackAction.CloseSearch
+    state.contentEdit != null -> BackAction.CloseContentEdit
+    state.formFields != null -> BackAction.CloseFormFields
+    else -> BackAction.LeaveDocument
+}
+
 /** The page grid replaces the reader, so tabs that change what a page tap does have nothing to act on. */
 internal fun modeBarVisible(state: ViewerState): Boolean = state.organize == null
 

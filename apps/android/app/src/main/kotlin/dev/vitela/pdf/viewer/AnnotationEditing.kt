@@ -15,6 +15,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 internal val IMAGE_STAMP_PLACED: UiText = UiText.Resource(R.string.status_stamp_placed)
+internal val HISTORY_UNDONE: UiText = UiText.Resource(R.string.status_history_undone)
+internal val HISTORY_REDONE: UiText = UiText.Resource(R.string.status_history_redone)
 
 /**
  * The annotation toolbar and its gestures, plus undo/redo of the shared edit
@@ -35,6 +37,14 @@ internal class AnnotationEditing(
     private var stampBytes: ByteArray? = null
     /** What the status line says once the armed stamp lands — the prompt that armed it is spent by then. */
     private var stampPlaced = IMAGE_STAMP_PLACED
+    private var historySteps = 0
+
+    /**
+     * True from an Undo or Redo tap until it has landed. The page grid's cards
+     * are positions, and a history step moves pages: an edit aimed through a
+     * card before the step lands would hit another page.
+     */
+    val historyRunning: Boolean get() = historySteps > 0
 
     fun setTool(tool: AnnotationTool) {
         if (!state.value.annotationEditingAllowed) return
@@ -51,6 +61,16 @@ internal class AnnotationEditing(
     fun select(pageIndex: Int, point: AnnotationPoint) {
         val selected = annotationAt(state.value.annotations, pageIndex, point)
         state.value = state.value.copy(selectedAnnotationId = selected?.id)
+    }
+
+    /** Puts the armed tool down and nothing else: Edit content and the form panel stay as they are. */
+    fun disarm() {
+        if (state.value.activeAnnotationTool != AnnotationTool.Pointer) state.value = state.value.copy(activeAnnotationTool = AnnotationTool.Pointer)
+    }
+
+    /** Lets go of the selected annotation. Not an edit. */
+    fun deselect() {
+        if (state.value.selectedAnnotationId != null) state.value = state.value.copy(selectedAnnotationId = null)
     }
 
     /**
@@ -97,6 +117,8 @@ internal class AnnotationEditing(
     fun place(pageIndex: Int, origin: AnnotationPoint, current: AnnotationPoint, points: List<AnnotationPoint> = emptyList()) {
         val tool = state.value.activeAnnotationTool
         if (!state.value.annotationEditingAllowed || tool == AnnotationTool.Pointer || (tool == AnnotationTool.Ink && points.size < 2)) return
+        // A tool that stays armed sees every touch on the page; only a real drag is a mark. Ink has its own rule above.
+        if (staysArmed(tool) && tool != AnnotationTool.Ink && !isPlacementDrag(origin, current)) return
         if (tool == AnnotationTool.Stamp) {
             val image = stampBytes ?: run {
                 state.value = state.value.copy(status = UiText.Resource(R.string.status_stamp_missing_image))
@@ -116,7 +138,7 @@ internal class AnnotationEditing(
         } else {
             applyEdit(AnnotationEdit.Add(placementAnnotation(tool, pageIndex, origin, current, points)))
         }
-        state.value = state.value.copy(activeAnnotationTool = AnnotationTool.Pointer)
+        if (!staysArmed(tool)) state.value = state.value.copy(activeAnnotationTool = AnnotationTool.Pointer)
     }
 
     /**
@@ -225,11 +247,12 @@ internal class AnnotationEditing(
         }
     }
 
-    fun selectImageStamp(bytes: ByteArray, prompt: UiText = UiText.Resource(R.string.status_stamp_prompt), placed: UiText = IMAGE_STAMP_PLACED) {
+    /** [signature] marks the image as a drawn signature, so the reader is told it is placing one. */
+    fun selectImageStamp(bytes: ByteArray, prompt: UiText = UiText.Resource(R.string.status_stamp_prompt), placed: UiText = IMAGE_STAMP_PLACED, signature: Boolean = false) {
         if (!state.value.annotationEditingAllowed) return
         stampBytes = bytes
         stampPlaced = placed
-        state.value = state.value.copy(activeAnnotationTool = AnnotationTool.Stamp, status = prompt)
+        state.value = state.value.copy(activeAnnotationTool = AnnotationTool.Stamp, armedStampIsSignature = signature, status = prompt)
     }
 
     /**
@@ -414,25 +437,47 @@ internal class AnnotationEditing(
         }
     }
 
+    /**
+     * History and the page grid take turns: a step is refused while a grid
+     * edit or an import is with the core, and it marks the grid busy until it
+     * lands, which is what refuses and greys the cards. Steps may queue behind
+     * one another — the document lane keeps them in order.
+     */
     private fun applyHistory(undo: Boolean) {
         val openDocument = session.document ?: return
+        if (!historyRunning && state.value.organize?.busy == true) return
+        historySteps++
+        setGridBusy(true)
         session.scope.launch {
-            session.documentLane.withLock {
-                if (session.document !== openDocument) return@withLock
-                val result = withContext(session.compute) { if (undo) openDocument.undoAnnotations() else openDocument.redoAnnotations() }
-                when (result) {
-                    is PdfCoreResult.Success -> if (result.value) {
-                        state.value = state.value.copy(isDirty = true, revision = state.value.revision + 1)
-                        // An undo may have restored a page a move or delete took away,
-                        // or a value a fill replaced: either way the preview is stale.
-                        if (layout.edited) layout.reread(openDocument) else if (layout.redrawn) layout.redraw(openDocument)
-                        refresh(openDocument)
-                        afterHistory(openDocument)
+            try {
+                session.documentLane.withLock {
+                    if (session.document !== openDocument) return@withLock
+                    val result = withContext(session.compute) { if (undo) openDocument.undoAnnotations() else openDocument.redoAnnotations() }
+                    when (result) {
+                        is PdfCoreResult.Success -> if (result.value) {
+                            state.value = state.value.copy(isDirty = true, revision = state.value.revision + 1)
+                            // An undo may have restored a page a move or delete took away,
+                            // or a value a fill replaced: either way the preview is stale.
+                            if (layout.edited) layout.reread(openDocument) else if (layout.redrawn) layout.redraw(openDocument)
+                            refresh(openDocument)
+                            afterHistory(openDocument)
+                            // Said last, and always: the edit taken back may be one this tab does not show.
+                            state.value = state.value.copy(status = if (undo) HISTORY_UNDONE else HISTORY_REDONE)
+                        }
+                        is PdfCoreResult.Failure -> state.value = state.value.copy(status = userMessage(result.error))
                     }
-                    is PdfCoreResult.Failure -> state.value = state.value.copy(status = userMessage(result.error))
                 }
+            } finally {
+                historySteps--
+                // Nothing else can have marked the grid busy meanwhile: grid edits and imports wait for history.
+                if (!historyRunning) setGridBusy(false)
             }
         }
+    }
+
+    private fun setGridBusy(busy: Boolean) {
+        val organize = state.value.organize ?: return
+        if (organize.busy != busy) state.value = state.value.copy(organize = organize.copy(busy = busy))
     }
 
     private fun insertImageStamp(pageIndex: Int, imageBytes: ByteArray, anchor: AnnotationPoint, placed: UiText) {

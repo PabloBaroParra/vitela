@@ -52,6 +52,8 @@
     <string name="status_annotation_text_box_changed">El cuadro de texto cambió mientras el cuadro de diálogo estaba abierto. No se ha cambiado nada.</string>
 
     <!-- Stamps, drawn signature, clipboard image and drops -->
+    <string name="status_history_undone">Último cambio deshecho.</string>
+    <string name="status_history_redone">Último cambio rehecho.</string>
     <string name="status_stamp_missing_image">Elige una imagen antes de colocar un sello.</string>
     <string name="status_stamp_prompt">Toca una página para colocar el sello de imagen.</string>
     <string name="status_stamp_placed">Sello de imagen colocado. Guarda para conservarlo.</string>

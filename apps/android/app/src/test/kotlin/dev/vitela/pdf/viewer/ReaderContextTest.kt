@@ -21,7 +21,7 @@ class ReaderContextTest {
 
     private fun chips(state: ViewerState): List<ContextChip> {
         val selected = state.annotations.lastOrNull { it.id == state.selectedAnnotationId }
-        return contextChips(state, annotationControls(state.annotationEditingAllowed, selected, false, false))
+        return contextChips(state, annotationControls(state.annotationEditingAllowed, selected))
     }
 
     private fun label(chip: ContextChip) = StringResources.english.text(chip.label!!)
@@ -57,10 +57,11 @@ class ReaderContextTest {
     }
 
     @Test
-    fun anArmedMoveOrInsertCanBeCancelled() {
+    fun anArmedMoveOrInsertIsCancelledFromTheBannerNotAChip() {
         val adding = ViewerState(pageCount = 1, contentEdit = ContentEditState(adding = ContentAddition.Text))
 
-        assertEquals(listOf(ContextChip.CancelInsert), chips(adding))
+        assertTrue(chips(adding).isEmpty())
+        assertEquals(ArmedSource.ContentInsert, armedSource(adding))
     }
 
     @Test

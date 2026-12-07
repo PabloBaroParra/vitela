@@ -53,6 +53,8 @@
     <string name="status_annotation_text_box_changed">The text box changed while the dialog was open. Nothing was changed.</string>
 
     <!-- Stamps, drawn signature, clipboard image and drops -->
+    <string name="status_history_undone">Last change undone.</string>
+    <string name="status_history_redone">Last change redone.</string>
     <string name="status_stamp_missing_image">Choose an image before placing a stamp.</string>
     <string name="status_stamp_prompt">Tap a page to place the image stamp.</string>
     <string name="status_stamp_placed">Image stamp placed. Save to keep it.</string>

@@ -88,9 +88,9 @@ enum class HandleCorner { BottomLeft, BottomRight, TopLeft, TopRight }
 sealed interface DragMode { data object Move : DragMode; data class Resize(val corner: HandleCorner) : DragMode }
 internal data class AnnotationControls(
     val canCreate: Boolean, val canMove: Boolean, val canResize: Boolean, val canRestyle: Boolean,
-    val canGrow: Boolean, val canUndo: Boolean, val canRedo: Boolean,
+    val canGrow: Boolean,
 ) {
-    companion object { val disabled = AnnotationControls(false, false, false, false, false, false, false) }
+    companion object { val disabled = AnnotationControls(false, false, false, false, false) }
 }
 
 internal fun placementAnnotation(tool: AnnotationTool, pageIndex: Int, origin: AnnotationPoint, current: AnnotationPoint, points: List<AnnotationPoint> = emptyList()): Annotation {
@@ -102,6 +102,14 @@ internal fun placementAnnotation(tool: AnnotationTool, pageIndex: Int, origin: A
     )
     return Annotation(0, pageIndex, tool.kind, if (tool == AnnotationTool.Ink) null else rect, if (tool == AnnotationTool.TextNote || tool == AnnotationTool.Stamp) null else DEFAULT_ANNOTATION_COLOR, points)
 }
+
+/**
+ * Whether a gesture from [origin] to [current] went far enough to be a mark.
+ * A tap, or a finger that only trembled, is not one: with a tool that stays
+ * armed, every such touch would otherwise leave a speck on the page.
+ */
+internal fun isPlacementDrag(origin: AnnotationPoint, current: AnnotationPoint): Boolean =
+    kotlin.math.hypot(current.x - origin.x, current.y - origin.y) >= MIN_RECT_PT
 
 internal fun markupTextSelection(tool: AnnotationTool, selection: TextSelection): List<Annotation> =
     if (tool !in setOf(AnnotationTool.Highlight, AnnotationTool.Underline, AnnotationTool.Strikeout)) emptyList() else selection.rects.map {
@@ -154,8 +162,8 @@ internal fun movedRect(rect: AnnotationRect?, dx: Double, dy: Double): Annotatio
 /** Preview of [Annotation] shifted by (dx, dy) — mirrors what a committed [AnnotationEdit.Move] produces, for drawing a live drag preview before the edit is applied. */
 internal fun Annotation.translated(dx: Double, dy: Double): Annotation =
     copy(rect = movedRect(rect, dx, dy), points = points.map { AnnotationPoint(it.x + dx, it.y + dy) })
-internal fun annotationControls(editingAllowed: Boolean, selected: Annotation?, canUndo: Boolean, canRedo: Boolean): AnnotationControls =
-    if (!editingAllowed) AnnotationControls.disabled else AnnotationControls(true, selected != null, selected?.supportsResize == true, selected?.supportsRestyle == true, selected?.supportsResize == true, canUndo, canRedo)
+internal fun annotationControls(editingAllowed: Boolean, selected: Annotation?): AnnotationControls =
+    if (!editingAllowed) AnnotationControls.disabled else AnnotationControls(true, selected != null, selected?.supportsResize == true, selected?.supportsRestyle == true, selected?.supportsResize == true)
 
 private fun cornerPoint(rect: AnnotationRect, corner: HandleCorner) = when (corner) {
     HandleCorner.BottomLeft -> AnnotationPoint(rect.x, rect.y)

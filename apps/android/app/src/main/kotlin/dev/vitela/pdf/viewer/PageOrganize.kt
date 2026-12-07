@@ -137,6 +137,3 @@ internal fun <T> trimThumbnails(thumbnails: Map<Int, T>, around: Int, limit: Int
     return thumbnails.filterKeys { it in kept }
 }
 
-/** The annotation toolbar while the grid hides the reader: nothing to draw on, but Undo and Redo still reach the shared log. */
-internal fun AnnotationControls.whileOrganizing(): AnnotationControls =
-    AnnotationControls.disabled.copy(canUndo = canUndo, canRedo = canRedo)

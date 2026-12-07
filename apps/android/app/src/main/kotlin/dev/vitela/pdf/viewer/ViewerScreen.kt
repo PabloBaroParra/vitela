@@ -79,6 +79,7 @@ internal fun ViewerScreen(
     onAnnotationRevealConsumed: () -> Unit,
     onAnnotationStep: (forward: Boolean) -> Unit,
     onAnnotationTool: (AnnotationTool) -> Unit,
+    onDisarmTool: () -> Unit,
     onFreeTextConfirm: (Long, String) -> Unit,
     onFreeTextCancel: () -> Unit,
     onEditText: () -> Unit,
@@ -106,6 +107,7 @@ internal fun ViewerScreen(
     onSelectWord: (Int, dev.vitela.pdf.core.AnnotationPoint) -> Unit,
     onCopySelection: () -> Unit,
     onShareSelection: () -> Unit,
+    onClearSelection: () -> Unit,
     onOpenMetadata: () -> Unit,
     onMetadataChange: (dev.vitela.pdf.core.DocumentInfo) -> Unit,
     onMetadataApply: () -> Unit,
@@ -159,19 +161,22 @@ internal fun ViewerScreen(
                 mode = to
             }
             val selected = state.annotations.lastOrNull { it.id == state.selectedAnnotationId }
-            BackHandler {
-                if (documentCloseEnabled(state)) when {
-                    searchOpen -> searchOpen = false
-                    state.organize != null -> organize.onToggle()
-                    state.contentEdit != null -> contentEdit.onToggle()
-                    state.formFields != null -> formFields.onToggle()
-                    else -> onClose()
-                }
-            }
-            val controls = annotationControls(state.annotationEditingAllowed, selected, state.canUndoAnnotations, state.canRedoAnnotations)
-                .let { if (state.organize != null) it.whileOrganizing() else it }
+            val armedCancel = ArmedCancelActions(
+                onFormField = { formFields.onArm(null) }, onContentMove = contentEdit.onCancelMove,
+                onContentInsert = contentEdit.onCancelInsert, onAnnotationTool = onDisarmTool,
+            )
+            val cancelArmedTool: () -> Unit = { armedSource(state)?.let(armedCancel::run) }
+            val back = BackActions(
+                onCloseOrganize = organize.onToggle, onDisarmTool = cancelArmedTool, onClearSelection = onClearSelection,
+                onCloseSearch = { searchOpen = false }, onCloseContentEdit = contentEdit.onToggle,
+                onCloseFormFields = formFields.onToggle, onLeaveDocument = onClose,
+            )
+            BackHandler { backAction(state, searchOpen)?.let(back::run) }
+            // Over the page grid there is no page to draw on.
+            val controls = if (state.organize != null) AnnotationControls.disabled else annotationControls(state.annotationEditingAllowed, selected)
             BoxWithConstraints(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                val layout = readerLayout(maxWidth.value)
+                val widthDp = maxWidth.value
+                val layout = readerLayout(widthDp)
                 val columns = if (layout.canShowSpread && spread) 2 else 1
                 val tools: @Composable () -> Unit = {
                     when (mode) {
@@ -184,26 +189,27 @@ internal fun ViewerScreen(
                                 switchMode(ReaderMode.Edit)
                                 onAnnotationTool(AnnotationTool.Highlight)
                             },
-                            onSign = {
-                                switchMode(ReaderMode.Sign)
-                                sign.onOpen()
-                            },
+                            // The Sign tab, where a signature is drawn; signing with a certificate is one of its tiles.
+                            onSign = { switchMode(ReaderMode.Sign) },
                             onOrganize = organize.onToggle,
                             onCompress = onOpenCompress,
                             onComments = { commentsOpen = true },
                         ), sidePanel = layout.sideTools)
                         ReaderMode.Edit -> EditTools(state, controls, EditToolActions(
-                            onTool = onAnnotationTool, onChooseStamp = onChooseStamp, onPasteStamp = onPasteStamp,
-                            onUndo = onAnnotationUndo, onRedo = onAnnotationRedo, onOrganize = organize.onToggle, onWatermark = watermark.onOpen, contentEdit = contentEdit,
+                            onTool = onAnnotationTool, onDisarmTool = onDisarmTool, onChooseStamp = onChooseStamp, onPasteStamp = onPasteStamp,
+                            onOrganize = organize.onToggle, onWatermark = watermark.onOpen, contentEdit = contentEdit,
                         ), sidePanel = layout.sideTools)
-                        ReaderMode.Sign -> SignTools(state, controls, onFormFields = formFields.onToggle, onDrawSignature = drawnSignature.onOpen, onSign = sign.onOpen, sidePanel = layout.sideTools)
+                        ReaderMode.Sign -> SignTools(state, controls, SignToolActions(onFormFields = formFields.onToggle, onDrawSignature = drawnSignature.onOpen, onDisarmTool = onDisarmTool, onSign = sign.onOpen), sidePanel = layout.sideTools)
                     }
                 }
                 Column(Modifier.fillMaxSize()) {
                     ReaderTopBar(
                         state = state,
+                        widthDp = widthDp,
                         searchOpen = searchOpen,
                         onSearchToggle = { searchOpen = !searchOpen },
+                        onUndo = onAnnotationUndo,
+                        onRedo = onAnnotationRedo,
                         onSave = if (state.saveTarget != null) onSave else onSaveCopy,
                         menu = DocumentMenuActions(
                             onOpen = onOpen, onSave = onSave, onSaveCopy = onSaveCopy, onShare = onShare, onPrint = onPrint, onProperties = onOpenMetadata,
@@ -233,12 +239,12 @@ internal fun ViewerScreen(
                                 ContextActions(
                                     onReadNote = onNoteRead, onEditText = onEditText, onGrow = onAnnotationGrow, onResize = onAnnotationResize,
                                     onPosition = onAnnotationPosition, onDelete = onAnnotationDelete, onColor = onAnnotationColor,
-                                    onCancelMove = contentEdit.onCancelMove, onCancelInsert = contentEdit.onCancelInsert,
                                     onDeleteSelection = contentEdit.onDeleteSelection, onClearSelection = contentEdit.onClearSelection,
                                     onCopySelection = contentEdit.onCopySelection, onCutSelection = contentEdit.onCutSelection,
                                     onTextStyle = contentEdit.onSelectionTextStyle,
                                 ),
                             )
+                            ArmedToolBanner(state, onCancel = cancelArmedTool)
                             Box(modifier = Modifier.fillMaxWidth().weight(1f).background(Vitela.colors.canvas)) {
                                 val organizeState = state.organize
                                 if (organizeState != null) {

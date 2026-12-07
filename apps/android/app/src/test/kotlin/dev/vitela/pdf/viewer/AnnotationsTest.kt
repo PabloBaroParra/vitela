@@ -49,12 +49,11 @@ class AnnotationsTest {
     }
 
     @Test
-    fun controls_followPermissionSelectionAndHistory() {
-        assertEquals(AnnotationControls.disabled, annotationControls(editingAllowed = false, selected = null, canUndo = true, canRedo = true))
+    fun controls_followPermissionAndSelection() {
+        assertEquals(AnnotationControls.disabled, annotationControls(editingAllowed = false, selected = null))
         val selected = Annotation(1, 0, AnnotationKind.Highlight, AnnotationRect(0.0, 0.0, 4.0, 4.0), AnnotationColor(1, 2, 3))
-        val controls = annotationControls(editingAllowed = true, selected, canUndo = true, canRedo = false)
-        assertTrue(controls.canCreate && controls.canMove && controls.canResize && controls.canRestyle && controls.canGrow && controls.canUndo)
-        assertFalse(controls.canRedo)
+        val controls = annotationControls(editingAllowed = true, selected)
+        assertTrue(controls.canCreate && controls.canMove && controls.canResize && controls.canRestyle && controls.canGrow)
     }
 
     @Test

@@ -5,7 +5,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -16,6 +18,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,15 +29,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.vitela.pdf.R
 import dev.vitela.pdf.core.AnnotationColor
 import dev.vitela.pdf.core.AnnotationKind
 import dev.vitela.pdf.core.TextStyleToggle
+import dev.vitela.pdf.text.resolve
 
-/** What can be done to the current selection — an annotation, a text run being moved. Selected text has its own toolbar. */
+/** What can be done to the current selection — an annotation, page content. Selected text has its own toolbar, and an armed tool its banner. */
 internal data class ContextActions(
     val onReadNote: () -> Unit,
     val onEditText: () -> Unit,
@@ -43,8 +51,6 @@ internal data class ContextActions(
     val onPosition: () -> Unit,
     val onDelete: () -> Unit,
     val onColor: (AnnotationColor) -> Unit,
-    val onCancelMove: () -> Unit,
-    val onCancelInsert: () -> Unit,
     val onDeleteSelection: () -> Unit,
     val onClearSelection: () -> Unit,
     val onCopySelection: () -> Unit,
@@ -55,8 +61,6 @@ internal data class ContextActions(
     fun run(chip: ContextChip) = when (chip) {
         ContextChip.ReadNote -> onReadNote()
         ContextChip.EditText -> onEditText()
-        ContextChip.CancelMove -> onCancelMove()
-        ContextChip.CancelInsert -> onCancelInsert()
         ContextChip.Selected -> Unit
         ContextChip.CopySelection -> onCopySelection()
         ContextChip.CutSelection -> onCutSelection()
@@ -78,8 +82,6 @@ internal data class ContextActions(
 internal enum class ContextChip(@StringRes val label: Int?) {
     ReadNote(R.string.reader_selection_read_note),
     EditText(R.string.reader_selection_edit_text),
-    CancelMove(R.string.reader_selection_cancel_move),
-    CancelInsert(R.string.reader_selection_cancel_insert),
     Grow(R.string.reader_selection_grow),
     Resize(R.string.reader_selection_resize),
     MoveTo(R.string.reader_selection_move_to),
@@ -121,13 +123,11 @@ private fun ContextChip.text(state: ViewerState): String {
 
 private val RED_ANNOTATION_COLOR = AnnotationColor(220, 40, 40)
 
-/** The chips for what is selected or armed right now, in display order; empty when nothing is. */
+/** The chips for what is selected right now, in display order; empty when nothing is. */
 internal fun contextChips(state: ViewerState, controls: AnnotationControls): List<ContextChip> = buildList {
     val selected = state.annotations.lastOrNull { it.id == state.selectedAnnotationId }
     if (readableNote(state) != null) add(ContextChip.ReadNote)
     if (selected?.kind == AnnotationKind.FreeText && state.annotationEditingAllowed) add(ContextChip.EditText)
-    if (state.contentEdit?.moving != null) add(ContextChip.CancelMove)
-    if (state.contentEdit?.adding != null) add(ContextChip.CancelInsert)
     state.contentEdit?.selection?.let { selection ->
         add(ContextChip.Selected)
         if (selection.blocks.isNotEmpty()) addAll(listOf(ContextChip.Bold, ContextChip.Italic, ContextChip.Underline))
@@ -141,7 +141,7 @@ internal fun contextChips(state: ViewerState, controls: AnnotationControls): Lis
 }
 
 /**
- * A chip row that exists only while something is selected or armed, so the
+ * A chip row that exists only while something is selected, so the
  * reader is not permanently paying for controls that do nothing.
  */
 @Composable
@@ -163,6 +163,32 @@ internal fun ContextChips(state: ViewerState, controls: AnnotationControls, acti
             } else {
                 AssistChip(onClick = { actions.run(chip) }, label = { Text(chip.text(state)) })
             }
+        }
+    }
+}
+
+/**
+ * Says which tool is armed and what the next gesture on a page will do, with
+ * the way out beside it. It sits over the pages, not in the tray, because the
+ * armed tool's tile may be scrolled out of sight — and a tool nobody can see
+ * is armed turns a scroll into a stray mark.
+ */
+@Composable
+internal fun ArmedToolBanner(state: ViewerState, onCancel: () -> Unit) {
+    val banner = armedBanner(state) ?: return
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
+    ) {
+        Row(modifier = Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f).padding(vertical = 6.dp)) {
+                Text(banner.title.resolve(), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                Text(banner.hint.resolve(), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            TextButton(onClick = onCancel) { Text(stringResource(R.string.reader_armed_cancel)) }
         }
     }
 }

@@ -38,7 +38,11 @@ class ViewerViewModelStartToolTest {
             when (tool) {
                 DocumentStartTool.EditText -> assertNotNull(state.contentEdit)
                 DocumentStartTool.Highlight -> assertEquals(AnnotationTool.Highlight, state.activeAnnotationTool)
-                DocumentStartTool.Sign -> assertNotNull(state.sign)
+                // Sign is the tab, where drawing a signature lives: the certificate dialog is one of its tiles, not the shortcut.
+                DocumentStartTool.Sign -> {
+                    assertNull(state.sign)
+                    assertEquals(ReaderMode.Sign, initialReaderMode(state.startTool))
+                }
                 DocumentStartTool.Organize -> assertNotNull(state.organize)
                 DocumentStartTool.Compress -> assertNotNull(state.compress)
             }

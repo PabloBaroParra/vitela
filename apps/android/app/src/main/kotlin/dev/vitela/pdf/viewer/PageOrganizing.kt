@@ -37,7 +37,8 @@ internal class PageOrganizing(
         selection.clear()
         inFlight.clear()
         state.value = state.value.copy(
-            organize = OrganizeState(),
+            // An Undo still on its way will move pages under these cards: they wait for it.
+            organize = OrganizeState(busy = annotations.historyRunning),
             formFields = null,
             contentEdit = null,
             selectedAnnotationId = null,
@@ -101,7 +102,7 @@ internal class PageOrganizing(
      */
     private fun withShownBlock(block: DocumentBlock, action: (List<DocumentBlock>) -> Unit) {
         val organize = state.value.organize ?: return
-        if (organize.busy) return
+        if (organize.busy || annotations.historyRunning) return
         if (block !in organize.blocks) {
             state.value = state.value.copy(status = ORGANIZE_NO_SUCH_PAGE)
             return
@@ -112,7 +113,7 @@ internal class PageOrganizing(
     private fun apply(edit: PageEdit) {
         val openDocument = session.document ?: return
         val organize = state.value.organize ?: return
-        if (organize.busy) return
+        if (organize.busy || annotations.historyRunning) return
         organizeRefusal(state.value.pageCount, edit)?.let {
             state.value = state.value.copy(status = it)
             return

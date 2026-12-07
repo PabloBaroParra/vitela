@@ -129,12 +129,6 @@ class PageOrganizeTest {
     }
 
     @Test
-    fun theGridKeepsOnlyUndoAndRedoOfTheAnnotationToolbar() {
-        val controls = AnnotationControls(canCreate = true, canMove = true, canResize = true, canRestyle = true, canGrow = true, canUndo = true, canRedo = false)
-        assertEquals(AnnotationControls.disabled.copy(canUndo = true), controls.whileOrganizing())
-    }
-
-    @Test
     fun theThumbnailCacheKeepsTheOnesNearestTheFocus() {
         val many = (0 until 10).associateWith { "t$it" }
         val trimmed = trimThumbnails(many, around = 8, limit = 4)

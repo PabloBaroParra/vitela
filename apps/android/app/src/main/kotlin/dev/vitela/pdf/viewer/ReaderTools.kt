@@ -1,5 +1,7 @@
 package dev.vitela.pdf.viewer
 
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,6 +19,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -49,6 +52,64 @@ private fun ToolTray(title: String, sidePanel: Boolean, content: @Composable () 
     }
 }
 
+/**
+ * A tile of one of the reader's trays. Each tray is an enum, so its entries
+ * are the tiles it shows, in order, and its composable must say what each one
+ * does. A tray never shows two tiles with the same icon: on a phone the label
+ * under a tile is small, and the icon is what is recognised first.
+ */
+internal interface TrayTile {
+    @get:StringRes val label: Int
+    @get:DrawableRes val icon: Int
+}
+
+/** Read mode's shortcuts. */
+internal enum class QuickTile(override val label: Int, override val icon: Int) : TrayTile {
+    EditText(R.string.reader_tool_edit_text, R.drawable.ic_shell_text),
+    Highlight(R.string.reader_tool_highlight, R.drawable.ic_shell_highlight),
+    Sign(R.string.reader_tool_sign, R.drawable.ic_shell_sign),
+    Organize(R.string.reader_tool_organize, R.drawable.ic_shell_organize),
+    Compress(R.string.reader_tool_compress, R.drawable.ic_shell_compress),
+    Comments(R.string.reader_tool_comments, R.drawable.ic_shell_comments),
+}
+
+/**
+ * Edit mode: content editing, then the annotation tools, then the page-level
+ * tools. [tool] is the annotation tool a tile arms by itself; Stamp and Paste
+ * arm theirs only once an image is in hand. A [contentOnly] tile shows while
+ * Edit text is on.
+ */
+internal enum class EditTile(override val label: Int, override val icon: Int, val tool: AnnotationTool? = null, val contentOnly: Boolean = false) : TrayTile {
+    EditText(R.string.reader_tool_edit_text, R.drawable.ic_shell_text),
+    AddText(R.string.reader_tool_add_text, R.drawable.ic_tool_add_text, contentOnly = true),
+    AddImage(R.string.reader_tool_add_image, R.drawable.ic_shell_image, contentOnly = true),
+    // Named and drawn apart from Paste, which stamps the system clipboard's picture: this puts down what Copy or Cut held.
+    PasteContent(R.string.reader_tool_paste_content, R.drawable.ic_tool_paste_content, contentOnly = true),
+    Select(R.string.reader_tool_select, R.drawable.ic_shell_select, AnnotationTool.Pointer),
+    Highlight(R.string.reader_tool_highlight, R.drawable.ic_shell_highlight, AnnotationTool.Highlight),
+    Underline(R.string.reader_tool_underline, R.drawable.ic_shell_underline, AnnotationTool.Underline),
+    Strikeout(R.string.reader_tool_strikeout, R.drawable.ic_shell_strikeout, AnnotationTool.Strikeout),
+    Draw(R.string.reader_tool_draw, R.drawable.ic_shell_ink, AnnotationTool.Ink),
+    Shape(R.string.reader_tool_shape, R.drawable.ic_shell_shape, AnnotationTool.Shape),
+    Note(R.string.reader_tool_note, R.drawable.ic_shell_comments, AnnotationTool.TextNote),
+    TextBox(R.string.reader_tool_text_box, R.drawable.ic_tool_text_box, AnnotationTool.FreeText),
+    Stamp(R.string.reader_tool_stamp, R.drawable.ic_tool_stamp),
+    Paste(R.string.reader_tool_paste, R.drawable.ic_tool_paste_image),
+    Organize(R.string.reader_tool_organize, R.drawable.ic_shell_organize),
+    Watermark(R.string.reader_tool_watermark, R.drawable.ic_tool_watermark),
+}
+
+/** Sign mode: fill the document's form, draw a signature onto a page, or sign it with a certificate. */
+internal enum class SignTile(override val label: Int, override val icon: Int) : TrayTile {
+    FillForms(R.string.reader_tool_fill_forms, R.drawable.ic_shell_edit),
+    DrawSignature(R.string.reader_tool_draw_signature, R.drawable.ic_shell_ink),
+    SignCertificate(R.string.reader_tool_sign_certificate, R.drawable.ic_shell_sign),
+}
+
+@Composable
+private fun Tile(tile: TrayTile, tint: Color, onClick: () -> Unit, enabled: Boolean = true, selected: Boolean = false) =
+    ToolTile(stringResource(tile.label), tile.icon, tint, onClick, enabled = enabled, selected = selected)
+
 /** Read mode's shortcuts: each one switches to the mode that owns the tool, then arms it. */
 internal data class QuickToolActions(
     val onEditText: () -> Unit,
@@ -63,22 +124,25 @@ internal data class QuickToolActions(
 internal fun QuickTools(state: ViewerState, controls: AnnotationControls, actions: QuickToolActions, sidePanel: Boolean = false) {
     val accent = MaterialTheme.colorScheme.primary
     ToolTray(stringResource(R.string.reader_tools_quick), sidePanel) {
-        ToolTile(stringResource(R.string.reader_tool_edit_text), R.drawable.ic_shell_text, accent, actions.onEditText)
-        ToolTile(stringResource(R.string.reader_tool_highlight), R.drawable.ic_shell_highlight, ToolHue.Annotate, actions.onHighlight, enabled = controls.canCreate)
-        ToolTile(stringResource(R.string.reader_tool_sign), R.drawable.ic_shell_sign, ToolHue.Sign, actions.onSign, enabled = !state.signRunning)
-        ToolTile(stringResource(R.string.reader_tool_organize), R.drawable.ic_shell_organize, ToolHue.Organize, actions.onOrganize)
-        ToolTile(stringResource(R.string.reader_tool_compress), R.drawable.ic_shell_compress, ToolHue.Compress, actions.onCompress, enabled = !state.compressRunning)
-        ToolTile(stringResource(R.string.reader_tool_comments), R.drawable.ic_shell_comments, accent, actions.onComments)
+        QuickTile.entries.forEach { tile ->
+            when (tile) {
+                QuickTile.EditText -> Tile(tile, accent, actions.onEditText)
+                QuickTile.Highlight -> Tile(tile, ToolHue.Annotate, actions.onHighlight, enabled = controls.canCreate)
+                QuickTile.Sign -> Tile(tile, ToolHue.Sign, actions.onSign)
+                QuickTile.Organize -> Tile(tile, ToolHue.Organize, actions.onOrganize)
+                QuickTile.Compress -> Tile(tile, ToolHue.Compress, actions.onCompress, enabled = !state.compressRunning)
+                QuickTile.Comments -> Tile(tile, accent, actions.onComments)
+            }
+        }
     }
 }
 
-/** Edit mode: the annotation tools, then content editing, then page-level history. */
+/** What the Edit tray's tiles do. Undo and Redo are in the title bar. [onDisarmTool] puts an armed tool down. */
 internal data class EditToolActions(
     val onTool: (AnnotationTool) -> Unit,
+    val onDisarmTool: () -> Unit,
     val onChooseStamp: () -> Unit,
     val onPasteStamp: () -> Unit,
-    val onUndo: () -> Unit,
-    val onRedo: () -> Unit,
     val onOrganize: () -> Unit,
     val onWatermark: () -> Unit,
     val contentEdit: ContentEditActions,
@@ -88,45 +152,55 @@ internal data class EditToolActions(
 internal fun EditTools(state: ViewerState, controls: AnnotationControls, actions: EditToolActions, sidePanel: Boolean = false) {
     val accent = MaterialTheme.colorScheme.primary
     val armed = state.activeAnnotationTool
-    val editing = state.contentEdit != null
-    ToolTray(stringResource(if (editing) R.string.reader_tools_edit_content else R.string.reader_tools_edit), sidePanel) {
-        ToolTile(stringResource(R.string.reader_tool_undo), R.drawable.ic_shell_undo, accent, actions.onUndo, enabled = controls.canUndo || state.canUndoAnnotations)
-        ToolTile(stringResource(R.string.reader_tool_redo), R.drawable.ic_shell_redo, accent, actions.onRedo, enabled = controls.canRedo || state.canRedoAnnotations)
-        ToolTile(stringResource(R.string.reader_tool_edit_text), R.drawable.ic_shell_text, accent, actions.contentEdit.onToggle, selected = editing)
-        if (editing) {
-            ToolTile(stringResource(R.string.reader_tool_add_text), R.drawable.ic_shell_new_file, accent, actions.contentEdit.onAddText, selected = state.contentEdit?.adding != null)
-            ToolTile(stringResource(R.string.reader_tool_add_image), R.drawable.ic_shell_image, accent, actions.contentEdit.onAddImage)
-            // Named apart from Paste, which stamps the system clipboard's picture: this puts down what Copy or Cut held.
-            ToolTile(stringResource(R.string.reader_tool_paste_content), R.drawable.ic_shell_new_file, accent, actions.contentEdit.onPasteContent, enabled = state.contentEdit?.hasClip == true, selected = state.contentEdit?.adding == ContentAddition.Paste)
+    val content = state.contentEdit
+    ToolTray(stringResource(if (content != null) R.string.reader_tools_edit_content else R.string.reader_tools_edit), sidePanel) {
+        EditTile.entries.filter { content != null || !it.contentOnly }.forEach { tile ->
+            when (tile) {
+                EditTile.EditText -> Tile(tile, accent, actions.contentEdit.onToggle, selected = content != null)
+                EditTile.AddText -> Tile(tile, accent, actions.contentEdit.onAddText, selected = content?.adding == ContentAddition.Text)
+                EditTile.AddImage -> Tile(tile, accent, actions.contentEdit.onAddImage, selected = content?.adding is ContentAddition.Image)
+                EditTile.PasteContent -> Tile(tile, accent, actions.contentEdit.onPasteContent, enabled = content?.hasClip == true, selected = content?.adding == ContentAddition.Paste)
+                EditTile.Select, EditTile.Highlight, EditTile.Underline, EditTile.Strikeout,
+                EditTile.Draw, EditTile.Shape, EditTile.Note, EditTile.TextBox,
+                -> {
+                    val tool = requireNotNull(tile.tool)
+                    // Tapping the armed tool's own tile puts it down, now that a marking tool stays armed.
+                    Tile(tile, ToolHue.Annotate, { actions.onTool(tileTool(armed, tool)) }, enabled = controls.canCreate, selected = armed == tool && tool != AnnotationTool.Pointer)
+                }
+                // Armed only once an image is chosen, so the tile opens the picker — unless its stamp is already armed.
+                EditTile.Stamp -> {
+                    val stampArmed = stampTileArmed(state)
+                    Tile(tile, ToolHue.Annotate, if (stampArmed) actions.onDisarmTool else actions.onChooseStamp, enabled = controls.canCreate, selected = stampArmed)
+                }
+                EditTile.Paste -> Tile(tile, ToolHue.Annotate, actions.onPasteStamp, enabled = controls.canCreate)
+                EditTile.Organize -> Tile(tile, ToolHue.Organize, actions.onOrganize)
+                // Page content, like Edit text: the permission is asked when it opens.
+                EditTile.Watermark -> Tile(tile, accent, actions.onWatermark, enabled = state.pageCount > 0, selected = state.watermark != null)
+            }
         }
-        for ((tool, label, icon) in ANNOTATION_TOOLS) {
-            ToolTile(stringResource(label), icon, ToolHue.Annotate, { actions.onTool(tool) }, enabled = controls.canCreate, selected = armed == tool && tool != AnnotationTool.Pointer)
-        }
-        ToolTile(stringResource(R.string.reader_tool_stamp), R.drawable.ic_shell_image, ToolHue.Annotate, actions.onChooseStamp, enabled = controls.canCreate, selected = armed == AnnotationTool.Stamp)
-        ToolTile(stringResource(R.string.reader_tool_paste), R.drawable.ic_shell_image, ToolHue.Annotate, actions.onPasteStamp, enabled = controls.canCreate)
-        ToolTile(stringResource(R.string.reader_tool_organize), R.drawable.ic_shell_organize, ToolHue.Organize, actions.onOrganize)
-        // Page content, like Edit text: the permission is asked when it opens.
-        ToolTile(stringResource(R.string.reader_tool_watermark), R.drawable.ic_shell_text, accent, actions.onWatermark, enabled = state.pageCount > 0, selected = state.watermark != null)
     }
 }
 
-private val ANNOTATION_TOOLS = listOf(
-    Triple(AnnotationTool.Pointer, R.string.reader_tool_select, R.drawable.ic_shell_select),
-    Triple(AnnotationTool.Highlight, R.string.reader_tool_highlight, R.drawable.ic_shell_highlight),
-    Triple(AnnotationTool.Underline, R.string.reader_tool_underline, R.drawable.ic_shell_underline),
-    Triple(AnnotationTool.Strikeout, R.string.reader_tool_strikeout, R.drawable.ic_shell_strikeout),
-    Triple(AnnotationTool.Ink, R.string.reader_tool_draw, R.drawable.ic_shell_ink),
-    Triple(AnnotationTool.Shape, R.string.reader_tool_shape, R.drawable.ic_shell_shape),
-    Triple(AnnotationTool.TextNote, R.string.reader_tool_note, R.drawable.ic_shell_comments),
-    Triple(AnnotationTool.FreeText, R.string.reader_tool_text_box, R.drawable.ic_shell_text),
+/** What the Sign tray's tiles do. [onDisarmTool] puts down a signature waiting for its tap. */
+internal data class SignToolActions(
+    val onFormFields: () -> Unit,
+    val onDrawSignature: () -> Unit,
+    val onDisarmTool: () -> Unit,
+    val onSign: () -> Unit,
 )
 
-/** Sign mode: fill the document's form, draw a signature onto a page, or sign it with a certificate. */
 @Composable
-internal fun SignTools(state: ViewerState, controls: AnnotationControls, onFormFields: () -> Unit, onDrawSignature: () -> Unit, onSign: () -> Unit, sidePanel: Boolean = false) {
+internal fun SignTools(state: ViewerState, controls: AnnotationControls, actions: SignToolActions, sidePanel: Boolean = false) {
     ToolTray(stringResource(R.string.reader_tools_sign), sidePanel) {
-        ToolTile(stringResource(R.string.reader_tool_fill_forms), R.drawable.ic_shell_edit, MaterialTheme.colorScheme.primary, onFormFields, selected = state.formFields != null)
-        ToolTile(stringResource(R.string.reader_tool_draw_signature), R.drawable.ic_shell_ink, ToolHue.Sign, onDrawSignature, enabled = controls.canCreate, selected = state.activeAnnotationTool == AnnotationTool.Stamp)
-        ToolTile(stringResource(R.string.reader_tool_sign_certificate), R.drawable.ic_shell_sign, ToolHue.Sign, onSign, enabled = !state.signRunning)
+        SignTile.entries.forEach { tile ->
+            when (tile) {
+                SignTile.FillForms -> Tile(tile, MaterialTheme.colorScheme.primary, actions.onFormFields, selected = state.formFields != null)
+                SignTile.DrawSignature -> {
+                    val signatureArmed = signatureTileArmed(state)
+                    Tile(tile, ToolHue.Sign, if (signatureArmed) actions.onDisarmTool else actions.onDrawSignature, enabled = controls.canCreate, selected = signatureArmed)
+                }
+                SignTile.SignCertificate -> Tile(tile, ToolHue.Sign, actions.onSign, enabled = !state.signRunning)
+            }
+        }
     }
 }
