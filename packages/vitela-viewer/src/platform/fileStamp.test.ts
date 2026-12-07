@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WritableFileHandle } from './fileHandle';
-import { adoptCurrentFile, checkFileStamp, recordFileStamp } from './fileStamp';
+import { adoptCurrentFile, checkFileStamp, recordFileStamp, recordedFileStamp } from './fileStamp';
 
 /** A handle whose file is whatever `disk` says now; `disk.fail` makes getFile throw. */
 function diskHandle(disk: { lastModified: number; size: number; fail?: boolean }) {
@@ -16,6 +16,15 @@ function diskHandle(disk: { lastModified: number; size: number; fail?: boolean }
 }
 
 describe('file stamp', () => {
+  it('hands out the recorded baseline, not the file as it is now (a crash-recovery copy keeps it)', async () => {
+    const disk = { lastModified: 1000, size: 50 };
+    const handle = diskHandle(disk);
+    expect(await recordedFileStamp(handle)).toBeNull();
+    recordFileStamp(handle, { lastModified: 500, size: 40 });
+    disk.lastModified = 2000;
+    expect(await recordedFileStamp(handle)).toEqual({ lastModified: 500, size: 40 });
+  });
+
   it('is unchanged while the file keeps its modified time and size', async () => {
     const disk = { lastModified: 1000, size: 50 };
     const handle = diskHandle(disk);

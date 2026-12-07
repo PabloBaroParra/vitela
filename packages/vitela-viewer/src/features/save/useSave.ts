@@ -15,7 +15,7 @@
 // just before clicking Save is in the file.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { SIGNATURES_WOULD_BE_INVALIDATED, errorKind, errorMessage } from '@vitela/core';
+import { EngineError, SIGNATURES_WOULD_BE_INVALIDATED, errorKind, errorMessage } from '@vitela/core';
 import type { FileStamp } from '../../platform/fileStamp';
 import type { Engine } from '@vitela/core';
 import type { OpenDocument } from '../document/useDocument';
@@ -36,10 +36,21 @@ const IDLE: SaveActivity = { kind: 'idle' };
 
 export type SaveSession = ReturnType<typeof useSave>;
 
-export function useSave(engine: Engine, document: OpenDocument | null, delivery: Delivery = browserDelivery) {
+/**
+ * `onEdit` is told of every edit marked (`markDirty`), after the mark: a host
+ * that keeps a crash-recovery copy of the unsaved work writes it a little
+ * after the last one.
+ */
+export function useSave(
+  engine: Engine,
+  document: OpenDocument | null,
+  delivery: Delivery = browserDelivery,
+  onEdit?: () => void,
+) {
   const generation = document?.generation;
   const [activity, setActivity] = useState<SaveActivity>(IDLE);
-  const [dirty, setDirty] = useState(false);
+  // A document reopened from a recovery copy has edits its file does not have.
+  const [dirty, setDirty] = useState(document?.recovered !== undefined);
   const [forGeneration, setForGeneration] = useState(generation);
   /** The document whose save is in flight: a save for an old document never blocks the new one. */
   const running = useRef<number | undefined>(undefined);
@@ -58,12 +69,17 @@ export function useSave(engine: Engine, document: OpenDocument | null, delivery:
   );
 
   // A new document starts with a clean slate (adjusting state while rendering
-  // is React's way to reset state when an input changes).
+  // is React's way to reset state when an input changes), unless it was
+  // reopened from a recovery copy.
   if (forGeneration !== generation) {
     setForGeneration(generation);
     setActivity(IDLE);
-    setDirty(false);
+    setDirty(document?.recovered !== undefined);
   }
+  const reportEdit = useRef(onEdit);
+  useEffect(() => {
+    reportEdit.current = onEdit;
+  }, [onEdit]);
   useEffect(() => {
     shown.current = generation;
     edits.current = 0;
@@ -92,6 +108,11 @@ export function useSave(engine: Engine, document: OpenDocument | null, delivery:
         // The edits asked for before the click go in, and count as saved.
         await settleEdits();
         const editsAtStart = edits.current;
+        // A recovery copy that already broke a signature looks unsigned-safe to
+        // the engine (its bytes are the broken ones): ask as the engine would have.
+        if (document.recovered?.breaksSignatures && !invalidateSignatures) {
+          throw new EngineError(SIGNATURES_WOULD_BE_INVALIDATED, 'the recovered copy breaks a signature of the file');
+        }
         const bytes = await engine.saveToBytes(document.handle, invalidateSignatures);
         // The document was closed while the engine worked: deliver nothing.
         if (!current()) return;
@@ -139,6 +160,7 @@ export function useSave(engine: Engine, document: OpenDocument | null, delivery:
     setDirty(true);
     // "Saved over x" no longer describes the document.
     setActivity((a) => (a.kind === 'done' ? IDLE : a));
+    reportEdit.current?.();
   }, []);
 
   /**

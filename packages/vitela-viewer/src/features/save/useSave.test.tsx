@@ -315,6 +315,49 @@ describe('useSave', () => {
     expect(result.current.activity).toEqual({ kind: 'idle' });
   });
 
+  describe('a recovered document (crash recovery)', () => {
+    const recovered: OpenDocument = { ...document, generation: 3, recovered: { breaksSignatures: false } };
+
+    it('starts with unsaved edits: the file it came from does not have them', () => {
+      const { result } = renderHook(() => useSave(savingEngine().engine, recovered));
+      expect(result.current.dirty).toBe(true);
+    });
+
+    it('a document opened next starts clean again', () => {
+      const { result, rerender } = renderHook(({ doc }) => useSave(savingEngine().engine, doc), {
+        initialProps: { doc: recovered },
+      });
+      rerender({ doc: { ...document, generation: 4 } });
+      expect(result.current.dirty).toBe(false);
+    });
+
+    it('whose copy already broke a signature asks before writing over the file, as the engine would', async () => {
+      const { engine, asked } = savingEngine();
+      const { calls, delivery } = deliveries();
+      const doc: OpenDocument = { ...recovered, recovered: { breaksSignatures: true } };
+      const { result } = renderHook(() => useSave(engine, doc, delivery));
+
+      act(() => result.current.save());
+      await waitFor(() => expect(result.current.activity).toEqual({ kind: 'confirmSignatures', forCopy: false }));
+      expect(asked).toEqual([]);
+      expect(calls).toEqual([]);
+
+      act(() => result.current.confirmSignatures());
+      await waitFor(() => expect(result.current.activity.kind).toBe('done'));
+      expect(asked).toEqual([[7, true]]);
+      expect(calls).toHaveLength(1);
+    });
+  });
+
+  it('tells the host of every edit marked, and of nothing else', () => {
+    let edits = 0;
+    const { result } = renderHook(() => useSave(savingEngine().engine, document, undefined, () => edits++));
+    expect(edits).toBe(0);
+    act(() => result.current.markDirty());
+    act(() => result.current.markDirty());
+    expect(edits).toBe(2);
+  });
+
   it('a save still pending for an old document does not block Save on the new one', async () => {
     let release: () => void = () => {};
     const gate = new Promise<void>((resolve) => (release = resolve));

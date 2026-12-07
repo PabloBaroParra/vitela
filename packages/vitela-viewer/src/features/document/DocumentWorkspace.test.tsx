@@ -690,8 +690,14 @@ describe('DocumentWorkspace', () => {
       applyEdit: async () => ({ ...edited, canUndo: true, canRedo: false }),
     });
     const dirty: boolean[] = [];
+    let edits = 0;
     const { getByLabelText, getByRole, findByRole, findByText } = render(
-      <DocumentWorkspace engine={editing} intro={(action) => action} onDirtyChange={(value) => dirty.push(value)} />,
+      <DocumentWorkspace
+        engine={editing}
+        intro={(action) => action}
+        onDirtyChange={(value) => dirty.push(value)}
+        onEdit={() => edits++}
+      />,
     );
     expect(dirty).toEqual([false]);
     openPdf(getByLabelText);
@@ -701,10 +707,93 @@ describe('DocumentWorkspace', () => {
     fireEvent.click(dialog.querySelector('button[type="submit"]')!);
     expect(await findByText('Unsaved changes.')).toBeTruthy();
     expect(dirty.at(-1)).toBe(true);
+    expect(edits).toBe(1);
 
     // Opening another document drops the old one's edits: clean again.
     openPdf(getByLabelText);
     await waitFor(() => expect(dirty.at(-1)).toBe(false));
+  });
+
+  describe('crash recovery', () => {
+    const saved = new Uint8Array([37, 80, 68, 70, 9]);
+    const source = { name: 'report.pdf', arrayBuffer: async () => new ArrayBuffer(4) };
+    function recovering(overrides: Parameters<typeof fakeEngine>[0] = {}) {
+      const workspace = createRef<WorkspaceHandle>();
+      const dirty: boolean[] = [];
+      const view = render(
+        <DocumentWorkspace
+          engine={fakeEngine({
+            open: async () => ({ handle: 1, info }),
+            renderPage: async () => page,
+            holdsEncryptedContent: async () => false,
+            saveToBytes: async () => saved,
+            ...overrides,
+          })}
+          intro={(action) => action}
+          onDirtyChange={(value) => dirty.push(value)}
+          ref={workspace}
+        />,
+      );
+      return { workspace, dirty, ...view };
+    }
+
+    it('has nothing to keep without a document, or while the document has no unsaved edits', async () => {
+      const { workspace, findByText } = recovering();
+      expect(await workspace.current!.snapshot()).toEqual({ kind: 'clean' });
+      act(() => workspace.current!.open(source));
+      await findByText('report.pdf — 2 pages');
+      expect(await workspace.current!.snapshot()).toEqual({ kind: 'clean' });
+    });
+
+    it('reopens a recovery copy with unsaved changes, and hands out what a save would write with what Save needs', async () => {
+      const fileHandle: WritableFileHandle = {
+        name: 'report.pdf',
+        createWritable: async () => ({ write: async () => {}, close: async () => {} }),
+        getFile: async () => ({ lastModified: 2000, size: 9 }),
+      };
+      const { workspace, dirty, findByText } = recovering();
+      act(() =>
+        workspace.current!.open(source, fileHandle, { lastModified: 1000, size: 4 }, { breaksSignatures: false }),
+      );
+      expect(await findByText('Unsaved changes.')).toBeTruthy();
+      expect(dirty.at(-1)).toBe(true);
+      expect(await workspace.current!.snapshot()).toEqual({
+        kind: 'document',
+        bytes: saved,
+        name: 'report.pdf',
+        pageCount: 2,
+        fileHandle,
+        opened: { lastModified: 1000, size: 4 },
+        breaksSignatures: false,
+      });
+    });
+
+    it('never hands out the bytes of a document that holds encrypted content', async () => {
+      let saves = 0;
+      const { workspace, findByText } = recovering({
+        holdsEncryptedContent: async () => true,
+        saveToBytes: async () => (saves++, saved),
+      });
+      act(() => workspace.current!.open(source, undefined, undefined, { breaksSignatures: false }));
+      await findByText('Unsaved changes.');
+      expect(await workspace.current!.snapshot()).toEqual({ kind: 'protected' });
+      expect(saves).toBe(0);
+    });
+
+    it("keeps a signed document's copy with its signature broken, and says so", async () => {
+      const asked: boolean[] = [];
+      const { workspace, findByText } = recovering({
+        saveToBytes: async (_handle, invalidate) => {
+          asked.push(invalidate);
+          if (!invalidate) throw new EngineError('SignaturesWouldBeInvalidated', 'signed');
+          return saved;
+        },
+      });
+      act(() => workspace.current!.open(source, undefined, undefined, { breaksSignatures: false }));
+      await findByText('Unsaved changes.');
+      expect(await workspace.current!.snapshot()).toMatchObject({ kind: 'document', breaksSignatures: true });
+      expect(asked).toEqual([false, true]);
+    });
   });
 
   it('tells the host which document is open, by id, and closes it when asked, back to the intro', async () => {
