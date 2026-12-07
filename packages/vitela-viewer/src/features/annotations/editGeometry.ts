@@ -5,7 +5,8 @@
 // core would refuse. Pure; points on the page as drawn, like the snapshot.
 
 import type { Annotation, AnnotationEdit, PagePoint, PageRect, PageSize } from '@vitela/core';
-import { drawnSize, FREE_TEXT_MIN_SIZE, type Size } from './drawing';
+import type { ViewerT } from '../../i18n/catalog';
+import { drawnSize, FREE_TEXT_MIN_SIZE, type AnnotationsMessage, type Size } from './drawing';
 
 /** How far a thin mark (a rule, an ink stroke) can be grabbed from, in points. */
 export const HIT_SLOP_PT = 3;
@@ -187,24 +188,30 @@ export function sameGeometry(a: Annotation, b: Annotation): boolean {
   return near(p.left, q.left) && near(p.top, q.top) && near(p.width, q.width) && near(p.height, q.height);
 }
 
-const KIND_NAMES: Record<Annotation['kind'], string> = {
-  highlight: 'Highlight',
-  underline: 'Underline',
-  strikeout: 'Strikeout',
-  shape: 'Shape',
-  ink: 'Ink',
-  note: 'Note',
-  freeText: 'Text box',
-  stamp: 'Image stamp',
+const KIND_NAMES: Record<Annotation['kind'], AnnotationsMessage> = {
+  highlight: 'annotations.kindHighlight',
+  underline: 'annotations.kindUnderline',
+  strikeout: 'annotations.kindStrikeout',
+  shape: 'annotations.kindShape',
+  ink: 'annotations.kindInk',
+  note: 'annotations.kindNote',
+  freeText: 'annotations.kindFreeText',
+  stamp: 'annotations.kindStamp',
 };
 
-/** What an annotation is called to the user. */
-export function kindName(annotation: Annotation): string {
-  return KIND_NAMES[annotation.kind];
+/** What an annotation of `kind` is called to the user. */
+export function kindNameOf(kind: Annotation['kind'], t: ViewerT): string {
+  return t(KIND_NAMES[kind]);
 }
 
-export function annotationLabel(annotation: Annotation): string {
-  return `${kindName(annotation)} on page ${annotation.pageIndex + 1}`;
+/** What an annotation is called to the user. */
+export function kindName(annotation: Pick<Annotation, 'kind'>, t: ViewerT): string {
+  return kindNameOf(annotation.kind, t);
+}
+
+/** What an annotation is called to the user, with its page. */
+export function annotationLabel(annotation: Pick<Annotation, 'kind' | 'pageIndex'>, t: ViewerT): string {
+  return t('annotations.onPage', { kind: kindName(annotation, t), page: annotation.pageIndex + 1 });
 }
 
 /** `value` held between `min` and `max`; `min` wins when they cross. */

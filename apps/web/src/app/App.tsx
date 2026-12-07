@@ -2,7 +2,15 @@
 
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import type { EngineClient } from '@vitela/core';
-import { DocumentWorkspace, StatusLine, useEngineStatus, type EngineStatus, type WorkspaceHandle } from '@vitela/viewer';
+import {
+  DocumentWorkspace,
+  LocaleProvider,
+  StatusLine,
+  useEngineStatus,
+  type EngineStatus,
+  type Locale,
+  type WorkspaceHandle,
+} from '@vitela/viewer';
 import { NO_LAUNCHES, type AppLaunches } from '../features/launch/launchQueue';
 import { HomePage } from '../features/tools/HomePage';
 import { resolveRoute, type Route } from '../features/tools/route';
@@ -10,6 +18,7 @@ import { ToolPage } from '../features/tools/ToolPage';
 import { ToolUnavailable } from '../features/tools/ToolUnavailable';
 import { UpdateBanner } from '../features/pwa/UpdateBanner';
 import { NO_UPDATES, type AppUpdates } from '../features/pwa/updates';
+import { useAppT, type AppT } from '../i18n/catalog';
 import { SiteHeader } from '../ui/SiteHeader';
 
 interface AppProps {
@@ -22,6 +31,8 @@ interface AppProps {
   readonly launches?: AppLaunches;
   /** Told whether the open document has unsaved edits, so closing the page warns. Default: no warning. */
   readonly warnOnUnload?: (dirty: boolean) => void;
+  /** The page's language, app and editor alike (main.tsx detects it). Default: English. */
+  readonly locale?: Locale;
 }
 
 const NO_WARNING = () => {};
@@ -37,24 +48,33 @@ function introFor(route: Route): (action: ReactNode) => ReactNode {
 }
 
 /** What takes the open action's place until the engine can open documents. */
-function standInFor(status: EngineStatus): ReactNode | undefined {
+function standInFor(status: EngineStatus, t: AppT): ReactNode | undefined {
   switch (status.kind) {
     case 'loading':
-      return <StatusLine>Loading the PDF engine…</StatusLine>;
+      return <StatusLine>{t('shell.engineLoading')}</StatusLine>;
     case 'failed':
-      return <StatusLine tone="error">{`The PDF engine failed to load: ${status.message}`}</StatusLine>;
+      return <StatusLine tone="error">{t('shell.engineFailed', { reason: status.message })}</StatusLine>;
     case 'ready':
       return undefined;
   }
 }
 
-export function App({
+export function App({ locale = 'en', ...props }: AppProps) {
+  return (
+    <LocaleProvider locale={locale}>
+      <Shell {...props} />
+    </LocaleProvider>
+  );
+}
+
+function Shell({
   engine,
   pathname = window.location.pathname,
   updates = NO_UPDATES,
   launches = NO_LAUNCHES,
   warnOnUnload = NO_WARNING,
-}: AppProps) {
+}: Omit<AppProps, 'locale'>) {
+  const t = useAppT();
   const status = useEngineStatus(engine);
   const update = useSyncExternalStore(updates.subscribe, updates.state);
   // Edits not yet saved hold a new build's reload and make closing the page
@@ -93,7 +113,7 @@ export function App({
           engine={engine}
           intro={intro}
           initialScreen={route.kind === 'tool' ? route.tool.screen : undefined}
-          standIn={standInFor(status)}
+          standIn={standInFor(status, t)}
           // The page is all editor: every key and dropped PDF on it is the editor's.
           eventScope="window"
           onDirtyChange={onDirtyChange}

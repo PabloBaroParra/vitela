@@ -2,6 +2,7 @@
 // Comments toggle. Presentational.
 
 import type { RefObject } from 'react';
+import { useT } from '../../i18n/LocaleContext';
 import { focusing } from '../annotations/focusing';
 
 interface FormsToggleProps {
@@ -12,6 +13,7 @@ interface FormsToggleProps {
 }
 
 export function FormsToggle({ toggle, panelId, shown, onToggle }: FormsToggleProps) {
+  const t = useT();
   return (
     <button
       ref={toggle}
@@ -21,7 +23,7 @@ export function FormsToggle({ toggle, panelId, shown, onToggle }: FormsTogglePro
       aria-controls={shown ? panelId : undefined}
       onClick={focusing(onToggle)}
     >
-      Forms
+      {t('forms.toggle')}
     </button>
   );
 }

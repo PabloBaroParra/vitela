@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { DocumentProperties } from '@vitela/core';
+import { viewerCatalogs } from '../../i18n/catalog';
+import { createTranslator } from '../../i18n/translate';
 import { PROPERTY_FIELDS, draftOf, propertiesChange } from './propertiesText';
 
 const none: DocumentProperties = { title: null, author: null, subject: null, keywords: null, creator: null, producer: null };
 
 describe('the properties fields', () => {
   it("are the six text keys of /Info, in Android's order and words", () => {
-    expect(PROPERTY_FIELDS.map(({ key, label }) => [key, label])).toEqual([
+    const t = createTranslator(viewerCatalogs, 'en');
+    expect(PROPERTY_FIELDS.map(({ key, label }) => [key, t(label)])).toEqual([
       ['title', 'Title'],
       ['author', 'Author'],
       ['subject', 'Subject'],

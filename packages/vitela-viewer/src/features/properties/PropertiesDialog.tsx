@@ -4,6 +4,7 @@
 // Presentational: the draft and the answers are the caller's.
 
 import { useId, useRef } from 'react';
+import { useT } from '../../i18n/LocaleContext';
 import { ModalShell } from '../annotations/ModalShell';
 import { PROPERTY_FIELDS, type PropertiesDraft } from './propertiesText';
 
@@ -21,6 +22,7 @@ interface PropertiesDialogProps {
 }
 
 export function PropertiesDialog({ draft, refusal, error, running, onEdit, onApply, onCancel }: PropertiesDialogProps) {
+  const t = useT();
   const first = useRef<HTMLInputElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   const errorId = useId();
@@ -28,7 +30,7 @@ export function PropertiesDialog({ draft, refusal, error, running, onEdit, onApp
 
   return (
     <ModalShell
-      title="Document properties"
+      title={t('properties.dialogTitle')}
       className="properties-dialog"
       busy={running}
       field={readOnly ? close : first}
@@ -49,7 +51,7 @@ export function PropertiesDialog({ draft, refusal, error, running, onEdit, onApp
           )}
           {PROPERTY_FIELDS.map(({ key, label }, index) => (
             <label key={key} className="properties-dialog__field">
-              {label}
+              {t(label)}
               <input
                 ref={index === 0 ? first : undefined}
                 type="text"
@@ -69,11 +71,11 @@ export function PropertiesDialog({ draft, refusal, error, running, onEdit, onApp
           )}
           <div className="dialog__actions">
             <button ref={close} type="button" onClick={onCancel} disabled={running}>
-              {readOnly ? 'Close' : 'Cancel'}
+              {readOnly ? t('common.close') : t('common.cancel')}
             </button>
             {!readOnly && (
               <button type="submit" className="button--primary" aria-disabled={running}>
-                {running ? 'Applying…' : 'Apply'}
+                {running ? t('properties.applying') : t('common.apply')}
               </button>
             )}
           </div>

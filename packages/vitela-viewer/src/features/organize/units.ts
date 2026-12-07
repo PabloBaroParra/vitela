@@ -5,6 +5,7 @@
 // both views and each stays one undo step. Pure.
 
 import type { DocumentBlock } from '@vitela/core';
+import type { ViewerT } from '../../i18n/catalog';
 import { clampSelection, runOf, selectRun, type PageRun, type Selection } from './selection';
 
 export type OrganizeView = 'pages' | 'documents';
@@ -68,13 +69,18 @@ export function reselect(selection: Selection, from: Units, to: Units): Selectio
  * came from (`importedNames`, by source id), or "Blank pages"; with its part
  * number when the PDF is split across blocks.
  */
-export function blockLabel(block: DocumentBlock, documentName: string, importedNames: ReadonlyMap<number, string>): string {
+export function blockLabel(
+  block: DocumentBlock,
+  documentName: string,
+  importedNames: ReadonlyMap<number, string>,
+  t: ViewerT,
+): string {
   const { source } = block;
   const name =
     source.kind === 'base'
       ? documentName
       : source.kind === 'blank'
-        ? 'Blank pages'
-        : (importedNames.get(source.id) ?? 'Added PDF');
-  return block.part === null ? name : `${name} (part ${block.part})`;
+        ? t('organize.blankPages')
+        : (importedNames.get(source.id) ?? t('organize.addedPdf'));
+  return block.part === null ? name : t('organize.blockPart', { name, part: block.part });
 }

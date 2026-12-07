@@ -10,6 +10,8 @@
 
 import { useCallback, useContext, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import type { DocumentHandle, EditedDocument, Engine, ImportedDocument, PageEdit, PageOrientation } from '@vitela/core';
+import type { ViewerT } from '../../i18n/catalog';
+import { useT } from '../../i18n/LocaleContext';
 import { StatusLine } from '../../ui/StatusLine';
 import type { OpenDocument } from '../document/useDocument';
 import { carriesFiles } from '../document/droppedFile';
@@ -68,6 +70,7 @@ export interface PageTools {
 const NO_NAMES: ReadonlyMap<number, string> = new Map();
 
 export function OrganizeScreen({ engine, document, onEdited, onSourcesNamed, pageTools }: OrganizeScreenProps) {
+  const t = useT();
   const markDirty = useMarkDirty();
   const scope = useContext(EditorScopeContext);
   const { handle, info } = document;
@@ -128,7 +131,7 @@ export function OrganizeScreen({ engine, document, onEdited, onSourcesNamed, pag
     [organize, onSourcesNamed, handle],
   );
   const adding = useImport(engine, importAll);
-  const addRefusal = organize.allowed ? info.importRefusal : (info.importRefusal ?? 'This PDF does not allow adding pages.');
+  const addRefusal = organize.allowed ? info.importRefusal : (info.importRefusal ?? t('organize.addNotAllowed'));
   const addFiles = (files: readonly File[]) => {
     if (addRefusal === null && !adding.busy) void adding.add(files);
   };
@@ -218,13 +221,13 @@ export function OrganizeScreen({ engine, document, onEdited, onSourcesNamed, pag
   const grid =
     view === 'pages'
       ? {
-          label: `Pages of ${document.name}`,
+          label: t('organize.pagesOf', { name: document.name }),
           itemKey: (index: number) => info.pageIds[index]!,
           itemId: (index: number) => cardId(info.pageIds[index]!),
           renderItem: (item: GridItem) => <PageCard {...item} thumbnail={thumbnail(item.index)} />,
         }
       : {
-          label: `Documents in ${document.name}`,
+          label: t('organize.documentsIn', { name: document.name }),
           itemKey: (index: number) => info.pageIds[info.blocks[index]!.start]!,
           itemId: (index: number) => blockCardId(info.pageIds[info.blocks[index]!.start]!),
           renderItem: (item: GridItem) => {
@@ -233,7 +236,7 @@ export function OrganizeScreen({ engine, document, onEdited, onSourcesNamed, pag
               <BlockCard
                 {...item}
                 thumbnail={thumbnail(block.start)}
-                label={blockLabel(block, document.name, document.sourceNames ?? NO_NAMES)}
+                label={blockLabel(block, document.name, document.sourceNames ?? NO_NAMES, t)}
                 pageCount={block.count}
               />
             );
@@ -243,7 +246,7 @@ export function OrganizeScreen({ engine, document, onEdited, onSourcesNamed, pag
   return (
     <section
       className="organize"
-      aria-label={`Organize ${document.name}`}
+      aria-label={t('organize.screen', { name: document.name })}
       onKeyDown={onKeyDown}
       onDrop={onFileDrop}
     >
@@ -253,7 +256,7 @@ export function OrganizeScreen({ engine, document, onEdited, onSourcesNamed, pag
         addRefusal={addRefusal}
         adding={adding.busy}
         onAddFiles={addFiles}
-        summary={summary(view, run, pages, units.count, info.pageCount)}
+        summary={summary(t, view, run, pages, units.count, info.pageCount)}
         canEdit={canEdit}
         canInsert={canInsert}
         canMoveEarlier={!!run && run.from > 0}
@@ -277,17 +280,14 @@ export function OrganizeScreen({ engine, document, onEdited, onSourcesNamed, pag
         onRedo={redo}
       />
       {!organize.allowed && (
-        <p className="organize__blocked">
-          This PDF does not allow its pages to be added, moved, rotated or deleted. Open it with its owner password to
-          organize it.
-        </p>
+        <p className="organize__blocked">{t('organize.blocked')}</p>
       )}
       <ImportStatus
         activity={adding.activity}
         onSubmitPassword={adding.submitPassword}
         onCancelPassword={adding.cancelPassword}
       />
-      {organize.failure && <StatusLine tone="error">{`Could not change the pages: ${organize.failure}`}</StatusLine>}
+      {organize.failure && <StatusLine tone="error">{t('organize.changeFailed', { reason: organize.failure })}</StatusLine>}
       <ThumbnailGrid
         {...grid}
         // A new grid per view: its scroll and drag state belong to the cards it showed.
@@ -306,6 +306,7 @@ export function OrganizeScreen({ engine, document, onEdited, onSourcesNamed, pag
 }
 
 function summary(
+  t: ViewerT,
   view: OrganizeView,
   run: PageRun | null,
   pages: PageRun | null,
@@ -313,14 +314,18 @@ function summary(
   pageCount: number,
 ): string {
   if (view === 'pages') {
-    if (!run) return `No page selected (${pageCount} pages)`;
-    const of = `of ${pageCount}`;
+    if (!run) return t('organize.noPageSelected', { count: pageCount });
     return run.count === 1
-      ? `Page ${run.from + 1} ${of} selected`
-      : `Pages ${run.from + 1}–${run.from + run.count} ${of} selected`;
+      ? t('organize.pageSelected', { page: run.from + 1, total: pageCount })
+      : t('organize.pagesSelected', { first: run.from + 1, last: run.from + run.count, total: pageCount });
   }
-  const documents = `${unitCount} ${unitCount === 1 ? 'document' : 'documents'}`;
-  if (!run || !pages) return `No document selected (${documents})`;
-  const which = run.count === 1 ? `Document ${run.from + 1}` : `Documents ${run.from + 1}–${run.from + run.count}`;
-  return `${which} of ${unitCount} selected (${pages.count} ${pages.count === 1 ? 'page' : 'pages'})`;
+  if (!run || !pages) return t('organize.noDocumentSelected', { count: unitCount });
+  return run.count === 1
+    ? t('organize.documentSelected', { document: run.from + 1, total: unitCount, count: pages.count })
+    : t('organize.documentsSelected', {
+        first: run.from + 1,
+        last: run.from + run.count,
+        total: unitCount,
+        count: pages.count,
+      });
 }

@@ -9,6 +9,7 @@
 
 import { useId, useLayoutEffect, useRef } from 'react';
 import type { ProtectionPasswords } from '@vitela/core';
+import { useT } from '../../i18n/LocaleContext';
 import { ModalShell } from '../annotations/ModalShell';
 
 interface ProtectDialogProps {
@@ -24,6 +25,7 @@ interface ProtectDialogProps {
 }
 
 export function ProtectDialog({ refusal, signaturesWillBreak, error, running, onProtect, onCancel }: ProtectDialogProps) {
+  const t = useT();
   const openField = useRef<HTMLInputElement>(null);
   const permissionsField = useRef<HTMLInputElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
@@ -56,7 +58,7 @@ export function ProtectDialog({ refusal, signaturesWillBreak, error, running, on
 
   return (
     <ModalShell
-      title="Protect with a password"
+      title={t('protect.dialogTitle')}
       className="protect-dialog"
       busy={running}
       field={refused ? cancel : openField}
@@ -79,17 +81,11 @@ export function ProtectDialog({ refusal, signaturesWillBreak, error, running, on
               {refusal}
             </p>
           )}
-          {field('Password to open the document', openField)}
-          {field('Permissions password', permissionsField)}
-          <p className="protect-dialog__detail">
-            Use different passwords. The permissions password controls changes after the document is opened. Writes a
-            protected copy; the open document stays as it is.
-          </p>
+          {field(t('protect.openLabel'), openField)}
+          {field(t('protect.permissionsLabel'), permissionsField)}
+          <p className="protect-dialog__detail">{t('protect.detail')}</p>
           {signaturesWillBreak && (
-            <p className="protect-dialog__signed">
-              This document is signed. Applying password protection rewrites the file, so its existing digital signature
-              will no longer verify.
-            </p>
+            <p className="protect-dialog__signed">{t('protect.signed')}</p>
           )}
           {error !== null && (
             <p id={errorId} className="protect-dialog__error" role="alert">
@@ -98,10 +94,10 @@ export function ProtectDialog({ refusal, signaturesWillBreak, error, running, on
           )}
           <div className="dialog__actions">
             <button ref={cancel} type="button" onClick={onCancel} disabled={running}>
-              Cancel
+              {t('common.cancel')}
             </button>
             <button type="submit" className="button--primary" disabled={refused} aria-disabled={running}>
-              {running ? 'Protecting…' : signaturesWillBreak ? 'Protect anyway' : 'Protect'}
+              {running ? t('protect.protecting') : signaturesWillBreak ? t('protect.acceptAnyway') : t('protect.accept')}
             </button>
           </div>
         </form>

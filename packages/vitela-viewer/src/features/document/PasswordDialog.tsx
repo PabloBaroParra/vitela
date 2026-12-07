@@ -4,6 +4,7 @@
 // makes the rest of the page inert; Escape fires `cancel`.
 
 import { useEffect, useId, useRef, type FormEvent } from 'react';
+import { useT } from '../../i18n/LocaleContext';
 
 interface PasswordDialogProps {
   readonly name: string;
@@ -17,11 +18,12 @@ interface PasswordDialogProps {
 }
 
 const WORDING = {
-  open: { purpose: 'open it', submit: 'Open', checking: 'Opening…' },
-  add: { purpose: 'add its pages', submit: 'Add', checking: 'Adding…' },
+  open: { prompt: 'document.passwordToOpen', submit: 'document.passwordOpen', checking: 'document.passwordOpening' },
+  add: { prompt: 'document.passwordToAdd', submit: 'document.passwordAdd', checking: 'document.passwordAdding' },
 } as const;
 
 export function PasswordDialog({ name, wrong, checking, onSubmit, onCancel, action = 'open' }: PasswordDialogProps) {
+  const t = useT();
   const wording = WORDING[action];
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -58,11 +60,11 @@ export function PasswordDialog({ name, wrong, checking, onSubmit, onCancel, acti
     >
       <form method="dialog" onSubmit={submit}>
         <h2 id={titleId} className="password-dialog__title">
-          Password required
+          {t('document.passwordTitle')}
         </h2>
-        <p>{`${name} is protected. Enter its password to ${wording.purpose}.`}</p>
+        <p>{t(wording.prompt, { name })}</p>
         <label className="password-dialog__field">
-          Password
+          {t('document.passwordLabel')}
           <input
             ref={input}
             type="password"
@@ -75,15 +77,15 @@ export function PasswordDialog({ name, wrong, checking, onSubmit, onCancel, acti
         </label>
         {wrong && !checking && (
           <p id={errorId} className="password-dialog__error" role="alert">
-            Wrong password. Try again.
+            {t('document.passwordWrong')}
           </p>
         )}
         <div className="password-dialog__actions">
           <button type="button" onClick={onCancel}>
-            Cancel
+            {t('common.cancel')}
           </button>
           <button type="submit" className="button--primary" disabled={checking}>
-            {checking ? wording.checking : wording.submit}
+            {t(checking ? wording.checking : wording.submit)}
           </button>
         </div>
       </form>

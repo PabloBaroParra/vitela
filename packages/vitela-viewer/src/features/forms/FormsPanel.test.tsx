@@ -2,7 +2,10 @@ import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FieldValue, FormField } from '@vitela/core';
 import { ALL_FIELDS, COUNTRY, NAME, NOTES, PLAN, SUBSCRIBE } from '../../test/formFields';
+import { createRef } from 'react';
+import { LocaleProvider } from '../../i18n/LocaleContext';
 import { FormsPanel } from './FormsPanel';
+import { FormsToggle } from './FormsToggle';
 import type { FormFieldsState } from './useFormFields';
 
 afterEach(cleanup);
@@ -254,5 +257,51 @@ describe('FormsPanel', () => {
     fireEvent.keyDown(getByRole('complementary', { name: 'Form fields' }), { key: 'Escape' });
     fireEvent.click(getByRole('button', { name: 'Close form fields' }));
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('FormsPanel in Spanish', () => {
+  it('titles the panel, its pages and its read-only note in Spanish', () => {
+    const view = render(
+      <LocaleProvider locale="es">
+        <FormsToggle toggle={createRef()} panelId="forms" shown onToggle={() => {}} />
+        <FormsPanel
+          id="forms"
+          state={{ status: 'ready', fields: ALL_FIELDS }}
+          allowed={false}
+          errors={new Map()}
+          onFill={async () => true}
+          onFocusField={() => {}}
+          onBlurField={() => {}}
+          onRetry={() => {}}
+          onClose={() => {}}
+        />
+      </LocaleProvider>,
+    );
+    expect(view.getByRole('button', { name: 'Formularios' })).toBeTruthy();
+    expect(view.getByRole('complementary', { name: 'Campos de formulario' })).toBeTruthy();
+    expect(view.getByRole('button', { name: 'Cerrar campos de formulario' })).toBeTruthy();
+    expect(view.getByText('Este documento no permite rellenar sus campos de formulario.')).toBeTruthy();
+    expect(view.getAllByText(/^Página \d+$/).length).toBeGreaterThan(0);
+  });
+
+  it('says in Spanish that the fields could not be listed', () => {
+    const view = render(
+      <LocaleProvider locale="es">
+        <FormsPanel
+          id="forms"
+          state={{ status: 'failed', fields: [], message: 'worker gone' }}
+          allowed
+          errors={new Map()}
+          onFill={async () => true}
+          onFocusField={() => {}}
+          onBlurField={() => {}}
+          onRetry={() => {}}
+          onClose={() => {}}
+        />
+      </LocaleProvider>,
+    );
+    expect(view.getByRole('alert').textContent).toBe('No se pudieron mostrar los campos de formulario: worker gone');
+    expect(view.getByRole('button', { name: 'Reintentar' })).toBeTruthy();
   });
 });

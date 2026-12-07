@@ -2,6 +2,7 @@
 // privacy note. The caller supplies the action (picker or engine status).
 
 import type { ReactNode } from 'react';
+import { useAppT } from '../../i18n/catalog';
 import { HomeHero } from '../../ui/HomeHero';
 import { Landing } from '../../ui/Landing';
 import { PrivacyBand } from '../../ui/PrivacyBand';
@@ -13,6 +14,7 @@ interface HomePageProps {
 }
 
 export function HomePage({ action }: HomePageProps) {
+  const t = useAppT();
   const toolsReveal = useReveal<HTMLElement>();
   const privacyReveal = useReveal<HTMLElement>();
   return (
@@ -20,11 +22,9 @@ export function HomePage({ action }: HomePageProps) {
       <HomeHero action={action} />
       <section ref={toolsReveal} className="tools-section reveal" aria-labelledby="tools-title">
         <h2 id="tools-title" className="section-title">
-          PDF tools
+          {t('landing.toolsTitle')}
         </h2>
-        <p className="section-lead">
-          View PDFs right here. The other tools are in the Vitela apps today and are coming to the web one at a time.
-        </p>
+        <p className="section-lead">{t('landing.toolsLead')}</p>
         <ToolGrid />
       </section>
       <PrivacyBand revealRef={privacyReveal} />

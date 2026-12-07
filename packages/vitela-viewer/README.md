@@ -82,6 +82,7 @@ viewer.destroy();           // unmounts, closes the document, stops the editor's
 | `filePicker` | `true` | Whether the editor offers its "Open PDF" button. Dropping a PDF on the editor still opens it. |
 | `initialScreen` | `'view'` | The screen every document opens in: `'view'` or `'organize'`. |
 | `eventScope` | `'editor'` | Which page events the editor takes; see [Keys and drops](#keys-and-drops). `'window'` is for a page that is all editor. |
+| `locale` | the browser's | The editor's language, a BCP 47 tag: `es` and every `es-*` (`es-MX`, `es-419`) give Spanish, anything else English. Without it the editor takes the first of `navigator.languages` it has (Spanish or English), else English. A new value switches the language. |
 | `ref` | none | (React only) a `VitelaViewerHandle`: `open(source, name?)` and `save()`, as on `mountViewer`'s handle. |
 
 `open` and `save` return nothing: the editor shows how the open or the save
@@ -98,6 +99,22 @@ What reaches `onSave`, told apart by name and `type`:
 | Extract (Organize) | `<name>-extract.pdf` (protected when the document is) | `application/pdf` | no |
 | Split (Organize) | one call per part, named by the engine: `<name>-part<n>.pdf`, `n` zero-padded to the number of parts | `application/pdf` | no |
 | Export images | one call per page, named by the engine: `<name>-<page>.png` or `.jpg`, the page number zero-padded to the page count (`report-03.jpg`) | `image/png` or `image/jpeg` | no |
+
+### Language
+
+The editor speaks English and Spanish. Its messages ship inside the package
+(no locale file is fetched), so a strict CSP or an offline page needs nothing
+more. Messages that come from the PDF engine itself (why the core refused an
+edit, a parse error) stay in English inside the translated sentence.
+
+```tsx
+<VitelaViewer locale="es" source={file} />            // always Spanish
+mountViewer(element, { locale: navigator.language }); // the same as the default
+```
+
+For your own React components next to the editor, `LocaleProvider`,
+`useLocale`, `detectLocale`, `resolveLocale` and `createTranslator` are
+exported too (see apps/web, which translates its landing page with them).
 
 An image export calls `onSave` once per page, in page order, waiting for each
 call to settle; a rejection stops the export there and the editor says how

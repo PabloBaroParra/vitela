@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ContentImage, ContentPath, ContentRun, PageContent } from '@vitela/core';
+import { viewerCatalogs } from '../../i18n/catalog';
+import { createTranslator } from '../../i18n/translate';
 import {
   contentKey,
   describeItem,
@@ -10,6 +12,8 @@ import {
   sameItem,
   type PageContentState,
 } from './contentModel';
+
+const t = createTranslator(viewerCatalogs, 'en');
 
 const run = (id: number, left: number, top: number, text = 'Hello', editable = true): ContentRun => ({
   kind: 'run',
@@ -135,12 +139,12 @@ describe('sameItem', () => {
 
 describe('describeItem', () => {
   it('names a run by its text, an image and a shape by their kind, with the page', () => {
-    expect(describeItem(run(0, 0, 0, ' Hello world '))).toBe('Text “Hello world” selected on page 1.');
-    expect(describeItem({ ...image, pageIndex: 2 })).toBe('Image selected on page 3.');
-    expect(describeItem(rule)).toBe('Shape selected on page 1.');
+    expect(describeItem(run(0, 0, 0, ' Hello world '), t)).toBe('Text “Hello world” selected on page 1.');
+    expect(describeItem({ ...image, pageIndex: 2 }, t)).toBe('Image selected on page 3.');
+    expect(describeItem(rule, t)).toBe('Shape selected on page 1.');
   });
 
   it('says why a run whose text did not decode cannot be retyped', () => {
-    expect(describeItem(run(0, 0, 0, 'A�', false))).toMatch(/cannot be retyped\.$/);
+    expect(describeItem(run(0, 0, 0, 'A�', false), t)).toMatch(/cannot be retyped\.$/);
   });
 });

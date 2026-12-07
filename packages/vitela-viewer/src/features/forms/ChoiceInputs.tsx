@@ -5,6 +5,7 @@
 
 import { useId, useState } from 'react';
 import type { FormField } from '@vitela/core';
+import { useT } from '../../i18n/LocaleContext';
 import { errorAttributes, type FieldProps } from './fieldProps';
 
 type Checkbox = Extract<FormField, { kind: 'checkbox' }>;
@@ -81,6 +82,7 @@ export function RadioInputs({
 
 /** The empty option chooses nothing. */
 export function DropdownSelect({ field, controlId, readOnly, errorId, onFill, onFocus, onBlur }: FieldProps<Dropdown>) {
+  const t = useT();
   const { shown, choose } = usePending(field.selected);
   return (
     <select
@@ -96,7 +98,7 @@ export function DropdownSelect({ field, controlId, readOnly, errorId, onFill, on
       onFocus={() => onFocus(field, field.rect)}
       onBlur={onBlur}
     >
-      <option value="">(None)</option>
+      <option value="">{t('forms.noChoice')}</option>
       {field.options.map((option) => (
         <option key={option} value={option}>
           {option}

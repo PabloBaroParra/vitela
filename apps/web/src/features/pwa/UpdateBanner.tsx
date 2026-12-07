@@ -2,6 +2,8 @@
 // reload is the user's, and is held while there are unsaved changes, here or
 // in another tab of the app.
 
+import { useAppT, type AppT } from '../../i18n/catalog';
+
 interface UpdateBannerProps {
   /** The open document has unsaved changes: a reload would lose them. */
   readonly held: boolean;
@@ -10,20 +12,20 @@ interface UpdateBannerProps {
   readonly onReload: () => void;
 }
 
-function note(held: boolean, blocked: boolean): string {
-  if (held) return ' Save your changes to reload into it.';
-  if (blocked) return ' Another Vitela tab has unsaved changes: save them there, then reload.';
-  return '';
+/** One whole sentence per case, so each reads naturally once translated. */
+function message(t: AppT, held: boolean, blocked: boolean): string {
+  if (held) return t('pwa.updateHeld');
+  if (blocked) return t('pwa.updateBlocked');
+  return t('pwa.updateReady');
 }
 
 export function UpdateBanner({ held, blocked = false, onReload }: UpdateBannerProps) {
+  const t = useAppT();
   return (
     <div className="update-banner" role="status">
-      <span>
-        A new version of Vitela is ready.{note(held, blocked)}
-      </span>
+      <span>{message(t, held, blocked)}</span>
       <button type="button" className="button--primary update-banner__reload" onClick={onReload} disabled={held}>
-        Reload
+        {t('pwa.reload')}
       </button>
     </div>
   );

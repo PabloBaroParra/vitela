@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LocaleProvider } from '@vitela/viewer';
 import { UpdateBanner } from './UpdateBanner';
 
 afterEach(cleanup);
@@ -31,5 +32,17 @@ describe('UpdateBanner', () => {
     expect(reload.disabled).toBe(false);
     fireEvent.click(reload);
     expect(onReload).toHaveBeenCalledTimes(1);
+  });
+
+  it('speaks Spanish under a Spanish locale', () => {
+    const { getByRole } = render(
+      <LocaleProvider locale="es">
+        <UpdateBanner held onReload={vi.fn()} />
+      </LocaleProvider>,
+    );
+    expect(getByRole('status').textContent).toContain(
+      'Hay una versión nueva de Vitela lista. Guarda tus cambios para recargar con ella.',
+    );
+    expect(getByRole('button', { name: 'Recargar' })).toBeTruthy();
   });
 });

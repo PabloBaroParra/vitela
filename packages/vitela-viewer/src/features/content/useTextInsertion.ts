@@ -15,9 +15,10 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import type { DocumentInfo, PagePoint } from '@vitela/core';
+import { useT } from '../../i18n/LocaleContext';
 import { pageKey } from '../annotations/useAnnotationEdits';
 import { useGuardedApply, type ContentQueue } from './contentEdits';
-import { INSERT_TEXT_PROMPT, INSERT_TEXT_SIZE_PT, insertedRect, insertionOf } from './textBlocks';
+import { INSERT_TEXT_SIZE_PT, insertedRect, insertionOf } from './textBlocks';
 import type { ContentMode } from './useContentMode';
 import { useDraftEditor, type Drafted } from './useDraftEditor';
 
@@ -30,8 +31,6 @@ export interface InsertTarget {
 
 export type InsertEditor = Drafted<InsertTarget>;
 
-const PAGE_CHANGED = 'The page changed before the text could be added. Nothing was added.';
-
 interface TextInsertionInput {
   readonly info: Pick<DocumentInfo, 'pages' | 'pageIds'>;
   readonly content: Pick<ContentMode, 'active' | 'follow'>;
@@ -42,7 +41,8 @@ interface TextInsertionInput {
 
 export function useTextInsertion({ info, content, queue, focusPages }: TextInsertionInput) {
   const [armed, setArmed] = useState(false);
-  const guarded = useGuardedApply(queue, PAGE_CHANGED);
+  const t = useT();
+  const guarded = useGuardedApply(queue, t('content.insertPageChanged'));
   const { follow } = content;
   const record = useCallback(
     ({ pageIndex, at, pageKey: expected, draft }: InsertEditor) => {
@@ -92,7 +92,7 @@ export function useTextInsertion({ info, content, queue, focusPages }: TextInser
   return {
     armed,
     /** What the status row says while armed; `null` otherwise. */
-    prompt: armed ? INSERT_TEXT_PROMPT : null,
+    prompt: armed ? t('content.insertTextPrompt') : null,
     arm,
     disarm,
     place,

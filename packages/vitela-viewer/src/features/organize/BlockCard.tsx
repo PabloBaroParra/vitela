@@ -3,6 +3,7 @@
 // pages it holds. Like a page card, an option of the grid's listbox.
 
 import { memo } from 'react';
+import { useT } from '../../i18n/LocaleContext';
 import { ThumbnailBox, ThumbnailError, useCardThumbnail, type CardPage } from './CardThumbnail';
 import type { GridItem } from './ThumbnailGrid';
 
@@ -23,7 +24,8 @@ export const BlockCard = memo(function BlockCard(props: BlockCardProps) {
   const { index, rect, selected, active, label, pageCount } = props;
   const { pageId, pageIndex } = props.thumbnail;
   const { size, thumbnail } = useCardThumbnail(props.thumbnail);
-  const pages = `${pageCount} ${pageCount === 1 ? 'page' : 'pages'}`;
+  const t = useT();
+  const pages = t('organize.blockPages', { count: pageCount });
   return (
     <div
       id={blockCardId(pageId)}
@@ -41,7 +43,7 @@ export const BlockCard = memo(function BlockCard(props: BlockCardProps) {
       onPointerDown={(event) => props.onPointerDown(index, event)}
       onClick={(event) => props.onClick(index, event)}
     >
-      <ThumbnailBox size={size} thumbnail={thumbnail} label={`First page of ${label}`} />
+      <ThumbnailBox size={size} thumbnail={thumbnail} label={t('organize.blockFirstPage', { name: label })} />
       <span className="block-card__label" title={label}>
         {label}
       </span>

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PageSize } from '@vitela/core';
+import { viewerCatalogs } from '../../i18n/catalog';
+import { createTranslator } from '../../i18n/translate';
 import { FIELD_KINDS, movedRect, parseSize, placedRect, resizedRect } from './authoring';
 
 const upright: PageSize = { widthPt: 612, heightPt: 792, rotationDegrees: 0 };
@@ -7,7 +9,8 @@ const turned: PageSize = { widthPt: 792, heightPt: 612, rotationDegrees: 90 };
 
 describe('placedRect', () => {
   it("puts the kind's box with its top-left corner at the click, sized as the native shells do", () => {
-    expect(FIELD_KINDS.map(({ kind, label }) => [kind, label])).toEqual([
+    const t = createTranslator(viewerCatalogs, 'en');
+    expect(FIELD_KINDS.map(({ kind, label }) => [kind, t(label)])).toEqual([
       ['text', 'Text field'],
       ['checkbox', 'Checkbox'],
       ['radio', 'Radio group'],

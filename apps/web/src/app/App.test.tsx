@@ -87,6 +87,19 @@ describe('App', () => {
     expect(container.querySelector('.hero')).toBe(hero);
   });
 
+  it('speaks English by default and Spanish when given the Spanish locale, editor included', async () => {
+    const { unmount, getByText } = render(<App engine={loadingEngine().engine} pathname="/" />);
+    expect(getByText('Loading the PDF engine…')).toBeTruthy();
+    unmount();
+
+    const { engine, finish } = loadingEngine();
+    const spanish = render(<App engine={engine} pathname="/" locale="es" />);
+    expect(spanish.getByText('Cargando el motor PDF…')).toBeTruthy();
+    await act(async () => finish());
+    // The open action comes from the editor (@vitela/viewer): same language.
+    expect(spanish.getByLabelText('Abrir PDF')).toBeTruthy();
+  });
+
   // The page is all editor: a PDF dropped anywhere on it opens, not only
   // one dropped on the editor (the default of an embedded editor).
   it('opens a PDF dropped anywhere on the page, the site header included', async () => {

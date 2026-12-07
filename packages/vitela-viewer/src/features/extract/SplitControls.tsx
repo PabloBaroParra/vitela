@@ -5,6 +5,7 @@
 // Presentational: the state lives in `useSplit`, owned by the workspace.
 // The dialog hands the focus back to what opened it.
 
+import { useT } from '../../i18n/LocaleContext';
 import { StatusLine } from '../../ui/StatusLine';
 import { PageRangeDialog } from './PageRangeDialog';
 import { splitHint, splitProgress } from './extractText';
@@ -17,23 +18,24 @@ interface SplitControlsProps {
 
 export function SplitControls({ session, pageCount }: SplitControlsProps) {
   const { activity, cancel, stop, split } = session;
+  const t = useT();
   return (
     <>
       <SplitStatus activity={activity} />
       {activity.kind === 'splitting' && (
         <button type="button" className="split-stop" onClick={stop}>
-          Cancel split
+          {t('extract.splitStop')}
         </button>
       )}
       {activity.kind === 'choosing' && (
         <PageRangeDialog
-          title="Split PDF"
+          title={t('extract.splitTitle')}
           className="split-dialog"
-          label="Split after page"
+          label={t('extract.splitLabel')}
           placeholder="3,7"
-          hint={splitHint(pageCount)}
-          confirmLabel="Split"
-          runningLabel="Splitting…"
+          hint={splitHint(t, pageCount)}
+          confirmLabel={t('extract.splitAccept')}
+          runningLabel={t('extract.splitting')}
           refusal={activity.refusal}
           error={activity.error}
           running={activity.running}
@@ -46,9 +48,10 @@ export function SplitControls({ session, pageCount }: SplitControlsProps) {
 }
 
 function SplitStatus({ activity }: { readonly activity: SplitActivity }) {
+  const t = useT();
   switch (activity.kind) {
     case 'splitting':
-      return <StatusLine>{splitProgress(activity.index, activity.total)}</StatusLine>;
+      return <StatusLine>{splitProgress(t, activity.index, activity.total)}</StatusLine>;
     case 'failed':
       return <StatusLine tone="error">{activity.message}</StatusLine>;
     case 'done':

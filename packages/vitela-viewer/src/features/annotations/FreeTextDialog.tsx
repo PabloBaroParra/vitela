@@ -4,6 +4,7 @@
 
 import { useState } from 'react';
 import type { Engine } from '@vitela/core';
+import { useT } from '../../i18n/LocaleContext';
 import type { Size } from './drawing';
 import { FreeTextPreview } from './FreeTextPreview';
 import { TextDialog } from './TextDialog';
@@ -26,12 +27,13 @@ interface FreeTextDialogProps {
 
 export function FreeTextDialog(props: FreeTextDialogProps) {
   const { engine, title, submit, initialText = '', frame, busy, error, onChange, onSubmit, onCancel } = props;
+  const t = useT();
   const [text, setText] = useState(initialText);
   const preview = useFreeTextPreview(engine, text, frame.width, frame.height);
   return (
     <TextDialog
       title={title}
-      label="Text"
+      label={t('annotations.textField')}
       submit={submit}
       initialText={initialText}
       busy={busy}

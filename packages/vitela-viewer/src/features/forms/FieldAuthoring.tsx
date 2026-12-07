@@ -5,8 +5,9 @@
 
 import { useId, useState, type FormEvent, type KeyboardEvent } from 'react';
 import type { FormField, PageRect } from '@vitela/core';
+import { useT } from '../../i18n/LocaleContext';
 import { focusing } from '../annotations/focusing';
-import { FIELD_KINDS, formatPt, kindLabel, parseSize } from './authoring';
+import { FIELD_KINDS, armedKey, formatPt, parseSize } from './authoring';
 import type { FormAuthoring } from './useFormAuthoring';
 import { useDraft } from './useDraft';
 
@@ -16,22 +17,21 @@ export type FieldAuthoringProps = Pick<
   'refusal' | 'allowed' | 'armed' | 'name' | 'setName' | 'placeError' | 'errors' | 'arm' | 'armMove' | 'disarm' | 'resize' | 'rename' | 'remove'
 >;
 
-const BAD_SIZE = 'Enter a width and a height in points, both greater than 0.';
-
 /** Add field: refused with the core's reason, or a name and the four kinds to arm. */
 export function AddFieldSection({ refusal, allowed, armed, name, setName, placeError, arm }: FieldAuthoringProps) {
+  const t = useT();
   const nameId = useId();
   const errorId = useId();
   if (refusal === undefined) return null;
   return (
-    <section className="field-authoring" aria-label="Add field">
-      <h3 className="forms-panel__page">Add field</h3>
+    <section className="field-authoring" aria-label={t('forms.addField')}>
+      <h3 className="forms-panel__page">{t('forms.addField')}</h3>
       {!allowed ? (
-        <p className="forms-panel__note">{`Fields cannot be added or changed: ${refusal}.`}</p>
+        <p className="forms-panel__note">{t('forms.authoringRefused', { reason: refusal ?? '' })}</p>
       ) : (
         <>
           <label htmlFor={nameId} className="form-field__label">
-            New field name (optional)
+            {t('forms.newFieldName')}
           </label>
           <input
             id={nameId}
@@ -42,7 +42,7 @@ export function AddFieldSection({ refusal, allowed, armed, name, setName, placeE
             onChange={(event) => setName(event.target.value)}
             {...(placeError ? { 'aria-invalid': true, 'aria-describedby': errorId } : {})}
           />
-          <div className="field-authoring__kinds" role="group" aria-label="Field kind">
+          <div className="field-authoring__kinds" role="group" aria-label={t('forms.fieldKind')}>
             {FIELD_KINDS.map(({ kind, label }) => (
               <button
                 key={kind}
@@ -50,13 +50,13 @@ export function AddFieldSection({ refusal, allowed, armed, name, setName, placeE
                 aria-pressed={armed?.mode === 'place' && armed.kind === kind}
                 onClick={focusing(() => arm(kind))}
               >
-                {label}
+                {t(label)}
               </button>
             ))}
           </div>
           {armed?.mode === 'place' && (
             <p className="forms-panel__note" role="status">
-              {`Click a page to place the ${kindLabel(armed.kind)}. Escape cancels.`}
+              {t(armedKey(armed.kind))}
             </p>
           )}
           {placeError && (
@@ -79,6 +79,7 @@ interface FieldControlsProps extends FieldAuthoringProps {
 /** A session field's name, size, Move and Delete. */
 export function FieldAuthoringControls(props: FieldControlsProps) {
   const { field, armed, errors, armMove, rename, remove, onFocus, onBlur } = props;
+  const t = useT();
   const nameId = useId();
   const errorId = useId();
   const error = errors.get(field.id);
@@ -86,9 +87,9 @@ export function FieldAuthoringControls(props: FieldControlsProps) {
   const focus = () => onFocus(field, field.rect);
   const moving = armed?.mode === 'move' && armed.fieldId === field.id;
   return (
-    <div className="field-authoring__controls" role="group" aria-label={`Edit ${field.name}`}>
+    <div className="field-authoring__controls" role="group" aria-label={t('forms.editField', { name: field.name })}>
       <label htmlFor={nameId} className="form-field__label">
-        Name
+        {t('forms.fieldName')}
       </label>
       <input
         id={nameId}
@@ -113,15 +114,15 @@ export function FieldAuthoringControls(props: FieldControlsProps) {
       <SizeForm {...props} onFocusField={focus} />
       <div className="field-authoring__actions">
         <button type="button" aria-pressed={moving} onClick={focusing(() => armMove(field))}>
-          Move
+          {t('forms.move')}
         </button>
         <button type="button" onClick={focusing(() => void remove(field))}>
-          Delete
+          {t('forms.delete')}
         </button>
       </div>
       {moving && (
         <p className="forms-panel__note" role="status">
-          {`Click page ${field.pageIndex + 1} where the field's top-left corner goes. Escape cancels.`}
+          {t('forms.armedMove', { page: field.pageIndex + 1 })}
         </p>
       )}
       {error && (
@@ -139,6 +140,7 @@ interface SizeFormProps extends FieldControlsProps {
 
 /** Width and height in points, applied together (the top-left corner stays). */
 function SizeForm({ field, resize, onFocusField, onBlur }: SizeFormProps) {
+  const t = useT();
   const widthId = useId();
   const heightId = useId();
   const badId = useId();
@@ -159,7 +161,7 @@ function SizeForm({ field, resize, onFocusField, onBlur }: SizeFormProps) {
     <form className="field-authoring__size" noValidate onSubmit={submit}>
       <span className="field-authoring__dimension">
         <label htmlFor={widthId} className="form-field__label">
-          Width (pt)
+          {t('forms.width')}
         </label>
         <input
           id={widthId}
@@ -176,7 +178,7 @@ function SizeForm({ field, resize, onFocusField, onBlur }: SizeFormProps) {
       </span>
       <span className="field-authoring__dimension">
         <label htmlFor={heightId} className="form-field__label">
-          Height (pt)
+          {t('forms.height')}
         </label>
         <input
           id={heightId}
@@ -191,10 +193,10 @@ function SizeForm({ field, resize, onFocusField, onBlur }: SizeFormProps) {
           {...invalid}
         />
       </span>
-      <button type="submit">Resize</button>
+      <button type="submit">{t('forms.resize')}</button>
       {bad && (
         <p id={badId} className="form-field__error" role="alert">
-          {BAD_SIZE}
+          {t('forms.badSize')}
         </p>
       )}
     </form>

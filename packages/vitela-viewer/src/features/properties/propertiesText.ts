@@ -9,18 +9,15 @@ export type PropertyKey = keyof DocumentProperties;
 /** What the dialog's boxes hold: one string per key, empty for an absent one. */
 export type PropertiesDraft = { readonly [Key in PropertyKey]: string };
 
-/** The dialog's boxes, in order. */
-export const PROPERTY_FIELDS: readonly { readonly key: PropertyKey; readonly label: string }[] = [
-  { key: 'title', label: 'Title' },
-  { key: 'author', label: 'Author' },
-  { key: 'subject', label: 'Subject' },
-  { key: 'keywords', label: 'Keywords' },
-  { key: 'creator', label: 'Creator' },
-  { key: 'producer', label: 'Producer' },
+/** The dialog's boxes, in order, each with the message that labels it. */
+export const PROPERTY_FIELDS: readonly { readonly key: PropertyKey; readonly label: `properties.${PropertyKey}` }[] = [
+  { key: 'title', label: 'properties.title' },
+  { key: 'author', label: 'properties.author' },
+  { key: 'subject', label: 'properties.subject' },
+  { key: 'keywords', label: 'properties.keywords' },
+  { key: 'creator', label: 'properties.creator' },
+  { key: 'producer', label: 'properties.producer' },
 ];
-
-/** The status once a change is recorded (Android's words). */
-export const PROPERTIES_UPDATED = 'Document properties updated. Changes are pending save.';
 
 export function draftOf(properties: DocumentProperties): PropertiesDraft {
   return {

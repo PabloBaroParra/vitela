@@ -21,8 +21,11 @@
 
 import { useCallback, useRef, useState } from 'react';
 import type { DocumentHandle, Engine, PagePoint } from '@vitela/core';
+import { viewerCatalogs, type ViewerT } from '../../i18n/catalog';
+import { useT } from '../../i18n/LocaleContext';
+import { createTranslator } from '../../i18n/translate';
 import { dataUrl, imageType, MAX_STAMP_BYTES, stampEdit } from './stamps';
-import { NOT_DRAWN, type DrawingEdits } from './useDrawing';
+import type { DrawingEdits } from './useDrawing';
 
 /** An image ready to stamp: its bytes for the core, a URL to draw it. */
 export interface StampImage {
@@ -44,24 +47,22 @@ export type ImageDrop = (pageIndex: number, pageKey: string, anchor: PagePoint, 
  */
 export type PickStamp = (file: File) => Promise<boolean>;
 
-export const NOT_A_STAMP_IMAGE = 'Only PNG and JPEG images can be added to a page.';
-export const STAMP_NOT_READ = 'The image could not be read. Nothing was added.';
-export const STAMP_TOO_LARGE = `Images larger than ${MAX_STAMP_BYTES / (1024 * 1024)} MB cannot be added to a page.`;
-export const STAMP_NOT_ALLOWED = 'This PDF does not allow annotations, so the image was not added.';
-
 export type ReadResult = { readonly image: StampImage } | { readonly refusal: string };
 
-/** `file` as a stamp image, or why it cannot be one. Never throws. */
-export async function readStampImage(file: File): Promise<ReadResult> {
-  if (file.size > MAX_STAMP_BYTES) return { refusal: STAMP_TOO_LARGE };
+/** The refusals' language for a caller that names none (English, as before translation). */
+const ENGLISH: ViewerT = createTranslator(viewerCatalogs, 'en');
+
+/** `file` as a stamp image, or why it cannot be one, said through `t`. Never throws. */
+export async function readStampImage(file: File, t: ViewerT = ENGLISH): Promise<ReadResult> {
+  if (file.size > MAX_STAMP_BYTES) return { refusal: t('annotations.stampTooLarge', { mb: MAX_STAMP_BYTES / (1024 * 1024) }) };
   let bytes: Uint8Array;
   try {
     bytes = new Uint8Array(await file.arrayBuffer());
   } catch {
-    return { refusal: STAMP_NOT_READ };
+    return { refusal: t('annotations.stampNotRead') };
   }
   const type = imageType(bytes);
-  if (!type) return { refusal: NOT_A_STAMP_IMAGE };
+  if (!type) return { refusal: t('annotations.notStampImage') };
   return { image: { name: file.name, bytes, href: dataUrl(bytes, type) } };
 }
 
@@ -71,6 +72,7 @@ export function useStamps(
   edits: DrawingEdits,
   keep: (id: number, href: string) => void,
 ) {
+  const t = useT();
   const [image, setImage] = useState<StampImage | null>(null);
   /** Counts picks: a read that finishes after a later pick began is dropped. */
   const latestPick = useRef(0);
@@ -79,20 +81,20 @@ export function useStamps(
   /** `file` as a dropped stamp image, or `null` once the viewer says why not. */
   const readOrNotify = useCallback(
     async (file: File) => {
-      const result = await readStampImage(file);
+      const result = await readStampImage(file, t);
       if ('refusal' in result) {
         notify(result.refusal);
         return null;
       }
       return result.image;
     },
-    [notify],
+    [notify, t],
   );
 
   const stamp = useCallback(
     async (stamped: StampImage, pageIndex: number, pageKey: string, anchor: PagePoint) => {
       if (!allowed) {
-        notify(STAMP_NOT_ALLOWED);
+        notify(t('annotations.stampNotAllowed'));
         return;
       }
       // Placed inside the step: an `InvalidImage` (the bytes looked right but
@@ -103,15 +105,15 @@ export function useStamps(
       };
       const outcome = await add(placed, pageIndex, pageKey, [], (id) => keep(id, stamped.href));
       // A failure is the viewer's to show already; a refusal leaves nothing.
-      if (outcome.status === 'refused') notify(NOT_DRAWN);
+      if (outcome.status === 'refused') notify(t('annotations.notDrawn'));
     },
-    [add, allowed, engine, handle, keep, notify],
+    [add, allowed, engine, handle, keep, notify, t],
   );
 
   const pick = useCallback<PickStamp>(
     async (file) => {
       const ticket = ++latestPick.current;
-      const result = await readStampImage(file);
+      const result = await readStampImage(file, t);
       // Replaced while it was read: neither it nor why it failed matters now.
       if (ticket !== latestPick.current) return false;
       if ('refusal' in result) {
@@ -121,7 +123,7 @@ export function useStamps(
       setImage(result.image);
       return true;
     },
-    [notify],
+    [notify, t],
   );
 
   const place = useCallback<PlaceStamp>(

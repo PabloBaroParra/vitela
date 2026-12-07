@@ -2,12 +2,20 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { EngineError, errorMessage, INVALID_IMAGE } from '@vitela/core';
 import type { AnnotationEdit, DocumentHandle, PagePoint } from '@vitela/core';
+import { viewerCatalogs } from '../../i18n/catalog';
+import { createTranslator } from '../../i18n/translate';
 import { fakeEngine } from '../../test/fakeEngine';
 import { MAX_STAMP_BYTES } from './stamps';
 import type { AddOutcome, PendingEdit } from './useAnnotationEdits';
 import type { DrawingEdits } from './useDrawing';
-import { NOT_A_STAMP_IMAGE, STAMP_NOT_ALLOWED, STAMP_NOT_READ, STAMP_TOO_LARGE, useStamps } from './useStamps';
-import { NOT_DRAWN } from './useDrawing';
+import { useStamps } from './useStamps';
+
+const t = createTranslator(viewerCatalogs, 'en');
+const NOT_A_STAMP_IMAGE = t('annotations.notStampImage');
+const STAMP_NOT_READ = t('annotations.stampNotRead');
+const STAMP_TOO_LARGE = t('annotations.stampTooLarge', { mb: MAX_STAMP_BYTES / (1024 * 1024) });
+const STAMP_NOT_ALLOWED = t('annotations.stampNotAllowed');
+const NOT_DRAWN = t('annotations.notDrawn');
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const BOX = { left: 100, top: 200, width: 144, height: 72 };

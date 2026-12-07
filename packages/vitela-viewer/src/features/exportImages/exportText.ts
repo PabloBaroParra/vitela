@@ -3,6 +3,7 @@
 // the native shells' (Android's strings, which are Windows' and GTK's).
 
 import type { ImageExportFormat } from '@vitela/core';
+import type { ViewerT } from '../../i18n/catalog';
 import { sentence } from '../../ui/text';
 
 /** Which pages an export covers. */
@@ -30,10 +31,6 @@ export const DEFAULT_EXPORT_DPI = 150;
 
 export const DEFAULT_DRAFT: ExportDraft = { pages: 'all', customRange: '', dpi: String(DEFAULT_EXPORT_DPI), format: 'png' };
 
-export const EXPORT_FORBIDDEN = 'This document does not permit extracting its pages as images.';
-export const NO_PAGES = 'This document has no pages to export.';
-export const NO_FORMATS = 'This PDF engine offers no image format to export to.';
-
 /**
  * The resolution typed: a cleared box reads as the default, like the native
  * boxes; anything that is not a whole number in range is `null`, never
@@ -47,6 +44,7 @@ export function readDpi(typed: string): number | null {
   return dpi >= MIN_EXPORT_DPI && dpi <= MAX_EXPORT_DPI ? dpi : null;
 }
 
+/** The format's name, the same in every language. */
 export function formatLabel(format: ImageExportFormat): string {
   return format === 'png' ? 'PNG' : 'JPEG';
 }
@@ -56,37 +54,37 @@ export function imageMediaType(format: ImageExportFormat): string {
   return format === 'png' ? 'image/png' : 'image/jpeg';
 }
 
-export function dpiRangeRefusal(): string {
-  return `Choose a resolution between ${MIN_EXPORT_DPI} and ${MAX_EXPORT_DPI} DPI.`;
+export function dpiRangeRefusal(t: ViewerT): string {
+  return t('exportImages.dpiRange', { min: MIN_EXPORT_DPI, max: MAX_EXPORT_DPI });
 }
 
 /** `page` is one-based. */
-export function pageTooLarge(page: number, dpi: number): string {
-  return `Page ${page} is too large to export at ${dpi} DPI. Choose a lower resolution.`;
+export function pageTooLarge(t: ViewerT, page: number, dpi: number): string {
+  return t('exportImages.pageTooLarge', { page, dpi });
 }
 
 /** `page` is one-based; `index` counts the files of this export from 1. */
-export function exportProgress(page: number, index: number, total: number): string {
-  return `Exporting page ${page} (${index} of ${total})…`;
+export function exportProgress(t: ViewerT, page: number, index: number, total: number): string {
+  return t('exportImages.progress', { page, index, total });
 }
 
-export function exportDone(count: number, format: ImageExportFormat): string {
-  return `Exported ${count} ${count === 1 ? 'page' : 'pages'} as ${formatLabel(format)}.`;
+export function exportDone(t: ViewerT, count: number, format: ImageExportFormat): string {
+  return t('exportImages.done', { count, format: formatLabel(format) });
 }
 
 /** `page` is one-based; `written` is how many files went out before it. */
-export function pageFailed(page: number, message: string, written: number): string {
-  return `Page ${page} could not be exported: ${sentence(message)} ${written} written.`;
+export function pageFailed(t: ViewerT, page: number, message: string, written: number): string {
+  return t('exportImages.pageFailed', { page, reason: sentence(message), count: written });
 }
 
-export function writeFailed(fileName: string, written: number): string {
-  return `Could not write ${fileName}. ${written} written.`;
+export function writeFailed(t: ViewerT, fileName: string, written: number): string {
+  return t('exportImages.writeFailed', { name: fileName, count: written });
 }
 
-export function exportCancelled(written: number): string {
-  return written === 0 ? 'Export cancelled. No file was written.' : `Export cancelled. ${written} written.`;
+export function exportCancelled(t: ViewerT, written: number): string {
+  return written === 0 ? t('exportImages.cancelledNone') : t('exportImages.cancelled', { count: written });
 }
 
-export function openFailed(message: string): string {
-  return `Could not export: ${sentence(message)} No file was written.`;
+export function openFailed(t: ViewerT, message: string): string {
+  return t('exportImages.openFailed', { reason: sentence(message) });
 }

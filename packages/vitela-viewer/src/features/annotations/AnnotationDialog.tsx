@@ -4,6 +4,7 @@
 
 import { useState } from 'react';
 import type { Annotation, Engine, PageSize } from '@vitela/core';
+import { useT } from '../../i18n/LocaleContext';
 import { moveTo, resizeTo, retext, type EditBuild } from './editBuilds';
 import { formatPt, parseMove, parseResize, proportional } from './editDialogs';
 import { annotationBounds, keepsProportions, resizeFloor } from './editGeometry';
@@ -35,6 +36,7 @@ export function AnnotationDialog(props: AnnotationDialogProps) {
 }
 
 function MoveDialog({ dialog, annotation, page, onSubmit, onCancel }: AnnotationDialogProps) {
+  const t = useT();
   const bounds = annotationBounds(annotation);
   const [left, setLeft] = useState(formatPt(bounds.left));
   const [top, setTop] = useState(formatPt(bounds.top));
@@ -45,16 +47,16 @@ function MoveDialog({ dialog, annotation, page, onSubmit, onCancel }: Annotation
   };
   return (
     <LengthsDialog
-      title="Move to"
-      submit="Move"
+      title={t('annotations.moveTitle')}
+      submit={t('annotations.moveSubmit')}
       fields={[
-        { label: 'Left', value: left, onChange: typed(setLeft) },
-        { label: 'Top', value: top, onChange: typed(setTop) },
+        { label: t('annotations.left'), value: left, onChange: typed(setLeft) },
+        { label: t('annotations.top'), value: top, onChange: typed(setTop) },
       ]}
       busy={dialog.busy}
       error={error}
       onSubmit={() => {
-        const answer = parseMove(left, top, bounds, page);
+        const answer = parseMove(left, top, bounds, page, t);
         if ('error' in answer) setError(answer.error);
         else onSubmit(moveTo(answer.left, answer.top));
       }}
@@ -64,6 +66,7 @@ function MoveDialog({ dialog, annotation, page, onSubmit, onCancel }: Annotation
 }
 
 function ResizeDialog({ dialog, annotation, page, onSubmit, onCancel }: AnnotationDialogProps) {
+  const t = useT();
   const rect = annotationBounds(annotation);
   const [width, setWidth] = useState(formatPt(rect.width));
   const [height, setHeight] = useState(formatPt(rect.height));
@@ -83,16 +86,16 @@ function ResizeDialog({ dialog, annotation, page, onSubmit, onCancel }: Annotati
   };
   return (
     <LengthsDialog
-      title="Resize"
-      submit="Resize"
+      title={t('annotations.resizeTitle')}
+      submit={t('annotations.resizeSubmit')}
       fields={[
-        { label: 'Width', value: width, onChange: typedWidth },
-        { label: 'Height', value: height, onChange: typedHeight },
+        { label: t('annotations.width'), value: width, onChange: typedWidth },
+        { label: t('annotations.height'), value: height, onChange: typedHeight },
       ]}
       busy={dialog.busy}
       error={error}
       onSubmit={() => {
-        const answer = parseResize(width, height, rect, resizeFloor(annotation, page.rotationDegrees), page);
+        const answer = parseResize(width, height, rect, resizeFloor(annotation, page.rotationDegrees), page, t);
         if ('error' in answer) setError(answer.error);
         else onSubmit(resizeTo(answer.width, answer.height));
       }}
@@ -109,19 +112,20 @@ function ResizeDialog({ dialog, annotation, page, onSubmit, onCancel }: Annotati
             if (other !== null) setHeight(other);
           }}
         />
-        Keep proportions
+        {t('annotations.keepProportions')}
       </label>
     </LengthsDialog>
   );
 }
 
 function RetextDialog({ engine, dialog, annotation, page, onChange, onSubmit, onCancel }: AnnotationDialogProps) {
+  const t = useT();
   const { width, height } = freeTextFrame(annotationBounds(annotation), page.rotationDegrees);
   return (
     <FreeTextDialog
       engine={engine}
-      title="Edit the text box"
-      submit="Save text"
+      title={t('annotations.retextTitle')}
+      submit={t('annotations.retextSubmit')}
       initialText={'contents' in annotation ? annotation.contents : ''}
       frame={{ width, height }}
       busy={dialog.busy}

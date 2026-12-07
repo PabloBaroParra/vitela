@@ -10,15 +10,24 @@
 // with the page's own.
 
 import type { FormFieldKind, PagePoint, PageRect, PageSize } from '@vitela/core';
+import type { ViewerMessages } from '../../i18n/catalog';
 import { clickRect, drawnSize, fitOnPage, type Size } from '../annotations/drawing';
 
-/** The kinds a field can be placed as, in the order the panel offers them. */
-export const FIELD_KINDS: readonly { readonly kind: FormFieldKind; readonly label: string }[] = [
-  { kind: 'text', label: 'Text field' },
-  { kind: 'checkbox', label: 'Checkbox' },
-  { kind: 'radio', label: 'Radio group' },
-  { kind: 'dropdown', label: 'Dropdown' },
-];
+/**
+ * The kinds a field can be placed as, in the order the panel offers them:
+ * the button's label, and the status while it is armed (a whole sentence per
+ * kind, for the article Spanish needs).
+ */
+export const FIELD_KINDS = [
+  { kind: 'text', label: 'forms.kindText', armed: 'forms.armedText' },
+  { kind: 'checkbox', label: 'forms.kindCheckbox', armed: 'forms.armedCheckbox' },
+  { kind: 'radio', label: 'forms.kindRadio', armed: 'forms.armedRadio' },
+  { kind: 'dropdown', label: 'forms.kindDropdown', armed: 'forms.armedDropdown' },
+] as const satisfies readonly {
+  readonly kind: FormFieldKind;
+  readonly label: keyof ViewerMessages;
+  readonly armed: keyof ViewerMessages;
+}[];
 
 /** Each kind's box when placed with a click, in the field's own frame. */
 const FIELD_SIZES: Readonly<Record<FormFieldKind, Size>> = {
@@ -28,9 +37,9 @@ const FIELD_SIZES: Readonly<Record<FormFieldKind, Size>> = {
   dropdown: { width: 144, height: 36 },
 };
 
-/** What the panel calls a field of `kind`, lower-case, in a sentence. */
-export function kindLabel(kind: FormFieldKind): string {
-  return (FIELD_KINDS.find((entry) => entry.kind === kind)?.label ?? kind).toLowerCase();
+/** The status while `kind` is armed. */
+export function armedKey(kind: FormFieldKind): (typeof FIELD_KINDS)[number]['armed'] {
+  return FIELD_KINDS.find((entry) => entry.kind === kind)!.armed;
 }
 
 /** The box a field of `kind` takes when placed at `point`: its top-left corner there, on the page. */

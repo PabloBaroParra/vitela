@@ -8,6 +8,7 @@
 // content" mode is on, its layer is over all of them and has the pointer.
 
 import { memo, type DragEvent, type ReactNode } from 'react';
+import { useT } from '../../i18n/LocaleContext';
 import type { Annotation, ContentItem, DocumentHandle, Engine, PageRect, PageRects, PageSize, Rgb } from '@vitela/core';
 import { AnnotationEditLayer } from '../annotations/AnnotationEditLayer';
 import { AnnotationLayer } from '../annotations/AnnotationLayer';
@@ -90,6 +91,7 @@ export const PageSlot = memo(function PageSlot(props: PageSlotProps) {
   const { content, contentState, contentHovered = null, contentSelected = null, contentGroup = null, contentOverlay = null } = props;
   const { fieldPlacement = null } = props;
   const placing = fieldPlacement && (fieldPlacement.pageIndex === null || fieldPlacement.pageIndex === index) ? fieldPlacement : null;
+  const t = useT();
   const render = usePageRender(engine, document, index, dpi, pageKey, paintKey);
   const { shown: shownAnnotations, drag } = useAnnotationDrag(annotations, page, pageKey, scale, editing);
   const shown = render.status === 'rendered' ? render.page : render.status === 'rendering' ? render.previous : undefined;
@@ -163,7 +165,7 @@ export const PageSlot = memo(function PageSlot(props: PageSlotProps) {
         </ContentLayer>
       )}
       {render.status === 'failed' && (
-        <p className="page-slot__error" role="alert">{`Could not render this page: ${render.message}`}</p>
+        <p className="page-slot__error" role="alert">{t('viewer.renderFailed', { reason: render.message })}</p>
       )}
     </div>
   );

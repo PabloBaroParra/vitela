@@ -2,6 +2,8 @@
 // plus a few tool tiles and a "Saved" pill floating around it. Pure SVG drawn
 // with theme tokens, so it follows light and dark and fetches nothing.
 
+import { useAppT } from '../i18n/catalog';
+
 const EDIT_ICON = ['M3.5 20.5l1.2-4.9L15.6 4.3a2.1 2.1 0 0 1 3 0l1.1 1.1a2.1 2.1 0 0 1 0 3L8.4 19.3Z', 'M14.6 5.3 18.7 9.4'];
 const ORGANIZE_ICON = [
   'M5 3.5h4A1.5 1.5 0 0 1 10.5 5v4A1.5 1.5 0 0 1 9 10.5H5A1.5 1.5 0 0 1 3.5 9V5A1.5 1.5 0 0 1 5 3.5Z',
@@ -38,6 +40,7 @@ function Tile({ x, y, size, tone, icon }: { x: number; y: number; size: number; 
 }
 
 export function HeroIllustration() {
+  const t = useAppT();
   return (
     <div className="hero-illo" aria-hidden="true">
       <svg className="hero-illo__svg" viewBox="0 0 400 340" width="400" height="340">
@@ -68,7 +71,7 @@ export function HeroIllustration() {
           <circle className="illo__pill-dot" cx={258} cy={281} r={9} />
           <path className="illo__pill-check" d="m253.5 281 3 3 5.5-6" />
           <text className="illo__pill-text" x={274} y={286}>
-            Saved
+            {t('landing.illustrationSaved')}
           </text>
         </g>
       </svg>

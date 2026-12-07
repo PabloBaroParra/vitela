@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Annotation, Comment } from '@vitela/core';
+import { viewerCatalogs } from '../../i18n/catalog';
+import { createTranslator } from '../../i18n/translate';
 import { commentEntries, stepStop, stopLabel, stopsOf } from './stops';
+
+const t = createTranslator(viewerCatalogs, 'en');
 
 const rect = { left: 10, top: 20, width: 30, height: 40 };
 const color = { r: 1, g: 2, b: 3 };
@@ -61,7 +65,7 @@ describe('stopsOf', () => {
       ],
     };
     const stops = stopsOf([ink], commentEntries([comment(0)], keyOf));
-    expect(stops.map(stopLabel)).toEqual(['Comment on page 1', 'Ink on page 2']);
+    expect(stops.map((stop) => stopLabel(stop, t))).toEqual(['Comment on page 1', 'Ink on page 2']);
     expect(stops[1]!.rect).toEqual({ left: 5, top: 2, width: 3, height: 7 });
     expect(stops.map(({ annotationId }) => annotationId)).toEqual([null, 3]);
   });

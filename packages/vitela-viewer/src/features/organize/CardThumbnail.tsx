@@ -3,6 +3,7 @@
 // `thumbnailCache.ts`), so both views share the bitmaps.
 
 import type { DocumentHandle, Engine, PageSize } from '@vitela/core';
+import { useT } from '../../i18n/LocaleContext';
 import { PageCanvas } from '../render/PageCanvas';
 import { thumbnailKey, type ThumbnailCache } from './thumbnailCache';
 import { thumbnailSize } from './thumbnailSize';
@@ -54,7 +55,8 @@ export function ThumbnailBox({ size, thumbnail, label }: ThumbnailBoxProps) {
 }
 
 export function ThumbnailError({ thumbnail }: { readonly thumbnail: ThumbnailState }) {
+  const t = useT();
   return thumbnail.status === 'failed' ? (
-    <span className="page-card__error">{`Could not render: ${thumbnail.message}`}</span>
+    <span className="page-card__error">{t('organize.thumbnailFailed', { reason: thumbnail.message })}</span>
   ) : null;
 }

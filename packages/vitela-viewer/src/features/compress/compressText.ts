@@ -7,6 +7,7 @@
 // saving: the core cannot answer that without running.
 
 import type { CompressPreset, CompressRefusal } from '@vitela/core';
+import type { ViewerT } from '../../i18n/catalog';
 import type { SaveOutcome } from '../save/outcome';
 
 /** The core's "default offer": visibly unchanged on screen, materially smaller on disk. */
@@ -28,27 +29,25 @@ export type CompressResult =
   /** Nothing smaller came out: nothing was written. */
   | { readonly kind: 'noGain'; readonly report: CompressReport };
 
-const PRESETS: Record<CompressPreset, { readonly name: string; readonly detail: string }> = {
-  lossless: { name: 'Lossless', detail: 'Repack the file only. Every page renders exactly as it does now.' },
-  balanced: {
-    name: 'Balanced',
-    detail: 'Also bring images down to 150 DPI. Visibly unchanged on screen, materially smaller on disk.',
-  },
-  small: {
-    name: 'Small',
-    detail: 'Also bring images down to 96 DPI. For when the file has to fit through something and the pixels matter less than that.',
-  },
-};
-
-export function presetText(preset: CompressPreset): { readonly name: string; readonly detail: string } {
-  return PRESETS[preset];
+export function presetText(t: ViewerT, preset: CompressPreset): { readonly name: string; readonly detail: string } {
+  switch (preset) {
+    case 'lossless':
+      return { name: t('compress.presetLossless'), detail: t('compress.presetLosslessDetail') };
+    case 'balanced':
+      return { name: t('compress.presetBalanced'), detail: t('compress.presetBalancedDetail') };
+    case 'small':
+      return { name: t('compress.presetSmall'), detail: t('compress.presetSmallDetail') };
+  }
 }
 
-/** Powers of ten, the way the other shells count. */
-export function humanSize(bytes: number): string {
-  if (bytes >= 1_000_000) return `${(bytes / 1_000_000).toFixed(1)} MB`;
-  if (bytes >= 1_000) return `${Math.round(bytes / 1_000)} kB`;
-  return bytes === 1 ? '1 byte' : `${bytes} bytes`;
+/** Powers of ten, the way the other shells count; the decimal mark is the locale's. */
+export function humanSize(t: ViewerT, bytes: number): string {
+  if (bytes >= 1_000_000) {
+    const [whole, tenth] = (bytes / 1_000_000).toFixed(1).split('.') as [string, string];
+    return t('compress.sizeMegabytes', { whole, tenth });
+  }
+  if (bytes >= 1_000) return t('compress.sizeKilobytes', { size: Math.round(bytes / 1_000) });
+  return t('compress.sizeBytes', { count: bytes });
 }
 
 /** Truncated rather than rounded, so the number shown is one the file actually reached: 49.7% reads 49%. */
@@ -63,28 +62,33 @@ export function compressedName(name: string): string {
 }
 
 /** The status line for a finished compression. */
-export function compressStatus(result: CompressResult): string {
+export function compressStatus(t: ViewerT, result: CompressResult): string {
   const { report } = result;
   const text =
     result.kind === 'noGain'
-      ? `Nothing to gain: this document compresses to the same ${humanSize(report.beforeBytes)} an uncompressed save writes, so no file was written.`
-      : `${humanSize(report.beforeBytes)} uncompressed → ${humanSize(report.afterBytes)} compressed (${percentSmaller(report)}% smaller). ${delivered(result.outcome)}`;
+      ? t('compress.noGain', { size: humanSize(t, report.beforeBytes) })
+      : t('compress.reduced', {
+          before: humanSize(t, report.beforeBytes),
+          after: humanSize(t, report.afterBytes),
+          percent: percentSmaller(report),
+          delivered: delivered(t, result.outcome),
+        });
   // Both known refusals are asked before the run, so this is normally empty;
   // but the core's list is open-ended, and one this UI did not ask about must
   // still reach the reader.
   return report.refusals.length === 0
     ? text
-    : `${text} Not everything could be done: ${report.refusals.map((refusal) => refusal.message).join(', ')}.`;
+    : t('compress.refusals', { text, reasons: report.refusals.map((refusal) => refusal.message).join(', ') });
 }
 
-function delivered(outcome: SaveOutcome): string {
+function delivered(t: ViewerT, outcome: SaveOutcome): string {
   switch (outcome.how) {
     case 'delivered':
     case 'wrote':
-      return `Saved ${outcome.name}.`;
+      return t('compress.saved', { name: outcome.name });
     case 'cancelled':
-      return 'No file was written.';
+      return t('compress.notWritten');
     default:
-      return `Downloaded ${outcome.name}.`;
+      return t('compress.downloaded', { name: outcome.name });
   }
 }

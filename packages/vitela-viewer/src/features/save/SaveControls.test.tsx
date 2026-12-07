@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { EngineError } from '@vitela/core';
 import type { Engine } from '@vitela/core';
+import { LocaleProvider } from '../../i18n/LocaleContext';
 import { fakeEngine } from '../../test/fakeEngine';
 import type { OpenDocument } from '../document/useDocument';
 import type { Delivery, Destination, SaveIntent } from './delivery';
@@ -359,5 +360,31 @@ describe('SaveControls', () => {
         await screen.findByText('Could not check whether the opened file changed on disk, so a.pdf was downloaded instead.'),
       ).toBeTruthy();
     });
+  });
+});
+
+describe('SaveControls in Spanish', () => {
+  const renderSpanish = (engine: Engine, deliveryOf: Delivery) =>
+    render(
+      <LocaleProvider locale="es">
+        <Harness engine={engine} deliveryOf={deliveryOf} />
+      </LocaleProvider>,
+    );
+
+  it('labels the button Guardar and reports the save in Spanish', async () => {
+    renderSpanish(fakeEngine({ saveToBytes: async () => bytes }), delivery({ how: 'wrote', name: 'a.pdf' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(await screen.findByText('Guardado sobre a.pdf.')).toBeTruthy();
+  });
+
+  it('asks the signature question in Spanish', async () => {
+    renderSpanish(signedEngine(), delivery(downloaded));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Al guardar se romperá la firma de este documento' });
+    expect([...dialog.querySelectorAll('button')].map((b) => b.textContent)).toEqual([
+      'Cancelar',
+      'Guardar una copia',
+      'Guardar de todos modos',
+    ]);
   });
 });

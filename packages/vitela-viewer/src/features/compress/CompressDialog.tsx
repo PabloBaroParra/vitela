@@ -6,6 +6,7 @@
 
 import { useId, useRef } from 'react';
 import type { CompressPreset } from '@vitela/core';
+import { useT } from '../../i18n/LocaleContext';
 import { ModalShell } from '../annotations/ModalShell';
 import { presetText } from './compressText';
 
@@ -29,13 +30,14 @@ export function CompressDialog({
   onCompress,
   onCancel,
 }: CompressDialogProps) {
+  const t = useT();
   const chosen = useRef<HTMLInputElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const name = useId();
   const refused = refusal !== null;
 
   return (
-    <ModalShell title="Compress PDF" className="compress-dialog" field={refused ? cancel : chosen} onCancel={onCancel}>
+    <ModalShell title={t('compress.dialogTitle')} className="compress-dialog" field={refused ? cancel : chosen} onCancel={onCancel}>
       {(heading) => (
         <form
           onSubmit={(event) => {
@@ -49,11 +51,11 @@ export function CompressDialog({
               {refusal}
             </p>
           )}
-          <p className="compress-dialog__detail">Writes a smaller copy. The open document stays as it is.</p>
+          <p className="compress-dialog__detail">{t('compress.detail')}</p>
           <fieldset className="compress-dialog__presets">
-            <legend className="compress-dialog__legend">Compression</legend>
+            <legend className="compress-dialog__legend">{t('compress.legend')}</legend>
             {presets.map((option) => {
-              const text = presetText(option);
+              const text = presetText(t, option);
               return (
                 <label key={option} className="compress-dialog__preset">
                   <input
@@ -74,17 +76,14 @@ export function CompressDialog({
             })}
           </fieldset>
           {signaturesWillBreak && (
-            <p className="compress-dialog__signed">
-              This document is signed. Compressing rewrites the file, so the compressed copy&apos;s digital signature will
-              no longer verify.
-            </p>
+            <p className="compress-dialog__signed">{t('compress.signed')}</p>
           )}
           <div className="dialog__actions">
             <button ref={cancel} type="button" onClick={onCancel}>
-              Cancel
+              {t('common.cancel')}
             </button>
             <button type="submit" className="button--primary" disabled={refused}>
-              {signaturesWillBreak ? 'Compress anyway' : 'Compress'}
+              {signaturesWillBreak ? t('compress.acceptAnyway') : t('compress.accept')}
             </button>
           </div>
         </form>

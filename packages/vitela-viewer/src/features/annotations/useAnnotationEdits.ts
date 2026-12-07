@@ -23,6 +23,7 @@
 
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { EDIT_NOT_PERMITTED, errorKind, errorMessage } from '@vitela/core';
+import { useT } from '../../i18n/LocaleContext';
 import type {
   Annotation,
   AnnotationEdit,
@@ -52,12 +53,6 @@ type PageLayout = Pick<DocumentInfo, 'pages' | 'pageIds'>;
 export function pageKey(info: PageLayout, index: number): string {
   return `${info.pageIds[index] ?? index}/${info.pages[index]?.rotationDegrees ?? 0}`;
 }
-
-const PAGE_CHANGED = 'The page changed before it could be marked up. Select the text again.';
-const PAGE_CHANGED_UNDER_TOOL = 'The page changed before the annotation could be added. Nothing was added.';
-const GONE = 'The annotation is no longer there. Nothing was changed.';
-const PAGE_CHANGED_UNDER_EDIT = 'The page changed before the annotation could be. Nothing was changed.';
-const MOVED_UNDER_DRAG = 'The annotation changed while it was being dragged. Try again.';
 
 /**
  * How a markup ended: every line went in (`marked`), some did before one
@@ -115,6 +110,7 @@ export interface Session {
 }
 
 export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdited: (edited: EditedDocument) => void) {
+  const t = useT();
   const [running, setRunning] = useState(0);
   const [failure, setFailure] = useState<string | null>(null);
   const [denied, setDenied] = useState(false);
@@ -190,7 +186,7 @@ export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdi
       const { applied, complete } = await enqueue(
         edits.map((edit, line) => () => {
           if (line === 0 && pageKey(latest.current.info, pageIndex) !== expectedKey) {
-            return Promise.reject(new StepDropped(PAGE_CHANGED));
+            return Promise.reject(new StepDropped(t('annotations.pageChangedMarkup')));
           }
           return engine.applyEdit(handle, edit);
         }),
@@ -198,7 +194,7 @@ export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdi
       if (complete) return 'marked';
       return applied > 0 ? 'partial' : 'failed';
     },
-    [allowed, enqueue, engine, handle],
+    [allowed, enqueue, engine, handle, t],
   );
 
   /**
@@ -226,7 +222,7 @@ export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdi
       const { complete, error } = await enqueue(
         [
           async () => {
-            if (pageKey(latest.current.info, pageIndex) !== expectedKey) throw new StepDropped(PAGE_CHANGED_UNDER_TOOL);
+            if (pageKey(latest.current.info, pageIndex) !== expectedKey) throw new StepDropped(t('annotations.pageChangedAdd'));
             const built = typeof edit === 'function' ? await edit() : edit;
             const edited = await engine.applyEdit(handle, built);
             if (edited.addedAnnotationId !== null) onAdded?.(edited.addedAnnotationId);
@@ -237,7 +233,7 @@ export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdi
       );
       return complete ? { status: 'added' } : failed(error);
     },
-    [allowed, enqueue, engine, handle],
+    [allowed, enqueue, engine, handle, t],
   );
 
   /**
@@ -261,9 +257,9 @@ export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdi
             const { info, annotations } = latest.current;
             const current = annotations.find((annotation) => annotation.id === id);
             const page = current && info.pages[current.pageIndex];
-            if (!page) throw new StepDropped(GONE);
-            if (pageKey(info, current.pageIndex) !== expectedKey) throw new StepDropped(PAGE_CHANGED_UNDER_EDIT);
-            if (grabbed && !sameGeometry(grabbed, current)) throw new StepDropped(MOVED_UNDER_DRAG);
+            if (!page) throw new StepDropped(t('annotations.gone'));
+            if (pageKey(info, current.pageIndex) !== expectedKey) throw new StepDropped(t('annotations.pageChangedEdit'));
+            if (grabbed && !sameGeometry(grabbed, current)) throw new StepDropped(t('annotations.movedUnderDrag'));
             const edit = build(current, page);
             return edit && engine.applyEdit(handle, edit);
           },
@@ -272,7 +268,7 @@ export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdi
       );
       return complete ? { status: 'changed' } : failed(error);
     },
-    [allowed, enqueue, engine, handle],
+    [allowed, enqueue, engine, handle, t],
   );
 
   /**

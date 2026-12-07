@@ -18,6 +18,10 @@ import {
   resizedRect,
   resizeFloor,
 } from './editGeometry';
+import { viewerCatalogs } from '../../i18n/catalog';
+import { createTranslator } from '../../i18n/translate';
+
+const t = createTranslator(viewerCatalogs, 'en');
 
 const LETTER: PageSize = { widthPt: 612, heightPt: 792, rotationDegrees: 0 };
 const RED = { r: 220, g: 40, b: 40 };
@@ -210,7 +214,7 @@ describe('sameGeometry', () => {
 
 describe('annotationLabel', () => {
   it('names the kind and the page, 1-based', () => {
-    expect(annotationLabel(freeText)).toBe('Text box on page 1');
-    expect(annotationLabel({ ...stamp, pageIndex: 2 })).toBe('Image stamp on page 3');
+    expect(annotationLabel(freeText, t)).toBe('Text box on page 1');
+    expect(annotationLabel({ ...stamp, pageIndex: 2 }, t)).toBe('Image stamp on page 3');
   });
 });

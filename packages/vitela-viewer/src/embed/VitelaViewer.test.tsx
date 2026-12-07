@@ -164,6 +164,38 @@ describe('VitelaViewer', () => {
     expect(await screen.findByText('The PDF engine failed to load: wasm blocked')).toBeTruthy();
   });
 
+  describe('language', () => {
+    const loading = () => Object.assign(openingEngine(), { ready: new Promise<void>(() => {}) });
+
+    it('speaks the browser’s language when it is Spanish', () => {
+      vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['es-ES', 'en']);
+      render(<VitelaViewer engine={loading()} />);
+      expect(screen.getByText('Cargando el motor PDF…')).toBeTruthy();
+    });
+
+    it('speaks English for any other browser language', () => {
+      vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['fr-FR']);
+      render(<VitelaViewer engine={loading()} />);
+      expect(screen.getByText('Loading the PDF engine…')).toBeTruthy();
+    });
+
+    it('speaks the locale it is given over the browser’s', () => {
+      vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['en-US']);
+      const { unmount } = render(<VitelaViewer engine={loading()} locale="es-MX" />);
+      expect(screen.getByText('Cargando el motor PDF…')).toBeTruthy();
+      unmount();
+      vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['es-ES']);
+      render(<VitelaViewer engine={loading()} locale="en" />);
+      expect(screen.getByText('Loading the PDF engine…')).toBeTruthy();
+    });
+
+    it('says in Spanish when the engine failed to load', async () => {
+      const engine = Object.assign(openingEngine(), { ready: Promise.reject(new Error('wasm blocked')) });
+      render(<VitelaViewer engine={engine} locale="es" />);
+      expect(await screen.findByText('No se pudo cargar el motor PDF: wasm blocked')).toBeTruthy();
+    });
+  });
+
   it('hands the saved bytes and the document name to onSave', async () => {
     const saved = new Uint8Array([7, 7, 7]);
     const onSave = vi.fn();

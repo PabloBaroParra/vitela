@@ -27,13 +27,10 @@ import {
 } from '@vitela/core';
 import { MAX_STAMP_BYTES } from '../annotations/stamps';
 import type { OpenDocument } from '../document/useDocument';
+import type { ViewerT } from '../../i18n/catalog';
+import { useT } from '../../i18n/LocaleContext';
 import { sentence } from '../../ui/text';
 import {
-  FONT_GAP_HINT,
-  NO_PAGES,
-  PICTURE_TOO_LARGE,
-  PICTURE_UNREADABLE,
-  RANGE_MISSING,
   draftOf,
   markRefusal,
   switchKind,
@@ -87,11 +84,11 @@ export interface WatermarkHost {
 export type WatermarkSession = ReturnType<typeof useWatermark>;
 
 /** A refusal of the core's, in the dialog's words. */
-function refusalOf(error: unknown): string {
+function refusalOf(t: ViewerT, error: unknown): string {
   const kind = errorKind(error);
-  if (kind === INVALID_IMAGE) return PICTURE_UNREADABLE;
+  if (kind === INVALID_IMAGE) return t('watermark.pictureUnreadable');
   const message = sentence(errorMessage(error));
-  return kind === ENCODING_GAP ? `${message} ${FONT_GAP_HINT}` : message;
+  return kind === ENCODING_GAP ? t('watermark.fontGap', { reason: message }) : message;
 }
 
 export function useWatermark(
@@ -99,6 +96,7 @@ export function useWatermark(
   document: OpenDocument | null,
   { settleEdits, waitForEdits, onEdited, markDirty, currentPage, pageCountNow }: WatermarkHost,
 ) {
+  const t = useT();
   const generation = document?.generation;
   const [activity, setActivity] = useState<WatermarkActivity>(IDLE);
   const [forGeneration, setForGeneration] = useState(generation);
@@ -140,7 +138,7 @@ export function useWatermark(
       if (!current()) return;
       setActivity({
         kind: 'editing',
-        draft: draftOf(defaults),
+        draft: draftOf(defaults, t('watermark.defaultText')),
         defaults,
         refusal: refusal === null ? null : sentence(refusal),
         error: null,
@@ -148,10 +146,10 @@ export function useWatermark(
       });
     } catch (error) {
       if (!current()) return;
-      setActivity({ kind: 'failed', message: `Could not open Add watermark: ${errorMessage(error)}` });
+      setActivity({ kind: 'failed', message: t('watermark.openFailed', { reason: errorMessage(error) }) });
       busy.current = false;
     }
-  }, [engine, document]);
+  }, [engine, document, t]);
 
   /** A changed choice clears the last refusal: it was about the old draft. */
   const edit = useCallback((draft: WatermarkDraft) => {
@@ -173,21 +171,21 @@ export function useWatermark(
    */
   const pickPicture = useCallback(async (file: File) => {
     if (file.size > MAX_STAMP_BYTES) {
-      setActivity((a) => (a.kind === 'editing' && !a.running ? { ...a, error: PICTURE_TOO_LARGE } : a));
+      setActivity((a) => (a.kind === 'editing' && !a.running ? { ...a, error: t('watermark.pictureTooLarge', { size: MAX_STAMP_BYTES / (1024 * 1024) }) } : a));
       return;
     }
     let bytes: Uint8Array;
     try {
       bytes = new Uint8Array(await file.arrayBuffer());
     } catch {
-      setActivity((a) => (a.kind === 'editing' && !a.running ? { ...a, error: PICTURE_UNREADABLE } : a));
+      setActivity((a) => (a.kind === 'editing' && !a.running ? { ...a, error: t('watermark.pictureUnreadable') } : a));
       return;
     }
     const picture = { name: file.name, bytes };
     setActivity((a) =>
       a.kind === 'editing' && a.refusal === null && !a.running ? { ...a, draft: { ...a.draft, picture }, error: null } : a,
     );
-  }, []);
+  }, [t]);
 
   const cancel = useCallback(() => {
     setActivity((a) => (a.kind === 'editing' && !a.running ? IDLE : a));
@@ -197,7 +195,8 @@ export function useWatermark(
   const add = useCallback(async () => {
     if (!document || activity.kind !== 'editing' || activity.refusal !== null || activity.running) return;
     const { draft } = activity;
-    const refused = markRefusal(draft) ?? (draft.pages === 'custom' && draft.customRange.trim() === '' ? RANGE_MISSING : null);
+    const refused =
+      markRefusal(t, draft) ?? (draft.pages === 'custom' && draft.customRange.trim() === '' ? t('watermark.rangeMissing') : null);
     if (refused !== null) {
       setActivity({ ...activity, error: refused });
       return;
@@ -212,7 +211,7 @@ export function useWatermark(
         // The edits asked for before the click go in first.
         await settleEdits();
         const total = pageCountNow();
-        if (total === 0) throw new Error(NO_PAGES);
+        if (total === 0) throw new Error(t('watermark.noPages'));
         const pages =
           draft.pages === 'all'
             ? Array.from({ length: total }, (_, index) => index)
@@ -223,17 +222,17 @@ export function useWatermark(
         const edited = await engine.applyEdit(handle, watermarkEdit(draft, pages));
         // Reported even if the editor went away: the core has the edit either way.
         if (onEdited(handle, edited)) markDirty();
-        if (current()) setActivity({ kind: 'done', message: watermarkStatus(pages.length) });
+        if (current()) setActivity({ kind: 'done', message: watermarkStatus(t, pages.length) });
       } catch (error) {
         // Only the message changes: the dialog stays open on the draft.
-        if (current()) setActivity({ ...keep, draft, error: refusalOf(error), running: false });
+        if (current()) setActivity({ ...keep, draft, error: refusalOf(t, error), running: false });
         return;
       }
       if (current()) busy.current = false;
     })();
     adding.current = step;
     await step;
-  }, [engine, document, activity, settleEdits, onEdited, markDirty, currentPage, pageCountNow]);
+  }, [engine, document, activity, settleEdits, onEdited, markDirty, currentPage, pageCountNow, t]);
 
   return { activity, open, edit, switchTo, pickPicture, cancel, add };
 }

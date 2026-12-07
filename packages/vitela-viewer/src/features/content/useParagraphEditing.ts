@@ -28,6 +28,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import type { ContentRun, DocumentHandle, DocumentInfo, Engine, TextBlock, TextRunStyle } from '@vitela/core';
+import { useT } from '../../i18n/LocaleContext';
 import { pageKey } from '../annotations/useAnnotationEdits';
 import { useGuardedApply, type ContentQueue } from './contentEdits';
 import { paragraphOf, paragraphRetypeOf } from './textBlocks';
@@ -44,9 +45,6 @@ export interface ParagraphTarget {
 }
 
 export type ParagraphEditor = Drafted<ParagraphTarget>;
-
-const PAGE_CHANGED = 'The page changed before the paragraph could be edited. Nothing was changed.';
-const NOT_RETYPABLE = 'This text cannot be retyped: its font does not say what all of its characters are.';
 
 interface ParagraphEditingInput {
   readonly engine: Engine;
@@ -87,7 +85,8 @@ export function useParagraphEditing({ engine, handle, info, content, queue, focu
   }, [engine, handle, readKey, pageIndex, busy, read?.key]);
   const paragraph = run && read && read.key === readKey ? paragraphOf(read.blocks, run.id) : null;
 
-  const guarded = useGuardedApply(queue, PAGE_CHANGED);
+  const t = useT();
+  const guarded = useGuardedApply(queue, t('content.paragraphPageChanged'));
   const { follow } = content;
   const record = useCallback(
     ({ block, pageIndex: index, pageKey: expected, draft }: ParagraphEditor) => {
@@ -111,7 +110,7 @@ export function useParagraphEditing({ engine, handle, info, content, queue, focu
     const state = stateAt(pageIndex);
     const runs = state?.status === 'ready' ? state.content.runs : [];
     if (paragraph.runIds.some((id) => runs.find((candidate) => candidate.id === id)?.editable === false)) {
-      notify(NOT_RETYPABLE);
+      notify(t('content.notRetypable'));
       return;
     }
     const ticket = openDraft({ block: paragraph, pageIndex, pageKey: pageKey(info, pageIndex), style: null }, paragraph.text);
@@ -121,7 +120,7 @@ export function useParagraphEditing({ engine, handle, info, content, queue, focu
       (style) => patch(ticket, { style }),
       () => {},
     );
-  }, [paragraph, pageIndex, busy, editor, stateAt, notify, openDraft, info, engine, handle, patch]);
+  }, [paragraph, pageIndex, busy, editor, stateAt, notify, t, openDraft, info, engine, handle, patch]);
 
   /** The keys the pages take for the paragraph edit; `true` when one was used. */
   const onKey = useCallback(

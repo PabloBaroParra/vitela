@@ -11,6 +11,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PASSWORD_REQUIRED, WRONG_PASSWORD, errorKind, errorMessage } from '@vitela/core';
 import type { Engine, PreparedImport } from '@vitela/core';
+import type { ViewerT } from '../../i18n/catalog';
+import { useT } from '../../i18n/LocaleContext';
 
 /** A prepared source and the file it came from. */
 export interface PreparedSource extends PreparedImport {
@@ -39,6 +41,7 @@ const IDLE: ImportActivity = { kind: 'idle' };
  * took them; when it did not, they are discarded here.
  */
 export function useImport(engine: Engine, importAll: (sources: readonly PreparedSource[]) => Promise<boolean>) {
+  const t = useT();
   const [activity, setActivity] = useState<ImportActivity>(IDLE);
   const running = useRef(false);
   const alive = useRef(true);
@@ -74,7 +77,7 @@ export function useImport(engine: Engine, importAll: (sources: readonly Prepared
           setActivity(IDLE);
           return;
         }
-        setActivity({ kind: 'added', message: addedMessage(prepared) });
+        setActivity({ kind: 'added', message: addedMessage(prepared, t) });
       } finally {
         running.current = false;
       }
@@ -92,7 +95,7 @@ export function useImport(engine: Engine, importAll: (sources: readonly Prepared
           } catch (error) {
             const kind = errorKind(error);
             if (kind !== PASSWORD_REQUIRED && kind !== WRONG_PASSWORD) {
-              setActivity({ kind: 'failed', message: `Could not add ${file.name}: ${errorMessage(error)}` });
+              setActivity({ kind: 'failed', message: t('organize.addFailed', { name: file.name, reason: errorMessage(error) }) });
               return null;
             }
             const wrong = password !== undefined;
@@ -111,7 +114,7 @@ export function useImport(engine: Engine, importAll: (sources: readonly Prepared
         }
       }
     },
-    [engine, importAll],
+    [engine, importAll, t],
   );
 
   const submitPassword = useCallback((password: string) => answer.current?.(password), []);
@@ -120,10 +123,10 @@ export function useImport(engine: Engine, importAll: (sources: readonly Prepared
   return { activity, busy: activity.kind !== 'idle' && activity.kind !== 'added' && activity.kind !== 'failed', add, submitPassword, cancelPassword };
 }
 
-function addedMessage(sources: readonly PreparedSource[]): string {
+function addedMessage(sources: readonly PreparedSource[], t: ViewerT): string {
   const pages = sources.reduce((sum, source) => sum + source.pageCount, 0);
-  const from = sources.length === 1 ? sources[0]!.name : `${sources.length} PDFs`;
-  const added = `Added ${pages} ${pages === 1 ? 'page' : 'pages'} from ${from}.`;
+  const from = sources.length === 1 ? sources[0]!.name : t('organize.pdfs', { count: sources.length });
+  const added = t('organize.added', { count: pages, from });
   const warnings = sources.flatMap((source) => source.warnings);
-  return warnings.length === 0 ? added : `${added} Not everything came across: ${warnings.join('; ')}.`;
+  return warnings.length === 0 ? added : t('organize.addedWithWarnings', { added, warnings: warnings.join('; ') });
 }

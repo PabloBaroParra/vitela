@@ -24,10 +24,9 @@ import type { OpenDocument } from '../document/useDocument';
 import type { Delivery } from '../save/delivery';
 import { PageNotDrawn, drawPages, withSnapshot, type JobGuard } from '../snapshot/snapshotJob';
 import { useSnapshotJob } from '../snapshot/useSnapshotJob';
+import { useT } from '../../i18n/LocaleContext';
 import {
   DEFAULT_DRAFT,
-  EXPORT_FORBIDDEN,
-  NO_FORMATS,
   exportCancelled,
   exportDone,
   imageMediaType,
@@ -76,6 +75,7 @@ export function useExportImages(
   /** The page the reader is on, zero-based. */
   currentPage: () => number = () => 0,
 ) {
+  const t = useT();
   const generation = document?.generation;
   const [activity, setActivity] = useState<ExportActivity>(IDLE);
   const [forGeneration, setForGeneration] = useState(generation);
@@ -92,10 +92,10 @@ export function useExportImages(
     if (!document || !job.claim()) return;
     const asking = document.generation;
     let formats: ImageExportFormat[] = [];
-    let message: string | null = document.info.textExtractionAllowed ? null : EXPORT_FORBIDDEN;
+    let message: string | null = document.info.textExtractionAllowed ? null : t('exportImages.forbidden');
     try {
       formats = await engine.imageExportFormats();
-      if (formats.length === 0) message ??= NO_FORMATS;
+      if (formats.length === 0) message ??= t('exportImages.noFormats');
     } catch (error) {
       // A failed question refuses rather than offering formats the core may not have.
       message ??= sentence(errorMessage(error));
@@ -110,7 +110,7 @@ export function useExportImages(
       message,
       checking: false,
     });
-  }, [engine, document, job]);
+  }, [engine, document, job, t]);
 
   /** A changed choice clears the last refusal: it was about the old one. */
   const edit = useCallback((draft: ExportDraft) => {
@@ -141,25 +141,25 @@ export function useExportImages(
             written++;
           },
         });
-        if (end === 'stopped') setActivity({ kind: 'done', message: exportCancelled(written) });
+        if (end === 'stopped') setActivity({ kind: 'done', message: exportCancelled(t, written) });
         // A cancel pressed during the last page came too late to save anything: it all went out.
-        if (end === 'finished' && guard.current()) setActivity({ kind: 'done', message: exportDone(written, format) });
+        if (end === 'finished' && guard.current()) setActivity({ kind: 'done', message: exportDone(t, written, format) });
       } catch (error) {
         if (!guard.current()) return;
         if (error instanceof PageNotDrawn) {
-          setActivity({ kind: 'failed', message: pageFailed(error.pageIndex + 1, errorMessage(error.cause), written) });
+          setActivity({ kind: 'failed', message: pageFailed(t, error.pageIndex + 1, errorMessage(error.cause), written) });
         } else if (error instanceof NotWritten) {
-          setActivity({ kind: 'failed', message: writeFailed(error.fileName, written) });
+          setActivity({ kind: 'failed', message: writeFailed(t, error.fileName, written) });
         } else throw error;
       }
     },
-    [engine, delivery],
+    [engine, delivery, t],
   );
 
   const exportImages = useCallback(async () => {
     if (!document || activity.kind !== 'choosing' || !activity.allowed || activity.checking) return;
     const { draft } = activity;
-    const early = precheckExport(draft, document.info.textExtractionAllowed);
+    const early = precheckExport(t, draft, document.info.textExtractionAllowed);
     if (early !== null) {
       setActivity({ ...activity, message: early });
       return;
@@ -177,6 +177,7 @@ export function useExportImages(
         () => engine.openImageExport(document.handle),
         async ({ handle, pageCount }) => {
           const planned = await planImageExport(
+            t,
             engine,
             { handle: document.handle, name: document.name, textExtractionAllowed: true, pageCount },
             draft,
@@ -193,11 +194,11 @@ export function useExportImages(
         },
       );
     } catch (error) {
-      if (guard.current()) setActivity({ kind: 'failed', message: openFailed(errorMessage(error)) });
+      if (guard.current()) setActivity({ kind: 'failed', message: openFailed(t, errorMessage(error)) });
     } finally {
       if (guard.current() && !keepDialog) job.release();
     }
-  }, [engine, document, settleEdits, currentPage, activity, run, job]);
+  }, [engine, document, settleEdits, currentPage, activity, run, job, t]);
 
   /** Cancel export: the page in hand still goes out, then the export stops. */
   return { activity, open, edit, cancel, stop: job.stop, exportImages };

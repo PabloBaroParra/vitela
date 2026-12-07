@@ -15,13 +15,13 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { errorMessage, type ContentItem, type DocumentHandle, type Engine, type PagePoint, type PageRect } from '@vitela/core';
+import { useT } from '../../i18n/LocaleContext';
 import { sentence } from '../../ui/text';
 import { followImage } from './images';
 import { followPath } from './paths';
 import { holdPress, settlePress, type PendingPress, type PressKind } from './pendingPress';
 import { followRun } from './textRuns';
 import {
-  CONTENT_HINT,
   contentKey,
   describeItem,
   itemAt,
@@ -112,6 +112,7 @@ export function useContentMode({
   baseGeneration,
   visible,
 }: ContentModeInput) {
+  const t = useT();
   const keyAt = useCallback(
     (index: number) => {
       const id = pageIds[index];
@@ -371,10 +372,10 @@ export function useContentMode({
   const status = !active
     ? null
     : shownSelected
-      ? describeItem({ ...shownSelected.item, pageIndex: shownSelected.pageIndex })
+      ? describeItem({ ...shownSelected.item, pageIndex: shownSelected.pageIndex }, t)
       : failed?.state?.status === 'failed'
-        ? `Could not read the content of page ${failed.index + 1}: ${failed.state.message}`
-        : CONTENT_HINT;
+        ? t('content.readFailed', { page: failed.index + 1, reason: failed.state.message })
+        : t('content.hint');
 
   return {
     active,

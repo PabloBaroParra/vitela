@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { useRef } from 'react';
 import { EngineError, type Edit, type EditedDocument, type Engine, type WatermarkDefaults } from '@vitela/core';
+import { LocaleProvider } from '../../i18n/LocaleContext';
 import { fakeEngine } from '../../test/fakeEngine';
 import { MAX_STAMP_BYTES } from '../annotations/stamps';
 import type { OpenDocument } from '../document/useDocument';
@@ -327,5 +328,25 @@ describe('WatermarkControls', () => {
     fireEvent.click(trigger());
     expect(await screen.findByText('Could not open Add watermark: document 7 is not open')).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('WatermarkControls in Spanish', () => {
+  it('asks in Spanish, offers the Spanish default text, and reports the stamp in Spanish', async () => {
+    const { engine, applied } = watermarkEngine();
+    const { value } = host();
+    render(
+      <LocaleProvider locale="es">
+        <Harness engine={engine} props={value} />
+      </LocaleProvider>,
+    );
+    fireEvent.click(trigger());
+    const shown = await screen.findByRole('dialog', { name: 'Añadir marca de agua' });
+    expect((within(shown).getByLabelText('Texto de la marca de agua') as HTMLInputElement).value).toBe('BORRADOR');
+    expect(within(shown).getByRole('slider', { name: 'Opacidad' })).toBeTruthy();
+    expect(within(shown).getByRole('radio', { name: 'Todas las páginas' })).toBeTruthy();
+    fireEvent.click(within(shown).getByRole('button', { name: 'Añadir' }));
+    expect(await screen.findByText('Marca de agua añadida a 3 páginas.')).toBeTruthy();
+    expect(applied).toMatchObject([{ kind: 'addWatermark', mark: { kind: 'text', text: 'BORRADOR' } }]);
   });
 });

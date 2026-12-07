@@ -3,6 +3,7 @@
 // Presentational. `aria-disabled`, not `disabled`: see `HistoryControls`.
 
 import { useId, type ReactNode, type RefObject } from 'react';
+import { useT } from '../../i18n/LocaleContext';
 import { focusing } from '../annotations/focusing';
 import { stopLabel, type Stop } from './stops';
 
@@ -20,20 +21,33 @@ interface NavigationToolbarProps {
   readonly children?: ReactNode;
 }
 
-const COMMENTS_FAILED = 'Could not list the comments. Open Comments to try again.';
-
 export function NavigationToolbar(props: NavigationToolbarProps) {
   const { stops, current, onStep, commentsToggle, commentsId, commentsShown, commentsFailed, onComments, children } = props;
+  const t = useT();
   const failedId = useId();
+  const commentsFailedText = t('comments.toggleFailed');
   const tellsFailure = commentsFailed && !commentsShown;
   const none = stops.length === 0;
-  const place = current && `${stopLabel(current)}, ${stops.indexOf(current) + 1} of ${stops.length}`;
+  const place =
+    current && t('comments.place', { label: stopLabel(current, t), index: stops.indexOf(current) + 1, total: stops.length });
   return (
-    <div className="viewer-toolbar annotation-nav" role="toolbar" aria-label="Annotations">
-      <button type="button" aria-disabled={none} aria-label="Previous annotation" title="Previous annotation" onClick={focusing(() => onStep(false))}>
+    <div className="viewer-toolbar annotation-nav" role="toolbar" aria-label={t('comments.navigationToolbar')}>
+      <button
+        type="button"
+        aria-disabled={none}
+        aria-label={t('comments.previous')}
+        title={t('comments.previous')}
+        onClick={focusing(() => onStep(false))}
+      >
         ←
       </button>
-      <button type="button" aria-disabled={none} aria-label="Next annotation" title="Next annotation" onClick={focusing(() => onStep(true))}>
+      <button
+        type="button"
+        aria-disabled={none}
+        aria-label={t('comments.next')}
+        title={t('comments.next')}
+        onClick={focusing(() => onStep(true))}
+      >
         →
       </button>
       <button
@@ -44,14 +58,14 @@ export function NavigationToolbar(props: NavigationToolbarProps) {
         aria-controls={commentsShown ? commentsId : undefined}
         aria-describedby={tellsFailure ? failedId : undefined}
         data-failed={tellsFailure || undefined}
-        title={tellsFailure ? COMMENTS_FAILED : undefined}
+        title={tellsFailure ? commentsFailedText : undefined}
         onClick={focusing(onComments)}
       >
-        Comments
+        {t('comments.toggle')}
       </button>
       {children}
       <span id={failedId} className="annotation-nav__failed" role="status">
-        {tellsFailure && COMMENTS_FAILED}
+        {tellsFailure && commentsFailedText}
       </span>
       <span className="annotation-nav__status" role="status" title={place ?? undefined}>
         {place}

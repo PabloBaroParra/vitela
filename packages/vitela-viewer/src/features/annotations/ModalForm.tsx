@@ -3,6 +3,7 @@
 // Presentational.
 
 import type { FormEvent, ReactNode, RefObject } from 'react';
+import { useT } from '../../i18n/LocaleContext';
 import { ModalShell } from './ModalShell';
 
 interface ModalFormProps {
@@ -25,6 +26,7 @@ interface ModalFormProps {
 
 export function ModalForm(props: ModalFormProps) {
   const { title, className, submit, canSubmit, busy, error, errorId, field, children, onSubmit, onCancel } = props;
+  const t = useT();
 
   const send = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -44,7 +46,7 @@ export function ModalForm(props: ModalFormProps) {
           )}
           <div className="dialog__actions">
             <button type="button" onClick={onCancel} disabled={busy}>
-              Cancel
+              {t('common.cancel')}
             </button>
             <button type="submit" className="button--primary" disabled={busy || !canSubmit}>
               {submit}

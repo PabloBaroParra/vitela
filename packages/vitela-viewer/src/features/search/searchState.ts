@@ -3,6 +3,7 @@
 // matches text.
 
 import type { PageRects, SearchHit } from '@vitela/core';
+import type { ViewerT } from '../../i18n/catalog';
 
 export type SearchState =
   | { readonly kind: 'idle' }
@@ -52,15 +53,17 @@ export function hitsByPage(hits: readonly SearchHit[]): ReadonlyMap<number, read
 }
 
 /** The result line next to the search box. */
-export function summary(state: SearchState): string {
+export function summary(state: SearchState, t: ViewerT): string {
   switch (state.kind) {
     case 'idle':
       return '';
     case 'searching':
-      return 'Searching…';
+      return t('search.searching');
     case 'found':
-      return state.hits.length === 0 ? 'No matches' : `${state.current + 1} of ${state.hits.length}`;
+      return state.hits.length === 0
+        ? t('search.noMatches')
+        : t('search.position', { current: state.current + 1, total: state.hits.length });
     case 'failed':
-      return `Search failed: ${state.message}`;
+      return t('search.failed', { reason: state.message });
   }
 }

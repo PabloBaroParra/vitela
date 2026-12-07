@@ -7,6 +7,7 @@
 // its body, which the content layer itself reports.
 
 import type { ContentPath, PageRect } from '@vitela/core';
+import { useT } from '../../i18n/LocaleContext';
 import { toolbarPlace } from './ImageOverlay';
 import { pathHandles, resizedPathRect } from './paths';
 import { ResizeHandles, useHandleDrag } from './ResizeHandles';
@@ -23,6 +24,7 @@ interface PathOverlayProps {
 }
 
 export function PathOverlay({ path, scale, busy, onResize, onRemove }: PathOverlayProps) {
+  const t = useT();
   const drag = useHandleDrag((handle, dx, dy, shift) => resizedPathRect(path.rect, handle, dx, dy, shift), scale, onResize);
   return (
     <>
@@ -31,14 +33,14 @@ export function PathOverlay({ path, scale, busy, onResize, onRemove }: PathOverl
         <div
           className="image-edit__toolbar"
           role="toolbar"
-          aria-label="Shape"
+          aria-label={t('content.shape')}
           style={toolbarPlace(path.rect, scale)}
           // The toolbar is not the page: a press on it selects nothing.
           onPointerDown={(event) => event.stopPropagation()}
           onDoubleClick={(event) => event.stopPropagation()}
         >
-          <button type="button" aria-label="Delete shape" disabled={busy} onClick={onRemove}>
-            Delete
+          <button type="button" aria-label={t('content.deleteShape')} disabled={busy} onClick={onRemove}>
+            {t('content.delete')}
           </button>
         </div>
       )}

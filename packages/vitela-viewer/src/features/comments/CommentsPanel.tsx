@@ -3,6 +3,7 @@
 // Presentational.
 
 import { useRef } from 'react';
+import { useT } from '../../i18n/LocaleContext';
 import { focusing } from '../annotations/focusing';
 import { useKeepFocus } from '../annotations/useKeepFocus';
 import { commentByline } from './commentText';
@@ -23,6 +24,7 @@ interface CommentsPanelProps {
 }
 
 export function CommentsPanel({ id, state, entries, currentKey, onGo, onRead, onRetry, onClose }: CommentsPanelProps) {
+  const t = useT();
   const panel = useRef<HTMLElement>(null);
   const focusPanel = () => panel.current?.focus({ preventScroll: true });
   return (
@@ -30,7 +32,7 @@ export function CommentsPanel({ id, state, entries, currentKey, onGo, onRead, on
       ref={panel}
       id={id}
       className="comments-panel"
-      aria-label="Comments"
+      aria-label={t('comments.panel')}
       tabIndex={-1}
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || event.defaultPrevented) return;
@@ -39,21 +41,21 @@ export function CommentsPanel({ id, state, entries, currentKey, onGo, onRead, on
       }}
     >
       <div className="comments-panel__head">
-        <h2 className="comments-panel__title">Comments</h2>
-        <button type="button" aria-label="Close comments" onClick={onClose}>
+        <h2 className="comments-panel__title">{t('comments.panel')}</h2>
+        <button type="button" aria-label={t('comments.close')} onClick={onClose}>
           ×
         </button>
       </div>
       {state.status === 'loading' && (
         <p className="comments-panel__note" role="status">
-          Loading comments…
+          {t('comments.loading')}
         </p>
       )}
       {state.status === 'failed' && <Failure message={state.message} onRetry={onRetry} onFocusLost={focusPanel} />}
-      {state.status === 'ready' && entries.length === 0 && <p className="comments-panel__note">This document has no comments.</p>}
+      {state.status === 'ready' && entries.length === 0 && <p className="comments-panel__note">{t('comments.none')}</p>}
       {byPage(entries).map(([pageIndex, onPage]) => (
         <section key={pageIndex}>
-          <h3 className="comments-panel__page">{`Page ${pageIndex + 1}`}</h3>
+          <h3 className="comments-panel__page">{t('comments.page', { page: pageIndex + 1 })}</h3>
           <ul className="comments-panel__list">
             {onPage.map((entry) => (
               <Row
@@ -79,6 +81,7 @@ interface RowProps extends Pick<CommentsPanelProps, 'onGo' | 'onRead'> {
 }
 
 function Row({ entry: { key, comment }, current, onGo, onRead, onFocusLost }: RowProps) {
+  const t = useT();
   const row = useRef<HTMLLIElement>(null);
   useKeepFocus(row, onFocusLost);
   const byline = commentByline(comment);
@@ -91,10 +94,10 @@ function Row({ entry: { key, comment }, current, onGo, onRead, onFocusLost }: Ro
       <button
         type="button"
         className="comment-row__read"
-        aria-label={`Read note on page ${comment.pageIndex + 1}: ${excerpt(comment.contents)}`}
+        aria-label={t('comments.readNoteLabel', { page: comment.pageIndex + 1, excerpt: excerpt(comment.contents) })}
         onClick={focusing(() => onRead(comment))}
       >
-        Read note
+        {t('comments.readNote')}
       </button>
     </li>
   );
@@ -107,13 +110,14 @@ interface FailureProps {
 }
 
 function Failure({ message, onRetry, onFocusLost }: FailureProps) {
+  const t = useT();
   const block = useRef<HTMLDivElement>(null);
   useKeepFocus(block, onFocusLost);
   return (
     <div ref={block} className="comments-panel__note">
-      <p className="comments-panel__error" role="alert">{`Could not list the comments: ${message}`}</p>
+      <p className="comments-panel__error" role="alert">{t('comments.failed', { reason: message })}</p>
       <button type="button" onClick={focusing(onRetry)}>
-        Try again
+        {t('comments.retry')}
       </button>
     </div>
   );

@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useCallback, useRef } from 'react';
 import { EngineError, type Engine } from '@vitela/core';
+import { LocaleProvider } from '../../i18n/LocaleContext';
 import { fakeEngine } from '../../test/fakeEngine';
 import type { EditorScope } from '../document/editorScope';
 import type { OpenDocument } from '../document/useDocument';
@@ -364,5 +365,37 @@ describe('the print key', () => {
       expect(log).toEqual([]);
       cleanup();
     }
+  });
+});
+
+describe('Print in Spanish', () => {
+  it('shows its progress and Cancel print in Spanish, and says when it was cancelled', async () => {
+    let release = () => {};
+    const gate = () => new Promise<void>((resolve) => (release = resolve));
+    const { engine, log } = printEngine({ pageCount: 3, gate });
+    const { surface } = fakeSurface(log);
+    render(
+      <LocaleProvider locale="es">
+        <Harness engine={engine} host={{ settleEdits: async () => {}, surface }} />
+      </LocaleProvider>,
+    );
+    fireEvent.click(printButton());
+    expect(await screen.findByText('Preparando la página 1 de 3 para imprimir…')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar impresión' }));
+    await act(async () => release());
+    expect(await screen.findByText('Impresión cancelada.')).toBeTruthy();
+  });
+
+  it('says in Spanish that the document withholds printing', async () => {
+    const { engine, log } = printEngine();
+    const { surface } = fakeSurface(log);
+    const unprintable: OpenDocument = { ...document, info: { ...document.info, printAllowed: false } };
+    render(
+      <LocaleProvider locale="es">
+        <Harness engine={engine} host={{ settleEdits: async () => {}, surface }} doc={unprintable} />
+      </LocaleProvider>,
+    );
+    fireEvent.click(printButton());
+    expect(await screen.findByText('Este documento no permite imprimirlo.')).toBeTruthy();
   });
 });

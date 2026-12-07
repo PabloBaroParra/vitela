@@ -12,9 +12,6 @@ import type { PagePoint, PageRect, TextBlock, TextBlockEdit } from '@vitela/core
 /** The size a new line is inserted at, in points: the GTK and Windows shells' default box. */
 export const INSERT_TEXT_SIZE_PT = 14;
 
-/** What the status row says while Insert text waits for a press on a page. */
-export const INSERT_TEXT_PROMPT = 'Click the page where the text goes. Press Escape to cancel.';
-
 /** About how wide a Helvetica glyph is for its size: the core measures the real width. */
 const AVERAGE_ADVANCE = 0.5;
 

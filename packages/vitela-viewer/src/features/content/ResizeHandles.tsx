@@ -7,19 +7,21 @@
 
 import type { PageRect } from '@vitela/core';
 import { useState, type PointerEvent } from 'react';
+import { useT } from '../../i18n/LocaleContext';
 import { handleBox, type ImageHandle } from './images';
 import { isDrag } from './textRuns';
 
-const HANDLE_LABELS: Record<ImageHandle, string> = {
-  nw: 'top-left corner',
-  n: 'top side',
-  ne: 'top-right corner',
-  e: 'right side',
-  se: 'bottom-right corner',
-  s: 'bottom side',
-  sw: 'bottom-left corner',
-  w: 'left side',
-};
+/** Each handle's label. */
+const HANDLE_LABELS = {
+  nw: 'content.resizeNw',
+  n: 'content.resizeN',
+  ne: 'content.resizeNe',
+  e: 'content.resizeE',
+  se: 'content.resizeSe',
+  s: 'content.resizeS',
+  sw: 'content.resizeSw',
+  w: 'content.resizeW',
+} as const satisfies Record<ImageHandle, string>;
 
 /** A handle being dragged: where its press started, in client px. */
 interface Grab {
@@ -80,6 +82,7 @@ interface ResizeHandlesProps {
 }
 
 export function ResizeHandles({ rect, scale, handles, drag, busy }: ResizeHandlesProps) {
+  const t = useT();
   const { preview } = drag;
   return (
     <>
@@ -97,7 +100,7 @@ export function ResizeHandles({ rect, scale, handles, drag, busy }: ResizeHandle
             // Pointer-only: the keyboard moves the item with the arrows.
             tabIndex={-1}
             className={`image-edit__handle image-edit__handle--${handle}`}
-            aria-label={`Resize from the ${HANDLE_LABELS[handle]}`}
+            aria-label={t(HANDLE_LABELS[handle])}
             style={handleBox(rect, handle, scale)}
             {...drag.handlers(handle)}
             onDoubleClick={(event) => event.stopPropagation()}

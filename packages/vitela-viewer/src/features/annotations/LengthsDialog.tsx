@@ -3,6 +3,7 @@
 // caller's (`editDialogs.ts`). Presentational.
 
 import { useId, useRef, type ReactNode, type RefObject } from 'react';
+import { useT } from '../../i18n/LocaleContext';
 import { ModalForm } from './ModalForm';
 
 export interface LengthField {
@@ -24,11 +25,12 @@ interface LengthsDialogProps {
 }
 
 export function LengthsDialog({ title, submit, fields, busy, error, children, onSubmit, onCancel }: LengthsDialogProps) {
+  const t = useT();
   const first = useRef<HTMLInputElement>(null);
   const errorId = useId();
   const input = ({ label, value, onChange }: LengthField, ref?: RefObject<HTMLInputElement | null>) => (
     <label key={label} className="lengths-dialog__field">
-      {`${label} (pt)`}
+      {t('annotations.lengthField', { label })}
       <input
         ref={ref}
         type="text"

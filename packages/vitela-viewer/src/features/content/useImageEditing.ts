@@ -33,6 +33,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { errorMessage, type ContentImage, type DocumentHandle, type DocumentInfo, type Edit, type Engine, type PagePoint, type PageRect } from '@vitela/core';
+import { useT } from '../../i18n/LocaleContext';
 import { sentence } from '../../ui/text';
 import { pageKey } from '../annotations/useAnnotationEdits';
 import { readStampImage } from '../annotations/useStamps';
@@ -40,9 +41,6 @@ import { useGuardedApply, useHeldMove, type ContentQueue } from './contentEdits'
 import { sameRect } from './contentModel';
 import type { ContentMode } from './useContentMode';
 import { nudgeOf } from './textRuns';
-
-export const INSERT_IMAGE_PROMPT = 'Click the page where the image goes. Press Escape to cancel.';
-const PAGE_CHANGED = 'The page changed before the image could be edited. Nothing was changed.';
 
 interface ImageEditingInput {
   readonly engine: Engine;
@@ -94,7 +92,9 @@ export function useImageEditing({ engine, handle, info, content, queue, focusPag
     now.current = { busy, keyAt: content.keyAt };
   });
 
-  const guarded = useGuardedApply(queue, PAGE_CHANGED);
+  const t = useT();
+  const pageChanged = t('content.imagePageChanged');
+  const guarded = useGuardedApply(queue, pageChanged);
   const { followImage } = content;
   /** Records `edit` as a step, selecting again the image now at `expected` (`null`: none). */
   const submit = useCallback(
@@ -190,7 +190,7 @@ export function useImageEditing({ engine, handle, info, content, queue, focusPag
       picking.current = null;
       if (!purpose) return;
       const ticket = ++latestPick.current;
-      const result = await readStampImage(file);
+      const result = await readStampImage(file, t);
       if (ticket !== latestPick.current) return;
       if ('refusal' in result) {
         notify(result.refusal);
@@ -206,13 +206,13 @@ export function useImageEditing({ engine, handle, info, content, queue, focusPag
       const target = purpose.image;
       // The id names the image only in the read it was picked in.
       if (now.current.busy || now.current.keyAt(target.pageIndex) !== purpose.contentKey) {
-        notify(PAGE_CHANGED);
+        notify(pageChanged);
         return;
       }
       submit(target.pageIndex, purpose.pageKey, { kind: 'replaceImage', page: target.pageIndex, imageId: target.id, bytes }, target.rect);
       focusPages();
     },
-    [notify, submit, focusPages],
+    [notify, submit, focusPages, pageChanged, t],
   );
 
   /**
@@ -283,7 +283,7 @@ export function useImageEditing({ engine, handle, info, content, queue, focusPag
     /** Whether an insert waits for a press on a page. */
     armed: armed !== null,
     /** What the status row says while armed; `null` otherwise. */
-    prompt: armed ? INSERT_IMAGE_PROMPT : null,
+    prompt: armed ? t('content.insertImagePrompt') : null,
     place,
     disarm,
     onKey,

@@ -5,6 +5,7 @@
 
 import type { CSSProperties, RefObject } from 'react';
 import type { Annotation, Rgb } from '@vitela/core';
+import { useT } from '../../i18n/LocaleContext';
 import { PALETTE } from './drawing';
 import { formatPt } from './editDialogs';
 import { annotationBounds, canRecolor, canResize, canRetext, kindName } from './editGeometry';
@@ -26,41 +27,48 @@ interface AnnotationToolbarProps {
 }
 
 export function AnnotationToolbar({ toolbar, annotation, onDialog, onColor, onRead, onRemove, onFocusLost }: AnnotationToolbarProps) {
+  const t = useT();
   useKeepFocus(toolbar, onFocusLost);
   const { left, top, width, height } = annotationBounds(annotation);
   const color = canRecolor(annotation) && 'color' in annotation ? annotation.color : null;
   return (
-    <div ref={toolbar} className="annotation-toolbar" role="toolbar" aria-label="Annotation">
+    <div ref={toolbar} className="annotation-toolbar" role="toolbar" aria-label={t('annotations.selectedToolbar')}>
       {/* Read out after each keyboard move or resize. */}
       <span className="annotation-toolbar__place" aria-live="polite">
-        {`${kindName(annotation)} at ${formatPt(left)}, ${formatPt(top)} pt, ${formatPt(width)} × ${formatPt(height)} pt`}
+        {t('annotations.place', {
+          kind: kindName(annotation, t),
+          left: formatPt(left),
+          top: formatPt(top),
+          width: formatPt(width),
+          height: formatPt(height),
+        })}
       </span>
       <button type="button" onClick={focusing(() => onDialog('move'))}>
-        Move to…
+        {t('annotations.moveTo')}
       </button>
       {canResize(annotation) && (
         <button type="button" onClick={focusing(() => onDialog('resize'))}>
-          Resize…
+          {t('annotations.resize')}
         </button>
       )}
       {annotation.kind === 'note' && (
         <button type="button" onClick={focusing(onRead)}>
-          Read note…
+          {t('annotations.readNote')}
         </button>
       )}
       {canRetext(annotation) && (
         <button type="button" onClick={focusing(() => onDialog('text'))}>
-          Edit text…
+          {t('annotations.editText')}
         </button>
       )}
       {color && (
-        <span className="draw-toolbar__colors" role="group" aria-label="Annotation colour">
-          {PALETTE.map(({ name, color: swatch }) => (
+        <span className="draw-toolbar__colors" role="group" aria-label={t('annotations.selectedColorGroup')}>
+          {PALETTE.map(({ name, label, color: swatch }) => (
             <button
               key={name}
               type="button"
               className="draw-color"
-              aria-label={name}
+              aria-label={t(label)}
               aria-pressed={color.r === swatch.r && color.g === swatch.g && color.b === swatch.b}
               style={{ '--swatch': colorCss(swatch) } as CSSProperties}
               onClick={() => onColor(swatch)}
@@ -69,7 +77,7 @@ export function AnnotationToolbar({ toolbar, annotation, onDialog, onColor, onRe
         </span>
       )}
       <button type="button" aria-keyshortcuts="Delete Backspace" onClick={focusing(onRemove)}>
-        Delete
+        {t('annotations.delete')}
       </button>
     </div>
   );

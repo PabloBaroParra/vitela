@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { EngineError, type Engine, type ProtectionPasswords } from '@vitela/core';
+import { LocaleProvider } from '../../i18n/LocaleContext';
 import { fakeEngine } from '../../test/fakeEngine';
 import type { OpenDocument } from '../document/useDocument';
 import type { DeliverRequest, Delivery } from '../save/delivery';
@@ -238,5 +239,26 @@ describe('ProtectControls', () => {
     fireEvent.click(within(await dialog()).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(protectButton()).toBe(window.document.activeElement);
+  });
+});
+
+describe('ProtectControls in Spanish', () => {
+  it('asks for both passwords in Spanish and reports the copy in Spanish', async () => {
+    const { engine } = protectEngine({ signed: true });
+    const { delivery } = recording();
+    render(
+      <LocaleProvider locale="es">
+        <Harness engine={engine} delivery={delivery} />
+      </LocaleProvider>,
+    );
+    fireEvent.click(protectButton());
+    const shown = await screen.findByRole('dialog', { name: 'Proteger con contraseña' });
+    fireEvent.change(within(shown).getByLabelText('Contraseña para abrir el documento'), { target: { value: 'open' } });
+    fireEvent.change(within(shown).getByLabelText('Contraseña de permisos'), { target: { value: 'perms' } });
+    expect(within(shown).getByRole('button', { name: 'Cancelar' })).toBeTruthy();
+    fireEvent.click(within(shown).getByRole('button', { name: 'Proteger de todos modos' }));
+    expect(
+      await screen.findByText('Se descargó a-protected.pdf, protegido con contraseña. El documento abierto no está protegido.'),
+    ).toBeTruthy();
   });
 });

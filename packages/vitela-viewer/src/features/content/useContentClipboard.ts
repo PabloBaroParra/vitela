@@ -34,6 +34,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorMessage, type ContentItem, type DocumentHandle, type DocumentInfo, type Engine } from '@vitela/core';
+import { useT } from '../../i18n/LocaleContext';
 import { sentence } from '../../ui/text';
 import { pageKey } from '../annotations/useAnnotationEdits';
 import { WHOLE_DOCUMENT, type EditorScope } from '../document/editorScope';
@@ -44,8 +45,6 @@ import { clipboardAction, membersOf, pastedRect, pastePoint, type PagePointer } 
 import type { ContentGroupState } from './useContentGroup';
 import type { ContentMode } from './useContentMode';
 import { beginSystemText, type SystemTextStarter } from './systemClipboard';
-
-const PAGE_CHANGED = 'The page changed before the content could be pasted or cut. Nothing was changed.';
 
 interface ContentClipboardInput {
   readonly engine: Engine;
@@ -71,9 +70,9 @@ interface Held {
   readonly items: readonly ContentItem[];
 }
 
-const counted = (count: number) => (count === 1 ? '1 item' : `${count} items`);
-
 export function useContentClipboard({ engine, handle, info, content, group, queue, store, pointer, visible, scope = WHOLE_DOCUMENT, beginWrite = beginSystemText }: ContentClipboardInput) {
+  const t = useT();
+  const pageChanged = t('content.clipboardPageChanged');
   // Two presses in one render see the same `clipping`: the ref holds the second off.
   const [clipping, setClipping] = useState(false);
   const clippingNow = useRef(false);
@@ -110,7 +109,7 @@ export function useContentClipboard({ engine, handle, info, content, group, queu
         (copied) => {
           keep(copied);
           system.resolve(plainTextOf(items, info.pages[pageIndex]?.rotationDegrees));
-          setMessage(`Copied ${counted(items.length)}.`);
+          setMessage(t('content.copied', { count: items.length }));
         },
         (error: unknown) => notify(sentence(errorMessage(error))),
       )
@@ -119,7 +118,7 @@ export function useContentClipboard({ engine, handle, info, content, group, queu
         system.reject(new Error('Nothing was copied.'));
         endClip();
       });
-  }, [canCopy, held, startClip, endClip, info, engine, handle, keep, beginWrite, notify]);
+  }, [canCopy, held, startClip, endClip, info, engine, handle, keep, beginWrite, notify, t]);
 
   const { clear: clearSingle } = content;
   const { clear: clearGroup, followPasted } = group;
@@ -136,13 +135,13 @@ export function useContentClipboard({ engine, handle, info, content, group, queu
         clearGroup();
         clearSingle();
         const outcome = await apply((session) => {
-          if (pageKey(session.info, pageIndex) !== expected) throw new Error(PAGE_CHANGED);
+          if (pageKey(session.info, pageIndex) !== expected) throw new Error(pageChanged);
           return { kind: 'removeContentSelection', page: pageIndex, members };
         });
         if (changed(outcome)) {
           keep(copied);
           system.resolve(plainTextOf(items, info.pages[pageIndex]?.rotationDegrees));
-          setMessage(`Cut ${counted(items.length)}.`);
+          setMessage(t('content.cutDone', { count: items.length }));
         }
       }, (error: unknown) => notify(sentence(errorMessage(error))))
       // Busy until the removal is in (or refused): a second cut would remove the same ids.
@@ -151,7 +150,7 @@ export function useContentClipboard({ engine, handle, info, content, group, queu
         system.reject(new Error('Nothing was cut.'));
         endClip();
       });
-  }, [canCopy, held, startClip, endClip, info, engine, handle, clearGroup, clearSingle, apply, keep, beginWrite, notify]);
+  }, [canCopy, held, startClip, endClip, info, engine, handle, clearGroup, clearSingle, apply, keep, beginWrite, notify, t, pageChanged]);
 
   /** Pastes the clip: at the pointer over a page when `atPointer`, else where it was copied from on the first page in view. */
   const paste = useCallback(
@@ -165,11 +164,11 @@ export function useContentClipboard({ engine, handle, info, content, group, queu
       clearGroup();
       followPasted(pageIndex, pastedRect(at, clip, info.pages[pageIndex]?.rotationDegrees ?? 0));
       void apply((session) => {
-        if (pageKey(session.info, pageIndex) !== expected) throw new Error(PAGE_CHANGED);
+        if (pageKey(session.info, pageIndex) !== expected) throw new Error(pageChanged);
         return { kind: 'pasteContent', page: pageIndex, clip, at };
-      }).then((outcome) => changed(outcome) && setMessage(`Pasted on page ${pageIndex + 1}. Drag it into place.`));
+      }).then((outcome) => changed(outcome) && setMessage(t('content.pasted', { page: pageIndex + 1 })));
     },
-    [canPaste, clip, pointer, visible, info, clearSingle, clearGroup, followPasted, apply],
+    [canPaste, clip, pointer, visible, info, clearSingle, clearGroup, followPasted, apply, t, pageChanged],
   );
 
   // Ctrl/⌘ + C, X, V while the mode is on, read through a ref so the listener stays put.
