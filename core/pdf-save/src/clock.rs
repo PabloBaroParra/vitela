@@ -26,6 +26,12 @@ pub trait Clock: Send + Sync {
     /// Returns the current time as a PDF date string, e.g. `D:20260713000000Z`
     /// (PDF 32000-1:2008 §7.9.4).
     fn pdf_date_string(&self) -> String;
+
+    /// The same instant as whole seconds since the Unix epoch — what a
+    /// caller that needs the time in another encoding (a CMS signing-time
+    /// attribute, say) reads instead of `SystemTime::now()`, which panics on
+    /// `wasm32-unknown-unknown`.
+    fn unix_seconds(&self) -> u64;
 }
 
 /// Production clock: wraps `SystemTime::now()`.
@@ -34,7 +40,11 @@ pub struct SystemClock;
 
 impl Clock for SystemClock {
     fn pdf_date_string(&self) -> String {
-        pdf_date_string_from_unix_secs(since_unix_epoch().as_secs())
+        pdf_date_string_from_unix_secs(self.unix_seconds())
+    }
+
+    fn unix_seconds(&self) -> u64 {
+        since_unix_epoch().as_secs()
     }
 }
 
@@ -76,6 +86,10 @@ impl FixedClock {
 impl Clock for FixedClock {
     fn pdf_date_string(&self) -> String {
         pdf_date_string_from_unix_secs(self.unix_secs)
+    }
+
+    fn unix_seconds(&self) -> u64 {
+        self.unix_secs
     }
 }
 
@@ -183,6 +197,11 @@ mod tests {
         // 2000-01-01T00:00:00Z = 946684800
         let clock = FixedClock::new(946_684_800);
         assert_eq!(clock.pdf_date_string(), "D:20000101000000Z");
+    }
+
+    #[test]
+    fn fixed_clock_reports_its_own_unix_seconds() {
+        assert_eq!(FixedClock::new(946_684_800).unix_seconds(), 946_684_800);
     }
 
     #[test]
