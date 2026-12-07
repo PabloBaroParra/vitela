@@ -197,8 +197,11 @@ async fn placed_fields_are_painted_saved_and_fillable_after_a_reopen() {
     assert_eq!(listed.len(), 4);
     assert!(listed.iter().all(|field| !field.existing()));
     assert!(engine.preview_stale(doc).unwrap());
-    // A new field has no `/MK` border or background, so an empty one has
-    // nothing to paint: fill it, and pdfium paints its `/AP` in the preview.
+    // A new field is framed by a thin grey border, so even an empty one is
+    // painted; fill it, and pdfium paints its value inside that frame too.
+    engine.refresh_preview(doc).unwrap();
+    let framed = pixels_in(&mut engine, doc, &[72.0, 400.0, 144.0, 36.0]);
+    assert_ne!(framed, before, "pdfium paints the empty new field's frame");
     let name = id_of(&engine, doc, "Name");
     engine
         .apply_edit(doc, &EditCommand::set_field_text(name, "Grace".into()))
@@ -206,7 +209,7 @@ async fn placed_fields_are_painted_saved_and_fillable_after_a_reopen() {
     engine.refresh_preview(doc).unwrap();
     assert_ne!(
         pixels_in(&mut engine, doc, &[72.0, 400.0, 144.0, 36.0]),
-        before,
+        framed,
         "pdfium paints the new text field's value"
     );
 

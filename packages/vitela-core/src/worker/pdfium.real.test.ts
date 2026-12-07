@@ -420,17 +420,18 @@ describe('real pdfium chromium/7763 + core/pdf-wasm', () => {
     await engine.close(handle);
   });
 
-  it('paints a placed text field once it holds a value: a new field has no border to paint while empty', async () => {
+  it('paints the thin border of a placed field while it is still empty, and its value once filled', async () => {
     expect(core.initialize_pdfium_render(pdfium, coreExports, false)).toBe(true);
     const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);
     const { handle } = await engine.open(readFileSync(fixture));
     const box = { left: 300, top: 400, width: 144, height: 36 };
     const before = inkIn(await engine.renderPage(handle, 0, 72), box);
     const placed = await engine.applyEdit(handle, { kind: 'addFormField', page: 0, fieldKind: 'text', rect: box, name: 'Blank' });
-    expect(inkIn(await engine.renderPage(handle, 0, 72), box)).toBe(before);
+    const framed = inkIn(await engine.renderPage(handle, 0, 72), box);
+    expect(framed).toBeGreaterThan(before);
     const field = placed.formFields.find((candidate) => candidate.name === 'Blank')!;
     await engine.applyEdit(handle, { kind: 'setFieldValue', fieldId: field.id, value: { kind: 'text', text: 'Grace' } });
-    expect(inkIn(await engine.renderPage(handle, 0, 72), box)).toBeGreaterThan(before);
+    expect(inkIn(await engine.renderPage(handle, 0, 72), box)).toBeGreaterThan(framed);
     await engine.close(handle);
   });
 

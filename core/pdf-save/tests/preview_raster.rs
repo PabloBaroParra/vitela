@@ -270,6 +270,96 @@ fn a_preview_save_still_draws_a_form_field_because_pdfium_owns_it() {
     );
 }
 
+/// One blank A4 page carrying `field`, placed in this session.
+fn document_with_one_new_field(
+    field: FormField,
+) -> (pdf_document::Document, pdf_manip::LopdfDocument) {
+    let base = pdf_manip::create_blank_document(PageSize::A4, Orientation::Portrait);
+    let mut document = pdf_save::document_from_lopdf(&base, None).unwrap();
+    let insert = Command::insert_blank_page(&mut document, 0, PageSize::A4, Orientation::Portrait)
+        .expect("a zero-page document has ids to spare");
+    apply_command(&mut document, insert);
+    apply_command(&mut document, Command::AddFormField(field));
+    (document, base)
+}
+
+fn empty_new_field(kind: FormFieldKind, value: FieldValue) -> FormField {
+    FormField {
+        id: FormFieldId(1),
+        page: PageId(0),
+        name: "Empty".to_string(),
+        rect: FIELD,
+        style: TextStyle {
+            font: FontFamily::Helvetica,
+            size_pt: 12.0,
+            color: Color { r: 0, g: 0, b: 0 },
+        },
+        value,
+        kind,
+        origin: FieldOrigin::New,
+    }
+}
+
+/// **The bug:** a field placed in Vitela with nothing in it — an empty text
+/// box, an unchecked checkbox, a dropdown with nothing chosen, a radio group
+/// with no button on — used to paint nothing, so it was invisible on the
+/// page. Its frame is what pdfium paints now: at least the perimeter of a
+/// 1pt border, in a field whose content is empty.
+#[test]
+fn pdfium_paints_the_frame_of_an_empty_new_field_of_every_kind() {
+    let radio = FormFieldKind::RadioGroup {
+        options: vec![pdf_document::RadioOption {
+            export_value: "Yes".to_string(),
+            rect: FIELD,
+        }],
+    };
+    let cases = [
+        (
+            "text",
+            FormFieldKind::Text {
+                multiline: false,
+                max_len: None,
+            },
+            FieldValue::Text(String::new()),
+        ),
+        (
+            "checkbox",
+            FormFieldKind::Checkbox,
+            FieldValue::Checked(false),
+        ),
+        (
+            "dropdown",
+            FormFieldKind::Dropdown {
+                options: vec!["One".to_string()],
+                editable: false,
+            },
+            FieldValue::Choice(None),
+        ),
+        ("radio", radio, FieldValue::Choice(None)),
+    ];
+    for (name, kind, value) in cases {
+        let (document, base) = document_with_one_new_field(empty_new_field(kind, value));
+        for (path, bytes) in [
+            (
+                "save",
+                save_document(input(&document, &base)).expect("save"),
+            ),
+            (
+                "preview",
+                save_preview(input(&document, &base)).expect("preview"),
+            ),
+        ] {
+            let ink = ink_inside_the_field(bytes);
+            // The radio's circle spans the 40pt height, the boxes the whole
+            // 200x40 perimeter; either is well over a hundred pixels.
+            assert!(
+                ink > 100,
+                "an empty new {name} field must show its frame ({path}); found {ink} pixels"
+            );
+        }
+    }
+}
+
 // --- FreeText ------------------------------------------------------------
 
 const BOX: Rect = Rect {
