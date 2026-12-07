@@ -208,6 +208,8 @@ fn build_ui(application: &Application) -> BuiltUi {
         search_entry,
         find_previous,
         find_next,
+        match_case,
+        search_count,
     } = build_editor_toolbar();
 
     let status = Label::new(Some(&tr("editor-idle-status")));
@@ -472,6 +474,8 @@ fn build_ui(application: &Application) -> BuiltUi {
         search_entry,
         find_previous,
         find_next,
+        match_case,
+        search_count,
         print_button,
         save_button,
         export_button,

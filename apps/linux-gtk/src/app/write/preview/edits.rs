@@ -275,6 +275,7 @@ mod tests {
             });
             session.search = Some(SearchState {
                 query: "find me".to_string(),
+                case: pdf_render::MatchCase::Insensitive,
                 matches: Vec::new(),
                 current: 0,
                 progress: SearchProgress::Done,

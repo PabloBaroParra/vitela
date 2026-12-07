@@ -131,7 +131,8 @@ editor-find = Find in document
 editor-search-document = Search document
 editor-find-previous = Previous match
 editor-find-next = Next match
-editor-find-hint = Case-sensitive. Press Enter to search.
+editor-find-match-case = Match case
+editor-find-hint = Press Enter to search.
 editor-idle-status = Choose a PDF file to view, or open the built-in sample.
 editor-tools-panel = Tools and properties
 
@@ -152,6 +153,10 @@ search-failed = Could not search: { $error }
 search-match = Match { $index } of { $total } for "{ $query }".
 # $page, $pages (Number) - pages searched so far, and in the document.
 search-match-progress = Match { $index } of { $total } so far for "{ $query }" (searched { $page } of { $pages } pages)...
+search-count = { $index } of { $total }
+search-count-none = No matches
+search-count-searching = Searching… { $page } of { $pages } pages
+search-count-progress = { $index } of { $total } (searched { $page } of { $pages } pages)
 search-stopped = Stopped searching for "{ $query }" after { $page } of { $pages } pages.
 
 ## Tools panel: page headings

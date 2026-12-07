@@ -4,6 +4,7 @@
 
 use gtk::gio;
 use gtk::prelude::*;
+use pdf_render::MatchCase;
 
 use super::home::EDITOR_PAGE;
 use super::i18n::{tr, tr_args};
@@ -11,6 +12,7 @@ use super::shortcuts;
 use super::state::{SearchProgress, Viewer};
 
 pub(crate) mod job;
+pub(crate) mod reveal;
 #[cfg(test)]
 pub(crate) mod test_seam;
 
@@ -23,16 +25,17 @@ pub(crate) enum Submit {
     Next,
 }
 
-/// What Enter does with `typed` in the entry while the matches on screen —
-/// if any — are those of `searched`.
+/// What Enter does with `typed` in the entry, to be matched as `case`
+/// says, while the matches on screen — if any — are those of `searched`.
 ///
 /// The same text again is "find the next one", the way every find field
 /// reads a second Enter; running the search over would only put the user
 /// back on the first match. Anything else typed is a new search, and so is
-/// a query whose last search found nothing: there are no matches to step
-/// through, and the document may have been edited since.
-pub(crate) fn submit(typed: &str, searched: Option<&str>) -> Submit {
-    if !typed.is_empty() && searched == Some(typed) {
+/// the same text under a changed "Match case", and a query whose last
+/// search found nothing: there are no matches to step through, and the
+/// document may have been edited since.
+pub(crate) fn submit(typed: &str, case: MatchCase, searched: Option<(&str, MatchCase)>) -> Submit {
+    if !typed.is_empty() && searched == Some((typed, case)) {
         Submit::Next
     } else {
         Submit::Search
@@ -45,7 +48,7 @@ pub(crate) fn submit(typed: &str, searched: Option<&str>) -> Submit {
 /// waits for its matches rather than starting it over. A stopped one does
 /// not: its matches cover only part of the document, so the same query
 /// again searches it all.
-fn searched(viewer: &Viewer) -> Option<String> {
+fn searched(viewer: &Viewer) -> Option<(String, MatchCase)> {
     viewer
         .state
         .borrow()
@@ -57,14 +60,27 @@ fn searched(viewer: &Viewer) -> Option<String> {
             SearchProgress::Done => !search.matches.is_empty(),
             SearchProgress::Stopped => false,
         })
-        .map(|search| search.query.clone())
+        .map(|search| (search.query.clone(), search.case))
+}
+
+/// How the "Match case" toggle says to match: off ignores case.
+pub(crate) fn match_case(viewer: &Viewer) -> MatchCase {
+    if viewer.match_case.is_active() {
+        MatchCase::Sensitive
+    } else {
+        MatchCase::Insensitive
+    }
 }
 
 /// Enter in the Find entry: the next match of the same query, or a search
 /// for a new one ([`submit`]).
 pub(crate) fn submit_entry(viewer: &Viewer) {
     let typed = viewer.search_entry.text().to_string();
-    match submit(&typed, searched(viewer).as_deref()) {
+    let searched = searched(viewer);
+    let searched = searched
+        .as_ref()
+        .map(|(query, case)| (query.as_str(), *case));
+    match submit(&typed, match_case(viewer), searched) {
         Submit::Next => step_match(viewer, 1),
         Submit::Search => run_search(viewer),
     }
@@ -137,6 +153,10 @@ pub(crate) fn connect(
         let viewer = viewer.clone();
         move |_| step_match(&viewer, -1)
     });
+    viewer.match_case.connect_toggled({
+        let viewer = viewer.clone();
+        move |_| match_case_changed(&viewer)
+    });
     // Closing Find gives up on a search still running.
     if let Some(popover) = viewer
         .search_entry
@@ -168,6 +188,15 @@ pub(crate) fn connect(
     }
 }
 
+/// "Match case" turned on or off: the query in the entry is searched again
+/// under the new rule, since its matches may no longer be the same ones.
+/// With nothing typed there is nothing to search again.
+pub(crate) fn match_case_changed(viewer: &Viewer) {
+    if !viewer.search_entry.text().is_empty() {
+        run_search(viewer);
+    }
+}
+
 pub(crate) fn run_search(viewer: &Viewer) {
     let query = viewer.search_entry.text().to_string();
     if query.is_empty() {
@@ -185,7 +214,7 @@ pub(crate) fn run_search(viewer: &Viewer) {
         viewer.refuse(&refusal);
         return;
     }
-    if job::start(viewer, query).is_none() {
+    if job::start(viewer, query, match_case(viewer)).is_none() {
         viewer.refuse(&tr("search-open-first"));
     }
 }
@@ -206,6 +235,7 @@ pub(crate) fn step_match(viewer: &Viewer, delta: i32) {
         search_status(&search.query, search.current, search.matches.len())
     };
 
+    update_search_count(viewer);
     scroll_to_current_match(viewer);
     // Only the accent moved, but it moved on two pages at once when the step
     // crossed a page boundary.
@@ -213,8 +243,19 @@ pub(crate) fn step_match(viewer: &Viewer, delta: i32) {
     viewer.info(&status);
 }
 
+/// Scrolls the canvas so the current match is on screen — the match itself,
+/// not the top of its page, sideways too when the page is zoomed wider than
+/// the view. A match already wholly on screen leaves the view where it is
+/// ([`reveal::reveal`]).
 pub(super) fn scroll_to_current_match(viewer: &Viewer) {
-    let target = {
+    let (horizontal, vertical) = (viewer.scroll.hadjustment(), viewer.scroll.vadjustment());
+    let axis = |adjustment: &gtk::Adjustment| reveal::Axis {
+        value: adjustment.value(),
+        page_size: adjustment.page_size(),
+        upper: adjustment.upper(),
+    };
+    let (across, down) = (axis(&horizontal), axis(&vertical));
+    let (left, top) = {
         let state = viewer.state.borrow();
         let Some(session) = state.session.as_ref() else {
             return;
@@ -225,11 +266,28 @@ pub(super) fn scroll_to_current_match(viewer: &Viewer) {
         let Some(found) = search.matches.get(search.current) else {
             return;
         };
-        session.page_stack.top(found.page_index as usize)
+        let page_index = found.page_index as usize;
+        let page_top = session.page_stack.top(page_index);
+        let placed = session.pages.get(page_index).and_then(|page| {
+            let placement = page.placement();
+            let page_width = (f64::from(placement.width_pt) * placement.scale).round();
+            let page_left = reveal::page_left(across.upper, page_width);
+            reveal::match_box(&found.character_bounds, placement, page_left, page_top)
+        });
+        match placed {
+            Some((columns, rows)) => (reveal::reveal(columns, across), reveal::reveal(rows, down)),
+            // Nothing to place: the page, as before matches had a box.
+            None => (None, (page_top != down.value).then_some(page_top)),
+        }
     };
     // The borrow above must end before this: `set_value` synchronously
     // emits `value_changed`, whose handler borrows the state again.
-    viewer.scroll.vadjustment().set_value(target);
+    if let Some(left) = left {
+        horizontal.set_value(left);
+    }
+    if let Some(top) = top {
+        vertical.set_value(top);
+    }
 }
 
 fn clear_search(viewer: &Viewer) {
@@ -260,6 +318,57 @@ pub(crate) fn update_search_controls(viewer: &Viewer) {
     let has_matches = has_matches(viewer);
     viewer.find_previous.set_sensitive(has_matches);
     viewer.find_next.set_sensitive(has_matches);
+    update_search_count(viewer);
+}
+
+/// Puts the search's state in the counter beside the Find entry: which
+/// match of how many, and how far a running search got. Blank with no
+/// search; a search that found nothing says so itself (`job`), since it
+/// leaves no state behind to read.
+pub(crate) fn update_search_count(viewer: &Viewer) {
+    let text = {
+        let state = viewer.state.borrow();
+        match state
+            .session
+            .as_ref()
+            .and_then(|session| session.search.as_ref())
+        {
+            None => String::new(),
+            Some(search) => {
+                let searching = match &search.progress {
+                    SearchProgress::Running(running) => Some(running.pages_searched()),
+                    SearchProgress::Done | SearchProgress::Stopped => None,
+                };
+                count_text(search.current, search.matches.len(), searching)
+            }
+        }
+    };
+    viewer.search_count.set_text(&text);
+}
+
+/// The counter's text: `current` (0-based) of `total` matches, and, while
+/// the search still runs, how many `(page, pages)` it has searched.
+pub(super) fn count_text(current: usize, total: usize, searching: Option<(u32, u32)>) -> String {
+    match (total, searching) {
+        (0, None) => tr("search-count-none"),
+        (0, Some((page, pages))) => tr_args(
+            "search-count-searching",
+            &[("page", page.into()), ("pages", pages.into())],
+        ),
+        (total, None) => tr_args(
+            "search-count",
+            &[("index", (current + 1).into()), ("total", total.into())],
+        ),
+        (total, Some((page, pages))) => tr_args(
+            "search-count-progress",
+            &[
+                ("index", (current + 1).into()),
+                ("total", total.into()),
+                ("page", page.into()),
+                ("pages", pages.into()),
+            ],
+        ),
+    }
 }
 
 /// Steps a match index with wraparound, so Next on the last match returns
@@ -286,29 +395,94 @@ pub(super) fn search_status(query: &str, index: usize, total: usize) -> String {
 mod tests {
     use super::*;
 
+    const SENSITIVE: MatchCase = MatchCase::Sensitive;
+    const INSENSITIVE: MatchCase = MatchCase::Insensitive;
+
     #[test]
     fn enter_on_the_query_already_searched_goes_to_the_next_match() {
-        assert_eq!(submit("invoice", Some("invoice")), Submit::Next);
+        assert_eq!(
+            submit("invoice", INSENSITIVE, Some(("invoice", INSENSITIVE))),
+            Submit::Next
+        );
+        assert_eq!(
+            submit("invoice", SENSITIVE, Some(("invoice", SENSITIVE))),
+            Submit::Next
+        );
     }
 
     #[test]
     fn enter_on_a_new_query_searches_for_it() {
-        assert_eq!(submit("total", Some("invoice")), Submit::Search);
-        assert_eq!(submit("invoice", None), Submit::Search);
+        assert_eq!(
+            submit("total", INSENSITIVE, Some(("invoice", INSENSITIVE))),
+            Submit::Search
+        );
+        assert_eq!(submit("invoice", INSENSITIVE, None), Submit::Search);
     }
 
-    /// The matcher is exact and case-sensitive, so the comparison is too.
+    /// The typed text is compared as typed, whatever the case rule.
     #[test]
     fn a_query_that_differs_only_in_case_or_spaces_is_a_new_one() {
-        assert_eq!(submit("Invoice", Some("invoice")), Submit::Search);
-        assert_eq!(submit("invoice ", Some("invoice")), Submit::Search);
+        assert_eq!(
+            submit("Invoice", SENSITIVE, Some(("invoice", SENSITIVE))),
+            Submit::Search
+        );
+        assert_eq!(
+            submit("invoice ", INSENSITIVE, Some(("invoice", INSENSITIVE))),
+            Submit::Search
+        );
+    }
+
+    /// The same text under the other case rule may match other text, so it
+    /// is searched again rather than stepped through.
+    #[test]
+    fn the_same_query_with_match_case_changed_is_a_new_search() {
+        assert_eq!(
+            submit("invoice", SENSITIVE, Some(("invoice", INSENSITIVE))),
+            Submit::Search
+        );
+        assert_eq!(
+            submit("invoice", INSENSITIVE, Some(("invoice", SENSITIVE))),
+            Submit::Search
+        );
     }
 
     /// An empty entry is the "enter text" hint's to answer, not a step.
     #[test]
     fn enter_on_an_empty_entry_is_never_a_step() {
-        assert_eq!(submit("", Some("")), Submit::Search);
-        assert_eq!(submit("", None), Submit::Search);
+        assert_eq!(
+            submit("", INSENSITIVE, Some(("", INSENSITIVE))),
+            Submit::Search
+        );
+        assert_eq!(submit("", INSENSITIVE, None), Submit::Search);
+    }
+
+    #[test]
+    fn the_counter_reads_which_match_of_how_many() {
+        assert_eq!(count_text(2, 12, None), "3 of 12");
+    }
+
+    #[test]
+    fn the_counter_says_when_nothing_was_found() {
+        assert_eq!(count_text(0, 0, None), "No matches");
+    }
+
+    #[test]
+    fn the_counter_shows_how_far_a_running_search_got() {
+        assert_eq!(
+            count_text(0, 0, Some((16, 300))),
+            "Searching… 16 of 300 pages"
+        );
+        assert_eq!(
+            count_text(0, 16, Some((16, 300))),
+            "1 of 16 (searched 16 of 300 pages)"
+        );
+    }
+
+    #[test]
+    fn spanish_counter() {
+        let _spanish = crate::app::i18n::speak(crate::app::i18n::Language::Spanish);
+        assert_eq!(count_text(2, 12, None), "3 de 12");
+        assert_eq!(count_text(0, 0, None), "Sin coincidencias");
     }
 
     #[test]
@@ -344,3 +518,6 @@ mod window_tests;
 
 #[cfg(test)]
 mod progress_tests;
+
+#[cfg(test)]
+mod count_tests;

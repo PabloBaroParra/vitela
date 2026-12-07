@@ -13,9 +13,9 @@ use crate::app::organize::{CardRenders, PendingCards, ThumbnailRequest, Thumbnai
 use crate::app::signature::SignatureStore;
 use gtk::prelude::*;
 use gtk::{
-    cairo, gio, ApplicationWindow, Box as GtkBox, Button, DrawingArea, DropDown, Entry, Fixed,
-    FlowBox, Label, Overlay, Picture, ProgressBar, ScrolledWindow, SpinButton, Stack, TextView,
-    ToggleButton, Window,
+    cairo, gio, ApplicationWindow, Box as GtkBox, Button, CheckButton, DrawingArea, DropDown,
+    Entry, Fixed, FlowBox, Label, Overlay, Picture, ProgressBar, ScrolledWindow, SpinButton, Stack,
+    TextView, ToggleButton, Window,
 };
 use pdf_document::{
     AnnotationId, Document, FieldValue, FormFieldId, ImageItem, ImportedDocumentId, PageContent,
@@ -86,6 +86,11 @@ pub(crate) struct Viewer {
     pub(crate) search_entry: Entry,
     pub(crate) find_previous: Button,
     pub(crate) find_next: Button,
+    /// "Match case": off, the default, finds text whatever its case.
+    pub(crate) match_case: CheckButton,
+    /// Which match of how many, beside the Find entry — see
+    /// `search::update_search_count`.
+    pub(crate) search_count: Label,
     pub(crate) print_button: Button,
     pub(crate) save_button: Button,
     /// Opens the Export images dialog. Gated on the same page count as
@@ -1905,6 +1910,8 @@ pub(crate) struct DocumentSession {
 
 pub(crate) struct SearchState {
     pub(crate) query: String,
+    /// Whether `query` was matched with or without regard to case.
+    pub(crate) case: pdf_render::MatchCase,
     /// In page order. While the search runs, the pages searched so far.
     pub(crate) matches: Vec<TextMatch>,
     pub(crate) current: usize,

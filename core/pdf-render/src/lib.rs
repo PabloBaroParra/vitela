@@ -57,4 +57,4 @@ pub use selection::{
 pub use state::DocHandle as DocumentHandle;
 #[cfg(target_arch = "wasm32")]
 pub use sync_renderer::SyncRenderer;
-pub use text::{TextMatch, TextRect, TextRun};
+pub use text::{MatchCase, TextMatch, TextRect, TextRun};

@@ -37,8 +37,19 @@ pub struct TextMatch {
     pub character_bounds: Vec<TextRect>,
 }
 
-/// Finds every exact, case-sensitive occurrence of `query` in one page's text
-/// runs. Empty queries match nothing.
+/// Whether a search tells upper from lower case.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MatchCase {
+    /// Exact text: "Hello" does not find "hello".
+    #[default]
+    Sensitive,
+    /// Letters match whatever their case, both in the query and on the page
+    /// ([`fold`]).
+    Insensitive,
+}
+
+/// Finds every occurrence of `query` in one page's text runs, exact or
+/// regardless of case (`case`). Empty queries match nothing.
 ///
 /// Runs concatenate into the page's text, and `collect_text_runs` guarantees
 /// exactly one rect per Unicode scalar, so a match's rects are simply the
@@ -51,7 +62,12 @@ pub struct TextMatch {
 /// `pdf-ffi` boundary that other shells cross. This front end feeds it the
 /// text of built runs; [`find_page_matches`] feeds it the same characters
 /// read straight off pdfium's text page ([`page_character`] for both).
-pub(crate) fn find_matches(runs: &[TextRun], query: &str, page_index: u32) -> Vec<TextMatch> {
+pub(crate) fn find_matches(
+    runs: &[TextRun],
+    query: &str,
+    page_index: u32,
+    case: MatchCase,
+) -> Vec<TextMatch> {
     if query.is_empty() {
         return Vec::new();
     }
@@ -62,7 +78,7 @@ pub(crate) fn find_matches(runs: &[TextRun], query: &str, page_index: u32) -> Ve
         .flat_map(|run| run.character_bounds.iter().copied())
         .collect();
 
-    match_character_ranges(&page_text, query)
+    match_character_ranges(&page_text, query, case)
         .into_iter()
         .filter_map(|range| {
             // `get`, not indexing: a run whose bounds are shorter than its
@@ -91,6 +107,7 @@ pub(crate) fn find_page_matches(
     text: &PdfPageText,
     query: &str,
     page_index: u32,
+    case: MatchCase,
 ) -> Vec<TextMatch> {
     if query.is_empty() {
         return Vec::new();
@@ -99,7 +116,7 @@ pub(crate) fn find_page_matches(
     let characters = text.chars();
     let page_text: String = characters.iter().map(|ch| page_character(&ch)).collect();
 
-    match_character_ranges(&page_text, query)
+    match_character_ranges(&page_text, query, case)
         .into_iter()
         .filter_map(|range| {
             // A character pdfium cannot hand back drops the match, as a
@@ -129,7 +146,36 @@ fn page_character(ch: &PdfPageTextChar) -> char {
 /// Where `query` occurs in `page_text`, as character (not byte) ranges, in
 /// order. Each match's character index is counted on from the previous
 /// match's, not from the start of the page.
-fn match_character_ranges(page_text: &str, query: &str) -> Vec<Range<usize>> {
+///
+/// A case-insensitive search matches the [`fold`]ed text against the folded
+/// query. Folding keeps every character in its place, so the character
+/// ranges found in the folded text are the ranges in the original.
+fn match_character_ranges(page_text: &str, query: &str, case: MatchCase) -> Vec<Range<usize>> {
+    match case {
+        MatchCase::Sensitive => exact_character_ranges(page_text, query),
+        MatchCase::Insensitive => exact_character_ranges(&fold(page_text), &fold(query)),
+    }
+}
+
+/// Lowercases `text` one character for one character.
+///
+/// A character whose lowercase is longer than itself ('İ' becomes "i" plus
+/// a combining dot) is kept as it is: matches are mapped to per-character
+/// bounds by character index, and a fold that added characters would shift
+/// every later match onto its neighbours' rects.
+fn fold(text: &str) -> String {
+    text.chars()
+        .map(|ch| {
+            let mut lower = ch.to_lowercase();
+            match (lower.next(), lower.next()) {
+                (Some(single), None) => single,
+                _ => ch,
+            }
+        })
+        .collect()
+}
+
+fn exact_character_ranges(page_text: &str, query: &str) -> Vec<Range<usize>> {
     let query_character_count = query.chars().count();
     let (mut counted_to_byte, mut character_index) = (0, 0);
     page_text
@@ -260,17 +306,70 @@ mod tests {
 
     #[test]
     fn find_matches_returns_nothing_for_an_empty_query() {
-        assert_eq!(find_matches(&[run("hello", 0)], "", 0), Vec::new());
+        assert_eq!(
+            find_matches(&[run("hello", 0)], "", 0, MatchCase::Sensitive),
+            Vec::new()
+        );
     }
 
     #[test]
     fn find_matches_is_case_sensitive() {
-        assert_eq!(find_matches(&[run("Hello", 0)], "hello", 0), Vec::new());
+        assert_eq!(
+            find_matches(&[run("Hello", 0)], "hello", 0, MatchCase::Sensitive),
+            Vec::new()
+        );
+    }
+
+    #[test]
+    fn a_sensitive_search_still_finds_the_exact_case() {
+        let matches = find_matches(&[run("Hello hello", 0)], "hello", 0, MatchCase::Sensitive);
+
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].character_bounds[0].x_pt, 6.0);
+    }
+
+    #[test]
+    fn an_insensitive_search_ignores_case_in_both_directions() {
+        let lower = find_matches(&[run("Hello", 0)], "hello", 0, MatchCase::Insensitive);
+        let upper = find_matches(&[run("hello", 0)], "HELLO", 0, MatchCase::Insensitive);
+
+        assert_eq!(lower.len(), 1);
+        assert_eq!(lower[0].character_bounds.len(), 5);
+        assert_eq!(upper.len(), 1);
+    }
+
+    #[test]
+    fn an_insensitive_search_folds_letters_beyond_ascii() {
+        let matches = find_matches(&[run("xÑANDÚ", 0)], "ñandú", 0, MatchCase::Insensitive);
+
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].character_bounds[0].x_pt, 1.0);
+    }
+
+    /// 'İ' lowercases to two characters ("i" + a combining dot). Folding it
+    /// to both would push every later character one index on, and the
+    /// match after it would take its neighbour's rects.
+    #[test]
+    fn a_character_whose_lowercase_is_longer_keeps_the_bounds_aligned() {
+        let matches = find_matches(&[run("İxAB", 0)], "ab", 0, MatchCase::Insensitive);
+
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].character_bounds[0].x_pt, 2.0);
+        assert_eq!(matches[0].character_bounds[1].x_pt, 3.0);
+    }
+
+    #[test]
+    fn fold_maps_every_character_to_exactly_one() {
+        for ch in ['A', 'a', 'Ñ', 'İ', 'ß', 'Σ', '1', ' '] {
+            let folded: Vec<char> = fold(&ch.to_string()).chars().collect();
+            assert_eq!(folded.len(), 1, "{ch:?}");
+        }
+        assert_eq!(fold("HeLLo"), "hello");
     }
 
     #[test]
     fn find_matches_reports_every_occurrence_with_its_page_index() {
-        let matches = find_matches(&[run("abcabc", 0)], "bc", 3);
+        let matches = find_matches(&[run("abcabc", 0)], "bc", 3, MatchCase::Sensitive);
 
         assert_eq!(matches.len(), 2);
         assert!(matches.iter().all(|m| m.page_index == 3 && m.text == "bc"));
@@ -283,7 +382,7 @@ mod tests {
     fn find_matches_spans_a_run_boundary() {
         // "ab" + "cd" concatenate to "abcd": a match crossing the two runs
         // must still resolve to the flattened bounds 1..3.
-        let matches = find_matches(&[run("ab", 0), run("cd", 2)], "bc", 0);
+        let matches = find_matches(&[run("ab", 0), run("cd", 2)], "bc", 0, MatchCase::Sensitive);
 
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].character_bounds.len(), 2);
@@ -294,7 +393,7 @@ mod tests {
     #[test]
     fn find_matches_uses_character_indices_not_byte_offsets() {
         // "ñ" is two bytes: a byte-indexed slice would take the wrong rects.
-        let matches = find_matches(&[run("ñab", 0)], "ab", 0);
+        let matches = find_matches(&[run("ñab", 0)], "ab", 0, MatchCase::Sensitive);
 
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].character_bounds[0].x_pt, 1.0);
@@ -305,7 +404,10 @@ mod tests {
         let mut short = run("abc", 0);
         short.character_bounds.pop();
 
-        assert_eq!(find_matches(&[short], "bc", 0), Vec::new());
+        assert_eq!(
+            find_matches(&[short], "bc", 0, MatchCase::Sensitive),
+            Vec::new()
+        );
     }
 
     #[test]
