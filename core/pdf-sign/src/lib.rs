@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+mod appearance;
 mod cms;
 mod digest;
 mod encoding;
@@ -21,7 +22,7 @@ pub use cms::CmsSignedDataBuilder;
 pub use digest::{digest_byte_ranges, DocumentDigest};
 pub use encoding::{der_encode_ecdsa_signature, der_integer, der_length, rsa_digest_info};
 pub use error::SignError;
-pub use orchestrate::sign_document;
+pub use orchestrate::{sign_document, sign_document_with, SignatureOptions};
 pub use port::{CertificateSourcePort, DigestAlgorithm, SigningAlgorithm, SigningIdentity};
 pub use signature::{
     append_signature_bytes, prepare_signature_bytes, ByteRange, PreparedSignature,

@@ -8,9 +8,9 @@ use cms::signed_data::{
 };
 use der::asn1::{Any, ObjectIdentifier, OctetString, SetOfVec, UintRef, UtcTime};
 use der::{Decode, Encode};
+use pdf_save::{Clock, SystemClock};
 use sha2::{Digest, Sha256, Sha384, Sha512};
 use spki::AlgorithmIdentifierOwned;
-use pdf_save::{Clock, SystemClock};
 use std::time::Duration;
 use x509_cert::attr::{Attribute, AttributeValue};
 use x509_cert::Certificate;
@@ -240,9 +240,8 @@ fn signed_attributes(
     // attribute instead of `/M` (`pdfsig` does) still gets a real time rather
     // than an absent-attribute default. Read through `pdf_save`'s clock, not
     // `SystemTime::now()`: that panics on wasm32, where the web engine signs.
-    let signing_time_value =
-        UtcTime::from_unix_duration(Duration::from_secs(clock.unix_seconds()))
-            .map_err(cms_encoding)?;
+    let signing_time_value = UtcTime::from_unix_duration(Duration::from_secs(clock.unix_seconds()))
+        .map_err(cms_encoding)?;
     let signing_time = Attribute {
         oid: ID_SIGNING_TIME,
         values: SetOfVec::<AttributeValue>::try_from(vec![

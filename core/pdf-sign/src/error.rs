@@ -130,6 +130,10 @@ pub enum SignError {
         /// Maximum DER bytes the `/Contents` placeholder can hold.
         capacity: usize,
     },
+    /// A visible signature's box is not a finite rectangle with a positive
+    /// width and height.
+    #[error("the signature box is not a rectangle with a positive area")]
+    InvalidSignatureRect,
     /// The requested page number does not exist in the document.
     #[error("page {page_number} does not exist in this document")]
     PageNotFound {
