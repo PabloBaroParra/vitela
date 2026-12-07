@@ -30,10 +30,12 @@ use gtk::glib;
 use gtk::prelude::*;
 use pdf_render::actor::JobHandle;
 use pdf_render::{
-    CancellationHandle, DocumentHandle, PdfiumRenderer, Priority, RenderError, TextMatch,
+    CancellationHandle, DocumentHandle, MatchCase, PdfiumRenderer, Priority, RenderError, TextMatch,
 };
 
-use super::{scroll_to_current_match, search_status, update_search_controls};
+use super::{
+    count_text, scroll_to_current_match, search_status, update_search_controls, update_search_count,
+};
 use crate::app::feedback::Notice;
 use crate::app::i18n::tr_args;
 use crate::app::perf;
@@ -80,6 +82,11 @@ impl RunningSearch {
     fn finished(&self) -> bool {
         self.in_flight.is_empty()
     }
+
+    /// How many pages have been searched so far, of how many.
+    pub(crate) fn pages_searched(&self) -> (u32, u32) {
+        (self.searched, self.page_count)
+    }
 }
 
 impl Drop for RunningSearch {
@@ -99,9 +106,10 @@ pub(crate) fn next_chunk(next_page: u32, page_count: u32) -> Option<Range<u32>> 
     (next_page < page_count).then(|| next_page..page_count.min(next_page + CHUNK_PAGES))
 }
 
-/// Starts searching the open document for `query`, replacing — and so
-/// cancelling — any search already running. `None` without a document.
-pub(super) fn start(viewer: &Viewer, query: String) -> Option<()> {
+/// Starts searching the open document for `query`, matched as `case` says,
+/// replacing — and so cancelling — any search already running. `None`
+/// without a document.
+pub(super) fn start(viewer: &Viewer, query: String, case: MatchCase) -> Option<()> {
     let (document, id, stopped) = {
         let mut state = viewer.state.borrow_mut();
         let session = state.session.as_mut()?;
@@ -111,6 +119,7 @@ pub(super) fn start(viewer: &Viewer, query: String) -> Option<()> {
         let stopped = Rc::clone(&running.stopped);
         session.search = Some(SearchState {
             query: query.clone(),
+            case,
             matches: Vec::new(),
             current: 0,
             progress: SearchProgress::Running(running),
@@ -130,6 +139,7 @@ pub(super) fn start(viewer: &Viewer, query: String) -> Option<()> {
         document,
         id,
         query,
+        case,
         started: perf::now(),
         stopped,
     };
@@ -253,6 +263,7 @@ struct Job {
     document: DocumentHandle,
     id: u64,
     query: String,
+    case: MatchCase,
     started: Option<Instant>,
     stopped: Rc<Cell<Option<Instant>>>,
 }
@@ -268,6 +279,7 @@ impl Job {
         let handle = PdfiumRenderer::new().search_pages(
             self.document,
             self.query.clone(),
+            self.case,
             pages.clone(),
             PRIORITY,
         );
@@ -293,7 +305,7 @@ impl Job {
     fn land(&self, pages: Range<u32>, result: ChunkAnswer) -> bool {
         let viewer = &self.viewer;
         let query_chars = self.query.chars().count();
-        let (status, first_match, landed_on, more) = {
+        let (status, first_match, landed_on, more, no_matches) = {
             let mut state = viewer.state.borrow_mut();
             if self.running(&mut state).is_none() {
                 drop(state);
@@ -335,6 +347,7 @@ impl Job {
                 .collect();
             search.matches.extend(found);
             let total = search.matches.len();
+            let no_matches = done && total == 0;
             let status = if done {
                 if total == 0 {
                     session.search = None;
@@ -371,7 +384,7 @@ impl Job {
                     ],
                 );
             }
-            (status, first_match, landed_on, !done)
+            (status, first_match, landed_on, !done, no_matches)
         };
 
         if first_match {
@@ -390,6 +403,11 @@ impl Job {
             );
         } else if !more {
             update_search_controls(viewer);
+        }
+        update_search_count(viewer);
+        if no_matches {
+            // The state went with the search; the counter still says why.
+            viewer.search_count.set_text(&count_text(0, 0, None));
         }
         redraw_pages(viewer, &landed_on);
         if let Some(status) = status {
@@ -444,8 +462,13 @@ mod tests {
         let chunks = [0..CHUNK_PAGES, CHUNK_PAGES..2 * CHUNK_PAGES]
             .into_iter()
             .map(|pages| {
-                let handle =
-                    renderer.search_pages(document, "Reference".into(), pages.clone(), PRIORITY);
+                let handle = renderer.search_pages(
+                    document,
+                    "Reference".into(),
+                    MatchCase::Sensitive,
+                    pages.clone(),
+                    PRIORITY,
+                );
                 (pages, handle)
             })
             .collect();

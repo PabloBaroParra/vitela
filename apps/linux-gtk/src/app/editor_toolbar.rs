@@ -29,8 +29,8 @@
 
 use gtk::prelude::*;
 use gtk::{
-    gio, AccessibleRole, Box as GtkBox, Button, Entry, FlowBox, Label, MenuButton, Orientation,
-    Popover, SelectionMode, ToggleButton,
+    gio, AccessibleRole, Box as GtkBox, Button, CheckButton, Entry, FlowBox, Label, MenuButton,
+    Orientation, Popover, SelectionMode, ToggleButton,
 };
 
 use super::i18n::tr;
@@ -88,6 +88,8 @@ pub(crate) struct EditorToolbar {
     pub(crate) search_entry: Entry,
     pub(crate) find_previous: Button,
     pub(crate) find_next: Button,
+    pub(crate) match_case: CheckButton,
+    pub(crate) search_count: Label,
 }
 
 pub(crate) fn build_editor_toolbar() -> EditorToolbar {
@@ -296,8 +298,9 @@ pub(crate) fn build_editor_toolbar() -> EditorToolbar {
     search_title.add_css_class("panel-heading");
     search_content.append(&search_title);
     let search_row = GtkBox::new(Orientation::Horizontal, 4);
-    // Exact, case-sensitive search: the same matcher `pdf-ffi` uses, so
-    // this shell and the other platforms agree on what a match is.
+    // The same matcher `pdf-ffi` uses, so this shell and the other
+    // platforms agree on what a match is; "Match case" off (the default)
+    // asks it to ignore case.
     let search_entry = Entry::builder()
         .placeholder_text(tr("editor-find"))
         .width_chars(FIND_ENTRY_CHARS)
@@ -314,6 +317,16 @@ pub(crate) fn build_editor_toolbar() -> EditorToolbar {
     search_row.append(&find_previous);
     search_row.append(&find_next);
     search_content.append(&search_row);
+    let search_options = GtkBox::new(Orientation::Horizontal, 8);
+    let match_case = CheckButton::with_label(&tr("editor-find-match-case"));
+    let search_count = Label::new(None);
+    search_count.set_hexpand(true);
+    search_count.set_xalign(1.0);
+    search_count.add_css_class("dim-label");
+    search_count.add_css_class("numeric");
+    search_options.append(&match_case);
+    search_options.append(&search_count);
+    search_content.append(&search_options);
     let search_hint = Label::new(Some(&tr("editor-find-hint")));
     search_hint.set_xalign(0.0);
     search_hint.add_css_class("dim-label");
@@ -347,6 +360,8 @@ pub(crate) fn build_editor_toolbar() -> EditorToolbar {
         search_entry,
         find_previous,
         find_next,
+        match_case,
+        search_count,
     }
 }
 

@@ -24,7 +24,7 @@ use crate::library::resolve_library_path;
 use crate::options::{Priority, Rect, RenderOptions, Tile};
 use crate::selection::PageGeometry;
 use crate::state::PdfiumState;
-use crate::text::{TextMatch, TextRun};
+use crate::text::{MatchCase, TextMatch, TextRun};
 
 pub use crate::state::DocHandle as DocumentHandle;
 
@@ -358,16 +358,19 @@ impl PdfiumRenderer {
     /// submitted below the priority of the pages on screen, lets renders run
     /// in between, and lets a caller stop by cancelling the chunks still
     /// queued. Same permission note as `search`: this is the raw capability.
+    ///
+    /// Unlike `search`, it can also ignore case (`case`).
     pub fn search_pages(
         &self,
         doc: DocumentHandle,
         query: String,
+        case: MatchCase,
         pages: Range<u32>,
         priority: Priority,
     ) -> JobHandle<Vec<TextMatch>> {
         match global_actor() {
             Ok(actor) => actor.submit(priority, move |state: &mut PdfiumState| {
-                search_pages_job(state, doc, &query, pages)
+                search_pages_job(state, doc, &query, pages, case)
             }),
             Err(error) => JobHandle::failed(error),
         }

@@ -124,7 +124,8 @@ editor-find = Buscar en el documento
 editor-search-document = Buscar en el documento
 editor-find-previous = Coincidencia anterior
 editor-find-next = Coincidencia siguiente
-editor-find-hint = Distingue mayúsculas y minúsculas. Pulsa Intro para buscar.
+editor-find-match-case = Distinguir mayúsculas
+editor-find-hint = Pulsa Intro para buscar.
 editor-idle-status = Elige un archivo PDF para verlo o abre el ejemplo integrado.
 editor-tools-panel = Herramientas y propiedades
 
@@ -141,6 +142,10 @@ search-no-matches = No hay coincidencias para «{ $query }».
 search-failed = No se pudo buscar: { $error }
 search-match = Coincidencia { $index } de { $total } para «{ $query }».
 search-match-progress = Coincidencia { $index } de { $total } por ahora para «{ $query }» (revisadas { $page } de { $pages } páginas)...
+search-count = { $index } de { $total }
+search-count-none = Sin coincidencias
+search-count-searching = Buscando… { $page } de { $pages } páginas
+search-count-progress = { $index } de { $total } (revisadas { $page } de { $pages } páginas)
 search-stopped = Búsqueda de «{ $query }» detenida tras revisar { $page } de { $pages } páginas.
 
 ## Tools panel: page headings
