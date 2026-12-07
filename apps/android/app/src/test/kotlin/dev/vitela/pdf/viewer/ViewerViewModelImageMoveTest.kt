@@ -146,7 +146,9 @@ class ViewerViewModelImageMoveTest {
         // Armed again on the image where it now is — which the undo takes back.
         viewModel.tapContent(0, AnnotationPoint(60.0, 160.0), reach = 0.0)
         advanceUntilIdle()
+        viewModel.editPickedContent()
         viewModel.armImageMove(viewModel.state.value.documentId)
+        assertTrue(viewModel.state.value.contentEdit?.movingImage != null)
         viewModel.undoAnnotations()
         advanceUntilIdle()
 
@@ -162,6 +164,7 @@ class ViewerViewModelImageMoveTest {
         advanceUntilIdle()
         viewModel.tapContent(0, AnnotationPoint(60.0, 160.0), reach = 0.0)
         advanceUntilIdle()
+        viewModel.editPickedContent()
         viewModel.armImageMove(viewModel.state.value.documentId)
         viewModel.tapContent(0, AnnotationPoint(10.0, 190.0), reach = 0.0)
         advanceUntilIdle()
@@ -191,6 +194,7 @@ class ViewerViewModelImageMoveTest {
         viewModel.cancelContentMove()
         viewModel.tapContent(0, onImage, reach = 0.0)
         advanceUntilIdle()
+        viewModel.editPickedContent()
 
         assertTrue(document.moves.isEmpty())
         assertEquals(30L, viewModel.state.value.contentEdit?.resizer?.image?.id)
@@ -202,6 +206,7 @@ class ViewerViewModelImageMoveTest {
         viewModel.openContentEdit()
         viewModel.tapContent(0, onImage, reach = 0.0)
         advanceUntilIdle()
+        viewModel.editPickedContent()
         viewModel.armImageMove(viewModel.state.value.documentId + 1)
 
         assertNull(viewModel.state.value.contentEdit?.movingImage)
@@ -213,6 +218,7 @@ class ViewerViewModelImageMoveTest {
         viewModel.openContentEdit()
         viewModel.tapContent(0, onImage, reach = 0.0)
         advanceUntilIdle()
+        viewModel.editPickedContent()
         viewModel.armImageMove(viewModel.state.value.documentId)
     }
 

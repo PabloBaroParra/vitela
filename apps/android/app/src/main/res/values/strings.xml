@@ -118,6 +118,7 @@
     <string name="reader_selection_clear">Clear</string>
     <string name="reader_selection_read_note">Read note</string>
     <string name="reader_selection_edit_text">Edit text</string>
+    <string name="reader_selection_edit_content">Edit…</string>
     <string name="reader_selection_grow">Grow</string>
     <string name="reader_selection_resize">Resize</string>
     <string name="reader_selection_move_to">Move to</string>
@@ -141,6 +142,8 @@
     <string name="reader_page_go">Go</string>
     <string name="reader_page_cancel">Cancel</string>
     <string name="reader_zoom_level">Zoom level: %1$s%%</string>
+    <string name="reader_full_screen_enter">Full screen</string>
+    <string name="reader_full_screen_exit">Exit full screen</string>
     <string name="reader_zoom_in">Zoom in</string>
     <string name="reader_zoom_out">Zoom out</string>
     <string name="reader_zoom_fit_width">Fit width</string>

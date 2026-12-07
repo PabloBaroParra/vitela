@@ -1,6 +1,7 @@
 package dev.vitela.pdf.viewer
 
 import dev.vitela.pdf.core.AnnotationPoint
+import dev.vitela.pdf.core.AnnotationRect
 import dev.vitela.pdf.core.ContentImage
 import dev.vitela.pdf.core.PdfCoreResult
 import dev.vitela.pdf.core.PdfDocument
@@ -157,13 +158,31 @@ internal class ImageEditing(
     }
 
     /**
+     * Resizes [image] to fill [to], as a corner handle dragged it — no dialog.
+     * One undo step; a box the image already fills, or one with no size, sends
+     * nothing. The outline follows the core's word for the box it now fills.
+     */
+    fun resizeTo(openDocument: PdfDocument, image: ContentImage, to: AnnotationRect, held: () -> Boolean = { true }) {
+        if (to == image.bounds || !to.hasArea) return
+        session.scope.launch {
+            session.documentLane.withLock {
+                if (session.document !== openDocument || state.value.contentEdit == null || !held()) return@withLock
+                when (val result = withContext(session.compute) { openDocument.resizeImage(image, to) }) {
+                    is PdfCoreResult.Success -> content.landed(openDocument, image.pageIndex, IMAGE_RESIZED)
+                    is PdfCoreResult.Failure -> state.value = state.value.copy(status = userMessage(result.error))
+                }
+            }
+        }
+    }
+
+    /**
      * Moves [image] so its top-left corner lands on the tap at [point]. A tap
      * on another page moves nothing — `MoveImage` carries a box, not a page —
      * and leaves the move armed. Spent before the core answers, like a form
      * field's move: one tap, one edit, so a second tap before the answer
      * finds nothing armed.
      */
-    fun move(openDocument: PdfDocument, image: ContentImage, pageIndex: Int, point: AnnotationPoint) {
+    fun move(openDocument: PdfDocument, image: ContentImage, pageIndex: Int, point: AnnotationPoint, held: () -> Boolean = { true }) {
         if (pageIndex != image.pageIndex) {
             state.value = state.value.copy(status = imageMovePrompt(image.pageIndex))
             return
@@ -177,7 +196,7 @@ internal class ImageEditing(
         if (to == image.bounds) return
         session.scope.launch {
             session.documentLane.withLock {
-                if (session.document !== openDocument || state.value.contentEdit == null) return@withLock
+                if (session.document !== openDocument || state.value.contentEdit == null || !held()) return@withLock
                 when (val result = withContext(session.compute) { openDocument.moveImage(image, to) }) {
                     // The outline follows the core's word for where the image now is.
                     is PdfCoreResult.Success -> content.landed(openDocument, image.pageIndex, IMAGE_MOVED)

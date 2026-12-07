@@ -225,6 +225,45 @@ class ViewerViewModelFormAuthoringTest {
     }
 
     @Test
+    fun aCornerDraggedOnThePageResizesTheFieldToTheDraggedBox() = runTest {
+        val document = FillableDocument()
+        val viewModel = openedWithPanel(document)
+        viewModel.armFormField(FormFieldTap.Move(1, 0))
+        val dragged = AnnotationRect(10.0, 130.0, 80.0, 40.0)
+
+        viewModel.resizeFormFieldTo(viewModel.state.value.documentId, 1, dragged)
+        advanceUntilIdle()
+
+        assertEquals(listOf(1L to dragged), document.resizes)
+        assertEquals(FIELD_RESIZED, viewModel.state.value.status)
+        assertNull("one drag, one edit", viewModel.state.value.formFields!!.armed)
+        assertTrue(viewModel.state.value.canUndoAnnotations)
+    }
+
+    @Test
+    fun aDraggedBoxHangingOffThePageIsPulledBackOntoIt() = runTest {
+        val document = FillableDocument()
+        val viewModel = openedWithPanel(document)
+
+        viewModel.resizeFormFieldTo(viewModel.state.value.documentId, 1, AnnotationRect(80.0, 150.0, 60.0, 70.0))
+        advanceUntilIdle()
+
+        assertEquals(listOf(1L to AnnotationRect(40.0, 130.0, 60.0, 70.0)), document.resizes)
+    }
+
+    @Test
+    fun aDraggedBoxWithNoRoomInItIsRefused() = runTest {
+        val document = FillableDocument()
+        val viewModel = openedWithPanel(document)
+
+        viewModel.resizeFormFieldTo(viewModel.state.value.documentId, 1, AnnotationRect(10.0, 150.0, 0.0, 20.0))
+        advanceUntilIdle()
+
+        assertTrue(document.resizes.isEmpty())
+        assertEquals(FIELD_SIZE_INVALID, viewModel.state.value.status)
+    }
+
+    @Test
     fun theSameSizeAgainIsNoEdit() = runTest {
         val document = FillableDocument()
         val viewModel = openedWithPanel(document)

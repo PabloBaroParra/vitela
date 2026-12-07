@@ -95,21 +95,35 @@ internal class AnnotationEditing(
         if (state.value.annotationReveal != null) state.value = state.value.copy(annotationReveal = null)
     }
 
-    fun handlePageGesture(pageIndex: Int, origin: AnnotationPoint, current: AnnotationPoint, points: List<AnnotationPoint>, handleReach: Double) {
+    /**
+     * A tap or a drag on page [pageIndex]. Returns whether the gesture did
+     * something here — placed a mark, moved or resized the selection, selected
+     * an annotation or let go of a text selection — so a tap that did none of
+     * that is left for the reader's chrome toggle.
+     */
+    fun handlePageGesture(pageIndex: Int, origin: AnnotationPoint, current: AnnotationPoint, points: List<AnnotationPoint>, handleReach: Double): Boolean {
         if (state.value.activeAnnotationTool != AnnotationTool.Pointer) {
             place(pageIndex, origin, current, points)
-            return
+            return true
         }
         val selected = selectedAnnotation()?.takeIf { it.pageIndex == pageIndex }
-        when (val mode = selected?.let { dragModeAt(it, origin, handleReach) }) {
-            DragMode.Move -> moveSelected(origin, current)
-            is DragMode.Resize -> resizeSelected(mode.corner, current)
+        return when (val mode = selected?.let { dragModeAt(it, origin, handleReach) }) {
+            DragMode.Move -> {
+                moveSelected(origin, current)
+                true
+            }
+            is DragMode.Resize -> {
+                resizeSelected(mode.corner, current)
+                true
+            }
             null -> {
-                val hit = annotationAt(state.value.annotations, pageIndex, origin)
+                val hit = annotationAt(state.value.annotations, pageIndex, origin, hitSlop(handleReach))
+                val hadTextSelection = state.value.textSelection != null
                 // Only a tap gets here: an unclaimed pointer drag is the list's
                 // scroll, and a drag-select starts from a long-press instead.
                 selection.clear()
                 if (hit != null) state.value = state.value.copy(selectedAnnotationId = hit.id)
+                hit != null || hadTextSelection
             }
         }
     }
@@ -458,18 +472,25 @@ internal class AnnotationEditing(
                             state.value = state.value.copy(isDirty = true, revision = state.value.revision + 1)
                             // An undo may have restored a page a move or delete took away,
                             // or a value a fill replaced: either way the preview is stale.
-                            if (layout.edited) layout.reread(openDocument) else if (layout.redrawn) layout.redraw(openDocument)
+                            val shown = when {
+                                layout.edited -> layout.reread(openDocument)
+                                layout.redrawn -> layout.redraw(openDocument)
+                                else -> true
+                            }
                             refresh(openDocument)
                             afterHistory(openDocument)
-                            // Said last, and always: the edit taken back may be one this tab does not show.
-                            state.value = state.value.copy(status = if (undo) HISTORY_UNDONE else HISTORY_REDONE)
+                            // Said last, since the edit taken back may be one this tab does not show —
+                            // unless the pages could not be redrawn: that reason is already in the status.
+                            if (shown) state.value = state.value.copy(status = if (undo) HISTORY_UNDONE else HISTORY_REDONE)
                         }
                         is PdfCoreResult.Failure -> state.value = state.value.copy(status = userMessage(result.error))
                     }
                 }
             } finally {
                 historySteps--
-                // Nothing else can have marked the grid busy meanwhile: grid edits and imports wait for history.
+                // Grid edits and imports are refused, not queued, while history runs — on historyRunning, not
+                // only on busy, which an edit started before the grid was closed and reopened clears in its own
+                // finally while a step still waits. So nothing else can hold the grid busy now.
                 if (!historyRunning) setGridBusy(false)
             }
         }

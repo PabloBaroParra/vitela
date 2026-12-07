@@ -64,6 +64,15 @@ data class ContentEditState(
     val hasClip: Boolean = false,
     /** The Bold, Italic and Underline toggles for [selection]'s text, read for the selection it names: see [selectionButtons]. */
     val selectionStyle: SelectionTextStyle? = null,
+    /**
+     * The one image or shape a tap picked, as last read: outlined with a handle
+     * on each corner, its body dragged to move it and a corner to resize it,
+     * and Edit… opens its dialog for exact sizes and the rest. Null while none
+     * is. Never a text block — a tap on one opens its dialog — and never set
+     * with a dialog open, a move or an insert armed, or a [selection]: each of
+     * them drops it. Re-read with its page, so it follows the item it names.
+     */
+    val picked: ContentTarget? = null,
 ) {
     /** Whether nothing is open or armed, so a selection may start. */
     val idle: Boolean get() = editor == null && resizer == null && shaper == null && inserter == null &&
@@ -156,6 +165,8 @@ internal val TEXT_DELETED: UiText = UiText.Resource(R.string.status_content_text
 internal val TEXT_MOVED: UiText = UiText.Resource(R.string.status_content_text_moved)
 internal val TEXT_POSITION_UNCHANGED: UiText = UiText.Resource(R.string.status_content_text_position_unchanged)
 internal val IMAGE_RESIZED: UiText = UiText.Resource(R.string.status_content_image_resized)
+internal val IMAGE_PICKED: UiText = UiText.Resource(R.string.status_content_image_picked)
+internal val PATH_PICKED: UiText = UiText.Resource(R.string.status_content_shape_picked)
 internal val IMAGE_SIZE_INVALID: UiText = UiText.Resource(R.string.error_content_image_size_invalid)
 internal val IMAGE_MOVED: UiText = UiText.Resource(R.string.status_content_image_moved)
 internal val IMAGE_POSITION_UNCHANGED: UiText = UiText.Resource(R.string.status_content_image_position_unchanged)
@@ -268,6 +279,13 @@ internal val ContentTarget.bounds: AnnotationRect
         is ContentTarget.Image -> image.bounds
         is ContentTarget.Path -> path.bounds
     }
+
+/** The same item in a fresh read of its page, found by id, or null when the page no longer paints it. */
+internal fun ContentTarget.reread(page: dev.vitela.pdf.core.PageContent): ContentTarget? = when (this) {
+    is ContentTarget.Block -> page.blocks.firstOrNull { it.id == block.id }?.let(ContentTarget::Block)
+    is ContentTarget.Image -> page.images.firstOrNull { it.id == image.id }?.let(ContentTarget::Image)
+    is ContentTarget.Path -> page.paths.firstOrNull { it.id == path.id }?.let(ContentTarget::Path)
+}
 
 /** The page a text block, an image or a path is on. */
 internal val ContentTarget.pageIndex: Int

@@ -84,6 +84,23 @@ class ReaderModesTest {
     }
 
     @Test
+    fun backLeavesFullScreenOnceNothingIsArmedOrSelected() {
+        val immersive = open.copy(immersive = true, contentEdit = ContentEditState(), formFields = FormFieldsState())
+
+        assertEquals(BackAction.ExitImmersive, backAction(immersive, searchOpen = true))
+        assertEquals(BackAction.DisarmTool, backAction(immersive.copy(activeAnnotationTool = AnnotationTool.Ink, contentEdit = null), searchOpen = false))
+        assertEquals(BackAction.ClearSelection, backAction(immersive.copy(selectedAnnotationId = 7), searchOpen = false))
+    }
+
+    @Test
+    fun aPickedImageIsASelectionBackLetsGoOf() {
+        val picked = open.copy(contentEdit = ContentEditState(picked = ContentTarget.Image(dev.vitela.pdf.core.ContentImage(30, 0, dev.vitela.pdf.core.AnnotationRect(0.0, 0.0, 10.0, 10.0), null))))
+
+        assertTrue(hasSelection(picked))
+        assertEquals(BackAction.ClearSelection, backAction(picked, searchOpen = false))
+    }
+
+    @Test
     fun backOverThePageGridReturnsToTheReader() {
         // The grid hides the search row and every selection, so none of them may take a press first.
         val grid = open.copy(organize = OrganizeState(), selectedAnnotationId = 7)
@@ -98,7 +115,7 @@ class ReaderModesTest {
             onCloseOrganize = { ran += BackAction.CloseOrganize }, onDisarmTool = { ran += BackAction.DisarmTool },
             onClearSelection = { ran += BackAction.ClearSelection }, onCloseSearch = { ran += BackAction.CloseSearch },
             onCloseContentEdit = { ran += BackAction.CloseContentEdit }, onCloseFormFields = { ran += BackAction.CloseFormFields },
-            onLeaveDocument = { ran += BackAction.LeaveDocument },
+            onLeaveDocument = { ran += BackAction.LeaveDocument }, onExitImmersive = { ran += BackAction.ExitImmersive },
         )
 
         BackAction.entries.forEach(actions::run)
@@ -110,7 +127,7 @@ class ReaderModesTest {
     fun theBackActionsAreListedInTheOrderTheyAreTried() {
         assertEquals(
             listOf(
-                BackAction.CloseOrganize, BackAction.DisarmTool, BackAction.ClearSelection, BackAction.CloseSearch,
+                BackAction.CloseOrganize, BackAction.DisarmTool, BackAction.ClearSelection, BackAction.ExitImmersive, BackAction.CloseSearch,
                 BackAction.CloseContentEdit, BackAction.CloseFormFields, BackAction.LeaveDocument,
             ),
             BackAction.entries,

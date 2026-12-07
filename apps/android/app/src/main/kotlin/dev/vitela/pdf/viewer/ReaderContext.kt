@@ -57,10 +57,13 @@ internal data class ContextActions(
     val onCutSelection: () -> Unit,
     /** Bold, Italic or Underline for the selection's text, one undo step. */
     val onTextStyle: (TextStyleToggle) -> Unit,
+    /** Opens the picked image's or shape's dialog. */
+    val onEditContent: () -> Unit,
 ) {
     fun run(chip: ContextChip) = when (chip) {
         ContextChip.ReadNote -> onReadNote()
         ContextChip.EditText -> onEditText()
+        ContextChip.EditContent -> onEditContent()
         ContextChip.Selected -> Unit
         ContextChip.CopySelection -> onCopySelection()
         ContextChip.CutSelection -> onCutSelection()
@@ -82,6 +85,9 @@ internal data class ContextActions(
 internal enum class ContextChip(@StringRes val label: Int?) {
     ReadNote(R.string.reader_selection_read_note),
     EditText(R.string.reader_selection_edit_text),
+
+    /** The picked image or shape's dialog: exact size, replace, delete and the rest its handles do not. */
+    EditContent(R.string.reader_selection_edit_content),
     Grow(R.string.reader_selection_grow),
     Resize(R.string.reader_selection_resize),
     MoveTo(R.string.reader_selection_move_to),
@@ -128,6 +134,7 @@ internal fun contextChips(state: ViewerState, controls: AnnotationControls): Lis
     val selected = state.annotations.lastOrNull { it.id == state.selectedAnnotationId }
     if (readableNote(state) != null) add(ContextChip.ReadNote)
     if (selected?.kind == AnnotationKind.FreeText && state.annotationEditingAllowed) add(ContextChip.EditText)
+    if (state.contentEdit?.picked != null) addAll(listOf(ContextChip.EditContent, ContextChip.ClearSelection))
     state.contentEdit?.selection?.let { selection ->
         add(ContextChip.Selected)
         if (selection.blocks.isNotEmpty()) addAll(listOf(ContextChip.Bold, ContextChip.Italic, ContextChip.Underline))
@@ -258,3 +265,17 @@ internal fun ZoomPill(state: ViewerState, zoom: ZoomActions) {
         }
     }
 }
+
+/**
+ * Full screen, beside the zoom level: the explicit way in and out of
+ * full-screen reading, which a tap on an empty spot of the page also toggles.
+ * It stays while the chrome is hidden, so the way back out is always in sight.
+ */
+@Composable
+internal fun FullScreenPill(immersive: Boolean, enabled: Boolean, onClick: () -> Unit) =
+    IconPill(
+        if (immersive) R.drawable.ic_tool_exit_full_screen else R.drawable.ic_tool_full_screen,
+        stringResource(if (immersive) R.string.reader_full_screen_exit else R.string.reader_full_screen_enter),
+        enabled,
+        onClick,
+    )

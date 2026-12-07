@@ -39,11 +39,12 @@ class ViewerViewModelImageResizeTest {
     }
 
     @Test
-    fun aTapOnAnImageOpensItsResizer() = runTest {
+    fun editOnATappedImageOpensItsResizer() = runTest {
         val viewModel = openedWith(RetypableDocument())
         viewModel.openContentEdit()
         viewModel.tapContent(0, onImage, reach = 0.0)
         advanceUntilIdle()
+        viewModel.editPickedContent()
 
         val mode = viewModel.state.value.contentEdit
         assertEquals(30L, mode?.resizer?.image?.id)
@@ -58,6 +59,7 @@ class ViewerViewModelImageResizeTest {
         viewModel.openContentEdit()
         viewModel.tapContent(0, onImage, reach = 0.0)
         advanceUntilIdle()
+        viewModel.editPickedContent()
         viewModel.resizeImage(viewModel.state.value.documentId, "60", "15")
         advanceUntilIdle()
 
@@ -81,6 +83,7 @@ class ViewerViewModelImageResizeTest {
         viewModel.openContentEdit()
         viewModel.tapContent(0, onImage, reach = 0.0)
         advanceUntilIdle()
+        viewModel.editPickedContent()
         viewModel.resizeImage(viewModel.state.value.documentId, "60", "15")
         advanceUntilIdle()
 
@@ -94,6 +97,7 @@ class ViewerViewModelImageResizeTest {
         viewModel.openContentEdit()
         viewModel.tapContent(0, onImage, reach = 0.0)
         advanceUntilIdle()
+        viewModel.editPickedContent()
         viewModel.resizeImage(viewModel.state.value.documentId, "60", "15")
         viewModel.resizeImage(viewModel.state.value.documentId, "60", "15")
         advanceUntilIdle()
@@ -108,6 +112,7 @@ class ViewerViewModelImageResizeTest {
         viewModel.openContentEdit()
         viewModel.tapContent(0, onImage, reach = 0.0)
         advanceUntilIdle()
+        viewModel.editPickedContent()
         viewModel.resizeImage(viewModel.state.value.documentId, "wide", "0")
         advanceUntilIdle()
 
@@ -125,6 +130,7 @@ class ViewerViewModelImageResizeTest {
         viewModel.openContentEdit()
         viewModel.tapContent(0, onImage, reach = 0.0)
         advanceUntilIdle()
+        viewModel.editPickedContent()
         viewModel.resizeImage(viewModel.state.value.documentId, "30,5", "30")
         advanceUntilIdle()
 
@@ -138,6 +144,7 @@ class ViewerViewModelImageResizeTest {
         viewModel.openContentEdit()
         viewModel.tapContent(0, onImage, reach = 0.0)
         advanceUntilIdle()
+        viewModel.editPickedContent()
         viewModel.resizeImage(viewModel.state.value.documentId, "30", "30.0")
         advanceUntilIdle()
 
@@ -153,6 +160,7 @@ class ViewerViewModelImageResizeTest {
         viewModel.openContentEdit()
         viewModel.tapContent(0, onImage, reach = 0.0)
         advanceUntilIdle()
+        viewModel.editPickedContent()
         viewModel.resizeImage(viewModel.state.value.documentId, "60", "15")
         advanceUntilIdle()
 
@@ -168,6 +176,7 @@ class ViewerViewModelImageResizeTest {
         viewModel.openContentEdit()
         viewModel.tapContent(0, onImage, reach = 0.0)
         advanceUntilIdle()
+        viewModel.editPickedContent()
         viewModel.resizeImage(viewModel.state.value.documentId, "60", "15")
         advanceUntilIdle()
         viewModel.undoAnnotations()
@@ -189,6 +198,7 @@ class ViewerViewModelImageResizeTest {
         viewModel.openContentEdit()
         viewModel.tapContent(0, onImage, reach = 0.0)
         advanceUntilIdle()
+        viewModel.editPickedContent()
         viewModel.resizeImage(staleId, "60", "15")
         advanceUntilIdle()
 
@@ -203,6 +213,7 @@ class ViewerViewModelImageResizeTest {
         viewModel.openContentEdit()
         viewModel.tapContent(0, onImage, reach = 0.0)
         advanceUntilIdle()
+        viewModel.editPickedContent()
         viewModel.dismissImageResizer()
 
         assertNull(viewModel.state.value.contentEdit?.resizer)

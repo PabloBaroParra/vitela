@@ -110,6 +110,7 @@ class ViewerViewModelImageDeleteTest {
         viewModel.openContentEdit()
         viewModel.tapContent(0, onImage, reach = 0.0)
         advanceUntilIdle()
+        viewModel.editPickedContent()
         return viewModel
     }
 }

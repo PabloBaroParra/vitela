@@ -9,7 +9,7 @@ import dev.vitela.pdf.core.AnnotationRect
 import dev.vitela.pdf.text.UiText
 
 internal val DEFAULT_ANNOTATION_COLOR = AnnotationColor(255, 220, 0)
-private const val MIN_RECT_PT = 4.0
+internal const val MIN_RECT_PT = 4.0
 private const val RULE_HEIGHT_PT = 2.0
 private const val GROW_FACTOR = 1.25
 internal const val HANDLE_REACH_DP = 24.0
@@ -129,25 +129,81 @@ internal val Annotation.supportsRestyle get() = kind in setOf(AnnotationKind.Hig
 internal fun handleReachPoints(screenReachDp: Double, density: Double, pageScale: Double): Double =
     screenReachDp * density / pageScale
 
-internal fun annotationAt(annotations: List<Annotation>, pageIndex: Int, point: AnnotationPoint): Annotation? =
-    annotations.lastOrNull { annotation ->
-        annotation.pageIndex == pageIndex && annotation.bounds?.let { bounds ->
-            point.x in bounds.x..(bounds.x + bounds.width) && point.y in bounds.y..(bounds.y + bounds.height)
-        } == true
-    }
+/**
+ * How far off an item, in dp, a tap still selects it and a drag still grabs
+ * it: a finger is wider than an outline. A third of [HANDLE_REACH_DP].
+ */
+internal const val HIT_SLOP_DP = 8.0
 
-internal fun dragModeAt(annotation: Annotation, point: AnnotationPoint, reach: Double): DragMode? {
-    val rect = annotation.bounds ?: return null
-    if (annotation.supportsResize) HandleCorner.entries.firstOrNull { corner ->
-        val at = cornerPoint(rect, corner)
-        kotlin.math.abs(point.x - at.x) <= reach && kotlin.math.abs(point.y - at.y) <= reach
-    }?.let { return DragMode.Resize(it) }
-    return if (point.x in rect.x..(rect.x + rect.width) && point.y in rect.y..(rect.y + rect.height)) DragMode.Move else null
+/** [HIT_SLOP_DP] in page points, for a page whose handle reach is [reach] points. */
+internal fun hitSlop(reach: Double): Double = reach * HIT_SLOP_DP / HANDLE_REACH_DP
+
+/**
+ * The topmost annotation of page [pageIndex] under [point] or, when none is,
+ * the topmost within [slop] points of it: one under the finger wins over one
+ * only near it.
+ */
+internal fun annotationAt(annotations: List<Annotation>, pageIndex: Int, point: AnnotationPoint, slop: Double = 0.0): Annotation? {
+    val onPage = annotations.filter { it.pageIndex == pageIndex && it.bounds != null }
+    return onPage.lastOrNull { outside(it.bounds!!, point) == 0.0 }
+        ?: onPage.lastOrNull { outside(it.bounds!!, point) <= slop }
 }
 
+/**
+ * What a finger down at [point] does to the selected [annotation]: a corner's
+ * handle resizes it ([cornerHandleAt]); the body, or a [hitSlop] around it,
+ * moves it.
+ */
+internal fun dragModeAt(annotation: Annotation, point: AnnotationPoint, reach: Double): DragMode? {
+    val rect = annotation.bounds ?: return null
+    if (annotation.supportsResize) cornerHandleAt(rect, point, reach)?.let { return DragMode.Resize(it) }
+    return if (outside(rect, point) <= hitSlop(reach)) DragMode.Move else null
+}
+
+/**
+ * The corner of [rect] whose handle a finger at [point] is on. Outside the
+ * box a handle reaches [reach] points out on both axes, where its knob is
+ * drawn; inside, only a quarter of the box's side in, at most [reach] — so the
+ * middle of a box smaller than two reaches is still its body, to move, and
+ * not a corner to resize. A flat side has no inside: a rule's ends are
+ * grabbed above and below it.
+ */
+internal fun cornerHandleAt(rect: AnnotationRect, point: AnnotationPoint, reach: Double): HandleCorner? =
+    HandleCorner.entries.firstOrNull { corner ->
+        val at = cornerPoint(rect, corner)
+        val (inX, inY) = inward(corner)
+        val alongX = (point.x - at.x) * inX
+        val alongY = (point.y - at.y) * inY
+        alongX in -reach..minOf(reach, rect.width / 4) && alongY in -reach..minOf(reach, rect.height / 4)
+    }
+
+/**
+ * [rect] with its [corner] dragged to [point] and the opposite corner
+ * anchored. The corner never crosses the anchor: pulled past it, the box
+ * stops at [minWidth] by [minHeight] instead of flipping over.
+ */
 internal fun resizedRect(rect: AnnotationRect, corner: HandleCorner, point: AnnotationPoint, minWidth: Double = MIN_RECT_PT, minHeight: Double = MIN_RECT_PT): AnnotationRect {
     val anchor = cornerPoint(rect, opposite(corner))
-    return AnnotationRect(minOf(anchor.x, point.x), minOf(anchor.y, point.y), maxOf(minWidth, kotlin.math.abs(point.x - anchor.x)), maxOf(minHeight, kotlin.math.abs(point.y - anchor.y)))
+    val (inX, inY) = inward(corner)
+    // Outward is against inward: the side of the anchor the corner stays on.
+    val width = maxOf(minWidth, (anchor.x - point.x) * inX)
+    val height = maxOf(minHeight, (anchor.y - point.y) * inY)
+    return AnnotationRect(if (inX > 0) anchor.x - width else anchor.x, if (inY > 0) anchor.y - height else anchor.y, width, height)
+}
+
+/** Which way is into the box from [corner], on each axis: +1 toward larger x or y, in PDF space. */
+private fun inward(corner: HandleCorner): Pair<Double, Double> = when (corner) {
+    HandleCorner.BottomLeft -> 1.0 to 1.0
+    HandleCorner.BottomRight -> -1.0 to 1.0
+    HandleCorner.TopLeft -> 1.0 to -1.0
+    HandleCorner.TopRight -> -1.0 to -1.0
+}
+
+/** How far [point] lies outside [rect], in points; zero on or in it. */
+private fun outside(rect: AnnotationRect, point: AnnotationPoint): Double {
+    val dx = maxOf(rect.x - point.x, point.x - (rect.x + rect.width), 0.0)
+    val dy = maxOf(rect.y - point.y, point.y - (rect.y + rect.height), 0.0)
+    return kotlin.math.hypot(dx, dy)
 }
 
 /** [resizedRect] for [annotation]'s own floor: a text box may not shrink below the core's one-line minimum. */
@@ -165,7 +221,7 @@ internal fun Annotation.translated(dx: Double, dy: Double): Annotation =
 internal fun annotationControls(editingAllowed: Boolean, selected: Annotation?): AnnotationControls =
     if (!editingAllowed) AnnotationControls.disabled else AnnotationControls(true, selected != null, selected?.supportsResize == true, selected?.supportsRestyle == true, selected?.supportsResize == true)
 
-private fun cornerPoint(rect: AnnotationRect, corner: HandleCorner) = when (corner) {
+internal fun cornerPoint(rect: AnnotationRect, corner: HandleCorner) = when (corner) {
     HandleCorner.BottomLeft -> AnnotationPoint(rect.x, rect.y)
     HandleCorner.BottomRight -> AnnotationPoint(rect.x + rect.width, rect.y)
     HandleCorner.TopLeft -> AnnotationPoint(rect.x, rect.y + rect.height)

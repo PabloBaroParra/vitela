@@ -145,6 +145,13 @@ data class ViewerState(
     val pendingReplacementTitle: String? = null,
     /** Consent to discard belongs only to the document revision shown in the prompt. */
     val pendingClose: DocumentCloseRequest? = null,
+    /**
+     * Full-screen reading: the reader's chrome and the system bars are hidden,
+     * leaving the pages and their page and zoom pills. Held here rather than in
+     * the screen so a page tap can toggle it once the ViewModel knows the tap hit
+     * nothing, and so a new document or the grid starts without it.
+     */
+    val immersive: Boolean = false,
 )
 
 data class DocumentCloseRequest(val documentId: Long, val revision: Long)

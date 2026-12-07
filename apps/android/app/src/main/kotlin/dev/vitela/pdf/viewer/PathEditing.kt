@@ -1,6 +1,7 @@
 package dev.vitela.pdf.viewer
 
 import dev.vitela.pdf.core.AnnotationPoint
+import dev.vitela.pdf.core.AnnotationRect
 import dev.vitela.pdf.core.ContentPath
 import dev.vitela.pdf.core.PdfCoreResult
 import dev.vitela.pdf.core.PdfDocument
@@ -100,11 +101,29 @@ internal class PathEditing(
     }
 
     /**
+     * Reshapes [path] to fill [to], as a corner handle dragged it — no dialog.
+     * One undo step; the box it already fills sends nothing. A flat axis — a
+     * rule's height — arrives flat ([cornerResizedRect] keeps it so).
+     */
+    fun resizeTo(openDocument: PdfDocument, path: ContentPath, to: AnnotationRect, held: () -> Boolean = { true }) {
+        if (to == path.bounds || !(to.width > 0.0 || to.height > 0.0)) return
+        session.scope.launch {
+            session.documentLane.withLock {
+                if (session.document !== openDocument || state.value.contentEdit == null || !held()) return@withLock
+                when (val result = withContext(session.compute) { openDocument.resizePath(path, to) }) {
+                    is PdfCoreResult.Success -> content.landed(openDocument, path.pageIndex, PATH_RESIZED)
+                    is PdfCoreResult.Failure -> state.value = state.value.copy(status = userMessage(result.error))
+                }
+            }
+        }
+    }
+
+    /**
      * Moves [path] so its top-left corner lands on the tap at [point]. A tap on
      * another page moves nothing — `MovePath` carries a box, not a page — and
      * leaves the move armed. Spent before the core answers, like an image's.
      */
-    fun move(openDocument: PdfDocument, path: ContentPath, pageIndex: Int, point: AnnotationPoint) {
+    fun move(openDocument: PdfDocument, path: ContentPath, pageIndex: Int, point: AnnotationPoint, held: () -> Boolean = { true }) {
         if (pageIndex != path.pageIndex) {
             state.value = state.value.copy(status = pathMovePrompt(path.pageIndex))
             return
@@ -118,7 +137,7 @@ internal class PathEditing(
         if (to == path.bounds) return
         session.scope.launch {
             session.documentLane.withLock {
-                if (session.document !== openDocument || state.value.contentEdit == null) return@withLock
+                if (session.document !== openDocument || state.value.contentEdit == null || !held()) return@withLock
                 when (val result = withContext(session.compute) { openDocument.movePath(path, to) }) {
                     // The outline follows the core's word for where the path now is.
                     is PdfCoreResult.Success -> content.landed(openDocument, path.pageIndex, PATH_MOVED)

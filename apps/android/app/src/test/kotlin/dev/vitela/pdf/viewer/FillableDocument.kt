@@ -31,12 +31,14 @@ internal class FillableDocument(
     private val refusal: PdfCoreError? = null,
     private val authoringAllowed: Boolean = true,
     private val authoringRefusal: PdfCoreError? = null,
+    /** Fields after the three every test sees, such as a radio group. */
+    extraFields: List<FormField> = emptyList(),
 ) : PdfDocument {
     private var fields = listOf(
         FormField(1, 0, "Name", FormFieldKind.Text(multiline = false, maxLength = 20), FormFieldValue.Text("Ada"), AnnotationRect(10.0, 150.0, 60.0, 20.0)),
         FormField(2, 0, "Agree", FormFieldKind.Checkbox, FormFieldValue.Checked(false), AnnotationRect(10.0, 120.0, 12.0, 12.0)),
         FormField(3, 1, "Country", FormFieldKind.Dropdown(listOf("AR", "UY"), editable = false), FormFieldValue.Choice(null), AnnotationRect(10.0, 150.0, 60.0, 20.0)),
-    )
+    ) + extraFields
     private val undoable = ArrayDeque<Pair<List<FormField>, List<FormField>>>()
     private val redoable = ArrayDeque<Pair<List<FormField>, List<FormField>>>()
     val fills = mutableListOf<Pair<Long, FormFieldValue>>()

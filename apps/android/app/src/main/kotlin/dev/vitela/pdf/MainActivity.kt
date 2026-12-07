@@ -397,6 +397,8 @@ private fun VitelaApp(
             }
         },
         onClearSelection = viewModel::clearSelection,
+        onImmersive = viewModel::setImmersive,
+        onReadTab = viewModel::setReadTab,
         onOpenMetadata = viewModel::openMetadata,
         onMetadataChange = viewModel::editMetadata,
         onMetadataApply = viewModel::applyMetadata,
@@ -483,6 +485,9 @@ private fun VitelaApp(
                 onDelete = viewModel::deleteFormField,
                 onRename = viewModel::renameFormField,
                 onRestyle = viewModel::restyleFormField,
+                onResizeTo = viewModel::resizeFormFieldTo,
+                onFocus = viewModel::focusFormField,
+                onFocusRequestConsumed = viewModel::consumeFormFieldFocusRequest,
             )
         },
         contentEdit = remember(viewModel) {
@@ -521,6 +526,8 @@ private fun VitelaApp(
                 onCopySelection = viewModel::copyContentSelection,
                 onCutSelection = viewModel::cutContentSelection,
                 onPasteContent = viewModel::armContentPaste,
+                onDragPicked = viewModel::dragContent,
+                onEditPicked = viewModel::editPickedContent,
             )
         },
         watermark = remember(viewModel) {

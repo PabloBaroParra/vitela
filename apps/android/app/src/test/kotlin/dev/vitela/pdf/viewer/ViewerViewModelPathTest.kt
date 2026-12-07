@@ -35,7 +35,7 @@ class ViewerViewModelPathTest {
     private val clear = AnnotationPoint(50.0, 180.0)
 
     @Test
-    fun aTapOnAHairlineRuleOpensTheShapeDialog() = runTest {
+    fun editOnATappedHairlineRuleOpensTheShapeDialog() = runTest {
         val viewModel = opened(RetypableDocument(), onRule)
 
         val mode = viewModel.state.value.contentEdit
@@ -231,6 +231,7 @@ class ViewerViewModelPathTest {
         advanceUntilIdle()
         viewModel.tapContent(0, onBox, reach = 0.0)
         advanceUntilIdle()
+        viewModel.editPickedContent()
         assertEquals(41L, viewModel.state.value.contentEdit?.shaper?.path?.id)
         viewModel.undoAnnotations()
         advanceUntilIdle()
@@ -288,6 +289,7 @@ class ViewerViewModelPathTest {
         viewModel.openContentEdit()
         viewModel.tapContent(0, at, reach = 0.0)
         advanceUntilIdle()
+        viewModel.editPickedContent()
         return viewModel
     }
 

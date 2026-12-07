@@ -89,6 +89,10 @@ internal class ContentEditActions(
     val onCutSelection: () -> Unit,
     /** Arms the next page tap to paste the held clip. */
     val onPasteContent: () -> Unit,
+    /** pageIndex, what the finger grabbed, and where the drag went from and to, in PDF points: moves or resizes the picked image or shape. */
+    val onDragPicked: (Int, DragMode, AnnotationPoint, AnnotationPoint) -> Unit,
+    /** Opens the picked image's or shape's dialog. */
+    val onEditPicked: () -> Unit,
 )
 
 /**

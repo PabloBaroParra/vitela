@@ -126,6 +126,9 @@ internal class ViewerReader(private val session: ViewerSession) {
         }
     }
 
+    /** Whether page [pageIndex] is in the reader's view, at least in part; true before the reader has reported one, so nothing scrolls on a guess. */
+    fun isOnScreen(pageIndex: Int): Boolean = lastPosition?.let { pageIndex in it.first..it.last } ?: true
+
     /**
      * Called by the reader whenever what is on screen changes. This is the
      * single driver of rendering: it decides what to rasterize, what to keep,

@@ -30,7 +30,8 @@ internal class PageOrganizing(
     /**
      * Swaps the reader for the grid. An armed tool, a selected annotation, a
      * text selection and the Form fields panel all point at the reader the
-     * grid is about to hide.
+     * grid is about to hide. Full-screen reading ends too: the grid needs its
+     * chrome to be left again.
      */
     fun open() {
         if (session.document == null || state.value.pageCount == 0 || state.value.organize != null) return
@@ -44,6 +45,7 @@ internal class PageOrganizing(
             selectedAnnotationId = null,
             annotationReveal = null,
             activeAnnotationTool = AnnotationTool.Pointer,
+            immersive = false,
             status = UiText.Resource(R.string.status_organize_hint),
         )
     }

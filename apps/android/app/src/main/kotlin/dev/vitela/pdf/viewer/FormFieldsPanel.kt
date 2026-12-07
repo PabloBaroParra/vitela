@@ -1,5 +1,6 @@
 package dev.vitela.pdf.viewer
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -7,11 +8,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Checkbox
@@ -26,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,6 +73,12 @@ internal class FormFieldActions(
     val onRename: (Long, Long, String) -> Unit,
     /** documentId, fieldId, the field's whole new style; NaN size for one that was not a number. */
     val onRestyle: (Long, Long, FieldTextStyle) -> Unit,
+    /** documentId, fieldId, the box a corner drag of the field armed for a move left it with. */
+    val onResizeTo: (Long, Long, AnnotationRect) -> Unit = { _, _, _ -> },
+    /** documentId, fieldId: a row took focus, so its field is the highlighted one. */
+    val onFocus: (Long, Long) -> Unit = { _, _ -> },
+    /** The row a page tap asked for is scrolled to and focused. */
+    val onFocusRequestConsumed: () -> Unit = {},
 )
 
 /**
@@ -82,6 +93,12 @@ internal class FormFieldActions(
  * each field's Move arms a move; the page tap that follows is the edit. Delete
  * removes a field at once, undoably. Each field's name, font, size, text color
  * and dimensions are set under it; a typed one commits when focus leaves it.
+ *
+ * A tap on a field on the page that is typed into or picked from a list asks
+ * for its row ([FormFieldsState.focusRequest]): the list scrolls to it and the
+ * row takes focus — a closed dropdown opens. The highlighted row is the
+ * page's strongly outlined field; a row taking focus, or a box ticked here,
+ * makes its field that one and scrolls the reader to it when it is off screen.
  */
 @Composable
 internal fun FormFieldsPanel(panel: FormFieldsState, documentId: Long, actions: FormFieldActions, modifier: Modifier = Modifier) {
@@ -89,6 +106,14 @@ internal fun FormFieldsPanel(panel: FormFieldsState, documentId: Long, actions: 
     val focusManager = LocalFocusManager.current
     // A hardware Enter in a typed box parks focus on the title: see releaseFocusOnEnter.
     val parking = remember { FocusRequester() }
+    val listState = rememberLazyListState()
+    // Scrolled first, so the row is composed to take the focus it is asked for; answered once there.
+    LaunchedEffect(panel.focusRequest) {
+        val id = panel.focusRequest ?: return@LaunchedEffect
+        val index = panel.fields.indexOfFirst { it.id == id }
+        if (index >= 0) listState.animateScrollToItem(index)
+        actions.onFocusRequestConsumed()
+    }
     CompositionLocalProvider(LocalFocusParking provides parking) {
         Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -103,12 +128,23 @@ internal fun FormFieldsPanel(panel: FormFieldsState, documentId: Long, actions: 
             }
             formFieldsNotice(panel)?.let { Text(it.resolve(), style = MaterialTheme.typography.bodyMedium) }
             if (panel.authoringAllowed) PlaceFieldChips(panel.armed, actions.onArm)
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // Keyed by document too: a row's remembered draft must not survive into another file's field of the same id.
                 items(panel.fields, key = { "$documentId:${it.id}" }) { field ->
-                    Column {
+                    val highlighted = field.id == panel.focusedFieldId
+                    Column(
+                        modifier = Modifier
+                            .then(if (highlighted) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)).padding(4.dp) else Modifier)
+                            .onFocusChanged { if (it.hasFocus) actions.onFocus(documentId, field.id) },
+                    ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(modifier = Modifier.weight(1f)) { FormFieldRow(field, panel.fillAllowed, fill) }
+                            Box(modifier = Modifier.weight(1f)) {
+                                FormFieldRow(field, panel.fillAllowed, focusNow = field.id == panel.focusRequest) { id, value ->
+                                    // A box ticked or a button chosen here is the highlighted field too.
+                                    actions.onFocus(documentId, id)
+                                    fill(id, value)
+                                }
+                            }
                             if (panel.authoringAllowed) {
                                 val move = FormFieldTap.Move(field.id, field.pageIndex)
                                 val moving = panel.armed == move
@@ -187,8 +223,20 @@ private fun PlaceFieldChips(armed: FormFieldTap?, onArm: (FormFieldTap?) -> Unit
     }
 }
 
+/**
+ * One field's control. [focusNow] is a page tap asking for this row: the
+ * control takes focus, and a closed dropdown opens.
+ */
 @Composable
-private fun FormFieldRow(field: FormField, enabled: Boolean, fill: (Long, FormFieldValue) -> Unit) {
+private fun FormFieldRow(field: FormField, enabled: Boolean, focusNow: Boolean, fill: (Long, FormFieldValue) -> Unit) {
+    val requester = remember { FocusRequester() }
+    var menuOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(focusNow) {
+        if (!focusNow) return@LaunchedEffect
+        // A disabled control cannot take focus; the highlight still shows the row.
+        runCatching { requester.requestFocus() }
+        if ((field.kind as? FormFieldKind.Dropdown)?.editable == false && enabled) menuOpen = true
+    }
     when (val kind = field.kind) {
         is FormFieldKind.Text -> CommitOnLeaveField(
             label = field.name,
@@ -196,18 +244,19 @@ private fun FormFieldRow(field: FormField, enabled: Boolean, fill: (Long, FormFi
             enabled = enabled && !kind.readOnly,
             multiline = kind.multiline,
             maxLength = kind.maxLength,
+            requester = requester,
         ) { fill(field.id, FormFieldValue.Text(it)) }
         FormFieldKind.Checkbox -> {
             val checked = (field.value as? FormFieldValue.Checked)?.checked == true
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().toggleable(checked, enabled, Role.Checkbox) { fill(field.id, FormFieldValue.Checked(it)) },
+                modifier = Modifier.fillMaxWidth().focusRequester(requester).toggleable(checked, enabled, Role.Checkbox) { fill(field.id, FormFieldValue.Checked(it)) },
             ) {
                 Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
                 Text(field.name)
             }
         }
-        is FormFieldKind.RadioGroup -> Column {
+        is FormFieldKind.RadioGroup -> Column(Modifier.focusRequester(requester).focusable()) {
             Text(field.name, style = MaterialTheme.typography.labelLarge)
             val chosen = (field.value as? FormFieldValue.Choice)?.option
             kind.options.forEach { option ->
@@ -228,9 +277,10 @@ private fun FormFieldRow(field: FormField, enabled: Boolean, fill: (Long, FormFi
                 value = (field.value as? FormFieldValue.Choice)?.option.orEmpty(),
                 enabled = enabled,
                 placeholder = kind.options.joinToString(", "),
+                requester = requester,
             ) { fill(field.id, editableChoice(it)) }
         } else {
-            ChoiceMenu(field, kind.options, enabled, fill)
+            ChoiceMenu(field, kind.options, enabled, menuOpen, { menuOpen = it }, requester, fill)
         }
     }
 }
@@ -244,6 +294,7 @@ private fun CommitOnLeaveField(
     multiline: Boolean = false,
     maxLength: Int? = null,
     placeholder: String? = null,
+    requester: FocusRequester? = null,
     commit: (String) -> Unit,
 ) {
     // Re-seeded when the core's value changes under the row: an undo, or a refused fill put back.
@@ -258,7 +309,7 @@ private fun CommitOnLeaveField(
         singleLine = !multiline,
         keyboardOptions = KeyboardOptions(imeAction = if (multiline) ImeAction.Default else ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { commit(draft) }),
-        modifier = Modifier.fillMaxWidth().onFocusChanged {
+        modifier = Modifier.fillMaxWidth().then(if (requester != null) Modifier.focusRequester(requester) else Modifier).onFocusChanged {
             if (focused && !it.isFocused) commit(draft)
             focused = it.isFocused
         },
@@ -266,22 +317,29 @@ private fun CommitOnLeaveField(
 }
 
 @Composable
-private fun ChoiceMenu(field: FormField, options: List<String>, enabled: Boolean, fill: (Long, FormFieldValue) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
+private fun ChoiceMenu(
+    field: FormField,
+    options: List<String>,
+    enabled: Boolean,
+    expanded: Boolean,
+    onExpanded: (Boolean) -> Unit,
+    requester: FocusRequester,
+    fill: (Long, FormFieldValue) -> Unit,
+) {
     Column {
         Text(field.name, style = MaterialTheme.typography.labelLarge)
         Box {
-            OutlinedButton(onClick = { expanded = true }, enabled = enabled) {
+            OutlinedButton(onClick = { onExpanded(true) }, enabled = enabled, modifier = Modifier.focusRequester(requester)) {
                 Text(choiceLabel(options, (field.value as? FormFieldValue.Choice)?.option).resolve())
             }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenu(expanded = expanded, onDismissRequest = { onExpanded(false) }) {
                 // "Nothing chosen" is an entry the reader can pick, not a state
                 // reachable only by never touching the menu.
                 (listOf<String?>(null) + options).forEach { option ->
                     DropdownMenuItem(
                         text = { Text(option ?: FORM_NO_CHOICE.resolve()) },
                         onClick = {
-                            expanded = false
+                            onExpanded(false)
                             fill(field.id, FormFieldValue.Choice(option))
                         },
                     )

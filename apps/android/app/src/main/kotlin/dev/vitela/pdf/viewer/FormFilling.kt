@@ -1,5 +1,6 @@
 package dev.vitela.pdf.viewer
 
+import dev.vitela.pdf.core.AnnotationPoint
 import dev.vitela.pdf.core.FormFieldValue
 import dev.vitela.pdf.core.PdfCoreResult
 import dev.vitela.pdf.core.PdfDocument
@@ -8,18 +9,24 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * Form fields: the panel, and filling in the document's AcroForm fields. Each
- * fill is one undoable entry in the shared edit log, so Undo and Redo keep
- * working from the reader chrome.
+ * Form fields: the panel, and filling in the document's AcroForm fields —
+ * from a row, or by tapping the field on the page. Each fill is one undoable
+ * entry in the shared edit log, so Undo and Redo keep working from the reader
+ * chrome.
  *
- * Nothing is drawn over the page: pdfium paints a field's value from the
- * appearance the core regenerates, so a fill rebuilds the preview and the
- * page re-renders showing it — the Windows shell's approach.
+ * pdfium paints a field's value from the appearance the core regenerates, so
+ * a fill rebuilds the preview and the page re-renders showing it — the
+ * Windows shell's approach. Over the page the shell only outlines the fields a
+ * tap can reach while the panel is open.
+ *
+ * [isOnScreen] says whether a page is in the reader's view, so focusing a row
+ * scrolls to its field only when it is not.
  */
 internal class FormFilling(
     private val session: ViewerSession,
     private val annotations: AnnotationEditing,
     private val layout: PageLayout,
+    private val isOnScreen: (pageIndex: Int) -> Boolean = { true },
 ) {
     private val state = session.state
 
@@ -76,10 +83,57 @@ internal class FormFilling(
     }
 
     /**
+     * A tap at [point] on page [pageIndex] while the panel is open and has
+     * nothing armed: on a field, a checkbox toggles and a radio button is
+     * chosen ([fieldTap]); any other field asks the panel to bring its row into
+     * view and focus it, which full screen would hide, so full screen ends.
+     * Either way the field becomes the highlighted one. Returns whether the
+     * tap was a field's, so the reader does not also select or toggle on it.
+     */
+    fun tapPage(pageIndex: Int, point: AnnotationPoint): Boolean {
+        val panel = state.value.formFields ?: return false
+        if (panel.armed != null || session.document == null) return false
+        val field = formFieldAt(panel.fields, pageIndex, point) ?: return false
+        when (val action = fieldTap(field, point, panel.fillAllowed)) {
+            is FieldTap.Fill -> {
+                state.value = state.value.copy(formFields = panel.copy(focusedFieldId = field.id))
+                fill(state.value.documentId, field.id, action.value)
+            }
+            FieldTap.Focus -> state.value = state.value.copy(
+                formFields = panel.copy(focusedFieldId = field.id, focusRequest = field.id),
+                immersive = false,
+            )
+        }
+        return true
+    }
+
+    /**
+     * A row of document [documentId] took focus: its field is the highlighted
+     * one, and the reader scrolls to it when its page is not in view.
+     */
+    fun focus(documentId: Long, fieldId: Long) {
+        val panel = state.value.formFields ?: return
+        if (documentId != state.value.documentId) return
+        val field = panel.fields.firstOrNull { it.id == fieldId } ?: return
+        if (panel.focusedFieldId == fieldId && isOnScreen(field.pageIndex)) return
+        state.value = state.value.copy(
+            formFields = panel.copy(focusedFieldId = fieldId),
+            annotationReveal = if (isOnScreen(field.pageIndex)) state.value.annotationReveal else AnnotationReveal(field.pageIndex, field.rect),
+        )
+    }
+
+    /** The panel scrolled to and focused the row a page tap asked for. */
+    fun consumeFocusRequest() {
+        val panel = state.value.formFields ?: return
+        if (panel.focusRequest != null) state.value = state.value.copy(formFields = panel.copy(focusRequest = null))
+    }
+
+    /**
      * Re-reads the fields into an open panel: at open, after a refused fill,
      * after a field is placed or moved, and after an undo or redo, neither of
-     * which says which field it moved. An armed tap survives while its field
-     * does. Called with the document lane held.
+     * which says which field it moved. An armed tap, the highlighted field and a
+     * pending focus survive while their field does. Called with the document
+     * lane held.
      */
     suspend fun reread(document: PdfDocument) {
         if (state.value.formFields == null) return
@@ -92,7 +146,10 @@ internal class FormFilling(
         when (result) {
             is PdfCoreResult.Success -> {
                 val armed = panel.armed?.takeIf { authoring && (it !is FormFieldTap.Move || result.value.any { field -> field.id == it.fieldId }) }
-                state.value = state.value.copy(formFields = FormFieldsState(result.value, allowed, authoring, armed, loaded = true))
+                fun kept(id: Long?) = id?.takeIf { result.value.any { field -> field.id == it } }
+                state.value = state.value.copy(
+                    formFields = FormFieldsState(result.value, allowed, authoring, armed, loaded = true, focusedFieldId = kept(panel.focusedFieldId), focusRequest = kept(panel.focusRequest)),
+                )
             }
             // Not loaded: "no form fields" would be a claim the core never made.
             is PdfCoreResult.Failure -> state.value = state.value.copy(

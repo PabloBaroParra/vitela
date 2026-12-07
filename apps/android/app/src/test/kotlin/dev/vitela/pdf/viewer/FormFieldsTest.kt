@@ -163,4 +163,76 @@ class FormFieldsTest {
         assertTrue(typedPoints("").isNaN())
         assertTrue(typedPoints("wide").isNaN())
     }
+
+    private val name = FormField(1, 0, "Name", FormFieldKind.Text(multiline = false, maxLength = 20), FormFieldValue.Text("Ada"), AnnotationRect(10.0, 150.0, 60.0, 20.0))
+    private val agree = FormField(2, 0, "Agree", FormFieldKind.Checkbox, FormFieldValue.Checked(false), AnnotationRect(10.0, 120.0, 12.0, 12.0))
+    private val country = FormField(3, 1, "Country", FormFieldKind.Dropdown(listOf("AR", "UY"), editable = false), FormFieldValue.Choice(null), AnnotationRect(10.0, 150.0, 60.0, 20.0))
+    private val size = FormField(
+        4, 0, "Size", FormFieldKind.RadioGroup(listOf("S", "L"), listOf(AnnotationRect(10.0, 60.0, 12.0, 12.0), AnnotationRect(40.0, 60.0, 12.0, 12.0))),
+        FormFieldValue.Choice(null), AnnotationRect(10.0, 60.0, 42.0, 12.0),
+    )
+    private val form = listOf(name, agree, country, size)
+
+    @Test
+    fun aTapFindsTheFieldUnderItOnThatPageOnly() {
+        assertEquals(name, formFieldAt(form, 0, AnnotationPoint(30.0, 160.0)))
+        assertEquals(country, formFieldAt(form, 1, AnnotationPoint(30.0, 160.0)))
+        assertNull(formFieldAt(form, 0, AnnotationPoint(80.0, 10.0)))
+    }
+
+    @Test
+    fun theSmallestFieldUnderTheTapWins() {
+        // A checkbox drawn inside a text field's box: the checkbox is the one aimed at.
+        val inside = agree.copy(rect = AnnotationRect(20.0, 155.0, 10.0, 10.0))
+
+        assertEquals(inside, formFieldAt(listOf(name, inside), 0, AnnotationPoint(25.0, 160.0)))
+    }
+
+    @Test
+    fun aRadioGroupIsHitOnItsButtonsNotBetweenThem() {
+        assertEquals(size, formFieldAt(form, 0, AnnotationPoint(45.0, 65.0)))
+        assertNull("the gap between the two buttons", formFieldAt(form, 0, AnnotationPoint(30.0, 65.0)))
+    }
+
+    @Test
+    fun aRadioGroupWithoutButtonPositionsIsHitOnItsBox() {
+        val unplaced = size.copy(kind = FormFieldKind.RadioGroup(listOf("S", "L")))
+
+        assertEquals(unplaced, formFieldAt(listOf(unplaced), 0, AnnotationPoint(30.0, 65.0)))
+    }
+
+    @Test
+    fun aTextFieldNobodyMayTypeIntoIsNotATarget() {
+        val locked = name.copy(kind = FormFieldKind.Text(multiline = false, maxLength = 0))
+
+        assertNull(formFieldAt(listOf(locked), 0, AnnotationPoint(30.0, 160.0)))
+    }
+
+    @Test
+    fun onAQuarterTurnedPageTheFieldUnderTheFingerIsStillFound() {
+        val turned = PageSize(200.0, 100.0, PageRotation.Clockwise90)
+        val placement = PagePlacement(turned, scale = 2.0)
+        val centre = placement.placePoint(AnnotationPoint(16.0, 126.0))
+
+        assertEquals(agree, formFieldAt(form, 0, placement.pointToPdf(centre.x, centre.y)))
+    }
+
+    @Test
+    fun aTappedCheckboxTogglesAndATappedRadioButtonIsChosen() {
+        assertEquals(FieldTap.Fill(FormFieldValue.Checked(true)), fieldTap(agree, AnnotationPoint(15.0, 125.0), fillAllowed = true))
+        assertEquals(FieldTap.Fill(FormFieldValue.Checked(false)), fieldTap(agree.copy(value = FormFieldValue.Checked(true)), AnnotationPoint(15.0, 125.0), fillAllowed = true))
+        assertEquals(FieldTap.Fill(FormFieldValue.Choice("L")), fieldTap(size, AnnotationPoint(45.0, 65.0), fillAllowed = true))
+    }
+
+    @Test
+    fun aFieldThatIsTypedOrPickedFromAListIsFocusedInThePanel() {
+        assertEquals(FieldTap.Focus, fieldTap(name, AnnotationPoint(30.0, 160.0), fillAllowed = true))
+        assertEquals(FieldTap.Focus, fieldTap(country, AnnotationPoint(30.0, 160.0), fillAllowed = true))
+        assertEquals("no button position to choose by", FieldTap.Focus, fieldTap(size.copy(kind = FormFieldKind.RadioGroup(listOf("S", "L"))), AnnotationPoint(30.0, 65.0), fillAllowed = true))
+    }
+
+    @Test
+    fun aDocumentThatForbidsFillingOnlyFocusesTheRow() {
+        assertEquals(FieldTap.Focus, fieldTap(agree, AnnotationPoint(15.0, 125.0), fillAllowed = false))
+    }
 }

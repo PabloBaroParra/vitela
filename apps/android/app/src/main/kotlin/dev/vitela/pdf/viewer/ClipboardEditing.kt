@@ -132,7 +132,7 @@ internal class ClipboardEditing(
         val mode = state.value.contentEdit ?: return
         if (session.contentClip == null) return
         state.value = state.value.copy(
-            contentEdit = mode.copy(adding = ContentAddition.Paste, moving = null, editor = null, resizer = null, shaper = null, inserter = null, selection = null),
+            contentEdit = mode.copy(adding = ContentAddition.Paste, moving = null, editor = null, resizer = null, shaper = null, inserter = null, selection = null, picked = null),
             status = CONTENT_PASTE_PROMPT,
         )
     }

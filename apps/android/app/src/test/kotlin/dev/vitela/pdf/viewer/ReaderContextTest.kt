@@ -96,4 +96,14 @@ class ReaderContextTest {
         )
         assertEquals(listOf("Bold", "Italic", "Underline"), listOf(ContextChip.Bold, ContextChip.Italic, ContextChip.Underline).map(::label))
     }
+
+    @Test
+    fun aPickedImageOrShapeOffersItsDialogAndAWayToLetGo() {
+        val image = ContentTarget.Image(ContentImage(30, 0, AnnotationRect(10.0, 20.0, 30.0, 30.0), "Im1"))
+        val state = ViewerState(pageCount = 1, contentEdit = ContentEditState(picked = image))
+
+        assertEquals(listOf(ContextChip.EditContent, ContextChip.ClearSelection), chips(state))
+        assertEquals("Edit…", label(ContextChip.EditContent))
+        assertEquals("Editar…", StringResources.spanish.text(ContextChip.EditContent.label!!))
+    }
 }

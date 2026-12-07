@@ -105,7 +105,7 @@ internal class ContentInserting(
     private fun arm(addition: ContentAddition, prompt: UiText) {
         val mode = state.value.contentEdit ?: return
         state.value = state.value.copy(
-            contentEdit = mode.copy(adding = addition, moving = null, editor = null, resizer = null, shaper = null, inserter = null, selection = null),
+            contentEdit = mode.copy(adding = addition, moving = null, editor = null, resizer = null, shaper = null, inserter = null, selection = null, picked = null),
             status = prompt,
         )
     }

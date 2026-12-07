@@ -1,6 +1,8 @@
 package dev.vitela.pdf.viewer
 
+import dev.vitela.pdf.core.PdfCoreError
 import dev.vitela.pdf.core.PdfDocument
+import dev.vitela.pdf.text.UiText
 import dev.vitela.pdf.text.english
 import dev.vitela.pdf.text.spanish
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -130,11 +132,71 @@ class ViewerViewModelHistoryTest {
         assertFalse(viewModel.state.value.organize!!.busy)
     }
 
+    @Test
+    fun anUndoWhosePagesCannotBeRedrawnKeepsTheReasonInsteadOfClaimingIt() = runTest {
+        val failure = "The page could not be redrawn with your changes. They are still pending save."
+        val viewModel = openedWith(OrganizableDocument(previewFailure = PdfCoreError.Failed(UiText.Verbatim(failure))))
+        viewModel.openOrganize()
+        viewModel.organizeDelete(0)
+        advanceUntilIdle()
+        viewModel.closeOrganize()
+
+        viewModel.undoAnnotations()
+        advanceUntilIdle()
+
+        assertEquals(failure, viewModel.state.value.status.english())
+        assertTrue("the step itself was taken", viewModel.state.value.canRedoAnnotations)
+    }
+
+    @Test
+    fun aGridEditOrImportIsRefusedWhileAnUndoWaitsEvenOnceAnEarlierEditClearedBusy() = runTest {
+        val document = HistoryHookDocument(OrganizableDocument(pageCount = 4))
+        val core = OrganizeQueueCore(document)
+        val viewModel = dispatchers.viewModel(core)
+        viewModel.open("a.pdf", byteArrayOf(1))
+        viewModel.state.first { it.documentId != 0L && !it.isLoading }
+        advanceUntilIdle()
+        viewModel.openOrganize()
+        viewModel.organizeDelete(0)
+        advanceUntilIdle()
+
+        // A second edit is on its way when the grid closes; the undo tapped then queues behind it,
+        // and the grid reopened over it is busy until that edit's own finally clears the flag.
+        viewModel.organizeRotate(0, 90)
+        viewModel.closeOrganize()
+        viewModel.undoAnnotations()
+        viewModel.openOrganize()
+        var busyWhenTheUndoRan: Boolean? = null
+        document.onUndo = {
+            // Stepped to the undo itself: the rotate has landed and cleared busy, the undo has not.
+            busyWhenTheUndoRan = viewModel.state.value.organize?.busy
+            viewModel.organizeDelete(0)
+            viewModel.importPdfs(listOf(ImportSource("b.pdf", byteArrayOf(0, 2))))
+        }
+        advanceUntilIdle()
+
+        assertEquals("only busy would have let them through", false, busyWhenTheUndoRan)
+        assertEquals("the delete and the rotate, nothing tapped during the undo", 2, document.base.edits.size)
+        assertTrue(core.preparations.isEmpty())
+        assertFalse(viewModel.state.value.organize!!.busy)
+    }
+
     private suspend fun TestScope.openedWith(document: PdfDocument): ViewerViewModel {
         val viewModel = dispatchers.viewModel(OrganizeQueueCore(document))
         viewModel.open("a.pdf", byteArrayOf(1))
         viewModel.state.first { it.documentId != 0L && !it.isLoading }
         advanceUntilIdle()
         return viewModel
+    }
+}
+
+/** Runs [onUndo] as the core takes the step, with the lane held: the moment between an earlier edit landing and the undo landing. */
+private class HistoryHookDocument(val base: OrganizableDocument) : PdfDocument by base {
+    var onUndo: () -> Unit = {}
+
+    override fun undoAnnotations(): dev.vitela.pdf.core.PdfCoreResult<Boolean> {
+        onUndo()
+        onUndo = {}
+        return base.undoAnnotations()
     }
 }
