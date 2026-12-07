@@ -1,12 +1,15 @@
 // The document's form fields by page, each with the control its kind takes:
 // filled in from here, or only read where the document does not allow it.
-// The controls follow the list, so Tab goes from field to field. Presentational.
+// The controls follow the list, so Tab goes from field to field. With
+// `authoring`, an Add field section heads the list and each field placed this
+// session gets its name, size, Move and Delete (T-270). Presentational.
 
 import { useId, useRef } from 'react';
 import type { FormField, PageRect } from '@vitela/core';
 import { focusing } from '../annotations/focusing';
 import { useKeepFocus } from '../annotations/useKeepFocus';
 import { CheckboxInput, DropdownSelect, RadioInputs } from './ChoiceInputs';
+import { AddFieldSection, FieldAuthoringControls, type FieldAuthoringProps } from './FieldAuthoring';
 import type { FieldProps, FillField } from './fieldProps';
 import { fieldsByPage } from './fieldValues';
 import { EditableDropdownInput, TextFieldInput } from './TextFieldInput';
@@ -24,12 +27,14 @@ interface FormsPanelProps {
   readonly onBlurField: () => void;
   readonly onRetry: () => void;
   readonly onClose: () => void;
+  /** Creating and changing fields; absent where the host offers only filling. */
+  readonly authoring?: FieldAuthoringProps;
 }
 
 const READ_ONLY = 'This document does not allow its form fields to be filled in.';
 
 export function FormsPanel(props: FormsPanelProps) {
-  const { id, state, allowed, onRetry, onClose } = props;
+  const { id, state, allowed, onRetry, onClose, authoring } = props;
   const panel = useRef<HTMLElement>(null);
   const focusPanel = () => panel.current?.focus({ preventScroll: true });
   return (
@@ -42,7 +47,9 @@ export function FormsPanel(props: FormsPanelProps) {
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || event.defaultPrevented) return;
         event.preventDefault();
-        onClose();
+        // An armed field is let go first; the next Escape closes the panel.
+        if (authoring?.armed) authoring.disarm();
+        else onClose();
       }}
     >
       <div className="forms-panel__head">
@@ -51,6 +58,7 @@ export function FormsPanel(props: FormsPanelProps) {
           ×
         </button>
       </div>
+      {authoring && <AddFieldSection {...authoring} />}
       {state.status === 'loading' && (
         <p className="forms-panel__note" role="status">
           Loading form fields…
@@ -98,7 +106,7 @@ interface FieldRowProps extends FormsPanelProps {
   readonly onFocusLost: () => void;
 }
 
-function FieldRow({ field, allowed, errors, onFill, onFocusField, onBlurField, onFocusLost }: FieldRowProps) {
+function FieldRow({ field, allowed, errors, onFill, onFocusField, onBlurField, onFocusLost, authoring }: FieldRowProps) {
   const row = useRef<HTMLLIElement>(null);
   // An undo that takes the field's page away must not drop the focus on <body>.
   useKeepFocus(row, onFocusLost);
@@ -141,6 +149,9 @@ function FieldRow({ field, allowed, errors, onFill, onFocusField, onBlurField, o
         <p id={errorId} className="form-field__error" role="alert">
           {error}
         </p>
+      )}
+      {authoring?.allowed && !field.existing && (
+        <FieldAuthoringControls {...authoring} field={field} onFocus={onFocusField} onBlur={onBlurField} />
       )}
     </li>
   );

@@ -1,7 +1,7 @@
-// The forms panel's container: the fields, filling them in, what each page
-// must paint again, and the field focused in the panel shown on its page
-// (scrolled into view, clear of the floating annotation toolbar, and ringed).
-// Container logic only.
+// The forms panel's container: the fields, filling them in, creating and
+// changing them (T-270), what each page must paint again, and the field
+// focused in the panel shown on its page (scrolled into view, clear of the
+// floating annotation toolbar, and ringed). Container logic only.
 
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { DocumentHandle, Engine, FormField, PageRect } from '@vitela/core';
@@ -10,6 +10,7 @@ import { onPage } from '../comments/stops';
 import type { OpenDocument } from '../document/useDocument';
 import type { Reveal } from '../viewer/useReveal';
 import { paintKeys } from './fieldValues';
+import { useFormAuthoring } from './useFormAuthoring';
 import { useFormFields } from './useFormFields';
 import { useFormFill } from './useFormFill';
 
@@ -32,6 +33,7 @@ export function useForms(
 ) {
   const { state, retry } = useFormFields(engine, document.handle, document.formFields);
   const { allowed, errors, fill } = useFormFill(editing, document.info.formFillAllowed, state.fields);
+  const authoring = useFormAuthoring(engine, document.handle, editing, state.fields);
   // The fields as first listed for this document: what its bitmaps were painted with.
   const [baseline, setBaseline] = useState<{ readonly handle: DocumentHandle; readonly keys: ReadonlyMap<number, string> } | null>(null);
   const listed = state.status === 'ready';
@@ -59,5 +61,5 @@ export function useForms(
   );
   const blurField = useCallback(() => setSpot(null), []);
 
-  return { state, retry, allowed, errors, fill, paintKeys: paint, spot, focusField, blurField };
+  return { state, retry, allowed, errors, fill, authoring, paintKeys: paint, spot, focusField, blurField };
 }

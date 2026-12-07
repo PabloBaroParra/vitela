@@ -3,10 +3,12 @@
 // annotations, markup over the selection, the drawing tools, image stamps
 // (picked or dropped on a page) and drawn signatures, selecting and editing
 // an annotation, going from one annotation to the next, the comments,
-// filling in form fields, undo/redo, and the "Edit content" mode (outline
-// and select a text run, an image or a shape, or several at once; retype,
-// move, restyle and delete a run; move, resize, replace and delete an image,
-// or insert one; move and delete several together; copy, cut and paste them
+// filling in form fields and creating, moving, resizing, renaming and
+// deleting them (armed from the forms panel: the next click on a page places
+// or moves the field), undo/redo, and the "Edit content" mode (outline and
+// select a text run, an image or a shape, or several at once; retype, move,
+// restyle and delete a run; move, resize, replace and delete an image, or
+// insert one; move and delete several together; copy, cut and paste them
 // across pages and documents). Only pages within a viewport of the visible
 // area are mounted (and so rendered); the rest are empty space.
 
@@ -33,6 +35,7 @@ import { useComments } from '../comments/useComments';
 import { EditorScopeContext } from '../document/editorScope';
 import type { OpenDocument } from '../document/useDocument';
 import { FormsPanel } from '../forms/FormsPanel';
+import type { FieldPlacementInput } from '../forms/FieldPlacementLayer';
 import { FormsToggle } from '../forms/FormsToggle';
 import { useForms } from '../forms/useForms';
 import { useMarkDirty } from '../save/MarkDirtyContext';
@@ -282,11 +285,44 @@ export function DocumentViewer({
   const forms = useForms(engine, document, editing, reveal, annotationToolbar);
   const formsToggle = useRef<HTMLButtonElement>(null);
   const formsId = useId();
+  const { authoring } = forms;
+  const disarmField = authoring.disarm;
   const closeForms = () => {
     setPanel(null);
     forms.blurField();
+    disarmField();
     formsToggle.current?.focus({ preventScroll: true });
   };
+  // A field armed in the forms panel takes the pointer like a drawing tool:
+  // only while the panel shows it and the content mode is off, and one at a
+  // time with the drawing tools.
+  const fieldArmed = formsShown && !content.active ? authoring.armed : null;
+  useEffect(() => {
+    if (!fieldArmed) return;
+    clearSelection();
+    chooseTool('select');
+    deselectAnnotation();
+  }, [fieldArmed, clearSelection, chooseTool, deselectAnnotation]);
+  // Choosing a drawing tool lets the field go (arming a field chooses Select).
+  const lastTool = useRef(armed);
+  useEffect(() => {
+    if (armed && armed !== lastTool.current) disarmField();
+    lastTool.current = armed;
+  }, [armed, disarmField]);
+  useEffect(() => {
+    if (content.active || !formsShown) disarmField();
+  }, [content.active, formsShown, disarmField]);
+  const fieldClick = authoring.click;
+  const fieldPlacement = useMemo<FieldPlacementInput | null>(
+    () =>
+      fieldArmed && {
+        mode: fieldArmed.mode,
+        pageIndex: fieldArmed.mode === 'move' ? fieldArmed.pageIndex : null,
+        busy: editing.pending,
+        onClick: (pageIndex, key, point) => void fieldClick(pageIndex, key, point),
+      },
+    [fieldArmed, editing.pending, fieldClick],
+  );
   // A field focused in the panel is ringed on its page, unless an annotation already is.
   const ringed = marked ?? (formsShown ? forms.spot : null);
 
@@ -328,6 +364,7 @@ export function DocumentViewer({
           contentSelected={content.selected?.pageIndex === index ? content.selected.item : null}
           contentGroup={contentEdits.group.group?.pageIndex === index ? contentEdits.group.group.items : null}
           contentOverlay={<ContentOverlay editing={contentEdits} pageIndex={index} scale={scale} pages={pages} focusPages={focusPages} />}
+          fieldPlacement={fieldPlacement}
         />,
       );
     }
@@ -402,6 +439,7 @@ export function DocumentViewer({
             aria-label="Pages"
             data-zoom={zoom}
             data-tool={drawing.tool}
+            data-field-armed={fieldArmed?.mode}
             onKeyDown={(event) => {
               // The selected item's keys, pressed on the pages themselves (not on its toolbar).
               if (content.active && event.target === event.currentTarget && contentEdits.onKey(event.key, event.shiftKey)) {
@@ -409,6 +447,7 @@ export function DocumentViewer({
                 return;
               }
               if (event.key !== 'Escape') return;
+              disarmField();
               clearSelection();
               navigation.unmark();
               contentEdits.clear();
@@ -460,6 +499,7 @@ export function DocumentViewer({
             onBlurField={forms.blurField}
             onRetry={forms.retry}
             onClose={closeForms}
+            authoring={authoring}
           />
         )}
       </div>

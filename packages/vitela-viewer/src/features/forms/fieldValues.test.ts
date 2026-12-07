@@ -48,6 +48,14 @@ describe('paintKeys', () => {
     expect(after.get(1)).toBe(before.get(1));
   });
 
+  it('changes the key when a field is placed, moved, resized or removed: pdfium paints it where it is', () => {
+    const before = paintKeys([NAME]).get(0);
+    expect(paintKeys([NAME, NOTES]).get(0)).not.toBe(before);
+    expect(paintKeys([{ ...NAME, rect: { ...NAME.rect, left: 100 } }]).get(0)).not.toBe(before);
+    expect(paintKeys([{ ...NAME, rect: { ...NAME.rect, height: 40 } }]).get(0)).not.toBe(before);
+    expect(paintKeys([]).get(0)).toBeUndefined();
+  });
+
   it('keeps the key when nothing it shows changed', () => {
     expect(paintKeys([NAME, PLAN])).toEqual(paintKeys([{ ...NAME }, { ...PLAN }]));
     expect(paintKeys([PLAN]).get(0)).not.toBe(paintKeys([{ ...PLAN, selected: 'basic' }]).get(0));
