@@ -203,6 +203,20 @@ export function useDocument(engine: Engine) {
   }, []);
 
   /**
+   * Closes the document on screen (its edits not saved are lost: the host
+   * asks first) and drops any open still in flight or waiting for a password.
+   */
+  const close = useCallback(() => {
+    latest.current++;
+    locked.current = null;
+    const previous = shown.current;
+    shown.current = null;
+    pageCount.current = 0;
+    setState({ document: null, activity: IDLE });
+    if (previous !== null) release(previous);
+  }, [release]);
+
+  /**
    * The document after an edit, undo or redo (`info` changes with it: page
    * count, sizes, ids; and the annotation snapshot). An answer for a document no longer on screen is
    * dropped; the result says whether it was taken.
@@ -254,5 +268,5 @@ export function useDocument(engine: Engine) {
    */
   const pageCountNow = useCallback(() => pageCount.current, []);
 
-  return { state, open, submitPassword, cancelPassword, revise, nameSources, keepStampImage, pageCountNow };
+  return { state, open, close, submitPassword, cancelPassword, revise, nameSources, keepStampImage, pageCountNow };
 }
