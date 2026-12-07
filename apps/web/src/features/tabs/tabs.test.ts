@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { activeTab, anyDirty, createTabs, showsStrip, viewKey, type TabFile } from './tabs';
+import { activeTab, anyDirty, createTabs, documentsOpen, showsStrip, viewKey, type TabFile } from './tabs';
 
 const file = (name: string): TabFile => ({ name, size: 10, lastModified: 1 });
 
@@ -24,16 +24,19 @@ describe('document tabs', () => {
     expect(viewKey(tabs.state())).toBeNull();
   });
 
-  it('opens the first file in the home tab itself, and shows the strip once it is open', () => {
+  it('opens the first file in the home tab itself, which Back then closes; no strip for one tab', () => {
     const tabs = createTabs();
     const home = tabs.state().active;
     const placed = tabs.place(home, file('a.pdf'));
     expect(placed).toEqual({ key: home, fresh: false });
     // Still opening: the home page stays as it is.
-    expect(showsStrip(tabs.state())).toBe(false);
+    expect(documentsOpen(tabs.state())).toBe(false);
+    expect(viewKey(tabs.state())).toBeNull();
     tabs.documentChanged(home, 7);
-    expect(showsStrip(tabs.state())).toBe(true);
+    expect(documentsOpen(tabs.state())).toBe(true);
     expect(viewKey(tabs.state())).toBe(home);
+    // One tab: nothing to switch to, no strip.
+    expect(showsStrip(tabs.state())).toBe(false);
   });
 
   it('opens every later file in a new tab, last in the strip, made active', () => {
@@ -136,7 +139,7 @@ describe('document tabs', () => {
     tabs.abandoned(home);
     expect(names(tabs)).toEqual([null]);
     expect(tabs.state().active).toBe(home);
-    expect(showsStrip(tabs.state())).toBe(false);
+    expect(documentsOpen(tabs.state())).toBe(false);
   });
 
   it('an abandoned open in a tab that already has its document changes nothing', () => {

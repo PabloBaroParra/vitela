@@ -2,20 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
 import type { EngineClient } from '@vitela/core';
-import {
-  DocumentWorkspace,
-  LocaleProvider,
-  StatusLine,
-  useEngineStatus,
-  type EngineStatus,
-  type Locale,
-  type OpenedFile,
-  type WorkspaceHandle,
-} from '@vitela/viewer';
+import { LocaleProvider, StatusLine, useEngineStatus, type EngineStatus, type Locale, type OpenedFile } from '@vitela/viewer';
 import { DiscardDialog } from '../features/history/DiscardDialog';
 import { NO_HISTORY, type DocumentHistory } from '../features/history/documentHistory';
 import { NO_LAUNCHES, type AppLaunches } from '../features/launch/launchQueue';
 import { RecentDocuments } from '../features/recent/RecentDocuments';
+import { DocumentTabs, type DocumentTabsHandle } from '../features/tabs/DocumentTabs';
 import { isRecentHandle, type RecentHandle, type Recents } from '../features/recent/recents';
 import { HomePage } from '../features/tools/HomePage';
 import { resolveRoute, type Route } from '../features/tools/route';
@@ -34,16 +26,16 @@ interface AppProps {
   readonly updates?: AppUpdates;
   /** PDFs the OS opened the installed app with (Chromium's launchQueue). Default: none. */
   readonly launches?: AppLaunches;
-  /** Told whether the open document has unsaved edits, so closing the page warns. Default: no warning. */
+  /** Told whether any open document (any tab) has unsaved edits, so closing the page warns. Default: no warning. */
   readonly warnOnUnload?: (dirty: boolean) => void;
   /** The page's language, app and editor alike (main.tsx detects it). Default: English. */
   readonly locale?: Locale;
   /** The home page's Recent list, where the browser keeps one (Chromium). Default: none. */
   readonly recents?: Recents;
   /**
-   * The browser's Back and Forward around the open document (T-273): an
-   * opened document gets a history entry, Back closes it, asking first when
-   * it has unsaved edits. Default: the page's history is left alone.
+   * The browser's Back and Forward around the open documents (T-273, T-274):
+   * open documents get a history entry, Back closes the active tab, asking
+   * first when it has unsaved edits. Default: the page's history is left alone.
    */
   readonly history?: DocumentHistory;
 }
@@ -104,27 +96,24 @@ function Shell({
   const t = useAppT();
   const status = useEngineStatus(engine);
   const update = useSyncExternalStore(updates.subscribe, updates.state);
-  // Edits not yet saved hold a new build's reload, make closing the page
-  // warn and make Back ask. The warning goes first: releasing the hold can
-  // reload at once, and that reload must not find the warning still set; the
-  // history last, as a discarded document's way home may navigate at once.
+  // Edits not yet saved in any tab hold a new build's reload and make
+  // closing the page warn (Back asks about the active tab's: DocumentTabs).
+  // The warning goes first: releasing the hold can reload at once, and that
+  // reload must not find the warning still set.
   const onDirtyChange = useCallback(
     (dirty: boolean) => {
       warnOnUnload(dirty);
       updates.hold(dirty);
-      history.dirtyChanged(dirty);
     },
-    [updates, warnOnUnload, history],
+    [updates, warnOnUnload],
   );
-  const onDocumentChange = useCallback((id: number | null) => history.documentChanged(id), [history]);
   const asking = useSyncExternalStore(history.subscribe, history.confirming);
-  // A launched PDF opens as a picked one does, once the engine can open it.
-  const workspace = useRef<WorkspaceHandle>(null);
-  // Back (and the header's way home) closes the document through the workspace.
-  useEffect(() => history.connect(() => workspace.current?.close()), [history]);
+  // Every open from outside the editor (an OS launch, a Recent entry) goes
+  // through the tabs: a new tab, or the tab that already has the file.
+  const tabs = useRef<DocumentTabsHandle>(null);
   // The header's Vitela link, with a document open, leaves it as Back does
-  // (asking first if it has unsaved edits), then goes home. A click that
-  // opens a new tab or window is the browser's.
+  // (asking first if it has unsaved edits), then goes home once no document
+  // tab is left. A click that opens a new tab or window is the browser's.
   const goHome = useCallback(
     (event: MouseEvent<HTMLAnchorElement>) => {
       if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -135,15 +124,17 @@ function Shell({
     },
     [history],
   );
+  // Launched PDFs open as picked ones do, once the engine can open them: one
+  // tab each (the next one is offered as soon as this one is taken).
   const launched = useSyncExternalStore(launches.subscribe, launches.pending);
   useEffect(() => {
-    if (!launched || status.kind !== 'ready' || !workspace.current) return;
-    if (launches.take(launched)) workspace.current.open(launched.file, launched.handle, launched.stamp);
+    if (!launched || status.kind !== 'ready' || !tabs.current) return;
+    if (launches.take(launched)) tabs.current.open(launched.file, launched.handle, launched.stamp);
   }, [launched, launches, status.kind]);
   const route = useMemo(() => resolveRoute(pathname), [pathname]);
   // A Recent entry opens as a launched file does: its handle saves over it.
   const reopen = useCallback((file: File, handle: RecentHandle, stamp: { lastModified: number; size: number }) => {
-    workspace.current?.open(file, handle, stamp);
+    tabs.current?.open(file, handle, stamp);
   }, []);
   const onOpened = useCallback((opened: OpenedFile) => void (recents && remember(recents, opened)), [recents]);
   const recent = recents && <RecentDocuments recents={recents} onOpen={reopen} disabled={status.kind !== 'ready'} />;
@@ -161,17 +152,15 @@ function Shell({
           <ToolUnavailable tool={appOnly} />
         </div>
       ) : (
-        <DocumentWorkspace
+        <DocumentTabs
           engine={engine}
           intro={intro}
           initialScreen={route.kind === 'tool' ? route.tool.screen : undefined}
           standIn={standInFor(status, t)}
-          // The page is all editor: every key and dropped PDF on it is the editor's.
-          eventScope="window"
           onDirtyChange={onDirtyChange}
           onOpened={onOpened}
-          onDocumentChange={onDocumentChange}
-          ref={workspace}
+          history={history}
+          ref={tabs}
         />
       )}
       {asking && <DiscardDialog onKeep={history.keep} onDiscard={history.discard} />}

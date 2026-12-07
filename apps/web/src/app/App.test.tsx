@@ -190,12 +190,173 @@ describe('App', () => {
     const queries = render(<App engine={editingEngine()} pathname="/" updates={updates} warnOnUnload={warnOnUnload} />);
     await act(async () => {});
     await openAndEdit(queries);
+    const other = new File([new Uint8Array([37, 80, 68, 70])], 'other.pdf', { type: 'application/pdf' });
+    fireEvent.change(queries.getByLabelText('Open PDF'), { target: { files: [other] } });
+    await queries.findByText('other.pdf — 1 page');
     calls.length = 0;
 
-    // A new document starts clean.
-    const pdf = new File([new Uint8Array([37, 80, 68, 70])], 'other.pdf', { type: 'application/pdf' });
-    fireEvent.change(queries.getByLabelText('Open PDF'), { target: { files: [pdf] } });
+    // The edits discarded with their tab: nothing unsaved is left.
+    fireEvent.click(queries.getByRole('button', { name: 'Close edited.pdf' }));
+    fireEvent.click(await queries.findByRole('button', { name: 'Discard' }));
     await waitFor(() => expect(calls).toEqual(['warn false', 'hold false']));
+  });
+
+  // T-274: several PDFs open at once, one tab each.
+  describe('document tabs', () => {
+    const pdf = (name: string, lastModified = 1) =>
+      new File([new Uint8Array([37, 80, 68, 70])], name, { type: 'application/pdf', lastModified });
+    const pick = async ({ getByLabelText }: Queries, file: File) =>
+      fireEvent.change(await waitFor(() => getByLabelText('Open PDF')), { target: { files: [file] } });
+    const tabNames = ({ queryAllByRole }: Queries) => queryAllByRole('tab').map((tab) => tab.textContent);
+    const shown = (container: HTMLElement) => container.querySelector('.workspace:not(.workspace--inactive)')!;
+
+    it('opens a second PDF in a tab of its own, and switches between them keeping each one', async () => {
+      const queries = render(<App engine={editingEngine()} pathname="/" />);
+      // The home page has no strip.
+      await act(async () => {});
+      expect(queries.queryByRole('tablist')).toBeNull();
+      await pick(queries, pdf('a.pdf'));
+      await queries.findByText('a.pdf — 1 page');
+      // One document: nothing to switch to, no strip.
+      expect(queries.queryByRole('tablist')).toBeNull();
+      await pick(queries, pdf('b.pdf'));
+      await queries.findByText('b.pdf — 1 page');
+      expect(tabNames(queries)).toEqual(['a.pdf', 'b.pdf']);
+      expect(queries.getByRole('tab', { name: 'b.pdf' }).getAttribute('aria-selected')).toBe('true');
+      // Both documents stay open; only the active one shows.
+      expect(queries.container.querySelectorAll('.workspace')).toHaveLength(2);
+      expect(shown(queries.container).textContent).toContain('b.pdf — 1 page');
+
+      fireEvent.click(queries.getByRole('tab', { name: 'a.pdf' }));
+      expect(shown(queries.container).textContent).toContain('a.pdf — 1 page');
+      expect(queries.getByRole('tab', { name: 'a.pdf' }).getAttribute('aria-selected')).toBe('true');
+    });
+
+    it('focuses the tab of a file that is open already instead of opening it twice', async () => {
+      const queries = render(<App engine={editingEngine()} pathname="/" />);
+      await pick(queries, pdf('a.pdf'));
+      await queries.findByText('a.pdf — 1 page');
+      await pick(queries, pdf('b.pdf'));
+      await queries.findByText('b.pdf — 1 page');
+      await pick(queries, pdf('a.pdf'));
+      await waitFor(() => expect(queries.getByRole('tab', { name: 'a.pdf' }).getAttribute('aria-selected')).toBe('true'));
+      expect(tabNames(queries)).toEqual(['a.pdf', 'b.pdf']);
+      // Another file of the same name is another tab.
+      await pick(queries, pdf('a.pdf', 2));
+      await waitFor(() => expect(tabNames(queries)).toEqual(['a.pdf', 'b.pdf', 'a.pdf']));
+    });
+
+    it('steps through the tabs with Alt+Page Down and Alt+Page Up, wrapping round', async () => {
+      const queries = render(<App engine={editingEngine()} pathname="/" />);
+      await pick(queries, pdf('a.pdf'));
+      await queries.findByText('a.pdf — 1 page');
+      await pick(queries, pdf('b.pdf'));
+      await queries.findByText('b.pdf — 1 page');
+      const selected = () => queries.getByRole('tab', { selected: true }).textContent;
+      fireEvent.keyDown(window, { key: 'PageDown', altKey: true });
+      expect(selected()).toBe('a.pdf');
+      fireEvent.keyDown(window, { key: 'PageUp', altKey: true });
+      expect(selected()).toBe('b.pdf');
+      fireEvent.keyDown(window, { key: 'PageDown', ctrlKey: true });
+      expect(selected()).toBe('a.pdf');
+    });
+
+    it('closes a clean tab at once, by its close button or a middle click, handing over to its neighbour', async () => {
+      const queries = render(<App engine={editingEngine()} pathname="/" />);
+      for (const name of ['a.pdf', 'b.pdf', 'c.pdf']) {
+        await pick(queries, pdf(name));
+        await queries.findByText(`${name} — 1 page`);
+      }
+      fireEvent.click(queries.getByRole('tab', { name: 'b.pdf' }));
+      fireEvent.click(queries.getByRole('button', { name: 'Close b.pdf' }));
+      expect(tabNames(queries)).toEqual(['a.pdf', 'c.pdf']);
+      // The right-hand neighbour takes over.
+      expect(shown(queries.container).textContent).toContain('c.pdf — 1 page');
+      fireEvent(queries.getByRole('tab', { name: 'c.pdf' }), new MouseEvent('auxclick', { bubbles: true, button: 1 }));
+      // One document left: the strip goes, the document stays.
+      await waitFor(() => expect(queries.queryByRole('tablist')).toBeNull());
+      expect(shown(queries.container).textContent).toContain('a.pdf — 1 page');
+      expect(queries.container.querySelectorAll('.workspace')).toHaveLength(1);
+    });
+
+    it('asks before closing a tab with unsaved edits, even from the background, and the page warns while any tab has some', async () => {
+      const warnOnUnload = vi.fn();
+      const queries = render(<App engine={editingEngine()} pathname="/" warnOnUnload={warnOnUnload} />);
+      await openAndEdit(queries);
+      await pick(queries, pdf('clean.pdf'));
+      await queries.findByText('clean.pdf — 1 page');
+      // The dirty tab is in the background: the page still warns.
+      expect(warnOnUnload).toHaveBeenLastCalledWith(true);
+      expect(queries.getByRole('tab', { name: 'edited.pdf, unsaved changes' })).toBeTruthy();
+
+      fireEvent.click(queries.getByRole('button', { name: 'Close edited.pdf' }));
+      const dialog = await queries.findByRole('dialog', { name: 'Discard changes?' });
+      expect(dialog.textContent).toContain('Closing it will discard them.');
+      // Asked on the tab itself.
+      expect(queries.getByRole('tab', { name: 'edited.pdf, unsaved changes' }).getAttribute('aria-selected')).toBe('true');
+      fireEvent.click(queries.getByRole('button', { name: 'Keep editing' }));
+      expect(tabNames(queries)).toEqual(['•edited.pdf', 'clean.pdf']);
+
+      fireEvent.click(queries.getByRole('button', { name: 'Close edited.pdf' }));
+      fireEvent.click(await queries.findByRole('button', { name: 'Discard' }));
+      expect(queries.queryByRole('tablist')).toBeNull();
+      expect(shown(queries.container).textContent).toContain('clean.pdf — 1 page');
+      expect(warnOnUnload).toHaveBeenLastCalledWith(false);
+    });
+
+    it('opens every launched PDF in a tab of its own', async () => {
+      const files = [pdf('one.pdf'), pdf('two.pdf')].map((file) => ({ file }));
+      let waiting: LaunchedFile[] = [...files];
+      const listeners = new Set<() => void>();
+      const launches = {
+        subscribe: (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener)),
+        pending: () => waiting[0] ?? null,
+        take: (file: LaunchedFile) => {
+          if (waiting[0] !== file) return false;
+          waiting = waiting.slice(1);
+          for (const listener of listeners) listener();
+          return true;
+        },
+      };
+      const queries = render(<App engine={editingEngine()} pathname="/" launches={launches} />);
+      await waitFor(() => expect(tabNames(queries)).toEqual(['one.pdf', 'two.pdf']));
+    });
+
+    it('closes the tab Back is on, and goes home once none is left', async () => {
+      window.history.replaceState(null, '', '/');
+      const history = documentHistory(window);
+      try {
+        const queries = render(<App engine={editingEngine()} pathname="/" history={history} />);
+        await pick(queries, pdf('a.pdf'));
+        await queries.findByText('a.pdf — 1 page');
+        await pick(queries, pdf('b.pdf'));
+        await queries.findByText('b.pdf — 1 page');
+        expect(window.location.hash).toBe('#document');
+
+        await act(async () => window.history.back());
+        await waitFor(() => expect(queries.queryByRole('tablist')).toBeNull());
+        expect(shown(queries.container).textContent).toContain('a.pdf — 1 page');
+        expect(window.location.hash).toBe('#document');
+
+        await act(async () => window.history.back());
+        await waitFor(() => expect(queries.container.querySelector('.hero')).not.toBeNull());
+        await waitFor(() => expect(window.location.hash).toBe(''));
+      } finally {
+        history.dispose();
+        window.history.replaceState(null, '', '/');
+      }
+    });
+
+    it('labels the strip in Spanish on a Spanish page', async () => {
+      const queries = render(<App engine={editingEngine()} pathname="/" locale="es" />);
+      for (const name of ['a.pdf', 'b.pdf']) {
+        fireEvent.change(await waitFor(() => queries.getByLabelText('Abrir PDF')), { target: { files: [pdf(name)] } });
+        await queries.findByText(`${name} — 1 página`);
+      }
+      expect(queries.getByRole('tablist', { name: 'Documentos abiertos' })).toBeTruthy();
+      expect(queries.getByRole('button', { name: 'Cerrar a.pdf' })).toBeTruthy();
+      expect(queries.getByRole('button', { name: 'Abrir otro PDF' })).toBeTruthy();
+    });
   });
 
   // T-273: Back closes the open document instead of leaving Vitela.

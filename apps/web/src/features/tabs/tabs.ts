@@ -7,10 +7,11 @@
 // to its right-hand neighbour, or its left one when it was last; keys are
 // never reused, so a stale key names nothing.
 //
-// The page starts with one empty tab: the home page (or a tool's page), with
-// no strip. The first file opens in that tab itself; every later one opens in
-// a tab of its own. Closing the last tab leaves a fresh empty one: home again.
-// The strip shows once a document is open, or two tabs are.
+// The page starts with one empty tab: the home page (or a tool's page). The
+// first file opens in that tab itself; every later one opens in a tab of its
+// own. Closing the last tab leaves a fresh empty one: home again. The strip
+// shows once two tabs are open (`showsStrip`): with one there is nothing to
+// switch to, and the editor's bar keeps every row of height it had.
 //
 // An open that ends without a document (its password prompt cancelled, or
 // the open failed) closes the tab made for it and goes back to the tab it was
@@ -68,17 +69,22 @@ export function activeTab(state: TabsState): Tab {
   return state.tabs.find((tab) => tab.key === state.active) ?? state.tabs[0]!;
 }
 
-/** Whether the strip shows: a document is open, or more than one tab is. */
+/** Whether the strip shows: two tabs or more. */
 export function showsStrip(state: TabsState): boolean {
+  return state.tabs.length > 1;
+}
+
+/** Whether Back has a tab to close: a document is open, or more than one tab is. */
+export function documentsOpen(state: TabsState): boolean {
   return state.tabs.length > 1 || state.tabs[0]!.documentId !== null;
 }
 
 /**
- * What the page history keys on: the active tab while the strip shows (Back
- * closes it), else `null` (the home page, nothing to close).
+ * What the page history keys on: the active tab while documents are open
+ * (Back closes it), else `null` (the home page, nothing to close).
  */
 export function viewKey(state: TabsState): number | null {
-  return showsStrip(state) ? state.active : null;
+  return documentsOpen(state) ? state.active : null;
 }
 
 /** Whether any tab, shown or not, has unsaved edits. */
