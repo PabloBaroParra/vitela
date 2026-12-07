@@ -163,7 +163,41 @@ describe('watchLaunches', () => {
     expect(launches.take(launched)).toBe(false);
   });
 
-  it('keeps only the newest launch, even when an older one is still being read', async () => {
+  // T-276: with `focus-existing`, every later launch comes to the window
+  // already open, whatever it is doing: none may be lost.
+  it('takes launches for as long as the page is open, each one telling the page', async () => {
+    const { queue, launch } = fakeQueue();
+    const launches = watchLaunches(queue);
+    const listener = vi.fn();
+    launches.subscribe(listener);
+    launch([fileHandle('first.pdf')]);
+    await settle();
+    expect(launches.take(launches.pending()!)).toBe(true);
+    expect(launches.pending()).toBeNull();
+
+    launch([fileHandle('later.pdf')]);
+    await settle();
+    expect(launches.pending()?.file.name).toBe('later.pdf');
+    expect(queue.setConsumer).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps a later launch behind the files not opened yet, rather than replacing them', async () => {
+    const { queue, launch } = fakeQueue();
+    const launches = watchLaunches(queue);
+    launch([fileHandle('one.pdf'), fileHandle('two.pdf')]);
+    await settle();
+    launch([fileHandle('three.pdf')]);
+    await settle();
+    const names: string[] = [];
+    for (let next = launches.pending(); next; next = launches.pending()) {
+      names.push(next.file.name);
+      launches.take(next);
+    }
+    expect(names).toEqual(['one.pdf', 'two.pdf', 'three.pdf']);
+  });
+
+  it('keeps launches in the order they came, even when an older one is read last', async () => {
     const { queue, launch } = fakeQueue();
     const launches = watchLaunches(queue);
     let release!: () => void;
@@ -175,9 +209,27 @@ describe('watchLaunches', () => {
     launch([slow]);
     launch([fileHandle('newer.pdf')]);
     await settle();
+    // Not offered ahead of the launch before it.
+    expect(launches.pending()).toBeNull();
     release();
     await settle();
+    expect(launches.pending()?.file.name).toBe('older.pdf');
+    launches.take(launches.pending()!);
     expect(launches.pending()?.file.name).toBe('newer.pdf');
+  });
+
+  // The same file launched twice is offered twice: the tabs focus the tab
+  // that has it (T-274) rather than opening it again.
+  it('offers a file launched again, so the page can focus its tab', async () => {
+    const { queue, launch } = fakeQueue();
+    const launches = watchLaunches(queue);
+    const handle = fileHandle('again.pdf');
+    launch([handle]);
+    await settle();
+    launches.take(launches.pending()!);
+    launch([handle]);
+    await settle();
+    expect(launches.pending()?.handle).toBe(handle);
   });
 
   it('stops telling a listener that unsubscribed', async () => {
