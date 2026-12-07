@@ -190,6 +190,17 @@ pub fn described_document() -> Vec<u8> {
 /// [`OWNER_PASSWORD`], printable only: a user-password open may read its
 /// fields but not fill them in (no bit 6).
 pub fn restricted_form() -> Vec<u8> {
+    form_granting(Permissions::PRINTABLE)
+}
+
+/// [`ACROFORM`] encrypted like [`restricted_form`], granting the annotate
+/// bit (6) but not modify-contents (4): a user-password open may fill its
+/// fields in but not create, move, resize, rename or remove one (T-270).
+pub fn fill_only_form() -> Vec<u8> {
+    form_granting(Permissions::PRINTABLE | Permissions::ANNOTABLE)
+}
+
+fn form_granting(permissions: Permissions) -> Vec<u8> {
     let mut doc = Document::load_mem(ACROFORM).expect("the fixture parses");
     let file_id = Object::string_literal("pdf-wasm-form-id");
     doc.trailer.set("ID", vec![file_id.clone(), file_id]);
@@ -202,7 +213,7 @@ pub fn restricted_form() -> Vec<u8> {
         string_filter: b"StdCF".to_vec(),
         owner_password: OWNER_PASSWORD,
         user_password: USER_PASSWORD,
-        permissions: Permissions::PRINTABLE,
+        permissions,
     };
     let state = EncryptionState::try_from(version).expect("encryption state");
     doc.encrypt(&state).expect("encrypt");

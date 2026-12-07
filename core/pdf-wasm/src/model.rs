@@ -188,7 +188,7 @@ pub use export::{
     SnapshotUse, EXPORT_FORMATS, PRINT_MAX_DPI,
 };
 pub use extract::{plan_split, SplitPartPlan};
-pub use form::{FieldFill, FieldShape, FormFieldView};
+pub use form::{FieldAuthoring, FieldFill, FieldShape, FormFieldView, NewFieldKind};
 pub use image::ImageEdit;
 pub use import::{BlockSpan, ImportReport, PreparedInfo, PreparedSources, SpanSource};
 pub use metadata::{DocumentProperties, METADATA_FORBIDDEN};
