@@ -2,7 +2,7 @@
 // prompt of an encrypted PDF.
 
 import { expect, test } from '@playwright/test';
-import { dropFile, expectOpened, fixtureBytes, inkedPixelCount, loadApp, openFixture } from './support';
+import { activeWorkspace, documentTab, dropFile, expectOpened, fixtureBytes, inkedPixelCount, loadApp, openFixture } from './support';
 
 // tests/fixtures/README.md, encrypted/ corpus.
 const ENCRYPTED = 'encrypted/aes_128_user_and_owner.pdf';
@@ -15,12 +15,16 @@ test('opens a PDF dropped onto the window', async ({ page }) => {
   expect((await inkedPixelCount(page)).inked).toBeGreaterThan(3_000);
 });
 
-test('a newly opened file replaces the open one', async ({ page }) => {
+// T-274: one tab per document; the first one stays open behind the new one.
+test('a newly opened file opens in a tab of its own, the open one kept', async ({ page }) => {
   await loadApp(page);
   await openFixture(page, 'forms/reportlab_acroform.pdf');
   await openFixture(page, 'compress/vector_only.pdf');
   await expect(page.getByText('vector_only.pdf — 3 pages')).toBeVisible();
-  await expect(page.getByText('reportlab_acroform.pdf —')).toHaveCount(0);
+  await expect(activeWorkspace(page).getByText('reportlab_acroform.pdf —')).toHaveCount(0);
+  await expect(documentTab(page, 'vector_only.pdf')).toHaveAttribute('aria-selected', 'true');
+  await documentTab(page, 'reportlab_acroform.pdf').click();
+  await expectOpened(page, 'reportlab_acroform.pdf');
 });
 
 test('asks for the password of an encrypted PDF, refuses a wrong one, opens with the right one', async ({ page }) => {

@@ -15,7 +15,7 @@ import { expect, test, type Dialog, type Page } from '@playwright/test';
 import { fakeLaunchQueue, launchFiles } from './launch';
 import { cards, openOrganize, saveButton, tool } from './organize';
 import { buildPdf } from './pdf';
-import { expectOpened, loadApp, openBytes } from './support';
+import { activeWorkspace, documentTab, expectOpened, loadApp, openBytes } from './support';
 
 const TWO_PAGES = buildPdf([
   { widthPt: 612, heightPt: 792 },
@@ -79,7 +79,7 @@ test('unsaved edits make a reload ask first', async ({ page }) => {
   await expect(page.getByText('Unsaved changes.')).toHaveCount(0);
 });
 
-test('unsaved edits make a close ask first, staying keeps them, and a fresh document stops asking', async ({ page }) => {
+test('unsaved edits make a close ask first, staying keeps them, even in a background tab until it is discarded', async ({ page }) => {
   await loadApp(page);
   await openBytes(page, 'kept.pdf', TWO_PAGES);
   await makeAnEdit(page);
@@ -93,9 +93,22 @@ test('unsaved edits make a close ask first, staying keeps them, and a fresh docu
   expect(page.isClosed()).toBe(false);
   await expect(page.getByText('Unsaved changes.')).toBeVisible();
 
-  // Another file opened over it starts clean: nothing left to warn about.
+  // Another file opens in a tab of its own (T-274), clean; the edited one,
+  // in the background, still has its edits: the page still asks.
   await openBytes(page, 'fresh.pdf', TWO_PAGES);
-  await expect(page.getByText('Unsaved changes.')).toHaveCount(0);
+  await expect(activeWorkspace(page).getByText('Unsaved changes.')).toHaveCount(0);
+  await expect(documentTab(page, 'kept.pdf, unsaved changes')).toBeVisible();
+  const askedAgain = page.waitForEvent('dialog');
+  await page.close({ runBeforeUnload: true });
+  const again = await askedAgain;
+  expect(again.type()).toBe('beforeunload');
+  await again.dismiss();
+  expect(page.isClosed()).toBe(false);
+
+  // Its tab closed, the edits discarded: nothing left to warn about.
+  await page.getByRole('button', { name: 'Close kept.pdf' }).click();
+  await page.getByRole('dialog', { name: 'Discard changes?' }).getByRole('button', { name: 'Discard' }).click();
+  await expect(documentTab(page, 'kept.pdf, unsaved changes')).toHaveCount(0);
   await reloadWithoutAsking(page);
 });
 

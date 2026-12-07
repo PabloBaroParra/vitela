@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { buildPdf, lineBaseline, type PageSpec } from './pdf';
-import { loadApp, openBytes, pageSlot, toolsButton } from './support';
+import { activeWorkspace, closeOtherTabs, loadApp, openBytes, pageSlot, toolsButton } from './support';
 
 /** CSS px per point at 100%. */
 const SCALE = 96 / 72;
@@ -78,7 +78,8 @@ async function dragFrom(page: Page, number: number, x: number, y: number, dx: nu
 /** Brings page `number` to the top of the scroller and waits until it is read. */
 async function showPage(page: Page, number: number): Promise<void> {
   // Only pages near the visible ones are mounted: scroll towards it first.
-  const scroller = page.locator('.viewer__scroller');
+  // The tab on screen's (T-274): a reopened file is a tab of its own.
+  const scroller = activeWorkspace(page).locator('.viewer__scroller');
   await scroller.evaluate((element, last) => (element.scrollTop = last ? element.scrollHeight : 0), number > 1);
   await pageSlot(page, number).evaluate((slot) => slot.scrollIntoView({ block: 'start' }));
   await expect(layer(page, number)).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
@@ -100,6 +101,9 @@ async function savedBytes(page: Page): Promise<Buffer> {
 
 async function reopen(page: Page, name: string, bytes: Buffer): Promise<void> {
   await openBytes(page, name, bytes);
+  // It opens in a tab of its own (T-274): the edited one goes, so the page
+  // is laid out as with one document, as the positions below expect.
+  await closeOtherTabs(page, name);
   await enterMode(page);
 }
 

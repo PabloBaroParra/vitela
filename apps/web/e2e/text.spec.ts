@@ -124,7 +124,7 @@ test('selects text by dragging and by double click, and copies it', async ({ pag
   await loadApp(page);
   const spec: PageSpec = { ...LETTER, lines: ['Hello Vitela copy test'] };
   await openBytes(page, 'copy.pdf', buildPdf([spec]));
-  const copy = page.getByRole('button', { name: 'Copy' });
+  const copy = page.getByRole('button', { name: 'Copy', exact: true });
   await expect(copy).toBeDisabled();
 
   // The line's middle, in viewport coordinates.
@@ -175,7 +175,7 @@ test('a PDF that withholds its text opens, but search and selection are off and 
     'This PDF does not allow copying its text, so search and text selection are turned off.',
   );
   await expect(findBox(page)).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Copy' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeDisabled();
 
   // Dragging over the text selects nothing, and there is nothing to copy.
   const slot = await box(pageSlot(page, 1));
@@ -187,7 +187,7 @@ test('a PDF that withholds its text opens, but search and selection are off and 
   await page.mouse.dblclick(slot.x + 100 * SCALE, y);
   await expect(pageSlot(page, 1).locator('.text-layer')).toHaveAttribute('data-selectable', 'false');
   await expect(page.locator('.text-selection')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Copy' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeDisabled();
 });
 
 /** Notes every text the page writes to the clipboard, in `window.copied`. */

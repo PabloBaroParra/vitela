@@ -10,7 +10,7 @@ import { buildPdf, MODIFY_PROHIBITED } from './pdf';
 import { occurrences, subtypeDictionaries } from './pdfObjects';
 import { cards, openOrganize } from './organize';
 import { buildPng } from './png';
-import { expectOpened, inkedPixelCount, loadApp, openBytes, openTool, toolsButton } from './support';
+import { activeWorkspace, expectOpened, inkedPixelCount, loadApp, openBytes, openTool, toolsButton } from './support';
 
 const LETTER = { widthPt: 612, heightPt: 792 };
 const STAMP = 'VITELASTAMP';
@@ -70,9 +70,11 @@ test('stamps a text watermark on every page as one undoable edit, and Save write
 
   // Read back by the app itself, from the saved file: the text is on the pages.
   await openBytes(page, 'saved.pdf', bytes);
-  await page.getByLabel('Find in document').fill(STAMP);
-  await page.getByLabel('Find in document').press('Enter');
-  await expect(page.getByLabel('Search results')).toHaveText('1 of 3', { timeout: 30_000 });
+  // In a tab of its own (T-274): the edited document's is behind it.
+  const saved = activeWorkspace(page);
+  await saved.getByLabel('Find in document').fill(STAMP);
+  await saved.getByLabel('Find in document').press('Enter');
+  await expect(saved.getByLabel('Search results')).toHaveText('1 of 3', { timeout: 30_000 });
 });
 
 test('stamps a picture behind the content of a typed range, as one image object', async ({ page }) => {
