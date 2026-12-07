@@ -333,6 +333,21 @@ watch build (`scripts/dev.mjs`) alongside Vite, so edits inside
   change. Focusing a field scrolls it into view (`useReveal`) and rings it on its page.
   Where `formFillAllowed` is false the panel is read-only and says so; the core's refusal
   of a value is shown under its field.
+- **Form authoring** (T-270, `features/forms/`): the Forms panel's **Add field** section
+  (no toolbar button: the toolbar rows have no width left at 1280px) takes an optional
+  name and arms a kind — text field, checkbox, radio group, dropdown; the next click on a
+  page places it there with the native shells' default size (`FieldPlacementLayer` takes
+  the pointer like a drawing tool; Escape, a drawing tool, Edit content or closing the
+  panel lets it go). A field placed this session gets its own controls under its row: its
+  name (renamed when left), a width and height in points (Resize keeps the top-left
+  corner), **Move** (arms a click on its page for the new top-left corner) and **Delete**.
+  Each step is one undo step through `useAnnotationEdits.apply`; the rules (default style,
+  unique names, radio buttons following their group) are the core's (`pdf-form`
+  `authoring`). On a `/Rotate` page the click goes through the core's page transform and
+  the field's box turns with the page, like a text box. Where the core's
+  `formFieldEditingRefusal` answers (modifying and annotating are both needed), the section
+  says why and offers nothing. A page's `paintKey` includes each field's box, so a move or
+  resize repaints it.
 
 E2E fixtures come from `tests/fixtures/` (the encrypted one's passwords are in
 its README). Documents the corpus lacks — 60 pages, a `/Rotate 90` page, text
