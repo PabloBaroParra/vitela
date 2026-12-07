@@ -266,7 +266,11 @@ fn write_new_single_field<S: ObjectSink>(
     page_object_id: ObjectId,
     field: &FormField,
 ) -> Result<(), SaveError> {
-    let built = build_single_field_appearance(sink, field, None)?;
+    // A field this writer creates is framed (see `WidgetFrame::authored`):
+    // painted into its `/AP` so an empty one is still visible, and declared
+    // as `/MK`/`/BS` so it is the frame read back once the field is reopened.
+    let frame = WidgetFrame::authored();
+    let built = build_single_field_appearance(sink, field, Some(&frame))?;
 
     let mut dict = Dictionary::new();
     dict.set("Type", "Annot");
@@ -275,6 +279,7 @@ fn write_new_single_field<S: ObjectSink>(
     dict.set("T", pdf_text_string_object(&field.name));
     dict.set("Rect", rect_array(&field.rect));
     dict.set("DA", Object::string_literal(field_da(field)));
+    frame.write_into(&mut dict);
 
     match &field.kind {
         FormFieldKind::Text { multiline, max_len } => {
@@ -359,10 +364,15 @@ fn write_new_radio_group<S: ObjectSink>(
     // mirrors `write_annotation_object`'s TextNote markup/popup pairing.
     let parent_id = sink.add_object(Object::Dictionary(Dictionary::new()));
 
+    // Every kid is framed like a new single field, round like the button.
+    let frame = WidgetFrame::authored();
     let mut kid_ids = Vec::with_capacity(options.len());
     for (option, button) in options.iter().zip(buttons.iter()) {
-        let on_id = sink.add_object(Object::Stream(button.on.clone()));
-        let off_id = sink.add_object(Object::Stream(button.off.clone()));
+        let (mut on, mut off) = (button.on.clone(), button.off.clone());
+        frame.paint_under(&mut on, FrameShape::Circle);
+        frame.paint_under(&mut off, FrameShape::Circle);
+        let on_id = sink.add_object(Object::Stream(on));
+        let off_id = sink.add_object(Object::Stream(off));
         let mut normal = Dictionary::new();
         normal.set(option.export_value.clone(), Object::Reference(on_id));
         normal.set("Off", Object::Reference(off_id));
@@ -375,6 +385,7 @@ fn write_new_radio_group<S: ObjectSink>(
         kid.set("Subtype", "Widget");
         kid.set("Parent", Object::Reference(parent_id));
         kid.set("Rect", rect_array(&option.rect));
+        frame.write_into(&mut kid);
         kid.set("AP", ap);
         kid.set(
             "AS",
@@ -1499,5 +1510,285 @@ mod tests {
         document.pending_edits = log;
 
         assert!(removed_existing_fields(&document).is_empty());
+    }
+
+    // ---- The frame a new field draws so an empty one is still visible ----
+
+    /// The authored frame's stroke, byte for byte: `0.4 G`, a 1pt line.
+    const GREY_STROKE: &str = "0.4 G\n1 w\n";
+
+    fn write_one(field: FormField) -> (lopdf::Document, ObjectId) {
+        let mut doc = one_page_doc();
+        let page_object_id = *doc.get_pages().get(&1).unwrap();
+        let page_ids = HashMap::from([(PageId(0), page_object_id)]);
+        let catalog_id = doc.trailer.get(b"Root").unwrap().as_reference().unwrap();
+        let mut set = FormFieldSet::new();
+        set.insert(field);
+        write_form_fields(&mut doc, catalog_id, &page_ids, &set).expect("should write");
+        (doc, page_object_id)
+    }
+
+    fn widgets(doc: &lopdf::Document, page_object_id: ObjectId) -> Vec<ObjectId> {
+        references(
+            doc.get_dictionary(page_object_id)
+                .unwrap()
+                .get(b"Annots")
+                .unwrap()
+                .as_array()
+                .unwrap(),
+        )
+    }
+
+    fn stream_text(doc: &lopdf::Document, object: &Object) -> String {
+        let id = object.as_reference().expect("an indirect appearance");
+        let stream = doc.get_object(id).unwrap().as_stream().unwrap();
+        let bytes = stream
+            .decompressed_content()
+            .unwrap_or_else(|_| stream.content.clone());
+        String::from_utf8_lossy(&bytes).into_owned()
+    }
+
+    /// `/AP /N` as `(state, content)`: one unnamed entry for a single
+    /// appearance, every state for a checkbox or radio button.
+    fn normal_appearances(doc: &lopdf::Document, widget: ObjectId) -> Vec<(String, String)> {
+        let dict = doc.get_dictionary(widget).unwrap();
+        let normal = dict
+            .get(b"AP")
+            .unwrap()
+            .as_dict()
+            .unwrap()
+            .get(b"N")
+            .unwrap();
+        match normal {
+            Object::Dictionary(states) => states
+                .iter()
+                .map(|(state, stream)| {
+                    (
+                        String::from_utf8_lossy(state).into_owned(),
+                        stream_text(doc, stream),
+                    )
+                })
+                .collect(),
+            stream => vec![(String::new(), stream_text(doc, stream))],
+        }
+    }
+
+    fn assert_authored_frame(doc: &lopdf::Document, widget: ObjectId) {
+        let dict = doc.get_dictionary(widget).unwrap();
+        let mk = dict
+            .get(b"MK")
+            .expect("a new widget declares /MK")
+            .as_dict()
+            .unwrap();
+        let bc: Vec<f32> = mk
+            .get(b"BC")
+            .expect("/MK /BC")
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c.as_float().unwrap())
+            .collect();
+        assert_eq!(bc, vec![0.4], "mid-grey border");
+        assert!(!mk.has(b"BG"), "no background: the page shows through");
+        let bs = dict.get(b"BS").expect("/BS").as_dict().unwrap();
+        assert_eq!(bs.get(b"W").unwrap().as_float().unwrap(), 1.0);
+        assert_eq!(bs.get(b"S").unwrap().as_name().unwrap(), b"S");
+    }
+
+    fn empty_text_field() -> FormField {
+        FormField {
+            value: FieldValue::Text(String::new()),
+            ..text_field(rect())
+        }
+    }
+
+    fn checkbox(checked: bool) -> FormField {
+        FormField {
+            name: "Agree".to_string(),
+            value: FieldValue::Checked(checked),
+            kind: FormFieldKind::Checkbox,
+            ..text_field(Rect {
+                width: 14.0,
+                height: 14.0,
+                ..rect()
+            })
+        }
+    }
+
+    fn dropdown(chosen: Option<&str>) -> FormField {
+        FormField {
+            name: "Pick".to_string(),
+            value: FieldValue::Choice(chosen.map(str::to_string)),
+            kind: FormFieldKind::Dropdown {
+                options: vec!["One".to_string(), "Two".to_string()],
+                editable: false,
+            },
+            ..text_field(rect())
+        }
+    }
+
+    fn radio_group(chosen: Option<&str>) -> FormField {
+        let square = |x: f64| Rect {
+            x,
+            y: 20.0,
+            width: 14.0,
+            height: 14.0,
+        };
+        FormField {
+            name: "Choice".to_string(),
+            value: FieldValue::Choice(chosen.map(str::to_string)),
+            kind: FormFieldKind::RadioGroup {
+                options: vec![
+                    RadioOption {
+                        export_value: "Yes".to_string(),
+                        rect: square(10.0),
+                    },
+                    RadioOption {
+                        export_value: "No".to_string(),
+                        rect: square(40.0),
+                    },
+                ],
+            },
+            ..text_field(square(10.0))
+        }
+    }
+
+    /// The bug: an empty new text field drew nothing at all.
+    #[test]
+    fn an_empty_new_text_field_draws_a_grey_box() {
+        let (doc, page) = write_one(empty_text_field());
+        let widget = widgets(&doc, page)[0];
+        assert_authored_frame(&doc, widget);
+        let appearances = normal_appearances(&doc, widget);
+        assert_eq!(appearances.len(), 1);
+        let content = &appearances[0].1;
+        assert!(
+            content.contains(&format!("{GREY_STROKE}0.5 0.5 99 19 re\nS\n")),
+            "a 1pt box inside the 100x20 widget: {content}"
+        );
+    }
+
+    #[test]
+    fn a_filled_new_text_field_draws_the_box_under_its_value() {
+        let (doc, page) = write_one(text_field(rect()));
+        let widget = widgets(&doc, page)[0];
+        assert_authored_frame(&doc, widget);
+        let content = &normal_appearances(&doc, widget)[0].1;
+        let border = content.find(GREY_STROKE).expect("the border");
+        let value = content.find("(Ada)").expect("the value");
+        assert!(
+            border < value,
+            "the frame is painted under the text: {content}"
+        );
+    }
+
+    #[test]
+    fn a_new_checkbox_draws_the_box_in_both_states() {
+        for checked in [false, true] {
+            let (doc, page) = write_one(checkbox(checked));
+            let widget = widgets(&doc, page)[0];
+            assert_authored_frame(&doc, widget);
+            let appearances = normal_appearances(&doc, widget);
+            assert_eq!(appearances.len(), 2);
+            for (state, content) in appearances {
+                assert!(
+                    content.contains(&format!("{GREY_STROKE}0.5 0.5 13 13 re\nS\n")),
+                    "checked={checked} /{state}: {content}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_new_dropdown_draws_the_box_chosen_or_not() {
+        for chosen in [None, Some("Two")] {
+            let (doc, page) = write_one(dropdown(chosen));
+            let widget = widgets(&doc, page)[0];
+            assert_authored_frame(&doc, widget);
+            let content = &normal_appearances(&doc, widget)[0].1;
+            assert!(
+                content.contains(&format!("{GREY_STROKE}0.5 0.5 99 19 re\nS\n")),
+                "{chosen:?}: {content}"
+            );
+        }
+    }
+
+    /// Radio buttons are round, so is their frame — the convention Acrobat
+    /// and pdfium draw for `/MK` on a radio widget.
+    #[test]
+    fn every_new_radio_kid_draws_a_grey_circle_in_both_states() {
+        for chosen in [None, Some("No")] {
+            let (doc, page) = write_one(radio_group(chosen));
+            let kids = widgets(&doc, page);
+            assert_eq!(kids.len(), 2);
+            for kid in kids {
+                assert_authored_frame(&doc, kid);
+                let appearances = normal_appearances(&doc, kid);
+                assert_eq!(appearances.len(), 2);
+                for (state, content) in appearances {
+                    let frame = content
+                        .split_once("Q\n")
+                        .expect("the frame's own q/Q block")
+                        .0;
+                    assert!(frame.contains(GREY_STROKE), "/{state}: {content}");
+                    assert!(!frame.contains(" re\n"), "a circle: /{state}: {content}");
+                    assert_eq!(frame.matches(" c\n").count(), 4, "/{state}: {content}");
+                }
+            }
+        }
+    }
+
+    /// Filling a new field, saved and reopened — now `Existing` — rebuilds
+    /// its `/AP` from the `/MK` this writer declared, so the box survives.
+    #[test]
+    fn a_new_field_keeps_its_box_when_filled_after_reopening() {
+        let (mut doc, page) = write_one(empty_text_field());
+        let catalog_id = doc.trailer.get(b"Root").unwrap().as_reference().unwrap();
+        let mut reopened = pdf_form::read_form_fields(&doc)
+            .first()
+            .cloned()
+            .expect("the field reads back");
+        assert!(matches!(reopened.origin, FieldOrigin::Existing(_)));
+        reopened.value = FieldValue::Text("Filled".to_string());
+        let mut set = FormFieldSet::new();
+        set.insert(reopened);
+        let page_ids = HashMap::from([(PageId(0), page)]);
+        write_form_fields(&mut doc, catalog_id, &page_ids, &set).expect("should write");
+
+        let widget = widgets(&doc, page)[0];
+        let content = &normal_appearances(&doc, widget)[0].1;
+        assert!(content.contains(GREY_STROKE), "{content}");
+        assert!(content.contains("(Filled)"), "{content}");
+    }
+
+    /// The "untouched fields keep their /AP" rule's twin: a field that came
+    /// with the file is never given Vitela's frame — only fields it created.
+    #[test]
+    fn an_existing_field_without_mk_is_not_given_a_frame() {
+        use lopdf::dictionary;
+        let mut doc = one_page_doc();
+        let page_object_id = *doc.get_pages().get(&1).unwrap();
+        let field_id = doc.add_object(dictionary! {
+            "FT" => "Tx",
+            "T" => Object::string_literal("Name"),
+            "Rect" => vec![0.into(), 0.into(), 10.into(), 10.into()],
+        });
+        doc.get_dictionary_mut(page_object_id)
+            .unwrap()
+            .set("Annots", vec![Object::Reference(field_id)]);
+        let catalog_id = doc.trailer.get(b"Root").unwrap().as_reference().unwrap();
+        let page_ids = HashMap::from([(PageId(0), page_object_id)]);
+        let mut set = FormFieldSet::new();
+        set.insert(FormField {
+            origin: FieldOrigin::Existing(field_id),
+            ..text_field(rect())
+        });
+
+        write_form_fields(&mut doc, catalog_id, &page_ids, &set).expect("should write");
+
+        let dict = doc.get_dictionary(field_id).unwrap();
+        assert!(!dict.has(b"MK") && !dict.has(b"BS"));
+        let content = &normal_appearances(&doc, field_id)[0].1;
+        assert!(!content.contains(GREY_STROKE), "{content}");
     }
 }

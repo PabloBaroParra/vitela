@@ -2,11 +2,15 @@
 //! around a field (ISO 32000-1 12.5.6.19, table 189; border from `/BS`,
 //! table 166).
 //!
-//! The model does not carry it — no command changes it, and a field Vitela
-//! authors has none — so it is read off the widget dictionary at the moment
-//! `pdf-save` regenerates that widget's `/AP`, and painted underneath the
-//! appearance [`crate::build_field_appearance`] builds. Without it, editing a
-//! field of someone else's form erased its box.
+//! The model does not carry it — no command changes it — so it is read off
+//! the widget dictionary at the moment `pdf-save` regenerates that widget's
+//! `/AP`, and painted underneath the appearance
+//! [`crate::build_field_appearance`] builds. Without it, editing a field of
+//! someone else's form erased its box.
+//!
+//! A field Vitela places gets [`WidgetFrame::authored`], written with
+//! [`WidgetFrame::write_into`] — so once saved and reopened it is read back
+//! here like any other form's frame.
 
 use crate::da::format_number;
 use lopdf::{Dictionary, Object, Stream};
@@ -41,6 +45,62 @@ pub enum FrameShape {
 }
 
 impl WidgetFrame {
+    /// The frame a field Vitela itself places gets: a 1pt solid grey border
+    /// (`0.4`, about `#666`) and no background.
+    ///
+    /// Without one an empty text field, an unchecked box or a dropdown with
+    /// nothing chosen has nothing to paint, and the field is invisible on
+    /// the page. No background on purpose: a field is usually dropped onto a
+    /// printed blank — a line, a box, a label beside it — and an opaque fill
+    /// would hide exactly what it was placed over. The grey reads on white
+    /// and on most tints without competing with the value drawn inside it;
+    /// darker than a true mid-grey so a 1pt line still reads as a line after
+    /// antialiasing at low zoom.
+    pub fn authored() -> Self {
+        WidgetFrame {
+            background: None,
+            border: Some(vec![0.4]),
+            border_width: 1.0,
+            border_style: BorderStyle::Solid,
+        }
+    }
+
+    /// Declares this frame on `widget` as `/MK` (`/BC`, `/BG`) and `/BS`
+    /// (`/W`, `/S`, `/D`), the shape [`WidgetFrame::from_widget`] reads back —
+    /// so a viewer that regenerates appearances draws the same frame, and a
+    /// reopened field keeps it when its `/AP` is rebuilt. Replaces any `/MK`
+    /// and `/BS` already there: only for a widget this writer created.
+    pub fn write_into(&self, widget: &mut Dictionary) {
+        let colour = |components: &[f64]| {
+            Object::Array(
+                components
+                    .iter()
+                    .map(|component| Object::Real(*component as f32))
+                    .collect(),
+            )
+        };
+        let mut mk = Dictionary::new();
+        if let Some(border) = &self.border {
+            mk.set("BC", colour(border));
+        }
+        if let Some(background) = &self.background {
+            mk.set("BG", colour(background));
+        }
+        widget.set("MK", mk);
+
+        let mut bs = Dictionary::new();
+        bs.set("W", Object::Real(self.border_width as f32));
+        match &self.border_style {
+            BorderStyle::Solid => bs.set("S", "S"),
+            BorderStyle::Dashed(dash) => {
+                bs.set("S", "D");
+                bs.set("D", colour(dash));
+            }
+            BorderStyle::Underline => bs.set("S", "U"),
+        }
+        widget.set("BS", bs);
+    }
+
     /// The frame `widget` declares, or `None` when it paints nothing.
     /// `resolve` follows an indirect reference; a direct object resolves to
     /// itself.
@@ -264,6 +324,59 @@ mod tests {
         assert!(border.iter().all(|channel| (channel - 0.2).abs() < 1e-6));
         assert_eq!(frame.border_width, 1.0);
         assert_eq!(frame.border_style, BorderStyle::Solid);
+    }
+
+    /// A field Vitela places is framed by a thin mid-grey border and no
+    /// fill: visible while empty, and transparent over the page underneath.
+    #[test]
+    fn an_authored_frame_is_a_thin_grey_border_without_a_background() {
+        let frame = WidgetFrame::authored();
+        assert_eq!(frame.background, None);
+        assert_eq!(frame.border, Some(vec![0.4]));
+        assert_eq!(frame.border_width, 1.0);
+        assert_eq!(frame.border_style, BorderStyle::Solid);
+    }
+
+    /// What `write_into` declares is what `from_widget` reads back — so a
+    /// reopened field regenerates the same frame — and the dictionaries are
+    /// the spec's own shape: `/MK /BC` and `/BS << /W 1 /S /S >>`.
+    #[test]
+    fn write_into_declares_mk_and_bs_that_read_back() {
+        let mut widget = Dictionary::new();
+        WidgetFrame::authored().write_into(&mut widget);
+
+        let mk = widget.get(b"MK").unwrap().as_dict().unwrap();
+        assert_eq!(mk.get(b"BC").unwrap().as_array().unwrap().len(), 1);
+        assert!(!mk.has(b"BG"), "no background: the page shows through");
+        let bs = widget.get(b"BS").unwrap().as_dict().unwrap();
+        assert_eq!(bs.get(b"S").unwrap().as_name().unwrap(), b"S");
+        assert_eq!(number(bs.get(b"W").unwrap()), Some(1.0));
+
+        // `/BC` is stored single precision: equal to the frame up to that.
+        let read = WidgetFrame::from_widget(&widget, resolve).expect("a frame");
+        let authored = WidgetFrame::authored();
+        assert_eq!(read.background, authored.background);
+        assert_eq!(read.border_width, authored.border_width);
+        assert_eq!(read.border_style, authored.border_style);
+        let (read, authored) = (read.border.unwrap(), authored.border.unwrap());
+        assert_eq!(read.len(), authored.len());
+        assert!(read
+            .iter()
+            .zip(&authored)
+            .all(|(r, a)| (r - a).abs() < 1e-6));
+    }
+
+    #[test]
+    fn write_into_round_trips_a_background_and_dashes() {
+        let frame = WidgetFrame {
+            background: Some(vec![1.0, 1.0, 1.0]),
+            border: Some(vec![0.0, 0.0, 1.0]),
+            border_width: 2.0,
+            border_style: BorderStyle::Dashed(vec![3.0, 1.0]),
+        };
+        let mut widget = Dictionary::new();
+        frame.write_into(&mut widget);
+        assert_eq!(WidgetFrame::from_widget(&widget, resolve), Some(frame));
     }
 
     #[test]
