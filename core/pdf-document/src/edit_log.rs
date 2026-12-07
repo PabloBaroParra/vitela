@@ -15,9 +15,23 @@ use crate::annotation::{Annotation, Rect};
 use crate::content::{ContentClip, ImageItem, PathItem, TextRun, TextRunLook};
 use crate::document::PageId;
 use crate::document::{Document, Orientation, Page, PageSize};
-use crate::form::{FieldValue, FormField, FormFieldId, TextStyle};
+use crate::form::{FieldValue, FormField, FormFieldId, FormFieldKind, TextStyle};
 use crate::metadata::DocumentInfo;
 use crate::watermark::Watermark;
+
+/// `rect`, placed inside `from`, carried to the same place inside `to`:
+/// moved with it and scaled by how much each side grew. A side of `from`
+/// with no length can only be moved along, not scaled.
+fn refit(rect: Rect, from: Rect, to: Rect) -> Rect {
+    let scale = |to: f64, from: f64| if from > 0.0 { to / from } else { 1.0 };
+    let (sx, sy) = (scale(to.width, from.width), scale(to.height, from.height));
+    Rect {
+        x: to.x + (rect.x - from.x) * sx,
+        y: to.y + (rect.y - from.y) * sy,
+        width: rect.width * sx,
+        height: rect.height * sy,
+    }
+}
 
 fn page_ids_are_unique<'a>(pages: impl IntoIterator<Item = &'a Page>) -> bool {
     let mut ids = HashSet::new();
@@ -1013,9 +1027,18 @@ impl Command {
             Command::RemoveFormField(field) => {
                 document.form_fields.remove(field.id);
             }
-            Command::MoveFormField { id, to, .. } | Command::ResizeFormField { id, to, .. } => {
+            Command::MoveFormField { id, from, to } | Command::ResizeFormField { id, from, to } => {
                 if let Some(field) = document.form_fields.get_mut(*id) {
                     field.rect = *to;
+                    // A radio group's buttons are widgets with boxes of their
+                    // own: each keeps its place inside the group, or the
+                    // group would move without them. The inverse maps `to`
+                    // back onto `from`, so undo puts them back.
+                    if let FormFieldKind::RadioGroup { options } = &mut field.kind {
+                        for option in options {
+                            option.rect = refit(option.rect, *from, *to);
+                        }
+                    }
                 }
             }
             Command::RestyleFormField { id, to, .. } => {
@@ -3752,6 +3775,121 @@ mod tests {
 
         log.undo(&mut document);
         assert_eq!(document.form_fields.get(field.id).unwrap().rect, from);
+    }
+
+    /// A radio group's buttons are widgets of their own, each with its own
+    /// box: a group moved or resized without them would leave them painted
+    /// where they were (T-270). Each button keeps its place inside the group.
+    #[test]
+    fn a_radio_groups_buttons_follow_its_move_and_resize_and_come_back_on_undo() {
+        let mut document = Document::blank();
+        let group = Rect {
+            x: 100.0,
+            y: 100.0,
+            width: 100.0,
+            height: 40.0,
+        };
+        let options = vec![
+            crate::form::RadioOption {
+                export_value: "a".to_string(),
+                rect: Rect {
+                    x: 100.0,
+                    y: 120.0,
+                    width: 100.0,
+                    height: 20.0,
+                },
+            },
+            crate::form::RadioOption {
+                export_value: "b".to_string(),
+                rect: Rect {
+                    x: 100.0,
+                    y: 100.0,
+                    width: 100.0,
+                    height: 20.0,
+                },
+            },
+        ];
+        let field = FormField {
+            rect: group,
+            value: FieldValue::Choice(None),
+            kind: FormFieldKind::RadioGroup { options },
+            ..sample_form_field(1)
+        };
+        document.form_fields.insert(field.clone());
+        let buttons = |document: &Document| match &document.form_fields.get(field.id).unwrap().kind
+        {
+            FormFieldKind::RadioGroup { options } => {
+                options.iter().map(|option| option.rect).collect::<Vec<_>>()
+            }
+            other => panic!("not a radio group: {other:?}"),
+        };
+        let mut log = EditLog::new();
+
+        let moved = Rect {
+            x: 300.0,
+            y: 50.0,
+            ..group
+        };
+        log.apply(
+            &mut document,
+            Command::MoveFormField {
+                id: field.id,
+                from: group,
+                to: moved,
+            },
+        );
+        assert_eq!(
+            buttons(&document),
+            [
+                Rect {
+                    x: 300.0,
+                    y: 70.0,
+                    width: 100.0,
+                    height: 20.0
+                },
+                Rect {
+                    x: 300.0,
+                    y: 50.0,
+                    width: 100.0,
+                    height: 20.0
+                },
+            ]
+        );
+
+        let resized = Rect {
+            width: 50.0,
+            height: 80.0,
+            ..moved
+        };
+        log.apply(
+            &mut document,
+            Command::ResizeFormField {
+                id: field.id,
+                from: moved,
+                to: resized,
+            },
+        );
+        assert_eq!(
+            buttons(&document),
+            [
+                Rect {
+                    x: 300.0,
+                    y: 90.0,
+                    width: 50.0,
+                    height: 40.0
+                },
+                Rect {
+                    x: 300.0,
+                    y: 50.0,
+                    width: 50.0,
+                    height: 40.0
+                },
+            ]
+        );
+
+        log.undo(&mut document);
+        log.undo(&mut document);
+        assert_eq!(document.form_fields.get(field.id), Some(&field));
     }
 
     #[test]
