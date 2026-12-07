@@ -104,6 +104,18 @@ describe('real pdfium chromium/7763 + core/pdf-wasm', () => {
     await engine.close(handle);
   });
 
+  it("answers the core's encrypted-content rule: a plain file holds none, a password-protected one does", async () => {
+    expect(core.initialize_pdfium_render(pdfium, coreExports, false)).toBe(true);
+    const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);
+    const plain = await engine.open(readFileSync(fixture));
+    expect(await engine.holdsEncryptedContent(plain.handle)).toBe(false);
+    const locked = await engine.open(
+      readFileSync(resolve(here, '../../../../tests/fixtures/encrypted/aes_128_user_and_owner.pdf')),
+      'user-aes-pass',
+    );
+    expect(await engine.holdsEncryptedContent(locked.handle)).toBe(true);
+  });
+
   it('edits pages through the real EditCommand and renders the edit at once', async () => {
     expect(core.initialize_pdfium_render(pdfium, coreExports, false)).toBe(true);
     const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);

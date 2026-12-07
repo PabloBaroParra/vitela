@@ -228,6 +228,18 @@ impl Engine {
             .map_err(js_error)
     }
 
+    /// Whether the session holds anything from an encrypted PDF — the
+    /// document itself, a page imported from one, or content pasted from one
+    /// (`pdf_save::checkpoint::holds_encrypted_content`). A shell must not
+    /// write such a session's `saveToBytes` anywhere the user did not pick,
+    /// such as a crash-recovery snapshot: it would be stored in plaintext.
+    #[wasm_bindgen(js_name = holdsEncryptedContent)]
+    pub fn holds_encrypted_content(&self, doc: u32) -> Result<bool, JsValue> {
+        self.document(doc)
+            .map(|open| open.model.holds_encrypted_content())
+            .map_err(js_error)
+    }
+
     /// Reopens the document's render side from a snapshot of its unsaved
     /// edits, so pages, thumbnails and text show them. The edit history and
     /// the next save are untouched.

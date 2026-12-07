@@ -186,6 +186,15 @@ describe('EngineClient', () => {
     await expect(saved).resolves.toBe(bytes);
   });
 
+  it('asks whether a document holds anything from an encrypted PDF', async () => {
+    const { port, sent, reply } = fakePort();
+    const client = new EngineClient(port);
+    const held = client.holdsEncryptedContent(4);
+    expect(sent[0]!.message.request).toEqual({ kind: 'holdsEncryptedContent', document: 4 });
+    reply({ type: 'result', id: sent[0]!.message.id, value: true });
+    await expect(held).resolves.toBe(true);
+  });
+
   it('sends the compress requests and resolves with their replies', async () => {
     const { port, sent, reply } = fakePort();
     const client = new EngineClient(port);

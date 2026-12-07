@@ -47,6 +47,7 @@ export type EngineRequest =
     }
   | { readonly kind: 'close'; readonly document: DocumentHandle }
   | { readonly kind: 'save'; readonly document: DocumentHandle; readonly invalidateSignatures: boolean }
+  | { readonly kind: 'holdsEncryptedContent'; readonly document: DocumentHandle }
   | { readonly kind: 'applyEdit'; readonly document: DocumentHandle; readonly edit: Edit }
   | { readonly kind: 'undo'; readonly document: DocumentHandle }
   | { readonly kind: 'redo'; readonly document: DocumentHandle }
@@ -178,6 +179,7 @@ export interface EngineResults {
   renderPage: RenderedPage;
   close: void;
   save: Uint8Array;
+  holdsEncryptedContent: boolean;
   applyEdit: EditedDocument;
   undo: EditedDocument;
   redo: EditedDocument;

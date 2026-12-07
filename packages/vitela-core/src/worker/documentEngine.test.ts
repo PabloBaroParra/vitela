@@ -613,6 +613,7 @@ function fakeCore(
       saves.push([doc, invalidate]);
       return new Uint8Array([marker, invalidate ? 1 : 0]);
     },
+    holdsEncryptedContent: (doc) => known(doc).marker === 99,
     applyEdit: (doc, raw) => {
       const entry = known(doc);
       const edit = raw as FakeEdit;
@@ -866,6 +867,17 @@ describe('documentEngine', () => {
       [b.handle, false],
       [a.handle, true],
     ]);
+  });
+
+  it("answers the core's encrypted-content rule for the document its handle names", async () => {
+    const { core, edits } = fakeCore();
+    const engine = documentEngine(core, geometry, edits);
+    const plain = await engine.open(new Uint8Array([10]));
+    const locked = await engine.open(new Uint8Array([99]));
+    expect(await engine.holdsEncryptedContent(plain.handle)).toBe(false);
+    expect(await engine.holdsEncryptedContent(locked.handle)).toBe(true);
+    await engine.close(locked.handle);
+    await expect(engine.holdsEncryptedContent(locked.handle)).rejects.toMatchObject({ name: 'DocumentNotFound' });
   });
 
   it('lists the presets the core has', async () => {

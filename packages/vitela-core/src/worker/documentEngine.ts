@@ -174,6 +174,7 @@ export interface CoreEngine extends CoreText {
   formFillAllowed(doc: number): boolean;
   printAllowed(doc: number): boolean;
   saveToBytes(doc: number, invalidateSignatures: boolean): Uint8Array;
+  holdsEncryptedContent(doc: number): boolean;
   /** `undefined` (wasm-bindgen's `None`) when the document can be compressed. */
   compressionRefusal(doc: number): CoreCompressRefusal | null | undefined;
   compressionInvalidatesSignatures(doc: number): boolean;
@@ -396,6 +397,10 @@ export function documentEngine(core: CoreEngine, functions: CoreFunctions, edits
     async saveToBytes(document: DocumentHandle, invalidateSignatures: boolean) {
       assertOpen(document);
       return core.saveToBytes(document, invalidateSignatures);
+    },
+    async holdsEncryptedContent(document: DocumentHandle) {
+      assertOpen(document);
+      return core.holdsEncryptedContent(document);
     },
     async compressPresets() {
       return compressPresets(functions.compressPresets());

@@ -656,6 +656,15 @@ export interface Engine {
    */
   saveToBytes(document: DocumentHandle, invalidateSignatures: boolean): Promise<Uint8Array>;
   /**
+   * Whether `document` holds anything from an encrypted PDF: it is one (or
+   * opened with a password, or restricts without one), or it has pages
+   * imported from one, or content pasted from one (an undone paste counts
+   * while a redo can bring it back). The core's rule. A host never writes
+   * such a document's `saveToBytes` anywhere the user did not choose, such
+   * as a crash-recovery copy: it would be stored there decrypted.
+   */
+  holdsEncryptedContent(document: DocumentHandle): Promise<boolean>;
+  /**
    * Records one edit as one undo step and answers with the document as it is
    * now. Renders and text reads after it already show a page edit; an
    * annotation edit changes no pixels (the UI draws `annotations`); a fill
