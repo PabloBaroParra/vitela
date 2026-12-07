@@ -37,6 +37,8 @@ import type {
   TextRunLookState,
   FontProgram,
   ProtectionPasswords,
+  SignaturePlacement,
+  SigningCertificate,
   RenderedPage,
   SearchHit,
   SplitPart,
@@ -247,6 +249,23 @@ export class EngineClient implements Engine {
     invalidateSignatures: boolean,
   ): Promise<Uint8Array> {
     return this.send({ kind: 'protect', document, openPassword, permissionsPassword, invalidateSignatures });
+  }
+
+  openSigningCertificate(bytes: Uint8Array, password: string): Promise<SigningCertificate> {
+    // Like open: the bytes are transferred, and the caller's buffer detached.
+    return this.send({ kind: 'openSigningCertificate', bytes, password }, [bytes.buffer as ArrayBuffer]);
+  }
+
+  closeSigningCertificate(id: number): Promise<boolean> {
+    return this.send({ kind: 'closeSigningCertificate', id });
+  }
+
+  signingRefusal(document: DocumentHandle): Promise<string | null> {
+    return this.send({ kind: 'signingRefusal', document });
+  }
+
+  signToBytes(document: DocumentHandle, certificate: number, identityId: string, placement: SignaturePlacement): Promise<Uint8Array> {
+    return this.send({ kind: 'sign', document, certificate, identityId, placement });
   }
 
   extractionRefusal(document: DocumentHandle): Promise<string | null> {

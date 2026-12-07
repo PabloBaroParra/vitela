@@ -72,6 +72,10 @@ function fakeEngine(overrides: Partial<Engine> = {}): Engine {
     protectionRefusal: async () => null,
     protectionInvalidatesSignatures: async () => false,
     protectToBytes: async () => new Uint8Array(0),
+    openSigningCertificate: async () => ({ id: 1, identities: [] }),
+    closeSigningCertificate: async () => true,
+    signingRefusal: async () => null,
+    signToBytes: async () => new Uint8Array(0),
     extractionRefusal: async () => null,
     extractSourceIsSigned: async () => false,
     extractPages: async () => new Uint8Array(0),
@@ -454,6 +458,46 @@ describe('handleRequest', () => {
       request: { kind: 'protect', document: 5, openPassword: 'o', permissionsPassword: 'p', invalidateSignatures: true },
     });
     expect(calls).toEqual([[5, { openPassword: 'o', permissionsPassword: 'p' }, true]]);
+    expect(reply).toEqual({ message: { type: 'result', id: 7, value: bytes }, transfer: [bytes.buffer] });
+  });
+
+  it('answers the certificate requests with ids and names only, copied', async () => {
+    const calls: unknown[][] = [];
+    const certificate = { id: 3, identities: [{ id: 'k', displayName: 'alias', signerName: 'Ana' }] };
+    const engine = fakeEngine({
+      openSigningCertificate: async (...args) => (calls.push(['open', ...args]), certificate),
+      closeSigningCertificate: async (id) => (calls.push(['close', id]), true),
+      signingRefusal: async (document) => (calls.push(['refusal', document]), null),
+    });
+    const pfx = new Uint8Array([0x30]);
+    const opened = await handleRequest(engine, { id: 1, request: { kind: 'openSigningCertificate', bytes: pfx, password: 'pw' } });
+    expect(opened).toEqual({ message: { type: 'result', id: 1, value: certificate }, transfer: [] });
+    expect(JSON.stringify(opened)).not.toContain('pw');
+    expect(await handleRequest(engine, { id: 2, request: { kind: 'closeSigningCertificate', id: 3 } })).toEqual({
+      message: { type: 'result', id: 2, value: true },
+      transfer: [],
+    });
+    expect(await handleRequest(engine, { id: 3, request: { kind: 'signingRefusal', document: 5 } })).toEqual({
+      message: { type: 'result', id: 3, value: null },
+      transfer: [],
+    });
+    expect(calls).toEqual([
+      ['open', pfx, 'pw'],
+      ['close', 3],
+      ['refusal', 5],
+    ]);
+  });
+
+  it('answers a sign request with the signed PDF, transferred instead of copied', async () => {
+    const calls: unknown[][] = [];
+    const bytes = new Uint8Array([37, 80, 68, 70]);
+    const engine = fakeEngine({ signToBytes: async (...args) => (calls.push(args), bytes) });
+    const placement = { pageIndex: 0, rect: { left: 1, top: 2, width: 3, height: 4 }, lines: ['Signed'] };
+    const reply = await handleRequest(engine, {
+      id: 7,
+      request: { kind: 'sign', document: 5, certificate: 3, identityId: 'k', placement },
+    });
+    expect(calls).toEqual([[5, 3, 'k', placement]]);
     expect(reply).toEqual({ message: { type: 'result', id: 7, value: bytes }, transfer: [bytes.buffer] });
   });
 

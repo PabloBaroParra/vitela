@@ -187,6 +187,10 @@ function fakeCore(
   const compressions: [number, string, boolean][] = [];
   /** Every protected save the core ran: document, both passwords, acknowledgement. */
   const protections: [number, string, string, boolean][] = [];
+  /** Every signature the core ran: document, certificate, identity, page, box, lines, reason, location. */
+  const signings: [number, number, string, number, number[], string[], string | undefined, string | undefined][] = [];
+  /** Certificates the fake engine holds. */
+  const certificates = new Set<number>();
   /** Every extraction the core ran: document, zero-based pages (as a plain array). */
   const extractions: [number, number[]][] = [];
   /** Open image exports: id -> the marker and page ids of the document at the moment it was opened. */
@@ -554,6 +558,26 @@ function fakeCore(
       // One byte per page, after the marker: the protected copy of what the session holds now.
       return new Uint8Array([marker, ...pages.map((page) => page.id)]);
     },
+    openSigningCertificate: (_bytes, password) => {
+      if (password !== 'password') throw named('WrongPassword', 'the password is wrong or the file is not a PKCS#12 certificate');
+      certificates.add(3);
+      return {
+        id: 3,
+        identityIds: ['key-1'],
+        displayNames: ['alias'],
+        signerNames: ['Ana Pérez'],
+        free: () => freed.push('certificate'),
+      };
+    },
+    closeSigningCertificate: (id) => certificates.delete(id),
+    signingRefusal: (doc) => (known(doc), options.restricted ? 'this document does not permit adding a signature' : undefined),
+    signToBytes: (doc, certificate, identityId, page, rect, lines, reason, location) => {
+      const { marker, pages } = known(doc);
+      if (options.restricted) throw named('EditNotPermitted', 'this document does not permit adding a signature');
+      if (page >= pages.length) throw named('PageIndexOutOfBounds', `page index ${page} is out of bounds`);
+      signings.push([doc, certificate, identityId, page, Array.from(rect), lines, reason, location]);
+      return new Uint8Array([marker, 0x53]);
+    },
     extractionRefusal: (doc) => (known(doc), options.restricted ? 'this document does not permit extracting its pages' : undefined),
     extractSourceIsSigned: (doc) => (known(doc), options.signed ?? false),
     extractPagesToBytes: (doc, pages) => {
@@ -828,7 +852,7 @@ function fakeCore(
       };
     },
   };
-  return { core, edits, closed, freed, saves, refreshed, prepared, applied, compressions, protections, extractions, exports };
+  return { core, edits, closed, freed, saves, refreshed, prepared, applied, compressions, protections, signings, certificates, extractions, exports };
 }
 
 describe('documentEngine', () => {
@@ -1001,6 +1025,68 @@ describe('documentEngine', () => {
       engine.protectionInvalidatesSignatures(handle),
       engine.protectToBytes(handle, { openPassword: 'o', permissionsPassword: 'p' }, false),
     ]) {
+      await expect(request).rejects.toMatchObject({ name: 'DocumentNotFound' });
+    }
+  });
+
+  it("unlocks a certificate into plain identities and frees the core's entry", async () => {
+    const { core, edits, freed, certificates } = fakeCore();
+    const engine = documentEngine(core, geometry, edits);
+
+    const certificate = await engine.openSigningCertificate(new Uint8Array([0x30]), 'password');
+
+    expect(certificate).toEqual({ id: 3, identities: [{ id: 'key-1', displayName: 'alias', signerName: 'Ana Pérez' }] });
+    expect(freed).toContain('certificate');
+    expect(certificates.has(3)).toBe(true);
+    await expect(engine.openSigningCertificate(new Uint8Array([0x30]), 'nope')).rejects.toMatchObject({ name: 'WrongPassword' });
+    expect(await engine.closeSigningCertificate(3)).toBe(true);
+    expect(await engine.closeSigningCertificate(3)).toBe(false);
+  });
+
+  it('signs a visible box placed on the page as drawn, in PDF space', async () => {
+    const { core, edits, signings } = fakeCore({ pages: 2 });
+    const engine = documentEngine(core, geometry, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    expect(await engine.signingRefusal(handle)).toBeNull();
+
+    const bytes = await engine.signToBytes(handle, 3, 'key-1', {
+      pageIndex: 1,
+      rect: { left: 72, top: 100, width: 200, height: 60 },
+      lines: ['Signed by Ana', '2026-12-07'],
+      reason: 'Approved',
+      location: '',
+    });
+
+    expect(bytes).toEqual(new Uint8Array([10, 0x53]));
+    // `geometry` maps a drawn point to itself: the box crosses as x, y, width, height.
+    expect(signings).toEqual([[handle, 3, 'key-1', 1, [72, 100, 200, 60], ['Signed by Ana', '2026-12-07'], 'Approved', undefined]]);
+  });
+
+  it('signs invisibly without a box, and forwards the refusals by name', async () => {
+    const { core, edits, signings } = fakeCore();
+    const engine = documentEngine(core, geometry, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    await engine.signToBytes(handle, 3, 'key-1', { pageIndex: 0, rect: null, lines: [] });
+    expect(signings[0]?.[4]).toEqual([]);
+    await expect(
+      engine.signToBytes(handle, 3, 'key-1', { pageIndex: 7, rect: { left: 0, top: 0, width: 10, height: 10 }, lines: [] }),
+    ).rejects.toMatchObject({ name: 'PageIndexOutOfBounds' });
+
+    const restricted = fakeCore({ restricted: true });
+    const other = documentEngine(restricted.core, geometry, restricted.edits);
+    const opened = await other.open(new Uint8Array([20]));
+    expect(await other.signingRefusal(opened.handle)).toBe('this document does not permit adding a signature');
+    await expect(other.signToBytes(opened.handle, 3, 'key-1', { pageIndex: 0, rect: null, lines: [] })).rejects.toMatchObject({
+      name: 'EditNotPermitted',
+    });
+  });
+
+  it('refuses every signing request for a document once it was closed', async () => {
+    const { core, edits } = fakeCore();
+    const engine = documentEngine(core, geometry, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    await engine.close(handle);
+    for (const request of [engine.signingRefusal(handle), engine.signToBytes(handle, 3, 'key-1', { pageIndex: 0, rect: null, lines: [] })]) {
       await expect(request).rejects.toMatchObject({ name: 'DocumentNotFound' });
     }
   });

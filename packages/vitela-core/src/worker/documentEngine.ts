@@ -56,6 +56,8 @@ import type {
   PageSize,
   PreparedImport,
   ProtectionPasswords,
+  SignaturePlacement,
+  SigningCertificate,
   RenderedPage,
   TextRunEdit,
   TextBlockEdit,
@@ -217,6 +219,28 @@ export interface CoreEngine extends CoreText {
   protectionRefusal(doc: number): string | null | undefined;
   protectionInvalidatesSignatures(doc: number): boolean;
   protectToBytes(doc: number, openPassword: string, permissionsPassword: string, invalidateSignatures: boolean): Uint8Array;
+  openSigningCertificate(
+    bytes: Uint8Array,
+    password: string,
+  ): Owned & {
+    readonly id: number;
+    readonly identityIds: string[];
+    readonly displayNames: string[];
+    readonly signerNames: string[];
+  };
+  closeSigningCertificate(id: number): boolean;
+  /** `undefined` (wasm-bindgen's `None`) when the document can be signed. */
+  signingRefusal(doc: number): string | null | undefined;
+  signToBytes(
+    doc: number,
+    certificate: number,
+    identityId: string,
+    page: number,
+    rect: Float32Array,
+    lines: string[],
+    reason: string | undefined,
+    location: string | undefined,
+  ): Uint8Array;
   /** `undefined` (wasm-bindgen's `None`) when pages can be extracted. */
   extractionRefusal(doc: number): string | null | undefined;
   extractSourceIsSigned(doc: number): boolean;
@@ -497,6 +521,43 @@ export function documentEngine(core: CoreEngine, functions: CoreFunctions, edits
     async protectToBytes(document: DocumentHandle, passwords: ProtectionPasswords, invalidateSignatures: boolean) {
       assertOpen(document);
       return core.protectToBytes(document, passwords.openPassword, passwords.permissionsPassword, invalidateSignatures);
+    },
+    async openSigningCertificate(bytes: Uint8Array, password: string): Promise<SigningCertificate> {
+      const opened = core.openSigningCertificate(bytes, password);
+      try {
+        const { identityIds, displayNames, signerNames } = opened;
+        return {
+          id: opened.id,
+          identities: identityIds.map((id, i) => ({ id, displayName: displayNames[i] ?? '', signerName: signerNames[i] ?? '' })),
+        };
+      } finally {
+        opened.free();
+      }
+    },
+    async closeSigningCertificate(id: number) {
+      return core.closeSigningCertificate(id);
+    },
+    async signingRefusal(document: DocumentHandle) {
+      assertOpen(document);
+      return core.signingRefusal(document) ?? null;
+    },
+    async signToBytes(document: DocumentHandle, certificate: number, identityId: string, placement: SignaturePlacement) {
+      assertOpen(document);
+      // A page past the end has no frame: its box crosses as given, for the
+      // core to refuse (`PageIndexOutOfBounds`) after the permission.
+      const { pageIndex, rect } = placement;
+      const frame = rect ? frameOf(document)(pageIndex) : undefined;
+      const box = rect ? (frame?.rectToPdf(rect) ?? [rect.left, rect.top, rect.width, rect.height]) : [];
+      return core.signToBytes(
+        document,
+        certificate,
+        identityId,
+        pageIndex,
+        Float32Array.from(box),
+        [...placement.lines],
+        placement.reason || undefined,
+        placement.location || undefined,
+      );
     },
     async imageExportFormats() {
       return imageExportFormats(functions.imageExportFormats());
