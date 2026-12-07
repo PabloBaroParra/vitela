@@ -16,6 +16,10 @@ export default defineConfig({
     baseURL: `http://127.0.0.1:${PORT}`,
     // A service worker could answer requests the zero-network test must see.
     serviceWorkers: 'block',
+    // The interface follows navigator.languages (T-271): the specs find
+    // elements by their English names, so every browser runs in English
+    // whatever the machine's locale. i18n-es.spec.ts opts into Spanish.
+    locale: 'en-US',
     trace: 'retain-on-failure',
   },
   projects: [
