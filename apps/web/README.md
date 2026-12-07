@@ -14,6 +14,7 @@ src/
   features/
     tools/          tool registry, routes, home and tool pages
     recent/         the home page's Recent list (IndexedDB, Chromium)
+    recovery/       crash recovery: autosave copies and the Recover section
   ui/               landing pieces (header, hero, footer, tool cards)
   test/             shared test fakes (Vitest only)
 e2e/                Playwright flows (production build); pdf.ts builds test PDFs
@@ -1128,7 +1129,9 @@ worker, so they always run the code on disk.
   are saved. Closing every tab also lets the new build take over.
 - **Privacy:** the cache holds only the app's own files. A PDF is opened from
   the disk and never fetched over HTTP, so it never passes through the
-  service worker and is never cached; nothing about a document is stored.
+  service worker and is never cached. The only document bytes the app ever
+  stores are crash-recovery copies of unsaved work, in IndexedDB, never in
+  the cache (see "Recover unsaved work").
   The precache download right after the first load fetches the app's own
   files from its own origin — no user data.
 - **Tests:** Vitest for the precache list, the version, the request rules,
@@ -1247,6 +1250,101 @@ list is empty, and never on a tool page.
   deleted file says so and is removed; Clear empties the list for good and
   the files remain; a picked file (a stand-in `showOpenFilePicker`) is
   listed; Spanish title and row. Firefox and WebKit: no list after opening.
+
+## Recover unsaved work (T-275)
+
+The web twin of Linux's autosave and crash recovery
+(`apps/linux-gtk/src/app/recovery/`). While a document tab has unsaved
+edits, a copy of what Save would write is kept on this device; a crash, a
+closed browser, or a page closed past the "Leave site?" warning leaves it,
+and the next start offers it back on the home page.
+
+- **When a copy is written** (`src/features/recovery/scheduler.ts`): 2 s
+  after the tab's last edit (`DocumentWorkspace`'s `onEdit`: every edit,
+  undo or redo), never more than 15 s after the first edit not yet copied
+  while edits keep coming, and at once when the page is hidden
+  (`visibilitychange` to hidden) or goes away (`pagehide`). One write per
+  tab at a time: an edit made while one runs is not lost, the tab writes
+  once more after it.
+- **What is written** (`autosave.ts`): `WorkspaceHandle.snapshot()` settles
+  the queued edits, then asks the core `holdsEncryptedContent` and only
+  then `saveToBytes`; the bytes come over from the engine's worker by
+  transfer, not copied. With them: the name, page count, time, the file
+  handle Save writes over (Chromium; IndexedDB structured-clones it) and
+  the file's stamp as opened, so the recovered document still saves over
+  the original and still notices a change made on disk since. A signed
+  document whose copy had to break a signature is kept with that said, and
+  the recovered document asks before Save writes over the signed file. The
+  undo history is not kept (the core has no serialization of it): a
+  recovered document starts a fresh one, as on Linux.
+- **Never an encrypted document:** a copy is stored decrypted, somewhere
+  the user never chose, so a tab that holds anything from an encrypted PDF
+  — the document itself (opened with a password, or restricting without
+  one), pages imported from one, or content pasted from one (an undone
+  paste counts while a redo can bring it back) — is never copied, and any
+  copy it had is deleted. The rule is the core's
+  (`pdf_save::checkpoint::holds_encrypted_content`, exposed by `pdf-wasm`
+  and `@vitela/core` as `holdsEncryptedContent`), the one Linux and
+  `pdf-ffi` use.
+- **When a copy goes:** the tab is saved over its file (the "Unsaved
+  changes." flag clears), closed (Discard included), or its document has
+  nothing unsaved left. A save that downloads leaves the document unsaved,
+  as it always has, so its copy stays until the tab is closed. A copy
+  written while its tab was being closed is deleted when it lands.
+- **Storage** (`indexedDbRecovery.ts`): the origin's IndexedDB, database
+  `vitela-recovery`, one store for the details and one for the bytes,
+  written in one transaction. Not the origin private file system: writing
+  there from the page needs `createWritable`, which WebKit shipped only
+  recently, and the details and handle would still need IndexedDB, in a
+  second store a crash could leave out of step. At most 8 copies and
+  200 MB together (`RECOVERY_LIMITS`): the oldest give way, never the one
+  just written. A write the browser refuses for want of space
+  (`QuotaExceededError`) is said under the tab strip, and editing carries
+  on; so is any other storage failure. `navigator.storage.persist()` is
+  not asked for: a copy matters for minutes, and Firefox would prompt for
+  it.
+- **Which copies are offered** (`liveness.ts`): each window is a session
+  holding a Web Lock (`navigator.locks`, `vitela-recovery-session:<id>`)
+  for as long as it lives; every copy carries its window's session. The
+  home page lists only copies whose session holds no lock (`locks.query()`):
+  the browser releases a lock when its page goes, crashed or closed, so a
+  copy another open window is still keeping is never offered. Chosen over
+  a BroadcastChannel ping, which needs a timeout and can call a throttled
+  background window dead. Without Web Locks or IndexedDB autosave stays off
+  (`startRecovery.ts`); every supported engine has both.
+- **Recover and Discard** (`RecoverySection.tsx`): above Recent on the home
+  page, one row per copy (name, pages, when it was saved), newest first,
+  read once per visit. Nothing opens without the user's click. Recover
+  first claims the copy for this window (another window starting now no
+  longer offers it), then opens it in a tab of its own — never folded into
+  a tab that has its file open — with "Unsaved changes." already set; the
+  tab carries on in that copy, so a later crash keeps the new edits. A copy
+  that did not open stays, offered at the next start. Discard deletes it.
+- **Per browser:** all three engines, and private windows (their IndexedDB
+  lasts for the window's session only, so nothing outlives the private
+  session). Save over the original after a recovery needs a file handle,
+  so Chromium only; elsewhere Save downloads, as it does for any document.
+- **Zero-network:** the copies never leave the device; nothing is sent.
+- **Tests:** Vitest — `scheduler.test.ts` (debounce, max wait, per-tab
+  timers, skip while writing then once more, failure, flush on hide,
+  cancel), `recoveryStore.test.ts` (write, replace, list, delete, owner,
+  quota, caps, the orphans filter), `liveness.test.ts`,
+  `autosave.test.ts` (meta, one copy per tab, the encrypted refusal,
+  clean/busy, forget, forget during a write, caps, quota and failure
+  status, adopt, the offers: list, claim, discard; flush on
+  `visibilitychange`/`pagehide`), `startRecovery.test.ts`,
+  `RecoverySection.test.tsx` (rows, Recover only on click, claimed by
+  another window, unreadable, Discard, Spanish), `App.test.tsx` (copy kept
+  and deleted on Discard; none for encrypted content; offered and
+  recovered dirty), `@vitela/viewer`'s `DocumentWorkspace.test.tsx`
+  (`snapshot`, recovered open) and `useSave.test.tsx`, and `pdf-wasm`'s
+  `holds_encrypted_content` tests. `e2e/recovery.spec.ts`, all three
+  browsers: edit, wait for the copy, close the page without saving, open
+  the app again, Recover, the edit is there and unsaved, Discard deletes
+  the copy; an encrypted document's edit leaves no copy, even on
+  `pagehide`; a live window's copy is not offered until it closes; Spanish
+  section. Chromium: a launched file's recovered copy saves over the file,
+  with no download, and its copy goes.
 
 ## Unsaved-changes warning on close (T-267)
 

@@ -11,6 +11,7 @@ export function fakeEngine(overrides: Partial<Engine> = {}): Engine {
     renderPage: unused('renderPage'),
     close: async () => {},
     saveToBytes: unused('saveToBytes'),
+    holdsEncryptedContent: unused('holdsEncryptedContent'),
     search: unused('search'),
     selectText: unused('selectText'),
     selectWord: unused('selectWord'),

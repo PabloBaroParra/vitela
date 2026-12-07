@@ -7,6 +7,8 @@ import { DiscardDialog } from '../features/history/DiscardDialog';
 import { NO_HISTORY, type DocumentHistory } from '../features/history/documentHistory';
 import { NO_LAUNCHES, type AppLaunches } from '../features/launch/launchQueue';
 import { RecentDocuments } from '../features/recent/RecentDocuments';
+import type { Autosave, ClaimedCopy, RecoveryOffers } from '../features/recovery/autosave';
+import { RecoverySection } from '../features/recovery/RecoverySection';
 import { DocumentTabs, type DocumentTabsHandle } from '../features/tabs/DocumentTabs';
 import { isRecentHandle, type RecentHandle, type Recents } from '../features/recent/recents';
 import { HomePage } from '../features/tools/HomePage';
@@ -38,18 +40,30 @@ interface AppProps {
    * first when it has unsaved edits. Default: the page's history is left alone.
    */
   readonly history?: DocumentHistory;
+  /**
+   * Crash recovery (T-275): autosave keeps a copy of each tab's unsaved work
+   * on this device, and the home page offers the copies a window left behind
+   * when it closed unexpectedly. Default: none.
+   */
+  readonly recovery?: Recovery;
+}
+
+/** Crash recovery's two halves: keeping copies, and offering them back. */
+export interface Recovery {
+  readonly autosave: Autosave;
+  readonly offers: RecoveryOffers;
 }
 
 const NO_WARNING = () => {};
 
-/** What the page shows while no document is open, around its open action; the home page lists `recent`. */
-function introFor(route: Route, recent: ReactNode): (action: ReactNode) => ReactNode {
+/** What the page shows while no document is open, around its open action; the home page lists `recovery` and `recent`. */
+function introFor(route: Route, recovery: ReactNode, recent: ReactNode): (action: ReactNode) => ReactNode {
   if (route.kind === 'tool') {
     const { tool } = route;
     return (action) => <ToolPage tool={tool} action={action} />;
   }
   // Unknown paths get the home page; the host only rewrites tool paths.
-  return (action) => <HomePage action={action} recent={recent} />;
+  return (action) => <HomePage action={action} recovery={recovery} recent={recent} />;
 }
 
 /** Keeps a document that opened with a file handle on the Recent list; one without a handle cannot be opened again. */
@@ -92,6 +106,7 @@ function Shell({
   warnOnUnload = NO_WARNING,
   recents,
   history = NO_HISTORY,
+  recovery,
 }: Omit<AppProps, 'locale'>) {
   const t = useAppT();
   const status = useEngineStatus(engine);
@@ -138,7 +153,10 @@ function Shell({
   }, []);
   const onOpened = useCallback((opened: OpenedFile) => void (recents && remember(recents, opened)), [recents]);
   const recent = recents && <RecentDocuments recents={recents} onOpen={reopen} disabled={status.kind !== 'ready'} />;
-  const intro = useMemo(() => introFor(route, recent), [route, recent]);
+  // A recovered copy opens in a tab of its own, its changes unsaved.
+  const recover = useCallback((copy: ClaimedCopy) => tabs.current?.recover(copy), []);
+  const offered = recovery && <RecoverySection offers={recovery.offers} onRecover={recover} disabled={status.kind !== 'ready'} />;
+  const intro = useMemo(() => introFor(route, offered, recent), [route, offered, recent]);
   const appOnly = route.kind === 'tool' && !route.tool.web ? route.tool : null;
 
   return (
@@ -160,6 +178,7 @@ function Shell({
           onDirtyChange={onDirtyChange}
           onOpened={onOpened}
           history={history}
+          autosave={recovery?.autosave}
           ref={tabs}
         />
       )}

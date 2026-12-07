@@ -45,6 +45,7 @@ function fakeEngine(overrides: Partial<Engine> = {}): Engine {
     selectText: async () => ({ text: '', rects: new Float32Array(0) }),
     selectWord: async () => ({ text: '', rects: new Float32Array(0) }),
     saveToBytes: async () => new Uint8Array(0),
+    holdsEncryptedContent: async () => false,
     applyEdit: async () => edited,
     undo: async () => edited,
     redo: async () => edited,
@@ -245,6 +246,14 @@ describe('handleRequest', () => {
     });
     expect(calls).toEqual([[5, true]]);
     expect(reply).toEqual({ message: { type: 'result', id: 4, value: bytes }, transfer: [bytes.buffer] });
+  });
+
+  it('answers whether a document holds encrypted content, for the document it names', async () => {
+    const calls: number[] = [];
+    const engine = fakeEngine({ holdsEncryptedContent: async (document) => (calls.push(document), true) });
+    const reply = await handleRequest(engine, { id: 6, request: { kind: 'holdsEncryptedContent', document: 5 } });
+    expect(calls).toEqual([5]);
+    expect(reply).toEqual({ message: { type: 'result', id: 6, value: true }, transfer: [] });
   });
 
   it('answers the compress questions for the document they name, copied', async () => {

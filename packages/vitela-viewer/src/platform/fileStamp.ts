@@ -48,6 +48,16 @@ export function recordFileStamp(handle: WritableFileHandle, opened?: FileStamp):
   baselines.set(handle, opened ? Promise.resolve({ lastModified: opened.lastModified, size: opened.size }) : readFileStamp(handle));
 }
 
+/**
+ * The baseline recorded for `handle` (the file as the user opened it, or as
+ * our last write left it); `null` when none was, or it could not be read. A
+ * crash-recovery copy keeps it, so the reopened copy still notices a change
+ * made on disk since.
+ */
+export function recordedFileStamp(handle: WritableFileHandle): Promise<FileStamp | null> {
+  return baselines.get(handle) ?? Promise.resolve(null);
+}
+
 /** Takes the file as it is now as the baseline: only after our own write succeeded. */
 export async function adoptCurrentFile(handle: WritableFileHandle): Promise<void> {
   if (!handle.getFile) return;

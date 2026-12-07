@@ -1,8 +1,8 @@
 // The app's own messages (its landing and tool pages, header, footer,
-// update banner, Back's discard question, the document tabs); the editor's
-// live in @vitela/viewer. One file per part under ./messages, English source and
-// Spanish translation side by side, keys prefixed with the part
-// (`tools.mergeName`).
+// update banner, Back's discard question, the document tabs, crash
+// recovery); the editor's live in @vitela/viewer. One file per part under
+// ./messages, English source and Spanish translation side by side, keys
+// prefixed with the part (`tools.mergeName`).
 //
 // A new file is one import and one entry in SOURCES.
 
@@ -11,11 +11,12 @@ import * as history from './messages/history';
 import * as landing from './messages/landing';
 import * as pwa from './messages/pwa';
 import * as recent from './messages/recent';
+import * as recovery from './messages/recovery';
 import * as shell from './messages/shell';
 import * as tabs from './messages/tabs';
 import * as tools from './messages/tools';
 
-const SOURCES = [history, landing, pwa, recent, shell, tabs, tools] as const;
+const SOURCES = [history, landing, pwa, recent, recovery, shell, tabs, tools] as const;
 
 type Sources = (typeof SOURCES)[number];
 type UnionToIntersection<U> = (U extends unknown ? (x: U) => void : never) extends (x: infer I) => void ? I : never;

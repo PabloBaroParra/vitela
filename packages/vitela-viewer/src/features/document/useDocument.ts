@@ -19,6 +19,20 @@ export interface PdfSource {
   arrayBuffer(): Promise<ArrayBuffer>;
 }
 
+/**
+ * What a host says of a document it reopens from a crash-recovery copy (the
+ * bytes a save would have written when the app went away): it has edits the
+ * file it came from does not have, so it opens with unsaved changes.
+ */
+export interface RecoveredDocument {
+  /**
+   * Whether those bytes already broke a signature the file carries (the copy
+   * was taken with the user's edits applied). Save then asks before writing
+   * over the signed file, as it would have before the copy was taken.
+   */
+  readonly breaksSignatures: boolean;
+}
+
 export interface OpenDocument {
   readonly name: string;
   readonly info: DocumentInfo;
@@ -31,6 +45,8 @@ export interface OpenDocument {
    * (Chromium's picker or drop). Without it, saving downloads.
    */
   readonly fileHandle?: WritableFileHandle;
+  /** Set when the document was reopened from a crash-recovery copy (see `RecoveredDocument`). */
+  readonly recovered?: RecoveredDocument;
   /**
    * Where the edit history stands, as the last edit, undo or redo reported it
    * (unset until the first one: a freshly opened document has no history).
@@ -104,7 +120,9 @@ export function useDocument(engine: Engine) {
   const [state, setState] = useState<DocumentState>({ document: null, activity: IDLE });
   const latest = useRef(0);
   /** The file waiting for a password; `null` when no prompt is open. */
-  const locked = useRef<{ file: PdfSource; fileHandle?: WritableFileHandle; attempt: number } | null>(null);
+  const locked = useRef<{ file: PdfSource; fileHandle?: WritableFileHandle; attempt: number; recovered?: RecoveredDocument } | null>(
+    null,
+  );
   /** The handle of the document on screen, the one engine document kept. */
   const shown = useRef<DocumentHandle | null>(null);
   /** The page count of the document on screen as of its last edit, set before any render shows it. */
@@ -136,7 +154,13 @@ export function useDocument(engine: Engine) {
   }, []);
 
   const attempt = useCallback(
-    (file: PdfSource, fileHandle: WritableFileHandle | undefined, attemptId: number, password: string | undefined) => {
+    (
+      file: PdfSource,
+      fileHandle: WritableFileHandle | undefined,
+      attemptId: number,
+      password: string | undefined,
+      recovered: RecoveredDocument | undefined,
+    ) => {
       const current = () => mounted.current && attemptId === latest.current;
       // Read afresh each time: the engine takes the bytes by transfer.
       file
@@ -151,14 +175,15 @@ export function useDocument(engine: Engine) {
             const previous = shown.current;
             shown.current = handle;
             pageCount.current = info.pageCount;
-            setState({ document: { name: file.name, info, handle, generation: attemptId, fileHandle }, activity: IDLE });
+            const document: OpenDocument = { name: file.name, info, handle, generation: attemptId, fileHandle };
+            setState({ document: recovered ? { ...document, recovered } : document, activity: IDLE });
             if (previous !== null) release(previous);
           },
           (error: unknown) => {
             if (!current()) return;
             const kind = errorKind(error);
             if (kind === PASSWORD_REQUIRED || kind === WRONG_PASSWORD) {
-              locked.current = { file, fileHandle, attempt: attemptId };
+              locked.current = { file, fileHandle, attempt: attemptId, recovered };
               const wrong = password !== undefined;
               setState((s) => ({ ...s, activity: { kind: 'password', name: file.name, wrong, checking: false } }));
             } else {
@@ -172,13 +197,13 @@ export function useDocument(engine: Engine) {
   );
 
   const open = useCallback(
-    (file: PdfSource, fileHandle?: WritableFileHandle, opened?: FileStamp) => {
+    (file: PdfSource, fileHandle?: WritableFileHandle, opened?: FileStamp, recovered?: RecoveredDocument) => {
       const attemptId = ++latest.current;
       locked.current = null;
       // The file as the user opened it, to notice a change made behind our back before a save.
       if (fileHandle) recordFileStamp(fileHandle, opened);
       setState((s) => ({ ...s, activity: { kind: 'opening', name: file.name } }));
-      attempt(file, fileHandle, attemptId, undefined);
+      attempt(file, fileHandle, attemptId, undefined, recovered);
     },
     [attempt],
   );
@@ -190,7 +215,7 @@ export function useDocument(engine: Engine) {
       setState((s) =>
         s.activity.kind === 'password' ? { ...s, activity: { ...s.activity, checking: true } } : s,
       );
-      attempt(pending.file, pending.fileHandle, pending.attempt, password);
+      attempt(pending.file, pending.fileHandle, pending.attempt, password, pending.recovered);
     },
     [attempt],
   );

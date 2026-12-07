@@ -13,10 +13,10 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
-import type { Engine } from '@vitela/core';
+import { SIGNATURES_WOULD_BE_INVALIDATED, errorKind, type Engine } from '@vitela/core';
 import { FilePicker } from '../../ui/FilePicker';
 import { canPickWithHandle, pickPdfWithHandle, type WritableFileHandle } from '../../platform/fileHandle';
-import type { FileStamp } from '../../platform/fileStamp';
+import { recordedFileStamp, type FileStamp } from '../../platform/fileStamp';
 import { MarkDirtyContext, SaveWaitsForEditsContext } from '../save/MarkDirtyContext';
 import { SaveControls } from '../save/SaveControls';
 import { browserDelivery, type Delivery } from '../save/delivery';
@@ -50,13 +50,42 @@ import { OrganizeScreen } from '../organize/OrganizeScreen';
 import { DocumentViewer } from '../viewer/DocumentViewer';
 import { ReportCurrentPageContext } from '../viewer/CurrentPageContext';
 import { PasswordDialog } from './PasswordDialog';
-import { useDocument, type Activity, type PdfSource } from './useDocument';
+import { useDocument, type Activity, type OpenDocument, type PdfSource, type RecoveredDocument } from './useDocument';
 import { EditorScopeContext, useEditorScope, type EventScope } from './editorScope';
 import { useFileDrop } from './useFileDrop';
 import { WorkspaceActiveContext } from './workspaceActive';
 
 /** The screens of an open document. */
 export type DocumentScreen = 'view' | 'organize';
+
+/**
+ * What `WorkspaceHandle.snapshot` found: what a host keeps as a crash-recovery
+ * copy of the unsaved work, or why there is none to keep.
+ */
+export type WorkspaceSnapshot =
+  /** No document is open, or it has no unsaved edits: any copy kept is stale. */
+  | { readonly kind: 'clean' }
+  /**
+   * The document holds content from an encrypted PDF (the core's rule): its
+   * bytes are never handed out for a copy the user did not ask for, which
+   * would store them decrypted. Any copy kept must go.
+   */
+  | { readonly kind: 'protected' }
+  /** Another document opened while the copy was being taken: try again later. */
+  | { readonly kind: 'busy' }
+  | {
+      readonly kind: 'document';
+      /** What Save would write now, every edit asked for so far applied. */
+      readonly bytes: Uint8Array;
+      readonly name: string;
+      readonly pageCount: number;
+      /** The file Save writes over, when the browser gave a handle. */
+      readonly fileHandle?: WritableFileHandle;
+      /** That file as the user opened it (or as the last save left it): reopen with it as `opened`. */
+      readonly opened?: FileStamp;
+      /** Whether `bytes` break a signature the file carries (see `RecoveredDocument`). */
+      readonly breaksSignatures: boolean;
+    };
 
 /** What a host can ask of the workspace, besides what its own controls offer. */
 export interface WorkspaceHandle {
@@ -66,8 +95,17 @@ export interface WorkspaceHandle {
    * writes back over that file, as it does over a picked one. `opened` is
    * the stamp of the file snapshot `source` reads, when the host read it
    * earlier: Save then calls a change made since a change on disk.
+   * `recovered` says `source` is a crash-recovery copy (`snapshot`'s bytes):
+   * the document opens with unsaved changes.
    */
-  open(source: PdfSource, fileHandle?: WritableFileHandle, opened?: FileStamp): void;
+  open(source: PdfSource, fileHandle?: WritableFileHandle, opened?: FileStamp, recovered?: RecoveredDocument): void;
+  /**
+   * What a crash-recovery copy of the open document would hold now, once the
+   * edits asked for so far have landed (see `WorkspaceSnapshot`). The bytes
+   * come from the engine's worker, handed over rather than copied. Rejects
+   * when the engine fails.
+   */
+  snapshot(): Promise<WorkspaceSnapshot>;
   /** Saves the open document as the Save button does; nothing when none is open. */
   save(): void;
   /**
@@ -122,6 +160,12 @@ interface DocumentWorkspaceProps {
    * to hold back whatever would lose them, such as reloading the page.
    */
   readonly onDirtyChange?: (dirty: boolean) => void;
+  /**
+   * Told after every edit the open document records (an edit, an undo, a
+   * redo). A host that keeps a crash-recovery copy takes one (`snapshot`)
+   * a little after the last.
+   */
+  readonly onEdit?: () => void;
   /**
    * Told once per document that opens (picked, dropped, or handed over with
    * `open`), after the engine has opened it. A host uses it to remember the
@@ -178,6 +222,7 @@ export function DocumentWorkspace({
   filePicker = true,
   delivery,
   onDirtyChange,
+  onEdit,
   onOpened,
   onDocumentChange,
   onOpenRequest,
@@ -231,11 +276,16 @@ export function DocumentWorkspace({
     }
   }, [activity, document?.generation]);
   // Owned here, above the viewer, so editing screens inside it can flag edits.
-  const save = useSave(engine, document, delivery);
+  const save = useSave(engine, document, delivery, onEdit);
   const dirty = save.dirty;
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
+  // What `snapshot` reads, as of the last render: it runs outside React.
+  const latest = useRef<{ document: OpenDocument | null; dirty: boolean }>({ document, dirty });
+  useEffect(() => {
+    latest.current = { document, dirty };
+  }, [document, dirty]);
   // Once per opened document: a new callback, or an edit, is not a new document.
   const reportOpened = useRef(onOpened);
   useEffect(() => {
@@ -347,15 +397,46 @@ export function DocumentWorkspace({
     }),
     [pageToolsBusy, openExtract, openSplit],
   );
+  const settleEdits = save.settleEdits;
+  const snapshot = useCallback(async (): Promise<WorkspaceSnapshot> => {
+    const taken = latest.current.document;
+    if (!taken) return { kind: 'clean' };
+    const still = () => latest.current.document?.generation === taken.generation;
+    // The edits asked for so far go in, as they do for a save.
+    await settleEdits();
+    if (!still()) return { kind: 'busy' };
+    if (!latest.current.dirty) return { kind: 'clean' };
+    try {
+      if (await engine.holdsEncryptedContent(taken.handle)) return { kind: 'protected' };
+      let breaksSignatures = taken.recovered?.breaksSignatures ?? false;
+      let bytes: Uint8Array;
+      try {
+        bytes = await engine.saveToBytes(taken.handle, false);
+      } catch (error) {
+        if (errorKind(error) !== SIGNATURES_WOULD_BE_INVALIDATED) throw error;
+        // The copy is the user's work as it stands; the reopened copy asks before writing over the signed file.
+        bytes = await engine.saveToBytes(taken.handle, true);
+        breaksSignatures = true;
+      }
+      if (!still()) return { kind: 'busy' };
+      const opened = taken.fileHandle ? ((await recordedFileStamp(taken.fileHandle)) ?? undefined) : undefined;
+      return { kind: 'document', bytes, name: taken.name, pageCount: pageCountNow(), fileHandle: taken.fileHandle, opened, breaksSignatures };
+    } catch (error) {
+      // Closed (or replaced) while the engine worked: nothing to say about it.
+      if (!still()) return { kind: 'busy' };
+      throw error;
+    }
+  }, [engine, settleEdits, pageCountNow]);
   useImperativeHandle(
     ref,
     () => ({
-      open: (source, fileHandle, opened) => open(source, fileHandle, opened),
+      open: (source, fileHandle, opened, recovered) => open(source, fileHandle, opened, recovered),
+      snapshot,
       save: save.save,
       close,
       pick: () => rootRef.current?.querySelector<HTMLInputElement>('.file-picker input[type="file"]')?.click(),
     }),
-    [open, save.save, close, rootRef],
+    [open, snapshot, save.save, close, rootRef],
   );
 
   // A hidden workspace offers no picker: the one on screen has it.

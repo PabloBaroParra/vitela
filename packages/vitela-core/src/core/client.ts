@@ -86,6 +86,10 @@ export class EngineClient implements Engine {
     return this.send({ kind: 'save', document, invalidateSignatures });
   }
 
+  holdsEncryptedContent(document: DocumentHandle): Promise<boolean> {
+    return this.send({ kind: 'holdsEncryptedContent', document });
+  }
+
   applyEdit(document: DocumentHandle, edit: Edit): Promise<EditedDocument> {
     // Copied, not transferred: a stamp's image stays the caller's to draw.
     return this.send({ kind: 'applyEdit', document, edit });

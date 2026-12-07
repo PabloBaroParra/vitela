@@ -66,7 +66,12 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   `open`, `renderPage`, `close`, `saveToBytes`, `applyEdit`, `undo`, `redo`,
   `prepareImport`, `discardImport`, `importPrepared`, `search`, `selectText`,
   `selectWord`, `annotations`, `comments`, `formFields`, `freeTextLayout`,
-  `stampPlacement`.
+  `stampPlacement`, `holdsEncryptedContent`.
+  `holdsEncryptedContent(document)` is the core's rule for whether a
+  document holds anything from an encrypted PDF (the document itself, pages
+  imported from one, content pasted from one): a host must never write such a
+  document's `saveToBytes` anywhere the user did not choose, such as a
+  crash-recovery copy, since it would be stored there decrypted.
   An edit answers with the document as it is now (`EditedDocument`: page
   sizes, page ids, blocks, undo/redo state, the session's annotations and the
   id of the one it added, the form fields, and `paintRevision`: the newest
