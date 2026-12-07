@@ -8,6 +8,7 @@ import { NO_UPDATES, watchForUpdates, windowLoaded } from './features/pwa/update
 import { indexedDbStorage } from './features/recent/indexedDbStorage';
 import { createRecents } from './features/recent/recents';
 import { recentsSupported } from './features/recent/reopen';
+import { startRecovery } from './features/recovery/startRecovery';
 import { documentHistory } from './features/history/documentHistory';
 import { unloadWarning } from './features/unload/unloadWarning';
 import '@vitela/viewer/style.css';
@@ -40,6 +41,10 @@ const recents = recentsSupported(window) ? createRecents(indexedDbStorage(window
 // Back and Forward around an open document (T-273). Created before the
 // first render: a reload of a document URL is put back to its page first.
 const history = documentHistory(window);
+// Crash recovery (T-275): a copy of each tab's unsaved work, kept in this
+// origin's IndexedDB while it is unsaved, offered back on the home page after
+// a window closed unexpectedly. Nothing leaves the device.
+const recovery = startRecovery(window);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -51,6 +56,7 @@ createRoot(document.getElementById('root')!).render(
       warnOnUnload={unloadWarning(window)}
       recents={recents}
       history={history}
+      recovery={recovery}
     />
   </StrictMode>,
 );

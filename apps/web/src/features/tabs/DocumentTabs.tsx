@@ -16,6 +16,13 @@
 // else it opens in the active tab while that one is empty (the home page),
 // or in a new tab (see tabs.ts for the rules). The page history follows the
 // active tab (see documentHistory.ts): Back closes it.
+//
+// Crash recovery (T-275, ../recovery/autosave.ts): each tab tells autosave of
+// its edits, and autosave takes the tab's copy from its workspace. A tab with
+// nothing unsaved left (saved), or closed (Discard included), has its copy
+// deleted. A recovered copy opens in a tab of its own, never folded into a
+// tab that already has its file: that tab has the file as it is on disk, the
+// copy has the user's lost edits.
 
 import {
   useCallback,
@@ -37,11 +44,14 @@ import {
   type FileStamp,
   type OpenedFile,
   type PdfSource,
+  type RecoveredDocument,
   type WorkspaceHandle,
+  type WorkspaceSnapshot,
   type WritableFileHandle,
 } from '@vitela/viewer';
 import { DiscardDialog } from '../history/DiscardDialog';
 import type { DocumentHistory } from '../history/documentHistory';
+import type { Autosave, AutosaveStatus, ClaimedCopy } from '../recovery/autosave';
 import { useAppT } from '../../i18n/catalog';
 import { fileOf, findOpen } from './fileIdentity';
 import { dialogOpen, tabStep } from './tabKeys';
@@ -55,6 +65,8 @@ export interface DocumentTabsHandle {
    * if it is open already, else the empty tab on screen, else a new tab.
    */
   open(source: PdfSource, fileHandle?: WritableFileHandle, opened?: FileStamp): void;
+  /** Opens a crash-recovery copy in a tab of its own, with its changes unsaved; its later copies replace it. */
+  recover(copy: ClaimedCopy): void;
 }
 
 interface DocumentTabsProps {
@@ -69,6 +81,8 @@ interface DocumentTabsProps {
   /** Each document that opens, in any tab. */
   readonly onOpened?: (opened: OpenedFile) => void;
   readonly history: DocumentHistory;
+  /** Crash recovery's autosave (T-275). Default: none, no copy is kept. */
+  readonly autosave?: Autosave;
   readonly ref?: Ref<DocumentTabsHandle>;
 }
 
@@ -76,9 +90,32 @@ interface OpenRequest {
   readonly source: PdfSource;
   readonly fileHandle?: WritableFileHandle;
   readonly opened?: FileStamp;
+  readonly recovered?: RecoveredDocument;
 }
 
-export function DocumentTabs({ engine, intro, initialScreen, standIn, onDirtyChange, onOpened, history, ref }: DocumentTabsProps) {
+const NO_SUBSCRIPTION = () => () => {};
+const ALL_KEPT = (): AutosaveStatus => 'ok';
+const CLEAN: WorkspaceSnapshot = { kind: 'clean' };
+
+/** A file handle a recovery copy kept (structured-cloned by IndexedDB), if it is one Save can write over. */
+function writableHandle(handle: unknown): WritableFileHandle | undefined {
+  const candidate = handle as Partial<WritableFileHandle> | null | undefined;
+  return typeof candidate?.createWritable === 'function' && typeof candidate.name === 'string'
+    ? (candidate as WritableFileHandle)
+    : undefined;
+}
+
+export function DocumentTabs({
+  engine,
+  intro,
+  initialScreen,
+  standIn,
+  onDirtyChange,
+  onOpened,
+  history,
+  autosave,
+  ref,
+}: DocumentTabsProps) {
   const t = useAppT();
   const [tabs] = useState(createTabs);
   const state = useSyncExternalStore(tabs.subscribe, tabs.state);
@@ -91,6 +128,8 @@ export function DocumentTabs({ engine, intro, initialScreen, standIn, onDirtyCha
   const [failure, setFailure] = useState<string | null>(null);
   /** The tab whose close asks first: it has unsaved edits. */
   const [closing, setClosing] = useState<number | null>(null);
+  /** Tabs opening a recovery copy, by the copy's id: once open, the tab's later copies replace it. */
+  const adopting = useRef(new Map<number, string>());
 
   const request = useCallback(
     (from: number, source: PdfSource, fileHandle?: WritableFileHandle, opened?: FileStamp) => {
@@ -109,6 +148,22 @@ export function DocumentTabs({ engine, intro, initialScreen, standIn, onDirtyCha
     },
     [tabs],
   );
+  const recover = useCallback(
+    ({ meta, bytes }: ClaimedCopy) => {
+      // A fresh buffer per read: the engine takes the bytes by transfer (and a password retry reads again).
+      const source: PdfSource = { name: meta.name, arrayBuffer: async () => bytes.slice().buffer as ArrayBuffer };
+      const fileHandle = writableHandle(meta.fileHandle);
+      const request: OpenRequest = { source, fileHandle, opened: meta.opened, recovered: { breaksSignatures: meta.breaksSignatures } };
+      setFailure(null);
+      queue.current = queue.current.then(() => {
+        const { key, fresh } = tabs.place(tabs.state().active, fileOf(source, fileHandle));
+        adopting.current.set(key, meta.id);
+        if (fresh) waiting.current.set(key, request);
+        else handles.current.get(key)?.open(source, fileHandle, meta.opened, request.recovered);
+      });
+    },
+    [tabs],
+  );
   // A new tab's workspace opens its file as soon as it mounts.
   const attach = useCallback((key: number, handle: WorkspaceHandle | null) => {
     if (!handle) {
@@ -119,8 +174,18 @@ export function DocumentTabs({ engine, intro, initialScreen, standIn, onDirtyCha
     const pending = waiting.current.get(key);
     if (!pending) return;
     waiting.current.delete(key);
-    handle.open(pending.source, pending.fileHandle, pending.opened);
+    handle.open(pending.source, pending.fileHandle, pending.opened, pending.recovered);
   }, []);
+  const documentChanged = useCallback(
+    (key: number, id: number | null) => {
+      tabs.documentChanged(key, id);
+      const copy = adopting.current.get(key);
+      if (id === null || copy === undefined) return;
+      adopting.current.delete(key);
+      autosave?.adopt(key, copy);
+    },
+    [tabs, autosave],
+  );
   const abandoned = useCallback(
     (key: number, reason: AbandonedOpen | null) => {
       const tab = tabs.state().tabs.find((each) => each.key === key);
@@ -128,15 +193,31 @@ export function DocumentTabs({ engine, intro, initialScreen, standIn, onDirtyCha
       if (reason && tab && tab.origin !== null && tab.documentId === null) {
         setFailure(t('tabs.openFailed', { name: reason.name, reason: reason.message }));
       }
+      // A recovery copy that did not open stays this window's, offered again at the next start.
+      adopting.current.delete(key);
       tabs.abandoned(key);
     },
     [tabs, t],
   );
 
-  useImperativeHandle(ref, () => ({ open: (source, fileHandle, opened) => request(tabs.state().active, source, fileHandle, opened) }), [
-    request,
-    tabs,
-  ]);
+  useImperativeHandle(
+    ref,
+    () => ({ open: (source, fileHandle, opened) => request(tabs.state().active, source, fileHandle, opened), recover }),
+    [request, recover, tabs],
+  );
+
+  // Autosave takes each tab's copy from its workspace, and lets go of a closed tab's.
+  useEffect(
+    () => autosave?.connect((key) => handles.current.get(key)?.snapshot() ?? Promise.resolve(CLEAN)),
+    [autosave],
+  );
+  const shownKeys = useRef<readonly number[]>([]);
+  useEffect(() => {
+    const now = state.tabs.map((tab) => tab.key);
+    for (const key of shownKeys.current) if (!now.includes(key)) void autosave?.forget(key);
+    shownKeys.current = now;
+  }, [state.tabs, autosave]);
+  const autosaveStatus = useSyncExternalStore(autosave?.subscribe ?? NO_SUBSCRIPTION, autosave?.status ?? ALL_KEPT);
 
   // The page's unsaved flag is every tab's; Back's is the active tab's. The
   // page's goes first: Back's way home may navigate at once, and must not
@@ -212,6 +293,12 @@ export function DocumentTabs({ engine, intro, initialScreen, standIn, onDirtyCha
           <StatusLine tone="error">{failure}</StatusLine>
         </div>
       )}
+      {/* Said while there is unsaved work it could not keep; editing carries on. */}
+      {autosaveStatus !== 'ok' && dirty && (
+        <div className="tabs__autosave">
+          <StatusLine tone="error">{t(autosaveStatus === 'full' ? 'recovery.storageFull' : 'recovery.storageFailed')}</StatusLine>
+        </div>
+      )}
       {/* One session for every tab: copy in one document, paste in another. */}
       <EditorSession>
         <div className="tabs__stack">
@@ -230,6 +317,8 @@ export function DocumentTabs({ engine, intro, initialScreen, standIn, onDirtyCha
               request={request}
               attach={attach}
               abandoned={abandoned}
+              documentChanged={documentChanged}
+              autosave={autosave}
             />
           ))}
         </div>
@@ -263,6 +352,8 @@ interface TabWorkspaceProps {
   readonly request: (from: number, source: PdfSource, fileHandle?: WritableFileHandle) => void;
   readonly attach: (key: number, handle: WorkspaceHandle | null) => void;
   readonly abandoned: (key: number, reason: AbandonedOpen | null) => void;
+  readonly documentChanged: (key: number, id: number | null) => void;
+  readonly autosave?: Autosave;
 }
 
 /** One tab's workspace, its callbacks bound to its key (stable, so the workspace's effects do not re-run). */
@@ -278,9 +369,19 @@ function TabWorkspace({
   request,
   attach,
   abandoned,
+  documentChanged,
+  autosave,
 }: TabWorkspaceProps) {
-  const onDirtyChange = useCallback((dirty: boolean) => tabs.dirtyChanged(tabKey, dirty), [tabs, tabKey]);
-  const onDocumentChange = useCallback((id: number | null) => tabs.documentChanged(tabKey, id), [tabs, tabKey]);
+  const onDirtyChange = useCallback(
+    (dirty: boolean) => {
+      tabs.dirtyChanged(tabKey, dirty);
+      // Saved (or a new document): nothing to recover.
+      if (!dirty) void autosave?.forget(tabKey);
+    },
+    [tabs, tabKey, autosave],
+  );
+  const onEdit = useCallback(() => autosave?.edited(tabKey), [autosave, tabKey]);
+  const onDocumentChange = useCallback((id: number | null) => documentChanged(tabKey, id), [documentChanged, tabKey]);
   const onOpenRequest = useCallback(
     (source: PdfSource, fileHandle?: WritableFileHandle) => request(tabKey, source, fileHandle),
     [request, tabKey],
@@ -297,6 +398,7 @@ function TabWorkspace({
       eventScope="window"
       active={active}
       onDirtyChange={onDirtyChange}
+      onEdit={onEdit}
       onOpened={onOpened}
       onDocumentChange={onDocumentChange}
       onOpenRequest={onOpenRequest}

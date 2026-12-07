@@ -5,7 +5,9 @@ import { fakeEngine } from '../test/fakeEngine';
 import type { LaunchedFile } from '../features/launch/launchQueue';
 import { createRecents, memoryStorage, type RecentHandle } from '../features/recent/recents';
 import { documentHistory, type DocumentHistory } from '../features/history/documentHistory';
-import { App } from './App';
+import { createAutosave, recoveryOffers } from '../features/recovery/autosave';
+import { memoryRecoveryStorage, type RecoveryMeta, type RecoveryStorage } from '../features/recovery/recoveryStore';
+import { App, type Recovery } from './App';
 
 beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
@@ -39,11 +41,15 @@ const info: DocumentInfo = {
 };
 const page: RenderedPage = { width: 1, height: 1, rgba: new Uint8ClampedArray(4) };
 
+const SAVED = new Uint8Array([37, 80, 68, 70, 45]);
+
 /** An engine that opens any PDF and takes a Document properties edit, so a test can make the document dirty. */
-function editingEngine(): EngineClient {
+function editingEngine({ encrypted = false }: { encrypted?: boolean } = {}): EngineClient {
   return {
     ...fakeEngine({
       open: async () => ({ handle: 1, info }),
+      holdsEncryptedContent: async () => encrypted,
+      saveToBytes: async () => SAVED,
       renderPage: async () => page,
       documentProperties: async () => ({ title: null, author: null, subject: null, keywords: null, creator: null, producer: null }),
       metadataRefusal: async () => null,
@@ -607,6 +613,59 @@ describe('App', () => {
       const { queryByRole, findByLabelText } = render(<App engine={editingEngine()} pathname="/organize" recents={recents} />);
       await findByLabelText('Open PDF');
       expect(queryByRole('heading', { name: 'Recent' })).toBeNull();
+    });
+  });
+
+  describe('crash recovery', () => {
+    /** Autosave with no delay, and this window ('me') the only one alive. */
+    function recoveryOf(storage: RecoveryStorage = memoryRecoveryStorage()): { storage: RecoveryStorage; recovery: Recovery } {
+      return {
+        storage,
+        recovery: {
+          autosave: createAutosave({ storage, session: 'me', delay: 0, maxWait: 0 }),
+          offers: recoveryOffers(storage, { session: 'me', liveSessions: async () => new Set(['me']) }),
+        },
+      };
+    }
+    const left: RecoveryMeta = { id: 'old', owner: 'crashed', name: 'lost.pdf', pageCount: 1, savedAt: Date.now(), size: 5, breaksSignatures: false };
+
+    it("keeps a copy of a tab's unsaved work, and deletes it when the tab is closed with Discard", async () => {
+      const { storage, recovery } = recoveryOf();
+      const queries = render(<App engine={editingEngine()} pathname="/" recovery={recovery} />);
+      await openAndEdit(queries);
+      await waitFor(async () => expect((await storage.list()).map((entry) => [entry.name, entry.owner])).toEqual([['edited.pdf', 'me']]));
+      const [copy] = await storage.list();
+      expect(await storage.bytes(copy!.id)).toEqual(SAVED);
+
+      const clean = new File([new Uint8Array([37, 80, 68, 70])], 'clean.pdf', { type: 'application/pdf' });
+      fireEvent.change(queries.getByLabelText('Open PDF'), { target: { files: [clean] } });
+      await queries.findByText('clean.pdf — 1 page');
+      fireEvent.click(queries.getByRole('button', { name: 'Close edited.pdf' }));
+      fireEvent.click(await queries.findByRole('button', { name: 'Discard' }));
+      await waitFor(async () => expect(await storage.list()).toEqual([]));
+    });
+
+    it('never keeps a copy of a document that holds encrypted content', async () => {
+      const { storage, recovery } = recoveryOf();
+      const queries = render(<App engine={editingEngine({ encrypted: true })} pathname="/" recovery={recovery} />);
+      await openAndEdit(queries);
+      await act(async () => await new Promise((resolve) => setTimeout(resolve, 20)));
+      expect(await storage.list()).toEqual([]);
+    });
+
+    it('offers what a closed window left on the home page, and recovers it into a tab with unsaved changes', async () => {
+      const { storage, recovery } = recoveryOf();
+      await storage.put(left, SAVED);
+      const queries = render(<App engine={editingEngine()} pathname="/" recovery={recovery} />);
+      expect(await queries.findByRole('heading', { name: 'Recover unsaved work' })).toBeTruthy();
+      // Nothing opens without the click.
+      expect(queries.queryByText('Unsaved changes.')).toBeNull();
+
+      fireEvent.click(await waitFor(() => queries.getByRole('button', { name: 'Recover lost.pdf' })));
+      expect(await queries.findByText('Unsaved changes.')).toBeTruthy();
+      expect(queries.getByText('lost.pdf — 1 page')).toBeTruthy();
+      // The copy is this window's now: no other window offers it.
+      expect((await storage.list()).map((entry) => [entry.id, entry.owner])).toEqual([['old', 'me']]);
     });
   });
 });
