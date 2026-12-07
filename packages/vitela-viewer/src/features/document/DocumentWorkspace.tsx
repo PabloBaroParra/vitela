@@ -59,6 +59,11 @@ export interface WorkspaceHandle {
   open(source: PdfSource, fileHandle?: WritableFileHandle, opened?: FileStamp): void;
   /** Saves the open document as the Save button does; nothing when none is open. */
   save(): void;
+  /**
+   * Closes the open document, back to the intro. Edits not saved are lost:
+   * the host asks first (`onDirtyChange` tells it there are some).
+   */
+  close(): void;
 }
 
 interface DocumentWorkspaceProps {
@@ -98,6 +103,13 @@ interface DocumentWorkspaceProps {
    * file, such as a Recent list keeping `fileHandle`.
    */
   readonly onOpened?: (opened: OpenedFile) => void;
+  /**
+   * Told which document is open, and again whenever that changes: an id
+   * unique to each document opened in this workspace, or `null` once none is
+   * (at first, and after `close`). A host app keys its page history on it;
+   * the workspace itself never touches the page's history.
+   */
+  readonly onDocumentChange?: (id: number | null) => void;
   readonly ref?: Ref<WorkspaceHandle>;
 }
 
@@ -119,9 +131,10 @@ export function DocumentWorkspace({
   delivery,
   onDirtyChange,
   onOpened,
+  onDocumentChange,
   ref,
 }: DocumentWorkspaceProps) {
-  const { state, open, submitPassword, cancelPassword, revise, nameSources, keepStampImage, pageCountNow } =
+  const { state, open, close, submitPassword, cancelPassword, revise, nameSources, keepStampImage, pageCountNow } =
     useDocument(engine);
   const { document, activity } = state;
   const t = useT();
@@ -160,6 +173,10 @@ export function DocumentWorkspace({
     reportedFor.current = document.generation;
     reportOpened.current?.({ name: document.name, pageCount: document.info.pageCount, fileHandle: document.fileHandle });
   }, [document]);
+  const documentId = document?.generation ?? null;
+  useEffect(() => {
+    onDocumentChange?.(documentId);
+  }, [documentId, onDocumentChange]);
   // The content clipboard's clip is the session's: it outlives each document's viewer.
   const clips = useClipStore();
   // The last drawn signature, kept across documents for "Use last signature" (memory only).
@@ -255,8 +272,8 @@ export function DocumentWorkspace({
   );
   useImperativeHandle(
     ref,
-    () => ({ open: (source, fileHandle, opened) => open(source, fileHandle, opened), save: save.save }),
-    [open, save.save],
+    () => ({ open: (source, fileHandle, opened) => open(source, fileHandle, opened), save: save.save, close }),
+    [open, save.save, close],
   );
 
   const picker = filePicker && (

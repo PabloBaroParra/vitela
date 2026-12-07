@@ -1,6 +1,6 @@
 // Application shell: engine lifecycle, the route, and top-level layout.
 
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
 import type { EngineClient } from '@vitela/core';
 import {
   DocumentWorkspace,
@@ -12,6 +12,8 @@ import {
   type OpenedFile,
   type WorkspaceHandle,
 } from '@vitela/viewer';
+import { DiscardDialog } from '../features/history/DiscardDialog';
+import { NO_HISTORY, type DocumentHistory } from '../features/history/documentHistory';
 import { NO_LAUNCHES, type AppLaunches } from '../features/launch/launchQueue';
 import { RecentDocuments } from '../features/recent/RecentDocuments';
 import { isRecentHandle, type RecentHandle, type Recents } from '../features/recent/recents';
@@ -38,6 +40,12 @@ interface AppProps {
   readonly locale?: Locale;
   /** The home page's Recent list, where the browser keeps one (Chromium). Default: none. */
   readonly recents?: Recents;
+  /**
+   * The browser's Back and Forward around the open document (T-273): an
+   * opened document gets a history entry, Back closes it, asking first when
+   * it has unsaved edits. Default: the page's history is left alone.
+   */
+  readonly history?: DocumentHistory;
 }
 
 const NO_WARNING = () => {};
@@ -91,22 +99,42 @@ function Shell({
   launches = NO_LAUNCHES,
   warnOnUnload = NO_WARNING,
   recents,
+  history = NO_HISTORY,
 }: Omit<AppProps, 'locale'>) {
   const t = useAppT();
   const status = useEngineStatus(engine);
   const update = useSyncExternalStore(updates.subscribe, updates.state);
-  // Edits not yet saved hold a new build's reload and make closing the page
-  // warn. The warning goes first: releasing the hold can reload at once, and
-  // that reload must not find the warning still set.
+  // Edits not yet saved hold a new build's reload, make closing the page
+  // warn and make Back ask. The warning goes first: releasing the hold can
+  // reload at once, and that reload must not find the warning still set; the
+  // history last, as a discarded document's way home may navigate at once.
   const onDirtyChange = useCallback(
     (dirty: boolean) => {
       warnOnUnload(dirty);
       updates.hold(dirty);
+      history.dirtyChanged(dirty);
     },
-    [updates, warnOnUnload],
+    [updates, warnOnUnload, history],
   );
+  const onDocumentChange = useCallback((id: number | null) => history.documentChanged(id), [history]);
+  const asking = useSyncExternalStore(history.subscribe, history.confirming);
   // A launched PDF opens as a picked one does, once the engine can open it.
   const workspace = useRef<WorkspaceHandle>(null);
+  // Back (and the header's way home) closes the document through the workspace.
+  useEffect(() => history.connect(() => workspace.current?.close()), [history]);
+  // The header's Vitela link, with a document open, leaves it as Back does
+  // (asking first if it has unsaved edits), then goes home. A click that
+  // opens a new tab or window is the browser's.
+  const goHome = useCallback(
+    (event: MouseEvent<HTMLAnchorElement>) => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const home = () => {
+        if (window.location.pathname !== '/') window.location.assign('/');
+      };
+      if (history.leave(home)) event.preventDefault();
+    },
+    [history],
+  );
   const launched = useSyncExternalStore(launches.subscribe, launches.pending);
   useEffect(() => {
     if (!launched || status.kind !== 'ready' || !workspace.current) return;
@@ -126,7 +154,7 @@ function Shell({
     // data-engine lets E2E tests tell "initial load finished" apart from
     // anything the app does afterwards (see e2e/zero-network.spec.ts).
     <main className="app" data-engine={status.kind}>
-      <SiteHeader />
+      <SiteHeader onHome={goHome} />
       {update.ready && <UpdateBanner held={update.held} blocked={update.blocked} onReload={updates.apply} />}
       {appOnly ? (
         <div className="workspace">
@@ -142,9 +170,11 @@ function Shell({
           eventScope="window"
           onDirtyChange={onDirtyChange}
           onOpened={onOpened}
+          onDocumentChange={onDocumentChange}
           ref={workspace}
         />
       )}
+      {asking && <DiscardDialog onKeep={history.keep} onDiscard={history.discard} />}
     </main>
   );
 }

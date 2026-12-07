@@ -707,6 +707,60 @@ describe('DocumentWorkspace', () => {
     await waitFor(() => expect(dirty.at(-1)).toBe(false));
   });
 
+  it('tells the host which document is open, by id, and closes it when asked, back to the intro', async () => {
+    const changes: (number | null)[] = [];
+    const workspace = createRef<WorkspaceHandle>();
+    const closes: number[] = [];
+    const closing = fakeEngine({
+      open: async () => ({ handle: 1, info }),
+      renderPage: async () => page,
+      close: async (handle) => void closes.push(handle),
+    });
+    const { getByLabelText, findByText, getByText } = render(
+      <DocumentWorkspace
+        engine={closing}
+        intro={(action) => (
+          <>
+            <p>Intro</p>
+            {action}
+          </>
+        )}
+        onDocumentChange={(id) => changes.push(id)}
+        ref={workspace}
+      />,
+    );
+    expect(changes).toEqual([null]);
+    openPdf(getByLabelText);
+    await findByText('two.pdf — 2 pages');
+    const first = changes.at(-1);
+    expect(typeof first).toBe('number');
+
+    openPdf(getByLabelText);
+    await waitFor(() => expect(changes.at(-1)).not.toBe(first));
+    expect(typeof changes.at(-1)).toBe('number');
+
+    act(() => workspace.current!.close());
+    await waitFor(() => expect(changes.at(-1)).toBeNull());
+    expect(getByText('Intro')).toBeTruthy();
+    // The engine lets go of the closed document.
+    await waitFor(() => expect(closes.length).toBeGreaterThan(0));
+  });
+
+  it('never touches the page history: that is the host app’s', async () => {
+    const push = vi.spyOn(window.history, 'pushState');
+    const replace = vi.spyOn(window.history, 'replaceState');
+    const workspace = createRef<WorkspaceHandle>();
+    const { getByLabelText, findByText } = render(
+      <DocumentWorkspace engine={engine} intro={(action) => action} ref={workspace} />,
+    );
+    openPdf(getByLabelText);
+    await findByText('two.pdf — 2 pages');
+    act(() => workspace.current!.close());
+
+    expect(push).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
   it('speaks Spanish inside a Spanish locale', async () => {
     const { getByLabelText, getByRole, findByText } = render(
       <LocaleProvider locale="es">

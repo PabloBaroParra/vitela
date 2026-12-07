@@ -8,6 +8,7 @@ import { NO_UPDATES, watchForUpdates, windowLoaded } from './features/pwa/update
 import { indexedDbStorage } from './features/recent/indexedDbStorage';
 import { createRecents } from './features/recent/recents';
 import { recentsSupported } from './features/recent/reopen';
+import { documentHistory } from './features/history/documentHistory';
 import { unloadWarning } from './features/unload/unloadWarning';
 import '@vitela/viewer/style.css';
 import './app/styles/index.css';
@@ -36,6 +37,9 @@ const launches = launchQueue ? watchLaunches(launchQueue) : NO_LAUNCHES;
 // The home page's Recent list: only where files open with a handle that can
 // open them again (Chromium), kept in this origin's IndexedDB.
 const recents = recentsSupported(window) ? createRecents(indexedDbStorage(window.indexedDB)) : undefined;
+// Back and Forward around an open document (T-273). Created before the
+// first render: a reload of a document URL is put back to its page first.
+const history = documentHistory(window);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -46,6 +50,7 @@ createRoot(document.getElementById('root')!).render(
       launches={launches}
       warnOnUnload={unloadWarning(window)}
       recents={recents}
+      history={history}
     />
   </StrictMode>,
 );
