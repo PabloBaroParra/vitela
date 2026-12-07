@@ -1015,6 +1015,64 @@ and resizes as drawn and is saved there.
   page refused in the dialog with nothing downloaded; a PDF that withholds
   extraction refused in both dialogs; the Split dialog fits a 390 px phone.
 
+## Languages (T-271)
+
+The app and the editor speak English and Spanish, as the Linux and Android
+shells do (their wording is reused: `apps/linux-gtk/locales/es.ftl`).
+
+**Detection.** `main.tsx` reads `navigator.languages` once at load
+(`detectLocale` from `@vitela/viewer`): the first preferred language Vitela
+has wins, `es` and every `es-*` being Spanish; with none, English. It sets
+`<html lang>` and hands the locale to `App`, which provides it to its own
+messages and to the editor (`LocaleProvider`). There is no in-app switch; the
+browser's language setting is the switch. An embedding page can force one
+with the editor's `locale` option (`packages/vitela-viewer/README.md`). The
+PWA manifest stays English.
+
+**Catalogs.** Messages are TypeScript, bundled with the code: nothing is
+fetched at run time, so the CSP and the service worker's precache need no
+change. One file per feature, English source and Spanish translation side
+by side:
+
+- the editor's: `packages/vitela-viewer/src/i18n/messages/<feature>.ts`,
+  merged by `src/i18n/catalog.ts`;
+- the app's (landing, tool pages, header, footer, update banner):
+  `apps/web/src/i18n/messages/<part>.ts`, merged by `src/i18n/catalog.ts`.
+
+Keys are flat and carry the file's prefix (`save.failed`). A message is a
+string with `{param}` holes, or a plural `{ one, other }` chosen by the
+`count` param:
+
+```ts
+export const en = {
+  'save.failed': 'Could not save {name}: {reason}',
+  'save.pages': { one: '{count} page', other: '{count} pages' },
+} as const;
+export const es: Translation<typeof en> = {
+  'save.failed': 'No se pudo guardar {name}: {reason}',
+  'save.pages': { one: '{count} página', other: '{count} páginas' },
+};
+```
+
+**Adding a string.** Add it to `en` and `es` of the feature's file, then read
+it with `const t = useT()` (editor) or `useAppT()` (app): `t('save.failed',
+{ name, reason })`. The key and the params are type-checked against the
+English text, and `es` must have exactly `en`'s keys or it does not compile;
+`catalog.test.ts` also checks every Spanish message uses the same params.
+Helpers outside React take the translator as a `t: ViewerT` argument. A
+message from the core goes in as a param, untranslated. Prefer one whole
+sentence per variant over gluing translated fragments.
+
+**Adding a language.** Add its code to `Locale` and `LOCALES`
+(`packages/vitela-viewer/src/i18n/locale.ts`) and an export next to `es` in
+every message file; the `Catalogs` type then asks for it everywhere.
+
+**Width.** Spanish runs about 15% longer. The viewer's toolbar rows at 1280 px
+had no spare width, so Undo and Redo there are icons with a tooltip and the
+annotation place status reserves 14ch; `e2e/i18n-es.spec.ts` checks the
+Spanish rows hold. Playwright pins `locale: 'en-US'` for every other spec,
+which find elements by their English names.
+
 ## Zero-network
 
 `e2e/zero-network.spec.ts` is the web counterpart of `tools/zero-network-guard`.
