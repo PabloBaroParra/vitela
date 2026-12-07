@@ -7,6 +7,7 @@
 // of its body, which the content layer itself reports.
 
 import type { ContentImage, PageRect } from '@vitela/core';
+import { useT } from '../../i18n/LocaleContext';
 import { IMAGE_HANDLES, resizedRect } from './images';
 import { ResizeHandles, useHandleDrag } from './ResizeHandles';
 
@@ -39,6 +40,7 @@ export function toolbarPlace(rect: PageRect, scale: number): { left: number; top
 }
 
 export function ImageOverlay({ image, scale, busy, replaceable, replaceRefusal = null, onResize, onReplace, onRemove }: ImageOverlayProps) {
+  const t = useT();
   // A corner keeps the proportions; Shift frees them.
   const drag = useHandleDrag((handle, dx, dy, shift) => resizedRect(image.rect, handle, dx, dy, shift), scale, onResize);
   const { preview } = drag;
@@ -50,7 +52,7 @@ export function ImageOverlay({ image, scale, busy, replaceable, replaceRefusal =
         <div
           className="image-edit__toolbar"
           role="toolbar"
-          aria-label="Image"
+          aria-label={t('content.image')}
           style={toolbarStyle}
           // The toolbar is not the page: a press on it selects nothing.
           onPointerDown={(event) => event.stopPropagation()}
@@ -58,17 +60,17 @@ export function ImageOverlay({ image, scale, busy, replaceable, replaceRefusal =
         >
           <button
             type="button"
-            aria-label="Replace image"
+            aria-label={t('content.replaceImage')}
             aria-disabled={busy || !replaceable ? 'true' : undefined}
             title={replaceRefusal ?? undefined}
             onClick={() => {
               if (!busy) onReplace();
             }}
           >
-            Replace
+            {t('content.replace')}
           </button>
-          <button type="button" aria-label="Delete image" disabled={busy} onClick={onRemove}>
-            Delete
+          <button type="button" aria-label={t('content.deleteImage')} disabled={busy} onClick={onRemove}>
+            {t('content.delete')}
           </button>
         </div>
       )}

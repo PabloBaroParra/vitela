@@ -1,8 +1,9 @@
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Edit } from '@vitela/core';
+import { en } from '../../i18n/messages/content';
 import type { Session } from '../annotations/useAnnotationEdits';
-import { INSERT_TEXT_PROMPT, INSERT_TEXT_SIZE_PT } from './textBlocks';
+import { INSERT_TEXT_SIZE_PT } from './textBlocks';
 import { TextInsertEditor } from './TextInsertEditor';
 import type { ContentMode } from './useContentMode';
 import { useTextInsertion } from './useTextInsertion';
@@ -60,7 +61,7 @@ describe('useTextInsertion', () => {
     const { hook, focusPages } = setup();
     act(() => hook.result.current.arm());
     expect(hook.result.current.armed).toBe(true);
-    expect(hook.result.current.prompt).toBe(INSERT_TEXT_PROMPT);
+    expect(hook.result.current.prompt).toBe(en['content.insertTextPrompt']);
     // The button keeps the focus otherwise, and Escape is the pages'.
     expect(focusPages).toHaveBeenCalled();
 

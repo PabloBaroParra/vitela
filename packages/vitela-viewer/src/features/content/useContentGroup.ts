@@ -13,6 +13,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ContentItem, PageContent, PagePoint, PageRect } from '@vitela/core';
 import type { ContentMode } from './useContentMode';
+import { useT } from '../../i18n/LocaleContext';
 import { describeGroup, followGroup, gathered, pastedItems, soughtOf, toggled, type Sought } from './selection';
 
 /** Several items of one page, with the read they were found in. */
@@ -43,6 +44,7 @@ interface ContentGroupInput {
 }
 
 export function useContentGroup({ content, paused }: ContentGroupInput) {
+  const t = useT();
   const [group, setGroup] = useState<ContentGroup | null>(null);
   const [follow, setFollow] = useState<GroupFollow | null>(null);
   const { keyAt, stateAt, choose, clear: clearSingle, wants, active } = content;
@@ -177,7 +179,7 @@ export function useContentGroup({ content, paused }: ContentGroupInput) {
     /** Whether an edit of the group is still to be found again (its page not read yet). */
     following: follow !== null,
     /** What the status line says about the group; `null` without one. */
-    status: shown ? describeGroup(shown.items.length, shown.pageIndex) : null,
+    status: shown ? describeGroup(shown.items.length, shown.pageIndex, t) : null,
     toggle,
     gather,
     clear,

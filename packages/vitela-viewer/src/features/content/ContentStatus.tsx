@@ -9,6 +9,8 @@
 // the content mode's own actions that need no selection; and Copy, Cut and
 // Paste (T-262), enabled while there is something selected or a clip.
 
+import { useT } from '../../i18n/LocaleContext';
+
 interface ContentStatusProps {
   /** `null` while the mode is off. */
   readonly status: string | null;
@@ -35,37 +37,38 @@ export interface ClipboardButtons {
 }
 
 export function ContentStatus({ status, onDone, onInsertText, insertingText = false, onInsertImage, inserting = false, clipboard }: ContentStatusProps) {
+  const t = useT();
   if (status === null) return null;
   return (
-    <div className="content-status" role="group" aria-label="Edit content">
+    <div className="content-status" role="group" aria-label={t('content.mode')}>
       <p className="content-status__text" role="status" aria-live="polite">
         {status}
       </p>
       {onInsertText && (
         <button type="button" className="content-status__insert" aria-pressed={insertingText} onClick={onInsertText}>
-          Insert text
+          {t('content.insertText')}
         </button>
       )}
       {onInsertImage && (
         <button type="button" className="content-status__insert" aria-pressed={inserting} onClick={onInsertImage}>
-          Insert image
+          {t('content.insertImage')}
         </button>
       )}
       {clipboard && (
-        <div className="content-status__clipboard" role="group" aria-label="Clipboard">
+        <div className="content-status__clipboard" role="group" aria-label={t('content.clipboard')}>
           <button type="button" disabled={!clipboard.canCopy} onClick={clipboard.onCopy}>
-            Copy
+            {t('content.copy')}
           </button>
           <button type="button" disabled={!clipboard.canCopy} onClick={clipboard.onCut}>
-            Cut
+            {t('content.cut')}
           </button>
           <button type="button" disabled={!clipboard.canPaste} onClick={clipboard.onPaste}>
-            Paste
+            {t('content.paste')}
           </button>
         </div>
       )}
       <button type="button" className="content-status__done" onClick={onDone}>
-        Done
+        {t('content.done')}
       </button>
     </div>
   );

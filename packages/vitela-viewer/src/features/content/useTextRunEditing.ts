@@ -24,6 +24,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ContentRun, DocumentHandle, DocumentInfo, Edit, Engine, TextRunLook, TextRunLookState, TextRunStyle } from '@vitela/core';
+import { useT } from '../../i18n/LocaleContext';
 import { pageKey } from '../annotations/useAnnotationEdits';
 import { useGuardedApply, useHeldMove, type ContentQueue } from './contentEdits';
 import type { ContentMode } from './useContentMode';
@@ -42,8 +43,6 @@ export interface OpenEditor {
   /** What is typed in it now. */
   readonly draft: string;
 }
-
-const PAGE_CHANGED = 'The page changed before the text could be edited. Nothing was changed.';
 
 interface TextRunEditingInput {
   readonly engine: Engine;
@@ -78,7 +77,8 @@ export function useTextRunEditing({ engine, handle, info, content, queue, focusP
   }, [engine, handle, run, runKey, busy, look?.key]);
   const shownLook = look && look.key === runKey ? look.state : null;
 
-  const guarded = useGuardedApply(queue, PAGE_CHANGED);
+  const t = useT();
+  const guarded = useGuardedApply(queue, t('content.textPageChanged'));
   const { follow } = content;
   /** Records `edit` as a step for `target`, selecting again the run now at `expected` showing `text`. */
   const submit = useCallback(
@@ -144,7 +144,7 @@ export function useTextRunEditing({ engine, handle, info, content, queue, focusP
   const open = useCallback(() => {
     if (!run || currentPageKey === null || busy || editor) return;
     if (!run.editable) {
-      queue.notify('This text cannot be retyped: its font does not say what all of its characters are.');
+      queue.notify(t('content.notRetypable'));
       return;
     }
     const seq = ++openSeq.current;
@@ -163,7 +163,7 @@ export function useTextRunEditing({ engine, handle, info, content, queue, focusP
       const at = { pageIndex: target.pageIndex, runId: target.id, pageId, fontName: target.fontName, baseGeneration: content.baseGeneration };
       void fonts.current?.load(at).then((family) => family && update({ family }));
     }
-  }, [run, currentPageKey, busy, editor, queue, engine, handle, shownLook, info.pageIds, content.baseGeneration]);
+  }, [run, currentPageKey, busy, editor, queue, t, engine, handle, shownLook, info.pageIds, content.baseGeneration]);
 
   // An editor opened before the look read landed takes it when it does:
   // the camouflage shows the run's queued restyle, not the file's face.

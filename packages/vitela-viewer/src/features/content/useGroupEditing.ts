@@ -14,14 +14,13 @@
 // turn comes, that the page is still the one the group was selected on.
 
 import { useCallback } from 'react';
+import { useT } from '../../i18n/LocaleContext';
 import { pageKey } from '../annotations/useAnnotationEdits';
 import type { DocumentInfo } from '@vitela/core';
 import { useGuardedApply, useHeldMove, type ContentQueue } from './contentEdits';
 import { membersOf } from './selection';
 import { nudgeOf } from './textRuns';
 import type { ContentGroupState } from './useContentGroup';
-
-const PAGE_CHANGED = 'The page changed before the selection could be edited. Nothing was changed.';
 
 interface GroupEditingInput {
   readonly info: Pick<DocumentInfo, 'pages' | 'pageIds'>;
@@ -34,7 +33,8 @@ interface GroupEditingInput {
 export function useGroupEditing({ info, group: selection, queue, clipping = false }: GroupEditingInput) {
   const { group, followMoved, clear } = selection;
   const busy = queue.pending || selection.following || clipping;
-  const guarded = useGuardedApply(queue, PAGE_CHANGED);
+  const t = useT();
+  const guarded = useGuardedApply(queue, t('content.groupPageChanged'));
 
   const send = useCallback(
     (dx: number, dy: number) => {

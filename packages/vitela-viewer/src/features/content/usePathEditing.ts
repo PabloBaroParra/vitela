@@ -20,13 +20,12 @@
 
 import { useCallback } from 'react';
 import type { DocumentInfo, Edit, PageRect } from '@vitela/core';
+import { useT } from '../../i18n/LocaleContext';
 import { pageKey } from '../annotations/useAnnotationEdits';
 import { useGuardedApply, useHeldMove, type ContentQueue } from './contentEdits';
 import { sameRect } from './contentModel';
 import type { ContentMode } from './useContentMode';
 import { nudgeOf } from './textRuns';
-
-const PAGE_CHANGED = 'The page changed before the shape could be edited. Nothing was changed.';
 
 interface PathEditingInput {
   readonly info: Pick<DocumentInfo, 'pages' | 'pageIds'>;
@@ -42,7 +41,8 @@ export function usePathEditing({ info, content, queue, clipping = false }: PathE
   const busy = queue.pending || content.following || clipping;
   const currentPageKey = picked ? pageKey(info, picked.pageIndex) : null;
 
-  const guarded = useGuardedApply(queue, PAGE_CHANGED);
+  const t = useT();
+  const guarded = useGuardedApply(queue, t('content.shapePageChanged'));
   const { followPath } = content;
   /** Records `edit` as a step, selecting again the path now at `expected` (`null`: none). */
   const submit = useCallback(

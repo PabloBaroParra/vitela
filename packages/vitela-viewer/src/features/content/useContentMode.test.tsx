@@ -1,9 +1,9 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Engine, PageContent } from '@vitela/core';
+import { en } from '../../i18n/messages/content';
 import { fakeEngine } from '../../test/fakeEngine';
 import { ContentStatus } from './ContentStatus';
-import { CONTENT_HINT } from './contentModel';
 import { useContentGroup } from './useContentGroup';
 import { useGroupEditing } from './useGroupEditing';
 import { useContentGate, useContentMode } from './useContentMode';
@@ -127,7 +127,7 @@ describe('useContentMode', () => {
     await waitFor(() => expect(result.current.stateAt(801)?.status).toBe('ready'));
     expect([...reads].sort((a, b) => a - b)).toEqual([799, 800, 801, 802]);
     expect(result.current.stateAt(0)).toBeUndefined();
-    expect(result.current.status).toBe(CONTENT_HINT);
+    expect(result.current.status).toBe(en['content.hint']);
 
     // Scrolling on parses the newly near pages and lets the far ones go.
     rerender({ visible: { first: 802, last: 802 } });
@@ -244,7 +244,7 @@ describe('useContentMode', () => {
     act(() => result.current.select(2, { x: 80, y: 80 }));
     expect(result.current.status).toBe('Text “Page 3” selected on page 3.');
     act(() => result.current.clear());
-    expect(result.current.status).toBe(CONTENT_HINT);
+    expect(result.current.status).toBe(en['content.hint']);
 
     act(() => result.current.select(2, { x: 100, y: 350 }));
     expect(result.current.status).toBe('Image selected on page 3.');

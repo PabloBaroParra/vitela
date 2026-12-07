@@ -8,6 +8,7 @@
 // the field when its page slot is unmounted by a scroll (`onDetach`).
 
 import { useEffect, useRef, type CSSProperties } from 'react';
+import { useT } from '../../i18n/LocaleContext';
 import type { TextRunStyle } from '@vitela/core';
 import { editorBox, faceOf, fallbackFamilies } from './textRuns';
 import type { OpenEditor } from './useTextRunEditing';
@@ -31,6 +32,7 @@ interface TextRunEditorProps {
 const AVERAGE_ADVANCE = 0.6;
 
 export function TextRunEditor({ editor, scale, rotationDegrees, onCommit, onCancel, onType, onAttach, onDetach }: TextRunEditorProps) {
+  const t = useT();
   const { run, style, look, family, draft: text } = editor;
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -63,7 +65,7 @@ export function TextRunEditor({ editor, scale, rotationDegrees, onCommit, onCanc
     <input
       ref={field}
       className="text-run-editor"
-      aria-label={`Edit text “${run.text.trim()}”`}
+      aria-label={t('content.editTextField', { text: run.text.trim() })}
       value={text}
       spellCheck={false}
       autoComplete="off"

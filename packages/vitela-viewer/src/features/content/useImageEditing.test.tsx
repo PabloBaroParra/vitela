@@ -1,12 +1,13 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ContentImage, Edit, Engine } from '@vitela/core';
+import { en } from '../../i18n/messages/content';
 import { fakeEngine } from '../../test/fakeEngine';
 import type { Session } from '../annotations/useAnnotationEdits';
 import { MAX_STAMP_BYTES } from '../annotations/stamps';
 import { ImageOverlay } from './ImageOverlay';
 import type { ContentMode } from './useContentMode';
-import { INSERT_IMAGE_PROMPT, useImageEditing } from './useImageEditing';
+import { useImageEditing } from './useImageEditing';
 
 afterEach(cleanup);
 
@@ -174,7 +175,7 @@ describe('useImageEditing', () => {
     expect(opened).toHaveBeenCalled();
     await act(async () => hook.result.current.picked(pngFile()));
     expect(hook.result.current.armed).toBe(true);
-    expect(hook.result.current.prompt).toBe(INSERT_IMAGE_PROMPT);
+    expect(hook.result.current.prompt).toBe(en['content.insertImagePrompt']);
     let placed = false;
     await act(async () => void (placed = hook.result.current.place(0, { x: 50, y: 60 })));
     expect(placed).toBe(true);

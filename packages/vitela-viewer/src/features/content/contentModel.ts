@@ -13,6 +13,7 @@
 // no backlog of pages it has already passed.
 
 import type { ContentItem, PageContent, PagePoint, PageRect } from '@vitela/core';
+import type { ViewerT } from '../../i18n/catalog';
 
 /** How many pages on each side of the visible ones are parsed too. */
 export const CONTENT_MARGIN_PAGES = 1;
@@ -175,20 +176,15 @@ export function sameItem(a: ContentItem | null, b: ContentItem | null): boolean 
   return !!a && !!b && a.kind === b.kind && a.id === b.id && a.pageIndex === b.pageIndex;
 }
 
-/** What the status line says while the mode is on and nothing is selected. */
-export const CONTENT_HINT = 'Point at text, an image or a shape on a page, and click to select it.';
-
 /** What the status line says about a selected item. */
-export function describeItem(item: ContentItem): string {
-  const page = `on page ${item.pageIndex + 1}`;
+export function describeItem(item: ContentItem, t: ViewerT): string {
+  const page = item.pageIndex + 1;
   switch (item.kind) {
     case 'run':
-      return item.editable
-        ? `Text “${item.text.trim()}” selected ${page}.`
-        : `Text “${item.text.trim()}” selected ${page}. Its font does not say what all of its characters are, so it cannot be retyped.`;
+      return t(item.editable ? 'content.textSelected' : 'content.textSelectedNotRetypable', { text: item.text.trim(), page });
     case 'image':
-      return `Image selected ${page}.`;
+      return t('content.imageSelected', { page });
     case 'path':
-      return `Shape selected ${page}.`;
+      return t('content.shapeSelected', { page });
   }
 }

@@ -5,6 +5,7 @@
 // Presentational.
 
 import type { ContentRun, TextRunLookState } from '@vitela/core';
+import { useT } from '../../i18n/LocaleContext';
 import type { FaceToggle } from './textRuns';
 
 interface TextRunToolbarProps {
@@ -27,13 +28,14 @@ const GAP_PX = 6;
 /** Its height, to put it under the run when there is no room above. */
 const HEIGHT_PX = 34;
 
-const FACES: readonly { readonly face: FaceToggle; readonly label: string; readonly glyph: string }[] = [
-  { face: 'bold', label: 'Bold', glyph: 'B' },
-  { face: 'italic', label: 'Italic', glyph: 'I' },
-  { face: 'underline', label: 'Underline', glyph: 'U' },
+const FACES: readonly { readonly face: FaceToggle; readonly label: 'content.bold' | 'content.italic' | 'content.underline'; readonly glyph: string }[] = [
+  { face: 'bold', label: 'content.bold', glyph: 'B' },
+  { face: 'italic', label: 'content.italic', glyph: 'I' },
+  { face: 'underline', label: 'content.underline', glyph: 'U' },
 ];
 
 export function TextRunToolbar({ run, scale, look, busy, onEdit, onEditParagraph, onToggle, onRemove }: TextRunToolbarProps) {
+  const t = useT();
   const { left, top, height } = run.rect;
   const above = top * scale - GAP_PX - HEIGHT_PX;
   const style = { left: Math.max(0, left * scale), top: above >= 0 ? above : (top + height) * scale + GAP_PX };
@@ -43,18 +45,18 @@ export function TextRunToolbar({ run, scale, look, busy, onEdit, onEditParagraph
     <div
       className="text-run-toolbar"
       role="toolbar"
-      aria-label="Text run"
+      aria-label={t('content.textRun')}
       style={style}
       // The toolbar is not the page: a press on it selects nothing.
       onPointerDown={(event) => event.stopPropagation()}
       onDoubleClick={(event) => event.stopPropagation()}
     >
       <button type="button" disabled={busy || !run.editable} onClick={onEdit}>
-        Edit text
+        {t('content.editText')}
       </button>
       {onEditParagraph && (
         <button type="button" disabled={busy || !run.editable} onClick={onEditParagraph}>
-          Edit paragraph
+          {t('content.editParagraph')}
         </button>
       )}
       {FACES.map(({ face, label, glyph }) => (
@@ -62,8 +64,8 @@ export function TextRunToolbar({ run, scale, look, busy, onEdit, onEditParagraph
           key={face}
           type="button"
           className={`text-run-toolbar__face text-run-toolbar__face--${face}`}
-          aria-label={label}
-          title={label}
+          aria-label={t(label)}
+          title={t(label)}
           aria-pressed={look ? look[face] : false}
           disabled={busy || !look || !removable(face)}
           onClick={() => onToggle(face)}
@@ -72,7 +74,7 @@ export function TextRunToolbar({ run, scale, look, busy, onEdit, onEditParagraph
         </button>
       ))}
       <button type="button" disabled={busy} onClick={onRemove}>
-        Delete
+        {t('content.delete')}
       </button>
     </div>
   );

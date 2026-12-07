@@ -7,6 +7,7 @@
 // (`useTextInsertion`).
 
 import { useEffect, useRef, type CSSProperties } from 'react';
+import { useT } from '../../i18n/LocaleContext';
 import { INSERT_TEXT_SIZE_PT } from './textBlocks';
 import type { InsertEditor } from './useTextInsertion';
 
@@ -30,6 +31,7 @@ const AVERAGE_ADVANCE = 0.6;
 const MIN_WIDTH_EM = 8;
 
 export function TextInsertEditor({ editor, scale, rotationDegrees, onCommit, onCancel, onType, onAttach, onDetach }: TextInsertEditorProps) {
+  const t = useT();
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
     field.current?.focus({ preventScroll: true });
@@ -52,7 +54,7 @@ export function TextInsertEditor({ editor, scale, rotationDegrees, onCommit, onC
     <input
       ref={field}
       className="text-insert-editor"
-      aria-label="New text"
+      aria-label={t('content.newText')}
       value={editor.draft}
       spellCheck={false}
       autoComplete="off"

@@ -17,6 +17,7 @@
 
 import { useCallback, useContext, useMemo, useRef, type RefObject } from 'react';
 import type { DocumentHandle, Engine } from '@vitela/core';
+import { useT } from '../../i18n/LocaleContext';
 import { STAMP_ACCEPT } from '../annotations/stamps';
 import type { OpenDocument } from '../document/useDocument';
 import { EditorScopeContext } from '../document/editorScope';
@@ -272,13 +273,14 @@ export function ContentToolbar({ editing, onDone }: ContentToolbarProps) {
 }
 
 function ImageFileInput({ input, onFile }: { readonly input: RefObject<HTMLInputElement | null>; readonly onFile: (file: File) => Promise<void> }) {
+  const t = useT();
   return (
     <input
       ref={input}
       type="file"
       className="viewer__image-file"
       accept={STAMP_ACCEPT}
-      aria-label="Image file"
+      aria-label={t('content.imageFile')}
       tabIndex={-1}
       hidden
       onChange={(event) => {

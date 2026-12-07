@@ -8,6 +8,7 @@
 // is unmounted by a scroll (`onDetach`).
 
 import { useEffect, useRef, type CSSProperties } from 'react';
+import { useT } from '../../i18n/LocaleContext';
 import { paragraphKey } from './textBlocks';
 import { editorBox, faceOf, fallbackFamilies } from './textRuns';
 import type { ParagraphEditor } from './useParagraphEditing';
@@ -31,6 +32,7 @@ interface TextBlockEditorProps {
 const DEFAULT_LEADING_EM = 1.2;
 
 export function TextBlockEditor({ editor, scale, rotationDegrees, onCommit, onCancel, onType, onAttach, onDetach }: TextBlockEditorProps) {
+  const t = useT();
   const { block, style, draft } = editor;
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -66,7 +68,7 @@ export function TextBlockEditor({ editor, scale, rotationDegrees, onCommit, onCa
     <textarea
       ref={field}
       className="text-block-editor"
-      aria-label={`Edit paragraph “${first}…”`}
+      aria-label={t('content.editParagraphField', { text: first })}
       value={draft}
       spellCheck={false}
       autoComplete="off"

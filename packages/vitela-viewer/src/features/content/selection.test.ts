@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ContentClip, ContentImage, ContentPath, ContentRun, PageContent } from '@vitela/core';
+import { viewerCatalogs } from '../../i18n/catalog';
+import { createTranslator } from '../../i18n/translate';
 import {
   boundsOf,
   clipboardAction,
@@ -14,6 +16,8 @@ import {
   soughtOf,
   toggled,
 } from './selection';
+
+const t = createTranslator(viewerCatalogs, 'en');
 
 const run = (id: number, left: number, top: number, text = 'Hello', pending = false): ContentRun => ({
   kind: 'run',
@@ -166,8 +170,8 @@ describe('pastePoint', () => {
 
 describe('describeGroup', () => {
   it('counts what is selected on its page', () => {
-    expect(describeGroup(3, 1)).toBe('3 items selected on page 2. Drag them, press Delete, or copy them.');
-    expect(describeGroup(1, 0)).toBe('1 item selected on page 1. Drag it, press Delete, or copy it.');
+    expect(describeGroup(3, 1, t)).toBe('3 items selected on page 2. Drag them, press Delete, or copy them.');
+    expect(describeGroup(1, 0, t)).toBe('1 item selected on page 1. Drag it, press Delete, or copy it.');
   });
 });
 

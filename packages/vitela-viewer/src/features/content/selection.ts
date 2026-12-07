@@ -9,6 +9,7 @@
 // This only decides what to ask for, as the native shells do.
 
 import type { ContentClip, ContentItem, ContentMembers, PageContent, PagePoint, PageRect } from '@vitela/core';
+import type { ViewerT } from '../../i18n/catalog';
 import { isTextField } from '../document/historyKeys';
 import { sameItem } from './contentModel';
 import { followImage } from './images';
@@ -156,10 +157,8 @@ export function pastePoint(
 }
 
 /** What the status line says while several items are selected. */
-export function describeGroup(count: number, pageIndex: number): string {
-  const what = count === 1 ? '1 item' : `${count} items`;
-  const them = count === 1 ? 'it' : 'them';
-  return `${what} selected on page ${pageIndex + 1}. Drag ${them}, press Delete, or copy ${them}.`;
+export function describeGroup(count: number, pageIndex: number, t: ViewerT): string {
+  return t('content.groupSelected', { count, page: pageIndex + 1 });
 }
 
 /** A clipboard key the content mode answers. */
