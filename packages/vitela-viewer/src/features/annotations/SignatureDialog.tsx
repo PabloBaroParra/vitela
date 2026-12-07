@@ -9,6 +9,7 @@
 // signature from a file with Image, or reuses the last one.
 
 import { useId } from 'react';
+import { useT } from '../../i18n/LocaleContext';
 import { ModalShell } from './ModalShell';
 import type { Stroke } from './signature';
 import { useSignaturePad, PAD_HEIGHT, PAD_WIDTH } from './useSignaturePad';
@@ -25,10 +26,11 @@ interface SignatureDialogProps {
 }
 
 export function SignatureDialog({ hasLast, busy, onUse, onUseLast, onCancel }: SignatureDialogProps) {
+  const t = useT();
   const pad = useSignaturePad(SIGNATURE_STROKE_WIDTH, !busy);
   const hintId = useId();
   return (
-    <ModalShell title="Draw your signature" className="signature-dialog" busy={busy} field={pad.canvas} onCancel={onCancel}>
+    <ModalShell title={t('annotations.signatureTitle')} className="signature-dialog" busy={busy} field={pad.canvas} onCancel={onCancel}>
       {(heading) => (
         <>
           {heading}
@@ -38,25 +40,25 @@ export function SignatureDialog({ hasLast, busy, onUse, onUseLast, onCancel }: S
             width={PAD_WIDTH}
             height={PAD_HEIGHT}
             role="img"
-            aria-label="Signature pad"
+            aria-label={t('annotations.signaturePad')}
             aria-describedby={hintId}
             tabIndex={-1}
             {...pad.handlers}
           />
           <p id={hintId} className="signature-dialog__hint">
-            Sign with a mouse, a pen or a finger. Then click the page where it goes.
+            {t('annotations.signatureHint')}
           </p>
           <div className="dialog__actions">
             <button type="button" onClick={pad.clear} disabled={busy || pad.strokes.length === 0}>
-              Clear
+              {t('annotations.signatureClear')}
             </button>
             {hasLast && (
               <button type="button" onClick={onUseLast} disabled={busy}>
-                Use last signature
+                {t('annotations.signatureUseLast')}
               </button>
             )}
             <button type="button" onClick={onCancel} disabled={busy}>
-              Cancel
+              {t('common.cancel')}
             </button>
             <button
               type="button"
@@ -64,7 +66,7 @@ export function SignatureDialog({ hasLast, busy, onUse, onUseLast, onCancel }: S
               onClick={() => onUse(pad.strokes)}
               disabled={busy || !pad.inked}
             >
-              Use
+              {t('annotations.signatureUse')}
             </button>
           </div>
         </>

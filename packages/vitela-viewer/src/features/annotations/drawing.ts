@@ -8,7 +8,14 @@
 // whatever the page's `/Rotate`. Sizes and thresholds are the native shells'.
 
 import type { AnnotationEdit, PagePoint, PageRect, PageSize, Rgb } from '@vitela/core';
+import type { en } from '../../i18n/messages/annotations';
+import type { ParamsOf } from '../../i18n/translate';
 import { isSideways } from './geometry';
+
+type Messages = typeof en;
+
+/** A message of the annotations feature that takes no params: a name or a label. */
+export type AnnotationsMessage = { [Key in keyof Messages]: [ParamsOf<Messages[Key]>] extends [never] ? Key : never }[keyof Messages];
 
 /**
  * What a press on the page does: select text, draw one kind of annotation,
@@ -20,21 +27,25 @@ export type DrawTool = 'select' | 'ink' | 'shape' | 'note' | 'freeText' | 'stamp
 export type ArmedTool = Exclude<DrawTool, 'select'>;
 
 /** The tools armed by their own button; Image (`stamp`) is armed by picking a file. */
-export const DRAW_TOOLS: readonly { readonly tool: DrawTool; readonly label: string }[] = [
-  { tool: 'select', label: 'Select' },
-  { tool: 'ink', label: 'Ink' },
-  { tool: 'shape', label: 'Shape' },
-  { tool: 'note', label: 'Note' },
-  { tool: 'freeText', label: 'Free text' },
+export const DRAW_TOOLS: readonly { readonly tool: DrawTool; readonly label: AnnotationsMessage }[] = [
+  { tool: 'select', label: 'annotations.toolSelect' },
+  { tool: 'ink', label: 'annotations.toolInk' },
+  { tool: 'shape', label: 'annotations.toolShape' },
+  { tool: 'note', label: 'annotations.toolNote' },
+  { tool: 'freeText', label: 'annotations.toolFreeText' },
 ];
 
-/** The colours ink and shapes can take; the first is the native shells' `DEFAULT_COLOR`. */
-export const PALETTE: readonly { readonly name: string; readonly color: Rgb }[] = [
-  { name: 'Yellow', color: { r: 255, g: 220, b: 0 } },
-  { name: 'Red', color: { r: 220, g: 40, b: 40 } },
-  { name: 'Blue', color: { r: 30, g: 100, b: 230 } },
-  { name: 'Green', color: { r: 20, g: 150, b: 60 } },
-  { name: 'Black', color: { r: 0, g: 0, b: 0 } },
+/**
+ * The colours ink and shapes can take; the first is the native shells'
+ * `DEFAULT_COLOR`. `name` identifies the colour; `label` is what it is
+ * called to the user.
+ */
+export const PALETTE: readonly { readonly name: string; readonly label: AnnotationsMessage; readonly color: Rgb }[] = [
+  { name: 'Yellow', label: 'annotations.colorYellow', color: { r: 255, g: 220, b: 0 } },
+  { name: 'Red', label: 'annotations.colorRed', color: { r: 220, g: 40, b: 40 } },
+  { name: 'Blue', label: 'annotations.colorBlue', color: { r: 30, g: 100, b: 230 } },
+  { name: 'Green', label: 'annotations.colorGreen', color: { r: 20, g: 150, b: 60 } },
+  { name: 'Black', label: 'annotations.colorBlack', color: { r: 0, g: 0, b: 0 } },
 ];
 
 /** Whether `tool` draws with the chosen colour (notes and free text have none in the core). */

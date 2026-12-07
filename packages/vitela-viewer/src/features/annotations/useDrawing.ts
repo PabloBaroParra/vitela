@@ -20,6 +20,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ENCODING_GAP } from '@vitela/core';
 import type { PageRect, Rgb } from '@vitela/core';
+import { useT } from '../../i18n/LocaleContext';
 import { WHOLE_DOCUMENT, type EditorScope } from '../document/editorScope';
 import { isTextField } from '../document/historyKeys';
 import { drawnEdit, PALETTE, textEdit, type ArmedTool, type DrawTool, type Gesture, type Size } from './drawing';
@@ -55,10 +56,6 @@ export interface Draft {
   readonly error: string | null;
 }
 
-const NOT_NOW = 'Another change is still being made. Try again in a moment.';
-/** A stroke or shape refused before reaching the core (a step started mid-gesture). */
-export const NOT_DRAWN = 'Another change was still being made. Nothing was added.';
-
 /** The slice of `useStamps` drawing needs. */
 export interface DrawingStamps {
   readonly place: PlaceStamp;
@@ -71,6 +68,7 @@ export function useDrawing(
   stamps: DrawingStamps,
   scope: EditorScope = WHOLE_DOCUMENT,
 ) {
+  const t = useT();
   const [chosen, setChosen] = useState<DrawTool>('select');
   /** Counts the user's choices (a tool, Escape, a pick): a pick arms only if none came after it. */
   const choices = useRef(0);
@@ -131,7 +129,7 @@ export function useDrawing(
         // A refusal leaves no failure of its own: say the drawing went nowhere.
         if (edit) {
           void add(edit, pageIndex, pageKey).then((outcome) => {
-            if (outcome.status === 'refused') notify(NOT_DRAWN);
+            if (outcome.status === 'refused') notify(t('annotations.notDrawn'));
           });
         }
         return;
@@ -140,7 +138,7 @@ export function useDrawing(
       const { width, height } = freeTextFrame(gesture.rect, rotationOf(pageIndex));
       setDraft({ tool: armed, pageIndex, pageKey, rect: gesture.rect, frame: { width, height }, busy: false, error: null });
     },
-    [add, color, notify, place, rotationOf],
+    [add, color, notify, place, rotationOf, t],
   );
 
   const submit = useCallback(
@@ -154,13 +152,13 @@ export function useDrawing(
       // Another dialog may have replaced this one meanwhile: only touch this one.
       const settle = (next: Draft | null) => setDraft((shown) => (shown?.rect === draft.rect ? next : shown));
       if (outcome.status === 'added') settle(null);
-      else if (outcome.status === 'refused') settle({ ...draft, busy: false, error: NOT_NOW });
+      else if (outcome.status === 'refused') settle({ ...draft, busy: false, error: t('annotations.notNow') });
       // Retyped while the core answered: its refusal is of text no longer in the box.
       else if (outcome.kind === ENCODING_GAP)
         settle({ ...draft, busy: false, error: retypes.current === sent ? outcome.message : null });
       else settle(null);
     },
-    [add, draft],
+    [add, draft, t],
   );
 
   // Once the text is sent the edit is queued and will land: wait for it.

@@ -2,6 +2,7 @@
 // text area, or the text box's with the core's layout previewed under it.
 
 import type { Engine } from '@vitela/core';
+import { useT } from '../../i18n/LocaleContext';
 import { FreeTextDialog } from './FreeTextDialog';
 import { TextDialog } from './TextDialog';
 import type { Draft } from './useDrawing';
@@ -15,7 +16,25 @@ interface DraftDialogProps {
 }
 
 export function DraftDialog({ engine, draft, onChange, onSubmit, onCancel }: DraftDialogProps) {
+  const t = useT();
   const shared = { busy: draft.busy, error: draft.error, onChange, onSubmit, onCancel };
-  if (draft.tool === 'note') return <TextDialog title="Add a note" label="Note" submit="Add note" {...shared} />;
-  return <FreeTextDialog engine={engine} title="Add a text box" submit="Add text box" frame={draft.frame} {...shared} />;
+  if (draft.tool === 'note') {
+    return (
+      <TextDialog
+        title={t('annotations.noteTitle')}
+        label={t('annotations.noteField')}
+        submit={t('annotations.noteSubmit')}
+        {...shared}
+      />
+    );
+  }
+  return (
+    <FreeTextDialog
+      engine={engine}
+      title={t('annotations.freeTextTitle')}
+      submit={t('annotations.freeTextSubmit')}
+      frame={draft.frame}
+      {...shared}
+    />
+  );
 }

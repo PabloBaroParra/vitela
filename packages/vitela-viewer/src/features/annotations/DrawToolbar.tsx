@@ -9,6 +9,7 @@
 
 import { useId, useRef, type ChangeEvent, type CSSProperties } from 'react';
 import type { Rgb } from '@vitela/core';
+import { useT } from '../../i18n/LocaleContext';
 import { DRAW_TOOLS, PALETTE, type DrawTool } from './drawing';
 import { STAMP_ACCEPT } from './stamps';
 import { colorCss } from './geometry';
@@ -29,6 +30,7 @@ interface DrawToolbarProps {
 const sameColor = (a: Rgb, b: Rgb) => a.r === b.r && a.g === b.g && a.b === b.b;
 
 export function DrawToolbar({ tool, onTool, color, onColor, onImage, allowed, ready }: DrawToolbarProps) {
+  const t = useT();
   const blockedId = useId();
   const picker = useRef<HTMLInputElement>(null);
   const canArm = allowed && ready;
@@ -39,8 +41,8 @@ export function DrawToolbar({ tool, onTool, color, onColor, onImage, allowed, re
     if (file) onImage(file);
   };
   return (
-    <div className="viewer-toolbar draw-toolbar" role="toolbar" aria-label="Draw">
-      <span className="draw-toolbar__tools" role="group" aria-label="Tool">
+    <div className="viewer-toolbar draw-toolbar" role="toolbar" aria-label={t('annotations.drawToolbar')}>
+      <span className="draw-toolbar__tools" role="group" aria-label={t('annotations.toolGroup')}>
         {DRAW_TOOLS.map(({ tool: option, label }) => {
           const enabled = option === 'select' || canArm;
           return (
@@ -54,7 +56,7 @@ export function DrawToolbar({ tool, onTool, color, onColor, onImage, allowed, re
               aria-describedby={option === 'select' || allowed ? undefined : blockedId}
               onClick={enabled ? () => onTool(option) : undefined}
             >
-              {label}
+              {t(label)}
             </button>
           );
         })}
@@ -67,25 +69,25 @@ export function DrawToolbar({ tool, onTool, color, onColor, onImage, allowed, re
           aria-describedby={allowed ? undefined : blockedId}
           onClick={canArm ? () => picker.current?.click() : undefined}
         >
-          Image
+          {t('annotations.toolImage')}
         </button>
         <input
           ref={picker}
           type="file"
           hidden
-          aria-label="Stamp image"
+          aria-label={t('annotations.stampImageInput')}
           accept={STAMP_ACCEPT}
           disabled={!canArm}
           onChange={picked}
         />
       </span>
-      <span className="draw-toolbar__colors" role="group" aria-label="Colour">
-        {PALETTE.map(({ name, color: swatch }) => (
+      <span className="draw-toolbar__colors" role="group" aria-label={t('annotations.colorGroup')}>
+        {PALETTE.map(({ name, label, color: swatch }) => (
           <button
             key={name}
             type="button"
             className="draw-color"
-            aria-label={name}
+            aria-label={t(label)}
             aria-pressed={sameColor(color, swatch)}
             style={{ '--swatch': colorCss(swatch) } as CSSProperties}
             onClick={() => onColor(swatch)}
@@ -94,7 +96,7 @@ export function DrawToolbar({ tool, onTool, color, onColor, onImage, allowed, re
       </span>
       {!allowed && (
         <p id={blockedId} className="text-toolbar__blocked" role="note">
-          This PDF does not allow annotations, so Ink, Shape, Note, Free text and Image are turned off.
+          {t('annotations.drawBlocked')}
         </p>
       )}
     </div>

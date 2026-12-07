@@ -10,6 +10,7 @@
 
 import { memo, useRef, type HTMLAttributes, type KeyboardEvent } from 'react';
 import type { Annotation, PageRect } from '@vitela/core';
+import { useT } from '../../i18n/LocaleContext';
 import { moveBy, resizeBy } from './editBuilds';
 import {
   annotationBounds,
@@ -21,16 +22,17 @@ import {
   sides,
   type Corner,
 } from './editGeometry';
+import type { AnnotationsMessage } from './drawing';
 import { EDIT_SHORTCUTS, editKey, type EditKey } from './editKeys';
 import type { AnnotationDrag } from './useAnnotationDrag';
 import type { AnnotationInput } from './useAnnotationEditing';
 import { useKeepFocus } from './useKeepFocus';
 
-const CORNER_NAMES: Record<Corner, string> = {
-  nw: 'top left',
-  ne: 'top right',
-  sw: 'bottom left',
-  se: 'bottom right',
+const RESIZE_FROM: Record<Corner, AnnotationsMessage> = {
+  nw: 'annotations.resizeFromNw',
+  ne: 'annotations.resizeFromNe',
+  sw: 'annotations.resizeFromSw',
+  se: 'annotations.resizeFromSe',
 };
 
 interface AnnotationEditLayerProps {
@@ -61,6 +63,7 @@ interface EditableAnnotationProps extends Omit<AnnotationEditLayerProps, 'annota
 }
 
 function EditableAnnotation({ annotation, selected, pageKey, scale, input, drag }: EditableAnnotationProps) {
+  const t = useT();
   const target = useRef<HTMLDivElement>(null);
   useKeepFocus(target, input.focusLost);
   const resizable = canResize(annotation);
@@ -113,7 +116,7 @@ function EditableAnnotation({ annotation, selected, pageKey, scale, input, drag 
         className="annotation-target"
         role="button"
         tabIndex={0}
-        aria-label={annotationLabel(annotation)}
+        aria-label={annotationLabel(annotation, t)}
         aria-pressed={selected}
         aria-keyshortcuts={selected ? EDIT_SHORTCUTS : undefined}
         data-target-id={annotation.id}
@@ -159,6 +162,7 @@ interface HandleProps extends HTMLAttributes<HTMLDivElement> {
 }
 
 function Handle({ corner, left, top, focusLost, ...events }: HandleProps) {
+  const t = useT();
   const handle = useRef<HTMLDivElement>(null);
   useKeepFocus(handle, focusLost);
   return (
@@ -167,7 +171,7 @@ function Handle({ corner, left, top, focusLost, ...events }: HandleProps) {
       className="annotation-handle"
       role="button"
       tabIndex={0}
-      aria-label={`Resize from the ${CORNER_NAMES[corner]}`}
+      aria-label={t(RESIZE_FROM[corner])}
       aria-keyshortcuts={EDIT_SHORTCUTS}
       data-corner={corner}
       style={{ left, top }}

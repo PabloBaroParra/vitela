@@ -9,6 +9,8 @@
 
 import { useId, useState } from 'react';
 import type { MarkupKind } from '@vitela/core';
+import type { en } from '../../i18n/messages/text';
+import { useT } from '../../i18n/LocaleContext';
 import type { SearchState } from '../search/searchState';
 import { summary } from '../search/searchState';
 import type { CopyStatus } from './useCopy';
@@ -37,28 +39,32 @@ export interface MarkupControls {
   readonly onMark: (kind: MarkupKind) => void;
 }
 
-const MARKUP: readonly { readonly kind: MarkupKind; readonly label: string }[] = [
-  { kind: 'highlight', label: 'Highlight' },
-  { kind: 'underline', label: 'Underline' },
-  { kind: 'strikeout', label: 'Strikeout' },
+type TextMessage = keyof typeof en;
+
+const MARKUP: readonly { readonly kind: MarkupKind; readonly label: TextMessage }[] = [
+  { kind: 'highlight', label: 'text.highlight' },
+  { kind: 'underline', label: 'text.underline' },
+  { kind: 'strikeout', label: 'text.strikeout' },
 ];
 
-const COPY_STATUS: Record<CopyStatus, string> = {
-  idle: '',
-  copied: 'Copied',
-  failed: 'Could not copy to the clipboard',
+const COPY_STATUS: Record<CopyStatus, TextMessage | null> = {
+  idle: null,
+  copied: 'text.copied',
+  failed: 'text.copyFailed',
 };
 
 export function TextToolbar(props: TextToolbarProps) {
   const { allowed, search, onSubmit, onNext, onPrevious, onClear, canCopy, onCopy, copyStatus, markup } = props;
+  const t = useT();
   const [query, setQuery] = useState('');
+  const copyStatusKey = COPY_STATUS[copyStatus];
   const blockedId = useId();
   const markupBlockedId = useId();
   const canMark = allowed && markup.allowed && markup.canMark;
   const canStep = search.kind === 'found' && search.hits.length > 0;
 
   return (
-    <div className="viewer-toolbar text-toolbar" role="toolbar" aria-label="Text">
+    <div className="viewer-toolbar text-toolbar" role="toolbar" aria-label={t('text.toolbar')}>
       <form
         className="text-toolbar__search"
         role="search"
@@ -69,8 +75,8 @@ export function TextToolbar(props: TextToolbarProps) {
       >
         <input
           type="search"
-          aria-label="Find in document"
-          placeholder="Find (exact, case-sensitive)"
+          aria-label={t('text.find')}
+          placeholder={t('text.findPlaceholder')}
           value={query}
           disabled={!allowed}
           aria-describedby={allowed ? undefined : blockedId}
@@ -85,23 +91,23 @@ export function TextToolbar(props: TextToolbarProps) {
             }
           }}
         />
-        <button type="button" onClick={onPrevious} disabled={!canStep} aria-label="Previous match">
+        <button type="button" onClick={onPrevious} disabled={!canStep} aria-label={t('text.previousMatch')}>
           ↑
         </button>
-        <button type="button" onClick={onNext} disabled={!canStep} aria-label="Next match">
+        <button type="button" onClick={onNext} disabled={!canStep} aria-label={t('text.nextMatch')}>
           ↓
         </button>
-        <output className="text-toolbar__result" aria-label="Search results" aria-live="polite">
-          {summary(search)}
+        <output className="text-toolbar__result" aria-label={t('text.results')} aria-live="polite">
+          {summary(search, t)}
         </output>
       </form>
       <button type="button" onClick={onCopy} disabled={!allowed || !canCopy}>
-        Copy
+        {t('text.copy')}
       </button>
       <span className="text-toolbar__copied" aria-live="polite">
-        {COPY_STATUS[copyStatus]}
+        {copyStatusKey && t(copyStatusKey)}
       </span>
-      <span className="text-toolbar__markup" role="group" aria-label="Mark up the selection">
+      <span className="text-toolbar__markup" role="group" aria-label={t('text.markupGroup')}>
         {MARKUP.map(({ kind, label }) => (
           <button
             key={kind}
@@ -111,18 +117,18 @@ export function TextToolbar(props: TextToolbarProps) {
             aria-describedby={markup.allowed ? undefined : markupBlockedId}
             onClick={canMark ? () => markup.onMark(kind) : undefined}
           >
-            {label}
+            {t(label)}
           </button>
         ))}
       </span>
       {!allowed && (
         <p id={blockedId} className="text-toolbar__blocked" role="note">
-          This PDF does not allow copying its text, so search and text selection are turned off.
+          {t('text.textBlocked')}
         </p>
       )}
       {!markup.allowed && (
         <p id={markupBlockedId} className="text-toolbar__blocked" role="note">
-          This PDF does not allow annotations, so Highlight, Underline and Strikeout are turned off.
+          {t('text.markupBlocked')}
         </p>
       )}
     </div>

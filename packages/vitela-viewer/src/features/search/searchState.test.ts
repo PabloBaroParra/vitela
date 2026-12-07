@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { SearchHit } from '@vitela/core';
+import { viewerCatalogs } from '../../i18n/catalog';
+import { createTranslator } from '../../i18n/translate';
 import { IDLE, currentHit, hitsByPage, hitsOf, step, summary, type SearchState } from './searchState';
+
+const t = createTranslator(viewerCatalogs, 'en');
 
 const hit = (pageIndex: number): SearchHit => ({ pageIndex, rects: new Float32Array([0, 0, 1, 1]) });
 const found = (count: number, current = 0): SearchState => ({
@@ -45,11 +49,11 @@ describe('currentHit', () => {
 
 describe('summary', () => {
   it('says where the current match is, or that there is none', () => {
-    expect(summary(found(5, 1))).toBe('2 of 5');
-    expect(summary(found(0))).toBe('No matches');
-    expect(summary({ kind: 'searching', query: 'beta' })).toBe('Searching…');
-    expect(summary({ kind: 'failed', query: 'beta', message: 'boom' })).toBe('Search failed: boom');
-    expect(summary(IDLE)).toBe('');
+    expect(summary(found(5, 1), t)).toBe('2 of 5');
+    expect(summary(found(0), t)).toBe('No matches');
+    expect(summary({ kind: 'searching', query: 'beta' }, t)).toBe('Searching…');
+    expect(summary({ kind: 'failed', query: 'beta', message: 'boom' }, t)).toBe('Search failed: boom');
+    expect(summary(IDLE, t)).toBe('');
   });
 });
 

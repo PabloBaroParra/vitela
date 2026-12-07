@@ -4,7 +4,8 @@
 // the page changes it) and its place among that page's own. Pure.
 
 import type { Annotation, Comment, PageRect, PageSize } from '@vitela/core';
-import { annotationBounds, annotationLabel } from '../annotations/editGeometry';
+import type { ViewerT } from '../../i18n/catalog';
+import { annotationBounds, kindNameOf } from '../annotations/editGeometry';
 
 export interface CommentEntry {
   readonly key: string;
@@ -18,8 +19,8 @@ export interface Stop {
   readonly rect: PageRect;
   /** The session annotation it is; `null` for a comment the file carries. */
   readonly annotationId: number | null;
-  /** The session annotation's name; `null` for a comment the file carries. */
-  readonly label: string | null;
+  /** What the session annotation is (it names the stop); `null` for a comment the file carries. */
+  readonly kind: Annotation['kind'] | null;
 }
 
 export function sessionKey(id: number): string {
@@ -44,14 +45,14 @@ export function commentEntries(comments: readonly Comment[], keyOf: (pageIndex: 
 export function stopsOf(annotations: readonly Annotation[], entries: readonly CommentEntry[]): Stop[] {
   const file = entries
     .filter(({ comment }) => comment.annotationId === null)
-    .map(({ key, comment }): Stop => ({ key, pageIndex: comment.pageIndex, rect: comment.rect, annotationId: null, label: null }));
+    .map(({ key, comment }): Stop => ({ key, pageIndex: comment.pageIndex, rect: comment.rect, annotationId: null, kind: null }));
   const session = annotations.map(
     (annotation): Stop => ({
       key: sessionKey(annotation.id),
       pageIndex: annotation.pageIndex,
       rect: annotationBounds(annotation),
       annotationId: annotation.id,
-      label: annotationLabel(annotation),
+      kind: annotation.kind,
     }),
   );
   // A stable sort: each page keeps the file's first, and both keep their own order.
@@ -71,8 +72,10 @@ export function onPage(rect: PageRect, { widthPt, heightPt }: Pick<PageSize, 'wi
   };
 }
 
-export function stopLabel(stop: Stop): string {
-  return stop.label ?? `Comment on page ${stop.pageIndex + 1}`;
+/** What a stop is called to the user, with its page. */
+export function stopLabel(stop: Stop, t: ViewerT): string {
+  const page = stop.pageIndex + 1;
+  return stop.kind ? t('annotations.onPage', { kind: kindNameOf(stop.kind, t), page }) : t('comments.commentOnPage', { page });
 }
 
 /**
