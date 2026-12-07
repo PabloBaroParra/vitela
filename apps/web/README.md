@@ -257,6 +257,37 @@ watch build (`scripts/dev.mjs`) alongside Vite, so edits inside
   (`freeTextFrame`: turned with the page, like the saved appearance); a stamp
   without a kept image keeps the dashed placeholder box. `InvalidImage`,
   "not allowed" and "another step was running" show in the viewer's notice.
+- **Drawn signature** (T-269): **Draw signature** in the bar's `Tools` menu
+  (off, described, when the PDF does not allow annotations) opens a signature
+  pad over the viewer, switching to View first like Edit content. It is not a
+  button beside Image: at 1280 px the `Draw` toolbar has no room left, and
+  one more button pushes Annotations onto a row of its own (pinned by
+  `properties.spec.ts`); the workspace keeps which document the pad was opened
+  on (`signingFor`, like `contentFor`), and closing it gives the focus back to
+  Tools. The pad (`SignatureDialog`, on `ModalShell`: native modal, Escape
+  cancels) has Clear, Cancel and Use — off while there is no line; a bare tap
+  is none. The pad is a
+  `<canvas>` with a fixed 1000 × 400 backing size scaled by the stylesheet
+  (`touch-action: none`), drawn with pointer events and pointer capture, so
+  mouse, pen and touch all work and the strokes are in the same pad pixels on
+  any screen (`useSignaturePad`). Use turns them into a PNG — black ink, round
+  caps, transparent background, cropped to the ink grown by half a stroke,
+  long side at most 1200 px, never enlarged — in `signature.ts`, pure: it
+  rasterizes and encodes the PNG itself (the browser's `CompressionStream`
+  for the zlib data) instead of `canvas.toBlob`, so the bytes are the same in
+  every browser and the whole path is unit-tested. The PNG then goes in as a
+  picked file through the Image tool's own path (`drawing.pickImage`), so
+  there is no new core command: the same checks, the same "latest choice
+  wins" arming (the tool arms once the PNG reads, not on the click, and Image
+  shows pressed: it is the same `stamp` tool), and the
+  same placement (`stampPlacement` keeps its proportions; it saves as a
+  `/Stamp` with an `/SMask`). The last signature is kept on the session
+  (`signatureStore`, provided by the workspace like the content clipboard),
+  so **Use last signature** is offered in the pad, also in the next PDF
+  opened — in memory only, never written to disk: it goes with the tab. A
+  keyboard user cannot draw on the pad (it takes the focus only so Tab reaches
+  the buttons); they can stamp a signature image with Image or reuse the last
+  one.
 - **Editing an annotation** (T-240): in Select, a press on one of the session's
   annotations selects it (`AnnotationEditLayer`: an invisible button per
   annotation over the text layer, inert everywhere else, so a press beside

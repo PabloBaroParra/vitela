@@ -28,6 +28,7 @@ import { protectBusy, useProtect } from '../protect/useProtect';
 import { PropertiesControls } from '../properties/PropertiesControls';
 import { propertiesBusy, useDocumentProperties } from '../properties/useDocumentProperties';
 import { ContentClipContext, useClipStore } from '../content/clipStore';
+import { SignatureContext, useSignatureStore } from '../annotations/signatureStore';
 import { useContentGate } from '../content/useContentMode';
 import { WatermarkControls } from '../watermark/WatermarkControls';
 import { useWatermark, watermarkBusy } from '../watermark/useWatermark';
@@ -50,6 +51,9 @@ const SCREENS = [
   { value: 'view', label: 'View' },
   { value: 'organize', label: 'Organize' },
 ] as const;
+
+/** Why Draw signature is off: the stamp it makes is an annotation. */
+const SIGNING_NOT_ALLOWED = 'This PDF does not allow annotations.';
 
 /** What a host can ask of the workspace, besides what its own controls offer. */
 export interface WorkspaceHandle {
@@ -131,6 +135,8 @@ export function DocumentWorkspace({
   }, [dirty, onDirtyChange]);
   // The content clipboard's clip is the session's: it outlives each document's viewer.
   const clips = useClipStore();
+  // The last drawn signature, kept across documents for "Use last signature" (memory only).
+  const signatures = useSignatureStore();
   // A compressed copy goes where saves go (a download, or the host's onSave)
   // and waits for the same queued edits.
   const compress = useCompress(engine, document, delivery ?? browserDelivery, save.settleEdits);
@@ -190,6 +196,19 @@ export function DocumentWorkspace({
   }, [contentEditing, document?.generation]);
   const endContentEditing = useCallback(() => {
     setContentFor(null);
+    toolsButton.current?.focus({ preventScroll: true });
+  }, []);
+  // The signature pad (T-269) is opened from Tools too: the Draw toolbar has
+  // no room for a button at 1280 px without pushing Annotations onto a row of
+  // its own. It belongs to the document it was opened on, in the viewer.
+  const [signingFor, setSigningFor] = useState<number | null>(null);
+  const signing = signingFor === document?.generation && screen === 'view';
+  const startSigning = useCallback(() => {
+    setScreen('view');
+    setSigningFor(document?.generation ?? null);
+  }, [document?.generation]);
+  const endSigning = useCallback(() => {
+    setSigningFor(null);
     toolsButton.current?.focus({ preventScroll: true });
   }, []);
   const changeScreen = useCallback((next: DocumentScreen) => {
@@ -273,6 +292,12 @@ export function DocumentWorkspace({
                   onSelect: () => void properties.open(),
                 },
                 {
+                  label: 'Draw signature',
+                  disabled: !document.info.annotationEditingAllowed,
+                  description: document.info.annotationEditingAllowed ? undefined : SIGNING_NOT_ALLOWED,
+                  onSelect: startSigning,
+                },
+                {
                   label: 'Edit content',
                   checked: contentEditing,
                   disabled: contentGate.status !== 'allowed',
@@ -297,29 +322,33 @@ export function DocumentWorkspace({
           <MarkDirtyContext.Provider value={save.markDirty}>
             <SaveWaitsForEditsContext.Provider value={save.waitForEdits}>
               <ContentClipContext.Provider value={clips}>
-                {/* Each screen mounts afresh on a switch: the viewer then lays out the pages as they are now. */}
-                {screen === 'view' ? (
-                  <ReportCurrentPageContext.Provider value={reportCurrentPage}>
-                    <DocumentViewer
+                <SignatureContext.Provider value={signatures}>
+                  {/* Each screen mounts afresh on a switch: the viewer then lays out the pages as they are now. */}
+                  {screen === 'view' ? (
+                    <ReportCurrentPageContext.Provider value={reportCurrentPage}>
+                      <DocumentViewer
+                        key={document.generation}
+                        engine={engine}
+                        document={document}
+                        onEdited={revise}
+                        onStampImage={keepStampImage}
+                        contentEditing={contentEditing}
+                        onContentEditingEnd={endContentEditing}
+                        signing={signing}
+                        onSigningEnd={endSigning}
+                      />
+                    </ReportCurrentPageContext.Provider>
+                  ) : (
+                    <OrganizeScreen
                       key={document.generation}
                       engine={engine}
                       document={document}
                       onEdited={revise}
-                      onStampImage={keepStampImage}
-                      contentEditing={contentEditing}
-                      onContentEditingEnd={endContentEditing}
+                      onSourcesNamed={nameSources}
+                      pageTools={pageTools}
                     />
-                  </ReportCurrentPageContext.Provider>
-                ) : (
-                  <OrganizeScreen
-                    key={document.generation}
-                    engine={engine}
-                    document={document}
-                    onEdited={revise}
-                    onSourcesNamed={nameSources}
-                    pageTools={pageTools}
-                  />
-                )}
+                  )}
+                </SignatureContext.Provider>
               </ContentClipContext.Provider>
             </SaveWaitsForEditsContext.Provider>
           </MarkDirtyContext.Provider>

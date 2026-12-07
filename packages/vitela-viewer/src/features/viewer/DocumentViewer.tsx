@@ -1,14 +1,14 @@
 // Container: the open document as one vertically scrolling, virtualized
 // column of pages, with zoom, search, text selection, the session's
 // annotations, markup over the selection, the drawing tools, image stamps
-// (picked or dropped on a page), selecting and editing an annotation, going
-// from one annotation to the next, the comments, filling in form fields,
-// undo/redo, and the "Edit content" mode (outline and select a text run, an
-// image or a shape, or several at once; retype, move, restyle and delete a
-// run; move, resize, replace and delete an image, or insert one; move and
-// delete several together; copy, cut and paste them across pages and
-// documents). Only pages within a viewport of the visible area are mounted (and
-// so rendered); the rest are empty space.
+// (picked or dropped on a page) and drawn signatures, selecting and editing
+// an annotation, going from one annotation to the next, the comments,
+// filling in form fields, undo/redo, and the "Edit content" mode (outline
+// and select a text run, an image or a shape, or several at once; retype,
+// move, restyle and delete a run; move, resize, replace and delete an image,
+// or insert one; move and delete several together; copy, cut and paste them
+// across pages and documents). Only pages within a viewport of the visible
+// area are mounted (and so rendered); the rest are empty space.
 
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Annotation, DocumentHandle, EditedDocument, Engine, MarkupKind } from '@vitela/core';
@@ -16,10 +16,12 @@ import { AnnotationDialog } from '../annotations/AnnotationDialog';
 import { AnnotationToolbar } from '../annotations/AnnotationToolbar';
 import { DraftDialog } from '../annotations/DraftDialog';
 import { DrawToolbar } from '../annotations/DrawToolbar';
+import { SignatureDialog } from '../annotations/SignatureDialog';
 import { recolor } from '../annotations/editBuilds';
 import { useAnnotationEditing } from '../annotations/useAnnotationEditing';
 import { pageKey, useAnnotationEdits } from '../annotations/useAnnotationEdits';
 import { useDrawing } from '../annotations/useDrawing';
+import { useSignature } from '../annotations/useSignature';
 import { useStamps } from '../annotations/useStamps';
 import { CommentsPanel } from '../comments/CommentsPanel';
 import { NavigationToolbar } from '../comments/NavigationToolbar';
@@ -81,6 +83,10 @@ interface DocumentViewerProps {
   readonly contentEditing?: boolean;
   /** Turns the mode off: its Done button. */
   readonly onContentEditingEnd?: () => void;
+  /** Whether the signature pad is open (opened from the workspace's Tools menu). */
+  readonly signing?: boolean;
+  /** Closes the signature pad: Use, Use last signature or Cancel. */
+  readonly onSigningEnd?: () => void;
 }
 
 const NOTHING = () => {};
@@ -92,6 +98,8 @@ export function DocumentViewer({
   onStampImage,
   contentEditing = false,
   onContentEditingEnd = NOTHING,
+  signing = false,
+  onSigningEnd = NOTHING,
 }: DocumentViewerProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const { pages, pageIds } = document.info;
@@ -148,6 +156,8 @@ export function DocumentViewer({
   const keepStampImage = useCallback((id: number, href: string) => onStampImage(handle, id, href), [onStampImage, handle]);
   const stamps = useStamps(engine, handle, editing, keepStampImage);
   const drawing = useDrawing(editing, rotationOf, stamps, scope);
+  // A drawn signature goes in as a picked image: the Image tool's checks, arming and placement.
+  const signature = useSignature(drawing.pickImage, onSigningEnd);
   const armed = drawing.tool === 'select' ? null : drawing.tool;
   useEffect(() => {
     if (armed) clearSelection();
@@ -472,6 +482,16 @@ export function DocumentViewer({
           onChange={drawing.retyped}
           onSubmit={(text) => void drawing.submit(text)}
           onCancel={drawing.cancel}
+        />
+      )}
+      {/* Annotating forbidden after all (the core said so): no pad, as no tool. */}
+      {signing && editing.allowed && (
+        <SignatureDialog
+          hasLast={signature.hasLast}
+          busy={signature.busy}
+          onUse={(strokes) => void signature.accept(strokes)}
+          onUseLast={signature.reuse}
+          onCancel={signature.cancel}
         />
       )}
     </section>
