@@ -7,6 +7,7 @@ import { fakeEngine } from '../../test/fakeEngine';
 import type { OpenDocument } from '../document/useDocument';
 import { LocaleProvider } from '../../i18n/LocaleContext';
 import { MarkDirtyContext } from '../save/MarkDirtyContext';
+import { WorkspaceActiveContext } from '../document/workspaceActive';
 import { DocumentViewer } from './DocumentViewer';
 
 // Wide enough for a Letter page at 100%, so documents open at 100% (see initialZoom).
@@ -99,6 +100,26 @@ afterEach(() => {
 });
 
 describe('DocumentViewer', () => {
+  it('renders no page while its workspace is inactive (a hidden tab), and the pages again once it is active', async () => {
+    const renders: number[] = [];
+    const counting = fakeEngine({ renderPage: async (_handle, index) => (renders.push(index), page) });
+    const { container, rerender } = render(
+      <WorkspaceActiveContext.Provider value={false}>
+        <Viewer engine={counting} document={doc} />
+      </WorkspaceActiveContext.Provider>,
+    );
+    await act(async () => {});
+    expect(container.querySelectorAll('.page-slot')).toHaveLength(0);
+    expect(renders).toEqual([]);
+    rerender(
+      <WorkspaceActiveContext.Provider value={true}>
+        <Viewer engine={counting} document={doc} />
+      </WorkspaceActiveContext.Provider>,
+    );
+    await waitFor(() => expect(container.querySelectorAll('.page-slot').length).toBeGreaterThan(0));
+    await waitFor(() => expect(renders).toContain(0));
+  });
+
   it('speaks Spanish inside a Spanish locale', async () => {
     const { getByRole, getByText, getByLabelText, findByLabelText } = render(
       <LocaleProvider locale="es">

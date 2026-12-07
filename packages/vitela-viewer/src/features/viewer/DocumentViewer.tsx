@@ -33,6 +33,7 @@ import { ContentOverlay, ContentToolbar, useContentEditing } from '../content/Co
 import { useAnnotationNavigation } from '../comments/useAnnotationNavigation';
 import { useComments } from '../comments/useComments';
 import { EditorScopeContext } from '../document/editorScope';
+import { WorkspaceActiveContext } from '../document/workspaceActive';
 import type { OpenDocument } from '../document/useDocument';
 import { FormsPanel } from '../forms/FormsPanel';
 import type { FieldPlacementInput } from '../forms/FieldPlacementLayer';
@@ -332,8 +333,11 @@ export function DocumentViewer({
   // the last page's foot can be scrolled above the annotation toolbar.
   const footRoom = editing.allowed && annotations.length > 0 ? ANNOTATION_TOOLBAR_ROOM : 0;
 
+  // A hidden workspace (a tab not on screen) keeps no page bitmaps: its
+  // pages draw again when it is shown, at the scroll and zoom it was left at.
+  const active = useContext(WorkspaceActiveContext);
   const slots = [];
-  if (range && metrics.height > 0) {
+  if (range && metrics.height > 0 && active) {
     for (let index = range.first; index <= range.last; index++) {
       slots.push(
         <PageSlot

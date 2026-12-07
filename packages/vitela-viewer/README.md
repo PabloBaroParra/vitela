@@ -212,6 +212,19 @@ editor's container.
 pieces Vitela's own web app builds its shell from. They are public but
 lower-level; a host page wants `VitelaViewer` or `mountViewer`.
 
+`VitelaViewer` and `mountViewer` stay one document at a time. For a host that
+keeps several documents open (the web app's document tabs), `DocumentWorkspace`
+takes three opt-in props, all additive: `onOpenRequest(source, fileHandle?)`
+(a picked or dropped PDF goes to the host instead of opening in place; the
+host opens it with the handle's `open`, here or in another workspace),
+`onOpenAbandoned(failure | null)` (an open ended without a document: failed,
+or its password prompt cancelled) and `active` (default `true`; an inactive
+workspace is hidden and inert, takes no key or drop, offers no picker and
+drops its page bitmaps, keeping its document, history, scroll, zoom and
+screen). Its handle gains `pick()`, which shows the "Open PDF" picker from a
+host's own button. Workspaces inside an `<EditorSession>` share one content
+clipboard and one last drawn signature (otherwise each keeps its own).
+
 ## License
 
 MIT OR Apache-2.0.

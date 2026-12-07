@@ -1,5 +1,5 @@
-// Asks before Back (or the header's way home) closes a document with unsaved
-// edits: keep editing, or discard them. The editor's warning dialog: a modal
+// Asks before Back (or the header's way home, or a document tab's close
+// button) closes a document with unsaved edits: keep editing, or discard them. The editor's warning dialog: a modal
 // <dialog> that keeps focus inside it; Escape keeps editing, as does the
 // focused default button. Presentational: it reports the answer.
 
@@ -9,9 +9,11 @@ import { useAppT } from '../../i18n/catalog';
 interface DiscardDialogProps {
   readonly onKeep: () => void;
   readonly onDiscard: () => void;
+  /** What happens to the edits; default: Back's "Leaving it will discard them". */
+  readonly body?: string;
 }
 
-export function DiscardDialog({ onKeep, onDiscard }: DiscardDialogProps) {
+export function DiscardDialog({ onKeep, onDiscard, body }: DiscardDialogProps) {
   const t = useAppT();
   return (
     <WarningDialog
@@ -30,7 +32,7 @@ export function DiscardDialog({ onKeep, onDiscard }: DiscardDialogProps) {
         </>
       }
     >
-      <p>{t('history.discardBody')}</p>
+      <p>{body ?? t('history.discardBody')}</p>
       <p className="dialog__hint">{t('history.discardHint')}</p>
     </WarningDialog>
   );

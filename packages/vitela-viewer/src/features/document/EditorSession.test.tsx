@@ -1,0 +1,45 @@
+import { act, cleanup, render } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { useSessionSignature } from '../annotations/signatureStore';
+import { useSessionClip, type ClipStore } from '../content/clipStore';
+import type { SignatureStore } from '../annotations/signatureStore';
+import { EditorSession } from './EditorSession';
+
+afterEach(cleanup);
+
+describe('EditorSession', () => {
+  it('gives every editor inside one clip and one last signature', () => {
+    const seen: { clips: ClipStore; signatures: SignatureStore }[] = [];
+    function Editor({ index }: { readonly index: number }) {
+      seen[index] = { clips: useSessionClip(), signatures: useSessionSignature() };
+      return null;
+    }
+    render(
+      <EditorSession>
+        <Editor index={0} />
+        <Editor index={1} />
+      </EditorSession>,
+    );
+    const clip = { pdf: new Uint8Array([1]), from: 0 } as unknown as NonNullable<ClipStore['clip']>;
+    act(() => seen[0]!.clips.keep(clip));
+    act(() => seen[0]!.signatures.keep(new Uint8Array([2])));
+    expect(seen[1]!.clips.clip).toBe(clip);
+    expect(seen[1]!.signatures.signature).toEqual(new Uint8Array([2]));
+  });
+
+  it('leaves editors outside it a session each', () => {
+    const seen: ClipStore[] = [];
+    function Editor({ index }: { readonly index: number }) {
+      seen[index] = useSessionClip();
+      return null;
+    }
+    render(
+      <>
+        <Editor index={0} />
+        <Editor index={1} />
+      </>,
+    );
+    act(() => seen[0]!.keep({} as NonNullable<ClipStore['clip']>));
+    expect(seen[1]!.clip).toBeNull();
+  });
+});

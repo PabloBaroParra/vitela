@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { buildPdf, MODIFY_PROHIBITED } from './pdf';
 import { documentInfo } from './pdfObjects';
-import { expectOpened, loadApp, openBytes, openTool, toolsButton } from './support';
+import { activeWorkspace, expectOpened, loadApp, openBytes, openTool, toolsButton } from './support';
 
 const LETTER = { widthPt: 612, heightPt: 792 };
 const bar = (page: Page) => page.locator('.workspace__bar');
@@ -70,7 +70,8 @@ test('edits the title and author as one undoable edit, and Save writes them into
   // Nothing new: Apply records nothing and the document stays clean.
   await dialog.getByRole('button', { name: 'Apply' }).click();
   await expect(propertiesDialog(page)).toHaveCount(0);
-  await expect(page.getByText('Unsaved changes.')).toHaveCount(0);
+  // saved.pdf opened in a tab of its own (T-274): report.pdf's is behind it.
+  await expect(activeWorkspace(page).getByText('Unsaved changes.')).toHaveCount(0);
   await expect(undo).toBeDisabled();
 });
 

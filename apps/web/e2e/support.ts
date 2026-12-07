@@ -14,6 +14,39 @@ export async function loadApp(page: Page): Promise<void> {
   await expect(page.locator('main.app')).toHaveAttribute('data-engine', 'ready', { timeout: 30_000 });
 }
 
+/**
+ * The editor workspace on screen. With several documents open (T-274) the
+ * other tabs' workspaces stay in the page, hidden: scope a count to this.
+ */
+export function activeWorkspace(page: Page): Locator {
+  return page.locator('.workspace[data-active="true"]');
+}
+
+/** The document tab strip's tab named `name` (its accessible name). */
+export function documentTab(page: Page, name: string): Locator {
+  return page.getByRole('tablist', { name: 'Open documents' }).getByRole('tab', { name, exact: true });
+}
+
+/**
+ * Closes every document tab but the one named `keep`, discarding unsaved
+ * edits: a spec that reopens what it saved then has the page laid out as
+ * with one document (no strip), as before tabs.
+ */
+export async function closeOtherTabs(page: Page, keep: string): Promise<void> {
+  const strip = page.getByRole('tablist', { name: 'Open documents' });
+  const discard = page.getByRole('dialog', { name: 'Discard changes?' }).getByRole('button', { name: 'Discard' });
+  while ((await strip.count()) > 0) {
+    const name = (await strip.locator('.tabs__label').allTextContents()).find((each) => each !== keep);
+    if (name === undefined) return;
+    const close = page.getByRole('button', { name: `Close ${name}`, exact: true });
+    await close.click();
+    await expect(async () => {
+      if (await discard.isVisible()) await discard.click();
+      await expect(close).toHaveCount(0, { timeout: 500 });
+    }).toPass({ timeout: 10_000 });
+  }
+}
+
 /** The slot of page `number` (1-based). */
 export function pageSlot(page: Page, number: number): Locator {
   return page.locator(`.page-slot[data-page="${number}"]`);

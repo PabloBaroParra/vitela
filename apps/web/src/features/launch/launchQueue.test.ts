@@ -92,14 +92,22 @@ describe('watchLaunches', () => {
     expect(launches.pending()?.handle).toBeUndefined();
   });
 
-  it('opens the first PDF of several, with its own handle, as a drop of several files does', async () => {
+  it('offers every PDF of several, in order, each with its own handle: one document tab each', async () => {
     const { queue, launch } = fakeQueue();
     const launches = watchLaunches(queue);
     const second = fileHandle('second.pdf');
-    launch([fileHandle('notes.txt'), second, fileHandle('third.pdf')]);
+    const third = fileHandle('third.pdf');
+    launch([fileHandle('notes.txt'), second, third]);
     await settle();
-    expect(launches.pending()?.file.name).toBe('second.pdf');
-    expect(launches.pending()?.handle).toBe(second);
+    const first = launches.pending()!;
+    expect(first.file.name).toBe('second.pdf');
+    expect(first.handle).toBe(second);
+    expect(launches.take(first)).toBe(true);
+    const next = launches.pending()!;
+    expect(next.file.name).toBe('third.pdf');
+    expect(next.handle).toBe(third);
+    expect(launches.take(next)).toBe(true);
+    expect(launches.pending()).toBeNull();
   });
 
   it('opens the first file when none is a PDF, so the engine says why it cannot', async () => {

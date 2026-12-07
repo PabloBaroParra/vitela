@@ -1158,8 +1158,9 @@ once chosen). Chromium only; Firefox and WebKit install no file handlers.
   the workspace handle (`WorkspaceHandle.open(file, fileHandle)`, exported by
   `@vitela/viewer`), the same open a picked file goes through — with its
   handle, so Save writes back over the launched file. Several files launched
-  together open as several dropped ones do: the first PDF, else the first
-  file (the engine then says why it is not a PDF). A handle that cannot be
+  together open one document tab each (T-274): every PDF, in the order the
+  OS listed them; with no PDF among them, the first file (the engine then
+  says why it is not a PDF). A handle that cannot be
   read is skipped; one without `createWritable` opens with Save downloading.
   A launch with nothing readable (every file unreadable, or a folder) is not
   dropped: it opens as a source whose read fails with that error, so the
@@ -1260,7 +1261,9 @@ reload into a new build at once, and by then the warning is already gone.
 The update's Reload refuses while the document is dirty, so the reload it
 does never asks. Saving to a download
 leaves the document dirty (the edits are not where it lives), so the warning
-stays; saving over the opened file, or opening another file, ends it.
+stays; saving over the opened file, or closing its tab (Discard), ends it.
+With document tabs (T-274) the page is dirty while ANY tab is, the ones in
+the background included: the warning and the update hold read every tab.
 
 - **Tests:** `unloadWarning.test.ts` (no listener while clean, the warning
   while dirty, removed once clean, added once) and `App.test.tsx` (an edit
@@ -1277,9 +1280,9 @@ stays; saving over the opened file, or opening another file, ends it.
 Opening a document (picked, dropped, launched by the OS, reopened from Recent) swaps the
 page's intro for the editor in place, so it used to leave no history entry
 and the browser's Back left Vitela. `src/features/history/documentHistory.ts`
-now gives each opened document one entry; `App` wires it to the workspace
-(`DocumentWorkspace`'s `onDocumentChange` reports the open document's id,
-`WorkspaceHandle.close()` closes it).
+now gives each opened document one entry; `DocumentTabs` (T-274) wires it
+to the document tabs (the active tab's key is the entry's id; closing that
+tab is what Back does).
 
 - **URL:** the same page plus `#document` (`/#document`, `/edit#document`).
   A path was ruled out: every app path is already a page (`/edit` is a
@@ -1288,10 +1291,9 @@ now gives each opened document one entry; `App` wires it to the workspace
   hash needs no new route and works offline.
 - **State:** `{ vitela: 'document', id, load }`: `id` is the workspace's
   generation for the document, `load` tells this page load's entries from an
-  earlier one's (ids restart at every load). Keyed by document, not a flag,
-  so in-app document tabs can later push one entry per tab. Opening another
-  document over the open one replaces the entry, so Back still goes to the
-  page.
+  earlier one's (ids restart at every load). With document tabs (T-274) the
+  id is the active tab's and all tabs share the one entry: see "Document
+  tabs" below.
 - **Back** closes the document and shows the page it was opened from (home
   or the tool page). With unsaved edits (the same `onDirtyChange` the unload
   warning and the update hold use; `beforeunload` never fires on a history
@@ -1323,6 +1325,94 @@ now gives each opened document one entry; `App` wires it to the workspace
   edit, then Discard goes home; Escape keeps editing), Forward does not
   reopen, a reload of `#document` shows home, the Vitela link asks too, and
   the question in Spanish.
+
+## Document tabs (T-274)
+
+Several PDFs open at once in one Vitela window, one tab each, as in the
+native apps (`apps/linux-gtk/src/app/tabs/`). `src/features/tabs/`:
+`tabs.ts` (the model: order, active tab, each tab's file, document and
+unsaved flag; no React), `fileIdentity.ts` (which file a tab holds),
+`tabKeys.ts`, `TabStrip.tsx` (presentational) and `DocumentTabs.tsx` (the
+container `App` renders in place of the one `DocumentWorkspace` it had).
+
+- **Rules** (the native apps'): the first PDF opens in the home page's own
+  tab; every later one (picked, dropped, "+", a Recent entry, an OS launch)
+  opens in a new tab, last in the strip, made active. Closing the active tab
+  hands over to its right-hand neighbour (the left one when it was last);
+  closing the last one shows the home page again. Keys are never reused.
+- **Same file:** opening a file that is already open focuses its tab. With
+  handles (Chromium's picker, drop, launch, Recent),
+  `FileSystemHandle.isSameEntry` decides: a file saved over since is still
+  the one open, a copy elsewhere with the same name is not. Without handles
+  (Firefox, WebKit) it is the same name, size and modified time.
+- **A tab:** the name (ellipsized, full name in its tooltip), "•" when it
+  has unsaved edits (its accessible name says so), a close button (out of
+  the tab order; Delete closes the focused tab), middle click closes. Closing
+  a tab with unsaved edits activates it and asks "Discard changes?" (the
+  T-273 dialog, body "Closing it will discard them."). "+" ("Open another
+  PDF") shows the active workspace's picker (`WorkspaceHandle.pick()`). An
+  open that fails or whose password prompt is cancelled closes the tab made
+  for it and goes back to the tab it came from; a failure is said beside the
+  strip ("Could not open <name>: <why>").
+- **Keys:** the native apps' Ctrl+Tab / Ctrl+Shift+Tab and Ctrl+Page Down /
+  Ctrl+Page Up are taken where the browser hands them over: the installed
+  app's window. In a browser tab Chromium, Firefox and Safari keep them for
+  their own tabs and never pass them to the page, so **Alt+Page Down / Alt+Page
+  Up** do the same and work everywhere. ← → Home End move along the focused
+  strip. Ctrl+W stays the browser's (it closes the browser tab; Back closes
+  the document tab). No switch while a dialog is open.
+- **Layout:** the strip is a row of its own between the site header and the
+  editor's bar (at 1280 px the editor's toolbars have no width to spare). It
+  shows only with **two documents or more**: one document has nothing to
+  switch to, and keeps every row of height it had (the editor and its specs
+  are laid out exactly as before tabs). On a phone the strip is the same
+  row, scrolling sideways (the active tab kept in view); no menu.
+- **Engine and memory:** one engine for every tab. The core already keeps
+  any number of documents by handle in its one worker (`core/pdf-wasm`'s
+  document table), so no core or facade change: a tab costs its document in
+  the core and pdfium (its model, edit history, pdfium's parse), not another
+  worker with its own ~9 MB of WASM, pdfium heap and startup. One engine per
+  tab was ruled out for exactly that.
+- **State per tab:** each tab is its own `DocumentWorkspace`, all mounted,
+  so a switch keeps everything: the document and its edit history (undo per
+  tab), queued edits, scroll, zoom, screen (View or Organize), panels and
+  modes, the file Save writes over and its changed-on-disk stamp, the
+  unsaved flag. Hidden tabs (`active={false}`, a viewer prop) are
+  `visibility: hidden` in one grid cell (so their scroll and zoom stay laid
+  out), `inert`, take no key or drop, offer no picker, and keep **no page
+  or thumbnail bitmaps**: their pages draw again when shown. The content
+  clipboard and the last drawn signature are shared by all tabs
+  (`EditorSession`): copy in one document, paste in another.
+- **History** (T-273): ONE `#document` entry for all tabs, its id the
+  active tab; a switch replaces it. **Back closes the active tab** (asking
+  first when it has unsaved edits) and, while another tab is open, stays on
+  the entry, so each Back closes one tab and the last one goes home. Back
+  never leaves Vitela while a document is open. The header's Vitela link
+  closes the active tab the same way and goes on to `/` only once no tab is
+  left. Chosen over one entry per tab: Forward could then reach entries of
+  tabs since closed, and Back would only switch tabs rather than close one.
+- **Unsaved edits anywhere:** the `beforeunload` warning (T-267) and the PWA
+  update's hold (never reload with unsaved edits) follow every tab, the
+  background ones included; Back's question follows the active tab.
+- **Recent** (T-272): every document that opens with a handle, in any tab,
+  is remembered. Print, export and every tool act on the active tab (each
+  tab's own workspace and Tools menu).
+- **Embedded viewer:** `VitelaViewer` / `mountViewer` stay one document;
+  tabs are the app's. The viewer only gained opt-in `DocumentWorkspace`
+  props (`active`, `onOpenRequest`, `onOpenAbandoned`), `WorkspaceHandle.pick()`
+  and `EditorSession` (see its README).
+- **Tests:** `tabs.test.ts`, `fileIdentity.test.ts`, `tabKeys.test.ts`,
+  `documentHistory.test.ts` (tabs), `launchQueue.test.ts` (several PDFs),
+  `App.test.tsx` (document tabs), the viewer's `DocumentWorkspace.test.tsx`
+  (hosted beside others), `DocumentViewer.test.tsx` (no page while
+  inactive) and `EditorSession.test.tsx`. `e2e/tabs.spec.ts` (3 browsers):
+  two PDFs, two tabs; an edit and its undo stay with their tab across
+  switches; a hidden tab keeps no page slot; Save saves the tab on screen
+  only; closing a dirty tab asks; middle click; the same file focuses its
+  tab (by name, size and time, and in Chromium by `isSameEntry` through
+  "+"); the keys; Back closes one tab at a time and asks on a dirty one;
+  several launched PDFs open one tab each; Spanish. `e2e/unload.spec.ts`: a
+  dirty background tab still makes closing the page ask.
 
 ## Content-Security-Policy
 
