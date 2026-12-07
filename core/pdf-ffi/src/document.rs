@@ -470,14 +470,14 @@ impl DocumentState {
                 rect,
                 style,
                 pdf_document::FormFieldKind::Text { multiline, max_len },
-            ),
+            )?,
             FfiEditCommand::AddCheckbox { page, rect, style } => form::add_field(
                 &self.document,
                 self.page_id(page)?,
                 rect,
                 style,
                 pdf_document::FormFieldKind::Checkbox,
-            ),
+            )?,
             FfiEditCommand::AddRadioGroup {
                 page,
                 rect,
@@ -491,7 +491,7 @@ impl DocumentState {
                 pdf_document::FormFieldKind::RadioGroup {
                     options: options.into_iter().map(Into::into).collect(),
                 },
-            ),
+            )?,
             FfiEditCommand::AddDefaultRadioGroup { page, rect, style } => {
                 let rect = pdf_document::Rect::from(rect);
                 form::add_field(
@@ -502,7 +502,7 @@ impl DocumentState {
                     pdf_document::FormFieldKind::RadioGroup {
                         options: pdf_form::default_radio_options(rect),
                     },
-                )
+                )?
             }
             FfiEditCommand::AddDropdown {
                 page,
@@ -516,7 +516,7 @@ impl DocumentState {
                 rect,
                 style,
                 pdf_document::FormFieldKind::Dropdown { options, editable },
-            ),
+            )?,
             FfiEditCommand::RemoveFormField { field_id } => {
                 form::remove_field(&self.document, field_id)?
             }

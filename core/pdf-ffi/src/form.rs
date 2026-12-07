@@ -9,16 +9,10 @@
 //!
 //! ## Where each decision is made
 //!
-//! - **Identity** is this boundary's: a field id is allocated here, one past
-//!   the highest the open document already holds (see
-//!   [`next_form_field_id`]). Unlike annotations — which
-//!   `pdf_save::document_from_lopdf` always starts empty — an opened
-//!   document arrives with the ids `pdf_form::read_form_fields` assigned to
-//!   the fields already in the file, so starting a counter at zero would
-//!   hand a new field an id another field already answers to.
-//! - **Naming** is `pdf-document`'s: `FormFieldSet::unique_name` picks the
-//!   `/T`, from the same four bases the GTK4 shell uses, so two shells
-//!   editing the same document produce the same names. A caller that wants
+//! - **Identity**, **naming** and the box check are `pdf-form`'s
+//!   (`pdf_form::authoring`, T-270): a new field takes the id one past the
+//!   highest the document holds and a `/T` from one base per kind, the same
+//!   rules the web boundary (`pdf-wasm`) records with. A caller that wants
 //!   its own name sends [`FfiEditCommand::RenameFormField`] after placing
 //!   the field — which is exactly what the GTK4 shell's own inspector does.
 //! - **Validation** is `pdf-form`'s: [`set_field_value`] (through
@@ -259,89 +253,30 @@ pub(crate) fn ffi_form_field(field: &FormField) -> FfiFormField {
     }
 }
 
-/// The id a newly placed field should take on `document`: one past the
-/// highest already in use, `0` when it holds none.
-///
-/// Read from the document rather than kept as a counter seeded at open,
-/// because `Command::RemoveFormField`/undo move fields in and out of the set
-/// between calls and the only thing that always knows which ids are spent is
-/// the set itself. The GTK4 shell seeds a session counter the same way
-/// (`app::document::next_form_field_id`) — it can, because it owns the whole
-/// session; this boundary hands out one id per command and has nowhere
-/// cheaper to keep it.
-pub(crate) fn next_form_field_id(document: &Document) -> FormFieldId {
-    FormFieldId(
-        document
-            .form_fields
-            .iter()
-            .map(|field| field.id.0)
-            .max()
-            .map_or(0, |highest| highest + 1),
-    )
-}
-
-/// The `/T` prefix each kind's generated name is built from — the same four
-/// the GTK4 shell uses (`app::state::FieldKind::name_base`), so a document
-/// edited on two platforms does not grow two naming schemes.
-fn name_base(kind: &FormFieldKind) -> &'static str {
-    match kind {
-        FormFieldKind::Text { .. } => "Text",
-        FormFieldKind::Checkbox => "Checkbox",
-        FormFieldKind::RadioGroup { .. } => "RadioGroup",
-        FormFieldKind::Dropdown { .. } => "Dropdown",
-        _ => "Field",
-    }
-}
-
-/// Builds the `AddFormField` command for a field of `kind` at `rect`,
-/// allocating both its id and its `/T` name.
+/// Builds the `AddFormField` command for a field of `kind` at `rect`. The
+/// id, the generated `/T` and the box check are `pdf_form::add_field_command`'s.
 pub(crate) fn add_field(
     document: &Document,
     page: PageId,
     rect: FfiRect,
     style: FfiTextStyle,
     kind: FormFieldKind,
-) -> Command {
-    let id = next_form_field_id(document);
-    let name = document.form_fields.unique_name(name_base(&kind));
-    let style: TextStyle = style.into();
-    let rect = rect.into();
-
-    let field = match kind {
-        FormFieldKind::Text { multiline, max_len } => {
-            pdf_form::text_field(id, page, name, rect, style, multiline, max_len)
-        }
-        FormFieldKind::Checkbox => pdf_form::checkbox(id, page, name, rect, style),
-        FormFieldKind::RadioGroup { options } => {
-            pdf_form::radio_group(id, page, name, rect, style, options)
-        }
-        FormFieldKind::Dropdown { options, editable } => {
-            pdf_form::dropdown(id, page, name, rect, style, options, editable)
-        }
-        // Unreachable: `kind` is built from an `FfiEditCommand` variant, and
-        // there is one per modelled kind. Handled rather than `unreachable!`
-        // because `FormFieldKind` is `#[non_exhaustive]` here.
-        _ => pdf_form::text_field(id, page, name, rect, style, false, None),
-    };
-    Command::AddFormField(field)
-}
-
-/// Looks up the field `field_id` names, or reports it missing.
-///
-/// The real `Command::RemoveFormField` carries the removed field itself (so
-/// undo never has to reconstruct it) and every other field command carries
-/// its own `from` half, so all of them resolve the field before the command
-/// is built — the same shape `RemoveAnnotation` has at this boundary.
-fn field(document: &Document, field_id: u64) -> Result<FormField, FfiError> {
-    document
-        .form_fields
-        .get(FormFieldId(field_id))
-        .cloned()
-        .ok_or(FfiError::FormFieldNotFound { field_id })
+) -> Result<Command, FfiError> {
+    Ok(pdf_form::add_field_command(
+        &document.form_fields,
+        page,
+        rect.into(),
+        style.into(),
+        kind,
+        None,
+    )?)
 }
 
 pub(crate) fn remove_field(document: &Document, field_id: u64) -> Result<Command, FfiError> {
-    Ok(Command::RemoveFormField(field(document, field_id)?))
+    Ok(pdf_form::remove_field_command(
+        &document.form_fields,
+        FormFieldId(field_id),
+    )?)
 }
 
 pub(crate) fn move_field(
@@ -349,12 +284,11 @@ pub(crate) fn move_field(
     field_id: u64,
     to: FfiRect,
 ) -> Result<Command, FfiError> {
-    let existing = field(document, field_id)?;
-    Ok(Command::MoveFormField {
-        id: existing.id,
-        from: existing.rect,
-        to: to.into(),
-    })
+    Ok(pdf_form::move_field_command(
+        &document.form_fields,
+        FormFieldId(field_id),
+        to.into(),
+    )?)
 }
 
 pub(crate) fn resize_field(
@@ -362,12 +296,11 @@ pub(crate) fn resize_field(
     field_id: u64,
     to: FfiRect,
 ) -> Result<Command, FfiError> {
-    let existing = field(document, field_id)?;
-    Ok(Command::ResizeFormField {
-        id: existing.id,
-        from: existing.rect,
-        to: to.into(),
-    })
+    Ok(pdf_form::resize_field_command(
+        &document.form_fields,
+        FormFieldId(field_id),
+        to.into(),
+    )?)
 }
 
 pub(crate) fn restyle_field(
@@ -375,12 +308,11 @@ pub(crate) fn restyle_field(
     field_id: u64,
     style: FfiTextStyle,
 ) -> Result<Command, FfiError> {
-    let existing = field(document, field_id)?;
-    Ok(Command::RestyleFormField {
-        id: existing.id,
-        from: existing.style,
-        to: style.into(),
-    })
+    Ok(pdf_form::restyle_field_command(
+        &document.form_fields,
+        FormFieldId(field_id),
+        style.into(),
+    )?)
 }
 
 /// The fill command for `field_id`. The rule — validate a copy, record the
@@ -398,23 +330,19 @@ pub(crate) fn set_field_value(
     )?)
 }
 
-/// Validates `name` against the rest of the set before building the command
-/// — non-empty once trimmed, and not already another field's `/T`. Same
-/// copy-first reasoning as [`set_field_value`], and the trimming is why the
-/// command records `validated.name` rather than the caller's string.
+/// The rename command for `field_id`: non-empty once trimmed, and not
+/// already another field's `/T` (`pdf_form::rename_field_command`, which
+/// records the trimmed name rather than the caller's string).
 pub(crate) fn rename_field(
     document: &Document,
     field_id: u64,
     name: String,
 ) -> Result<Command, FfiError> {
-    let existing = field(document, field_id)?;
-    let mut validated = existing.clone();
-    pdf_form::rename_field(&mut validated, &document.form_fields, name)?;
-    Ok(Command::RenameFormField {
-        id: existing.id,
-        from: existing.name,
-        to: validated.name,
-    })
+    Ok(pdf_form::rename_field_command(
+        &document.form_fields,
+        FormFieldId(field_id),
+        name,
+    )?)
 }
 
 /// Whether `command` places, removes, or changes the geometry, style or name
@@ -483,7 +411,8 @@ mod tests {
     /// through it so the id/name allocation is exercised against a document
     /// that really holds what came before.
     fn place(document: &mut Document, kind: FormFieldKind) -> FormFieldId {
-        let command = add_field(document, PageId(0), rect(), style(), kind);
+        let command =
+            add_field(document, PageId(0), rect(), style(), kind).expect("a valid placement");
         let id = match &command {
             Command::AddFormField(field) => field.id,
             other => panic!("expected AddFormField, got {other:?}"),
@@ -492,33 +421,6 @@ mod tests {
         assert!(log.apply(document, command));
         document.pending_edits = log;
         id
-    }
-
-    #[test]
-    fn the_first_field_on_an_empty_document_takes_id_zero() {
-        assert_eq!(next_form_field_id(&Document::blank()), FormFieldId(0));
-    }
-
-    #[test]
-    fn a_new_field_lands_one_past_the_highest_id_already_in_use() {
-        let mut document = Document::blank();
-        assert_eq!(place(&mut document, text_kind()), FormFieldId(0));
-        assert_eq!(
-            place(&mut document, FormFieldKind::Checkbox),
-            FormFieldId(1)
-        );
-    }
-
-    /// Ids are not positions: removing the lowest must not make the next
-    /// field reuse an id the document still answers to.
-    #[test]
-    fn an_id_is_never_reused_while_a_higher_one_is_still_in_the_set() {
-        let mut document = Document::blank();
-        let first = place(&mut document, text_kind());
-        place(&mut document, text_kind());
-        document.form_fields.remove(first);
-
-        assert_eq!(next_form_field_id(&document), FormFieldId(2));
     }
 
     #[test]
