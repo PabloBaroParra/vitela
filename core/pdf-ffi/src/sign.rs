@@ -20,7 +20,6 @@
 //! stores provide public identities and a digest-signing callback; no private
 //! key is exported to Rust or to another shell.
 
-use std::collections::HashSet;
 use std::sync::Arc;
 
 use pdf_sign::{CertificateSourcePort, SignError};
@@ -140,7 +139,11 @@ pub fn sign_to_bytes(
     let (bytes, password, field_name) = {
         let state = handle.lock();
         let (bytes, password) = state.signing_input()?;
-        (bytes, password, next_signature_field_name(state.base()))
+        (
+            bytes,
+            password,
+            pdf_sign::next_signature_field_name(state.base().as_lopdf()),
+        )
     };
     pdf_sign::sign_document(
         bytes,
@@ -151,28 +154,6 @@ pub fn sign_to_bytes(
         &identity_id,
     )
     .map_err(sign_error)
-}
-
-/// `Signature_1`, `Signature_2`, … — the first such name no field in `base`
-/// already has, so signing a signed document does not repeat a `/T` in
-/// `/AcroForm /Fields`. Starts counting past the signature fields there are,
-/// as the Linux shell does, and then skips any name that is still taken.
-fn next_signature_field_name(base: &pdf_manip::LopdfDocument) -> String {
-    let document = base.as_lopdf();
-    let mut signatures = 0;
-    let mut taken = HashSet::new();
-    for dictionary in document.objects.values().filter_map(|o| o.as_dict().ok()) {
-        if let Ok(name) = dictionary.get(b"T").and_then(|t| t.as_str()) {
-            taken.insert(String::from_utf8_lossy(name).into_owned());
-        }
-        if dictionary.get(b"FT").and_then(|ft| ft.as_name()).ok() == Some(b"Sig".as_slice()) {
-            signatures += 1;
-        }
-    }
-    (signatures + 1..)
-        .map(|n| format!("Signature_{n}"))
-        .find(|name| !taken.contains(name))
-        .expect("an unbounded range always finds an unused name")
 }
 
 /// Reopens signed output with the source session's credentials, without
@@ -226,36 +207,6 @@ fn sign_error(error: SignError) -> FfiError {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn with_fields(names: &[(&str, bool)]) -> pdf_manip::LopdfDocument {
-        let mut document = lopdf::Document::with_version("1.7");
-        for (name, is_signature) in names {
-            let mut field = lopdf::Dictionary::new();
-            field.set("T", lopdf::Object::string_literal(*name));
-            if *is_signature {
-                field.set("FT", lopdf::Object::Name(b"Sig".to_vec()));
-            }
-            document.add_object(field);
-        }
-        pdf_manip::LopdfDocument::from_lopdf(document)
-    }
-
-    #[test]
-    fn the_first_signature_is_signature_1() {
-        assert_eq!(next_signature_field_name(&with_fields(&[])), "Signature_1");
-    }
-
-    #[test]
-    fn a_second_signature_counts_past_the_first() {
-        let base = with_fields(&[("Signature_1", true)]);
-        assert_eq!(next_signature_field_name(&base), "Signature_2");
-    }
-
-    #[test]
-    fn a_name_another_field_already_has_is_skipped() {
-        let base = with_fields(&[("Approval", true), ("Signature_2", false)]);
-        assert_eq!(next_signature_field_name(&base), "Signature_3");
-    }
 
     #[test]
     fn an_unknown_identity_names_the_certificate_file() {

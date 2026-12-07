@@ -123,3 +123,14 @@ fn a_key_that_is_neither_rsa_nor_p256_is_named_as_such() {
 
     assert!(reason.contains("not an RSA or P-256 key"), "{reason}");
 }
+
+#[test]
+fn the_signer_name_is_the_certificates_common_name() {
+    // OpenSSL writes no friendlyName without `-name`, so the alias a shell
+    // would otherwise show is a key id; the subject's CN is the person.
+    for name in ["rsa-pbes2-aes-256.p12", "p256-rc2-40.p12"] {
+        let source = PfxCertificateSource::from_pkcs12(&fixture(name), "password").unwrap();
+        let identities = source.list_identities();
+        assert_eq!(identities[0].signer_name(), "Vitela legacy export test");
+    }
+}
