@@ -1,5 +1,7 @@
-// The drawn signature in the viewer (T-269): whether the pad is open, and
-// what Use and "Use last signature" do. Container logic only.
+// The drawn signature in the viewer (T-269): what the signature pad's Use,
+// "Use last signature" and Cancel do. Container logic only; whether the pad
+// is open is the caller's (the workspace opens it from Tools), and every
+// answer closes it (`onDone`).
 //
 // A signature is an image stamp: its PNG (`signaturePng`) goes in as a
 // picked file through the Image tool's own path (`arm`, the drawing tools'
@@ -18,18 +20,14 @@ export const SIGNATURE_STROKE_WIDTH = 8;
 /** The name the signature's PNG goes in under. */
 const SIGNATURE_FILE = 'signature.png';
 
-export function useSignature(arm: (file: File) => void) {
+export function useSignature(arm: (file: File) => void, onDone: () => void) {
   const { signature, keep } = useSessionSignature();
-  const [shown, setShown] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const stamp = useCallback(
     (png: Uint8Array) => arm(new File([png as BlobPart], SIGNATURE_FILE, { type: 'image/png' })),
     [arm],
   );
-
-  const open = useCallback(() => setShown(true), []);
-  const cancel = useCallback(() => setShown(false), []);
 
   const accept = useCallback(
     async (strokes: readonly Stroke[]) => {
@@ -41,17 +39,17 @@ export function useSignature(arm: (file: File) => void) {
         stamp(png);
       } finally {
         setBusy(false);
-        setShown(false);
+        onDone();
       }
     },
-    [keep, stamp],
+    [keep, stamp, onDone],
   );
 
   const reuse = useCallback(() => {
     if (!signature) return;
-    setShown(false);
+    onDone();
     stamp(signature);
-  }, [signature, stamp]);
+  }, [signature, stamp, onDone]);
 
-  return { shown, busy, hasLast: !!signature, open, cancel, accept, reuse };
+  return { busy, hasLast: !!signature, accept, reuse, cancel: onDone };
 }

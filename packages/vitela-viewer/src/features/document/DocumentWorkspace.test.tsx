@@ -499,6 +499,7 @@ describe('DocumentWorkspace', () => {
       'Protect',
       'Watermark',
       'Document properties',
+      'Draw signature',
     ]);
     fireEvent.click(getByRole('menuitem', { name: 'Export images' }));
     expect(queryByRole('menu')).toBeNull();
@@ -547,6 +548,50 @@ describe('DocumentWorkspace', () => {
     fireEvent.click(getByRole('button', { name: 'Organize' }));
     fireEvent.click(getByRole('button', { name: 'View' }));
     expect(queryByRole('group', { name: 'Edit content' })).toBeNull();
+  });
+
+  it('opens the signature pad from the Tools menu, from either screen, and gives the focus back to Tools', async () => {
+    // The pad's canvas paints nothing here (the shared stub draws page bitmaps only).
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+      this.setAttribute('open', '');
+    };
+    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+      this.removeAttribute('open');
+    };
+    const { getByLabelText, getByRole, queryByRole } = render(
+      <DocumentWorkspace engine={engine} intro={(action) => action} initialScreen="organize" />,
+    );
+    openPdf(getByLabelText);
+    await chooseTool(getByRole, 'Draw signature');
+    // From Organize: the viewer comes back with the pad over it.
+    await waitFor(() => expect(getByRole('button', { name: 'View' }).getAttribute('aria-pressed')).toBe('true'));
+    expect(getByRole('dialog', { name: 'Draw your signature' })).toBeTruthy();
+    fireEvent.click(getByRole('button', { name: 'Cancel' }));
+    expect(queryByRole('dialog', { name: 'Draw your signature' })).toBeNull();
+    expect(document.activeElement).toBe(getByRole('button', { name: 'Tools' }));
+    // Escape cancels it too.
+    await chooseTool(getByRole, 'Draw signature');
+    expect(getByRole('dialog', { name: 'Draw your signature' })).toBeTruthy();
+    fireEvent(getByRole('dialog'), new Event('cancel', { cancelable: true }));
+    expect(queryByRole('dialog', { name: 'Draw your signature' })).toBeNull();
+  });
+
+  it('keeps Draw signature off, described, on a document that forbids annotations', async () => {
+    const locked = fakeEngine({
+      open: async () => ({ handle: 1, info: { ...info, annotationEditingAllowed: false } }),
+      renderPage: async () => page,
+    });
+    const { getByLabelText, getByRole, queryByRole } = render(<DocumentWorkspace engine={locked} intro={(action) => action} />);
+    openPdf(getByLabelText);
+    fireEvent.click(await waitFor(() => getByRole('button', { name: 'Tools' })));
+    const item = getByRole('menuitem', { name: 'Draw signature' });
+    expect(item.getAttribute('aria-disabled')).toBe('true');
+    expect(document.getElementById(item.getAttribute('aria-describedby')!)?.textContent).toBe(
+      'This PDF does not allow annotations.',
+    );
+    fireEvent.click(item);
+    expect(queryByRole('dialog', { name: 'Draw your signature' })).toBeNull();
   });
 
   it("keeps Edit content off on a refused document, described by the core's sentence", async () => {
