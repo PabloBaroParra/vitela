@@ -1150,14 +1150,14 @@ The installed app is offered for PDFs by the OS ("Open with", or the default
 once chosen). Chromium only; Firefox and WebKit install no file handlers.
 
 - **Manifest:** `file_handlers: [{ action: '/', accept: { 'application/pdf':
-  ['.pdf'] } }]` and `launch_handler: { client_mode: 'navigate-new' }`
-  (`src/features/pwa/manifest.ts`): each launch gets a window of its own, so
-  a launched file never replaces a document with unsaved edits in a window
-  already open.
+  ['.pdf'] } }]` and `launch_handler: { client_mode: ['focus-existing',
+  'auto'] }` (`src/features/pwa/manifest.ts`): a launch goes to the window
+  already open, as a new tab there (T-276, below).
 - **Launch queue:** `main.tsx` sets the one `launchQueue` consumer at startup,
   where the browser has one (`src/features/launch/launchQueue.ts`,
   feature-detected). It reads the launched `FileSystemFileHandle`s and keeps
-  the newest launch until the engine is ready; `App` then opens it through
+  every launch's files, in the order the launches came, until the engine is
+  ready; `App` then opens it through
   the workspace handle (`WorkspaceHandle.open(file, fileHandle)`, exported by
   `@vitela/viewer`), the same open a picked file goes through — with its
   handle, so Save writes back over the launched file. Several files launched
@@ -1176,14 +1176,15 @@ once chosen). Chromium only; Firefox and WebKit install no file handlers.
   is caught by Save's changed-on-disk check rather than written over. A
   picked file has no such gap and is still stamped when it opens.
 - **Unsaved edits:** the app has no "discard changes?" step when another file
-  is picked or dropped over an edited one; a launch does the same, and with
-  `navigate-new` it never reaches an edited window anyway.
+  is picked or dropped over an edited one. A launch never replaces a
+  document: only the empty home tab takes it in place, any other opens a
+  new tab (T-274's rule).
 - **CSP:** nothing new — the consumer is the app's own bundled script.
 - **Tests:** `launchQueue.test.ts` (fake queue and handles: detection, one
   consumer, the handle kept or dropped, the stamp of the snapshot read, the
   first PDF of several, unreadable files skipped, a launch with nothing
-  readable or a folder offered as a failing open, the newest launch wins,
-  handed over once). `App.test.tsx`: a launched file opens only once the
+  readable or a folder offered as a failing open, later launches queued in
+  arrival order, handed over once). `App.test.tsx`: a launched file opens only once the
   engine is ready; an unreadable launch shows the open error; the launch's
   stamp reaches Save (a later change asks first).
   `@vitela/viewer`: `useDocument.test.tsx` and `DocumentWorkspace.test.tsx`
@@ -1194,6 +1195,36 @@ once chosen). Chromium only; Firefox and WebKit install no file handlers.
   PDF together — the PDF opens and Save says "Saved over" it, with no
   download; a launched folder says "Could not open". Skipped in Firefox and
   WebKit, which have no launch queue.
+
+### Launches into the open window (T-276)
+
+With the app installed in Chromium, opening a PDF from the OS while Vitela is
+already open no longer opens a second window: `client_mode: 'focus-existing'`
+focuses the open window and hands the launch to its `launchQueue` consumer,
+which Chromium calls again for every launch for as long as the window lives
+(not only at startup). Each launch's files join the queue behind any not yet
+opened, in arrival order (a launch read quickly still waits for the one
+before it), and each opens through `DocumentTabs.open` as any other open
+does: a file already open focuses its tab (T-274's `isSameEntry` check), the
+empty home tab takes the first one, every other opens a new tab with its own
+history entry (T-273) and its own autosave copy (T-275); passwords are asked
+in that tab as for a picked file. While a modal dialog is open (a password
+prompt, the discard question, any editor dialog: `dialog[open]` or
+`[aria-modal="true"]`, watched by a `MutationObserver` in
+`src/features/launch/dialogs.ts`), `App` leaves the launch queued and opens
+it once the dialog closes, so no tab appears behind a question that belongs
+to the tab on screen. The browser's print dialog needs nothing: it blocks the
+page's script, launches included, until it closes. Browsers that know
+`launch_handler` but not `focus-existing` fall back to `auto`; those without
+`launch_handler` (and Chromium before it) keep opening a new window per
+launch, which then opens its file in its own first tab as before.
+Tests: `launchQueue.test.ts` (repeated launches, arrival order, a file
+launched again is offered again), `dialogs.test.ts`, `App.test.tsx` (a later
+launch opens a new tab, a launched file already open focuses its tab, a
+launch during the discard dialog opens once it is answered), and
+`e2e/launch.spec.ts` in Chromium (two successive launches into one page make
+two tabs; a launch during the discard dialog waits for it; the manifest's
+`launch_handler`).
 
 ## Recent documents (T-272)
 

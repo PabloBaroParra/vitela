@@ -1,10 +1,11 @@
 // Application shell: engine lifecycle, the route, and top-level layout.
 
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
 import type { EngineClient } from '@vitela/core';
 import { LocaleProvider, StatusLine, useEngineStatus, type EngineStatus, type Locale, type OpenedFile } from '@vitela/viewer';
 import { DiscardDialog } from '../features/history/DiscardDialog';
 import { NO_HISTORY, type DocumentHistory } from '../features/history/documentHistory';
+import { watchDialogs } from '../features/launch/dialogs';
 import { NO_LAUNCHES, type AppLaunches } from '../features/launch/launchQueue';
 import { RecentDocuments } from '../features/recent/RecentDocuments';
 import type { Autosave, ClaimedCopy, RecoveryOffers } from '../features/recovery/autosave';
@@ -140,12 +141,17 @@ function Shell({
     [history],
   );
   // Launched PDFs open as picked ones do, once the engine can open them: one
-  // tab each (the next one is offered as soon as this one is taken).
+  // tab each (the next one is offered as soon as this one is taken). A launch
+  // into the open window (T-276) waits while a dialog is open: a password
+  // prompt, a discard question, any editor dialog belongs to the tab on
+  // screen, and a new tab must not open behind it.
   const launched = useSyncExternalStore(launches.subscribe, launches.pending);
+  const [dialogs] = useState(() => watchDialogs(document));
+  const asked = useSyncExternalStore(dialogs.subscribe, dialogs.open);
   useEffect(() => {
-    if (!launched || status.kind !== 'ready' || !tabs.current) return;
+    if (!launched || status.kind !== 'ready' || asked || !tabs.current) return;
     if (launches.take(launched)) tabs.current.open(launched.file, launched.handle, launched.stamp);
-  }, [launched, launches, status.kind]);
+  }, [launched, launches, status.kind, asked]);
   const route = useMemo(() => resolveRoute(pathname), [pathname]);
   // A Recent entry opens as a launched file does: its handle saves over it.
   const reopen = useCallback((file: File, handle: RecentHandle, stamp: { lastModified: number; size: number }) => {

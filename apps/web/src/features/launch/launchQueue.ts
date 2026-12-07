@@ -6,8 +6,10 @@
 // Other browsers have no launch queue and install no file handlers: there is
 // nothing to watch.
 //
-// The consumer is set once, at startup, and keeps the newest launch's files
-// until the page can open them (the engine loads after the launch arrives). A
+// The consumer is set once, at startup, and keeps every launch's files, in
+// the order the launches came, until the page can open them (the engine loads
+// after the first launch arrives; a later one may come while a dialog is
+// open, see App.tsx). A
 // launched file opens as a picked one does: the same open, with the handle so
 // Save writes back over it. Several files launched together open one
 // document tab each (T-274): every PDF, in the order the OS listed them;
@@ -22,9 +24,12 @@
 // compares against the bytes that were opened, so a change made while the
 // engine loaded is caught rather than written over.
 //
-// The manifest's `launch_handler` gives every launch a new window, so a
-// launched file never replaces a document with unsaved edits in another
-// window; and the window it would replace in place has none to lose.
+// The manifest's `launch_handler` (T-276) sends a launch to the window
+// already open, where Chromium supports it: the consumer is then called again
+// for each one, for as long as the page is open, and each launched file opens
+// in a tab of its own (or focuses the tab that has it). A launched file never
+// replaces a document: only the empty home tab takes it in place. Browsers
+// without `launch_handler` open a new window per launch, as before.
 
 /** The handle Chromium launches the app with: a `FileSystemFileHandle`. Structural so tests can fake it. */
 export interface LaunchFileHandle {
@@ -126,19 +131,19 @@ function choose(reads: readonly Read[]): LaunchedFile[] {
 /** Takes the app's launches from `queue`, from the start. */
 export function watchLaunches(queue: LaunchQueue): AppLaunches {
   const listeners = new Set<() => void>();
-  /** The newest launch's files not taken yet, the first one offered. */
+  /** Every launch's files not taken yet, in the order the launches came; the first one offered. */
   let waiting: LaunchedFile[] = [];
-  /** Counts launches, so one whose files arrive late gives way to a newer one. */
-  let latest = 0;
+  /** The launches read so far, in order: a launch read quickly still waits for the one before it. */
+  let arrived: Promise<void> = Promise.resolve();
 
   queue.setConsumer(({ files }) => {
     if (files.length === 0) return;
-    const launch = ++latest;
-    void readAll(files).then((reads) => {
-      if (launch !== latest) return;
-      const chosen = choose(reads);
+    // Read now, so the stamp is the file as it was launched; queued in order.
+    const read = readAll(files);
+    arrived = arrived.then(async () => {
+      const chosen = choose(await read);
       if (chosen.length === 0) return;
-      waiting = chosen;
+      waiting = [...waiting, ...chosen];
       for (const listener of listeners) listener();
     });
   });

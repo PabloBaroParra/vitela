@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DocumentInfo, EngineClient, RenderedPage } from '@vitela/core';
 import { fakeEngine } from '../test/fakeEngine';
-import type { LaunchedFile } from '../features/launch/launchQueue';
+import { watchLaunches, type LaunchConsumer, type LaunchedFile, type LaunchFileHandle } from '../features/launch/launchQueue';
 import { createRecents, memoryStorage, type RecentHandle } from '../features/recent/recents';
 import { documentHistory, type DocumentHistory } from '../features/history/documentHistory';
 import { createAutosave, recoveryOffers } from '../features/recovery/autosave';
@@ -326,6 +326,71 @@ describe('App', () => {
       };
       const queries = render(<App engine={editingEngine()} pathname="/" launches={launches} />);
       await waitFor(() => expect(tabNames(queries)).toEqual(['one.pdf', 'two.pdf']));
+    });
+
+    // T-276: with `focus-existing`, the window already open gets every later launch.
+    describe('launches into the open window', () => {
+      /** The browser's launch queue, as the app watches it, and a way to launch files into it. */
+      function launchQueue() {
+        let consumer!: LaunchConsumer;
+        const launches = watchLaunches({ setConsumer: (next) => void (consumer = next) });
+        return { launches, launch: (...files: LaunchFileHandle[]) => act(async () => consumer({ files })) };
+      }
+      /** A FileSystemFileHandle over a 4-byte PDF, the same file only as itself. */
+      function launchHandle(name: string): LaunchFileHandle {
+        const self = {
+          kind: 'file',
+          name,
+          getFile: async () => pdf(name),
+          createWritable: async () => ({ write: async () => {}, close: async () => {} }),
+          isSameEntry: async (other: unknown) => other === self,
+        };
+        return self;
+      }
+
+      it('opens a later launch in a new tab, beside the document already open', async () => {
+        const { launches, launch } = launchQueue();
+        const queries = render(<App engine={editingEngine()} pathname="/" launches={launches} />);
+        await launch(launchHandle('first.pdf'));
+        await queries.findByText('first.pdf — 1 page');
+        await launch(launchHandle('second.pdf'));
+        await waitFor(() => expect(tabNames(queries)).toEqual(['first.pdf', 'second.pdf']));
+        await waitFor(() => expect(shown(queries.container).textContent).toContain('second.pdf — 1 page'));
+      });
+
+      it('focuses the tab of a file launched again instead of opening it twice', async () => {
+        const { launches, launch } = launchQueue();
+        const queries = render(<App engine={editingEngine()} pathname="/" launches={launches} />);
+        const first = launchHandle('first.pdf');
+        await launch(first);
+        await queries.findByText('first.pdf — 1 page');
+        await launch(launchHandle('second.pdf'));
+        await waitFor(() => expect(tabNames(queries)).toEqual(['first.pdf', 'second.pdf']));
+
+        await launch(first);
+        await waitFor(() => expect(queries.getByRole('tab', { name: 'first.pdf' }).getAttribute('aria-selected')).toBe('true'));
+        expect(tabNames(queries)).toEqual(['first.pdf', 'second.pdf']);
+      });
+
+      it('holds a launch that comes while a dialog is open, and opens it once the dialog closes', async () => {
+        const { launches, launch } = launchQueue();
+        const queries = render(<App engine={editingEngine()} pathname="/" launches={launches} />);
+        await openAndEdit(queries);
+        await pick(queries, pdf('other.pdf'));
+        await queries.findByText('other.pdf — 1 page');
+        fireEvent.click(queries.getByRole('button', { name: 'Close edited.pdf' }));
+        await queries.findByRole('dialog', { name: 'Discard changes?' });
+
+        await launch(launchHandle('launched.pdf'));
+        await act(async () => {});
+        // Not behind the dialog: the dialog is the tab on screen's.
+        expect(tabNames(queries)).toEqual(['•edited.pdf', 'other.pdf']);
+        expect(launches.pending()?.file.name).toBe('launched.pdf');
+
+        fireEvent.click(queries.getByRole('button', { name: 'Keep editing' }));
+        await waitFor(() => expect(tabNames(queries)).toEqual(['•edited.pdf', 'other.pdf', 'launched.pdf']));
+        expect(launches.pending()).toBeNull();
+      });
     });
 
     it('closes the tab Back is on, and goes home once none is left', async () => {

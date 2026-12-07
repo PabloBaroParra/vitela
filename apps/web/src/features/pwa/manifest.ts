@@ -32,9 +32,12 @@ export function webManifest(icons: ManifestIcons) {
     // T-266: the installed app opens PDFs from the OS. Chromium hands the
     // files to the page's launchQueue (src/features/launch/launchQueue.ts).
     file_handlers: [{ action: '/', accept: { 'application/pdf': ['.pdf'] } }],
-    // Each launch in a new window: a launched file never replaces a document
-    // with unsaved edits in a window already open.
-    launch_handler: { client_mode: 'navigate-new' },
+    // T-276: a launch goes to the window already open (Chromium), whose
+    // launchQueue opens each file in a new tab, so a launched file never
+    // replaces a document there. `auto` is the browser's own choice where
+    // `focus-existing` is unknown; browsers without `launch_handler` open a
+    // new window per launch.
+    launch_handler: { client_mode: ['focus-existing', 'auto'] },
     icons: [
       { src: icons.svg, sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
       { src: icons.png512, sizes: '512x512', type: 'image/png', purpose: 'any' },
