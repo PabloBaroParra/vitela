@@ -43,6 +43,7 @@ import { PasswordDialog } from './PasswordDialog';
 import { useDocument, type Activity, type PdfSource } from './useDocument';
 import { EditorScopeContext, useEditorScope, type EventScope } from './editorScope';
 import { useFileDrop } from './useFileDrop';
+import { WorkspaceActiveContext } from './workspaceActive';
 
 /** The screens of an open document. */
 export type DocumentScreen = 'view' | 'organize';
@@ -64,6 +65,20 @@ export interface WorkspaceHandle {
    * the host asks first (`onDirtyChange` tells it there are some).
    */
   close(): void;
+  /**
+   * Shows the "Open PDF" picker, as a click on it does (call it from a
+   * user's click: the browser shows a picker only then). What is picked
+   * opens, or goes to `onOpenRequest`, as a pick from the button does.
+   * Nothing without the picker (`filePicker={false}`, or inactive).
+   */
+  pick(): void;
+}
+
+/** An open that ended without a document, as `onOpenAbandoned` reports it. */
+export interface AbandonedOpen {
+  readonly name: string;
+  /** Why it failed. */
+  readonly message: string;
 }
 
 interface DocumentWorkspaceProps {
@@ -110,6 +125,29 @@ interface DocumentWorkspaceProps {
    * the workspace itself never touches the page's history.
    */
   readonly onDocumentChange?: (id: number | null) => void;
+  /**
+   * For a host that keeps several workspaces, one per open document (apps/web's
+   * document tabs): a PDF the user picks ("Open PDF") or drops is handed here
+   * instead of opening in this workspace. The host opens it with `open`, in
+   * this workspace or in another. Default: it opens here, in place of the
+   * open document.
+   */
+  readonly onOpenRequest?: (source: PdfSource, fileHandle?: WritableFileHandle) => void;
+  /**
+   * Told when an open ends without opening: the password prompt was
+   * cancelled (`null`), or the open failed (its file name and reason, which
+   * the workspace shows too). The document on screen, if any, stays. A host
+   * that opened a workspace for one file uses it to close that workspace again.
+   */
+  readonly onOpenAbandoned?: (failure: AbandonedOpen | null) => void;
+  /**
+   * Whether this workspace is the one on screen (default: yes). An inactive
+   * one is hidden and inert, takes no key and no drop, offers no picker and
+   * keeps no page bitmaps; everything else (the document, its edit history,
+   * scroll, zoom, screen and panels) stays as it is, and its pages draw again
+   * once it is active. For a host showing one of several workspaces at a time.
+   */
+  readonly active?: boolean;
   readonly ref?: Ref<WorkspaceHandle>;
 }
 
@@ -132,6 +170,9 @@ export function DocumentWorkspace({
   onDirtyChange,
   onOpened,
   onDocumentChange,
+  onOpenRequest,
+  onOpenAbandoned,
+  active = true,
   ref,
 }: DocumentWorkspaceProps) {
   const { state, open, close, submitPassword, cancelPassword, revise, nameSources, keepStampImage, pageCountNow } =
@@ -154,8 +195,31 @@ export function DocumentWorkspace({
     setScreen(initialScreen);
   }
   const busy = activity.kind === 'opening' || activity.kind === 'password';
-  const { rootRef, scope } = useEditorScope(eventScope);
-  const dragging = useFileDrop(open, !busy && standIn === undefined, scope);
+  const { rootRef, scope } = useEditorScope(eventScope, active);
+  // A pick or a drop opens here, unless the host places it (document tabs).
+  const requestOpen = useCallback(
+    (source: PdfSource, fileHandle?: WritableFileHandle) =>
+      onOpenRequest ? onOpenRequest(source, fileHandle) : open(source, fileHandle),
+    [onOpenRequest, open],
+  );
+  const dragging = useFileDrop(requestOpen, !busy && standIn === undefined && active, scope);
+  // An open that ends without a document: failed, or its password prompt
+  // cancelled (the prompt gone, the same document, if any, still on screen).
+  const reportAbandoned = useRef(onOpenAbandoned);
+  useEffect(() => {
+    reportAbandoned.current = onOpenAbandoned;
+  }, [onOpenAbandoned]);
+  const before = useRef({ activity, generation: document?.generation });
+  useEffect(() => {
+    const previous = before.current;
+    before.current = { activity, generation: document?.generation };
+    if (activity === previous.activity) return;
+    if (activity.kind === 'failed') {
+      reportAbandoned.current?.({ name: activity.name, message: activity.message });
+    } else if (activity.kind === 'idle' && previous.activity.kind === 'password' && document?.generation === previous.generation) {
+      reportAbandoned.current?.(null);
+    }
+  }, [activity, document?.generation]);
   // Owned here, above the viewer, so editing screens inside it can flag edits.
   const save = useSave(engine, document, delivery);
   const dirty = save.dirty;
@@ -272,15 +336,21 @@ export function DocumentWorkspace({
   );
   useImperativeHandle(
     ref,
-    () => ({ open: (source, fileHandle, opened) => open(source, fileHandle, opened), save: save.save, close }),
-    [open, save.save, close],
+    () => ({
+      open: (source, fileHandle, opened) => open(source, fileHandle, opened),
+      save: save.save,
+      close,
+      pick: () => rootRef.current?.querySelector<HTMLInputElement>('.file-picker input[type="file"]')?.click(),
+    }),
+    [open, save.save, close, rootRef],
   );
 
-  const picker = filePicker && (
+  // A hidden workspace offers no picker: the one on screen has it.
+  const picker = filePicker && active && (
     <FilePicker
       label={t('document.openPdf')}
       accept="application/pdf,.pdf"
-      onPick={open}
+      onPick={requestOpen}
       pick={canPickWithHandle() ? pickPdfWithHandle : undefined}
       disabled={busy}
     />
@@ -288,136 +358,143 @@ export function DocumentWorkspace({
 
   return (
     // `vitela` is the root class the editor's stylesheet is scoped to.
-    <div ref={rootRef} className="vitela workspace">
-      <EditorScopeContext.Provider value={scope}>
-        {document ? (
-          <div className="workspace__bar">
-            {picker}
-            <ActivityLine activity={activity} />
-            {activity.kind === 'idle' && (
-              <StatusLine>{t('document.status', { name: document.name, count: document.info.pageCount })}</StatusLine>
-            )}
-            <ViewSwitch views={screens} current={screen} onChange={changeScreen} />
-            {/* Opened from the Tools menu below: here are their status lines and dialogs. */}
-            <CompressControls session={compress} documentName={document.name} trigger={toolsButton} />
-            <ExportImagesControls session={exportImages} trigger={toolsButton} />
-            <PrintControls session={print} />
-            <ProtectControls session={protect} documentName={document.name} trigger={toolsButton} />
-            <WatermarkControls session={watermark} trigger={toolsButton} />
-            <PropertiesControls session={properties} trigger={toolsButton} />
-            {/* Extract and Split are opened from Organize: here are their status lines and dialogs. */}
-            <ExtractControls session={extract} pageCount={document.info.pageCount} />
-            <SplitControls session={split} pageCount={document.info.pageCount} />
-            {/*
-              The document tools as one menu button, at every width: the bar
-              has no room for a button each (an embedding host's larger
-              buttons already fill it), and one menu is one code path for the
-              desktop and the phone.
-            */}
-            <MenuButton
-              label={t('document.tools')}
-              buttonRef={toolsButton}
-              className="workspace__tools"
-              icon={<ToolsIcon />}
-              tools={[
-                { label: t('document.toolCompress'), disabled: compressBusy(compress.activity), onSelect: () => void compress.open() },
-                {
-                  label: t('document.toolExportImages'),
-                  disabled: exportBusy(exportImages.activity),
-                  onSelect: () => void exportImages.open(),
-                },
-                {
-                  label: t('document.toolPrint'),
-                  disabled: !document.info.printAllowed || printBusy(print.activity),
-                  description: document.info.printAllowed ? undefined : t('document.printNotPermitted'),
-                  onSelect: () => void print.print(),
-                },
-                { label: t('document.toolProtect'), disabled: protectBusy(protect.activity), onSelect: () => void protect.open() },
-                { label: t('document.toolWatermark'), disabled: watermarkBusy(watermark.activity), onSelect: () => void watermark.open() },
-                {
-                  label: t('document.toolProperties'),
-                  disabled: propertiesBusy(properties.activity),
-                  onSelect: () => void properties.open(),
-                },
-                {
-                  label: t('document.toolDrawSignature'),
-                  disabled: !document.info.annotationEditingAllowed,
-                  // Why it is off: the stamp it makes is an annotation.
-                  description: document.info.annotationEditingAllowed ? undefined : t('document.signingNotAllowed'),
-                  onSelect: startSigning,
-                },
-                {
-                  label: t('document.toolEditContent'),
-                  checked: contentEditing,
-                  disabled: contentGate.status !== 'allowed',
-                  description: contentGate.status === 'refused' ? contentGate.reason : undefined,
-                  onSelect: toggleContentEditing,
-                },
-              ]}
-            />
-            <SaveControls session={save} documentName={document.name} />
-          </div>
-        ) : (
-          intro(
-            standIn ?? (
-              <>
-                {picker}
-                <ActivityLine activity={activity} />
-              </>
-            ),
-          )
-        )}
-        {document && (
-          <MarkDirtyContext.Provider value={save.markDirty}>
-            <SaveWaitsForEditsContext.Provider value={save.waitForEdits}>
-              <ContentClipContext.Provider value={clips}>
-                <SignatureContext.Provider value={signatures}>
-                  {/* Each screen mounts afresh on a switch: the viewer then lays out the pages as they are now. */}
-                  {screen === 'view' ? (
-                    <ReportCurrentPageContext.Provider value={reportCurrentPage}>
-                      <DocumentViewer
+    <div
+      ref={rootRef}
+      className={active ? 'vitela workspace' : 'vitela workspace workspace--inactive'}
+      inert={!active}
+      data-active={active}
+    >
+      <WorkspaceActiveContext.Provider value={active}>
+        <EditorScopeContext.Provider value={scope}>
+          {document ? (
+            <div className="workspace__bar">
+              {picker}
+              <ActivityLine activity={activity} />
+              {activity.kind === 'idle' && (
+                <StatusLine>{t('document.status', { name: document.name, count: document.info.pageCount })}</StatusLine>
+              )}
+              <ViewSwitch views={screens} current={screen} onChange={changeScreen} />
+              {/* Opened from the Tools menu below: here are their status lines and dialogs. */}
+              <CompressControls session={compress} documentName={document.name} trigger={toolsButton} />
+              <ExportImagesControls session={exportImages} trigger={toolsButton} />
+              <PrintControls session={print} />
+              <ProtectControls session={protect} documentName={document.name} trigger={toolsButton} />
+              <WatermarkControls session={watermark} trigger={toolsButton} />
+              <PropertiesControls session={properties} trigger={toolsButton} />
+              {/* Extract and Split are opened from Organize: here are their status lines and dialogs. */}
+              <ExtractControls session={extract} pageCount={document.info.pageCount} />
+              <SplitControls session={split} pageCount={document.info.pageCount} />
+              {/*
+                The document tools as one menu button, at every width: the bar
+                has no room for a button each (an embedding host's larger
+                buttons already fill it), and one menu is one code path for the
+                desktop and the phone.
+              */}
+              <MenuButton
+                label={t('document.tools')}
+                buttonRef={toolsButton}
+                className="workspace__tools"
+                icon={<ToolsIcon />}
+                tools={[
+                  { label: t('document.toolCompress'), disabled: compressBusy(compress.activity), onSelect: () => void compress.open() },
+                  {
+                    label: t('document.toolExportImages'),
+                    disabled: exportBusy(exportImages.activity),
+                    onSelect: () => void exportImages.open(),
+                  },
+                  {
+                    label: t('document.toolPrint'),
+                    disabled: !document.info.printAllowed || printBusy(print.activity),
+                    description: document.info.printAllowed ? undefined : t('document.printNotPermitted'),
+                    onSelect: () => void print.print(),
+                  },
+                  { label: t('document.toolProtect'), disabled: protectBusy(protect.activity), onSelect: () => void protect.open() },
+                  { label: t('document.toolWatermark'), disabled: watermarkBusy(watermark.activity), onSelect: () => void watermark.open() },
+                  {
+                    label: t('document.toolProperties'),
+                    disabled: propertiesBusy(properties.activity),
+                    onSelect: () => void properties.open(),
+                  },
+                  {
+                    label: t('document.toolDrawSignature'),
+                    disabled: !document.info.annotationEditingAllowed,
+                    // Why it is off: the stamp it makes is an annotation.
+                    description: document.info.annotationEditingAllowed ? undefined : t('document.signingNotAllowed'),
+                    onSelect: startSigning,
+                  },
+                  {
+                    label: t('document.toolEditContent'),
+                    checked: contentEditing,
+                    disabled: contentGate.status !== 'allowed',
+                    description: contentGate.status === 'refused' ? contentGate.reason : undefined,
+                    onSelect: toggleContentEditing,
+                  },
+                ]}
+              />
+              <SaveControls session={save} documentName={document.name} />
+            </div>
+          ) : (
+            intro(
+              standIn ?? (
+                <>
+                  {picker}
+                  <ActivityLine activity={activity} />
+                </>
+              ),
+            )
+          )}
+          {document && (
+            <MarkDirtyContext.Provider value={save.markDirty}>
+              <SaveWaitsForEditsContext.Provider value={save.waitForEdits}>
+                <ContentClipContext.Provider value={clips}>
+                  <SignatureContext.Provider value={signatures}>
+                    {/* Each screen mounts afresh on a switch: the viewer then lays out the pages as they are now. */}
+                    {screen === 'view' ? (
+                      <ReportCurrentPageContext.Provider value={reportCurrentPage}>
+                        <DocumentViewer
+                          key={document.generation}
+                          engine={engine}
+                          document={document}
+                          onEdited={revise}
+                          onStampImage={keepStampImage}
+                          contentEditing={contentEditing}
+                          onContentEditingEnd={endContentEditing}
+                          signing={signing}
+                          onSigningEnd={endSigning}
+                        />
+                      </ReportCurrentPageContext.Provider>
+                    ) : (
+                      <OrganizeScreen
                         key={document.generation}
                         engine={engine}
                         document={document}
                         onEdited={revise}
-                        onStampImage={keepStampImage}
-                        contentEditing={contentEditing}
-                        onContentEditingEnd={endContentEditing}
-                        signing={signing}
-                        onSigningEnd={endSigning}
+                        onSourcesNamed={nameSources}
+                        pageTools={pageTools}
                       />
-                    </ReportCurrentPageContext.Provider>
-                  ) : (
-                    <OrganizeScreen
-                      key={document.generation}
-                      engine={engine}
-                      document={document}
-                      onEdited={revise}
-                      onSourcesNamed={nameSources}
-                      pageTools={pageTools}
-                    />
-                  )}
-                </SignatureContext.Provider>
-              </ContentClipContext.Provider>
-            </SaveWaitsForEditsContext.Provider>
-          </MarkDirtyContext.Provider>
-        )}
-        {activity.kind === 'password' && (
-          <PasswordDialog
-            name={activity.name}
-            wrong={activity.wrong}
-            checking={activity.checking}
-            onSubmit={submitPassword}
-            onCancel={cancelPassword}
-          />
-        )}
-        {dragging && (
-          <div className="drop-hint" aria-hidden="true">
-            {/* Organize takes the dropped files in (see OrganizeScreen). */}
-            {document && screen === 'organize' ? t('document.dropToAdd') : t('document.dropToOpen')}
-          </div>
-        )}
-      </EditorScopeContext.Provider>
+                    )}
+                  </SignatureContext.Provider>
+                </ContentClipContext.Provider>
+              </SaveWaitsForEditsContext.Provider>
+            </MarkDirtyContext.Provider>
+          )}
+          {activity.kind === 'password' && (
+            <PasswordDialog
+              name={activity.name}
+              wrong={activity.wrong}
+              checking={activity.checking}
+              onSubmit={submitPassword}
+              onCancel={cancelPassword}
+            />
+          )}
+          {dragging && (
+            <div className="drop-hint" aria-hidden="true">
+              {/* Organize takes the dropped files in (see OrganizeScreen). */}
+              {document && screen === 'organize' ? t('document.dropToAdd') : t('document.dropToOpen')}
+            </div>
+          )}
+        </EditorScopeContext.Provider>
+      </WorkspaceActiveContext.Provider>
     </div>
   );
 }

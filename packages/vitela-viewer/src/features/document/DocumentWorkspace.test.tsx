@@ -1,8 +1,8 @@
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DocumentInfo, DocumentProperties, RenderedPage } from '@vitela/core';
+import { EngineError, type DocumentInfo, type DocumentProperties, type RenderedPage } from '@vitela/core';
 import { fakeEngine } from '../../test/fakeEngine';
-import { createRef } from 'react';
+import { createRef, type ReactNode } from 'react';
 import type { WritableFileHandle } from '../../platform/fileHandle';
 import { checkFileStamp } from '../../platform/fileStamp';
 import type { DeliverRequest, Delivery } from '../save/delivery';
@@ -759,6 +759,140 @@ describe('DocumentWorkspace', () => {
 
     expect(push).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
+  });
+
+  describe('hosted beside other workspaces (document tabs)', () => {
+    const pdfFile = (name = 'two.pdf') => new File([new Uint8Array([37, 80, 68, 70])], name, { type: 'application/pdf' });
+
+    it('hands a picked PDF to the host instead of opening it, before and after a document is open', async () => {
+      const requests: string[] = [];
+      const workspace = createRef<WorkspaceHandle>();
+      const opens = vi.fn(async () => ({ handle: 1, info }));
+      const counting = fakeEngine({ open: opens, renderPage: async () => page });
+      const { getByLabelText, findByText } = render(
+        <DocumentWorkspace
+          engine={counting}
+          intro={(action) => action}
+          onOpenRequest={(source) => requests.push(source.name)}
+          ref={workspace}
+        />,
+      );
+      openPdf(getByLabelText);
+      expect(requests).toEqual(['two.pdf']);
+      await act(async () => {});
+      expect(opens).not.toHaveBeenCalled();
+      // The host opens it here with `open`; a later pick is handed over again.
+      act(() => workspace.current!.open(pdfFile()));
+      await findByText('two.pdf — 2 pages');
+      openPdf(getByLabelText);
+      expect(requests).toEqual(['two.pdf', 'two.pdf']);
+      expect(opens).toHaveBeenCalledTimes(1);
+    });
+
+    it('hands a dropped PDF to the host too', async () => {
+      const requests: string[] = [];
+      const { container } = render(
+        <DocumentWorkspace
+          engine={engine}
+          intro={(action) => action}
+          eventScope="window"
+          onOpenRequest={(source) => requests.push(source.name)}
+        />,
+      );
+      for (const type of ['dragenter', 'dragover', 'drop']) {
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(event, 'dataTransfer', { value: { types: ['Files'], files: [pdfFile('dropped.pdf')], dropEffect: 'none' } });
+        fireEvent(container.firstElementChild!, event);
+      }
+      await waitFor(() => expect(requests).toEqual(['dropped.pdf']));
+    });
+
+    it('shows the Open PDF picker when the host asks (its "+" button)', () => {
+      const workspace = createRef<WorkspaceHandle>();
+      const { getByLabelText } = render(<DocumentWorkspace engine={engine} intro={(action) => action} ref={workspace} />);
+      const click = vi.spyOn(getByLabelText('Open PDF') as HTMLInputElement, 'click');
+      act(() => workspace.current!.pick());
+      expect(click).toHaveBeenCalledTimes(1);
+    });
+
+    it('tells the host an open ended without a document: failed, with its reason, or its password cancelled', async () => {
+      const abandoned: ({ name: string; message: string } | null)[] = [];
+      const workspace = createRef<WorkspaceHandle>();
+      const failing = fakeEngine({
+        open: async (_bytes, password) => {
+          if (password === undefined) throw new EngineError('PasswordRequired', 'encrypted');
+          return { handle: 1, info };
+        },
+        renderPage: async () => page,
+      });
+      HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+        this.setAttribute('open', '');
+      };
+      HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+        this.removeAttribute('open');
+      };
+      const { findByRole, getByRole } = render(
+        <DocumentWorkspace
+          engine={failing}
+          intro={(action) => action}
+          onOpenAbandoned={(failure) => abandoned.push(failure)}
+          ref={workspace}
+        />,
+      );
+      act(() => workspace.current!.open(pdfFile('locked.pdf')));
+      const dialog = await findByRole('dialog', { name: 'Password required' });
+      fireEvent.click(getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(abandoned).toEqual([null]));
+      expect(dialog.isConnected).toBe(false);
+
+      act(() => workspace.current!.open({ name: 'broken.pdf', arrayBuffer: () => Promise.reject(new Error('unreadable')) }));
+      await waitFor(() => expect(abandoned).toEqual([null, { name: 'broken.pdf', message: 'unreadable' }]));
+    });
+
+    it('while inactive: hidden and inert, no picker, and neither keys nor drops are its own', async () => {
+      const requests: string[] = [];
+      const opened: number[] = [];
+      const printing = fakeEngine({
+        open: async () => ({ handle: 1, info }),
+        renderPage: async () => page,
+        openPrintSnapshot: async (handle) => (opened.push(handle), { handle: 40, pageCount: 2 }),
+      });
+      const workspace = createRef<WorkspaceHandle>();
+      const props = {
+        engine: printing,
+        intro: (action: ReactNode) => action,
+        eventScope: 'window' as const,
+        onOpenRequest: (source: { name: string }) => void requests.push(source.name),
+        ref: workspace,
+      };
+      const { container, findByText, queryByLabelText, rerender } = render(<DocumentWorkspace {...props} />);
+      act(() => workspace.current!.open(pdfFile()));
+      await findByText('two.pdf — 2 pages');
+      rerender(<DocumentWorkspace {...props} active={false} />);
+      const root = container.firstElementChild as HTMLElement;
+      expect(root.classList.contains('workspace--inactive')).toBe(true);
+      expect(root.hasAttribute('inert')).toBe(true);
+      expect(queryByLabelText('Open PDF')).toBeNull();
+
+      const key = new KeyboardEvent('keydown', { key: 'p', ctrlKey: true, bubbles: true, cancelable: true });
+      act(() => void document.body.dispatchEvent(key));
+      expect(key.defaultPrevented).toBe(false);
+      for (const type of ['dragenter', 'dragover', 'drop']) {
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(event, 'dataTransfer', { value: { types: ['Files'], files: [pdfFile('dropped.pdf')], dropEffect: 'none' } });
+        fireEvent(document.body, event);
+      }
+      await act(async () => {});
+      expect(requests).toEqual([]);
+      expect(opened).toEqual([]);
+
+      // Active again: the document is as it was, and the picker is back.
+      rerender(<DocumentWorkspace {...props} active />);
+      expect(root.classList.contains('workspace--inactive')).toBe(false);
+      expect(root.hasAttribute('inert')).toBe(false);
+      expect(queryByLabelText('Open PDF')).toBeTruthy();
+      expect(await findByText('two.pdf — 2 pages')).toBeTruthy();
+    });
   });
 
   it('speaks Spanish inside a Spanish locale', async () => {

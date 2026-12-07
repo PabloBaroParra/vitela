@@ -6,8 +6,9 @@
 // unmounted without the focus being lost. What a card shows is the caller's
 // (`renderItem`).
 
-import { Fragment, useLayoutEffect, useMemo, useRef, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
+import { Fragment, useContext, useLayoutEffect, useMemo, useRef, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import type { Rect } from '../viewer/layout';
+import { WorkspaceActiveContext } from '../document/workspaceActive';
 import { revealScroll } from '../viewer/reveal';
 import { useScrollMetrics } from '../viewer/useScrollMetrics';
 import { cardRect, dropMarkerRect, layoutGrid, visibleCards } from './gridLayout';
@@ -89,8 +90,10 @@ export function ThumbnailGrid(props: ThumbnailGridProps) {
     onSelect(index, event.shiftKey);
   };
 
+  // A hidden workspace (a tab not on screen) mounts no card, so renders none.
+  const shown = useContext(WorkspaceActiveContext);
   const cards = [];
-  if (range && metrics.height > 0) {
+  if (range && metrics.height > 0 && shown) {
     for (let index = range.first; index <= range.last; index++) {
       cards.push(
         <Fragment key={itemKey(index)}>

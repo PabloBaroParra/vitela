@@ -20,6 +20,13 @@
   padding: 0 16px;
 }
 
+/* A workspace its host keeps off screen (a document tab not shown): still laid
+   out, so its scroll and zoom stay where they were, but not seen. The host
+   places it (apps/web stacks its tabs' workspaces in one grid cell). */
+.workspace--inactive {
+  visibility: hidden;
+}
+
 /* <VitelaViewer> with no document open: the open action (or the engine's
    state) in the middle of the editor. */
 .workspace__empty {

@@ -16,6 +16,7 @@ import { StatusLine } from '../../ui/StatusLine';
 import type { OpenDocument } from '../document/useDocument';
 import { carriesFiles } from '../document/droppedFile';
 import { EditorScopeContext } from '../document/editorScope';
+import { WorkspaceActiveContext } from '../document/workspaceActive';
 import { historyAction, isApplePlatform } from '../document/historyKeys';
 import { useMarkDirty } from '../save/MarkDirtyContext';
 import { BlockCard, blockCardId } from './BlockCard';
@@ -81,8 +82,12 @@ export function OrganizeScreen({ engine, document, onEdited, onSourcesNamed, pag
     [onEdited, handle, markDirty],
   );
   const organize = useOrganize(engine, document, report);
-  // One cache per screen: thumbnails are kept by page id across every edit and both views.
-  const cache = useMemo(() => new ThumbnailCache(), []);
+  // One cache per screen: thumbnails are kept by page id across every edit
+  // and both views. A hidden workspace (a tab not on screen) lets its
+  // bitmaps go: a fresh cache each time it is hidden (keeping nothing) or
+  // shown again.
+  const active = useContext(WorkspaceActiveContext);
+  const cache = useMemo(() => new ThumbnailCache(active ? undefined : 0), [active]);
   const [view, setView] = useState<OrganizeView>('pages');
   /** The view as of the last render, for an edit or import that lands later. */
   const viewNow = useRef(view);

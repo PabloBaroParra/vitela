@@ -53,9 +53,13 @@ const INTERACTIONS = ['pointerdown', 'focusin', 'drop'] as const;
 /**
  * The scope of the editor whose root element gets `rootRef`. The scope is
  * one stable object; it reads the root, the mode and the last interaction
- * when asked.
+ * when asked. An inactive editor (a host's hidden tab) takes no key and no
+ * drop at all.
  */
-export function useEditorScope(eventScope: EventScope = 'editor'): {
+export function useEditorScope(
+  eventScope: EventScope = 'editor',
+  active = true,
+): {
   readonly rootRef: RefObject<HTMLDivElement | null>;
   readonly scope: EditorScope;
 } {
@@ -63,9 +67,11 @@ export function useEditorScope(eventScope: EventScope = 'editor'): {
   /** Whether the user's last press, focus move or drop landed inside the root. */
   const lastInside = useRef(false);
   const mode = useRef(eventScope);
+  const shown = useRef(active);
   useEffect(() => {
     mode.current = eventScope;
-  }, [eventScope]);
+    shown.current = active;
+  }, [eventScope, active]);
 
   useEffect(() => {
     // Captured on the window: seen before anything inside can stop it.
@@ -80,8 +86,9 @@ export function useEditorScope(eventScope: EventScope = 'editor'): {
 
   const [scope] = useState<EditorScope>(() => ({
     ownsEvent: (target) =>
-      mode.current === 'window' || contains(rootRef.current, target) || (unfocused(target) && lastInside.current),
-    takesDrop: (target) => mode.current === 'window' || contains(rootRef.current, target),
+      shown.current &&
+      (mode.current === 'window' || contains(rootRef.current, target) || (unfocused(target) && lastInside.current)),
+    takesDrop: (target) => shown.current && (mode.current === 'window' || contains(rootRef.current, target)),
     modalOpen: () => modalOpenIn(rootRef.current),
   }));
   return { rootRef, scope };

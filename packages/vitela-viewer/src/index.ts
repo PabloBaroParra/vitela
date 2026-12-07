@@ -8,9 +8,11 @@
 export { VitelaViewer, type VitelaViewerHandle, type VitelaViewerProps, type ViewerEngine } from './embed/VitelaViewer';
 export { mountViewer, type MountedViewer, type MountViewerOptions } from './embed/mountViewer';
 export type { ViewerSource } from './embed/source';
+export type { PdfSource } from './features/document/useDocument';
 export type { SaveCallback } from './features/save/callbackDelivery';
 export {
   DocumentWorkspace,
+  type AbandonedOpen,
   type DocumentScreen,
   type OpenedFile,
   type WorkspaceHandle,
