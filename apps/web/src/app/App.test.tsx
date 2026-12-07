@@ -4,6 +4,7 @@ import type { DocumentInfo, EngineClient, RenderedPage } from '@vitela/core';
 import { fakeEngine } from '../test/fakeEngine';
 import type { LaunchedFile } from '../features/launch/launchQueue';
 import { createRecents, memoryStorage, type RecentHandle } from '../features/recent/recents';
+import { documentHistory, type DocumentHistory } from '../features/history/documentHistory';
 import { App } from './App';
 
 beforeEach(() => {
@@ -197,6 +198,110 @@ describe('App', () => {
     await waitFor(() => expect(calls).toEqual(['warn false', 'hold false']));
   });
 
+  // T-273: Back closes the open document instead of leaving Vitela.
+  describe('back button', () => {
+    let history: DocumentHistory;
+    beforeEach(() => {
+      window.history.replaceState(null, '', '/');
+      history = documentHistory(window);
+    });
+    afterEach(() => {
+      history.dispose();
+      window.history.replaceState(null, '', '/');
+    });
+
+    const homeShows = (container: HTMLElement) => container.querySelector('.hero') !== null;
+
+    it('closes a clean document on Back and shows the home page again', async () => {
+      const queries = render(<App engine={editingEngine()} pathname="/" history={history} />);
+      const pdf = new File([new Uint8Array([37, 80, 68, 70])], 'clean.pdf', { type: 'application/pdf' });
+      fireEvent.change(await waitFor(() => queries.getByLabelText('Open PDF')), { target: { files: [pdf] } });
+      await queries.findByText('clean.pdf — 1 page');
+      expect(window.location.hash).toBe('#document');
+      expect(homeShows(queries.container)).toBe(false);
+
+      await act(async () => window.history.back());
+
+      await waitFor(() => expect(homeShows(queries.container)).toBe(true));
+      expect(window.location.hash).toBe('');
+      expect(queries.queryByRole('dialog')).toBeNull();
+    });
+
+    it('asks before Back discards unsaved edits: Keep editing keeps them, Discard goes home', async () => {
+      const queries = render(<App engine={editingEngine()} pathname="/" history={history} />);
+      await openAndEdit(queries);
+
+      await act(async () => window.history.back());
+      const dialog = await queries.findByRole('dialog', { name: 'Discard changes?' });
+      fireEvent.click(queries.getByRole('button', { name: 'Keep editing' }));
+      await waitFor(() => expect(queries.queryByRole('dialog', { name: 'Discard changes?' })).toBeNull());
+      expect(queries.getByText('Unsaved changes.')).toBeTruthy();
+      expect(window.location.hash).toBe('#document');
+      expect(dialog.isConnected).toBe(false);
+
+      await act(async () => window.history.back());
+      await queries.findByRole('dialog', { name: 'Discard changes?' });
+      fireEvent.click(queries.getByRole('button', { name: 'Discard' }));
+
+      await waitFor(() => expect(homeShows(queries.container)).toBe(true));
+      await waitFor(() => expect(window.location.hash).toBe(''));
+      expect(queries.queryByRole('dialog')).toBeNull();
+    });
+
+    it('keeps editing on Escape', async () => {
+      const queries = render(<App engine={editingEngine()} pathname="/" history={history} />);
+      await openAndEdit(queries);
+      await act(async () => window.history.back());
+      const dialog = await queries.findByRole('dialog', { name: 'Discard changes?' });
+
+      fireEvent(dialog, new Event('cancel', { cancelable: true }));
+
+      await waitFor(() => expect(queries.queryByRole('dialog', { name: 'Discard changes?' })).toBeNull());
+      expect(queries.getByText('Unsaved changes.')).toBeTruthy();
+    });
+
+    it('asks in Spanish on a Spanish page', async () => {
+      const queries = render(<App engine={editingEngine()} pathname="/" history={history} locale="es" />);
+      const pdf = new File([new Uint8Array([37, 80, 68, 70])], 'editado.pdf', { type: 'application/pdf' });
+      fireEvent.change(await waitFor(() => queries.getByLabelText('Abrir PDF')), { target: { files: [pdf] } });
+      await queries.findByText('editado.pdf — 1 página');
+      // Unsaved edits, as the workspace reports them.
+      act(() => history.dirtyChanged(true));
+
+      await act(async () => window.history.back());
+
+      expect(await queries.findByRole('dialog', { name: '¿Descartar los cambios?' })).toBeTruthy();
+      expect(queries.getByRole('button', { name: 'Seguir editando' })).toBeTruthy();
+      expect(queries.getByRole('button', { name: 'Descartar' })).toBeTruthy();
+    });
+
+    it("leaves the document through the header's Vitela link as Back does, asking first", async () => {
+      const queries = render(<App engine={editingEngine()} pathname="/" history={history} />);
+      await openAndEdit(queries);
+
+      const home = queries.getByRole('link', { name: 'Vitela' });
+      const click = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+      act(() => void home.dispatchEvent(click));
+
+      expect(click.defaultPrevented).toBe(true);
+      await queries.findByRole('dialog', { name: 'Discard changes?' });
+      fireEvent.click(queries.getByRole('button', { name: 'Discard' }));
+      await waitFor(() => expect(homeShows(queries.container)).toBe(true));
+      await waitFor(() => expect(window.location.hash).toBe(''));
+    });
+
+    it('lets the Vitela link navigate as a link while no document is open', async () => {
+      const queries = render(<App engine={editingEngine()} pathname="/" history={history} />);
+      await act(async () => {});
+      const click = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+      // jsdom does not navigate; the app only must not take the click.
+      queries.getByRole('link', { name: 'Vitela' }).addEventListener('click', (event) => event.preventDefault(), { once: true });
+      const taken = vi.spyOn(history, 'leave');
+      act(() => void queries.getByRole('link', { name: 'Vitela' }).dispatchEvent(click));
+      expect(taken).toHaveReturnedWith(false);
+    });
+  });
+
   // T-266: a PDF the OS opened with the installed app.
   describe('launched files', () => {
     function fakeLaunches(launched: LaunchedFile | null) {
@@ -311,6 +416,28 @@ describe('App', () => {
       const { findByRole, findByText } = render(<App engine={editingEngine()} pathname="/" recents={recents} />);
       fireEvent.click(await findByRole('button', { name: 'Open again.pdf' }));
       expect(await findByText('again.pdf — 1 page')).toBeTruthy();
+    });
+
+    // T-273: a reopened file gets its history entry like a picked one.
+    it('gives a reopened file a history entry, and Back brings the Recent list back', async () => {
+      window.history.replaceState(null, '', '/');
+      const history = documentHistory(window);
+      try {
+        const recents = createRecents(memoryStorage());
+        await recents.remember({ handle: fileHandle('again.pdf'), name: 'again.pdf', size: 4, lastModified: 5, pageCount: 1 });
+        const { findByRole, findByText } = render(<App engine={editingEngine()} pathname="/" recents={recents} history={history} />);
+        fireEvent.click(await findByRole('button', { name: 'Open again.pdf' }));
+        await findByText('again.pdf — 1 page');
+        expect(window.location.hash).toBe('#document');
+
+        await act(async () => window.history.back());
+
+        expect(await findByRole('button', { name: 'Open again.pdf' })).toBeTruthy();
+        expect(window.location.hash).toBe('');
+      } finally {
+        history.dispose();
+        window.history.replaceState(null, '', '/');
+      }
     });
 
     it('shows no list on a tool page', async () => {

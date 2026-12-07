@@ -1,0 +1,223 @@
+// The browser's Back and Forward around an open document (T-273).
+//
+// Opening a document (picked, dropped, launched by the OS) swaps the page's
+// intro for the editor in place. Without an entry of its own, the browser's
+// Back then left Vitela altogether. So an opened document pushes one: the
+// same page, with a `#document` hash, and a state that names the document
+// (`{ vitela: 'document', id, load }`, `id` its generation; a later in-app
+// tab per document would push one per tab). The hash, not a path: every app
+// path is already a page (`/edit` is a tool), the host and the service
+// worker route on the path alone, so a reload of any document URL loads the
+// page it was opened from.
+//
+// - Back off the entry closes the document: the page it was opened from shows.
+// - With unsaved edits (the workspace's `onDirtyChange`, as T-267's warning
+//   and the PWA update's hold use), Back does not lose them: the entry is
+//   pushed again, so the page stays on it, and the discard question shows.
+//   Keep editing leaves things as they are; Discard closes the document and
+//   goes back off the entry. `beforeunload` never fires for these.
+// - A document's bytes are not kept anywhere, so a document entry with no
+//   open document behind it (Forward after a close, a reload, an entry an
+//   earlier load of the page pushed) has nothing to show. At load such an
+//   entry is replaced by the plain page URL; reached by Forward, the page
+//   steps back off it, so Forward does nothing.
+// - The in-app way home (the header's Vitela link) goes through the same
+//   question and the same Back, so the history reads the same either way.
+//
+// History is the app's: the embeddable viewer (@vitela/viewer) never touches
+// its host page's history.
+
+/** The hash of a document entry's URL. */
+export const DOCUMENT_HASH = '#document';
+
+/** A document entry's `history.state`. */
+export interface DocumentState {
+  readonly vitela: 'document';
+  /** The open document (the workspace's generation for it). */
+  readonly id: number;
+  /** Which load of the page pushed it: ids restart at every load. */
+  readonly load: string;
+}
+
+export function isDocumentState(state: unknown): state is DocumentState {
+  return (
+    typeof state === 'object' &&
+    state !== null &&
+    (state as Partial<DocumentState>).vitela === 'document' &&
+    typeof (state as Partial<DocumentState>).id === 'number'
+  );
+}
+
+/** The parts of `window` the controller uses. Structural so tests can fake it. */
+export interface HistoryWindow {
+  readonly history: Pick<History, 'state' | 'pushState' | 'replaceState' | 'back'>;
+  readonly location: Pick<Location, 'pathname' | 'search' | 'hash'>;
+  addEventListener(type: 'popstate', listener: (event: PopStateEvent) => void): void;
+  removeEventListener(type: 'popstate', listener: (event: PopStateEvent) => void): void;
+}
+
+export interface DocumentHistory {
+  /** The workspace's open document changed: its id, or `null` once none is open. */
+  documentChanged(id: number | null): void;
+  /** Whether the open document has unsaved edits (the workspace's `onDirtyChange`). */
+  dirtyChanged(dirty: boolean): void;
+  /** Sets what closes the open document; returns the undo. */
+  connect(close: () => void): () => void;
+  /**
+   * Leaves the open document the in-app way: asks first when it has unsaved
+   * edits, closes it, goes back off its entry, then runs `then` (once the
+   * document is clean, so no unload warning fires). False when no document
+   * is open: nothing to leave, `then` is not run.
+   */
+  leave(then?: () => void): boolean;
+  /** Whether the discard question shows. */
+  confirming(): boolean;
+  /** Told when `confirming()` changes. Returns the unsubscribe. */
+  subscribe(listener: () => void): () => void;
+  /** The question's "Keep editing": the document stays open. */
+  keep(): void;
+  /** The question's "Discard": the document closes, its edits lost. */
+  discard(): void;
+  /** Stops listening to the window. */
+  dispose(): void;
+}
+
+/** History left alone: what the app uses when it is given none (tests, a host page). */
+export const NO_HISTORY: DocumentHistory = {
+  documentChanged: () => {},
+  dirtyChanged: () => {},
+  connect: () => () => {},
+  leave: () => false,
+  confirming: () => false,
+  subscribe: () => () => {},
+  keep: () => {},
+  discard: () => {},
+  dispose: () => {},
+};
+
+function newLoadId(): string {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
+export function documentHistory(win: HistoryWindow, loadId: () => string = newLoadId): DocumentHistory {
+  const load = loadId();
+  const { history, location } = win;
+  const pageUrl = () => `${location.pathname}${location.search}`;
+  const ours = (state: unknown): state is DocumentState => isDocumentState(state) && state.load === load;
+
+  // A document entry this load did not push has no document behind it: the
+  // reload of a document URL shows the page it was opened from.
+  if (isDocumentState(history.state) || location.hash === DOCUMENT_HASH) history.replaceState(null, '', pageUrl());
+
+  let open: number | null = null;
+  let dirty = false;
+  let close: () => void = () => {};
+  let asking = false;
+  /** What `leave` runs once the page is back off the entry and the document is clean. */
+  let after: (() => void) | null = null;
+  /** The page asked to go back off the entry and has not got there yet. */
+  let leaving = false;
+  const listeners = new Set<() => void>();
+
+  const setAsking = (next: boolean) => {
+    if (asking === next) return;
+    asking = next;
+    for (const listener of [...listeners]) listener();
+  };
+  const runAfter = () => {
+    if (leaving || dirty || !after) return;
+    const then = after;
+    after = null;
+    then();
+  };
+  /** Closes the open document and, if the page is on its entry, goes back off it. */
+  const closeAndLeave = (then: (() => void) | null) => {
+    open = null;
+    after = then;
+    close();
+    if (ours(history.state)) {
+      leaving = true;
+      history.back();
+    }
+    runAfter();
+  };
+
+  const onPopState = (event: PopStateEvent) => {
+    const state: unknown = event.state;
+    if (leaving && !ours(state)) {
+      leaving = false;
+      runAfter();
+      return;
+    }
+    if (ours(state) && open !== null && state.id === open) return;
+    if (open === null) {
+      // Forward onto a closed document's entry: nothing to show, step back off it.
+      if (isDocumentState(state)) history.back();
+      return;
+    }
+    if (dirty) {
+      // Back to the document's entry, so the page stays put while it asks.
+      history.pushState({ vitela: 'document', id: open, load } satisfies DocumentState, '', pageUrl() + DOCUMENT_HASH);
+      setAsking(true);
+      return;
+    }
+    open = null;
+    close();
+  };
+  win.addEventListener('popstate', onPopState);
+
+  return {
+    documentChanged(id) {
+      if (id === null) {
+        if (open !== null) closeAndLeave(null);
+        setAsking(false);
+        return;
+      }
+      const state: DocumentState = { vitela: 'document', id, load };
+      // Another document in place of the open one keeps the one entry: Back
+      // goes to the page, not to a document no longer there.
+      if (ours(history.state)) history.replaceState(state, '', pageUrl() + DOCUMENT_HASH);
+      else history.pushState(state, '', pageUrl() + DOCUMENT_HASH);
+      open = id;
+    },
+    dirtyChanged(next) {
+      dirty = next;
+      runAfter();
+    },
+    connect(next) {
+      close = next;
+      return () => {
+        if (close === next) close = () => {};
+      };
+    },
+    leave(then) {
+      if (open === null) return false;
+      if (dirty) {
+        after = then ?? null;
+        setAsking(true);
+      } else {
+        closeAndLeave(then ?? null);
+      }
+      return true;
+    },
+    confirming: () => asking,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    keep() {
+      after = null;
+      setAsking(false);
+    },
+    discard() {
+      if (!asking) return;
+      const then = after;
+      setAsking(false);
+      closeAndLeave(then);
+    },
+    dispose() {
+      win.removeEventListener('popstate', onPopState);
+      listeners.clear();
+    },
+  };
+}

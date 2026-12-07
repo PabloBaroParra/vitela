@@ -1272,6 +1272,58 @@ stays; saving over the opened file, or opening another file, ends it.
   WebKit never closes a page on `close({ runBeforeUnload: true })` when
   nothing asks, so there the clean case is checked by reloading.
 
+## Back button and history (T-273)
+
+Opening a document (picked, dropped, launched by the OS, reopened from Recent) swaps the
+page's intro for the editor in place, so it used to leave no history entry
+and the browser's Back left Vitela. `src/features/history/documentHistory.ts`
+now gives each opened document one entry; `App` wires it to the workspace
+(`DocumentWorkspace`'s `onDocumentChange` reports the open document's id,
+`WorkspaceHandle.close()` closes it).
+
+- **URL:** the same page plus `#document` (`/#document`, `/edit#document`).
+  A path was ruled out: every app path is already a page (`/edit` is a
+  tool), and Cloudflare Pages (`public/_redirects`), `vite preview` and the
+  service worker's navigation fallback all route on the path alone, so a
+  hash needs no new route and works offline.
+- **State:** `{ vitela: 'document', id, load }`: `id` is the workspace's
+  generation for the document, `load` tells this page load's entries from an
+  earlier one's (ids restart at every load). Keyed by document, not a flag,
+  so in-app document tabs can later push one entry per tab. Opening another
+  document over the open one replaces the entry, so Back still goes to the
+  page.
+- **Back** closes the document and shows the page it was opened from (home
+  or the tool page). With unsaved edits (the same `onDirtyChange` the unload
+  warning and the update hold use; `beforeunload` never fires on a history
+  traversal) the entry is pushed again, so the page stays on it, and
+  `DiscardDialog` asks "Discard changes?": Keep editing (focused; Escape)
+  keeps the document; Discard closes it and goes back off the entry. The
+  dialog is the editor's `WarningDialog` (modal `<dialog>`, focus kept in).
+- **Forward** onto a closed document's entry has nothing to show (the bytes
+  are not kept): the page steps back off it, so Forward does nothing.
+- **Reload** of a document URL loads the page it was opened from: at startup
+  (`main.tsx`, before the first render) a document entry or `#document`
+  hash is replaced by the plain page URL.
+- **The header's Vitela link**, with a document open, takes the same path:
+  asks first when dirty, closes, goes back off the entry, then goes to `/`
+  once the document is clean (so the unload warning never asks as well).
+  Modified clicks (new tab or window) stay the browser's.
+- **Embedded viewer:** `@vitela/viewer` never touches its host page's
+  history; it only reports `onDocumentChange` and offers `close()`.
+
+- **Tests:** `documentHistory.test.ts` (a fake session history: open pushes,
+  another document replaces, Back closes, dirty re-pushes and asks, Keep,
+  Discard, Forward, reload fallback, entries from an earlier load, the
+  header's way home), `App.test.tsx` (jsdom's history: Back home, the
+  question with Keep/Discard/Escape, Spanish, the header link), and the
+  viewer's `DocumentWorkspace.test.tsx` (`onDocumentChange`, `close()`, no
+  history calls). `e2e/history.spec.ts` (3 browsers): Back from a picked and
+  a dropped document lands on the home page of the app's origin, Back from
+  `/organize` lands there, an edit makes Back ask (Keep editing keeps the
+  edit, then Discard goes home; Escape keeps editing), Forward does not
+  reopen, a reload of `#document` shows home, the Vitela link asks too, and
+  the question in Spanish.
+
 ## Content-Security-Policy
 
 `public/_headers` is the one source of truth for the response headers, the
