@@ -23,6 +23,13 @@
 //   steps back off it, so Forward does nothing.
 // - The in-app way home (the header's Vitela link) goes through the same
 //   question and the same Back, so the history reads the same either way.
+// - Document tabs (T-274): the page keeps ONE document entry for all its
+//   tabs, its `id` the active tab. Switching tabs replaces it. Back closes
+//   the active tab (asking first when it has unsaved edits); while another
+//   tab is still open the page stays on the entry, now naming the tab that
+//   took over (`connect`'s close says which), so each Back closes one tab
+//   and the last one goes home. The header's link closes the active tab the
+//   same way, and only goes on home once no tab is left.
 //
 // History is the app's: the embeddable viewer (@vitela/viewer) never touches
 // its host page's history.
@@ -33,7 +40,7 @@ export const DOCUMENT_HASH = '#document';
 /** A document entry's `history.state`. */
 export interface DocumentState {
   readonly vitela: 'document';
-  /** The open document (the workspace's generation for it). */
+  /** The open document (the workspace's generation for it), or the active document tab. */
   readonly id: number;
   /** Which load of the page pushed it: ids restart at every load. */
   readonly load: string;
@@ -61,8 +68,12 @@ export interface DocumentHistory {
   documentChanged(id: number | null): void;
   /** Whether the open document has unsaved edits (the workspace's `onDirtyChange`). */
   dirtyChanged(dirty: boolean): void;
-  /** Sets what closes the open document; returns the undo. */
-  connect(close: () => void): () => void;
+  /**
+   * Sets what closes the open document; returns the undo. With document
+   * tabs, `close` closes the active tab and returns the id of the tab that
+   * took over (`null`, or nothing, when none is left).
+   */
+  connect(close: () => number | null | void): () => void;
   /**
    * Leaves the open document the in-app way: asks first when it has unsaved
    * edits, closes it, goes back off its entry, then runs `then` (once the
@@ -111,7 +122,7 @@ export function documentHistory(win: HistoryWindow, loadId: () => string = newLo
 
   let open: number | null = null;
   let dirty = false;
-  let close: () => void = () => {};
+  let close: () => number | null | void = () => {};
   let asking = false;
   /** What `leave` runs once the page is back off the entry and the document is clean. */
   let after: (() => void) | null = null;
@@ -130,11 +141,22 @@ export function documentHistory(win: HistoryWindow, loadId: () => string = newLo
     after = null;
     then();
   };
-  /** Closes the open document and, if the page is on its entry, goes back off it. */
+  const entry = (id: number): DocumentState => ({ vitela: 'document', id, load });
+  /**
+   * Closes the open document (the active tab) and, if none is left and the
+   * page is on its entry, goes back off it; with a tab left, stays there.
+   */
   const closeAndLeave = (then: (() => void) | null) => {
     open = null;
     after = then;
-    close();
+    const next = close() ?? null;
+    if (next !== null) {
+      open = next;
+      after = null;
+      if (ours(history.state)) history.replaceState(entry(next), '', pageUrl() + DOCUMENT_HASH);
+      else history.pushState(entry(next), '', pageUrl() + DOCUMENT_HASH);
+      return;
+    }
     if (ours(history.state)) {
       leaving = true;
       history.back();
@@ -157,12 +179,17 @@ export function documentHistory(win: HistoryWindow, loadId: () => string = newLo
     }
     if (dirty) {
       // Back to the document's entry, so the page stays put while it asks.
-      history.pushState({ vitela: 'document', id: open, load } satisfies DocumentState, '', pageUrl() + DOCUMENT_HASH);
+      history.pushState(entry(open), '', pageUrl() + DOCUMENT_HASH);
       setAsking(true);
       return;
     }
     open = null;
-    close();
+    const next = close() ?? null;
+    if (next !== null) {
+      // Another tab is still open: back onto an entry, naming it.
+      open = next;
+      history.pushState(entry(next), '', pageUrl() + DOCUMENT_HASH);
+    }
   };
   win.addEventListener('popstate', onPopState);
 
@@ -173,7 +200,7 @@ export function documentHistory(win: HistoryWindow, loadId: () => string = newLo
         setAsking(false);
         return;
       }
-      const state: DocumentState = { vitela: 'document', id, load };
+      const state = entry(id);
       // Another document in place of the open one keeps the one entry: Back
       // goes to the page, not to a document no longer there.
       if (ours(history.state)) history.replaceState(state, '', pageUrl() + DOCUMENT_HASH);

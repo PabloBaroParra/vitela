@@ -300,6 +300,81 @@ describe('documentHistory', () => {
     });
   });
 
+  describe('with document tabs (T-274)', () => {
+    /** Tabs `ids`, the last one active: `close` closes the active one and names the next, as the app's tabs do. */
+    function withTabs(...ids: number[]) {
+      const tab = fakeWindow();
+      const history = documentHistory(tab.win, () => 'load-1');
+      const open = [...ids];
+      const close = vi.fn(() => {
+        open.pop();
+        return open.at(-1) ?? null;
+      });
+      history.connect(close);
+      for (const id of ids) history.documentChanged(id);
+      return { tab, history, close };
+    }
+
+    it('keeps one entry for every tab: switching tabs replaces it', () => {
+      const { tab, history } = withTabs(1, 2);
+      history.documentChanged(1);
+      expect(tab.length).toBe(2);
+      expect(tab.state).toEqual({ vitela: 'document', id: 1, load: 'load-1' });
+    });
+
+    it('Back closes the active tab and stays on a document entry while others are open; the last one goes home', () => {
+      const { tab, history, close } = withTabs(1, 2);
+
+      tab.userBack();
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(tab.url).toBe(`https://vitela.test/${DOCUMENT_HASH}`);
+      expect(tab.state).toEqual({ vitela: 'document', id: 1, load: 'load-1' });
+      // The app reports the tab now active: still the one entry.
+      history.documentChanged(1);
+      expect(tab.length).toBe(2);
+
+      tab.userBack();
+      tab.settle();
+      expect(close).toHaveBeenCalledTimes(2);
+      expect(tab.url).toBe('https://vitela.test/');
+      // Never further back than the page: Vitela is still there.
+      expect(tab.index).toBe(0);
+    });
+
+    it('Back on a tab with unsaved edits asks; Discard closes only that tab and stays on the document entry', () => {
+      const { tab, history, close } = withTabs(1, 2);
+      history.dirtyChanged(true);
+
+      tab.userBack();
+      expect(history.confirming()).toBe(true);
+      expect(close).not.toHaveBeenCalled();
+
+      history.discard();
+      tab.settle();
+      history.dirtyChanged(false);
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(tab.url).toBe(`https://vitela.test/${DOCUMENT_HASH}`);
+      expect(tab.state).toEqual({ vitela: 'document', id: 1, load: 'load-1' });
+
+      // Back again closes the one left, and goes home.
+      tab.userBack();
+      tab.settle();
+      expect(close).toHaveBeenCalledTimes(2);
+      expect(tab.url).toBe('https://vitela.test/');
+    });
+
+    it("the header's way home closes the active tab only, and does not leave while others are open", () => {
+      const { tab, history, close } = withTabs(1, 2);
+      const then = vi.fn();
+
+      expect(history.leave(then)).toBe(true);
+      tab.settle();
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(then).not.toHaveBeenCalled();
+      expect(tab.state).toEqual({ vitela: 'document', id: 1, load: 'load-1' });
+    });
+  });
+
   it('stops listening once disposed', () => {
     const { tab, history, close } = setUp();
     history.documentChanged(1);

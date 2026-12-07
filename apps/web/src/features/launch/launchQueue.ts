@@ -6,14 +6,16 @@
 // Other browsers have no launch queue and install no file handlers: there is
 // nothing to watch.
 //
-// The consumer is set once, at startup, and keeps the newest launched file
-// until the page can open it (the engine loads after the launch arrives). A
+// The consumer is set once, at startup, and keeps the newest launch's files
+// until the page can open them (the engine loads after the launch arrives). A
 // launched file opens as a picked one does: the same open, with the handle so
-// Save writes back over it. Several files launched together open as several
-// dropped ones do: the first PDF, else the first file (the engine then says
-// why it is not a PDF). A launch with no file it can read is not dropped:
-// it is offered as an open that fails with the read's error, so the page
-// says "Could not open …" as for any other file.
+// Save writes back over it. Several files launched together open one
+// document tab each (T-274): every PDF, in the order the OS listed them;
+// with no PDF among them, the first file (the engine then says why it is not
+// a PDF). The page takes them one at a time (`pending`, then `take`), the
+// next one offered as the last is taken. A launch with no file it can read
+// is not dropped: it is offered as an open that fails with the read's error,
+// so the page says "Could not open …" as for any other file.
 //
 // Each file is read once, when the launch arrives, and stamped (modified
 // time and size) from that same snapshot: the changed-on-disk check on Save
@@ -113,17 +115,19 @@ function launchedFrom(read: Read): LaunchedFile {
   return writable(handle) ? { file, handle, stamp: { lastModified: file.lastModified, size: file.size } } : { file };
 }
 
-/** What a launch opens: its first PDF, else its first readable file, else its first file's read error. */
-function choose(reads: readonly Read[]): LaunchedFile | undefined {
+/** What a launch opens: its PDFs, else its first readable file, else its first file's read error. */
+function choose(reads: readonly Read[]): LaunchedFile[] {
   const files = reads.filter((read): read is Extract<Read, { file: File }> => 'file' in read);
-  const chosen = files.find((read) => isPdf(read.file)) ?? files[0] ?? reads[0];
-  return chosen && launchedFrom(chosen);
+  const pdfs = files.filter((read) => isPdf(read.file));
+  const chosen = pdfs.length > 0 ? pdfs : [files[0] ?? reads[0]].filter((read) => read !== undefined);
+  return chosen.map(launchedFrom);
 }
 
 /** Takes the app's launches from `queue`, from the start. */
 export function watchLaunches(queue: LaunchQueue): AppLaunches {
   const listeners = new Set<() => void>();
-  let pending: LaunchedFile | null = null;
+  /** The newest launch's files not taken yet, the first one offered. */
+  let waiting: LaunchedFile[] = [];
   /** Counts launches, so one whose files arrive late gives way to a newer one. */
   let latest = 0;
 
@@ -133,8 +137,8 @@ export function watchLaunches(queue: LaunchQueue): AppLaunches {
     void readAll(files).then((reads) => {
       if (launch !== latest) return;
       const chosen = choose(reads);
-      if (!chosen) return;
-      pending = chosen;
+      if (chosen.length === 0) return;
+      waiting = chosen;
       for (const listener of listeners) listener();
     });
   });
@@ -144,10 +148,10 @@ export function watchLaunches(queue: LaunchQueue): AppLaunches {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    pending: () => pending,
+    pending: () => waiting[0] ?? null,
     take(launched) {
-      if (pending !== launched) return false;
-      pending = null;
+      if (waiting[0] !== launched) return false;
+      waiting = waiting.slice(1);
       for (const listener of listeners) listener();
       return true;
     },
