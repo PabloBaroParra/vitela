@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DocumentInfo, EngineClient, RenderedPage } from '@vitela/core';
 import { fakeEngine } from '../test/fakeEngine';
 import type { LaunchedFile } from '../features/launch/launchQueue';
+import { createRecents, memoryStorage, type RecentHandle } from '../features/recent/recents';
 import { App } from './App';
 
 beforeEach(() => {
@@ -259,6 +260,65 @@ describe('App', () => {
       await findByText('launched.pdf — 1 page');
       fireEvent.click(getByRole('button', { name: 'Save' }));
       expect(await findByRole('dialog', { name: 'This file changed on disk since you opened it' })).toBeTruthy();
+    });
+  });
+
+  describe('recent documents', () => {
+    /** A fake FileSystemFileHandle over a 4-byte PDF. */
+    function fileHandle(name: string): RecentHandle {
+      const self: RecentHandle = {
+        kind: 'file',
+        name,
+        getFile: async () => new File([new Uint8Array([37, 80, 68, 70])], name, { type: 'application/pdf', lastModified: 5 }),
+        createWritable: async () => ({ write: async () => {}, close: async () => {} }),
+        isSameEntry: async (other) => other === self,
+        queryPermission: async () => 'granted',
+      };
+      return self;
+    }
+
+    it('remembers a file opened with a handle, with its size, modified time and page count', async () => {
+      const recents = createRecents(memoryStorage());
+      const handle = fileHandle('launched.pdf');
+      const file = await handle.getFile();
+      let launched: LaunchedFile | null = { file, handle, stamp: { lastModified: 5, size: 4 } };
+      const launches = {
+        subscribe: () => () => {},
+        pending: () => launched,
+        take: vi.fn(() => ((launched = null), true)),
+      };
+      const { findByText } = render(<App engine={editingEngine()} pathname="/" launches={launches} recents={recents} />);
+      await findByText('launched.pdf — 1 page');
+      await waitFor(() => expect(recents.entries()).toHaveLength(1));
+      const [entry] = recents.entries()!;
+      expect(entry).toMatchObject({ name: 'launched.pdf', size: 4, lastModified: 5, pageCount: 1 });
+      expect(entry!.handle).toBe(handle);
+    });
+
+    it('remembers nothing for a file opened without a handle', async () => {
+      const recents = createRecents(memoryStorage());
+      const queries = render(<App engine={editingEngine()} pathname="/" recents={recents} />);
+      const pdf = new File([new Uint8Array([37, 80, 68, 70])], 'picked.pdf', { type: 'application/pdf' });
+      fireEvent.change(await waitFor(() => queries.getByLabelText('Open PDF')), { target: { files: [pdf] } });
+      await queries.findByText('picked.pdf — 1 page');
+      await act(async () => {});
+      expect(recents.entries()).toEqual([]);
+    });
+
+    it('lists the recent files on the home page and opens one as a picked file, handle and all', async () => {
+      const recents = createRecents(memoryStorage());
+      await recents.remember({ handle: fileHandle('again.pdf'), name: 'again.pdf', size: 4, lastModified: 5, pageCount: 1 });
+      const { findByRole, findByText } = render(<App engine={editingEngine()} pathname="/" recents={recents} />);
+      fireEvent.click(await findByRole('button', { name: 'Open again.pdf' }));
+      expect(await findByText('again.pdf — 1 page')).toBeTruthy();
+    });
+
+    it('shows no list on a tool page', async () => {
+      const recents = createRecents(memoryStorage());
+      await recents.remember({ handle: fileHandle('a.pdf'), name: 'a.pdf', size: 4, lastModified: 5, pageCount: 1 });
+      const { queryByRole, findByLabelText } = render(<App engine={editingEngine()} pathname="/organize" recents={recents} />);
+      await findByLabelText('Open PDF');
+      expect(queryByRole('heading', { name: 'Recent' })).toBeNull();
     });
   });
 });

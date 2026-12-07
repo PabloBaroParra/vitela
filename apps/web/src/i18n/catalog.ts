@@ -8,10 +8,11 @@
 import { useTranslator, type Catalog, type Catalogs, type Translate, type Translation } from '@vitela/viewer';
 import * as landing from './messages/landing';
 import * as pwa from './messages/pwa';
+import * as recent from './messages/recent';
 import * as shell from './messages/shell';
 import * as tools from './messages/tools';
 
-const SOURCES = [landing, pwa, shell, tools] as const;
+const SOURCES = [landing, pwa, recent, shell, tools] as const;
 
 type Sources = (typeof SOURCES)[number];
 type UnionToIntersection<U> = (U extends unknown ? (x: U) => void : never) extends (x: infer I) => void ? I : never;

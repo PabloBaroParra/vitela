@@ -13,6 +13,7 @@ src/
                     landing, tools)
   features/
     tools/          tool registry, routes, home and tool pages
+    recent/         the home page's Recent list (IndexedDB, Chromium)
   ui/               landing pieces (header, hero, footer, tool cards)
   test/             shared test fakes (Vitest only)
 e2e/                Playwright flows (production build); pdf.ts builds test PDFs
@@ -1189,6 +1190,62 @@ once chosen). Chromium only; Firefox and WebKit install no file handlers.
   PDF together — the PDF opens and Save says "Saved over" it, with no
   download; a launched folder says "Could not open". Skipped in Firefox and
   WebKit, which have no launch queue.
+
+## Recent documents (T-272)
+
+The home page lists the PDFs recently opened in this browser, newest first,
+between the hero and the tools; a click opens one again. Hidden while the
+list is empty, and never on a tool page.
+
+- **Storage:** the origin's IndexedDB (database `vitela`, store `recent`, the
+  whole list under one key; `src/features/recent/indexedDbStorage.ts`). Each
+  entry keeps the file's `FileSystemFileHandle` (IndexedDB structured-clones
+  it), its name, size and modified time, the page count, and when it was
+  opened. **No file bytes, no thumbnail, no path**: a handle is an opaque
+  reference the browser resolves. Nothing is sent anywhere; the list is
+  this browser profile's, on this device.
+- **What is listed:** a document that opened with a file handle — Chromium's
+  file picker, a drop (`getAsFileSystemHandle`), or an OS launch (T-266).
+  `@vitela/viewer` reports each open through `DocumentWorkspace`'s
+  `onOpened({ name, pageCount, fileHandle })` (the one hook the feature
+  needs there); `App` keeps it when the handle is a real file handle. Up to
+  12 entries (`RECENT_CAP`); the same file again (`isSameEntry`, else name +
+  size) moves to the top with its new details. Changes run one at a time,
+  each from what is stored then, so two windows do not drop each other's.
+  If IndexedDB fails, the list works in memory for that page.
+- **Opening again:** in the click (the permission prompt needs the user's
+  gesture), `queryPermission({ mode: 'readwrite' })`, then
+  `requestPermission` if it is not granted; then the file opens through the
+  same `WorkspaceHandle.open(file, handle, stamp)` a launch uses: passwords,
+  Save writing back over the file, and the stamp of the snapshot read as
+  the changed-on-disk baseline. A file changed since it was listed simply
+  opens as it is now. A file that is gone (`NotFoundError`), refused, or
+  unreadable says so on its row, where × removes it.
+- **Remove and clear:** × ("Remove from Recent") and "Clear Recent" take
+  entries off Vitela's list only; the files are never touched (the native
+  shells' rule).
+- **Per browser:** Chromium only (`recentsSupported`: `showOpenFilePicker`
+  and IndexedDB). Firefox and WebKit hand out no file handles, so nothing
+  could be opened again without the user picking it: they keep no list and
+  show no section, rather than entries that would only open a picker.
+- **Privacy:** private windows keep IndexedDB for that session only. The
+  embeddable viewer (`@vitela/viewer`) has no Recent list; a host decides
+  for itself with `onOpened`.
+- **Tests:** `recents.test.ts` (newest first, dedupe by handle or name+size,
+  cap, remove, clear, subscribers, serialized changes, another window's
+  changes, failing storage), `reopen.test.ts` (granted, prompt then
+  granted, refused, gone, unreadable; the browser support check),
+  `RecentDocuments.test.tsx` (rows, reopen with handle and stamp, problem
+  messages, remove, clear, disabled while the engine loads, Spanish),
+  `App.test.tsx` (a launched handle is remembered with size, time and page
+  count; a handle-less open is not; a row opens the document; no list on a
+  tool page), `@vitela/viewer`'s `DocumentWorkspace.test.tsx` (`onOpened`
+  once per document). `e2e/recent.spec.ts`: in Chromium, launched files
+  (real origin-private-file-system handles) are listed after a reload,
+  newest first; one reopens and Save writes over it with no download; a
+  deleted file says so and is removed; Clear empties the list for good and
+  the files remain; a picked file (a stand-in `showOpenFilePicker`) is
+  listed; Spanish title and row. Firefox and WebKit: no list after opening.
 
 ## Unsaved-changes warning on close (T-267)
 

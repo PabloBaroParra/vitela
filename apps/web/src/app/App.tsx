@@ -9,9 +9,12 @@ import {
   useEngineStatus,
   type EngineStatus,
   type Locale,
+  type OpenedFile,
   type WorkspaceHandle,
 } from '@vitela/viewer';
 import { NO_LAUNCHES, type AppLaunches } from '../features/launch/launchQueue';
+import { RecentDocuments } from '../features/recent/RecentDocuments';
+import { isRecentHandle, type RecentHandle, type Recents } from '../features/recent/recents';
 import { HomePage } from '../features/tools/HomePage';
 import { resolveRoute, type Route } from '../features/tools/route';
 import { ToolPage } from '../features/tools/ToolPage';
@@ -33,18 +36,32 @@ interface AppProps {
   readonly warnOnUnload?: (dirty: boolean) => void;
   /** The page's language, app and editor alike (main.tsx detects it). Default: English. */
   readonly locale?: Locale;
+  /** The home page's Recent list, where the browser keeps one (Chromium). Default: none. */
+  readonly recents?: Recents;
 }
 
 const NO_WARNING = () => {};
 
-/** What the page shows while no document is open, around its open action. */
-function introFor(route: Route): (action: ReactNode) => ReactNode {
+/** What the page shows while no document is open, around its open action; the home page lists `recent`. */
+function introFor(route: Route, recent: ReactNode): (action: ReactNode) => ReactNode {
   if (route.kind === 'tool') {
     const { tool } = route;
     return (action) => <ToolPage tool={tool} action={action} />;
   }
   // Unknown paths get the home page; the host only rewrites tool paths.
-  return (action) => <HomePage action={action} />;
+  return (action) => <HomePage action={action} recent={recent} />;
+}
+
+/** Keeps a document that opened with a file handle on the Recent list; one without a handle cannot be opened again. */
+async function remember(recents: Recents, { name, pageCount, fileHandle }: OpenedFile): Promise<void> {
+  if (!isRecentHandle(fileHandle)) return;
+  let file: File;
+  try {
+    file = await fileHandle.getFile();
+  } catch {
+    return;
+  }
+  await recents.remember({ handle: fileHandle, name, size: file.size, lastModified: file.lastModified, pageCount });
 }
 
 /** What takes the open action's place until the engine can open documents. */
@@ -73,6 +90,7 @@ function Shell({
   updates = NO_UPDATES,
   launches = NO_LAUNCHES,
   warnOnUnload = NO_WARNING,
+  recents,
 }: Omit<AppProps, 'locale'>) {
   const t = useAppT();
   const status = useEngineStatus(engine);
@@ -95,7 +113,13 @@ function Shell({
     if (launches.take(launched)) workspace.current.open(launched.file, launched.handle, launched.stamp);
   }, [launched, launches, status.kind]);
   const route = useMemo(() => resolveRoute(pathname), [pathname]);
-  const intro = useMemo(() => introFor(route), [route]);
+  // A Recent entry opens as a launched file does: its handle saves over it.
+  const reopen = useCallback((file: File, handle: RecentHandle, stamp: { lastModified: number; size: number }) => {
+    workspace.current?.open(file, handle, stamp);
+  }, []);
+  const onOpened = useCallback((opened: OpenedFile) => void (recents && remember(recents, opened)), [recents]);
+  const recent = recents && <RecentDocuments recents={recents} onOpen={reopen} disabled={status.kind !== 'ready'} />;
+  const intro = useMemo(() => introFor(route, recent), [route, recent]);
   const appOnly = route.kind === 'tool' && !route.tool.web ? route.tool : null;
 
   return (
@@ -117,6 +141,7 @@ function Shell({
           // The page is all editor: every key and dropped PDF on it is the editor's.
           eventScope="window"
           onDirtyChange={onDirtyChange}
+          onOpened={onOpened}
           ref={workspace}
         />
       )}

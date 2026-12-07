@@ -1,0 +1,116 @@
+/* The home page's Recent list (T-272): between the hero and the tools. */
+.recent-section {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 24px 24px 16px;
+}
+
+.recent-section__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.recent-section__clear {
+  padding: 4px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.recent-section__clear:hover {
+  border-color: var(--text-muted);
+  color: var(--text);
+}
+
+.recent-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+  margin: 20px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recent-item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.recent-item__open {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 4px 10px 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.recent-item__open:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.recent-item__icon {
+  flex: none;
+  color: var(--accent);
+}
+
+.recent-item__text {
+  display: grid;
+  min-width: 0;
+}
+
+.recent-item__name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recent-item__meta {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.recent-item__remove {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-right: 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.recent-item__remove:hover {
+  background: var(--surface-muted);
+  color: var(--text);
+}
+
+.recent-item__problem {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 0 12px 10px;
+  font-size: 0.85rem;
+  color: var(--error);
+}
+
+@media (max-width: 600px) {
+  .recent-section {
+    padding: 16px 16px 8px;
+  }
+}

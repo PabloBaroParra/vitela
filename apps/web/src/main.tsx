@@ -5,6 +5,9 @@ import { createEngine } from '@vitela/core';
 import { detectLocale } from '@vitela/viewer';
 import { NO_LAUNCHES, launchQueueOf, watchLaunches } from './features/launch/launchQueue';
 import { NO_UPDATES, watchForUpdates, windowLoaded } from './features/pwa/updates';
+import { indexedDbStorage } from './features/recent/indexedDbStorage';
+import { createRecents } from './features/recent/recents';
+import { recentsSupported } from './features/recent/reopen';
 import { unloadWarning } from './features/unload/unloadWarning';
 import '@vitela/viewer/style.css';
 import './app/styles/index.css';
@@ -30,8 +33,19 @@ const updates =
 const launchQueue = launchQueueOf(window);
 const launches = launchQueue ? watchLaunches(launchQueue) : NO_LAUNCHES;
 
+// The home page's Recent list: only where files open with a handle that can
+// open them again (Chromium), kept in this origin's IndexedDB.
+const recents = recentsSupported(window) ? createRecents(indexedDbStorage(window.indexedDB)) : undefined;
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App engine={engine} locale={locale} updates={updates} launches={launches} warnOnUnload={unloadWarning(window)} />
+    <App
+      engine={engine}
+      locale={locale}
+      updates={updates}
+      launches={launches}
+      warnOnUnload={unloadWarning(window)}
+      recents={recents}
+    />
   </StrictMode>,
 );
