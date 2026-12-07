@@ -23,6 +23,7 @@ import { INVALID_PAGE_SELECTION, errorKind, errorMessage, type Engine, type Spli
 import type { OpenDocument } from '../document/useDocument';
 import type { Delivery } from '../save/delivery';
 import { sentence } from '../../ui/text';
+import { useT } from '../../i18n/LocaleContext';
 import { splitCancelled, splitDone, splitPartFailed, splitWriteFailed } from './extractText';
 import { askExtractGates } from './useExtract';
 
@@ -66,6 +67,7 @@ export function useSplit(
   /** The page count once those edits have landed (a render may not have brought it yet). */
   pageCountNow?: () => number,
 ) {
+  const t = useT();
   const generation = document?.generation;
   const [activity, setActivity] = useState<SplitActivity>(IDLE);
   const [forGeneration, setForGeneration] = useState(generation);
@@ -133,7 +135,7 @@ export function useSplit(
       for (const [i, part] of parts.entries()) {
         if (!current()) return;
         if (stopRequested.current) {
-          setActivity({ kind: 'done', message: splitCancelled(written) });
+          setActivity({ kind: 'done', message: splitCancelled(t, written) });
           return;
         }
         setActivity({ kind: 'splitting', index: i + 1, total: parts.length });
@@ -141,7 +143,7 @@ export function useSplit(
         try {
           bytes = await making!;
         } catch (error) {
-          if (current()) setActivity({ kind: 'failed', message: splitPartFailed(part.fileName, errorMessage(error), written) });
+          if (current()) setActivity({ kind: 'failed', message: splitPartFailed(t, part.fileName, errorMessage(error), written) });
           return;
         }
         if (!current()) return;
@@ -150,16 +152,16 @@ export function useSplit(
         try {
           await delivery.deliver({ bytes, name: part.fileName, destination: { kind: 'newFile' } });
         } catch {
-          if (current()) setActivity({ kind: 'failed', message: splitWriteFailed(part.fileName, written) });
+          if (current()) setActivity({ kind: 'failed', message: splitWriteFailed(t, part.fileName, written) });
           return;
         }
         written++;
       }
       if (!current()) return;
       // A cancel pressed during the last part came too late to save anything: it all went out.
-      setActivity({ kind: 'done', message: splitDone(written, signed) });
+      setActivity({ kind: 'done', message: splitDone(t, written, signed) });
     },
-    [delivery],
+    [delivery, t],
   );
 
   const split = useCallback(

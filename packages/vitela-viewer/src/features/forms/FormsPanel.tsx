@@ -6,6 +6,7 @@
 
 import { useId, useRef } from 'react';
 import type { FormField, PageRect } from '@vitela/core';
+import { useT } from '../../i18n/LocaleContext';
 import { focusing } from '../annotations/focusing';
 import { useKeepFocus } from '../annotations/useKeepFocus';
 import { CheckboxInput, DropdownSelect, RadioInputs } from './ChoiceInputs';
@@ -31,10 +32,9 @@ interface FormsPanelProps {
   readonly authoring?: FieldAuthoringProps;
 }
 
-const READ_ONLY = 'This document does not allow its form fields to be filled in.';
-
 export function FormsPanel(props: FormsPanelProps) {
   const { id, state, allowed, onRetry, onClose, authoring } = props;
+  const t = useT();
   const panel = useRef<HTMLElement>(null);
   const focusPanel = () => panel.current?.focus({ preventScroll: true });
   return (
@@ -42,7 +42,7 @@ export function FormsPanel(props: FormsPanelProps) {
       ref={panel}
       id={id}
       className="forms-panel"
-      aria-label="Form fields"
+      aria-label={t('forms.panelTitle')}
       tabIndex={-1}
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || event.defaultPrevented) return;
@@ -53,23 +53,23 @@ export function FormsPanel(props: FormsPanelProps) {
       }}
     >
       <div className="forms-panel__head">
-        <h2 className="forms-panel__title">Form fields</h2>
-        <button type="button" aria-label="Close form fields" onClick={onClose}>
+        <h2 className="forms-panel__title">{t('forms.panelTitle')}</h2>
+        <button type="button" aria-label={t('forms.closePanel')} onClick={onClose}>
           ×
         </button>
       </div>
       {authoring && <AddFieldSection {...authoring} />}
       {state.status === 'loading' && (
         <p className="forms-panel__note" role="status">
-          Loading form fields…
+          {t('forms.loading')}
         </p>
       )}
       {state.status === 'failed' && <Failure message={state.message} onRetry={onRetry} onFocusLost={focusPanel} />}
-      {state.status === 'ready' && state.fields.length === 0 && <p className="forms-panel__note">This document has no form fields.</p>}
-      {!allowed && state.fields.length > 0 && <p className="forms-panel__note">{READ_ONLY}</p>}
+      {state.status === 'ready' && state.fields.length === 0 && <p className="forms-panel__note">{t('forms.none')}</p>}
+      {!allowed && state.fields.length > 0 && <p className="forms-panel__note">{t('forms.readOnly')}</p>}
       {fieldsByPage(state.fields).map(([pageIndex, onPage]) => (
         <section key={pageIndex}>
-          <h3 className="forms-panel__page">{`Page ${pageIndex + 1}`}</h3>
+          <h3 className="forms-panel__page">{t('forms.page', { page: pageIndex + 1 })}</h3>
           <ul className="forms-panel__list">
             {onPage.map((field) => (
               <FieldRow key={field.id} {...props} field={field} onFocusLost={focusPanel} />
@@ -88,14 +88,15 @@ interface FailureProps {
 }
 
 function Failure({ message, onRetry, onFocusLost }: FailureProps) {
+  const t = useT();
   const block = useRef<HTMLDivElement>(null);
   // "Try again" goes away with the failure: the focus must not drop on <body>.
   useKeepFocus(block, onFocusLost);
   return (
     <div ref={block} className="forms-panel__note">
-      <p className="forms-panel__error" role="alert">{`Could not list the form fields: ${message}`}</p>
+      <p className="forms-panel__error" role="alert">{t('forms.listFailed', { reason: message })}</p>
       <button type="button" onClick={focusing(onRetry)}>
-        Try again
+        {t('forms.retry')}
       </button>
     </div>
   );

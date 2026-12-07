@@ -17,8 +17,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorMessage, type DocumentHandle, type EditedDocument, type Engine } from '@vitela/core';
 import type { OpenDocument } from '../document/useDocument';
+import { useT } from '../../i18n/LocaleContext';
 import { sentence } from '../../ui/text';
-import { PROPERTIES_UPDATED, draftOf, propertiesChange, type PropertiesDraft } from './propertiesText';
+import { draftOf, propertiesChange, type PropertiesDraft } from './propertiesText';
 
 export type PropertiesActivity =
   | { readonly kind: 'idle' }
@@ -63,6 +64,7 @@ export function useDocumentProperties(
   document: OpenDocument | null,
   { settleEdits, waitForEdits, onEdited, markDirty }: PropertiesHost,
 ) {
+  const t = useT();
   const generation = document?.generation;
   const [activity, setActivity] = useState<PropertiesActivity>(IDLE);
   const [forGeneration, setForGeneration] = useState(generation);
@@ -111,10 +113,10 @@ export function useDocumentProperties(
       });
     } catch (error) {
       if (!current()) return;
-      setActivity({ kind: 'failed', message: `Could not read the document properties: ${errorMessage(error)}` });
+      setActivity({ kind: 'failed', message: t('properties.readFailed', { reason: errorMessage(error) }) });
       busy.current = false;
     }
-  }, [engine, document]);
+  }, [engine, document, t]);
 
   /** A changed box clears the last refusal: it was about the old values. */
   const edit = useCallback((draft: PropertiesDraft) => {
@@ -149,7 +151,7 @@ export function useDocumentProperties(
         const edited = await engine.applyEdit(handle, { kind: 'setDocumentProperties', properties: change });
         // Reported even if the editor went away: the core has the edit either way.
         if (onEdited(handle, edited)) markDirty();
-        if (current()) setActivity({ kind: 'done', message: PROPERTIES_UPDATED });
+        if (current()) setActivity({ kind: 'done', message: t('properties.updated') });
       } catch (error) {
         // Only the message changes: the dialog stays open on what was typed.
         if (current()) setActivity({ kind: 'editing', draft, refusal: null, error: sentence(errorMessage(error)), running: false });
@@ -159,7 +161,7 @@ export function useDocumentProperties(
     })();
     applying.current = step;
     await step;
-  }, [engine, document, activity, settleEdits, onEdited, markDirty]);
+  }, [engine, document, activity, settleEdits, onEdited, markDirty, t]);
 
   return { activity, open, edit, cancel, apply };
 }

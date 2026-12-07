@@ -3,6 +3,7 @@
 // state lives in `useExportImages`, owned by the workspace.
 
 import { useEffect, useRef, type RefObject } from 'react';
+import { useT } from '../../i18n/LocaleContext';
 import { focusShown } from '../../ui/focusShown';
 import { StatusLine } from '../../ui/StatusLine';
 import { ExportImagesDialog } from './ExportImagesDialog';
@@ -17,6 +18,7 @@ interface ExportImagesControlsProps {
 
 export function ExportImagesControls({ session, trigger }: ExportImagesControlsProps) {
   const { activity, edit, cancel, stop, exportImages } = session;
+  const t = useT();
 
   // The dialog gives the focus back when it goes away, whatever the answer.
   const wasChoosing = useRef(false);
@@ -31,7 +33,7 @@ export function ExportImagesControls({ session, trigger }: ExportImagesControlsP
       <ExportStatus activity={activity} />
       {activity.kind === 'exporting' && (
         <button type="button" className="export-images-stop" onClick={stop}>
-          Cancel export
+          {t('exportImages.stop')}
         </button>
       )}
       {activity.kind === 'choosing' && (
@@ -51,9 +53,10 @@ export function ExportImagesControls({ session, trigger }: ExportImagesControlsP
 }
 
 function ExportStatus({ activity }: { readonly activity: ExportActivity }) {
+  const t = useT();
   switch (activity.kind) {
     case 'exporting':
-      return <StatusLine>{exportProgress(activity.page, activity.index, activity.total)}</StatusLine>;
+      return <StatusLine>{exportProgress(t, activity.page, activity.index, activity.total)}</StatusLine>;
     case 'failed':
       return <StatusLine tone="error">{activity.message}</StatusLine>;
     case 'done':

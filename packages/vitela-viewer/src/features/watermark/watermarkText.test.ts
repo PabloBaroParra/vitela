@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { WatermarkDefaults } from '@vitela/core';
+import { viewerCatalogs } from '../../i18n/catalog';
+import { createTranslator } from '../../i18n/translate';
 import {
-  PICTURE_MISSING,
-  TEXT_MISSING,
   draftOf,
   markRefusal,
   pictureSummary,
@@ -21,6 +21,8 @@ const look: WatermarkDefaults = {
   pictureRotationDegrees: 0,
   pictureBehind: true,
 };
+
+const t = createTranslator(viewerCatalogs, 'en');
 
 describe('watermark draft', () => {
   it("starts as the core's text look on every page, with the picture's size ready", () => {
@@ -51,11 +53,11 @@ describe('watermark draft', () => {
   });
 
   it('refuses blank text and a missing picture, and nothing else', () => {
-    expect(markRefusal({ ...draftOf(look), text: '   ' })).toBe(TEXT_MISSING);
-    expect(markRefusal({ ...draftOf(look), text: ' DRAFT' })).toBeNull();
+    expect(markRefusal(t, { ...draftOf(look), text: '   ' })).toBe('Type the text to stamp on the pages.');
+    expect(markRefusal(t, { ...draftOf(look), text: ' DRAFT' })).toBeNull();
     const picture = switchKind(draftOf(look), 'picture', look);
-    expect(markRefusal(picture)).toBe(PICTURE_MISSING);
-    expect(markRefusal({ ...picture, picture: { name: 'logo.png', bytes: new Uint8Array(1) } })).toBeNull();
+    expect(markRefusal(t, picture)).toBe('Choose a PNG or JPEG picture to stamp on the pages.');
+    expect(markRefusal(t, { ...picture, picture: { name: 'logo.png', bytes: new Uint8Array(1) } })).toBeNull();
   });
 
   it('becomes the edit: fractions for opacity and scale, the text as typed', () => {
@@ -80,10 +82,13 @@ describe('watermark draft', () => {
   });
 
   it('says what was picked and how many pages were stamped', () => {
-    expect(pictureSummary(null)).toBe('No picture chosen. PNG or JPEG.');
-    expect(pictureSummary({ name: 'logo.png', bytes: new Uint8Array(3000) })).toBe('logo.png (3 KB).');
-    expect(pictureSummary({ name: 'dot.png', bytes: new Uint8Array(10) })).toBe('dot.png (1 KB).');
-    expect(watermarkStatus(1)).toBe('Watermark added to 1 page.');
-    expect(watermarkStatus(4)).toBe('Watermark added to 4 pages.');
+    expect(pictureSummary(t, null)).toBe('No picture chosen. PNG or JPEG.');
+    expect(pictureSummary(t, { name: 'logo.png', bytes: new Uint8Array(3000) })).toBe('logo.png (3 KB).');
+    expect(pictureSummary(t, { name: 'dot.png', bytes: new Uint8Array(10) })).toBe('dot.png (1 KB).');
+    expect(watermarkStatus(t, 1)).toBe('Watermark added to 1 page.');
+    expect(watermarkStatus(t, 4)).toBe('Watermark added to 4 pages.');
+    const es = createTranslator(viewerCatalogs, 'es');
+    expect(watermarkStatus(es, 1)).toBe('Marca de agua añadida a 1 página.');
+    expect(watermarkStatus(es, 4)).toBe('Marca de agua añadida a 4 páginas.');
   });
 });

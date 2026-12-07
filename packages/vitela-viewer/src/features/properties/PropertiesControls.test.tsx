@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { EngineError, type DocumentProperties, type Edit, type EditedDocument, type Engine } from '@vitela/core';
+import { LocaleProvider } from '../../i18n/LocaleContext';
 import { fakeEngine } from '../../test/fakeEngine';
 import type { OpenDocument } from '../document/useDocument';
 import { useRef } from 'react';
@@ -232,5 +233,26 @@ describe('PropertiesControls', () => {
     fireEvent.click(trigger());
     expect(await screen.findByText('Could not read the document properties: document 7 is not open')).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('PropertiesControls in Spanish', () => {
+  it('labels the boxes in Spanish and reports the change in Spanish', async () => {
+    const { engine } = propertiesEngine();
+    const { value } = host();
+    render(
+      <LocaleProvider locale="es">
+        <Harness engine={engine} props={value} />
+      </LocaleProvider>,
+    );
+    fireEvent.click(trigger());
+    const shown = await screen.findByRole('dialog', { name: 'Propiedades del documento' });
+    expect(box(shown, 'Título').value).toBe('Quarterly report');
+    expect(within(shown).getByRole('button', { name: 'Cancelar' })).toBeTruthy();
+    fireEvent.change(box(shown, 'Palabras clave'), { target: { value: 'q3' } });
+    fireEvent.click(within(shown).getByRole('button', { name: 'Aplicar' }));
+    expect(
+      await screen.findByText('Propiedades del documento actualizadas. Los cambios están pendientes de guardar.'),
+    ).toBeTruthy();
   });
 });

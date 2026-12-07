@@ -15,7 +15,8 @@
 
 import { errorKind, errorMessage, INVALID_PAGE_SELECTION, type DocumentHandle, type Engine, type ImageExportFormat } from '@vitela/core';
 import { sentence } from '../../ui/text';
-import { EXPORT_FORBIDDEN, NO_PAGES, dpiRangeRefusal, pageTooLarge, readDpi, type ExportDraft } from './exportText';
+import type { ViewerT } from '../../i18n/catalog';
+import { dpiRangeRefusal, pageTooLarge, readDpi, type ExportDraft } from './exportText';
 
 /** One file an export writes: the page, and the name the core gave it. */
 export interface ExportFile {
@@ -43,9 +44,9 @@ interface PlannedDocument {
 }
 
 /** Why `draft` cannot be exported before any snapshot is taken, or `null`. */
-export function precheckExport(draft: ExportDraft, textExtractionAllowed: boolean): string | null {
-  if (readDpi(draft.dpi) === null) return dpiRangeRefusal();
-  if (!textExtractionAllowed) return EXPORT_FORBIDDEN;
+export function precheckExport(t: ViewerT, draft: ExportDraft, textExtractionAllowed: boolean): string | null {
+  if (readDpi(draft.dpi) === null) return dpiRangeRefusal(t);
+  if (!textExtractionAllowed) return t('exportImages.forbidden');
   return null;
 }
 
@@ -55,17 +56,18 @@ export function precheckExport(draft: ExportDraft, textExtractionAllowed: boolea
  * show; an engine failure other than an unreadable range rejects.
  */
 export async function planImageExport(
+  t: ViewerT,
   engine: PlanningEngine,
   document: PlannedDocument,
   draft: ExportDraft,
   currentPage: number,
 ): Promise<PlanResult> {
   const refused = (message: string): PlanResult => ({ kind: 'refused', message });
-  const early = precheckExport(draft, document.textExtractionAllowed);
+  const early = precheckExport(t, draft, document.textExtractionAllowed);
   if (early !== null) return refused(early);
   const dpi = readDpi(draft.dpi)!;
   const total = document.pageCount;
-  if (total === 0) return refused(NO_PAGES);
+  if (total === 0) return refused(t('exportImages.noPages'));
 
   let pages: readonly number[];
   switch (draft.pages) {
@@ -87,7 +89,7 @@ export async function planImageExport(
   }
 
   const oversized = await engine.firstPageTooLargeToExport(document.handle, pages, dpi);
-  if (oversized !== null) return refused(pageTooLarge(oversized + 1, dpi));
+  if (oversized !== null) return refused(pageTooLarge(t, oversized + 1, dpi));
 
   const names = await engine.pageImageFileNames(document.name, pages, total, draft.format);
   const files = pages.map((pageIndex, i) => ({ pageIndex, fileName: names[i]! }));

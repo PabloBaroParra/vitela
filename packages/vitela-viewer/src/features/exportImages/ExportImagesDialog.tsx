@@ -5,14 +5,15 @@
 
 import { useId, useRef } from 'react';
 import type { ImageExportFormat } from '@vitela/core';
+import { useT } from '../../i18n/LocaleContext';
 import { ModalShell } from '../annotations/ModalShell';
 import { MAX_EXPORT_DPI, MIN_EXPORT_DPI, formatLabel, type ExportDraft, type ExportPages } from './exportText';
 
-const PAGES: readonly { readonly value: ExportPages; readonly label: string }[] = [
-  { value: 'all', label: 'All pages' },
-  { value: 'current', label: 'Current page' },
-  { value: 'custom', label: 'Custom range' },
-];
+const PAGES = [
+  { value: 'all', label: 'exportImages.allPages' },
+  { value: 'current', label: 'exportImages.currentPage' },
+  { value: 'custom', label: 'exportImages.customRange' },
+] as const satisfies readonly { readonly value: ExportPages; readonly label: string }[];
 
 interface ExportImagesDialogProps {
   readonly draft: ExportDraft;
@@ -28,6 +29,7 @@ interface ExportImagesDialogProps {
 }
 
 export function ExportImagesDialog({ draft, formats, allowed, message, checking, onChange, onExport, onCancel }: ExportImagesDialogProps) {
+  const t = useT();
   const chosen = useRef<HTMLInputElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const pagesName = useId();
@@ -37,7 +39,7 @@ export function ExportImagesDialog({ draft, formats, allowed, message, checking,
 
   return (
     <ModalShell
-      title="Export pages as images"
+      title={t('exportImages.dialogTitle')}
       className="export-dialog"
       busy={checking}
       field={allowed ? chosen : cancel}
@@ -57,7 +59,7 @@ export function ExportImagesDialog({ draft, formats, allowed, message, checking,
             </p>
           )}
           <fieldset className="export-dialog__group">
-            <legend className="export-dialog__legend">Pages</legend>
+            <legend className="export-dialog__legend">{t('exportImages.pages')}</legend>
             {PAGES.map(({ value, label }) => (
               <label key={value} className="export-dialog__choice">
                 <input
@@ -69,14 +71,14 @@ export function ExportImagesDialog({ draft, formats, allowed, message, checking,
                   disabled={disabled}
                   onChange={() => onChange({ ...draft, pages: value })}
                 />
-                {label}
+                {t(label)}
               </label>
             ))}
             <input
               type="text"
               className="export-dialog__range"
-              aria-label="Page range"
-              placeholder="e.g. 1-3,7"
+              aria-label={t('exportImages.pageRange')}
+              placeholder={t('exportImages.rangePlaceholder')}
               value={draft.customRange}
               disabled={disabled}
               // Typing a range means a range: no need to pick the choice first.
@@ -84,7 +86,7 @@ export function ExportImagesDialog({ draft, formats, allowed, message, checking,
             />
           </fieldset>
           <fieldset className="export-dialog__group export-dialog__group--row">
-            <legend className="export-dialog__legend">Format</legend>
+            <legend className="export-dialog__legend">{t('exportImages.format')}</legend>
             {formats.map((format) => (
               <label key={format} className="export-dialog__choice">
                 <input
@@ -100,7 +102,7 @@ export function ExportImagesDialog({ draft, formats, allowed, message, checking,
             ))}
           </fieldset>
           <label className="export-dialog__legend" htmlFor={dpiId}>
-            {`Resolution (${MIN_EXPORT_DPI}-${MAX_EXPORT_DPI} DPI)`}
+            {t('exportImages.resolution', { min: MIN_EXPORT_DPI, max: MAX_EXPORT_DPI })}
           </label>
           {/*
             Text, not `type="number"`: a number field's own range check would
@@ -119,10 +121,10 @@ export function ExportImagesDialog({ draft, formats, allowed, message, checking,
           />
           <div className="dialog__actions">
             <button ref={cancel} type="button" onClick={onCancel} disabled={checking}>
-              Cancel
+              {t('common.cancel')}
             </button>
             <button type="submit" className="button--primary" disabled={disabled || checking}>
-              Export
+              {t('exportImages.accept')}
             </button>
           </div>
         </form>

@@ -5,6 +5,7 @@
 // `useExtract`, owned by the workspace. The dialog hands the focus back to
 // what opened it.
 
+import { useT } from '../../i18n/LocaleContext';
 import { StatusLine } from '../../ui/StatusLine';
 import { PageRangeDialog } from './PageRangeDialog';
 import { extractRangeHint } from './extractText';
@@ -17,19 +18,20 @@ interface ExtractControlsProps {
 
 export function ExtractControls({ session, pageCount }: ExtractControlsProps) {
   const { activity, cancel, extract } = session;
+  const t = useT();
   return (
     <>
       <ExtractStatus activity={activity} />
       {activity.kind === 'choosing' && (
         <PageRangeDialog
-          title="Extract pages"
+          title={t('extract.dialogTitle')}
           className="extract-dialog"
-          label="Pages to extract"
+          label={t('extract.pagesLabel')}
           placeholder="1-3,7"
           initialText={activity.initialRange}
-          hint={extractRangeHint(pageCount)}
-          confirmLabel="Extract"
-          runningLabel="Extracting…"
+          hint={extractRangeHint(t, pageCount)}
+          confirmLabel={t('extract.accept')}
+          runningLabel={t('extract.extracting')}
           refusal={activity.refusal}
           error={activity.error}
           running={activity.running}
@@ -42,11 +44,12 @@ export function ExtractControls({ session, pageCount }: ExtractControlsProps) {
 }
 
 function ExtractStatus({ activity }: { readonly activity: ExtractActivity }) {
+  const t = useT();
   switch (activity.kind) {
     case 'delivering':
-      return <StatusLine>Extracting…</StatusLine>;
+      return <StatusLine>{t('extract.extracting')}</StatusLine>;
     case 'failed':
-      return <StatusLine tone="error">{`These pages could not be extracted: ${activity.message}`}</StatusLine>;
+      return <StatusLine tone="error">{t('extract.failed', { reason: activity.message })}</StatusLine>;
     case 'done':
       return <StatusLine>{activity.message}</StatusLine>;
     default:

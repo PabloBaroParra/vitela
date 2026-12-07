@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { EngineError, type Engine, type ImageExportFormat } from '@vitela/core';
+import { LocaleProvider } from '../../i18n/LocaleContext';
 import { fakeEngine } from '../../test/fakeEngine';
 import type { OpenDocument } from '../document/useDocument';
 import type { DeliverRequest, Delivery } from '../save/delivery';
@@ -346,5 +347,23 @@ describe('ExportImagesControls', () => {
     fireEvent.click(within(await dialog()).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(button).toBe(window.document.activeElement);
+  });
+});
+
+describe('ExportImagesControls in Spanish', () => {
+  it('asks its three questions in Spanish and reports the export in Spanish', async () => {
+    const { engine } = exportEngine();
+    render(
+      <LocaleProvider locale="es">
+        <Harness engine={engine} delivery={recording().delivery} />
+      </LocaleProvider>,
+    );
+    fireEvent.click(exportButton());
+    const shown = await screen.findByRole('dialog', { name: 'Exportar páginas como imágenes' });
+    expect(within(shown).getByRole('radio', { name: 'Todas las páginas' })).toHaveProperty('checked', true);
+    expect(within(shown).getByRole('textbox', { name: 'Resolución (72-400 DPI)' })).toHaveProperty('value', '150');
+    expect(within(shown).getByRole('button', { name: 'Cancelar' })).toBeTruthy();
+    fireEvent.click(within(shown).getByRole('button', { name: 'Exportar' }));
+    expect(await screen.findByText('Se exportaron 3 páginas como PNG.')).toBeTruthy();
   });
 });

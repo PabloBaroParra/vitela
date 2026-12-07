@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { EngineError, type CompressedDocument, type Engine } from '@vitela/core';
+import { LocaleProvider } from '../../i18n/LocaleContext';
 import { fakeEngine } from '../../test/fakeEngine';
 import type { OpenDocument } from '../document/useDocument';
 import type { DeliverRequest, Delivery } from '../save/delivery';
@@ -259,5 +260,23 @@ describe('CompressControls', () => {
     expect(asked.filter((question) => question === 'presets')).toHaveLength(1);
     const toolbar = screen.getAllByRole('button', { name: 'Compress' }).find((button) => !shown.contains(button))!;
     expect(toolbar.getAttribute('aria-disabled')).toBe('true');
+  });
+});
+
+describe('CompressControls in Spanish', () => {
+  it('names the presets in Spanish and reports the copy in Spanish', async () => {
+    const { engine } = compressEngine();
+    const { delivery } = recording();
+    render(
+      <LocaleProvider locale="es">
+        <Harness engine={engine} delivery={delivery} />
+      </LocaleProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Compress' }));
+    const shown = await screen.findByRole('dialog', { name: 'Comprimir PDF' });
+    expect(within(shown).getByRole('radio', { name: /Equilibrado/ })).toBeTruthy();
+    expect(within(shown).getByRole('button', { name: 'Cancelar' })).toBeTruthy();
+    fireEvent.click(within(shown).getByRole('button', { name: 'Comprimir' }));
+    expect(await screen.findByText(/sin comprimir → .* comprimido \(\d+ % menos\)\. Se descargó a-compressed\.pdf\./)).toBeTruthy();
   });
 });

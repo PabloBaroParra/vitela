@@ -3,6 +3,8 @@
 // Presentational: the state lives in `useSave`, owned by the workspace.
 
 import { useEffect, useRef } from 'react';
+import type { ViewerT } from '../../i18n/catalog';
+import { useT } from '../../i18n/LocaleContext';
 import { StatusLine } from '../../ui/StatusLine';
 import { ChangedOnDiskDialog } from './ChangedOnDiskDialog';
 import type { SaveOutcome } from './outcome';
@@ -20,6 +22,7 @@ export function SaveControls({ session, documentName }: SaveControlsProps) {
   const asking = activity.kind === 'confirmSignatures' || activity.kind === 'confirmChangedOnDisk';
   const busy = activity.kind === 'saving' || asking;
   const button = useRef<HTMLButtonElement>(null);
+  const t = useT();
 
   // The question gives the focus back when it goes away, whatever the answer.
   const wasAsking = useRef(false);
@@ -32,7 +35,7 @@ export function SaveControls({ session, documentName }: SaveControlsProps) {
     <>
       {/* Not `disabled`: a disabled button drops the keyboard focus to the page. */}
       <button ref={button} type="button" onClick={busy ? undefined : save} aria-disabled={busy}>
-        Save
+        {t('save.button')}
       </button>
       <SaveStatus activity={activity} documentName={documentName} dirty={dirty} />
       {activity.kind === 'confirmSignatures' && (
@@ -57,15 +60,16 @@ interface SaveStatusProps {
 }
 
 function SaveStatus({ activity, documentName, dirty }: SaveStatusProps) {
+  const t = useT();
   switch (activity.kind) {
     case 'saving':
-      return <StatusLine>Saving…</StatusLine>;
+      return <StatusLine>{t('save.saving')}</StatusLine>;
     case 'failed':
-      return <StatusLine tone="error">{`Could not save ${documentName}: ${activity.message}`}</StatusLine>;
+      return <StatusLine tone="error">{t('save.failed', { name: documentName, reason: activity.message })}</StatusLine>;
     case 'done':
-      return <StatusLine>{outcomeText(activity.outcome, dirty)}</StatusLine>;
+      return <StatusLine>{outcomeText(t, activity.outcome, dirty)}</StatusLine>;
     default:
-      return dirty ? <StatusLine>Unsaved changes.</StatusLine> : null;
+      return dirty ? <StatusLine>{t('save.unsaved')}</StatusLine> : null;
   }
 }
 
@@ -74,33 +78,26 @@ function SaveStatus({ activity, documentName, dirty }: SaveStatusProps) {
  * a download or copy never puts the edits in the opened file, and a write
  * can miss an edit made while it ran.
  */
-function outcomeText(outcome: SaveOutcome, dirty: boolean): string {
-  const rest = dirty ? ' The opened file still has unsaved changes.' : '';
+function outcomeText(t: ViewerT, outcome: SaveOutcome, dirty: boolean): string {
   switch (outcome.how) {
     case 'wrote':
-      return dirty
-        ? `Saved over ${outcome.name}, but edits made while saving are not in it. Unsaved changes.`
-        : `Saved over ${outcome.name}.`;
+      return t(dirty ? 'save.wroteDirty' : 'save.wrote', { name: outcome.name });
     case 'delivered':
-      return dirty
-        ? `Saved ${outcome.name}, but edits made while saving are not in it. Unsaved changes.`
-        : `Saved ${outcome.name}.`;
+      return t(dirty ? 'save.deliveredDirty' : 'save.delivered', { name: outcome.name });
     case 'copied':
-      return dirty
-        ? `Downloaded a copy as ${outcome.name}. The opened file was not changed and still has unsaved changes.`
-        : `Downloaded a copy as ${outcome.name}. The opened file was not changed.`;
+      return t(dirty ? 'save.copiedDirty' : 'save.copied', { name: outcome.name });
     case 'cancelled':
-      return 'Save cancelled.';
+      return t('save.cancelled');
     case 'downloaded':
       switch (outcome.fellBack) {
         case 'permission':
-          return `Permission to write over the opened file was refused, so ${outcome.name} was downloaded instead.${rest}`;
+          return t(dirty ? 'save.fellBackPermissionDirty' : 'save.fellBackPermission', { name: outcome.name });
         case 'write':
-          return `Could not write over the opened file, so ${outcome.name} was downloaded instead.${rest}`;
+          return t(dirty ? 'save.fellBackWriteDirty' : 'save.fellBackWrite', { name: outcome.name });
         case 'unverified':
-          return `Could not check whether the opened file changed on disk, so ${outcome.name} was downloaded instead.${rest}`;
+          return t(dirty ? 'save.fellBackUnverifiedDirty' : 'save.fellBackUnverified', { name: outcome.name });
         case null:
-          return `Downloaded ${outcome.name}.${rest}`;
+          return t(dirty ? 'save.downloadedDirty' : 'save.downloaded', { name: outcome.name });
       }
   }
 }

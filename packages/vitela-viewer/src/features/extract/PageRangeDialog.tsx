@@ -6,6 +6,7 @@
 // caller's.
 
 import { useId, useRef } from 'react';
+import { useT } from '../../i18n/LocaleContext';
 import { ModalShell } from '../annotations/ModalShell';
 
 interface PageRangeDialogProps {
@@ -43,6 +44,7 @@ export function PageRangeDialog({
   onConfirm,
   onCancel,
 }: PageRangeDialogProps) {
+  const t = useT();
   const field = useRef<HTMLInputElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const hintId = useId();
@@ -90,7 +92,7 @@ export function PageRangeDialog({
           )}
           <div className="dialog__actions">
             <button ref={cancel} type="button" onClick={onCancel} disabled={running}>
-              Cancel
+              {t('common.cancel')}
             </button>
             <button type="submit" className="button--primary" disabled={refused} aria-disabled={running}>
               {running ? runningLabel : confirmLabel}

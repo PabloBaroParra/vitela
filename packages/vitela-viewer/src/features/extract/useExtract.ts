@@ -17,7 +17,8 @@ import { INVALID_PAGE_SELECTION, errorKind, errorMessage, type DocumentHandle, t
 import type { OpenDocument } from '../document/useDocument';
 import type { Delivery } from '../save/delivery';
 import { sentence } from '../../ui/text';
-import { EXTRACT_RANGE_MISSING, extractStatus, extractedName } from './extractText';
+import { useT } from '../../i18n/LocaleContext';
+import { extractStatus, extractedName } from './extractText';
 
 export type ExtractActivity =
   | { readonly kind: 'idle' }
@@ -81,6 +82,7 @@ export function useExtract(
   /** The page count once those edits have landed (a render may not have brought it yet). */
   pageCountNow?: () => number,
 ) {
+  const t = useT();
   const generation = document?.generation;
   const [activity, setActivity] = useState<ExtractActivity>(IDLE);
   const [forGeneration, setForGeneration] = useState(generation);
@@ -122,7 +124,7 @@ export function useExtract(
     async (range: string) => {
       if (!document || activity.kind !== 'choosing' || activity.refusal !== null || activity.running) return;
       if (range.trim() === '') {
-        setActivity({ ...activity, error: EXTRACT_RANGE_MISSING });
+        setActivity({ ...activity, error: t('extract.rangeMissing') });
         return;
       }
       const running = document.generation;
@@ -154,14 +156,14 @@ export function useExtract(
         if (!current()) return;
         // A new file is never compared with the disk, so this cannot happen; say nothing was written if it does.
         const said = outcome.how === 'changedOnDisk' ? ({ how: 'cancelled' } as const) : outcome;
-        setActivity({ kind: 'done', message: extractStatus(said, pages.length, signed) });
+        setActivity({ kind: 'done', message: extractStatus(t, said, pages.length, signed) });
       } catch (error) {
         if (current()) setActivity({ kind: 'failed', message: errorMessage(error) });
       } finally {
         if (current()) busy.current = false;
       }
     },
-    [engine, document, delivery, settleEdits, pageCountNow, activity],
+    [engine, document, delivery, settleEdits, pageCountNow, activity, t],
   );
 
   return { activity, open, cancel, extract };

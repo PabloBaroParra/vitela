@@ -3,6 +3,7 @@
 // owned by the workspace.
 
 import { useEffect, useRef, type RefObject } from 'react';
+import { useT } from '../../i18n/LocaleContext';
 import { focusShown } from '../../ui/focusShown';
 import { StatusLine } from '../../ui/StatusLine';
 import { CompressDialog } from './CompressDialog';
@@ -46,13 +47,14 @@ export function CompressControls({ session, documentName, trigger }: CompressCon
 }
 
 function CompressStatus({ activity, documentName }: { readonly activity: CompressActivity; readonly documentName: string }) {
+  const t = useT();
   switch (activity.kind) {
     case 'compressing':
-      return <StatusLine>Compressing…</StatusLine>;
+      return <StatusLine>{t('compress.compressing')}</StatusLine>;
     case 'failed':
-      return <StatusLine tone="error">{`Could not compress ${documentName}: ${activity.message}`}</StatusLine>;
+      return <StatusLine tone="error">{t('compress.failed', { name: documentName, reason: activity.message })}</StatusLine>;
     case 'done':
-      return <StatusLine>{compressStatus(activity.result)}</StatusLine>;
+      return <StatusLine>{compressStatus(t, activity.result)}</StatusLine>;
     default:
       return null;
   }

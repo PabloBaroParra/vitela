@@ -3,6 +3,7 @@
 // reports the answer. The wording follows the other shells'
 // `write-signature-*` strings, shortened to one statement and one hint.
 
+import { useT } from '../../i18n/LocaleContext';
 import { WarningDialog } from './WarningDialog';
 
 interface SignatureDialogProps {
@@ -16,42 +17,38 @@ interface SignatureDialogProps {
 }
 
 export function SignatureDialog({ forCopy, onSaveAnyway, onSaveCopy, onCancel }: SignatureDialogProps) {
+  const t = useT();
   return (
     <WarningDialog
       icon={<SignatureIcon />}
-      title={"Saving will break this document's signature"}
+      title={t('save.signatureTitle')}
       onCancel={onCancel}
       actions={
         <>
           {/* Cancel takes the focus: the safe answer is the default one. */}
           <button type="button" autoFocus onClick={onCancel}>
-            Cancel
+            {t('common.cancel')}
           </button>
           {forCopy ? (
             <button type="button" className="button--primary" onClick={onSaveCopy}>
-              Save copy anyway
+              {t('save.saveCopyAnyway')}
             </button>
           ) : (
             <>
               <button type="button" onClick={onSaveCopy}>
-                Save a copy
+                {t('save.saveCopy')}
               </button>
               <button type="button" className="button--primary" onClick={onSaveAnyway}>
-                Save anyway
+                {t('save.saveAnyway')}
               </button>
             </>
           )}
         </>
       }
     >
-      <p>
-        Saving rewrites the file, so the signature no longer matches it. The signature is not removed: PDF readers
-        will report it as invalid.
-      </p>
+      <p>{t('save.signatureBody')}</p>
       <p className="dialog__hint">
-        {forCopy
-          ? 'The opened file, and its valid signature, stay untouched: only the copy is affected.'
-          : 'Save a copy to leave the original file, and its valid signature, untouched.'}
+        {forCopy ? t('save.signatureHintCopy') : t('save.signatureHint')}
       </p>
     </WarningDialog>
   );

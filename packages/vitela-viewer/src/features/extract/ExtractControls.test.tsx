@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { EngineError, type Engine, type SplitPart } from '@vitela/core';
+import { LocaleProvider } from '../../i18n/LocaleContext';
 import { fakeEngine } from '../../test/fakeEngine';
 import type { OpenDocument } from '../document/useDocument';
 import type { DeliverRequest, Delivery } from '../save/delivery';
@@ -340,5 +341,37 @@ describe('SplitControls', () => {
       [0, 1],
       [2, 3],
     ]);
+  });
+});
+
+describe('Extract and Split in Spanish', () => {
+  it('asks for the pages to extract in Spanish and reports the file in Spanish', async () => {
+    const { engine } = extractEngine();
+    render(
+      <LocaleProvider locale="es">
+        <ExtractHarness engine={engine} delivery={recording().delivery} />
+      </LocaleProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Extract pages' }));
+    const shown = await screen.findByRole('dialog', { name: 'Extraer páginas' });
+    expect(within(shown).getByText('Este documento tiene 5 páginas.')).toBeTruthy();
+    expect(within(shown).getByRole('button', { name: 'Cancelar' })).toBeTruthy();
+    fireEvent.change(field(shown, 'Páginas que extraer'), { target: { value: '2-3' } });
+    fireEvent.click(within(shown).getByRole('button', { name: 'Extraer' }));
+    expect(await screen.findByText('Se descargó a-extract.pdf: se extrajeron 2 páginas a un PDF nuevo.')).toBeTruthy();
+  });
+
+  it('asks where to cut in Spanish and counts the parts in Spanish', async () => {
+    const { engine } = extractEngine();
+    render(
+      <LocaleProvider locale="es">
+        <SplitHarness engine={engine} delivery={recording().delivery} />
+      </LocaleProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Split' }));
+    const shown = await screen.findByRole('dialog', { name: 'Dividir PDF' });
+    fireEvent.change(field(shown, 'Dividir después de la página'), { target: { value: '2,4' } });
+    fireEvent.click(within(shown).getByRole('button', { name: 'Dividir' }));
+    expect(await screen.findByText('PDF dividido en 3 archivos.')).toBeTruthy();
   });
 });

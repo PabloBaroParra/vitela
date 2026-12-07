@@ -2,6 +2,7 @@
 // document was opened: cancel, save a copy (a download; the file is never
 // touched), or overwrite it. Presentational: it reports the answer.
 
+import { useT } from '../../i18n/LocaleContext';
 import { WarningDialog } from './WarningDialog';
 
 interface ChangedOnDiskDialogProps {
@@ -13,28 +14,29 @@ interface ChangedOnDiskDialogProps {
 }
 
 export function ChangedOnDiskDialog({ onOverwrite, onSaveCopy, onCancel }: ChangedOnDiskDialogProps) {
+  const t = useT();
   return (
     <WarningDialog
       icon={<ChangedFileIcon />}
-      title="This file changed on disk since you opened it"
+      title={t('save.changedTitle')}
       onCancel={onCancel}
       actions={
         <>
           {/* Cancel takes the focus: the safe answer is the default one. */}
           <button type="button" autoFocus onClick={onCancel}>
-            Cancel
+            {t('common.cancel')}
           </button>
           <button type="button" onClick={onSaveCopy}>
-            Save a copy
+            {t('save.saveCopy')}
           </button>
           <button type="button" className="button--primary" onClick={onOverwrite}>
-            Overwrite
+            {t('save.overwrite')}
           </button>
         </>
       }
     >
-      <p>Another program changed it after it was opened. Overwriting it would lose that change.</p>
-      <p className="dialog__hint">Save a copy to keep the file on disk exactly as it is now.</p>
+      <p>{t('save.changedBody')}</p>
+      <p className="dialog__hint">{t('save.changedHint')}</p>
     </WarningDialog>
   );
 }

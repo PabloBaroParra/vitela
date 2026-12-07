@@ -5,6 +5,7 @@
 // Presentational: the draft and the answers are the caller's.
 
 import { useId, useRef, type ReactNode } from 'react';
+import { useT } from '../../i18n/LocaleContext';
 import { ModalShell } from '../annotations/ModalShell';
 import { FilePicker } from '../../ui/FilePicker';
 import {
@@ -19,16 +20,16 @@ import {
   type WatermarkPages,
 } from './watermarkText';
 
-const KINDS: readonly { readonly value: WatermarkKind; readonly label: string }[] = [
-  { value: 'text', label: 'Text' },
-  { value: 'picture', label: 'Picture' },
-];
+const KINDS = [
+  { value: 'text', label: 'watermark.kindText' },
+  { value: 'picture', label: 'watermark.kindPicture' },
+] as const satisfies readonly { readonly value: WatermarkKind; readonly label: string }[];
 
-const PAGES: readonly { readonly value: WatermarkPages; readonly label: string }[] = [
-  { value: 'all', label: 'All pages' },
-  { value: 'current', label: 'Current page' },
-  { value: 'custom', label: 'Custom range' },
-];
+const PAGES = [
+  { value: 'all', label: 'watermark.allPages' },
+  { value: 'current', label: 'watermark.currentPage' },
+  { value: 'custom', label: 'watermark.customRange' },
+] as const satisfies readonly { readonly value: WatermarkPages; readonly label: string }[];
 
 interface WatermarkDialogProps {
   readonly draft: WatermarkDraft;
@@ -56,6 +57,7 @@ export function WatermarkDialog({
   onAdd,
   onCancel,
 }: WatermarkDialogProps) {
+  const t = useT();
   const first = useRef<HTMLInputElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   const kindName = useId();
@@ -67,7 +69,7 @@ export function WatermarkDialog({
 
   return (
     <ModalShell
-      title="Add watermark"
+      title={t('watermark.dialogTitle')}
       className="watermark-dialog"
       busy={running}
       field={readOnly ? close : first}
@@ -87,7 +89,7 @@ export function WatermarkDialog({
             </p>
           )}
           <fieldset className="export-dialog__group export-dialog__group--row">
-            <legend className="export-dialog__legend">Watermark</legend>
+            <legend className="export-dialog__legend">{t('watermark.kindLegend')}</legend>
             {KINDS.map(({ value, label }) => (
               <label key={value} className="export-dialog__choice">
                 <input
@@ -99,14 +101,14 @@ export function WatermarkDialog({
                   disabled={disabled}
                   onChange={() => onSwitch(value)}
                 />
-                {label}
+                {t(label)}
               </label>
             ))}
           </fieldset>
           {draft.kind === 'text' ? (
             <>
               <label className="watermark-dialog__field">
-                Watermark text
+                {t('watermark.textLabel')}
                 <input
                   type="text"
                   value={draft.text}
@@ -116,8 +118,8 @@ export function WatermarkDialog({
                 />
               </label>
               <Slider
-                label={`Size: ${draft.fontSize} pt`}
-                name="Size"
+                label={t('watermark.sizePoints', { size: draft.fontSize })}
+                name={t('watermark.size')}
                 range={FONT_SIZE_RANGE}
                 value={draft.fontSize}
                 disabled={disabled}
@@ -128,16 +130,16 @@ export function WatermarkDialog({
             <>
               <div className="watermark-dialog__picture">
                 <FilePicker
-                  label={draft.picture === null ? 'Choose picture…' : 'Choose another picture…'}
+                  label={draft.picture === null ? t('watermark.choosePicture') : t('watermark.chooseAnotherPicture')}
                   accept="image/png,image/jpeg,.png,.jpg,.jpeg"
                   disabled={disabled}
                   onPick={onPickPicture}
                 />
-                <span className="watermark-dialog__summary">{pictureSummary(draft.picture)}</span>
+                <span className="watermark-dialog__summary">{pictureSummary(t, draft.picture)}</span>
               </div>
               <Slider
-                label={`Size: ${draft.scalePercent}% of the page`}
-                name="Size"
+                label={t('watermark.sizePercent', { percent: draft.scalePercent })}
+                name={t('watermark.size')}
                 range={SCALE_PERCENT_RANGE}
                 value={draft.scalePercent}
                 disabled={disabled}
@@ -146,25 +148,25 @@ export function WatermarkDialog({
             </>
           )}
           <Slider
-            label={`Opacity: ${draft.opacityPercent}%`}
-            name="Opacity"
+            label={t('watermark.opacityValue', { percent: draft.opacityPercent })}
+            name={t('watermark.opacity')}
             range={OPACITY_PERCENT_RANGE}
             value={draft.opacityPercent}
             disabled={disabled}
             onChange={(opacityPercent) => onEdit({ ...draft, opacityPercent })}
           />
           <Slider
-            label={`Angle: ${draft.rotationDegrees}°`}
-            name="Angle"
+            label={t('watermark.angleValue', { degrees: draft.rotationDegrees })}
+            name={t('watermark.angle')}
             range={ROTATION_RANGE}
             value={draft.rotationDegrees}
             disabled={disabled}
             onChange={(rotationDegrees) => onEdit({ ...draft, rotationDegrees })}
           />
-          <Choices legend="Placement">
+          <Choices legend={t('watermark.placement')}>
             {[
-              { behind: false, label: 'Over the page content' },
-              { behind: true, label: 'Behind the page content' },
+              { behind: false, label: t('watermark.over') },
+              { behind: true, label: t('watermark.behind') },
             ].map(({ behind, label }) => (
               <label key={label} className="export-dialog__choice">
                 <input
@@ -178,7 +180,7 @@ export function WatermarkDialog({
               </label>
             ))}
           </Choices>
-          <Choices legend="Pages">
+          <Choices legend={t('watermark.pages')}>
             {PAGES.map(({ value, label }) => (
               <label key={value} className="export-dialog__choice">
                 <input
@@ -189,14 +191,14 @@ export function WatermarkDialog({
                   disabled={disabled}
                   onChange={() => onEdit({ ...draft, pages: value })}
                 />
-                {label}
+                {t(label)}
               </label>
             ))}
             <input
               type="text"
               className="export-dialog__range"
-              aria-label="Page range"
-              placeholder="e.g. 1-3,7"
+              aria-label={t('watermark.pageRange')}
+              placeholder={t('watermark.rangePlaceholder')}
               value={draft.customRange}
               disabled={disabled}
               // Typing a range means a range: no need to pick the choice first.
@@ -210,7 +212,7 @@ export function WatermarkDialog({
           )}
           <div className="dialog__actions">
             <button ref={close} type="button" onClick={onCancel} disabled={running}>
-              {readOnly ? 'Close' : 'Cancel'}
+              {readOnly ? t('common.close') : t('common.cancel')}
             </button>
             {!readOnly && (
               <button
@@ -219,7 +221,7 @@ export function WatermarkDialog({
                 aria-disabled={running}
                 aria-describedby={error !== null ? errorId : undefined}
               >
-                {running ? 'Adding…' : 'Add'}
+                {running ? t('watermark.adding') : t('watermark.add')}
               </button>
             )}
           </div>

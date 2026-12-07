@@ -3,6 +3,7 @@
 // owned by the workspace.
 
 import { useEffect, useRef, type RefObject } from 'react';
+import { useT } from '../../i18n/LocaleContext';
 import { focusShown } from '../../ui/focusShown';
 import { StatusLine } from '../../ui/StatusLine';
 import { ProtectDialog } from './ProtectDialog';
@@ -45,13 +46,14 @@ export function ProtectControls({ session, documentName, trigger }: ProtectContr
 }
 
 function ProtectStatus({ activity, documentName }: { readonly activity: ProtectActivity; readonly documentName: string }) {
+  const t = useT();
   switch (activity.kind) {
     case 'delivering':
-      return <StatusLine>Protecting…</StatusLine>;
+      return <StatusLine>{t('protect.protecting')}</StatusLine>;
     case 'failed':
-      return <StatusLine tone="error">{`Could not protect ${documentName}: ${activity.message}`}</StatusLine>;
+      return <StatusLine tone="error">{t('protect.failed', { name: documentName, reason: activity.message })}</StatusLine>;
     case 'done':
-      return <StatusLine>{protectStatus(activity.outcome)}</StatusLine>;
+      return <StatusLine>{protectStatus(t, activity.outcome)}</StatusLine>;
     default:
       return null;
   }

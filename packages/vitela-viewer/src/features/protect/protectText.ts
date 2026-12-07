@@ -4,6 +4,7 @@
 // in place: it hands over a protected copy and the open document stays as it
 // was.
 
+import type { ViewerT } from '../../i18n/catalog';
 import type { SaveOutcome } from '../save/outcome';
 
 /** The name the protected copy is delivered under: "report.pdf" -> "report-protected.pdf", as Android names it. */
@@ -13,14 +14,14 @@ export function protectedName(name: string): string {
 }
 
 /** The status line for a finished protection. */
-export function protectStatus(outcome: SaveOutcome): string {
+export function protectStatus(t: ViewerT, outcome: SaveOutcome): string {
   switch (outcome.how) {
     case 'cancelled':
-      return 'Protection cancelled. No file was written.';
+      return t('protect.cancelled');
     case 'delivered':
     case 'wrote':
-      return `Saved ${outcome.name}, protected with a password. The open document is not protected.`;
+      return t('protect.saved', { name: outcome.name });
     default:
-      return `Downloaded ${outcome.name}, protected with a password. The open document is not protected.`;
+      return t('protect.downloaded', { name: outcome.name });
   }
 }

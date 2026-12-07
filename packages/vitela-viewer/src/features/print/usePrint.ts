@@ -23,13 +23,14 @@
 
 import { useCallback, useRef, useState } from 'react';
 import { errorMessage, type Engine } from '@vitela/core';
+import type { ViewerT } from '../../i18n/catalog';
+import { useT } from '../../i18n/LocaleContext';
 import { sentence } from '../../ui/text';
 import type { OpenDocument } from '../document/useDocument';
 import { PageNotDrawn, drawPages, withSnapshot } from '../snapshot/snapshotJob';
 import { useSnapshotJob } from '../snapshot/useSnapshotJob';
 import { iframeSurface, type PrintJob, type PrintSurface } from './printFrame';
 import { pngSize, printDpi, sheetOf, type PrintSheet } from './printSheets';
-import { NO_PAGES, PRINT_CANCELLED, PRINT_NOT_PERMITTED, pageFailed, pageTooLarge, printFailed } from './printText';
 
 export type PrintActivity =
   | { readonly kind: 'idle' }
@@ -63,6 +64,7 @@ const titleOf = (name: string) => name.replace(/\.pdf$/i, '') || name;
 class Refused extends Error {}
 
 export function usePrint(engine: Engine, document: OpenDocument | null, { settleEdits, frameHost, surface = iframeSurface }: PrintHost) {
+  const t = useT();
   const generation = document?.generation;
   const [activity, setActivity] = useState<PrintActivity>(IDLE);
   const [forGeneration, setForGeneration] = useState(generation);
@@ -86,12 +88,12 @@ export function usePrint(engine: Engine, document: OpenDocument | null, { settle
 
   const print = useCallback(async () => {
     if (!document) return;
-    if (!document.info.printAllowed) return setActivity({ kind: 'failed', message: PRINT_NOT_PERMITTED });
+    if (!document.info.printAllowed) return setActivity({ kind: 'failed', message: t('print.notPermitted') });
     if (!job.claim()) return;
     // One print frame at a time: a dialog that never reported closing gives way.
     takeAway();
     const guard = job.guard(document.generation);
-    const cancelled = () => setActivity({ kind: 'done', message: PRINT_CANCELLED });
+    const cancelled = () => setActivity({ kind: 'done', message: t('print.cancelled') });
     setActivity({ kind: 'preparing', page: 0, total: document.info.pageCount });
     const urls: string[] = [];
     let handedOver = false;
@@ -103,17 +105,17 @@ export function usePrint(engine: Engine, document: OpenDocument | null, { settle
         settleEdits,
         () => engine.openPrintSnapshot(document.handle),
         async ({ handle, pageCount }) => {
-          if (pageCount === 0) throw new Refused(NO_PAGES);
+          if (pageCount === 0) throw new Refused(t('print.noPages'));
           const pages = Array.from({ length: pageCount }, (_, page) => page);
           const dpi = printDpi(document.info.pages, pageCount);
           const oversized = await engine.firstPageTooLargeToExport(document.handle, pages, dpi);
-          if (oversized !== null) throw new Refused(pageTooLarge(oversized + 1));
+          if (oversized !== null) throw new Refused(t('print.pageTooLarge', { page: oversized + 1 }));
           const sheets: PrintSheet[] = [];
           const end = await drawPages(engine, handle, pages, dpi, 'png', guard, {
             starting: (page) => setActivity({ kind: 'preparing', page: page + 1, total: pageCount }),
             drawn: (bytes, page) => {
               const size = pngSize(bytes);
-              if (!size) throw new Refused(pageFailed(page + 1, 'The page was not drawn as an image.'));
+              if (!size) throw new Refused(t('print.pageFailed', { page: page + 1, reason: t('print.notAnImage') }));
               const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/png' }));
               urls.push(url);
               sheets.push(sheetOf(url, size, dpi));
@@ -143,18 +145,19 @@ export function usePrint(engine: Engine, document: OpenDocument | null, { settle
       setActivity(IDLE);
       frame.print();
     } catch (error) {
-      if (guard.current()) setActivity({ kind: 'failed', message: failureOf(error) });
+      if (guard.current()) setActivity({ kind: 'failed', message: failureOf(t, error) });
     } finally {
       if (!handedOver) for (const url of urls) URL.revokeObjectURL(url);
       if (guard.current()) job.release();
     }
-  }, [engine, document, settleEdits, frameHost, surface, takeAway, job]);
+  }, [engine, document, settleEdits, frameHost, surface, takeAway, job, t]);
 
   return { activity, print, stop: job.stop };
 }
 
-function failureOf(error: unknown): string {
+function failureOf(t: ViewerT, error: unknown): string {
   if (error instanceof Refused) return error.message;
-  if (error instanceof PageNotDrawn) return pageFailed(error.pageIndex + 1, sentence(errorMessage(error.cause)));
-  return printFailed(sentence(errorMessage(error)));
+  if (error instanceof PageNotDrawn)
+    return t('print.pageFailed', { page: error.pageIndex + 1, reason: sentence(errorMessage(error.cause)) });
+  return t('print.failed', { reason: sentence(errorMessage(error)) });
 }

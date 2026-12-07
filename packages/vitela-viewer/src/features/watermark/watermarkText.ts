@@ -7,7 +7,7 @@
 // (`watermarkDefaults`), never a copy of its constants.
 
 import type { WatermarkDefaults, WatermarkEdit } from '@vitela/core';
-import { MAX_STAMP_BYTES } from '../annotations/stamps';
+import type { ViewerT } from '../../i18n/catalog';
 
 export type WatermarkKind = 'text' | 'picture';
 export type WatermarkPages = 'all' | 'current' | 'custom';
@@ -55,24 +55,21 @@ export const OPACITY_PERCENT_RANGE: SliderRange = { min: 5, max: 100 };
 export const SCALE_PERCENT_RANGE: SliderRange = { min: 5, max: 100 };
 export const ROTATION_RANGE: SliderRange = { min: -180, max: 180 };
 
+/**
+ * The text a fresh draft starts with when no locale's word is given. It is
+ * stamped into the PDF as typed, so the dialog passes its locale's
+ * `watermark.defaultText` instead.
+ */
 export const DEFAULT_WATERMARK_TEXT = 'DRAFT';
-
-export const TEXT_MISSING = 'Type the text to stamp on the pages.';
-export const PICTURE_MISSING = 'Choose a PNG or JPEG picture to stamp on the pages.';
-export const RANGE_MISSING = 'Type which pages to stamp, for example 1-3,7.';
-export const NO_PAGES = 'This document has no pages to stamp.';
-export const PICTURE_UNREADABLE = 'That file could not be read as a PNG or JPEG picture. Choose another one.';
-export const PICTURE_TOO_LARGE = `Pictures larger than ${MAX_STAMP_BYTES / (1024 * 1024)} MB cannot be stamped on the pages. Choose a smaller one.`;
-export const FONT_GAP_HINT = 'Use Latin letters, digits and punctuation.';
 
 const clamp = (value: number, { min, max }: SliderRange) => Math.min(max, Math.max(min, value));
 const percent = (fraction: number) => Math.round(fraction * 100);
 
-/** A fresh draft: text, drawn the core's way, with the picture's size ready for a switch. */
-export function draftOf(look: WatermarkDefaults): WatermarkDraft {
+/** A fresh draft: `text`, drawn the core's way, with the picture's size ready for a switch. */
+export function draftOf(look: WatermarkDefaults, text: string = DEFAULT_WATERMARK_TEXT): WatermarkDraft {
   return {
     kind: 'text',
-    text: DEFAULT_WATERMARK_TEXT,
+    text,
     picture: null,
     pages: 'all',
     customRange: '',
@@ -102,9 +99,9 @@ export function switchKind(draft: WatermarkDraft, kind: WatermarkKind, look: Wat
  * all blank (it is kept as typed: the stamp is centred on its own width), a
  * picture only when none was chosen; whether it decodes is the core's call.
  */
-export function markRefusal(draft: WatermarkDraft): string | null {
-  if (draft.kind === 'text') return draft.text.trim() === '' ? TEXT_MISSING : null;
-  return draft.picture === null ? PICTURE_MISSING : null;
+export function markRefusal(t: ViewerT, draft: WatermarkDraft): string | null {
+  if (draft.kind === 'text') return draft.text.trim() === '' ? t('watermark.textMissing') : null;
+  return draft.picture === null ? t('watermark.pictureMissing') : null;
 }
 
 /** The edit `draft` records on the 0-based `pages`. Call only when `markRefusal` is `null`. */
@@ -122,12 +119,12 @@ export function watermarkEdit(draft: WatermarkDraft, pages: readonly number[]): 
 }
 
 /** What the dialog says under Choose picture. */
-export function pictureSummary(picture: WatermarkPicture | null): string {
-  if (picture === null) return 'No picture chosen. PNG or JPEG.';
-  return `${picture.name} (${Math.max(1, Math.round(picture.bytes.length / 1024))} KB).`;
+export function pictureSummary(t: ViewerT, picture: WatermarkPicture | null): string {
+  if (picture === null) return t('watermark.noPicture');
+  return t('watermark.pictureSummary', { name: picture.name, size: Math.max(1, Math.round(picture.bytes.length / 1024)) });
 }
 
 /** What the status line says once the stamp is recorded. */
-export function watermarkStatus(pageCount: number): string {
-  return `Watermark added to ${pageCount} ${pageCount === 1 ? 'page' : 'pages'}.`;
+export function watermarkStatus(t: ViewerT, pageCount: number): string {
+  return t('watermark.added', { count: pageCount });
 }
