@@ -3,6 +3,7 @@
 // line while the engine loads).
 
 import type { CSSProperties, ReactNode } from 'react';
+import { useAppT } from '../i18n/catalog';
 import { HeroIllustration } from './HeroIllustration';
 
 interface HomeHeroProps {
@@ -13,20 +14,21 @@ interface HomeHeroProps {
 const step = (i: number) => ({ '--i': i }) as CSSProperties;
 
 export function HomeHero({ action }: HomeHeroProps) {
+  const t = useAppT();
   return (
     <section className="hero" aria-labelledby="hero-title">
       <div className="hero__text">
         <h2 id="hero-title" className="hero__title rise" style={step(0)}>
-          Work with PDFs, right in your browser
+          {t('landing.heroTitle')}
         </h2>
         <p className="hero__lead rise" style={step(1)}>
-          Open, search, copy and save PDF files. Everything runs on your device, so your files are never uploaded.
+          {t('landing.heroLead')}
         </p>
         <div className="hero__action rise" style={step(2)}>
           {action}
         </div>
         <p className="hero__drop rise" style={step(3)}>
-          or drop a PDF anywhere on this page
+          {t('tools.dropHint')}
         </p>
       </div>
       <div className="hero__art rise" style={step(4)}>

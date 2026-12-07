@@ -2,10 +2,12 @@
 
 import markLight from '../../../../assets/brand/vitela-app-mark.svg';
 import markDark from '../../../../assets/brand/vitela-app-mark-dark.svg';
+import { useAppT } from '../i18n/catalog';
 
 export const SOURCE_URL = 'https://github.com/PabloBaroParra/vitela';
 
 export function SiteHeader() {
+  const t = useAppT();
   return (
     <header className="site-header">
       <h1 className="site-header__brand">
@@ -17,9 +19,9 @@ export function SiteHeader() {
           Vitela
         </a>
       </h1>
-      <nav className="site-header__nav" aria-label="Project">
+      <nav className="site-header__nav" aria-label={t('shell.projectNav')}>
         <a href={SOURCE_URL} target="_blank" rel="noreferrer">
-          Source code
+          {t('shell.sourceCode')}
         </a>
       </nav>
     </header>
