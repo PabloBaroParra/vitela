@@ -46,6 +46,7 @@ mod metadata;
 mod path;
 mod protect;
 mod selection;
+mod sign;
 mod text_block;
 mod text_run;
 mod watermark;
@@ -80,6 +81,11 @@ pub struct Engine {
     /// one's own snapshot, separate from every document.
     exports: HashMap<u32, export::ImageExport>,
     next_export: u32,
+    /// Certificates unlocked by `openSigningCertificate` and not yet closed:
+    /// their private keys stay in this module until
+    /// `closeSigningCertificate` drops them. Never their passwords.
+    certificates: HashMap<u32, pdf_sign_pfx::PfxCertificateSource>,
+    next_certificate: u32,
 }
 
 #[wasm_bindgen]
@@ -98,6 +104,8 @@ impl Engine {
             prepared: PreparedSources::new(),
             exports: HashMap::new(),
             next_export: 0,
+            certificates: HashMap::new(),
+            next_certificate: 0,
         })
     }
 

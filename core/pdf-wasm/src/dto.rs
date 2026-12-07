@@ -19,6 +19,7 @@ mod extract;
 mod form;
 mod import;
 mod metadata;
+mod sign;
 mod text_run;
 mod watermark;
 
@@ -33,6 +34,7 @@ pub use extract::SplitPart;
 pub use form::FormFieldEntry;
 pub use import::{DocumentBlock, ImportedPages, PreparedImport};
 pub use metadata::DocumentPropertiesEntry;
+pub use sign::OpenedCertificate;
 pub use text_run::{FontProgramEntry, TextRunLookEntry};
 pub use watermark::WatermarkLook;
 
