@@ -57,6 +57,7 @@ import { useViewerZoom } from './useViewerZoom';
 import { MAX_ZOOM, MIN_ZOOM, zoomIn, zoomOut } from './zoom';
 import { ZoomControls } from './ZoomControls';
 import { ReportCurrentPageContext } from './CurrentPageContext';
+import { useT } from '../../i18n/LocaleContext';
 
 /** How long a zoom must hold still before pages re-render at its DPI. */
 const RENDER_SETTLE_MS = 150;
@@ -104,6 +105,7 @@ export function DocumentViewer({
   signing = false,
   onSigningEnd = NOTHING,
 }: DocumentViewerProps) {
+  const t = useT();
   const scroller = useRef<HTMLDivElement>(null);
   const { pages, pageIds } = document.info;
   // Zoom first: its layout effect must scroll before the metrics re-read.
@@ -345,7 +347,7 @@ export function DocumentViewer({
           stampImages={document.stampImages}
           slot={layout.slots[index]!}
           dpi={renderDpi(pages[index]!, renderZoom, pixelRatio)}
-          label={`Page ${index + 1} of ${document.name}`}
+          label={t('viewer.pageLabel', { page: index + 1, name: document.name })}
           scale={scale}
           hits={textAllowed ? pageHits.get(index) : undefined}
           currentHit={textAllowed && shownHit?.pageIndex === index ? shownHit.rects : undefined}
@@ -436,7 +438,7 @@ export function DocumentViewer({
             ref={scroller}
             className="viewer__scroller"
             tabIndex={0}
-            aria-label="Pages"
+            aria-label={t('viewer.pages')}
             data-zoom={zoom}
             data-tool={drawing.tool}
             data-field-armed={fieldArmed?.mode}

@@ -5,6 +5,7 @@ import { EngineError } from '@vitela/core';
 import type { DocumentBlock, DocumentInfo, EditedDocument, Engine, PageEdit, RenderedPage } from '@vitela/core';
 import { fakeEngine } from '../../test/fakeEngine';
 import type { OpenDocument } from '../document/useDocument';
+import { LocaleProvider } from '../../i18n/LocaleContext';
 import { MarkDirtyContext } from '../save/MarkDirtyContext';
 import { CARD, GRID_GAP, GRID_PADDING } from './gridLayout';
 import { OrganizeScreen, type PageTools } from './OrganizeScreen';
@@ -221,6 +222,44 @@ afterEach(() => {
 });
 
 describe('OrganizeScreen', () => {
+  it('speaks Spanish inside a Spanish locale', async () => {
+    const fake = pagesEngine(2);
+    render(
+      <LocaleProvider locale="es">
+        <Harness engine={fake.engine} initial={fake.opened} markDirty={() => {}} />
+      </LocaleProvider>,
+    );
+    expect(screen.getByRole('toolbar', { name: 'Organizar' })).toBeTruthy();
+    expect(screen.getByText('Página 1 de 2 seleccionada')).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Página 1' })).toBeTruthy();
+    for (const name of ['Girar izquierda', 'Girar derecha', 'Eliminar', 'Deshacer', 'Rehacer', 'Página en blanco']) {
+      expect(screen.getByRole('button', { name })).toBeTruthy();
+    }
+    await act(async () => fireEvent.change(screen.getByLabelText('Añadir PDF'), { target: { files: [pdf('b.pdf', 3)] } }));
+    expect(screen.getByText('Se han añadido 3 páginas de b.pdf.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Documentos' }));
+    expect(screen.getByRole('option', { name: 'b.pdf, 3 páginas' })).toBeTruthy();
+    expect(screen.getByText('Documento 2 de 2 seleccionado (3 páginas)')).toBeTruthy();
+    expect(screen.getByRole('listbox', { name: 'Documentos de a.pdf' })).toBeTruthy();
+  });
+
+  it('asks for a password in Spanish inside a Spanish locale', async () => {
+    const fake = pagesEngine(1);
+    render(
+      <LocaleProvider locale="es">
+        <Harness engine={fake.engine} initial={fake.opened} markDirty={() => {}} />
+      </LocaleProvider>,
+    );
+    await act(async () =>
+      fireEvent.change(screen.getByLabelText('Añadir PDF'), { target: { files: [pdf('locked.pdf', 1, 0xee)] } }),
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'Se necesita una contraseña' });
+    expect(dialog.textContent).toContain('locked.pdf está protegido. Introduce su contraseña para añadir sus páginas.');
+    expect(screen.getByLabelText('Contraseña')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Añadir' })).toBeTruthy();
+  });
+
   it('shows a card per page with its thumbnail, the first one selected', async () => {
     const { cards, selected } = setup(5);
     expect(cards()).toHaveLength(5);

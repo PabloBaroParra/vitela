@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DocumentBlock } from '@vitela/core';
+import { viewerCatalogs } from '../../i18n/catalog';
+import { createTranslator } from '../../i18n/translate';
 import { blockLabel, blockUnits, pageUnits, reselect } from './units';
 
 const block = (start: number, count: number, source: DocumentBlock['source'] = { kind: 'base' }, part: number | null = null) => ({
@@ -52,20 +54,21 @@ describe('blockUnits', () => {
 });
 
 describe('blockLabel', () => {
+  const t = createTranslator(viewerCatalogs, 'en');
   const names = new Map([[1, 'added.pdf']]);
 
   it('names the opened PDF, an imported one by the file it came from, and blank pages', () => {
-    expect(blockLabel(block(0, 1), 'main.pdf', names)).toBe('main.pdf');
-    expect(blockLabel(block(0, 1, { kind: 'imported', id: 1 }), 'main.pdf', names)).toBe('added.pdf');
-    expect(blockLabel(block(0, 1, { kind: 'blank' }), 'main.pdf', names)).toBe('Blank pages');
+    expect(blockLabel(block(0, 1), 'main.pdf', names, t)).toBe('main.pdf');
+    expect(blockLabel(block(0, 1, { kind: 'imported', id: 1 }), 'main.pdf', names, t)).toBe('added.pdf');
+    expect(blockLabel(block(0, 1, { kind: 'blank' }), 'main.pdf', names, t)).toBe('Blank pages');
   });
 
   it('numbers the parts of a PDF split across blocks', () => {
-    expect(blockLabel(BLOCKS[2]!, 'main.pdf', names)).toBe('main.pdf (part 2)');
+    expect(blockLabel(BLOCKS[2]!, 'main.pdf', names, t)).toBe('main.pdf (part 2)');
   });
 
   it('falls back to a generic name for an import it has no file name for', () => {
-    expect(blockLabel(block(0, 1, { kind: 'imported', id: 9 }), 'main.pdf', names)).toBe('Added PDF');
+    expect(blockLabel(block(0, 1, { kind: 'imported', id: 9 }), 'main.pdf', names, t)).toBe('Added PDF');
   });
 });
 

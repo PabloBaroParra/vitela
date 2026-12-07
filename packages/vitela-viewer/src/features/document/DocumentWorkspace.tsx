@@ -22,7 +22,6 @@ import { splitBusy, useSplit } from '../extract/useSplit';
 import { PrintControls } from '../print/PrintControls';
 import { printBusy, usePrint } from '../print/usePrint';
 import { usePrintKey } from '../print/usePrintKey';
-import { PRINT_NOT_PERMITTED } from '../print/printText';
 import { ProtectControls } from '../protect/ProtectControls';
 import { protectBusy, useProtect } from '../protect/useProtect';
 import { PropertiesControls } from '../properties/PropertiesControls';
@@ -36,6 +35,7 @@ import { MenuButton } from '../../ui/MenuButton';
 import { useSave } from '../save/useSave';
 import { StatusLine } from '../../ui/StatusLine';
 import { ViewSwitch } from '../../ui/ViewSwitch';
+import { useT } from '../../i18n/LocaleContext';
 import { OrganizeScreen } from '../organize/OrganizeScreen';
 import { DocumentViewer } from '../viewer/DocumentViewer';
 import { ReportCurrentPageContext } from '../viewer/CurrentPageContext';
@@ -46,14 +46,6 @@ import { useFileDrop } from './useFileDrop';
 
 /** The screens of an open document. */
 export type DocumentScreen = 'view' | 'organize';
-
-const SCREENS = [
-  { value: 'view', label: 'View' },
-  { value: 'organize', label: 'Organize' },
-] as const;
-
-/** Why Draw signature is off: the stamp it makes is an annotation. */
-const SIGNING_NOT_ALLOWED = 'This PDF does not allow annotations.';
 
 /** What a host can ask of the workspace, besides what its own controls offer. */
 export interface WorkspaceHandle {
@@ -117,6 +109,15 @@ export function DocumentWorkspace({
   const { state, open, submitPassword, cancelPassword, revise, nameSources, keepStampImage, pageCountNow } =
     useDocument(engine);
   const { document, activity } = state;
+  const t = useT();
+  const screens = useMemo(
+    () =>
+      [
+        { value: 'view', label: t('document.screenView') },
+        { value: 'organize', label: t('document.screenOrganize') },
+      ] as const,
+    [t],
+  );
   const [screen, setScreen] = useState<DocumentScreen>(initialScreen);
   const [screenFor, setScreenFor] = useState(document?.generation);
   // Every document opens in the initial screen (adjusting state while rendering).
@@ -234,7 +235,7 @@ export function DocumentWorkspace({
 
   const picker = filePicker && (
     <FilePicker
-      label="Open PDF"
+      label={t('document.openPdf')}
       accept="application/pdf,.pdf"
       onPick={open}
       pick={canPickWithHandle() ? pickPdfWithHandle : undefined}
@@ -251,9 +252,9 @@ export function DocumentWorkspace({
             {picker}
             <ActivityLine activity={activity} />
             {activity.kind === 'idle' && (
-              <StatusLine>{`${document.name} — ${document.info.pageCount} ${document.info.pageCount === 1 ? 'page' : 'pages'}`}</StatusLine>
+              <StatusLine>{t('document.status', { name: document.name, count: document.info.pageCount })}</StatusLine>
             )}
-            <ViewSwitch views={SCREENS} current={screen} onChange={changeScreen} />
+            <ViewSwitch views={screens} current={screen} onChange={changeScreen} />
             {/* Opened from the Tools menu below: here are their status lines and dialogs. */}
             <CompressControls session={compress} documentName={document.name} trigger={toolsButton} />
             <ExportImagesControls session={exportImages} trigger={toolsButton} />
@@ -271,34 +272,39 @@ export function DocumentWorkspace({
               desktop and the phone.
             */}
             <MenuButton
-              label="Tools"
+              label={t('document.tools')}
               buttonRef={toolsButton}
               className="workspace__tools"
               icon={<ToolsIcon />}
               tools={[
-                { label: 'Compress', disabled: compressBusy(compress.activity), onSelect: () => void compress.open() },
-                { label: 'Export images', disabled: exportBusy(exportImages.activity), onSelect: () => void exportImages.open() },
+                { label: t('document.toolCompress'), disabled: compressBusy(compress.activity), onSelect: () => void compress.open() },
                 {
-                  label: 'Print',
+                  label: t('document.toolExportImages'),
+                  disabled: exportBusy(exportImages.activity),
+                  onSelect: () => void exportImages.open(),
+                },
+                {
+                  label: t('document.toolPrint'),
                   disabled: !document.info.printAllowed || printBusy(print.activity),
-                  description: document.info.printAllowed ? undefined : PRINT_NOT_PERMITTED,
+                  description: document.info.printAllowed ? undefined : t('document.printNotPermitted'),
                   onSelect: () => void print.print(),
                 },
-                { label: 'Protect', disabled: protectBusy(protect.activity), onSelect: () => void protect.open() },
-                { label: 'Watermark', disabled: watermarkBusy(watermark.activity), onSelect: () => void watermark.open() },
+                { label: t('document.toolProtect'), disabled: protectBusy(protect.activity), onSelect: () => void protect.open() },
+                { label: t('document.toolWatermark'), disabled: watermarkBusy(watermark.activity), onSelect: () => void watermark.open() },
                 {
-                  label: 'Document properties',
+                  label: t('document.toolProperties'),
                   disabled: propertiesBusy(properties.activity),
                   onSelect: () => void properties.open(),
                 },
                 {
-                  label: 'Draw signature',
+                  label: t('document.toolDrawSignature'),
                   disabled: !document.info.annotationEditingAllowed,
-                  description: document.info.annotationEditingAllowed ? undefined : SIGNING_NOT_ALLOWED,
+                  // Why it is off: the stamp it makes is an annotation.
+                  description: document.info.annotationEditingAllowed ? undefined : t('document.signingNotAllowed'),
                   onSelect: startSigning,
                 },
                 {
-                  label: 'Edit content',
+                  label: t('document.toolEditContent'),
                   checked: contentEditing,
                   disabled: contentGate.status !== 'allowed',
                   description: contentGate.status === 'refused' ? contentGate.reason : undefined,
@@ -365,7 +371,7 @@ export function DocumentWorkspace({
         {dragging && (
           <div className="drop-hint" aria-hidden="true">
             {/* Organize takes the dropped files in (see OrganizeScreen). */}
-            {document && screen === 'organize' ? 'Drop PDFs to add their pages' : 'Drop the PDF to open it'}
+            {document && screen === 'organize' ? t('document.dropToAdd') : t('document.dropToOpen')}
           </div>
         )}
       </EditorScopeContext.Provider>
@@ -378,9 +384,10 @@ export function DocumentWorkspace({
  * has no width there for the word.
  */
 function ToolsIcon() {
+  const t = useT();
   return (
     <>
-      <span className="workspace__tools-label">Tools</span>
+      <span className="workspace__tools-label">{t('document.tools')}</span>
       <svg
         className="workspace__tools-chevron"
         viewBox="0 0 24 24"
@@ -403,11 +410,12 @@ function ToolsIcon() {
 }
 
 function ActivityLine({ activity }: { readonly activity: Activity }) {
+  const t = useT();
   switch (activity.kind) {
     case 'opening':
-      return <StatusLine>{`Opening ${activity.name}…`}</StatusLine>;
+      return <StatusLine>{t('document.opening', { name: activity.name })}</StatusLine>;
     case 'failed':
-      return <StatusLine tone="error">{`Could not open ${activity.name}: ${activity.message}`}</StatusLine>;
+      return <StatusLine tone="error">{t('document.openFailed', { name: activity.name, reason: activity.message })}</StatusLine>;
     default:
       return null;
   }

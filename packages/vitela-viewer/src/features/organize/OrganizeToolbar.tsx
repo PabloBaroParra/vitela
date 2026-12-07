@@ -9,16 +9,12 @@
 // focus to the page.
 
 import type { PageOrientation } from '@vitela/core';
+import { useT } from '../../i18n/LocaleContext';
 import { FilePicker } from '../../ui/FilePicker';
 import { MenuButton } from '../../ui/MenuButton';
 import { historyShortcuts, isApplePlatform } from '../document/historyKeys';
 import { ViewSwitch } from '../../ui/ViewSwitch';
 import type { OrganizeView } from './units';
-
-const VIEWS = [
-  { value: 'pages', label: 'Pages' },
-  { value: 'documents', label: 'Documents' },
-] as const;
 
 interface ToolButtonProps {
   readonly label: string;
@@ -89,45 +85,50 @@ interface OrganizeToolbarProps {
 
 export function OrganizeToolbar(props: OrganizeToolbarProps) {
   const { summary, canEdit, canMoveEarlier, canMoveLater, canUndo, canRedo } = props;
+  const t = useT();
   const shortcuts = historyShortcuts(isApplePlatform());
+  const views = [
+    { value: 'pages', label: t('organize.viewPages') },
+    { value: 'documents', label: t('organize.viewDocuments') },
+  ] as const;
   return (
-    <div className="viewer-toolbar organize__toolbar" role="toolbar" aria-label="Organize">
-      <ViewSwitch label="Organize by" views={VIEWS} current={props.view} onChange={props.onViewChange} />
+    <div className="viewer-toolbar organize__toolbar" role="toolbar" aria-label={t('organize.toolbar')}>
+      <ViewSwitch label={t('organize.by')} views={views} current={props.view} onChange={props.onViewChange} />
       <FilePicker
-        label="Add PDFs"
+        label={t('organize.addPdfs')}
         accept="application/pdf,.pdf"
         onPickFiles={props.onAddFiles}
         disabled={props.addRefusal !== null || props.adding}
         disabledReason={props.addRefusal ?? undefined}
       />
       <MenuButton
-        label="Add blank page"
+        label={t('organize.addBlank')}
         className="organize__insert"
         disabled={!props.canInsert}
         tools={[
-          { label: 'Portrait A4', onSelect: () => props.onInsertBlank('portrait') },
-          { label: 'Landscape A4', onSelect: () => props.onInsertBlank('landscape') },
+          { label: t('organize.portraitA4'), onSelect: () => props.onInsertBlank('portrait') },
+          { label: t('organize.landscapeA4'), onSelect: () => props.onInsertBlank('landscape') },
         ]}
       />
-      <ToolButton label="Rotate left" enabled={canEdit} onPress={props.onRotateLeft} />
-      <ToolButton label="Rotate right" enabled={canEdit} onPress={props.onRotateRight} />
-      <ToolButton label="Delete" shortcut="Delete" enabled={canEdit} onPress={props.onDelete} />
-      {props.onExtract && <ToolButton label="Extract" enabled={props.canExtract ?? false} onPress={props.onExtract} opensDialog />}
-      {props.onSplit && <ToolButton label="Split" enabled={props.canSplit ?? false} onPress={props.onSplit} opensDialog />}
+      <ToolButton label={t('organize.rotateLeft')} enabled={canEdit} onPress={props.onRotateLeft} />
+      <ToolButton label={t('organize.rotateRight')} enabled={canEdit} onPress={props.onRotateRight} />
+      <ToolButton label={t('organize.delete')} shortcut="Delete" enabled={canEdit} onPress={props.onDelete} />
+      {props.onExtract && <ToolButton label={t('organize.extract')} enabled={props.canExtract ?? false} onPress={props.onExtract} opensDialog />}
+      {props.onSplit && <ToolButton label={t('organize.split')} enabled={props.canSplit ?? false} onPress={props.onSplit} opensDialog />}
       <ToolButton
-        label="Move earlier"
+        label={t('organize.moveEarlier')}
         shortcut="Control+Shift+ArrowLeft"
         enabled={canEdit && canMoveEarlier}
         onPress={props.onMoveEarlier}
       />
       <ToolButton
-        label="Move later"
+        label={t('organize.moveLater')}
         shortcut="Control+Shift+ArrowRight"
         enabled={canEdit && canMoveLater}
         onPress={props.onMoveLater}
       />
-      <ToolButton label="Undo" shortcut={shortcuts.undo} enabled={canUndo} onPress={props.onUndo} />
-      <ToolButton label="Redo" shortcut={shortcuts.redo} enabled={canRedo} onPress={props.onRedo} />
+      <ToolButton label={t('ui.undo')} shortcut={shortcuts.undo} enabled={canUndo} onPress={props.onUndo} />
+      <ToolButton label={t('ui.redo')} shortcut={shortcuts.redo} enabled={canRedo} onPress={props.onRedo} />
       <span className="viewer-toolbar__page" aria-live="polite">
         {summary}
       </span>

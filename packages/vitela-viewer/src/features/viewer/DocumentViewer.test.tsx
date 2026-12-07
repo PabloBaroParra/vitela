@@ -5,6 +5,7 @@ import { EngineError, EDIT_NOT_PERMITTED } from '@vitela/core';
 import type { DocumentHandle, Edit, EditedDocument, Engine, PageSize, RenderedPage } from '@vitela/core';
 import { fakeEngine } from '../../test/fakeEngine';
 import type { OpenDocument } from '../document/useDocument';
+import { LocaleProvider } from '../../i18n/LocaleContext';
 import { MarkDirtyContext } from '../save/MarkDirtyContext';
 import { DocumentViewer } from './DocumentViewer';
 
@@ -98,6 +99,25 @@ afterEach(() => {
 });
 
 describe('DocumentViewer', () => {
+  it('speaks Spanish inside a Spanish locale', async () => {
+    const { getByRole, getByText, getByLabelText, findByLabelText } = render(
+      <LocaleProvider locale="es">
+        <Viewer engine={engine} document={doc} />
+      </LocaleProvider>,
+    );
+    expect(getByRole('toolbar', { name: 'Vista' })).toBeTruthy();
+    expect(getByRole('button', { name: 'Alejar' })).toBeTruthy();
+    expect(getByRole('button', { name: 'Acercar' })).toBeTruthy();
+    expect(getByRole('button', { name: 'Ajustar ancho' })).toBeTruthy();
+    expect(getByLabelText('Nivel de zoom')).toBeTruthy();
+    expect(getByText('Página 1 de 40')).toBeTruthy();
+    expect(getByRole('toolbar', { name: 'Historial' })).toBeTruthy();
+    expect(getByRole('button', { name: 'Deshacer' })).toBeTruthy();
+    expect(getByRole('button', { name: 'Rehacer' })).toBeTruthy();
+    expect(getByLabelText('Páginas')).toBeTruthy();
+    expect(await findByLabelText('Página 1 de long.pdf')).toBeTruthy();
+  });
+
   it('follows the scroll after opening at fit width on a narrow viewport', async () => {
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(390);
     const { container, getByText } = render(<Viewer engine={engine} document={doc} />);

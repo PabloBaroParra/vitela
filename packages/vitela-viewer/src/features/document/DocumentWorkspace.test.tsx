@@ -6,6 +6,7 @@ import { createRef } from 'react';
 import type { WritableFileHandle } from '../../platform/fileHandle';
 import { checkFileStamp } from '../../platform/fileStamp';
 import type { DeliverRequest, Delivery } from '../save/delivery';
+import { LocaleProvider } from '../../i18n/LocaleContext';
 import { DocumentWorkspace, type WorkspaceHandle } from './DocumentWorkspace';
 
 const info: DocumentInfo = {
@@ -679,5 +680,32 @@ describe('DocumentWorkspace', () => {
     // Opening another document drops the old one's edits: clean again.
     openPdf(getByLabelText);
     await waitFor(() => expect(dirty.at(-1)).toBe(false));
+  });
+
+  it('speaks Spanish inside a Spanish locale', async () => {
+    const { getByLabelText, getByRole, findByText } = render(
+      <LocaleProvider locale="es">
+        <DocumentWorkspace engine={engine} intro={(action) => action} />
+      </LocaleProvider>,
+    );
+    fireEvent.change(getByLabelText('Abrir PDF'), {
+      target: { files: [new File([new Uint8Array([37, 80, 68, 70])], 'two.pdf', { type: 'application/pdf' })] },
+    });
+    expect(await findByText('two.pdf — 2 páginas')).toBeTruthy();
+    expect(getByRole('button', { name: 'Ver' }).getAttribute('aria-pressed')).toBe('true');
+    expect(getByRole('button', { name: 'Organizar' })).toBeTruthy();
+    fireEvent.click(getByRole('button', { name: 'Herramientas' }));
+    for (const tool of [
+      'Comprimir',
+      'Exportar imágenes',
+      'Imprimir',
+      'Proteger',
+      'Marca de agua',
+      'Propiedades del documento',
+      'Dibujar firma',
+    ]) {
+      expect(getByRole('menuitem', { name: tool })).toBeTruthy();
+    }
+    expect(getByRole('menuitemcheckbox', { name: 'Editar contenido' })).toBeTruthy();
   });
 });
