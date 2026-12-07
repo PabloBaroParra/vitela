@@ -639,6 +639,60 @@ modification) is refused in the dialog. `e2e/phone-bar.spec.ts` checks Protect
 is listed in Tools at 390 px, its dialog fits, and the focus comes back to
 Tools.
 
+## Digital signatures (T-277)
+
+`features/certificate/`, the order of pdf-ffi's `sign.rs`. **Sign with
+certificate…**, last in **Tools** (the bar has no width left at 1280 px),
+first asks the engine's gate (`signingRefusal`: a document whose permissions
+withhold form-field changes, the native batch's rule) and opens **Sign with a
+certificate**: the `.pfx`/`.p12` file, its password, and an optional reason
+and location. A refused document says why and offers only Cancel.
+
+**Unlock** reads the file and hands its bytes and the password to the
+engine's worker in one request (`openSigningCertificate`); the private key
+never reaches the page. A wrong password says so, with the dialog still open;
+the password field is emptied after every attempt, so it is typed again. The
+password lives only in its field (`type="password"`, `autocomplete="off"`),
+never in React state, and is not logged; the certificate is never stored
+(not in IndexedDB, not in the recovery copy). The first identity in the file
+signs (no identity picker yet).
+
+Unlocked, the viewer comes back with the placement armed (the
+field-placement layer, the status line naming the signer): a click on a page
+puts the visible box — 200 × 60 pt, its top-left corner at the click, kept
+on the page — there; **Cancel** or Escape lets the certificate go. The click
+is the Save click: the write-permission prompt is asked first, as Save asks
+it, then the queued edits settle and `signToBytes` signs: the unsaved edits
+saved in (the dialog says so), then the signature appended as an incremental
+update. The box shows "Digitally signed by <common name>", the date, and the
+reason and location when given, in Helvetica. No timestamp, OCSP or CRL.
+
+The signed file goes out the way Save sends it: over the opened file when the
+browser gave a handle and the permission, else a download under the same
+name (a file changed on disk since it was opened is downloaded, not written
+over). It is then reopened in place from the signed bytes, clean — so the
+recovery copy is dropped (T-275) — keeping the file handle only when it was
+written over. The status line warns that later changes are not covered by
+the signature. The certificate is closed once the file is signed, the
+placement cancelled, or another document opened.
+
+Known limits: an encrypted document asks for its password again on the
+reopen; the box on a rotated page follows the page's frame, as form fields
+do; a file that needs a full rewrite after its first signature (pages added,
+say) is refused with `SignaturesWouldBeInvalidated`.
+
+**Size.** Signing brings the RustCrypto stack (RSA, P-256/P-384, PKCS#12,
+CMS) into the engine: `pdf_wasm_bg.wasm` grows from 3,437,041 to 4,661,006
+bytes (1,131,047 → 1,513,508 gzipped, +382 KB). The pipeline has no
+`wasm-opt` pass.
+
+E2E (`e2e/sign-certificate.spec.ts`, all three browsers): a page clicked
+with `rsa-pbes2-aes-256.p12` unlocked downloads `contract.pdf` with a
+`/Type /Sig` whose `/ByteRange`, `/Contents`, `adbe.pkcs7.detached` and
+`/Reason` are there, appended after the original `%%EOF`, and the tab is
+clean; a wrong password keeps the dialog with its sentence and an empty
+field; the item and dialog read Spanish under `es-ES`.
+
 ## Document properties
 
 `features/properties/` (T-255), Android's **Document properties** dialog (the
