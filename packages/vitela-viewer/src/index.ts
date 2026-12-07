@@ -17,6 +17,7 @@ export {
   type OpenedFile,
   type WorkspaceHandle,
 } from './features/document/DocumentWorkspace';
+export { EditorSession } from './features/document/EditorSession';
 export type { WritableFileHandle } from './platform/fileHandle';
 export type { FileStamp } from './platform/fileStamp';
 export type { EventScope } from './features/document/editorScope';

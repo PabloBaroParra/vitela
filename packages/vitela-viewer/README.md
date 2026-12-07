@@ -222,7 +222,8 @@ or its password prompt cancelled) and `active` (default `true`; an inactive
 workspace is hidden and inert, takes no key or drop, offers no picker and
 drops its page bitmaps, keeping its document, history, scroll, zoom and
 screen). Its handle gains `pick()`, which shows the "Open PDF" picker from a
-host's own button.
+host's own button. Workspaces inside an `<EditorSession>` share one content
+clipboard and one last drawn signature (otherwise each keeps its own).
 
 ## License
 

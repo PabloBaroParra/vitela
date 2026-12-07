@@ -2,7 +2,17 @@
 // open document: the viewer, or Organize. What shows before a document is
 // open is the caller's: it gets the open action (picker plus activity) to place.
 
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from 'react';
 import type { Engine } from '@vitela/core';
 import { FilePicker } from '../../ui/FilePicker';
 import { canPickWithHandle, pickPdfWithHandle, type WritableFileHandle } from '../../platform/fileHandle';
@@ -242,9 +252,12 @@ export function DocumentWorkspace({
     onDocumentChange?.(documentId);
   }, [documentId, onDocumentChange]);
   // The content clipboard's clip is the session's: it outlives each document's viewer.
-  const clips = useClipStore();
+  // Inside an `EditorSession` the session is the host's, shared with its other workspaces.
+  const ownClips = useClipStore();
+  const clips = useContext(ContentClipContext) ?? ownClips;
   // The last drawn signature, kept across documents for "Use last signature" (memory only).
-  const signatures = useSignatureStore();
+  const ownSignatures = useSignatureStore();
+  const signatures = useContext(SignatureContext) ?? ownSignatures;
   // A compressed copy goes where saves go (a download, or the host's onSave)
   // and waits for the same queued edits.
   const compress = useCompress(engine, document, delivery ?? browserDelivery, save.settleEdits);
