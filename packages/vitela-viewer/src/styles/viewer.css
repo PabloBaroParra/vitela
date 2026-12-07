@@ -124,6 +124,18 @@
   padding: 6px 0;
 }
 
+.history-controls__button {
+  display: inline-flex;
+  align-items: center;
+  padding-inline: 8px;
+}
+
+/* One line of text tall, so the icon buttons line up with the worded ones. */
+.history-controls__button svg {
+  width: 1lh;
+  height: 1lh;
+}
+
 .viewer-toolbar__zoom {
   min-width: 4.5ch;
   text-align: center;

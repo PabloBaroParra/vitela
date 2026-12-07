@@ -23,7 +23,7 @@ export const en = {
 export const es: Translation<typeof en> = {
   'text.toolbar': 'Texto',
   'text.find': 'Buscar en el documento',
-  'text.findPlaceholder': 'Buscar (exacto, distingue mayúsculas)',
+  'text.findPlaceholder': 'Buscar (exacto, con mayúsculas)',
   'text.previousMatch': 'Coincidencia anterior',
   'text.nextMatch': 'Coincidencia siguiente',
   'text.results': 'Resultados de la búsqueda',

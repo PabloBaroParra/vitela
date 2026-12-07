@@ -47,9 +47,11 @@
 }
 
 .annotation-nav__status {
-  /* The same room whatever it says: saying the place must not move the pages. */
+  /* The same room whatever it says: saying the place must not move the pages.
+     At least 14ch, and whatever the row has left: the longer Spanish labels
+     leave no more than that at 1280 px, and the title has the whole place. */
   flex: 1 0 auto;
-  width: 23ch;
+  width: 14ch;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
