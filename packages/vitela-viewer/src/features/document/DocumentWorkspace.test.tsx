@@ -199,17 +199,20 @@ describe('DocumentWorkspace', () => {
     );
     act(() => workspace.current!.open(new File([new Uint8Array([37])], 'launched.pdf'), fileHandle));
     expect(await findByText('launched.pdf — 2 pages')).toBeTruthy();
-    expect(opened).toEqual([{ name: 'launched.pdf', pageCount: 2, fileHandle }]);
+    // The host hears of a document after it renders, so wait for the report.
+    await waitFor(() => expect(opened).toEqual([{ name: 'launched.pdf', pageCount: 2, fileHandle }]));
 
     // A new callback is not a new document.
     rerender(<DocumentWorkspace engine={engine} intro={(action) => action} onOpened={(doc) => opened.push(doc)} ref={workspace} />);
     // A picked file without a handle opens without one.
     openPdf(getByLabelText);
     expect(await findByText('two.pdf — 2 pages')).toBeTruthy();
-    expect(opened).toEqual([
-      { name: 'launched.pdf', pageCount: 2, fileHandle },
-      { name: 'two.pdf', pageCount: 2, fileHandle: undefined },
-    ]);
+    await waitFor(() =>
+      expect(opened).toEqual([
+        { name: 'launched.pdf', pageCount: 2, fileHandle },
+        { name: 'two.pdf', pageCount: 2, fileHandle: undefined },
+      ]),
+    );
   });
 
   it('offers Compress in the Tools menu in both screens, delivering the smaller copy where saves go', async () => {
