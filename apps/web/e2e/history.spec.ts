@@ -5,6 +5,7 @@
 // opened from shows again, asking first when it has unsaved edits.
 
 import { expect, test, type Page } from '@playwright/test';
+import { fakeLaunchQueue, launchFiles } from './launch';
 import { cards, openOrganize, tool } from './organize';
 import { buildPdf } from './pdf';
 import { dropFile, expectOpened, loadApp, openBytes } from './support';
@@ -147,6 +148,24 @@ test("the header's Vitela link leaves the document as Back does, asking first", 
   await dialog.getByRole('button', { name: 'Discard' }).click();
 
   await expectHome(page);
+});
+
+test('Back from a document reopened from Recent returns to the home page and its list', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'only Chromium hands out file handles to open a file again');
+  await fakeLaunchQueue(page);
+  await loadApp(page);
+  await launchFiles(page, [{ name: 'recent.pdf', bytes: TWO_PAGES }]);
+  await expectOpened(page, 'recent.pdf');
+  await loadApp(page);
+
+  await page.getByRole('list', { name: 'Recent' }).getByRole('button', { name: 'Open recent.pdf' }).click();
+  await expectOpened(page, 'recent.pdf');
+  expect(new URL(page.url()).hash).toBe('#document');
+
+  await page.goBack();
+
+  await expectHome(page);
+  await expect(page.getByRole('list', { name: 'Recent' }).getByRole('button', { name: 'Open recent.pdf' })).toBeVisible();
 });
 
 test.describe('in Spanish', () => {
