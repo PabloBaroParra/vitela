@@ -18,8 +18,8 @@ use crate::model::PathEdit;
 #[wasm_bindgen]
 impl EditCommand {
     /// Shifts path `path_id` on page `page` by `dx, dy` PDF points (y up),
-    /// its shape kept. A second move of the same path amends its step; a
-    /// zero move records nothing.
+    /// its shape kept. A second move of the same path amends its queued
+    /// entry as an undo step of its own; a zero move records nothing.
     #[wasm_bindgen(js_name = movePath)]
     pub fn move_path(page: u32, path_id: f64, dx: f64, dy: f64) -> Result<EditCommand, JsValue> {
         let path = item_id(path_id).map_err(js_error)?;

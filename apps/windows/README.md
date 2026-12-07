@@ -692,7 +692,8 @@ path's coordinates, so the line width does not change, and the text inside a
 frame is neither scaled nor moved. A rule stays a rule: it can be stretched
 along its length but not made taller. Unlike images, a shape can be dragged
 again straight away without saving. The core folds the second edit into the
-first, which makes successive edits of one shape a single undo step. Clipping
+first, so the save replays one edit per shape, but each edit is still an undo
+step of its own. Clipping
 paths (`re W n`) are not shapes and are never offered.
 
 **Text blocks** (B25 T-207). A report generator often paints one phrase with

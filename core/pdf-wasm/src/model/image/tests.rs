@@ -92,7 +92,7 @@ fn a_move_is_one_step_the_reader_sees_and_the_save_writes() {
 }
 
 #[test]
-fn a_second_move_of_the_same_image_amends_its_step() {
+fn a_second_move_of_the_same_image_folds_into_its_entry_but_undoes_alone() {
     let mut model = open(&pdfs::content_document());
     for _ in 0..2 {
         let image = the_image(&model).id;
@@ -107,8 +107,64 @@ fn a_second_move_of_the_same_image_amends_its_step() {
     }
     assert_eq!(the_image(&model).bbox.x, 92.0);
     assert!(model.undo());
+    assert_eq!(
+        the_image(&model).bbox.x,
+        82.0,
+        "the second move is taken back alone"
+    );
+    assert!(model.undo());
     assert_eq!(the_image(&model).bbox.x, 72.0);
     assert!(!model.can_undo());
+}
+
+/// The render side follows each of those steps: undoing the second move
+/// stales the preview and goes back to the first move's paint revision, so
+/// the pages repaint with the image after one move; undoing the first goes
+/// back to the file as opened. Redo walks forward the same way.
+#[test]
+fn the_preview_follows_each_move_of_the_same_image_back_and_forth() {
+    let mut model = open(&pdfs::content_document());
+    let mut revisions = vec![model.paint_revision()];
+    for _ in 0..2 {
+        let image = the_image(&model).id;
+        model
+            .apply_image_edit(ImageEdit::Move {
+                page: 0,
+                image,
+                dx: 10.0,
+                dy: 0.0,
+            })
+            .expect("moves");
+        revisions.push(model.paint_revision());
+    }
+    assert!(
+        revisions[0] != revisions[1]
+            && revisions[1] != revisions[2]
+            && revisions[0] != revisions[2],
+        "each move repaints the page: {revisions:?}"
+    );
+    // The render side, reopened only when the history says it is stale.
+    let shown = |model: &mut DocumentModel| {
+        assert!(model.preview_stale(), "the step leaves the preview stale");
+        let preview = open(&model.preview_bytes().expect("previews"));
+        model.mark_preview_fresh();
+        the_image(&preview).bbox.x
+    };
+    assert_eq!(shown(&mut model), 92.0);
+
+    assert!(model.undo());
+    assert_eq!(model.paint_revision(), revisions[1]);
+    assert_eq!(shown(&mut model), 82.0, "the first move alone");
+    assert!(model.undo());
+    assert_eq!(model.paint_revision(), revisions[0]);
+    assert_eq!(shown(&mut model), 72.0, "the file as opened");
+
+    assert!(model.redo());
+    assert_eq!(model.paint_revision(), revisions[1]);
+    assert_eq!(shown(&mut model), 82.0);
+    assert!(model.redo());
+    assert_eq!(model.paint_revision(), revisions[2]);
+    assert_eq!(shown(&mut model), 92.0);
 }
 
 #[test]
@@ -125,6 +181,45 @@ fn a_resize_paints_the_image_into_the_new_box() {
     assert_eq!(the_image(&saved).bbox, to);
     assert!(model.undo());
     assert_eq!(the_image(&model).bbox, rect(72.0, 500.0, 100.0, 50.0));
+}
+
+/// A retype folded into a run's step below an image's move and resize
+/// (two steps, one entry) changes what every step from the retype on shows:
+/// undoing both image steps lands on a revision the pages never painted.
+#[test]
+fn a_retype_under_image_steps_repaints_when_they_are_undone() {
+    let mut model = open(&pdfs::content_document());
+    let retype = |model: &mut DocumentModel, from: &str, to: &str| {
+        let runs = model.read_page_content(0).expect("reads").runs;
+        let run = runs.iter().find(|run| run.text == from).expect("run").id;
+        model
+            .apply_text_run_edit(crate::model::TextRunEdit::Retype {
+                page: 0,
+                run,
+                text: to.to_string(),
+            })
+            .expect("retypes");
+    };
+    retype(&mut model, "Hello", "Howdy");
+    let first_retype = model.paint_revision();
+    let image = the_image(&model).id;
+    let moved = ImageEdit::Move {
+        page: 0,
+        image,
+        dx: 10.0,
+        dy: 0.0,
+    };
+    model.apply_image_edit(moved).expect("moves");
+    let (image, to) = (the_image(&model).id, rect(82.0, 500.0, 120.0, 60.0));
+    let resized = ImageEdit::Resize { page: 0, image, to };
+    model.apply_image_edit(resized).expect("resizes");
+    retype(&mut model, "Howdy", "Hi there");
+    model.mark_preview_fresh();
+
+    assert!(model.undo() && model.undo());
+    assert_eq!(the_image(&model).bbox, rect(72.0, 500.0, 100.0, 50.0));
+    assert_ne!(model.paint_revision(), first_retype);
+    assert!(model.preview_stale());
 }
 
 #[test]

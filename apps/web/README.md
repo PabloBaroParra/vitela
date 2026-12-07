@@ -842,8 +842,8 @@ the two handles at its ends and stays flat. A drag of its body moves it, the
 arrow keys nudge it 1 pt (Shift: 10 pt), Delete or Backspace removes it, and
 its toolbar has **Delete**. Each edit is one undo step (`movePath`,
 `resizePath`, `removePath`; a second move or resize of the same shape folds
-into its step) and the shape is found again by its box once its page is read
-anew. While a cut is being read nothing is asked of the selected item (its
+into its queued edit, which the save replays once, but is still undone on its
+own) and the shape is found again by its box once its page is read anew. While a cut is being read nothing is asked of the selected item (its
 toolbar and handles are busy, a double-click opens nothing) and only Delete,
 Backspace and the arrows are taken by the pages, doing nothing.
 
@@ -874,9 +874,10 @@ reads back bold after a save; each undone and redone; a PDF that forbids
 modification offers no edit at all.
 
 E2E (`e2e/edit-images.spec.ts`, all three browsers): an image moves by the
-arrows and by a drag of its body as one step, saved and reopened where it was
-left; a corner handle resizes it in proportion, with Shift freely, one step
-with the move, saved and reopened in its new box; Delete and the toolbar's
+arrows and by a drag of its body, each nudge and the drag a step of its own
+(undone one at a time back to where it was, then redone), saved and reopened
+where it was left; a corner handle resizes it in proportion, with Shift
+freely, each resize undone alone, saved and reopened in its new box; Delete and the toolbar's
 Delete remove it, undone and redone, and the reopened file paints nothing
 there; Replace asks the core, then the picker, and the saved file holds the
 new picture (its XObject's `/Width`) in the same box; Insert image arms a
@@ -910,8 +911,8 @@ the next one opened, and Ctrl/⌘+V in the search box pastes nothing on the
 page.
 
 E2E (`e2e/edit-paths.spec.ts`, all three browsers): a filled box moves by
-two Shift+Down and a drag of its body as one step (undone, redone), saved and
-read back where it was left; a corner resizes it freely, a rule (two handles
+two Shift+Down and a drag of its body, three steps (undone one at a time
+back to where it was, then redone), saved and read back where it was left; a corner resizes it freely, a rule (two handles
 only) lengthens from its end and stays flat, both saved and read back;
 Delete removes the box and the toolbar the rule, two steps undone and
 redone, and the saved file paints neither; on a page turned 90° a box moves

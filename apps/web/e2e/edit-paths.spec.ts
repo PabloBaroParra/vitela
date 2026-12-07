@@ -97,7 +97,7 @@ async function reopen(page: Page, name: string, bytes: Buffer): Promise<void> {
   await enterMode(page);
 }
 
-test('a shape moves by the arrow keys and by a drag of its body, one step, saved where it was left', async ({ page }) => {
+test('a shape moves by the arrow keys and by a drag of its body, a step each, saved where it was left', async ({ page }) => {
   await loadApp(page);
   await openBytes(page, 'move-path.pdf', buildPdf([SHAPES]));
   await enterMode(page);
@@ -105,10 +105,13 @@ test('a shape moves by the arrow keys and by a drag of its body, one step, saved
   await expect(shapeToolbar(page)).toBeVisible();
   await expectSelectedAt(page, BOX);
 
-  // Two Shift+Down: 20 points.
+  // Two Shift+Down, each landed before the next: 20 points.
+  const nudgedOnce = { ...BOX, top: BOX.top + 10 };
+  const nudgedTwice = { ...BOX, top: BOX.top + 20 };
   await page.keyboard.press('Shift+ArrowDown');
+  await expectSelectedAt(page, nudgedOnce);
   await page.keyboard.press('Shift+ArrowDown');
-  await expectSelectedAt(page, { ...BOX, top: BOX.top + 20 });
+  await expectSelectedAt(page, nudgedTwice);
   await expect(saveButton(page)).toBeEnabled();
 
   // Dragged 60 x 30 px further, by its body.
@@ -121,14 +124,19 @@ test('a shape moves by the arrow keys and by a drag of its body, one step, saved
   const moved = { ...BOX, left: BOX.left + 60 / SCALE, top: BOX.top + 20 + 30 / SCALE };
   await expectSelectedAt(page, moved);
 
-  // The moves of one path are one step.
-  await history(page, 'Undo').click();
-  await selectPath(page, BOX.left + 50, BOX.top + 25);
-  await expectSelectedAt(page, BOX);
+  // Each move of one path is a step of its own: the drag, then each nudge,
+  // is taken back alone, and only the last undo leaves nothing to undo.
+  for (const before of [nudgedTwice, nudgedOnce, BOX]) {
+    await history(page, 'Undo').click();
+    await selectPath(page, before.left + 50, before.top + 25);
+    await expectSelectedAt(page, before);
+  }
   await expect(history(page, 'Undo')).toHaveAttribute('aria-disabled', 'true');
-  await history(page, 'Redo').click();
-  await selectPath(page, moved.left + 50, moved.top + 25);
-  await expectSelectedAt(page, moved);
+  for (const after of [nudgedOnce, nudgedTwice, moved]) {
+    await history(page, 'Redo').click();
+    await selectPath(page, after.left + 50, after.top + 25);
+    await expectSelectedAt(page, after);
+  }
 
   const bytes = await savedBytes(page);
   await reopen(page, 'moved-path.pdf', bytes);

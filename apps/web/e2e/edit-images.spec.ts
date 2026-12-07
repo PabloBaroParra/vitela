@@ -88,17 +88,20 @@ function imageWidths(bytes: Buffer): number[] {
   return subtypeDictionaries(bytes, 'Image').map((dictionary) => Number(/\/Width\s+(\d+)/.exec(dictionary)?.[1]));
 }
 
-test('an image moves by the arrow keys and by a drag of its body, one step, saved where it was left', async ({ page }) => {
+test('an image moves by the arrow keys and by a drag of its body, a step each, saved where it was left', async ({ page }) => {
   await loadApp(page);
   await openBytes(page, 'move-image.pdf', buildPdf([PHOTO]));
   await enterMode(page);
   await selectImage(page);
   await expect(imageToolbar(page)).toBeVisible();
 
-  // Two Shift+Down: 20 points.
+  // Two Shift+Down, each landed before the next: 20 points.
+  const nudgedOnce = { ...DRAWN, top: DRAWN.top + 10 };
+  const nudgedTwice = { ...DRAWN, top: DRAWN.top + 20 };
   await page.keyboard.press('Shift+ArrowDown');
+  await expectSelectedAt(page, nudgedOnce);
   await page.keyboard.press('Shift+ArrowDown');
-  await expectSelectedAt(page, { ...DRAWN, top: DRAWN.top + 20 });
+  await expectSelectedAt(page, nudgedTwice);
   await expect(saveButton(page)).toBeEnabled();
 
   // Dragged 60 x 30 px further, by its body.
@@ -111,13 +114,19 @@ test('an image moves by the arrow keys and by a drag of its body, one step, save
   const moved = { ...DRAWN, left: DRAWN.left + 60 / SCALE, top: DRAWN.top + 20 + 30 / SCALE };
   await expectSelectedAt(page, moved);
 
-  // The moves of one image are one step.
-  await history(page, 'Undo').click();
-  await selectImage(page);
-  await expectSelectedAt(page, DRAWN);
-  await history(page, 'Redo').click();
-  await selectImage(page, moved.left + 50, moved.top + 50);
-  await expectSelectedAt(page, moved);
+  // Each move of one image is a step of its own: the drag, then each nudge,
+  // is taken back alone, and only the last undo leaves nothing to undo.
+  for (const before of [nudgedTwice, nudgedOnce, DRAWN]) {
+    await history(page, 'Undo').click();
+    await selectImage(page);
+    await expectSelectedAt(page, before);
+  }
+  await expect(history(page, 'Undo')).toHaveAttribute('aria-disabled', 'true');
+  for (const after of [nudgedOnce, nudgedTwice, moved]) {
+    await history(page, 'Redo').click();
+    await selectImage(page, after.left + 50, after.top + 50);
+    await expectSelectedAt(page, after);
+  }
 
   const bytes = await savedBytes(page);
   await reopen(page, 'moved-image.pdf', bytes);
@@ -158,13 +167,19 @@ test('a corner handle resizes in proportion, Shift frees it, and the saved file 
   const free = { ...proportional, height: 180 };
   await expectSelectedAt(page, free);
 
-  // A resize folds into the image's geometry step: one undo puts it back.
-  await history(page, 'Undo').click();
-  await selectImage(page);
-  await expectSelectedAt(page, DRAWN);
-  await history(page, 'Redo').click();
-  await selectImage(page);
-  await expectSelectedAt(page, free);
+  // Each resize is a step of its own: the Shift resize is taken back alone,
+  // then the proportional one, and redo brings them back in turn.
+  for (const before of [proportional, DRAWN]) {
+    await history(page, 'Undo').click();
+    await selectImage(page);
+    await expectSelectedAt(page, before);
+  }
+  await expect(history(page, 'Undo')).toHaveAttribute('aria-disabled', 'true');
+  for (const after of [proportional, free]) {
+    await history(page, 'Redo').click();
+    await selectImage(page);
+    await expectSelectedAt(page, after);
+  }
 
   const bytes = await savedBytes(page);
   await reopen(page, 'resized-image.pdf', bytes);

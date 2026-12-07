@@ -242,7 +242,8 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   and `bytes`; the size is the core's, the image's own proportions with the
   longest side two inches, the same box `stampPlacement` answers). Each is
   one undo step and moves `paintRevision`; a second move or resize of the
-  same image folds into its step (a resize after a move too), and one that
+  same image (a resize after a move too) folds into its queued edit and is
+  still a step of its own, and one that
   changes nothing records nothing. They reject as `contentEditingRefusal`
   says, then `PageIndexOutOfBounds`, `UnsupportedOperation` for an image the
   page does not hold now or a box with no area, or `InvalidImage`.
@@ -253,7 +254,8 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   so the line width is kept, and a side the path is flat along — a rule's
   height — stays flat whatever `rect` gives it) and `removePath`. Each is one
   undo step and moves `paintRevision`; a second move or resize of the same
-  path, or its removal, folds into its step, and one that changes nothing
+  path, or its removal, folds into its queued edit and is still a step of
+  its own, and one that changes nothing
   records nothing. They reject as `contentEditingRefusal` says, then
   `PageIndexOutOfBounds`, or `UnsupportedOperation` for a path the page does
   not hold now or a box that takes a side it has to nothing.

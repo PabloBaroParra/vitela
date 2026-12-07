@@ -3,9 +3,10 @@
 // path is the edited one once the page is read again.
 //
 // What an edit writes, whether it is allowed, and how a second move or
-// resize of the same path folds into its step are the core's. A resize keeps
-// the line width (the core rewrites the coordinates), and a side the path is
-// flat along — a rule's height — stays flat: there is nothing to stretch,
+// resize of the same path folds into its queued edit (each still its own
+// undo step) are the core's. A resize keeps the line width (the core
+// rewrites the coordinates), and a side the path is flat along — a rule's
+// height — stays flat: there is nothing to stretch,
 // as the core and the GTK shell (`dragged_rect`) decide it. So a rule gets
 // only the two handles at its ends.
 //

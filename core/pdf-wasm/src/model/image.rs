@@ -9,7 +9,8 @@
 //! is what `pdf_save::record_content_command` folds against — and the edit
 //! is the core command a native shell records, through
 //! [`DocumentModel::record_content`]: one undo step, a second move or resize
-//! of the same image amends its queued step, and a checkpoint is taken when
+//! of the same image amends its queued entry as an undo step of its own, and
+//! a checkpoint is taken when
 //! the queue refuses it (an image a pending insert added, an image with a
 //! queued replacement).
 //!
@@ -63,8 +64,8 @@ pub enum ImageEdit {
 const INSERTED_NAME_PREFIX: &str = "VitelaImage";
 
 impl DocumentModel {
-    /// Records `edit` as one undo step, or folds it into the queued step of
-    /// the same image. An edit that changes nothing (a zero move, a resize
+    /// Records `edit` as one undo step, folded into the queued entry of the
+    /// same image when there is one. An edit that changes nothing (a zero move, a resize
     /// to the box it has) records nothing.
     ///
     /// Refused, in this order: `EditNotPermitted` (or `UnsupportedOperation`

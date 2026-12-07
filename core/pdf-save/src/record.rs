@@ -113,8 +113,36 @@ fn record_single(
         // against a document it mutates as it goes, so a second command
         // against the same run would resolve against nothing and take the
         // whole save down.
+        //
+        // A further move, resize or delete of an image or a shape is still a
+        // step of its own — the reader drags one and then another of its
+        // handles, and takes each back alone. Text keeps folding: a retype is
+        // idempotent in its target, so repeated retypes are one step.
+        Some(index) if is_geometry_edit(&core_command) => amend_step(document, index, core_command),
         Some(index) => amend(document, index, core_command),
         None => append(document, core_command),
+    }
+}
+
+/// An edit of an image's or a shape's place or presence: what
+/// [`record_single`] folds into a queued edit as an undo step of its own.
+fn is_geometry_edit(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::MoveImage { .. }
+            | Command::ResizeImage { .. }
+            | Command::RemoveImage { .. }
+            | Command::MovePath { .. }
+            | Command::ResizePath { .. }
+            | Command::RemovePath(_)
+    )
+}
+
+fn amend_step(document: &mut Document, index: usize, command: Command) -> Result<(), RecordError> {
+    if document.pending_edits.amend_step(index, command) {
+        Ok(())
+    } else {
+        Err(unsupported("the pending edit is no longer available"))
     }
 }
 
@@ -338,8 +366,8 @@ fn pending_insertion_amendment_index(
 /// read off it: a move keeps that box's size. Two moves stay a move; any
 /// resize in the pair makes the fold a resize from the original box straight
 /// to the final one, which a move is a special case of. A removal simply
-/// replaces the queued edit. Successive edits coalesce into one undo step —
-/// the cost `EditLog::amend` documents.
+/// replaces the queued edit. Successive edits coalesce into one entry, each
+/// still an undo step of its own (`EditLog::amend_step`).
 fn with_queued_path(queued: &Command, command: &Command) -> Option<Command> {
     let (Command::MovePath { item: original, .. } | Command::ResizePath { item: original, .. }) =
         queued

@@ -30,13 +30,17 @@
 //!
 //! - A content edit may **amend** a queued one instead of adding a step
 //!   (`pdf_save::record_content_command` folds a second retype of a run into
-//!   the first, and a second move of an image into its queued move). The log
-//!   keeps its depth but the pixels change — not only at the newest step: an
-//!   amended entry further back changes every state from it on. So
+//!   the first). The log keeps its depth but the pixels change — not only at
+//!   the newest step: an amended entry further back changes every state from
+//!   it on. So
 //!   [`PreviewMarks::amended`] gives that step and every newer one fresh
 //!   marks, and drops the redo side as the log's `amend` does. Undoing past
 //!   them then lands on marks that still name the states they were handed
-//!   out for.
+//!   out for. A second move, resize or removal of an image or a shape also
+//!   folds into its queued entry, but the log keeps it as a step of its own
+//!   (`EditLog::amend_step`): the log's undo depth grows, so it is
+//!   [`PreviewMarks::recorded`] like an appended step, and undoing it
+//!   returns to the marks of the state before it.
 //! - A **checkpoint** moves the queue into a base behind and bumps the base
 //!   generation; undo and redo then walk across it one step at a time
 //!   (`pdf_save::checkpoint`). Each such walk is still exactly one step of
