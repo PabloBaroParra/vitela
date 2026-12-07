@@ -319,3 +319,315 @@ fn a_document_without_a_form_lists_no_fields() {
         .unwrap();
     assert!(model.form_fields().is_empty());
 }
+
+// --- Authoring (T-270) -----------------------------------------------------
+
+fn boxed(x: f64, y: f64, width: f64, height: f64) -> Rect {
+    Rect {
+        x,
+        y,
+        width,
+        height,
+    }
+}
+
+fn add(
+    model: &mut DocumentModel,
+    kind: NewFieldKind,
+    rect: Rect,
+    name: Option<&str>,
+) -> Result<(), EngineError> {
+    model.author_form_field(FieldAuthoring::Add {
+        page: 0,
+        rect,
+        kind,
+        name: name.map(str::to_string),
+    })
+}
+
+fn new_field<'a>(fields: &'a [FormFieldView], name: &str) -> &'a FormFieldView {
+    let found = field(fields, name);
+    assert!(!found.existing, "{name} was placed this session");
+    found
+}
+
+#[test]
+fn each_kind_is_placed_as_one_step_and_survives_a_save_and_reopen_fillable() {
+    let mut model = open(&pdfs::text_document(&["one"]));
+    add(
+        &mut model,
+        NewFieldKind::Text,
+        boxed(72.0, 600.0, 144.0, 36.0),
+        Some("Full name"),
+    )
+    .unwrap();
+    add(
+        &mut model,
+        NewFieldKind::Checkbox,
+        boxed(72.0, 550.0, 18.0, 18.0),
+        None,
+    )
+    .unwrap();
+    add(
+        &mut model,
+        NewFieldKind::RadioGroup,
+        boxed(72.0, 480.0, 144.0, 48.0),
+        None,
+    )
+    .unwrap();
+    add(
+        &mut model,
+        NewFieldKind::Dropdown,
+        boxed(72.0, 420.0, 144.0, 36.0),
+        None,
+    )
+    .unwrap();
+
+    let fields = model.form_fields();
+    assert_eq!(fields.len(), 4);
+    let text_field = new_field(&fields, "Full name");
+    assert_eq!(text_field.rect, boxed(72.0, 600.0, 144.0, 36.0));
+    assert!(matches!(
+        new_field(&fields, "Checkbox_1").shape,
+        FieldShape::Checkbox { checked: false }
+    ));
+    assert!(matches!(
+        &new_field(&fields, "RadioGroup_1").shape,
+        FieldShape::Radio { options, selected: None } if options.len() == 2
+    ));
+    assert!(matches!(
+        &new_field(&fields, "Dropdown_1").shape,
+        FieldShape::Dropdown { options, editable: false, selected: None } if options.len() == 2
+    ));
+    assert!(model.preview_stale(), "pdfium paints the new fields");
+
+    let mut reopened = open(&model.save_to_bytes(false).unwrap());
+    let saved = reopened.form_fields();
+    assert_eq!(saved.len(), 4);
+    assert!(saved.iter().all(|field| field.existing));
+    // Saved fields can be filled in like any the file had.
+    fill(&mut reopened, "Full name", text("Ada")).unwrap();
+    fill(&mut reopened, "Checkbox_1", FieldValue::Checked(true)).unwrap();
+    fill(&mut reopened, "RadioGroup_1", choice("Option 2")).unwrap();
+    fill(&mut reopened, "Dropdown_1", choice("Option 1")).unwrap();
+    let refilled = open(&reopened.save_to_bytes(false).unwrap());
+    assert!(matches!(
+        shape_of(&refilled, "Full name"),
+        FieldShape::Text { value, .. } if value == "Ada"
+    ));
+    assert!(matches!(
+        shape_of(&refilled, "RadioGroup_1"),
+        FieldShape::Radio { selected, .. } if selected.as_deref() == Some("Option 2")
+    ));
+}
+
+#[test]
+fn move_resize_rename_and_remove_are_each_one_undo_step() {
+    let mut model = form();
+    add(
+        &mut model,
+        NewFieldKind::Text,
+        boxed(72.0, 300.0, 144.0, 36.0),
+        None,
+    )
+    .unwrap();
+    let id = id_of(&model, "Text_1");
+
+    let moved = boxed(200.0, 100.0, 144.0, 36.0);
+    model
+        .author_form_field(FieldAuthoring::Move { id, rect: moved })
+        .unwrap();
+    assert_eq!(field(&model.form_fields(), "Text_1").rect, moved);
+    let resized = boxed(200.0, 80.0, 200.0, 56.0);
+    model
+        .author_form_field(FieldAuthoring::Resize { id, rect: resized })
+        .unwrap();
+    assert_eq!(field(&model.form_fields(), "Text_1").rect, resized);
+    model
+        .author_form_field(FieldAuthoring::Rename {
+            id,
+            name: " Signatory ".into(),
+        })
+        .unwrap();
+    assert_eq!(field(&model.form_fields(), "Signatory").id, id);
+    model
+        .author_form_field(FieldAuthoring::Remove { id })
+        .unwrap();
+    assert!(model.form_fields().iter().all(|field| field.id != id));
+
+    assert!(model.undo());
+    assert_eq!(field(&model.form_fields(), "Signatory").rect, resized);
+    assert!(model.undo());
+    assert_eq!(field(&model.form_fields(), "Text_1").rect, resized);
+    assert!(model.undo());
+    assert_eq!(field(&model.form_fields(), "Text_1").rect, moved);
+    assert!(model.undo());
+    assert_eq!(
+        field(&model.form_fields(), "Text_1").rect,
+        boxed(72.0, 300.0, 144.0, 36.0)
+    );
+    assert!(model.undo());
+    assert!(model
+        .form_fields()
+        .iter()
+        .all(|field| field.name != "Text_1"));
+    // Only the session's steps were undone: the file's own fields stay.
+    assert_eq!(model.form_fields().len(), 5);
+}
+
+#[test]
+fn a_moved_radio_group_is_saved_with_its_buttons_where_it_was_moved_to() {
+    let mut model = open(&pdfs::text_document(&["one"]));
+    add(
+        &mut model,
+        NewFieldKind::RadioGroup,
+        boxed(72.0, 480.0, 144.0, 48.0),
+        None,
+    )
+    .unwrap();
+    let id = id_of(&model, "RadioGroup_1");
+    model
+        .author_form_field(FieldAuthoring::Move {
+            id,
+            rect: boxed(300.0, 200.0, 144.0, 48.0),
+        })
+        .unwrap();
+
+    let reopened = open(&model.save_to_bytes(false).unwrap());
+    let saved = field(&reopened.form_fields(), "RadioGroup_1").clone();
+    let FieldShape::Radio { options, .. } = saved.shape else {
+        panic!("not a radio group: {saved:?}");
+    };
+    assert!(
+        options
+            .iter()
+            .all(|(_, rect)| rect.x == 300.0 && rect.y >= 200.0),
+        "{options:?}"
+    );
+}
+
+#[test]
+fn authoring_classifies_like_the_commands_it_builds() {
+    let model = form();
+    let id = id_of(&model, "full_name");
+    for edit in [
+        FieldAuthoring::Add {
+            page: 0,
+            rect: boxed(10.0, 10.0, 20.0, 20.0),
+            kind: NewFieldKind::Checkbox,
+            name: None,
+        },
+        FieldAuthoring::Remove { id },
+        FieldAuthoring::Move {
+            id,
+            rect: boxed(10.0, 10.0, 20.0, 20.0),
+        },
+        FieldAuthoring::Resize {
+            id,
+            rect: boxed(10.0, 10.0, 20.0, 20.0),
+        },
+        FieldAuthoring::Rename {
+            id,
+            name: "x".into(),
+        },
+    ] {
+        let command = model.authoring_command(edit.clone()).expect("builds");
+        assert_eq!(edit.class(), EditClass::of(&command), "{edit:?}");
+    }
+}
+
+#[test]
+fn a_bad_page_id_box_or_name_is_refused_and_records_nothing() {
+    let mut model = form();
+    let id = id_of(&model, "full_name");
+    let err = model
+        .author_form_field(FieldAuthoring::Add {
+            page: 9,
+            rect: boxed(10.0, 10.0, 20.0, 20.0),
+            kind: NewFieldKind::Text,
+            name: None,
+        })
+        .unwrap_err();
+    assert_eq!(err.kind, ErrorKind::PageIndexOutOfBounds);
+    let err = model
+        .author_form_field(FieldAuthoring::Remove { id: 999 })
+        .unwrap_err();
+    assert_eq!(err.kind, ErrorKind::FormFieldNotFound);
+    for edit in [
+        FieldAuthoring::Resize {
+            id,
+            rect: boxed(10.0, 10.0, 0.0, 20.0),
+        },
+        FieldAuthoring::Move {
+            id,
+            rect: boxed(f64::NAN, 10.0, 20.0, 20.0),
+        },
+        FieldAuthoring::Rename {
+            id,
+            name: "country".into(),
+        },
+        FieldAuthoring::Rename {
+            id,
+            name: "  ".into(),
+        },
+    ] {
+        let err = model.author_form_field(edit.clone()).unwrap_err();
+        assert_eq!(err.kind, ErrorKind::UnsupportedOperation, "{edit:?}");
+    }
+    assert!(add(
+        &mut model,
+        NewFieldKind::Text,
+        boxed(1.0, 1.0, 5.0, 5.0),
+        Some("plan")
+    )
+    .is_err());
+    assert!(!model.can_undo());
+    assert!(!model.preview_stale());
+}
+
+#[test]
+fn a_document_that_only_lets_its_fields_be_filled_refuses_authoring_with_the_reason() {
+    let mut model = DocumentModel::open(
+        &pdfs::fill_only_form(),
+        &OpenCredentials::Password(pdfs::USER_PASSWORD.into()),
+    )
+    .expect("the user password opens it");
+    assert!(model.form_fill_allowed());
+    assert_eq!(
+        model.form_field_editing_refusal().as_deref(),
+        Some("this document does not permit creating or modifying its form fields")
+    );
+    let id = id_of(&model, "full_name");
+    for edit in [
+        FieldAuthoring::Add {
+            page: 0,
+            rect: boxed(10.0, 10.0, 20.0, 20.0),
+            kind: NewFieldKind::Text,
+            name: None,
+        },
+        // The permission is asked before the id.
+        FieldAuthoring::Remove { id: 999 },
+        FieldAuthoring::Move {
+            id,
+            rect: boxed(10.0, 10.0, 20.0, 20.0),
+        },
+        FieldAuthoring::Rename {
+            id,
+            name: "x".into(),
+        },
+    ] {
+        let err = model.author_form_field(edit).unwrap_err();
+        assert_eq!(err.kind, ErrorKind::EditNotPermitted);
+    }
+    assert!(!model.can_undo());
+    // Filling still works.
+    fill(&mut model, "full_name", text("Grace")).unwrap();
+
+    assert_eq!(
+        user_open_of_the_restricted_form()
+            .form_field_editing_refusal()
+            .as_deref(),
+        Some("annotation editing is not permitted")
+    );
+    assert_eq!(form().form_field_editing_refusal(), None);
+}

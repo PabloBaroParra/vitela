@@ -47,6 +47,7 @@ export function fakeEngine(overrides: Partial<Engine> = {}): Engine {
     documentProperties: unused('documentProperties'),
     metadataRefusal: unused('metadataRefusal'),
     contentEditingRefusal: unused('contentEditingRefusal'),
+    formFieldEditingRefusal: unused('formFieldEditingRefusal'),
     readPageContent: unused('readPageContent'),
     readTextBlocks: unused('readTextBlocks'),
     readParagraphBlocks: unused('readParagraphBlocks'),

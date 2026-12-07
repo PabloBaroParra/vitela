@@ -178,3 +178,94 @@ async fn without_the_fill_permission_a_fill_is_edit_not_permitted() {
     }
     assert!(!engine.can_undo(doc).unwrap());
 }
+
+#[wasm_bindgen_test]
+async fn placed_fields_are_painted_saved_and_fillable_after_a_reopen() {
+    let mut engine = engine().await;
+    let doc = engine.open(pdfs::text_document(&["one"]), None).unwrap();
+    assert_eq!(engine.form_field_editing_refusal(doc).unwrap(), None);
+    let before = pixels_in(&mut engine, doc, &[72.0, 400.0, 144.0, 36.0]);
+    for edit in [
+        EditCommand::add_text_field(0, 72.0, 400.0, 144.0, 36.0, Some("Name".into())),
+        EditCommand::add_checkbox(0, 72.0, 350.0, 18.0, 18.0, None),
+        EditCommand::add_radio_group(0, 72.0, 280.0, 144.0, 48.0, None),
+        EditCommand::add_dropdown(0, 72.0, 220.0, 144.0, 36.0, None),
+    ] {
+        assert_eq!(engine.apply_edit(doc, &edit).unwrap(), None);
+    }
+    let listed = engine.form_fields(doc).unwrap();
+    assert_eq!(listed.len(), 4);
+    assert!(listed.iter().all(|field| !field.existing()));
+    assert!(engine.preview_stale(doc).unwrap());
+    // A new field has no `/MK` border or background, so an empty one has
+    // nothing to paint: fill it, and pdfium paints its `/AP` in the preview.
+    let name = id_of(&engine, doc, "Name");
+    engine
+        .apply_edit(doc, &EditCommand::set_field_text(name, "Grace".into()))
+        .unwrap();
+    engine.refresh_preview(doc).unwrap();
+    assert_ne!(
+        pixels_in(&mut engine, doc, &[72.0, 400.0, 144.0, 36.0]),
+        before,
+        "pdfium paints the new text field's value"
+    );
+
+    for edit in [
+        EditCommand::move_form_field(name, 200.0, 500.0, 144.0, 36.0),
+        EditCommand::resize_form_field(name, 200.0, 490.0, 180.0, 46.0),
+        EditCommand::rename_form_field(name, "Full name".into()),
+    ] {
+        engine.apply_edit(doc, &edit).unwrap();
+    }
+    let removed = id_of(&engine, doc, "Checkbox_1");
+    engine
+        .apply_edit(doc, &EditCommand::remove_form_field(removed))
+        .unwrap();
+    assert!(engine.undo(doc).unwrap(), "the removal is one step");
+    engine
+        .apply_edit(doc, &EditCommand::remove_form_field(removed))
+        .unwrap();
+
+    let reopened = engine
+        .open(engine.save_to_bytes(doc, false).unwrap(), None)
+        .unwrap();
+    let saved = engine.form_fields(reopened).unwrap();
+    let names: Vec<_> = saved.iter().map(FormFieldEntry::name).collect();
+    assert_eq!(names, ["Full name", "RadioGroup_1", "Dropdown_1"]);
+    assert_eq!(
+        field(&saved, "Full name").rect(),
+        [200.0, 490.0, 180.0, 46.0]
+    );
+    let full_name = field(&saved, "Full name").id();
+    engine
+        .apply_edit(
+            reopened,
+            &EditCommand::set_field_text(full_name, "Ada".into()),
+        )
+        .unwrap();
+    assert_eq!(
+        field(&engine.form_fields(reopened).unwrap(), "Full name").text(),
+        "Ada"
+    );
+}
+
+#[wasm_bindgen_test]
+async fn a_fill_only_document_refuses_authoring_with_its_reason() {
+    let mut engine = engine().await;
+    let doc = engine
+        .open(pdfs::fill_only_form(), Some(pdfs::USER_PASSWORD.into()))
+        .unwrap();
+    assert!(engine.form_fill_allowed(doc).unwrap());
+    assert_eq!(
+        engine.form_field_editing_refusal(doc).unwrap().as_deref(),
+        Some("this document does not permit creating or modifying its form fields")
+    );
+    let err = engine
+        .apply_edit(
+            doc,
+            &EditCommand::add_checkbox(0, 1.0, 1.0, 18.0, 18.0, None),
+        )
+        .unwrap_err();
+    assert_eq!(error_name(err), "EditNotPermitted");
+    assert!(!engine.can_undo(doc).unwrap());
+}

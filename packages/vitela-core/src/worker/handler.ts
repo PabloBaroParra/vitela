@@ -93,6 +93,8 @@ export async function handleRequest(engine: Engine, { id, request }: RequestEnve
       // names, a sentence, a number): copied.
       case 'contentEditingRefusal':
         return result(id, await engine.contentEditingRefusal(request.document));
+      case 'formFieldEditingRefusal':
+        return result(id, await engine.formFieldEditingRefusal(request.document));
       case 'readPageContent':
         return result(id, await engine.readPageContent(request.document, request.pageIndex));
       case 'readTextBlocks':

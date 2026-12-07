@@ -95,6 +95,7 @@ export type EngineRequest =
   | { readonly kind: 'documentProperties'; readonly document: DocumentHandle }
   | { readonly kind: 'metadataRefusal'; readonly document: DocumentHandle }
   | { readonly kind: 'contentEditingRefusal'; readonly document: DocumentHandle }
+  | { readonly kind: 'formFieldEditingRefusal'; readonly document: DocumentHandle }
   | { readonly kind: 'readPageContent'; readonly document: DocumentHandle; readonly pageIndex: number }
   | { readonly kind: 'readTextBlocks'; readonly document: DocumentHandle; readonly pageIndex: number }
   | { readonly kind: 'readParagraphBlocks'; readonly document: DocumentHandle; readonly pageIndex: number }
@@ -198,6 +199,7 @@ export interface EngineResults {
   documentProperties: DocumentProperties;
   metadataRefusal: string | null;
   contentEditingRefusal: string | null;
+  formFieldEditingRefusal: string | null;
   readPageContent: PageContent;
   readTextBlocks: TextBlock[];
   readParagraphBlocks: TextBlock[];

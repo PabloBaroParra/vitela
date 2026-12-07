@@ -243,6 +243,7 @@ describe('EngineClient', () => {
     const { port, sent, reply } = fakePort();
     const client = new EngineClient(port);
     const refusal = client.contentEditingRefusal(4);
+    const authoring = client.formFieldEditingRefusal(4);
     const content = client.readPageContent(4, 1);
     const lines = client.readTextBlocks(4, 1);
     const paragraphs = client.readParagraphBlocks(4, 1);
@@ -251,6 +252,7 @@ describe('EngineClient', () => {
     const generation = client.contentBaseGeneration(4);
     expect(sent.map(({ message }) => message.request)).toEqual([
       { kind: 'contentEditingRefusal', document: 4 },
+      { kind: 'formFieldEditingRefusal', document: 4 },
       { kind: 'readPageContent', document: 4, pageIndex: 1 },
       { kind: 'readTextBlocks', document: 4, pageIndex: 1 },
       { kind: 'readParagraphBlocks', document: 4, pageIndex: 1 },
@@ -259,9 +261,11 @@ describe('EngineClient', () => {
       { kind: 'contentBaseGeneration', document: 4 },
     ]);
     const page = { runs: [], images: [], paths: [] };
-    const values: EngineResults[keyof EngineResults][] = [null, page, [], [], null, { F1: 'Helvetica' }, 2];
+    const refused = 'this document does not permit creating or modifying its form fields';
+    const values: EngineResults[keyof EngineResults][] = [null, refused, page, [], [], null, { F1: 'Helvetica' }, 2];
     sent.forEach(({ message }, index) => reply({ type: 'result', id: message.id, value: values[index] }));
     await expect(refusal).resolves.toBeNull();
+    await expect(authoring).resolves.toBe(refused);
     await expect(content).resolves.toEqual(page);
     await expect(lines).resolves.toEqual([]);
     await expect(paragraphs).resolves.toEqual([]);

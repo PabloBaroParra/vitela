@@ -1025,7 +1025,7 @@ pub enum FfiEditCommand {
     // --- Form fields (Batch 20, T-140) ----------------------------------
     //
     // The four `Add*` variants carry no id and no name: both are allocated
-    // by `form::add_field` against the open document, because both have to
+    // by `pdf_form::add_field_command` against the open document, because both have to
     // be unique across fields this session never created (see that module's
     // header). Every other variant names its field by `id` and carries only
     // the attribute it changes — the `from` half of the real

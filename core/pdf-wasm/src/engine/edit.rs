@@ -20,8 +20,8 @@ use wasm_bindgen::prelude::*;
 
 use super::{js_error, Engine};
 use crate::model::{
-    AnnotationEdit, DocumentProperties, FieldFill, ImageEdit, PageEdit, PathEdit, SelectionEdit,
-    TextBlockEdit, TextRunEdit, WatermarkRequest,
+    AnnotationEdit, DocumentProperties, FieldAuthoring, FieldFill, ImageEdit, PageEdit, PathEdit,
+    SelectionEdit, TextBlockEdit, TextRunEdit, WatermarkRequest,
 };
 
 /// What an `EditCommand` carries: a page edit, an annotation edit, a form
@@ -33,6 +33,7 @@ pub(super) enum Edit {
     Page(PageEdit),
     Annotation(AnnotationEdit),
     Form(FieldFill),
+    FormAuthoring(FieldAuthoring),
     Metadata(DocumentProperties),
     Watermark(WatermarkRequest),
     TextRun(TextRunEdit),
@@ -119,7 +120,10 @@ impl Engine {
     /// `EditNotPermitted` when the document withholds the annotate-or-fill
     /// permission (asked first), then `FormFieldNotFound` or
     /// `UnsupportedOperation` (a value the field cannot hold); unlike an
-    /// annotation edit it makes `previewStale` true. A properties change is
+    /// annotation edit it makes `previewStale` true. A form authoring edit
+    /// (placing, moving, resizing, renaming or removing a field) is refused
+    /// as `formFieldEditingRefusal` says (asked first), then as its
+    /// constructor says; it makes `previewStale` true too. A properties change is
     /// refused with `EditNotPermitted` when the document withholds
     /// modification (`metadataRefusal`); the values it already has record
     /// nothing. A watermark is refused as `watermarkRefusal` says (asked
@@ -157,6 +161,9 @@ impl Engine {
                     open.model.apply_annotation_edit(annotation.clone())
                 }
                 Edit::Form(fill) => open.model.fill_form_field(fill.clone()).map(|()| None),
+                Edit::FormAuthoring(edit) => {
+                    open.model.author_form_field(edit.clone()).map(|()| None)
+                }
                 Edit::Metadata(properties) => open
                     .model
                     .set_document_properties(properties.clone())

@@ -53,7 +53,8 @@ function shown(field: FormField): string | boolean | null {
 
 /**
  * For each page with fields, a key that changes whenever what its fields
- * hold does. pdfium paints the fields into the page's bitmap, so a fill, or
+ * hold, or where they are, does. pdfium paints the fields into the page's
+ * bitmap, so a fill, a field placed, moved, resized or removed (T-270), or
  * the undo of one, has to paint the page again; nothing else about the page
  * says it changed. A page whose key is the one it had in `baseline` (the
  * fields as first listed, which its bitmap was painted with) gets `''`, so
@@ -62,7 +63,7 @@ function shown(field: FormField): string | boolean | null {
 export function paintKeys(fields: readonly FormField[], baseline?: ReadonlyMap<number, string>): Map<number, string> {
   return new Map(
     fieldsByPage(fields).map(([pageIndex, onPage]) => {
-      const key = JSON.stringify(onPage.map((field) => [field.id, shown(field)]));
+      const key = JSON.stringify(onPage.map((field) => [field.id, shown(field), field.rect]));
       return [pageIndex, key === baseline?.get(pageIndex) ? '' : key];
     }),
   );

@@ -19,6 +19,7 @@ import type { AnnotationInput } from '../annotations/useAnnotationEditing';
 import type { ImageDrop } from '../annotations/useStamps';
 import { AnnotationRing } from '../comments/AnnotationRing';
 import { ContentLayer, type ContentInput } from '../content/ContentLayer';
+import { FieldPlacementLayer, type FieldPlacementInput } from '../forms/FieldPlacementLayer';
 import type { PageContentState } from '../content/contentModel';
 import { PageCanvas } from '../render/PageCanvas';
 import { usePageRender } from '../render/usePageRender';
@@ -71,6 +72,8 @@ interface PageSlotProps {
   readonly contentGroup?: readonly ContentItem[] | null;
   /** The selected run's toolbar and editor, on its page only. */
   readonly contentOverlay?: ReactNode;
+  /** A form field armed to be placed or moved (T-270): the next click on the page is it. */
+  readonly fieldPlacement?: FieldPlacementInput | null;
 }
 
 /** What the drawing layer needs from the viewer, the same for every page. */
@@ -85,6 +88,8 @@ export const PageSlot = memo(function PageSlot(props: PageSlotProps) {
   const { engine, document, index, page, pageKey, paintKey, annotations, stampImages, slot, dpi, label, scale } = props;
   const { hits, currentHit, selection, textInput, drawing, editing, selectedId, marked, onImageDrop } = props;
   const { content, contentState, contentHovered = null, contentSelected = null, contentGroup = null, contentOverlay = null } = props;
+  const { fieldPlacement = null } = props;
+  const placing = fieldPlacement && (fieldPlacement.pageIndex === null || fieldPlacement.pageIndex === index) ? fieldPlacement : null;
   const render = usePageRender(engine, document, index, dpi, pageKey, paintKey);
   const { shown: shownAnnotations, drag } = useAnnotationDrag(annotations, page, pageKey, scale, editing);
   const shown = render.status === 'rendered' ? render.page : render.status === 'rendering' ? render.previous : undefined;
@@ -143,6 +148,7 @@ export const PageSlot = memo(function PageSlot(props: PageSlotProps) {
           onGesture={drawing.onGesture}
         />
       )}
+      {placing && <FieldPlacementLayer pageIndex={index} page={page} pageKey={pageKey} scale={scale} input={placing} />}
       {content && (
         <ContentLayer
           pageIndex={index}

@@ -109,6 +109,7 @@ type FakeEdit =
   | { kind: 'insertBlank'; index: number; landscape: boolean; free(): void }
   | { kind: 'annotation'; op: string; args: unknown[]; free(): void }
   | { kind: 'fill'; op: string; id: number; value: unknown; free(): void }
+  | { kind: 'authoring'; op: string; args: unknown[]; free(): void }
   | { kind: 'metadata'; keys: (string | undefined)[]; free(): void }
   | { kind: 'watermark'; op: string; args: unknown[]; free(): void }
   | { kind: 'textRun'; op: string; args: unknown[]; free(): void }
@@ -237,7 +238,11 @@ function fakeCore(
     return true;
   };
   const command = (edit: DistributiveOmit<FakeEdit, 'free'>): FakeEdit =>
-    ({ ...edit, free: () => freed.push(`edit:${edit.kind === 'annotation' || edit.kind === 'fill' ? edit.op : edit.kind}`) }) as FakeEdit;
+    ({
+      ...edit,
+      free: () =>
+        freed.push(`edit:${edit.kind === 'annotation' || edit.kind === 'fill' || edit.kind === 'authoring' ? edit.op : edit.kind}`),
+    }) as FakeEdit;
   const annotation =
     (op: string) =>
     (...args: unknown[]) =>
@@ -263,6 +268,14 @@ function fakeCore(
     setFieldText: (id, value) => command({ kind: 'fill', op: 'setFieldText', id, value }),
     setFieldChecked: (id, value) => command({ kind: 'fill', op: 'setFieldChecked', id, value }),
     setFieldChoice: (id, value) => command({ kind: 'fill', op: 'setFieldChoice', id, value }),
+    addTextField: (...args) => command({ kind: 'authoring', op: 'addTextField', args }),
+    addCheckbox: (...args) => command({ kind: 'authoring', op: 'addCheckbox', args }),
+    addRadioGroup: (...args) => command({ kind: 'authoring', op: 'addRadioGroup', args }),
+    addDropdown: (...args) => command({ kind: 'authoring', op: 'addDropdown', args }),
+    removeFormField: (...args) => command({ kind: 'authoring', op: 'removeFormField', args }),
+    moveFormField: (...args) => command({ kind: 'authoring', op: 'moveFormField', args }),
+    resizeFormField: (...args) => command({ kind: 'authoring', op: 'resizeFormField', args }),
+    renameFormField: (...args) => command({ kind: 'authoring', op: 'renameFormField', args }),
     setDocumentProperties: (...keys) => command({ kind: 'metadata', keys }),
     addTextWatermark: (...args) => command({ kind: 'watermark', op: 'addTextWatermark', args }),
     addPictureWatermark: (...args) => command({ kind: 'watermark', op: 'addPictureWatermark', args }),
@@ -424,6 +437,8 @@ function fakeCore(
     metadataRefusal: (doc) => (known(doc), options.restricted ? 'this document does not permit metadata changes' : undefined),
     watermarkRefusal: (doc) => (known(doc), options.restricted ? 'content editing is not permitted' : undefined),
     contentEditingRefusal: (doc) => (known(doc), options.restricted ? 'content editing is not permitted' : undefined),
+    formFieldEditingRefusal: (doc) =>
+      (known(doc), options.restricted ? 'this document does not permit creating or modifying its form fields' : undefined),
     readPageContent: (doc, page) => {
       readable(doc);
       if (!known(doc).pages[page]) throw named('PageIndexOutOfBounds', `page index ${page} is out of bounds`);
@@ -622,6 +637,12 @@ function fakeCore(
       if (edit.kind === 'metadata') {
         if (options.restricted) throw named('EditNotPermitted', 'this document does not permit metadata changes');
         // The core counts it as a step the preview shows.
+        record(entry, { pages: entry.pages, annotations: entry.annotations, fields: entry.fields }, true);
+        return undefined;
+      }
+      if (edit.kind === 'authoring') {
+        if (options.restricted) throw named('EditNotPermitted', 'this document does not permit creating or modifying its form fields');
+        // pdfium paints a field: the step shows in the pixels.
         record(entry, { pages: entry.pages, annotations: entry.annotations, fields: entry.fields }, true);
         return undefined;
       }
@@ -2237,6 +2258,45 @@ describe('documentEngine forms', () => {
     ).rejects.toMatchObject({ name: 'EditNotPermitted' });
     // Reading needs no permission.
     expect(await readOnly.formFields(opened.handle)).toHaveLength(2);
+  });
+
+  it("places a field with its box in PDF space and moves one on its own page's frame, refreshing the preview", async () => {
+    const { core, edits, applied, refreshed, freed } = fakeCore({ form: true, pages: 2 });
+    const engine = documentEngine(core, upright, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    expect(await engine.formFieldEditingRefusal(handle)).toBeNull();
+    const rect = { left: 72, top: 90, width: 144, height: 36 };
+
+    const placed = await engine.applyEdit(handle, { kind: 'addFormField', page: 1, fieldKind: 'radio', rect, name: null });
+    expect(applied.at(-1)).toMatchObject({ kind: 'authoring', op: 'addRadioGroup', args: [1, 72, 666, 144, 36, undefined] });
+    expect(refreshed).toEqual([handle]);
+    expect(placed.canUndo).toBe(true);
+    expect(freed).toContain('edit:addRadioGroup');
+
+    await engine.applyEdit(handle, { kind: 'moveFormField', fieldId: 0, rect });
+    expect(applied.at(-1)).toMatchObject({ kind: 'authoring', op: 'moveFormField', args: [0, 72, 666, 144, 36] });
+    await expect(engine.applyEdit(handle, { kind: 'resizeFormField', fieldId: 9, rect })).rejects.toMatchObject({
+      name: 'FormFieldNotFound',
+    });
+    await engine.applyEdit(handle, { kind: 'renameFormField', fieldId: 0, name: 'Signatory' });
+    await engine.applyEdit(handle, { kind: 'removeFormField', fieldId: 0 });
+    expect(applied.slice(-2).map((edit) => edit.kind === 'authoring' && [edit.op, ...edit.args])).toEqual([
+      ['renameFormField', 0, 'Signatory'],
+      ['removeFormField', 0],
+    ]);
+  });
+
+  it('says why a document refuses authoring, and leaves the refusal to the core', async () => {
+    const { core, edits } = fakeCore({ form: true, restricted: true });
+    const engine = documentEngine(core, upright, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    expect(await engine.formFieldEditingRefusal(handle)).toBe('this document does not permit creating or modifying its form fields');
+    // An unknown id is not named first: the permission is.
+    await expect(
+      engine.applyEdit(handle, { kind: 'moveFormField', fieldId: 9, rect: { left: 0, top: 0, width: 10, height: 10 } }),
+    ).rejects.toMatchObject({ name: 'EditNotPermitted' });
+    expect(core.canUndo(handle)).toBe(false);
+    await expect(engine.formFieldEditingRefusal(99)).rejects.toMatchObject({ name: 'DocumentNotFound' });
   });
 
   it('moves the fields with their page, drops those of a removed page, and refuses a closed document', async () => {

@@ -126,6 +126,56 @@ textarea.form-field__input {
   gap: 6px;
 }
 
+/* Form authoring (T-270): Add field, and the controls under a field placed
+   this session. */
+.field-authoring {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.field-authoring__kinds,
+.field-authoring__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.field-authoring__kinds button[aria-pressed='true'],
+.field-authoring__actions button[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.field-authoring__controls {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 8px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 6px;
+}
+
+.field-authoring__size {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px;
+  margin: 0;
+}
+
+.field-authoring__dimension {
+  display: flex;
+  flex: 1 1 70px;
+  flex-direction: column;
+  gap: 2px;
+}
+
 /* Where the editor is narrow, the panel goes under the pages (see comments.css). */
 @container vitela-viewer (max-width: 700px) {
   .forms-panel {

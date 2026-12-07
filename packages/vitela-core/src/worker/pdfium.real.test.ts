@@ -420,6 +420,64 @@ describe('real pdfium chromium/7763 + core/pdf-wasm', () => {
     await engine.close(handle);
   });
 
+  it('paints a placed text field once it holds a value: a new field has no border to paint while empty', async () => {
+    expect(core.initialize_pdfium_render(pdfium, coreExports, false)).toBe(true);
+    const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);
+    const { handle } = await engine.open(readFileSync(fixture));
+    const box = { left: 300, top: 400, width: 144, height: 36 };
+    const before = inkIn(await engine.renderPage(handle, 0, 72), box);
+    const placed = await engine.applyEdit(handle, { kind: 'addFormField', page: 0, fieldKind: 'text', rect: box, name: 'Blank' });
+    expect(inkIn(await engine.renderPage(handle, 0, 72), box)).toBe(before);
+    const field = placed.formFields.find((candidate) => candidate.name === 'Blank')!;
+    await engine.applyEdit(handle, { kind: 'setFieldValue', fieldId: field.id, value: { kind: 'text', text: 'Grace' } });
+    expect(inkIn(await engine.renderPage(handle, 0, 72), box)).toBeGreaterThan(before);
+    await engine.close(handle);
+  });
+
+  it('places, moves, resizes and removes a field on a quarter-turned page where it was drawn, and saves it fillable', async () => {
+    expect(core.initialize_pdfium_render(pdfium, coreExports, false)).toBe(true);
+    const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);
+    const { handle } = await engine.open(readFileSync(fixture));
+    expect(await engine.formFieldEditingRefusal(handle)).toBeNull();
+    await engine.applyEdit(handle, { kind: 'rotate', from: 0, count: 1, degrees: 90 });
+    const named = (fields: readonly FormField[], name: string) => fields.find((field) => field.name === name)!;
+
+    // Drawn sideways on the turned page: 36 wide, 144 tall.
+    const drawn = { left: 300, top: 200, width: 36, height: 144 };
+    const placed = await engine.applyEdit(handle, { kind: 'addFormField', page: 0, fieldKind: 'text', rect: drawn, name: 'Turned' });
+    const turned = named(placed.formFields, 'Turned');
+    expect(turned).toMatchObject({ kind: 'text', existing: false, pageIndex: 0 });
+    expectBox(turned.rect, drawn);
+
+    const moved = await engine.applyEdit(handle, { kind: 'moveFormField', fieldId: turned.id, rect: { ...drawn, left: 100, top: 50 } });
+    expectBox(named(moved.formFields, 'Turned').rect, { ...drawn, left: 100, top: 50 });
+    const resized = await engine.applyEdit(handle, {
+      kind: 'resizeFormField',
+      fieldId: turned.id,
+      rect: { left: 100, top: 50, width: 48, height: 200 },
+    });
+    expectBox(named(resized.formFields, 'Turned').rect, { left: 100, top: 50, width: 48, height: 200 });
+    await engine.applyEdit(handle, { kind: 'addFormField', page: 0, fieldKind: 'checkbox', rect: { left: 20, top: 20, width: 18, height: 18 }, name: null });
+    const removed = await engine.applyEdit(handle, { kind: 'removeFormField', fieldId: named(resized.formFields, 'Turned').id });
+    expect(removed.formFields.map((field) => field.name)).not.toContain('Turned');
+    const undone = await engine.undo(handle);
+    expectBox(named(undone.formFields, 'Turned').rect, { left: 100, top: 50, width: 48, height: 200 });
+
+    const reopened = await engine.open(await engine.saveToBytes(handle, false));
+    const saved = await engine.formFields(reopened.handle);
+    expect(named(saved, 'Turned')).toMatchObject({ existing: true });
+    expectBox(named(saved, 'Turned').rect, { left: 100, top: 50, width: 48, height: 200 });
+    expect(named(saved, 'Checkbox_1')).toMatchObject({ kind: 'checkbox', checked: false });
+    const filled = await engine.applyEdit(reopened.handle, {
+      kind: 'setFieldValue',
+      fieldId: named(saved, 'Turned').id,
+      value: { kind: 'text', text: 'Sideways' },
+    });
+    expect(named(filled.formFields, 'Turned')).toMatchObject({ value: 'Sideways' });
+    await engine.close(handle);
+    await engine.close(reopened.handle);
+  });
+
   it('compresses the scan of the compress corpus through the real core: smaller, reopens, history untouched', async () => {
     expect(core.initialize_pdfium_render(pdfium, coreExports, false)).toBe(true);
     const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);

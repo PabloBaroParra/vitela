@@ -263,4 +263,53 @@ describe('the forms panel', () => {
     expect(getByRole('alert').textContent).toBe('text longer than /MaxLen');
     expect(name.getAttribute('aria-describedby')).toBe(getByRole('alert').id);
   });
+
+  it('places an armed field with a click on a page as one undoable edit, and lists it with its own controls', async () => {
+    let added: FormField | null = null;
+    const pointer = { pointerId: 1, button: 0, buttons: 1, isPrimary: true, clientX: 150, clientY: 120 };
+    const view = await open({
+      formFieldEditingRefusal: async () => null,
+      applyEdit: async (_handle, edit) => {
+        if (edit.kind !== 'addFormField') throw new Error('not a placement');
+        added = { ...NAME, id: 50, pageIndex: edit.page, name: edit.name ?? 'Text_1', rect: edit.rect, existing: false, value: '', maxLength: null };
+        return {
+          info: info(true),
+          canUndo: true,
+          canRedo: false,
+          annotations: [],
+          addedAnnotationId: null,
+          formFields: [...ALL_FIELDS, added],
+        };
+      },
+    });
+    await view.click('Forms');
+    await view.click('Text field');
+    expect(view.button('Text field').getAttribute('aria-pressed')).toBe('true');
+    expect(view.scroller.getAttribute('data-field-armed')).toBe('place');
+    const layer = view.container.querySelector('.page-slot[data-page="1"] .field-placement-layer')!;
+    expect(layer).not.toBeNull();
+    await act(async () => {
+      fireEvent.pointerDown(layer, pointer);
+      fireEvent.pointerUp(layer, pointer);
+    });
+    expect(added).toMatchObject({ pageIndex: 0, rect: { width: 144, height: 36 } });
+    expect(view.container.querySelector('.field-placement-layer')).toBeNull();
+    expect(view.getByRole('group', { name: 'Edit Text_1' })).toBeTruthy();
+    expect(view.onDirty).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets an armed field go on Escape on the pages, and when a drawing tool is chosen', async () => {
+    const view = await open({ formFieldEditingRefusal: async () => null });
+    await view.click('Forms');
+    await view.click('Checkbox');
+    expect(view.container.querySelector('.field-placement-layer')).not.toBeNull();
+    await act(async () => {
+      fireEvent.keyDown(view.scroller, { key: 'Escape' });
+    });
+    expect(view.container.querySelector('.field-placement-layer')).toBeNull();
+    await view.click('Checkbox');
+    await view.click('Ink');
+    expect(view.container.querySelector('.field-placement-layer')).toBeNull();
+    expect(view.button('Checkbox').getAttribute('aria-pressed')).toBe('false');
+  });
 });

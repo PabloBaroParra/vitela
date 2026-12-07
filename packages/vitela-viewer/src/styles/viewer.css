@@ -268,6 +268,26 @@
   cursor: progress;
 }
 
+/* A form field armed from the forms panel (T-270): the next click on the
+   page places or moves it. Over every other layer, like a drawing tool. */
+.field-placement-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.field-placement-layer[data-mode='move'] {
+  cursor: move;
+}
+
+.field-placement-layer[data-busy='true'] {
+  cursor: progress;
+}
+
 .drawing-layer__preview {
   position: absolute;
   inset: 0;

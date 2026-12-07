@@ -14,7 +14,7 @@
 // this package does not know is skipped rather than guessed at.
 
 import { EngineError, FORM_FIELD_NOT_FOUND } from '../core/errors.js';
-import type { FormEdit, FormField, RadioButton } from '../core/types.js';
+import type { FormAuthoringEdit, FormEdit, FormField, PageRect, RadioButton } from '../core/types.js';
 import type { PageFrame } from './annotations.js';
 import type { Owned } from './pageText.js';
 
@@ -24,6 +24,22 @@ export interface CoreFormEdits {
   setFieldChecked(id: number, checked: boolean): Owned;
   /** `undefined` (wasm-bindgen's `None`) chooses nothing. */
   setFieldChoice(id: number, option: string | undefined): Owned;
+}
+
+/**
+ * core/pdf-wasm's authoring `EditCommand` constructors (T-270). Boxes are
+ * `x, y, width, height` in PDF space; a `name` of `undefined` (wasm-bindgen's
+ * `None`) is named after the field's kind.
+ */
+export interface CoreFormAuthoringEdits {
+  addTextField(page: number, x: number, y: number, width: number, height: number, name: string | undefined): Owned;
+  addCheckbox(page: number, x: number, y: number, width: number, height: number, name: string | undefined): Owned;
+  addRadioGroup(page: number, x: number, y: number, width: number, height: number, name: string | undefined): Owned;
+  addDropdown(page: number, x: number, y: number, width: number, height: number, name: string | undefined): Owned;
+  removeFormField(id: number): Owned;
+  moveFormField(id: number, x: number, y: number, width: number, height: number): Owned;
+  resizeFormField(id: number, x: number, y: number, width: number, height: number): Owned;
+  renameFormField(id: number, name: string): Owned;
 }
 
 /** core/pdf-wasm's `FormFieldEntry`: every field for every kind, empty when the kind has none. */
@@ -71,6 +87,63 @@ export function formFieldCommand(edits: CoreFormEdits, edit: FormEdit, fillable:
       return edits.setFieldChecked(fieldId, value.checked);
     case 'choice':
       return edits.setFieldChoice(fieldId, value.option ?? undefined);
+  }
+}
+
+/**
+ * The core command for authoring `edit`, its box turned into PDF space by
+ * the frame of the page it is on: the page named for a placement, the
+ * field's own page (`pageOfField`) for a move or a resize.
+ *
+ * A field id that is not a whole `u32`, or that no field answers to when
+ * its box needs a frame, never reaches the core: it is refused with the
+ * core's `FormFieldNotFound` — unless authoring is not allowed (`editable`
+ * is false), when it is left to the core, which names the permission first.
+ * A placement on a page past the end crosses untransformed, for the core to
+ * refuse (`PageIndexOutOfBounds`).
+ */
+export function formAuthoringCommand(
+  edits: CoreFormAuthoringEdits,
+  edit: FormAuthoringEdit,
+  frameOf: (page: number) => PageFrame | undefined,
+  pageOfField: (id: number) => number | undefined,
+  editable: () => boolean,
+): Owned {
+  const raw = ({ left, top, width, height }: PageRect) => [left, top, width, height] as const;
+  if (edit.kind === 'addFormField') {
+    const [x, y, w, h] = frameOf(edit.page)?.rectToPdf(edit.rect) ?? raw(edit.rect);
+    const name = edit.name ?? undefined;
+    switch (edit.fieldKind) {
+      case 'text':
+        return edits.addTextField(edit.page, x, y, w, h, name);
+      case 'checkbox':
+        return edits.addCheckbox(edit.page, x, y, w, h, name);
+      case 'radio':
+        return edits.addRadioGroup(edit.page, x, y, w, h, name);
+      case 'dropdown':
+        return edits.addDropdown(edit.page, x, y, w, h, name);
+    }
+  }
+  const { fieldId } = edit;
+  const missing = () => new EngineError(FORM_FIELD_NOT_FOUND, `no form field with id ${fieldId}`);
+  const wellFormed = Number.isInteger(fieldId) && fieldId >= 0 && fieldId <= MAX_FIELD_ID;
+  if (!wellFormed && editable()) throw missing();
+  /** The box in PDF space on the field's page, or as given for the core to refuse first. */
+  const box = (rect: PageRect) => {
+    const page = wellFormed ? pageOfField(fieldId) : undefined;
+    const frame = page === undefined ? undefined : frameOf(page);
+    if (!frame && editable()) throw missing();
+    return frame?.rectToPdf(rect) ?? raw(rect);
+  };
+  switch (edit.kind) {
+    case 'moveFormField':
+      return edits.moveFormField(fieldId, ...box(edit.rect));
+    case 'resizeFormField':
+      return edits.resizeFormField(fieldId, ...box(edit.rect));
+    case 'renameFormField':
+      return edits.renameFormField(fieldId, edit.name);
+    case 'removeFormField':
+      return edits.removeFormField(fieldId);
   }
 }
 
