@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FormField } from '@vitela/core';
 import { NAME } from '../../test/formFields';
 import type { FieldAuthoringProps } from './FieldAuthoring';
+import { LocaleProvider } from '../../i18n/LocaleContext';
 import { FormsPanel } from './FormsPanel';
 import type { ArmedField } from './useFormAuthoring';
 
@@ -142,5 +143,42 @@ describe('FormsPanel authoring', () => {
     expect(getByText("Click page 1 where the field's top-left corner goes. Escape cancels.")).toBeTruthy();
     expect(getByRole('alert').textContent).toMatch(/already used/);
     expect(getByLabelText('Name').getAttribute('aria-invalid')).toBe('true');
+  });
+});
+
+describe('FormsPanel authoring in Spanish', () => {
+  it('says Add field, the kinds and how to place and move them in Spanish', () => {
+    const authoring = authoringProps({ armed: { mode: 'place', kind: 'checkbox' } });
+    const { getByRole, getByText, getByLabelText } = render(
+      <LocaleProvider locale="es">
+        <FormsPanel
+          id="forms"
+          state={{ status: 'ready', fields: [PLACED] }}
+          allowed
+          errors={new Map()}
+          onFill={vi.fn(async () => true)}
+          onFocusField={vi.fn()}
+          onBlurField={vi.fn()}
+          onRetry={vi.fn()}
+          onClose={vi.fn()}
+          authoring={authoring}
+        />
+      </LocaleProvider>,
+    );
+    expect(getByRole('region', { name: 'Añadir campo' })).toBeTruthy();
+    expect(getByLabelText('Nombre del nuevo campo (opcional)')).toBeTruthy();
+    const kinds = getByRole('group', { name: 'Tipo de campo' });
+    expect([...kinds.querySelectorAll('button')].map((button) => button.textContent)).toEqual([
+      'Campo de texto',
+      'Casilla de verificación',
+      'Grupo de opciones',
+      'Lista desplegable',
+    ]);
+    expect(getByText('Haz clic en una página para colocar la casilla de verificación. Esc cancela.')).toBeTruthy();
+    const controls = getByRole('group', { name: 'Editar Text_1' });
+    expect(controls.textContent).toContain('Ancho (pt)');
+    expect(getByRole('button', { name: 'Mover' })).toBeTruthy();
+    expect(getByRole('button', { name: 'Eliminar' })).toBeTruthy();
+    expect(getByRole('button', { name: 'Redimensionar' })).toBeTruthy();
   });
 });

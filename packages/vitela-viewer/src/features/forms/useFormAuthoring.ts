@@ -16,6 +16,7 @@ import { EDIT_NOT_PERMITTED, FORM_FIELD_NOT_FOUND, errorMessage } from '@vitela/
 import type { DocumentHandle, Edit, Engine, FormField, FormFieldKind, PagePoint } from '@vitela/core';
 import type { Size } from '../annotations/drawing';
 import { pageKey, type Session, type useAnnotationEdits } from '../annotations/useAnnotationEdits';
+import { useT } from '../../i18n/LocaleContext';
 import { movedRect, placedRect, resizedRect } from './authoring';
 
 /** The core's word for a box or a name it will not take (it has no constant in `@vitela/core`). */
@@ -24,8 +25,6 @@ const UNSUPPORTED_OPERATION = 'UnsupportedOperation';
 /** What the panel says itself, next to the field or under Add field (or by going read-only). */
 const SHOWN_BY_PANEL = [EDIT_NOT_PERMITTED, FORM_FIELD_NOT_FOUND, UNSUPPORTED_OPERATION];
 
-const PAGE_CHANGED = 'The page changed before the field could be placed. Nothing was added.';
-const FIELD_GONE = 'The field is no longer there. Nothing was changed.';
 
 /** The part of the viewer's edit queue authoring goes through. */
 export type FormAuthoringQueue = Pick<ReturnType<typeof useAnnotationEdits>, 'apply'>;
@@ -43,6 +42,7 @@ interface Refusal {
 
 /** `shown`: the fields on screen, what a step checks against until one has listed them. */
 export function useFormAuthoring(engine: Engine, handle: DocumentHandle, editing: FormAuthoringQueue, shown: readonly FormField[]) {
+  const t = useT();
   const [asked, setAsked] = useState<Refusal | null>(null);
   const [armed, setArmed] = useState<ArmedField | null>(null);
   const [name, setName] = useState('');
@@ -118,7 +118,7 @@ export function useFormAuthoring(engine: Engine, handle: DocumentHandle, editing
         setPlaceError(null);
         const placed = await run((session) => {
           const page = session.info.pages[pageIndex];
-          if (!page || pageKey(session.info, pageIndex) !== expectedKey) throw new Error(PAGE_CHANGED);
+          if (!page || pageKey(session.info, pageIndex) !== expectedKey) throw new Error(t('forms.placePageChanged'));
           return { kind: 'addFormField', page: pageIndex, fieldKind: now.kind, rect: placedRect(now.kind, point, page), name: chosen };
         }, setPlaceError);
         if (placed) {
@@ -132,15 +132,15 @@ export function useFormAuthoring(engine: Engine, handle: DocumentHandle, editing
         (session) => {
           const field = fieldNow(session, now.fieldId);
           const page = field && session.info.pages[field.pageIndex];
-          if (!field || !page) throw new Error(FIELD_GONE);
-          if (field.pageIndex !== pageIndex || pageKey(session.info, pageIndex) !== expectedKey) throw new Error(PAGE_CHANGED);
+          if (!field || !page) throw new Error(t('forms.fieldGone'));
+          if (field.pageIndex !== pageIndex || pageKey(session.info, pageIndex) !== expectedKey) throw new Error(t('forms.movePageChanged'));
           return { kind: 'moveFormField', fieldId: field.id, rect: movedRect(field.rect, point, page) };
         },
         (message) => setError(now.fieldId, message),
       );
       if (moved) setArmed(null);
     },
-    [armed, allowed, name, run, setError],
+    [armed, allowed, name, run, setError, t],
   );
 
   /** Gives `field` the size `size`, its top-left corner kept. */
@@ -151,14 +151,14 @@ export function useFormAuthoring(engine: Engine, handle: DocumentHandle, editing
         (session) => {
           const now = fieldNow(session, field.id);
           const page = now && session.info.pages[now.pageIndex];
-          if (!now || !page) throw new Error(FIELD_GONE);
+          if (!now || !page) throw new Error(t('forms.fieldGone'));
           const rect = resizedRect(now.rect, size, page);
           return { kind: 'resizeFormField', fieldId: now.id, rect };
         },
         (message) => setError(field.id, message),
       );
     },
-    [run, setError],
+    [run, setError, t],
   );
 
   /** Renames `field`; the name it has records nothing. */
