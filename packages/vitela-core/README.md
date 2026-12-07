@@ -449,6 +449,10 @@ removes it; `npm pack` / `npm publish` always clean first.
 
 `build:wasm` needs `rustup target add wasm32-unknown-unknown` and
 `cargo install wasm-bindgen-cli --version 0.2.130 --locked`.
+It then runs Binaryen's `wasm-opt -Oz` over `pdf_wasm_bg.wasm`, before the
+digests are written. `scripts/fetch-binaryen.sh` downloads that one pinned
+release (sha256-checked, cached in `target/binaryen/`), so a local build and CI
+produce the same bytes; there is nothing to install and no way to skip it.
 
 ## Layout
 
@@ -461,8 +465,8 @@ src/
                     the assets, loads pdfium + core/pdf-wasm, serves requests
   generated/        build output of scripts/build-wasm.sh and the asset digests
                     from scripts/write-integrity.mjs (git-ignored)
-scripts/            build-wasm.sh, write-integrity.mjs, copy-assets.mjs,
-                    watch.mjs, clean-dist.mjs
+scripts/            build-wasm.sh, fetch-binaryen.sh, write-integrity.mjs,
+                    copy-assets.mjs, watch.mjs, clean-dist.mjs
 licenses/pdfium/    PDFium's licence and its third-party components' licences
 ```
 

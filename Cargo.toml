@@ -41,6 +41,12 @@ opt-level = 3
 # cut the phase-0 spike's module from 2.3 MB to 1.5 MB raw. A profile of its
 # own because `lto` cannot be set per package, and the native release builds
 # keep their link times.
+#
+# opt-level stays 3 (T-278): "s" and "z" shrink the module a further 11-15%
+# brotli'd, but compressing a scanned page ran 4x and 6x slower, and opt-level
+# 3 for the image/deflate crates alone did not win it back under LTO. panic is
+# already abort on wasm32-unknown-unknown, and debuginfo is off in release.
+# The size work happens after the link instead: build-wasm.sh runs wasm-opt.
 [profile.wasm-release]
 inherits = "release"
 lto = true

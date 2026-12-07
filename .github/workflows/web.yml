@@ -115,6 +115,15 @@ jobs:
         with:
           path: packages/vitela-core/src/generated/pdfium
           key: pdfium-wasm-${{ hashFiles('core/pdf-wasm/scripts/fetch-pdfium.sh') }}
+      # Binaryen's wasm-opt, which build-wasm.sh runs over the engine (T-278).
+      # Its own cache: the `target` cache above is keyed on Cargo.lock alone,
+      # so a restored hit would never pick it up and every run would download
+      # the ~120 MB release again.
+      - name: Cache wasm-opt (sha256-checked by fetch-binaryen.sh either way)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/binaryen
+          key: ${{ runner.os }}-binaryen-${{ hashFiles('packages/vitela-core/scripts/fetch-binaryen.sh') }}
       - name: Build the WASM modules
         run: npm run build:wasm
 

@@ -60,7 +60,10 @@ The worker loads two WASM modules:
   count and dimensions, render to RGBA at a DPI, text runs, page characters,
   search, and the placement of text rects on the page as drawn
   (`placeRects` / `pointToPdf`). Built from the root workspace with its
-  `wasm-release` profile.
+  `wasm-release` profile, then shrunk by Binaryen's `wasm-opt -Oz` (T-278;
+  `wasm-opt` is a pinned, sha256-checked release that
+  `packages/vitela-core/scripts/fetch-binaryen.sh` downloads, so nothing to
+  install). The integrity digests are taken after that pass.
   The package's `src/worker/engine.ts` is the only file that imports it.
 
 Two pdfium-render workarounds live in the package's `src/worker/pdfium.ts`,
@@ -85,7 +88,7 @@ npm ci                # at the repository root
 ```
 
 ```bash
-npm run build:wasm    # core/pdf-wasm + pinned pdfium into packages/vitela-core/src/generated/
+npm run build:wasm    # core/pdf-wasm (+ wasm-opt) and pinned pdfium into packages/vitela-core/src/generated/
 ```
 
 ```bash
