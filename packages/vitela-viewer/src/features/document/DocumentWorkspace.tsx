@@ -92,7 +92,21 @@ interface DocumentWorkspaceProps {
    * to hold back whatever would lose them, such as reloading the page.
    */
   readonly onDirtyChange?: (dirty: boolean) => void;
+  /**
+   * Told once per document that opens (picked, dropped, or handed over with
+   * `open`), after the engine has opened it. A host uses it to remember the
+   * file, such as a Recent list keeping `fileHandle`.
+   */
+  readonly onOpened?: (opened: OpenedFile) => void;
   readonly ref?: Ref<WorkspaceHandle>;
+}
+
+/** A document that has just opened, as `onOpened` reports it. */
+export interface OpenedFile {
+  readonly name: string;
+  readonly pageCount: number;
+  /** The handle Save writes back over, when the browser gave one (Chromium's picker, drop, or a host's `open`). */
+  readonly fileHandle: WritableFileHandle | undefined;
 }
 
 export function DocumentWorkspace({
@@ -104,6 +118,7 @@ export function DocumentWorkspace({
   filePicker = true,
   delivery,
   onDirtyChange,
+  onOpened,
   ref,
 }: DocumentWorkspaceProps) {
   const { state, open, submitPassword, cancelPassword, revise, nameSources, keepStampImage, pageCountNow } =
@@ -134,6 +149,17 @@ export function DocumentWorkspace({
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
+  // Once per opened document: a new callback, or an edit, is not a new document.
+  const reportOpened = useRef(onOpened);
+  useEffect(() => {
+    reportOpened.current = onOpened;
+  }, [onOpened]);
+  const reportedFor = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!document || reportedFor.current === document.generation) return;
+    reportedFor.current = document.generation;
+    reportOpened.current?.({ name: document.name, pageCount: document.info.pageCount, fileHandle: document.fileHandle });
+  }, [document]);
   // The content clipboard's clip is the session's: it outlives each document's viewer.
   const clips = useClipStore();
   // The last drawn signature, kept across documents for "Use last signature" (memory only).
