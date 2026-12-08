@@ -3,9 +3,9 @@
 // image is the edited one once the page is read again.
 //
 // What an edit writes, whether it is allowed, how a second move or resize
-// of the same image folds into its step, the size an inserted image gets and
-// whether a picture can be replaced are all the core's. This only decides
-// what to ask it for.
+// of the same image folds into its queued edit (each still its own undo
+// step), the size an inserted image gets and whether a picture can be
+// replaced are all the core's. This only decides what to ask it for.
 //
 // Handles: four corners and four side middles. A corner keeps the image's
 // proportions unless Shift is held; a side changes one dimension. The native

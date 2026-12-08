@@ -277,10 +277,10 @@ pub(crate) fn finish_image_drag(viewer: &Viewer) -> bool {
 
     // Recorded through the core's queue policy (`command::record`): an
     // image moved or resized again before a save usually folds into its
-    // queued edit, keeping the snapshot the file holds, so it is one undo
-    // step and the save can still find it (B25 T-207). Not always: an inline
-    // image with a queued replacement is written into a new base first and
-    // the edit recorded there as a step of its own, and where the queue
+    // queued edit, keeping the snapshot the file holds, so the save can still
+    // find it (B25 T-207); each drag is still an undo step of its own. Not
+    // always folded: an inline image with a queued replacement is written
+    // into a new base first and the edit recorded there, and where the queue
     // refuses an edit the core may retry it after a checkpoint too.
     let result = {
         let mut state = viewer.state.borrow_mut();

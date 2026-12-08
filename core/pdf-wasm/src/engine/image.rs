@@ -21,8 +21,8 @@ use crate::model::ImageEdit;
 #[wasm_bindgen]
 impl EditCommand {
     /// Shifts image `image_id` on page `page` by `dx, dy` PDF points (y
-    /// up), its size kept. A second move of the same image amends its step;
-    /// a zero move records nothing.
+    /// up), its size kept. A second move of the same image amends its queued
+    /// entry as an undo step of its own; a zero move records nothing.
     #[wasm_bindgen(js_name = moveImage)]
     pub fn move_image(page: u32, image_id: f64, dx: f64, dy: f64) -> Result<EditCommand, JsValue> {
         let image = item_id(image_id).map_err(js_error)?;

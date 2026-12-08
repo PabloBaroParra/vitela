@@ -71,12 +71,18 @@ async fn move_resize_replace_insert_and_remove_are_steps_a_save_writes() {
         .apply_edit(doc, &EditCommand::remove_image(0, id).unwrap())
         .unwrap();
     assert_eq!(images(&engine, doc).len(), 1);
-    // The resize folds into the move of the same image: four steps, not five.
+    // Five steps: the resize folds into the move's entry but is undone on
+    // its own, after the removal, the insert and the replacement.
     for _ in 0..4 {
         assert!(engine.undo(doc).unwrap());
     }
+    let (_, moved) = images(&engine, doc)[0].clone();
+    assert!((moved[0] - 82.0).abs() < 0.01 && (moved[2] - 100.0).abs() < 0.01);
+    assert!(engine.undo(doc).unwrap());
     assert!(!engine.can_undo(doc).unwrap());
-    assert_eq!(images(&engine, doc).len(), 1);
+    let shown = images(&engine, doc);
+    assert_eq!(shown.len(), 1);
+    assert!((shown[0].1[0] - 72.0).abs() < 0.01 && (shown[0].1[2] - 100.0).abs() < 0.01);
 }
 
 #[wasm_bindgen_test]

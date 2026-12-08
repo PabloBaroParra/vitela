@@ -2,10 +2,11 @@ import XCTest
 @testable import Vitela
 
 /// Images edited again before a save, against the real core (B25 T-207:
-/// the core folds a second geometry edit into the queued one).
+/// the core folds a second geometry edit into the queued one, and keeps it
+/// an undo step of its own).
 final class UniFfiImageRepeatIntegrationTests: XCTestCase {
     /// Against the real core an image is moved, then resized and deleted
-    /// before any save; the move and the resize fold into one undo step.
+    /// before any save; the move and the resize are undone one at a time.
     func testAnImageIsEditedAgainBeforeASave() throws { try offMain {
         let store = ViewerStore(client: UniFfiPdfCoreClient())
         store.open(bytes: UniFfiContentEditIntegrationTests.onePhotoPdf())
@@ -29,9 +30,19 @@ final class UniFfiImageRepeatIntegrationTests: XCTestCase {
                  to: PdfPoint(x: moved.bbox.x + moved.bbox.width + 50, y: moved.bbox.y + moved.bbox.height + 25))
         XCTAssertEqual(try XCTUnwrap(store.selectedContentImage).bbox.width, 150, accuracy: 0.5)
 
-        store.undo()
-        if let refresh = store.beginPageRefresh() { store.applyPageWork(store.pageWorkResult(for: refresh), for: refresh) }
-        XCTAssertEqual(try XCTUnwrap(try read().first).bbox.x, 72, accuracy: 0.5, "one undo step for the move and the resize")
+        func undo() throws -> ContentImage {
+            store.undo()
+            if let refresh = store.beginPageRefresh() { store.applyPageWork(store.pageWorkResult(for: refresh), for: refresh) }
+            return try XCTUnwrap(try read().first)
+        }
+        let unresized = try undo()
+        XCTAssertEqual(unresized.bbox.x, 172, accuracy: 0.5, "the first undo takes back the resize alone")
+        XCTAssertEqual(unresized.bbox.width, 100, accuracy: 0.5)
+        XCTAssertTrue(store.canUndo, "the move is still there to undo")
+        let unmoved = try undo()
+        XCTAssertEqual(unmoved.bbox.x, 72, accuracy: 0.5, "the second undo takes back the move")
+        XCTAssertEqual(unmoved.bbox.width, 100, accuracy: 0.5)
+        XCTAssertFalse(store.canUndo)
 
         try drag(from: PdfPoint(x: 100, y: 620), to: PdfPoint(x: 110, y: 620))
         let request = try XCTUnwrap(store.beginSelectedImageDelete())

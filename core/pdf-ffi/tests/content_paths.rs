@@ -162,7 +162,8 @@ fn undoing_a_removal_saves_the_path_back() {
 
 /// What the Windows canvas does: drag the frame, then grab a corner right
 /// away. The second edit is built from the pending read, which the untouched
-/// bytes do not contain, so it folds into the first.
+/// bytes do not contain, so it folds into the first queued command — one per
+/// item is what a save replays — while each gesture stays its own undo step.
 #[test]
 fn a_resize_right_after_a_move_folds_into_one_edit_that_saves() {
     let handle = open_from_bytes(table_page(), None).expect("open");
@@ -205,11 +206,22 @@ fn a_resize_right_after_a_move_folds_into_one_edit_that_saves() {
         &frame(&reopened.read_page_paths(0).expect("saved")).bbox,
         &expected
     ));
-    assert!(undo(&handle), "the folded edit is one undo step");
+    assert!(undo(&handle), "the last move is taken back alone");
+    assert!(close(
+        &frame(&handle.read_page_paths(0).expect("undone")).bbox,
+        &rect(339.0, 115.0, 271.0, 145.0)
+    ));
+    assert!(undo(&handle), "then the resize");
+    assert!(close(
+        &frame(&handle.read_page_paths(0).expect("undone")).bbox,
+        &rect(339.0, 115.0, 251.0, 125.0)
+    ));
+    assert!(undo(&handle), "then the first move");
     assert!(close(
         &frame(&handle.read_page_paths(0).expect("undone")).bbox,
         &rect(319.0, 135.0, 251.0, 125.0)
     ));
+    assert!(!undo(&handle), "nothing is left to undo");
 }
 
 #[test]

@@ -178,8 +178,8 @@ export type TextBlockEdit =
  * An edit of an image a page's content read handed out (`imageId`, valid
  * against that read), on page position `page`, or of a new one. Page
  * content: one undo step that the pixels show at once and `paintRevision`
- * moves for. A second move or resize of the same image folds into its step;
- * one that changes nothing (a zero move, the box it has) records nothing.
+ * moves for. A second move or resize of the same image folds into its
+ * queued edit and is still an undo step of its own; one that changes nothing (a zero move, the box it has) records nothing.
  * Geometry is on the page as drawn (points, y down): `dx, dy` a move, `rect`
  * the box a resize paints it into, `at` the top-left corner of an inserted
  * image, whose size is the core's (its own proportions, the longest side two
@@ -202,7 +202,8 @@ export type ImageEdit =
  * valid against that read), on page position `page`: a rule, a border, a
  * shaded box. Page content: one undo step that the pixels show at once and
  * `paintRevision` moves for. A second move or resize of the same path, or
- * its removal, folds into its step; one that changes nothing (a zero move,
+ * its removal, folds into its queued edit and is still an undo step of its
+ * own; one that changes nothing (a zero move,
  * the box it has) records nothing. Geometry is on the page as drawn (points,
  * y down): `dx, dy` a move, `rect` the box a resize reshapes it into. A
  * resize keeps the line width; a side the path is flat along (a rule's

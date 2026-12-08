@@ -70,11 +70,19 @@ final class UniFfiContentPathIntegrationTests: XCTestCase {
         XCTAssertEqual(reshaped.bbox.width, 281, accuracy: 0.5)
         XCTAssertEqual(reshaped.bbox.height, 145, accuracy: 0.5)
 
-        store.undo()
-        if let refresh = store.beginPageRefresh() { store.applyPageWork(store.pageWorkResult(for: refresh), for: refresh) }
-        let undone = try XCTUnwrap(try read().first { $0.id == frame.id })
-        XCTAssertEqual(undone.bbox.x, 319, accuracy: 0.5, "the core folds move and reshape into one undo step")
+        func undo() throws -> ContentPath {
+            store.undo()
+            if let refresh = store.beginPageRefresh() { store.applyPageWork(store.pageWorkResult(for: refresh), for: refresh) }
+            return try XCTUnwrap(try read().first { $0.id == frame.id })
+        }
+        let unreshaped = try undo()
+        XCTAssertEqual(unreshaped.bbox.x, 299, accuracy: 0.5, "the first undo takes back the reshape alone")
+        XCTAssertEqual(unreshaped.bbox.width, 251, accuracy: 0.5)
+        XCTAssertTrue(store.canUndo, "the move is still there to undo")
+        let undone = try undo()
+        XCTAssertEqual(undone.bbox.x, 319, accuracy: 0.5, "the second undo takes back the move")
         XCTAssertEqual(undone.bbox.width, 251, accuracy: 0.5)
+        XCTAssertFalse(store.canUndo)
     } }
 }
 

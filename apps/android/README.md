@@ -578,7 +578,8 @@ refusal from the core, keeps the dialog open with what was typed. A resize is
 one undoable entry, redraws the page and re-reads the outline; the gate is the
 same `content_editing_allowed`. Resizing it again before a save folds into the
 queued edit (B25 T-207), so an image can be edited as often as the reader likes
-and stays one undo step; the shell never guarded this, only the core did.
+and the save replays one edit for it; each resize is still an undo step of its
+own. The shell never guarded this, only the core did.
 
 **Move** in that dialog closes it and arms the next page tap, the way a form
 field is moved: the image's outline thickens, and the tap puts its top-left
@@ -589,8 +590,9 @@ answers, so a double tap queues one edit; a refusal is reported in the status
 line. The banner's **Cancel** disarms it, and an undo or redo
 disarms it too, since the image it held may have moved back. A move is one
 undoable entry and redraws the page like a resize. Moving it again before a
-save folds into the queued move, so all the moves stay one undo step, and so does
-a resize after a pending move or a move after a pending resize.
+save folds into the queued move, and so does a resize after a pending move or a
+move after a pending resize; each is still an undo step of its own, so Undo
+takes them back one at a time.
 
 **Delete** in that dialog takes the image off its page (`RemoveImage`, resource
 and inline alike) at once, with no second question: it is one undoable entry,
@@ -598,8 +600,8 @@ and Undo puts it back. The dialog closes before the core answers, so a double
 tap queues one delete; a refusal is reported in the status line. The delete
 redraws the page and re-reads it, so the outline goes with the image; the gate
 is the same `content_editing_allowed`. An image with a pending move or resize can
-be deleted: the core folds the delete into the queued edit (B25 T-207), so it
-stays one undo step. Only **Replace** below still needs a save first:
+be deleted: the core folds the delete into the queued edit (B25 T-207), and the
+delete is still an undo step of its own. Only **Replace** below still needs a save first:
 `check_image_replacement` refuses an image with a pending edit and has no
 checkpoint of its own.
 

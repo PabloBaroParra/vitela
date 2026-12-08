@@ -8,7 +8,8 @@
 //! against the pending read — the path exactly as the reader sees it, which
 //! is what `pdf_save::record_content_command` folds against — and recorded
 //! through [`DocumentModel::record_content`]: one undo step, and a second
-//! move, resize or a removal of the same path amends its queued step.
+//! move, resize or a removal of the same path amends its queued entry as an
+//! undo step of its own.
 //!
 //! A resize keeps the line width (`pdf_edit::resize_path` rewrites the
 //! coordinates, never adds a scaling `cm`), and an axis the path is flat
@@ -44,8 +45,8 @@ pub enum PathEdit {
 }
 
 impl DocumentModel {
-    /// Records `edit` as one undo step, or folds it into the queued step of
-    /// the same path. An edit that changes nothing (a zero move, a resize to
+    /// Records `edit` as one undo step, folded into the queued entry of the
+    /// same path when there is one. An edit that changes nothing (a zero move, a resize to
     /// the box it has) records nothing.
     ///
     /// Refused, in this order: `EditNotPermitted` (or `UnsupportedOperation`

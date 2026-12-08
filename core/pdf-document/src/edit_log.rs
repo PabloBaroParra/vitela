@@ -1303,10 +1303,41 @@ impl Command {
 /// The undoable command log for a `Document`. Recording a new command via
 /// `apply` clears the redo stack (standard undo/redo semantics — a fresh
 /// edit invalidates any previously-undone future).
+///
+/// [`Self::entries`] holds one command per edited item — what a save
+/// replays. The undo history is kept beside it, one step per edit the reader
+/// made: an [`Self::amend_step`] folds a further edit of an item into its
+/// entry and is still a step of its own, so Undo takes back a resize without
+/// the move before it; a plain [`Self::amend`] folds into the step that
+/// queued the entry.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct EditLog {
     entries: Vec<Command>,
-    redo_stack: Vec<Command>,
+    steps: Vec<Step>,
+    redo_stack: Vec<Redo>,
+}
+
+/// One undoable step of an [`EditLog`], newest last.
+#[derive(Debug, Clone, PartialEq)]
+enum Step {
+    /// The last entry was pushed by `apply` or `redo`.
+    Applied,
+    /// The entry at `index` was amended; `previous` is what it held before.
+    Amended {
+        index: usize,
+        previous: Box<Command>,
+    },
+}
+
+/// One undone step, waiting to be redone.
+#[derive(Debug, Clone, PartialEq)]
+enum Redo {
+    Applied(Command),
+    /// The entry at `index` held `next` before the amendment was undone.
+    Amended {
+        index: usize,
+        next: Command,
+    },
 }
 
 impl EditLog {
@@ -1321,36 +1352,52 @@ impl EditLog {
             return false;
         }
         self.entries.push(command);
+        self.steps.push(Step::Applied);
         self.redo_stack.clear();
         true
     }
 
-    /// Undoes the most recent command, if any, by applying its inverse to
-    /// `document`. Returns `true` if a command was undone.
+    /// Undoes the most recent step, if any: a command by applying its
+    /// inverse to `document`, an amendment by putting back the entry it
+    /// replaced — page-content commands are inert on `apply`, so there is
+    /// nothing else to unwind. Returns `true` if a step was undone.
     pub fn undo(&mut self, document: &mut Document) -> bool {
-        match self.entries.pop() {
-            Some(command) => {
+        match self.steps.pop() {
+            Some(Step::Applied) => {
+                let command = self.entries.pop().expect("an applied step has its entry");
                 if !command.inverse().apply(document) {
                     self.entries.push(command);
+                    self.steps.push(Step::Applied);
                     return false;
                 }
-                self.redo_stack.push(command);
+                self.redo_stack.push(Redo::Applied(command));
+                true
+            }
+            Some(Step::Amended { index, previous }) => {
+                let next = std::mem::replace(&mut self.entries[index], *previous);
+                self.redo_stack.push(Redo::Amended { index, next });
                 true
             }
             None => false,
         }
     }
 
-    /// Re-applies the most recently undone command, if any. Returns `true`
-    /// if a command was redone.
+    /// Re-applies the most recently undone step, if any. Returns `true` if
+    /// a step was redone.
     pub fn redo(&mut self, document: &mut Document) -> bool {
         match self.redo_stack.pop() {
-            Some(command) => {
+            Some(Redo::Applied(command)) => {
                 if !command.apply(document) {
-                    self.redo_stack.push(command);
+                    self.redo_stack.push(Redo::Applied(command));
                     return false;
                 }
                 self.entries.push(command);
+                self.steps.push(Step::Applied);
+                true
+            }
+            Some(Redo::Amended { index, next }) => {
+                let previous = Box::new(std::mem::replace(&mut self.entries[index], next));
+                self.steps.push(Step::Amended { index, previous });
                 true
             }
             None => false,
@@ -1386,17 +1433,35 @@ impl EditLog {
     /// previously-undone future. Undo granularity is the deliberate cost:
     /// successive edits of one item coalesce into a single undo step whose
     /// inverse restores the value the item had before *any* of them, since
-    /// `item` never stops being the original snapshot.
+    /// `item` never stops being the original snapshot. [`Self::amend_step`]
+    /// is the same fold kept as a step of its own.
     pub fn amend(&mut self, index: usize, command: Command) -> bool {
-        let Some(existing) = self.entries.get_mut(index) else {
+        self.replace_entry(index, command).is_some()
+    }
+
+    /// [`Self::amend`], recorded as an undo step of its own: undoing it puts
+    /// back the entry it replaced, so a move and then a resize of one image
+    /// are taken back one at a time. The queue still holds one command per
+    /// item, which is all a save replays.
+    pub fn amend_step(&mut self, index: usize, command: Command) -> bool {
+        let Some(previous) = self.replace_entry(index, command) else {
             return false;
         };
-        if !existing.is_content_edit() || !command.is_content_edit() {
-            return false;
-        }
-        *existing = command;
-        self.redo_stack.clear();
+        self.steps.push(Step::Amended {
+            index,
+            previous: Box::new(previous),
+        });
         true
+    }
+
+    fn replace_entry(&mut self, index: usize, command: Command) -> Option<Command> {
+        let existing = self.entries.get_mut(index)?;
+        if !existing.is_content_edit() || !command.is_content_edit() {
+            return None;
+        }
+        let previous = std::mem::replace(existing, command);
+        self.redo_stack.clear();
+        Some(previous)
     }
 
     /// Drops every undone command, as a fresh edit would — for a caller that
@@ -1406,7 +1471,31 @@ impl EditLog {
     }
 
     pub fn can_undo(&self) -> bool {
-        !self.entries.is_empty()
+        !self.steps.is_empty()
+    }
+
+    /// How many steps [`Self::undo`] could take back now. It grows by one
+    /// with every `apply`, `redo` and [`Self::amend_step`] — the last leaves
+    /// [`Self::entries`] as long as it was — and not with a plain
+    /// [`Self::amend`], which folds into a step already there. A caller that
+    /// keeps something per step beside the log (a preview's marks) keys on
+    /// this, not on the queue's length.
+    pub fn undo_depth(&self) -> usize {
+        self.steps.len()
+    }
+
+    /// How many undo steps, newest first, reach back to the one that queued
+    /// entry `index`, that step included — what a plain [`Self::amend`] of
+    /// the entry changes the state of. `None` without such an entry.
+    pub fn steps_since_entry(&self, index: usize) -> Option<usize> {
+        let position = self
+            .steps
+            .iter()
+            .enumerate()
+            .filter(|(_, step)| matches!(step, Step::Applied))
+            .nth(index)?
+            .0;
+        Some(self.steps.len() - position)
     }
 
     pub fn can_redo(&self) -> bool {
@@ -1422,7 +1511,13 @@ impl EditLog {
     pub fn holds_encrypted_paste(&self) -> bool {
         self.entries
             .iter()
-            .chain(&self.redo_stack)
+            .chain(self.redo_stack.iter().map(|redo| match redo {
+                Redo::Applied(command) | Redo::Amended { next: command, .. } => command,
+            }))
+            .chain(self.steps.iter().filter_map(|step| match step {
+                Step::Amended { previous, .. } => Some(previous.as_ref()),
+                Step::Applied => None,
+            }))
             .any(Command::holds_encrypted_paste)
     }
 
@@ -1435,14 +1530,19 @@ impl EditLog {
     /// edits do not) has to know that before calling `undo`, since `undo`
     /// only reports whether a step happened, not what it was.
     pub fn peek_undo(&self) -> Option<&Command> {
-        self.entries.last()
+        match self.steps.last()? {
+            Step::Applied => self.entries.last(),
+            Step::Amended { index, .. } => self.entries.get(*index),
+        }
     }
 
     /// The command a call to [`Self::redo`] would step right now, without
     /// stepping it — `None` if there is nothing to redo. The redo twin of
     /// [`Self::peek_undo`].
     pub fn peek_redo(&self) -> Option<&Command> {
-        self.redo_stack.last()
+        match self.redo_stack.last()? {
+            Redo::Applied(command) | Redo::Amended { next: command, .. } => Some(command),
+        }
     }
 }
 
@@ -3134,6 +3234,125 @@ mod tests {
             }],
             "one command per item, still keyed to the original snapshot"
         );
+    }
+
+    /// A plain [`EditLog::amend`] folds into the step that queued the entry:
+    /// one undo takes back both edits.
+    #[test]
+    fn a_plain_amendment_is_undone_with_the_edit_it_folded_into() {
+        let mut document = Document::blank();
+        let mut log = EditLog::new();
+        log.apply(&mut document, Command::InsertTextRun(sample_text_run()));
+        let mut retyped = sample_text_run();
+        retyped.text = "retyped".to_string();
+        assert!(log.amend(0, Command::InsertTextRun(retyped)));
+
+        assert!(log.undo(&mut document));
+        assert!(log.entries().is_empty());
+        assert!(!log.can_undo());
+    }
+
+    /// An [`EditLog::amend_step`] is an undo step of its own: undoing the second edit
+    /// puts the first back in the queue, undoing again empties it, and redo
+    /// brings them back one at a time — two retypes of one run, taken back
+    /// separately, as `record` does for a move then a resize of one image.
+    #[test]
+    fn an_amendment_is_undone_and_redone_as_a_step_of_its_own() {
+        let mut document = Document::blank();
+        let mut log = EditLog::new();
+        let first = Command::ReplaceTextRunContent {
+            item: sample_text_run(),
+            after: "first".to_string(),
+        };
+        let second = Command::ReplaceTextRunContent {
+            item: sample_text_run(),
+            after: "second".to_string(),
+        };
+        log.apply(&mut document, first.clone());
+        assert!(log.amend_step(0, second.clone()));
+
+        assert!(log.undo(&mut document));
+        assert_eq!(
+            log.entries(),
+            std::slice::from_ref(&first),
+            "the first edit is queued again"
+        );
+        assert!(log.can_undo(), "and is still there to undo");
+        assert_eq!(log.peek_redo(), Some(&second));
+
+        assert!(log.undo(&mut document));
+        assert!(log.entries().is_empty());
+        assert!(!log.can_undo());
+
+        assert!(log.redo(&mut document));
+        assert_eq!(log.entries(), std::slice::from_ref(&first));
+        assert!(log.redo(&mut document));
+        assert_eq!(log.entries(), std::slice::from_ref(&second));
+        assert!(!log.can_redo());
+        assert_eq!(log.peek_undo(), Some(&second));
+    }
+
+    /// The undo depth counts steps, not entries: an `amend_step` adds one
+    /// with the queue as long as before, a plain `amend` adds none.
+    #[test]
+    fn the_undo_depth_counts_amendment_steps_but_not_plain_amendments() {
+        let mut document = Document::blank();
+        let mut log = EditLog::new();
+        assert_eq!(log.undo_depth(), 0);
+        let edit = |after: &str| Command::ReplaceTextRunContent {
+            item: sample_text_run(),
+            after: after.to_string(),
+        };
+        log.apply(&mut document, edit("first"));
+        assert_eq!(log.undo_depth(), 1);
+        assert!(log.amend_step(0, edit("second")));
+        assert_eq!((log.entries().len(), log.undo_depth()), (1, 2));
+        assert!(log.amend(0, edit("third")));
+        assert_eq!((log.entries().len(), log.undo_depth()), (1, 2));
+        assert!(log.undo(&mut document));
+        assert_eq!(log.undo_depth(), 1);
+        assert!(log.redo(&mut document));
+        assert_eq!(log.undo_depth(), 2);
+    }
+
+    /// Steps since an entry count the step that queued it and every one
+    /// above it, amendment steps included.
+    #[test]
+    fn steps_since_an_entry_count_amendment_steps_above_it() {
+        let mut document = Document::blank();
+        let mut log = EditLog::new();
+        log.apply(&mut document, Command::InsertTextRun(sample_text_run()));
+        let annotation = Command::AddAnnotation(sample_annotation(1, PageId(0)));
+        log.apply(&mut document, annotation);
+        assert_eq!(log.steps_since_entry(0), Some(2));
+        assert!(log.amend_step(0, Command::InsertTextRun(sample_text_run())));
+        assert_eq!(log.steps_since_entry(0), Some(3));
+        assert_eq!(log.steps_since_entry(1), Some(2));
+        assert_eq!(log.steps_since_entry(2), None);
+    }
+
+    /// An amendment of an entry under a later command is undone after that
+    /// command, in the order the edits were made.
+    #[test]
+    fn steps_are_undone_newest_first_across_amendments_of_older_entries() {
+        let mut document = Document::blank();
+        let mut log = EditLog::new();
+        let first = Command::InsertTextRun(sample_text_run());
+        let mut retyped_run = sample_text_run();
+        retyped_run.text = "retyped".to_string();
+        let retyped = Command::InsertTextRun(retyped_run);
+        log.apply(&mut document, first.clone());
+        log.apply(
+            &mut document,
+            Command::AddAnnotation(sample_annotation(1, PageId(0))),
+        );
+        assert!(log.amend_step(0, retyped.clone()));
+
+        assert!(log.undo(&mut document));
+        assert_eq!(log.entries()[0], first, "the amendment goes first");
+        assert_eq!(log.entries().len(), 2, "the annotation is still there");
+        assert!(log.undo(&mut document));
+        assert_eq!(log.entries(), std::slice::from_ref(&first));
     }
 
     /// The amended entry keeps the *original* `item`, so undoing it once

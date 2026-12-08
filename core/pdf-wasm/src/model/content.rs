@@ -269,11 +269,13 @@ impl DocumentModel {
     }
 
     /// Runs `record`, a change of the pending queue, and keeps the preview's
-    /// marks in step with what it did: a step of its own (appended, or the
+    /// marks in step with what it did: a step of its own (appended, an entry
+    /// amended as a step of its own — a second move of an image — or the
     /// retried edit a checkpoint starts its queue with) is `recorded`, an
-    /// entry rewritten in place `amended`. `shows` and `paints_in_place`
-    /// describe the step, as `pdf_save::shows_in_session_preview` and
-    /// `Command::is_content_edit` would. Nothing is marked when it refuses.
+    /// entry rewritten into the step that queued it `amended`. `shows` and
+    /// `paints_in_place` describe the step, as
+    /// `pdf_save::shows_in_session_preview` and `Command::is_content_edit`
+    /// would. Nothing is marked when it refuses.
     pub(super) fn track_content_step(
         &mut self,
         shows: bool,
@@ -281,15 +283,24 @@ impl DocumentModel {
         record: impl FnOnce(&mut Self) -> Result<(), EngineError>,
     ) -> Result<(), EngineError> {
         let generation = self.checkpoints.generation();
-        // Kept to find which entry an amend rewrote: the log only says that
-        // its depth did not change.
+        // Keyed on the log's undo depth, not the queue's length: an
+        // amendment kept as a step of its own leaves the queue as long as
+        // it was.
+        let depth = self.document.pending_edits.undo_depth();
+        // Kept to find which entry a fold rewrote.
         let before = self.document.pending_edits.entries().to_vec();
         record(self)?;
         let after = self.document.pending_edits.entries();
-        if self.checkpoints.generation() != generation || after.len() > before.len() {
+        if self.checkpoints.generation() != generation
+            || self.document.pending_edits.undo_depth() > depth
+        {
             self.preview.recorded(shows, paints_in_place);
         } else if let Some(index) = before.iter().zip(after).position(|(was, now)| was != now) {
-            self.preview.amended(after.len() - index);
+            // Counted in steps: an amendment step above the entry changes
+            // nothing in the queue's length but is a state of its own.
+            let log = &self.document.pending_edits;
+            let steps = log.steps_since_entry(index);
+            self.preview.amended(steps.unwrap_or(log.undo_depth()));
         }
         Ok(())
     }
