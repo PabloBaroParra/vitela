@@ -732,8 +732,12 @@ verdicts, each a symbol and words, never colour alone:
   understands `basicConstraints`, `keyUsage`, `extendedKeyUsage`,
   `subjectKeyIdentifier`, `authorityKeyIdentifier`, `subjectAltName`,
   `certificatePolicies` and `policyMappings`; it does no policy processing,
-  which is RFC 5280 with any policy accepted and none required, so those
-  two cannot make the path fail. `nameConstraints`, `policyConstraints`
+  which is RFC 5280 with any policy accepted and none required, so
+  `certificatePolicies` cannot make the path fail. `policyMappings` can in
+  one way, which the core checks: a certificate below the trusted one whose
+  `policyMappings` (critical or not) maps a policy to or from `anyPolicy`
+  (2.5.29.32.0), or does not decode, breaks a rule (RFC 5280 §6.1.4(a)).
+  `nameConstraints`, `policyConstraints`
   and `inhibitAnyPolicy` are deliberately not understood: each can make a
   path fail and the core does not enforce them, so an intermediate or
   signer marking one critical is rejected rather than trusted. The trusted

@@ -119,14 +119,18 @@ describe('the signatures panel', () => {
         signature({ fieldName: 'd', identity: 'rejected', identityProblem: 'signerKeyUsage' }),
         signature({ fieldName: 'e', identity: 'rejected', identityProblem: 'signerExtendedKeyUsage' }),
         signature({ fieldName: 'f', identity: 'expired', signedAt: null, signedAtSource: null }),
+        signature({ fieldName: 'g', identity: 'rejected', identityProblem: 'policyMappingAnyPolicy' }),
       ]),
     );
     expect(await screen.findByText("The signer's claimed signing time is later than now, so the certificate's dates cannot be checked")).toBeTruthy();
-    expect(screen.getAllByText("Signer's certificate chain breaks a certificate rule")).toHaveLength(4);
+    expect(screen.getAllByText("Signer's certificate chain breaks a certificate rule")).toHaveLength(5);
     expect(screen.getByText('A certificate authority in the chain allows fewer intermediate authorities than the chain has.')).toBeTruthy();
     expect(screen.getByText('A certificate in the chain has a critical extension that cannot be checked here.')).toBeTruthy();
     expect(screen.getByText("The signer's certificate is not allowed to sign (key usage).")).toBeTruthy();
     expect(screen.getByText("The signer's certificate is not meant for signing documents (extended key usage).")).toBeTruthy();
+    expect(
+      screen.getByText("A certificate authority in the chain maps a policy to or from 'any policy', which is not allowed."),
+    ).toBeTruthy();
     expect(screen.getByText("Signer's certificate is not valid now, and the signature gives no signing time")).toBeTruthy();
     // Trusting the signer would change none of these verdicts.
     expect(screen.queryByRole('button', { name: "Trust this signer's certificate" })).toBeNull();

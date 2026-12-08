@@ -46,6 +46,8 @@ export const en = {
   'signatures.identityProblem.signerKeyUsage': "The signer's certificate is not allowed to sign (key usage).",
   'signatures.identityProblem.signerExtendedKeyUsage':
     "The signer's certificate is not meant for signing documents (extended key usage).",
+  'signatures.identityProblem.policyMappingAnyPolicy':
+    "A certificate authority in the chain maps a policy to or from 'any policy', which is not allowed.",
   'signatures.trustSigner': "Trust this signer's certificate",
   'signatures.trustedTitle': 'Trusted certificates',
   'signatures.trustedNone': 'No trusted certificates yet.',
@@ -105,6 +107,8 @@ export const es: Translation<typeof en> = {
   'signatures.identityProblem.signerKeyUsage': 'El certificado del firmante no está autorizado para firmar (uso de clave).',
   'signatures.identityProblem.signerExtendedKeyUsage':
     'El certificado del firmante no está destinado a firmar documentos (uso extendido de clave).',
+  'signatures.identityProblem.policyMappingAnyPolicy':
+    "Una autoridad de certificación de la cadena asigna una política a 'cualquier política' o desde ella, lo que no está permitido.",
   'signatures.trustSigner': 'Confiar en el certificado de este firmante',
   'signatures.trustedTitle': 'Certificados de confianza',
   'signatures.trustedNone': 'Todavía no hay certificados de confianza.',

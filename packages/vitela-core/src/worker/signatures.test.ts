@@ -68,6 +68,12 @@ describe('documentSignatures', () => {
           identityProblem: 'signerKeyUsage',
           free: () => freed.push('d'),
         }),
+        entry({
+          fieldName: 'Sig5',
+          identity: 'rejected',
+          identityProblem: 'policyMappingAnyPolicy',
+          free: () => freed.push('e'),
+        }),
       ],
       free: () => freed.push('read'),
     };
@@ -135,9 +141,24 @@ describe('documentSignatures', () => {
           identityProblem: 'signerKeyUsage',
           signerCertificate: new Uint8Array([0x30, 1]),
         },
+        {
+          fieldName: 'Sig5',
+          pageIndex: 0,
+          signerName: 'Ana Signer',
+          reason: null,
+          location: 'Madrid',
+          signedAt: 1_700_000_000_000,
+          signedAtSource: 'signer',
+          status: 'valid',
+          problem: null,
+          unsupportedReason: null,
+          identity: 'rejected',
+          identityProblem: 'policyMappingAnyPolicy',
+          signerCertificate: new Uint8Array([0x30, 1]),
+        },
       ],
     });
-    expect(freed.sort()).toEqual(['a', 'b', 'c', 'd', 'read']);
+    expect(freed.sort()).toEqual(['a', 'b', 'c', 'd', 'e', 'read']);
   });
 });
 
