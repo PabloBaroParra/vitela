@@ -147,15 +147,22 @@ fn the_reader_finds_every_committed_signature_intact() {
 #[test]
 fn the_reader_reports_the_earlier_of_two_signatures_as_modified_after() {
     let reports = pdf_sign::read_signatures(FIXTURES[3]).expect("fixture must be readable");
-    let mut statuses: Vec<_> = reports.into_iter().map(|report| report.status).collect();
-    statuses.sort_by_key(|status| format!("{status:?}"));
+    let status_of = |name: &str| {
+        reports
+            .iter()
+            .find(|report| report.field_name == name)
+            .map(|report| report.status.clone())
+    };
 
+    assert_eq!(reports.len(), 2);
+    // Signature_1 signed the first revision; Signature_2's update follows it.
     assert_eq!(
-        statuses,
-        [
-            pdf_sign::SignatureStatus::Valid,
-            pdf_sign::SignatureStatus::ValidButModifiedAfter
-        ]
+        status_of("Signature_1"),
+        Some(pdf_sign::SignatureStatus::ValidButModifiedAfter)
+    );
+    assert_eq!(
+        status_of("Signature_2"),
+        Some(pdf_sign::SignatureStatus::Valid)
     );
 }
 
