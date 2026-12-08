@@ -1,0 +1,91 @@
+/* The signatures panel beside the pages (T-279): it reuses the comments
+   panel's frame and rows; this adds its toggle, the two verdict lines of a
+   row and the trusted-certificates section. Each verdict is a symbol and
+   words; the tone only repeats what they say. */
+
+.signatures-toggle[aria-expanded='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.signature-row__signer {
+  display: block;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.signature-row__verdict {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  margin: 0;
+  padding: 0 10px 4px;
+  font-size: calc(0.9 * var(--font-size));
+}
+
+.signature-row__symbol {
+  flex: none;
+  width: 1.1em;
+  font-weight: 700;
+  text-align: center;
+}
+
+.signature-row .comment-row__byline:not(.comment-row__go *) {
+  margin: 0;
+  padding: 0 10px 4px;
+}
+
+.signature-row__verdict[data-tone='valid'],
+.signature-row__verdict[data-tone='trusted'] {
+  color: var(--tone-green-fg);
+}
+
+.signature-row__verdict[data-tone='modifiedAfter'],
+.signature-row__verdict[data-tone='expired'],
+.signature-row__verdict[data-tone='unsupported'] {
+  color: var(--warning);
+}
+
+.signature-row__verdict[data-tone='invalid'] {
+  color: var(--error);
+}
+
+.signatures-panel__pending,
+.signatures-panel__offline {
+  margin: 8px 0;
+  font-size: calc(0.85 * var(--font-size));
+  color: var(--text-muted);
+}
+
+.signatures-panel__pending {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--warning-soft);
+  color: var(--text);
+}
+
+.signatures-panel__trust {
+  margin-top: 16px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+.trusted-row {
+  padding: 8px 10px 0;
+}
+
+.trusted-row .comment-row__read {
+  padding: 2px 0 8px;
+}
+
+.signatures-panel__import {
+  display: block;
+  margin: 10px 0 4px;
+  font-size: calc(0.88 * var(--font-size));
+}
+
+.signatures-panel__trust input[type='file'] {
+  max-width: 100%;
+  font-size: calc(0.85 * var(--font-size));
+}

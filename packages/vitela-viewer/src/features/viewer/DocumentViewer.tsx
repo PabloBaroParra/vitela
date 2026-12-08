@@ -3,7 +3,8 @@
 // annotations, markup over the selection, the drawing tools, image stamps
 // (picked or dropped on a page) and drawn signatures, selecting and editing
 // an annotation, going from one annotation to the next, the comments,
-// filling in form fields and creating, moving, resizing, renaming and
+// the digital signatures and the certificates trusted to vouch for their
+// signers, filling in form fields and creating, moving, resizing, renaming and
 // deleting them (armed from the forms panel: the next click on a page places
 // or moves the field), undo/redo, and the "Edit content" mode (outline and
 // select a text run, an image or a shape, or several at once; retype, move,
@@ -43,6 +44,8 @@ import { useForms } from '../forms/useForms';
 import { useMarkDirty } from '../save/MarkDirtyContext';
 import { currentHit, hitsByPage, hitsOf } from '../search/searchState';
 import { useSearch } from '../search/useSearch';
+import { Signatures } from '../signatures/Signatures';
+import { SignaturesToggle } from '../signatures/SignaturesToggle';
 import { TextToolbar } from '../text/TextToolbar';
 import { useCopy } from '../text/useCopy';
 import { useTextSelection } from '../text/useTextSelection';
@@ -70,7 +73,7 @@ const ANNOTATION_TOOLBAR_ROOM = 112;
 const NO_ANNOTATIONS: readonly Annotation[] = [];
 
 /** What sits beside the pages, one at a time. */
-type SidePanel = 'comments' | 'forms' | null;
+type SidePanel = 'comments' | 'forms' | 'signatures' | null;
 
 interface DocumentViewerProps {
   readonly engine: Engine;
@@ -298,6 +301,27 @@ export function DocumentViewer({
     commentsToggle.current?.focus({ preventScroll: true });
   };
 
+  // The signatures panel reads nothing until it is shown (its container
+  // mounts with it); a signature's page is gone to like a search match's.
+  const signaturesShown = panel === 'signatures';
+  const signaturesToggle = useRef<HTMLButtonElement>(null);
+  const signaturesId = useId();
+  const closeSignatures = () => {
+    setPanel(null);
+    signaturesToggle.current?.focus({ preventScroll: true });
+  };
+  const goToSignature = useCallback(
+    (pageIndex: number) => {
+      const page = shownPages.current[pageIndex];
+      if (!page) return;
+      // The whole page as drawn: one taller than the view is shown from its top.
+      const turned = page.rotationDegrees % 180 !== 0;
+      const [width, height] = turned ? [page.heightPt, page.widthPt] : [page.widthPt, page.heightPt];
+      reveal(pageIndex, { left: 0, top: 0, width, height }, 16);
+    },
+    [reveal],
+  );
+
   const forms = useForms(engine, document, editing, reveal, annotationToolbar);
   const formsToggle = useRef<HTMLButtonElement>(null);
   const formsId = useId();
@@ -459,6 +483,12 @@ export function DocumentViewer({
           onComments={() => togglePanel('comments')}
         >
           <FormsToggle toggle={formsToggle} panelId={formsId} shown={formsShown} onToggle={() => togglePanel('forms')} />
+          <SignaturesToggle
+            toggle={signaturesToggle}
+            panelId={signaturesId}
+            shown={signaturesShown}
+            onToggle={() => togglePanel('signatures')}
+          />
         </NavigationToolbar>
         <ContentToolbar editing={contentEdits} onDone={onContentEditingEnd} />
         {editing.failure && (
@@ -526,6 +556,16 @@ export function DocumentViewer({
             onRead={setReading}
             onRetry={comments.retry}
             onClose={closeComments}
+          />
+        )}
+        {signaturesShown && (
+          <Signatures
+            id={signaturesId}
+            engine={engine}
+            handle={handle}
+            revision={document.info}
+            onGo={goToSignature}
+            onClose={closeSignatures}
           />
         )}
         {formsShown && (
