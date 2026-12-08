@@ -34,7 +34,8 @@ const DATABASE: Pick<DatabaseSpec, 'name' | 'version' | 'upgrade'> = {
 };
 
 export function indexedDbRecovery(factory: IDBFactory): RecoveryStorage {
-  // Opened once, on first use; a failed open is tried again next time.
+  // Opened once, on first use; a failed (or, after STORAGE_TIMEOUT_MS,
+  // timed-out) open is tried again next time.
   const db = sharedConnection(() => openDatabase(factory, DATABASE));
   const both = async (mode: IDBTransactionMode) => (await db()).transaction([COPIES, BYTES], mode);
 

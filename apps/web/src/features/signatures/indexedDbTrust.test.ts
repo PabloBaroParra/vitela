@@ -1,6 +1,6 @@
-import { IDBFactory } from 'fake-indexeddb';
+import { forceCloseDatabase, IDBFactory } from 'fake-indexeddb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { request } from '../storage/indexedDb';
+import { request, STORAGE_TIMED_OUT } from '../storage/indexedDb';
 import { indexedDbTrust, TRUST_DATABASE } from './indexedDbTrust';
 
 const der = (second: number) => new Uint8Array([0x30, second]);
@@ -80,4 +80,31 @@ describe('indexedDbTrust', () => {
     expect(await storage.list()).toEqual([]);
   });
 
+  it('opens again after the browser closed its connection', async () => {
+    const factory = new IDBFactory();
+    const open = vi.spyOn(factory, 'open');
+    const storage = indexedDbTrust(factory, null);
+    await storage.put({ id: 'a', der: der(1) });
+    const connection = (open.mock.results[0]!.value as IDBOpenDBRequest).result;
+
+    // Storage cleared, or WebKit dropping its IndexedDB server.
+    forceCloseDatabase(connection as unknown as Parameters<typeof forceCloseDatabase>[0]);
+
+    expect(await storage.list()).toEqual([{ id: 'a', der: der(1) }]);
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it('fails a list that does not answer in time, and lists again on the next try', async () => {
+    const factory = new IDBFactory();
+    let hang = true;
+    const flaky = {
+      open: (name: string, version?: number) => (hang ? ({} as IDBOpenDBRequest) : factory.open(name, version)),
+    } as unknown as IDBFactory;
+    const storage = indexedDbTrust(flaky, null, { timeoutMs: 20 });
+
+    await expect(storage.list()).rejects.toThrow(STORAGE_TIMED_OUT);
+
+    hang = false;
+    expect(await storage.list()).toEqual([]);
+  });
 });

@@ -1,6 +1,6 @@
-import { IDBFactory } from 'fake-indexeddb';
+import { forceCloseDatabase, IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it, vi } from 'vitest';
-import { openYielding, request, sharedConnection, type DatabaseSpec } from './indexedDb';
+import { openDatabase, openYielding, request, sharedConnection, STORAGE_TIMED_OUT, withTimeout, type DatabaseSpec } from './indexedDb';
 
 const spec = (version: number): DatabaseSpec => ({
   name: 'test',
@@ -51,6 +51,74 @@ describe('openYielding', () => {
     (await request(newer)).close();
 
     expect(blocked).not.toHaveBeenCalled();
+    expect(closed).toHaveBeenCalledOnce();
+  });
+});
+
+/**
+ * A factory whose opens answer only when `answer` is called — or never,
+ * like WebKit's IndexedDB on a bad day.
+ */
+function hangingFactory() {
+  const pending: { request: Record<string, unknown>; db: { close: ReturnType<typeof vi.fn> } }[] = [];
+  const factory = {
+    open: () => {
+      const opening: Record<string, unknown> = {};
+      pending.push({ request: opening, db: { close: vi.fn() } });
+      return opening;
+    },
+  } as unknown as IDBFactory;
+  /** Lets the open at `index` succeed late. */
+  const answer = (index: number) => {
+    const { request: opening, db } = pending[index]!;
+    opening.result = db;
+    (opening.onsuccess as () => void)();
+    return db;
+  };
+  return { factory, answer };
+}
+
+describe('opening with a time limit', () => {
+  it('gives up on an open that does not answer, and closes the connection if it answers later', async () => {
+    const { factory, answer } = hangingFactory();
+
+    const opening = openDatabase(factory, spec(1), 20);
+    await expect(opening).rejects.toThrow(STORAGE_TIMED_OUT);
+    expect((await opening.catch((error: unknown) => error)) as DOMException).toMatchObject({ name: 'TimeoutError' });
+
+    expect(answer(0).close).toHaveBeenCalledOnce();
+  });
+
+  it('gives up on a yielding open that does not answer, the same way', async () => {
+    const { factory, answer } = hangingFactory();
+
+    await expect(openYielding(factory, spec(1), () => {}, 20)).rejects.toThrow(STORAGE_TIMED_OUT);
+
+    expect(answer(0).close).toHaveBeenCalledOnce();
+  });
+
+  it('keeps an open that answers in time', async () => {
+    const db = await openDatabase(new IDBFactory(), spec(1), 1_000);
+    expect(db.objectStoreNames.contains('things')).toBe(true);
+    db.close();
+  });
+
+  it('rejects slow work, and passes on work done in time', async () => {
+    await expect(withTimeout(new Promise<never>(() => {}), 20)).rejects.toThrow(STORAGE_TIMED_OUT);
+    await expect(withTimeout(Promise.resolve(7), 1_000)).resolves.toBe(7);
+    await expect(withTimeout(Promise.reject(new Error('broken')), 1_000)).rejects.toThrow('broken');
+  });
+});
+
+describe('a connection the browser closes', () => {
+  it('says so when the connection opened yielding', async () => {
+    const factory = new IDBFactory();
+    const closed = vi.fn();
+    const db = await openYielding(factory, spec(1), closed);
+
+    // fake-indexeddb types the connection as its class, not an instance.
+    forceCloseDatabase(db as unknown as Parameters<typeof forceCloseDatabase>[0]);
+
     expect(closed).toHaveBeenCalledOnce();
   });
 });
