@@ -624,6 +624,76 @@ export interface SignaturePlacement {
   readonly location?: string | null;
 }
 
+/**
+ * Whether a signature still matches the bytes it covers: `valid` (the whole
+ * file), `modifiedAfter` (valid over the revision it signed; the file was
+ * changed afterwards by an incremental update), `invalid`, or `unsupported`
+ * (a format or algorithm the core cannot check).
+ */
+export type SignatureStatus = 'valid' | 'modifiedAfter' | 'invalid' | 'unsupported';
+
+/**
+ * Whether a signer is vouched for by a certificate the user trusts:
+ * `trusted` (a verified chain to one), `notTrusted` (no chain), `expired` (a
+ * certificate in the chain was outside its validity when the document says
+ * it was signed) or `unknown` (the signature is not intact, or names no
+ * certificate). Offline: no revocation or timestamp service is asked.
+ */
+export type SignerIdentity = 'trusted' | 'notTrusted' | 'expired' | 'unknown';
+
+/** Why an `invalid` signature is. */
+export type SignatureProblem =
+  | 'malformedByteRange'
+  | 'malformedSignature'
+  | 'signerCertificateMissing'
+  | 'digestMismatch'
+  | 'signatureMismatch';
+
+/** One digital signature a document carries. */
+export interface DocumentSignature {
+  /** The signature field's fully qualified name. */
+  readonly fieldName: string;
+  /** The page of its widget, when it has one. */
+  readonly pageIndex: number | null;
+  /** The signer certificate's common name, else its subject, else the signature's unverified name. */
+  readonly signerName: string | null;
+  readonly reason: string | null;
+  readonly location: string | null;
+  /** When the document says it was signed (not a trusted timestamp), in ms since the epoch. */
+  readonly signedAt: number | null;
+  readonly status: SignatureStatus;
+  /**
+   * For `invalid`, a `SignatureProblem`; for `unsupported`, an English
+   * clause naming what is not supported; `null` otherwise.
+   */
+  readonly problem: string | null;
+  readonly identity: SignerIdentity;
+  /** The signer's certificate (DER), what "trust this signer" adds; `null` when the signature carries none. */
+  readonly signerCertificate: Uint8Array | null;
+}
+
+/** Every signature of a document, as `readSignatures` checked them. */
+export interface DocumentSignatures {
+  /** In the order of the document's form fields. */
+  readonly signatures: readonly DocumentSignature[];
+  /**
+   * The session has unsaved edits, which the check did not see: signatures
+   * are checked against the file as opened.
+   */
+  readonly pendingEdits: boolean;
+}
+
+/** A certificate described for a trust list. */
+export interface CertificateInfo {
+  readonly commonName: string | null;
+  /** The whole subject, `CN=…,O=…`. */
+  readonly subject: string;
+  /** The end of its validity, in ms since the epoch. */
+  readonly notAfter: number;
+  /** The certificate as canonical DER. */
+  readonly der: Uint8Array;
+}
+
 /** A compressed save: the bytes and what compression did to them. */
 export interface CompressedDocument {
   /** The PDF. Never larger than an ordinary save; exactly it when `reduced` is false. */
@@ -945,6 +1015,17 @@ export interface Engine {
     identityId: string,
     placement: SignaturePlacement,
   ): Promise<Uint8Array>;
+  /**
+   * Every digital signature `document` carries, each checked offline: the
+   * bytes it covers, and its signer against `trusted` (DER certificates the
+   * user trusts; any that do not parse are ignored). Read from the file as
+   * opened, so pending edits never show as a broken signature
+   * (`pendingEdits` says when there are some). Rejects with
+   * `UnsupportedOperation` when the file's signatures cannot be read at all.
+   */
+  readSignatures(document: DocumentHandle, trusted: readonly Uint8Array[]): Promise<DocumentSignatures>;
+  /** The DER certificate in `der`, described for a trust list; `null` when it is not one. */
+  describeCertificate(der: Uint8Array): Promise<CertificateInfo | null>;
   /** Every format an image export may write (`png`, `jpeg`): the core's own list. */
   imageExportFormats(): Promise<ImageExportFormat[]>;
   /**

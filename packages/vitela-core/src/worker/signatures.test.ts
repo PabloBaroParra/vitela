@@ -1,0 +1,108 @@
+import { describe, expect, it } from 'vitest';
+import { certificateInfo, documentSignatures, packCertificates, type CoreSignatureEntry } from './signatures';
+
+function entry(overrides: Partial<CoreSignatureEntry> = {}): CoreSignatureEntry {
+  return {
+    fieldName: 'Signature1',
+    pageIndex: 0,
+    signerName: 'Ana Signer',
+    reason: undefined,
+    location: 'Madrid',
+    signedAt: 1_700_000_000_000,
+    status: 'valid',
+    problem: undefined,
+    identity: 'notTrusted',
+    signerCertificate: new Uint8Array([0x30, 1]),
+    free: () => {},
+    ...overrides,
+  };
+}
+
+describe('packCertificates', () => {
+  it('lays the certificates back to back with their lengths', () => {
+    const { der, lengths } = packCertificates([new Uint8Array([1, 2]), new Uint8Array([3])]);
+    expect(Array.from(der)).toEqual([1, 2, 3]);
+    expect(Array.from(lengths)).toEqual([2, 1]);
+  });
+
+  it('packs nothing into empty buffers', () => {
+    const { der, lengths } = packCertificates([]);
+    expect(der.length).toBe(0);
+    expect(lengths.length).toBe(0);
+  });
+});
+
+describe('documentSignatures', () => {
+  it("copies the core's entries into plain values with absent ones as null, and frees them", () => {
+    const freed: string[] = [];
+    const read = {
+      pendingEdits: true,
+      signatures: [
+        entry({ free: () => freed.push('a') }),
+        entry({
+          fieldName: 'Sig2',
+          pageIndex: undefined,
+          signerName: undefined,
+          location: undefined,
+          signedAt: undefined,
+          status: 'invalid',
+          problem: 'digestMismatch',
+          identity: 'unknown',
+          signerCertificate: undefined,
+          free: () => freed.push('b'),
+        }),
+      ],
+      free: () => freed.push('read'),
+    };
+
+    expect(documentSignatures(read)).toEqual({
+      pendingEdits: true,
+      signatures: [
+        {
+          fieldName: 'Signature1',
+          pageIndex: 0,
+          signerName: 'Ana Signer',
+          reason: null,
+          location: 'Madrid',
+          signedAt: 1_700_000_000_000,
+          status: 'valid',
+          problem: null,
+          identity: 'notTrusted',
+          signerCertificate: new Uint8Array([0x30, 1]),
+        },
+        {
+          fieldName: 'Sig2',
+          pageIndex: null,
+          signerName: null,
+          reason: null,
+          location: null,
+          signedAt: null,
+          status: 'invalid',
+          problem: 'digestMismatch',
+          identity: 'unknown',
+          signerCertificate: null,
+        },
+      ],
+    });
+    expect(freed.sort()).toEqual(['a', 'b', 'read']);
+  });
+});
+
+describe('certificateInfo', () => {
+  it('describes a certificate and frees the entry', () => {
+    const freed: string[] = [];
+    const info = certificateInfo({
+      commonName: undefined,
+      subject: 'O=Vitela',
+      notAfter: 2_000,
+      der: new Uint8Array([9]),
+      free: () => freed.push('cert'),
+    });
+    expect(info).toEqual({ commonName: null, subject: 'O=Vitela', notAfter: 2_000, der: new Uint8Array([9]) });
+    expect(freed).toEqual(['cert']);
+  });
+
+  it('is null for something that is not a certificate', () => {
+    expect(certificateInfo(undefined)).toBeNull();
+  });
+});

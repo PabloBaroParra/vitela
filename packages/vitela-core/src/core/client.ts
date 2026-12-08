@@ -39,6 +39,8 @@ import type {
   ProtectionPasswords,
   SignaturePlacement,
   SigningCertificate,
+  CertificateInfo,
+  DocumentSignatures,
   RenderedPage,
   SearchHit,
   SplitPart,
@@ -266,6 +268,15 @@ export class EngineClient implements Engine {
 
   signToBytes(document: DocumentHandle, certificate: number, identityId: string, placement: SignaturePlacement): Promise<Uint8Array> {
     return this.send({ kind: 'sign', document, certificate, identityId, placement });
+  }
+
+  readSignatures(document: DocumentHandle, trusted: readonly Uint8Array[]): Promise<DocumentSignatures> {
+    // Copied, not transferred: the trust list stays with the caller.
+    return this.send({ kind: 'readSignatures', document, trusted });
+  }
+
+  describeCertificate(der: Uint8Array): Promise<CertificateInfo | null> {
+    return this.send({ kind: 'describeCertificate', der });
   }
 
   extractionRefusal(document: DocumentHandle): Promise<string | null> {

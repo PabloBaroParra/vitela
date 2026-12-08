@@ -130,6 +130,13 @@ import {
   type CoreTextRunLook,
   type CoreTextRunStyle,
 } from './content.js';
+import {
+  certificateInfo,
+  documentSignatures,
+  packCertificates,
+  type CoreCertificateDescription,
+  type CoreSignaturesRead,
+} from './signatures.js';
 import { splitParts, type CoreSplitFunctions } from './extract.js';
 import { imageExportFormats, type CoreExportFunctions } from './imageExport.js';
 import { PageText, type CoreGeometry, type CoreText, type Owned } from './pageText.js';
@@ -161,6 +168,8 @@ export interface CoreFunctions extends CoreGeometry, CoreExportFunctions, CoreSp
   compressPresets(): string[];
   /** The core's starting watermark looks. */
   watermarkDefaults(): CoreWatermarkLook;
+  /** `undefined` (wasm-bindgen's `None`) when `der` is not a certificate. */
+  describeCertificate(der: Uint8Array): CoreCertificateDescription | null | undefined;
 }
 
 /** The slice of core/pdf-wasm's `Engine` this module uses. */
@@ -231,6 +240,8 @@ export interface CoreEngine extends CoreText {
   closeSigningCertificate(id: number): boolean;
   /** `undefined` (wasm-bindgen's `None`) when the document can be signed. */
   signingRefusal(doc: number): string | null | undefined;
+  /** `trustedDer` holds the trusted certificates back to back; `trustedLengths` measures each. */
+  readSignatures(doc: number, trustedDer: Uint8Array, trustedLengths: Uint32Array): CoreSignaturesRead;
   signToBytes(
     doc: number,
     certificate: number,
@@ -536,6 +547,14 @@ export function documentEngine(core: CoreEngine, functions: CoreFunctions, edits
     },
     async closeSigningCertificate(id: number) {
       return core.closeSigningCertificate(id);
+    },
+    async readSignatures(document: DocumentHandle, trusted: readonly Uint8Array[]) {
+      assertOpen(document);
+      const { der, lengths } = packCertificates(trusted);
+      return documentSignatures(core.readSignatures(document, der, lengths));
+    },
+    async describeCertificate(der: Uint8Array) {
+      return certificateInfo(functions.describeCertificate(der));
     },
     async signingRefusal(document: DocumentHandle) {
       assertOpen(document);

@@ -80,6 +80,8 @@ function fakeEngine(overrides: Partial<Engine> = {}): Engine {
     extractSourceIsSigned: async () => false,
     extractPages: async () => new Uint8Array(0),
     planSplit: async () => [],
+    readSignatures: async () => ({ signatures: [], pendingEdits: false }),
+    describeCertificate: async () => null,
     documentProperties: async () => ({ title: null, author: null, subject: null, keywords: null, creator: null, producer: null }),
     metadataRefusal: async () => null,
     watermarkDefaults: async () => look,
@@ -407,6 +409,29 @@ describe('handleRequest', () => {
       transfer: [],
     });
     expect(calls).toEqual([5]);
+  });
+
+  it('reads the signatures of the document named, against the trust list given', async () => {
+    const calls: unknown[][] = [];
+    const read = { signatures: [], pendingEdits: true };
+    const info = { commonName: 'Ana', subject: 'CN=Ana', notAfter: 1, der: new Uint8Array([1]) };
+    const engine = fakeEngine({
+      readSignatures: async (document, trusted) => (calls.push(['read', document, trusted.length]), read),
+      describeCertificate: async (der) => (calls.push(['describe', der.length]), info),
+    });
+    const trusted = [new Uint8Array([1]), new Uint8Array([2])];
+    expect(await handleRequest(engine, { id: 1, request: { kind: 'readSignatures', document: 5, trusted } })).toEqual({
+      message: { type: 'result', id: 1, value: read },
+      transfer: [],
+    });
+    expect(await handleRequest(engine, { id: 2, request: { kind: 'describeCertificate', der: new Uint8Array([1, 2]) } })).toEqual({
+      message: { type: 'result', id: 2, value: info },
+      transfer: [],
+    });
+    expect(calls).toEqual([
+      ['read', 5, 2],
+      ['describe', 2],
+    ]);
   });
 
   it('answers the document-properties questions for the document they name, copied', async () => {
