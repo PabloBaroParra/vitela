@@ -40,6 +40,11 @@ export interface TrustedCertificateStorage {
    * nothing else changes needs none.
    */
   subscribe?(onChange: () => void): () => void;
+  /**
+   * Tells the other windows the certificates changed: called once per
+   * change, after all of it is stored. Optional, as `subscribe`.
+   */
+  announce?(): void;
 }
 
 /** A storage that keeps the certificates in memory: for tests, and a host that keeps none. */

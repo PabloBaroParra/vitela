@@ -56,7 +56,8 @@ export class TrustList {
   private snapshot: TrustListSnapshot = { state: { status: 'loading' }, busy: false, trusted: null };
   private readonly listeners = new Set<() => void>();
   private stopWatching: (() => void) | null = null;
-  private loads = 0;
+  private loading: Promise<void> | null = null;
+  private loadAgain = false;
   private readonly engine: Engine;
   private readonly storage: TrustedCertificateStorage;
 
@@ -68,11 +69,14 @@ export class TrustList {
   /**
    * Watches the list. The first watcher loads it (again: a list nobody
    * watched may have changed in another window meanwhile) and listens for
-   * changes made elsewhere; the last one to go stops listening.
+   * changes made elsewhere; the last one to go stops listening. Until
+   * that load lands, what it trusts is not known: the list read before
+   * may be stale.
    */
   readonly subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
     if (this.listeners.size === 1) {
+      if (this.snapshot.trusted !== null) this.set({ ...this.snapshot, trusted: null });
       this.stopWatching = this.storage.subscribe?.(() => void this.reload()) ?? null;
       void this.reload();
     }
@@ -86,9 +90,30 @@ export class TrustList {
 
   readonly getSnapshot = (): TrustListSnapshot => this.snapshot;
 
-  /** Reads the list again; the list read before stays until then. */
-  readonly reload = async (): Promise<void> => {
-    const load = ++this.loads;
+  /**
+   * Reads the list again; the list read before stays until then. A load
+   * already running takes in every call made meanwhile, and runs once more
+   * after it ends: the storage may have changed since it read it.
+   */
+  readonly reload = (): Promise<void> => {
+    if (this.loading) {
+      this.loadAgain = true;
+      return this.loading;
+    }
+    this.loading = (async () => {
+      try {
+        do {
+          this.loadAgain = false;
+          await this.load();
+        } while (this.loadAgain);
+      } finally {
+        this.loading = null;
+      }
+    })();
+    return this.loading;
+  };
+
+  private async load(): Promise<void> {
     let state: TrustListState;
     try {
       const stored = await this.storage.list();
@@ -103,11 +128,11 @@ export class TrustList {
     } catch (error) {
       state = { status: 'failed', message: errorMessage(error) };
     }
-    // Only the latest load is shown.
-    if (load !== this.loads) return;
-    const trusted = state.status === 'ready' ? state.certificates.map((certificate) => certificate.der) : NOTHING_TRUSTED;
+    const read = state.status === 'ready' ? state.certificates.map((certificate) => certificate.der) : NOTHING_TRUSTED;
+    // The same certificates keep the same list: the signatures are not checked again.
+    const trusted = this.snapshot.trusted && sameCertificates(this.snapshot.trusted, read) ? this.snapshot.trusted : read;
     this.set({ ...this.snapshot, state, trusted });
-  };
+  }
 
   /** Adds every certificate in `files`; `null` when another change is running. */
   importFiles(files: readonly PickedFile[]): Promise<TrustFeedback | null> {
@@ -147,7 +172,9 @@ export class TrustList {
     } catch (error) {
       feedback = { kind: 'failed', message: errorMessage(error) };
     }
-    // What was stored before a failure stays: the list shows it.
+    // What was stored before a failure stays: the list shows it, and the
+    // other windows hear of it once, however many certificates it was.
+    this.storage.announce?.();
     await this.reload();
     this.set({ ...this.snapshot, busy: false });
     return feedback;
@@ -176,6 +203,14 @@ export function trustListFor(engine: Engine, storage: TrustedCertificateStorage)
   let list = byStorage.get(storage);
   if (!list) byStorage.set(storage, (list = new TrustList(engine, storage)));
   return list;
+}
+
+function sameCertificates(a: readonly Uint8Array[], b: readonly Uint8Array[]): boolean {
+  return a.length === b.length && a.every((der, index) => sameBytes(der, b[index]!));
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((byte, index) => byte === b[index]);
 }
 
 function byName(a: TrustedCertificate, b: TrustedCertificate): number {

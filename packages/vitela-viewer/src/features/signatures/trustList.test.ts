@@ -143,4 +143,41 @@ describe('the trust list', () => {
     expect(list.getSnapshot().state.status).toBe('ready');
     expect(list.getSnapshot().busy).toBe(false);
   });
+
+  it('is not known again when a panel reopens until it has loaded again', async () => {
+    const storage = memoryTrustStorage([{ id: 'a', der: new Uint8Array([0x30, 1]) }]);
+    const { list, loaded, stop } = setup(storage);
+    await loaded();
+    stop();
+    await storage.remove('a');
+    list.subscribe(() => {});
+    expect(list.getSnapshot().trusted).toBeNull();
+    await vi.waitFor(() => expect(list.getSnapshot().trusted).toEqual([]));
+  });
+
+  it('folds the notices that arrive while it loads into one more load', async () => {
+    const storage = memoryTrustStorage();
+    const list = vi.spyOn(storage, 'list');
+    const { list: trustList, loaded } = setup(storage);
+    await loaded();
+    list.mockClear();
+    await Promise.all([trustList.reload(), trustList.reload(), trustList.reload(), trustList.reload()]);
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the same trusted list when a load finds the same certificates', async () => {
+    const { list, loaded } = setup(memoryTrustStorage([{ id: 'a', der: new Uint8Array([0x30, 1]) }]));
+    await loaded();
+    const before = list.getSnapshot().trusted;
+    await list.reload();
+    expect(list.getSnapshot().trusted).toBe(before);
+  });
+
+  it('announces a change to other windows once, however many certificates it stores', async () => {
+    const announce = vi.fn();
+    const { list, loaded } = setup({ ...memoryTrustStorage(), announce });
+    await loaded();
+    await list.importFiles([file('bundle.pem', pem(1, 2, 3))]);
+    expect(announce).toHaveBeenCalledOnce();
+  });
 });

@@ -37,7 +37,7 @@ describe('indexedDbTrust', () => {
     expect(await storage.list()).toEqual([{ id: 'a', der: der(4) }]);
   });
 
-  it('tells the other windows of a change, and not itself', async () => {
+  it('tells the other windows of a change once it is announced, and not itself', async () => {
     const factory = new IDBFactory();
     const name = channel();
     const here = indexedDbTrust(factory, name);
@@ -48,11 +48,16 @@ describe('indexedDbTrust', () => {
     const stop = there.subscribe!(heardThere);
 
     await here.put({ id: 'a', der: der(1) });
+    await here.put({ id: 'b', der: der(2) });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(heardThere).not.toHaveBeenCalled();
+    here.announce!();
     await vi.waitFor(() => expect(heardThere).toHaveBeenCalledOnce());
     await here.remove('a');
+    here.announce!();
     await vi.waitFor(() => expect(heardThere).toHaveBeenCalledTimes(2));
     stop();
-    await here.put({ id: 'b', der: der(2) });
+    here.announce!();
     await new Promise((resolve) => setTimeout(resolve, 20));
 
     expect(heardThere).toHaveBeenCalledTimes(2);

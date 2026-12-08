@@ -7,8 +7,9 @@
 // leaves the device.
 //
 // Other windows of the app hear of each change over a `BroadcastChannel`
-// and reload their list; a window does not hear its own changes (its list
-// reloads after them anyway). The connection yields to another tab's
+// and reload their list: one message per change, once it is all stored
+// (`announce`), not one per certificate. A window does not hear its own
+// changes (its list reloads after them anyway). The connection yields to another tab's
 // upgrade and never waits on one (`openYielding`).
 //
 // The rules are the viewer's (trustList.ts, tested with
@@ -60,7 +61,6 @@ export function indexedDbTrust(factory: IDBFactory, channel: string | null = TRU
       for (const listener of listeners) listener();
     };
   }
-  const changed = () => broadcast?.postMessage('changed');
 
   return {
     async list() {
@@ -73,13 +73,14 @@ export function indexedDbTrust(factory: IDBFactory, channel: string | null = TRU
       const stored: Stored = { id, der: der.buffer.slice(der.byteOffset, der.byteOffset + der.byteLength) as ArrayBuffer };
       transaction.objectStore(CERTIFICATES).put(stored, id);
       await done(transaction);
-      changed();
     },
     async remove(id) {
       const transaction = await store('readwrite');
       transaction.objectStore(CERTIFICATES).delete(id);
       await done(transaction);
-      changed();
+    },
+    announce() {
+      broadcast?.postMessage('changed');
     },
     subscribe(onChange) {
       listeners.add(onChange);
