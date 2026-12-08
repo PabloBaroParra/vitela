@@ -30,7 +30,7 @@ const FOOTER_ICON_PX: i32 = 16;
 
 /// A quarter-turn, in the sign `Command::RotatePage` reads — negative
 /// anticlockwise, positive clockwise.
-const QUARTER_TURN_DEGREES: i32 = 90;
+pub(super) const QUARTER_TURN_DEGREES: i32 = 90;
 
 /// Logical card size. Larger than Home's recents preview (`THUMB_WIDTH_PX`
 /// there is 108): this grid is the whole point of the screen, not one card
@@ -129,23 +129,7 @@ pub(super) fn build_card(viewer: &Viewer, grid: &FlowBox, cards: &Cards, id: Pag
         let grid = grid.clone();
         let cards = cards.clone();
         let card = card.clone();
-        move |_| {
-            // The whole page list on the grid before a position in it is
-            // trusted to name the same page in the model.
-            super::build::complete_build(&viewer);
-            let Some(index) = cards.position(&card) else {
-                return;
-            };
-            if delete_page(&viewer, index) {
-                grid.remove(&card);
-                cards.remove(index);
-                renumber(&cards);
-                // Deleting the last page of an imported PDF can leave a page
-                // list with a single source in it, and every surviving card
-                // still naming one.
-                relabel_sources(&viewer);
-            }
-        }
+        move |_| delete_card(&viewer, &grid, &cards, &card)
     });
 
     Card {
@@ -155,6 +139,26 @@ pub(super) fn build_card(viewer: &Viewer, grid: &FlowBox, cards: &Cards, id: Pag
         source: source_label,
         picture,
         thumbnail_request: Rc::new(Cell::new(ThumbnailRequest::NONE)),
+    }
+}
+
+/// Deletes the page `card` shows, and the card with it: the card's Delete
+/// button, and its context menu's Delete page.
+pub(super) fn delete_card(viewer: &Viewer, grid: &FlowBox, cards: &Cards, card: &GtkBox) {
+    // The whole page list on the grid before a position in it is trusted to
+    // name the same page in the model.
+    super::build::complete_build(viewer);
+    let Some(index) = cards.position(card) else {
+        return;
+    };
+    if delete_page(viewer, index) {
+        grid.remove(card);
+        cards.remove(index);
+        renumber(cards);
+        // Deleting the last page of an imported PDF can leave a page list
+        // with a single source in it, and every surviving card still naming
+        // one.
+        relabel_sources(viewer);
     }
 }
 

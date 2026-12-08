@@ -25,6 +25,7 @@ use card::{relabel_sources, renumber};
 /// for to look its own thumbnail up in the cache.
 pub(in crate::app::organize) use card::{CARD_HEIGHT_PX, CARD_WIDTH_PX};
 pub(in crate::app::organize) use drop::connect_drop;
+pub(in crate::app::organize) use menu::connect_menu;
 pub(crate) use renders::CardRenders;
 pub(crate) use request::ThumbnailRequest;
 pub(in crate::app::organize) use request::{
@@ -37,6 +38,7 @@ mod card;
 /// a synthetic `GtkDropTarget` drag is not something a `#[gtk::test]` can
 /// stage.
 pub(in crate::app::organize) mod drop;
+mod menu;
 mod renders;
 mod request;
 pub(in crate::app::organize) mod thumbnail;

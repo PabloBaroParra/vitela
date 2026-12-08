@@ -64,7 +64,9 @@ mod turns;
 mod views;
 
 pub(crate) use cache::Thumbnails;
-pub(crate) use command::{rotate_all_pages, rotation_refusal};
+pub(crate) use command::{
+    page_turn_refusal, rotate_all_pages, rotate_shown_page, rotation_refusal,
+};
 pub(crate) use grid::{CardRenders, PendingCards, ThumbnailRequest};
 pub(crate) use import::{import_refusal, show_chooser as show_import_chooser};
 /// The screen's tests repaint the grid the way a content edit's reopen does.
@@ -189,6 +191,7 @@ pub(crate) fn connect_organize_panel(window: &ApplicationWindow, viewer: &Viewer
     views::connect(viewer);
     header::connect(window, viewer);
     grid::connect_drop(viewer);
+    grid::connect_menu(viewer);
     grid::viewport::connect(viewer);
 }
 

@@ -67,7 +67,7 @@ fn current_selection(session: &DocumentSession) -> Option<(usize, Selection)> {
     })
 }
 
-fn has_selection(viewer: &Viewer) -> bool {
+pub(crate) fn has_selection(viewer: &Viewer) -> bool {
     viewer
         .state
         .borrow()

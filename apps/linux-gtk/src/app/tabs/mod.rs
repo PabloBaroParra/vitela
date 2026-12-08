@@ -39,6 +39,7 @@ pub(crate) mod close;
 mod cycle;
 mod guard;
 mod list;
+mod menu;
 mod open;
 mod park;
 mod strip;

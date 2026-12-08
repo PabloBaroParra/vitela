@@ -1120,3 +1120,13 @@ palette-view-go-to-page-keywords = saltar ir número navegar
 palette-view-pages-panel-keywords = barra lateral navegador izquierda
 palette-view-tools-panel-keywords = barra lateral propiedades derecha
 palette-help-shortcuts-keywords = teclas ayuda
+# Menús contextuales (context_menu).
+tabs-menu-close = Cerrar
+tabs-menu-close-others = Cerrar las demás pestañas
+organize-menu-move-up = Subir
+organize-menu-move-down = Bajar
+organize-menu-rotate-left = Girar a la izquierda
+organize-menu-rotate-right = Girar a la derecha
+organize-menu-delete = Eliminar
+page-menu-export-images = Exportar como imágenes…
+page-menu-organize = Organizar páginas

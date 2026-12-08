@@ -36,31 +36,35 @@ pub(super) fn command(
     viewer: &Viewer,
     operation: impl FnOnce(&mut DocumentSession) -> Result<String, String>,
 ) -> bool {
-    if let Some(refusal) = viewer.content_edit_refusal() {
-        viewer.refuse(&refusal);
-        return false;
-    }
-    // Every operation that reaches this funnel changes the page list, which
-    // is the PDF document-assembly permission (`/P` bit 11) and not the
-    // modify-contents bit checked just above. A document can grant one and
-    // withhold the other, so asking only the first would repaginate a file
-    // that forbids exactly that — see `pdf_manip::document_assembly_is_allowed`.
-    if let Some(refusal) = viewer.page_assembly_refusal() {
-        viewer.refuse(&refusal);
-        return false;
-    }
-    // Permission granted is not the same as result writable. Moving or
-    // deleting a page changes the page set, which puts the save on the
-    // full-rewrite writer, and an encrypted document opened with only one of
-    // its two passwords cannot be re-encrypted at all. Asked here rather than
-    // at the save it would fail: the refresh below saves a snapshot the same
-    // way, so an edit that can never be written would not merely wait to fail
-    // — it would take the preview down with it on the very next operation.
-    if let Some(refusal) = viewer.full_rewrite_refusal() {
+    if let Some(refusal) = page_list_refusal(viewer) {
         viewer.refuse(&refusal);
         return false;
     }
     commit(viewer, &[], operation)
+}
+
+/// Why a move or a delete is refused right now, or `None` when it may run:
+/// the gates [`command`] asks, in its order. Shared with the cards' context
+/// menus, which grey out what this funnel would refuse.
+pub(super) fn page_list_refusal(viewer: &Viewer) -> Option<String> {
+    viewer
+        .content_edit_refusal()
+        // Every operation that reaches this funnel changes the page list,
+        // which is the PDF document-assembly permission (`/P` bit 11) and not
+        // the modify-contents bit checked just above. A document can grant
+        // one and withhold the other, so asking only the first would
+        // repaginate a file that forbids exactly that — see
+        // `pdf_manip::document_assembly_is_allowed`.
+        .or_else(|| viewer.page_assembly_refusal())
+        // Permission granted is not the same as result writable. Moving or
+        // deleting a page changes the page set, which puts the save on the
+        // full-rewrite writer, and an encrypted document opened with only one
+        // of its two passwords cannot be re-encrypted at all. Asked here
+        // rather than at the save it would fail: the refresh below saves a
+        // snapshot the same way, so an edit that can never be written would
+        // not merely wait to fail — it would take the preview down with it on
+        // the very next operation.
+        .or_else(|| viewer.full_rewrite_refusal())
 }
 
 /// The narrower funnel: the assembly permission and nothing else, for the
@@ -352,6 +356,39 @@ pub(crate) fn rotate_all_pages(viewer: &Viewer, delta_degrees: i32) -> bool {
             .map_or(0, |model| model.pages.len())
     };
     rotate_block(viewer, 0, count, delta_degrees)
+}
+
+/// Why turning one page from outside Organize — the page's own context menu
+/// on the canvas — is refused right now: what opening Organize asks, then
+/// the rotate buttons' own gate, in the order [`rotate_all_pages`] asks them.
+pub(crate) fn page_turn_refusal(viewer: &Viewer) -> Option<String> {
+    super::open_refusal(viewer).or_else(|| rotation_refusal(viewer))
+}
+
+/// Turns the page pdfium shows at `page_index` a quarter, as one undoable
+/// step: the page's context menu on the canvas.
+///
+/// The Pages view's card buttons' own [`rotate_page`], asked through
+/// [`page_turn_refusal`] first — by the same user decision that has Rotate
+/// all pages need what opening Organize needs. The index is resolved to the
+/// page's id through the open handle's order, the way every canvas position
+/// is (`DocumentSession::backend_page_id`).
+pub(crate) fn rotate_shown_page(viewer: &Viewer, page_index: usize, delta_degrees: i32) -> bool {
+    if let Some(refusal) = super::open_refusal(viewer) {
+        viewer.refuse(&refusal);
+        return false;
+    }
+    let page = viewer
+        .state
+        .borrow()
+        .session
+        .as_ref()
+        .and_then(|session| session.backend_page_id(page_index));
+    let Some(page) = page else {
+        viewer.refuse(&tr("organize-page-gone"));
+        return false;
+    };
+    rotate_page(viewer, page, delta_degrees)
 }
 
 /// The ids of the `count` pages starting at `start`, or `None` when the model

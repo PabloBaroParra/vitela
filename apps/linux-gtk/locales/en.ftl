@@ -1182,3 +1182,15 @@ palette-view-go-to-page-keywords = jump goto number navigate
 palette-view-pages-panel-keywords = sidebar navigator rail
 palette-view-tools-panel-keywords = sidebar properties
 palette-help-shortcuts-keywords = keys hotkeys help accelerators
+# Right-click menus (context_menu): a tab's, a block card's in Organize and a
+# page's on the canvas. A page card's and an annotation's reuse the labels of
+# the buttons they stand for.
+tabs-menu-close = Close
+tabs-menu-close-others = Close other tabs
+organize-menu-move-up = Move up
+organize-menu-move-down = Move down
+organize-menu-rotate-left = Rotate left
+organize-menu-rotate-right = Rotate right
+organize-menu-delete = Delete
+page-menu-export-images = Export as images…
+page-menu-organize = Organize pages

@@ -36,6 +36,7 @@ use gap::build_gap;
 
 pub(in crate::app::organize) mod card;
 pub(in crate::app::organize) mod gap;
+pub(in crate::app::organize) mod menu;
 mod style;
 
 pub(crate) use style::ORGANIZE_CSS;

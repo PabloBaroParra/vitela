@@ -1604,3 +1604,103 @@ fn gtk_ui_a_keyboard_step_with_one_tab_does_nothing() {
     assert!(!super::has_other_tab(tabbed.viewer()));
     assert!(said.borrow().is_empty(), "{:?}", said.borrow());
 }
+
+/// Right-clicks drawn tab `index` and returns the menu that opened.
+fn tab_menu(tabbed: &Tabbed, index: usize) -> crate::app::context_menu::Opened {
+    crate::app::context_menu::take_opened();
+    let tab = tabbed.strip()[index]
+        .select
+        .parent()
+        .expect("the tab holding its select button");
+    crate::app::context_menu::right_click(&tab, 4.0, 4.0);
+    crate::app::context_menu::take_opened().expect("the tab's menu opens")
+}
+
+/// A background tab's menu: Save greyed out while it has nothing to save,
+/// no keys shown (they act on the tab on screen), and Close closes that tab
+/// and leaves the one on screen alone.
+#[gtk::test]
+fn gtk_ui_a_background_tab_s_menu_closes_that_tab() {
+    let tabbed = Tabbed::new();
+    tabbed.open_sample();
+    tabbed.open_blank();
+    let active = tabbed.active();
+
+    let menu = tab_menu(&tabbed, 0);
+    assert_eq!(
+        menu.labels(),
+        [
+            tr("editor-save"),
+            tr("tabs-menu-close"),
+            tr("tabs-menu-close-others")
+        ]
+    );
+    assert!(!menu.is_enabled(&tr("editor-save")), "nothing to save");
+    assert!(menu.is_enabled(&tr("tabs-menu-close-others")));
+    assert_eq!(menu.accel(&tr("tabs-menu-close")), None);
+    menu.choose(&tr("tabs-menu-close"));
+    settle();
+
+    assert_eq!(tabbed.tab_count(), 1);
+    assert_eq!(tabbed.active(), active);
+}
+
+/// The tab on screen shows Ctrl+S and Ctrl+W beside Save and Close, and its
+/// Save lights up once it has changes. One tab alone has no others to close.
+#[gtk::test]
+fn gtk_ui_the_active_tab_s_menu_shows_its_keys() {
+    let tabbed = Tabbed::new();
+    tabbed.open_sample();
+    tabbed.mark_active_dirty();
+
+    let menu = tab_menu(&tabbed, 0);
+    assert_eq!(
+        menu.accel(&tr("editor-save")),
+        Some(crate::app::shortcuts::SAVE.accel)
+    );
+    assert_eq!(
+        menu.accel(&tr("tabs-menu-close")),
+        Some(crate::app::shortcuts::CLOSE_TAB.accel)
+    );
+    assert!(menu.is_enabled(&tr("editor-save")));
+    assert!(!menu.is_enabled(&tr("tabs-menu-close-others")));
+
+    let tab = tabbed.strip()[0].select.parent().expect("the tab");
+    drop(menu);
+    assert!(
+        crate::app::context_menu::press_menu_key(&tab),
+        "the Menu key opens it too"
+    );
+    assert!(crate::app::context_menu::take_opened().is_some());
+}
+
+/// Close other tabs, asked of a background tab: the clean ones go at once,
+/// the unsaved one is brought forward and asked about, and the tab the menu
+/// was opened on ends up on screen alone.
+#[gtk::test]
+fn gtk_ui_close_other_tabs_asks_about_unsaved_ones_and_keeps_the_tab_asked_about() {
+    let tabbed = Tabbed::new();
+    tabbed.open_sample();
+    tabbed.mark_active_dirty();
+    tabbed.open_blank();
+    tabbed.open_blank();
+    let ids = tabbed.ids();
+    let keep = ids[1];
+
+    tab_menu(&tabbed, 1).choose(&tr("tabs-menu-close-others"));
+    settle();
+
+    assert_eq!(tabbed.active(), Some(ids[0]), "the unsaved one is shown");
+    assert_eq!(tabbed.dialogs().len(), 1, "and asked about");
+    assert!(
+        !tabbed.ids().contains(&ids[2]),
+        "the clean one went at once"
+    );
+    dialog_button(&tabbed, &tr("open-unsaved-discard")).emit_clicked();
+    assert!(
+        wait_until(|| tabbed.ids() == [keep] && tabbed.active() == Some(keep)),
+        "only the kept tab is left, on screen: {:?} {}",
+        tabbed.ids(),
+        tabbed.viewer().last_said()
+    );
+}
