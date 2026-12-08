@@ -895,6 +895,38 @@ describe('real pdfium chromium/7763 + core/pdf-wasm', () => {
     expect(await imagesOf(scan, 0)).toHaveLength(1);
     await engine.close(scan);
   });
+
+  it('signs with a real .pfx through the wasm core: a visible box pdfium paints, a /ByteRange, the file kept', async () => {
+    // The signing clock and the RSA blinding RNG are the parts that only
+    // break on wasm32 (SystemTime::now panics; getrandom 0.2 needs `js`).
+    expect(core.initialize_pdfium_render(pdfium, coreExports, false)).toBe(true);
+    const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);
+    const original = readFileSync(fixture);
+    const { handle } = await engine.open(new Uint8Array(original));
+    expect(await engine.signingRefusal(handle)).toBeNull();
+    // A throwaway test key; its fixture password is `password`.
+    const pfx = readFileSync(resolve(here, '../../../../core/pdf-sign-pfx/tests/fixtures/rsa-pbes2-aes-256.p12'));
+    await expect(engine.openSigningCertificate(new Uint8Array(pfx), 'wrong')).rejects.toMatchObject({ name: 'WrongPassword' });
+    const certificate = await engine.openSigningCertificate(new Uint8Array(pfx), 'password');
+    expect(certificate.identities.map((identity) => identity.signerName)).toEqual(['Vitela legacy export test']);
+    const box = { left: 72, top: 72, width: 220, height: 60 };
+
+    const signed = await engine.signToBytes(handle, certificate.id, certificate.identities[0]!.id, {
+      pageIndex: 0,
+      rect: box,
+      lines: ['Signed by Vitela legacy export test', '2026-12-07'],
+      reason: 'Approved',
+    });
+    expect(await engine.closeSigningCertificate(certificate.id)).toBe(true);
+
+    expect(Buffer.from(signed.subarray(0, original.length)).equals(original)).toBe(true);
+    const text = Buffer.from(signed).toString('latin1');
+    expect(text).toMatch(/\/ByteRange\s*\[\s*0+ \d+ \d+ \d+\s*\]/);
+    expect(text).toMatch(/\/Type\s*\/Sig\b/);
+    const reopened = await engine.open(signed);
+    const page = await engine.renderPage(reopened.handle, 0, 72);
+    expect(inkIn(page, box)).toBeGreaterThan(20);
+  });
 });
 
 /** Opens an export of `handle`, encodes its first page and closes the export. */

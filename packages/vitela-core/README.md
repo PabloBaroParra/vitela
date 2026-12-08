@@ -171,6 +171,25 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   `EditNotPermitted`, `SignaturesWouldBeInvalidated` (unless told the user
   agreed) and `SaveFailed`. It records no edit, the open document's own
   protection does not change, and the engine keeps neither password.
+  Sign with a certificate: `signingRefusal(handle)` says why a document
+  cannot be signed (its permissions withhold form-field changes, or it has no
+  pages) or `null`. `openSigningCertificate(pfxBytes, password)` unlocks a
+  `.pfx`/`.p12` in the engine's worker (the bytes are transferred) and answers
+  a `SigningCertificate`: an `id` and its `identities` (`id`, `displayName`,
+  `signerName` — the certificate's common name). The private key stays in
+  the worker; a wrong password rejects with `WrongPassword`
+  (`WRONG_PASSWORD`), a file the adapter cannot read with
+  `UnsupportedOperation`. `signToBytes(handle, certificate, identityId,
+  { pageIndex, rect, lines, reason?, location? })` answers the signed PDF
+  (transferred): the document's pending edits saved first, then the signature
+  appended as an incremental update (a detached CMS over the `/ByteRange`).
+  `rect` is the visible box on the page as drawn (top-left points, the
+  page's rotation applied), `null` for an invisible signature; `lines` are
+  drawn in it in Helvetica. It records no edit and rejects with
+  `EditNotPermitted`, `PageIndexOutOfBounds`, `SignaturesWouldBeInvalidated`
+  (pending edits that need a full rewrite of a signed file) and
+  `SaveFailed`. `closeSigningCertificate(id)` drops the certificate; the
+  engine keeps no password. No timestamp, OCSP or CRL is embedded.
   Document properties: `documentProperties(handle)` answers the six text keys
   of `/Info` (`title`, `author`, `subject`, `keywords`, `creator`,
   `producer`; `null` for an absent key) as the next save would write them —

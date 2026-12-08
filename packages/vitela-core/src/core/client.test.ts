@@ -248,6 +248,35 @@ describe('EngineClient', () => {
     await expect(protectedBytes).resolves.toBe(bytes);
   });
 
+  it('transfers the certificate bytes and sends the signing requests', async () => {
+    const { port, sent, reply } = fakePort();
+    const client = new EngineClient(port);
+    const pfx = new Uint8Array([0x30, 0x82]);
+    const opened = client.openSigningCertificate(pfx, 'pw');
+    const refusal = client.signingRefusal(4);
+    const placement = { pageIndex: 0, rect: null, lines: [] };
+    const signedBytes = client.signToBytes(4, 3, 'k', placement);
+    const closed = client.closeSigningCertificate(3);
+    expect(sent[0]?.transfer).toEqual([pfx.buffer]);
+    expect(sent.map(({ message }) => message.request)).toEqual([
+      { kind: 'openSigningCertificate', bytes: pfx, password: 'pw' },
+      { kind: 'signingRefusal', document: 4 },
+      { kind: 'sign', document: 4, certificate: 3, identityId: 'k', placement },
+      { kind: 'closeSigningCertificate', id: 3 },
+    ]);
+    const certificate = { id: 3, identities: [] };
+    const bytes = new Uint8Array([37, 80, 68, 70]);
+    const ids = sent.map(({ message }) => message.id);
+    reply({ type: 'result', id: ids[0]!, value: certificate });
+    reply({ type: 'result', id: ids[1]!, value: null });
+    reply({ type: 'result', id: ids[2]!, value: bytes });
+    reply({ type: 'result', id: ids[3]!, value: true });
+    await expect(opened).resolves.toBe(certificate);
+    await expect(refusal).resolves.toBeNull();
+    await expect(signedBytes).resolves.toBe(bytes);
+    await expect(closed).resolves.toBe(true);
+  });
+
   it('sends the page-content requests and resolves with their replies', async () => {
     const { port, sent, reply } = fakePort();
     const client = new EngineClient(port);

@@ -8,9 +8,10 @@ use cms::signed_data::{
 };
 use der::asn1::{Any, ObjectIdentifier, OctetString, SetOfVec, UintRef, UtcTime};
 use der::{Decode, Encode};
+use pdf_save::{Clock, SystemClock};
 use sha2::{Digest, Sha256, Sha384, Sha512};
 use spki::AlgorithmIdentifierOwned;
-use std::time::SystemTime;
+use std::time::Duration;
 use x509_cert::attr::{Attribute, AttributeValue};
 use x509_cert::Certificate;
 
@@ -51,6 +52,7 @@ pub struct CmsSignedDataBuilder<'a> {
     identity: &'a SigningIdentity,
     document_digest: &'a DocumentDigest,
     algorithm: SigningAlgorithm,
+    clock: &'a dyn Clock,
 }
 
 impl<'a> CmsSignedDataBuilder<'a> {
@@ -67,7 +69,17 @@ impl<'a> CmsSignedDataBuilder<'a> {
             identity,
             document_digest,
             algorithm,
+            clock: &SystemClock,
         }
+    }
+
+    /// Reads the signing-time attribute from `clock` instead of the wall
+    /// clock — a fixed instant in tests. The default, `pdf_save`'s
+    /// [`SystemClock`], is the one that also works on wasm32.
+    #[must_use]
+    pub const fn clock(mut self, clock: &'a dyn Clock) -> Self {
+        self.clock = clock;
+        self
     }
 
     /// Builds and DER-encodes a CMS `ContentInfo` containing `SignedData`.
@@ -92,7 +104,7 @@ impl<'a> CmsSignedDataBuilder<'a> {
             })?;
         self.validate_leaf_public_key_algorithm(leaf)?;
         let digest_algorithm = digest_algorithm_identifier(self.document_digest.algorithm());
-        let signed_attributes = signed_attributes(self.document_digest)?;
+        let signed_attributes = signed_attributes(self.document_digest, self.clock)?;
         let signed_attributes_der = encode_der(&signed_attributes)?;
         let signed_attributes_digest =
             digest_bytes(&signed_attributes_der, self.document_digest.algorithm())?;
@@ -205,7 +217,10 @@ fn validate_ecdsa_signature(signature: &[u8]) -> Result<(), SignError> {
     Ok(())
 }
 
-fn signed_attributes(document_digest: &DocumentDigest) -> Result<SignedAttributes, SignError> {
+fn signed_attributes(
+    document_digest: &DocumentDigest,
+    clock: &dyn Clock,
+) -> Result<SignedAttributes, SignError> {
     let content_type = Attribute {
         oid: ID_CONTENT_TYPE,
         values: SetOfVec::try_from(vec![Any::encode_from(&ID_DATA).map_err(cms_encoding)?])
@@ -223,8 +238,10 @@ fn signed_attributes(document_digest: &DocumentDigest) -> Result<SignedAttribute
     // same "not a TSA timestamp" caveat as the PDF `/M` entry
     // `SignatureFieldBuilder::build` stamps; a verifier that reads this
     // attribute instead of `/M` (`pdfsig` does) still gets a real time rather
-    // than an absent-attribute default.
-    let signing_time_value = UtcTime::from_system_time(SystemTime::now()).map_err(cms_encoding)?;
+    // than an absent-attribute default. Read through `pdf_save`'s clock, not
+    // `SystemTime::now()`: that panics on wasm32, where the web engine signs.
+    let signing_time_value = UtcTime::from_unix_duration(Duration::from_secs(clock.unix_seconds()))
+        .map_err(cms_encoding)?;
     let signing_time = Attribute {
         oid: ID_SIGNING_TIME,
         values: SetOfVec::<AttributeValue>::try_from(vec![
@@ -300,7 +317,7 @@ fn cms_encoding(error: der::Error) -> SignError {
 mod tests {
     use std::str::FromStr;
     use std::sync::Mutex;
-    use std::time::Duration;
+    use std::time::{Duration, SystemTime};
 
     use der::asn1::{BitString, UtcTime};
     use der::DateTime;
@@ -556,6 +573,40 @@ mod tests {
         // so the decoded value can round down a fraction of a second earlier
         // than `before` itself.
         assert!(signing_time >= before - Duration::from_secs(1) && signing_time <= after);
+    }
+
+    #[test]
+    fn builder_reads_the_signing_time_from_the_injected_clock() {
+        // The web engine signs on wasm32, where `SystemTime::now()` panics:
+        // the time must come from `pdf_save`'s clock, which reads the
+        // browser's `Date.now()` there.
+        let source = RecordingCertificateSource::default();
+        let algorithm = SigningAlgorithm::RsaPkcs1v15(DigestAlgorithm::Sha256);
+        let identity = identity(algorithm);
+        let document_digest = document_digest(DigestAlgorithm::Sha256);
+        let clock = pdf_save::FixedClock::new(946_684_800); // 2000-01-01T00:00:00Z
+
+        let cms_der = CmsSignedDataBuilder::new(&source, &identity, &document_digest, algorithm)
+            .clock(&clock)
+            .build()
+            .expect("valid inputs should build CMS SignedData");
+        let signed_data = decode_signed_data(&cms_der);
+        let signer = signed_data
+            .signer_infos
+            .0
+            .iter()
+            .next()
+            .expect("one signer should be present");
+        let signing_time = signed_attribute(signer, ID_SIGNING_TIME)
+            .values
+            .iter()
+            .next()
+            .expect("signing-time should have one value")
+            .decode_as::<UtcTime>()
+            .expect("signing-time should be a UTCTime")
+            .to_unix_duration();
+
+        assert_eq!(signing_time, Duration::from_secs(946_684_800));
     }
 
     #[test]

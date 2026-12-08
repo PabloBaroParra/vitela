@@ -93,6 +93,35 @@ pub struct SigningIdentity {
     pub supported_algorithms: Vec<SigningAlgorithm>,
 }
 
+/// `commonName` (2.5.4.3) in an X.509 name.
+const ID_AT_COMMON_NAME: der::asn1::ObjectIdentifier =
+    der::asn1::ObjectIdentifier::new_unwrap("2.5.4.3");
+
+impl SigningIdentity {
+    /// Who signs as this identity, for a person to read: the leaf
+    /// certificate's subject common name, or [`Self::display_name`] when the
+    /// leaf has none (or does not parse). A shell shows it in a visible
+    /// signature; the `display_name` of a PKCS#12 entry is only its alias.
+    #[must_use]
+    pub fn signer_name(&self) -> String {
+        use der::Decode as _;
+        self.certificate_chain_der
+            .first()
+            .and_then(|leaf| x509_cert::Certificate::from_der(leaf).ok())
+            .and_then(|leaf| {
+                leaf.tbs_certificate
+                    .subject
+                    .0
+                    .iter()
+                    .flat_map(|rdn| rdn.0.iter())
+                    .find(|attribute| attribute.oid == ID_AT_COMMON_NAME)
+                    .and_then(|attribute| String::from_utf8(attribute.value.value().to_vec()).ok())
+            })
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or_else(|| self.display_name.clone())
+    }
+}
+
 /// Boundary implemented by platform certificate stores and file adapters.
 ///
 /// Implementations retain private keys and perform the signature operation;
@@ -173,6 +202,16 @@ mod tests {
             certificate_chain_der: vec![vec![0x30, 0x00]],
             supported_algorithms: vec![SigningAlgorithm::Ecdsa(DigestAlgorithm::Sha256)],
         }
+    }
+
+    #[test]
+    fn signer_name_falls_back_to_the_display_name_without_a_readable_leaf() {
+        assert_eq!(identity().signer_name(), "Test signer");
+        let empty = SigningIdentity {
+            certificate_chain_der: Vec::new(),
+            ..identity()
+        };
+        assert_eq!(empty.signer_name(), "Test signer");
     }
 
     fn sha256_digest() -> DocumentDigest {

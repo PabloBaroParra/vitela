@@ -251,6 +251,48 @@
   margin: 12px 0 0;
 }
 
+/* Sign with a certificate: the file, its password, the reason and location. */
+.certificate-dialog {
+  width: min(420px, calc(100vw - 32px));
+  box-sizing: border-box;
+}
+
+.certificate-dialog__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 10px;
+}
+
+.certificate-dialog__field input {
+  font: inherit;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--control-bg);
+  color: var(--text);
+}
+
+.certificate-dialog__detail {
+  color: var(--text-muted);
+  margin: 2px 0 0;
+}
+
+.certificate-dialog__refusal,
+.certificate-dialog__error {
+  color: var(--error);
+  margin: 0 0 12px;
+}
+
+.certificate-dialog__error {
+  margin: 12px 0 0;
+}
+
+/* The Cancel of an armed certificate placement, beside its status line. */
+.certificate-cancel {
+  flex: 0 0 auto;
+}
+
 /* Document properties: six text boxes, the read-only reason or the refusal. */
 .properties-dialog {
   width: min(420px, calc(100vw - 32px));

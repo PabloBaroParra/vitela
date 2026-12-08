@@ -149,6 +149,20 @@ export async function handleRequest(engine: Engine, { id, request }: RequestEnve
         // A whole PDF: handed over, not copied.
         return { message: { type: 'result', id, value: bytes }, transfer: [bytes.buffer as ArrayBuffer] };
       }
+      // Signing: the certificate stays in the engine; only its id and its
+      // identities' names come back, copied. The password is never echoed.
+      case 'openSigningCertificate':
+        return result(id, await engine.openSigningCertificate(request.bytes, request.password));
+      case 'closeSigningCertificate':
+        return result(id, await engine.closeSigningCertificate(request.id));
+      case 'signingRefusal':
+        return result(id, await engine.signingRefusal(request.document));
+      case 'sign': {
+        const { document, certificate, identityId, placement } = request;
+        const bytes = await engine.signToBytes(document, certificate, identityId, placement);
+        // A whole PDF: handed over, not copied.
+        return { message: { type: 'result', id, value: bytes }, transfer: [bytes.buffer as ArrayBuffer] };
+      }
       // The image-export questions are lists of numbers and names: copied.
       case 'imageExportFormats':
         return result(id, await engine.imageExportFormats());

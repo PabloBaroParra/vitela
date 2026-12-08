@@ -35,6 +35,8 @@ import type {
   TextSelection,
   ContentClip,
   ContentMembers,
+  SignaturePlacement,
+  SigningCertificate,
 } from './types.js';
 
 export type EngineRequest =
@@ -144,6 +146,16 @@ export type EngineRequest =
       readonly permissionsPassword: string;
       readonly invalidateSignatures: boolean;
     }
+  | { readonly kind: 'openSigningCertificate'; readonly bytes: Uint8Array; readonly password: string }
+  | { readonly kind: 'closeSigningCertificate'; readonly id: number }
+  | { readonly kind: 'signingRefusal'; readonly document: DocumentHandle }
+  | {
+      readonly kind: 'sign';
+      readonly document: DocumentHandle;
+      readonly certificate: number;
+      readonly identityId: string;
+      readonly placement: SignaturePlacement;
+    }
   | { readonly kind: 'extractionRefusal'; readonly document: DocumentHandle }
   | { readonly kind: 'extractSourceIsSigned'; readonly document: DocumentHandle }
   | { readonly kind: 'extract'; readonly document: DocumentHandle; readonly pages: readonly number[] }
@@ -217,6 +229,10 @@ export interface EngineResults {
   protectionRefusal: string | null;
   protectionInvalidatesSignatures: boolean;
   protect: Uint8Array;
+  openSigningCertificate: SigningCertificate;
+  closeSigningCertificate: boolean;
+  signingRefusal: string | null;
+  sign: Uint8Array;
   imageExportFormats: ImageExportFormat[];
   parsePageSelection: number[];
   pageImageFileNames: string[];

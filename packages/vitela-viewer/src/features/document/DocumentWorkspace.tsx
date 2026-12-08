@@ -13,7 +13,7 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
-import { SIGNATURES_WOULD_BE_INVALIDATED, errorKind, type Engine } from '@vitela/core';
+import { SIGNATURES_WOULD_BE_INVALIDATED, errorKind, type Engine, type PageRect } from '@vitela/core';
 import { FilePicker } from '../../ui/FilePicker';
 import { canPickWithHandle, pickPdfWithHandle, type WritableFileHandle } from '../../platform/fileHandle';
 import { recordedFileStamp, type FileStamp } from '../../platform/fileStamp';
@@ -32,6 +32,8 @@ import { splitBusy, useSplit } from '../extract/useSplit';
 import { PrintControls } from '../print/PrintControls';
 import { printBusy, usePrint } from '../print/usePrint';
 import { usePrintKey } from '../print/usePrintKey';
+import { CertificateControls } from '../certificate/CertificateControls';
+import { certificateBusy, useCertificateSigning } from '../certificate/useCertificateSigning';
 import { ProtectControls } from '../protect/ProtectControls';
 import { protectBusy, useProtect } from '../protect/useProtect';
 import { PropertiesControls } from '../properties/PropertiesControls';
@@ -382,6 +384,31 @@ export function DocumentWorkspace({
     setSigningFor(null);
     toolsButton.current?.focus({ preventScroll: true });
   }, []);
+  // Signing with a certificate (T-277) goes where Save goes, after the same
+  // queued edits, and the signed file is then the document: reopened in
+  // place, clean, over the file it was written to (if it was).
+  const reopenSigned = useCallback(
+    (name: string, bytes: Uint8Array, fileHandle?: WritableFileHandle) =>
+      open({ name, arrayBuffer: async () => bytes.slice().buffer }, fileHandle),
+    [open],
+  );
+  const certificate = useCertificateSigning(engine, document, delivery ?? browserDelivery, {
+    settleEdits: save.settleEdits,
+    reopen: reopenSigned,
+  });
+  // Its placement is a click on a page of the viewer, with nothing else armed.
+  const placingCertificate = certificate.activity.kind === 'placing';
+  const { place: placeCertificate, cancelPlacing: cancelCertificate } = certificate;
+  const certificatePlacement = useMemo(
+    () => ({ onPlace: (pageIndex: number, rect: PageRect) => void placeCertificate(pageIndex, rect), onCancel: cancelCertificate }),
+    [placeCertificate, cancelCertificate],
+  );
+  useEffect(() => {
+    if (!placingCertificate) return;
+    setScreen('view');
+    setContentFor(null);
+    setSigningFor(null);
+  }, [placingCertificate]);
   const changeScreen = useCallback((next: DocumentScreen) => {
     setScreen(next);
     if (next !== 'view') setContentFor(null);
@@ -473,6 +500,7 @@ export function DocumentWorkspace({
               <ExportImagesControls session={exportImages} trigger={toolsButton} />
               <PrintControls session={print} />
               <ProtectControls session={protect} documentName={document.name} trigger={toolsButton} />
+              <CertificateControls session={certificate} documentName={document.name} pendingEdits={dirty} trigger={toolsButton} />
               <WatermarkControls session={watermark} trigger={toolsButton} />
               <PropertiesControls session={properties} trigger={toolsButton} />
               {/* Extract and Split are opened from Organize: here are their status lines and dialogs. */}
@@ -517,6 +545,11 @@ export function DocumentWorkspace({
                     onSelect: startSigning,
                   },
                   {
+                    label: t('document.toolSignCertificate'),
+                    disabled: certificateBusy(certificate.activity),
+                    onSelect: () => void certificate.open(),
+                  },
+                  {
                     label: t('document.toolEditContent'),
                     checked: contentEditing,
                     disabled: contentGate.status !== 'allowed',
@@ -555,6 +588,7 @@ export function DocumentWorkspace({
                           onContentEditingEnd={endContentEditing}
                           signing={signing}
                           onSigningEnd={endSigning}
+                          certificatePlacement={placingCertificate ? certificatePlacement : null}
                         />
                       </ReportCurrentPageContext.Provider>
                     ) : (

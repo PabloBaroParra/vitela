@@ -591,6 +591,39 @@ export interface ProtectionPasswords {
   readonly permissionsPassword: string;
 }
 
+/** One identity an unlocked certificate can sign as. */
+export interface SigningIdentity {
+  /** What `signToBytes` signs as. */
+  readonly id: string;
+  /** The PKCS#12 entry's alias (often a key id when the file was exported without a name). */
+  readonly displayName: string;
+  /** The certificate's common name: who a visible signature says signed. */
+  readonly signerName: string;
+}
+
+/**
+ * A `.pfx`/`.p12` certificate the engine unlocked and holds in its worker
+ * until `closeSigningCertificate`: its private key never reaches the page,
+ * and its password is not kept.
+ */
+export interface SigningCertificate {
+  readonly id: number;
+  /** Empty for a file that holds only certificates. */
+  readonly identities: readonly SigningIdentity[];
+}
+
+/** Where a signature goes and what it says. */
+export interface SignaturePlacement {
+  /** The page's position in the document as it is now. */
+  readonly pageIndex: number;
+  /** The visible box on the page as drawn, or `null` for an invisible signature. */
+  readonly rect: PageRect | null;
+  /** What the visible box shows, top to bottom, in the user's language. */
+  readonly lines: readonly string[];
+  readonly reason?: string | null;
+  readonly location?: string | null;
+}
+
 /** A compressed save: the bytes and what compression did to them. */
 export interface CompressedDocument {
   /** The PDF. Never larger than an ordinary save; exactly it when `reduced` is false. */
@@ -879,6 +912,38 @@ export interface Engine {
     document: DocumentHandle,
     passwords: ProtectionPasswords,
     invalidateSignatures: boolean,
+  ): Promise<Uint8Array>;
+  /**
+   * Unlocks the `.pfx`/`.p12` file in `bytes` with `password` (the bytes
+   * are transferred, and the caller's buffer detached). The engine keeps the
+   * certificate, not the password. Rejects with `WrongPassword` (which also
+   * covers a file that is not PKCS#12) or `UnsupportedOperation` (the file
+   * opens but cannot sign; the message says why, and asking for the password
+   * again would not help).
+   */
+  openSigningCertificate(bytes: Uint8Array, password: string): Promise<SigningCertificate>;
+  /** Drops an unlocked certificate and its keys; `false` when `id` holds nothing. */
+  closeSigningCertificate(id: number): Promise<boolean>;
+  /**
+   * Why `document` cannot be signed, as the core's lower-case clause, or
+   * `null` when it can: its permissions withhold form authoring, or it has
+   * no pages. Ask before offering to sign.
+   */
+  signingRefusal(document: DocumentHandle): Promise<string | null>;
+  /**
+   * The document signed as `identityId` from certificate `certificate`, as
+   * the bytes of a new file: every pending edit saved in first, then the
+   * signature appended as an incremental update. Records no edit. Rejects
+   * with `EditNotPermitted` (see `signingRefusal`), `PageIndexOutOfBounds`,
+   * `SignaturesWouldBeInvalidated` (the pending edits would break a
+   * signature the file carries: save them first, or undo them),
+   * `SaveFailed`, and `UnsupportedOperation` otherwise.
+   */
+  signToBytes(
+    document: DocumentHandle,
+    certificate: number,
+    identityId: string,
+    placement: SignaturePlacement,
   ): Promise<Uint8Array>;
   /** Every format an image export may write (`png`, `jpeg`): the core's own list. */
   imageExportFormats(): Promise<ImageExportFormat[]>;

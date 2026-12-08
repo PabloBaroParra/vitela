@@ -2,9 +2,10 @@
 
 use std::ops::Range;
 
-use lopdf::{Dictionary, Object, ObjectId, StringFormat};
+use lopdf::{Dictionary, Object, ObjectId, Stream, StringFormat};
 use pdf_save::{Clock, SystemClock};
 
+use crate::appearance::{appearance_stream, text_string, validate_rect};
 use crate::SignError;
 
 /// Default number of DER bytes reserved for a detached CMS signature.
@@ -57,6 +58,10 @@ pub struct SignaturePlaceholder {
     pub signature_dictionary: Dictionary,
     /// Maximum number of DER signature bytes that fit in `/Contents`.
     pub contents_capacity: usize,
+    /// The widget's `/AP /N` form for a visible signature; `None` for an
+    /// invisible one. The save layer adds it as an object of its own and
+    /// points the field's `/AP /N` at it.
+    pub appearance: Option<Stream>,
 }
 
 /// Builder for an unsigned AcroForm signature field.
@@ -66,6 +71,9 @@ pub struct SignatureFieldBuilder {
     page_object_id: ObjectId,
     rect: [f32; 4],
     contents_capacity: usize,
+    appearance_lines: Vec<String>,
+    reason: Option<String>,
+    location: Option<String>,
 }
 
 impl SignatureFieldBuilder {
@@ -80,7 +88,32 @@ impl SignatureFieldBuilder {
             page_object_id,
             rect,
             contents_capacity: DEFAULT_SIGNATURE_CAPACITY,
+            appearance_lines: Vec::new(),
+            reason: None,
+            location: None,
         }
+    }
+
+    /// The lines of text a visible signature shows inside its border, top
+    /// to bottom. Ignored for an invisible (all-zero) rectangle.
+    #[must_use]
+    pub fn appearance_lines(mut self, lines: Vec<String>) -> Self {
+        self.appearance_lines = lines;
+        self
+    }
+
+    /// The signature dictionary's `/Reason` (PDF 32000-1 §12.8.1, Table 252).
+    #[must_use]
+    pub fn reason(mut self, reason: impl Into<String>) -> Self {
+        self.reason = Some(reason.into());
+        self
+    }
+
+    /// The signature dictionary's `/Location` — where it was signed.
+    #[must_use]
+    pub fn location(mut self, location: impl Into<String>) -> Self {
+        self.location = Some(location.into());
+        self
     }
 
     /// Overrides the maximum DER signature size reserved in `/Contents`.
@@ -95,10 +128,15 @@ impl SignatureFieldBuilder {
     /// # Errors
     ///
     /// Returns [`SignError::InvalidPlaceholderCapacity`] when the requested
-    /// `/Contents` capacity is zero.
+    /// `/Contents` capacity is zero, and [`SignError::InvalidSignatureRect`]
+    /// when a rectangle that is not all zeros has no positive area.
     pub fn build(self) -> Result<SignaturePlaceholder, SignError> {
         if self.contents_capacity == 0 {
             return Err(SignError::InvalidPlaceholderCapacity);
+        }
+        let visible = self.rect != [0.0; 4];
+        if visible {
+            validate_rect(self.rect)?;
         }
 
         let mut signature_dictionary = Dictionary::new();
@@ -124,6 +162,12 @@ impl SignatureFieldBuilder {
         // so a viewer with no CMS `signingTime` attribute to fall back on (see
         // `cms::signed_attributes`) still has something to show.
         signature_dictionary.set("M", Object::string_literal(SystemClock.pdf_date_string()));
+        if let Some(reason) = self.reason.as_deref().filter(|r| !r.is_empty()) {
+            signature_dictionary.set("Reason", text_string(reason));
+        }
+        if let Some(location) = self.location.as_deref().filter(|l| !l.is_empty()) {
+            signature_dictionary.set("Location", text_string(location));
+        }
 
         let mut field_dictionary = Dictionary::new();
         field_dictionary.set("Type", "Annot");
@@ -138,10 +182,13 @@ impl SignatureFieldBuilder {
         field_dictionary.set("F", Object::Integer(4));
         field_dictionary.set("V", Object::Reference((0, 0)));
 
+        let appearance = visible.then(|| appearance_stream(self.rect, &self.appearance_lines));
+
         Ok(SignaturePlaceholder {
             field_dictionary,
             signature_dictionary,
             contents_capacity: self.contents_capacity,
+            appearance,
         })
     }
 }

@@ -48,6 +48,50 @@ pub fn sign_document(
     source: &dyn CertificateSourcePort,
     identity_id: &str,
 ) -> Result<Vec<u8>, SignError> {
+    sign_document_with(
+        bytes,
+        document_password,
+        page_number,
+        field_name,
+        &SignatureOptions::default(),
+        source,
+        identity_id,
+    )
+}
+
+/// What a signature shows and says beyond the CMS value itself: where its
+/// box is (none for an invisible signature), the lines of text inside it,
+/// and the `/Reason` and `/Location` a reader lists beside it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SignatureOptions {
+    /// `[x0, y0, x1, y1]` in the page's default user space (points, origin
+    /// at the bottom left of the unrotated page). `None` signs invisibly.
+    pub rect: Option<[f32; 4]>,
+    /// The text a visible signature shows, top to bottom — composed by the
+    /// shell in the user's language. Ignored when `rect` is `None`.
+    pub appearance_lines: Vec<String>,
+    /// Why the document was signed; omitted when `None` or empty.
+    pub reason: Option<String>,
+    /// Where it was signed; omitted when `None` or empty.
+    pub location: Option<String>,
+}
+
+/// [`sign_document`] with a visible box, text, reason and location — see
+/// [`SignatureOptions`]. Same errors, plus
+/// [`SignError::InvalidSignatureRect`] for a box with no positive area.
+///
+/// # Errors
+///
+/// As [`sign_document`].
+pub fn sign_document_with(
+    bytes: Vec<u8>,
+    document_password: Option<&str>,
+    page_number: u32,
+    field_name: impl Into<String>,
+    options: &SignatureOptions,
+    source: &dyn CertificateSourcePort,
+    identity_id: &str,
+) -> Result<Vec<u8>, SignError> {
     let identity = source
         .list_identities()
         .into_iter()
@@ -81,15 +125,31 @@ pub fn sign_document(
             message: "document trailer has no /Root reference".to_owned(),
         })?;
 
-    let placeholder = SignatureFieldBuilder::new(field_name, page_object_id, [0.0; 4]).build()?;
+    let mut builder =
+        SignatureFieldBuilder::new(field_name, page_object_id, options.rect.unwrap_or([0.0; 4]))
+            .appearance_lines(options.appearance_lines.clone());
+    if let Some(reason) = &options.reason {
+        builder = builder.reason(reason.clone());
+    }
+    if let Some(location) = &options.location {
+        builder = builder.location(location.clone());
+    }
+    let placeholder = builder.build()?;
     let contents_capacity = placeholder.contents_capacity;
     let signature_dictionary = placeholder.signature_dictionary;
     let field_dictionary = placeholder.field_dictionary;
+    let appearance = placeholder.appearance;
 
     let with_field = pdf_save::append_incremental_update(bytes, base, move |writer| {
         let signature_id = writer.add_object(Object::Dictionary(signature_dictionary));
         let mut field = field_dictionary;
         field.set("V", Object::Reference(signature_id));
+        if let Some(appearance) = appearance {
+            let appearance_id = writer.add_object(Object::Stream(appearance));
+            let mut ap = Dictionary::new();
+            ap.set("N", Object::Reference(appearance_id));
+            field.set("AP", ap);
+        }
         let field_id = writer.add_object(Object::Dictionary(field));
 
         // A document that already carries a signature must extend /Annots,
@@ -633,6 +693,176 @@ mod tests {
                 "/NeedAppearances must survive signing"
             );
         }
+    }
+
+    fn signature_field(document: &lopdf::Document) -> &Dictionary {
+        document
+            .objects
+            .values()
+            .filter_map(|o| o.as_dict().ok())
+            .find(|dict| dict.get(b"FT").and_then(Object::as_name).ok() == Some(b"Sig"))
+            .expect("a signature field")
+    }
+
+    fn signature_value(document: &lopdf::Document) -> &Dictionary {
+        document
+            .objects
+            .values()
+            .filter_map(|o| o.as_dict().ok())
+            .find(|dict| dict.has_type(b"Sig"))
+            .expect("a signature dictionary")
+    }
+
+    #[test]
+    fn an_invisible_signature_has_an_empty_rect_and_no_appearance() {
+        let source = FakeCertificateSource::new();
+        let signed = sign_document(
+            blank_document_bytes(),
+            None,
+            1,
+            "Signature_1",
+            &source,
+            &source.identity.id,
+        )
+        .unwrap();
+        let (document, _) = pdf_manip::open_document_from_bytes(&signed, None).unwrap();
+        let field = signature_field(document.as_lopdf());
+        assert!(field.get(b"AP").is_err());
+        let signature = signature_value(document.as_lopdf());
+        assert!(signature.get(b"Reason").is_err());
+        assert!(signature.get(b"Location").is_err());
+    }
+
+    #[test]
+    fn a_visible_signature_draws_its_lines_in_its_box() {
+        let source = FakeCertificateSource::new();
+        let options = SignatureOptions {
+            rect: Some([100.0, 100.0, 300.0, 160.0]),
+            appearance_lines: vec!["Signed by Tester".into(), "2026-12-07".into()],
+            reason: Some("Approval".into()),
+            location: Some("Madrid, España".into()),
+        };
+        let bytes = blank_document_bytes();
+        let signed = sign_document_with(
+            bytes.clone(),
+            None,
+            1,
+            "Signature_1",
+            &options,
+            &source,
+            &source.identity.id,
+        )
+        .expect("a visible signature signs");
+        assert!(
+            signed.starts_with(&bytes),
+            "signing is an incremental append"
+        );
+
+        let (document, _) = pdf_manip::open_document_from_bytes(&signed, None).unwrap();
+        let lopdf = document.as_lopdf();
+        let field = signature_field(lopdf);
+        let rect: Vec<f32> = field
+            .get(b"Rect")
+            .and_then(Object::as_array)
+            .unwrap()
+            .iter()
+            .map(|v| v.as_float().unwrap())
+            .collect();
+        assert_eq!(rect, vec![100.0, 100.0, 300.0, 160.0]);
+        let appearance_id = field
+            .get(b"AP")
+            .and_then(Object::as_dict)
+            .and_then(|ap| ap.get(b"N"))
+            .and_then(Object::as_reference)
+            .expect("/AP /N is an indirect form");
+        let stream = lopdf
+            .get_object(appearance_id)
+            .and_then(Object::as_stream)
+            .unwrap();
+        let content = stream
+            .decompressed_content()
+            .unwrap_or(stream.content.clone());
+        let text = String::from_utf8_lossy(&content);
+        assert!(text.contains("(Signed by Tester) Tj"), "{text}");
+        assert!(text.contains("(2026-12-07) Tj"), "{text}");
+
+        let signature = signature_value(lopdf);
+        assert_eq!(
+            signature.get(b"Reason").unwrap().as_str().unwrap(),
+            b"Approval"
+        );
+        assert_eq!(
+            signature.get(b"Location").unwrap().as_str().unwrap()[..2],
+            [0xFE, 0xFF],
+            "non-ASCII text strings are UTF-16BE"
+        );
+    }
+
+    #[test]
+    fn a_visible_signature_goes_on_the_page_it_names() {
+        let source = FakeCertificateSource::new();
+        let (base, _) = pdf_manip::open_document_from_bytes(&blank_document_bytes(), None).unwrap();
+        let two_pages = pdf_manip::insert_blank_page(
+            &base,
+            1,
+            pdf_document::PageSize::A4,
+            pdf_document::Orientation::Portrait,
+        )
+        .unwrap();
+        let mut document = two_pages.into_lopdf();
+        let mut bytes = Vec::new();
+        document.save_to(&mut bytes).unwrap();
+        let options = SignatureOptions {
+            rect: Some([10.0, 10.0, 110.0, 40.0]),
+            ..SignatureOptions::default()
+        };
+
+        let signed = sign_document_with(
+            bytes,
+            None,
+            2,
+            "Signature_1",
+            &options,
+            &source,
+            &source.identity.id,
+        )
+        .unwrap();
+
+        let (reopened, _) = pdf_manip::open_document_from_bytes(&signed, None).unwrap();
+        let lopdf = reopened.as_lopdf();
+        let page_two = lopdf.get_pages()[&2];
+        let field = signature_field(lopdf);
+        assert_eq!(
+            field.get(b"P").and_then(Object::as_reference).unwrap(),
+            page_two
+        );
+        let annots = lopdf
+            .get_dictionary(page_two)
+            .unwrap()
+            .get(b"Annots")
+            .and_then(Object::as_array)
+            .unwrap();
+        assert_eq!(annots.len(), 1);
+    }
+
+    #[test]
+    fn a_box_with_no_area_is_refused() {
+        let source = FakeCertificateSource::new();
+        let options = SignatureOptions {
+            rect: Some([50.0, 50.0, 50.0, 90.0]),
+            ..SignatureOptions::default()
+        };
+        let error = sign_document_with(
+            blank_document_bytes(),
+            None,
+            1,
+            "Signature_1",
+            &options,
+            &source,
+            &source.identity.id,
+        )
+        .unwrap_err();
+        assert_eq!(error, SignError::InvalidSignatureRect);
     }
 
     #[test]
