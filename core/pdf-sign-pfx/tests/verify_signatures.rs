@@ -777,3 +777,77 @@ fn a_root_that_allows_no_intermediate_does_not_vouch_through_one() {
         Identity::Rejected(ChainProblem::PathLengthExceeded)
     );
 }
+
+/// A root, an intermediate it issued and a leaf the intermediate issued,
+/// with `root_extra` and `intermediate_extra` added to the two CAs, all
+/// carried; the verdict against the root as the only anchor.
+fn identity_through_cas(
+    root_extra: Vec<Extension>,
+    intermediate_extra: Vec<Extension>,
+) -> Identity {
+    let root_key = TestKey::rsa();
+    let intermediate_key = TestKey::p256();
+    let leaf_key = TestKey::other_rsa();
+    let spec = |subject, issuer, serial| CertificateSpec {
+        subject,
+        issuer,
+        serial,
+        years: (2024, 2049),
+        ca: true,
+    };
+    let with_ca = |extra: Vec<Extension>| {
+        let mut extensions = vec![ca_constraints(None)];
+        extensions.extend(extra);
+        extensions
+    };
+    let root = certificate_with(
+        root_key,
+        root_key,
+        &spec("CN=Policy Root", "CN=Policy Root", 1),
+        with_ca(root_extra),
+    );
+    let intermediate = certificate_with(
+        &intermediate_key,
+        root_key,
+        &spec("CN=Policy Intermediate", "CN=Policy Root", 2),
+        with_ca(intermediate_extra),
+    );
+    let leaf = certificate_with(
+        leaf_key,
+        &intermediate_key,
+        &spec("CN=Chained Signer", "CN=Policy Intermediate", 3),
+        Vec::new(),
+    );
+    let signed = sign(
+        blank_pdf(),
+        &pfx(leaf_key, vec![leaf, intermediate, root.clone()]),
+    );
+
+    let reports = verify_signatures(&signed, &[root], now()).expect("readable");
+    assert_eq!(reports[0].status, SignatureStatus::Valid);
+    reports[0].identity
+}
+
+#[test]
+fn a_trusted_root_with_a_critical_extension_the_reader_does_not_know_still_vouches() {
+    let identity = identity_through_cas(vec![extension("1.2.3.4.5", &true)], Vec::new());
+
+    assert_eq!(identity, Identity::Trusted);
+}
+
+#[test]
+fn an_intermediate_with_critical_certificate_policies_is_trusted() {
+    let identity = identity_through_cas(Vec::new(), vec![extension("2.5.29.32", &true)]);
+
+    assert_eq!(identity, Identity::Trusted);
+}
+
+#[test]
+fn an_intermediate_with_critical_name_constraints_is_rejected() {
+    let identity = identity_through_cas(Vec::new(), vec![extension("2.5.29.30", &true)]);
+
+    assert_eq!(
+        identity,
+        Identity::Rejected(ChainProblem::UnknownCriticalExtension)
+    );
+}

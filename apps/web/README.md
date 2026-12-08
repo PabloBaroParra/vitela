@@ -725,14 +725,24 @@ verdicts, each a symbol and words, never colour alone:
   already listed, each signer shown as *checking* until judged against it;
   when the list cannot be read (or does not answer in time, see below),
   each signer says it could not be checked, beside the list's **Try again**.
-- **Path rules** (`chain.rs`): each CA's `pathLenConstraint` is honoured;
-  any certificate in the chain with a critical extension the core does not
-  understand (it understands `basicConstraints`, `keyUsage`,
-  `extendedKeyUsage`, `subjectKeyIdentifier`, `authorityKeyIdentifier`)
-  breaks it; the signer's `keyUsage`, when present, must allow
+- **Path rules** (`chain.rs`): each CA's `pathLenConstraint` is honoured
+  (self-issued intermediates do not count toward it). A certificate below
+  the trusted one the chain ends at that marks critical an extension the
+  core does not understand makes the chain break a rule. The core
+  understands `basicConstraints`, `keyUsage`, `extendedKeyUsage`,
+  `subjectKeyIdentifier`, `authorityKeyIdentifier`, `subjectAltName` and the
+  policy extensions (`certificatePolicies`, `policyMappings`,
+  `policyConstraints`, `inhibitAnyPolicy`); it does no policy processing,
+  which is RFC 5280 with any policy accepted and none required.
+  `nameConstraints` is deliberately not understood: the core does not
+  enforce it, so a name-constrained intermediate is rejected rather than
+  trusted outside its scope. The trusted certificate itself is never
+  rejected for its extensions, as RFC 5280 does not process a trust
+  anchor's. The signer's `keyUsage`, when present, must allow
   `digitalSignature` or `nonRepudiation`, and its `extendedKeyUsage`, when
-  present, must name any purpose, `emailProtection`, `id-kp-documentSigning`,
-  Adobe's Authentic Documents Trust or Microsoft's document signing.
+  present, must name `anyExtendedKeyUsage` (2.5.29.37.0), `emailProtection`,
+  `id-kp-documentSigning`, Adobe's Authentic Documents Trust or Microsoft's
+  document signing.
 
 Offline: no OCSP, CRL or timestamp service is asked, so the signing time is
 only the signer's own claim (CMS `signingTime`, else `/M`), and every row

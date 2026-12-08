@@ -74,6 +74,22 @@ pub(crate) const ID_CE_EXT_KEY_USAGE: ObjectIdentifier = ObjectIdentifier::new_u
 pub(crate) const ID_CE_AUTHORITY_KEY_IDENTIFIER: ObjectIdentifier =
     ObjectIdentifier::new_unwrap("2.5.29.35");
 
+/// The `subjectAltName` certificate extension.
+pub(crate) const ID_CE_SUBJECT_ALT_NAME: ObjectIdentifier =
+    ObjectIdentifier::new_unwrap("2.5.29.17");
+/// The `certificatePolicies` certificate extension.
+pub(crate) const ID_CE_CERTIFICATE_POLICIES: ObjectIdentifier =
+    ObjectIdentifier::new_unwrap("2.5.29.32");
+/// The `policyMappings` certificate extension.
+pub(crate) const ID_CE_POLICY_MAPPINGS: ObjectIdentifier =
+    ObjectIdentifier::new_unwrap("2.5.29.33");
+/// The `policyConstraints` certificate extension.
+pub(crate) const ID_CE_POLICY_CONSTRAINTS: ObjectIdentifier =
+    ObjectIdentifier::new_unwrap("2.5.29.36");
+/// The `inhibitAnyPolicy` certificate extension.
+pub(crate) const ID_CE_INHIBIT_ANY_POLICY: ObjectIdentifier =
+    ObjectIdentifier::new_unwrap("2.5.29.54");
+
 /// `anyExtendedKeyUsage`: any purpose.
 pub(crate) const ANY_EXTENDED_KEY_USAGE: ObjectIdentifier =
     ObjectIdentifier::new_unwrap("2.5.29.37.0");

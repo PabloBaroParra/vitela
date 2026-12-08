@@ -18,9 +18,10 @@ use super::time;
 use super::{ChainProblem, Identity};
 use crate::oid::{
     ADOBE_AUTHENTIC_DOCUMENTS_TRUST, ANY_EXTENDED_KEY_USAGE, ID_AT_COMMON_NAME,
-    ID_CE_AUTHORITY_KEY_IDENTIFIER, ID_CE_BASIC_CONSTRAINTS, ID_CE_EXT_KEY_USAGE, ID_CE_KEY_USAGE,
-    ID_CE_SUBJECT_KEY_IDENTIFIER, ID_KP_DOCUMENT_SIGNING, ID_KP_EMAIL_PROTECTION,
-    MICROSOFT_DOCUMENT_SIGNING,
+    ID_CE_AUTHORITY_KEY_IDENTIFIER, ID_CE_BASIC_CONSTRAINTS, ID_CE_CERTIFICATE_POLICIES,
+    ID_CE_EXT_KEY_USAGE, ID_CE_INHIBIT_ANY_POLICY, ID_CE_KEY_USAGE, ID_CE_POLICY_CONSTRAINTS,
+    ID_CE_POLICY_MAPPINGS, ID_CE_SUBJECT_ALT_NAME, ID_CE_SUBJECT_KEY_IDENTIFIER,
+    ID_KP_DOCUMENT_SIGNING, ID_KP_EMAIL_PROTECTION, MICROSOFT_DOCUMENT_SIGNING,
 };
 
 /// Longer chains than this are not followed.
@@ -30,15 +31,34 @@ const MAX_CHAIN_LENGTH: usize = 8;
 /// to the two clocks disagreeing.
 const CLOCK_SKEW_SECONDS: i64 = 86_400;
 
-/// The extensions this reader understands, so a certificate may mark them
-/// critical: the ones it checks, plus the key identifiers, which only help
-/// find an issuer and constrain nothing.
-const UNDERSTOOD_EXTENSIONS: [ObjectIdentifier; 5] = [
+/// The extensions this reader understands, so a certificate below the
+/// trust anchor may mark them critical:
+///
+/// - the ones it checks (`basicConstraints`, `keyUsage`, `extendedKeyUsage`);
+/// - the key identifiers, which only help find an issuer and constrain
+///   nothing;
+/// - `subjectAltName`, which RFC 5280 §4.2.1.6 requires to be critical when
+///   the subject is empty, and which only names the subject;
+/// - the policy extensions (`certificatePolicies`, `policyMappings`,
+///   `policyConstraints`, `inhibitAnyPolicy`). The reader does no policy
+///   processing, which is RFC 5280 §6.1 run with `initial-policy-set` =
+///   `anyPolicy` and `initial-explicit-policy` unset: no policy is required,
+///   so none of them can fail the path.
+///
+/// `nameConstraints` is deliberately left out: the reader does not enforce
+/// it, and ignoring it would let a constrained sub-CA issue outside its
+/// scope, so a non-anchor certificate marking it critical is rejected.
+const UNDERSTOOD_EXTENSIONS: [ObjectIdentifier; 10] = [
     ID_CE_BASIC_CONSTRAINTS,
     ID_CE_KEY_USAGE,
     ID_CE_EXT_KEY_USAGE,
     ID_CE_SUBJECT_KEY_IDENTIFIER,
     ID_CE_AUTHORITY_KEY_IDENTIFIER,
+    ID_CE_SUBJECT_ALT_NAME,
+    ID_CE_CERTIFICATE_POLICIES,
+    ID_CE_POLICY_MAPPINGS,
+    ID_CE_POLICY_CONSTRAINTS,
+    ID_CE_INHIBIT_ANY_POLICY,
 ];
 
 /// The extended key usages that cover signing a document: any purpose,
@@ -136,8 +156,14 @@ fn trusted_chain<'a>(
 }
 
 /// The first path rule `chain` (signer first, anchor last) breaks.
+///
+/// The anchor's own extensions are not read for criticality: RFC 5280 §6.1
+/// takes a trust anchor as given, and many real roots mark extensions this
+/// reader does not know critical. When the signer is itself the anchor the
+/// chain is that one certificate, so nothing is checked for it either.
 fn path_problem(chain: &[&Certificate]) -> Option<ChainProblem> {
-    if chain.iter().any(|certificate| {
+    let below_anchor = &chain[..chain.len().saturating_sub(1)];
+    if below_anchor.iter().any(|certificate| {
         extensions(certificate).any(|extension| {
             extension.critical && !UNDERSTOOD_EXTENSIONS.contains(&extension.extn_id)
         })
@@ -489,21 +515,99 @@ mod tests {
         );
     }
 
+    const CERTIFICATE_POLICIES: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.32");
+    const NAME_CONSTRAINTS: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.30");
+    const SUBJECT_ALT_NAME: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.17");
+
     #[test]
-    fn an_unknown_critical_extension_anywhere_in_the_chain_is_rejected() {
+    fn an_unknown_critical_extension_below_the_anchor_is_rejected() {
         let unknown = extension(UNKNOWN, true, &true);
 
         let on_signer = [signer(vec![unknown.clone()]), root(vec![ca(None)])];
-        let on_root = [signer(vec![]), root(vec![ca(None), unknown])];
+        let on_intermediate = [
+            issued_by_intermediate(),
+            certificate(
+                "CN=Intermediate",
+                "CN=Root",
+                WINDOW,
+                vec![ca(None), unknown],
+            ),
+            root(vec![ca(None)]),
+        ];
 
         assert_eq!(
             problem_of(&on_signer),
             Some(ChainProblem::UnknownCriticalExtension)
         );
         assert_eq!(
-            problem_of(&on_root),
+            problem_of(&on_intermediate),
             Some(ChainProblem::UnknownCriticalExtension)
         );
+    }
+
+    #[test]
+    fn a_trusted_root_may_carry_a_critical_extension_the_reader_does_not_know() {
+        let chain = [
+            signer(vec![]),
+            root(vec![ca(None), extension(UNKNOWN, true, &true)]),
+        ];
+
+        assert_eq!(problem_of(&chain), None);
+    }
+
+    #[test]
+    fn a_trusted_signer_may_carry_a_critical_extension_the_reader_does_not_know() {
+        let anchor = certificate(
+            "CN=Signer",
+            "CN=Signer",
+            WINDOW,
+            vec![extension(UNKNOWN, true, &true)],
+        );
+
+        assert_eq!(problem_of(&[anchor]), None);
+    }
+
+    #[test]
+    fn an_intermediate_with_critical_certificate_policies_breaks_no_rule() {
+        let chain = [
+            issued_by_intermediate(),
+            certificate(
+                "CN=Intermediate",
+                "CN=Root",
+                WINDOW,
+                vec![ca(None), extension(CERTIFICATE_POLICIES, true, &true)],
+            ),
+            root(vec![ca(None)]),
+        ];
+
+        assert_eq!(problem_of(&chain), None);
+    }
+
+    #[test]
+    fn an_intermediate_with_critical_name_constraints_is_rejected() {
+        let chain = [
+            issued_by_intermediate(),
+            certificate(
+                "CN=Intermediate",
+                "CN=Root",
+                WINDOW,
+                vec![ca(None), extension(NAME_CONSTRAINTS, true, &true)],
+            ),
+            root(vec![ca(None)]),
+        ];
+
+        assert_eq!(
+            problem_of(&chain),
+            Some(ChainProblem::UnknownCriticalExtension)
+        );
+    }
+
+    #[test]
+    fn a_signer_with_an_empty_subject_and_a_critical_subject_alt_name_breaks_no_rule() {
+        let mut nameless = signer(vec![extension(SUBJECT_ALT_NAME, true, &true)]);
+        nameless.tbs_certificate.subject = Name::default();
+
+        assert_eq!(problem_of(&[nameless, root(vec![ca(None)])]), None);
     }
 
     #[test]
@@ -526,7 +630,7 @@ mod tests {
                 understood = extended_key_usage(&[ANY_EXTENDED_KEY_USAGE]);
                 understood.critical = true;
             }
-            let chain = [signer(vec![]), root(vec![ca(None), understood])];
+            let chain = [signer(vec![understood]), root(vec![ca(None)])];
 
             assert_eq!(problem_of(&chain), None, "{oid}");
         }
@@ -565,6 +669,15 @@ mod tests {
     #[test]
     fn a_ca_with_path_length_zero_may_still_issue_signers() {
         assert_eq!(problem_of(&[signer(vec![]), root(vec![ca(Some(0))])]), None);
+    }
+
+    #[test]
+    fn a_self_issued_intermediate_does_not_count_toward_the_path_length() {
+        // A key rollover: the root's new key, certified by its old one.
+        let rollover = certificate("CN=Root", "CN=Root", WINDOW, vec![ca(None)]);
+        let chain = [signer(vec![]), rollover, root(vec![ca(Some(0))])];
+
+        assert_eq!(problem_of(&chain), None);
     }
 
     fn verdict(window: (i64, i64), signing_time: Option<i64>, now: i64) -> Identity {
