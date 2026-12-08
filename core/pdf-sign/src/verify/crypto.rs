@@ -44,7 +44,8 @@ pub(super) fn verify_cms_signature(
         Some(algorithm) => {
             if algorithm.digest_algorithm() != digest || !fits_key(algorithm, key) {
                 return Err(Failure::Unsupported(format!(
-                    "the signature algorithm {signature_algorithm} does not match the signer's                      digest or key"
+                    "the signature algorithm {signature_algorithm} does not match the signer's \
+                     digest or key"
                 )));
             }
         }
@@ -212,6 +213,14 @@ mod tests {
             b"sig",
         );
 
-        assert!(matches!(result, Err(Failure::Unsupported(_))));
+        let Err(Failure::Unsupported(reason)) = result else {
+            panic!("expected an unsupported signature, got {result:?}");
+        };
+        assert_eq!(
+            reason,
+            format!(
+                "the signature algorithm {SHA_384_WITH_RSA_ENCRYPTION} does not match the signer's digest or key"
+            )
+        );
     }
 }
