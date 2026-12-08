@@ -107,28 +107,38 @@ impl SignatureEntry {
 
     /// Why an `invalid` signature is: `malformedByteRange`,
     /// `malformedSignature`, `signerCertificateMissing`, `digestMismatch` or
-    /// `signatureMismatch`. For `unsupported`, an English clause naming what
-    /// is not supported. `undefined` otherwise.
+    /// `signatureMismatch`. `undefined` for any other status.
     #[wasm_bindgen(getter)]
     pub fn problem(&self) -> Option<String> {
+        let SignatureStatus::Invalid(reason) = &self.report.status else {
+            return None;
+        };
+        Some(
+            match reason {
+                InvalidReason::MalformedByteRange => "malformedByteRange",
+                InvalidReason::MalformedSignature => "malformedSignature",
+                InvalidReason::SignerCertificateMissing => "signerCertificateMissing",
+                InvalidReason::DigestMismatch => "digestMismatch",
+                InvalidReason::SignatureMismatch => "signatureMismatch",
+            }
+            .to_string(),
+        )
+    }
+
+    /// What an `unsupported` signature uses that the core cannot check, as
+    /// an English clause (not a code: it names OIDs and formats).
+    /// `undefined` for any other status.
+    #[wasm_bindgen(getter, js_name = unsupportedReason)]
+    pub fn unsupported_reason(&self) -> Option<String> {
         match &self.report.status {
-            SignatureStatus::Invalid(reason) => Some(
-                match reason {
-                    InvalidReason::MalformedByteRange => "malformedByteRange",
-                    InvalidReason::MalformedSignature => "malformedSignature",
-                    InvalidReason::SignerCertificateMissing => "signerCertificateMissing",
-                    InvalidReason::DigestMismatch => "digestMismatch",
-                    InvalidReason::SignatureMismatch => "signatureMismatch",
-                }
-                .to_string(),
-            ),
             SignatureStatus::Unsupported(reason) => Some(reason.clone()),
-            SignatureStatus::Valid | SignatureStatus::ValidButModifiedAfter => None,
+            _ => None,
         }
     }
 
-    /// `trusted`, `notTrusted`, `expired` (a certificate in the chain was
-    /// outside its validity when signed) or `unknown`.
+    /// `trusted`, `notTrusted` (no chain to a trusted certificate),
+    /// `expired` (a chain to one, with a certificate outside its validity
+    /// when signed) or `unknown`.
     #[wasm_bindgen(getter)]
     pub fn identity(&self) -> String {
         match self.report.identity {

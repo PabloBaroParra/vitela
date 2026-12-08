@@ -11,6 +11,7 @@ function entry(overrides: Partial<CoreSignatureEntry> = {}): CoreSignatureEntry 
     signedAt: 1_700_000_000_000,
     status: 'valid',
     problem: undefined,
+    unsupportedReason: undefined,
     identity: 'notTrusted',
     signerCertificate: new Uint8Array([0x30, 1]),
     free: () => {},
@@ -51,6 +52,13 @@ describe('documentSignatures', () => {
           signerCertificate: undefined,
           free: () => freed.push('b'),
         }),
+        entry({
+          fieldName: 'Sig3',
+          status: 'unsupported',
+          unsupportedReason: 'the digest algorithm 1.3.14.3.2.26 is not supported',
+          identity: 'unknown',
+          free: () => freed.push('c'),
+        }),
       ],
       free: () => freed.push('read'),
     };
@@ -67,6 +75,7 @@ describe('documentSignatures', () => {
           signedAt: 1_700_000_000_000,
           status: 'valid',
           problem: null,
+          unsupportedReason: null,
           identity: 'notTrusted',
           signerCertificate: new Uint8Array([0x30, 1]),
         },
@@ -79,12 +88,26 @@ describe('documentSignatures', () => {
           signedAt: null,
           status: 'invalid',
           problem: 'digestMismatch',
+          unsupportedReason: null,
           identity: 'unknown',
           signerCertificate: null,
         },
+        {
+          fieldName: 'Sig3',
+          pageIndex: 0,
+          signerName: 'Ana Signer',
+          reason: null,
+          location: 'Madrid',
+          signedAt: 1_700_000_000_000,
+          status: 'unsupported',
+          problem: null,
+          unsupportedReason: 'the digest algorithm 1.3.14.3.2.26 is not supported',
+          identity: 'unknown',
+          signerCertificate: new Uint8Array([0x30, 1]),
+        },
       ],
     });
-    expect(freed.sort()).toEqual(['a', 'b', 'read']);
+    expect(freed.sort()).toEqual(['a', 'b', 'c', 'read']);
   });
 });
 

@@ -12,6 +12,7 @@ import type {
   CertificateInfo,
   DocumentSignature,
   DocumentSignatures,
+  SignatureProblem,
   SignatureStatus,
   SignerIdentity,
 } from '../core/types.js';
@@ -27,6 +28,7 @@ export interface CoreSignatureEntry extends Owned {
   readonly signedAt: number | null | undefined;
   readonly status: string;
   readonly problem: string | null | undefined;
+  readonly unsupportedReason: string | null | undefined;
   readonly identity: string;
   readonly signerCertificate: Uint8Array | null | undefined;
 }
@@ -80,7 +82,8 @@ function documentSignature(entry: CoreSignatureEntry): DocumentSignature {
     location: entry.location ?? null,
     signedAt: entry.signedAt ?? null,
     status: entry.status as SignatureStatus,
-    problem: entry.problem ?? null,
+    problem: (entry.problem as SignatureProblem | undefined) ?? null,
+    unsupportedReason: entry.unsupportedReason ?? null,
     identity: entry.identity as SignerIdentity,
     signerCertificate: entry.signerCertificate ?? null,
   };

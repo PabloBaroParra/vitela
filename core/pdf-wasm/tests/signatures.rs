@@ -48,3 +48,22 @@ async fn an_unsigned_document_has_none() {
 
     assert!(read.signatures().is_empty());
 }
+
+#[wasm_bindgen_test]
+async fn an_altered_signature_crosses_its_code_and_no_unsupported_reason() {
+    let mut engine = engine().await;
+    let mut altered = SIGNED.to_vec();
+    // "%PDF-1.x": the version digit is signed and changing it keeps the file loadable.
+    altered[7] = if altered[7] == b'4' { b'5' } else { b'4' };
+    let doc = engine.open(altered, None).unwrap();
+
+    let signature = engine
+        .read_signatures(doc, Vec::new(), Vec::new())
+        .unwrap()
+        .signatures()[0]
+        .clone();
+
+    assert_eq!(signature.status(), "invalid");
+    assert_eq!(signature.problem().as_deref(), Some("digestMismatch"));
+    assert_eq!(signature.unsupported_reason(), None);
+}

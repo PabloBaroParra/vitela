@@ -635,8 +635,8 @@ export type SignatureStatus = 'valid' | 'modifiedAfter' | 'invalid' | 'unsupport
 /**
  * Whether a signer is vouched for by a certificate the user trusts:
  * `trusted` (a verified chain to one), `notTrusted` (no chain), `expired` (a
- * certificate in the chain was outside its validity when the document says
- * it was signed) or `unknown` (the signature is not intact, or names no
+ * chain to one, but a certificate in it was outside its validity when the
+ * document says it was signed) or `unknown` (the signature is not intact, or names no
  * certificate). Offline: no revocation or timestamp service is asked.
  */
 export type SignerIdentity = 'trusted' | 'notTrusted' | 'expired' | 'unknown';
@@ -662,11 +662,14 @@ export interface DocumentSignature {
   /** When the document says it was signed (not a trusted timestamp), in ms since the epoch. */
   readonly signedAt: number | null;
   readonly status: SignatureStatus;
+  /** Why it is `invalid`; `null` for any other status. */
+  readonly problem: SignatureProblem | null;
   /**
-   * For `invalid`, a `SignatureProblem`; for `unsupported`, an English
-   * clause naming what is not supported; `null` otherwise.
+   * What an `unsupported` signature uses that the core cannot check, as an
+   * English clause (it names OIDs and formats, so it is not translated);
+   * `null` for any other status.
    */
-  readonly problem: string | null;
+  readonly unsupportedReason: string | null;
   readonly identity: SignerIdentity;
   /** The signer's certificate (DER), what "trust this signer" adds; `null` when the signature carries none. */
   readonly signerCertificate: Uint8Array | null;

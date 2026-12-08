@@ -13,6 +13,7 @@ const signature = (fieldName: string): DocumentSignature => ({
   signedAt: null,
   status: 'valid',
   problem: null,
+  unsupportedReason: null,
   identity: 'notTrusted',
   signerCertificate: null,
 });

@@ -24,6 +24,7 @@ const signature = (overrides: Partial<DocumentSignature> = {}): DocumentSignatur
   signedAt: Date.UTC(2026, 0, 2, 10, 30),
   status: 'valid',
   problem: null,
+  unsupportedReason: null,
   identity: 'notTrusted',
   signerCertificate: ANA,
   ...overrides,
@@ -83,7 +84,7 @@ describe('the signatures panel', () => {
         () => [
           signature({ fieldName: 'a', status: 'modifiedAfter', identity: 'expired' }),
           signature({ fieldName: 'b', status: 'invalid', problem: 'digestMismatch', identity: 'unknown', signerCertificate: null }),
-          signature({ fieldName: 'c', status: 'unsupported', problem: 'the digest algorithm 1.3.14.3.2.26 is not supported', identity: 'unknown' }),
+          signature({ fieldName: 'c', status: 'unsupported', unsupportedReason: 'the digest algorithm 1.3.14.3.2.26 is not supported', identity: 'unknown' }),
         ],
         true,
       ),

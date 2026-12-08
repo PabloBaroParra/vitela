@@ -8,7 +8,6 @@
 import { useId, type ChangeEvent } from 'react';
 import type { DocumentSignature, SignatureStatus, SignerIdentity } from '@vitela/core';
 import { useLocale, useT } from '../../i18n/LocaleContext';
-import type { ViewerT } from '../../i18n/catalog';
 import { focusing } from '../annotations/focusing';
 import type { TrustedCertificate } from './trustStore';
 import type { SignaturesState } from './useSignatures';
@@ -157,10 +156,10 @@ function SignatureRow({ signature, trustBusy, onGo, onTrust }: SignatureRowProps
         </span>
         <span>{t(`signatures.status.${signature.status}`)}</span>
       </p>
-      {signature.status === 'invalid' && signature.problem && <p className="comment-row__byline">{problemText(t, signature.problem)}</p>}
-      {signature.status === 'unsupported' && signature.problem && (
+      {signature.problem !== null && <p className="comment-row__byline">{t(`signatures.problem.${signature.problem}`)}</p>}
+      {signature.unsupportedReason !== null && (
         <p className="comment-row__byline" lang="en">
-          {signature.problem}
+          {signature.unsupportedReason}
         </p>
       )}
       <p className="signature-row__verdict" data-tone={signature.identity}>
@@ -183,19 +182,6 @@ function SignatureRow({ signature, trustBusy, onGo, onTrust }: SignatureRowProps
       )}
     </li>
   );
-}
-
-const PROBLEMS = [
-  'malformedByteRange',
-  'malformedSignature',
-  'signerCertificateMissing',
-  'digestMismatch',
-  'signatureMismatch',
-] as const;
-
-function problemText(t: ViewerT, problem: string): string | null {
-  const known = PROBLEMS.find((code) => code === problem);
-  return known ? t(`signatures.problem.${known}`) : null;
 }
 
 function TrustedCertificates({ trust }: { readonly trust: TrustListView }) {
