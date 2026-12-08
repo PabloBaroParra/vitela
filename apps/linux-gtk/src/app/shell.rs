@@ -97,17 +97,22 @@ pub(crate) const SHELL_CSS: &str = r#"
   border-right: none;
 }
 
-.editor-toolbar .page-indicator {
-  min-width: 54px;
-  min-height: 32px;
+.editor-toolbar .page-entry {
+  min-height: 30px;
   padding: 0 6px;
   border: 1px solid @vitela_border_indicator;
   border-radius: 6px;
   background: @vitela_input;
+  color: @vitela_text;
+  caret-color: @vitela_text;
+}
+
+.editor-toolbar .page-total {
+  padding: 0 2px;
 }
 
 .editor-toolbar .zoom-indicator {
-  min-width: 48px;
+  min-width: 40px;
   color: @vitela_text;
 }
 
@@ -160,6 +165,14 @@ pub(crate) const SHELL_CSS: &str = r#"
   background: @vitela_accent_soft;
 }
 
+/* The page at the top of the view (`PageColumn::mark_current`). */
+.page-navigation button.current-page {
+  background: @vitela_checked;
+  border: 1px solid @vitela_accent_border;
+  color: @vitela_accent;
+  font-weight: 700;
+}
+
 .canvas-frame {
   padding: 20px;
 }
@@ -174,7 +187,7 @@ pub(crate) const SHELL_CSS: &str = r#"
   padding: 6px 12px;
 }
 
-.page-indicator,
+.page-total,
 .zoom-indicator {
   color: @vitela_text_secondary;
   font-weight: 600;

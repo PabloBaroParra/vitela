@@ -14,7 +14,7 @@ const MAX_BASE_PIXELS: f64 = 8_000_000.0;
 const BRIDGE_PIXELS: f64 = 2_000_000.0;
 pub(crate) const TILE_EDGE_PX: u32 = 1024;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Zoom {
     FitWidth,
     FitPage,

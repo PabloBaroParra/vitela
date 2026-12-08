@@ -77,9 +77,12 @@ pub(crate) struct Viewer {
     /// Nothing sets `status` or shows a toast directly: messages go through
     /// `Viewer::info`/`success`/`refuse`/`fail` (see `feedback`).
     pub(crate) feedback: crate::app::feedback::Feedback,
-    /// "3 / 12" readout of the current `last_visible` range, kept in step by
-    /// `render::update_viewport` alongside `status`.
-    pub(crate) page_indicator: Label,
+    /// The first page of the current `last_visible` range, as a number the
+    /// user can type over to go to another page — see `page_field`. Kept in
+    /// step by `render::update_viewport` alongside `status`.
+    pub(crate) page_entry: Entry,
+    /// "/ 12" beside `page_entry`.
+    pub(crate) page_total: Label,
     /// "100%" readout of `layout::current_zoom_factor`, kept in step by
     /// `layout::refresh_layout`.
     pub(crate) zoom_label: Label,

@@ -209,7 +209,8 @@ fn gtk_ui_starts_with_no_document_open_page_and_zoom_readouts() {
     let application = test_application();
     let built = build_ui(&application);
 
-    assert_eq!(built.viewer.page_indicator.text(), "\u{2013}");
+    assert_eq!(built.viewer.page_entry.text(), "\u{2013}");
+    assert_eq!(built.viewer.page_total.text(), "/ \u{2013}");
     assert_eq!(built.viewer.zoom_label.text(), "100%");
 
     built.window.close();

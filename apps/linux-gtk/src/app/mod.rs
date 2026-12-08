@@ -26,6 +26,7 @@ mod layout;
 mod metadata;
 mod mode_bar;
 mod organize;
+mod page_field;
 mod page_stack;
 mod palette;
 mod pan;
@@ -197,9 +198,12 @@ fn build_ui(application: &Application) -> BuiltUi {
         save: save_button,
         save_as: _,
         export: export_button,
-        page_indicator,
+        page_entry,
+        page_total,
         zoom_out,
         zoom_label,
+        zoom_menu: _,
+        zoom_actions,
         zoom_in,
         fit_width,
         fit_page,
@@ -469,7 +473,8 @@ fn build_ui(application: &Application) -> BuiltUi {
         app_mark,
         status,
         feedback,
-        page_indicator,
+        page_entry,
+        page_total,
         zoom_label,
         search_entry,
         find_previous,
@@ -613,6 +618,21 @@ fn build_ui(application: &Application) -> BuiltUi {
         let viewer = viewer.clone();
         move |_| set_zoom(&viewer, Zoom::FitPage)
     });
+    // The zoom menu's presets: one action, the preset's id its parameter.
+    let zoom_preset = gio::SimpleAction::new("preset", Some(glib::VariantTy::STRING));
+    zoom_preset.connect_activate({
+        let viewer = viewer.clone();
+        move |_, parameter| {
+            if let Some(zoom) = parameter
+                .and_then(|parameter| parameter.str())
+                .and_then(editor_toolbar::zoom_preset)
+            {
+                set_zoom(&viewer, zoom);
+            }
+        }
+    });
+    zoom_actions.add_action(&zoom_preset);
+    page_field::connect(application, &window, &viewer);
     viewer.print_button.connect_clicked({
         let window = window.clone();
         let viewer = viewer.clone();
@@ -643,7 +663,11 @@ fn build_ui(application: &Application) -> BuiltUi {
     shortcuts::connect_search_field_handoff(
         application,
         &window,
-        [viewer.search_entry.clone().upcast(), palette.search_field()],
+        [
+            viewer.search_entry.clone().upcast(),
+            palette.search_field(),
+            viewer.page_entry.clone().upcast(),
+        ],
     );
 
     open_button.connect_clicked({

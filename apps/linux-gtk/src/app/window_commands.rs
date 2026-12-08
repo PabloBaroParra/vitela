@@ -188,6 +188,32 @@ mod tests {
         close(built);
     }
 
+    /// A pick in the zoom menu sets that zoom, and the readout follows.
+    #[gtk::test]
+    fn gtk_ui_a_zoom_preset_sets_its_zoom() {
+        let built = with_a_page();
+        let menu = built
+            .viewer
+            .zoom_label
+            .ancestor(gtk::MenuButton::static_type())
+            .expect("the readout is the zoom menu's face");
+        let pick = |id: &str| {
+            WidgetExt::activate_action(&menu, "zoom.preset", Some(&id.to_variant()))
+                .expect("the menu's action is installed");
+        };
+
+        pick("150");
+        assert_eq!(zoom(&built), Zoom::Custom(1.5));
+        assert_eq!(built.viewer.zoom_label.text(), "150%");
+        pick("fit-page");
+        assert_eq!(zoom(&built), Zoom::FitPage);
+        pick("50");
+        assert_eq!(zoom(&built), Zoom::Custom(0.5));
+        pick("fit-width");
+        assert_eq!(zoom(&built), Zoom::FitWidth);
+        close(built);
+    }
+
     #[gtk::test]
     fn gtk_ui_the_zoom_actions_do_nothing_without_a_document() {
         let built = built_ui();
