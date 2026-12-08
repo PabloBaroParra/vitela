@@ -3,6 +3,18 @@
    row and the trusted-certificates section. Each verdict is a symbol and
    words; the tone only repeats what they say. */
 
+.signatures-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding-inline: 8px;
+}
+
+/* One line of text tall, so the icon lines up with the worded toggles. */
+.signatures-toggle svg {
+  width: 1lh;
+  height: 1lh;
+}
+
 .signatures-toggle[aria-expanded='true'] {
   background: var(--accent);
   border-color: var(--accent);
