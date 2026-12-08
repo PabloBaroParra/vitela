@@ -11,8 +11,9 @@ use super::{Shortcut, COPY, CUT, PASTE, REDO, UNDO};
 pub(crate) const TEXT_EDITING: [Shortcut; 5] = [CUT, COPY, PASTE, UNDO, REDO];
 
 /// Hands the [`TEXT_EDITING`] keys to the two search fields — the command
-/// palette's and the Find entry — while one of them has the cursor, and
-/// gives them back to the window when it leaves.
+/// palette's and the Find entry — and to the toolbar's page number field
+/// while one of them has the cursor, and gives them back to the window when
+/// it leaves. A page number is no more page content than a query is.
 ///
 /// `win.*` accelerators are resolved before the focused widget sees the key,
 /// so without this Ctrl+X in the palette's search cut the selected page
@@ -38,7 +39,7 @@ pub(crate) const TEXT_EDITING: [Shortcut; 5] = [CUT, COPY, PASTE, UNDO, REDO];
 pub(crate) fn connect_search_field_handoff(
     application: &gtk::Application,
     window: &gtk::ApplicationWindow,
-    search_fields: [gtk::Widget; 2],
+    search_fields: [gtk::Widget; 3],
 ) {
     sync_search_field_handoff(application, window, &search_fields);
     window.connect_focus_widget_notify({

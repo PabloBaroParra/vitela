@@ -35,6 +35,7 @@ use gtk::{
 
 use super::i18n::tr;
 use super::icons::{build_icon, Icon, NEUTRAL_TINT};
+use super::layout::Zoom;
 use super::shortcuts;
 
 /// How many groups [`build_editor_toolbar`] appends. `FlowBox` defaults to a
@@ -48,6 +49,43 @@ const SAVE_AS_MARKER: &str = "\u{25be}";
 
 /// A compact search field keeps the popover usable on narrow windows.
 const FIND_ENTRY_CHARS: i32 = 14;
+
+/// Room for a three-digit page number in the page field; a longer one
+/// scrolls inside it. Any wider and the bar no longer fits one row on an
+/// 860px-wide window (`gtk_ui_toolbar_fits_one_row_…`).
+const PAGE_ENTRY_CHARS: i32 = 3;
+
+/// The zoom menu's presets, in menu order: each one's target id and the
+/// zoom it sets. The ids are the `zoom.preset` action's parameter.
+pub(crate) const ZOOM_PRESETS: [(&str, Zoom); 9] = [
+    ("fit-width", Zoom::FitWidth),
+    ("fit-page", Zoom::FitPage),
+    ("50", Zoom::Custom(0.50)),
+    ("75", Zoom::Custom(0.75)),
+    ("100", Zoom::Custom(1.00)),
+    ("125", Zoom::Custom(1.25)),
+    ("150", Zoom::Custom(1.50)),
+    ("200", Zoom::Custom(2.00)),
+    ("400", Zoom::Custom(4.00)),
+];
+
+/// The zoom a preset id stands for; `None` for an id the menu never sends.
+pub(crate) fn zoom_preset(id: &str) -> Option<Zoom> {
+    ZOOM_PRESETS
+        .into_iter()
+        .find(|(preset, _)| *preset == id)
+        .map(|(_, zoom)| zoom)
+}
+
+/// What a preset reads as in the menu: the fit modes by the name their
+/// buttons carry, the fixed sizes as the percentage the readout shows.
+fn zoom_preset_label(id: &str) -> String {
+    match id {
+        "fit-width" => tr("editor-fit-width"),
+        "fit-page" => tr("editor-fit-page"),
+        percent => format!("{percent}%"),
+    }
+}
 
 /// The toolbar widgets `build_ui` still has to wire up after construction.
 ///
@@ -72,9 +110,19 @@ pub(crate) struct EditorToolbar {
     /// `build_ui` has nothing to wire; here for the tests.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) save_as: MenuButton,
-    pub(crate) page_indicator: Label,
+    /// The current page's number, which the user can type over to go to
+    /// another page — see `page_field`.
+    pub(crate) page_entry: Entry,
+    /// "/ 12" beside [`Self::page_entry`].
+    pub(crate) page_total: Label,
     pub(crate) zoom_out: Button,
+    /// The face of [`Self::zoom_menu`]: the current zoom, "100%".
     pub(crate) zoom_label: Label,
+    /// Opens the zoom presets ([`ZOOM_PRESETS`]). Its items name
+    /// `zoom.preset`, which `build_ui` adds to [`Self::zoom_actions`].
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) zoom_menu: MenuButton,
+    pub(crate) zoom_actions: gio::SimpleActionGroup,
     pub(crate) zoom_in: Button,
     pub(crate) fit_width: Button,
     pub(crate) fit_page: Button,
@@ -206,14 +254,30 @@ pub(crate) fn build_editor_toolbar() -> EditorToolbar {
     history.append(&redo);
 
     // --- where you are -----------------------------------------------------
-    // "3 / 12": a compact readout of `last_visible`, kept up here rather than
-    // duplicating the descriptive "Showing pages X-Y of N." status line — see
-    // `render::update_viewport`, the one place both are set.
+    // "[3] / 12": the first page on screen, `last_visible`, in a field the
+    // user can type another number into — see `page_field`, which keeps it
+    // and `render::update_viewport`, which reports each new page. Kept up
+    // here rather than duplicating the descriptive "Showing pages X-Y of N."
+    // status line.
     let position = group(&root, &tr("editor-group-position"));
-    let page_indicator = Label::new(Some("\u{2013}"));
-    page_indicator.add_css_class("page-indicator");
-    page_indicator.set_tooltip_text(Some(&tr("editor-page-position-tooltip")));
-    position.append(&page_indicator);
+    let page_entry = Entry::builder()
+        .text("\u{2013}")
+        .width_chars(PAGE_ENTRY_CHARS)
+        .max_width_chars(PAGE_ENTRY_CHARS)
+        .xalign(1.0)
+        .input_purpose(gtk::InputPurpose::Digits)
+        .build();
+    page_entry.add_css_class("page-entry");
+    page_entry.set_tooltip_text(Some(&shortcuts::tooltip_for(
+        "editor-go-to-page",
+        shortcuts::GO_TO_PAGE,
+    )));
+    page_entry.update_property(&[gtk::accessible::Property::Label(&tr("editor-go-to-page"))]);
+    let page_total = Label::new(Some("/ \u{2013}"));
+    page_total.add_css_class("page-total");
+    page_total.set_tooltip_text(Some(&tr("editor-page-position-tooltip")));
+    position.append(&page_entry);
+    position.append(&page_total);
 
     // --- zoom --------------------------------------------------------------
     // Its own group, separate from the fit commands below: stepping the zoom
@@ -226,6 +290,23 @@ pub(crate) fn build_editor_toolbar() -> EditorToolbar {
     // read from so the two can never disagree about "current".
     let zoom_label = Label::new(Some("100%"));
     zoom_label.add_css_class("zoom-indicator");
+    // The readout is the button that opens the presets, as in other
+    // viewers: the number says where the zoom is, the click says where it
+    // can go. A `gio::Menu` for the same reason as Open sample's.
+    let zoom_menu = MenuButton::new();
+    zoom_menu.add_css_class("zoom-menu");
+    zoom_menu.set_child(Some(&zoom_label));
+    zoom_menu.set_tooltip_text(Some(&tr("editor-zoom-level")));
+    zoom_menu.update_property(&[gtk::accessible::Property::Label(&tr("editor-zoom-level"))]);
+    let zoom_presets = gio::Menu::new();
+    for (id, _) in ZOOM_PRESETS {
+        let item = gio::MenuItem::new(Some(&zoom_preset_label(id)), None);
+        item.set_action_and_target_value(Some("zoom.preset"), Some(&id.to_variant()));
+        zoom_presets.append_item(&item);
+    }
+    zoom_menu.set_menu_model(Some(&zoom_presets));
+    let zoom_actions = gio::SimpleActionGroup::new();
+    zoom_menu.insert_action_group("zoom", Some(&zoom_actions));
     let zoom_in = icon_button(&tr("editor-zoom-in"), Icon::ZoomIn);
     zoom_out.set_tooltip_text(Some(&shortcuts::tooltip_for(
         "editor-zoom-out",
@@ -236,7 +317,7 @@ pub(crate) fn build_editor_toolbar() -> EditorToolbar {
         shortcuts::ZOOM_IN,
     )));
     zoom.append(&zoom_out);
-    zoom.append(&zoom_label);
+    zoom.append(&zoom_menu);
     zoom.append(&zoom_in);
 
     let fit = group(&root, &tr("editor-group-fit"));
@@ -349,9 +430,12 @@ pub(crate) fn build_editor_toolbar() -> EditorToolbar {
         save,
         save_as,
         export,
-        page_indicator,
+        page_entry,
+        page_total,
         zoom_out,
         zoom_label,
+        zoom_menu,
+        zoom_actions,
         zoom_in,
         fit_width,
         fit_page,
@@ -429,7 +513,8 @@ mod tests {
     fn gtk_ui_toolbar_fits_one_row_at_desktop_width_and_wraps_when_narrow() {
         super::super::shell::install_shell_css();
         let toolbar = build_editor_toolbar();
-        toolbar.page_indicator.set_text("1 / 12");
+        toolbar.page_entry.set_text("1");
+        toolbar.page_total.set_text("/ 12");
         let (_, desktop_height, _, _) = toolbar.root.measure(Orientation::Vertical, 860);
         let (_, narrow_height, _, _) = toolbar.root.measure(Orientation::Vertical, 560);
         assert!(
@@ -582,6 +667,84 @@ mod tests {
         assert_eq!(
             find.tooltip_text().as_deref(),
             Some("Find in document (Ctrl+F)")
+        );
+    }
+
+    /// The zoom readout opens the presets: the two fit modes by their
+    /// buttons' names, then the fixed sizes as the readout prints them, each
+    /// naming `zoom.preset` with an id [`zoom_preset`] knows.
+    #[gtk::test]
+    fn gtk_ui_the_zoom_readout_opens_the_presets() {
+        let toolbar = build_editor_toolbar();
+
+        assert!(toolbar.zoom_label.is_ancestor(&toolbar.zoom_menu));
+        assert_eq!(
+            toolbar.zoom_menu.tooltip_text().as_deref(),
+            Some("Zoom level")
+        );
+        let menu = toolbar.zoom_menu.menu_model().expect("a presets menu");
+        let attribute = |index: i32, name: &str| -> Option<String> {
+            menu.item_attribute_value(index, name, None)
+                .and_then(|value| value.get::<String>())
+        };
+        let items: Vec<(String, String)> = (0..menu.n_items())
+            .map(|index| {
+                assert_eq!(attribute(index, "action").as_deref(), Some("zoom.preset"));
+                (
+                    attribute(index, "label").expect("a label"),
+                    attribute(index, "target").expect("a target"),
+                )
+            })
+            .collect();
+        let labels: Vec<&str> = items.iter().map(|(label, _)| label.as_str()).collect();
+        assert_eq!(
+            labels,
+            [
+                "Fit width",
+                "Fit page",
+                "50%",
+                "75%",
+                "100%",
+                "125%",
+                "150%",
+                "200%",
+                "400%"
+            ]
+        );
+        let zooms: Vec<Option<Zoom>> = items
+            .iter()
+            .map(|(_, target)| zoom_preset(target))
+            .collect();
+        assert_eq!(
+            zooms,
+            [
+                Some(Zoom::FitWidth),
+                Some(Zoom::FitPage),
+                Some(Zoom::Custom(0.5)),
+                Some(Zoom::Custom(0.75)),
+                Some(Zoom::Custom(1.0)),
+                Some(Zoom::Custom(1.25)),
+                Some(Zoom::Custom(1.5)),
+                Some(Zoom::Custom(2.0)),
+                Some(Zoom::Custom(4.0)),
+            ]
+        );
+        assert_eq!(zoom_preset("300"), None);
+    }
+
+    /// The page field says what it does and which key reaches it.
+    #[gtk::test]
+    fn gtk_ui_the_page_field_names_itself_and_its_key() {
+        let toolbar = build_editor_toolbar();
+
+        assert_eq!(
+            toolbar.page_entry.tooltip_text().as_deref(),
+            Some("Go to page (Ctrl+L)")
+        );
+        assert!(toolbar.page_entry.is_editable());
+        assert_eq!(
+            toolbar.page_entry.next_sibling().as_ref(),
+            Some(toolbar.page_total.upcast_ref::<gtk::Widget>())
         );
     }
 

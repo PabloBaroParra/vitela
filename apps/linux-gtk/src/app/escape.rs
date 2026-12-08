@@ -8,7 +8,7 @@
 //!
 //! 1. **Whatever already uses the key keeps it.** The command palette, the
 //!    inline content editor, an editable label being edited (a form field's
-//!    name in the fill panel) and an open popover — the Find entry lives in
+//!    name in the fill panel), the toolbar's page field and an open popover — the Find entry lives in
 //!    one — each close or cancel on Escape themselves. Dialogs are windows
 //!    of their own and never see this action.
 //! 2. **An armed tool** is released: an annotation tool, a waiting drawn
@@ -71,7 +71,8 @@ pub(crate) enum Focus {
     /// In an editable label that is being edited — the form field's name in
     /// the fill panel, the only one the shell has. It cancels the rename on
     /// Escape itself; without the key the rename would be committed when the
-    /// focus leaves instead.
+    /// focus leaves instead. The toolbar's page field (`page_field`) is
+    /// classed here too: it puts the current page back on Escape.
     Renaming,
 }
 
@@ -137,10 +138,14 @@ fn focus(viewer: &Viewer, editor: Option<&gtk::Widget>) -> Focus {
     let in_editor = focused.as_ref().is_some_and(|focused| {
         editor.is_some_and(|editor| focused == editor || focused.is_ancestor(editor))
     });
+    // The page field puts its number back on Escape, the way a label
+    // being renamed puts its name back: the key is the field's.
     classify(
         super::annotations::text_input_has_focus(viewer),
         in_editor,
-        focused.as_ref().is_some_and(in_editing_label),
+        focused.as_ref().is_some_and(|focused| {
+            in_editing_label(focused) || super::page_field::contains(viewer, focused)
+        }),
     )
 }
 

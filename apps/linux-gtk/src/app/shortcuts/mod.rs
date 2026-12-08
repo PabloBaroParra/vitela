@@ -186,6 +186,13 @@ pub(crate) const FIND_PREVIOUS: Shortcut = Shortcut {
     accel: "<Shift>F3",
     also: &["<Control><Shift>g"],
 };
+/// Puts the cursor in the toolbar's page number field (`page_field`).
+/// Ctrl+L, Evince's key for it; Ctrl+G stays Find next, as in browsers.
+pub(crate) const GO_TO_PAGE: Shortcut = Shortcut {
+    action: "go-to-page",
+    accel: "<Control>l",
+    also: &[],
+};
 /// The next and previous document tab. Shift+Tab arrives as `ISO_Left_Tab`
 /// on X11 keymaps; GTK folds that into `<Shift>Tab` when it registers and
 /// matches an accelerator, so one spelling covers both.

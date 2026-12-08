@@ -7,7 +7,8 @@
 //! action, an annotation or form-field toggle, or the named function a
 //! toolbar button calls — and [`invoke`] only walks through it, after at
 //! most a screen switch: to the editor's tools page for annotation, form and
-//! signing entries, to Organize for Add PDFs, to the editor for Find. Whether
+//! signing entries, to Organize for Add PDFs, to the editor for Find, Go to
+//! page and the side panels. Whether
 //! it can is answered by the same `*_refusal` functions that gate the buttons
 //! (decision 3), so a refused entry states the button's own reason; undo and
 //! redo follow their action's `is_enabled()`.
@@ -45,7 +46,7 @@ pub(crate) enum Category {
     File,
     /// Undo, redo, find and its two steps.
     Edit,
-    /// Zoom, the fit modes, full screen.
+    /// Zoom, the fit modes, full screen, go to page, the side panels.
     View,
     /// The keyboard shortcuts window.
     Help,
@@ -125,6 +126,9 @@ pub(crate) enum WindowAction {
     FitWidth,
     FitPage,
     FullScreen,
+    GoToPage,
+    TogglePages,
+    ToggleTools,
     Shortcuts,
 }
 
@@ -152,6 +156,9 @@ impl WindowAction {
             WindowAction::FitWidth => shortcuts::FIT_WIDTH,
             WindowAction::FitPage => shortcuts::FIT_PAGE,
             WindowAction::FullScreen => shortcuts::FULLSCREEN,
+            WindowAction::GoToPage => shortcuts::GO_TO_PAGE,
+            WindowAction::TogglePages => shortcuts::TOGGLE_PAGES,
+            WindowAction::ToggleTools => shortcuts::TOGGLE_TOOLS,
             WindowAction::Shortcuts => shortcuts::SHORTCUTS_HELP,
         }
     }
@@ -355,6 +362,24 @@ pub(crate) fn catalog() -> Vec<PaletteEntry> {
             "view.full-screen",
             WindowAction::FullScreen,
             "shortcuts-fullscreen",
+            Category::View,
+        ),
+        (
+            "view.go-to-page",
+            WindowAction::GoToPage,
+            "editor-go-to-page",
+            Category::View,
+        ),
+        (
+            "view.pages-panel",
+            WindowAction::TogglePages,
+            "shortcuts-toggle-pages",
+            Category::View,
+        ),
+        (
+            "view.tools-panel",
+            WindowAction::ToggleTools,
+            "shortcuts-toggle-tools",
             Category::View,
         ),
         (

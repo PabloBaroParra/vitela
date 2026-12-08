@@ -3,7 +3,7 @@
 //! Every arm calls the function the matching button or accelerator already
 //! calls, after at most a screen switch to where that button lives (the
 //! tools page for annotation, form and signing entries, Organize for Add
-//! PDFs, the editor for Find); nothing here decides a permission. Refusal
+//! PDFs, the editor for Find, Go to page and the side panels); nothing here decides a permission. Refusal
 //! text comes from the `*_refusal` gates, the "no document" text from the
 //! message the feature itself shows when invoked without one, and undo/redo
 //! from their action's `is_enabled()`. [`run`] assumes the caller already
@@ -54,11 +54,18 @@ pub(super) fn run(
     match target {
         Target::Mode(mode) => mode.open(window, viewer),
         Target::Action(action) => {
-            // `win.find` only opens its popover while the editor is up; with
-            // a document open (the entry is refused without one), Find from
-            // Home or Organize takes the user to the editor first.
-            if action == WindowAction::Find
-                && viewer.view_stack.visible_child_name().as_deref() != Some(EDITOR_PAGE)
+            // `win.find`, `win.go-to-page` and the panel toggles act only
+            // while the editor is up; with a document open (the entries are
+            // refused without one), running one from Home or Organize takes
+            // the user to the editor first.
+            let editor_only = matches!(
+                action,
+                WindowAction::Find
+                    | WindowAction::GoToPage
+                    | WindowAction::TogglePages
+                    | WindowAction::ToggleTools
+            );
+            if editor_only && viewer.view_stack.visible_child_name().as_deref() != Some(EDITOR_PAGE)
             {
                 home::show_editor(viewer);
             }
@@ -124,7 +131,10 @@ fn action_refusal(action: WindowAction, viewer: &Viewer, has_document: bool) -> 
         | WindowAction::ZoomOut
         | WindowAction::ActualSize
         | WindowAction::FitWidth
-        | WindowAction::FitPage => document_then(has_document, "tabs-no-document", || None),
+        | WindowAction::FitPage
+        | WindowAction::GoToPage
+        | WindowAction::TogglePages
+        | WindowAction::ToggleTools => document_then(has_document, "tabs-no-document", || None),
         WindowAction::Undo => {
             (!viewer.undo_action.is_enabled()).then(|| tr("palette-nothing-to-undo"))
         }

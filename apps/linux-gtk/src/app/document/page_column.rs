@@ -24,7 +24,7 @@
 //! button of page `n` are wired to index `n`, never to a page identity, so
 //! the widget at position `n` can show whatever page is `n` now.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -43,6 +43,9 @@ const EAGER_BUTTONS: usize = 100;
 /// How many more each idle turn adds after that.
 const BUTTONS_PER_IDLE: usize = 50;
 
+/// The CSS class of the current page's navigation button (`shell` styles it).
+const CURRENT_PAGE_CLASS: &str = "current-page";
+
 /// The two boxes one session's page widgets live in: the pages themselves
 /// and their navigation buttons.
 ///
@@ -51,8 +54,13 @@ const BUTTONS_PER_IDLE: usize = 50;
 pub(crate) struct PageColumn {
     pub(crate) pages: GtkBox,
     pub(crate) navigation: GtkBox,
-    /// The buttons `navigation` holds — page `n`'s is its `n`th child.
-    buttons: Rc<Cell<usize>>,
+    /// The buttons `navigation` holds — page `n`'s is its `n`th child, and
+    /// the `n`th here, so marking one is an index and not a walk of a
+    /// column that can run to thousands.
+    buttons: Rc<RefCell<Vec<Button>>>,
+    /// The page [`PageColumn::mark_current`] last marked. Kept while its
+    /// button is still to be built, for [`add_buttons`] to mark it then.
+    current: Rc<Cell<Option<usize>>>,
     /// The buttons it should hold: one per page.
     wanted: Rc<Cell<usize>>,
     /// Whether an idle job is adding the missing ones.
@@ -65,6 +73,7 @@ impl PageColumn {
             pages: GtkBox::new(Orientation::Vertical, crate::app::PAGE_GAP),
             navigation: GtkBox::new(Orientation::Vertical, 4),
             buttons: Rc::default(),
+            current: Rc::default(),
             wanted: Rc::default(),
             filling: Rc::default(),
         }
@@ -77,6 +86,23 @@ impl PageColumn {
         }
         if self.navigation.parent().is_none() {
             viewer.page_navigation.append(&self.navigation);
+        }
+    }
+
+    /// Marks page `page_index`'s button as the current page and unmarks the
+    /// one marked before: two buttons touched, whatever the page count. A
+    /// button still to be built is marked when it is.
+    pub(crate) fn mark_current(&self, page_index: usize) {
+        let previous = self.current.replace(Some(page_index));
+        if previous == Some(page_index) {
+            return;
+        }
+        let buttons = self.buttons.borrow();
+        if let Some(button) = previous.and_then(|index| buttons.get(index)) {
+            button.remove_css_class(CURRENT_PAGE_CLASS);
+        }
+        if let Some(button) = buttons.get(page_index) {
+            button.add_css_class(CURRENT_PAGE_CLASS);
         }
     }
 }
@@ -160,20 +186,29 @@ pub(crate) fn trace_build(started: Option<std::time::Instant>, pages: usize, reu
 /// the tab was closed — it stops rather than fill a column no one will see.
 fn fill_navigation(viewer: &Viewer, column: &PageColumn, count: usize) {
     column.wanted.set(count);
-    while column.buttons.get() > count {
-        let Some(last) = column.navigation.last_child() else {
-            break;
-        };
-        column.navigation.remove(&last);
-        column.buttons.set(column.buttons.get() - 1);
+    let surplus = {
+        let mut buttons = column.buttons.borrow_mut();
+        let kept = buttons.len().min(count);
+        buttons.split_off(kept)
+    };
+    for button in surplus {
+        column.navigation.remove(&button);
     }
-    let eager = count.min(column.buttons.get().max(EAGER_BUTTONS));
-    add_buttons(viewer, &column.navigation, &column.buttons, eager);
-    if column.buttons.get() < count && !column.filling.replace(true) {
+    let built = column.buttons.borrow().len();
+    let eager = count.min(built.max(EAGER_BUTTONS));
+    add_buttons(
+        viewer,
+        &column.navigation,
+        &column.buttons,
+        &column.current,
+        eager,
+    );
+    if column.buttons.borrow().len() < count && !column.filling.replace(true) {
         let viewer = viewer.clone();
         let navigation = column.navigation.downgrade();
-        let (buttons, wanted, filling) = (
+        let (buttons, current, wanted, filling) = (
             column.buttons.clone(),
+            column.current.clone(),
             column.wanted.clone(),
             column.filling.clone(),
         );
@@ -184,9 +219,9 @@ fn fill_navigation(viewer: &Viewer, column: &PageColumn, count: usize) {
                 filling.set(false);
                 return glib::ControlFlow::Break;
             };
-            let target = wanted.get().min(buttons.get() + BUTTONS_PER_IDLE);
-            add_buttons(&viewer, &navigation, &buttons, target);
-            if buttons.get() < wanted.get() {
+            let target = wanted.get().min(buttons.borrow().len() + BUTTONS_PER_IDLE);
+            add_buttons(&viewer, &navigation, &buttons, &current, target);
+            if buttons.borrow().len() < wanted.get() {
                 glib::ControlFlow::Continue
             } else {
                 filling.set(false);
@@ -196,11 +231,18 @@ fn fill_navigation(viewer: &Viewer, column: &PageColumn, count: usize) {
     }
 }
 
-/// Appends navigation buttons to `navigation`, which holds `buttons` of
-/// them, until it holds `target`.
-fn add_buttons(viewer: &Viewer, navigation: &GtkBox, buttons: &Cell<usize>, target: usize) {
-    while buttons.get() < target {
-        let page_index = buttons.get();
+/// Appends navigation buttons to `navigation`, which holds `buttons`, until
+/// it holds `target`. The `current` page's is marked as it is built.
+fn add_buttons(
+    viewer: &Viewer,
+    navigation: &GtkBox,
+    buttons: &RefCell<Vec<Button>>,
+    current: &Cell<Option<usize>>,
+    target: usize,
+) {
+    let mut buttons = buttons.borrow_mut();
+    while buttons.len() < target {
+        let page_index = buttons.len();
         let page_number = page_index + 1;
         let page_button = Button::with_label(&page_number.to_string());
         let go_to = go_to_page(page_number);
@@ -210,8 +252,11 @@ fn add_buttons(viewer: &Viewer, navigation: &GtkBox, buttons: &Cell<usize>, targ
             let viewer = viewer.clone();
             move |_| crate::app::navigate_to_page(&viewer, page_index)
         });
+        if current.get() == Some(page_index) {
+            page_button.add_css_class(CURRENT_PAGE_CLASS);
+        }
         navigation.append(&page_button);
-        buttons.set(page_number);
+        buttons.push(page_button);
     }
 }
 
@@ -499,7 +544,59 @@ mod tests {
         drop(laid_out);
 
         assert!(wait_until(|| !filling.get()), "the idle job ends");
-        assert!(buttons.get() < 300, "and builds no more: {}", buttons.get());
+        let count = buttons.borrow().len();
+        assert!(count < 300, "and builds no more: {count}");
+        built.window.close();
+    }
+
+    /// The indices of `column`'s buttons marked as the current page.
+    fn marked(column: &PageColumn) -> Vec<usize> {
+        std::iter::successors(column.navigation.first_child(), |child| {
+            child.next_sibling()
+        })
+        .enumerate()
+        .filter(|(_, button)| button.has_css_class(super::CURRENT_PAGE_CLASS))
+        .map(|(index, _)| index)
+        .collect()
+    }
+
+    /// One button is the current page's: marking another moves the mark.
+    #[gtk::test]
+    fn gtk_ui_marking_a_page_moves_the_mark_from_the_last_one() {
+        let built = built_ui();
+        let viewer = &built.viewer;
+        let laid_out = build_pages(viewer, &[portrait(); 5]);
+        let column = &laid_out.column;
+        assert_eq!(marked(column), Vec::<usize>::new());
+
+        column.mark_current(1);
+        assert_eq!(marked(column), [1]);
+        column.mark_current(3);
+        assert_eq!(marked(column), [3]);
+        column.mark_current(3);
+        assert_eq!(marked(column), [3]);
+        clear_page_widgets(viewer);
+        built.window.close();
+    }
+
+    /// A long document's later buttons are built when the window is idle,
+    /// so the current page can be one whose button does not exist yet. It is
+    /// marked as it is built.
+    #[gtk::test]
+    fn gtk_ui_a_button_built_after_its_page_became_current_comes_marked() {
+        let built = built_ui();
+        let viewer = &built.viewer;
+        let laid_out = build_pages(viewer, &[portrait(); 160]);
+        let column = laid_out.column.clone();
+        let late = 150;
+        assert!(children(&column.navigation) <= late, "not built yet");
+
+        column.mark_current(2);
+        column.mark_current(late);
+        assert!(wait_until(|| children(&column.navigation) == 160));
+
+        assert_eq!(marked(&column), [late]);
+        clear_page_widgets(viewer);
         built.window.close();
     }
 

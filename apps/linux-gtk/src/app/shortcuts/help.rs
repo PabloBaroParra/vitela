@@ -263,6 +263,7 @@ mod tests {
         assert_eq!(find("editor-save"), ["Ctrl+S"]);
         assert_eq!(find("editor-redo"), ["Ctrl+Y", "Ctrl+Shift+Z"]);
         assert_eq!(find("editor-find-next"), ["F3", "Ctrl+G"]);
+        assert_eq!(find("editor-go-to-page"), ["Ctrl+L"]);
         assert_eq!(find("shortcuts-page-down"), ["Page Down"]);
         assert_eq!(find("shortcuts-first-page"), ["Home", "Ctrl+Home"]);
         assert_eq!(find("shortcuts-pan"), [tr("shortcuts-pan-keys")]);

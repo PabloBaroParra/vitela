@@ -116,6 +116,7 @@ pub(crate) const TABLE: &[Row] = &[
     action(Group::View, "shortcuts-toggle-pages", super::TOGGLE_PAGES),
     action(Group::View, "shortcuts-toggle-tools", super::TOGGLE_TOOLS),
     action(Group::View, "shortcuts-fullscreen", super::FULLSCREEN),
+    action(Group::Navigate, "editor-go-to-page", super::GO_TO_PAGE),
     canvas("shortcuts-page-down", Nav::PageDown),
     canvas("shortcuts-page-up", Nav::PageUp),
     canvas("shortcuts-first-page", Nav::FirstPage),

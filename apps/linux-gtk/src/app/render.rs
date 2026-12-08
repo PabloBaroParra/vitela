@@ -171,6 +171,11 @@ pub(crate) fn update_viewport(viewer: &Viewer) {
 
         let range_changed = session.last_visible != Some((first, last));
         session.last_visible = Some((first, last));
+        if range_changed {
+            if let Some(column) = &session.page_column {
+                column.mark_current(first);
+            }
+        }
         range_changed.then_some((first, last, page_count))
     };
 
@@ -183,9 +188,7 @@ pub(crate) fn update_viewport(viewer: &Viewer) {
                 ("total", page_count.into()),
             ],
         ));
-        viewer
-            .page_indicator
-            .set_text(&format!("{} / {page_count}", first + 1));
+        super::page_field::show_page(viewer, first, page_count);
     }
     if let Some(page_index) = rejected_visible_page {
         viewer.info(&tr_args(

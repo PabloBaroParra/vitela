@@ -114,6 +114,18 @@ fn action_entries_show_the_accelerator_gtk_registers() {
         (Target::Action(WindowAction::Undo), shortcuts::UNDO),
         (Target::Action(WindowAction::Find), shortcuts::FIND),
         (Target::Action(WindowAction::CloseTab), shortcuts::CLOSE_TAB),
+        (
+            Target::Action(WindowAction::GoToPage),
+            shortcuts::GO_TO_PAGE,
+        ),
+        (
+            Target::Action(WindowAction::TogglePages),
+            shortcuts::TOGGLE_PAGES,
+        ),
+        (
+            Target::Action(WindowAction::ToggleTools),
+            shortcuts::TOGGLE_TOOLS,
+        ),
     ] {
         assert_eq!(entry(target).shortcut, Some(shortcut.accel));
     }
@@ -243,6 +255,15 @@ fn gtk_ui_without_a_document_only_modes_and_document_free_commands_run() {
         (Target::Action(WindowAction::Print), "print-open-first"),
         (Target::Action(WindowAction::CloseTab), "tabs-no-document"),
         (Target::Action(WindowAction::Find), "search-open-first"),
+        (Target::Action(WindowAction::GoToPage), "tabs-no-document"),
+        (
+            Target::Action(WindowAction::TogglePages),
+            "tabs-no-document",
+        ),
+        (
+            Target::Action(WindowAction::ToggleTools),
+            "tabs-no-document",
+        ),
         (Target::Annotation(Tool::Highlight), "annotate-no-document"),
         (Target::FormField(FieldKind::Text), "forms-no-document"),
         (Target::Click(ClickTool::ExportImages), "export-no-document"),
@@ -406,9 +427,11 @@ const MAX_KEYWORDS: usize = 10;
 const MAX_STRAY_HITS: usize = 4;
 
 /// The entries genuinely about "page"/"pagina": each one acts on pages.
-const PAGE_RELEVANT: [&str; 6] = [
+const PAGE_RELEVANT: [&str; 8] = [
     "mode.organize",          // the page grid: reorder, delete, rotate pages
     "view.fit-page",          // zooms so a whole page fits the window
+    "view.go-to-page",        // jumps to a page by its number
+    "view.pages-panel",       // shows or hides the page navigator
     "pages.extract",          // copies chosen pages into a new file
     "pages.split",            // cuts the document into page ranges
     "pages.rotate-all-right", // turns every page
@@ -900,4 +923,58 @@ fn gtk_ui_running_a_zoom_entry_steps_the_zoom() {
         .run(&built.0.window, viewer)
         .expect("fit page runs");
     assert!(zoom(viewer) == crate::app::layout::Zoom::FitPage);
+}
+
+/// Go to page from Home or Organize takes the user to the editor, where the
+/// page field is, and puts the cursor in it.
+#[gtk::test]
+fn gtk_ui_go_to_page_lands_in_the_page_field_on_the_editor() {
+    let built = window();
+    let ui = &built.0;
+    open_document(&ui.viewer);
+    ui.window.present();
+    ui.viewer.view_stack.set_visible_child_name(HOME_PAGE);
+
+    entry(Target::Action(WindowAction::GoToPage))
+        .run(&ui.window, &ui.viewer)
+        .expect("go to page runs");
+
+    assert_eq!(
+        ui.viewer.view_stack.visible_child_name().as_deref(),
+        Some(EDITOR_PAGE)
+    );
+    let entry = ui.viewer.page_entry.upcast_ref::<gtk::Widget>();
+    assert!(gtk::prelude::GtkWindowExt::focus(&ui.window)
+        .is_some_and(|focused| &focused == entry || focused.is_ancestor(entry)));
+}
+
+/// The two panel entries flip the toolbar toggles their keys flip, from
+/// any screen.
+#[gtk::test]
+fn gtk_ui_the_panel_entries_show_and_hide_the_side_panels() {
+    let built = window();
+    let ui = &built.0;
+    open_document(&ui.viewer);
+    let (pages, tools) = (&ui.chrome.show_pages, &ui.chrome.show_tools);
+    assert!(pages.is_active() && tools.is_active());
+
+    ui.viewer.view_stack.set_visible_child_name(HOME_PAGE);
+    entry(Target::Action(WindowAction::TogglePages))
+        .run(&ui.window, &ui.viewer)
+        .expect("the pages panel entry runs");
+    assert!(!pages.is_active() && tools.is_active());
+    assert_eq!(
+        ui.viewer.view_stack.visible_child_name().as_deref(),
+        Some(EDITOR_PAGE)
+    );
+
+    entry(Target::Action(WindowAction::ToggleTools))
+        .run(&ui.window, &ui.viewer)
+        .expect("the tools panel entry runs");
+    assert!(!pages.is_active() && !tools.is_active());
+
+    entry(Target::Action(WindowAction::TogglePages))
+        .run(&ui.window, &ui.viewer)
+        .expect("the pages panel entry runs");
+    assert!(pages.is_active());
 }

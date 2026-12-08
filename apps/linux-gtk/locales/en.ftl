@@ -125,6 +125,10 @@ editor-zoom-out = Zoom out
 editor-zoom-in = Zoom in
 editor-fit-width = Fit width
 editor-fit-page = Fit page
+# The toolbar's page number field: type a page number and press Enter.
+editor-go-to-page = Go to page
+# The menu behind the zoom percentage: Fit width, Fit page and fixed sizes.
+editor-zoom-level = Zoom level
 editor-pages = Pages
 editor-tools = Tools
 editor-find = Find in document
@@ -1172,4 +1176,9 @@ palette-view-actual-size-keywords = zoom 100 reset real original
 palette-view-fit-width-keywords = zoom wide window
 palette-view-fit-page-keywords = zoom whole entire window
 palette-view-full-screen-keywords = fullscreen maximize window
+# No "page" here: the labels already say it, and the palette's "page" search
+# must stay narrow. No "left" either: its "f" made "pdf" match the panel.
+palette-view-go-to-page-keywords = jump goto number navigate
+palette-view-pages-panel-keywords = sidebar navigator rail
+palette-view-tools-panel-keywords = sidebar properties
 palette-help-shortcuts-keywords = keys hotkeys help accelerators
