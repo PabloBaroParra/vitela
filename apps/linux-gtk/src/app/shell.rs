@@ -158,6 +158,7 @@ pub(crate) const SHELL_CSS: &str = r#"
 .page-navigation button {
   color: @vitela_text_secondary;
   border-radius: 6px;
+  padding: 4px;
 }
 
 .page-navigation button:hover,
@@ -165,10 +166,21 @@ pub(crate) const SHELL_CSS: &str = r#"
   background: @vitela_accent_soft;
 }
 
-/* The page at the top of the view (`PageColumn::mark_current`). */
-.page-navigation button.current-page {
-  background: @vitela_checked;
-  border: 1px solid @vitela_accent_border;
+/* A rail row's thumbnail (`document::rail::row`): a page-shaped sheet,
+   blank until its render lands. The border is always there so the current
+   page's frame below changes a colour, never the layout. */
+.page-navigation .page-thumbnail {
+  background: white;
+  border: 2px solid @vitela_border;
+}
+
+/* The page at the top of the view (`PageColumn::mark_current`): its
+   thumbnail framed in the accent colour, its number in bold. */
+.page-navigation button.current-page .page-thumbnail {
+  border-color: @vitela_accent;
+}
+
+.page-navigation button.current-page .page-number {
   color: @vitela_accent;
   font-weight: 700;
 }

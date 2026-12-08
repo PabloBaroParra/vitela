@@ -312,6 +312,10 @@ pub(crate) fn install_session(viewer: &Viewer, session: DocumentSession) {
     } else {
         update_viewport(viewer);
     }
+    // The rail's thumbnails, after the canvas has asked for its pages: the
+    // cache was emptied for another document above, or the rows are another
+    // tab's coming back.
+    super::rail::schedule(viewer);
     crate::app::perf::finish("session.install", started, &[("pages", page_count.into())]);
 }
 

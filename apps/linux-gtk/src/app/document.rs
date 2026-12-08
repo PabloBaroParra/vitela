@@ -11,6 +11,7 @@
 
 mod install;
 mod page_column;
+pub(crate) mod rail;
 mod rotations;
 
 use std::collections::HashMap;

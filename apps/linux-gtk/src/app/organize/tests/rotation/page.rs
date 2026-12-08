@@ -81,7 +81,7 @@ fn gtk_ui_every_quarter_turn_is_its_own_undo_step() {
 
 /// **A turn costs exactly one pdfium render, not a grid full of them.**
 ///
-/// This is the whole reason `cache::Thumbnails::forget_page` exists beside
+/// This is the whole reason `thumbnails::Thumbnails::forget_page` exists beside
 /// `invalidate`. Emptying the cache — the honest answer for a content edit,
 /// which can repaint anything — would put a rebuild of every card behind
 /// every single click, which on a large assembly is the ~0.9 s of blocked

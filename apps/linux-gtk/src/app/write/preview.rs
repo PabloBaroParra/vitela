@@ -222,6 +222,10 @@ pub(crate) fn refresh_preview_with(
                     // doc for what it does and does not repaint. Does nothing
                     // when that screen is not the one on show.
                     crate::app::organize::refresh_after_reopen(&viewer, change, turns);
+                    // The page rail checks its rows against the same cache:
+                    // a row whose page was repainted, turned, moved or
+                    // replaced renders again; the rest are left alone.
+                    crate::app::document::rail::schedule(&viewer);
                     // The reopened session's `PageSlot::content` caches start
                     // out empty again (`show_document` builds fresh
                     // `PageSlot`s) — without re-parsing now, the composite-

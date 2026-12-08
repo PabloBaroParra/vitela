@@ -52,7 +52,6 @@ pub(crate) use documents::ORGANIZE_CSS;
 /// Fluent key for the refusal when no document is open.
 const NO_DOCUMENT: &str = "organize-no-document";
 mod autoscroll;
-pub(in crate::app::organize) mod cache;
 mod command;
 mod documents;
 mod grid;
@@ -63,7 +62,6 @@ mod refresh;
 mod turns;
 mod views;
 
-pub(crate) use cache::Thumbnails;
 pub(crate) use command::{
     page_turn_refusal, rotate_all_pages, rotate_shown_page, rotation_refusal,
 };
@@ -169,7 +167,6 @@ pub(crate) fn build_organize_panel() -> (OrganizePanel, GtkBox) {
             thumbnails_stale: Rc::new(Cell::new(false)),
             render_pass_scheduled: Rc::new(Cell::new(false)),
             same_document: Rc::new(Cell::new(false)),
-            thumbnails: Thumbnails::new(),
             card_renders: CardRenders::new(),
             turns: Turns::new(),
             add_pdfs_button: controls.add_pdfs,

@@ -53,7 +53,7 @@ pub(crate) fn invalidate_thumbnails(viewer: &Viewer) {
     // that still matches. Emptying the cache is the only honest answer, and
     // the generation bump that comes with it retires the renders already in
     // flight against the pixels being replaced.
-    viewer.organize.thumbnails.invalidate();
+    viewer.thumbnails.invalidate();
 }
 
 /// Marks some pages' thumbnails as no longer trustworthy — the narrow twin
@@ -62,7 +62,7 @@ pub(crate) fn invalidate_thumbnails(viewer: &Viewer) {
 /// A quarter-turn is the one edit that repaints exactly the pages it names:
 /// every other card on the grid is still a picture of the page it names, at
 /// the angle it still has. So this empties those pages' cache entries
-/// ([`super::cache::Thumbnails::forget_page`] explains why the generation stays put)
+/// ([`crate::app::thumbnails::Thumbnails::forget_page`] explains why the generation stays put)
 /// and clears the cards' own `Picture`s, which is what puts them back in the
 /// set the render pass paints once the reopen behind the rotation lands.
 /// Without the second half a card keeps painting the `Pixbuf` it already
@@ -87,7 +87,7 @@ pub(crate) fn invalidate_turned_pages(viewer: &Viewer, pages: &[PageId]) {
 /// Empties `pages`' cache entries and their cards' pictures.
 fn forget_pages(viewer: &Viewer, pages: &[PageId]) {
     for &page in pages {
-        viewer.organize.thumbnails.forget_page(page);
+        viewer.thumbnails.forget_page(page);
     }
     let pages: std::collections::HashSet<_> = pages.iter().copied().collect();
     for card in viewer.organize.cards.snapshot() {
@@ -175,7 +175,7 @@ pub(crate) fn document_changed(viewer: &Viewer) {
         // Before anything else: `PageId`s are unique within one model and
         // start over at 0 in the next, so a surviving entry would hand the
         // new document's first page the old document's first page's picture.
-        viewer.organize.thumbnails.clear();
+        viewer.thumbnails.clear();
         // The cards on the grid are pictures of the document being left, and
         // the `PageId`s that start over are exactly what stops
         // `grid::fill_grid` from seeing that: two documents of the same

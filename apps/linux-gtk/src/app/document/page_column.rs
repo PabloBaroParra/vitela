@@ -1,9 +1,9 @@
 //! The page widgets of one document, kept together so they can outlive the
 //! moment they are shown.
 //!
-//! Every page costs a picture, an overlay, a highlight layer and a
-//! navigation button — about half a millisecond on the main thread, so
-//! hundreds of milliseconds for a long document. A [`PageColumn`] holds a
+//! Every page costs a picture, an overlay, a highlight layer and a row in
+//! the page rail — about half a millisecond on the main thread, so hundreds
+//! of milliseconds for a long document. A [`PageColumn`] holds a
 //! session's page widgets in two boxes of their own, which the window's
 //! `viewer.pages` and `viewer.page_navigation` carry one at a time. That
 //! makes the expensive moments cheap:
@@ -15,14 +15,17 @@
 //!   already has, position by position, and only creates or removes the
 //!   pages the new document has more or fewer of ([`lay_out_pages`]).
 //! - A first open builds every page's slot at once — the canvas needs their
-//!   sizes to scroll — but only the first [`EAGER_BUTTONS`] navigation
-//!   buttons. Those buttons were most of the build's cost (~375 ms of the
-//!   ~440 ms an instrumented release build took at 1600 pages); the rest are added a few at a time at idle
-//!   priority, so a redraw or a landing render always goes first.
+//!   sizes to scroll — but only the first [`EAGER_ROWS`] rows of the page
+//!   rail. Those rows were most of the build's cost (~375 ms of the ~440 ms
+//!   an instrumented release build took at 1600 pages, when they were plain
+//!   numbered buttons); the rest are added a few at a time at idle priority,
+//!   so a redraw or a landing render always goes first. A row is built with
+//!   its thumbnail box already page-shaped but empty: the thumbnails are the
+//!   rail's to render, near its viewport only (`super::rail`).
 //!
-//! Page widgets are positional: the highlight layer and the navigation
-//! button of page `n` are wired to index `n`, never to a page identity, so
-//! the widget at position `n` can show whatever page is `n` now.
+//! Page widgets are positional: the highlight layer and the rail row of page
+//! `n` are wired to index `n`, never to a page identity, so the widget at
+//! position `n` can show whatever page is `n` now.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -30,38 +33,44 @@ use std::rc::Rc;
 
 use gtk::glib;
 use gtk::prelude::*;
-use gtk::{Box as GtkBox, Button, ContentFit, Orientation, Picture};
+use gtk::{Box as GtkBox, ContentFit, Orientation, Picture};
 
-use super::{go_to_page, page_overlay, PageShape};
+use super::rail::{thumbnail_size, Rail, RailRow};
+use super::{page_overlay, PageShape};
 use crate::app::layout::set_placeholder_size;
 use crate::app::page_stack::PageStack;
 use crate::app::state::{FitRequest, PageSlot, PageState, Viewer};
 
-/// How many navigation buttons a layout builds before it returns.
-const EAGER_BUTTONS: usize = 100;
+/// How many rail rows a layout builds before it returns: several screens of
+/// the rail, which shows a handful of page-sized rows at a time.
+const EAGER_ROWS: usize = 40;
 
 /// How many more each idle turn adds after that.
-const BUTTONS_PER_IDLE: usize = 50;
+const ROWS_PER_IDLE: usize = 40;
 
-/// The CSS class of the current page's navigation button (`shell` styles it).
+/// The CSS class of the current page's rail row (`shell` frames its
+/// thumbnail).
 const CURRENT_PAGE_CLASS: &str = "current-page";
 
 /// The two boxes one session's page widgets live in: the pages themselves
-/// and their navigation buttons.
+/// and their rows in the page rail.
 ///
-/// Clones share the boxes and the button bookkeeping.
-#[derive(Clone, Debug)]
+/// Clones share the boxes and the row bookkeeping.
+#[derive(Clone)]
 pub(crate) struct PageColumn {
     pub(crate) pages: GtkBox,
     pub(crate) navigation: GtkBox,
-    /// The buttons `navigation` holds — page `n`'s is its `n`th child, and
-    /// the `n`th here, so marking one is an index and not a walk of a
-    /// column that can run to thousands.
-    buttons: Rc<RefCell<Vec<Button>>>,
+    /// The rows `navigation` holds, and the thumbnails out for them — page
+    /// `n`'s row is its `n`th child, and the `n`th here, so marking one is an
+    /// index and not a walk of a column that can run to thousands.
+    pub(crate) rail: Rail,
+    /// Every page's thumbnail size, its row built or not: what a row built
+    /// on idle is given.
+    sizes: Rc<RefCell<Vec<(i32, i32)>>>,
     /// The page [`PageColumn::mark_current`] last marked. Kept while its
-    /// button is still to be built, for [`add_buttons`] to mark it then.
+    /// row is still to be built, for [`append_rows`] to mark it then.
     current: Rc<Cell<Option<usize>>>,
-    /// The buttons it should hold: one per page.
+    /// The rows it should hold: one per page.
     wanted: Rc<Cell<usize>>,
     /// Whether an idle job is adding the missing ones.
     filling: Rc<Cell<bool>>,
@@ -72,7 +81,8 @@ impl PageColumn {
         Self {
             pages: GtkBox::new(Orientation::Vertical, crate::app::PAGE_GAP),
             navigation: GtkBox::new(Orientation::Vertical, 4),
-            buttons: Rc::default(),
+            rail: Rail::default(),
+            sizes: Rc::default(),
             current: Rc::default(),
             wanted: Rc::default(),
             filling: Rc::default(),
@@ -89,21 +99,32 @@ impl PageColumn {
         }
     }
 
-    /// Marks page `page_index`'s button as the current page and unmarks the
-    /// one marked before: two buttons touched, whatever the page count. A
-    /// button still to be built is marked when it is.
+    /// Marks page `page_index`'s row as the current page and unmarks the
+    /// one marked before: two rows touched, whatever the page count. A row
+    /// still to be built is marked when it is.
     pub(crate) fn mark_current(&self, page_index: usize) {
         let previous = self.current.replace(Some(page_index));
         if previous == Some(page_index) {
             return;
         }
-        let buttons = self.buttons.borrow();
-        if let Some(button) = previous.and_then(|index| buttons.get(index)) {
-            button.remove_css_class(CURRENT_PAGE_CLASS);
+        let rows = self.rail.rows();
+        if let Some(row) = previous.and_then(|index| rows.get(index)) {
+            row.button.remove_css_class(CURRENT_PAGE_CLASS);
         }
-        if let Some(button) = buttons.get(page_index) {
-            button.add_css_class(CURRENT_PAGE_CLASS);
+        if let Some(row) = rows.get(page_index) {
+            row.button.add_css_class(CURRENT_PAGE_CLASS);
         }
+    }
+}
+
+impl std::fmt::Debug for PageColumn {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("PageColumn")
+            .field("pages", &self.pages)
+            .field("navigation", &self.navigation)
+            .field("rows", &self.rail.rows().len())
+            .finish_non_exhaustive()
     }
 }
 
@@ -153,7 +174,7 @@ pub(crate) fn lay_out_pages(
         slots.push(slot);
         page_stack.push(height);
     }
-    fill_navigation(viewer, &column, shapes.len());
+    fill_navigation(viewer, &column, shapes);
     column.attach(viewer);
     trace_build(started, shapes.len(), reused);
     BuiltPages {
@@ -178,36 +199,42 @@ pub(crate) fn trace_build(started: Option<std::time::Instant>, pages: usize, reu
     );
 }
 
-/// Gives `column` one navigation button per page for `count` pages: the
-/// ones past `count` go now, and of the missing ones the first
-/// [`EAGER_BUTTONS`] are built now and the rest when the window is idle.
+/// Gives `column` one rail row per page of `shapes`: the ones past the
+/// count go now, the ones kept take their page's shape now (a page turned,
+/// or another page in their place), and of the missing ones the first
+/// [`EAGER_ROWS`] are built now and the rest when the window is idle.
 ///
 /// The idle job holds the navigation box weakly: once nothing else does —
 /// the tab was closed — it stops rather than fill a column no one will see.
-fn fill_navigation(viewer: &Viewer, column: &PageColumn, count: usize) {
+fn fill_navigation(viewer: &Viewer, column: &PageColumn, shapes: &[PageShape]) {
+    let count = shapes.len();
     column.wanted.set(count);
-    let surplus = {
-        let mut buttons = column.buttons.borrow_mut();
-        let kept = buttons.len().min(count);
-        buttons.split_off(kept)
-    };
-    for button in surplus {
-        column.navigation.remove(&button);
+    *column.sizes.borrow_mut() = shapes.iter().map(|shape| thumbnail_size(*shape)).collect();
+    for row in column.rail.truncate(count) {
+        column.navigation.remove(&row.button);
     }
-    let built = column.buttons.borrow().len();
-    let eager = count.min(built.max(EAGER_BUTTONS));
-    add_buttons(
+    {
+        let sizes = column.sizes.borrow();
+        for (row, size) in column.rail.rows_mut().iter_mut().zip(sizes.iter()) {
+            row.resize(*size);
+        }
+    }
+    let built = column.rail.rows().len();
+    let eager = count.min(built.max(EAGER_ROWS));
+    append_rows(
         viewer,
         &column.navigation,
-        &column.buttons,
+        &column.rail,
+        &column.sizes,
         &column.current,
         eager,
     );
-    if column.buttons.borrow().len() < count && !column.filling.replace(true) {
+    if column.rail.rows().len() < count && !column.filling.replace(true) {
         let viewer = viewer.clone();
         let navigation = column.navigation.downgrade();
-        let (buttons, current, wanted, filling) = (
-            column.buttons.clone(),
+        let (rail, sizes, current, wanted, filling) = (
+            column.rail.clone(),
+            column.sizes.clone(),
             column.current.clone(),
             column.wanted.clone(),
             column.filling.clone(),
@@ -219,9 +246,9 @@ fn fill_navigation(viewer: &Viewer, column: &PageColumn, count: usize) {
                 filling.set(false);
                 return glib::ControlFlow::Break;
             };
-            let target = wanted.get().min(buttons.borrow().len() + BUTTONS_PER_IDLE);
-            add_buttons(&viewer, &navigation, &buttons, &current, target);
-            if buttons.borrow().len() < wanted.get() {
+            let target = wanted.get().min(rail.rows().len() + ROWS_PER_IDLE);
+            append_rows(&viewer, &navigation, &rail, &sizes, &current, target);
+            if rail.rows().len() < wanted.get() {
                 glib::ControlFlow::Continue
             } else {
                 filling.set(false);
@@ -231,37 +258,33 @@ fn fill_navigation(viewer: &Viewer, column: &PageColumn, count: usize) {
     }
 }
 
-/// Appends navigation buttons to `navigation`, which holds `buttons`, until
-/// it holds `target`. The `current` page's is marked as it is built.
-fn add_buttons(
+/// Appends rail rows to `navigation`, which holds `rail`'s, until it holds
+/// `target`, each one's thumbnail box shaped by `sizes`. The `current`
+/// page's is marked as it is built.
+fn append_rows(
     viewer: &Viewer,
     navigation: &GtkBox,
-    buttons: &RefCell<Vec<Button>>,
+    rail: &Rail,
+    sizes: &RefCell<Vec<(i32, i32)>>,
     current: &Cell<Option<usize>>,
     target: usize,
 ) {
-    let mut buttons = buttons.borrow_mut();
-    while buttons.len() < target {
-        let page_index = buttons.len();
-        let page_number = page_index + 1;
-        let page_button = Button::with_label(&page_number.to_string());
-        let go_to = go_to_page(page_number);
-        page_button.set_tooltip_text(Some(&go_to));
-        page_button.update_property(&[gtk::accessible::Property::Label(&go_to)]);
-        page_button.connect_clicked({
-            let viewer = viewer.clone();
-            move |_| crate::app::navigate_to_page(&viewer, page_index)
-        });
+    let sizes = sizes.borrow();
+    let mut rows = rail.rows_mut();
+    let target = target.min(sizes.len());
+    while rows.len() < target {
+        let page_index = rows.len();
+        let row = RailRow::build(viewer, page_index, sizes[page_index]);
         if current.get() == Some(page_index) {
-            page_button.add_css_class(CURRENT_PAGE_CLASS);
+            row.button.add_css_class(CURRENT_PAGE_CLASS);
         }
-        navigation.append(&page_button);
-        buttons.push(page_button);
+        navigation.append(&row.button);
+        rows.push(row);
     }
 }
 
 /// Builds page `page_index`'s widgets into `column`. Returns the slot and
-/// its fit-width height. Its navigation button is [`fill_navigation`]'s.
+/// its fit-width height. Its rail row is [`fill_navigation`]'s.
 fn build_slot(
     viewer: &Viewer,
     column: &PageColumn,
@@ -536,15 +559,15 @@ mod tests {
         let built = built_ui();
         let viewer = &built.viewer;
         let laid_out = build_pages(viewer, &[portrait(); 300]);
-        let (buttons, filling) = (
-            laid_out.column.buttons.clone(),
+        let (rail, filling) = (
+            laid_out.column.rail.clone(),
             laid_out.column.filling.clone(),
         );
         clear_page_widgets(viewer);
         drop(laid_out);
 
         assert!(wait_until(|| !filling.get()), "the idle job ends");
-        let count = buttons.borrow().len();
+        let count = rail.rows().len();
         assert!(count < 300, "and builds no more: {count}");
         built.window.close();
     }

@@ -440,7 +440,7 @@ fn gtk_ui_a_render_that_errors_after_going_stale_is_not_remembered_as_failed() {
         },
     );
     // The cache moves on while the render runs.
-    viewer.organize.thumbnails.invalidate();
+    viewer.thumbnails.invalidate();
 
     assert!(
         wait_until(|| card.thumbnail_request.get() != request),

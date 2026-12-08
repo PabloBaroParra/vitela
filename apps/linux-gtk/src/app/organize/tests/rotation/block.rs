@@ -9,10 +9,10 @@ use super::super::documents::{
 };
 use super::super::*;
 use super::rotations;
-use crate::app::organize::cache::ThumbnailKey;
 use crate::app::organize::command::{model, rotate_block};
 use crate::app::organize::documents::card::{COVER_HEIGHT_PX, COVER_WIDTH_PX};
 use crate::app::state::PageAssemblyAccess;
+use crate::app::thumbnails::ThumbnailKey;
 use pdf_document::Rotation;
 
 /// The Documents view's pair: one click turns every page of the block it
@@ -87,7 +87,7 @@ fn gtk_ui_turning_a_block_forgets_only_its_own_pages_thumbnails() {
         viewer.organize.pages_toggle.set_active(true);
         viewer.organize.documents_toggle.set_active(true);
         assert_eq!(
-            viewer.organize.thumbnails.len(),
+            viewer.thumbnails.len(),
             7,
             "five page cards and two block covers"
         );
@@ -95,7 +95,7 @@ fn gtk_ui_turning_a_block_forgets_only_its_own_pages_thumbnails() {
         card_buttons(&cards(viewer)[1])[ROTATE_RIGHT].emit_clicked();
 
         assert_eq!(
-            viewer.organize.thumbnails.len(),
+            viewer.thumbnails.len(),
             3,
             "the three turned pages lose their page cards, and the block its cover"
         );
@@ -172,7 +172,6 @@ fn gtk_ui_a_refused_block_turn_records_nothing_at_all() {
 /// one entry.
 fn cached_cover(viewer: &Viewer, page: PageId) -> bool {
     viewer
-        .organize
         .thumbnails
         .get(&ThumbnailKey {
             page,

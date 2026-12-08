@@ -9,8 +9,9 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use crate::app::i18n::tr;
-use crate::app::organize::{CardRenders, PendingCards, ThumbnailRequest, Thumbnails, Turns};
+use crate::app::organize::{CardRenders, PendingCards, ThumbnailRequest, Turns};
 use crate::app::signature::SignatureStore;
+use crate::app::thumbnails::Thumbnails;
 use gtk::prelude::*;
 use gtk::{
     cairo, gio, ApplicationWindow, Box as GtkBox, Button, CheckButton, DrawingArea, DropDown,
@@ -200,6 +201,17 @@ pub(crate) struct Viewer {
     /// beside the state rather than a field in it: the hand follows key
     /// events, which can land while a handler holds the state.
     pub(crate) hand_shown: Rc<std::cell::Cell<bool>>,
+    /// Rendered page thumbnails kept by page, size and scale factor, shared
+    /// by the Organize screen and the page rail (`thumbnails`): switching
+    /// Organize views, coming back to the screen or scrolling the rail back
+    /// repaints from pixels already in hand instead of asking pdfium again.
+    /// `organize::invalidate_thumbnails` empties it; so does another
+    /// document going on screen, whose `PageId`s start over at 0
+    /// (`organize::document_changed`).
+    pub(crate) thumbnails: Thumbnails,
+    /// Whether a page rail pass is already queued for the next idle
+    /// callback (`document::rail::schedule`).
+    pub(crate) rail_pass_scheduled: Rc<std::cell::Cell<bool>>,
 }
 
 impl Viewer {
@@ -1066,12 +1078,6 @@ pub(crate) struct OrganizePanel {
     /// screen (`organize::SameDocument`), so the install path it shares with a
     /// real open does not mark the grid as another document's.
     pub(crate) same_document: Rc<Cell<bool>>,
-    /// Rendered thumbnails kept by page, size and scale factor, so switching
-    /// between the two views — or coming back to the screen — repaints from
-    /// pixels already in hand instead of asking pdfium again (checklist
-    /// §11). `organize::invalidate_thumbnails` empties it; so does opening a
-    /// different document, whose `PageId`s start over at 0.
-    pub(crate) thumbnails: Thumbnails,
     /// The Pages cards' renders still on the pdfium queue and the cards
     /// whose picture shows one (`organize::grid::renders`): what a pass takes
     /// back when the user scrolls away, and empties when it is far.
