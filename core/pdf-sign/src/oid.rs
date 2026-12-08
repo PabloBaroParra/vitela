@@ -68,3 +68,24 @@ pub(crate) const ID_CE_KEY_USAGE: ObjectIdentifier = ObjectIdentifier::new_unwra
 /// The `basicConstraints` certificate extension.
 pub(crate) const ID_CE_BASIC_CONSTRAINTS: ObjectIdentifier =
     ObjectIdentifier::new_unwrap("2.5.29.19");
+/// The `extendedKeyUsage` certificate extension.
+pub(crate) const ID_CE_EXT_KEY_USAGE: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.37");
+/// The `authorityKeyIdentifier` certificate extension.
+pub(crate) const ID_CE_AUTHORITY_KEY_IDENTIFIER: ObjectIdentifier =
+    ObjectIdentifier::new_unwrap("2.5.29.35");
+
+/// `anyExtendedKeyUsage`: any purpose.
+pub(crate) const ANY_EXTENDED_KEY_USAGE: ObjectIdentifier =
+    ObjectIdentifier::new_unwrap("2.5.29.37.0");
+/// `id-kp-emailProtection` (S/MIME), which document signers commonly carry.
+pub(crate) const ID_KP_EMAIL_PROTECTION: ObjectIdentifier =
+    ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.3.4");
+/// `id-kp-documentSigning` (RFC 9336).
+pub(crate) const ID_KP_DOCUMENT_SIGNING: ObjectIdentifier =
+    ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.3.36");
+/// Adobe Authentic Documents Trust (AATL) document signing.
+pub(crate) const ADOBE_AUTHENTIC_DOCUMENTS_TRUST: ObjectIdentifier =
+    ObjectIdentifier::new_unwrap("1.2.840.113583.1.1.5");
+/// Microsoft document signing.
+pub(crate) const MICROSOFT_DOCUMENT_SIGNING: ObjectIdentifier =
+    ObjectIdentifier::new_unwrap("1.3.6.1.4.1.311.10.3.12");

@@ -13,7 +13,7 @@
 //!
 //! Read-only: answers however restricted the document is.
 
-use pdf_sign::{SignatureReport, SignerCertificate};
+use pdf_sign::{ChainProblem, Identity, SignatureReport, SignerCertificate, SigningTimeSource};
 
 use super::DocumentModel;
 use crate::error::{EngineError, ErrorKind};
@@ -31,21 +31,56 @@ pub struct SignaturesView {
 
 impl DocumentModel {
     /// Every signature of the file as opened, each signer checked against
-    /// `trusted` (DER certificates; any that do not parse are ignored).
+    /// `trusted` (DER certificates; any that do not parse are ignored) at
+    /// `now` (seconds since the Unix epoch).
     ///
     /// # Errors
     ///
     /// `UnsupportedOperation` when the file's signatures cannot be read at
     /// all (an encrypted file lopdf cannot open without its password).
-    pub fn signatures(&self, trusted: &[Vec<u8>]) -> Result<SignaturesView, EngineError> {
+    pub fn signatures(&self, trusted: &[Vec<u8>], now: i64) -> Result<SignaturesView, EngineError> {
         let signatures =
-            pdf_sign::verify_signatures(&self.original_bytes, trusted).map_err(|error| {
+            pdf_sign::verify_signatures(&self.original_bytes, trusted, now).map_err(|error| {
                 EngineError::new(ErrorKind::UnsupportedOperation, error.to_string())
             })?;
         Ok(SignaturesView {
             signatures,
             pending_edits: self.document.pending_edits.can_undo(),
         })
+    }
+}
+
+/// `identity`'s code for JavaScript: `trusted`, `notTrusted`, `expired`,
+/// `signingTimeInFuture`, `rejected` or `unknown`.
+pub fn identity_code(identity: Identity) -> &'static str {
+    match identity {
+        Identity::Trusted => "trusted",
+        Identity::NotTrusted => "notTrusted",
+        Identity::ExpiredAtSigning => "expired",
+        Identity::SigningTimeInFuture => "signingTimeInFuture",
+        Identity::Rejected(_) => "rejected",
+        Identity::Unknown => "unknown",
+    }
+}
+
+/// The path rule a `rejected` identity breaks, as a code for JavaScript;
+/// `None` for any other identity.
+pub fn identity_problem_code(identity: Identity) -> Option<&'static str> {
+    let Identity::Rejected(problem) = identity else {
+        return None;
+    };
+    Some(match problem {
+        ChainProblem::PathLengthExceeded => "pathLengthExceeded",
+        ChainProblem::UnknownCriticalExtension => "unknownCriticalExtension",
+        ChainProblem::SignerKeyUsage => "signerKeyUsage",
+        ChainProblem::SignerExtendedKeyUsage => "signerExtendedKeyUsage",
+    })
+}
+
+/// Where a signing time comes from, as a code for JavaScript.
+pub fn signing_time_source_code(source: SigningTimeSource) -> &'static str {
+    match source {
+        SigningTimeSource::Signer => "signer",
     }
 }
 

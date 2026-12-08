@@ -7,6 +7,7 @@
 //! list is the shell's (it keeps it); it crosses on every read as one
 //! buffer of DER certificates and their lengths.
 
+use pdf_save::Clock as _;
 use wasm_bindgen::prelude::*;
 
 use super::{js_error, Engine};
@@ -19,7 +20,8 @@ impl Engine {
     /// what is checked; `pendingEdits` says when there are some), each
     /// signer checked against the trusted certificates: `trustedDer` holds
     /// them back to back, `trustedLengths` measures each. Certificates that
-    /// do not parse are ignored. Read-only.
+    /// do not parse are ignored. Checked at the browser's `Date.now()`, the
+    /// time a claimed signing time is held against. Read-only.
     ///
     /// Refused with `UnsupportedOperation` when the file's signatures cannot
     /// be read at all.
@@ -31,8 +33,10 @@ impl Engine {
         trusted_lengths: Vec<u32>,
     ) -> Result<SignaturesRead, JsValue> {
         let trusted = split_certificates(&trusted_der, &trusted_lengths);
+        // `SystemClock` reads `Date.now()` on wasm32, never `SystemTime`.
+        let now = i64::try_from(pdf_save::SystemClock.unix_seconds()).unwrap_or(i64::MAX);
         self.document(doc)
-            .and_then(|open| open.model.signatures(&trusted))
+            .and_then(|open| open.model.signatures(&trusted, now))
             .map(SignaturesRead::from)
             .map_err(js_error)
     }

@@ -4,10 +4,12 @@
 //! language; times cross as milliseconds since the Unix epoch, what a
 //! JavaScript `Date` takes.
 
-use pdf_sign::{Identity, InvalidReason, SignatureReport, SignatureStatus, SignerCertificate};
+use pdf_sign::{InvalidReason, SignatureReport, SignatureStatus, SignerCertificate};
 use wasm_bindgen::prelude::*;
 
-use crate::model::SignaturesView;
+use crate::model::{
+    identity_code, identity_problem_code, signing_time_source_code, SignaturesView,
+};
 
 fn millis(seconds: i64) -> f64 {
     seconds as f64 * 1000.0
@@ -92,6 +94,15 @@ impl SignatureEntry {
         self.report.signing_time.map(millis)
     }
 
+    /// Where `signedAt` comes from: `signer` (the signer's own computer;
+    /// nothing independent confirms it). `undefined` with no `signedAt`.
+    #[wasm_bindgen(getter, js_name = signedAtSource)]
+    pub fn signed_at_source(&self) -> Option<String> {
+        self.report
+            .signing_time_source
+            .map(|source| signing_time_source_code(source).to_string())
+    }
+
     /// `valid`, `modifiedAfter` (valid over the revision it signed, the file
     /// changed afterwards), `invalid` or `unsupported`.
     #[wasm_bindgen(getter)]
@@ -138,16 +149,21 @@ impl SignatureEntry {
 
     /// `trusted`, `notTrusted` (no chain to a trusted certificate),
     /// `expired` (a chain to one, with a certificate outside its validity
-    /// when signed) or `unknown`.
+    /// at the claimed signing time, or now when none is claimed),
+    /// `signingTimeInFuture` (a chain to one, but the claimed signing time
+    /// is more than a day after now), `rejected` (a chain to one that breaks
+    /// a path rule; see `identityProblem`) or `unknown`.
     #[wasm_bindgen(getter)]
     pub fn identity(&self) -> String {
-        match self.report.identity {
-            Identity::Trusted => "trusted",
-            Identity::NotTrusted => "notTrusted",
-            Identity::ExpiredAtSigning => "expired",
-            Identity::Unknown => "unknown",
-        }
-        .to_string()
+        identity_code(self.report.identity).to_string()
+    }
+
+    /// The rule a `rejected` chain breaks: `pathLengthExceeded`,
+    /// `unknownCriticalExtension`, `signerKeyUsage` or
+    /// `signerExtendedKeyUsage`. `undefined` for any other identity.
+    #[wasm_bindgen(getter, js_name = identityProblem)]
+    pub fn identity_problem(&self) -> Option<String> {
+        identity_problem_code(self.report.identity).map(str::to_string)
     }
 
     /// The signer's certificate as DER — what "trust this signer" adds to

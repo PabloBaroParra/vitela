@@ -33,8 +33,9 @@ pub use signature::{
     SignatureFieldBuilder, SignaturePlaceholder, DEFAULT_SIGNATURE_CAPACITY,
 };
 pub use verify::{
-    describe_certificate, read_signatures, verify_signatures, Identity, InvalidReason,
-    SignatureReport, SignatureStatus, SignerCertificate, VerifyError,
+    describe_certificate, read_signatures, verify_signatures, ChainProblem, Identity,
+    InvalidReason, SignatureReport, SignatureStatus, SignerCertificate, SigningTimeSource,
+    VerifyError,
 };
 
 #[cfg(test)]

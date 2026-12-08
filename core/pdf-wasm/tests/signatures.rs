@@ -1,6 +1,6 @@
 //! The `Engine`'s signatures surface against the real pdfium, in a headless
 //! browser (B26 T-279). Run like `tests/engine.rs`. Also proves the reader
-//! never touches the wall clock, which panics on wasm32.
+//! takes "now" from `Date.now()`: `SystemTime::now()` panics on wasm32.
 #![cfg(target_arch = "wasm32")]
 
 use pdf_wasm::describe_certificate;
@@ -37,6 +37,9 @@ async fn a_signature_is_read_then_trusted() {
         .read_signatures(doc, certificate, vec![length])
         .unwrap();
     assert_eq!(read.signatures()[0].identity(), "trusted");
+    // The fixture claims no signing time: the signer was checked now.
+    assert_eq!(read.signatures()[0].signed_at_source(), None);
+    assert_eq!(read.signatures()[0].identity_problem(), None);
 }
 
 #[wasm_bindgen_test]

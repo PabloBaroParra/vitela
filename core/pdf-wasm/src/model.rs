@@ -201,7 +201,10 @@ pub use sign::{
     open_signing_certificate, signing_identities, SignatureRequest, SigningIdentityView,
     NOTHING_TO_SIGN, SIGNING_FORBIDDEN,
 };
-pub use signatures::{describe_certificate, split_certificates, SignaturesView};
+pub use signatures::{
+    describe_certificate, identity_code, identity_problem_code, signing_time_source_code,
+    split_certificates, SignaturesView,
+};
 pub use text_block::TextBlockEdit;
 pub use text_run::TextRunEdit;
 pub use watermark::{watermark_defaults, WatermarkDefaults, WatermarkRequest, WatermarkStamp};
