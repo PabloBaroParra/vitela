@@ -190,6 +190,17 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   (pending edits that need a full rewrite of a signed file) and
   `SaveFailed`. `closeSigningCertificate(id)` drops the certificate; the
   engine keeps no password. No timestamp, OCSP or CRL is embedded.
+  Read the signatures a document carries: `readSignatures(handle, trusted)`
+  answers `{ signatures, pendingEdits }`, each signature with its
+  `fieldName`, `pageIndex`, `signerName`, `reason`, `location`, `signedAt`
+  (ms; the document's own claim), `status` (`valid`, `modifiedAfter`,
+  `invalid`, `unsupported`, with a `problem` for the last two), `identity`
+  (`trusted`, `notTrusted`, `expired`, `unknown`) checked against `trusted`
+  (DER certificates), and the `signerCertificate` (DER). Checked offline,
+  against the file as opened (`pendingEdits` says when the session has
+  edits the check did not see). `describeCertificate(der)` answers a
+  certificate's `commonName`, `subject`, `notAfter` and canonical `der`, or
+  `null`, for a trust list.
   Document properties: `documentProperties(handle)` answers the six text keys
   of `/Info` (`title`, `author`, `subject`, `keywords`, `creator`,
   `producer`; `null` for an absent key) as the next save would write them —

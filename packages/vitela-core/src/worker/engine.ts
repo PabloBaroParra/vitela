@@ -36,6 +36,7 @@ export const coreFunctions: CoreFunctions = {
   freeTextLayout: core.freeTextLayout,
   stampPlacement: core.stampPlacement,
   compressPresets: core.compressPresets,
+  describeCertificate: core.describeCertificate,
   watermarkDefaults: core.watermarkDefaults,
   imageExportFormats: core.imageExportFormats,
   parsePageSelection: core.parsePageSelection,

@@ -23,6 +23,12 @@ export type { WritableFileHandle } from './platform/fileHandle';
 export type { FileStamp } from './platform/fileStamp';
 export type { EventScope } from './features/document/editorScope';
 export { useEngineStatus, type EngineStatus } from './engine/useEngineStatus';
+export {
+  memoryTrustStorage,
+  SignatureTrustProvider,
+  type TrustedCertificate,
+  type TrustedCertificateStorage,
+} from './features/signatures/trustStore';
 export { StatusLine } from './ui/StatusLine';
 export { WarningDialog } from './features/save/WarningDialog';
 export { detectLocale, resolveLocale, LOCALES, type Locale } from './i18n/locale';

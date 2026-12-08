@@ -930,6 +930,24 @@ describe('real pdfium chromium/7763 + core/pdf-wasm', () => {
     const reopened = await engine.open(signed);
     const page = await engine.renderPage(reopened.handle, 0, 72);
     expect(inkIn(page, box)).toBeGreaterThan(20);
+
+    // T-279: the signature just made reads back intact, and its signer is
+    // trusted once their certificate is on the list.
+    const read = await engine.readSignatures(reopened.handle, []);
+    expect(read.pendingEdits).toBe(false);
+    expect(read.signatures).toHaveLength(1);
+    const [signature] = read.signatures;
+    expect(signature).toMatchObject({
+      pageIndex: 0,
+      signerName: 'Vitela legacy export test',
+      reason: 'Approved',
+      status: 'valid',
+      identity: 'notTrusted',
+    });
+    const described = await engine.describeCertificate(signature!.signerCertificate!);
+    expect(described?.commonName).toBe('Vitela legacy export test');
+    const trusted = await engine.readSignatures(reopened.handle, [described!.der]);
+    expect(trusted.signatures[0]!.identity).toBe('trusted');
   });
 });
 

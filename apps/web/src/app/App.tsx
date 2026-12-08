@@ -2,7 +2,16 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
 import type { EngineClient } from '@vitela/core';
-import { LocaleProvider, StatusLine, useEngineStatus, type EngineStatus, type Locale, type OpenedFile } from '@vitela/viewer';
+import {
+  LocaleProvider,
+  SignatureTrustProvider,
+  StatusLine,
+  useEngineStatus,
+  type EngineStatus,
+  type Locale,
+  type OpenedFile,
+  type TrustedCertificateStorage,
+} from '@vitela/viewer';
 import { DiscardDialog } from '../features/history/DiscardDialog';
 import { NO_HISTORY, type DocumentHistory } from '../features/history/documentHistory';
 import { watchDialogs } from '../features/launch/dialogs';
@@ -47,6 +56,11 @@ interface AppProps {
    * when it closed unexpectedly. Default: none.
    */
   readonly recovery?: Recovery;
+  /**
+   * Where the certificates the user trusts to vouch for signers are kept
+   * (T-279, the signatures panel). Default: in memory, for the page's life.
+   */
+  readonly trustedCertificates?: TrustedCertificateStorage;
 }
 
 /** Crash recovery's two halves: keeping copies, and offering them back. */
@@ -91,10 +105,11 @@ function standInFor(status: EngineStatus, t: AppT): ReactNode | undefined {
   }
 }
 
-export function App({ locale = 'en', ...props }: AppProps) {
+export function App({ locale = 'en', trustedCertificates, ...props }: AppProps) {
+  const shell = <Shell {...props} />;
   return (
     <LocaleProvider locale={locale}>
-      <Shell {...props} />
+      {trustedCertificates ? <SignatureTrustProvider storage={trustedCertificates}>{shell}</SignatureTrustProvider> : shell}
     </LocaleProvider>
   );
 }
@@ -108,7 +123,7 @@ function Shell({
   recents,
   history = NO_HISTORY,
   recovery,
-}: Omit<AppProps, 'locale'>) {
+}: Omit<AppProps, 'locale' | 'trustedCertificates'>) {
   const t = useAppT();
   const status = useEngineStatus(engine);
   const update = useSyncExternalStore(updates.subscribe, updates.state);

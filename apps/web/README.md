@@ -696,6 +696,51 @@ with `rsa-pbes2-aes-256.p12` unlocked downloads `contract.pdf` with a
 clean; a wrong password keeps the dialog with its sentence and an empty
 field; the item and dialog read Spanish under `es-ES`.
 
+## Signatures panel (T-279)
+
+`@vitela/viewer`'s `features/signatures/`. **Signatures**, beside Comments
+and Forms in the viewer's toolbar, opens a read-only side panel listing every
+digital signature the document carries (`readSignatures`, the core's
+`pdf_sign::verify_signatures`): the signer (certificate common name), the
+date the document says it was signed, the reason and location, and two
+verdicts, each a symbol and words, never colour alone:
+
+- **Integrity**: *valid* (covers the whole file), *valid, but changed after
+  signing* (a later incremental update), *not valid* (with why: the
+  document was altered, the signature does not match the certificate, the
+  byte range or the signature data is malformed, the certificate is
+  missing), or *cannot be checked* (another `/SubFilter`, SHA-1, RSA-PSS,
+  curves other than P-256, BER-encoded CMS).
+- **Identity**: *trusted* (a verified chain from the signer through the
+  certificates the signature carries to one on the trust list), *not
+  trusted*, *expired* (a certificate in the chain was outside its validity
+  when the document says it was signed), or *could not be identified*.
+
+Offline: no OCSP, CRL or timestamp service is asked, and the signing time is
+the document's own claim (CMS `signingTime`, else `/M`). Signatures are
+checked against the file as opened: unsaved edits are not part of the check,
+and the panel says so when there are some. A row with a page jumps to it.
+
+**Trusted certificates**, at the foot of the panel: import `.cer`, `.crt`,
+`.pem` or `.der` files (DER, or PEM with any number of certificates), listed
+by common name and expiry, each removable; a valid row whose signer is not
+trusted offers **Trust this signer's certificate**. Every change checks the
+signatures again. The list is kept in this origin's IndexedDB
+(`vitela-trusted-certificates`, `features/signatures/indexedDbTrust.ts`),
+handed to the editor as a `TrustedCertificateStorage` through
+`SignatureTrustProvider`; an embedder that passes none keeps it in memory.
+
+**Size.** Verification reuses the RSA/P-256/CMS crates signing already
+brought, adding CMS decoding and signature verification: the shipped
+`pdf_wasm_bg.wasm` (after `wasm-opt`) grows from 4,014,327 to 4,260,001
+bytes (1,481,403 → 1,579,000 gzipped, +95 KB); the raw cargo output from
+6,568,989 to 6,902,802.
+
+E2E (`e2e/signatures.spec.ts`): `signed/rsa2048_sha256.pdf` lists one valid,
+untrusted signature; importing the signer's certificate (taken out of the
+fixture's CMS value as PEM) makes it trusted, which survives a reload; removing
+it makes it untrusted again; an unsigned PDF says it has no signatures.
+
 ## Document properties
 
 `features/properties/` (T-255), Android's **Document properties** dialog (the

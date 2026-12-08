@@ -44,6 +44,8 @@ export function fakeEngine(overrides: Partial<Engine> = {}): Engine {
     openSigningCertificate: unused('openSigningCertificate'),
     closeSigningCertificate: unused('closeSigningCertificate'),
     signingRefusal: unused('signingRefusal'),
+    readSignatures: unused('readSignatures'),
+    describeCertificate: unused('describeCertificate'),
     signToBytes: unused('signToBytes'),
     extractionRefusal: unused('extractionRefusal'),
     extractSourceIsSigned: unused('extractSourceIsSigned'),

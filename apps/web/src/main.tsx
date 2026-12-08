@@ -9,6 +9,7 @@ import { indexedDbStorage } from './features/recent/indexedDbStorage';
 import { createRecents } from './features/recent/recents';
 import { recentsSupported } from './features/recent/reopen';
 import { startRecovery } from './features/recovery/startRecovery';
+import { indexedDbTrust } from './features/signatures/indexedDbTrust';
 import { documentHistory } from './features/history/documentHistory';
 import { unloadWarning } from './features/unload/unloadWarning';
 import '@vitela/viewer/style.css';
@@ -45,6 +46,10 @@ const history = documentHistory(window);
 // origin's IndexedDB while it is unsaved, offered back on the home page after
 // a window closed unexpectedly. Nothing leaves the device.
 const recovery = startRecovery(window);
+// The certificates the user trusts to vouch for signers (T-279): kept in
+// this origin's IndexedDB, so the list outlives the page. Nothing leaves the
+// device; the signatures are checked offline.
+const trustedCertificates = window.indexedDB ? indexedDbTrust(window.indexedDB) : undefined;
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -57,6 +62,7 @@ createRoot(document.getElementById('root')!).render(
       recents={recents}
       history={history}
       recovery={recovery}
+      trustedCertificates={trustedCertificates}
     />
   </StrictMode>,
 );

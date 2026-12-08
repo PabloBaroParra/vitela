@@ -18,6 +18,7 @@ mod field_name;
 mod orchestrate;
 mod port;
 mod signature;
+mod verify;
 
 pub use cms::CmsSignedDataBuilder;
 pub use digest::{digest_byte_ranges, DocumentDigest};
@@ -29,6 +30,10 @@ pub use port::{CertificateSourcePort, DigestAlgorithm, SigningAlgorithm, Signing
 pub use signature::{
     append_signature_bytes, prepare_signature_bytes, ByteRange, PreparedSignature,
     SignatureFieldBuilder, SignaturePlaceholder, DEFAULT_SIGNATURE_CAPACITY,
+};
+pub use verify::{
+    describe_certificate, read_signatures, verify_signatures, Identity, InvalidReason,
+    SignatureReport, SignatureStatus, SignerCertificate, VerifyError,
 };
 
 #[cfg(test)]

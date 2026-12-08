@@ -29,6 +29,11 @@ const annotationFunctions = {
   },
   // A 2:1 image: 144 x 72 pt with its top-left at the anchor.
   stampPlacement: (_image: Uint8Array, x: number, y: number) => new Float64Array([x, y - 72, 144, 72]),
+  // A certificate is anything starting with 0x30; its common name is its length.
+  describeCertificate: (der: Uint8Array) =>
+    der[0] === 0x30
+      ? { commonName: `CN ${der.length}`, subject: 'CN=x', notAfter: 5_000, der, free: () => {} }
+      : undefined,
   compressPresets: () => ['lossless', 'balanced', 'small'],
   watermarkDefaults: () => ({
     fontSize: 60,
@@ -436,6 +441,30 @@ function fakeCore(
         creator: undefined,
         producer: 'Vitela',
         free: () => freed.push('properties'),
+      }
+    ),
+    // One signature, trusted when any trusted certificate was given; the
+    // packed list is echoed back through its field name.
+    readSignatures: (doc, der, lengths) => (
+      known(doc),
+      {
+        pendingEdits: false,
+        signatures: [
+          {
+            fieldName: `${Array.from(der).join('.')}|${Array.from(lengths).join('.')}`,
+            pageIndex: 0,
+            signerName: 'Ana',
+            reason: undefined,
+            location: undefined,
+            signedAt: 1_000,
+            status: 'valid',
+            problem: undefined,
+            identity: lengths.length > 0 ? 'trusted' : 'notTrusted',
+            signerCertificate: new Uint8Array([0x30]),
+            free: () => freed.push('signature'),
+          },
+        ],
+        free: () => freed.push('signatures'),
       }
     ),
     metadataRefusal: (doc) => (known(doc), options.restricted ? 'this document does not permit metadata changes' : undefined),
@@ -1891,6 +1920,45 @@ describe('documentEngine forms', () => {
       },
     ]);
     expect(freed).toEqual(['field:0', 'field:1']);
+  });
+
+  it('reads the signatures with the trust list packed for the core, and frees what it handed over', async () => {
+    const { core, edits, freed } = fakeCore();
+    const engine = documentEngine(core, upright, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    const read = await engine.readSignatures(handle, [new Uint8Array([1, 2]), new Uint8Array([3])]);
+    expect(read).toEqual({
+      pendingEdits: false,
+      signatures: [
+        {
+          fieldName: '1.2.3|2.1',
+          pageIndex: 0,
+          signerName: 'Ana',
+          reason: null,
+          location: null,
+          signedAt: 1_000,
+          status: 'valid',
+          problem: null,
+          identity: 'trusted',
+          signerCertificate: new Uint8Array([0x30]),
+        },
+      ],
+    });
+    expect(freed).toEqual(expect.arrayContaining(['signature', 'signatures']));
+    expect((await engine.readSignatures(handle, [])).signatures[0]!.identity).toBe('notTrusted');
+    await expect(engine.readSignatures(99, [])).rejects.toMatchObject({ name: 'DocumentNotFound' });
+  });
+
+  it('describes a certificate for the trust list, or answers null', async () => {
+    const { core, edits } = fakeCore();
+    const engine = documentEngine(core, upright, edits);
+    expect(await engine.describeCertificate(new Uint8Array([0x30, 0]))).toEqual({
+      commonName: 'CN 2',
+      subject: 'CN=x',
+      notAfter: 5_000,
+      der: new Uint8Array([0x30, 0]),
+    });
+    expect(await engine.describeCertificate(new Uint8Array([1]))).toBeNull();
   });
 
   it("reads the document's properties with absent keys as null, and frees the core's entry", async () => {

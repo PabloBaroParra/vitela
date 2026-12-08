@@ -19,6 +19,12 @@ signature = "2.2.0"
 spki = { version = "0.7.3", features = ["alloc", "std"] }
 thiserror = "2"
 x509-cert = { version = "0.2.5", default-features = false, features = ["std"] }
+# Verifying existing signatures (T-279): the same RSA and P-256 crates
+# `pdf-sign-pfx` already signs with, so no new crypto enters the graph.
+# p256 0.14 sits on the newer der/spki line, so it is handed raw SEC1
+# point bytes and DER signatures, never x509-cert types.
+p256 = { version = "0.14.0", features = ["ecdsa"] }
+rsa = { version = "0.9.8", features = ["sha2"] }
 
 # Promoted from [dev-dependencies] (T-177, docs/batch-digital-signature.md):
 # `orchestrate::sign_document` now calls into `pdf-save` for real, so

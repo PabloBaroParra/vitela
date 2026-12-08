@@ -21,6 +21,7 @@ import * as properties from './messages/properties';
 import * as protect from './messages/protect';
 import * as save from './messages/save';
 import * as search from './messages/search';
+import * as signatures from './messages/signatures';
 import * as text from './messages/text';
 import * as ui from './messages/ui';
 import * as viewer from './messages/viewer';
@@ -43,6 +44,7 @@ const SOURCES = [
   protect,
   save,
   search,
+  signatures,
   text,
   ui,
   viewer,

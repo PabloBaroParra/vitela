@@ -155,6 +155,12 @@ export async function handleRequest(engine: Engine, { id, request }: RequestEnve
         return result(id, await engine.openSigningCertificate(request.bytes, request.password));
       case 'closeSigningCertificate':
         return result(id, await engine.closeSigningCertificate(request.id));
+      // A document's signatures, checked against the trust list the page
+      // keeps: plain values, copied.
+      case 'readSignatures':
+        return result(id, await engine.readSignatures(request.document, request.trusted));
+      case 'describeCertificate':
+        return result(id, await engine.describeCertificate(request.der));
       case 'signingRefusal':
         return result(id, await engine.signingRefusal(request.document));
       case 'sign': {

@@ -387,6 +387,24 @@ describe('EngineClient', () => {
     await expect(refusal).resolves.toBeNull();
   });
 
+  it('sends the signature requests with the trust list and resolves with their replies', async () => {
+    const { port, sent, reply } = fakePort();
+    const client = new EngineClient(port);
+    const trusted = [new Uint8Array([0x30, 1])];
+    const read = client.readSignatures(4, trusted);
+    const described = client.describeCertificate(new Uint8Array([0x30, 2]));
+    expect(sent.map(({ message }) => message.request)).toEqual([
+      { kind: 'readSignatures', document: 4, trusted },
+      { kind: 'describeCertificate', der: new Uint8Array([0x30, 2]) },
+    ]);
+    const signatures = { signatures: [], pendingEdits: false };
+    const ids = sent.map(({ message }) => message.id);
+    reply({ type: 'result', id: ids[0]!, value: signatures });
+    reply({ type: 'result', id: ids[1]!, value: null });
+    await expect(read).resolves.toEqual(signatures);
+    await expect(described).resolves.toBeNull();
+  });
+
   it('sends the document-properties requests and resolves with their replies', async () => {
     const { port, sent, reply } = fakePort();
     const client = new EngineClient(port);
