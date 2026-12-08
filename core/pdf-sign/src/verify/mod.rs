@@ -131,8 +131,10 @@ pub enum Identity {
     Trusted,
     /// No chain to a trusted certificate.
     NotTrusted,
-    /// A certificate in the signer's chain was expired, or not yet valid,
-    /// when the document says it was signed.
+    /// The signer's certificate chains to a trusted certificate, but a
+    /// certificate in that chain was expired, or not yet valid, when the
+    /// document says it was signed. A signer with no chain to a trusted
+    /// certificate is [`Identity::NotTrusted`], whatever its dates.
     ExpiredAtSigning,
     /// The signer could not be evaluated: the signature is not intact or
     /// names no certificate.
@@ -151,8 +153,7 @@ pub enum VerifyError {
 }
 
 /// Every signature in `bytes`, verified with no trusted certificates — so
-/// an intact signature's identity is [`Identity::NotTrusted`] or
-/// [`Identity::ExpiredAtSigning`].
+/// an intact signature's identity is [`Identity::NotTrusted`].
 ///
 /// # Errors
 ///

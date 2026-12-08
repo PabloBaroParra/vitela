@@ -84,10 +84,12 @@ pub(super) fn identity(
             .iter()
             .any(|certificate| !valid_at(certificate, signed_at))
     });
-    match (expired, trusted) {
-        (true, _) => Identity::ExpiredAtSigning,
-        (false, true) => Identity::Trusted,
-        (false, false) => Identity::NotTrusted,
+    // Expiry is a verdict on a chain the caller trusts: a signer with no
+    // such chain is not trusted, whatever its dates, so it can be trusted.
+    match (trusted, expired) {
+        (false, _) => Identity::NotTrusted,
+        (true, true) => Identity::ExpiredAtSigning,
+        (true, false) => Identity::Trusted,
     }
 }
 

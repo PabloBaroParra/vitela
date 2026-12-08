@@ -428,6 +428,89 @@ fn a_certificate_expired_when_the_document_was_signed_is_reported() {
 }
 
 #[test]
+fn an_expired_signer_nobody_trusts_is_not_trusted_rather_than_expired() {
+    // Expiry only matters for a chain that reaches a trusted certificate:
+    // an untrusted signer is "not trusted", so the reader can still trust it.
+    let key = TestKey::rsa();
+    let certificate = self_signed(key, "CN=Old Signer", (2000, 2001));
+    let signed = sign(blank_pdf(), &pfx(key, vec![certificate]));
+
+    let reports = verify_signatures(&signed, &[]).expect("readable");
+
+    assert_eq!(reports[0].status, SignatureStatus::Valid);
+    assert_eq!(reports[0].identity, Identity::NotTrusted);
+}
+
+/// A root CA, an intermediate CA it issued, and a leaf the intermediate
+/// issued, signing with `leaf_key`; the CMS value carries the leaf, then
+/// the intermediate when `carry_intermediate`, then the root. Returns the
+/// signed PDF and the root.
+fn intermediate_signed(leaf_key: &TestKey, carry_intermediate: bool) -> (Vec<u8>, Vec<u8>) {
+    let root_key = TestKey::rsa();
+    let intermediate_key = TestKey::p256();
+    let root = certificate(
+        root_key,
+        root_key,
+        &CertificateSpec {
+            subject: "CN=Test Root CA",
+            issuer: "CN=Test Root CA",
+            serial: 1,
+            years: (2024, 2049),
+            ca: true,
+        },
+    );
+    let intermediate = certificate(
+        &intermediate_key,
+        root_key,
+        &CertificateSpec {
+            subject: "CN=Test Intermediate CA",
+            issuer: "CN=Test Root CA",
+            serial: 2,
+            years: (2024, 2049),
+            ca: true,
+        },
+    );
+    let leaf = certificate(
+        leaf_key,
+        &intermediate_key,
+        &CertificateSpec {
+            subject: "CN=Chained Signer",
+            issuer: "CN=Test Intermediate CA",
+            serial: 3,
+            years: (2025, 2045),
+            ca: false,
+        },
+    );
+    let chain = if carry_intermediate {
+        vec![leaf, intermediate, root.clone()]
+    } else {
+        vec![leaf, root.clone()]
+    };
+    (sign(blank_pdf(), &pfx(leaf_key, chain)), root)
+}
+
+#[test]
+fn a_signer_chained_through_a_carried_intermediate_to_a_trusted_root_is_trusted() {
+    let (signed, root) = intermediate_signed(TestKey::other_rsa(), true);
+
+    let reports = verify_signatures(&signed, &[root]).expect("readable");
+
+    assert_eq!(reports[0].status, SignatureStatus::Valid);
+    assert_eq!(reports[0].signer_name(), Some("Chained Signer"));
+    assert_eq!(reports[0].identity, Identity::Trusted);
+}
+
+#[test]
+fn a_signer_whose_intermediate_is_not_carried_is_not_trusted() {
+    let (signed, root) = intermediate_signed(TestKey::other_rsa(), false);
+
+    let reports = verify_signatures(&signed, &[root]).expect("readable");
+
+    assert_eq!(reports[0].status, SignatureStatus::Valid);
+    assert_eq!(reports[0].identity, Identity::NotTrusted);
+}
+
+#[test]
 fn garbage_contents_are_invalid_without_a_panic() {
     let (signed, _) = signed_self_signed(TestKey::rsa(), "CN=Ana Signer");
     let start = find(&signed, b"/Contents<").expect("the signature contents") + b"/Contents<".len();
