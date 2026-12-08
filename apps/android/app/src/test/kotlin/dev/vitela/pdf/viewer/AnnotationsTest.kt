@@ -49,12 +49,11 @@ class AnnotationsTest {
     }
 
     @Test
-    fun controls_followPermissionSelectionAndHistory() {
-        assertEquals(AnnotationControls.disabled, annotationControls(editingAllowed = false, selected = null, canUndo = true, canRedo = true))
+    fun controls_followPermissionAndSelection() {
+        assertEquals(AnnotationControls.disabled, annotationControls(editingAllowed = false, selected = null))
         val selected = Annotation(1, 0, AnnotationKind.Highlight, AnnotationRect(0.0, 0.0, 4.0, 4.0), AnnotationColor(1, 2, 3))
-        val controls = annotationControls(editingAllowed = true, selected, canUndo = true, canRedo = false)
-        assertTrue(controls.canCreate && controls.canMove && controls.canResize && controls.canRestyle && controls.canGrow && controls.canUndo)
-        assertFalse(controls.canRedo)
+        val controls = annotationControls(editingAllowed = true, selected)
+        assertTrue(controls.canCreate && controls.canMove && controls.canResize && controls.canRestyle && controls.canGrow)
     }
 
     @Test
@@ -79,5 +78,39 @@ class AnnotationsTest {
         assertEquals(DEFAULT_ANNOTATION_COLOR, shape.color)
         assertEquals(AnnotationKind.TextNote, note.kind)
         assertEquals(null, note.color)
+    }
+
+    @Test
+    fun aTapJustOffAnAnnotationStillSelectsItWithinTheSlop() {
+        val note = Annotation(3, 0, AnnotationKind.Highlight, AnnotationRect(10.0, 20.0, 40.0, 30.0), DEFAULT_ANNOTATION_COLOR)
+
+        assertEquals(note, annotationAt(listOf(note), 0, AnnotationPoint(51.0, 30.0), slop = 3.0))
+        assertEquals(null, annotationAt(listOf(note), 0, AnnotationPoint(55.0, 30.0), slop = 3.0))
+    }
+
+    @Test
+    fun anAnnotationUnderTheTapWinsOverOneOnlyNearIt() {
+        val under = Annotation(1, 0, AnnotationKind.Highlight, AnnotationRect(10.0, 20.0, 40.0, 30.0), DEFAULT_ANNOTATION_COLOR)
+        val near = Annotation(2, 0, AnnotationKind.Highlight, AnnotationRect(52.0, 20.0, 40.0, 30.0), DEFAULT_ANNOTATION_COLOR)
+
+        assertEquals(under, annotationAt(listOf(under, near), 0, AnnotationPoint(49.0, 30.0), slop = 3.0))
+    }
+
+    @Test
+    fun aDragStartedJustOutsideTheSelectedOutlineStillMovesIt() {
+        val rectangle = Annotation(9, 0, AnnotationKind.Highlight, AnnotationRect(10.0, 20.0, 100.0, 60.0), DEFAULT_ANNOTATION_COLOR)
+
+        // Reach 24: the slop either side of the outline is a third of it.
+        assertEquals(DragMode.Move, dragModeAt(rectangle, AnnotationPoint(60.0, 86.0), 24.0))
+        assertEquals(null, dragModeAt(rectangle, AnnotationPoint(60.0, 95.0), 24.0))
+    }
+
+    @Test
+    fun aResizeNeverFlipsPastTheAnchoredCorner() {
+        val rect = AnnotationRect(10.0, 20.0, 40.0, 30.0)
+
+        // The top-right corner pulled far past the bottom-left one stops at the smallest size.
+        assertEquals(AnnotationRect(10.0, 20.0, MIN_RECT_PT, MIN_RECT_PT), resizedRect(rect, HandleCorner.TopRight, AnnotationPoint(-40.0, -40.0)))
+        assertEquals(AnnotationRect(50.0 - MIN_RECT_PT, 50.0 - MIN_RECT_PT, MIN_RECT_PT, MIN_RECT_PT), resizedRect(rect, HandleCorner.BottomLeft, AnnotationPoint(90.0, 90.0)))
     }
 }

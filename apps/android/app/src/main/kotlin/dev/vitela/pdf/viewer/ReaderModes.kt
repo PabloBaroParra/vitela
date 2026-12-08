@@ -35,6 +35,75 @@ internal fun modeExit(from: ReaderMode, to: ReaderMode, state: ViewerState): Mod
     )
 }
 
+/** What one press of Back does, listed in the order [backAction] tries them. */
+internal enum class BackAction { CloseOrganize, DisarmTool, ClearSelection, ExitImmersive, CloseSearch, CloseContentEdit, CloseFormFields, LeaveDocument }
+
+/** The handler of each [BackAction]. */
+internal class BackActions(
+    val onCloseOrganize: () -> Unit,
+    val onDisarmTool: () -> Unit,
+    val onClearSelection: () -> Unit,
+    val onCloseSearch: () -> Unit,
+    val onCloseContentEdit: () -> Unit,
+    val onCloseFormFields: () -> Unit,
+    val onLeaveDocument: () -> Unit,
+    val onExitImmersive: () -> Unit,
+) {
+    fun run(action: BackAction) = when (action) {
+        BackAction.CloseOrganize -> onCloseOrganize()
+        BackAction.DisarmTool -> onDisarmTool()
+        BackAction.ClearSelection -> onClearSelection()
+        BackAction.ExitImmersive -> onExitImmersive()
+        BackAction.CloseSearch -> onCloseSearch()
+        BackAction.CloseContentEdit -> onCloseContentEdit()
+        BackAction.CloseFormFields -> onCloseFormFields()
+        BackAction.LeaveDocument -> onLeaveDocument()
+    }
+}
+
+/** Whether something on the page is selected: text, an annotation, or page content — several items, or one picked image or shape. */
+internal fun hasSelection(state: ViewerState): Boolean =
+    state.textSelection != null || state.selectedAnnotationId != null || state.contentEdit?.selection != null || state.contentEdit?.picked != null
+
+/**
+ * Back cancels before it leaves: over the page grid it returns to the reader;
+ * otherwise it puts down an armed tool, then lets go of a selection, then
+ * brings back the chrome full-screen reading hid — search and the panels
+ * below are under it — then closes search, Edit content or the form panel,
+ * and only then leaves the
+ * document — a press meant to drop the highlighter must never close the file
+ * instead. The grid comes first because it hides everything the later steps
+ * would act on. Null while the document cannot be left, as its close button is.
+ */
+internal fun backAction(state: ViewerState, searchOpen: Boolean): BackAction? = when {
+    !documentCloseEnabled(state) -> null
+    state.organize != null -> BackAction.CloseOrganize
+    armedSource(state) != null -> BackAction.DisarmTool
+    hasSelection(state) -> BackAction.ClearSelection
+    state.immersive -> BackAction.ExitImmersive
+    searchOpen -> BackAction.CloseSearch
+    state.contentEdit != null -> BackAction.CloseContentEdit
+    state.formFields != null -> BackAction.CloseFormFields
+    else -> BackAction.LeaveDocument
+}
+
+/**
+ * Full-screen reading is for the pages: there must be some, and the grid is
+ * not them. Not while Edit content, the Form fields panel or a selection is
+ * open either: each reports through the status line full screen hides.
+ */
+internal fun immersiveAvailable(state: ViewerState): Boolean =
+    state.pageCount > 0 && state.organize == null && state.contentEdit == null && state.formFields == null &&
+        state.selectedAnnotationId == null && state.textSelection == null
+
+/**
+ * Whether a tap on a page hides or brings back the chrome. Only the Read
+ * tab's ([readTab]) leftover tap may: nothing armed, nothing selected, no
+ * mode open ([immersiveAvailable]), and the tap itself [consumed] nothing.
+ */
+internal fun chromeToggleOnTap(state: ViewerState, consumed: Boolean, readTab: Boolean = true): Boolean =
+    !consumed && readTab && immersiveAvailable(state) && state.activeAnnotationTool == AnnotationTool.Pointer
+
 /** The page grid replaces the reader, so tabs that change what a page tap does have nothing to act on. */
 internal fun modeBarVisible(state: ViewerState): Boolean = state.organize == null
 

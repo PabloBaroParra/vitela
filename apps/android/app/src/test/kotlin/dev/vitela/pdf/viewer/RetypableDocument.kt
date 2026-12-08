@@ -50,6 +50,10 @@ internal class RetypableDocument(
     /** Refuses only a paste, so a copy before it can still succeed. */
     private val pasteRefusal: PdfCoreError? = null,
     private val paragraphs: Boolean = false,
+    /** Page 1 also holds image 31, a scan the size of the whole page. */
+    private val scan: Boolean = false,
+    /** Pages past the second carry no content. */
+    private val pages: Int = 2,
 ) : PdfDocument {
     private var runs = listOfNotNull(
         ContentTextRun(10, 0, AnnotationRect(10.0, 150.0, 40.0, 12.0), "F1", ContentFontKind.Standard14, "Hello"),
@@ -60,8 +64,9 @@ internal class RetypableDocument(
         ContentTextRun(23, 1, AnnotationRect(10.0, 60.0, 50.0, 12.0), "F1", ContentFontKind.Standard14, "First line").takeIf { paragraphs },
         ContentTextRun(24, 1, AnnotationRect(10.0, 46.0, 55.0, 12.0), "F1", ContentFontKind.Standard14, "second line").takeIf { paragraphs },
     )
-    private var images = listOf(
+    private var images = listOfNotNull(
         ContentImage(30, 0, AnnotationRect(10.0, 20.0, 30.0, 30.0), "Im1"),
+        ContentImage(31, 1, AnnotationRect(0.0, 0.0, 100.0, 200.0), "Im2").takeIf { scan },
     )
     private var paths = listOf(
         ContentPath(40, 0, AnnotationRect(10.0, 80.0, 60.0, 0.0), PathPaint.Stroke),
@@ -108,8 +113,8 @@ internal class RetypableDocument(
     val reads = mutableListOf<Int>()
     private var preview = runs
 
-    override val pageCount: Int = 2
-    override val pageSizes: List<PageSize> = List(2) { PageSize(100.0, 200.0) }
+    override val pageCount: Int = pages
+    override val pageSizes: List<PageSize> = List(pages) { PageSize(100.0, 200.0) }
 
     override fun renderPage(pageIndex: Int, dpi: Int): PdfCoreResult<RenderedPage> {
         drawn += pageIndex to preview.filter { it.pageIndex == pageIndex }.map { it.text }

@@ -69,6 +69,27 @@ counter reports the page covering most of the viewport, not the first one
 visible: at the bottom of a document the previous page keeps a sliver on
 screen, so "first visible" could never say "3 of 3".
 
+### Full-screen reading
+
+**Full screen** — the pill beside the zoom controls, or a single tap on the
+page that hits nothing — hides the top bar, the mode tabs, the spread chips,
+the search row, the form panel, the status line, the tool tray and the system
+bars (`WindowInsetsControllerCompat`, transient bars on a swipe from the edge).
+The pages, the page stepper, the zoom pill, the context chips and the armed-tool
+banner stay. The same tap, the pill or Back (after an armed tool and a
+selection) brings everything back. The tap toggles only with the plain pointer,
+nothing armed, outside Edit content and with the Form fields panel closed, and
+only when it selected no annotation (a tap within 8 dp of one selects it) and
+let go of no text selection (`chromeToggleOnTap` in
+[`viewer/ReaderModes.kt`](app/src/main/kotlin/dev/vitela/pdf/viewer/ReaderModes.kt)).
+It is not offered over the Organize grid; opening Organize, closing the
+document or opening another one ends it. The chips and the armed banner stay
+under the status bar and cutout insets (measured ignoring visibility, so they
+do not move as the bar slides away), and the page list gets a top content
+padding equal to the hidden chrome's height less that inset
+(`immersiveTopCompensation`), in the same frame the chrome goes, so no page
+moves on entering or leaving — at the top of the document as anywhere else.
+
 ## Fit-to-width and button zoom
 
 Pages rasterize at the density that makes them exactly fill their slot —
@@ -138,8 +159,32 @@ underline, strikeout, ink, shape, text-note, and image-stamp tools. Selecting
 an existing annotation enables move, resize, delete, and supported color
 restyling actions. A tap selects or places; an editing drag moves, resizes, or
 draws, while an unselected pointer drag remains available to scroll the page
-list. Image stamps are picked through SAF and use the core's placement policy,
+list. A selected annotation that resizes shows a round knob just outside each
+corner (`knobCentres`, 22 dp), so a thin one is never covered: a drag from a
+knob — within 24 dp outside the corner, or a quarter of the side inside it —
+is one resize with the opposite corner anchored that never flips past it; a
+drag from the body, or within 8 dp of it, is one move, and the item follows
+the finger from where it went down. Image stamps are picked through SAF and use the core's placement policy,
 so Android does not invent its own aspect-ratio or anchor rules.
+
+Highlight, Underline, Strikeout, Draw and Shape **stay armed** after a mark, since
+marks come in runs, and a tap or a drag under 4 pt with one of them marks
+nothing; Note, Text box and Stamp are spent by their tap
+(`staysArmed` in [`viewer/ArmedTool.kt`](app/src/main/kotlin/dev/vitela/pdf/viewer/ArmedTool.kt)).
+While anything is armed — an annotation tool, a signature, a content insert or
+move, a form field — a banner above the pages names it, says what the next
+gesture does and offers **Cancel**, because the armed tile may be scrolled out of
+the tray. Tapping the armed tool's tile again (Stamp and Draw signature included), or
+picking another, also puts it down. **Back** cancels before it leaves (`backAction` in `viewer/ReaderModes.kt`):
+it puts down an armed tool, then clears a selection, then closes search, Edit
+content or the form panel, and only then leaves the document. **Undo** and
+**Redo** are in the title bar in every tab and over the Organize grid, and each
+says so in the status line, since the edit taken back may not be on screen.
+They take turns with the grid, whose cards are page positions: a step waits
+while a grid edit or an import is with the core, and the cards wait for a step.
+Below 360 dp the one-tap Save gives way to them and stays in the menu; from there up to 480 dp, Save takes the Search button's place while there are unsaved changes and the menu carries **Find text**. The **Sign**
+shortcuts, on Home and in the Read tray, open the Sign tab — Fill forms, Draw
+signature, Sign with certificate — rather than the certificate dialog.
 
 **Note** asks for text after the tap or drag chooses its rectangle, like the
 Windows shell. Notes accept multiple lines and the text is kept exactly as
@@ -371,9 +416,13 @@ tap, and that tap is the edit. A chip places a new field at the Windows shell's
 click size, hanging below and to the right of the tap. Move puts the field's
 top-left corner at the tap and keeps its size. A move stays on the field's own
 page, because the core's move takes a rectangle and no page. Both keep the
-field whole on the page. It is a tap, never a drag, because on a phone a drag
-is the reader's scroll. The core names each new field and picks its style and
-first options. While a tap is armed it claims every page tap: Edit content, an
+field whole on the page. Placing is a tap, because on a phone a drag off a
+field is the reader's scroll. A field armed for a move is outlined with a
+round knob on each corner: dragging its body moves it (the same edit as a tap
+at the new top-left corner), and dragging a knob resizes it with the opposite
+corner anchored (`FormAuthoring.resizeTo`, clamped whole onto the page). Each
+drag is one undo step and spends the arm. The core names each new field and
+picks its style and first options. While a tap is armed it claims every page tap: Edit content, an
 armed annotation tool and a text selection are dropped.
 
 Under the same permission each field also shows its width and height in PDF
@@ -396,8 +445,23 @@ tool wrote shows as Custom). A size outside 1–72 pt is refused, matching the
 Windows shell; the core itself takes any size. **Delete** removes the field and
 its widgets at once, with no confirmation, because Undo brings it back whole.
 
-Nothing is drawn over the page. Only the renderer paints a field, so every
-edit rebuilds the preview and the page redraws. The permission is asked as the
+While the panel is open and nothing is armed, a tap on a field on the page
+fills it from there (`FormFilling.tapPage`): a checkbox toggles, and a radio
+button is chosen, located by the per-button rects the core reports
+(`FfiRadioOption.rect`, mapped into `FormFieldKind.RadioGroup.optionRects`). A
+text field or a dropdown scrolls the panel to its row and focuses it (a closed
+dropdown opens); so does a radio group without button rects, or any field in
+a document that forbids filling. Such a tap is the field's before an annotation
+under it is selected, and it leaves full screen, since the panel must show. A
+field's row taking focus, or a box ticked in the panel, highlights that row and
+strongly outlines its field on the page, scrolling the reader there when the
+field's page is not in view (page granularity, `ViewerReader.isOnScreen`).
+With the panel closed a tap on a field does what it did before.
+
+The shell draws only outlines over the page: a faint one around every field a
+tap reaches while the panel fills, a strong one for the highlighted field, and
+the handles of a field armed for a move. Only the renderer paints a field's
+value, so every edit rebuilds the preview and the page redraws. The permission is asked as the
 core's own question, not composed from the annotation and content answers:
 that composition would also refuse a file whose encryption cannot survive a
 full rewrite, and a field edit never needs one. A field is kept whole on its page in the unrotated
@@ -409,9 +473,20 @@ corners and directions, which the turn has carried elsewhere on screen.
 
 **Edit content** arms a mode in which a tap on a line of text the page itself
 paints — a block, see below — opens it in a dialog for retyping, moving or deleting, and a tap on an image it
-paints opens it for resizing, moving, replacing or deleting, and a tap on a
-vector path — a table border, a rule, a shaded box — opens it for resizing,
-moving or deleting
+paints or on a vector path — a table border, a rule, a shaded box — **picks**
+it: it is outlined with a round knob on each corner. Dragging its body moves it
+and dragging a knob resizes it with the opposite corner anchored and the finger
+kept on the page (`ImageEditing.resizeTo`, `PathEditing.resizeTo`; a rule stays
+flat), each one undo step, its pixels lifted under the finger while it moves.
+A second move or resize of the same image or shape before a save folds into
+its queued edit — one command per item is what a save replays — so the core
+undoes the two together as one step.
+A pick that covers at least 80% of both the page's width and height — a scan,
+one image the size of the page — has no body drag (`bodyDragAllowed`): a drag
+on it scrolls the page, its knobs — drawn inside a corner wherever outside
+would leave the page — still resize it, and **Edit…** → Move moves it.
+**Edit…** in the context bar opens the dialog a tap used to — exact size,
+move, replace, delete — and a tap on nothing, Clear or Back lets go of the pick
 ([`viewer/ContentEditing.kt`](app/src/main/kotlin/dev/vitela/pdf/viewer/ContentEditing.kt)).
 The line keeps its position and its font; **Retype** queues one undoable entry
 in the shared edit log. While armed, the mode claims every page tap — an armed
@@ -477,7 +552,7 @@ are kept (`move_text_block`, by the offset from the old corner to the tap) — t
 core re-places the original show operands rather than re-encoding them, so a
 composite-font block keeps its font too, and every run of the line goes by the
 same offset. The armed block's outline is
-drawn heavier and **Cancel move** disarms it. Instead of tapping, the armed
+drawn heavier and the banner's **Cancel** disarms it. Instead of tapping, the armed
 outline can be dragged: the run's pixels, lifted off the rendered page, follow
 the finger, and lifting it sends the same edit a tap on the new corner would — a
 drag that starts off the outline still scrolls. The same goes for an armed
@@ -511,7 +586,7 @@ corner there at the same size (`MoveImage`). The image stays on its own page —
 a tap on another page moves nothing and keeps the move armed — and, like a
 resize, it is not kept on the page. The tap spends the move before the core
 answers, so a double tap queues one edit; a refusal is reported in the status
-line. **Cancel move** next to Done editing disarms it, and an undo or redo
+line. The banner's **Cancel** disarms it, and an undo or redo
 disarms it too, since the image it held may have moved back. A move is one
 undoable entry and redraws the page like a resize. Moving it again before a
 save folds into the queued move, so all the moves stay one undo step, and so does
@@ -610,7 +685,7 @@ document does not permit copying content.") is shown in the status line and the
 selection kept. **Paste content**, a tile beside Add text and Add image (named
 apart from Paste, which stamps the system clipboard's picture), is enabled only
 while a clip is held and arms the next page tap: that tap is where the clip box's
-top-left corner goes (`paste_content`), on any page, and Cancel insert disarms it.
+top-left corner goes (`paste_content`), on any page, and the banner's Cancel disarms it.
 A paste is one undo step. Afterwards the items it added are selected — found as
 the items the fresh read has that the page's previous read did not, since the
 core does not say which are the paste's — so a drag moves all of them and the
@@ -629,7 +704,7 @@ something new, painted as page content rather than as an annotation
 ([`viewer/ContentInserting.kt`](app/src/main/kotlin/dev/vitela/pdf/viewer/ContentInserting.kt)).
 The tap names the new item's top-left corner, as a moved image's — the Windows
 shell types coordinates instead, but a finger already points at the page. It
-claims the tap even over existing text, is spent by it, and **Cancel insert**
+claims the tap even over existing text, is spent by it, and the banner's **Cancel**
 disarms it; arming one drops an armed move or an open dialog. For text the tap
 opens a dialog for one line and its size, 1–72 pt, 14 by default; blank text,
 a size out of range, or a character Helvetica cannot show keeps the dialog open

@@ -36,8 +36,12 @@ sealed interface FormFieldKind {
      */
     data class Text(val multiline: Boolean, val maxLength: Int?) : FormFieldKind
     data object Checkbox : FormFieldKind
-    /** [options] are the export values, one per button. */
-    data class RadioGroup(val options: List<String>) : FormFieldKind
+    /**
+     * [options] are the export values, one per button; [optionRects] where
+     * each button sits on the page, in the same order — empty when the core
+     * did not say, and then a tap on the field focuses its row instead.
+     */
+    data class RadioGroup(val options: List<String>, val optionRects: List<AnnotationRect> = emptyList()) : FormFieldKind
     /** An [editable] dropdown also accepts text outside [options]. */
     data class Dropdown(val options: List<String>, val editable: Boolean) : FormFieldKind
 }

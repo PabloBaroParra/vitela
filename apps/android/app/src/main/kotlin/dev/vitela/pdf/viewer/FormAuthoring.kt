@@ -1,6 +1,7 @@
 package dev.vitela.pdf.viewer
 
 import dev.vitela.pdf.core.AnnotationPoint
+import dev.vitela.pdf.core.AnnotationRect
 import dev.vitela.pdf.core.FieldTextStyle
 import dev.vitela.pdf.core.FormField
 import dev.vitela.pdf.core.PdfCoreResult
@@ -16,13 +17,15 @@ import kotlinx.coroutines.withContext
  * The panel arms a page tap for a place or a move, and the tap is the edit; a
  * size, a name and a style are set in the field's row.
  *
- * A tap, never a drag: on a phone a drag is the reader's scroll, so a field is
- * placed at the Windows shell's click size and a move keeps the field's size.
- * The core names a new field and picks its style and first options.
+ * A field is placed by a tap — a drag off a field is the reader's scroll — at
+ * the Windows shell's click size. A field armed for a move shows handles: its
+ * body is dragged, or tapped somewhere else, to move it keeping its size, and
+ * a corner is dragged to resize it ([resizeTo]). The core names a new field
+ * and picks its style and first options.
  *
- * Nothing is drawn over the page, as with a fill: pdfium paints the field from
- * the appearance the core writes, so an edit rebuilds the preview and the page
- * re-renders showing it.
+ * pdfium paints the field from the appearance the core writes, so an edit
+ * rebuilds the preview and the page re-renders showing it; the shell draws
+ * only the handles.
  */
 internal class FormAuthoring(
     private val session: ViewerSession,
@@ -96,6 +99,20 @@ internal class FormAuthoring(
             ?: return run { state.value = state.value.copy(status = FIELD_SIZE_INVALID) }
         if (to == field.rect) return
         commit(openDocument, FIELD_RESIZED) { resizeFormField(field.id, to) }
+    }
+
+    /**
+     * Gives field [fieldId] the box [to] a corner drag left it with, kept whole
+     * on its page ([fittedFieldRect]), for the document [documentId] the drag
+     * began in. A box with no room in it is refused with the reason.
+     */
+    fun resizeTo(documentId: Long, fieldId: Long, to: AnnotationRect) {
+        val (openDocument, field) = authorable(documentId, fieldId) ?: return
+        val page = state.value.pageSizes.getOrNull(field.pageIndex) ?: return
+        val fitted = fittedFieldRect(to, page)
+            ?: return run { state.value = state.value.copy(status = FIELD_SIZE_INVALID) }
+        if (fitted == field.rect) return disarm()
+        commit(openDocument, FIELD_RESIZED) { resizeFormField(field.id, fitted) }
     }
 
     /**

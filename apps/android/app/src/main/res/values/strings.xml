@@ -95,6 +95,21 @@
     <string name="reader_tool_draw_signature">Draw signature</string>
     <string name="reader_tool_sign_certificate">Sign with certificate</string>
 
+    <!-- Reader: the banner over the page while a tool is armed -->
+    <string name="reader_armed_cancel">Cancel</string>
+    <string name="reader_armed_signature">Signature</string>
+    <string name="reader_armed_move_text">Move text</string>
+    <string name="reader_armed_move_image">Move image</string>
+    <string name="reader_armed_move_shape">Move shape</string>
+    <string name="reader_armed_move_field">Move field</string>
+    <string name="reader_armed_hint_mark">Drag to mark the page. Stays on until you cancel.</string>
+    <string name="reader_armed_hint_draw">Drag to draw on the page. Stays on until you cancel.</string>
+    <string name="reader_armed_hint_shape">Drag to draw a box. Stays on until you cancel.</string>
+    <string name="reader_armed_hint_note">Tap or drag on the page where the note should go.</string>
+    <string name="reader_armed_hint_text_box">Tap the page where the text box should go.</string>
+    <string name="reader_armed_hint_insert">Tap the page where its top-left corner should go.</string>
+    <string name="reader_armed_hint_move">Drag it, or tap page %1$s where it should go.</string>
+
     <!-- Reader: selection -->
     <string name="reader_selection_copy">Copy</string>
     <string name="reader_selection_cut">Cut</string>
@@ -103,8 +118,7 @@
     <string name="reader_selection_clear">Clear</string>
     <string name="reader_selection_read_note">Read note</string>
     <string name="reader_selection_edit_text">Edit text</string>
-    <string name="reader_selection_cancel_move">Cancel move</string>
-    <string name="reader_selection_cancel_insert">Cancel insert</string>
+    <string name="reader_selection_edit_content">Edit…</string>
     <string name="reader_selection_grow">Grow</string>
     <string name="reader_selection_resize">Resize</string>
     <string name="reader_selection_move_to">Move to</string>
@@ -128,6 +142,8 @@
     <string name="reader_page_go">Go</string>
     <string name="reader_page_cancel">Cancel</string>
     <string name="reader_zoom_level">Zoom level: %1$s%%</string>
+    <string name="reader_full_screen_enter">Full screen</string>
+    <string name="reader_full_screen_exit">Exit full screen</string>
     <string name="reader_zoom_in">Zoom in</string>
     <string name="reader_zoom_out">Zoom out</string>
     <string name="reader_zoom_fit_width">Fit width</string>

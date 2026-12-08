@@ -158,6 +158,11 @@ internal fun dominantPage(visible: List<VisiblePage>, viewportStart: Int, viewpo
         (bottom - top).coerceAtLeast(0)
     }?.index
 
+private val PAGE_STATUSES = setOf(R.string.status_page_none, R.string.status_page_single, R.string.status_page_range)
+
+/** Whether [status] is one [visibleRangeStatus] gives: the page position, not an action's message. */
+internal fun isPageStatus(status: UiText?): Boolean = status is UiText.Resource && status.id in PAGE_STATUSES
+
 internal fun visibleRangeStatus(first: Int, last: Int, pageCount: Int): UiText = when {
     pageCount == 0 -> UiText.Resource(R.string.status_page_none)
     first >= last -> UiText.Resource(R.string.status_page_single, first + 1, pageCount)

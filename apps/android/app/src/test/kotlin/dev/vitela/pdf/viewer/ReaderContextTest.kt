@@ -21,7 +21,7 @@ class ReaderContextTest {
 
     private fun chips(state: ViewerState): List<ContextChip> {
         val selected = state.annotations.lastOrNull { it.id == state.selectedAnnotationId }
-        return contextChips(state, annotationControls(state.annotationEditingAllowed, selected, false, false))
+        return contextChips(state, annotationControls(state.annotationEditingAllowed, selected))
     }
 
     private fun label(chip: ContextChip) = StringResources.english.text(chip.label!!)
@@ -57,10 +57,11 @@ class ReaderContextTest {
     }
 
     @Test
-    fun anArmedMoveOrInsertCanBeCancelled() {
+    fun anArmedMoveOrInsertIsCancelledFromTheBannerNotAChip() {
         val adding = ViewerState(pageCount = 1, contentEdit = ContentEditState(adding = ContentAddition.Text))
 
-        assertEquals(listOf(ContextChip.CancelInsert), chips(adding))
+        assertTrue(chips(adding).isEmpty())
+        assertEquals(ArmedSource.ContentInsert, armedSource(adding))
     }
 
     @Test
@@ -94,5 +95,15 @@ class ReaderContextTest {
             chips(state),
         )
         assertEquals(listOf("Bold", "Italic", "Underline"), listOf(ContextChip.Bold, ContextChip.Italic, ContextChip.Underline).map(::label))
+    }
+
+    @Test
+    fun aPickedImageOrShapeOffersItsDialogAndAWayToLetGo() {
+        val image = ContentTarget.Image(ContentImage(30, 0, AnnotationRect(10.0, 20.0, 30.0, 30.0), "Im1"))
+        val state = ViewerState(pageCount = 1, contentEdit = ContentEditState(picked = image))
+
+        assertEquals(listOf(ContextChip.EditContent, ContextChip.ClearSelection), chips(state))
+        assertEquals("Edit…", label(ContextChip.EditContent))
+        assertEquals("Editar…", StringResources.spanish.text(ContextChip.EditContent.label!!))
     }
 }

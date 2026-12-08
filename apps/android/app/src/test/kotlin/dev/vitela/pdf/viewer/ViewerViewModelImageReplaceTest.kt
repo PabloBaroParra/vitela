@@ -140,6 +140,7 @@ class ViewerViewModelImageReplaceTest {
         advanceUntilIdle()
         viewModel.tapContent(0, onImage, reach = 0.0)
         advanceUntilIdle()
+        viewModel.editPickedContent()
         assertTrue(viewModel.prepareImageReplacement(viewModel.state.value.documentId))
         viewModel.undoAnnotations()
         advanceUntilIdle()
@@ -159,6 +160,7 @@ class ViewerViewModelImageReplaceTest {
         viewModel.openContentEdit()
         viewModel.tapContent(0, onImage, reach = 0.0)
         advanceUntilIdle()
+        viewModel.editPickedContent()
         return viewModel
     }
 

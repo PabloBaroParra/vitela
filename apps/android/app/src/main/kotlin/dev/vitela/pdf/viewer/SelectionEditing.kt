@@ -160,11 +160,11 @@ internal class SelectionEditing(
         }
     }
 
-    /** Makes [selection] the selection, saying how many it holds, or [whenNone] if it is null. */
+    /** Makes [selection] the selection, saying how many it holds, or [whenNone] if it is null. A picked item gives way to it. */
     private fun set(selection: ContentSelection?, whenNone: UiText) {
         val mode = state.value.contentEdit ?: return
         state.value = state.value.copy(
-            contentEdit = mode.copy(selection = selection),
+            contentEdit = mode.copy(selection = selection, picked = if (selection != null) null else mode.picked),
             status = if (selection == null) whenNone else selectedMessage(selection.count),
         )
     }

@@ -61,6 +61,7 @@ import dev.vitela.pdf.R
 import kotlin.math.roundToInt
 import dev.vitela.pdf.core.PageSize
 import dev.vitela.pdf.core.AnnotationPoint
+import dev.vitela.pdf.core.AnnotationRect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -68,7 +69,6 @@ private val PAGE_GAP = 12.dp
 
 /** What a PDF page is before anything is drawn on it: shown while a pinch uncovers a page with nothing to show yet. */
 private val BLANK_PAGE_COLOR = Color.White
-private const val HANDLE_DRAW_DP = 20
 
 /**
  * The continuous reader: every page of the document is a slot in one scrolling
@@ -91,10 +91,13 @@ internal fun PageList(
     selectionActions: SelectionActions,
     contentEdit: ContentEditActions,
     onFormFieldTap: (Int, AnnotationPoint) -> Unit,
+    onFormFieldResize: (Long, AnnotationRect) -> Unit,
     onPinch: (zoomFactor: Double, live: Boolean) -> Unit,
     onFileDrop: (Int, AnnotationPoint, DragAndDropEvent) -> Boolean,
     modifier: Modifier = Modifier,
     columns: Int = 1,
+    /** Extra room above the first page, in px: full screen's [immersiveTopCompensation], so hiding the chrome moves no page. */
+    topPaddingPx: Int = 0,
 ) {
     val listState = rememberLazyListState()
     val rows = remember(state.pageCount, columns) { PageRows(state.pageCount, columns) }
@@ -258,7 +261,7 @@ internal fun PageList(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.width(rowWidth).fillMaxHeight(),
-                contentPadding = PaddingValues(vertical = overscanY),
+                contentPadding = PaddingValues(top = overscanY + with(LocalDensity.current) { topPaddingPx.toDp() }, bottom = overscanY),
                 verticalArrangement = Arrangement.spacedBy(pageGap),
             ) {
                 items(count = rows.count, key = { index -> rows.first(index) }) { row ->
@@ -279,6 +282,7 @@ internal fun PageList(
                                     selectionActions = selectionActions,
                                     contentEdit = contentEdit,
                                     onFormFieldTap = onFormFieldTap,
+                                    onFormFieldResize = onFormFieldResize,
                                     onFileDrop = onFileDrop,
                                 )
                             }
@@ -306,6 +310,7 @@ private fun PageSlot(
     selectionActions: SelectionActions,
     contentEdit: ContentEditActions,
     onFormFieldTap: (Int, AnnotationPoint) -> Unit,
+    onFormFieldResize: (Long, AnnotationRect) -> Unit,
     onFileDrop: (Int, AnnotationPoint, DragAndDropEvent) -> Boolean,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -318,6 +323,8 @@ private fun PageSlot(
     // A marquee being dragged, and a multi-selection being carried, on this page (B25 T-208).
     var marqueeDrag by remember { mutableStateOf<PageDrag?>(null) }
     var selectionDrag by remember { mutableStateOf<PageDrag?>(null) }
+    // A picked image or shape, or a field armed for a move, being dragged by its body or a corner.
+    var boxDrag by remember { mutableStateOf<BoxDrag?>(null) }
     // A long-press or handle drag is under way: the selection toolbar hides until the finger lifts.
     var selecting by remember { mutableStateOf(false) }
     var toolbarSize by remember { mutableStateOf(IntSize.Zero) }
@@ -333,6 +340,14 @@ private fun PageSlot(
         // Long-press then drag gathers a marquee, and a long-press alone one item — while nothing is open or armed.
         val gathering = contentMode && state.contentEdit?.idle == true
         val multiHere = state.contentEdit?.selection?.takeIf { it.pageIndex == pageIndex }
+        // The image or shape a tap picked in Edit content, and the field the Form fields panel armed for a move:
+        // either shows handles to drag here.
+        val pickedHere = state.contentEdit?.picked?.takeIf { it.pageIndex == pageIndex }
+        val fieldMoveHere = (state.formFields?.armed as? FormFieldTap.Move)
+            ?.let { armed -> state.formFields.fields.firstOrNull { it.id == armed.fieldId && it.pageIndex == pageIndex } }
+        val handleBox = pickedHere?.bounds ?: fieldMoveHere?.rect
+        // While the panel fills, with nothing armed, the fields a tap reaches are outlined.
+        val fillableHere = state.formFields?.takeIf { it.armed == null && !contentMode }?.fields?.filter { it.pageIndex == pageIndex }.orEmpty()
         // Selecting text — long-press, double tap, handles, the toolbar — belongs to the plain reader, as the long-press always did.
         val selectionTools = state.activeAnnotationTool == AnnotationTool.Pointer && !tapMode
         LaunchedEffect(pageIndex, contentMode) { if (contentMode) contentEdit.onPageShown(pageIndex) }
@@ -450,6 +465,24 @@ private fun PageSlot(
                         multiHere, placement, handleReachPoints(HANDLE_REACH_DP, density, scale), onPreview = { selectionDrag = it },
                         onDrop = { dx, dy -> contentEdit.onMoveSelection(pageIndex, dx, dy) },
                     )
+                    // After the selection drag, so it sees the touch first: the picked item's or armed field's handles.
+                    .dragHandles(
+                        handleBox, placement, handleReachPoints(HANDLE_REACH_DP, density, scale), key = pickedHere ?: fieldMoveHere,
+                        // A page-size scan keeps only its corners: a drag on its body scrolls the list.
+                        bodyDrag = pickedHere == null || bodyDragAllowed(pickedHere.bounds, size),
+                        onPreview = { boxDrag = it },
+                        onDrop = { drag ->
+                            when {
+                                pickedHere != null -> contentEdit.onDragPicked(pageIndex, drag.mode, drag.from, drag.to)
+                                fieldMoveHere != null -> {
+                                    val to = boxDraggedRect(fieldMoveHere.rect, drag.mode, drag.from, drag.to, size)
+                                    // A body drag is the move a tap at the new top-left corner sends; a corner drag a resize.
+                                    if (drag.mode == DragMode.Move) onFormFieldTap(pageIndex, AnnotationPoint(to.x, to.y + to.height))
+                                    else onFormFieldResize(fieldMoveHere.id, to)
+                                }
+                            }
+                        },
+                    )
                     .pointerInput(pageNumber, placement, state.activeAnnotationTool, tapMode) {
                         // Long-press, then drag: the Android text-selection
                         // gesture. A plain drag stays the list's scroll — it
@@ -488,18 +521,25 @@ private fun PageSlot(
 
                             val slopChange = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
                             if (slopChange != null) {
-                                origin = point(slopChange.position)
-                                current = origin
-                                stroke = listOf(requireNotNull(origin))
-                                val completed = drag(slopChange.id) { change ->
-                                    change.consume()
-                                    current = point(change.position)
-                                    if (state.activeAnnotationTool == AnnotationTool.Ink) stroke = stroke + requireNotNull(current)
+                                // From where the finger went down, not where it passed the slop: the item keeps up with it.
+                                origin = downPoint
+                                current = point(slopChange.position)
+                                stroke = listOf(downPoint, requireNotNull(current))
+                                // Cleared even when the gesture is cut short: putting the tool down mid-drag
+                                // restarts this block, and a preview left behind would be drawn as a ghost
+                                // the next time a tool is armed.
+                                try {
+                                    val completed = drag(slopChange.id) { change ->
+                                        change.consume()
+                                        current = point(change.position)
+                                        if (state.activeAnnotationTool == AnnotationTool.Ink) stroke = stroke + requireNotNull(current)
+                                    }
+                                    val start = origin
+                                    val end = current
+                                    if (completed && start != null && end != null) onAnnotationGesture(pageIndex, start, end, stroke, reach)
+                                } finally {
+                                    origin = null; current = null; stroke = emptyList()
                                 }
-                                val start = origin
-                                val end = current
-                                if (completed && start != null && end != null) onAnnotationGesture(pageIndex, start, end, stroke, reach)
-                                origin = null; current = null; stroke = emptyList()
                             }
                         }
                     }
@@ -555,6 +595,17 @@ private fun PageSlot(
                     )
                 }
                 state.contentEdit?.blocks?.get(pageIndex)?.let { drawTextOutlines(it, state.contentEdit.movingBlock, dragged, placement) }
+                drawFillableFields(fillableHere, state.formFields?.focusedFieldId, placement)
+                // The picked item or armed field: lifted off the page under the finger while dragged — scaled
+                // for a corner — and outlined with a knob on each corner where it is, or where it would land.
+                if (handleBox != null) {
+                    val landing = boxDrag?.let { drag -> boxDraggedRect(handleBox, drag.mode, drag.from, drag.to, size) }
+                    if (landing != null) (page ?: bridge)?.let { bitmap ->
+                        val pad = if (pickedHere is ContentTarget.Path) PATH_PAD else 0.0
+                        drawLifted(bitmap, placement.placeRect(handleBox.padded(pad)), placement.placeRect(landing.padded(pad)))
+                    }
+                    drawBoxHandles(landing ?: handleBox, placement)
+                }
                 drawSelection(multiHere, selectionDrag, marqueeDrag, page ?: bridge, placement)
                 state.textSelection?.takeIf { it.pageIndex == pageIndex }?.rects?.forEach { rect ->
                     val placed = placement.placeRect(rect)
@@ -625,8 +676,9 @@ private class MoveDrag(val from: AnnotationPoint, val to: AnnotationPoint)
 
 /**
  * Copies the part of [bitmap] under [from] — the page as drawn, so a run's own
- * glyphs or an image's own pixels — to [to]. Clipped to the page: a box that
- * hangs off it has no pixels there to lift.
+ * glyphs or an image's own pixels — to [to], stretched when [to] is another
+ * size: a corner being dragged. Clipped to the page: a box that hangs off it
+ * has no pixels there to lift.
  */
 internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLifted(bitmap: ImageBitmap, from: PlacedRect, to: PlacedRect) {
     val left = from.left.coerceAtLeast(0.0)
@@ -636,6 +688,8 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLifted(bitmap:
     if (right <= left || bottom <= top) return
     val sx = bitmap.width / size.width.toDouble()
     val sy = bitmap.height / size.height.toDouble()
+    val kx = if (from.width > 0.0) to.width / from.width else 1.0
+    val ky = if (from.height > 0.0) to.height / from.height else 1.0
     val srcX = (left * sx).roundToInt().coerceIn(0, bitmap.width - 1)
     val srcY = (top * sy).roundToInt().coerceIn(0, bitmap.height - 1)
     val srcSize = IntSize(
@@ -646,8 +700,8 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLifted(bitmap:
         bitmap,
         srcOffset = IntOffset(srcX, srcY),
         srcSize = srcSize,
-        dstOffset = IntOffset((to.left + left - from.left).roundToInt(), (to.top + top - from.top).roundToInt()),
-        dstSize = IntSize((right - left).roundToInt().coerceAtLeast(1), (bottom - top).roundToInt().coerceAtLeast(1)),
+        dstOffset = IntOffset((to.left + (left - from.left) * kx).roundToInt(), (to.top + (top - from.top) * ky).roundToInt()),
+        dstSize = IntSize(((right - left) * kx).roundToInt().coerceAtLeast(1), ((bottom - top) * ky).roundToInt().coerceAtLeast(1)),
         alpha = 0.85f,
     )
 }
@@ -691,12 +745,9 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawAnnotationShape
             else -> drawRect(color, placed.topLeft, placed.size, style = Stroke(if (selected) 3f else 2f))
         }
         if (selected && annotation.supportsResize) {
-            // Sized in dp, not raw pixels, so the handle is a real, consistently
-            // grabbable touch target across device densities — the previous 8px
-            // square was easy to miss with a finger.
-            val handleSize = HANDLE_DRAW_DP.dp.toPx()
-            val half = handleSize / 2f
-            listOf(placement.offset(rect.x, top), placement.offset(right, top), placement.offset(rect.x, rect.y), placement.offset(right, rect.y)).forEach { handle -> drawRect(Color(0xFF1A59D9), handle - Offset(half, half), androidx.compose.ui.geometry.Size(handleSize, handleSize)) }
+            // Round knobs sized in dp, the same as a picked image's, so a corner is
+            // easy to see and to grab on any screen.
+            drawCornerKnobs(rect, placement)
         }
     }
     if (annotation.kind == dev.vitela.pdf.core.AnnotationKind.Ink && annotation.points.size > 1) annotation.points.zipWithNext().forEach { (a, b) -> drawLine(color, placement.offset(a.x, a.y), placement.offset(b.x, b.y), if (selected) 3f else 2f) }

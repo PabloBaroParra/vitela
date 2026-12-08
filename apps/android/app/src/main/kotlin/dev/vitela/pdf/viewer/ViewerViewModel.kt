@@ -92,7 +92,7 @@ class ViewerViewModel(
         formFilling.reread(it)
         contentEditing.reread(it)
     }
-    private val formFilling: FormFilling = FormFilling(session, annotations, pageLayout)
+    private val formFilling: FormFilling = FormFilling(session, annotations, pageLayout) { reader.isOnScreen(it) }
     private val contentEditing: ContentEditing = ContentEditing(session, annotations, pageLayout, selection)
     private val formAuthoring: FormAuthoring = FormAuthoring(session, annotations, pageLayout, formFilling, selection)
     private val organizing = PageOrganizing(session, annotations, pageLayout, selection)
@@ -108,7 +108,7 @@ class ViewerViewModel(
         // One mode claims a page tap at a time, as with any other tool.
         contentEditing.close()
         formAuthoring.disarm()
-        annotations.selectImageStamp(png, SIGNATURE_STAMP_PROMPT, SIGNATURE_PLACED)
+        annotations.selectImageStamp(png, SIGNATURE_STAMP_PROMPT, SIGNATURE_PLACED, signature = true)
     }
     private val signing = Signing(session, { bytes, password -> openSigningCertificate(bytes, password) }, ::reopenSigned)
     private val autosaving = Autosaving(session, recovery, clock, elapsed)
@@ -259,7 +259,8 @@ class ViewerViewModel(
         if (pageCount > 0) when (startTool) {
             DocumentStartTool.EditText -> openContentEdit()
             DocumentStartTool.Highlight -> setAnnotationTool(AnnotationTool.Highlight)
-            DocumentStartTool.Sign -> openSign()
+            // The reader opens on the Sign tab, where a signature is drawn; the certificate dialog is one of its tiles.
+            DocumentStartTool.Sign -> Unit
             DocumentStartTool.Organize -> openOrganize()
             DocumentStartTool.Compress -> openCompress()
             null -> Unit
@@ -553,6 +554,11 @@ class ViewerViewModel(
     /** Arms what the next page tap does to the form — place a field, or move one — or disarms with null. */
     fun armFormField(tap: FormFieldTap?) = formAuthoring.arm(tap)
     fun tapFormField(pageIndex: Int, point: AnnotationPoint) = formAuthoring.tap(pageIndex, point)
+    /** A corner of the field armed for a move, dragged: [to] is the box it left. */
+    fun resizeFormFieldTo(documentId: Long, fieldId: Long, to: AnnotationRect) = formAuthoring.resizeTo(documentId, fieldId, to)
+    /** A row of the panel took focus. */
+    fun focusFormField(documentId: Long, fieldId: Long) = formFilling.focus(documentId, fieldId)
+    fun consumeFormFieldFocusRequest() = formFilling.consumeFocusRequest()
     /** Resizes a field in points, keeping its top-left corner; [documentId] is the document the row was built for. */
     fun resizeFormField(documentId: Long, fieldId: Long, width: Double, height: Double) = formAuthoring.resize(documentId, fieldId, width, height)
     /** Deletes a field and its widgets; [documentId] is the document the row was built for. */
@@ -571,6 +577,10 @@ class ViewerViewModel(
     /** The reader laid out page [pageIndex] while the mode is armed. */
     fun contentPageShown(pageIndex: Int) = contentEditing.pageShown(pageIndex)
     fun tapContent(pageIndex: Int, point: AnnotationPoint, reach: Double) = contentEditing.tap(pageIndex, point, reach)
+    /** A drag of the picked image or shape's body ([DragMode.Move]) or a corner handle, from [from] to [to] in PDF points: one undo step. */
+    fun dragContent(pageIndex: Int, mode: DragMode, from: AnnotationPoint, to: AnnotationPoint) = contentEditing.dragPicked(pageIndex, mode, from, to)
+    /** **Edit…** on the picked image or shape: its dialog, for exact sizes, replace, delete and the rest. */
+    fun editPickedContent() = contentEditing.editPicked()
     /** Retypes the open editor's text block; [documentId] is the document the dialog was built for. */
     fun retypeTextBlock(documentId: Long, text: String) = contentEditing.text.retype(documentId, text)
     /** Deletes the open dialog's text block; [documentId] is the document the dialog was built for. */
@@ -603,7 +613,10 @@ class ViewerViewModel(
     /** Moves the selection by ([dx], [dy]) points as one undo step. */
     fun moveContentSelection(pageIndex: Int, dx: Double, dy: Double) = contentEditing.selections.move(pageIndex, dx, dy)
     fun deleteContentSelection() = contentEditing.selections.delete()
-    fun clearContentSelection() = contentEditing.selections.clear()
+    fun clearContentSelection() {
+        contentEditing.selections.clear()
+        contentEditing.unpick()
+    }
     /** Copies the selection into the clip held for Paste content. */
     fun copyContentSelection() = contentEditing.clipboard.copy()
     /** Copies the selection into the clip and deletes it, one undo step. */
@@ -634,9 +647,33 @@ class ViewerViewModel(
         formAuthoring.disarm()
         annotations.setTool(tool)
     }
+    /** Puts the armed annotation tool down, leaving Edit content and the form panel as they are. */
+    fun disarmAnnotationTool() = annotations.disarm()
     fun selectAnnotation(pageIndex: Int, point: AnnotationPoint) = annotations.select(pageIndex, point)
-    fun handlePageGesture(pageIndex: Int, origin: AnnotationPoint, current: AnnotationPoint, points: List<AnnotationPoint>, handleReach: Double) =
-        annotations.handlePageGesture(pageIndex, origin, current, points, handleReach)
+    /**
+     * A tap or a drag on a page while no mode claims it. With the Form fields
+     * panel open, a tap on a field is the field's — filled or focused — before
+     * an annotation under it is selected. A tap that did nothing there — no
+     * annotation selected, no text selection let go of, nothing armed —
+     * toggles full-screen reading instead.
+     */
+    fun handlePageGesture(pageIndex: Int, origin: AnnotationPoint, current: AnnotationPoint, points: List<AnnotationPoint>, handleReach: Double) {
+        val before = _state.value
+        if (origin == current && before.activeAnnotationTool == AnnotationTool.Pointer && formFilling.tapPage(pageIndex, origin)) return
+        val consumed = annotations.handlePageGesture(pageIndex, origin, current, points, handleReach)
+        if (origin == current && chromeToggleOnTap(before, consumed, readTab)) setImmersive(!before.immersive)
+    }
+
+    /** Whether the Read tab is the one shown: the screen keeps the tab, and only its page taps toggle full screen. */
+    private var readTab = true
+    fun setReadTab(on: Boolean) { readTab = on }
+
+    /** Hides the reader's chrome and the system bars, or brings them back; never over the page grid. */
+    fun setImmersive(on: Boolean) {
+        val current = _state.value
+        if (on && !immersiveAvailable(current)) return
+        if (current.immersive != on) _state.value = current.copy(immersive = on)
+    }
     fun placeAnnotation(pageIndex: Int, origin: AnnotationPoint, current: AnnotationPoint, points: List<AnnotationPoint> = emptyList()) =
         annotations.place(pageIndex, origin, current, points)
     fun addNote(documentId: Long, text: String) = annotations.addNote(documentId, text)
@@ -690,6 +727,13 @@ class ViewerViewModel(
     fun grabSelectionHandle(handle: SelectionHandle, point: AnnotationPoint) = selection.grab(handle, point)
     fun selectWordAt(pageIndex: Int, point: AnnotationPoint) = selection.selectWord(pageIndex, point)
     fun clearTextSelection() = selection.clear()
+
+    /** Lets go of whatever is selected on the page — text, an annotation, page content — without editing anything. */
+    fun clearSelection() {
+        selection.clear()
+        annotations.deselect()
+        clearContentSelection()
+    }
 
     private fun handleOpenFailure(error: PdfCoreError) {
         if (error !is PdfCoreError.PasswordRequired && error !is PdfCoreError.WrongPassword) sourceStartTool = null

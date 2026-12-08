@@ -53,6 +53,8 @@
     <string name="status_annotation_text_box_changed">The text box changed while the dialog was open. Nothing was changed.</string>
 
     <!-- Stamps, drawn signature, clipboard image and drops -->
+    <string name="status_history_undone">Last change undone.</string>
+    <string name="status_history_redone">Last change redone.</string>
     <string name="status_stamp_missing_image">Choose an image before placing a stamp.</string>
     <string name="status_stamp_prompt">Tap a page to place the image stamp.</string>
     <string name="status_stamp_placed">Image stamp placed. Save to keep it.</string>
@@ -86,6 +88,8 @@
     <string name="status_content_text_insert_prompt">Tap the page where the new text\'s top-left corner should go.</string>
     <string name="status_content_text_inserted">Text inserted. Save to keep the change.</string>
     <string name="status_content_image_resized">Image resized. Save to keep the change.</string>
+    <string name="status_content_image_picked">Image selected. Drag it to move it, or drag a corner to resize it.</string>
+    <string name="status_content_picked_large">Drag a corner to resize. Use Edit… to move.</string>
     <string name="status_content_image_moved">Image moved. Save to keep the change.</string>
     <string name="status_content_image_position_unchanged">Image position unchanged.</string>
     <string name="status_content_image_move_prompt">Drag the image, or tap page %1$s where its top-left corner should go.</string>
@@ -97,6 +101,7 @@
     <string name="status_content_image_inserted">Image inserted. Save to keep the change.</string>
     <string name="status_content_insert_cancelled">Insert cancelled.</string>
     <string name="status_content_shape_resized">Shape resized. Save to keep the change.</string>
+    <string name="status_content_shape_picked">Shape selected. Drag it to move it, or drag a corner to resize it.</string>
     <string name="status_content_shape_moved">Shape moved. Save to keep the change.</string>
     <string name="status_content_shape_position_unchanged">Shape position unchanged.</string>
     <string name="status_content_shape_move_prompt">Drag the shape, or tap page %1$s where its top-left corner should go.</string>

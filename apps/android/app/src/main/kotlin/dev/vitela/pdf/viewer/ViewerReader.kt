@@ -39,6 +39,14 @@ internal class ViewerReader(private val session: ViewerSession) {
     private var lastPosition: ReaderPosition? = null
 
     /**
+     * The top page and page count the status last reported. Over an action's
+     * hint, a position with the same top page and count — a chip row or the
+     * chrome resizing the viewport drops or adds pages only at the bottom, a
+     * zoom re-drive — leaves the hint; a page status keeps following.
+     */
+    private var reportedTop: Pair<Int, Int>? = null
+
+    /**
      * A pinch-out is relaying the list out under fingers still on the glass.
      * Each of its steps is a new zoom, so rasterizing for one would be thrown
      * away by the next: until the fingers lift only a page with nothing at all
@@ -59,6 +67,7 @@ internal class ViewerReader(private val session: ViewerSession) {
         inFlight.clear()
         cacheWindow = IntRange.EMPTY
         lastPosition = null
+        reportedTop = null
         pinching = false
         previews.reset()
     }
@@ -126,6 +135,9 @@ internal class ViewerReader(private val session: ViewerSession) {
         }
     }
 
+    /** Whether page [pageIndex] is in the reader's view, at least in part; true before the reader has reported one, so nothing scrolls on a guess. */
+    fun isOnScreen(pageIndex: Int): Boolean = lastPosition?.let { pageIndex in it.first..it.last } ?: true
+
     /**
      * Called by the reader whenever what is on screen changes. This is the
      * single driver of rendering: it decides what to rasterize, what to keep,
@@ -149,9 +161,13 @@ internal class ViewerReader(private val session: ViewerSession) {
             state.value = state.value.withInvalidatedPageBitmaps(cacheWindow)
         }
         cacheWindow = pageWindow(position.first, position.last, pageCount, CACHE_PAGES)
+        val top = position.first to pageCount
+        val current = state.value.status
+        val status = if (top != reportedTop || isPageStatus(current)) visibleRangeStatus(position.first, position.last, pageCount) else current
+        reportedTop = top
         state.value = state.value.copy(
             pageIndex = boundedPageIndex(position.current, pageCount),
-            status = visibleRangeStatus(position.first, position.last, pageCount),
+            status = status,
         ).withRetainedPageBitmaps(cacheWindow)
         // Nothing has been measured yet, so there is no width to fit to.
         // The reader's first layout pass calls back with a real one.

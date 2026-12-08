@@ -1032,7 +1032,7 @@ private fun FieldFont.toFfi(): FfiFontFamily = when (this) {
 private fun FfiFormFieldKind.toFormFieldKind(): FormFieldKind = when (this) {
     is FfiFormFieldKind.Text -> FormFieldKind.Text(multiline, maxLen?.let { minOf(it, Int.MAX_VALUE.toUInt()).toInt() })
     is FfiFormFieldKind.Checkbox -> FormFieldKind.Checkbox
-    is FfiFormFieldKind.RadioGroup -> FormFieldKind.RadioGroup(options.map { it.exportValue })
+    is FfiFormFieldKind.RadioGroup -> FormFieldKind.RadioGroup(options.map { it.exportValue }, options.map { it.rect.toRect() })
     is FfiFormFieldKind.Dropdown -> FormFieldKind.Dropdown(options, editable)
 }
 

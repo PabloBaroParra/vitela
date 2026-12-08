@@ -52,6 +52,8 @@
     <string name="status_annotation_text_box_changed">El cuadro de texto cambió mientras el cuadro de diálogo estaba abierto. No se ha cambiado nada.</string>
 
     <!-- Stamps, drawn signature, clipboard image and drops -->
+    <string name="status_history_undone">Último cambio deshecho.</string>
+    <string name="status_history_redone">Último cambio rehecho.</string>
     <string name="status_stamp_missing_image">Elige una imagen antes de colocar un sello.</string>
     <string name="status_stamp_prompt">Toca una página para colocar el sello de imagen.</string>
     <string name="status_stamp_placed">Sello de imagen colocado. Guarda para conservarlo.</string>
@@ -85,6 +87,8 @@
     <string name="status_content_text_insert_prompt">Toca en la página donde deba ir la esquina superior izquierda del texto nuevo.</string>
     <string name="status_content_text_inserted">Texto insertado. Guarda para conservar el cambio.</string>
     <string name="status_content_image_resized">Imagen redimensionada. Guarda para conservar el cambio.</string>
+    <string name="status_content_image_picked">Imagen seleccionada. Arrástrala para moverla o arrastra una esquina para redimensionarla.</string>
+    <string name="status_content_picked_large">Arrastra una esquina para redimensionar. Usa Editar… para mover.</string>
     <string name="status_content_image_moved">Imagen movida. Guarda para conservar el cambio.</string>
     <string name="status_content_image_position_unchanged">La posición de la imagen no ha cambiado.</string>
     <string name="status_content_image_move_prompt">Arrastra la imagen o toca en la página %1$s donde deba ir su esquina superior izquierda.</string>
@@ -96,6 +100,7 @@
     <string name="status_content_image_inserted">Imagen insertada. Guarda para conservar el cambio.</string>
     <string name="status_content_insert_cancelled">Inserción cancelada.</string>
     <string name="status_content_shape_resized">Forma redimensionada. Guarda para conservar el cambio.</string>
+    <string name="status_content_shape_picked">Forma seleccionada. Arrástrala para moverla o arrastra una esquina para redimensionarla.</string>
     <string name="status_content_shape_moved">Forma movida. Guarda para conservar el cambio.</string>
     <string name="status_content_shape_position_unchanged">La posición de la forma no ha cambiado.</string>
     <string name="status_content_shape_move_prompt">Arrastra la forma o toca en la página %1$s donde deba ir su esquina superior izquierda.</string>

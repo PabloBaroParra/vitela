@@ -27,7 +27,58 @@ data class FormFieldsState(
     val armed: FormFieldTap? = null,
     /** False until the core's list arrives, so an empty form is not announced before it is known to be empty. */
     val loaded: Boolean = false,
+    /** The field whose row the panel highlights and whose outline the page draws strong: the last one tapped or focused. */
+    val focusedFieldId: Long? = null,
+    /** A field whose row the panel must scroll to and focus, set by a tap on the page and cleared once the panel has. */
+    val focusRequest: Long? = null,
 )
+
+/** What a tap on a field does while the panel fills: a value it sets at once, or its row taking focus to be typed into or picked from. */
+internal sealed interface FieldTap {
+    data class Fill(val value: FormFieldValue) : FieldTap
+    data object Focus : FieldTap
+}
+
+/**
+ * The field of page [pageIndex] under [point], in the unrotated page space
+ * fields live in, so a turned page needs nothing more. A radio group is hit
+ * on its buttons where the core says where they are, and on its whole box
+ * where it does not. Where boxes overlap the smallest wins: the one drawn
+ * inside the other is the one aimed at. A text field nobody may type into is
+ * no target — there is nothing to fill.
+ */
+internal fun formFieldAt(fields: List<FormField>, pageIndex: Int, point: AnnotationPoint): FormField? =
+    fields.asSequence()
+        .filter { it.pageIndex == pageIndex && (it.kind as? FormFieldKind.Text)?.readOnly != true }
+        .mapNotNull { field -> field.targets().filter { it.holds(point) }.minByOrNull(::area)?.let { field to area(it) } }
+        .minByOrNull { it.second }
+        ?.first
+
+/**
+ * What a tap at [point] on [field] does: a checkbox toggles and a radio
+ * button is chosen, when the document lets fields be filled; anything else —
+ * a text field, a dropdown, a radio group whose buttons the core did not
+ * place, or a document that forbids filling — focuses the field's row.
+ */
+internal fun fieldTap(field: FormField, point: AnnotationPoint, fillAllowed: Boolean): FieldTap {
+    if (!fillAllowed) return FieldTap.Focus
+    return when (val kind = field.kind) {
+        FormFieldKind.Checkbox -> FieldTap.Fill(FormFieldValue.Checked((field.value as? FormFieldValue.Checked)?.checked != true))
+        is FormFieldKind.RadioGroup -> kind.optionRects.indexOfFirst { it.holds(point) }
+            .takeIf { it >= 0 && it < kind.options.size }
+            ?.let { FieldTap.Fill(FormFieldValue.Choice(kind.options[it])) }
+            ?: FieldTap.Focus
+        is FormFieldKind.Text, is FormFieldKind.Dropdown -> FieldTap.Focus
+    }
+}
+
+private fun FormField.targets(): List<AnnotationRect> =
+    (kind as? FormFieldKind.RadioGroup)?.optionRects?.takeIf { it.isNotEmpty() } ?: listOf(rect)
+
+private fun AnnotationRect.holds(point: AnnotationPoint) =
+    point.x >= x && point.x <= x + width && point.y >= y && point.y <= y + height
+
+private fun area(rect: AnnotationRect) = rect.width * rect.height
 
 /** A page tap the panel has armed: placing a new field, or moving one of its rows' fields. */
 sealed interface FormFieldTap {
@@ -90,8 +141,9 @@ internal fun formFieldsNotice(panel: FormFieldsState): UiText? = when (val armed
 /**
  * Where a tap at [tap] places a new field of [kind] on a page of [page] size:
  * the Windows shell's click size, hanging below and right of the tap — PDF
- * space grows upward — and kept whole on the page. A tap, never a drag: on a
- * phone a drag is the reader's scroll.
+ * space grows upward — and kept whole on the page. A tap, not a drag: on a
+ * phone a drag off a field is the reader's scroll; a placed field is then
+ * dragged by its handles.
  */
 internal fun placedFieldRect(kind: NewFormField, tap: AnnotationPoint, page: PageSize): AnnotationRect {
     val (width, height) = when (kind) {
@@ -117,6 +169,19 @@ internal fun resizedFieldRect(rect: AnnotationRect, width: Double, height: Doubl
     if (!width.isFinite() || !height.isFinite() || width <= 0.0 || height <= 0.0) return null
     val unrotated = page.unrotated
     return cornerAt(AnnotationPoint(rect.x, rect.y + rect.height), minOf(width, unrotated.widthPt), minOf(height, unrotated.heightPt), page)
+}
+
+/**
+ * [rect] — a box a corner drag left a field with — kept whole on a page of
+ * [page] size: no wider or taller than the page, and slid back onto it. Null
+ * for a box with no room in it.
+ */
+internal fun fittedFieldRect(rect: AnnotationRect, page: PageSize): AnnotationRect? {
+    if (!rect.hasArea || !rect.x.isFinite() || !rect.y.isFinite()) return null
+    val unrotated = page.unrotated
+    val width = minOf(rect.width, unrotated.widthPt)
+    val height = minOf(rect.height, unrotated.heightPt)
+    return AnnotationRect(rect.x.coerceIn(0.0, unrotated.widthPt - width), rect.y.coerceIn(0.0, unrotated.heightPt - height), width, height)
 }
 
 /** A size in points as the row shows it: at most two decimals, none when whole. */
