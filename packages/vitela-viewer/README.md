@@ -225,6 +225,12 @@ screen). Its handle gains `pick()`, which shows the "Open PDF" picker from a
 host's own button. Workspaces inside an `<EditorSession>` share one content
 clipboard and one last drawn signature (otherwise each keeps its own).
 
+The signatures panel's trust list (the certificates trusted to vouch for
+signers) is kept in memory unless the host hands the editor a
+`TrustedCertificateStorage` (`list`, `put`, `remove`) through
+`<SignatureTrustProvider storage={…}>`; the web app keeps it in IndexedDB.
+`memoryTrustStorage()` is the in-memory one.
+
 ## License
 
 MIT OR Apache-2.0.
