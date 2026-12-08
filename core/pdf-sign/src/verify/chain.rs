@@ -62,9 +62,11 @@ pub(super) fn identity(
             trusted = true;
             break;
         }
-        if let Some(anchor) = anchors.iter().find(|anchor| {
-            may_issue(&anchor.certificate, false) && issued(current, &anchor.certificate)
-        }) {
+        // An anchor that is not a CA vouches only for itself (above).
+        if let Some(anchor) = anchors
+            .iter()
+            .find(|anchor| may_issue(&anchor.certificate) && issued(current, &anchor.certificate))
+        {
             chain.push(&anchor.certificate);
             trusted = true;
             break;
@@ -73,7 +75,7 @@ pub(super) fn identity(
             break;
         }
         let next = carried.iter().find(|candidate| {
-            !chain.contains(candidate) && may_issue(candidate, true) && issued(current, candidate)
+            !chain.contains(candidate) && may_issue(candidate) && issued(current, candidate)
         });
         match next {
             Some(next) => {
@@ -116,11 +118,10 @@ fn issued(subject: &Certificate, issuer: &Certificate) -> bool {
     .is_ok()
 }
 
-/// Whether `certificate` may sign other certificates. A carried
-/// intermediate must say it is a CA; a trusted anchor only must not say it
-/// is not one. A key usage that leaves out certificate signing rules either
-/// out.
-fn may_issue(certificate: &Certificate, must_be_ca: bool) -> bool {
+/// Whether `certificate` may sign other certificates: it must say it is a
+/// CA, carried or trusted alike, and a key usage that leaves out
+/// certificate signing rules it out.
+fn may_issue(certificate: &Certificate) -> bool {
     let extensions = certificate.tbs_certificate.extensions.iter().flatten();
     let mut ca = None;
     for extension in extensions {
@@ -138,10 +139,7 @@ fn may_issue(certificate: &Certificate, must_be_ca: bool) -> bool {
             }
         }
     }
-    match ca {
-        Some(ca) => ca,
-        None => !must_be_ca,
-    }
+    ca == Some(true)
 }
 
 fn valid_at(certificate: &Certificate, at: i64) -> bool {

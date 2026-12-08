@@ -500,3 +500,71 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
         .windows(needle.len())
         .position(|window| window == needle)
 }
+
+#[test]
+fn a_second_signer_info_is_refused_whatever_digest_it_claims() {
+    // Guards the forgery where `der`'s sorted order and file order pick different signers.
+    use cms::{content_info::*, signed_data::*};
+    use der::asn1::SetOfVec;
+
+    let (signed, certificate) = signed_self_signed(TestKey::rsa(), "CN=Ana Signer");
+    let start = find(&signed, b"/Contents<").expect("contents") + b"/Contents<".len();
+    let end = start + find(&signed[start..], b">").expect("end");
+    let raw: Vec<u8> = (start..end)
+        .step_by(2)
+        .map(|i| {
+            u8::from_str_radix(std::str::from_utf8(&signed[i..i + 2]).expect("hex"), 16)
+                .expect("hex")
+        })
+        .collect();
+    let content_info =
+        ContentInfo::from_der(&raw[..4 + (usize::from(raw[2]) << 8 | usize::from(raw[3]))])
+            .expect("CMS");
+    let mut signed_data: SignedData = content_info.content.decode_as().expect("SignedData");
+    let genuine = signed_data.signer_infos.0.as_slice()[0].clone();
+    let mut second = genuine.clone();
+    second.version = CmsVersion::V3;
+    signed_data.signer_infos = SignerInfos(SetOfVec::try_from(vec![genuine, second]).expect("set"));
+    let content = Any::encode_from(&signed_data).expect("any");
+    let cms = ContentInfo {
+        content_type: content_info.content_type,
+        content,
+    }
+    .to_der()
+    .expect("CMS");
+    let hex: String = cms.iter().map(|byte| format!("{byte:02X}")).collect();
+    let mut forged = signed.clone();
+    forged[start..start + hex.len()].copy_from_slice(hex.as_bytes());
+
+    let reports = verify_signatures(&forged, &[certificate]).expect("readable");
+
+    assert!(matches!(reports[0].status, SignatureStatus::Unsupported(_)));
+    assert_eq!(reports[0].identity, Identity::Unknown);
+}
+
+#[test]
+fn a_trusted_signer_that_is_not_a_ca_does_not_vouch_for_certificates_its_key_mints() {
+    let friend = TestKey::other_rsa();
+    let friend_certificate = self_signed(friend, "CN=Friendly Signer", (2025, 2045));
+    let impostor = TestKey::p256();
+    let minted = certificate(
+        &impostor,
+        friend,
+        &CertificateSpec {
+            subject: "CN=Your Bank",
+            issuer: "CN=Friendly Signer",
+            serial: 9,
+            years: (2025, 2045),
+            ca: false,
+        },
+    );
+    let signed = sign(
+        blank_pdf(),
+        &pfx(&impostor, vec![minted, friend_certificate.clone()]),
+    );
+
+    let reports = verify_signatures(&signed, &[friend_certificate]).expect("readable");
+
+    assert_eq!(reports[0].status, SignatureStatus::Valid);
+    assert_eq!(reports[0].identity, Identity::NotTrusted);
+}

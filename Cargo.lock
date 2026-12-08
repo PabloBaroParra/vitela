@@ -1990,6 +1990,7 @@ dependencies = [
 name = "pdf-sign-pfx"
 version = "0.1.0"
 dependencies = [
+ "cms 0.2.3",
  "der 0.7.10",
  "lopdf",
  "p12-keystore",

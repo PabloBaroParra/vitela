@@ -20,6 +20,7 @@ x509-cert = { version = "0.2.5", default-features = false, features = ["std"] }
 # Tests generate throwaway P-256 keys from the system RNG.
 p256 = { version = "0.14.0", features = ["getrandom"] }
 der = { version = "0.7.10", features = ["alloc", "derive", "oid", "std"] }
+cms = { version = "0.2.3", default-features = false, features = ["std"] }
 spki = { version = "0.7.3", features = ["alloc", "std"] }
 # The T-279 verification tests sign real PDFs end to end.
 lopdf = "0.45"

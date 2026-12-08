@@ -7,7 +7,7 @@ use cms::cert::CertificateChoices;
 use cms::content_info::ContentInfo;
 use cms::signed_data::{SignedData, SignerIdentifier, SignerInfo};
 use der::asn1::{ObjectIdentifier, OctetString};
-use der::{Decode, Encode};
+use der::Decode;
 use x509_cert::ext::pkix::SubjectKeyIdentifier;
 use x509_cert::Certificate;
 
@@ -96,8 +96,15 @@ pub(super) fn check(bytes: &[u8], value: &SignatureValue) -> Checked {
             CertificateChoices::Other(_) => None,
         })
         .collect();
-    let Some(signer_info) = signed_data.signer_infos.0.iter().next() else {
-        return Checked::failed(SignatureStatus::Invalid(InvalidReason::MalformedSignature));
+    // Exactly one signer: the digest checked and the attribute bytes the
+    // signature covers must come from the same SignerInfo, and `der` sorts
+    // a SET OF while `der_walk` reads it in file order.
+    let mut signer_infos = signed_data.signer_infos.0.iter();
+    let (Some(signer_info), None) = (signer_infos.next(), signer_infos.next()) else {
+        return Checked::failed(match signed_data.signer_infos.0.len() {
+            0 => SignatureStatus::Invalid(InvalidReason::MalformedSignature),
+            _ => SignatureStatus::Unsupported("the signature has more than one signer".to_owned()),
+        });
     };
     let signing_time = signing_time(signer_info);
     let signer = certificates
@@ -229,8 +236,7 @@ fn verify_signer(
             if message_digest.as_bytes() != document_digest.as_bytes() {
                 return SignatureStatus::Invalid(InvalidReason::DigestMismatch);
             }
-            let signed = der_walk::signed_attributes_der(cms).or_else(|| attributes.to_der().ok());
-            let Some(signed) = signed else {
+            let Some(signed) = der_walk::signed_attributes_der(cms) else {
                 return SignatureStatus::Invalid(InvalidReason::MalformedSignature);
             };
             crypto::hash(digest, &signed)

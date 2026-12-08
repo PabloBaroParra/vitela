@@ -61,16 +61,18 @@ fn children(bytes: &[u8], parent: Element) -> Option<Vec<Element>> {
     Some(found)
 }
 
-/// The DER bytes the first signer's signature covers: its `[0] IMPLICIT`
+/// The DER bytes the only signer's signature covers: its `[0] IMPLICIT`
 /// signed attributes re-tagged as the `SET OF` (0x31) RFC 5652 §5.4 hashes.
-/// `None` when the value has no signed attributes or is not shaped like
-/// `ContentInfo { signedData, [0] SignedData }`.
+/// `None` when the value has no signed attributes, more than one signer, or
+/// is not shaped like `ContentInfo { signedData, [0] SignedData }`.
 pub(super) fn signed_attributes_der(cms: &[u8]) -> Option<Vec<u8>> {
     let content_info = element(cms, 0)?;
     let explicit = *children(cms, content_info)?.get(1)?;
     let signed_data = *children(cms, explicit)?.first()?;
     let signer_infos = *children(cms, signed_data)?.last()?;
-    let signer_info = *children(cms, signer_infos)?.first()?;
+    let [signer_info] = children(cms, signer_infos)?[..] else {
+        return None;
+    };
     // version, sid, digestAlgorithm, then [0] signedAttrs when present.
     let attributes = *children(cms, signer_info)?.get(3)?;
     if attributes.tag != 0xA0 {
