@@ -60,6 +60,17 @@ describe('useTrustList', () => {
     expect(result.current.trusted).toEqual([]);
   });
 
+  it('keeps a failed change on screen after the list reloads', async () => {
+    const storage = { ...memoryTrustStorage(), put: () => Promise.reject(new Error('quota exceeded')) };
+    const { result } = renderHook(() => useTrustList(fakeEngine({ describeCertificate }), storage));
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    await act(() => result.current.trust(new Uint8Array([0x30, 1])));
+    expect(result.current.failure).toBe('quota exceeded');
+    expect(result.current.state.status).toBe('ready');
+    await act(() => result.current.remove('none'));
+    expect(result.current.failure).toBeNull();
+  });
+
   it('says when the storage cannot be read', async () => {
     const engine = fakeEngine({ describeCertificate });
     const broken = { list: async () => Promise.reject(new Error('blocked')), put: async () => {}, remove: async () => {} };

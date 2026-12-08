@@ -19,6 +19,8 @@ export interface TrustListView {
   readonly state: TrustListState;
   /** Files the last import found no certificate in; `''` for a signer's certificate that could not be read. */
   readonly rejected: readonly string[];
+  /** Why the last change to the list failed. */
+  readonly failure: string | null;
   readonly busy: boolean;
   readonly onImport: (files: readonly File[]) => void;
   readonly onRemove: (id: string) => void;
@@ -232,6 +234,11 @@ function TrustedCertificates({ trust }: { readonly trust: TrustListView }) {
             <TrustedRow key={certificate.id} certificate={certificate} format={format} onRemove={trust.onRemove} busy={trust.busy} />
           ))}
         </ul>
+      )}
+      {trust.failure !== null && (
+        <p className="comments-panel__error" role="alert">
+          {t('signatures.trustChangeFailed', { reason: trust.failure })}
+        </p>
       )}
       {named.length > 0 && (
         <p className="comments-panel__error" role="alert">

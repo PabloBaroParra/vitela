@@ -27,6 +27,8 @@ export function useTrustList(engine: Engine, storage: TrustedCertificateStorage)
   /** Files the last import found no certificate in. */
   const [rejected, setRejected] = useState<readonly string[]>([]);
   const [busy, setBusy] = useState(false);
+  /** Why the last change failed; it outlives the reload that follows. */
+  const [failure, setFailure] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
     try {
@@ -64,10 +66,11 @@ export function useTrustList(engine: Engine, storage: TrustedCertificateStorage)
   const change = useCallback(
     async (work: () => Promise<readonly string[]>) => {
       setBusy(true);
+      setFailure(null);
       try {
         setRejected(await work());
       } catch (error) {
-        setState({ status: 'failed', message: errorMessage(error) });
+        setFailure(errorMessage(error));
       } finally {
         await reload();
         setBusy(false);
@@ -100,7 +103,7 @@ export function useTrustList(engine: Engine, storage: TrustedCertificateStorage)
   const certificates = state.status === 'ready' ? state.certificates : null;
   // Only a reloaded list is a new one: what the signatures re-verify on.
   const trusted = useMemo(() => certificates?.map((certificate) => certificate.der) ?? NOTHING_TRUSTED, [certificates]);
-  return { state, rejected, busy, trusted, ready: certificates !== null, importFiles, trust, remove, retry: reload };
+  return { state, rejected, failure, busy, trusted, ready: certificates !== null, importFiles, trust, remove, retry: reload };
 }
 
 function byName(a: TrustedCertificate, b: TrustedCertificate): number {

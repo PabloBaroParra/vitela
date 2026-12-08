@@ -94,7 +94,7 @@ describe('the signatures panel', () => {
     expect(screen.getByText('The document was altered after it was signed.')).toBeTruthy();
     expect(screen.getByText('Cannot be checked: unsupported signature format')).toBeTruthy();
     expect(screen.getAllByText('Signer could not be identified')).toHaveLength(2);
-    expect(screen.getByText(/Unsaved changes are not part of this check/)).toBeTruthy();
+    expect(screen.getByText(/Changes made since the document was opened are not part of this check/)).toBeTruthy();
     // Nothing to trust on a signature that does not hold.
     expect(screen.queryByRole('button', { name: "Trust this signer's certificate" })).toBeNull();
   });
@@ -122,6 +122,19 @@ describe('the signatures panel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove Signer 1 from trusted certificates' }));
     expect(await screen.findByText('Signer is not in your trusted certificates')).toBeTruthy();
     expect(screen.getByText('No trusted certificates yet.')).toBeTruthy();
+  });
+
+  it('checks the signatures against no anchors while the trust list never loads', async () => {
+    const hung = { ...memoryTrustStorage(), list: () => new Promise<never>(() => {}) };
+    show(engineWith(trustsAna), hung);
+    expect(await screen.findByText('Signer is not in your trusted certificates')).toBeTruthy();
+  });
+
+  it('says when a change to the trusted certificates failed', async () => {
+    const storage = { ...memoryTrustStorage(), put: () => Promise.reject(new Error('quota exceeded')) };
+    show(engineWith(trustsAna), storage);
+    fireEvent.click(await screen.findByRole('button', { name: "Trust this signer's certificate" }));
+    expect(await screen.findByText('Could not change the trusted certificates: quota exceeded')).toBeTruthy();
   });
 
   it("goes to a signature's page, and closes on Escape", async () => {

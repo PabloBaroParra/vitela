@@ -37,13 +37,25 @@ function done(transaction: IDBTransaction): Promise<void> {
   });
 }
 
-function openDatabase(factory: IDBFactory): Promise<IDBDatabase> {
+function openDatabase(factory: IDBFactory, onClosed: () => void): Promise<IDBDatabase> {
   const opening = factory.open(TRUST_DATABASE, 1);
   opening.onupgradeneeded = () => {
     const db = opening.result;
     if (!db.objectStoreNames.contains(CERTIFICATES)) db.createObjectStore(CERTIFICATES);
   };
-  return request(opening);
+  return new Promise((resolve, reject) => {
+    opening.onsuccess = () => {
+      const db = opening.result;
+      db.onversionchange = () => {
+        db.close();
+        onClosed();
+      };
+      resolve(db);
+    };
+    opening.onerror = () => reject(opening.error);
+    // Held open elsewhere: fail (and retry next time), never load forever.
+    opening.onblocked = () => reject(new DOMException('The trusted certificates are open in another tab.', 'AbortError'));
+  });
 }
 
 function isStored(value: unknown): value is Stored {
@@ -55,7 +67,7 @@ export function indexedDbTrust(factory: IDBFactory): TrustedCertificateStorage {
   // Opened once, on first use; a failed open is tried again next time.
   let database: Promise<IDBDatabase> | null = null;
   const db = () => {
-    database ??= openDatabase(factory).catch((error: unknown) => {
+    database ??= openDatabase(factory, () => (database = null)).catch((error: unknown) => {
       database = null;
       throw error;
     });

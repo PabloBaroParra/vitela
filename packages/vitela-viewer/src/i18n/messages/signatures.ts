@@ -12,7 +12,7 @@ export const en = {
   'signatures.retry': 'Try again',
   'signatures.none': 'This document has no digital signatures.',
   'signatures.pendingEdits':
-    'Unsaved changes are not part of this check: the signatures are checked against the file as it was opened.',
+    'Changes made since the document was opened are not part of this check: the signatures are checked against the file as it was opened.',
   'signatures.offline': 'Checked on this device. No revocation or timestamp service is contacted.',
   'signatures.unknownSigner': 'Unknown signer',
   'signatures.signedAt': 'Signed {date}',
@@ -39,6 +39,7 @@ export const en = {
   'signatures.trustedExpires': 'Expires {date}',
   'signatures.trustedLoading': 'Loading trusted certificates...',
   'signatures.trustedFailed': 'Could not read the trusted certificates: {reason}',
+  'signatures.trustChangeFailed': 'Could not change the trusted certificates: {reason}',
   'signatures.import': 'Import certificates (.cer, .crt, .pem)',
   'signatures.importRejected': 'No certificate found in {names}.',
   'signatures.trustRejected': 'This certificate could not be read.',
@@ -55,7 +56,7 @@ export const es: Translation<typeof en> = {
   'signatures.retry': 'Reintentar',
   'signatures.none': 'Este documento no tiene firmas digitales.',
   'signatures.pendingEdits':
-    'Los cambios sin guardar no forman parte de esta comprobación: las firmas se comprueban con el archivo tal como se abrió.',
+    'Los cambios hechos desde que se abrió el documento no forman parte de esta comprobación: las firmas se comprueban con el archivo tal como se abrió.',
   'signatures.offline': 'Comprobado en este dispositivo. No se consulta ningún servicio de revocación ni de sellado de tiempo.',
   'signatures.unknownSigner': 'Firmante desconocido',
   'signatures.signedAt': 'Firmado el {date}',
@@ -82,6 +83,7 @@ export const es: Translation<typeof en> = {
   'signatures.trustedExpires': 'Caduca el {date}',
   'signatures.trustedLoading': 'Cargando los certificados de confianza...',
   'signatures.trustedFailed': 'No se pudieron leer los certificados de confianza: {reason}',
+  'signatures.trustChangeFailed': 'No se pudieron cambiar los certificados de confianza: {reason}',
   'signatures.import': 'Importar certificados (.cer, .crt, .pem)',
   'signatures.importRejected': 'No se encontró ningún certificado en {names}.',
   'signatures.trustRejected': 'No se pudo leer este certificado.',

@@ -23,9 +23,9 @@ interface SignaturesProps {
 
 export function Signatures({ id, engine, handle, revision, onGo, onClose }: SignaturesProps) {
   const trustList = useTrustList(engine, useTrustStorage());
-  // A trust list that cannot be read checks the signatures against none.
-  const trusted = trustList.state.status === 'loading' ? null : trustList.trusted;
-  const signatures = useSignatures(engine, handle, revision, trusted);
+  // A trust list still loading, or that cannot be read, checks the
+  // signatures against none; a list that loads checks them again.
+  const signatures = useSignatures(engine, handle, revision, trustList.trusted);
   const { importFiles } = trustList;
   const onImport = useCallback(
     (files: readonly File[]) => {
@@ -41,6 +41,7 @@ export function Signatures({ id, engine, handle, revision, onGo, onClose }: Sign
   const trust: TrustListView = {
     state: trustList.state,
     rejected: trustList.rejected,
+    failure: trustList.failure,
     busy: trustList.busy,
     onImport,
     onRemove: (certificate) => void trustList.remove(certificate),
