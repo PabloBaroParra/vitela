@@ -9,17 +9,15 @@ import { useId, type ChangeEvent } from 'react';
 import type { DocumentSignature, SignatureStatus, SignerIdentity } from '@vitela/core';
 import { useLocale, useT } from '../../i18n/LocaleContext';
 import { focusing } from '../annotations/focusing';
+import type { TrustFeedback, TrustListState } from './trustList';
 import type { TrustedCertificate } from './trustStore';
 import type { SignaturesState } from './useSignatures';
-import type { TrustListState } from './useTrustList';
 
 /** What the panel shows of the trust list and what it can do to it. */
 export interface TrustListView {
   readonly state: TrustListState;
-  /** Files the last import found no certificate in; `''` for a signer's certificate that could not be read. */
-  readonly rejected: readonly string[];
-  /** Why the last change to the list failed. */
-  readonly failure: string | null;
+  /** What became of this panel's last change to the list. */
+  readonly feedback: TrustFeedback;
   readonly busy: boolean;
   readonly onImport: (files: readonly File[]) => void;
   readonly onRemove: (id: string) => void;
@@ -30,13 +28,17 @@ export interface TrustListView {
 interface SignaturesPanelProps {
   readonly id: string;
   readonly state: SignaturesState;
+  /** The signers were checked against the trust list, not against none while it loads. */
+  readonly identityKnown: boolean;
+  /** The session has edits the check did not see. */
+  readonly pendingEdits: boolean;
   readonly trust: TrustListView;
   readonly onGo: (pageIndex: number) => void;
   readonly onRetry: () => void;
   readonly onClose: () => void;
 }
 
-export function SignaturesPanel({ id, state, trust, onGo, onRetry, onClose }: SignaturesPanelProps) {
+export function SignaturesPanel({ id, state, identityKnown, pendingEdits, trust, onGo, onRetry, onClose }: SignaturesPanelProps) {
   const t = useT();
   return (
     <aside
@@ -76,12 +78,15 @@ export function SignaturesPanel({ id, state, trust, onGo, onRetry, onClose }: Si
       )}
       {state.status === 'ready' && state.read.signatures.length > 0 && (
         <>
-          {state.read.pendingEdits && <p className="signatures-panel__pending">{t('signatures.pendingEdits')}</p>}
+          {pendingEdits && <p className="signatures-panel__pending">{t('signatures.pendingEdits')}</p>}
           <ul className="comments-panel__list">
-            {state.read.signatures.map((signature) => (
+            {state.read.signatures.map((signature, index) => (
+              // Field names can be empty or repeated in a damaged file; the
+              // order is the core's and fixed per answer.
               <SignatureRow
-                key={signature.fieldName}
+                key={`${index}:${signature.fieldName}`}
                 signature={signature}
+                identityKnown={identityKnown}
                 trustBusy={trust.busy}
                 onGo={onGo}
                 onTrust={trust.onTrust}
@@ -98,6 +103,7 @@ export function SignaturesPanel({ id, state, trust, onGo, onRetry, onClose }: Si
 
 interface SignatureRowProps {
   readonly signature: DocumentSignature;
+  readonly identityKnown: boolean;
   readonly trustBusy: boolean;
   readonly onGo: (pageIndex: number) => void;
   readonly onTrust: (der: Uint8Array) => void;
@@ -117,13 +123,17 @@ const IDENTITY_SYMBOL: Record<SignerIdentity, string> = {
   unknown: '?',
 };
 
-function SignatureRow({ signature, trustBusy, onGo, onTrust }: SignatureRowProps) {
+/** Shown for an intact signature's signer until the trust list is known. */
+const CHECKING_SYMBOL = '…';
+
+function SignatureRow({ signature, identityKnown, trustBusy, onGo, onTrust }: SignatureRowProps) {
   const t = useT();
   const format = useDateFormat();
   const name = signature.signerName ?? t('signatures.unknownSigner');
   const { pageIndex, signerCertificate } = signature;
   const intact = signature.status === 'valid' || signature.status === 'modifiedAfter';
-  const canTrust = intact && signature.identity === 'notTrusted' && signerCertificate !== null;
+  const checking = intact && !identityKnown;
+  const canTrust = intact && identityKnown && signature.identity === 'notTrusted' && signerCertificate !== null;
   const details = (
     <>
       <span className="signature-row__signer">{name}</span>
@@ -162,12 +172,21 @@ function SignatureRow({ signature, trustBusy, onGo, onTrust }: SignatureRowProps
           {signature.unsupportedReason}
         </p>
       )}
-      <p className="signature-row__verdict" data-tone={signature.identity}>
-        <span className="signature-row__symbol" aria-hidden="true">
-          {IDENTITY_SYMBOL[signature.identity]}
-        </span>
-        <span>{t(`signatures.identity.${signature.identity}`)}</span>
-      </p>
+      {checking ? (
+        <p className="signature-row__verdict" data-tone="checking">
+          <span className="signature-row__symbol" aria-hidden="true">
+            {CHECKING_SYMBOL}
+          </span>
+          <span>{t('signatures.identity.checking')}</span>
+        </p>
+      ) : (
+        <p className="signature-row__verdict" data-tone={signature.identity}>
+          <span className="signature-row__symbol" aria-hidden="true">
+            {IDENTITY_SYMBOL[signature.identity]}
+          </span>
+          <span>{t(`signatures.identity.${signature.identity}`)}</span>
+        </p>
+      )}
       {canTrust && (
         <button
           type="button"
@@ -188,13 +207,12 @@ function TrustedCertificates({ trust }: { readonly trust: TrustListView }) {
   const t = useT();
   const format = useDateFormat();
   const inputId = useId();
-  const { state, rejected } = trust;
+  const { state, feedback } = trust;
   const pick = (event: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.currentTarget.files ?? []);
     event.currentTarget.value = '';
     if (files.length > 0) trust.onImport(files);
   };
-  const named = rejected.filter(Boolean);
   return (
     <section className="signatures-panel__trust" aria-labelledby={`${inputId}-title`}>
       <h3 id={`${inputId}-title`} className="comments-panel__page">
@@ -221,21 +239,7 @@ function TrustedCertificates({ trust }: { readonly trust: TrustListView }) {
           ))}
         </ul>
       )}
-      {trust.failure !== null && (
-        <p className="comments-panel__error" role="alert">
-          {t('signatures.trustChangeFailed', { reason: trust.failure })}
-        </p>
-      )}
-      {named.length > 0 && (
-        <p className="comments-panel__error" role="alert">
-          {t('signatures.importRejected', { names: named.join(', ') })}
-        </p>
-      )}
-      {rejected.includes('') && (
-        <p className="comments-panel__error" role="alert">
-          {t('signatures.trustRejected')}
-        </p>
-      )}
+      <TrustFeedbackNote feedback={feedback} />
       <label className="signatures-panel__import" htmlFor={inputId}>
         {t('signatures.import')}
       </label>
@@ -249,6 +253,30 @@ function TrustedCertificates({ trust }: { readonly trust: TrustListView }) {
       />
     </section>
   );
+}
+
+function TrustFeedbackNote({ feedback }: { readonly feedback: TrustFeedback }) {
+  const t = useT();
+  const alerts: string[] = [];
+  switch (feedback.kind) {
+    case 'failed':
+      alerts.push(t('signatures.trustChangeFailed', { reason: feedback.message }));
+      break;
+    case 'unreadableSigner':
+      alerts.push(t('signatures.trustRejected'));
+      break;
+    case 'imported':
+      if (feedback.refused.length > 0) alerts.push(t('signatures.importRejected', { names: feedback.refused.join(', ') }));
+      if (feedback.partly.length > 0) alerts.push(t('signatures.importPartly', { names: feedback.partly.join(', ') }));
+      break;
+    case 'none':
+      break;
+  }
+  return alerts.map((alert) => (
+    <p key={alert} className="comments-panel__error" role="alert">
+      {alert}
+    </p>
+  ));
 }
 
 interface TrustedRowProps {

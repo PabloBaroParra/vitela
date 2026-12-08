@@ -31,11 +31,11 @@ const signature = (overrides: Partial<DocumentSignature> = {}): DocumentSignatur
 });
 
 /** An engine whose one signature is trusted once Ana's certificate is on the list. */
-function engineWith(signatures: (trusted: readonly Uint8Array[]) => DocumentSignature[], pendingEdits = false): Engine {
+function engineWith(signatures: (trusted: readonly Uint8Array[]) => DocumentSignature[]): Engine {
   return fakeEngine({
     readSignatures: vi.fn(async (_handle: number, trusted: readonly Uint8Array[]) => ({
       signatures: signatures(trusted),
-      pendingEdits,
+      pendingEdits: false,
     })),
     describeCertificate: async (der: Uint8Array): Promise<CertificateInfo | null> =>
       der[0] === 0x30 ? { commonName: `Signer ${der[1]}`, subject: `CN=Signer ${der[1]}`, notAfter: Date.UTC(2040, 0, 1), der } : null,
@@ -46,7 +46,12 @@ const trustsAna = (trusted: readonly Uint8Array[]) => [
   signature({ identity: trusted.some((der) => der[1] === 1) ? 'trusted' : 'notTrusted' }),
 ];
 
-function show(engine: Engine, storage: TrustedCertificateStorage = memoryTrustStorage(), locale: 'en' | 'es' = 'en') {
+function show(
+  engine: Engine,
+  storage: TrustedCertificateStorage = memoryTrustStorage(),
+  locale: 'en' | 'es' = 'en',
+  pendingEdits = false,
+) {
   const onGo = vi.fn();
   const onClose = vi.fn();
   const wrapper = ({ children }: { children: ReactNode }) => (
@@ -54,7 +59,7 @@ function show(engine: Engine, storage: TrustedCertificateStorage = memoryTrustSt
       <SignatureTrustProvider storage={storage}>{children}</SignatureTrustProvider>
     </LocaleProvider>
   );
-  const view = render(<Signatures id="signatures" engine={engine} handle={1} revision={{}} onGo={onGo} onClose={onClose} />, {
+  const view = render(<Signatures id="signatures" engine={engine} handle={1} pendingEdits={pendingEdits} onGo={onGo} onClose={onClose} />, {
     wrapper,
   });
   return { ...view, onGo, onClose };
@@ -86,8 +91,10 @@ describe('the signatures panel', () => {
           signature({ fieldName: 'b', status: 'invalid', problem: 'digestMismatch', identity: 'unknown', signerCertificate: null }),
           signature({ fieldName: 'c', status: 'unsupported', unsupportedReason: 'the digest algorithm 1.3.14.3.2.26 is not supported', identity: 'unknown' }),
         ],
-        true,
       ),
+      memoryTrustStorage(),
+      'en',
+      true,
     );
     expect(await screen.findByText('Valid, but the document was changed after signing')).toBeTruthy();
     expect(screen.getByText("Signer's certificate was expired when it signed")).toBeTruthy();
@@ -107,13 +114,13 @@ describe('the signatures panel', () => {
     expect(await screen.findByText('Signer is trusted')).toBeTruthy();
     expect(screen.queryByRole('button', { name: "Trust this signer's certificate" })).toBeNull();
     expect(screen.getByText('Signer 1')).toBeTruthy();
-    expect((await storage.list()).map((entry) => entry.commonName)).toEqual(['Signer 1']);
+    expect((await storage.list()).map((entry) => entry.der)).toEqual([ANA]);
   });
 
   it('imports certificate files, says which held none, and removes a trusted one', async () => {
     show(engineWith(trustsAna));
     await screen.findByText('Signer is not in your trusted certificates');
-    const input = screen.getByLabelText('Import certificates (.cer, .crt, .pem)');
+    const input = screen.getByLabelText('Import certificates (.cer, .crt, .pem, .der)');
     const pem = `-----BEGIN CERTIFICATE-----\n${btoa(String.fromCharCode(0x30, 1))}\n-----END CERTIFICATE-----\n`;
     fireEvent.change(input, {
       target: { files: [new File([pem], 'ana.pem'), new File(['hello'], 'notes.txt')] },
@@ -125,10 +132,62 @@ describe('the signatures panel', () => {
     expect(screen.getByText('No trusted certificates yet.')).toBeTruthy();
   });
 
-  it('checks the signatures against no anchors while the trust list never loads', async () => {
+  it('lists the signatures while the trust list loads, their signers not yet judged nor offered to trust', async () => {
     const hung = { ...memoryTrustStorage(), list: () => new Promise<never>(() => {}) };
     show(engineWith(trustsAna), hung);
+    expect(await screen.findByText('Signature is valid')).toBeTruthy();
+    expect(screen.getByText('Checking whether the signer is trusted...')).toBeTruthy();
+    expect(screen.queryByText('Signer is not in your trusted certificates')).toBeNull();
+    expect(screen.queryByRole('button', { name: "Trust this signer's certificate" })).toBeNull();
+  });
+
+  it('judges the signers against none when the trust list cannot be read', async () => {
+    const broken = { ...memoryTrustStorage(), list: () => Promise.reject(new Error('blocked')) };
+    show(engineWith(trustsAna), broken);
     expect(await screen.findByText('Signer is not in your trusted certificates')).toBeTruthy();
+    expect(screen.getByText('Could not read the trusted certificates: blocked')).toBeTruthy();
+  });
+
+  it('says which imported files held certificates it could not all read', async () => {
+    show(engineWith(trustsAna));
+    await screen.findByText('Signer is not in your trusted certificates');
+    const bundle = `-----BEGIN CERTIFICATE-----
+${btoa(String.fromCharCode(0x30, 1))}
+-----END CERTIFICATE-----
+-----BEGIN CERTIFICATE-----
+!!!
+-----END CERTIFICATE-----
+`;
+    fireEvent.change(screen.getByLabelText('Import certificates (.cer, .crt, .pem, .der)'), {
+      target: { files: [new File([bundle], 'bundle.pem')] },
+    });
+    expect(await screen.findByText('Some certificates in bundle.pem could not be read; the others were imported.')).toBeTruthy();
+    expect(screen.getByText('Signer is trusted')).toBeTruthy();
+  });
+
+  it('shows every signature, even ones whose fields share a name', async () => {
+    const error = vi.spyOn(console, 'error');
+    show(engineWith(() => [signature({ fieldName: '' }), signature({ fieldName: '', signerName: 'Bea Signer' })]));
+    expect(await screen.findAllByRole('listitem')).toHaveLength(2);
+    expect(screen.getByText('Bea Signer')).toBeTruthy();
+    expect(error.mock.calls.flat().join(' ')).not.toMatch(/same key/);
+  });
+
+  it('shows a certificate trusted in another panel', async () => {
+    const storage = memoryTrustStorage();
+    const engine = engineWith(trustsAna);
+    show(engine, storage);
+    render(<Signatures id="other" engine={engine} handle={2} pendingEdits={false} onGo={() => {}} onClose={() => {}} />, {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <LocaleProvider locale="en">
+          <SignatureTrustProvider storage={storage}>{children}</SignatureTrustProvider>
+        </LocaleProvider>
+      ),
+    });
+    await waitFor(() => expect(screen.getAllByRole('button', { name: "Trust this signer's certificate" })).toHaveLength(2));
+    fireEvent.click(screen.getAllByRole('button', { name: "Trust this signer's certificate" })[0]!);
+    await waitFor(() => expect(screen.getAllByText('Signer is trusted')).toHaveLength(2));
+    expect(screen.getAllByText('Signer 1')).toHaveLength(2);
   });
 
   it('says when a change to the trusted certificates failed', async () => {

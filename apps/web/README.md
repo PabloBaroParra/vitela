@@ -713,22 +713,31 @@ verdicts, each a symbol and words, never colour alone:
   curves other than P-256, BER-encoded CMS).
 - **Identity**: *trusted* (a verified chain from the signer through the
   certificates the signature carries to one on the trust list), *not
-  trusted*, *expired* (a certificate in the chain was outside its validity
-  when the document says it was signed), or *could not be identified*.
+  trusted* (no chain to the trust list, whatever the certificate's dates),
+  *expired* (a chain to the trust list, but a certificate in it was outside
+  its validity when the document says it was signed), or *could not be
+  identified*. While the trust list loads the signatures are already listed,
+  each signer shown as *checking* until judged against it.
 
 Offline: no OCSP, CRL or timestamp service is asked, and the signing time is
 the document's own claim (CMS `signingTime`, else `/M`). Signatures are
-checked against the file as opened: unsaved edits are not part of the check,
-and the panel says so when there are some. A row with a page jumps to it.
+checked against the file as opened, so they are checked again only for a
+new document or a new trust list, never per edit: unsaved edits are not part
+of the check, and the panel says so when there are some. A row with a page
+jumps to it.
 
 **Trusted certificates**, at the foot of the panel: import `.cer`, `.crt`,
 `.pem` or `.der` files (DER, or PEM with any number of certificates), listed
-by common name and expiry, each removable; a valid row whose signer is not
-trusted offers **Trust this signer's certificate**. Every change checks the
-signatures again. The list is kept in this origin's IndexedDB
-(`vitela-trusted-certificates`, `features/signatures/indexedDbTrust.ts`),
-handed to the editor as a `TrustedCertificateStorage` through
-`SignatureTrustProvider`; an embedder that passes none keeps it in memory.
+by common name and expiry (read from each stored certificate's DER, never a
+stored label), each removable; a file with some unreadable certificates is
+named. A valid row whose signer is not trusted offers **Trust this signer's
+certificate**. Every change checks the signatures again, in every tab's
+panel: the tabs share one list, and other windows of the app hear of a
+change over a `BroadcastChannel` and reload theirs. The list is kept in this
+origin's IndexedDB (`vitela-trusted-certificates`, only the DER of each,
+`features/signatures/indexedDbTrust.ts`), handed to the editor as a
+`TrustedCertificateStorage` through `SignatureTrustProvider`; an embedder
+that passes none keeps it in memory.
 
 **Size.** Verification reuses the RSA/P-256/CMS crates signing already
 brought, adding CMS decoding and signature verification: the shipped

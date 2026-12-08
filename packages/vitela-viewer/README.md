@@ -227,9 +227,11 @@ clipboard and one last drawn signature (otherwise each keeps its own).
 
 The signatures panel's trust list (the certificates trusted to vouch for
 signers) is kept in memory unless the host hands the editor a
-`TrustedCertificateStorage` (`list`, `put`, `remove`) through
+`TrustedCertificateStorage` (`list`, `put`, `remove` of `{ id, der }`, and
+optionally `subscribe` to hear of changes made in another window) through
 `<SignatureTrustProvider storage={…}>`; the web app keeps it in IndexedDB.
-`memoryTrustStorage()` is the in-memory one.
+`memoryTrustStorage()` is the in-memory one. Every panel of one engine and
+storage shares one list, and names each certificate from its stored DER.
 
 ## License
 
