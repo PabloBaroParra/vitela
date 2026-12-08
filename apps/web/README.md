@@ -712,15 +712,34 @@ verdicts, each a symbol and words, never colour alone:
   missing), or *cannot be checked* (another `/SubFilter`, SHA-1, RSA-PSS,
   curves other than P-256, BER-encoded CMS).
 - **Identity**: *trusted* (a verified chain from the signer through the
-  certificates the signature carries to one on the trust list), *not
-  trusted* (no chain to the trust list, whatever the certificate's dates),
-  *expired* (a chain to the trust list, but a certificate in it was outside
-  its validity when the document says it was signed), or *could not be
-  identified*. While the trust list loads the signatures are already listed,
-  each signer shown as *checking* until judged against it.
+  certificates the signature carries to one on the trust list, keeping the
+  path rules below, valid at the claimed signing time), *not trusted* (no
+  chain to the trust list, whatever the certificate's dates), *expired* (a
+  chain to the trust list, but a certificate in it was outside its validity
+  at the claimed signing time — or now, worded as such, when the signature
+  claims none), *signing time in the future* (a chain to the trust list, but
+  the claimed signing time is more than a day after now, so the signer's
+  clock and its dates cannot be believed), *breaks a certificate rule* (a
+  chain to the trust list that breaks a path rule, the rule named), or
+  *could not be identified*. While the trust list loads the signatures are
+  already listed, each signer shown as *checking* until judged against it;
+  when the list cannot be read (or does not answer in time, see below),
+  each signer says it could not be checked, beside the list's **Try again**.
+- **Path rules** (`chain.rs`): each CA's `pathLenConstraint` is honoured;
+  any certificate in the chain with a critical extension the core does not
+  understand (it understands `basicConstraints`, `keyUsage`,
+  `extendedKeyUsage`, `subjectKeyIdentifier`, `authorityKeyIdentifier`)
+  breaks it; the signer's `keyUsage`, when present, must allow
+  `digitalSignature` or `nonRepudiation`, and its `extendedKeyUsage`, when
+  present, must name any purpose, `emailProtection`, `id-kp-documentSigning`,
+  Adobe's Authentic Documents Trust or Microsoft's document signing.
 
-Offline: no OCSP, CRL or timestamp service is asked, and the signing time is
-the document's own claim (CMS `signingTime`, else `/M`). Signatures are
+Offline: no OCSP, CRL or timestamp service is asked, so the signing time is
+only the signer's own claim (CMS `signingTime`, else `/M`), and every row
+with a date says it comes from the signer's computer and was not
+independently confirmed. The core is handed "now" (the engine reads
+`Date.now()`): a claimed time more than a day after it is reported, and a
+signature that claims no time has its certificates checked against now. Signatures are
 checked against the file as opened, so they are checked again only for a
 new document or a new trust list, never per edit: unsaved edits are not part
 of the check, and the panel says so when there are some. A row with a page
@@ -737,13 +756,19 @@ change over a `BroadcastChannel` and reload theirs. The list is kept in this
 origin's IndexedDB (`vitela-trusted-certificates`, only the DER of each,
 `features/signatures/indexedDbTrust.ts`), handed to the editor as a
 `TrustedCertificateStorage` through `SignatureTrustProvider`; an embedder
-that passes none keeps it in memory.
+that passes none keeps it in memory. Opening that database and listing it
+each fail after 10 seconds (`STORAGE_TIMEOUT_MS` in
+`features/storage/indexedDb.ts`, which the recovery store's open shares), so
+a hung WebKit open shows a failure with **Try again** instead of loading
+forever; a connection the browser closes on its own (storage cleared or
+evicted) is dropped and opened again on the next try.
 
 **Size.** Verification reuses the RSA/P-256/CMS crates signing already
 brought, adding CMS decoding and signature verification: the shipped
 `pdf_wasm_bg.wasm` (after `wasm-opt`) grows from 4,014,327 to 4,259,922
 bytes (1,481,403 → 1,579,077 gzipped, +98 KB); the raw cargo output from
-6,568,989 to 6,901,789.
+6,568,989 to 6,901,789. The time checks and path rules added after review
+grew it a further 7,427 bytes, to 4,267,349 (+3,649 gzipped).
 
 E2E (`e2e/signatures.spec.ts`): `signed/rsa2048_sha256.pdf` lists one valid,
 untrusted signature; importing the signer's certificate (taken out of the
@@ -1436,7 +1461,9 @@ and the next start offers it back on the home page.
   written while its tab was being closed is deleted when it lands.
 - **Storage** (`indexedDbRecovery.ts`): the origin's IndexedDB, database
   `vitela-recovery`, one store for the details and one for the bytes,
-  written in one transaction. Not the origin private file system: writing
+  written in one transaction; an open that does not answer within 10
+  seconds fails like any other storage failure and is tried again on the
+  next use. Not the origin private file system: writing
   there from the page needs `createWritable`, which WebKit shipped only
   recently, and the details and handle would still need IndexedDB, in a
   second store a crash could leave out of step. At most 8 copies and
