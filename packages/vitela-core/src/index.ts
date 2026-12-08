@@ -68,6 +68,8 @@ export type {
   SignatureProblem,
   SignatureStatus,
   SignerIdentity,
+  SignerIdentityProblem,
+  SigningTimeSource,
   SigningIdentity,
   RadioButton,
   RenderedPage,

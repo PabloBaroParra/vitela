@@ -16,6 +16,7 @@ export const en = {
   'signatures.offline': 'Checked on this device. No revocation or timestamp service is contacted.',
   'signatures.unknownSigner': 'Unknown signer',
   'signatures.signedAt': 'Signed {date}',
+  'signatures.signedAtSource.signer': "This time comes from the signer's computer and was not independently confirmed.",
   'signatures.reason': 'Reason: {reason}',
   'signatures.location': 'Location: {location}',
   'signatures.goLabel': 'Go to the signature of {name} on page {page}',
@@ -31,8 +32,20 @@ export const en = {
   'signatures.identity.trusted': 'Signer is trusted',
   'signatures.identity.notTrusted': 'Signer is not in your trusted certificates',
   'signatures.identity.expired': "Signer's certificate was expired when it signed",
+  'signatures.identity.expiredNow': "Signer's certificate is not valid now, and the signature gives no signing time",
+  'signatures.identity.signingTimeInFuture':
+    "The signer's claimed signing time is later than now, so the certificate's dates cannot be checked",
+  'signatures.identity.rejected': "Signer's certificate chain breaks a certificate rule",
   'signatures.identity.unknown': 'Signer could not be identified',
   'signatures.identity.checking': 'Checking whether the signer is trusted...',
+  'signatures.identity.trustListFailed': 'Could not check whether the signer is trusted: the trusted certificates could not be read',
+  'signatures.identityProblem.pathLengthExceeded':
+    'A certificate authority in the chain allows fewer intermediate authorities than the chain has.',
+  'signatures.identityProblem.unknownCriticalExtension':
+    'A certificate in the chain has a critical extension that cannot be checked here.',
+  'signatures.identityProblem.signerKeyUsage': "The signer's certificate is not allowed to sign (key usage).",
+  'signatures.identityProblem.signerExtendedKeyUsage':
+    "The signer's certificate is not meant for signing documents (extended key usage).",
   'signatures.trustSigner': "Trust this signer's certificate",
   'signatures.trustedTitle': 'Trusted certificates',
   'signatures.trustedNone': 'No trusted certificates yet.',
@@ -61,6 +74,7 @@ export const es: Translation<typeof en> = {
   'signatures.offline': 'Comprobado en este dispositivo. No se consulta ningún servicio de revocación ni de sellado de tiempo.',
   'signatures.unknownSigner': 'Firmante desconocido',
   'signatures.signedAt': 'Firmado el {date}',
+  'signatures.signedAtSource.signer': 'Esta hora procede del equipo del firmante y no se ha confirmado de forma independiente.',
   'signatures.reason': 'Motivo: {reason}',
   'signatures.location': 'Lugar: {location}',
   'signatures.goLabel': 'Ir a la firma de {name} en la página {page}',
@@ -76,8 +90,21 @@ export const es: Translation<typeof en> = {
   'signatures.identity.trusted': 'El firmante es de confianza',
   'signatures.identity.notTrusted': 'El firmante no está en sus certificados de confianza',
   'signatures.identity.expired': 'El certificado del firmante estaba caducado al firmar',
+  'signatures.identity.expiredNow': 'El certificado del firmante no es válido ahora y la firma no indica cuándo se firmó',
+  'signatures.identity.signingTimeInFuture':
+    'La hora de firma que indica el firmante es posterior a la actual, así que no se pueden comprobar las fechas del certificado',
+  'signatures.identity.rejected': 'La cadena de certificados del firmante incumple una regla de certificados',
   'signatures.identity.unknown': 'No se pudo identificar al firmante',
   'signatures.identity.checking': 'Comprobando si el firmante es de confianza...',
+  'signatures.identity.trustListFailed':
+    'No se pudo comprobar si el firmante es de confianza: no se pudieron leer los certificados de confianza',
+  'signatures.identityProblem.pathLengthExceeded':
+    'Una autoridad de certificación de la cadena admite menos autoridades intermedias de las que tiene la cadena.',
+  'signatures.identityProblem.unknownCriticalExtension':
+    'Un certificado de la cadena tiene una extensión crítica que no se puede comprobar aquí.',
+  'signatures.identityProblem.signerKeyUsage': 'El certificado del firmante no está autorizado para firmar (uso de clave).',
+  'signatures.identityProblem.signerExtendedKeyUsage':
+    'El certificado del firmante no está destinado a firmar documentos (uso extendido de clave).',
   'signatures.trustSigner': 'Confiar en el certificado de este firmante',
   'signatures.trustedTitle': 'Certificados de confianza',
   'signatures.trustedNone': 'Todavía no hay certificados de confianza.',

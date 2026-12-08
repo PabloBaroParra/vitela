@@ -22,10 +22,12 @@ const signature = (overrides: Partial<DocumentSignature> = {}): DocumentSignatur
   reason: 'Approval',
   location: 'Madrid',
   signedAt: Date.UTC(2026, 0, 2, 10, 30),
+  signedAtSource: 'signer',
   status: 'valid',
   problem: null,
   unsupportedReason: null,
   identity: 'notTrusted',
+  identityProblem: null,
   signerCertificate: ANA,
   ...overrides,
 });
@@ -71,6 +73,7 @@ describe('the signatures panel', () => {
     const row = await screen.findByRole('listitem');
     expect(within(row).getByText('Ana Signer')).toBeTruthy();
     expect(within(row).getByText(/^Signed /)).toBeTruthy();
+    expect(within(row).getByText("This time comes from the signer's computer and was not independently confirmed.")).toBeTruthy();
     expect(within(row).getByText('Reason: Approval')).toBeTruthy();
     expect(within(row).getByText('Location: Madrid')).toBeTruthy();
     expect(within(row).getByText('Signature is valid')).toBeTruthy();
@@ -104,6 +107,28 @@ describe('the signatures panel', () => {
     expect(screen.getAllByText('Signer could not be identified')).toHaveLength(2);
     expect(screen.getByText(/Changes made since the document was opened are not part of this check/)).toBeTruthy();
     // Nothing to trust on a signature that does not hold.
+    expect(screen.queryByRole('button', { name: "Trust this signer's certificate" })).toBeNull();
+  });
+
+  it('words a claimed signing time after now, a rejected chain and a certificate not valid now', async () => {
+    show(
+      engineWith(() => [
+        signature({ fieldName: 'a', identity: 'signingTimeInFuture' }),
+        signature({ fieldName: 'b', identity: 'rejected', identityProblem: 'pathLengthExceeded' }),
+        signature({ fieldName: 'c', identity: 'rejected', identityProblem: 'unknownCriticalExtension' }),
+        signature({ fieldName: 'd', identity: 'rejected', identityProblem: 'signerKeyUsage' }),
+        signature({ fieldName: 'e', identity: 'rejected', identityProblem: 'signerExtendedKeyUsage' }),
+        signature({ fieldName: 'f', identity: 'expired', signedAt: null, signedAtSource: null }),
+      ]),
+    );
+    expect(await screen.findByText("The signer's claimed signing time is later than now, so the certificate's dates cannot be checked")).toBeTruthy();
+    expect(screen.getAllByText("Signer's certificate chain breaks a certificate rule")).toHaveLength(4);
+    expect(screen.getByText('A certificate authority in the chain allows fewer intermediate authorities than the chain has.')).toBeTruthy();
+    expect(screen.getByText('A certificate in the chain has a critical extension that cannot be checked here.')).toBeTruthy();
+    expect(screen.getByText("The signer's certificate is not allowed to sign (key usage).")).toBeTruthy();
+    expect(screen.getByText("The signer's certificate is not meant for signing documents (extended key usage).")).toBeTruthy();
+    expect(screen.getByText("Signer's certificate is not valid now, and the signature gives no signing time")).toBeTruthy();
+    // Trusting the signer would change none of these verdicts.
     expect(screen.queryByRole('button', { name: "Trust this signer's certificate" })).toBeNull();
   });
 
@@ -141,11 +166,24 @@ describe('the signatures panel', () => {
     expect(screen.queryByRole('button', { name: "Trust this signer's certificate" })).toBeNull();
   });
 
-  it('judges the signers against none when the trust list cannot be read', async () => {
-    const broken = { ...memoryTrustStorage(), list: () => Promise.reject(new Error('blocked')) };
+  it('says the signers could not be checked when the trust list cannot be read, and tries the list again', async () => {
+    let reads = 0;
+    const storage = memoryTrustStorage();
+    const broken = {
+      ...storage,
+      list: () => (reads++ === 0 ? Promise.reject(new Error('blocked')) : storage.list()),
+    };
     show(engineWith(trustsAna), broken);
-    expect(await screen.findByText('Signer is not in your trusted certificates')).toBeTruthy();
+    expect(await screen.findByText('Could not check whether the signer is trusted: the trusted certificates could not be read')).toBeTruthy();
+    expect(screen.getByText('Signature is valid')).toBeTruthy();
+    expect(screen.queryByText('Checking whether the signer is trusted...')).toBeNull();
+    expect(screen.queryByText('Signer is not in your trusted certificates')).toBeNull();
+    expect(screen.queryByRole('button', { name: "Trust this signer's certificate" })).toBeNull();
     expect(screen.getByText('Could not read the trusted certificates: blocked')).toBeTruthy();
+
+    fireEvent.click(within(screen.getByRole('region', { name: 'Trusted certificates' })).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Signer is not in your trusted certificates')).toBeTruthy();
+    expect(screen.getByText('No trusted certificates yet.')).toBeTruthy();
   });
 
   it('says which imported files held certificates it could not all read', async () => {
@@ -225,6 +263,7 @@ ${btoa(String.fromCharCode(0x30, 1))}
     show(engineWith(trustsAna), memoryTrustStorage(), 'es');
     expect(await screen.findByText('La firma es válida')).toBeTruthy();
     expect(screen.getByText('El firmante no está en sus certificados de confianza')).toBeTruthy();
+    expect(screen.getByText('Esta hora procede del equipo del firmante y no se ha confirmado de forma independiente.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Confiar en el certificado de este firmante' })).toBeTruthy();
     expect(screen.getByRole('complementary', { name: 'Firmas' })).toBeTruthy();
     expect(screen.getByText('Certificados de confianza')).toBeTruthy();

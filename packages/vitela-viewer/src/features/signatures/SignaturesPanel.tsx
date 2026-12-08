@@ -87,6 +87,7 @@ export function SignaturesPanel({ id, state, identityKnown, pendingEdits, trust,
                 key={`${index}:${signature.fieldName}`}
                 signature={signature}
                 identityKnown={identityKnown}
+                trustFailed={trust.state.status === 'failed'}
                 trustBusy={trust.busy}
                 onGo={onGo}
                 onTrust={trust.onTrust}
@@ -104,6 +105,8 @@ export function SignaturesPanel({ id, state, identityKnown, pendingEdits, trust,
 interface SignatureRowProps {
   readonly signature: DocumentSignature;
   readonly identityKnown: boolean;
+  /** The trust list could not be read: the signer was checked against none. */
+  readonly trustFailed: boolean;
   readonly trustBusy: boolean;
   readonly onGo: (pageIndex: number) => void;
   readonly onTrust: (der: Uint8Array) => void;
@@ -120,25 +123,46 @@ const IDENTITY_SYMBOL: Record<SignerIdentity, string> = {
   trusted: '✓',
   notTrusted: '–',
   expired: '!',
+  signingTimeInFuture: '!',
+  rejected: '✕',
   unknown: '?',
 };
 
 /** Shown for an intact signature's signer until the trust list is known. */
 const CHECKING_SYMBOL = '…';
+/** Shown for an intact signature's signer when the trust list could not be read. */
+const UNCHECKED_SYMBOL = '?';
 
-function SignatureRow({ signature, identityKnown, trustBusy, onGo, onTrust }: SignatureRowProps) {
+/** How the identity line reads: the core's verdict, or why there is none yet. */
+function identityLine(signature: DocumentSignature, checking: boolean, unchecked: boolean) {
+  if (checking) return { tone: 'checking', symbol: CHECKING_SYMBOL, key: 'signatures.identity.checking' } as const;
+  if (unchecked) return { tone: 'unknown', symbol: UNCHECKED_SYMBOL, key: 'signatures.identity.trustListFailed' } as const;
+  const { identity } = signature;
+  // With no claimed signing time the core held the certificate against now.
+  const key = identity === 'expired' && signature.signedAt === null ? 'signatures.identity.expiredNow' : (`signatures.identity.${identity}` as const);
+  return { tone: identity, symbol: IDENTITY_SYMBOL[identity], key } as const;
+}
+
+function SignatureRow({ signature, identityKnown, trustFailed, trustBusy, onGo, onTrust }: SignatureRowProps) {
   const t = useT();
   const format = useDateFormat();
   const name = signature.signerName ?? t('signatures.unknownSigner');
   const { pageIndex, signerCertificate } = signature;
   const intact = signature.status === 'valid' || signature.status === 'modifiedAfter';
   const checking = intact && !identityKnown;
-  const canTrust = intact && identityKnown && signature.identity === 'notTrusted' && signerCertificate !== null;
+  // Checked against no certificate because the list could not be read: the
+  // core's verdict would say "not trusted" of a signer the user may trust.
+  const unchecked = intact && identityKnown && trustFailed;
+  const canTrust = intact && identityKnown && !trustFailed && signature.identity === 'notTrusted' && signerCertificate !== null;
+  const line = identityLine(signature, checking, unchecked);
   const details = (
     <>
       <span className="signature-row__signer">{name}</span>
       {signature.signedAt !== null && (
         <span className="comment-row__byline">{t('signatures.signedAt', { date: format(signature.signedAt) })}</span>
+      )}
+      {signature.signedAt !== null && signature.signedAtSource !== null && (
+        <span className="comment-row__byline">{t(`signatures.signedAtSource.${signature.signedAtSource}`)}</span>
       )}
       {signature.reason && <span className="comment-row__byline">{t('signatures.reason', { reason: signature.reason })}</span>}
       {signature.location && (
@@ -172,20 +196,14 @@ function SignatureRow({ signature, identityKnown, trustBusy, onGo, onTrust }: Si
           {signature.unsupportedReason}
         </p>
       )}
-      {checking ? (
-        <p className="signature-row__verdict" data-tone="checking">
-          <span className="signature-row__symbol" aria-hidden="true">
-            {CHECKING_SYMBOL}
-          </span>
-          <span>{t('signatures.identity.checking')}</span>
-        </p>
-      ) : (
-        <p className="signature-row__verdict" data-tone={signature.identity}>
-          <span className="signature-row__symbol" aria-hidden="true">
-            {IDENTITY_SYMBOL[signature.identity]}
-          </span>
-          <span>{t(`signatures.identity.${signature.identity}`)}</span>
-        </p>
+      <p className="signature-row__verdict" data-tone={line.tone}>
+        <span className="signature-row__symbol" aria-hidden="true">
+          {line.symbol}
+        </span>
+        <span>{t(line.key)}</span>
+      </p>
+      {!checking && !unchecked && signature.identityProblem !== null && (
+        <p className="comment-row__byline">{t(`signatures.identityProblem.${signature.identityProblem}`)}</p>
       )}
       {canTrust && (
         <button

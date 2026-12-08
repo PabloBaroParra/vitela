@@ -11,10 +11,12 @@ const signature = (fieldName: string): DocumentSignature => ({
   reason: null,
   location: null,
   signedAt: null,
+  signedAtSource: null,
   status: 'valid',
   problem: null,
   unsupportedReason: null,
   identity: 'notTrusted',
+  identityProblem: null,
   signerCertificate: null,
 });
 

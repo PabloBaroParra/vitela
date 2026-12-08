@@ -634,12 +634,35 @@ export type SignatureStatus = 'valid' | 'modifiedAfter' | 'invalid' | 'unsupport
 
 /**
  * Whether a signer is vouched for by a certificate the user trusts:
- * `trusted` (a verified chain to one), `notTrusted` (no chain), `expired` (a
- * chain to one, but a certificate in it was outside its validity when the
- * document says it was signed) or `unknown` (the signature is not intact, or names no
- * certificate). Offline: no revocation or timestamp service is asked.
+ * `trusted` (a verified chain to one that keeps the path rules, valid at the
+ * claimed signing time), `notTrusted` (no chain), `expired` (a chain to one,
+ * but a certificate in it was outside its validity at the claimed signing
+ * time, or now when the signature claims none), `signingTimeInFuture` (a
+ * chain to one, but the claimed signing time is more than a day after now),
+ * `rejected` (a chain to one that breaks a path rule: see
+ * {@link SignerIdentityProblem}) or `unknown` (the signature is not intact,
+ * or names no certificate). Offline: no revocation or timestamp service is
+ * asked.
  */
-export type SignerIdentity = 'trusted' | 'notTrusted' | 'expired' | 'unknown';
+export type SignerIdentity = 'trusted' | 'notTrusted' | 'expired' | 'signingTimeInFuture' | 'rejected' | 'unknown';
+
+/**
+ * The path rule a `rejected` signer's chain breaks: a CA's path length
+ * limit, a critical extension the core does not understand, or a signer key
+ * whose usage (`keyUsage`) or purpose (`extendedKeyUsage`) does not cover
+ * signing documents.
+ */
+export type SignerIdentityProblem =
+  | 'pathLengthExceeded'
+  | 'unknownCriticalExtension'
+  | 'signerKeyUsage'
+  | 'signerExtendedKeyUsage';
+
+/**
+ * Where a signing time comes from: `signer`, the signer's own computer —
+ * nothing independent (no timestamp authority) confirms it.
+ */
+export type SigningTimeSource = 'signer';
 
 /** Why an `invalid` signature is. */
 export type SignatureProblem =
@@ -661,6 +684,8 @@ export interface DocumentSignature {
   readonly location: string | null;
   /** When the document says it was signed (not a trusted timestamp), in ms since the epoch. */
   readonly signedAt: number | null;
+  /** Where `signedAt` comes from; `null` with no `signedAt`. */
+  readonly signedAtSource: SigningTimeSource | null;
   readonly status: SignatureStatus;
   /** Why it is `invalid`; `null` for any other status. */
   readonly problem: SignatureProblem | null;
@@ -671,6 +696,8 @@ export interface DocumentSignature {
    */
   readonly unsupportedReason: string | null;
   readonly identity: SignerIdentity;
+  /** The rule a `rejected` signer's chain breaks; `null` for any other identity. */
+  readonly identityProblem: SignerIdentityProblem | null;
   /** The signer's certificate (DER), what "trust this signer" adds; `null` when the signature carries none. */
   readonly signerCertificate: Uint8Array | null;
 }
@@ -698,6 +725,9 @@ export interface DocumentSignatures {
  * | `SignatureReport` list           | `SignaturesRead`         | `DocumentSignatures`   |                      |
  * | `SignatureReport`                | `SignatureEntry`         | `DocumentSignature`    |                      |
  * | `Identity::ExpiredAtSigning`     | `"expired"`              | `'expired'`            |                      |
+ * | `Identity::SigningTimeInFuture`  | `"signingTimeInFuture"`  | `'signingTimeInFuture'` |                     |
+ * | `Identity::Rejected(ChainProblem)` | `"rejected"` / `identityProblem` | `'rejected'` / `identityProblem` |    |
+ * | `SigningTimeSource::Signer`      | `signedAtSource` `"signer"` | `signedAtSource` `'signer'` |              |
  * | `InvalidReason` / `Unsupported`  | `problem` / `unsupportedReason` | `problem` / `unsupportedReason` |  |
  */
 export interface CertificateInfo {

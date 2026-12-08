@@ -24,8 +24,9 @@ interface SignaturesProps {
 export function Signatures({ id, engine, handle, pendingEdits, onGo, onClose }: SignaturesProps) {
   const trustList = useTrustList(engine, useTrustStorage());
   // Listed at once, checked against no one while the trust list loads; the
-  // signers' identities show once checked against the list (or against
-  // none, when it cannot be read).
+  // signers' identities show once checked against the list. When it cannot
+  // be read, the panel says the signers could not be checked, not that
+  // they are untrusted.
   const signatures = useSignatures(engine, handle, trustList.trusted);
   const trust: TrustListView = {
     state: trustList.state,
