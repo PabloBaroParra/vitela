@@ -686,7 +686,20 @@ export interface DocumentSignatures {
   readonly pendingEdits: boolean;
 }
 
-/** A certificate described for a trust list. */
+/**
+ * A certificate described for a trust list (and, in the core, for a signer).
+ *
+ * The signatures surface keeps one shape under a name per layer; this is
+ * where they meet:
+ *
+ * | pdf-sign (Rust)                  | pdf-wasm                 | here                   | @vitela/viewer       |
+ * | -------------------------------- | ------------------------ | ---------------------- | -------------------- |
+ * | `SignerCertificate`              | `CertificateDescription` | `CertificateInfo`      | `TrustedCertificate` (this plus its storage id) |
+ * | `SignatureReport` list           | `SignaturesRead`         | `DocumentSignatures`   |                      |
+ * | `SignatureReport`                | `SignatureEntry`         | `DocumentSignature`    |                      |
+ * | `Identity::ExpiredAtSigning`     | `"expired"`              | `'expired'`            |                      |
+ * | `InvalidReason` / `Unsupported`  | `problem` / `unsupportedReason` | `problem` / `unsupportedReason` |  |
+ */
 export interface CertificateInfo {
   readonly commonName: string | null;
   /** The whole subject, `CN=…,O=…`. */
