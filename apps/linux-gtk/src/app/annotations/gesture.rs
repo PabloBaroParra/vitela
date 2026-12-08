@@ -174,15 +174,7 @@ pub(crate) fn begin_annotation_drag(
         }
     }
 
-    // Topmost first: the set paints in order, so the last one drawn is the one
-    // the user sees on top and means to click.
-    let hit = document
-        .annotations
-        .iter()
-        .filter(|annotation| Some(annotation.page) == page_id)
-        .filter(|annotation| bounds(annotation).is_some_and(|rect| contains(rect, point)))
-        .last()
-        .map(|annotation| annotation.id);
+    let hit = topmost_at(document, page_id, point);
     match hit {
         Some(id) => {
             session.selected_annotation = Some(id);
@@ -210,6 +202,62 @@ pub(crate) fn begin_annotation_drag(
             false
         }
     }
+}
+
+/// The annotation a press at `point` on page `page_id` lands on, topmost
+/// first: the set paints in order, so the last one drawn is the one the user
+/// sees on top and means to click.
+fn topmost_at(
+    document: &pdf_document::Document,
+    page_id: Option<pdf_document::PageId>,
+    point: (f64, f64),
+) -> Option<AnnotationId> {
+    document
+        .annotations
+        .iter()
+        .filter(|annotation| Some(annotation.page) == page_id)
+        .filter(|annotation| bounds(annotation).is_some_and(|rect| contains(rect, point)))
+        .last()
+        .map(|annotation| annotation.id)
+}
+
+/// Selects the annotation under `point` on page `page_index` — a right-click
+/// on it, before its menu opens — and says whether there was one. Nothing
+/// moves and no drag starts. The selected one keeps the selection when the
+/// point is on it, even where another overlaps it, as a press on it does.
+///
+/// `false`, and nothing changed, where annotations cannot be edited: the
+/// press that would select one there selects text instead.
+pub(crate) fn select_at(viewer: &Viewer, page_index: usize, point: (f64, f64)) -> bool {
+    if viewer.annotation_editing_refusal().is_some() {
+        return false;
+    }
+    {
+        let mut state = viewer.state.borrow_mut();
+        let Some(session) = state.session.as_mut() else {
+            return false;
+        };
+        let Some(document) = session.document_model.as_ref() else {
+            return false;
+        };
+        let page_id = session.backend_page_id(page_index);
+        let keeps = session
+            .selected_annotation
+            .and_then(|id| document.annotations.get(id))
+            .filter(|annotation| Some(annotation.page) == page_id)
+            .and_then(bounds)
+            .is_some_and(|rect| contains(rect, point));
+        if keeps {
+            return true;
+        }
+        let Some(hit) = topmost_at(document, page_id, point) else {
+            return false;
+        };
+        session.selected_annotation = Some(hit);
+    }
+    update_annotation_controls(viewer);
+    selection::redraw(viewer);
+    true
 }
 
 /// Extends the annotation drag in flight. Returns whether there was one.

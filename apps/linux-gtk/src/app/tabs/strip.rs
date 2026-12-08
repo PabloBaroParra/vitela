@@ -163,6 +163,7 @@ fn build_tab(viewer: &Viewer, view: &TabView) -> GtkBox {
         }
     });
 
+    super::menu::connect(&tab, viewer, view.id);
     tab.append(&select);
     tab.append(&close);
     tab

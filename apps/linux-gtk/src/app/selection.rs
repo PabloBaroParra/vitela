@@ -182,6 +182,7 @@ pub(crate) fn build_highlight_layer(viewer: &Viewer, page_index: usize) -> Drawi
     // a single one selects it, through the drag gesture above.
     content_edit::block::connect_double_click(&area, viewer, page_index);
     super::input::connect_file_drop(&area, viewer, page_index);
+    super::page_menu::connect_layer(&area, viewer, page_index);
     area
 }
 

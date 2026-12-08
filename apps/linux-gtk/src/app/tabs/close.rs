@@ -83,6 +83,93 @@ pub(crate) fn close_active(window: &ApplicationWindow, viewer: &Viewer) {
     });
 }
 
+/// Closes every tab but `keep` — a tab menu's Close other tabs — and shows
+/// `keep` once they are gone.
+///
+/// The clean background tabs go at once, as their close buttons would close
+/// them. The rest go one at a time through the close Ctrl+W runs: each is
+/// brought on screen and asked about, and the next waits for the answer.
+/// Cancel on any of them stops there with that tab on screen, and a refused
+/// switch is said on the status line; either way nothing else is closed.
+pub(super) fn close_others(window: &ApplicationWindow, viewer: &Viewer, keep: TabId) {
+    let clean: Vec<TabId> = {
+        let tabs = viewer.tabs.borrow();
+        tabs.parked
+            .iter()
+            .filter(|(id, parked)| **id != keep && !parked.session.unsaved_to_disk)
+            .map(|(id, _)| *id)
+            .collect()
+    };
+    for id in clean {
+        drop_parked(viewer, id);
+    }
+    close_next_other(window, viewer, keep);
+}
+
+/// One step of [`close_others`]: closes the active tab when it is not `keep`,
+/// otherwise brings the next other tab forward to be closed, and once there
+/// is none left shows `keep`.
+fn close_next_other(window: &ApplicationWindow, viewer: &Viewer, keep: TabId) {
+    let next_step = {
+        let window = window.clone();
+        let viewer = viewer.clone();
+        move || {
+            // The answer arrives from inside the dialog's own callback, while
+            // that dialog still counts as open and would refuse the switch to
+            // the next tab — the same wait `resolve_next` makes.
+            let window = window.clone();
+            let viewer = viewer.clone();
+            glib::idle_add_local_once(move || close_next_other(&window, &viewer, keep));
+        }
+    };
+    if let Some(id) = active_tab(viewer).filter(|id| *id != keep) {
+        if let Some(reason) = busy_refusal(viewer) {
+            viewer.refuse(&reason);
+            return;
+        }
+        if !has_unsaved_changes_after_commit(viewer) {
+            if discard_tab(viewer, id) {
+                next_step();
+            }
+            return;
+        }
+        confirm_unsaved_edits(window, viewer, UNSAVED_DETAIL_CLOSING_TAB, {
+            let viewer = viewer.clone();
+            move || {
+                if discard_tab(&viewer, id) {
+                    next_step();
+                }
+            }
+        });
+        return;
+    }
+    let other = {
+        let tabs = viewer.tabs.borrow();
+        tabs.list
+            .ids()
+            .into_iter()
+            .find(|id| *id != keep && tabs.parked.contains_key(id))
+    };
+    let target = other.unwrap_or(keep);
+    if active_tab(viewer) == Some(target) {
+        return;
+    }
+    let window = window.clone();
+    let activated = activate_then(
+        viewer,
+        target,
+        Arrival::Strip,
+        Box::new(move |viewer: &Viewer| {
+            if target != keep {
+                close_next_other(&window, viewer, keep);
+            }
+        }),
+    );
+    if let Err(reason) = activated {
+        viewer.refuse(&reason);
+    }
+}
+
 /// Asks about every tab with unsaved changes, one after another — each one
 /// brought on screen first — and runs `finish` once none is left. Cancel on
 /// any of them stops there: `finish` never runs.

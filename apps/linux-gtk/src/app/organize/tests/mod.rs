@@ -350,6 +350,7 @@ mod header;
 mod history;
 mod lazy;
 mod measure;
+mod menus;
 mod motion;
 mod pages;
 mod races;

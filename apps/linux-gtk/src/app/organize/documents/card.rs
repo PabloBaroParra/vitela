@@ -75,39 +75,45 @@ pub(super) fn build_card(
     // Keyboard parity with the drag, not a fallback for it: moving up is
     // "into the slot before the previous block", moving down is "into the
     // slot after the next one" — the same slots the gaps offer.
-    controls.append(&move_button(
-        viewer,
-        row,
-        Icon::MoveUp,
-        "organize-block-move-up",
-        position.checked_sub(1),
-    ));
-    controls.append(&move_button(
-        viewer,
-        row,
-        Icon::MoveDown,
-        "organize-block-move-down",
-        (position + 2 <= total).then_some(position + 2),
-    ));
-    // The two turns sit between the moves and the delete, so the destructive
-    // control keeps the end of the row — the same order the Pages view's
-    // footer settled on, for the same reason.
-    controls.append(&rotate_button(
-        viewer,
-        row,
-        Icon::RotateLeft,
-        "organize-block-rotate-left",
-        -QUARTER_TURN_DEGREES,
-    ));
-    controls.append(&rotate_button(
-        viewer,
-        row,
-        Icon::RotateRight,
-        "organize-block-rotate-right",
-        QUARTER_TURN_DEGREES,
-    ));
-    controls.append(&delete_button(viewer, row));
+    let buttons = super::menu::BlockButtons {
+        move_up: move_button(
+            viewer,
+            row,
+            Icon::MoveUp,
+            "organize-block-move-up",
+            position.checked_sub(1),
+        ),
+        move_down: move_button(
+            viewer,
+            row,
+            Icon::MoveDown,
+            "organize-block-move-down",
+            (position + 2 <= total).then_some(position + 2),
+        ),
+        // The two turns sit between the moves and the delete, so the
+        // destructive control keeps the end of the row — the same order the
+        // Pages view's footer settled on, for the same reason.
+        rotate_left: rotate_button(
+            viewer,
+            row,
+            Icon::RotateLeft,
+            "organize-block-rotate-left",
+            -QUARTER_TURN_DEGREES,
+        ),
+        rotate_right: rotate_button(
+            viewer,
+            row,
+            Icon::RotateRight,
+            "organize-block-rotate-right",
+            QUARTER_TURN_DEGREES,
+        ),
+        delete: delete_button(viewer, row),
+    };
+    for button in buttons.all() {
+        controls.append(button);
+    }
     card.append(&controls);
+    super::menu::connect(&card, viewer, &buttons);
 
     let drag_source = DragSource::new();
     drag_source.set_actions(gdk::DragAction::MOVE);
