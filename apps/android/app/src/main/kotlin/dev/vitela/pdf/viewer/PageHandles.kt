@@ -17,15 +17,36 @@ internal const val MIN_HANDLE_SIZE_PT = 8.0
  * What a finger down at [point] does to a box at [rect] that shows handles —
  * a picked image or shape, a field armed for a move: on a corner's handle,
  * within [reach] points of it, it resizes from that corner; anywhere else on
- * the box, or within [reach] of it, it moves the box; off it, nothing — the
- * list's scroll. Corners first, since they sit on the box's edge.
+ * the box, or within [reach] of it, it moves the box unless [bodyDrag] is
+ * false; off it, nothing — the list's scroll. Corners first, since they sit on the box's edge.
  *
  * In page space, so a quarter-turned page needs nothing more: the corners a
  * turn moves on screen are the same four points.
  */
-internal fun boxDragModeAt(rect: AnnotationRect, point: AnnotationPoint, reach: Double): DragMode? =
+internal fun boxDragModeAt(rect: AnnotationRect, point: AnnotationPoint, reach: Double, bodyDrag: Boolean = true): DragMode? =
     cornerHandleAt(rect, point, reach)?.let(DragMode::Resize)
-        ?: if (grabs(rect, point, reach)) DragMode.Move else null
+        ?: if (bodyDrag && grabs(rect, point, reach)) DragMode.Move else null
+
+/**
+ * The share of both the page's width and its height a box must reach to lose
+ * its body drag. A scan is one image the size of the page, 90–100% of it even
+ * with a scanner's margins; at 80% on both sides such a page is caught, while a
+ * full-width banner, a column-wide photo or a half-page picture — short on one
+ * side — keeps its drag.
+ */
+internal const val BODY_DRAG_MAX_FRACTION = 0.8
+
+/**
+ * Whether a finger on the body of a picked box at [rect] may move it. Not when
+ * the box covers most of a page of [page] size — measured in the unrotated
+ * space the rect lives in — since every drag over that page would move it and
+ * none would scroll: its body drag is left to the list, its corners still
+ * resize it, and "Edit…" → Move still moves it. With no size known, it may.
+ */
+internal fun bodyDragAllowed(rect: AnnotationRect, page: PageSize?): Boolean {
+    val bounds = page?.unrotated ?: return true
+    return rect.width < BODY_DRAG_MAX_FRACTION * bounds.widthPt || rect.height < BODY_DRAG_MAX_FRACTION * bounds.heightPt
+}
 
 /**
  * [rect] with its [corner] handle dragged to [point] and the opposite corner
@@ -66,9 +87,15 @@ internal fun boxDraggedRect(rect: AnnotationRect, mode: DragMode, from: Annotati
  * where [cornerHandleAt] grabs a corner with the full reach. Worked out
  * through [placement], so on a turned page each knob still sits outside the
  * corner it resizes.
+ *
+ * Except on an axis where that would put the knob's centre off the page as
+ * drawn — a page-size scan, a box flush with an edge: there it is drawn
+ * [radiusPx] inside the corner, where [cornerHandleAt] grabs it too.
  */
-internal fun knobCentres(rect: AnnotationRect, placement: PagePlacement, radiusPx: Double): List<Pair<HandleCorner, AnnotationPoint>> =
-    HandleCorner.entries.map { corner ->
+internal fun knobCentres(rect: AnnotationRect, placement: PagePlacement, radiusPx: Double): List<Pair<HandleCorner, AnnotationPoint>> {
+    val drawnWidth = placement.page.widthPt * placement.scale
+    val drawnHeight = placement.page.heightPt * placement.scale
+    return HandleCorner.entries.map { corner ->
         val at = cornerPoint(rect, corner)
         val left = corner == HandleCorner.TopLeft || corner == HandleCorner.BottomLeft
         val top = corner == HandleCorner.TopLeft || corner == HandleCorner.TopRight
@@ -76,10 +103,15 @@ internal fun knobCentres(rect: AnnotationRect, placement: PagePlacement, radiusP
         val beyond = placement.placePoint(AnnotationPoint(at.x + if (left) -1.0 else 1.0, at.y + if (top) 1.0 else -1.0))
         val placed = placement.placePoint(at)
         corner to AnnotationPoint(
-            placed.x + radiusPx * kotlin.math.sign(beyond.x - placed.x),
-            placed.y + radiusPx * kotlin.math.sign(beyond.y - placed.y),
+            knobAxis(placed.x, radiusPx * kotlin.math.sign(beyond.x - placed.x), drawnWidth),
+            knobAxis(placed.y, radiusPx * kotlin.math.sign(beyond.y - placed.y), drawnHeight),
         )
     }
+}
+
+/** [corner] moved [outward] when that stays on a page [drawn] long on this axis, else as far the other way. */
+private fun knobAxis(corner: Double, outward: Double, drawn: Double): Double =
+    (corner + outward).takeIf { it in 0.0..drawn } ?: (corner - outward)
 
 /** Whether a box has room in it on both axes: what a resize may send for an image or a field. */
 internal val AnnotationRect.hasArea: Boolean

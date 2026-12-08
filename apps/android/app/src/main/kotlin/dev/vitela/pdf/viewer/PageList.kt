@@ -468,6 +468,8 @@ private fun PageSlot(
                     // After the selection drag, so it sees the touch first: the picked item's or armed field's handles.
                     .dragHandles(
                         handleBox, placement, handleReachPoints(HANDLE_REACH_DP, density, scale), key = pickedHere ?: fieldMoveHere,
+                        // A page-size scan keeps only its corners: a drag on its body scrolls the list.
+                        bodyDrag = pickedHere == null || bodyDragAllowed(pickedHere.bounds, size),
                         onPreview = { boxDrag = it },
                         onDrop = { drag ->
                             when {

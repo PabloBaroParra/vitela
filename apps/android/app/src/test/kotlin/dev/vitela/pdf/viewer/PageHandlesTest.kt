@@ -5,7 +5,9 @@ import dev.vitela.pdf.core.AnnotationRect
 import dev.vitela.pdf.core.PageRotation
 import dev.vitela.pdf.core.PageSize
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The handles a picked image or shape, or a field armed for a move, shows: which part a finger grabs and where a corner drag leaves the box. */
@@ -121,7 +123,7 @@ class PageHandlesTest {
     @Test
     fun knobsSitOutsideTheBoxSoAThinOneStaysVisible() {
         // A 22-point field drawn 44 px tall, with 22 px knobs: at its corners they would cover it.
-        val field = AnnotationRect(10.0, 20.0, 100.0, 22.0)
+        val field = AnnotationRect(10.0, 20.0, 80.0, 22.0)
         val placement = PagePlacement(page, scale = 2.0)
         val placed = placement.placeRect(field)
 
@@ -145,5 +147,70 @@ class PageHandlesTest {
             assertEquals(Math.signum(at.x - centreX), Math.signum(knob.x - at.x), 0.0)
             assertEquals(Math.signum(at.y - centreY), Math.signum(knob.y - at.y), 0.0)
         }
+    }
+
+    @Test
+    fun aPageSizeBoxDrawsEachKnobInsideItsOwnCorner() {
+        val scan = AnnotationRect(0.0, 0.0, 100.0, 200.0)
+        val placement = PagePlacement(page, scale = 2.0)
+
+        knobCentres(scan, placement, radiusPx = 11.0).forEach { (corner, knob) ->
+            val at = placement.placePoint(cornerPoint(scan, corner))
+            assertKnobOnPageNear(knob, at, drawnWidth = 200.0, drawnHeight = 400.0)
+        }
+    }
+
+    @Test
+    fun onATurnedPageAPageSizeBoxStillDrawsItsKnobsOnThePage() {
+        val turned = PageSize(200.0, 100.0, PageRotation.Clockwise90)
+        val scan = AnnotationRect(0.0, 0.0, 100.0, 200.0)
+        val placement = PagePlacement(turned, scale = 2.0)
+
+        knobCentres(scan, placement, radiusPx = 11.0).forEach { (corner, knob) ->
+            val at = placement.placePoint(cornerPoint(scan, corner))
+            assertKnobOnPageNear(knob, at, drawnWidth = 400.0, drawnHeight = 200.0)
+            // Inside the corner, so within the reach a finger grabs it with there.
+            assertEquals(corner, cornerHandleAt(scan, placement.pointToPdf(knob.x, knob.y), reach = 12.0))
+        }
+    }
+
+    private fun assertKnobOnPageNear(knob: AnnotationPoint, corner: AnnotationPoint, drawnWidth: Double, drawnHeight: Double) {
+        assertTrue("knob $knob is on the page", knob.x in 0.0..drawnWidth && knob.y in 0.0..drawnHeight)
+        assertEquals(11.0, kotlin.math.abs(knob.x - corner.x), 1e-9)
+        assertEquals(11.0, kotlin.math.abs(knob.y - corner.y), 1e-9)
+    }
+
+    @Test
+    fun aFullPageScanIsNotBodyDraggable() {
+        assertFalse(bodyDragAllowed(AnnotationRect(0.0, 0.0, 100.0, 200.0), page))
+        assertFalse(bodyDragAllowed(AnnotationRect(5.0, 10.0, 90.0, 180.0), page))
+    }
+
+    @Test
+    fun aLargeImageThatLeavesOneSideFreeStaysBodyDraggable() {
+        // Full width but three quarters of the height: a banner or half-page photo, still moved by its body.
+        assertTrue(bodyDragAllowed(AnnotationRect(0.0, 0.0, 100.0, 150.0), page))
+        assertTrue(bodyDragAllowed(AnnotationRect(0.0, 0.0, 70.0, 200.0), page))
+    }
+
+    @Test
+    fun aSmallImageIsBodyDraggable() {
+        assertTrue(bodyDragAllowed(box, page))
+        assertTrue(bodyDragAllowed(box, null))
+    }
+
+    @Test
+    fun onAQuarterTurnedPageTheScanIsMeasuredInItsOwnSpace() {
+        val turned = PageSize(200.0, 100.0, PageRotation.Clockwise90)
+        assertFalse(bodyDragAllowed(AnnotationRect(0.0, 0.0, 100.0, 200.0), turned))
+        assertTrue(bodyDragAllowed(AnnotationRect(0.0, 0.0, 200.0, 100.0), turned))
+    }
+
+    @Test
+    fun withoutBodyDragTheBodyScrollsButTheCornersStillResize() {
+        val scan = AnnotationRect(0.0, 0.0, 100.0, 200.0)
+        assertNull(boxDragModeAt(scan, AnnotationPoint(50.0, 100.0), reach = 5.0, bodyDrag = false))
+        assertNull(boxDragModeAt(scan, AnnotationPoint(50.0, 203.0), reach = 5.0, bodyDrag = false))
+        assertEquals(DragMode.Resize(HandleCorner.TopRight), boxDragModeAt(scan, AnnotationPoint(98.0, 198.0), reach = 5.0, bodyDrag = false))
     }
 }

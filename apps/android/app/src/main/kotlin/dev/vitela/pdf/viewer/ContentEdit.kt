@@ -167,6 +167,9 @@ internal val TEXT_POSITION_UNCHANGED: UiText = UiText.Resource(R.string.status_c
 internal val IMAGE_RESIZED: UiText = UiText.Resource(R.string.status_content_image_resized)
 internal val IMAGE_PICKED: UiText = UiText.Resource(R.string.status_content_image_picked)
 internal val PATH_PICKED: UiText = UiText.Resource(R.string.status_content_shape_picked)
+
+/** An image or shape that covers most of its page: its body scrolls the list, so only the corners drag ([bodyDragAllowed]). */
+internal val LARGE_PICKED: UiText = UiText.Resource(R.string.status_content_picked_large)
 internal val IMAGE_SIZE_INVALID: UiText = UiText.Resource(R.string.error_content_image_size_invalid)
 internal val IMAGE_MOVED: UiText = UiText.Resource(R.string.status_content_image_moved)
 internal val IMAGE_POSITION_UNCHANGED: UiText = UiText.Resource(R.string.status_content_image_position_unchanged)

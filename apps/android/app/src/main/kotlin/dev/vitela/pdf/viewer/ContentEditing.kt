@@ -169,8 +169,11 @@ internal class ContentEditing(
                         val style = styles.buttonsFor(openDocument, hit.block.runs)
                         state.value.copy(contentEdit = mode.copy(editor = TextBlockEditor(hit.block, canCheckpoint = canCheckpoint, style = style), resizer = null, shaper = null, picked = null))
                     }
-                    is ContentTarget.Image -> state.value.copy(contentEdit = mode.copy(picked = hit), status = IMAGE_PICKED)
-                    is ContentTarget.Path -> state.value.copy(contentEdit = mode.copy(picked = hit), status = PATH_PICKED)
+                    is ContentTarget.Image, is ContentTarget.Path -> {
+                        val large = !bodyDragAllowed(hit.bounds, state.value.pageSizes.getOrNull(pageIndex))
+                        val status = if (large) LARGE_PICKED else if (hit is ContentTarget.Image) IMAGE_PICKED else PATH_PICKED
+                        state.value.copy(contentEdit = mode.copy(picked = hit), status = status)
+                    }
                 }
             }
         }

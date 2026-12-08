@@ -42,6 +42,56 @@ class ViewerViewModelContentPickTest {
     }
 
     @Test
+    fun aPickedScanSaysOnlyItsCornersDrag() = runTest {
+        val viewModel = dispatchers.viewModel(OrganizeQueueCore(RetypableDocument(scan = true)))
+        viewModel.open("a.pdf", byteArrayOf(1))
+        viewModel.state.first { it.documentId != 0L && !it.isLoading }
+        advanceUntilIdle()
+        viewModel.openContentEdit()
+        viewModel.tapContent(1, AnnotationPoint(50.0, 30.0), reach = 0.0)
+        advanceUntilIdle()
+
+        assertEquals(31L, (viewModel.state.value.contentEdit!!.picked as ContentTarget.Image).image.id)
+        assertEquals(LARGE_PICKED, viewModel.state.value.status)
+    }
+
+    @Test
+    fun aLayoutShiftKeepsThePickHintButAScrollToAnotherPageReportsIt() = runTest {
+        val viewModel = dispatchers.viewModel(OrganizeQueueCore(RetypableDocument(pages = 3)))
+        viewModel.open("a.pdf", byteArrayOf(1))
+        viewModel.state.first { it.documentId != 0L && !it.isLoading }
+        advanceUntilIdle()
+        val zoom = viewModel.state.value.zoomFactor
+        val pages1to2 = ReaderPosition(first = 0, last = 1, current = 0, viewportWidthPx = 1000, zoomFactor = zoom, viewportHeightPx = 800)
+        viewModel.onReaderPositionChanged(pages1to2)
+        assertEquals(visibleRangeStatus(0, 1, 3), viewModel.state.value.status)
+        viewModel.openContentEdit()
+        viewModel.tapContent(0, onImage, reach = 0.0)
+        advanceUntilIdle()
+        assertEquals(IMAGE_PICKED, viewModel.state.value.status)
+
+        // The chip row a pick adds shrinks the viewport: page 2 drops off the bottom, page 1 is still on top.
+        viewModel.onReaderPositionChanged(pages1to2.copy(last = 0, viewportHeightPx = 752))
+        assertEquals(IMAGE_PICKED, viewModel.state.value.status)
+
+        viewModel.onReaderPositionChanged(pages1to2.copy(first = 1, last = 1, current = 1, viewportHeightPx = 752))
+        assertEquals(visibleRangeStatus(1, 1, 3), viewModel.state.value.status)
+    }
+
+    @Test
+    fun withNothingElseShowingThePageStatusFollowsAShrinkingRange() = runTest {
+        val viewModel = dispatchers.viewModel(OrganizeQueueCore(RetypableDocument(pages = 3)))
+        viewModel.open("a.pdf", byteArrayOf(1))
+        viewModel.state.first { it.documentId != 0L && !it.isLoading }
+        advanceUntilIdle()
+        val pages1to2 = ReaderPosition(first = 0, last = 1, current = 0, viewportWidthPx = 1000, zoomFactor = viewModel.state.value.zoomFactor, viewportHeightPx = 800)
+        viewModel.onReaderPositionChanged(pages1to2)
+
+        viewModel.onReaderPositionChanged(pages1to2.copy(last = 0, viewportHeightPx = 752))
+        assertEquals(visibleRangeStatus(0, 0, 3), viewModel.state.value.status)
+    }
+
+    @Test
     fun aTapOnAShapePicksItToo() = runTest {
         val viewModel = picked(RetypableDocument(), onBox)
 

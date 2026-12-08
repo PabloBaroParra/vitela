@@ -89,6 +89,7 @@
     <string name="status_content_text_inserted">Text inserted. Save to keep the change.</string>
     <string name="status_content_image_resized">Image resized. Save to keep the change.</string>
     <string name="status_content_image_picked">Image selected. Drag it to move it, or drag a corner to resize it.</string>
+    <string name="status_content_picked_large">Drag a corner to resize. Use Edit… to move.</string>
     <string name="status_content_image_moved">Image moved. Save to keep the change.</string>
     <string name="status_content_image_position_unchanged">Image position unchanged.</string>
     <string name="status_content_image_move_prompt">Drag the image, or tap page %1$s where its top-left corner should go.</string>

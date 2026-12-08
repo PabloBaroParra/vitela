@@ -28,7 +28,9 @@ internal class BoxDrag(val mode: DragMode, val from: AnnotationPoint, val to: An
  * for a move: a finger that goes down on a corner's handle or on the box
  * ([boxDragModeAt]) and passes the touch slop drags it, reported live to
  * [onPreview], and lifting sends the whole drag to [onDrop] as one edit. A
- * touch anywhere else is left alone — the list's scroll, the page's tap.
+ * touch anywhere else is left alone — the list's scroll, the page's tap. So
+ * is one on the body when [bodyDrag] is false ([bodyDragAllowed]): no mode,
+ * so the gesture ends before anything is consumed and the list scrolls.
  *
  * A finger held as long as a long-press takes is not claimed: in Edit content
  * that is the marquee's, as with [dragSelection]. Declared after the marquee
@@ -42,14 +44,16 @@ internal fun Modifier.dragHandles(
     reach: Double,
     /** What owns the box — the picked item, the armed field — so a new owner restarts the detector with its [onDrop]. */
     key: Any?,
+    /** Whether the body moves the box, or only its corners resize it. */
+    bodyDrag: Boolean = true,
     onPreview: (BoxDrag?) -> Unit,
     onDrop: (BoxDrag) -> Unit,
-): Modifier = pointerInput(box, placement, reach, key) {
+): Modifier = pointerInput(box, placement, reach, key, bodyDrag) {
     if (box == null) return@pointerInput
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
         val from = placement.pointToPdf(down.position.x.toDouble(), down.position.y.toDouble())
-        val mode = boxDragModeAt(box, from, reach) ?: return@awaitEachGesture
+        val mode = boxDragModeAt(box, from, reach, bodyDrag) ?: return@awaitEachGesture
         val slopChange = awaitTouchSlopOrCancellation(down.id) { change, _ ->
             if (change.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) change.consume()
         } ?: return@awaitEachGesture
@@ -80,7 +84,8 @@ internal fun DrawScope.drawBoxHandles(rect: AnnotationRect, placement: PagePlace
 /**
  * A round knob, white with a coloured rim, just outside each corner of
  * [rect] ([knobCentres]) — sized in dp ([HANDLE_KNOB_DP]) so it is as easy to
- * see on any screen, and kept off the box so it never hides a thin one. The
+ * see on any screen, and kept off the box so it never hides a thin one; inside
+ * the corner where outside would leave the page. The
  * finger's target is wider still: [HANDLE_REACH_DP] out from the corner.
  */
 internal fun DrawScope.drawCornerKnobs(rect: AnnotationRect, placement: PagePlacement, color: Color = HANDLE_COLOR) {

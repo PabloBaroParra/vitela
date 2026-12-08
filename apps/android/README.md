@@ -481,6 +481,10 @@ flat), each one undo step, its pixels lifted under the finger while it moves.
 A second move or resize of the same image or shape before a save folds into
 its queued edit — one command per item is what a save replays — so the core
 undoes the two together as one step.
+A pick that covers at least 80% of both the page's width and height — a scan,
+one image the size of the page — has no body drag (`bodyDragAllowed`): a drag
+on it scrolls the page, its knobs — drawn inside a corner wherever outside
+would leave the page — still resize it, and **Edit…** → Move moves it.
 **Edit…** in the context bar opens the dialog a tap used to — exact size,
 move, replace, delete — and a tap on nothing, Clear or Back lets go of the pick
 ([`viewer/ContentEditing.kt`](app/src/main/kotlin/dev/vitela/pdf/viewer/ContentEditing.kt)).
