@@ -9,7 +9,7 @@ use der::asn1::{
 };
 use der::oid::ObjectIdentifier;
 use der::{Decode, Encode, Tag, Tagged};
-use x509_cert::ext::pkix::{BasicConstraints, ExtendedKeyUsage, KeyUsage};
+use x509_cert::ext::pkix::{BasicConstraints, ExtendedKeyUsage, KeyUsage, PolicyMappings};
 use x509_cert::name::Name;
 use x509_cert::Certificate;
 
@@ -17,7 +17,7 @@ use super::crypto;
 use super::time;
 use super::{ChainProblem, Identity};
 use crate::oid::{
-    ADOBE_AUTHENTIC_DOCUMENTS_TRUST, ANY_EXTENDED_KEY_USAGE, ID_AT_COMMON_NAME,
+    ADOBE_AUTHENTIC_DOCUMENTS_TRUST, ANY_EXTENDED_KEY_USAGE, ANY_POLICY, ID_AT_COMMON_NAME,
     ID_CE_AUTHORITY_KEY_IDENTIFIER, ID_CE_BASIC_CONSTRAINTS, ID_CE_CERTIFICATE_POLICIES,
     ID_CE_EXT_KEY_USAGE, ID_CE_KEY_USAGE, ID_CE_POLICY_MAPPINGS, ID_CE_SUBJECT_ALT_NAME,
     ID_CE_SUBJECT_KEY_IDENTIFIER, ID_KP_DOCUMENT_SIGNING, ID_KP_EMAIL_PROTECTION,
@@ -42,7 +42,11 @@ const CLOCK_SKEW_SECONDS: i64 = 86_400;
 /// - `certificatePolicies` and `policyMappings`. The reader does no policy
 ///   processing, which is RFC 5280 §6.1 run with `initial-policy-set` =
 ///   `anyPolicy` and `initial-explicit-policy` unset; with no explicit
-///   policy required, these two cannot make the path fail.
+///   policy required, `certificatePolicies` cannot make the path fail.
+///   `policyMappings` can, in one way only: §6.1.4(a) fails a path whose
+///   mappings map a policy to or from `anyPolicy`, which the reader checks
+///   on every certificate below the anchor, critical or not
+///   ([`ChainProblem::PolicyMappingAnyPolicy`]).
 ///
 /// Left out on purpose, so a non-anchor certificate marking one critical is
 /// rejected, are the extensions that can make a path fail and that the
@@ -173,6 +177,12 @@ fn path_problem(chain: &[&Certificate]) -> Option<ChainProblem> {
     }) {
         return Some(ChainProblem::UnknownCriticalExtension);
     }
+    if below_anchor
+        .iter()
+        .any(|certificate| maps_any_policy(certificate))
+    {
+        return Some(ChainProblem::PolicyMappingAnyPolicy);
+    }
     if let Some(problem) = chain
         .first()
         .and_then(|signer| signer_usage_problem(signer))
@@ -222,6 +232,23 @@ fn signer_usage_problem(signer: &Certificate) -> Option<ChainProblem> {
         }
     }
     None
+}
+
+/// Whether `certificate`'s `policyMappings` maps a policy to or from
+/// `anyPolicy` (RFC 5280 §6.1.4(a)). A `policyMappings` that does not
+/// decode counts as doing so, so a malformed one is never accepted.
+fn maps_any_policy(certificate: &Certificate) -> bool {
+    extensions(certificate)
+        .filter(|extension| extension.extn_id == ID_CE_POLICY_MAPPINGS)
+        .any(
+            |extension| match PolicyMappings::from_der(extension.extn_value.as_bytes()) {
+                Ok(mappings) => mappings.0.iter().any(|mapping| {
+                    mapping.issuer_domain_policy == ANY_POLICY
+                        || mapping.subject_domain_policy == ANY_POLICY
+                }),
+                Err(_) => true,
+            },
+        )
 }
 
 /// A CA's `pathLenConstraint`, when it states one.
@@ -359,7 +386,7 @@ mod tests {
 
     use der::asn1::{BitString, OctetString, UtcTime};
     use x509_cert::certificate::{TbsCertificate, Version};
-    use x509_cert::ext::pkix::KeyUsages;
+    use x509_cert::ext::pkix::{KeyUsages, PolicyMapping};
     use x509_cert::ext::Extension;
     use x509_cert::serial_number::SerialNumber;
     use x509_cert::spki::{AlgorithmIdentifierOwned, SubjectPublicKeyInfoOwned};
@@ -656,6 +683,125 @@ mod tests {
     }
 
     #[test]
+    fn a_signer_with_critical_policy_constraints_is_rejected() {
+        let chain = [
+            signer(vec![extension(POLICY_CONSTRAINTS, true, &true)]),
+            root(vec![ca(None)]),
+        ];
+
+        assert_eq!(
+            problem_of(&chain),
+            Some(ChainProblem::UnknownCriticalExtension)
+        );
+    }
+
+    #[test]
+    fn a_signer_with_critical_inhibit_any_policy_is_rejected() {
+        let chain = [
+            signer(vec![extension(INHIBIT_ANY_POLICY, true, &true)]),
+            root(vec![ca(None)]),
+        ];
+
+        assert_eq!(
+            problem_of(&chain),
+            Some(ChainProblem::UnknownCriticalExtension)
+        );
+    }
+
+    const POLICY_A: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.3.4.10");
+    const POLICY_B: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.3.4.11");
+
+    fn policy_mappings(pairs: &[(ObjectIdentifier, ObjectIdentifier)]) -> Extension {
+        extension(
+            ID_CE_POLICY_MAPPINGS,
+            true,
+            &PolicyMappings(
+                pairs
+                    .iter()
+                    .map(|&(issuer, subject)| PolicyMapping {
+                        issuer_domain_policy: issuer,
+                        subject_domain_policy: subject,
+                    })
+                    .collect(),
+            ),
+        )
+    }
+
+    fn mapping_intermediate(mappings: Extension) -> [Certificate; 3] {
+        [
+            issued_by_intermediate(),
+            certificate(
+                "CN=Intermediate",
+                "CN=Root",
+                WINDOW,
+                vec![ca(None), mappings],
+            ),
+            root(vec![ca(None)]),
+        ]
+    }
+
+    #[test]
+    fn an_intermediate_mapping_from_any_policy_is_rejected() {
+        let chain = mapping_intermediate(policy_mappings(&[
+            (POLICY_A, POLICY_B),
+            (ANY_POLICY, POLICY_A),
+        ]));
+
+        assert_eq!(
+            problem_of(&chain),
+            Some(ChainProblem::PolicyMappingAnyPolicy)
+        );
+    }
+
+    #[test]
+    fn an_intermediate_mapping_to_any_policy_is_rejected() {
+        let chain = mapping_intermediate(policy_mappings(&[(POLICY_A, ANY_POLICY)]));
+
+        assert_eq!(
+            problem_of(&chain),
+            Some(ChainProblem::PolicyMappingAnyPolicy)
+        );
+    }
+
+    #[test]
+    fn an_intermediate_any_policy_mapping_is_rejected_when_not_critical() {
+        let mut mappings = policy_mappings(&[(ANY_POLICY, POLICY_A)]);
+        mappings.critical = false;
+
+        assert_eq!(
+            problem_of(&mapping_intermediate(mappings)),
+            Some(ChainProblem::PolicyMappingAnyPolicy)
+        );
+    }
+
+    #[test]
+    fn an_intermediate_policy_mapping_that_does_not_decode_is_rejected() {
+        let malformed = extension(ID_CE_POLICY_MAPPINGS, false, &true);
+
+        assert_eq!(
+            problem_of(&mapping_intermediate(malformed)),
+            Some(ChainProblem::PolicyMappingAnyPolicy)
+        );
+    }
+
+    #[test]
+    fn an_intermediate_mapping_between_concrete_policies_breaks_no_rule() {
+        let chain = mapping_intermediate(policy_mappings(&[(POLICY_A, POLICY_B)]));
+
+        assert_eq!(problem_of(&chain), None);
+    }
+
+    #[test]
+    fn a_trusted_root_mapping_any_policy_breaks_no_rule() {
+        let chain = [
+            signer(vec![]),
+            root(vec![ca(None), policy_mappings(&[(ANY_POLICY, POLICY_A)])]),
+        ];
+
+        assert_eq!(problem_of(&chain), None);
+    }
+
+    #[test]
     fn a_signer_with_an_empty_subject_and_a_critical_subject_alt_name_breaks_no_rule() {
         let mut nameless = signer(vec![extension(SUBJECT_ALT_NAME, true, &true)]);
         nameless.tbs_certificate.subject = Name::default();
@@ -682,6 +828,8 @@ mod tests {
             } else if oid == ID_CE_EXT_KEY_USAGE {
                 understood = extended_key_usage(&[ANY_EXTENDED_KEY_USAGE]);
                 understood.critical = true;
+            } else if oid == ID_CE_POLICY_MAPPINGS {
+                understood = policy_mappings(&[(POLICY_A, POLICY_B)]);
             }
             let chain = [signer(vec![understood]), root(vec![ca(None)])];
 

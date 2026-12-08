@@ -97,6 +97,11 @@ fn identities_cross_as_codes() {
             "rejected",
             Some("signerExtendedKeyUsage"),
         ),
+        (
+            Identity::Rejected(ChainProblem::PolicyMappingAnyPolicy),
+            "rejected",
+            Some("policyMappingAnyPolicy"),
+        ),
     ] {
         assert_eq!(identity_code(identity), code);
         assert_eq!(identity_problem_code(identity), problem);

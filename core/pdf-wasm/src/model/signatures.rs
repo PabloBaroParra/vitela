@@ -74,6 +74,7 @@ pub fn identity_problem_code(identity: Identity) -> Option<&'static str> {
         ChainProblem::UnknownCriticalExtension => "unknownCriticalExtension",
         ChainProblem::SignerKeyUsage => "signerKeyUsage",
         ChainProblem::SignerExtendedKeyUsage => "signerExtendedKeyUsage",
+        ChainProblem::PolicyMappingAnyPolicy => "policyMappingAnyPolicy",
     })
 }
 

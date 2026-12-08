@@ -159,8 +159,9 @@ impl SignatureEntry {
     }
 
     /// The rule a `rejected` chain breaks: `pathLengthExceeded`,
-    /// `unknownCriticalExtension`, `signerKeyUsage` or
-    /// `signerExtendedKeyUsage`. `undefined` for any other identity.
+    /// `unknownCriticalExtension`, `signerKeyUsage`,
+    /// `signerExtendedKeyUsage` or `policyMappingAnyPolicy`. `undefined` for
+    /// any other identity.
     #[wasm_bindgen(getter, js_name = identityProblem)]
     pub fn identity_problem(&self) -> Option<String> {
         identity_problem_code(self.report.identity).map(str::to_string)
