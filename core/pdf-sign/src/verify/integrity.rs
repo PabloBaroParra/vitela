@@ -6,7 +6,7 @@
 use cms::cert::CertificateChoices;
 use cms::content_info::ContentInfo;
 use cms::signed_data::{SignedData, SignerIdentifier, SignerInfo};
-use der::asn1::{ObjectIdentifier, OctetString};
+use der::asn1::OctetString;
 use der::Decode;
 use x509_cert::ext::pkix::SubjectKeyIdentifier;
 use x509_cert::Certificate;
@@ -16,12 +16,11 @@ use super::der_walk;
 use super::fields::SignatureValue;
 use super::time;
 use super::{InvalidReason, SignatureStatus};
+use crate::cms::{digest, digest_algorithm_of};
+use crate::oid::{
+    ID_CE_SUBJECT_KEY_IDENTIFIER, ID_MESSAGE_DIGEST, ID_SIGNED_DATA, ID_SIGNING_TIME,
+};
 use crate::{digest_byte_ranges, ByteRange};
-
-const ID_SIGNED_DATA: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.7.2");
-const ID_MESSAGE_DIGEST: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.9.4");
-const ID_SIGNING_TIME: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.9.5");
-const ID_SUBJECT_KEY_IDENTIFIER: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.14");
 
 /// The `/SubFilter` values whose `/Contents` is a detached CMS `SignedData`
 /// over the byte range.
@@ -186,7 +185,7 @@ fn identifies(sid: &SignerIdentifier, certificate: &Certificate) -> bool {
             .extensions
             .iter()
             .flatten()
-            .filter(|extension| extension.extn_id == ID_SUBJECT_KEY_IDENTIFIER)
+            .filter(|extension| extension.extn_id == ID_CE_SUBJECT_KEY_IDENTIFIER)
             .filter_map(|extension| {
                 SubjectKeyIdentifier::from_der(extension.extn_value.as_bytes()).ok()
             })
@@ -211,13 +210,13 @@ fn verify_signer(
     signer_info: &SignerInfo,
     signer: &Certificate,
 ) -> SignatureStatus {
-    let Some(digest) = crypto::digest_algorithm(signer_info.digest_alg.oid) else {
+    let Some(algorithm) = digest_algorithm_of(signer_info.digest_alg.oid) else {
         return SignatureStatus::Unsupported(format!(
             "the digest algorithm {} is not supported",
             signer_info.digest_alg.oid
         ));
     };
-    let Ok(document_digest) = digest_byte_ranges(bytes, coverage.range, digest) else {
+    let Ok(document_digest) = digest_byte_ranges(bytes, coverage.range, algorithm) else {
         return SignatureStatus::Invalid(InvalidReason::MalformedByteRange);
     };
     // With signed attributes (every PAdES signature, and Vitela's), the
@@ -239,14 +238,14 @@ fn verify_signer(
             let Some(signed) = der_walk::signed_attributes_der(cms) else {
                 return SignatureStatus::Invalid(InvalidReason::MalformedSignature);
             };
-            crypto::hash(digest, &signed)
+            digest(algorithm, &signed)
         }
         None => document_digest.as_bytes().to_vec(),
     };
     let checked = crypto::verify_cms_signature(
         &signer.tbs_certificate.subject_public_key_info,
         signer_info.signature_algorithm.oid,
-        digest,
+        algorithm,
         &prehash,
         signer_info.signature.as_bytes(),
     );

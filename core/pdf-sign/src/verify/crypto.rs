@@ -5,23 +5,12 @@ use der::asn1::ObjectIdentifier;
 use der::Encode;
 use p256::ecdsa::signature::hazmat::PrehashVerifier as _;
 use rsa::pkcs8::DecodePublicKey as _;
-use sha2::{Digest, Sha256, Sha384, Sha512};
+use sha2::{Sha256, Sha384, Sha512};
 use spki::SubjectPublicKeyInfoOwned;
 
-use crate::DigestAlgorithm;
-
-const RSA_ENCRYPTION: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.1.1");
-const SHA_256_WITH_RSA: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.1.11");
-const SHA_384_WITH_RSA: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.1.12");
-const SHA_512_WITH_RSA: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.1.13");
-const ID_EC_PUBLIC_KEY: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.10045.2.1");
-const ECDSA_WITH_SHA_256: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.10045.4.3.2");
-const ECDSA_WITH_SHA_384: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.10045.4.3.3");
-const ECDSA_WITH_SHA_512: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.10045.4.3.4");
-const PRIME_256_V1: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.10045.3.1.7");
-const ID_SHA_256: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.16.840.1.101.3.4.2.1");
-const ID_SHA_384: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.16.840.1.101.3.4.2.2");
-const ID_SHA_512: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.16.840.1.101.3.4.2.3");
+use crate::cms::{digest, signing_algorithm_of};
+use crate::oid::{ID_EC_PUBLIC_KEY, PRIME_256_V1, RSA_ENCRYPTION};
+use crate::{DigestAlgorithm, SigningAlgorithm};
 
 /// Why a signature did not verify.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,37 +22,10 @@ pub(super) enum Failure {
     Mismatch,
 }
 
-/// The digest algorithm a CMS `digestAlgorithm` OID names.
-pub(super) fn digest_algorithm(oid: ObjectIdentifier) -> Option<DigestAlgorithm> {
-    match oid {
-        ID_SHA_256 => Some(DigestAlgorithm::Sha256),
-        ID_SHA_384 => Some(DigestAlgorithm::Sha384),
-        ID_SHA_512 => Some(DigestAlgorithm::Sha512),
-        _ => None,
-    }
-}
-
-/// `bytes` hashed with `algorithm`.
-pub(super) fn hash(algorithm: DigestAlgorithm, bytes: &[u8]) -> Vec<u8> {
-    match algorithm {
-        DigestAlgorithm::Sha256 => Sha256::digest(bytes).to_vec(),
-        DigestAlgorithm::Sha384 => Sha384::digest(bytes).to_vec(),
-        DigestAlgorithm::Sha512 => Sha512::digest(bytes).to_vec(),
-    }
-}
-
-/// The digest a certificate signature algorithm hashes with, and whether
-/// it is RSA (`true`) or ECDSA.
-fn certificate_signature_algorithm(oid: ObjectIdentifier) -> Option<(DigestAlgorithm, bool)> {
-    match oid {
-        SHA_256_WITH_RSA => Some((DigestAlgorithm::Sha256, true)),
-        SHA_384_WITH_RSA => Some((DigestAlgorithm::Sha384, true)),
-        SHA_512_WITH_RSA => Some((DigestAlgorithm::Sha512, true)),
-        ECDSA_WITH_SHA_256 => Some((DigestAlgorithm::Sha256, false)),
-        ECDSA_WITH_SHA_384 => Some((DigestAlgorithm::Sha384, false)),
-        ECDSA_WITH_SHA_512 => Some((DigestAlgorithm::Sha512, false)),
-        _ => None,
-    }
+/// Whether `algorithm` signs with the kind of key `key` is.
+fn fits_key(algorithm: SigningAlgorithm, key: &SubjectPublicKeyInfoOwned) -> bool {
+    let is_rsa_key = key.algorithm.oid == RSA_ENCRYPTION;
+    matches!(algorithm, SigningAlgorithm::RsaPkcs1v15(_)) == is_rsa_key
 }
 
 /// Checks a CMS signer's `signature` over `message` (the signed attributes,
@@ -78,12 +40,11 @@ pub(super) fn verify_cms_signature(
     signature: &[u8],
 ) -> Result<(), Failure> {
     let is_rsa_key = key.algorithm.oid == RSA_ENCRYPTION;
-    match certificate_signature_algorithm(signature_algorithm) {
-        Some((combined_digest, is_rsa)) => {
-            if combined_digest != digest || is_rsa != is_rsa_key {
+    match signing_algorithm_of(signature_algorithm) {
+        Some(algorithm) => {
+            if algorithm.digest_algorithm() != digest || !fits_key(algorithm, key) {
                 return Err(Failure::Unsupported(format!(
-                    "the signature algorithm {signature_algorithm} does not match the signer's \
-                     digest or key"
+                    "the signature algorithm {signature_algorithm} does not match the signer's                      digest or key"
                 )));
             }
         }
@@ -106,15 +67,21 @@ pub(super) fn verify_certificate_signature(
     tbs_der: &[u8],
     signature: &[u8],
 ) -> Result<(), Failure> {
-    let Some((digest, is_rsa)) = certificate_signature_algorithm(signature_algorithm) else {
+    let Some(algorithm) = signing_algorithm_of(signature_algorithm) else {
         return Err(Failure::Unsupported(format!(
             "the certificate signature algorithm {signature_algorithm} is not supported"
         )));
     };
-    if is_rsa != (issuer_key.algorithm.oid == RSA_ENCRYPTION) {
+    if !fits_key(algorithm, issuer_key) {
         return Err(Failure::Mismatch);
     }
-    verify_prehash(issuer_key, digest, &hash(digest, tbs_der), signature)
+    let algorithm = algorithm.digest_algorithm();
+    verify_prehash(
+        issuer_key,
+        algorithm,
+        &digest(algorithm, tbs_der),
+        signature,
+    )
 }
 
 fn verify_prehash(
@@ -182,6 +149,8 @@ mod tests {
     use der::{asn1::BitString, Any};
     use spki::AlgorithmIdentifierOwned;
 
+    use crate::oid::{ECDSA_WITH_SHA_256, SHA_384_WITH_RSA_ENCRYPTION};
+
     fn key(oid: ObjectIdentifier, parameters: Option<Any>) -> SubjectPublicKeyInfoOwned {
         SubjectPublicKeyInfoOwned {
             algorithm: AlgorithmIdentifierOwned { oid, parameters },
@@ -237,22 +206,12 @@ mod tests {
 
         let result = verify_cms_signature(
             &rsa,
-            SHA_384_WITH_RSA,
+            SHA_384_WITH_RSA_ENCRYPTION,
             DigestAlgorithm::Sha256,
             &[0; 32],
             b"sig",
         );
 
         assert!(matches!(result, Err(Failure::Unsupported(_))));
-    }
-
-    #[test]
-    fn digest_oids_map_to_their_algorithms() {
-        assert_eq!(digest_algorithm(ID_SHA_384), Some(DigestAlgorithm::Sha384));
-        // SHA-1 is not accepted.
-        assert_eq!(
-            digest_algorithm(ObjectIdentifier::new_unwrap("1.3.14.3.2.26")),
-            None
-        );
     }
 }

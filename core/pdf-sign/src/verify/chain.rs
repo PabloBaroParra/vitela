@@ -13,16 +13,10 @@ use x509_cert::Certificate;
 use super::crypto;
 use super::time;
 use super::Identity;
+use crate::oid::{ID_AT_COMMON_NAME, ID_CE_BASIC_CONSTRAINTS, ID_CE_KEY_USAGE};
 
 /// Longer chains than this are not followed.
 const MAX_CHAIN_LENGTH: usize = 8;
-
-const ID_COMMON_NAME: der::asn1::ObjectIdentifier =
-    der::asn1::ObjectIdentifier::new_unwrap("2.5.4.3");
-const ID_BASIC_CONSTRAINTS: der::asn1::ObjectIdentifier =
-    der::asn1::ObjectIdentifier::new_unwrap("2.5.29.19");
-const ID_KEY_USAGE: der::asn1::ObjectIdentifier =
-    der::asn1::ObjectIdentifier::new_unwrap("2.5.29.15");
 
 /// A certificate the caller trusts.
 pub(super) struct Anchor {
@@ -125,12 +119,12 @@ fn may_issue(certificate: &Certificate) -> bool {
     let extensions = certificate.tbs_certificate.extensions.iter().flatten();
     let mut ca = None;
     for extension in extensions {
-        if extension.extn_id == ID_BASIC_CONSTRAINTS {
+        if extension.extn_id == ID_CE_BASIC_CONSTRAINTS {
             ca = BasicConstraints::from_der(extension.extn_value.as_bytes())
                 .map(|constraints| constraints.ca)
                 .ok()
                 .or(Some(false));
-        } else if extension.extn_id == ID_KEY_USAGE {
+        } else if extension.extn_id == ID_CE_KEY_USAGE {
             let signs_certificates = KeyUsage::from_der(extension.extn_value.as_bytes())
                 .map(|usage| usage.key_cert_sign())
                 .unwrap_or(false);
@@ -152,7 +146,7 @@ pub(super) fn common_name(name: &Name) -> Option<String> {
     name.0
         .iter()
         .flat_map(|rdn| rdn.0.iter())
-        .find(|attribute| attribute.oid == ID_COMMON_NAME)
+        .find(|attribute| attribute.oid == ID_AT_COMMON_NAME)
         .and_then(|attribute| directory_string(&attribute.value))
 }
 

@@ -20,25 +20,12 @@ use crate::{
     SigningIdentity,
 };
 
-const ID_DATA: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.7.1");
-const ID_SIGNED_DATA: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.7.2");
-const ID_CONTENT_TYPE: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.9.3");
-const ID_MESSAGE_DIGEST: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.9.4");
-const ID_SIGNING_TIME: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.9.5");
-const ID_SHA_256: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.16.840.1.101.3.4.2.1");
-const ID_SHA_384: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.16.840.1.101.3.4.2.2");
-const ID_SHA_512: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.16.840.1.101.3.4.2.3");
-const SHA_256_WITH_RSA_ENCRYPTION: ObjectIdentifier =
-    ObjectIdentifier::new_unwrap("1.2.840.113549.1.1.11");
-const SHA_384_WITH_RSA_ENCRYPTION: ObjectIdentifier =
-    ObjectIdentifier::new_unwrap("1.2.840.113549.1.1.12");
-const SHA_512_WITH_RSA_ENCRYPTION: ObjectIdentifier =
-    ObjectIdentifier::new_unwrap("1.2.840.113549.1.1.13");
-const ECDSA_WITH_SHA_256: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.10045.4.3.2");
-const ECDSA_WITH_SHA_384: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.10045.4.3.3");
-const ECDSA_WITH_SHA_512: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.10045.4.3.4");
-const RSA_ENCRYPTION: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.1.1");
-const ID_EC_PUBLIC_KEY: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.10045.2.1");
+use crate::oid::{
+    ECDSA_WITH_SHA_256, ECDSA_WITH_SHA_384, ECDSA_WITH_SHA_512, ID_CONTENT_TYPE, ID_DATA,
+    ID_EC_PUBLIC_KEY, ID_MESSAGE_DIGEST, ID_SHA_256, ID_SHA_384, ID_SHA_512, ID_SIGNED_DATA,
+    ID_SIGNING_TIME, RSA_ENCRYPTION, SHA_256_WITH_RSA_ENCRYPTION, SHA_384_WITH_RSA_ENCRYPTION,
+    SHA_512_WITH_RSA_ENCRYPTION,
+};
 
 /// Builds a detached CMS `SignedData` value for a PDF byte-range digest.
 ///
@@ -294,13 +281,43 @@ fn signature_algorithm_identifier(algorithm: SigningAlgorithm) -> AlgorithmIdent
     AlgorithmIdentifierOwned { oid, parameters }
 }
 
-fn digest_bytes(bytes: &[u8], algorithm: DigestAlgorithm) -> Result<DocumentDigest, SignError> {
-    let digest = match algorithm {
+/// The digest algorithm a CMS `digestAlgorithm` OID names: the inverse of
+/// [`digest_algorithm_identifier`].
+pub(crate) fn digest_algorithm_of(oid: ObjectIdentifier) -> Option<DigestAlgorithm> {
+    match oid {
+        ID_SHA_256 => Some(DigestAlgorithm::Sha256),
+        ID_SHA_384 => Some(DigestAlgorithm::Sha384),
+        ID_SHA_512 => Some(DigestAlgorithm::Sha512),
+        _ => None,
+    }
+}
+
+/// The signing algorithm a combined signature OID names (`sha256WithRSA…`,
+/// `ecdsa-with-SHA256`, …): the inverse of
+/// [`signature_algorithm_identifier`].
+pub(crate) fn signing_algorithm_of(oid: ObjectIdentifier) -> Option<SigningAlgorithm> {
+    match oid {
+        SHA_256_WITH_RSA_ENCRYPTION => Some(SigningAlgorithm::RsaPkcs1v15(DigestAlgorithm::Sha256)),
+        SHA_384_WITH_RSA_ENCRYPTION => Some(SigningAlgorithm::RsaPkcs1v15(DigestAlgorithm::Sha384)),
+        SHA_512_WITH_RSA_ENCRYPTION => Some(SigningAlgorithm::RsaPkcs1v15(DigestAlgorithm::Sha512)),
+        ECDSA_WITH_SHA_256 => Some(SigningAlgorithm::Ecdsa(DigestAlgorithm::Sha256)),
+        ECDSA_WITH_SHA_384 => Some(SigningAlgorithm::Ecdsa(DigestAlgorithm::Sha384)),
+        ECDSA_WITH_SHA_512 => Some(SigningAlgorithm::Ecdsa(DigestAlgorithm::Sha512)),
+        _ => None,
+    }
+}
+
+/// `bytes` hashed with `algorithm`.
+pub(crate) fn digest(algorithm: DigestAlgorithm, bytes: &[u8]) -> Vec<u8> {
+    match algorithm {
         DigestAlgorithm::Sha256 => Sha256::digest(bytes).to_vec(),
         DigestAlgorithm::Sha384 => Sha384::digest(bytes).to_vec(),
         DigestAlgorithm::Sha512 => Sha512::digest(bytes).to_vec(),
-    };
-    DocumentDigest::new(algorithm, digest)
+    }
+}
+
+fn digest_bytes(bytes: &[u8], algorithm: DigestAlgorithm) -> Result<DocumentDigest, SignError> {
+    DocumentDigest::new(algorithm, digest(algorithm, bytes))
 }
 
 fn encode_der<T: Encode>(value: &T) -> Result<Vec<u8>, SignError> {
@@ -692,6 +709,34 @@ mod tests {
                     },
                 ],
             )
+        );
+    }
+
+    #[test]
+    fn algorithm_oids_read_back_as_the_algorithms_that_wrote_them() {
+        for digest in [
+            DigestAlgorithm::Sha256,
+            DigestAlgorithm::Sha384,
+            DigestAlgorithm::Sha512,
+        ] {
+            assert_eq!(
+                digest_algorithm_of(digest_algorithm_identifier(digest).oid),
+                Some(digest)
+            );
+            for algorithm in [
+                SigningAlgorithm::RsaPkcs1v15(digest),
+                SigningAlgorithm::Ecdsa(digest),
+            ] {
+                assert_eq!(
+                    signing_algorithm_of(signature_algorithm_identifier(algorithm).oid),
+                    Some(algorithm)
+                );
+            }
+        }
+        // SHA-1 is not accepted.
+        assert_eq!(
+            digest_algorithm_of(ObjectIdentifier::new_unwrap("1.3.14.3.2.26")),
+            None
         );
     }
 

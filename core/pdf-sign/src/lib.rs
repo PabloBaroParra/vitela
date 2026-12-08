@@ -15,6 +15,7 @@ mod digest;
 mod encoding;
 mod error;
 mod field_name;
+mod oid;
 mod orchestrate;
 mod port;
 mod signature;
