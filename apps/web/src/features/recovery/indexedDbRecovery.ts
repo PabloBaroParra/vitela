@@ -17,47 +17,25 @@
 // with `memoryRecoveryStorage`); this file is covered by e2e/recovery.spec.ts,
 // where a copy outlives the page that wrote it.
 
+import { done, openDatabase, request, sharedConnection, type DatabaseSpec } from '../storage/indexedDb';
 import type { RecoveryMeta, RecoveryStorage } from './recoveryStore';
 
 export const RECOVERY_DATABASE = 'vitela-recovery';
 const COPIES = 'copies';
 const BYTES = 'bytes';
 
-function request<T>(req: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-function done(transaction: IDBTransaction): Promise<void> {
-  return new Promise((resolve, reject) => {
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error);
-    transaction.onabort = () => reject(transaction.error ?? new DOMException('The write was aborted.', 'AbortError'));
-  });
-}
-
-function openDatabase(factory: IDBFactory): Promise<IDBDatabase> {
-  const opening = factory.open(RECOVERY_DATABASE, 1);
-  opening.onupgradeneeded = () => {
-    const db = opening.result;
+const DATABASE: Pick<DatabaseSpec, 'name' | 'version' | 'upgrade'> = {
+  name: RECOVERY_DATABASE,
+  version: 1,
+  upgrade: (db) => {
     if (!db.objectStoreNames.contains(COPIES)) db.createObjectStore(COPIES);
     if (!db.objectStoreNames.contains(BYTES)) db.createObjectStore(BYTES);
-  };
-  return request(opening);
-}
+  },
+};
 
 export function indexedDbRecovery(factory: IDBFactory): RecoveryStorage {
   // Opened once, on first use; a failed open is tried again next time.
-  let database: Promise<IDBDatabase> | null = null;
-  const db = () => {
-    database ??= openDatabase(factory).catch((error: unknown) => {
-      database = null;
-      throw error;
-    });
-    return database;
-  };
+  const db = sharedConnection(() => openDatabase(factory, DATABASE));
   const both = async (mode: IDBTransactionMode) => (await db()).transaction([COPIES, BYTES], mode);
 
   return {

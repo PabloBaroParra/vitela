@@ -9,6 +9,7 @@
 // e2e/signatures.spec.ts, where a trusted certificate outlives a reload.
 
 import type { TrustedCertificate, TrustedCertificateStorage } from '@vitela/viewer';
+import { done, openYielding, request, sharedConnection, type DatabaseSpec } from '../storage/indexedDb';
 
 export const TRUST_DATABASE = 'vitela-trusted-certificates';
 const CERTIFICATES = 'certificates';
@@ -22,41 +23,15 @@ interface Stored {
   readonly notAfter: number;
 }
 
-function request<T>(req: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-function done(transaction: IDBTransaction): Promise<void> {
-  return new Promise((resolve, reject) => {
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error);
-    transaction.onabort = () => reject(transaction.error ?? new DOMException('The write was aborted.', 'AbortError'));
-  });
-}
-
-function openDatabase(factory: IDBFactory, onClosed: () => void): Promise<IDBDatabase> {
-  const opening = factory.open(TRUST_DATABASE, 1);
-  opening.onupgradeneeded = () => {
-    const db = opening.result;
+const DATABASE: DatabaseSpec = {
+  name: TRUST_DATABASE,
+  version: 1,
+  upgrade: (db) => {
     if (!db.objectStoreNames.contains(CERTIFICATES)) db.createObjectStore(CERTIFICATES);
-  };
-  return new Promise((resolve, reject) => {
-    opening.onsuccess = () => {
-      const db = opening.result;
-      db.onversionchange = () => {
-        db.close();
-        onClosed();
-      };
-      resolve(db);
-    };
-    opening.onerror = () => reject(opening.error);
-    // Held open elsewhere: fail (and retry next time), never load forever.
-    opening.onblocked = () => reject(new DOMException('The trusted certificates are open in another tab.', 'AbortError'));
-  });
-}
+  },
+  // Held open elsewhere: fail (and retry next time), never load forever.
+  blocked: 'The trusted certificates are open in another tab.',
+};
 
 function isStored(value: unknown): value is Stored {
   const entry = value as Partial<Stored> | null;
@@ -64,15 +39,9 @@ function isStored(value: unknown): value is Stored {
 }
 
 export function indexedDbTrust(factory: IDBFactory): TrustedCertificateStorage {
-  // Opened once, on first use; a failed open is tried again next time.
-  let database: Promise<IDBDatabase> | null = null;
-  const db = () => {
-    database ??= openDatabase(factory, () => (database = null)).catch((error: unknown) => {
-      database = null;
-      throw error;
-    });
-    return database;
-  };
+  // Opened once, on first use; a failed open, or a connection closed for
+  // another tab's upgrade, is opened again next time.
+  const db = sharedConnection((onClosed) => openYielding(factory, DATABASE, onClosed));
   const store = async (mode: IDBTransactionMode) => (await db()).transaction(CERTIFICATES, mode);
 
   return {
