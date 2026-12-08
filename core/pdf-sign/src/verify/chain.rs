@@ -19,9 +19,9 @@ use super::{ChainProblem, Identity};
 use crate::oid::{
     ADOBE_AUTHENTIC_DOCUMENTS_TRUST, ANY_EXTENDED_KEY_USAGE, ID_AT_COMMON_NAME,
     ID_CE_AUTHORITY_KEY_IDENTIFIER, ID_CE_BASIC_CONSTRAINTS, ID_CE_CERTIFICATE_POLICIES,
-    ID_CE_EXT_KEY_USAGE, ID_CE_INHIBIT_ANY_POLICY, ID_CE_KEY_USAGE, ID_CE_POLICY_CONSTRAINTS,
-    ID_CE_POLICY_MAPPINGS, ID_CE_SUBJECT_ALT_NAME, ID_CE_SUBJECT_KEY_IDENTIFIER,
-    ID_KP_DOCUMENT_SIGNING, ID_KP_EMAIL_PROTECTION, MICROSOFT_DOCUMENT_SIGNING,
+    ID_CE_EXT_KEY_USAGE, ID_CE_KEY_USAGE, ID_CE_POLICY_MAPPINGS, ID_CE_SUBJECT_ALT_NAME,
+    ID_CE_SUBJECT_KEY_IDENTIFIER, ID_KP_DOCUMENT_SIGNING, ID_KP_EMAIL_PROTECTION,
+    MICROSOFT_DOCUMENT_SIGNING,
 };
 
 /// Longer chains than this are not followed.
@@ -39,16 +39,21 @@ const CLOCK_SKEW_SECONDS: i64 = 86_400;
 ///   nothing;
 /// - `subjectAltName`, which RFC 5280 §4.2.1.6 requires to be critical when
 ///   the subject is empty, and which only names the subject;
-/// - the policy extensions (`certificatePolicies`, `policyMappings`,
-///   `policyConstraints`, `inhibitAnyPolicy`). The reader does no policy
+/// - `certificatePolicies` and `policyMappings`. The reader does no policy
 ///   processing, which is RFC 5280 §6.1 run with `initial-policy-set` =
-///   `anyPolicy` and `initial-explicit-policy` unset: no policy is required,
-///   so none of them can fail the path.
+///   `anyPolicy` and `initial-explicit-policy` unset; with no explicit
+///   policy required, these two cannot make the path fail.
 ///
-/// `nameConstraints` is deliberately left out: the reader does not enforce
-/// it, and ignoring it would let a constrained sub-CA issue outside its
-/// scope, so a non-anchor certificate marking it critical is rejected.
-const UNDERSTOOD_EXTENSIONS: [ObjectIdentifier; 10] = [
+/// Left out on purpose, so a non-anchor certificate marking one critical is
+/// rejected, are the extensions that can make a path fail and that the
+/// reader does not enforce: `nameConstraints`, which would otherwise let a
+/// constrained sub-CA issue outside its scope, and `policyConstraints` and
+/// `inhibitAnyPolicy`, whose `requireExplicitPolicy` and `inhibitAnyPolicy`
+/// can demand a valid policy on the path.
+///
+/// The trust anchor's own extensions, its `nameConstraints` included, are
+/// not processed at all, as RFC 5280 §6.1 allows.
+const UNDERSTOOD_EXTENSIONS: [ObjectIdentifier; 8] = [
     ID_CE_BASIC_CONSTRAINTS,
     ID_CE_KEY_USAGE,
     ID_CE_EXT_KEY_USAGE,
@@ -57,8 +62,6 @@ const UNDERSTOOD_EXTENSIONS: [ObjectIdentifier; 10] = [
     ID_CE_SUBJECT_ALT_NAME,
     ID_CE_CERTIFICATE_POLICIES,
     ID_CE_POLICY_MAPPINGS,
-    ID_CE_POLICY_CONSTRAINTS,
-    ID_CE_INHIBIT_ANY_POLICY,
 ];
 
 /// The extended key usages that cover signing a document: any purpose,
@@ -518,6 +521,8 @@ mod tests {
     const CERTIFICATE_POLICIES: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.32");
     const NAME_CONSTRAINTS: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.30");
     const SUBJECT_ALT_NAME: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.17");
+    const POLICY_CONSTRAINTS: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.36");
+    const INHIBIT_ANY_POLICY: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.54");
 
     #[test]
     fn an_unknown_critical_extension_below_the_anchor_is_rejected() {
@@ -600,6 +605,54 @@ mod tests {
             problem_of(&chain),
             Some(ChainProblem::UnknownCriticalExtension)
         );
+    }
+
+    #[test]
+    fn an_intermediate_with_critical_policy_constraints_is_rejected() {
+        let chain = [
+            issued_by_intermediate(),
+            certificate(
+                "CN=Intermediate",
+                "CN=Root",
+                WINDOW,
+                vec![ca(None), extension(POLICY_CONSTRAINTS, true, &true)],
+            ),
+            root(vec![ca(None)]),
+        ];
+
+        assert_eq!(
+            problem_of(&chain),
+            Some(ChainProblem::UnknownCriticalExtension)
+        );
+    }
+
+    #[test]
+    fn an_intermediate_with_critical_inhibit_any_policy_is_rejected() {
+        let chain = [
+            issued_by_intermediate(),
+            certificate(
+                "CN=Intermediate",
+                "CN=Root",
+                WINDOW,
+                vec![ca(None), extension(INHIBIT_ANY_POLICY, true, &true)],
+            ),
+            root(vec![ca(None)]),
+        ];
+
+        assert_eq!(
+            problem_of(&chain),
+            Some(ChainProblem::UnknownCriticalExtension)
+        );
+    }
+
+    #[test]
+    fn a_trusted_root_with_critical_policy_constraints_breaks_no_rule() {
+        let chain = [
+            signer(vec![]),
+            root(vec![ca(None), extension(POLICY_CONSTRAINTS, true, &true)]),
+        ];
+
+        assert_eq!(problem_of(&chain), None);
     }
 
     #[test]

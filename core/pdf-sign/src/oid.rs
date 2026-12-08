@@ -83,12 +83,6 @@ pub(crate) const ID_CE_CERTIFICATE_POLICIES: ObjectIdentifier =
 /// The `policyMappings` certificate extension.
 pub(crate) const ID_CE_POLICY_MAPPINGS: ObjectIdentifier =
     ObjectIdentifier::new_unwrap("2.5.29.33");
-/// The `policyConstraints` certificate extension.
-pub(crate) const ID_CE_POLICY_CONSTRAINTS: ObjectIdentifier =
-    ObjectIdentifier::new_unwrap("2.5.29.36");
-/// The `inhibitAnyPolicy` certificate extension.
-pub(crate) const ID_CE_INHIBIT_ANY_POLICY: ObjectIdentifier =
-    ObjectIdentifier::new_unwrap("2.5.29.54");
 
 /// `anyExtendedKeyUsage`: any purpose.
 pub(crate) const ANY_EXTENDED_KEY_USAGE: ObjectIdentifier =

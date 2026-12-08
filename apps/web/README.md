@@ -730,15 +730,16 @@ verdicts, each a symbol and words, never colour alone:
   the trusted one the chain ends at that marks critical an extension the
   core does not understand makes the chain break a rule. The core
   understands `basicConstraints`, `keyUsage`, `extendedKeyUsage`,
-  `subjectKeyIdentifier`, `authorityKeyIdentifier`, `subjectAltName` and the
-  policy extensions (`certificatePolicies`, `policyMappings`,
-  `policyConstraints`, `inhibitAnyPolicy`); it does no policy processing,
-  which is RFC 5280 with any policy accepted and none required.
-  `nameConstraints` is deliberately not understood: the core does not
-  enforce it, so a name-constrained intermediate is rejected rather than
-  trusted outside its scope. The trusted certificate itself is never
-  rejected for its extensions, as RFC 5280 does not process a trust
-  anchor's. The signer's `keyUsage`, when present, must allow
+  `subjectKeyIdentifier`, `authorityKeyIdentifier`, `subjectAltName`,
+  `certificatePolicies` and `policyMappings`; it does no policy processing,
+  which is RFC 5280 with any policy accepted and none required, so those
+  two cannot make the path fail. `nameConstraints`, `policyConstraints`
+  and `inhibitAnyPolicy` are deliberately not understood: each can make a
+  path fail and the core does not enforce them, so an intermediate or
+  signer marking one critical is rejected rather than trusted. The trusted
+  certificate's own extensions are not processed, as RFC 5280 allows for a
+  trust anchor, so it is never rejected for them, and a trusted root's
+  `nameConstraints` are not enforced. The signer's `keyUsage`, when present, must allow
   `digitalSignature` or `nonRepudiation`, and its `extendedKeyUsage`, when
   present, must name `anyExtendedKeyUsage` (2.5.29.37.0), `emailProtection`,
   `id-kp-documentSigning`, Adobe's Authentic Documents Trust or Microsoft's

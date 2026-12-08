@@ -851,3 +851,13 @@ fn an_intermediate_with_critical_name_constraints_is_rejected() {
         Identity::Rejected(ChainProblem::UnknownCriticalExtension)
     );
 }
+
+#[test]
+fn an_intermediate_with_critical_policy_constraints_is_rejected() {
+    let identity = identity_through_cas(Vec::new(), vec![extension("2.5.29.36", &true)]);
+
+    assert_eq!(
+        identity,
+        Identity::Rejected(ChainProblem::UnknownCriticalExtension)
+    );
+}
