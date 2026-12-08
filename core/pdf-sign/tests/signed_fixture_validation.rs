@@ -135,6 +135,31 @@ fn committed_fixtures_have_valid_byte_ranges_and_matching_cms_digests() {
 }
 
 #[test]
+fn the_reader_finds_every_committed_signature_intact() {
+    for fixture in &FIXTURES[..3] {
+        let reports = pdf_sign::read_signatures(fixture).expect("fixture must be readable");
+        assert_eq!(reports.len(), 1);
+        assert_eq!(reports[0].status, pdf_sign::SignatureStatus::Valid);
+        assert!(reports[0].signer.is_some());
+    }
+}
+
+#[test]
+fn the_reader_reports_the_earlier_of_two_signatures_as_modified_after() {
+    let reports = pdf_sign::read_signatures(FIXTURES[3]).expect("fixture must be readable");
+    let mut statuses: Vec<_> = reports.into_iter().map(|report| report.status).collect();
+    statuses.sort_by_key(|status| format!("{status:?}"));
+
+    assert_eq!(
+        statuses,
+        [
+            pdf_sign::SignatureStatus::Valid,
+            pdf_sign::SignatureStatus::ValidButModifiedAfter
+        ]
+    );
+}
+
+#[test]
 fn second_signature_keeps_the_first_signature_digest_valid() {
     let fixture = FIXTURES[3];
     let signatures = signatures(fixture);
