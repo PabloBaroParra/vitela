@@ -828,9 +828,13 @@ describe('real pdfium chromium/7763 + core/pdf-wasm', () => {
 
     await engine.applyEdit(handle, { kind: 'removeImage', page: 0, imageId: inserted.id });
     expect(await imagesOf(handle)).toHaveLength(1);
-    // Four steps: the resize folds into the move (one geometry step per
-    // image, the core's rule), then the replace, the insert and the delete.
-    for (let step = 0; step < 3; step++) expect((await engine.undo(handle)).canUndo).toBe(true);
+    // Five steps: the resize folds into the move's entry (the core's rule)
+    // but is undone on its own, after the delete, the insert and the replace.
+    for (let step = 0; step < 4; step++) expect((await engine.undo(handle)).canUndo).toBe(true);
+    const [unresized] = await imagesOf(handle);
+    expect(unresized!.rect.left).toBeCloseTo(afterMove!.rect.left, 1);
+    expect(unresized!.rect.top).toBeCloseTo(afterMove!.rect.top, 1);
+    expect(unresized!.rect.width).toBeCloseTo(original!.rect.width, 1);
     expect((await engine.undo(handle)).canUndo).toBe(false);
     const [back] = await imagesOf(handle);
     expect(back!.rect.left).toBeCloseTo(original!.rect.left, 1);

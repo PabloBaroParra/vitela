@@ -66,10 +66,19 @@ async fn move_resize_and_remove_are_steps_a_save_writes() {
         .apply_edit(doc, &EditCommand::remove_path(0, id).unwrap())
         .unwrap();
     assert_eq!(paths(&engine, doc).len(), 1);
-    // The resize and the removal fold into the move of the same path: one step.
-    assert!(engine.undo(doc).unwrap());
+    // The resize and the removal fold into the move's entry, but each is
+    // undone on its own: the removal, the resize, then the move.
+    for (step, box_before) in [
+        ("the removal", [310.0, 250.0, 200.0, 100.0]),
+        ("the resize", [310.0, 300.0, 100.0, 50.0]),
+        ("the move", [300.0, 300.0, 100.0, 50.0]),
+    ] {
+        assert!(engine.undo(doc).unwrap(), "{step}");
+        assert_eq!(paths(&engine, doc).len(), 2, "{step}");
+        let (_, bbox) = the_box(&engine, doc);
+        assert!(near(&bbox, &box_before), "{step}: {bbox:?}");
+    }
     assert!(!engine.can_undo(doc).unwrap());
-    assert_eq!(paths(&engine, doc).len(), 2);
 }
 
 #[wasm_bindgen_test]
