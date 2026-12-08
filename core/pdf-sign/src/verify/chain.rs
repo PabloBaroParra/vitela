@@ -44,9 +44,10 @@ const CLOCK_SKEW_SECONDS: i64 = 86_400;
 ///   `anyPolicy` and `initial-explicit-policy` unset; with no explicit
 ///   policy required, `certificatePolicies` cannot make the path fail.
 ///   `policyMappings` can, in one way only: §6.1.4(a) fails a path whose
-///   mappings map a policy to or from `anyPolicy`, which the reader checks
-///   on every certificate below the anchor, critical or not
-///   ([`ChainProblem::PolicyMappingAnyPolicy`]).
+///   CA certificates map a policy to or from `anyPolicy`. The reader
+///   checks this on every certificate below the anchor, critical or not
+///   ([`ChainProblem::PolicyMappingAnyPolicy`]); on the signer, which
+///   §6.1.4 does not cover, that is stricter than the RFC.
 ///
 /// Left out on purpose, so a non-anchor certificate marking one critical is
 /// rejected, are the extensions that can make a path fail and that the
@@ -235,7 +236,8 @@ fn signer_usage_problem(signer: &Certificate) -> Option<ChainProblem> {
 }
 
 /// Whether `certificate`'s `policyMappings` maps a policy to or from
-/// `anyPolicy` (RFC 5280 §6.1.4(a)). A `policyMappings` that does not
+/// `anyPolicy` (RFC 5280 §6.1.4(a) for CAs; the signer is held to the
+/// same rule, stricter than the RFC). A `policyMappings` that does not
 /// decode counts as doing so, so a malformed one is never accepted.
 fn maps_any_policy(certificate: &Certificate) -> bool {
     extensions(certificate)

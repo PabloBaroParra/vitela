@@ -183,9 +183,9 @@ pub enum ChainProblem {
     /// documents.
     SignerExtendedKeyUsage,
     /// A certificate below the trust anchor carries a `policyMappings`
-    /// extension that maps a policy to or from `anyPolicy`, which RFC 5280
-    /// §6.1.4(a) says makes the path fail — or one that does not decode, so
-    /// it cannot be shown not to.
+    /// extension that maps a policy to or from `anyPolicy` — or one that does
+    /// not decode, so it cannot be shown not to. RFC 5280 §6.1.4(a) fails
+    /// such a path for a CA; the signer is held to the same rule.
     PolicyMappingAnyPolicy,
 }
 

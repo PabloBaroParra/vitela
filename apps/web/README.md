@@ -736,7 +736,9 @@ verdicts, each a symbol and words, never colour alone:
   `certificatePolicies` cannot make the path fail. `policyMappings` can in
   one way, which the core checks: a certificate below the trusted one whose
   `policyMappings` (critical or not) maps a policy to or from `anyPolicy`
-  (2.5.29.32.0), or does not decode, breaks a rule (RFC 5280 §6.1.4(a)).
+  (2.5.29.32.0), or does not decode, breaks a rule. RFC 5280 §6.1.4(a)
+  requires this for certificate authorities; the signer is held to the
+  same rule, which is stricter than the RFC.
   `nameConstraints`, `policyConstraints`
   and `inhibitAnyPolicy` are deliberately not understood: each can make a
   path fail and the core does not enforce them, so an intermediate or

@@ -129,7 +129,7 @@ describe('the signatures panel', () => {
     expect(screen.getByText("The signer's certificate is not allowed to sign (key usage).")).toBeTruthy();
     expect(screen.getByText("The signer's certificate is not meant for signing documents (extended key usage).")).toBeTruthy();
     expect(
-      screen.getByText("A certificate authority in the chain maps a policy to or from 'any policy', which is not allowed."),
+      screen.getByText("A certificate in the chain maps a policy to or from 'any policy', which is not allowed."),
     ).toBeTruthy();
     expect(screen.getByText("Signer's certificate is not valid now, and the signature gives no signing time")).toBeTruthy();
     // Trusting the signer would change none of these verdicts.

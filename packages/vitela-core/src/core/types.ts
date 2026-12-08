@@ -650,8 +650,8 @@ export type SignerIdentity = 'trusted' | 'notTrusted' | 'expired' | 'signingTime
  * The path rule a `rejected` signer's chain breaks: a CA's path length
  * limit, a critical extension the core does not understand, a signer key
  * whose usage (`keyUsage`) or purpose (`extendedKeyUsage`) does not cover
- * signing documents, or a CA's `policyMappings` mapping a policy to or from
- * `anyPolicy` (RFC 5280 §6.1.4(a)).
+ * signing documents, or a certificate's `policyMappings` mapping a policy to
+ * or from `anyPolicy` (RFC 5280 §6.1.4(a) for CAs, applied to the signer too).
  */
 export type SignerIdentityProblem =
   | 'pathLengthExceeded'
