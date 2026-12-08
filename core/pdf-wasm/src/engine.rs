@@ -47,6 +47,7 @@ mod path;
 mod protect;
 mod selection;
 mod sign;
+mod signatures;
 mod text_block;
 mod text_run;
 mod watermark;
@@ -56,6 +57,7 @@ pub use compress::compress_presets;
 pub use edit::EditCommand;
 pub use export::{image_export_formats, page_image_file_name, parse_page_selection};
 pub use extract::plan_split;
+pub use signatures::describe_certificate;
 pub use watermark::watermark_defaults;
 
 struct OpenDocument {

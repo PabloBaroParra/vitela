@@ -20,6 +20,7 @@ mod form;
 mod import;
 mod metadata;
 mod sign;
+mod signatures;
 mod text_run;
 mod watermark;
 
@@ -35,6 +36,7 @@ pub use form::FormFieldEntry;
 pub use import::{DocumentBlock, ImportedPages, PreparedImport};
 pub use metadata::DocumentPropertiesEntry;
 pub use sign::OpenedCertificate;
+pub use signatures::{CertificateDescription, SignatureEntry, SignaturesRead};
 pub use text_run::{FontProgramEntry, TextRunLookEntry};
 pub use watermark::WatermarkLook;
 

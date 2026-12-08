@@ -41,17 +41,18 @@ mod geometry;
 
 #[cfg(target_arch = "wasm32")]
 pub use dto::{
-    AnnotationEntry, CommentEntry, CompressRefusalEntry, CompressedSave, ContentImageEntry,
-    ContentPathEntry, ContentRunEntry, DocumentBlock, DocumentPropertiesEntry, FontProgramEntry,
-    FormFieldEntry, FreeTextLines, ImportedPages, OpenedCertificate, OpenedImageExport,
-    PageCharacters, PageContentEntry, PageDimensions, PreparedImport, RenderedPage, SearchMatch,
-    SplitPart, TextBlockEntry, TextLineEntry, TextRun, TextRunLookEntry, TextRunStyleEntry,
-    WatermarkLook,
+    AnnotationEntry, CertificateDescription, CommentEntry, CompressRefusalEntry, CompressedSave,
+    ContentImageEntry, ContentPathEntry, ContentRunEntry, DocumentBlock, DocumentPropertiesEntry,
+    FontProgramEntry, FormFieldEntry, FreeTextLines, ImportedPages, OpenedCertificate,
+    OpenedImageExport, PageCharacters, PageContentEntry, PageDimensions, PreparedImport,
+    RenderedPage, SearchMatch, SignatureEntry, SignaturesRead, SplitPart, TextBlockEntry,
+    TextLineEntry, TextRun, TextRunLookEntry, TextRunStyleEntry, WatermarkLook,
 };
 #[cfg(target_arch = "wasm32")]
 pub use engine::{
-    compress_presets, free_text_layout, image_export_formats, page_image_file_name,
-    parse_page_selection, plan_split, stamp_placement, watermark_defaults, EditCommand, Engine,
+    compress_presets, describe_certificate, free_text_layout, image_export_formats,
+    page_image_file_name, parse_page_selection, plan_split, stamp_placement, watermark_defaults,
+    EditCommand, Engine,
 };
 #[cfg(target_arch = "wasm32")]
 pub use geometry::{place_rects, point_to_pdf};
