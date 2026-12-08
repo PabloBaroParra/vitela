@@ -686,8 +686,8 @@ say) is refused with `SignaturesWouldBeInvalidated`.
 
 **Size.** Signing brings the RustCrypto stack (RSA, P-256/P-384, PKCS#12,
 CMS) into the engine: `pdf_wasm_bg.wasm` grows from 3,437,041 to 4,661,006
-bytes (1,131,047 → 1,513,508 gzipped, +382 KB). The pipeline has no
-`wasm-opt` pass.
+bytes (1,131,047 → 1,513,508 gzipped, +382 KB), measured before
+`build-wasm.sh` gained its `wasm-opt -Oz` pass (T-278).
 
 E2E (`e2e/sign-certificate.spec.ts`, all three browsers): a page clicked
 with `rsa-pbes2-aes-256.p12` unlocked downloads `contract.pdf` with a
@@ -741,9 +741,9 @@ that passes none keeps it in memory.
 
 **Size.** Verification reuses the RSA/P-256/CMS crates signing already
 brought, adding CMS decoding and signature verification: the shipped
-`pdf_wasm_bg.wasm` (after `wasm-opt`) grows from 4,014,327 to 4,260,001
-bytes (1,481,403 → 1,579,000 gzipped, +95 KB); the raw cargo output from
-6,568,989 to 6,902,802.
+`pdf_wasm_bg.wasm` (after `wasm-opt`) grows from 4,014,327 to 4,259,922
+bytes (1,481,403 → 1,579,077 gzipped, +98 KB); the raw cargo output from
+6,568,989 to 6,901,789.
 
 E2E (`e2e/signatures.spec.ts`): `signed/rsa2048_sha256.pdf` lists one valid,
 untrusted signature; importing the signer's certificate (taken out of the
