@@ -1,22 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { certificateId, memoryTrustStorage, type TrustedCertificate } from './trustStore';
+import { certificateId, memoryTrustStorage, type StoredCertificate } from './trustStore';
 
-const certificate = (id: string, commonName = id): TrustedCertificate => ({
-  id,
-  der: new Uint8Array([0x30, id.length]),
-  commonName,
-  subject: `CN=${commonName}`,
-  notAfter: 1,
-});
+const certificate = (id: string, second = 0): StoredCertificate => ({ id, der: new Uint8Array([0x30, second]) });
 
 describe('memoryTrustStorage', () => {
   it('adds, replaces by id and removes', async () => {
     const storage = memoryTrustStorage([certificate('a')]);
     await storage.put(certificate('b'));
-    await storage.put(certificate('a', 'renamed'));
-    expect((await storage.list()).map((entry) => [entry.id, entry.commonName])).toEqual([
-      ['a', 'renamed'],
-      ['b', 'b'],
+    await storage.put(certificate('a', 9));
+    expect((await storage.list()).map((entry) => [entry.id, entry.der[1]])).toEqual([
+      ['a', 9],
+      ['b', 0],
     ]);
     await storage.remove('a');
     await storage.remove('missing');

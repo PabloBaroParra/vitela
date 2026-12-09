@@ -8,19 +8,16 @@
 import { useId, type ChangeEvent } from 'react';
 import type { DocumentSignature, SignatureStatus, SignerIdentity } from '@vitela/core';
 import { useLocale, useT } from '../../i18n/LocaleContext';
-import type { ViewerT } from '../../i18n/catalog';
 import { focusing } from '../annotations/focusing';
+import type { TrustFeedback, TrustListState } from './trustList';
 import type { TrustedCertificate } from './trustStore';
 import type { SignaturesState } from './useSignatures';
-import type { TrustListState } from './useTrustList';
 
 /** What the panel shows of the trust list and what it can do to it. */
 export interface TrustListView {
   readonly state: TrustListState;
-  /** Files the last import found no certificate in; `''` for a signer's certificate that could not be read. */
-  readonly rejected: readonly string[];
-  /** Why the last change to the list failed. */
-  readonly failure: string | null;
+  /** What became of this panel's last change to the list. */
+  readonly feedback: TrustFeedback;
   readonly busy: boolean;
   readonly onImport: (files: readonly File[]) => void;
   readonly onRemove: (id: string) => void;
@@ -31,13 +28,17 @@ export interface TrustListView {
 interface SignaturesPanelProps {
   readonly id: string;
   readonly state: SignaturesState;
+  /** The signers were checked against the trust list, not against none while it loads. */
+  readonly identityKnown: boolean;
+  /** The session has edits the check did not see. */
+  readonly pendingEdits: boolean;
   readonly trust: TrustListView;
   readonly onGo: (pageIndex: number) => void;
   readonly onRetry: () => void;
   readonly onClose: () => void;
 }
 
-export function SignaturesPanel({ id, state, trust, onGo, onRetry, onClose }: SignaturesPanelProps) {
+export function SignaturesPanel({ id, state, identityKnown, pendingEdits, trust, onGo, onRetry, onClose }: SignaturesPanelProps) {
   const t = useT();
   return (
     <aside
@@ -77,12 +78,16 @@ export function SignaturesPanel({ id, state, trust, onGo, onRetry, onClose }: Si
       )}
       {state.status === 'ready' && state.read.signatures.length > 0 && (
         <>
-          {state.read.pendingEdits && <p className="signatures-panel__pending">{t('signatures.pendingEdits')}</p>}
+          {pendingEdits && <p className="signatures-panel__pending">{t('signatures.pendingEdits')}</p>}
           <ul className="comments-panel__list">
-            {state.read.signatures.map((signature) => (
+            {state.read.signatures.map((signature, index) => (
+              // Field names can be empty or repeated in a damaged file; the
+              // order is the core's and fixed per answer.
               <SignatureRow
-                key={signature.fieldName}
+                key={`${index}:${signature.fieldName}`}
                 signature={signature}
+                identityKnown={identityKnown}
+                trustFailed={trust.state.status === 'failed'}
                 trustBusy={trust.busy}
                 onGo={onGo}
                 onTrust={trust.onTrust}
@@ -99,6 +104,9 @@ export function SignaturesPanel({ id, state, trust, onGo, onRetry, onClose }: Si
 
 interface SignatureRowProps {
   readonly signature: DocumentSignature;
+  readonly identityKnown: boolean;
+  /** The trust list could not be read: the signer was checked against none. */
+  readonly trustFailed: boolean;
   readonly trustBusy: boolean;
   readonly onGo: (pageIndex: number) => void;
   readonly onTrust: (der: Uint8Array) => void;
@@ -115,21 +123,46 @@ const IDENTITY_SYMBOL: Record<SignerIdentity, string> = {
   trusted: '✓',
   notTrusted: '–',
   expired: '!',
+  signingTimeInFuture: '!',
+  rejected: '✕',
   unknown: '?',
 };
 
-function SignatureRow({ signature, trustBusy, onGo, onTrust }: SignatureRowProps) {
+/** Shown for an intact signature's signer until the trust list is known. */
+const CHECKING_SYMBOL = '…';
+/** Shown for an intact signature's signer when the trust list could not be read. */
+const UNCHECKED_SYMBOL = '?';
+
+/** How the identity line reads: the core's verdict, or why there is none yet. */
+function identityLine(signature: DocumentSignature, checking: boolean, unchecked: boolean) {
+  if (checking) return { tone: 'checking', symbol: CHECKING_SYMBOL, key: 'signatures.identity.checking' } as const;
+  if (unchecked) return { tone: 'unknown', symbol: UNCHECKED_SYMBOL, key: 'signatures.identity.trustListFailed' } as const;
+  const { identity } = signature;
+  // With no claimed signing time the core held the certificate against now.
+  const key = identity === 'expired' && signature.signedAt === null ? 'signatures.identity.expiredNow' : (`signatures.identity.${identity}` as const);
+  return { tone: identity, symbol: IDENTITY_SYMBOL[identity], key } as const;
+}
+
+function SignatureRow({ signature, identityKnown, trustFailed, trustBusy, onGo, onTrust }: SignatureRowProps) {
   const t = useT();
   const format = useDateFormat();
   const name = signature.signerName ?? t('signatures.unknownSigner');
   const { pageIndex, signerCertificate } = signature;
   const intact = signature.status === 'valid' || signature.status === 'modifiedAfter';
-  const canTrust = intact && signature.identity === 'notTrusted' && signerCertificate !== null;
+  const checking = intact && !identityKnown;
+  // Checked against no certificate because the list could not be read: the
+  // core's verdict would say "not trusted" of a signer the user may trust.
+  const unchecked = intact && identityKnown && trustFailed;
+  const canTrust = intact && identityKnown && !trustFailed && signature.identity === 'notTrusted' && signerCertificate !== null;
+  const line = identityLine(signature, checking, unchecked);
   const details = (
     <>
       <span className="signature-row__signer">{name}</span>
       {signature.signedAt !== null && (
         <span className="comment-row__byline">{t('signatures.signedAt', { date: format(signature.signedAt) })}</span>
+      )}
+      {signature.signedAt !== null && signature.signedAtSource !== null && (
+        <span className="comment-row__byline">{t(`signatures.signedAtSource.${signature.signedAtSource}`)}</span>
       )}
       {signature.reason && <span className="comment-row__byline">{t('signatures.reason', { reason: signature.reason })}</span>}
       {signature.location && (
@@ -157,18 +190,21 @@ function SignatureRow({ signature, trustBusy, onGo, onTrust }: SignatureRowProps
         </span>
         <span>{t(`signatures.status.${signature.status}`)}</span>
       </p>
-      {signature.status === 'invalid' && signature.problem && <p className="comment-row__byline">{problemText(t, signature.problem)}</p>}
-      {signature.status === 'unsupported' && signature.problem && (
+      {signature.problem !== null && <p className="comment-row__byline">{t(`signatures.problem.${signature.problem}`)}</p>}
+      {signature.unsupportedReason !== null && (
         <p className="comment-row__byline" lang="en">
-          {signature.problem}
+          {signature.unsupportedReason}
         </p>
       )}
-      <p className="signature-row__verdict" data-tone={signature.identity}>
+      <p className="signature-row__verdict" data-tone={line.tone}>
         <span className="signature-row__symbol" aria-hidden="true">
-          {IDENTITY_SYMBOL[signature.identity]}
+          {line.symbol}
         </span>
-        <span>{t(`signatures.identity.${signature.identity}`)}</span>
+        <span>{t(line.key)}</span>
       </p>
+      {!checking && !unchecked && signature.identityProblem !== null && (
+        <p className="comment-row__byline">{t(`signatures.identityProblem.${signature.identityProblem}`)}</p>
+      )}
       {canTrust && (
         <button
           type="button"
@@ -185,30 +221,16 @@ function SignatureRow({ signature, trustBusy, onGo, onTrust }: SignatureRowProps
   );
 }
 
-const PROBLEMS = [
-  'malformedByteRange',
-  'malformedSignature',
-  'signerCertificateMissing',
-  'digestMismatch',
-  'signatureMismatch',
-] as const;
-
-function problemText(t: ViewerT, problem: string): string | null {
-  const known = PROBLEMS.find((code) => code === problem);
-  return known ? t(`signatures.problem.${known}`) : null;
-}
-
 function TrustedCertificates({ trust }: { readonly trust: TrustListView }) {
   const t = useT();
   const format = useDateFormat();
   const inputId = useId();
-  const { state, rejected } = trust;
+  const { state, feedback } = trust;
   const pick = (event: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.currentTarget.files ?? []);
     event.currentTarget.value = '';
     if (files.length > 0) trust.onImport(files);
   };
-  const named = rejected.filter(Boolean);
   return (
     <section className="signatures-panel__trust" aria-labelledby={`${inputId}-title`}>
       <h3 id={`${inputId}-title`} className="comments-panel__page">
@@ -235,21 +257,7 @@ function TrustedCertificates({ trust }: { readonly trust: TrustListView }) {
           ))}
         </ul>
       )}
-      {trust.failure !== null && (
-        <p className="comments-panel__error" role="alert">
-          {t('signatures.trustChangeFailed', { reason: trust.failure })}
-        </p>
-      )}
-      {named.length > 0 && (
-        <p className="comments-panel__error" role="alert">
-          {t('signatures.importRejected', { names: named.join(', ') })}
-        </p>
-      )}
-      {rejected.includes('') && (
-        <p className="comments-panel__error" role="alert">
-          {t('signatures.trustRejected')}
-        </p>
-      )}
+      <TrustFeedbackNote feedback={feedback} />
       <label className="signatures-panel__import" htmlFor={inputId}>
         {t('signatures.import')}
       </label>
@@ -263,6 +271,30 @@ function TrustedCertificates({ trust }: { readonly trust: TrustListView }) {
       />
     </section>
   );
+}
+
+function TrustFeedbackNote({ feedback }: { readonly feedback: TrustFeedback }) {
+  const t = useT();
+  const alerts: string[] = [];
+  switch (feedback.kind) {
+    case 'failed':
+      alerts.push(t('signatures.trustChangeFailed', { reason: feedback.message }));
+      break;
+    case 'unreadableSigner':
+      alerts.push(t('signatures.trustRejected'));
+      break;
+    case 'imported':
+      if (feedback.refused.length > 0) alerts.push(t('signatures.importRejected', { names: feedback.refused.join(', ') }));
+      if (feedback.partly.length > 0) alerts.push(t('signatures.importPartly', { names: feedback.partly.join(', ') }));
+      break;
+    case 'none':
+      break;
+  }
+  return alerts.map((alert) => (
+    <p key={alert} className="comments-panel__error" role="alert">
+      {alert}
+    </p>
+  ));
 }
 
 interface TrustedRowProps {

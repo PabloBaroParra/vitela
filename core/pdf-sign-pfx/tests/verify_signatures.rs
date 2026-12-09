@@ -17,7 +17,8 @@ use p256::pkcs8::{EncodePrivateKey as _, EncodePublicKey as _};
 use pdf_document::{Orientation, PageSize};
 use pdf_sign::{
     describe_certificate, read_signatures, sign_document_with, verify_signatures,
-    CertificateSourcePort, Identity, InvalidReason, SignatureOptions, SignatureStatus,
+    CertificateSourcePort, ChainProblem, Identity, InvalidReason, SignatureOptions,
+    SignatureStatus, SigningTimeSource,
 };
 use pdf_sign_pfx::PfxCertificateSource;
 use rsa::rand_core::OsRng;
@@ -30,7 +31,10 @@ use sha2::Sha256;
 use signature::{SignatureEncoding, Signer};
 use x509_cert::{
     certificate::{TbsCertificate, Version},
-    ext::{pkix::BasicConstraints, Extension},
+    ext::{
+        pkix::{BasicConstraints, KeyUsage, KeyUsages},
+        Extension,
+    },
     name::Name,
     serial_number::SerialNumber,
     spki::{AlgorithmIdentifierOwned, ObjectIdentifier, SubjectPublicKeyInfoOwned},
@@ -39,6 +43,14 @@ use x509_cert::{
 };
 
 const PASSWORD: &str = "password";
+
+/// Now, as the shells pass it: seconds since the Unix epoch.
+fn now() -> i64 {
+    let since_epoch = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("a clock after 1970");
+    i64::try_from(since_epoch.as_secs()).expect("seconds fit")
+}
 
 enum TestKey {
     Rsa(Box<RsaPrivateKey>),
@@ -126,24 +138,44 @@ struct CertificateSpec<'a> {
     ca: bool,
 }
 
+fn extension(oid: &str, value: &impl Encode) -> Extension {
+    Extension {
+        extn_id: ObjectIdentifier::new_unwrap(oid),
+        critical: true,
+        extn_value: OctetString::new(value.to_der().expect("extension value should encode"))
+            .expect("extension value should wrap"),
+    }
+}
+
+fn ca_constraints(path_len_constraint: Option<u8>) -> Extension {
+    extension(
+        "2.5.29.19",
+        &BasicConstraints {
+            ca: true,
+            path_len_constraint,
+        },
+    )
+}
+
 /// A certificate for `subject_key`, really signed by `issuer_key`.
 fn certificate(subject_key: &TestKey, issuer_key: &TestKey, spec: &CertificateSpec<'_>) -> Vec<u8> {
+    let extensions = if spec.ca {
+        vec![ca_constraints(None)]
+    } else {
+        Vec::new()
+    };
+    certificate_with(subject_key, issuer_key, spec, extensions)
+}
+
+/// [`certificate`] with exactly `extensions` (`spec.ca` is not read).
+fn certificate_with(
+    subject_key: &TestKey,
+    issuer_key: &TestKey,
+    spec: &CertificateSpec<'_>,
+    extensions: Vec<Extension>,
+) -> Vec<u8> {
     let algorithm = issuer_key.certificate_algorithm();
-    let extensions = spec.ca.then(|| {
-        vec![Extension {
-            extn_id: ObjectIdentifier::new_unwrap("2.5.29.19"),
-            critical: true,
-            extn_value: OctetString::new(
-                BasicConstraints {
-                    ca: true,
-                    path_len_constraint: None,
-                }
-                .to_der()
-                .expect("basic constraints should encode"),
-            )
-            .expect("extension value should wrap"),
-        }]
-    });
+    let extensions = (!extensions.is_empty()).then_some(extensions);
     let tbs_certificate = TbsCertificate {
         version: Version::V3,
         serial_number: SerialNumber::new(&[spec.serial]).expect("serial"),
@@ -271,6 +303,7 @@ fn an_rsa_signature_over_the_whole_file_is_valid_and_described() {
     assert_eq!(report.sub_filter.as_deref(), Some("adbe.pkcs7.detached"));
     assert!(report.byte_range.is_some());
     assert!(report.signing_time.is_some());
+    assert_eq!(report.signing_time_source, Some(SigningTimeSource::Signer));
     assert!(report.pdf_signing_time.is_some());
     let signer = report.signer.as_ref().expect("signer certificate");
     assert_eq!(signer.common_name.as_deref(), Some("Ana Signer"));
@@ -330,7 +363,7 @@ fn an_incremental_update_after_signing_is_reported_as_modified_after() {
 fn a_self_signed_signer_listed_as_an_anchor_is_trusted() {
     let (signed, certificate) = signed_self_signed(TestKey::rsa(), "CN=Ana Signer");
 
-    let reports = verify_signatures(&signed, &[certificate]).expect("readable");
+    let reports = verify_signatures(&signed, &[certificate], now()).expect("readable");
 
     assert_eq!(reports[0].identity, Identity::Trusted);
 }
@@ -340,7 +373,7 @@ fn an_unrelated_anchor_does_not_make_the_signer_trusted() {
     let (signed, _) = signed_self_signed(TestKey::rsa(), "CN=Ana Signer");
     let unrelated = self_signed(TestKey::other_rsa(), "CN=Someone Else", (2025, 2045));
 
-    let reports = verify_signatures(&signed, &[unrelated]).expect("readable");
+    let reports = verify_signatures(&signed, &[unrelated], now()).expect("readable");
 
     assert_eq!(reports[0].identity, Identity::NotTrusted);
 }
@@ -350,7 +383,7 @@ fn an_anchor_with_the_signer_name_but_another_key_is_not_trusted() {
     let (signed, _) = signed_self_signed(TestKey::rsa(), "CN=Ana Signer");
     let impostor = self_signed(TestKey::other_rsa(), "CN=Ana Signer", (2025, 2045));
 
-    let reports = verify_signatures(&signed, &[impostor]).expect("readable");
+    let reports = verify_signatures(&signed, &[impostor], now()).expect("readable");
 
     assert_eq!(reports[0].identity, Identity::NotTrusted);
 }
@@ -387,7 +420,7 @@ fn a_signer_issued_by_an_rsa_ca_listed_as_an_anchor_is_trusted() {
     let leaf_key = TestKey::p256();
     let (signed, ca) = ca_signed(TestKey::rsa(), &leaf_key);
 
-    let reports = verify_signatures(&signed, &[ca]).expect("readable");
+    let reports = verify_signatures(&signed, &[ca], now()).expect("readable");
 
     assert_eq!(reports[0].status, SignatureStatus::Valid);
     assert_eq!(reports[0].identity, Identity::Trusted);
@@ -399,7 +432,7 @@ fn a_signer_issued_by_a_p256_ca_listed_as_an_anchor_is_trusted() {
     let ca_key = TestKey::p256();
     let (signed, ca) = ca_signed(&ca_key, TestKey::rsa());
 
-    let reports = verify_signatures(&signed, &[ca]).expect("readable");
+    let reports = verify_signatures(&signed, &[ca], now()).expect("readable");
 
     assert_eq!(reports[0].identity, Identity::Trusted);
 }
@@ -409,7 +442,7 @@ fn a_ca_issued_signer_without_anchors_is_not_trusted() {
     let leaf_key = TestKey::p256();
     let (signed, _) = ca_signed(TestKey::rsa(), &leaf_key);
 
-    let reports = verify_signatures(&signed, &[]).expect("readable");
+    let reports = verify_signatures(&signed, &[], now()).expect("readable");
 
     assert_eq!(reports[0].identity, Identity::NotTrusted);
 }
@@ -421,10 +454,93 @@ fn a_certificate_expired_when_the_document_was_signed_is_reported() {
     let source = pfx(key, vec![certificate.clone()]);
     let signed = sign(blank_pdf(), &source);
 
-    let reports = verify_signatures(&signed, &[certificate]).expect("readable");
+    let reports = verify_signatures(&signed, &[certificate], now()).expect("readable");
 
     assert_eq!(reports[0].status, SignatureStatus::Valid);
     assert_eq!(reports[0].identity, Identity::ExpiredAtSigning);
+}
+
+#[test]
+fn an_expired_signer_nobody_trusts_is_not_trusted_rather_than_expired() {
+    // Expiry only matters for a chain that reaches a trusted certificate:
+    // an untrusted signer is "not trusted", so the reader can still trust it.
+    let key = TestKey::rsa();
+    let certificate = self_signed(key, "CN=Old Signer", (2000, 2001));
+    let signed = sign(blank_pdf(), &pfx(key, vec![certificate]));
+
+    let reports = verify_signatures(&signed, &[], now()).expect("readable");
+
+    assert_eq!(reports[0].status, SignatureStatus::Valid);
+    assert_eq!(reports[0].identity, Identity::NotTrusted);
+}
+
+/// A root CA, an intermediate CA it issued, and a leaf the intermediate
+/// issued, signing with `leaf_key`; the CMS value carries the leaf, then
+/// the intermediate when `carry_intermediate`, then the root. Returns the
+/// signed PDF and the root.
+fn intermediate_signed(leaf_key: &TestKey, carry_intermediate: bool) -> (Vec<u8>, Vec<u8>) {
+    let root_key = TestKey::rsa();
+    let intermediate_key = TestKey::p256();
+    let root = certificate(
+        root_key,
+        root_key,
+        &CertificateSpec {
+            subject: "CN=Test Root CA",
+            issuer: "CN=Test Root CA",
+            serial: 1,
+            years: (2024, 2049),
+            ca: true,
+        },
+    );
+    let intermediate = certificate(
+        &intermediate_key,
+        root_key,
+        &CertificateSpec {
+            subject: "CN=Test Intermediate CA",
+            issuer: "CN=Test Root CA",
+            serial: 2,
+            years: (2024, 2049),
+            ca: true,
+        },
+    );
+    let leaf = certificate(
+        leaf_key,
+        &intermediate_key,
+        &CertificateSpec {
+            subject: "CN=Chained Signer",
+            issuer: "CN=Test Intermediate CA",
+            serial: 3,
+            years: (2025, 2045),
+            ca: false,
+        },
+    );
+    let chain = if carry_intermediate {
+        vec![leaf, intermediate, root.clone()]
+    } else {
+        vec![leaf, root.clone()]
+    };
+    (sign(blank_pdf(), &pfx(leaf_key, chain)), root)
+}
+
+#[test]
+fn a_signer_chained_through_a_carried_intermediate_to_a_trusted_root_is_trusted() {
+    let (signed, root) = intermediate_signed(TestKey::other_rsa(), true);
+
+    let reports = verify_signatures(&signed, &[root], now()).expect("readable");
+
+    assert_eq!(reports[0].status, SignatureStatus::Valid);
+    assert_eq!(reports[0].signer_name(), Some("Chained Signer"));
+    assert_eq!(reports[0].identity, Identity::Trusted);
+}
+
+#[test]
+fn a_signer_whose_intermediate_is_not_carried_is_not_trusted() {
+    let (signed, root) = intermediate_signed(TestKey::other_rsa(), false);
+
+    let reports = verify_signatures(&signed, &[root], now()).expect("readable");
+
+    assert_eq!(reports[0].status, SignatureStatus::Valid);
+    assert_eq!(reports[0].identity, Identity::NotTrusted);
 }
 
 #[test]
@@ -441,7 +557,7 @@ fn garbage_contents_are_invalid_without_a_panic() {
         *byte = b"DEADBEEF"[index % 8];
     }
 
-    let reports = verify_signatures(&garbage, &[]).expect("readable");
+    let reports = verify_signatures(&garbage, &[], now()).expect("readable");
 
     assert_eq!(
         reports[0].status,
@@ -536,7 +652,7 @@ fn a_second_signer_info_is_refused_whatever_digest_it_claims() {
     let mut forged = signed.clone();
     forged[start..start + hex.len()].copy_from_slice(hex.as_bytes());
 
-    let reports = verify_signatures(&forged, &[certificate]).expect("readable");
+    let reports = verify_signatures(&forged, &[certificate], now()).expect("readable");
 
     assert!(matches!(reports[0].status, SignatureStatus::Unsupported(_)));
     assert_eq!(reports[0].identity, Identity::Unknown);
@@ -563,8 +679,185 @@ fn a_trusted_signer_that_is_not_a_ca_does_not_vouch_for_certificates_its_key_min
         &pfx(&impostor, vec![minted, friend_certificate.clone()]),
     );
 
-    let reports = verify_signatures(&signed, &[friend_certificate]).expect("readable");
+    let reports = verify_signatures(&signed, &[friend_certificate], now()).expect("readable");
 
     assert_eq!(reports[0].status, SignatureStatus::Valid);
     assert_eq!(reports[0].identity, Identity::NotTrusted);
+}
+
+#[test]
+fn a_trusted_signer_claiming_to_sign_after_now_is_reported() {
+    let (signed, certificate) = signed_self_signed(TestKey::rsa(), "CN=Ana Signer");
+    let claimed = read_signatures(&signed).expect("readable")[0]
+        .signing_time
+        .expect("a claimed signing time");
+
+    let a_week_earlier = verify_signatures(
+        &signed,
+        std::slice::from_ref(&certificate),
+        claimed - 7 * 86_400,
+    )
+    .expect("readable");
+    let an_hour_earlier =
+        verify_signatures(&signed, &[certificate], claimed - 3_600).expect("readable");
+
+    assert_eq!(a_week_earlier[0].identity, Identity::SigningTimeInFuture);
+    assert_eq!(an_hour_earlier[0].identity, Identity::Trusted);
+}
+
+#[test]
+fn a_trusted_signer_whose_key_may_only_sign_certificates_is_rejected() {
+    let key = TestKey::rsa();
+    let spec = CertificateSpec {
+        subject: "CN=Issuing Key",
+        issuer: "CN=Issuing Key",
+        serial: 1,
+        years: (2025, 2045),
+        ca: false,
+    };
+    let certificate = certificate_with(
+        key,
+        key,
+        &spec,
+        vec![extension(
+            "2.5.29.15",
+            &KeyUsage(KeyUsages::KeyCertSign.into()),
+        )],
+    );
+    let signed = sign(blank_pdf(), &pfx(key, vec![certificate.clone()]));
+
+    let reports = verify_signatures(&signed, &[certificate], now()).expect("readable");
+
+    assert_eq!(reports[0].status, SignatureStatus::Valid);
+    assert_eq!(
+        reports[0].identity,
+        Identity::Rejected(ChainProblem::SignerKeyUsage)
+    );
+}
+
+#[test]
+fn a_root_that_allows_no_intermediate_does_not_vouch_through_one() {
+    let root_key = TestKey::rsa();
+    let intermediate_key = TestKey::p256();
+    let leaf_key = TestKey::other_rsa();
+    let spec = |subject, issuer, serial| CertificateSpec {
+        subject,
+        issuer,
+        serial,
+        years: (2024, 2049),
+        ca: true,
+    };
+    let root = certificate_with(
+        root_key,
+        root_key,
+        &spec("CN=Strict Root", "CN=Strict Root", 1),
+        vec![ca_constraints(Some(0))],
+    );
+    let intermediate = certificate(
+        &intermediate_key,
+        root_key,
+        &spec("CN=Intermediate CA", "CN=Strict Root", 2),
+    );
+    let leaf = certificate_with(
+        leaf_key,
+        &intermediate_key,
+        &spec("CN=Chained Signer", "CN=Intermediate CA", 3),
+        Vec::new(),
+    );
+    let signed = sign(
+        blank_pdf(),
+        &pfx(leaf_key, vec![leaf, intermediate, root.clone()]),
+    );
+
+    let reports = verify_signatures(&signed, &[root], now()).expect("readable");
+
+    assert_eq!(reports[0].status, SignatureStatus::Valid);
+    assert_eq!(
+        reports[0].identity,
+        Identity::Rejected(ChainProblem::PathLengthExceeded)
+    );
+}
+
+/// A root, an intermediate it issued and a leaf the intermediate issued,
+/// with `root_extra` and `intermediate_extra` added to the two CAs, all
+/// carried; the verdict against the root as the only anchor.
+fn identity_through_cas(
+    root_extra: Vec<Extension>,
+    intermediate_extra: Vec<Extension>,
+) -> Identity {
+    let root_key = TestKey::rsa();
+    let intermediate_key = TestKey::p256();
+    let leaf_key = TestKey::other_rsa();
+    let spec = |subject, issuer, serial| CertificateSpec {
+        subject,
+        issuer,
+        serial,
+        years: (2024, 2049),
+        ca: true,
+    };
+    let with_ca = |extra: Vec<Extension>| {
+        let mut extensions = vec![ca_constraints(None)];
+        extensions.extend(extra);
+        extensions
+    };
+    let root = certificate_with(
+        root_key,
+        root_key,
+        &spec("CN=Policy Root", "CN=Policy Root", 1),
+        with_ca(root_extra),
+    );
+    let intermediate = certificate_with(
+        &intermediate_key,
+        root_key,
+        &spec("CN=Policy Intermediate", "CN=Policy Root", 2),
+        with_ca(intermediate_extra),
+    );
+    let leaf = certificate_with(
+        leaf_key,
+        &intermediate_key,
+        &spec("CN=Chained Signer", "CN=Policy Intermediate", 3),
+        Vec::new(),
+    );
+    let signed = sign(
+        blank_pdf(),
+        &pfx(leaf_key, vec![leaf, intermediate, root.clone()]),
+    );
+
+    let reports = verify_signatures(&signed, &[root], now()).expect("readable");
+    assert_eq!(reports[0].status, SignatureStatus::Valid);
+    reports[0].identity
+}
+
+#[test]
+fn a_trusted_root_with_a_critical_extension_the_reader_does_not_know_still_vouches() {
+    let identity = identity_through_cas(vec![extension("1.2.3.4.5", &true)], Vec::new());
+
+    assert_eq!(identity, Identity::Trusted);
+}
+
+#[test]
+fn an_intermediate_with_critical_certificate_policies_is_trusted() {
+    let identity = identity_through_cas(Vec::new(), vec![extension("2.5.29.32", &true)]);
+
+    assert_eq!(identity, Identity::Trusted);
+}
+
+#[test]
+fn an_intermediate_with_critical_name_constraints_is_rejected() {
+    let identity = identity_through_cas(Vec::new(), vec![extension("2.5.29.30", &true)]);
+
+    assert_eq!(
+        identity,
+        Identity::Rejected(ChainProblem::UnknownCriticalExtension)
+    );
+}
+
+#[test]
+fn an_intermediate_with_critical_policy_constraints_is_rejected() {
+    let identity = identity_through_cas(Vec::new(), vec![extension("2.5.29.36", &true)]);
+
+    assert_eq!(
+        identity,
+        Identity::Rejected(ChainProblem::UnknownCriticalExtension)
+    );
 }

@@ -1,6 +1,6 @@
 //! The `Engine`'s signatures surface against the real pdfium, in a headless
 //! browser (B26 T-279). Run like `tests/engine.rs`. Also proves the reader
-//! never touches the wall clock, which panics on wasm32.
+//! takes "now" from `Date.now()`: `SystemTime::now()` panics on wasm32.
 #![cfg(target_arch = "wasm32")]
 
 use pdf_wasm::describe_certificate;
@@ -37,6 +37,9 @@ async fn a_signature_is_read_then_trusted() {
         .read_signatures(doc, certificate, vec![length])
         .unwrap();
     assert_eq!(read.signatures()[0].identity(), "trusted");
+    // The fixture claims no signing time: the signer was checked now.
+    assert_eq!(read.signatures()[0].signed_at_source(), None);
+    assert_eq!(read.signatures()[0].identity_problem(), None);
 }
 
 #[wasm_bindgen_test]
@@ -47,4 +50,23 @@ async fn an_unsigned_document_has_none() {
     let read = engine.read_signatures(doc, Vec::new(), Vec::new()).unwrap();
 
     assert!(read.signatures().is_empty());
+}
+
+#[wasm_bindgen_test]
+async fn an_altered_signature_crosses_its_code_and_no_unsupported_reason() {
+    let mut engine = engine().await;
+    let mut altered = SIGNED.to_vec();
+    // "%PDF-1.x": the version digit is signed and changing it keeps the file loadable.
+    altered[7] = if altered[7] == b'4' { b'5' } else { b'4' };
+    let doc = engine.open(altered, None).unwrap();
+
+    let signature = engine
+        .read_signatures(doc, Vec::new(), Vec::new())
+        .unwrap()
+        .signatures()[0]
+        .clone();
+
+    assert_eq!(signature.status(), "invalid");
+    assert_eq!(signature.problem().as_deref(), Some("digestMismatch"));
+    assert_eq!(signature.unsupported_reason(), None);
 }

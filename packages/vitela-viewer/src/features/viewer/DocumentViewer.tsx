@@ -563,7 +563,7 @@ export function DocumentViewer({
             id={signaturesId}
             engine={engine}
             handle={handle}
-            revision={document.info}
+            pendingEdits={document.canUndo ?? false}
             onGo={goToSignature}
             onClose={closeSignatures}
           />

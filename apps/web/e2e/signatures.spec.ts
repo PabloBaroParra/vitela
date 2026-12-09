@@ -1,7 +1,8 @@
 // The signatures panel (T-279): a PDF from the signed corpus shows its signer
 // and a valid signature that is not trusted; importing the signer's
 // certificate as a PEM file makes it trusted, the list survives a reload
-// (IndexedDB), and removing the certificate makes it untrusted again.
+// (IndexedDB), and removing the certificate makes it untrusted again. A
+// signer trusted in one window shows as trusted in another's open panel.
 //
 // The certificate is taken out of the fixture's own CMS value here (a few
 // lines of DER walking), so the corpus needs no separate .cer file.
@@ -58,7 +59,7 @@ test('lists the signer as valid, and trusts them once their certificate is impor
   expect(signer.length).toBeGreaterThan(0);
 
   await panel(page)
-    .getByLabel('Import certificates (.cer, .crt, .pem)')
+    .getByLabel('Import certificates (.cer, .crt, .pem, .der)')
     .setInputFiles({ name: 'signer.pem', mimeType: 'application/x-pem-file', buffer: Buffer.from(signerCertificatePem(fixtureBytes(FIXTURE))) });
   await expect(row.getByText('Signer is trusted')).toBeVisible({ timeout: 30_000 });
   await expect(panel(page).locator('.trusted-row')).toHaveCount(1);
@@ -76,6 +77,23 @@ test('lists the signer as valid, and trusts them once their certificate is impor
   await panel(page).focus();
   await page.keyboard.press('Escape');
   await expect(panel(page)).toHaveCount(0);
+});
+
+test("trusting a signer in one window updates another window's open panel", async ({ context }) => {
+  const [here, there] = [await context.newPage(), await context.newPage()];
+  for (const page of [here, there]) {
+    await loadApp(page);
+    await openFixture(page, FIXTURE);
+    await toggle(page).click();
+    await expect(panel(page).locator('.signature-row').getByText('Signer is not in your trusted certificates')).toBeVisible({
+      timeout: 30_000,
+    });
+  }
+
+  await panel(here).getByRole('button', { name: "Trust this signer's certificate" }).click();
+  await expect(panel(here).locator('.signature-row').getByText('Signer is trusted')).toBeVisible({ timeout: 30_000 });
+  await expect(panel(there).locator('.signature-row').getByText('Signer is trusted')).toBeVisible({ timeout: 30_000 });
+  await expect(panel(there).locator('.trusted-row')).toHaveCount(1);
 });
 
 test('says when a document has no signatures', async ({ page }) => {

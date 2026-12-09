@@ -194,8 +194,10 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   answers `{ signatures, pendingEdits }`, each signature with its
   `fieldName`, `pageIndex`, `signerName`, `reason`, `location`, `signedAt`
   (ms; the document's own claim), `status` (`valid`, `modifiedAfter`,
-  `invalid`, `unsupported`, with a `problem` for the last two), `identity`
-  (`trusted`, `notTrusted`, `expired`, `unknown`) checked against `trusted`
+  `invalid` with its `problem` code, `unsupported` with an English
+  `unsupportedReason`), `identity` (`trusted`, `notTrusted`, `expired` — a
+  trusted chain with a certificate outside its validity — `unknown`)
+  checked against `trusted`
   (DER certificates), and the `signerCertificate` (DER). Checked offline,
   against the file as opened (`pendingEdits` says when the session has
   edits the check did not see). `describeCertificate(der)` answers a

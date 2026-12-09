@@ -3,39 +3,57 @@
 // to the editor through `SignatureTrustProvider`. Without one the list lives
 // in memory for the page's life.
 //
-// Each entry keeps the core's description of the certificate from when it
-// was added, so listing them needs no engine.
+// Only each certificate's DER is kept: what the list shows of it (its name,
+// its expiry) is the core's description of those very bytes, read again
+// every time the list loads, so the name shown is always the name of the
+// key that is trusted.
 
 import { createContext, createElement, useContext, type ReactNode } from 'react';
+import type { CertificateInfo } from '@vitela/core';
 
-/** One trusted certificate. */
-export interface TrustedCertificate {
+/** One certificate as it is kept. */
+export interface StoredCertificate {
   /** The SHA-256 of `der`, hex: adding the same certificate again replaces it. */
   readonly id: string;
   /** The certificate, canonical DER. */
   readonly der: Uint8Array;
-  readonly commonName: string | null;
-  /** `CN=…,O=…`. */
-  readonly subject: string;
-  /** The end of its validity, ms since the epoch. */
-  readonly notAfter: number;
+}
+
+/**
+ * One trusted certificate as the list shows it: the core's description
+ * (`CertificateInfo`, see there for its names in other layers) of a kept
+ * certificate, and the id it is kept under.
+ */
+export interface TrustedCertificate extends CertificateInfo {
+  readonly id: string;
 }
 
 /** Where the trusted certificates are kept. */
 export interface TrustedCertificateStorage {
-  list(): Promise<TrustedCertificate[]>;
+  list(): Promise<StoredCertificate[]>;
   /** Adds `certificate`, or replaces the one with its id. */
-  put(certificate: TrustedCertificate): Promise<void>;
+  put(certificate: StoredCertificate): Promise<void>;
   remove(id: string): Promise<void>;
+  /**
+   * Calls `onChange` whenever the certificates are changed from elsewhere
+   * (another window of the app); returns how to stop. Optional: a storage
+   * nothing else changes needs none.
+   */
+  subscribe?(onChange: () => void): () => void;
+  /**
+   * Tells the other windows the certificates changed: called once per
+   * change, after all of it is stored. Optional, as `subscribe`.
+   */
+  announce?(): void;
 }
 
 /** A storage that keeps the certificates in memory: for tests, and a host that keeps none. */
-export function memoryTrustStorage(initial: readonly TrustedCertificate[] = []): TrustedCertificateStorage {
+export function memoryTrustStorage(initial: readonly StoredCertificate[] = []): TrustedCertificateStorage {
   const kept = new Map(initial.map((certificate) => [certificate.id, certificate]));
   return {
     list: async () => [...kept.values()],
     put: async (certificate) => {
-      kept.set(certificate.id, certificate);
+      kept.set(certificate.id, { id: certificate.id, der: certificate.der });
     },
     remove: async (id) => {
       kept.delete(id);

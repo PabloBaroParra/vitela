@@ -92,6 +92,26 @@ describe('MenuButton', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
+  it('stays closed when the pointer moves over the chosen item before the menu is gone', () => {
+    // WebKit can deliver a pointermove over the item clicked after the click
+    // and before the closed menu is unmounted. It must not reopen the menu or
+    // take the focus from the button, or a dialog the item opens would return
+    // the focus to an item that no longer exists.
+    let item: HTMLElement | null = null;
+    const tools: MenuTool[] = [
+      { label: 'Draw signature', onSelect: () => fireEvent.pointerMove(item!) },
+      { label: 'Compress', onSelect: () => {} },
+    ];
+    render(<MenuButton label="Tools" tools={tools} />);
+    const button = screen.getByRole('button', { name: 'Tools' });
+    fireEvent.click(button);
+    item = screen.getByRole('menuitem', { name: 'Draw signature' });
+    fireEvent.click(item);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(button);
+  });
+
   it('keeps a busy tool in the list but does not run it', () => {
     const { button, chosen } = setup(['Compress']);
     fireEvent.click(button);

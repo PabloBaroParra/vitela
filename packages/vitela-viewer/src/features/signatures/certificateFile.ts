@@ -9,18 +9,28 @@ const PEM_BLOCK = /-----BEGIN (?:X509 |TRUSTED )?CERTIFICATE-----([\s\S]*?)-----
 /** A DER value starts with a SEQUENCE: what a DER certificate file starts with. */
 const DER_SEQUENCE = 0x30;
 
-/** Every certificate in `bytes`, DER-encoded; empty when it holds none. */
-export function certificatesInFile(bytes: Uint8Array): Uint8Array[] {
+/** What a file holds: its certificates, and the certificate blocks that did not decode. */
+export interface FileCertificates {
+  /** Each DER-encoded. */
+  readonly certificates: Uint8Array[];
+  /** PEM `CERTIFICATE` blocks whose body is not base64. */
+  readonly unreadable: number;
+}
+
+/** Every certificate in `bytes`; none when it holds none. */
+export function certificatesInFile(bytes: Uint8Array): FileCertificates {
   const text = new TextDecoder('latin1').decode(bytes);
   if (text.includes('-----BEGIN')) {
-    const found: Uint8Array[] = [];
+    const certificates: Uint8Array[] = [];
+    let unreadable = 0;
     for (const [, body] of text.matchAll(PEM_BLOCK)) {
       const der = base64(body ?? '');
-      if (der && der.length > 0) found.push(der);
+      if (der && der.length > 0) certificates.push(der);
+      else unreadable += 1;
     }
-    return found;
+    return { certificates, unreadable };
   }
-  return bytes[0] === DER_SEQUENCE ? [bytes] : [];
+  return { certificates: bytes[0] === DER_SEQUENCE ? [bytes] : [], unreadable: 0 };
 }
 
 function base64(text: string): Uint8Array | null {

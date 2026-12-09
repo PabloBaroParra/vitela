@@ -26,6 +26,7 @@ export { useEngineStatus, type EngineStatus } from './engine/useEngineStatus';
 export {
   memoryTrustStorage,
   SignatureTrustProvider,
+  type StoredCertificate,
   type TrustedCertificate,
   type TrustedCertificateStorage,
 } from './features/signatures/trustStore';

@@ -11,9 +11,12 @@
 //! - [`Identity`]: whether the signer's certificate chains to a certificate
 //!   the caller trusts.
 //!
-//! The policy is offline: no OCSP, CRL or timestamp authority is consulted,
-//! and "now" is never read — certificate validity is checked against the
-//! time the document says it was signed, so this runs on wasm32 too.
+//! The policy is offline: no OCSP, CRL or timestamp authority is consulted.
+//! The only signing time is the one the signer's own computer wrote (CMS
+//! `signingTime`, else `/M`), so it is never taken on trust: a claimed time
+//! later than "now" is reported, and with no claimed time every certificate
+//! is checked against "now". "Now" is the caller's (`now`, seconds since the
+//! Unix epoch) — never read here, so this runs on wasm32 too.
 
 mod chain;
 mod crypto;
@@ -47,6 +50,8 @@ pub struct SignatureReport {
     /// When it was signed, in seconds since the Unix epoch: the CMS
     /// `signingTime` attribute, else `/M`. Neither is a trusted timestamp.
     pub signing_time: Option<i64>,
+    /// Where `signing_time` comes from; `None` when there is none.
+    pub signing_time_source: Option<SigningTimeSource>,
     /// `/SubFilter`, e.g. `adbe.pkcs7.detached`.
     pub sub_filter: Option<String>,
     /// `/ByteRange`, when it holds four non-negative integers.
@@ -121,22 +126,67 @@ pub enum InvalidReason {
     SignatureMismatch,
 }
 
+/// Where a signature's signing time comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SigningTimeSource {
+    /// The signer's own computer wrote it (CMS `signingTime` or `/M`):
+    /// nothing independent confirms it.
+    Signer,
+}
+
 /// Whether the signer is vouched for by a certificate the caller trusts.
+///
+/// Every verdict other than [`Identity::NotTrusted`] and
+/// [`Identity::Unknown`] means a chain to a trusted certificate was found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Identity {
     /// The signer's certificate chains, link by verified link, to a trusted
-    /// certificate, and every certificate in the chain was within its
-    /// validity window when the document was signed (or that time is
-    /// unknown).
+    /// certificate; the chain keeps every rule [`ChainProblem`] names; the
+    /// claimed signing time is not in the future; and every certificate in
+    /// the chain was within its validity window at the claimed signing
+    /// time (or, when there is none, now).
     Trusted,
     /// No chain to a trusted certificate.
     NotTrusted,
-    /// A certificate in the signer's chain was expired, or not yet valid,
-    /// when the document says it was signed.
+    /// The signer's certificate chains to a trusted certificate, but a
+    /// certificate in that chain was expired, or not yet valid, at the
+    /// claimed signing time — or now, when the signature claims none. A
+    /// signer with no chain to a trusted certificate is
+    /// [`Identity::NotTrusted`], whatever its dates.
     ExpiredAtSigning,
+    /// The signer's certificate chains to a trusted certificate, but the
+    /// signing time it claims is more than a day later than now: the
+    /// signer's clock cannot be believed, so neither can its dates.
+    SigningTimeInFuture,
+    /// The signer's certificate chains to a trusted certificate, but the
+    /// chain breaks a path rule, so it vouches for nothing.
+    Rejected(ChainProblem),
     /// The signer could not be evaluated: the signature is not intact or
     /// names no certificate.
     Unknown,
+}
+
+/// The path rule a chain to a trusted certificate breaks
+/// ([`Identity::Rejected`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChainProblem {
+    /// A CA's `basicConstraints` `pathLenConstraint` allows fewer
+    /// intermediate CAs below it than the chain has.
+    PathLengthExceeded,
+    /// A certificate in the chain carries a critical extension this reader
+    /// does not understand (RFC 5280 §4.2).
+    UnknownCriticalExtension,
+    /// The signer's `keyUsage` allows neither `digitalSignature` nor
+    /// `nonRepudiation`.
+    SignerKeyUsage,
+    /// The signer's `extendedKeyUsage` names no purpose that covers signing
+    /// documents.
+    SignerExtendedKeyUsage,
+    /// A certificate below the trust anchor carries a `policyMappings`
+    /// extension that maps a policy to or from `anyPolicy` — or one that does
+    /// not decode, so it cannot be shown not to. RFC 5280 §6.1.4(a) fails
+    /// such a path for a CA; the signer is held to the same rule.
+    PolicyMappingAnyPolicy,
 }
 
 /// Why a document's signatures could not be read at all.
@@ -151,19 +201,22 @@ pub enum VerifyError {
 }
 
 /// Every signature in `bytes`, verified with no trusted certificates — so
-/// an intact signature's identity is [`Identity::NotTrusted`] or
-/// [`Identity::ExpiredAtSigning`].
+/// an intact signature's identity is [`Identity::NotTrusted`], and no time
+/// is needed.
 ///
 /// # Errors
 ///
 /// [`VerifyError::Unreadable`] when `bytes` is not a PDF. A malformed
 /// signature never fails the call; it is reported in its own entry.
 pub fn read_signatures(bytes: &[u8]) -> Result<Vec<SignatureReport>, VerifyError> {
-    verify_signatures(bytes, &[])
+    // No anchors, no chain: `now` is never consulted.
+    verify_signatures(bytes, &[], 0)
 }
 
 /// Every signature in `bytes`, with each signer checked against `trusted`
-/// (DER X.509 certificates; any that do not parse are ignored).
+/// (DER X.509 certificates; any that do not parse are ignored) at `now`
+/// (seconds since the Unix epoch — the caller's clock; this never reads
+/// one).
 ///
 /// Signatures are listed in AcroForm field order.
 ///
@@ -173,12 +226,13 @@ pub fn read_signatures(bytes: &[u8]) -> Result<Vec<SignatureReport>, VerifyError
 pub fn verify_signatures(
     bytes: &[u8],
     trusted: &[Vec<u8>],
+    now: i64,
 ) -> Result<Vec<SignatureReport>, VerifyError> {
     let anchors = chain::Anchor::parse_all(trusted);
     let fields = fields::signature_fields(bytes)?;
     Ok(fields
         .into_iter()
-        .map(|field| report(bytes, field, &anchors))
+        .map(|field| report(bytes, field, &anchors, now))
         .collect())
 }
 
@@ -186,6 +240,7 @@ fn report(
     bytes: &[u8],
     field: fields::SignatureField,
     anchors: &[chain::Anchor],
+    now: i64,
 ) -> SignatureReport {
     let value = &field.value;
     let checked = integrity::check(bytes, value);
@@ -197,7 +252,7 @@ fn report(
     });
     let identity = match (&checked.status, &checked.signer) {
         (SignatureStatus::Valid | SignatureStatus::ValidButModifiedAfter, Some(signer)) => {
-            chain::identity(signer, &checked.certificates, anchors, signing_time)
+            chain::identity(signer, &checked.certificates, anchors, signing_time, now)
         }
         _ => Identity::Unknown,
     };
@@ -209,6 +264,7 @@ fn report(
         location: value.location.clone(),
         pdf_signing_time: value.pdf_signing_time.clone(),
         signing_time,
+        signing_time_source: signing_time.map(|_| SigningTimeSource::Signer),
         sub_filter: value.sub_filter.clone(),
         byte_range: value.byte_range.and_then(|values| {
             values

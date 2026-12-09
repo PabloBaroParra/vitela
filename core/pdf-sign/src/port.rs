@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use crate::oid::ID_AT_COMMON_NAME;
 use crate::{DocumentDigest, SignError};
 
 /// Hash algorithm used to produce the digest passed to a certificate source.
@@ -92,10 +93,6 @@ pub struct SigningIdentity {
     /// Signature mechanisms supported by this identity's private key.
     pub supported_algorithms: Vec<SigningAlgorithm>,
 }
-
-/// `commonName` (2.5.4.3) in an X.509 name.
-const ID_AT_COMMON_NAME: der::asn1::ObjectIdentifier =
-    der::asn1::ObjectIdentifier::new_unwrap("2.5.4.3");
 
 impl SigningIdentity {
     /// Who signs as this identity, for a person to read: the leaf

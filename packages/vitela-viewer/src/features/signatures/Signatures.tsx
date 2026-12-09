@@ -1,10 +1,10 @@
 // Container: the signatures panel with its two sources — the document's
-// signatures (checked by the core) and the trust list (kept where the host
-// said, `SignatureTrustProvider`). Mounted only while the panel is shown,
-// so nothing is verified for a reader who never opens it. A change to the
-// trust list checks the signatures again.
+// signatures (checked by the core) and the trust list (one per engine and
+// storage, shared with every other panel; kept where the host said,
+// `SignatureTrustProvider`). Mounted only while the panel is shown, so
+// nothing is verified for a reader who never opens it. A change to the
+// trust list, from any panel or window, checks the signatures again.
 
-import { useCallback } from 'react';
 import type { DocumentHandle, Engine } from '@vitela/core';
 import { SignaturesPanel, type TrustListView } from './SignaturesPanel';
 import { useTrustStorage } from './trustStore';
@@ -15,40 +15,38 @@ interface SignaturesProps {
   readonly id: string;
   readonly engine: Engine;
   readonly handle: DocumentHandle;
-  /** Anything that changes identity with each edit. */
-  readonly revision: unknown;
+  /** The session has edits since the document was opened (it can undo). */
+  readonly pendingEdits: boolean;
   readonly onGo: (pageIndex: number) => void;
   readonly onClose: () => void;
 }
 
-export function Signatures({ id, engine, handle, revision, onGo, onClose }: SignaturesProps) {
+export function Signatures({ id, engine, handle, pendingEdits, onGo, onClose }: SignaturesProps) {
   const trustList = useTrustList(engine, useTrustStorage());
-  // A trust list still loading, or that cannot be read, checks the
-  // signatures against none; a list that loads checks them again.
-  const signatures = useSignatures(engine, handle, revision, trustList.trusted);
-  const { importFiles } = trustList;
-  const onImport = useCallback(
-    (files: readonly File[]) => {
-      void (async () => {
-        const picked = await Promise.all(
-          files.map(async (file) => ({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) })),
-        );
-        await importFiles(picked);
-      })();
-    },
-    [importFiles],
-  );
+  // Listed at once, checked against no one while the trust list loads; the
+  // signers' identities show once checked against the list. When it cannot
+  // be read, the panel says the signers could not be checked, not that
+  // they are untrusted.
+  const signatures = useSignatures(engine, handle, trustList.trusted);
   const trust: TrustListView = {
     state: trustList.state,
-    rejected: trustList.rejected,
-    failure: trustList.failure,
+    feedback: trustList.feedback,
     busy: trustList.busy,
-    onImport,
+    onImport: (files) => void trustList.importFiles(files),
     onRemove: (certificate) => void trustList.remove(certificate),
     onTrust: (der) => void trustList.trust(der),
     onRetry: () => void trustList.retry(),
   };
   return (
-    <SignaturesPanel id={id} state={signatures.state} trust={trust} onGo={onGo} onRetry={signatures.retry} onClose={onClose} />
+    <SignaturesPanel
+      id={id}
+      state={signatures.state}
+      identityKnown={signatures.identityKnown}
+      pendingEdits={pendingEdits}
+      trust={trust}
+      onGo={onGo}
+      onRetry={signatures.retry}
+      onClose={onClose}
+    />
   );
 }

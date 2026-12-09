@@ -243,3 +243,149 @@ fn text(object: &Object) -> Option<String> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lopdf::{dictionary, Object, Stream};
+
+    /// A two-page PDF whose AcroForm lists `fields`; `build` adds the field
+    /// objects, given the two page ids, and returns the top-level fields
+    /// plus any annotations for the second page's `/Annots`.
+    fn two_page_pdf(
+        build: impl FnOnce(&mut Document, [ObjectId; 2]) -> (Vec<Object>, Vec<Object>),
+    ) -> Vec<u8> {
+        let mut document = Document::with_version("1.7");
+        let pages_id = document.new_object_id();
+        let content = document.add_object(Stream::new(dictionary! {}, Vec::new()));
+        let page = |document: &mut Document| {
+            document.add_object(dictionary! {
+                "Type" => "Page",
+                "Parent" => pages_id,
+                "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+                "Contents" => content,
+            })
+        };
+        let pages = [page(&mut document), page(&mut document)];
+        let (fields, annotations) = build(&mut document, pages);
+        if !annotations.is_empty() {
+            document
+                .get_dictionary_mut(pages[1])
+                .expect("second page")
+                .set("Annots", annotations);
+        }
+        document.objects.insert(
+            pages_id,
+            Object::Dictionary(dictionary! {
+                "Type" => "Pages",
+                "Kids" => pages.iter().map(|&id| Object::Reference(id)).collect::<Vec<_>>(),
+                "Count" => 2,
+            }),
+        );
+        let acroform = document.add_object(dictionary! { "Fields" => fields });
+        let catalog = document.add_object(dictionary! {
+            "Type" => "Catalog",
+            "Pages" => pages_id,
+            "AcroForm" => acroform,
+        });
+        document.trailer.set("Root", catalog);
+        let mut bytes = Vec::new();
+        document.save_to(&mut bytes).expect("test PDF should save");
+        bytes
+    }
+
+    fn signature_value(document: &mut Document, reason: &str) -> ObjectId {
+        document.add_object(dictionary! {
+            "Type" => "Sig",
+            "SubFilter" => "adbe.pkcs7.detached",
+            "Reason" => Object::string_literal(reason),
+        })
+    }
+
+    #[test]
+    fn a_nested_field_gets_its_dotted_full_name_and_inherits_the_sig_type() {
+        let bytes = two_page_pdf(|document, pages| {
+            let value = signature_value(document, "nested");
+            let parent_id = document.new_object_id();
+            let child = document.add_object(dictionary! {
+                "T" => Object::string_literal("approval"),
+                "Parent" => parent_id,
+                "V" => value,
+                "Subtype" => "Widget",
+                "P" => pages[1],
+                "Rect" => vec![0.into(), 0.into(), 10.into(), 10.into()],
+            });
+            document.objects.insert(
+                parent_id,
+                Object::Dictionary(dictionary! {
+                    "T" => Object::string_literal("form"),
+                    "FT" => "Sig",
+                    "Kids" => vec![Object::Reference(child)],
+                }),
+            );
+            (vec![Object::Reference(parent_id)], Vec::new())
+        });
+
+        let fields = signature_fields(&bytes).expect("readable");
+
+        assert_eq!(fields.len(), 1);
+        assert_eq!(fields[0].name, "form.approval");
+        assert_eq!(fields[0].page_index, Some(1));
+        assert_eq!(fields[0].value.reason.as_deref(), Some("nested"));
+    }
+
+    #[test]
+    fn a_widget_kid_without_a_page_is_placed_by_the_page_that_lists_it() {
+        let bytes = two_page_pdf(|document, _| {
+            let value = signature_value(document, "kid");
+            let field_id = document.new_object_id();
+            let widget = document.add_object(dictionary! {
+                "Type" => "Annot",
+                "Subtype" => "Widget",
+                "Parent" => field_id,
+                "Rect" => vec![0.into(), 0.into(), 10.into(), 10.into()],
+            });
+            document.objects.insert(
+                field_id,
+                Object::Dictionary(dictionary! {
+                    "T" => Object::string_literal("Signature2"),
+                    "FT" => "Sig",
+                    "V" => value,
+                    "Kids" => vec![Object::Reference(widget)],
+                }),
+            );
+            (
+                vec![Object::Reference(field_id)],
+                vec![Object::Reference(widget)],
+            )
+        });
+
+        let fields = signature_fields(&bytes).expect("readable");
+
+        assert_eq!(fields.len(), 1);
+        assert_eq!(fields[0].name, "Signature2");
+        assert_eq!(fields[0].page_index, Some(1));
+    }
+
+    #[test]
+    fn an_unsigned_signature_field_and_other_field_types_are_not_signatures() {
+        let bytes = two_page_pdf(|document, _| {
+            let value = signature_value(document, "text");
+            let unsigned = document.add_object(dictionary! {
+                "T" => Object::string_literal("empty"),
+                "FT" => "Sig",
+            });
+            let text_field = document.add_object(dictionary! {
+                "T" => Object::string_literal("name"),
+                "FT" => "Tx",
+                "V" => value,
+            });
+            (
+                vec![Object::Reference(unsigned), Object::Reference(text_field)],
+                Vec::new(),
+            )
+        });
+
+        assert!(signature_fields(&bytes).expect("readable").is_empty());
+    }
+}
