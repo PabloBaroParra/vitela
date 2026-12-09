@@ -57,6 +57,9 @@ fn offer_placed(
         return;
     }
     let orphan = orphans.remove(0);
+    // No cancel button on purpose: Escape (or closing the question) is the
+    // third answer, Later, which keeps the copy for the next launch. Enter
+    // restores — the safe answer; Discard is never reached by a key alone.
     let dialog = AlertDialog::builder()
         .message(tr("recovery-title"))
         .detail(detail(orphan.meta()))

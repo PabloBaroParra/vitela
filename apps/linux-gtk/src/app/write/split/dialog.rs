@@ -21,6 +21,7 @@ use gtk::{
 };
 
 use super::options::resolve_cuts;
+use crate::app::dialog::{action_row, close_on_escape, Primary};
 use crate::app::i18n::{tr, tr_args};
 
 /// Asks where to cut. Calls `submit` with ascending, zero-based indices of the
@@ -74,13 +75,9 @@ pub(super) fn prompt_for_cuts<F>(
     error_label.set_xalign(0.0);
     error_label.set_wrap(true);
 
-    let buttons = GtkBox::new(GtkOrientation::Horizontal, 8);
-    buttons.set_halign(gtk::Align::End);
     let cancel = Button::with_label(&tr("split-cancel"));
     let split = Button::with_label(&tr("split-accept"));
-    split.add_css_class("home-primary");
-    buttons.append(&cancel);
-    buttons.append(&split);
+    let buttons = action_row(&dialog, &[], &cancel, &split, Primary::Suggested);
 
     content.append(&cuts_label);
     content.append(&entry);
@@ -119,7 +116,7 @@ pub(super) fn prompt_for_cuts<F>(
         gtk::glib::Propagation::Proceed
     });
 
-    dialog.set_default_widget(Some(&split));
+    close_on_escape(&dialog);
     dialog.present();
     entry.grab_focus();
 }

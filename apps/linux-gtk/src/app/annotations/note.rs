@@ -12,11 +12,11 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{
-    gdk, glib, Box as GtkBox, Button, EventControllerKey, Label, Orientation, ScrolledWindow,
-    TextView, Window, WrapMode,
+    glib, Box as GtkBox, Button, Label, Orientation, ScrolledWindow, TextView, Window, WrapMode,
 };
 use pdf_document::{AnnotationId, Command, Rect};
 
+use crate::app::dialog::{action_row, close_on_escape, Primary};
 use crate::app::i18n::{tr, tr_args};
 use crate::app::state::{page_no_longer_present, Viewer};
 
@@ -67,13 +67,10 @@ pub(super) fn prompt_for_note(viewer: &Viewer, page_index: usize, rect: Rect) {
         .min_content_height(120)
         .max_content_height(300)
         .build();
-    let buttons = GtkBox::new(Orientation::Horizontal, 8);
-    buttons.set_halign(gtk::Align::End);
     let cancel = Button::with_label(&tr("annotate-dialog-cancel"));
     let add = Button::with_label(&tr("annotate-dialog-add"));
     add.set_sensitive(false);
-    buttons.append(&cancel);
-    buttons.append(&add);
+    let buttons = action_row(&dialog, &[], &cancel, &add, Primary::Suggested);
     content.append(&label);
     content.append(&scroller);
     content.append(&buttons);
@@ -120,18 +117,7 @@ pub(super) fn prompt_for_note(viewer: &Viewer, page_index: usize, rect: Rect) {
             glib::Propagation::Proceed
         }
     });
-    let keys = EventControllerKey::new();
-    keys.connect_key_pressed({
-        let dialog = dialog.clone();
-        move |_, key, _, _| {
-            if key == gdk::Key::Escape {
-                dialog.close();
-                return glib::Propagation::Stop;
-            }
-            glib::Propagation::Proceed
-        }
-    });
-    dialog.add_controller(keys);
+    close_on_escape(&dialog);
 
     dialog.present();
     text.grab_focus();

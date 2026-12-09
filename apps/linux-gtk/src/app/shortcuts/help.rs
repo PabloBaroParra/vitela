@@ -18,6 +18,7 @@ use gtk::{
 use super::table::{Group, Keys, Row, TABLE};
 use super::Shortcut;
 use crate::app::canvas_keys;
+use crate::app::dialog::close_on_escape;
 use crate::app::i18n::tr;
 
 /// What marks the window among the main window's transients, so a second
@@ -173,14 +174,15 @@ pub(crate) fn show(window: &gtk::ApplicationWindow) {
         .build();
     help.set_widget_name(WINDOW_NAME);
 
-    // Escape closes it, and so do the two keys that opened it: the window
-    // has no `win.*` actions of its own for them to reach.
+    // Escape closes it, as it does every dialog; so do the two keys that
+    // opened it: the window has no `win.*` actions of its own for them to
+    // reach.
+    close_on_escape(&help);
     let keys = EventControllerKey::new();
     keys.connect_key_pressed({
         let help = help.downgrade();
         move |_, key, _, modifiers| {
-            let closes = key == gdk::Key::Escape
-                || key == gdk::Key::F1
+            let closes = key == gdk::Key::F1
                 || (key == gdk::Key::question
                     && modifiers.contains(gdk::ModifierType::CONTROL_MASK));
             if !closes {

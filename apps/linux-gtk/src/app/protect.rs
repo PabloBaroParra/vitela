@@ -47,6 +47,7 @@ use pdf_document::{
     Credential, EncryptionCredentials, Permissions, SecurityContext, SecurityHandler,
 };
 
+use crate::app::dialog::{action_row, close_on_escape, Primary};
 use crate::app::i18n::tr;
 use crate::app::state::{SessionToken, Viewer};
 use crate::app::write::{self, ProtectRequest};
@@ -175,11 +176,9 @@ fn prompt_for_passwords(window: &ApplicationWindow, viewer: &Viewer) {
     error_label.set_xalign(0.0);
     error_label.set_wrap(true);
 
-    let buttons = GtkBox::new(GtkOrientation::Horizontal, 8);
     let cancel = Button::with_label(&tr("protect-cancel"));
     let protect = Button::with_label(&tr("protect-accept"));
-    buttons.append(&cancel);
-    buttons.append(&protect);
+    let buttons = action_row(&dialog, &[], &cancel, &protect, Primary::Suggested);
 
     content.append(&open_label);
     content.append(&open_entry);
@@ -237,14 +236,21 @@ fn prompt_for_passwords(window: &ApplicationWindow, viewer: &Viewer) {
         let submit = submit.clone();
         move |_| submit()
     });
+    // Cancel, Escape and the title bar's close are one answer: `close` runs
+    // `close-request`, which `destroy` — how a submit takes the dialog
+    // down — does not.
     cancel.connect_clicked({
-        let viewer = viewer.clone();
         let dialog = dialog.clone();
+        move |_| dialog.close()
+    });
+    dialog.connect_close_request({
+        let viewer = viewer.clone();
         move |_| {
             viewer.info(&tr("protect-cancelled"));
-            dialog.destroy();
+            gtk::glib::Propagation::Proceed
         }
     });
+    close_on_escape(&dialog);
 
     dialog.present();
 }

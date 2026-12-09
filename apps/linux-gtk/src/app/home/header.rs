@@ -1,5 +1,5 @@
 //! Home's header row: the brand lockup, the one search entry that filters
-//! the page, and the primary "Open file" action.
+//! the page, and the primary "Open PDF…" action.
 //!
 //! Deliberately *not* the editor toolbar. That row is about the document on
 //! screen (zoom, print, find-in-page); this one is about getting to a

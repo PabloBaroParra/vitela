@@ -16,6 +16,7 @@ use gtk::{
     cairo, Box as GtkBox, Button, CheckButton, DrawingArea, GestureDrag, Orientation, Window,
 };
 
+use crate::app::dialog::{action_row, close_on_escape, Primary};
 use crate::app::i18n::tr;
 use crate::app::state::Viewer;
 
@@ -99,16 +100,9 @@ pub(super) fn open(viewer: &Viewer, session_id: u64) -> PadView {
     let clear = Button::with_label(&tr("signature-clear"));
     let cancel = Button::with_label(&tr("signature-cancel"));
     let use_button = Button::with_label(&tr("signature-use"));
-    use_button.add_css_class("suggested-action");
     // Nothing to use and nothing to clear until the pen has drawn a line.
     use_button.set_sensitive(false);
     clear.set_sensitive(false);
-
-    let buttons = GtkBox::new(Orientation::Horizontal, 8);
-    buttons.set_halign(gtk::Align::End);
-    buttons.append(&clear);
-    buttons.append(&cancel);
-    buttons.append(&use_button);
 
     let content = GtkBox::new(Orientation::Vertical, 8);
     content.set_margin_top(MARGIN);
@@ -117,7 +111,6 @@ pub(super) fn open(viewer: &Viewer, session_id: u64) -> PadView {
     content.set_margin_end(MARGIN);
     content.append(&area);
     content.append(&remember);
-    content.append(&buttons);
 
     let mut dialog = Window::builder()
         .modal(true)
@@ -127,7 +120,15 @@ pub(super) fn open(viewer: &Viewer, session_id: u64) -> PadView {
         dialog = dialog.transient_for(&window);
     }
     let window = dialog.build();
+    content.append(&action_row(
+        &window,
+        &[&clear],
+        &cancel,
+        &use_button,
+        Primary::Suggested,
+    ));
     flow::track(viewer, &window);
+    close_on_escape(&window);
 
     let view = PadView {
         window,

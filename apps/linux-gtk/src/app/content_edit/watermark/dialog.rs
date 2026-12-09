@@ -16,6 +16,7 @@ use gtk::{
 };
 use pdf_document::{Watermark, WatermarkLayer};
 
+use crate::app::dialog::{action_row, close_on_escape, Primary};
 use crate::app::i18n::{tr, tr_args};
 use crate::app::state::Viewer;
 
@@ -229,11 +230,9 @@ pub(super) fn prompt_for_options<F>(
         }
     });
 
-    let buttons = GtkBox::new(GtkOrientation::Horizontal, 8);
     let cancel = Button::with_label(&tr("watermark-cancel"));
     let add = Button::with_label(&tr("watermark-accept"));
-    buttons.append(&cancel);
-    buttons.append(&add);
+    let buttons = action_row(&dialog, &[], &cancel, &add, Primary::Suggested);
 
     content.append(&kind_label);
     content.append(&kind_row);
@@ -329,13 +328,18 @@ pub(super) fn prompt_for_options<F>(
         let confirm = confirm.clone();
         move |_| confirm()
     });
+    // Cancel, Escape and the title bar's close are one answer: `close` runs
+    // `close-request`, which `destroy` — how a stamp that landed takes the
+    // dialog down — does not.
     cancel.connect_clicked({
         let dialog = dialog.clone();
-        move |_| {
-            on_cancel();
-            dialog.destroy();
-        }
+        move |_| dialog.close()
     });
+    dialog.connect_close_request(move |_| {
+        on_cancel();
+        gtk::glib::Propagation::Proceed
+    });
+    close_on_escape(&dialog);
 
     dialog.present();
     text.grab_focus();

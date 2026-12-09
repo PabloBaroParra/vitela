@@ -439,8 +439,9 @@ const PAGE_RELEVANT: [&str; 8] = [
 ];
 
 /// The entries genuinely about "pdf": the ones whose result is a PDF file
-/// other than the open one. Open and Save never match "pdf" at all.
-const PDF_RELEVANT: [&str; 2] = [
+/// other than the open one. Save never matches "pdf" at all.
+const PDF_RELEVANT: [&str; 3] = [
+    "file.open",      // "Open PDF…": opens another PDF file
     "file.new",       // creates a new blank PDF
     "pages.add-pdfs", // brings other PDF files into this one
 ];

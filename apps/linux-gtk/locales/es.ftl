@@ -4,7 +4,7 @@
 ## Home: header
 
 home-search-placeholder = Buscar archivos recientes y herramientas
-home-open-file = Abrir archivo
+home-open-file = Abrir PDF…
 home-open-file-tooltip = Abrir un PDF
 
 ## Home: welcome and drop zone
@@ -59,13 +59,13 @@ home-tool-protect-description = Exige una contraseña para abrir el documento
 
 home-quick-actions-title = Acciones rápidas
 home-quick-new-blank = Nuevo PDF en blanco
-home-quick-open = Abrir archivo…
+home-quick-open = Abrir PDF…
 home-quick-sample = Abrir el ejemplo
 
 ## Home: keyboard shortcuts
 
 home-shortcuts-title = Atajos de teclado
-home-shortcut-open = Abrir
+home-shortcut-open = Abrir PDF…
 home-shortcut-new = Nuevo
 home-shortcut-save = Guardar
 home-shortcut-find = Buscar
@@ -99,7 +99,7 @@ editor-group-find = Buscar
 
 ## Editor: document commands, navigation and search
 
-editor-open = Abrir PDF
+editor-open = Abrir PDF…
 editor-open-short = Abrir
 editor-sample = Abrir ejemplo
 editor-sample-plain = Ejemplo de Vitela
@@ -107,7 +107,7 @@ editor-sample-plain = Ejemplo de Vitela
 editor-sample-aes128 = Ejemplo AES-128 (user-aes-pass)
 editor-sample-rc4128 = Ejemplo RC4-128 (user-rc4-pass)
 editor-save = Guardar
-editor-save-as = Guardar como
+editor-save-as = Guardar como…
 editor-print = Imprimir
 editor-export = Exportar imágenes
 editor-export-tooltip = Exportar páginas como imágenes
@@ -128,7 +128,9 @@ editor-find-previous = Coincidencia anterior
 editor-find-next = Coincidencia siguiente
 editor-find-match-case = Distinguir mayúsculas
 editor-find-hint = Pulsa Intro para buscar.
-editor-idle-status = Elige un archivo PDF para verlo o abre el ejemplo integrado.
+editor-idle-status = Elige un archivo PDF para verlo.
+# Debug builds only: they offer the built-in sample.
+editor-idle-status-sample = Elige un archivo PDF para verlo o abre el ejemplo integrado.
 editor-tools-panel = Herramientas y propiedades
 
 ## Toasts: the notification that reports an outcome over the window
@@ -152,9 +154,7 @@ search-stopped = Búsqueda de «{ $query }» detenida tras revisar { $page } de 
 
 ## Tools panel: page headings
 
-tools-comments = Comentarios
 tools-annotations = Anotaciones
-tools-comments-unavailable = Los comentarios aún no están disponibles en esta versión.
 
 ## Document properties: labels and edit results
 

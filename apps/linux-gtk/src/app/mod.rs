@@ -12,6 +12,7 @@ mod brand;
 mod canvas_keys;
 mod content_edit;
 mod context_menu;
+mod dialog;
 mod document;
 mod editor_toolbar;
 mod escape;
@@ -219,7 +220,9 @@ fn build_ui(application: &Application) -> BuiltUi {
         search_count,
     } = build_editor_toolbar();
 
-    let status = Label::new(Some(&tr("editor-idle-status")));
+    let status = Label::new(Some(&tr(document::idle_status_key(
+        document::SAMPLES_OFFERED,
+    ))));
     status.set_xalign(0.0);
     // A status line is the least important thing on screen and the widest
     // string in the shell, and an un-ellipsized `Label` reports its full text

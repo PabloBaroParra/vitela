@@ -29,7 +29,9 @@ use gtk::{
     Align, ApplicationWindow, Box as GtkBox, Button, FlowBox, Label, Orientation, SelectionMode,
 };
 
-use crate::app::document::{new_blank_document, open_sample, show_file_chooser, SampleKind};
+use crate::app::document::{
+    new_blank_document, open_sample, show_file_chooser, SampleKind, SAMPLES_OFFERED,
+};
 use crate::app::i18n::tr;
 use crate::app::icons::{
     build_icon, Icon, ACCENT_TINT, ANNOTATE_TINT, COMPRESS_TINT, EDIT_TINT, MUTED_TINT,
@@ -295,10 +297,11 @@ pub(crate) fn apply(viewer: &Viewer, tool: HomeTool) {
     }
 }
 
-/// The three commands that need no open document, as flat rows.
+/// The commands that need no open document, as flat rows. The sample is one
+/// of them only in a build that offers it (`document::SAMPLES_OFFERED`).
 pub(crate) fn build_quick_actions(window: &ApplicationWindow, viewer: &Viewer) -> GtkBox {
     let root = card(&tr("home-quick-actions-title"));
-    for action in QuickAction::ALL {
+    for action in QuickAction::offered(SAMPLES_OFFERED) {
         let row = GtkBox::new(Orientation::Horizontal, 8);
         row.append(&build_icon(action.icon(), ROW_ICON_PX, ACCENT_TINT));
         let label = action.label();
@@ -337,6 +340,14 @@ impl QuickAction {
         QuickAction::Open,
         QuickAction::Sample,
     ];
+
+    /// The actions Home shows: every one, less the sample where the build
+    /// does not offer it.
+    fn offered(samples_offered: bool) -> impl Iterator<Item = QuickAction> {
+        Self::ALL
+            .into_iter()
+            .filter(move |action| samples_offered || !matches!(action, QuickAction::Sample))
+    }
 
     fn label(self) -> String {
         tr(match self {
@@ -446,6 +457,45 @@ mod tests {
     use crate::app::i18n::{has_message, tr_in, Language};
     use crate::app::shortcuts::accel_label;
     use crate::app::ui_tests::built_ui;
+
+    /// The Open command reads the same wherever it is offered as one: Home's
+    /// header button, its quick action (which the palette reuses), the
+    /// shortcut tables and the toolbar's name for its Open button. Each opens
+    /// a picker, hence the ellipsis — as does Save as.
+    #[test]
+    fn open_and_save_as_read_the_same_everywhere() {
+        for (language, open, save_as) in [
+            (Language::English, "Open PDF…", "Save as…"),
+            (Language::Spanish, "Abrir PDF…", "Guardar como…"),
+        ] {
+            for key in [
+                "home-open-file",
+                "home-quick-open",
+                "home-shortcut-open",
+                "editor-open",
+            ] {
+                assert_eq!(tr_in(language, key), open, "{key} in {language:?}");
+            }
+            assert_eq!(tr_in(language, "editor-save-as"), save_as);
+        }
+    }
+
+    /// A release build's Home offers no sample; a debug build's still does.
+    #[test]
+    fn the_sample_quick_action_is_offered_only_where_samples_are() {
+        let labels = |offered: bool| -> Vec<&str> {
+            QuickAction::offered(offered)
+                .map(|action| match action {
+                    QuickAction::NewBlank => "new",
+                    QuickAction::Open => "open",
+                    QuickAction::Sample => "sample",
+                })
+                .collect()
+        };
+
+        assert_eq!(labels(false), ["new", "open"]);
+        assert_eq!(labels(true), ["new", "open", "sample"]);
+    }
 
     /// The card prints the shared table, in order, through the formatter
     /// the palette uses — and every key it prints is the one GTK has bound

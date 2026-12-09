@@ -25,12 +25,13 @@
 
 use gtk::prelude::*;
 use gtk::{
-    Align, ApplicationWindow, Box as GtkBox, Button, CheckButton, Label,
-    Orientation as GtkOrientation, Window,
+    ApplicationWindow, Box as GtkBox, Button, CheckButton, Label, Orientation as GtkOrientation,
+    Window,
 };
 use pdf_compress::CompressPreset;
 
 use super::options::{human_size, preset_words, DEFAULT_PRESET};
+use crate::app::dialog::{action_row, close_on_escape, Primary};
 use crate::app::i18n::{tr, tr_args};
 
 /// Asks which preset to compress with. Calls `submit` with the chosen one,
@@ -89,13 +90,15 @@ pub(super) fn prompt_for_preset<F>(
         choices.push((preset, radio));
     }
 
-    let buttons = GtkBox::new(GtkOrientation::Horizontal, 8);
-    buttons.set_halign(Align::End);
     let cancel = Button::with_label(&tr("compress-cancel"));
     let compress = Button::with_label(&tr("compress-accept"));
-    buttons.append(&cancel);
-    buttons.append(&compress);
-    content.append(&buttons);
+    content.append(&action_row(
+        &dialog,
+        &[],
+        &cancel,
+        &compress,
+        Primary::Suggested,
+    ));
 
     compress.connect_clicked({
         let window = window.clone();
@@ -106,13 +109,18 @@ pub(super) fn prompt_for_preset<F>(
             submit(&window, preset);
         }
     });
+    // Cancel, Escape and the title bar's close are one answer: `close` runs
+    // `close-request`, which `destroy` — how Compress takes the dialog
+    // down — does not.
     cancel.connect_clicked({
         let dialog = dialog.clone();
-        move |_| {
-            on_cancel();
-            dialog.destroy();
-        }
+        move |_| dialog.close()
     });
+    dialog.connect_close_request(move |_| {
+        on_cancel();
+        gtk::glib::Propagation::Proceed
+    });
+    close_on_escape(&dialog);
 
     dialog.present();
 }
