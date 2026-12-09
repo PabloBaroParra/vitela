@@ -104,7 +104,7 @@ fn gtk_ui_each_view_caches_its_own_size() {
     with_organize_of(PAGES, |viewer| {
         // One entry per page at the Pages size, plus one for the single
         // block's cover at the Documents size.
-        assert_eq!(viewer.organize.thumbnails.len(), PAGES as usize + 1);
+        assert_eq!(viewer.thumbnails.len(), PAGES as usize + 1);
     });
 }
 
@@ -117,7 +117,7 @@ fn gtk_ui_a_content_edit_empties_the_cache_and_the_next_switch_renders_again() {
         let rendered_on_open = render_count();
 
         invalidate_thumbnails(viewer);
-        assert_eq!(viewer.organize.thumbnails.len(), 0);
+        assert_eq!(viewer.thumbnails.len(), 0);
 
         switch(viewer, true);
         assert_eq!(
@@ -140,11 +140,11 @@ fn gtk_ui_a_content_edit_empties_the_cache_and_the_next_switch_renders_again() {
 #[gtk::test]
 fn gtk_ui_opening_another_document_does_not_reuse_the_previous_ones_thumbnails() {
     with_organize_of(PAGES, |viewer| {
-        assert_ne!(viewer.organize.thumbnails.len(), 0);
+        assert_ne!(viewer.thumbnails.len(), 0);
 
         document_changed(viewer);
 
-        assert_eq!(viewer.organize.thumbnails.len(), 0);
+        assert_eq!(viewer.thumbnails.len(), 0);
     });
 }
 
@@ -155,7 +155,7 @@ fn gtk_ui_opening_another_document_does_not_reuse_the_previous_ones_thumbnails()
 #[gtk::test]
 fn gtk_ui_a_render_in_flight_across_an_invalidation_is_dropped() {
     with_organize_of(PAGES, |viewer| {
-        let in_flight = viewer.organize.thumbnails.generation();
+        let in_flight = viewer.thumbnails.generation();
         let handle = viewer.state.borrow().session.as_ref().unwrap().document;
 
         invalidate_thumbnails(viewer);
@@ -177,12 +177,12 @@ fn gtk_ui_a_render_in_flight_across_an_invalidation_is_dropped() {
 #[gtk::test]
 fn gtk_ui_a_render_that_outlives_its_session_is_dropped() {
     with_organize_of(PAGES, |viewer| {
-        let generation = viewer.organize.thumbnails.generation();
+        let generation = viewer.thumbnails.generation();
         let previous_handle = viewer.state.borrow().session.as_ref().unwrap().document;
 
         viewer.state.borrow_mut().session = None;
 
-        assert!(viewer.organize.thumbnails.is_current(generation));
+        assert!(viewer.thumbnails.is_current(generation));
 
         assert!(!super::grid::thumbnail::render_is_current(
             viewer,

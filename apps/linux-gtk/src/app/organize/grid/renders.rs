@@ -16,7 +16,7 @@
 //! ## Why painted cards are forgotten again
 //!
 //! A card's `Picture` holds its texture for as long as it shows it, and the
-//! thumbnail cache's byte budget (`organize::cache`) only bounds the cache's
+//! thumbnail cache's byte budget (`app::thumbnails`) only bounds the cache's
 //! own copies. Scrolled from top to bottom, the 1600-page reference kept
 //! every card's texture: the process grew by ~400 KB per page, ~640 MB in
 //! all, and never gave it back (`docs/perf-baseline.md`). Pictures far from

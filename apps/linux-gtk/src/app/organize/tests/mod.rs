@@ -4,7 +4,6 @@ use std::cell::RefCell;
 
 use gtk::{gdk, gdk_pixbuf, Button, Picture};
 
-use super::cache::ThumbnailKey;
 use super::command::{apply_command, command, model, move_page};
 use super::grid::drop::handle_drop;
 use super::grid::{populate_grid, CARD_HEIGHT_PX, CARD_WIDTH_PX};
@@ -12,6 +11,7 @@ use super::*;
 use crate::app::home::EDITOR_PAGE;
 use crate::app::state::DocumentSession;
 use crate::app::test_fixtures::{a_highlight, model_session, one_password_security};
+use crate::app::thumbnails::ThumbnailKey;
 use crate::app::ui_tests::built_ui;
 use crate::app::BuiltUi;
 use pdf_document::{
@@ -256,7 +256,6 @@ fn assert_grid(viewer: &Viewer, expected: &[u32]) {
 /// `picture` would have asked for.
 fn cached_thumbnail(viewer: &Viewer, picture: &Picture, page: PageId) -> bool {
     viewer
-        .organize
         .thumbnails
         .get(&ThumbnailKey {
             page,

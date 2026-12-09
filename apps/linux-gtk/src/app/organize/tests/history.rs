@@ -191,7 +191,7 @@ fn gtk_ui_a_reopen_only_renders_the_cards_that_never_got_a_thumbnail() {
 
         // With the cache emptied — a fresh document, or more pages than it
         // can hold — the same card is the one and only render.
-        viewer.organize.thumbnails.clear();
+        viewer.thumbnails.clear();
         blank();
         refresh_after_reopen(viewer, PreviewChange::PagesOnly, turn_mark(viewer));
 

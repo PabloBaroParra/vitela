@@ -49,6 +49,7 @@ mod signature;
 mod state;
 mod tabs;
 mod theme;
+mod thumbnails;
 mod tools_panel;
 mod wheel_zoom;
 mod window_commands;
@@ -544,6 +545,8 @@ fn build_ui(application: &Application) -> BuiltUi {
         blocking_prompts: Default::default(),
         jobs_in_flight: Default::default(),
         hand_shown: Default::default(),
+        thumbnails: thumbnails::Thumbnails::new(),
+        rail_pass_scheduled: Default::default(),
     };
 
     // Built last, and by its own module: every control on Home acts through
@@ -553,6 +556,7 @@ fn build_ui(application: &Application) -> BuiltUi {
     viewer.view_stack.add_named(&home.root, Some(HOME_PAGE));
     viewer.view_stack.set_visible_child_name(HOME_PAGE);
     connect_viewport_updates(&viewer);
+    document::rail::connect(&viewer, &page_navigation_scroll);
     tabs::connect(&viewer);
     write::connect_pending_view(&viewer);
     search::connect(application, &window, &viewer);

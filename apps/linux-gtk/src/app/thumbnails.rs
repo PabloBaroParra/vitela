@@ -1,6 +1,19 @@
-//! The Organize screen's thumbnail cache: rendered pixels kept by page,
-//! size and scale factor, so leaving a view and coming back does not pay
-//! pdfium again (checklist §11, `docs/batch-pdf-assembly.md`).
+//! The window's page thumbnail cache: rendered pixels kept by page, size and
+//! scale factor, so leaving a view and coming back does not pay pdfium again
+//! (checklist §11, `docs/batch-pdf-assembly.md`).
+//!
+//! ## Why one cache for the Organize screen and the page rail
+//!
+//! Both draw the same pages of the same document, and both must forget them
+//! at the same moments: a content edit, a turned page, another document. The
+//! Organize screen already calls those moments in (`organize::
+//! invalidate_thumbnails`, `organize::document_changed`, the turned pages),
+//! so the editor's page rail (`document::rail`) renders into this cache
+//! rather than keep a second one beside it that would have to be told the
+//! same things in the same places. The two ask for different sizes, so they
+//! never serve each other a picture; what they share is one byte budget and
+//! one set of invalidation points. It lives on the `Viewer` for that reason,
+//! not on either screen.
 //!
 //! ## Why the key is a `PageId` and not a pdfium page index
 //!
@@ -52,6 +65,20 @@ use pdf_document::PageId;
 /// reasonable window, which is what makes a view switch free.
 const BUDGET_BYTES: usize = 96 * 1024 * 1024;
 
+const POINTS_PER_INCH: f64 = 72.0;
+
+/// The DPI that renders a `width_pt`-wide page `target_width` device pixels
+/// wide — the thumbnail twin of `home::recents::thumbnail_dpi`, which fits a
+/// frame instead. Shared by the Organize cards and the page rail.
+///
+/// Clamped to 8–300 DPI: a postage-stamp page is not rendered at thousands
+/// of DPI to fill a card, and a degenerate page size still gets a picture.
+pub(crate) fn thumbnail_dpi(width_pt: f32, target_width: i32) -> u32 {
+    (f64::from(target_width.max(1)) * POINTS_PER_INCH / f64::from(width_pt.max(1.0)))
+        .floor()
+        .clamp(8.0, 300.0) as u32
+}
+
 /// Which rendered thumbnail this is: the page, the logical size the card
 /// asked for, and the scale factor it will be drawn at.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -77,7 +104,8 @@ struct Store {
     generation: Cell<u64>,
 }
 
-/// The cache itself, shared by the two views through `OrganizePanel`.
+/// The cache itself, shared by the Organize screen's two views and the page
+/// rail through `Viewer::thumbnails`.
 ///
 /// Like `state::Cards`, it never hands out a `RefMut`: every method takes its
 /// borrow, finishes with it and drops it before returning. Callers here set
@@ -240,6 +268,26 @@ mod tests {
             height: 180,
             scale: 1,
         }
+    }
+
+    #[test]
+    fn a_page_is_rendered_as_wide_as_the_cell_it_is_drawn_in() {
+        // One inch wide: the DPI is the pixel width.
+        assert_eq!(thumbnail_dpi(72.0, 180), 180);
+        assert_eq!(thumbnail_dpi(72.0, 360), 300, "clamped at the top");
+    }
+
+    #[test]
+    fn an_a4_page_in_a_typical_cell_is_not_rendered_three_times_over() {
+        let dpi = thumbnail_dpi(595.0, 180);
+        let width_px = 595.0 * f64::from(dpi) / POINTS_PER_INCH;
+        assert!((170.0..=180.0).contains(&width_px), "{width_px}");
+    }
+
+    #[test]
+    fn a_degenerate_page_or_cell_still_gets_a_picture() {
+        assert_eq!(thumbnail_dpi(0.0, 180), 300, "a zero-width page");
+        assert_eq!(thumbnail_dpi(595.0, 0), 8, "a cell with no width yet");
     }
 
     #[test]

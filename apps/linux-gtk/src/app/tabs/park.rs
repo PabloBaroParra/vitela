@@ -43,6 +43,12 @@ pub(super) fn park_active(viewer: &Viewer) -> Option<TabId> {
         release_pixels(page);
     }
     session.resident.clear();
+    // Its rail's thumbnails too: the cache they came from is emptied for the
+    // next tab's document, and the rows near the rail's viewport are
+    // rendered again when this one returns.
+    if let Some(column) = &session.page_column {
+        column.rail.release();
+    }
     let shapes = shapes_of(&session);
     let path = session.origin_path.as_deref().map(normalised);
     let parked_at = super::retire_counters(viewer);

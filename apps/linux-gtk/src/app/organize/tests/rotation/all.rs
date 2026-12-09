@@ -37,7 +37,7 @@ fn gtk_ui_turning_every_page_re_renders_every_card() {
     with_organize(|viewer| {
         let rendered_on_open = render_count();
         assert_eq!(
-            viewer.organize.thumbnails.len(),
+            viewer.thumbnails.len(),
             4,
             "three page cards and the block cover `show` opened on"
         );
@@ -46,7 +46,7 @@ fn gtk_ui_turning_every_page_re_renders_every_card() {
 
         assert_eq!(rotations(viewer), [Rotation::Clockwise270; 3]);
         assert_eq!(
-            viewer.organize.thumbnails.len(),
+            viewer.thumbnails.len(),
             0,
             "every page's cached pixels are forgotten, at both sizes"
         );

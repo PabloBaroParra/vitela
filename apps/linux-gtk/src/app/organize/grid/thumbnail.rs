@@ -13,11 +13,9 @@ use pdf_document::PageId;
 use pdf_render::{CancellationHandle, DocumentHandle, PdfiumRenderer, Priority, RenderOptions};
 
 use super::request::{ThumbnailRequest, Unpainted};
-use crate::app::organize::cache::ThumbnailKey;
 use crate::app::render::{render_result, rendered_page};
 use crate::app::state::{RenderedPage, Viewer};
-
-const POINTS_PER_INCH: f64 = 72.0;
+use crate::app::thumbnails::{thumbnail_dpi, ThumbnailKey};
 
 /// How much smaller than the width it is drawn at a cached thumbnail may be
 /// and still be used: down to 90 %. A cell up to about 11 % wider than the
@@ -40,7 +38,7 @@ pub(in crate::app::organize) fn render_is_current(
     generation: u64,
     handle: DocumentHandle,
 ) -> bool {
-    viewer.organize.thumbnails.is_current(generation)
+    viewer.thumbnails.is_current(generation)
         && viewer
             .state
             .borrow()
@@ -110,7 +108,7 @@ pub(in crate::app::organize) fn spawn_thumbnail(
             record.set(record.get().settle(request, how));
         }
     };
-    if let Some(pixbuf) = viewer.organize.thumbnails.get(&key) {
+    if let Some(pixbuf) = viewer.thumbnails.get(&key) {
         if covers(pixbuf.width(), target_width) {
             show(viewer, page, &picture, &pixbuf, card.as_ref());
             return;
@@ -120,14 +118,14 @@ pub(in crate::app::organize) fn spawn_thumbnail(
     if let Some(pixbuf) =
         super::super::tests::capture_thumbnail(pdfium_page_index, &picture, target_width)
     {
-        viewer.organize.thumbnails.insert(key, &pixbuf);
+        viewer.thumbnails.insert(key, &pixbuf);
         show(viewer, page, &picture, &pixbuf, card.as_ref());
         return;
     }
     // Captured before the render starts, checked when it lands: a content
     // edit between the two makes this result stale, and caching it would
     // outlive the card it was meant for.
-    let generation = viewer.organize.thumbnails.generation();
+    let generation = viewer.thumbnails.generation();
     let traced = crate::app::perf::thumbnails_join();
     let asked_at = crate::app::perf::now();
     let (sent, landed) = futures_channel::oneshot::channel();
@@ -181,7 +179,7 @@ pub(in crate::app::organize) fn spawn_thumbnail(
                 rendered.stride as i32,
             );
             let landing = crate::app::perf::now();
-            viewer.organize.thumbnails.insert(key, &pixbuf);
+            viewer.thumbnails.insert(key, &pixbuf);
             show(&viewer, page, &picture, &pixbuf, card.as_ref());
             if let (Some(asked_at), Some(landing)) = (asked_at, landing) {
                 crate::app::perf::finish(
@@ -322,42 +320,9 @@ pub(in crate::app::organize) fn display_width(picture: &Picture, fallback: i32) 
     }
 }
 
-/// The DPI that renders a `width_pt`-wide page `target_width` device
-/// pixels wide — the organize-grid twin of `home::recents::thumbnail_dpi`,
-/// which fits a frame instead. Kept as its own copy rather than shared: two
-/// call sites and a few-line pure function is not worth an abstraction.
-///
-/// Clamped to 8–300 DPI: a postage-stamp page is not rendered at thousands
-/// of DPI to fill a card, and a degenerate page size still gets a picture.
-fn thumbnail_dpi(width_pt: f32, target_width: i32) -> u32 {
-    (f64::from(target_width.max(1)) * POINTS_PER_INCH / f64::from(width_pt.max(1.0)))
-        .floor()
-        .clamp(8.0, 300.0) as u32
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_page_is_rendered_as_wide_as_the_cell_it_is_drawn_in() {
-        // One inch wide: the DPI is the pixel width.
-        assert_eq!(thumbnail_dpi(72.0, 180), 180);
-        assert_eq!(thumbnail_dpi(72.0, 360), 300, "clamped at the top");
-    }
-
-    #[test]
-    fn an_a4_page_in_a_typical_cell_is_not_rendered_three_times_over() {
-        let dpi = thumbnail_dpi(595.0, 180);
-        let width_px = 595.0 * f64::from(dpi) / POINTS_PER_INCH;
-        assert!((170.0..=180.0).contains(&width_px), "{width_px}");
-    }
-
-    #[test]
-    fn a_degenerate_page_or_cell_still_gets_a_picture() {
-        assert_eq!(thumbnail_dpi(0.0, 180), 300, "a zero-width page");
-        assert_eq!(thumbnail_dpi(595.0, 0), 8, "a cell with no width yet");
-    }
 
     #[test]
     fn a_thumbnail_a_little_narrower_than_its_cell_is_reused_and_a_much_narrower_one_is_not() {
