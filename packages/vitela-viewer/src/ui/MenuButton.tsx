@@ -52,6 +52,13 @@ export function MenuButton({ label, tools, className, icon, buttonRef, disabled 
   // Still open on the render that turns it off: the layout effect below
   // closes it before the paint, while the focus can still be seen in it.
   const open = active !== null;
+  // Whether the list may still take the focus. `close` turns it off at once,
+  // before the closed menu is rendered away, so nothing pulls the focus back
+  // off the button in between: neither a pointermove WebKit delivers over the
+  // item just clicked, nor the focus effect of an earlier hover that React
+  // runs only after the click handler.
+  const listening = useRef(false);
+  listening.current = open;
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const items = useRef<(HTMLLIElement | null)[]>([]);
@@ -60,7 +67,7 @@ export function MenuButton({ label, tools, className, icon, buttonRef, disabled 
   const descriptionId = useId();
 
   useEffect(() => {
-    if (active !== null) items.current[active]?.focus();
+    if (active !== null && listening.current) items.current[active]?.focus();
   }, [active]);
 
   useLayoutEffect(() => {
@@ -81,6 +88,7 @@ export function MenuButton({ label, tools, className, icon, buttonRef, disabled 
   }, [open]);
 
   const close = useCallback(() => {
+    listening.current = false;
     setActive(null);
     button.current?.focus();
   }, []);
@@ -165,7 +173,7 @@ export function MenuButton({ label, tools, className, icon, buttonRef, disabled 
               aria-describedby={tool.description ? `${descriptionId}-${index}` : undefined}
               className="menu-button__item"
               onClick={() => choose(tool)}
-              onPointerMove={() => setActive(index)}
+              onPointerMove={() => listening.current && setActive(index)}
             >
               {tool.label}
             </li>
