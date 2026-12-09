@@ -19,12 +19,13 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{
-    gdk, glib, Box as GtkBox, Button, EventControllerKey, Label, Orientation, ScrolledWindow,
-    TextBuffer, TextView, Window, WrapMode,
+    glib, Box as GtkBox, Button, Label, Orientation, ScrolledWindow, TextBuffer, TextView, Window,
+    WrapMode,
 };
 use pdf_annotate::AnnotateError;
 use pdf_document::{Annotation, AnnotationId, AnnotationKind, Command, PageId, Rect};
 
+use crate::app::dialog::{action_row, close_on_escape, Primary};
 use crate::app::i18n::{tr, tr_args};
 use crate::app::state::{page_no_longer_present, Viewer};
 
@@ -360,12 +361,9 @@ fn present(viewer: &Viewer, session_id: u64, spec: Spec, on_confirm: Confirm) ->
     error.set_wrap(true);
     error.add_css_class("error");
     error.set_visible(false);
-    let buttons = GtkBox::new(Orientation::Horizontal, 8);
-    buttons.set_halign(gtk::Align::End);
     let cancel = Button::with_label(&tr("annotate-dialog-cancel"));
     let confirm = Button::with_label(&tr(spec.confirm_label));
-    buttons.append(&cancel);
-    buttons.append(&confirm);
+    let buttons = action_row(&window, &[], &cancel, &confirm, Primary::Suggested);
     content.append(&caption);
     content.append(&scroller);
     content.append(&error);
@@ -425,18 +423,7 @@ fn present(viewer: &Viewer, session_id: u64, spec: Spec, on_confirm: Confirm) ->
             glib::Propagation::Proceed
         }
     });
-    let keys = EventControllerKey::new();
-    keys.connect_key_pressed({
-        let window = window.clone();
-        move |_, key, _, _| {
-            if key == gdk::Key::Escape {
-                window.close();
-                return glib::Propagation::Stop;
-            }
-            glib::Propagation::Proceed
-        }
-    });
-    window.add_controller(keys);
+    close_on_escape(&window);
 
     window.present();
     text.grab_focus();

@@ -14,6 +14,7 @@ use gtk::{
     Orientation as GtkOrientation, SpinButton, Window,
 };
 
+use crate::app::dialog::{action_row, close_on_escape, Primary};
 use crate::app::i18n::{tr, tr_args};
 
 use super::options::{
@@ -88,11 +89,9 @@ pub(super) fn prompt_for_options<F>(
     error_label.set_xalign(0.0);
     error_label.set_wrap(true);
 
-    let buttons = GtkBox::new(GtkOrientation::Horizontal, 8);
     let cancel = Button::with_label(&tr("export-cancel"));
     let export = Button::with_label(&tr("export-accept"));
-    buttons.append(&cancel);
-    buttons.append(&export);
+    let buttons = action_row(&dialog, &[], &cancel, &export, Primary::Suggested);
 
     content.append(&pages_label);
     content.append(&all);
@@ -153,13 +152,18 @@ pub(super) fn prompt_for_options<F>(
             );
         }
     });
+    // Cancel, Escape and the title bar's close are one answer: `close` runs
+    // `close-request`, which `destroy` — how Export takes the dialog down —
+    // does not.
     cancel.connect_clicked({
         let dialog = dialog.clone();
-        move |_| {
-            on_cancel();
-            dialog.destroy();
-        }
+        move |_| dialog.close()
     });
+    dialog.connect_close_request(move |_| {
+        on_cancel();
+        gtk::glib::Propagation::Proceed
+    });
+    close_on_escape(&dialog);
 
     dialog.present();
 }

@@ -110,7 +110,7 @@ mod tests {
         assert_eq!(accel_label("<Alt>F4").as_deref(), Some("Alt+F4"));
         assert_eq!(
             tooltip_for("editor-save-as", SAVE_AS),
-            "Guardar como (Ctrl+Mayús+S)"
+            "Guardar como… (Ctrl+Mayús+S)"
         );
     }
 

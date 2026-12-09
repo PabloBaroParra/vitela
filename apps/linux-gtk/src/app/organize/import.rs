@@ -11,6 +11,7 @@ use gtk::{
 };
 use pdf_document::{Command, ImportedDocumentId, Page, PageId};
 
+use crate::app::dialog::{action_row, close_on_escape, Primary};
 use crate::app::i18n::{tr, tr_args};
 use crate::app::state::{ImportedSource, SessionToken, Viewer};
 
@@ -491,11 +492,9 @@ fn prompt_for_password(
     if request.passwords.contains_key(&path) {
         error.set_text(&tr("organize-import-password-wrong"));
     }
-    let buttons = GtkBox::new(Orientation::Horizontal, 8);
     let cancel_button = Button::with_label(&tr("organize-import-password-cancel"));
     let unlock = Button::with_label(&tr("organize-import-unlock"));
-    buttons.append(&cancel_button);
-    buttons.append(&unlock);
+    let buttons = action_row(&dialog, &[], &cancel_button, &unlock, Primary::Suggested);
     content.append(&prompt);
     content.append(&password_entry);
     content.append(&error);
@@ -550,6 +549,8 @@ fn prompt_for_password(
             glib::Propagation::Stop
         }
     });
+    // Escape is the title bar's close: the handler above cancels the import.
+    close_on_escape(&dialog);
     dialog.present();
 }
 

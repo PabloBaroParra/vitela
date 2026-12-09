@@ -33,6 +33,7 @@ use gtk::{
     Orientation, Popover, SelectionMode, ToggleButton,
 };
 
+use super::document::SAMPLES_OFFERED;
 use super::i18n::tr;
 use super::icons::{build_icon, Icon, NEUTRAL_TINT};
 use super::layout::Zoom;
@@ -77,6 +78,30 @@ pub(crate) fn zoom_preset(id: &str) -> Option<Zoom> {
         .map(|(_, zoom)| zoom)
 }
 
+/// The Open sample menu, its items naming `sample.*` in `actions`.
+///
+/// A `gio::Menu` bound through `menu-model` (rather than a hand-built
+/// `Popover` of `Button`s) so GTK owns the popup/dismiss/keyboard-nav state
+/// machine — a manually-toggled Popover left the button needing a second
+/// click to reopen after a selection.
+fn sample_button(actions: &gio::SimpleActionGroup) -> MenuButton {
+    let button = MenuButton::new();
+    button.set_child(Some(&button_content(
+        Icon::Sample,
+        &tr("editor-sample"),
+        false,
+    )));
+    button.set_tooltip_text(Some(&tr("editor-sample")));
+    button.update_property(&[gtk::accessible::Property::Label(&tr("editor-sample"))]);
+    let menu = gio::Menu::new();
+    menu.append(Some(&tr("editor-sample-plain")), Some("sample.plain"));
+    menu.append(Some(&tr("editor-sample-aes128")), Some("sample.aes128"));
+    menu.append(Some(&tr("editor-sample-rc4128")), Some("sample.rc4128"));
+    button.set_menu_model(Some(&menu));
+    button.insert_action_group("sample", Some(actions));
+    button
+}
+
 /// What a preset reads as in the menu: the fit modes by the name their
 /// buttons carry, the fixed sizes as the percentage the readout shows.
 fn zoom_preset_label(id: &str) -> String {
@@ -97,7 +122,9 @@ pub(crate) struct EditorToolbar {
     /// The bar itself, for `build_ui` to place.
     pub(crate) root: FlowBox,
     pub(crate) open: Button,
-    /// Carries the `sample.*` actions the Open sample menu items name.
+    /// Carries the `sample.*` actions the Open sample menu items name. Built
+    /// in every build, so `build_ui` wires it the same way; only a debug
+    /// build has the menu that reaches it ([`SAMPLES_OFFERED`]).
     pub(crate) sample_actions: gio::SimpleActionGroup,
     pub(crate) print: Button,
     /// Writes the pages out as PNG/JPEG files. Sits with Save and
@@ -141,6 +168,12 @@ pub(crate) struct EditorToolbar {
 }
 
 pub(crate) fn build_editor_toolbar() -> EditorToolbar {
+    build_editor_toolbar_offering(SAMPLES_OFFERED)
+}
+
+/// [`build_editor_toolbar`], with the Open sample menu or without it — the
+/// tests build the release toolbar through this.
+fn build_editor_toolbar_offering(samples_offered: bool) -> EditorToolbar {
     let root = FlowBox::new();
     root.add_css_class("editor-toolbar");
     root.set_selection_mode(SelectionMode::None);
@@ -163,26 +196,10 @@ pub(crate) fn build_editor_toolbar() -> EditorToolbar {
         shortcuts::OPEN,
     )));
     documents.append(&open);
-    // A `gio::Menu` bound through `menu-model` (rather than a hand-built
-    // `Popover` of `Button`s) so GTK owns the popup/dismiss/keyboard-nav
-    // state machine — a manually-toggled Popover left the button needing a
-    // second click to reopen after a selection.
-    let sample_button = MenuButton::new();
-    sample_button.set_child(Some(&button_content(
-        Icon::Sample,
-        &tr("editor-sample"),
-        false,
-    )));
-    sample_button.set_tooltip_text(Some(&tr("editor-sample")));
-    sample_button.update_property(&[gtk::accessible::Property::Label(&tr("editor-sample"))]);
     let sample_actions = gio::SimpleActionGroup::new();
-    let sample_menu = gio::Menu::new();
-    sample_menu.append(Some(&tr("editor-sample-plain")), Some("sample.plain"));
-    sample_menu.append(Some(&tr("editor-sample-aes128")), Some("sample.aes128"));
-    sample_menu.append(Some(&tr("editor-sample-rc4128")), Some("sample.rc4128"));
-    sample_button.set_menu_model(Some(&sample_menu));
-    sample_button.insert_action_group("sample", Some(&sample_actions));
-    documents.append(&sample_button);
+    if samples_offered {
+        documents.append(&sample_button(&sample_actions));
+    }
 
     // --- documents out -----------------------------------------------------
     let output = group(&root, &tr("editor-group-output"));
@@ -509,6 +526,34 @@ fn group(bar: &FlowBox, label: &str) -> GtkBox {
 mod tests {
     use super::*;
 
+    /// The tooltips of every widget under `root`, depth first.
+    fn tooltips(root: &gtk::Widget) -> Vec<String> {
+        let mut found = Vec::new();
+        let mut child = root.first_child();
+        while let Some(widget) = child {
+            found.extend(widget.tooltip_text().map(|text| text.to_string()));
+            found.extend(tooltips(&widget));
+            child = widget.next_sibling();
+        }
+        found
+    }
+
+    /// The Open sample menu prints the encrypted samples' passwords: a
+    /// developer's tool, built into debug builds and left out of a release.
+    #[gtk::test]
+    fn gtk_ui_open_sample_is_offered_only_where_samples_are() {
+        let debug = build_editor_toolbar_offering(true);
+        let release = build_editor_toolbar_offering(false);
+
+        assert!(tooltips(debug.root.upcast_ref()).contains(&"Open sample".to_string()));
+        let shipped = tooltips(release.root.upcast_ref());
+        assert!(
+            !shipped.iter().any(|tip| tip.contains("sample")),
+            "no sample in the release toolbar: {shipped:?}"
+        );
+        assert!(shipped.iter().any(|tip| tip.starts_with("Open PDF")));
+    }
+
     #[gtk::test]
     fn gtk_ui_toolbar_fits_one_row_at_desktop_width_and_wraps_when_narrow() {
         super::super::shell::install_shell_css();
@@ -540,7 +585,7 @@ mod tests {
 
         let toolbar = build_editor_toolbar();
         for (button, english, translated) in [
-            (&toolbar.open, "Open PDF", "Abrir PDF"),
+            (&toolbar.open, "Open PDF…", "Abrir PDF…"),
             (&toolbar.save, "Save", "Guardar"),
             (&toolbar.print, "Print", "Imprimir"),
             (&toolbar.export, "Export images", "Exportar imágenes"),
@@ -658,7 +703,7 @@ mod tests {
 
         assert_eq!(
             toolbar.open.tooltip_text().as_deref(),
-            Some("Open PDF (Ctrl+O)")
+            Some("Open PDF… (Ctrl+O)")
         );
         assert_eq!(
             toolbar.print.tooltip_text().as_deref(),
@@ -765,7 +810,7 @@ mod tests {
         );
         assert_eq!(
             toolbar.save_as.tooltip_text().as_deref(),
-            Some("Save as (Ctrl+Shift+S)")
+            Some("Save as… (Ctrl+Shift+S)")
         );
         let menu = toolbar.save_as.menu_model().expect("the arrow has a menu");
         let attribute = |name: &str| {
@@ -773,7 +818,7 @@ mod tests {
                 .and_then(|value| value.get::<String>())
         };
         assert_eq!(menu.n_items(), 1);
-        assert_eq!(attribute("label").as_deref(), Some("Save as"));
+        assert_eq!(attribute("label").as_deref(), Some("Save as…"));
         assert_eq!(attribute("action").as_deref(), Some("win.save-as"));
 
         assert!(!toolbar.save_as.is_sensitive(), "nothing to save yet");

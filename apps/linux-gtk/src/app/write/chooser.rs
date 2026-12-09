@@ -164,14 +164,16 @@ pub(super) fn confirm_destination(
     }
 }
 
-/// The "Replace?" question, asked as `message`: Cancel, or Replace (answer
-/// `1`, the default).
+/// The "Replace?" question, asked as `message`: Cancel (answer `0`, the
+/// default), or Replace (answer `1`). Replacing destroys the file already
+/// there, so Enter must not be the key that does it — it cancels, like the
+/// split folder's overwrite question.
 pub(super) fn replace_dialog(message: &str) -> AlertDialog {
     AlertDialog::builder()
         .message(message)
         .buttons([tr("write-replace-cancel"), tr("write-replace")])
         .cancel_button(0)
-        .default_button(1)
+        .default_button(0)
         .modal(true)
         .build()
 }

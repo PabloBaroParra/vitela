@@ -7,6 +7,7 @@
 use gtk::prelude::*;
 use gtk::{cairo, Box as GtkBox, Button, DrawingArea, Orientation, Window};
 
+use crate::app::dialog::{action_row, close_on_escape, Primary};
 use crate::app::i18n::tr;
 use crate::app::selection::stamp_surface;
 use crate::app::state::Viewer;
@@ -55,15 +56,9 @@ pub(super) fn open(viewer: &Viewer, session_id: u64, png: Vec<u8>) -> OfferView 
     let draw_new = Button::with_label(&tr("signature-draw-new"));
     let cancel = Button::with_label(&tr("signature-cancel"));
     let use_button = Button::with_label(&tr("signature-use"));
-    use_button.add_css_class("suggested-action");
     use_button.set_sensitive(can_show);
-
-    let buttons = GtkBox::new(Orientation::Horizontal, 8);
-    buttons.set_halign(gtk::Align::End);
-    buttons.append(&delete);
-    buttons.append(&draw_new);
-    buttons.append(&cancel);
-    buttons.append(&use_button);
+    // Forgetting the saved signature cannot be undone.
+    delete.add_css_class("destructive-action");
 
     let content = GtkBox::new(Orientation::Vertical, 8);
     content.set_margin_top(MARGIN);
@@ -71,7 +66,6 @@ pub(super) fn open(viewer: &Viewer, session_id: u64, png: Vec<u8>) -> OfferView 
     content.set_margin_start(MARGIN);
     content.set_margin_end(MARGIN);
     content.append(&preview);
-    content.append(&buttons);
 
     let mut dialog = Window::builder()
         .modal(true)
@@ -81,7 +75,15 @@ pub(super) fn open(viewer: &Viewer, session_id: u64, png: Vec<u8>) -> OfferView 
         dialog = dialog.transient_for(&window);
     }
     let window = dialog.build();
+    content.append(&action_row(
+        &window,
+        &[&delete, &draw_new],
+        &cancel,
+        &use_button,
+        Primary::Suggested,
+    ));
     flow::track(viewer, &window);
+    close_on_escape(&window);
 
     let view = OfferView {
         window,

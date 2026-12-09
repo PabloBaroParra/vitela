@@ -23,6 +23,7 @@ use gtk::{
 };
 
 use super::options::resolve_pages;
+use crate::app::dialog::{action_row, close_on_escape, Primary};
 use crate::app::i18n::{tr, tr_args};
 
 /// Asks which pages to pull out. Calls `submit` with ascending, zero-based
@@ -73,13 +74,9 @@ pub(super) fn prompt_for_pages<F>(
     error_label.set_xalign(0.0);
     error_label.set_wrap(true);
 
-    let buttons = GtkBox::new(GtkOrientation::Horizontal, 8);
-    buttons.set_halign(gtk::Align::End);
     let cancel = Button::with_label(&tr("extract-cancel"));
     let extract = Button::with_label(&tr("extract-accept"));
-    extract.add_css_class("home-primary");
-    buttons.append(&cancel);
-    buttons.append(&extract);
+    let buttons = action_row(&dialog, &[], &cancel, &extract, Primary::Suggested);
 
     content.append(&pages_label);
     content.append(&entry);
@@ -118,7 +115,7 @@ pub(super) fn prompt_for_pages<F>(
         gtk::glib::Propagation::Proceed
     });
 
-    dialog.set_default_widget(Some(&extract));
+    close_on_escape(&dialog);
     dialog.present();
     entry.grab_focus();
 }

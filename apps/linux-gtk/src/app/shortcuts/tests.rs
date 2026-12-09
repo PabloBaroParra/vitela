@@ -46,7 +46,7 @@ fn gtk_ui_every_tooltip_that_names_a_key_reads_it_from_the_table() {
         .ancestor(gtk::MenuButton::static_type())
         .expect("the Find entry sits behind a menu button");
     let home_open = find_button(built.window.upcast_ref(), &tr("home-open-file"))
-        .expect("Home has an Open file button");
+        .expect("Home has an Open PDF… button");
     let quick = &viewer.content_quick_actions;
     let window: &gtk::Widget = built.window.upcast_ref();
     // The toolbar's Open shows a short label, and its Save as is the
@@ -66,12 +66,12 @@ fn gtk_ui_every_tooltip_that_names_a_key_reads_it_from_the_table() {
     })
     .expect("the toolbar has a Save as arrow");
     let cases: Vec<(gtk::Widget, &str, Shortcut, &str)> = vec![
-        (toolbar_open, "editor-open", OPEN, "Open PDF (Ctrl+O)"),
+        (toolbar_open, "editor-open", OPEN, "Open PDF… (Ctrl+O)"),
         (
             toolbar_save_as,
             "editor-save-as",
             SAVE_AS,
-            "Save as (Ctrl+Shift+S)",
+            "Save as… (Ctrl+Shift+S)",
         ),
         (
             viewer.save_button.clone().upcast(),

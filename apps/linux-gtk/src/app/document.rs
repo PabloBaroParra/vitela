@@ -39,6 +39,7 @@ pub(crate) use rotations::read_page_rotation;
 #[cfg(test)]
 pub(crate) use rotations::tests as rotations_tests;
 
+use super::dialog::{action_row, close_on_escape, Primary};
 use super::home::abandon_pending_tool;
 use super::i18n::{tr, tr_args};
 use super::perf;
@@ -70,6 +71,23 @@ const RC4_128_SAMPLE_PDF: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../assets/sample/rc4_128_user_and_owner.pdf"
 ));
+
+/// Whether this build offers the built-in samples at all: the toolbar's
+/// Open sample menu, Home's quick action and the idle status line that
+/// points at them. Debug builds only — the menu prints the encrypted
+/// samples' passwords, which is a developer's convenience and not something
+/// to ship. The bytes stay linked in either way: the tests open them.
+pub(crate) const SAMPLES_OFFERED: bool = cfg!(debug_assertions);
+
+/// The status line shown before any document is open: it mentions the
+/// sample only where one is offered.
+pub(crate) fn idle_status_key(samples_offered: bool) -> &'static str {
+    if samples_offered {
+        "editor-idle-status-sample"
+    } else {
+        "editor-idle-status"
+    }
+}
 
 /// Which built-in sample "Open sample" should load.
 #[derive(Clone, Copy)]
@@ -859,11 +877,9 @@ fn prompt_for_password(
     let password_entry = PasswordEntry::builder().show_peek_icon(true).build();
     let error_label = Label::new(None);
     error_label.set_xalign(0.0);
-    let buttons = GtkBox::new(GtkOrientation::Horizontal, 8);
     let cancel = Button::with_label(&tr("open-password-cancel"));
     let open = Button::with_label(&tr("open-password-open"));
-    buttons.append(&cancel);
-    buttons.append(&open);
+    let buttons = action_row(&dialog, &[], &cancel, &open, Primary::Suggested);
     content.append(&password_entry);
     content.append(&error_label);
     content.append(&buttons);
@@ -963,6 +979,8 @@ fn prompt_for_password(
             glib::Propagation::Proceed
         }
     });
+    // Escape is the title bar's close: the handler above cancels the open.
+    close_on_escape(&dialog);
     dialog.present();
 }
 
@@ -1069,6 +1087,18 @@ mod tests {
         );
 
         window.destroy();
+    }
+
+    /// A release build's idle status line says nothing about a sample it
+    /// does not offer; a debug build's still points at it.
+    #[test]
+    fn the_idle_status_mentions_the_sample_only_where_it_is_offered() {
+        use crate::app::i18n::tr;
+
+        let shipped = tr(super::idle_status_key(false));
+        assert_eq!(shipped, "Choose a PDF file to view.");
+        assert!(!shipped.to_lowercase().contains("sample"));
+        assert!(tr(super::idle_status_key(true)).contains("sample"));
     }
 
     #[test]

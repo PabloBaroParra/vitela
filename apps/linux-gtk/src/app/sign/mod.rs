@@ -44,6 +44,7 @@ use pdf_sign_nss::NssAdapterError;
 use pdf_sign_pfx::{PfxAdapterError, PfxCertificateSource};
 use pdf_sign_pkcs11::{Pkcs11AdapterError, Pkcs11CertificateSource};
 
+use crate::app::dialog::{action_row, close_on_escape, Primary};
 use crate::app::i18n::{tr, tr_args};
 use crate::app::state::{SessionToken, Viewer};
 use crate::app::tools_panel::panel_heading;
@@ -213,11 +214,9 @@ fn prompt_for_pfx_password(window: &ApplicationWindow, viewer: &Viewer, path: Pa
     let password_entry = PasswordEntry::builder().show_peek_icon(true).build();
     let error_label = Label::new(None);
     error_label.set_xalign(0.0);
-    let buttons = GtkBox::new(GtkOrientation::Horizontal, 8);
     let cancel = Button::with_label(&tr("sign-cancel"));
     let unlock = Button::with_label(&tr("sign-unlock"));
-    buttons.append(&cancel);
-    buttons.append(&unlock);
+    let buttons = action_row(&dialog, &[], &cancel, &unlock, Primary::Suggested);
     content.append(&password_entry);
     content.append(&error_label);
     content.append(&buttons);
@@ -315,10 +314,10 @@ fn prompt_for_pfx_password(window: &ApplicationWindow, viewer: &Viewer, path: Pa
     dialog.present();
 }
 
-/// Makes a signing prompt's title-bar close a cancel, like its Cancel button:
-/// the slot it is tracked in is freed — a later attempt and a load still in
-/// flight read it — and, while it is still the current prompt, `cancelled`
-/// is reported.
+/// Makes a signing prompt's title-bar close, and Escape, a cancel like its
+/// Cancel button: the slot it is tracked in is freed — a later attempt and a
+/// load still in flight read it — and, while it is still the current prompt,
+/// `cancelled` is reported.
 fn cancel_on_close(
     viewer: &Viewer,
     dialog: &Window,
@@ -326,6 +325,8 @@ fn cancel_on_close(
     dismiss: fn(&Viewer, &Window),
     cancelled: &'static str,
 ) {
+    // Escape is the title bar's close, and so a cancel too.
+    close_on_escape(dialog);
     dialog.connect_close_request({
         let viewer = viewer.clone();
         move |dialog| {
@@ -529,11 +530,9 @@ fn prompt_for_pkcs11_pin(window: &ApplicationWindow, viewer: &Viewer, module_pat
     let pin_entry = PasswordEntry::builder().show_peek_icon(true).build();
     let error_label = Label::new(None);
     error_label.set_xalign(0.0);
-    let buttons = GtkBox::new(GtkOrientation::Horizontal, 8);
     let cancel = Button::with_label(&tr("sign-cancel"));
     let unlock = Button::with_label(&tr("sign-unlock"));
-    buttons.append(&cancel);
-    buttons.append(&unlock);
+    let buttons = action_row(&dialog, &[], &cancel, &unlock, Primary::Suggested);
     content.append(&pin_entry);
     content.append(&error_label);
     content.append(&buttons);
@@ -807,11 +806,9 @@ fn prompt_for_nss_password(
     let password_entry = PasswordEntry::builder().show_peek_icon(true).build();
     let error_label = Label::new(None);
     error_label.set_xalign(0.0);
-    let buttons = GtkBox::new(GtkOrientation::Horizontal, 8);
     let cancel = Button::with_label(&tr("sign-cancel"));
     let unlock = Button::with_label(&tr("sign-unlock"));
-    buttons.append(&cancel);
-    buttons.append(&unlock);
+    let buttons = action_row(&dialog, &[], &cancel, &unlock, Primary::Suggested);
     content.append(&password_entry);
     content.append(&error_label);
     content.append(&buttons);
@@ -977,11 +974,9 @@ fn open_identity_picker(
 
     let error_label = Label::new(None);
     error_label.set_xalign(0.0);
-    let buttons = GtkBox::new(GtkOrientation::Horizontal, 8);
     let cancel = Button::with_label(&tr("sign-cancel"));
     let sign = Button::with_label(&tr("sign-picker-sign"));
-    buttons.append(&cancel);
-    buttons.append(&sign);
+    let buttons = action_row(&dialog, &[], &cancel, &sign, Primary::Suggested);
     content.append(&error_label);
     content.append(&buttons);
 

@@ -11,9 +11,9 @@
 //! same name, and it follows this `Stack` back, so a page changed from
 //! anywhere else still shows as the current mode.
 //!
-//! Comments, which had a tab of its own while it was a placeholder, is a
-//! section at the foot of the Annotate page instead: the mode bar has no
-//! Comments mode, and a comment is an annotation.
+//! There is no Comments page or section: the mode bar has no Comments mode,
+//! and the "not available yet" placeholder that used to stand in for one is
+//! gone rather than shipped.
 
 use gtk::prelude::*;
 use gtk::{Box as GtkBox, Label, Orientation, ScrolledWindow, Stack};
@@ -30,8 +30,8 @@ pub(crate) const FILL_SIGN_PAGE: &str = "fill-sign";
 /// both navigate to it through `home::tools::apply`.
 pub(crate) const EDIT_PAGE: &str = "edit";
 
-/// The `Stack` child name for the "Annotate" page — the annotation toolbar,
-/// the document properties and the Comments section. Shared for the same
+/// The `Stack` child name for the "Annotate" page — the annotation toolbar
+/// and the document properties. Shared for the same
 /// reason as its two neighbours: the mode bar's Annotate mode reveals a
 /// control on this page, and focusing a widget on a page the `Stack` is not
 /// showing reveals nothing at all.
@@ -48,8 +48,7 @@ pub(crate) const EMPTY: &str = "\u{2013}";
 /// Builds the right panel's content: a `Stack` of the Annotate, Edit and
 /// Fill & Sign pages. Annotate holds `annotation_row` unchanged, then the
 /// document-properties panel (`metadata_content`, built and owned by the
-/// `metadata` module — T-176), then a Comments section that says comments are
-/// not available yet rather than leaving a gap that looks broken. Fill & Sign
+/// `metadata` module — T-176). Fill & Sign
 /// stacks `forms_content` (T-141/T-142's field placement and fill controls)
 /// over `sign_content` (Batch B23 Fase 2's certificate chooser) — two
 /// features sharing one page, the way Adobe's own "Fill & Sign" does.
@@ -71,8 +70,6 @@ pub(crate) fn build_tools_panel(
     annotate_page.append(&panel_heading(&tr("tools-annotations")));
     annotate_page.append(annotation_row);
     annotate_page.append(metadata_content);
-    annotate_page.append(&panel_heading(&tr("tools-comments")));
-    annotate_page.append(&placeholder_page(&tr("tools-comments-unavailable")));
 
     let stack = Stack::new();
     stack.set_vexpand(true);
@@ -149,15 +146,6 @@ pub(crate) fn panel_heading(text: &str) -> Label {
     label
 }
 
-fn placeholder_page(message: &str) -> Label {
-    let label = Label::new(Some(message));
-    label.set_wrap(true);
-    label.set_xalign(0.0);
-    label.set_valign(gtk::Align::Start);
-    label.add_css_class("tools-placeholder");
-    label
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,10 +179,11 @@ mod tests {
         );
     }
 
-    /// Comments has no mode of its own: it is a section of the Annotate page,
-    /// still saying it is not available rather than gone missing.
+    /// Comments has no page and no section: the Annotate page ends with the
+    /// document properties, with no "not available yet" placeholder after
+    /// them.
     #[gtk::test]
-    fn gtk_ui_comments_is_a_section_of_the_annotate_page() {
+    fn gtk_ui_the_annotate_page_has_no_comments_placeholder() {
         let _spanish = crate::app::i18n::speak(crate::app::i18n::Language::Spanish);
         let (stack, _) = built_panel();
 
@@ -205,13 +194,11 @@ mod tests {
                 .filter_map(|child| child.downcast::<Label>().ok())
                 .map(|label| label.text().to_string())
                 .collect();
+        assert_eq!(texts, ["Anotaciones"]);
         assert_eq!(
-            texts,
-            [
-                "Anotaciones",
-                "Comentarios",
-                "Los comentarios aún no están disponibles en esta versión.",
-            ]
+            std::iter::successors(annotate.first_child(), |child| child.next_sibling()).count(),
+            3,
+            "heading, annotation toolbar, document properties"
         );
     }
 
