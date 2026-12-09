@@ -28,6 +28,8 @@
 
 mod header;
 mod hero;
+#[cfg(test)]
+pub(in crate::app) use hero::accept_drop as accept_home_drop;
 mod hidden_recents;
 pub(crate) mod recents;
 pub(crate) mod tools;

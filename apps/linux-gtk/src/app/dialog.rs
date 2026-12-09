@@ -89,8 +89,11 @@ pub(crate) fn action_row(
     row
 }
 
+/// What the dialogs' own tests share: finding a dialog that a prompt
+/// presented without handing it back, and backing out of it each way a user
+/// can.
 #[cfg(test)]
-mod tests {
+pub(crate) mod test_support {
     use std::cell::Cell;
     use std::rc::Rc;
 
@@ -98,12 +101,108 @@ mod tests {
 
     use super::*;
 
-    const NONE: gdk::ModifierType = gdk::ModifierType::empty();
+    /// Every way out of a dialog that is not its primary answer.
+    #[derive(Clone, Copy, Debug)]
+    pub(crate) enum BackOut {
+        CancelButton,
+        Escape,
+        /// The title bar's close button: `close`, which runs
+        /// `close-request`.
+        TitleBar,
+    }
+
+    pub(crate) const BACK_OUTS: [BackOut; 3] =
+        [BackOut::CancelButton, BackOut::Escape, BackOut::TitleBar];
+
+    /// A counter a test hands a prompt as its cancel callback.
+    pub(crate) fn counter() -> (Rc<Cell<u32>>, impl Fn() + 'static) {
+        let count = Rc::new(Cell::new(0));
+        let bump = {
+            let count = count.clone();
+            move || count.set(count.get() + 1)
+        };
+        (count, bump)
+    }
+
+    /// A built window for a dialog to open over. Dropped — on the unwind
+    /// path too, since every `#[gtk::test]` shares one main thread — it
+    /// destroys whatever dialog is still up over it, then closes the window.
+    pub(crate) struct Host(crate::app::BuiltUi);
+
+    impl Host {
+        pub(crate) fn new() -> Self {
+            let built = crate::app::ui_tests::built_ui();
+            built.window.present();
+            Self(built)
+        }
+
+        pub(crate) fn window(&self) -> &gtk::ApplicationWindow {
+            &self.0.window
+        }
+
+        pub(crate) fn viewer(&self) -> &crate::app::state::Viewer {
+            &self.0.viewer
+        }
+    }
+
+    impl Drop for Host {
+        fn drop(&mut self) {
+            let owner: &gtk::Window = self.0.window.upcast_ref();
+            for widget in gtk::Window::list_toplevels() {
+                if let Ok(window) = widget.downcast::<gtk::Window>() {
+                    if window.transient_for().as_ref() == Some(owner) {
+                        window.destroy();
+                    }
+                }
+            }
+            self.0.viewer.state.borrow_mut().session = None;
+            self.0.viewer.tabs.borrow_mut().clear_for_test();
+            self.0.window.close();
+        }
+    }
+
+    /// The visible dialog titled `title`.
+    pub(crate) fn dialog_titled(title: &str) -> gtk::Window {
+        gtk::Window::list_toplevels()
+            .into_iter()
+            .filter_map(|widget| widget.downcast::<gtk::Window>().ok())
+            .find(|window| window.is_visible() && window.title().as_deref() == Some(title))
+            .unwrap_or_else(|| panic!("no open dialog titled {title:?}"))
+    }
+
+    /// Whether a dialog titled `title` is still up.
+    pub(crate) fn is_open(title: &str) -> bool {
+        gtk::Window::list_toplevels()
+            .into_iter()
+            .filter_map(|widget| widget.downcast::<gtk::Window>().ok())
+            .any(|window| window.is_visible() && window.title().as_deref() == Some(title))
+    }
+
+    /// The button reading `label` anywhere in `window`.
+    pub(crate) fn button_labelled(window: &gtk::Window, label: &str) -> Button {
+        fn find(widget: &gtk::Widget, label: &str) -> Option<Button> {
+            if let Some(button) = widget.downcast_ref::<Button>() {
+                if button.label().as_deref() == Some(label) {
+                    return Some(button.clone());
+                }
+            }
+            let mut child = widget.first_child();
+            while let Some(current) = child {
+                if let Some(found) = find(&current, label) {
+                    return Some(found);
+                }
+                child = current.next_sibling();
+            }
+            None
+        }
+        find(window.upcast_ref(), label)
+            .unwrap_or_else(|| panic!("no {label:?} button in the dialog"))
+    }
 
     /// Fires `key` at every key controller on `window`, as GTK fires it — by
     /// its `key-pressed` signal (GTK 4 has no public way to synthesize a key
     /// event). Answers whether any controller took it.
-    fn press(window: &gtk::Window, key: gdk::Key) -> bool {
+    pub(crate) fn press(window: &gtk::Window, key: gdk::Key) -> bool {
         let controllers = window.observe_controllers();
         let keys: Vec<EventControllerKey> = (0..controllers.n_items())
             .filter_map(|index| controllers.item(index)?.downcast().ok())
@@ -112,10 +211,78 @@ mod tests {
         // Every controller hears the key, as GTK would deliver it to each.
         let taken: Vec<bool> = keys
             .iter()
-            .map(|keys| keys.emit_by_name::<bool>("key-pressed", &[&key.into_glib(), &0u32, &NONE]))
+            .map(|keys| {
+                keys.emit_by_name::<bool>(
+                    "key-pressed",
+                    &[&key.into_glib(), &0u32, &gdk::ModifierType::empty()],
+                )
+            })
             .collect();
         taken.contains(&true)
     }
+
+    /// The cancel contract every dialog that reports a cancel keeps: opened
+    /// by `open` (given the cancel callback) and backed out of each way a
+    /// user can, it reports exactly one cancel and closes — and reports
+    /// nothing more once it is gone.
+    pub(crate) fn assert_one_cancel_per_back_out(
+        title: &str,
+        cancel: &str,
+        open: impl Fn(Box<dyn Fn()>),
+    ) {
+        for how in BACK_OUTS {
+            let (cancels, on_cancel) = counter();
+            open(Box::new(on_cancel));
+            let dialog = dialog_titled(title);
+
+            back_out(&dialog, how, cancel);
+
+            assert_eq!(cancels.get(), 1, "{how:?} reports one cancel");
+            assert!(!is_open(title), "{how:?} closes the dialog");
+            crate::app::test_support::pump();
+            assert_eq!(cancels.get(), 1, "{how:?}: nothing after it is gone");
+        }
+    }
+
+    /// The other half of the contract: answered with `accept`, the dialog
+    /// opened by `open` closes and reports no cancel.
+    pub(crate) fn assert_no_cancel_after_submit(
+        title: &str,
+        accept: &str,
+        open: impl FnOnce(Box<dyn Fn()>),
+    ) {
+        let (cancels, on_cancel) = counter();
+        open(Box::new(on_cancel));
+        let dialog = dialog_titled(title);
+
+        button_labelled(&dialog, accept).emit_clicked();
+        crate::app::test_support::pump();
+
+        assert!(!is_open(title), "a submit closes the dialog");
+        assert_eq!(cancels.get(), 0, "a submit is not a cancel");
+    }
+
+    /// Backs out of `dialog` the way `how` says; `cancel` is the label of
+    /// its Cancel button.
+    pub(crate) fn back_out(dialog: &gtk::Window, how: BackOut, cancel: &str) {
+        match how {
+            BackOut::CancelButton => button_labelled(dialog, cancel).emit_clicked(),
+            BackOut::Escape => {
+                assert!(press(dialog, gdk::Key::Escape), "Escape is taken");
+            }
+            BackOut::TitleBar => dialog.close(),
+        }
+        crate::app::test_support::pump();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use super::test_support::press;
+    use super::*;
 
     /// A window that records whether its `close-request` ran.
     fn watched_window() -> (gtk::Window, Rc<Cell<bool>>) {

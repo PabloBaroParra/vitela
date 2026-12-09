@@ -140,6 +140,32 @@ fn chosen_preset(choices: &[(CompressPreset, CheckButton)]) -> CompressPreset {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::dialog::test_support::{
+        assert_no_cancel_after_submit, assert_one_cancel_per_back_out, counter, Host,
+    };
+
+    /// Cancel, Escape and the title bar each report one cancel.
+    #[gtk::test]
+    fn gtk_ui_every_way_out_reports_one_cancel() {
+        let host = Host::new();
+        assert_one_cancel_per_back_out(
+            &tr("compress-dialog-title"),
+            &tr("compress-cancel"),
+            |on_cancel| prompt_for_preset(host.window(), 1_000, on_cancel, |_, _| {}),
+        );
+    }
+
+    #[gtk::test]
+    fn gtk_ui_compressing_reports_no_cancel() {
+        let host = Host::new();
+        let (submits, on_submit) = counter();
+        assert_no_cancel_after_submit(
+            &tr("compress-dialog-title"),
+            &tr("compress-accept"),
+            |on_cancel| prompt_for_preset(host.window(), 1_000, on_cancel, move |_, _| on_submit()),
+        );
+        assert_eq!(submits.get(), 1);
+    }
 
     fn a_group() -> Vec<(CompressPreset, CheckButton)> {
         let mut choices: Vec<(CompressPreset, CheckButton)> = Vec::new();

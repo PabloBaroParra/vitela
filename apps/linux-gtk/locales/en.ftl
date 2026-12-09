@@ -393,6 +393,8 @@ organize-blank-page = Blank page
 organize-imported-pdf = Imported PDF
 organize-page-rotate-left = Rotate page left
 organize-page-rotate-right = Rotate page right
+organize-page-move-earlier = Move page earlier
+organize-page-move-later = Move page later
 organize-page-delete = Delete page
 
 ## Organize: page operation results and refusals
@@ -1000,6 +1002,7 @@ drop-loading = Loading dropped file...
 drop-unsupported = Dropped file is neither a PDF nor a supported image.
 # $error (String) - technical detail from the file system, kept verbatim.
 drop-read-failed = Could not read dropped file: { $error }
+drop-images-one-at-a-time = Drop one image at a time to place it on a page.
 drop-image-on-page = Drop an image directly onto an open PDF page.
 
 ## Viewer: printing
@@ -1163,6 +1166,8 @@ shortcuts-pan = Drag the page
 # Keys as the user reads them: the Space key held while dragging with the mouse.
 shortcuts-pan-keys = Space + drag
 shortcuts-next-tab = Next document
+shortcuts-move-page-earlier = Move the page earlier in Organize
+shortcuts-move-page-later = Move the page later in Organize
 shortcuts-previous-tab = Previous document
 tabs-no-other-document = No other document is open.
 palette-file-next-tab-keywords = tab switch forward

@@ -106,7 +106,15 @@ pub(crate) fn begin_protect(viewer: &Viewer) {
         viewer.refuse(&tr("protect-no-document"));
         return;
     }
-    prompt_for_passwords(&window, viewer);
+    prompt_for_passwords(
+        &window,
+        viewer,
+        {
+            let viewer = viewer.clone();
+            move || viewer.info(&tr("protect-cancelled"))
+        },
+        write::begin_protect,
+    );
 }
 
 /// What the two entries have to satisfy before a save is attempted, as a
@@ -148,8 +156,16 @@ pub(crate) fn requested_protection(
 /// Modelled on `document::prompt_for_password` and
 /// `sign::prompt_for_pfx_password`, with one entry more and no background
 /// work of its own — validation is synchronous, and everything after it is
-/// `write::begin_protect`'s chooser chain.
-fn prompt_for_passwords(window: &ApplicationWindow, viewer: &Viewer) {
+/// `proceed` (`write::begin_protect`'s chooser chain). `on_cancel` runs when
+/// the user backs out — Cancel, Escape or the title bar — and never after a
+/// submit.
+fn prompt_for_passwords(
+    window: &ApplicationWindow,
+    viewer: &Viewer,
+    on_cancel: impl Fn() + 'static,
+    proceed: impl Fn(&ApplicationWindow, &Viewer, ProtectRequest) + 'static,
+) {
+    let proceed = std::rc::Rc::new(proceed);
     let content = GtkBox::new(GtkOrientation::Vertical, 8);
     content.set_margin_top(12);
     content.set_margin_bottom(12);
@@ -212,7 +228,7 @@ fn prompt_for_passwords(window: &ApplicationWindow, viewer: &Viewer) {
             match build_request(&viewer, &open_password, &permissions_password) {
                 Some(request) => {
                     dialog.destroy();
-                    write::begin_protect(&window, &viewer, request);
+                    proceed(&window, &viewer, request);
                 }
                 None => error_label.set_text(&tr("protect-not-protectable")),
             }
@@ -243,12 +259,9 @@ fn prompt_for_passwords(window: &ApplicationWindow, viewer: &Viewer) {
         let dialog = dialog.clone();
         move |_| dialog.close()
     });
-    dialog.connect_close_request({
-        let viewer = viewer.clone();
-        move |_| {
-            viewer.info(&tr("protect-cancelled"));
-            gtk::glib::Propagation::Proceed
-        }
+    dialog.connect_close_request(move |_| {
+        on_cancel();
+        gtk::glib::Propagation::Proceed
     });
     close_on_escape(&dialog);
 
@@ -283,6 +296,9 @@ fn build_request(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::dialog::test_support::{
+        assert_no_cancel_after_submit, assert_one_cancel_per_back_out, counter, dialog_titled, Host,
+    };
     use crate::app::ui_tests::built_ui;
 
     /// The gate a cold start hits. The mode-bar button and the Home tile are both
@@ -305,6 +321,57 @@ mod tests {
         );
 
         built.window.close();
+    }
+
+    /// Cancel, Escape and the title bar each report one cancel.
+    #[gtk::test]
+    fn gtk_ui_every_way_out_reports_one_cancel() {
+        let host = Host::new();
+        assert_one_cancel_per_back_out(
+            &tr("protect-dialog-title"),
+            &tr("protect-cancel"),
+            |on_cancel| prompt_for_passwords(host.window(), host.viewer(), on_cancel, |_, _, _| {}),
+        );
+    }
+
+    /// Two valid passwords over an open document: a submit, not a cancel.
+    #[gtk::test]
+    fn gtk_ui_protecting_reports_no_cancel() {
+        let host = Host::new();
+        crate::app::tabs::open_and_wait(
+            host.window(),
+            host.viewer(),
+            crate::app::state::DocumentSource::Embedded(crate::app::document::SAMPLE_PDF),
+        );
+        let (submits, on_submit) = counter();
+        assert_no_cancel_after_submit(
+            &tr("protect-dialog-title"),
+            &tr("protect-accept"),
+            |on_cancel| {
+                prompt_for_passwords(host.window(), host.viewer(), on_cancel, move |_, _, _| {
+                    on_submit()
+                });
+                let dialog = dialog_titled(&tr("protect-dialog-title"));
+                let entries = password_entries(dialog.upcast_ref());
+                assert_eq!(entries.len(), 2, "the open and the permissions password");
+                entries[0].set_text("open-pw");
+                entries[1].set_text("perms-pw");
+            },
+        );
+        assert_eq!(submits.get(), 1, "{}", host.viewer().last_said());
+    }
+
+    fn password_entries(widget: &gtk::Widget) -> Vec<PasswordEntry> {
+        let mut found = Vec::new();
+        if let Some(entry) = widget.downcast_ref::<PasswordEntry>() {
+            found.push(entry.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            found.extend(password_entries(&current));
+            child = current.next_sibling();
+        }
+        found
     }
 
     #[test]

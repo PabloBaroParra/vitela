@@ -3,7 +3,8 @@
 //!
 //! The constants in [`super`] say which accelerator an action has. This says
 //! which shortcuts *exist*: the accelerators, the canvas keys that are not
-//! actions (`canvas_keys`), and the one gesture that needs a key held. The
+//! actions (`canvas_keys`), the keys one focused control answers itself (the
+//! Organize grid's page moves), and the one gesture that needs a key held. The
 //! shortcuts window ([`super::help`]) prints it row for row, and the tests
 //! here hold it against what GTK actually has bound — so a key added
 //! without a row, or two rows on one key, fails the suite instead of going
@@ -54,6 +55,9 @@ pub(crate) enum Keys {
     Action(Shortcut),
     /// The canvas keys that make this move.
     Canvas(Nav),
+    /// Keys a focused control answers itself, through its own key
+    /// controller rather than a window action, in GTK accelerator syntax.
+    Focused(&'static [&'static str]),
     /// A key held with a pointer gesture, which no accelerator can spell:
     /// the message id of how it reads, e.g. "Space + drag".
     Gesture(&'static str),
@@ -116,6 +120,16 @@ pub(crate) const TABLE: &[Row] = &[
     action(Group::View, "shortcuts-toggle-pages", super::TOGGLE_PAGES),
     action(Group::View, "shortcuts-toggle-tools", super::TOGGLE_TOOLS),
     action(Group::View, "shortcuts-fullscreen", super::FULLSCREEN),
+    Row {
+        group: Group::Edit,
+        label_key: "shortcuts-move-page-earlier",
+        keys: Keys::Focused(crate::app::organize::MOVE_PAGE_EARLIER_KEYS),
+    },
+    Row {
+        group: Group::Edit,
+        label_key: "shortcuts-move-page-later",
+        keys: Keys::Focused(crate::app::organize::MOVE_PAGE_LATER_KEYS),
+    },
     action(Group::Navigate, "editor-go-to-page", super::GO_TO_PAGE),
     canvas("shortcuts-page-down", Nav::PageDown),
     canvas("shortcuts-page-up", Nav::PageUp),
@@ -196,6 +210,7 @@ mod tests {
                     (binding.key, modifiers)
                 })
                 .collect(),
+            Keys::Focused(accels) => accels.iter().filter_map(|accel| chord(accel)).collect(),
             Keys::Gesture(_) => Vec::new(),
         }
     }
@@ -246,10 +261,19 @@ mod tests {
     #[gtk::test]
     fn gtk_ui_every_accelerator_in_the_table_parses() {
         for row in TABLE {
-            if let Keys::Action(shortcut) = row.keys {
-                for accel in shortcut.accels() {
-                    assert!(chord(accel).is_some(), "{accel} of {}", shortcut.action);
+            match row.keys {
+                Keys::Action(shortcut) => {
+                    for accel in shortcut.accels() {
+                        assert!(chord(accel).is_some(), "{accel} of {}", shortcut.action);
+                    }
                 }
+                Keys::Focused(accels) => {
+                    assert!(!accels.is_empty(), "{}", row.label_key);
+                    for accel in accels {
+                        assert!(chord(accel).is_some(), "{accel} of {}", row.label_key);
+                    }
+                }
+                Keys::Canvas(_) | Keys::Gesture(_) => {}
             }
         }
     }

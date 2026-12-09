@@ -91,6 +91,10 @@ fn line(row: &Row) -> Line {
         keys: match row.keys {
             Keys::Action(shortcut) => action_keys(shortcut),
             Keys::Canvas(nav) => canvas_key_labels(nav),
+            Keys::Focused(accels) => accels
+                .iter()
+                .map(|accel| super::accel_label(accel).unwrap_or_else(|| (*accel).to_owned()))
+                .collect(),
             Keys::Gesture(keys) => vec![tr(keys)],
         },
     }
@@ -269,6 +273,13 @@ mod tests {
         assert_eq!(find("shortcuts-page-down"), ["Page Down"]);
         assert_eq!(find("shortcuts-first-page"), ["Home", "Ctrl+Home"]);
         assert_eq!(find("shortcuts-pan"), [tr("shortcuts-pan-keys")]);
+        let moves = find("shortcuts-move-page-later");
+        assert_eq!(moves.len(), 1);
+        assert!(moves[0].starts_with("Alt+"), "{moves:?}");
+        assert_eq!(
+            moves,
+            [super::super::accel_label(crate::app::organize::MOVE_PAGE_LATER_KEYS[0]).unwrap()]
+        );
     }
 
     /// The keypad's twins are bound but not printed.

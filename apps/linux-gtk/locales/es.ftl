@@ -375,6 +375,8 @@ organize-blank-page = Página en blanco
 organize-imported-pdf = PDF importado
 organize-page-rotate-left = Girar la página a la izquierda
 organize-page-rotate-right = Girar la página a la derecha
+organize-page-move-earlier = Mover la página antes
+organize-page-move-later = Mover la página después
 organize-page-delete = Eliminar la página
 
 ## Organize: page operation results and refusals
@@ -940,6 +942,7 @@ drop-loading = Cargando el archivo soltado...
 drop-unsupported = El archivo soltado no es un PDF ni una imagen compatible.
 # $error (String) - technical detail from the file system, kept verbatim.
 drop-read-failed = No se pudo leer el archivo soltado: { $error }
+drop-images-one-at-a-time = Suelta las imágenes de una en una para colocarlas en una página.
 drop-image-on-page = Suelta la imagen directamente sobre una página de un PDF abierto.
 
 ## Viewer: printing
@@ -1103,6 +1106,8 @@ shortcuts-pan = Arrastrar la página
 # Teclas tal como se leen: la barra espaciadora pulsada mientras se arrastra con el ratón.
 shortcuts-pan-keys = Espacio + arrastrar
 shortcuts-next-tab = Documento siguiente
+shortcuts-move-page-earlier = Mover la página antes en Organizar
+shortcuts-move-page-later = Mover la página después en Organizar
 shortcuts-previous-tab = Documento anterior
 tabs-no-other-document = No hay ningún otro documento abierto.
 palette-file-next-tab-keywords = pestaña cambiar adelante

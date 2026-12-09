@@ -8,6 +8,7 @@
 //! thumbnail and [`thumbnail`] the pdfium render behind each one — the same
 //! split [`super::documents`] makes for the block view, plus the two halves
 //! a grid of a thousand pages needs and a list of three blocks does not —
+//! [`nudge`], which moves a page one place from the keyboard or its menu,
 //! and [`renders`], which keeps the renders a pass may take back and the
 //! pictures it may empty. The screen's own build/connect/show stays in the
 //! parent module.
@@ -26,6 +27,7 @@ use card::{relabel_sources, renumber};
 pub(in crate::app::organize) use card::{CARD_HEIGHT_PX, CARD_WIDTH_PX};
 pub(in crate::app::organize) use drop::connect_drop;
 pub(in crate::app::organize) use menu::connect_menu;
+pub(in crate::app::organize) use nudge::connect_keys;
 pub(crate) use renders::CardRenders;
 pub(crate) use request::ThumbnailRequest;
 pub(in crate::app::organize) use request::{
@@ -39,6 +41,7 @@ mod card;
 /// stage.
 pub(in crate::app::organize) mod drop;
 mod menu;
+pub(in crate::app::organize) mod nudge;
 mod renders;
 mod request;
 pub(in crate::app::organize) mod thumbnail;

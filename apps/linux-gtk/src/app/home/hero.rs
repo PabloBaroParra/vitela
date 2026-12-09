@@ -1,12 +1,14 @@
 //! Home's welcome block and drop zone — the "start a task" half of the page.
 
+use std::path::PathBuf;
+
 use gtk::prelude::*;
 use gtk::{
     gdk, Align, ApplicationWindow, Box as GtkBox, Button, DropTarget, GestureClick, Label,
     Orientation,
 };
 
-use crate::app::document::{open_file, show_file_chooser};
+use crate::app::document::{open_files, show_file_chooser};
 use crate::app::i18n::tr;
 use crate::app::state::Viewer;
 
@@ -123,27 +125,91 @@ fn on_the_button(zone: &GtkBox, button: &Button, x: f64, y: f64) -> bool {
     picked.eq(button.upcast_ref::<gtk::Widget>()) || picked.is_ancestor(button)
 }
 
-/// Opens the first dropped file, or reports why it was refused.
+/// Opens every dropped PDF, one tab each in the order they were dropped,
+/// and reports why the rest were refused.
 ///
 /// Narrower than `input::connect_window_file_drop`, which also accepts images
 /// because it covers the *page* canvas and an image dropped there becomes a
 /// stamp. Home has no page to stamp onto, so anything but a PDF is refused
 /// here rather than silently doing nothing.
-fn accept_drop(viewer: &Viewer, value: &gtk::glib::Value) -> bool {
+pub(in crate::app) fn accept_drop(viewer: &Viewer, value: &gtk::glib::Value) -> bool {
     let Ok(files) = value.get::<gdk::FileList>() else {
         return false;
     };
-    let Some(file) = files.files().into_iter().next() else {
-        return false;
-    };
-    let Some(path) = file.path() else {
-        viewer.refuse(&tr("home-drop-not-local"));
-        return false;
-    };
-    if !is_pdf_path(&path) {
-        viewer.refuse(&tr("home-drop-not-pdf"));
+    let (pdfs, refusal) = sort_drop(files.files().iter().map(gtk::gio::File::path));
+    if let Some(refusal) = refusal {
+        viewer.refuse(&tr(refusal));
+    }
+    if pdfs.is_empty() {
         return false;
     }
-    open_file(viewer, path);
+    open_files(viewer, pdfs);
     true
+}
+
+/// The local PDFs among the dropped files' paths (`None` for a file that is
+/// not local), in order, and the message for the first file refused.
+fn sort_drop(
+    paths: impl IntoIterator<Item = Option<PathBuf>>,
+) -> (Vec<PathBuf>, Option<&'static str>) {
+    let mut pdfs = Vec::new();
+    let mut refusal = None;
+    for path in paths {
+        match path {
+            Some(path) if is_pdf_path(&path) => pdfs.push(path),
+            Some(_) => {
+                refusal.get_or_insert("home-drop-not-pdf");
+            }
+            None => {
+                refusal.get_or_insert("home-drop-not-local");
+            }
+        }
+    }
+    (pdfs, refusal)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn some(path: &str) -> Option<PathBuf> {
+        Some(PathBuf::from(path))
+    }
+
+    #[test]
+    fn every_dropped_pdf_opens_in_the_order_it_was_dropped() {
+        let (pdfs, refusal) = sort_drop([some("/a/one.pdf"), some("/a/two.PDF")]);
+
+        assert_eq!(
+            pdfs,
+            [PathBuf::from("/a/one.pdf"), PathBuf::from("/a/two.PDF")]
+        );
+        assert_eq!(refusal, None);
+    }
+
+    /// A file Home cannot open costs the drop that file only: the PDFs
+    /// beside it still open, and the refusal names the first problem met.
+    #[test]
+    fn the_files_home_cannot_open_are_refused_and_the_rest_still_open() {
+        let (pdfs, refusal) = sort_drop([
+            some("/a/notes.txt"),
+            some("/a/one.pdf"),
+            None,
+            some("/a/two.pdf"),
+        ]);
+
+        assert_eq!(
+            pdfs,
+            [PathBuf::from("/a/one.pdf"), PathBuf::from("/a/two.pdf")]
+        );
+        assert_eq!(refusal, Some("home-drop-not-pdf"));
+    }
+
+    #[test]
+    fn a_drop_with_no_local_file_says_so() {
+        let (pdfs, refusal) = sort_drop([None, some("/a/photo.png")]);
+
+        assert!(pdfs.is_empty());
+        assert_eq!(refusal, Some("home-drop-not-local"));
+    }
 }
