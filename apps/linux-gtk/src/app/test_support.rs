@@ -26,6 +26,26 @@ use crate::app::BuiltUi;
 /// How long any test waits for asynchronous work to land.
 pub(crate) const DEADLINE: Duration = Duration::from_secs(20);
 
+/// What GTK reports wrong with `widget`'s accessible label against
+/// `expected`, or `None` when it is exactly that.
+pub(crate) fn accessible_label_mismatch(
+    widget: &impl IsA<gtk::Accessible>,
+    expected: &str,
+) -> Option<String> {
+    use gtk::glib::translate::{from_glib_full, ToGlibPtr};
+
+    let accessible: &gtk::Accessible = widget.as_ref();
+    let expected = <str as ToGlibPtr<'_, *const std::ffi::c_char>>::to_glib_none(expected);
+    let mismatch: Option<glib::GString> = unsafe {
+        from_glib_full(gtk::ffi::gtk_test_accessible_check_property(
+            accessible.to_glib_none().0,
+            gtk::ffi::GTK_ACCESSIBLE_PROPERTY_LABEL,
+            expected.0,
+        ))
+    };
+    mismatch.map(String::from)
+}
+
 /// Runs every pending main-loop source once over.
 pub(crate) fn pump() {
     let context = glib::MainContext::default();

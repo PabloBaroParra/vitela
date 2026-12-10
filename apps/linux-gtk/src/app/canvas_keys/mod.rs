@@ -1,15 +1,25 @@
 //! Moving through the document with the keyboard: Page Up and Page Down, Home
-//! and End, the arrows.
+//! and End, the arrows, and Alt+Page Down / Alt+Page Up from page to page.
 //!
 //! ## Why these are not left to the scroller
 //!
 //! `GtkScrolledWindow` has bindings for most of these keys, and they never
 //! ran. A key press is delivered to the widget that has the focus and to its
-//! ancestors; nothing on the canvas takes the focus — the pages are pictures,
-//! and a click on one moves no focus — so the focus was always somewhere in
-//! the toolbar or a side panel, of which the canvas's scroller is not an
-//! ancestor. Its bindings were never on the key's path, and Page Down and
-//! End did nothing at all.
+//! ancestors, and the focus was usually somewhere in the toolbar or a side
+//! panel, of which the canvas's scroller is not an ancestor. Its bindings
+//! were never on the key's path, and Page Down and End did nothing at all.
+//!
+//! ## The pages and the focus
+//!
+//! Each page is a named group ("Page 3 of 12", `document::page_column`),
+//! and one page at a time can take the focus: the one on screen, a roving
+//! Tab stop that follows the scroll. Tab therefore enters the document where
+//! the user is reading and leaves it with the next press, whatever the page
+//! count. Alt+Page Down and Alt+Page Up put the next or previous page at the
+//! top of the view and give it the focus, which is what makes a screen
+//! reader say where the user now is ([`turn_page`]). A page that has the
+//! focus keeps it, and stays the Tab stop, while the view is scrolled away
+//! from it.
 //!
 //! So the keys are read on the window, in its capture phase, and applied to
 //! the canvas's adjustments directly. That makes them work wherever the
@@ -61,7 +71,7 @@ pub(crate) use bindings::{Nav, BINDINGS};
 pub(crate) use rule::{takes, Context, Focus};
 
 use bindings::nav_for;
-use rule::{end_target, step};
+use rule::{end_target, neighbour, step};
 
 fn focused(viewer: &Viewer) -> Option<gtk::Widget> {
     viewer
@@ -154,7 +164,54 @@ fn go(viewer: &Viewer, nav: Nav) {
                 vertical.set_value(vertical.value() + step);
             }
         }
+        Nav::NextPage | Nav::PreviousPage => turn_page(viewer, nav),
     }
+}
+
+/// Puts the page after or before the current one at the top of the view
+/// and gives it the focus, so a screen reader names it.
+///
+/// "The current one" is the focused page while it is on screen — the view
+/// cannot always bring the last pages to its top, and the page the view
+/// reads as first would then send the focus backwards — and otherwise the
+/// first page on screen.
+fn turn_page(viewer: &Viewer, nav: Nav) {
+    let (overlay, top) = {
+        let state = viewer.state.borrow();
+        let Some(session) = state.session.as_ref() else {
+            return;
+        };
+        let Some(column) = session.page_column.as_ref() else {
+            return;
+        };
+        let on_screen = |index: &usize| {
+            session
+                .last_visible
+                .is_none_or(|(first, last)| (first..=last).contains(index))
+        };
+        let from = column
+            .focused_page(&session.pages)
+            .filter(on_screen)
+            .or(session.last_visible.map(|(first, _)| first))
+            .unwrap_or(0);
+        let Some(target) = neighbour(nav, from, session.pages.len()) else {
+            return;
+        };
+        column.move_tab_stop(target, &session.pages);
+        column.mark_current(target, &session.pages);
+        (
+            session.pages[target].overlay.clone(),
+            session.page_stack.top(target),
+        )
+    };
+    // GTK scrolls a newly focused child into view, which for a page wider
+    // than a zoomed view means its left edge: the horizontal position is
+    // put back, and the vertical one is the page's top anyway.
+    let (horizontal, vertical) = (viewer.scroll.hadjustment(), viewer.scroll.vadjustment());
+    let left = horizontal.value();
+    overlay.grab_focus();
+    horizontal.set_value(left);
+    vertical.set_value(top);
 }
 
 /// Answers one key press: scrolls and stops the key when it is the canvas's,

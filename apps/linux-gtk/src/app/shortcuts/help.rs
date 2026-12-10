@@ -74,14 +74,7 @@ fn canvas_key_labels(nav: canvas_keys::Nav) -> Vec<String> {
     canvas_keys::BINDINGS
         .iter()
         .filter(|binding| binding.nav == nav && binding.listed)
-        .map(|binding| {
-            let modifiers = if binding.control {
-                gdk::ModifierType::CONTROL_MASK
-            } else {
-                gdk::ModifierType::empty()
-            };
-            super::key_label(binding.key, modifiers)
-        })
+        .map(|binding| super::key_label(binding.key, binding.modifiers))
         .collect()
 }
 

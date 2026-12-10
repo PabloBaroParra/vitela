@@ -26,6 +26,12 @@
 //! Page widgets are positional: the highlight layer and the rail row of page
 //! `n` are wired to index `n`, never to a page identity, so the widget at
 //! position `n` can show whatever page is `n` now.
+//!
+//! The same goes for what a screen reader is told: each page is a group
+//! named "Page n of m", renamed only when a layout changes the count, and
+//! at most one page — the current one — can take the focus (a roving Tab
+//! stop, moved two widgets at a time by [`PageColumn::mark_current`]), so
+//! none of it costs a walk of every page on a scroll.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -70,6 +76,11 @@ pub(crate) struct PageColumn {
     /// The page [`PageColumn::mark_current`] last marked. Kept while its
     /// row is still to be built, for [`append_rows`] to mark it then.
     current: Rc<Cell<Option<usize>>>,
+    /// The one page that can take the focus — a roving Tab stop, so Tab
+    /// enters the document at the page being read and leaves it with the
+    /// next press instead of walking every page. `None` before the first
+    /// [`PageColumn::mark_current`].
+    tab_stop: Rc<Cell<Option<usize>>>,
     /// The rows it should hold: one per page.
     wanted: Rc<Cell<usize>>,
     /// Whether an idle job is adding the missing ones.
@@ -84,6 +95,7 @@ impl PageColumn {
             rail: Rail::default(),
             sizes: Rc::default(),
             current: Rc::default(),
+            tab_stop: Rc::default(),
             wanted: Rc::default(),
             filling: Rc::default(),
         }
@@ -102,7 +114,15 @@ impl PageColumn {
     /// Marks page `page_index`'s row as the current page and unmarks the
     /// one marked before: two rows touched, whatever the page count. A row
     /// still to be built is marked when it is.
-    pub(crate) fn mark_current(&self, page_index: usize) {
+    ///
+    /// The page becomes the Tab stop among `slots` too — unless the focus is
+    /// on the page that is the Tab stop now: scrolling away from a focused
+    /// page leaves the focus where it is, and Tab and Shift+Tab have to come
+    /// back to it.
+    pub(crate) fn mark_current(&self, page_index: usize, slots: &[PageSlot]) {
+        if self.focused_page(slots).is_none() {
+            self.move_tab_stop(page_index, slots);
+        }
         let previous = self.current.replace(Some(page_index));
         if previous == Some(page_index) {
             return;
@@ -115,6 +135,50 @@ impl PageColumn {
             row.button.add_css_class(CURRENT_PAGE_CLASS);
         }
     }
+
+    /// The page that has the focus, or has something on it that does.
+    pub(crate) fn focused_page(&self, slots: &[PageSlot]) -> Option<usize> {
+        self.tab_stop.get().filter(|index| {
+            slots
+                .get(*index)
+                .is_some_and(|slot| holds_focus(slot.overlay.upcast_ref()))
+        })
+    }
+
+    /// Makes page `page_index` of `slots` the one page that takes the focus,
+    /// and the one before it a picture again: two pages touched, whatever
+    /// the page count.
+    pub(crate) fn move_tab_stop(&self, page_index: usize, slots: &[PageSlot]) {
+        let Some(slot) = slots.get(page_index) else {
+            return;
+        };
+        let previous = self.tab_stop.replace(Some(page_index));
+        if previous == Some(page_index) {
+            return;
+        }
+        if let Some(old) = previous.and_then(|index| slots.get(index)) {
+            old.overlay.set_focusable(false);
+        }
+        slot.overlay.set_focusable(true);
+    }
+}
+
+/// Whether the window's focus is on `widget` or inside it.
+fn holds_focus(widget: &gtk::Widget) -> bool {
+    widget
+        .root()
+        .and_then(|root| root.focus())
+        .is_some_and(|focused| &focused == widget || focused.is_ancestor(widget))
+}
+
+/// Names page `page_index` of `total` for assistive technology: "Page 3
+/// of 12".
+fn name_page(overlay: &gtk::Overlay, page_index: usize, total: usize) {
+    let name = crate::app::i18n::tr_args(
+        "canvas-page-name",
+        &[("page", (page_index + 1).into()), ("total", total.into())],
+    );
+    overlay.update_property(&[gtk::accessible::Property::Label(&name)]);
 }
 
 impl std::fmt::Debug for PageColumn {
@@ -158,21 +222,32 @@ pub(crate) fn lay_out_pages(
     let started = crate::app::perf::now();
     let fit = FitRequest::measure(viewer);
     let reused = previous.len().min(shapes.len());
+    // A kept page keeps its name unless the count in it changed: a relayout
+    // of the same pages (the reopen after a save) relabels nothing.
+    let recount = previous.len() != shapes.len();
     for surplus in previous.drain(reused..) {
         column.pages.remove(&surplus.overlay);
     }
 
     let mut slots = Vec::with_capacity(shapes.len());
     let mut page_stack = PageStack::default();
-    for (slot, shape) in previous.into_iter().zip(shapes) {
+    for (page_index, (slot, shape)) in previous.into_iter().zip(shapes).enumerate() {
         let (slot, height) = refit_slot(slot, *shape, fit);
+        if recount {
+            name_page(&slot.overlay, page_index, shapes.len());
+        }
         slots.push(slot);
         page_stack.push(height);
     }
     for (page_index, shape) in shapes.iter().enumerate().skip(reused) {
         let (slot, height) = build_slot(viewer, &column, page_index, *shape, fit);
+        name_page(&slot.overlay, page_index, shapes.len());
         slots.push(slot);
         page_stack.push(height);
+    }
+    // The Tab stop was on a page that has just been removed.
+    if column.tab_stop.get().is_some_and(|index| index >= reused) {
+        column.tab_stop.set(None);
     }
     fill_navigation(viewer, &column, shapes);
     column.attach(viewer);
@@ -420,7 +495,7 @@ mod tests {
     use super::{build_pages, lay_out_pages, PageColumn};
     use crate::app::document::{clear_page_widgets, PageShape};
     use crate::app::state::{PageState, PageTurn};
-    use crate::app::test_support::wait_until;
+    use crate::app::test_support::{accessible_label_mismatch, wait_until};
     use crate::app::ui_tests::built_ui;
     use gtk::prelude::*;
     use gtk::{gdk_pixbuf, Picture};
@@ -592,11 +667,11 @@ mod tests {
         let column = &laid_out.column;
         assert_eq!(marked(column), Vec::<usize>::new());
 
-        column.mark_current(1);
+        column.mark_current(1, &laid_out.slots);
         assert_eq!(marked(column), [1]);
-        column.mark_current(3);
+        column.mark_current(3, &laid_out.slots);
         assert_eq!(marked(column), [3]);
-        column.mark_current(3);
+        column.mark_current(3, &laid_out.slots);
         assert_eq!(marked(column), [3]);
         clear_page_widgets(viewer);
         built.window.close();
@@ -614,8 +689,8 @@ mod tests {
         let late = 150;
         assert!(children(&column.navigation) <= late, "not built yet");
 
-        column.mark_current(2);
-        column.mark_current(late);
+        column.mark_current(2, &laid_out.slots);
+        column.mark_current(late, &laid_out.slots);
         assert!(wait_until(|| children(&column.navigation) == 160));
 
         assert_eq!(marked(&column), [late]);
@@ -636,6 +711,99 @@ mod tests {
         assert!(wait_until(|| !shorter.column.filling.get()));
 
         assert_eq!(children(&column.navigation), 150);
+        clear_page_widgets(viewer);
+        built.window.close();
+    }
+
+    /// Asserts each of `slots` is a group a screen reader reads as "Page n
+    /// of `slots.len()`".
+    fn assert_labelled(slots: &[crate::app::state::PageSlot]) {
+        let total = slots.len();
+        for (index, slot) in slots.iter().enumerate() {
+            assert_eq!(
+                slot.overlay.accessible_role(),
+                gtk::AccessibleRole::Group,
+                "page {index}"
+            );
+            let expected = format!("Page {} of {total}", index + 1);
+            let mismatch = accessible_label_mismatch(&slot.overlay, &expected);
+            assert!(mismatch.is_none(), "{expected}: {mismatch:?}");
+        }
+    }
+
+    /// Every page is a named group, and the names follow the page count
+    /// through a relayout that removes pages and one that adds them.
+    #[gtk::test]
+    fn gtk_ui_every_page_reads_as_page_n_of_the_page_count() {
+        let built = built_ui();
+        let viewer = &built.viewer;
+        let first = build_pages(viewer, &[portrait(); 3]);
+        assert_labelled(&first.slots);
+
+        let fewer = lay_out_pages(viewer, first.column, first.slots, &[portrait(), turned()]);
+        assert_labelled(&fewer.slots);
+
+        let more = lay_out_pages(viewer, fewer.column, fewer.slots, &[portrait(); 4]);
+        assert_labelled(&more.slots);
+        clear_page_widgets(viewer);
+        built.window.close();
+    }
+
+    /// The pages that can take the focus, by index.
+    fn focusable(slots: &[crate::app::state::PageSlot]) -> Vec<usize> {
+        slots
+            .iter()
+            .enumerate()
+            .filter(|(_, slot)| slot.overlay.is_focusable())
+            .map(|(index, _)| index)
+            .collect()
+    }
+
+    /// One page at a time is a Tab stop — the current one — so Tab enters
+    /// the document where the user is reading and leaves it with one more
+    /// press, whatever the page count.
+    #[gtk::test]
+    fn gtk_ui_only_the_current_page_is_a_tab_stop() {
+        let built = built_ui();
+        let viewer = &built.viewer;
+        let laid_out = build_pages(viewer, &[portrait(); 5]);
+        assert_eq!(focusable(&laid_out.slots), Vec::<usize>::new());
+
+        laid_out.column.mark_current(1, &laid_out.slots);
+        assert_eq!(focusable(&laid_out.slots), [1]);
+        laid_out.column.mark_current(3, &laid_out.slots);
+        assert_eq!(focusable(&laid_out.slots), [3]);
+
+        let relaid = lay_out_pages(viewer, laid_out.column, laid_out.slots, &[portrait(); 5]);
+        assert_eq!(focusable(&relaid.slots), [3], "a relayout keeps it");
+        let shorter = lay_out_pages(viewer, relaid.column, relaid.slots, &[portrait(); 2]);
+        assert_eq!(focusable(&shorter.slots), Vec::<usize>::new());
+        shorter.column.mark_current(0, &shorter.slots);
+        assert_eq!(focusable(&shorter.slots), [0]);
+        clear_page_widgets(viewer);
+        built.window.close();
+    }
+
+    /// Scrolling while a page holds the focus does not take the focus's
+    /// Tab stop away from it: the rail moves on, the focused page stays
+    /// the one Tab and Shift+Tab come back to.
+    #[gtk::test]
+    fn gtk_ui_a_focused_page_stays_a_tab_stop_while_the_view_scrolls() {
+        let built = built_ui();
+        built.window.present();
+        let viewer = &built.viewer;
+        let laid_out = build_pages(viewer, &[portrait(); 5]);
+        laid_out.column.mark_current(1, &laid_out.slots);
+        crate::app::test_support::pump();
+        assert!(
+            laid_out.slots[1].overlay.grab_focus(),
+            "the page takes focus"
+        );
+
+        laid_out.column.mark_current(2, &laid_out.slots);
+
+        assert_eq!(focusable(&laid_out.slots), [1]);
+        assert_eq!(marked(&laid_out.column), [2]);
         clear_page_widgets(viewer);
         built.window.close();
     }

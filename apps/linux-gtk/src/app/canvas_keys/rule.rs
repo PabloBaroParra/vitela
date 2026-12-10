@@ -63,7 +63,21 @@ pub(crate) fn step(nav: Nav, page_size: f64) -> Option<f64> {
         Nav::PageDown => Some(page),
         Nav::LineUp | Nav::Left => Some(-line),
         Nav::LineDown | Nav::Right => Some(line),
-        Nav::FirstPage | Nav::LastPage => None,
+        Nav::FirstPage | Nav::LastPage | Nav::NextPage | Nav::PreviousPage => None,
+    }
+}
+
+/// The page Next page or Previous page goes to from page `from` of `count`:
+/// the one after or before it, or `from` itself at either end — the key
+/// still lands the focus on a page there. `None` for the other moves, and
+/// for a document with no pages.
+pub(crate) fn neighbour(nav: Nav, from: usize, count: usize) -> Option<usize> {
+    let last = count.checked_sub(1)?;
+    let from = from.min(last);
+    match nav {
+        Nav::NextPage => Some((from + 1).min(last)),
+        Nav::PreviousPage => Some(from.saturating_sub(1)),
+        _ => None,
     }
 }
 
@@ -92,7 +106,7 @@ mod tests {
         }
     }
 
-    const EVERY_NAV: [Nav; 8] = [
+    const EVERY_NAV: [Nav; 10] = [
         Nav::PageUp,
         Nav::PageDown,
         Nav::FirstPage,
@@ -101,7 +115,20 @@ mod tests {
         Nav::LineDown,
         Nav::Left,
         Nav::Right,
+        Nav::NextPage,
+        Nav::PreviousPage,
     ];
+
+    #[test]
+    fn turning_the_page_steps_one_page_and_stays_put_at_either_end() {
+        assert_eq!(neighbour(Nav::NextPage, 2, 5), Some(3));
+        assert_eq!(neighbour(Nav::PreviousPage, 2, 5), Some(1));
+        assert_eq!(neighbour(Nav::NextPage, 4, 5), Some(4));
+        assert_eq!(neighbour(Nav::PreviousPage, 0, 5), Some(0));
+        assert_eq!(neighbour(Nav::NextPage, 9, 5), Some(4), "a stale index");
+        assert_eq!(neighbour(Nav::NextPage, 0, 0), None);
+        assert_eq!(neighbour(Nav::PageDown, 0, 5), None);
+    }
 
     #[test]
     fn with_the_focus_on_the_canvas_or_nowhere_every_key_scrolls() {
@@ -117,7 +144,14 @@ mod tests {
     #[test]
     fn a_focused_control_keeps_the_arrows_and_gives_up_the_paging_keys() {
         let context = on_screen(Focus::Control);
-        for nav in [Nav::PageUp, Nav::PageDown, Nav::FirstPage, Nav::LastPage] {
+        for nav in [
+            Nav::PageUp,
+            Nav::PageDown,
+            Nav::FirstPage,
+            Nav::LastPage,
+            Nav::NextPage,
+            Nav::PreviousPage,
+        ] {
             assert!(takes(nav, context), "{nav:?}");
         }
         for nav in [Nav::LineUp, Nav::LineDown, Nav::Left, Nav::Right] {
@@ -195,5 +229,7 @@ mod tests {
     fn home_and_end_go_to_a_place_not_by_a_step() {
         assert_eq!(step(Nav::FirstPage, 800.0), None);
         assert_eq!(step(Nav::LastPage, 800.0), None);
+        assert_eq!(step(Nav::NextPage, 800.0), None);
+        assert_eq!(step(Nav::PreviousPage, 800.0), None);
     }
 }

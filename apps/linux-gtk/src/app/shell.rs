@@ -189,6 +189,12 @@ pub(crate) const SHELL_CSS: &str = r#"
   padding: 20px;
 }
 
+/* A page that has the keyboard focus (Tab, or Alt+Page Down / Up). */
+.page-slot:focus-visible {
+  outline: 2px solid @vitela_accent;
+  outline-offset: 2px;
+}
+
 .canvas-frame > viewport {
   background: @vitela_canvas;
 }
