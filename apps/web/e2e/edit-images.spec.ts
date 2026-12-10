@@ -11,7 +11,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { MODIFY_PROHIBITED, buildPdf, type PageSpec } from './pdf';
 import { subtypeDictionaries } from './pdfObjects';
 import { buildPng } from './png';
-import { expectOpened, loadApp, openBytes, pageSlot, toolsButton } from './support';
+import { expectOpened, loadApp, openBytes, pageSlot, goToMode, toolButton } from './support';
 
 /** One 200 x 100 pt image, left 100 and bottom 550 in PDF space: drawn at (100, 142), well inside the viewport. */
 const PHOTO: PageSpec = { widthPt: 612, heightPt: 792, images: [[100, 550, 200, 100]] };
@@ -19,7 +19,7 @@ const DRAWN = { left: 100, top: 142, width: 200, height: 100 };
 /** CSS px per point at 100%. */
 const SCALE = 96 / 72;
 
-const item = (page: Page) => page.getByRole('menu', { name: 'Tools' }).getByRole('menuitemcheckbox', { name: 'Edit content' });
+const item = (page: Page) => toolButton(page, 'Edit content');
 const mode = (page: Page) => page.getByRole('group', { name: 'Edit content' });
 const status = (page: Page) => mode(page).getByRole('status');
 const layer = (page: Page) => pageSlot(page, 1).locator('.content-layer');
@@ -32,9 +32,8 @@ const IMAGE_SELECTED = 'Image selected on page 1.';
 const HINT = 'Point at text, an image or a shape on a page, and click to select it.';
 
 async function enterMode(page: Page): Promise<void> {
-  await toolsButton(page).click();
-  await expect(item(page)).not.toHaveAttribute('aria-disabled', 'true', { timeout: 30_000 });
-  await item(page).click();
+  await goToMode(page, 'Edit');
+  await expect(item(page)).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 });
   await expect(layer(page)).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
 }
 
@@ -338,7 +337,7 @@ test('a document that forbids modification offers no image edit at all', async (
   await prompt.getByLabel('Password').press('Enter');
   await expectOpened(page, 'locked.pdf');
 
-  await toolsButton(page).click();
+  await goToMode(page, 'Edit');
   await expect(item(page)).toHaveAttribute('aria-disabled', 'true', { timeout: 30_000 });
   await item(page).click({ force: true });
   await page.keyboard.press('Escape');

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DOCUMENT_HASH, documentHistory, isDocumentState, type HistoryWindow } from './documentHistory';
+import { DOCUMENT_HASH, NO_HISTORY, documentHistory, isDocumentState, type HistoryWindow } from './documentHistory';
 
 interface Entry {
   state: unknown;
@@ -372,6 +372,149 @@ describe('documentHistory', () => {
       expect(close).toHaveBeenCalledTimes(1);
       expect(then).not.toHaveBeenCalled();
       expect(tab.state).toEqual({ vitela: 'document', id: 1, load: 'load-1' });
+    });
+
+    it('Back after a tab switch steps back a mode: the modes belong to the workspace, not to one tab', () => {
+      const { tab, history, close } = withTabs(1, 2);
+      history.documentChanged(1);
+      history.navigate('/edit');
+      history.documentChanged(2);
+
+      tab.userBack();
+
+      expect(close).not.toHaveBeenCalled();
+      expect(history.confirming()).toBe(false);
+      expect(history.path()).toBe('/');
+      expect(tab.url).toBe(`https://vitela.test/${DOCUMENT_HASH}`);
+      // The entry names the tab on screen.
+      expect(tab.state).toEqual({ vitela: 'document', id: 2, load: 'load-1' });
+    });
+
+    it('Back after a tab switch steps back a mode without asking, even with unsaved edits', () => {
+      const { tab, history, close } = withTabs(1, 2);
+      history.documentChanged(1);
+      history.navigate('/edit');
+      history.documentChanged(2);
+      history.dirtyChanged(true);
+
+      tab.userBack();
+
+      expect(close).not.toHaveBeenCalled();
+      expect(history.confirming()).toBe(false);
+      expect(history.path()).toBe('/');
+    });
+
+    it('Back past the first entry after a tab switch still closes the active tab, then goes home', () => {
+      const { tab, history, close } = withTabs(1, 2);
+      history.documentChanged(1);
+      history.navigate('/edit');
+      history.documentChanged(2);
+      tab.userBack();
+
+      tab.userBack();
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(tab.state).toEqual({ vitela: 'document', id: 1, load: 'load-1' });
+
+      tab.userBack();
+      tab.settle();
+      expect(close).toHaveBeenCalledTimes(2);
+      expect(tab.url).toBe('https://vitela.test/');
+      expect(tab.index).toBe(0);
+    });
+  });
+
+  describe('modes', () => {
+    /** The app's landing mode for a document opened on the home page. */
+    function withModes(url = 'https://vitela.test/') {
+      const tab = fakeWindow(url);
+      const history = documentHistory(tab.win, () => 'load-1', { documentPath: (path) => (path === '/' ? '/annotate' : path) });
+      const close = vi.fn(() => history.documentChanged(null));
+      history.connect(close);
+      const moved = vi.fn();
+      history.subscribePath(moved);
+      return { tab, history, close, moved };
+    }
+
+    it('goes to a mode as a new entry with no document open, and follows Back', () => {
+      const { tab, history, moved } = withModes();
+      expect(history.path()).toBe('/');
+      history.navigate('/sign');
+      expect(tab.url).toBe('https://vitela.test/sign');
+      expect(tab.state).toBeNull();
+      expect(history.path()).toBe('/sign');
+      expect(moved).toHaveBeenCalledTimes(1);
+      // The same mode again is no new entry.
+      history.navigate('/sign');
+      expect(tab.length).toBe(2);
+      tab.userBack();
+      expect(history.path()).toBe('/');
+      expect(moved).toHaveBeenCalledTimes(2);
+    });
+
+    it("lands a document opened on the home page on the landing mode's entry; Back is home", () => {
+      const { tab, history, close } = withModes();
+      history.documentChanged(1);
+      expect(tab.url).toBe(`https://vitela.test/annotate${DOCUMENT_HASH}`);
+      expect(history.path()).toBe('/annotate');
+      tab.userBack();
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(history.path()).toBe('/');
+    });
+
+    it("steps back through a document's modes before closing it", () => {
+      const { tab, history, close } = withModes();
+      history.documentChanged(1);
+      history.navigate('/sign');
+      history.navigate('/protect');
+      expect(tab.url).toBe(`https://vitela.test/protect${DOCUMENT_HASH}`);
+      expect(tab.state).toEqual({ vitela: 'document', id: 1, load: 'load-1' });
+      tab.userBack();
+      expect(history.path()).toBe('/sign');
+      tab.userBack();
+      expect(history.path()).toBe('/annotate');
+      expect(close).not.toHaveBeenCalled();
+      tab.userBack();
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(history.path()).toBe('/');
+    });
+
+    it('asks on Back off the first entry with unsaved edits, staying on the mode it was in', () => {
+      const { tab, history, close } = withModes();
+      history.documentChanged(1);
+      history.navigate('/sign');
+      history.dirtyChanged(true);
+      tab.userBack();
+      tab.userBack();
+      expect(history.confirming()).toBe(true);
+      expect(close).not.toHaveBeenCalled();
+      expect(tab.url).toBe(`https://vitela.test/annotate${DOCUMENT_HASH}`);
+      expect(history.path()).toBe('/annotate');
+    });
+
+    it('walks back off every mode entry when the document closes', () => {
+      const { tab, history } = withModes();
+      history.documentChanged(1);
+      history.navigate('/sign');
+      history.navigate('/edit');
+      history.documentChanged(null);
+      tab.settle();
+      expect(tab.url).toBe('https://vitela.test/');
+      expect(history.path()).toBe('/');
+    });
+
+    it('keeps the document open on the home page, and a document opened there leaves it', () => {
+      const { tab, history, close } = withModes();
+      history.documentChanged(1);
+      history.navigate('/');
+      expect(tab.url).toBe(`https://vitela.test/${DOCUMENT_HASH}`);
+      expect(close).not.toHaveBeenCalled();
+      history.documentChanged(2);
+      expect(history.path()).toBe('/annotate');
+      expect(tab.state).toEqual({ vitela: 'document', id: 2, load: 'load-1' });
+    });
+
+    it('leaves the path alone where history is not kept', () => {
+      expect(NO_HISTORY.path()).toBeNull();
     });
   });
 

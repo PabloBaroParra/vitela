@@ -17,7 +17,8 @@
   height: 100%;
   box-sizing: border-box;
   position: relative;
-  padding: 0 16px;
+  padding: 0;
+  background: var(--window);
 }
 
 /* A workspace its host keeps off screen (a document tab not shown): still laid
@@ -51,13 +52,7 @@
   margin: 8px 0;
 }
 
-/* The document tools as one menu button, at every width: "Tools" and a
-   chevron, three dots on a phone (see below). */
-.workspace__tools {
-  position: relative;
-}
-
-.workspace__tools .menu-button__button {
+.menu-button__button {
   gap: 4px;
 }
 
@@ -336,7 +331,7 @@
 }
 
 .draw-tool[aria-pressed='true'] {
-  background: var(--accent);
+  background: var(--accent-fill);
   border-color: var(--accent);
   color: var(--on-accent);
 }
@@ -417,81 +412,16 @@
   pointer-events: none;
 }
 
-/* Phones: the document bar and the toolbars stay compact so the page gets
-   the screen. The bar keeps ONE row: every pixel of height it takes comes off
-   the pages and the Comments panel under them (at 390 x 600 the panel's first
-   row must still clear its sticky head). So the controls tighten, the Tools
-   menu shows three dots instead of its word, and the file name gives way
-   first. */
+/* Phones: the toolbars stay compact so the page gets the screen (the bar
+   itself: layout.css). */
 @media (max-width: 600px) {
-  .workspace__bar {
-    flex-wrap: nowrap;
-    gap: 6px;
-  }
-
-  .workspace__bar .status-line {
-    flex: 1 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    font-size: calc(0.88 * var(--font-size));
-  }
-
-  .workspace__bar > :last-child,
-  .workspace__bar > button,
-  .workspace__bar .file-picker {
-    flex: none;
-    white-space: nowrap;
-  }
-
-  .workspace__bar .file-picker {
-    padding-inline: 8px;
-  }
-
-  .workspace__bar button {
-    padding-inline: 8px;
-  }
-
-  .workspace__bar .workspace__tools {
-    flex: none;
-  }
-
-  /* The menu's name stays "Tools" (its aria-label): only the face changes. */
-  .workspace__tools-label,
-  .workspace__tools-chevron {
-    display: none;
-  }
-
-  .workspace__tools-dots {
-    display: block;
-  }
-
-  .workspace__bar .menu-button__button {
-    padding-inline: 6px;
-  }
-
-  .viewer__toolbars {
-    column-gap: 12px;
-  }
-
   .viewer-toolbar {
     gap: 4px;
-    padding: 4px 0;
-  }
-
-  .text-toolbar {
-    width: 100%;
-  }
-
-  .text-toolbar__search {
-    flex: 1 1 60%;
-    min-width: 0;
   }
 
   .text-toolbar__search input {
-    flex: 1 1 auto;
-    width: auto;
+    flex: none;
+    width: 8em;
     min-width: 0;
     /* 16px stops iOS Safari zooming the page when the field takes focus. */
     font-size: 16px;

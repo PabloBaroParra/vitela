@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { buildPdf, MODIFY_PROHIBITED } from './pdf';
 import { documentInfo } from './pdfObjects';
-import { activeWorkspace, expectOpened, loadApp, openBytes, openTool, toolsButton } from './support';
+import { activeWorkspace, expectOpened, goToMode, loadApp, openBytes, openTool, toolButton, toolsButton } from './support';
 
 const LETTER = { widthPt: 612, heightPt: 792 };
 const bar = (page: Page) => page.locator('.workspace__bar');
@@ -75,20 +75,18 @@ test('edits the title and author as one undoable edit, and Save writes them into
   await expect(undo).toBeDisabled();
 });
 
-test('at 1280 px the tools take no row of their own: one bar row, and the toolbars keep theirs', async ({ page }) => {
+test('at 1280 px the bar keeps to one row, and the tools are in the Protect tools panel', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
   await loadApp(page);
   await openBytes(page, 'report.pdf', buildPdf([LETTER]));
-  await expect(toolsButton(page)).toBeVisible();
-  // Nothing in the viewer's View toolbar opens a tool.
-  await expect(page.getByRole('toolbar', { name: 'View' }).getByRole('button', { name: 'Properties' })).toHaveCount(0);
   const tops = await bar(page).evaluate((node) =>
     [...node.children].filter((child) => child.getBoundingClientRect().width > 0).map((child) => child.getBoundingClientRect()),
   );
   expect(Math.max(...tops.map((box) => box.top))).toBeLessThan(Math.min(...tops.map((box) => box.bottom)));
-  const top = async (name: string) => (await page.getByRole('toolbar', { name }).boundingBox())!.y;
-  // View shares its row with Text, and Annotations still fits beside Draw and History.
-  expect(await top('View')).toBe(await top('Text'));
-  expect(await top('Annotations')).toBe(await top('Draw'));
+  // Nothing in the bar opens a document tool: Protect's panel does.
+  await expect(bar(page).getByRole('button', { name: 'Document properties' })).toHaveCount(0);
+  await goToMode(page, 'Protect');
+  await expect(toolButton(page, 'Document properties')).toBeVisible();
 });
 
 test('a document whose permissions forbid modification shows its properties read-only', async ({ page }) => {
@@ -118,7 +116,7 @@ test('on a phone, Tools opens the properties, which fit the screen', async ({ pa
   await page.setViewportSize({ width: 390, height: 600 });
   await loadApp(page);
   await openBytes(page, 'report.pdf', buildPdf([LETTER]));
-  const more = toolsButton(page);
+  const more = toolButton(page, 'Document properties');
   await openTool(page, 'Document properties');
   const dialog = propertiesDialog(page);
   await expect(dialog).toBeVisible({ timeout: 30_000 });

@@ -30,6 +30,18 @@
 //   took over (`connect`'s close says which), so each Back closes one tab
 //   and the last one goes home. The header's link closes the active tab the
 //   same way, and only goes on home once no tab is left.
+//   The mode entries (below) belong to the workspace, not to a tab: Back onto
+//   one a tab switch left behind steps back a mode and relabels it with the
+//   active tab; only Back off the first document entry closes a tab.
+//
+// - Modes (the mode bar): each mode is a path (`/edit`, `/annotate`…), and
+//   `navigate` goes to one as a new entry, so Back and Forward step through
+//   the modes and a mode's URL can be shared or reloaded. With a document
+//   open the new entry is the document's (its state and hash), so Back steps
+//   back through the modes first and closes the document only off its first
+//   entry. A document opened on the home page (`/`) lands on the editor's
+//   mode (`documentPath`, the app's landing mode): its entry is that mode's
+//   path, and Back from it is home again.
 //
 // History is the app's: the embeddable viewer (@vitela/viewer) never touches
 // its host page's history.
@@ -91,6 +103,17 @@ export interface DocumentHistory {
   discard(): void;
   /** Stops listening to the window. */
   dispose(): void;
+  /** The page's path now (it follows Back, Forward and `navigate`); null where history is left alone. */
+  path(): string | null;
+  /** Told when `path()` changes. Returns the unsubscribe. */
+  subscribePath(listener: () => void): () => void;
+  /** Goes to `path` (a mode's or a tool's) as a new entry: the open document's, when one is open. */
+  navigate(path: string): void;
+}
+
+export interface DocumentHistoryOptions {
+  /** The path a document opened on `path` lands on (the home page's documents land on a mode). Default: `path` itself. */
+  readonly documentPath?: (path: string) => string;
 }
 
 /** History left alone: what the app uses when it is given none (tests, a host page). */
@@ -104,16 +127,56 @@ export const NO_HISTORY: DocumentHistory = {
   keep: () => {},
   discard: () => {},
   dispose: () => {},
+  path: () => null,
+  subscribePath: () => () => {},
+  navigate: () => {},
 };
 
 function newLoadId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
-export function documentHistory(win: HistoryWindow, loadId: () => string = newLoadId): DocumentHistory {
+export function documentHistory(
+  win: HistoryWindow,
+  loadId: () => string = newLoadId,
+  { documentPath = (path) => path }: DocumentHistoryOptions = {},
+): DocumentHistory {
   const load = loadId();
-  const { history, location } = win;
+  const { history } = win;
+  // Read live: the page moves between paths (modes) while it runs.
+  const location = {
+    get pathname() {
+      return win.location.pathname;
+    },
+    get search() {
+      return win.location.search;
+    },
+    get hash() {
+      return win.location.hash;
+    },
+  };
   const pageUrl = () => `${location.pathname}${location.search}`;
+  /** The URL of the open document's entry, on the page it is on now. */
+  const documentUrl = () => `${documentPath(location.pathname)}${location.search}${DOCUMENT_HASH}`;
+  const pathListeners = new Set<() => void>();
+  let shownPath = location.pathname;
+  const pathMoved = () => {
+    if (shownPath === location.pathname) return;
+    shownPath = location.pathname;
+    for (const listener of [...pathListeners]) listener();
+  };
+  /** The URL of the document entry the page was last on: Back with unsaved edits stays there. */
+  let entryUrl = '';
+  const pushEntry = (state: DocumentState, url: string) => {
+    history.pushState(state, '', url);
+    entryUrl = url;
+    pathMoved();
+  };
+  const replaceEntry = (state: DocumentState, url: string) => {
+    history.replaceState(state, '', url);
+    entryUrl = url;
+    pathMoved();
+  };
   const ours = (state: unknown): state is DocumentState => isDocumentState(state) && state.load === load;
 
   // A document entry this load did not push has no document behind it: the
@@ -153,8 +216,8 @@ export function documentHistory(win: HistoryWindow, loadId: () => string = newLo
     if (next !== null) {
       open = next;
       after = null;
-      if (ours(history.state)) history.replaceState(entry(next), '', pageUrl() + DOCUMENT_HASH);
-      else history.pushState(entry(next), '', pageUrl() + DOCUMENT_HASH);
+      if (ours(history.state)) replaceEntry(entry(next), pageUrl() + DOCUMENT_HASH);
+      else pushEntry(entry(next), pageUrl() + DOCUMENT_HASH);
       return;
     }
     if (ours(history.state)) {
@@ -165,21 +228,28 @@ export function documentHistory(win: HistoryWindow, loadId: () => string = newLo
   };
 
   const onPopState = (event: PopStateEvent) => {
+    pathMoved();
     const state: unknown = event.state;
+    if (ours(state)) entryUrl = `${pageUrl()}${DOCUMENT_HASH}`;
     if (leaving && !ours(state)) {
       leaving = false;
       runAfter();
       return;
     }
-    if (ours(state) && open !== null && state.id === open) return;
+    if (ours(state) && open !== null) {
+      // A mode step: the modes belong to the workspace, not to one tab, so an
+      // entry a tab switch left behind is a mode of the tab on screen now.
+      if (state.id !== open) replaceEntry(entry(open), `${pageUrl()}${DOCUMENT_HASH}`);
+      return;
+    }
     if (open === null) {
       // Forward onto a closed document's entry: nothing to show, step back off it.
       if (isDocumentState(state)) history.back();
       return;
     }
     if (dirty) {
-      // Back to the document's entry, so the page stays put while it asks.
-      history.pushState(entry(open), '', pageUrl() + DOCUMENT_HASH);
+      // Back to the document's entry (the mode it was on), so the page stays put while it asks.
+      pushEntry(entry(open), entryUrl || pageUrl() + DOCUMENT_HASH);
       setAsking(true);
       return;
     }
@@ -188,7 +258,7 @@ export function documentHistory(win: HistoryWindow, loadId: () => string = newLo
     if (next !== null) {
       // Another tab is still open: back onto an entry, naming it.
       open = next;
-      history.pushState(entry(next), '', pageUrl() + DOCUMENT_HASH);
+      pushEntry(entry(next), entryUrl || pageUrl() + DOCUMENT_HASH);
     }
   };
   win.addEventListener('popstate', onPopState);
@@ -203,9 +273,9 @@ export function documentHistory(win: HistoryWindow, loadId: () => string = newLo
       const state = entry(id);
       // Another document in place of the open one keeps the one entry: Back
       // goes to the page, not to a document no longer there.
-      if (ours(history.state)) history.replaceState(state, '', pageUrl() + DOCUMENT_HASH);
-      else history.pushState(state, '', pageUrl() + DOCUMENT_HASH);
       open = id;
+      if (ours(history.state)) replaceEntry(state, documentUrl());
+      else pushEntry(state, documentUrl());
     },
     dirtyChanged(next) {
       dirty = next;
@@ -245,6 +315,21 @@ export function documentHistory(win: HistoryWindow, loadId: () => string = newLo
     dispose() {
       win.removeEventListener('popstate', onPopState);
       listeners.clear();
+      pathListeners.clear();
+    },
+    path: () => shownPath,
+    subscribePath(listener) {
+      pathListeners.add(listener);
+      return () => void pathListeners.delete(listener);
+    },
+    navigate(path) {
+      if (path === location.pathname) return;
+      if (open !== null) {
+        pushEntry(entry(open), `${path}${DOCUMENT_HASH}`);
+        return;
+      }
+      history.pushState(null, '', path);
+      pathMoved();
     },
   };
 }

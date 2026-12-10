@@ -3,12 +3,13 @@
 // to the web" note).
 
 import type { CSSProperties, ReactNode } from 'react';
+import type { IconName } from '@vitela/viewer';
 import { ToolIcon } from './ToolIcon';
 
 interface ToolHeroProps {
   readonly name: string;
   readonly description: string;
-  readonly icon: readonly string[];
+  readonly icon: IconName;
   readonly tone: string;
   /** Shown above the name, e.g. a "Coming to the web" badge. */
   readonly badge?: ReactNode;

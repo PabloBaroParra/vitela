@@ -6,6 +6,7 @@
 // keyboard focus (Undo after the last undo) would drop the focus to the page.
 
 import { useT } from '../../i18n/LocaleContext';
+import { Icon } from '../../ui/Icon';
 import { historyShortcuts, isApplePlatform } from '../document/historyKeys';
 
 interface HistoryControlsProps {
@@ -29,7 +30,7 @@ export function HistoryControls({ canUndo, canRedo, onUndo, onRedo }: HistoryCon
         aria-keyshortcuts={shortcuts.undo}
         onClick={canUndo ? onUndo : undefined}
       >
-        <HistoryIcon path={UNDO} />
+        <Icon name="undo" />
       </button>
       <button
         type="button"
@@ -40,20 +41,8 @@ export function HistoryControls({ canUndo, canRedo, onUndo, onRedo }: HistoryCon
         aria-keyshortcuts={shortcuts.redo}
         onClick={canRedo ? onRedo : undefined}
       >
-        <HistoryIcon path={REDO} />
+        <Icon name="redo" />
       </button>
     </div>
-  );
-}
-
-// assets/icons/undo.svg and redo.svg.
-const UNDO = 'm8.5 6-5 5 5 5M3.5 11h11a6 6 0 0 1 6 6v1';
-const REDO = 'm15.5 6 5 5-5 5M20.5 11h-11a6 6 0 0 0-6 6v1';
-
-function HistoryIcon({ path }: { readonly path: string }) {
-  return (
-    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
-      <path d={path} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
   );
 }

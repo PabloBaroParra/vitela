@@ -9,7 +9,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { saveAsDownload } from './organize';
 import { LINE_FONT_PT, buildPdf, lineBaseline, type PageSpec } from './pdf';
-import { expectOpened, expectPagePainted, loadApp, openBytes, openTool, pageSlot, toolsButton } from './support';
+import { expectOpened, expectPagePainted, loadApp, openBytes, openTool, pageSlot, goToMode, toolButton } from './support';
 
 const LETTER: PageSpec = { widthPt: 612, heightPt: 792, lines: ['Vitela content line', 'a line to highlight'] };
 /** CSS px per point at 100%. */
@@ -109,10 +109,8 @@ test('opens, renders, annotates, edits content, saves and prints with no CSP vio
 
   // Edit content: the first line retyped in the camouflaged editor (the PDF's own font).
   const mode = page.getByRole('group', { name: 'Edit content' });
-  await toolsButton(page).click();
-  const item = page.getByRole('menu', { name: 'Tools' }).getByRole('menuitemcheckbox', { name: 'Edit content' });
-  await expect(item).not.toHaveAttribute('aria-disabled', 'true', { timeout: 30_000 });
-  await item.click();
+  await goToMode(page, 'Edit');
+  await expect(toolButton(page, 'Edit content')).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 });
   await expect(pageSlot(page, 1).locator('.content-layer')).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
   const run = await at(page, 90, lineMiddle(0));
   await page.mouse.click(run.x, run.y);

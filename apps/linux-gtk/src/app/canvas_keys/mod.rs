@@ -174,7 +174,8 @@ fn go(viewer: &Viewer, nav: Nav) {
 /// "The current one" is the focused page while it is on screen — the view
 /// cannot always bring the last pages to its top, and the page the view
 /// reads as first would then send the focus backwards — and otherwise the
-/// first page on screen.
+/// first page on screen, or the current page while no range on screen has
+/// been computed.
 fn turn_page(viewer: &Viewer, nav: Nav) {
     let (overlay, top) = {
         let state = viewer.state.borrow();
@@ -193,6 +194,10 @@ fn turn_page(viewer: &Viewer, nav: Nav) {
             .focused_page(&session.pages)
             .filter(on_screen)
             .or(session.last_visible.map(|(first, _)| first))
+            // No range computed yet, as right after a zoom, a tab switch or
+            // a preview swap: the page last marked current is still the one
+            // the user was reading.
+            .or(column.current_page())
             .unwrap_or(0);
         let Some(target) = neighbour(nav, from, session.pages.len()) else {
             return;
