@@ -23,6 +23,7 @@ internal static class PageFieldTests
         LeavingTheFieldEndsTheTyping();
         TheZoomPresetsAreFitWidthFitPageAndFixedSizes();
         CtrlLIsListedAndNamedInBothLanguages();
+        TheFocusedCanvasKeepsTheToolbarPageKeys();
         return Task.CompletedTask;
     }
 
@@ -149,5 +150,36 @@ internal static class PageFieldTests
             Equal("Escribir un número de página", I18n.T(ShellShortcuts.PageField.MessageId), "Spanish");
             Equal("de 12", I18n.T("editor-page-of", ("total", 12)), "Spanish total");
         }
+    }
+
+    /// <summary>
+    /// Enter in the page field hands the focus to the page view, whose
+    /// scroller would otherwise take Ctrl+Home/End/Up/Down for itself before
+    /// the toolbar's accelerators see them.
+    /// </summary>
+    private static void TheFocusedCanvasKeepsTheToolbarPageKeys()
+    {
+        var ctrl = ShortcutModifiers.Control;
+        Equal<CanvasPageKey?>(CanvasPageKey.First, CanvasPageKeys.Pressed("Home", ctrl), "Ctrl+Home");
+        Equal<CanvasPageKey?>(CanvasPageKey.Previous, CanvasPageKeys.Pressed("Up", ctrl), "Ctrl+Up");
+        Equal<CanvasPageKey?>(CanvasPageKey.Next, CanvasPageKeys.Pressed("Down", ctrl), "Ctrl+Down");
+        Equal<CanvasPageKey?>(CanvasPageKey.Last, CanvasPageKeys.Pressed("End", ctrl), "Ctrl+End");
+        Equal<CanvasPageKey?>(null, CanvasPageKeys.Pressed("Down", ShortcutModifiers.None), "a bare arrow still scrolls");
+        Equal<CanvasPageKey?>(null, CanvasPageKeys.Pressed("End", ctrl | ShortcutModifiers.Shift), "Ctrl+Shift+End");
+        Equal<CanvasPageKey?>(null, CanvasPageKeys.Pressed("PageDown", ctrl), "Ctrl+PageDown");
+        // The keys are the toolbar buttons' accelerators in MainWindow.xaml.
+        var xaml = File.ReadAllText(FindRepoFile("apps", "windows", "Pdf.Windows", "MainWindow.xaml"));
+        foreach (var key in new[] { "Home", "Up", "Down", "End" })
+            Equal(true, xaml.Contains($"<KeyboardAccelerator Key=\"{key}\" Modifiers=\"Control\" />"), $"Ctrl+{key} is a toolbar accelerator");
+    }
+
+    private static string FindRepoFile(params string[] parts)
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        {
+            var candidate = Path.Combine([directory.FullName, .. parts]);
+            if (File.Exists(candidate)) return candidate;
+        }
+        throw new FileNotFoundException(string.Join('/', parts));
     }
 }

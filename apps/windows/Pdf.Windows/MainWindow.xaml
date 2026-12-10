@@ -263,6 +263,7 @@
                 ZoomMode="Disabled"
                 Visibility="Collapsed"
                 ViewChanged="PageScroller_ViewChanged"
+                PreviewKeyDown="PageScroller_PreviewKeyDown"
                 SizeChanged="PageScroller_SizeChanged">
                 <StackPanel x:Name="PageStack" HorizontalAlignment="Center" />
             </ScrollViewer>

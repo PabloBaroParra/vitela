@@ -92,6 +92,26 @@ public sealed partial class MainWindow
         if (!PageScroller.Focus(FocusState.Programmatic)) FocusAfterPaletteFallback();
     }
 
+    /// <summary>
+    /// The focused page view keeps the toolbar's page keys (<see cref="CanvasPageKeys"/>):
+    /// the scroller would take Ctrl+Home/End/Up/Down itself before the
+    /// First/Previous/Next/Last accelerators saw them. Only for the scroller
+    /// itself; a text box on the page keeps its own keys.
+    /// </summary>
+    private void PageScroller_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (!ReferenceEquals(e.OriginalSource, PageScroller)
+            || CanvasPageKeys.Pressed(e.Key.ToString(), HeldShortcutModifiers()) is not { } jump) return;
+        e.Handled = true;
+        switch (jump)
+        {
+            case CanvasPageKey.First: JumpToPageBoundary(last: false); break;
+            case CanvasPageKey.Previous: StepPage(-1); break;
+            case CanvasPageKey.Next: StepPage(1); break;
+            case CanvasPageKey.Last: JumpToPageBoundary(last: true); break;
+        }
+    }
+
     /// <summary>The percentage's menu: Fit width, Fit page and the fixed sizes, through the buttons' own zoom path.</summary>
     private void BuildZoomMenu()
     {

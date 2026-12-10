@@ -34,7 +34,7 @@ public partial class App : Application
         {
             await _window.PageFieldSmokeAsync();
             File.AppendAllText(log,
-                "PASS injected Ctrl+L focuses the page field with its number selected; typed last page + Enter goes there and the canvas takes the focus; " +
+                "PASS injected Ctrl+L focuses the page field with its number selected; typed last page + Enter goes there and the canvas takes the focus; Ctrl+Home/Down/End from the focused canvas jump pages; " +
                 "a scroll keeps a number being typed; Escape puts the current page back and leaves for the canvas; Enter on page 0 puts it back and keeps the field selected; " +
                 "the zoom menu's 200% and Fit page presets apply.");
         }
@@ -45,7 +45,8 @@ public partial class App : Application
 
 public sealed partial class MainWindow
 {
-    private const ushort PageFieldVkControl = 0x11, PageFieldVkL = 0x4C, PageFieldVkReturn = 0x0D, PageFieldVkEscape = 0x1B;
+    private const ushort PageFieldVkControl = 0x11, PageFieldVkL = 0x4C, PageFieldVkReturn = 0x0D, PageFieldVkEscape = 0x1B,
+        PageFieldVkHome = 0x24, PageFieldVkEnd = 0x23, PageFieldVkDown = 0x28;
 
     internal async Task PageFieldSmokeAsync()
     {
@@ -81,6 +82,16 @@ public sealed partial class MainWindow
         await Wait(() => _firstVisiblePage == count - 1, $"Enter on {last} did not go to the last page ({_firstVisiblePage + 1})");
         await Wait(() => ReferenceEquals(Focused(), PageScroller), $"Enter must hand the focus to the canvas, not {Focused()}");
         Check(PageField.Text == last, $"The field shows the page it went to: '{PageField.Text}'");
+
+        // From the focused canvas the page keys stay the toolbar's: Ctrl+Home to the first
+        // page, Ctrl+Down one page on, not a line of scrolling the scroller would make of it.
+        await PageFieldCtrlAsync(PageFieldVkHome);
+        await Wait(() => _firstVisiblePage == 0, $"Ctrl+Home from the canvas must go to the first page ({_firstVisiblePage + 1})");
+        await PageFieldCtrlAsync(PageFieldVkDown);
+        await Wait(() => _firstVisiblePage == 1, $"Ctrl+Down from the canvas must go one page on ({_firstVisiblePage + 1})");
+        Check(ReferenceEquals(Focused(), PageScroller), "The page keys leave the focus on the canvas");
+        await PageFieldCtrlAsync(PageFieldVkEnd);
+        await Wait(() => _firstVisiblePage == count - 1, $"Ctrl+End from the canvas must go to the last page ({_firstVisiblePage + 1})");
 
         // A scroll while a number is being typed leaves it alone; Escape puts the page back.
         await PageFieldCtrlAsync(PageFieldVkL);
@@ -168,7 +179,8 @@ public sealed partial class MainWindow
 
     private static void PageFieldSend(ushort key, bool up)
     {
-        var flags = up ? 0x0002u : 0u;
+        // The arrows, Home and End are extended keys; without the flag they read as the keypad's.
+        var flags = (key is >= 0x21 and <= 0x2E ? 0x0001u : 0u) | (up ? 0x0002u : 0u);
         var input = new PageFieldInputRecord { Type = 1, Data = new PageFieldInputData { Key = new PageFieldKey { VirtualKey = key, Flags = flags } } };
         if (PageFieldSendInput(1, [input], Marshal.SizeOf<PageFieldInputRecord>()) != 1) throw new InvalidOperationException("Native input injection failed.");
     }
