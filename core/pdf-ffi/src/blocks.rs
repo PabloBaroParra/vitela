@@ -9,8 +9,9 @@
 //! ## Positions, not page ids
 //!
 //! The core identifies a block by its first page's `PageId`. This boundary
-//! never hands a `PageId` out (see `FfiEditCommand`'s own docs), so a block
-//! is reported by `start` and `count` instead — exactly what the block
+//! takes no `PageId` back (see `FfiEditCommand`'s own docs; `page_ids` only
+//! reports them, for keying), so a block is reported by `start` and `count`
+//! instead — exactly what the block
 //! commands (`MovePages`, `RemovePages`, `RotatePages`) take back. The
 //! positions are only current until the next edit; a shell asks again after
 //! every one, the same way it re-reads the page count.
