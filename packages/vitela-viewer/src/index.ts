@@ -19,6 +19,10 @@ export {
   type WorkspaceSnapshot,
 } from './features/document/DocumentWorkspace';
 export { EditorSession } from './features/document/EditorSession';
+export { DEFAULT_MODE, EDITOR_MODES, isEditorMode, MODE_ICONS, type EditorMode } from './features/document/modes';
+export { LayoutStorageContext, type LayoutStorage } from './features/viewer/useSideColumns';
+export { FilePicker } from './ui/FilePicker';
+export { canPickWithHandle, pickPdfWithHandle } from './platform/fileHandle';
 export type { WritableFileHandle } from './platform/fileHandle';
 export type { FileStamp } from './platform/fileStamp';
 export type { EventScope } from './features/document/editorScope';

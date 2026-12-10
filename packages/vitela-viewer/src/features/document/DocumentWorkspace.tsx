@@ -1,6 +1,13 @@
 // Container: opening a PDF (picker, drop, password) plus the screen of the
 // open document: the viewer, or Organize. What shows before a document is
 // open is the caller's: it gets the open action (picker plus activity) to place.
+//
+// The open document is laid out as on desktop: a slim toolbar row on top
+// (Open, Save, then the screen's own controls: undo and redo, zoom, the
+// page, find), the screen under it (the viewer's page rail, pages and tools
+// panel, or Organize's grid), and a status bar at the foot. Which tools the
+// panel holds is the mode's (modes.ts): the host's mode bar picks it
+// (`mode`, `onModeChange`), or the editor's own mode switch does.
 
 import {
   useCallback,
@@ -43,11 +50,15 @@ import { SignatureContext, useSignatureStore } from '../annotations/signatureSto
 import { useContentGate } from '../content/useContentMode';
 import { WatermarkControls } from '../watermark/WatermarkControls';
 import { useWatermark, watermarkBusy } from '../watermark/useWatermark';
-import { MenuButton } from '../../ui/MenuButton';
 import { useSave } from '../save/useSave';
 import { StatusLine } from '../../ui/StatusLine';
-import { ViewSwitch } from '../../ui/ViewSwitch';
 import { useT } from '../../i18n/LocaleContext';
+import type { ViewerMode } from '../viewer/DocumentViewer';
+import { LayoutSlotsContext, type LayoutSlots } from './layoutSlots';
+import { ModeTabs } from './ModeTabs';
+import { DEFAULT_MODE, type EditorMode } from './modes';
+import { useWorkspaceKeys } from './useWorkspaceKeys';
+import { WorkspaceTools, type WorkspaceTool } from './WorkspaceTools';
 import { OrganizeScreen } from '../organize/OrganizeScreen';
 import { DocumentViewer } from '../viewer/DocumentViewer';
 import { ReportCurrentPageContext } from '../viewer/CurrentPageContext';
@@ -135,8 +146,22 @@ interface DocumentWorkspaceProps {
   readonly engine: Engine;
   /** The page shown while no document is open, built around the open action. */
   readonly intro: (action: ReactNode) => ReactNode;
-  /** The screen every document opens in: the tool's own (`/organize`), else the viewer. */
+  /**
+   * The screen every document opens in, when the editor keeps its own mode
+   * (no `mode`): Organize, or the viewer in its landing mode (Annotate).
+   * `initialMode` says the mode itself, and wins.
+   */
   readonly initialScreen?: DocumentScreen;
+  /** The mode every document opens in, when the editor keeps its own mode (no `mode`). */
+  readonly initialMode?: EditorMode;
+  /**
+   * The mode, when the host keeps it (a mode bar of its own, as apps/web's):
+   * the editor then shows no mode switch, and asks for a change with
+   * `onModeChange`. Default: the editor keeps it, and shows its own switch.
+   */
+  readonly mode?: EditorMode;
+  /** Asked for a mode the editor needs (a tool opened in another mode), when the host keeps the mode. */
+  readonly onModeChange?: (mode: EditorMode) => void;
   /**
    * Shown instead of the open action while documents cannot be opened yet
    * (the engine is still loading, or failed to). The workspace stays mounted
@@ -219,6 +244,9 @@ export function DocumentWorkspace({
   engine,
   intro,
   initialScreen = 'view',
+  initialMode,
+  mode: hostMode,
+  onModeChange,
   standIn,
   eventScope,
   filePicker = true,
@@ -236,21 +264,20 @@ export function DocumentWorkspace({
     useDocument(engine);
   const { document, activity } = state;
   const t = useT();
-  const screens = useMemo(
-    () =>
-      [
-        { value: 'view', label: t('document.screenView') },
-        { value: 'organize', label: t('document.screenOrganize') },
-      ] as const,
-    [t],
-  );
-  const [screen, setScreen] = useState<DocumentScreen>(initialScreen);
-  const [screenFor, setScreenFor] = useState(document?.generation);
-  // Every document opens in the initial screen (adjusting state while rendering).
-  if (screenFor !== document?.generation) {
-    setScreenFor(document?.generation);
-    setScreen(initialScreen);
+  const openingMode: EditorMode = initialMode ?? (initialScreen === 'organize' ? 'organize' : DEFAULT_MODE);
+  const [ownMode, setOwnMode] = useState<EditorMode>(openingMode);
+  const [modeFor, setModeFor] = useState(document?.generation);
+  // Every document opens in the initial mode (adjusting state while rendering).
+  if (modeFor !== document?.generation) {
+    setModeFor(document?.generation);
+    setOwnMode(openingMode);
   }
+  const mode = hostMode ?? ownMode;
+  const changeMode = useCallback(
+    (next: EditorMode) => (onModeChange ? onModeChange(next) : setOwnMode(next)),
+    [onModeChange],
+  );
+  const screen: DocumentScreen = mode === 'organize' ? 'organize' : 'view';
   const busy = activity.kind === 'opening' || activity.kind === 'password';
   const { rootRef, scope } = useEditorScope(eventScope, active);
   // A pick or a drop opens here, unless the host places it (document tabs).
@@ -321,8 +348,9 @@ export function DocumentWorkspace({
   useEffect(() => {
     currentPage.current = 0;
   }, [document?.generation]);
-  // The document tools are one menu: every dialog it opens hands the focus back to its button.
+  // Every dialog a tool opens hands the focus back to the button it was opened with.
   const toolsButton = useRef<HTMLButtonElement | null>(null);
+  const noteTrigger = useCallback((button: HTMLButtonElement) => void (toolsButton.current = button), []);
   // Page images go where a compressed copy goes, after the same queued edits.
   const exportImages = useExportImages(engine, document, delivery ?? browserDelivery, save.settleEdits, readCurrentPage);
   // Print draws what a save would write, after the same queued edits, into a
@@ -356,30 +384,34 @@ export function DocumentWorkspace({
     currentPage: readCurrentPage,
     pageCountNow,
   });
-  // "Edit content" is a mode of the viewer, turned on and off from Tools
-  // (the viewer's toolbars have no room for its button). The gate is asked
-  // once per document: a refused one keeps the item, off, with the core's
-  // sentence. A new document, or Organize, turns the mode off.
+  // "Edit content" is the Edit mode's own: on as the mode is entered, off
+  // with its Done (the mode stays, its button turns it on again). The gate
+  // is asked once per document: a refused one keeps the button, off, with
+  // the core's sentence. A new document, or another mode, turns it off.
   const contentGate = useContentGate(engine, document?.handle ?? null);
-  const [contentFor, setContentFor] = useState<number | null>(null);
-  const contentEditing = contentFor === document?.generation && screen === 'view' && contentGate.status === 'allowed';
+  const [contentOffFor, setContentOffFor] = useState<number | null>(null);
+  const [contentMode, setContentMode] = useState(mode);
+  if (contentMode !== mode) {
+    setContentMode(mode);
+    if (mode === 'edit') setContentOffFor(null);
+  }
+  const contentEditing =
+    mode === 'edit' && contentOffFor !== document?.generation && document !== null && contentGate.status === 'allowed';
   const toggleContentEditing = useCallback(() => {
-    setScreen('view');
-    setContentFor(contentEditing ? null : (document?.generation ?? null));
+    setContentOffFor(contentEditing ? (document?.generation ?? null) : null);
   }, [contentEditing, document?.generation]);
   const endContentEditing = useCallback(() => {
-    setContentFor(null);
+    setContentOffFor(document?.generation ?? null);
     toolsButton.current?.focus({ preventScroll: true });
-  }, []);
-  // The signature pad (T-269) is opened from Tools too: the Draw toolbar has
-  // no room for a button at 1280 px without pushing Annotations onto a row of
-  // its own. It belongs to the document it was opened on, in the viewer.
+  }, [document?.generation]);
+  // The signature pad (T-269) is opened from Sign's tools. It belongs to the
+  // document it was opened on, in the viewer.
   const [signingFor, setSigningFor] = useState<number | null>(null);
   const signing = signingFor === document?.generation && screen === 'view';
   const startSigning = useCallback(() => {
-    setScreen('view');
+    if (mode === 'organize') changeMode('sign');
     setSigningFor(document?.generation ?? null);
-  }, [document?.generation]);
+  }, [document?.generation, mode, changeMode]);
   const endSigning = useCallback(() => {
     setSigningFor(null);
     toolsButton.current?.focus({ preventScroll: true });
@@ -405,14 +437,9 @@ export function DocumentWorkspace({
   );
   useEffect(() => {
     if (!placingCertificate) return;
-    setScreen('view');
-    setContentFor(null);
+    if (mode === 'organize' || mode === 'edit') changeMode('sign');
     setSigningFor(null);
-  }, [placingCertificate]);
-  const changeScreen = useCallback((next: DocumentScreen) => {
-    setScreen(next);
-    if (next !== 'view') setContentFor(null);
-  }, []);
+  }, [placingCertificate, mode, changeMode]);
   const pageToolsBusy = extractBusy(extract.activity) || splitBusy(split.activity);
   const openExtract = extract.open;
   const openSplit = split.open;
@@ -454,6 +481,7 @@ export function DocumentWorkspace({
       throw error;
     }
   }, [engine, settleEdits, pageCountNow]);
+  const pick = useCallback(() => rootRef.current?.querySelector<HTMLInputElement>('.file-picker input[type="file"]')?.click(), [rootRef]);
   useImperativeHandle(
     ref,
     () => ({
@@ -461,10 +489,89 @@ export function DocumentWorkspace({
       snapshot,
       save: save.save,
       close,
-      pick: () => rootRef.current?.querySelector<HTMLInputElement>('.file-picker input[type="file"]')?.click(),
+      pick,
     }),
-    [open, snapshot, save.save, close, rootRef],
+    [open, snapshot, save.save, close, pick],
   );
+
+  useWorkspaceKeys(
+    { save: document ? save.save : null, open: filePicker && !busy && standIn === undefined ? pick : null },
+    scope,
+    active,
+  );
+  // The bars' slots the open screen fills (see layoutSlots.ts): state, so the
+  // screen renders into them once they are mounted.
+  const [toolbarSlot, setToolbarSlot] = useState<HTMLElement | null>(null);
+  const [statusSlot, setStatusSlot] = useState<HTMLElement | null>(null);
+  const slots = useMemo<LayoutSlots>(() => ({ toolbar: toolbarSlot, status: statusSlot }), [toolbarSlot, statusSlot]);
+
+  // The workspace's own tools in each viewer mode's panel (see WorkspaceTools).
+  const modeTools = (which: ViewerMode): readonly WorkspaceTool[] => {
+    if (!document) return [];
+    switch (which) {
+      case 'edit':
+        return [
+          {
+            id: 'edit-content',
+            label: t('document.toolEditContent'),
+            icon: 'edit',
+            pressed: contentEditing,
+            disabled: contentGate.status !== 'allowed',
+            description: contentGate.status === 'refused' ? contentGate.reason : undefined,
+            onSelect: toggleContentEditing,
+          },
+        ];
+      case 'annotate':
+        return [];
+      case 'sign':
+        return [
+          {
+            id: 'draw-signature',
+            label: t('document.toolDrawSignature'),
+            icon: 'sign',
+            disabled: !document.info.annotationEditingAllowed,
+            // Why it is off: the stamp it makes is an annotation.
+            description: document.info.annotationEditingAllowed ? undefined : t('document.signingNotAllowed'),
+            onSelect: startSigning,
+          },
+          {
+            id: 'sign-certificate',
+            label: t('document.toolSignCertificate'),
+            icon: 'protect',
+            disabled: certificateBusy(certificate.activity),
+            onSelect: () => void certificate.open(),
+          },
+        ];
+      case 'protect':
+        return [
+          { id: 'protect', label: t('document.toolProtect'), icon: 'protect', disabled: protectBusy(protect.activity), onSelect: () => void protect.open() },
+          { id: 'compress', label: t('document.toolCompress'), icon: 'compress', disabled: compressBusy(compress.activity), onSelect: () => void compress.open() },
+          { id: 'watermark', label: t('document.toolWatermark'), icon: 'sample', disabled: watermarkBusy(watermark.activity), onSelect: () => void watermark.open() },
+          {
+            id: 'export-images',
+            label: t('document.toolExportImages'),
+            icon: 'export-images',
+            disabled: exportBusy(exportImages.activity),
+            onSelect: () => void exportImages.open(),
+          },
+          {
+            id: 'print',
+            label: t('document.toolPrint'),
+            icon: 'print',
+            disabled: !document.info.printAllowed || printBusy(print.activity),
+            description: document.info.printAllowed ? undefined : t('document.printNotPermitted'),
+            onSelect: () => void print.print(),
+          },
+          {
+            id: 'properties',
+            label: t('document.toolProperties'),
+            icon: 'files',
+            disabled: propertiesBusy(properties.activity),
+            onSelect: () => void properties.open(),
+          },
+        ];
+    }
+  };
 
   // A hidden workspace offers no picker: the one on screen has it.
   const picker = filePicker && active && (
@@ -487,15 +594,14 @@ export function DocumentWorkspace({
     >
       <WorkspaceActiveContext.Provider value={active}>
         <EditorScopeContext.Provider value={scope}>
+          {document && !hostMode && <ModeTabs current={mode} onChange={changeMode} />}
           {document ? (
-            <div className="workspace__bar">
+            <div className="workspace__bar" role="toolbar" aria-label={t('document.toolbar')}>
               {picker}
-              <ActivityLine activity={activity} />
-              {activity.kind === 'idle' && (
-                <StatusLine>{t('document.status', { name: document.name, count: document.info.pageCount })}</StatusLine>
-              )}
-              <ViewSwitch views={screens} current={screen} onChange={changeScreen} />
-              {/* Opened from the Tools menu below: here are their status lines and dialogs. */}
+              <SaveControls session={save} documentName={document.name} />
+              {/* The screen's own controls (see layoutSlots.ts). */}
+              <div ref={setToolbarSlot} className="workspace__screen-tools" />
+              {/* Opened from the tools panel: here are their status lines and dialogs. */}
               <CompressControls session={compress} documentName={document.name} trigger={toolsButton} />
               <ExportImagesControls session={exportImages} trigger={toolsButton} />
               <PrintControls session={print} />
@@ -506,59 +612,6 @@ export function DocumentWorkspace({
               {/* Extract and Split are opened from Organize: here are their status lines and dialogs. */}
               <ExtractControls session={extract} pageCount={document.info.pageCount} />
               <SplitControls session={split} pageCount={document.info.pageCount} />
-              {/*
-                The document tools as one menu button, at every width: the bar
-                has no room for a button each (an embedding host's larger
-                buttons already fill it), and one menu is one code path for the
-                desktop and the phone.
-              */}
-              <MenuButton
-                label={t('document.tools')}
-                buttonRef={toolsButton}
-                className="workspace__tools"
-                icon={<ToolsIcon />}
-                tools={[
-                  { label: t('document.toolCompress'), disabled: compressBusy(compress.activity), onSelect: () => void compress.open() },
-                  {
-                    label: t('document.toolExportImages'),
-                    disabled: exportBusy(exportImages.activity),
-                    onSelect: () => void exportImages.open(),
-                  },
-                  {
-                    label: t('document.toolPrint'),
-                    disabled: !document.info.printAllowed || printBusy(print.activity),
-                    description: document.info.printAllowed ? undefined : t('document.printNotPermitted'),
-                    onSelect: () => void print.print(),
-                  },
-                  { label: t('document.toolProtect'), disabled: protectBusy(protect.activity), onSelect: () => void protect.open() },
-                  { label: t('document.toolWatermark'), disabled: watermarkBusy(watermark.activity), onSelect: () => void watermark.open() },
-                  {
-                    label: t('document.toolProperties'),
-                    disabled: propertiesBusy(properties.activity),
-                    onSelect: () => void properties.open(),
-                  },
-                  {
-                    label: t('document.toolDrawSignature'),
-                    disabled: !document.info.annotationEditingAllowed,
-                    // Why it is off: the stamp it makes is an annotation.
-                    description: document.info.annotationEditingAllowed ? undefined : t('document.signingNotAllowed'),
-                    onSelect: startSigning,
-                  },
-                  {
-                    label: t('document.toolSignCertificate'),
-                    disabled: certificateBusy(certificate.activity),
-                    onSelect: () => void certificate.open(),
-                  },
-                  {
-                    label: t('document.toolEditContent'),
-                    checked: contentEditing,
-                    disabled: contentGate.status !== 'allowed',
-                    description: contentGate.status === 'refused' ? contentGate.reason : undefined,
-                    onSelect: toggleContentEditing,
-                  },
-                ]}
-              />
-              <SaveControls session={save} documentName={document.name} />
             </div>
           ) : (
             intro(
@@ -575,36 +628,56 @@ export function DocumentWorkspace({
               <SaveWaitsForEditsContext.Provider value={save.waitForEdits}>
                 <ContentClipContext.Provider value={clips}>
                   <SignatureContext.Provider value={signatures}>
-                    {/* Each screen mounts afresh on a switch: the viewer then lays out the pages as they are now. */}
-                    {screen === 'view' ? (
-                      <ReportCurrentPageContext.Provider value={reportCurrentPage}>
-                        <DocumentViewer
+                    <LayoutSlotsContext.Provider value={slots}>
+                      {/* Each screen mounts afresh on a switch: the viewer then lays out the pages as they are now. */}
+                      {screen === 'view' ? (
+                        <ReportCurrentPageContext.Provider value={reportCurrentPage}>
+                          <DocumentViewer
+                            key={document.generation}
+                            engine={engine}
+                            document={document}
+                            onEdited={revise}
+                            onStampImage={keepStampImage}
+                            contentEditing={contentEditing}
+                            onContentEditingEnd={endContentEditing}
+                            signing={signing}
+                            onSigningEnd={endSigning}
+                            certificatePlacement={placingCertificate ? certificatePlacement : null}
+                            mode={mode as ViewerMode}
+                            tools={
+                              <WorkspaceTools
+                                mode={mode as ViewerMode}
+                                tools={modeTools(mode as ViewerMode)}
+                                onTrigger={noteTrigger}
+                                hint={mode === 'edit' && contentEditing ? t('document.editContentHint') : undefined}
+                              />
+                            }
+                          />
+                        </ReportCurrentPageContext.Provider>
+                      ) : (
+                        <OrganizeScreen
                           key={document.generation}
                           engine={engine}
                           document={document}
                           onEdited={revise}
-                          onStampImage={keepStampImage}
-                          contentEditing={contentEditing}
-                          onContentEditingEnd={endContentEditing}
-                          signing={signing}
-                          onSigningEnd={endSigning}
-                          certificatePlacement={placingCertificate ? certificatePlacement : null}
+                          onSourcesNamed={nameSources}
+                          pageTools={pageTools}
                         />
-                      </ReportCurrentPageContext.Provider>
-                    ) : (
-                      <OrganizeScreen
-                        key={document.generation}
-                        engine={engine}
-                        document={document}
-                        onEdited={revise}
-                        onSourcesNamed={nameSources}
-                        pageTools={pageTools}
-                      />
-                    )}
+                      )}
+                    </LayoutSlotsContext.Provider>
                   </SignatureContext.Provider>
                 </ContentClipContext.Provider>
               </SaveWaitsForEditsContext.Provider>
             </MarkDirtyContext.Provider>
+          )}
+          {document && (
+            <footer className="workspace__status" aria-label={t('document.statusBar')}>
+              <ActivityLine activity={activity} />
+              {activity.kind === 'idle' && (
+                <StatusLine>{t('document.status', { name: document.name, count: document.info.pageCount })}</StatusLine>
+              )}
+              <span ref={setStatusSlot} className="workspace__status-screen" />
+            </footer>
           )}
           {activity.kind === 'password' && (
             <PasswordDialog
@@ -624,36 +697,6 @@ export function DocumentWorkspace({
         </EditorScopeContext.Provider>
       </WorkspaceActiveContext.Provider>
     </div>
-  );
-}
-
-/**
- * "Tools" and a chevron, or (on a phone, CSS) three dots in a row: the bar
- * has no width there for the word.
- */
-function ToolsIcon() {
-  const t = useT();
-  return (
-    <>
-      <span className="workspace__tools-label">{t('document.tools')}</span>
-      <svg
-        className="workspace__tools-chevron"
-        viewBox="0 0 24 24"
-        width="14"
-        height="14"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2.4"
-        aria-hidden="true"
-      >
-        <path d="M6 9l6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-      <svg className="workspace__tools-dots" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
-        <circle cx="5" cy="12" r="1.9" />
-        <circle cx="12" cy="12" r="1.9" />
-        <circle cx="19" cy="12" r="1.9" />
-      </svg>
-    </>
   );
 }
 

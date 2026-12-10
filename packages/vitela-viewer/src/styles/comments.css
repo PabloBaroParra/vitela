@@ -200,10 +200,6 @@
 
 /* Where the editor is narrow (a phone, a narrow embed), the panel goes under the pages. */
 @container vitela-viewer (max-width: 700px) {
-  .viewer__body {
-    flex-direction: column;
-  }
-
   .annotation-nav {
     flex: 1 1 100%;
     flex-wrap: nowrap;

@@ -5,6 +5,7 @@
 @import './tokens.css';
 @import './base.css';
 @import './viewer.css';
+@import './layout.css';
 @import './annotations.css';
 @import './comments.css';
 @import './forms.css';

@@ -14,6 +14,7 @@ import { useT } from '../../i18n/LocaleContext';
 import type { SearchState } from '../search/searchState';
 import { summary } from '../search/searchState';
 import type { CopyStatus } from './useCopy';
+import { Icon } from '../../ui/Icon';
 
 interface TextToolbarProps {
   /** `false` when the document withholds its text: everything is disabled. */
@@ -28,6 +29,11 @@ interface TextToolbarProps {
   readonly onCopy: () => void;
   readonly copyStatus: CopyStatus;
   readonly markup: MarkupControls;
+  /**
+   * Which half to draw (default both): the search and Copy (the slim toolbar
+   * above the pages, every mode), or the markup buttons (Annotate's panel).
+   */
+  readonly part?: 'all' | 'search' | 'markup';
 }
 
 /** The markup actions over the text selection. */
@@ -54,7 +60,7 @@ const COPY_STATUS: Record<CopyStatus, TextMessage | null> = {
 };
 
 export function TextToolbar(props: TextToolbarProps) {
-  const { allowed, search, onSubmit, onNext, onPrevious, onClear, canCopy, onCopy, copyStatus, markup } = props;
+  const { allowed, search, onSubmit, onNext, onPrevious, onClear, canCopy, onCopy, copyStatus, markup, part = 'all' } = props;
   const t = useT();
   const [query, setQuery] = useState('');
   const copyStatusKey = COPY_STATUS[copyStatus];
@@ -62,6 +68,32 @@ export function TextToolbar(props: TextToolbarProps) {
   const markupBlockedId = useId();
   const canMark = allowed && markup.allowed && markup.canMark;
   const canStep = search.kind === 'found' && search.hits.length > 0;
+
+  const markupButtons = MARKUP.map(({ kind, label }) => (
+    <button
+      key={kind}
+      type="button"
+      className={`markup-button markup-button--${kind}`}
+      aria-disabled={!canMark}
+      aria-describedby={markup.allowed ? undefined : markupBlockedId}
+      onClick={canMark ? () => markup.onMark(kind) : undefined}
+    >
+      {t(label)}
+    </button>
+  ));
+  const markupBlocked = !markup.allowed && (
+    <p id={markupBlockedId} className="text-toolbar__blocked" role="note">
+      {t('text.markupBlocked')}
+    </p>
+  );
+  if (part === 'markup') {
+    return (
+      <div className="viewer-toolbar text-toolbar text-toolbar--markup" role="toolbar" aria-label={t('text.markupGroup')}>
+        {markupButtons}
+        {markupBlocked}
+      </div>
+    );
+  }
 
   return (
     <div className="viewer-toolbar text-toolbar" role="toolbar" aria-label={t('text.toolbar')}>
@@ -91,11 +123,11 @@ export function TextToolbar(props: TextToolbarProps) {
             }
           }}
         />
-        <button type="button" onClick={onPrevious} disabled={!canStep} aria-label={t('text.previousMatch')}>
-          ↑
+        <button type="button" onClick={onPrevious} disabled={!canStep} aria-label={t('text.previousMatch')} title={t('text.previousMatch')}>
+          <Icon name="move-up" />
         </button>
-        <button type="button" onClick={onNext} disabled={!canStep} aria-label={t('text.nextMatch')}>
-          ↓
+        <button type="button" onClick={onNext} disabled={!canStep} aria-label={t('text.nextMatch')} title={t('text.nextMatch')}>
+          <Icon name="move-down" />
         </button>
         <output className="text-toolbar__result" aria-label={t('text.results')} aria-live="polite">
           {summary(search, t)}
@@ -107,30 +139,17 @@ export function TextToolbar(props: TextToolbarProps) {
       <span className="text-toolbar__copied" aria-live="polite">
         {copyStatusKey && t(copyStatusKey)}
       </span>
-      <span className="text-toolbar__markup" role="group" aria-label={t('text.markupGroup')}>
-        {MARKUP.map(({ kind, label }) => (
-          <button
-            key={kind}
-            type="button"
-            className={`markup-button markup-button--${kind}`}
-            aria-disabled={!canMark}
-            aria-describedby={markup.allowed ? undefined : markupBlockedId}
-            onClick={canMark ? () => markup.onMark(kind) : undefined}
-          >
-            {t(label)}
-          </button>
-        ))}
-      </span>
+      {part === 'all' && (
+        <span className="text-toolbar__markup" role="group" aria-label={t('text.markupGroup')}>
+          {markupButtons}
+        </span>
+      )}
       {!allowed && (
         <p id={blockedId} className="text-toolbar__blocked" role="note">
           {t('text.textBlocked')}
         </p>
       )}
-      {!markup.allowed && (
-        <p id={markupBlockedId} className="text-toolbar__blocked" role="note">
-          {t('text.markupBlocked')}
-        </p>
-      )}
+      {part === 'all' && markupBlocked}
     </div>
   );
 }
