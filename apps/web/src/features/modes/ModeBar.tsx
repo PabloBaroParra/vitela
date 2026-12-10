@@ -86,6 +86,8 @@ export function ModeBar({ current, onNavigate }: ModeBarProps) {
                 className={`mode-pill mode-pill--${mode.id}`}
                 href={mode.path}
                 aria-current={mode.id === current ? 'page' : undefined}
+                // The name stays when a phone shows the icon alone.
+                aria-label={t(mode.label)}
                 tabIndex={index === stop ? 0 : -1}
                 onClick={(event) => go(event, mode.path)}
               >

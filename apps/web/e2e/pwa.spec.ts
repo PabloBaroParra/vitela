@@ -88,7 +88,7 @@ test.describe('offline', () => {
 test('serves a valid web app manifest, linked from the page, with icons that load', async ({ page, request }) => {
   await page.goto('/');
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', '/manifest.webmanifest');
-  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#1b2a57');
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#6b4eff');
 
   const response = await request.get('/manifest.webmanifest');
   expect(response.status()).toBe(200);
@@ -99,8 +99,8 @@ test('serves a valid web app manifest, linked from the page, with icons that loa
     start_url: '/',
     scope: '/',
     display: 'standalone',
-    theme_color: '#1b2a57',
-    background_color: '#ffffff',
+    theme_color: '#6b4eff',
+    background_color: '#f8f7fb',
   });
   // Installable: a PNG of at least 144 px, and a maskable one.
   expect(manifest.icons.some((icon: { sizes: string; type: string }) => icon.type === 'image/png' && icon.sizes === '512x512')).toBe(

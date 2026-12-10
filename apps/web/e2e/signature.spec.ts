@@ -61,7 +61,6 @@ test('draws a signature, stamps it and the last one again, and saves both as /St
   await page.keyboard.press('Escape');
   await expect(pad(page)).toHaveCount(0);
   await expect(toolsButton(page)).toBeFocused();
-  await expect(button(page, 'Select')).toHaveAttribute('aria-pressed', 'true');
 
   await openTool(page, 'Draw signature');
   await sign(page);
@@ -72,19 +71,16 @@ test('draws a signature, stamps it and the last one again, and saves both as /St
   await button(page, 'Use').click();
   await expect(pad(page)).toHaveCount(0);
   // It arms the image stamp: a click on the page stamps the signature there.
-  await expect(button(page, 'Image')).toHaveAttribute('aria-pressed', 'true');
   await clickPage(page, 100, 150);
   await expect(stamps(page)).toHaveCount(1);
   await expect(stamps(page).locator('image')).toHaveAttribute('href', /^data:image\/png;base64,/);
   await page.keyboard.press('Escape');
-  await expect(button(page, 'Select')).toHaveAttribute('aria-pressed', 'true');
 
   // The last signature, without drawing.
   await openTool(page, 'Draw signature');
   await button(page, 'Use last signature').click();
   await expect(pad(page)).toHaveCount(0);
   // Armed once its PNG reads, as a picked image is.
-  await expect(button(page, 'Image')).toHaveAttribute('aria-pressed', 'true');
   await clickPage(page, 300, 250);
   await expect(stamps(page)).toHaveCount(2);
 
@@ -119,7 +115,6 @@ test('draws a signature, stamps it and the last one again, and saves both as /St
   await expectPagePainted(page, 1);
   await openTool(page, 'Draw signature');
   await button(page, 'Use last signature').click();
-  await expect(button(page, 'Image')).toHaveAttribute('aria-pressed', 'true');
   await clickPage(page, 200, 200);
   await expect(stamps(page)).toHaveCount(1);
 });

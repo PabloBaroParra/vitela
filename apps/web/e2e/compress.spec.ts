@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Download, type Locator, type Page } from '@playwright/test';
 import { cards, openOrganize, tool } from './organize';
-import { expectOpened, fixtureBytes, inkedPixelCount, loadApp, openBytes, openFixture, openTool, toolsButton } from './support';
+import { activeWorkspace, expectOpened, fixtureBytes, goToMode, inkedPixelCount, loadApp, openBytes, openFixture, openTool, toolsButton } from './support';
 
 const SCAN = 'compress/scan_200dpi.pdf';
 const THREE_PAGES = 'compress/vector_only.pdf';
@@ -66,9 +66,10 @@ test('the copy carries the pending edits, and the edits stay unsaved and undoabl
   await dialog.getByRole('radio', { name: /^Lossless/ }).check();
   const { bytes } = await compressToDownload(page, dialog.getByRole('button', { name: 'Compress', exact: true }));
   await expect(page.getByText('Unsaved changes.')).toBeVisible();
-  await expect(tool(page, 'Undo')).toHaveAttribute('aria-disabled', 'false');
+  // Still undoable, from the toolbar row of the mode the tool is in.
+  await expect(activeWorkspace(page).getByRole('button', { name: 'Undo', exact: true })).toHaveAttribute('aria-disabled', 'false');
 
-  await page.getByRole('button', { name: 'View' }).click();
+  await goToMode(page, 'Annotate');
   await openBytes(page, 'two.pdf', bytes);
   await expect(page.getByText('two.pdf — 2 pages')).toBeVisible();
 });

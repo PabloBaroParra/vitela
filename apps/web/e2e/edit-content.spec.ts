@@ -1,18 +1,18 @@
-// The read-only "Edit content" mode (B26 T-258b): turned on from the Tools
-// menu (a menuitemcheckbox), it outlines the text run, image or shape under
+// The read-only "Edit content" mode (B26 T-258b): on as the Edit mode is
+// entered (its tools panel button, a toggle, turns it off and on), it outlines the text run, image or shape under
 // the pointer, a press selects one and the status line names it, Escape lets
 // it go and Done turns it off. A document whose permissions withhold
 // modification keeps the item off, described by the core's sentence.
 
 import { expect, test, type Page } from '@playwright/test';
 import { LINE_FONT_PT, MODIFY_PROHIBITED, buildPdf, lineBaseline, type PageSpec } from './pdf';
-import { expectOpened, expectPagePainted, loadApp, openBytes, openFixture, pageSlot, toolsButton } from './support';
+import { expectOpened, expectPagePainted, loadApp, openBytes, openFixture, pageSlot, goToMode, toolButton } from './support';
 
 const LETTER: PageSpec = { widthPt: 612, heightPt: 792, lines: ['Vitela content line'] };
 /** CSS px per point at 100%. */
 const SCALE = 96 / 72;
 
-const item = (page: Page) => page.getByRole('menu', { name: 'Tools' }).getByRole('menuitemcheckbox', { name: 'Edit content' });
+const item = (page: Page) => toolButton(page, 'Edit content');
 const mode = (page: Page) => page.getByRole('group', { name: 'Edit content' });
 const status = (page: Page) => mode(page).getByRole('status');
 const layer = (page: Page, number = 1) => pageSlot(page, number).locator('.content-layer');
@@ -26,10 +26,9 @@ async function pointAt(page: Page, number: number, x: number, y: number): Promis
 }
 
 async function enterMode(page: Page): Promise<void> {
-  await toolsButton(page).click();
-  await expect(item(page)).toHaveAttribute('aria-checked', 'false');
+  await goToMode(page, 'Edit');
   await expect(item(page)).not.toHaveAttribute('aria-disabled', 'true', { timeout: 30_000 });
-  await item(page).click();
+  await expect(item(page)).toHaveAttribute('aria-pressed', 'true');
   await expect(mode(page)).toBeVisible();
   await expect(layer(page)).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
 }
@@ -67,14 +66,14 @@ test('a run under the pointer is outlined, a press selects it and the status nam
   await expect(layer(page).locator('.content-outline')).toHaveCount(0);
   await expect(status(page)).toHaveText('Point at text, an image or a shape on a page, and click to select it.');
 
-  // The menu shows it on; Done turns it off, back on Tools, with no layer left.
-  await toolsButton(page).click();
-  await expect(item(page)).toHaveAttribute('aria-checked', 'true');
+  // The panel shows it on; Done turns it off, back on its button, with no layer left.
+  await goToMode(page, 'Edit');
+  await expect(item(page)).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Escape');
   await mode(page).getByRole('button', { name: 'Done' }).click();
   await expect(mode(page)).toHaveCount(0);
   await expect(page.locator('.content-layer')).toHaveCount(0);
-  await expect(toolsButton(page)).toBeFocused();
+  await expect(item(page)).toBeFocused();
 });
 
 test('only the pages in view and one on each side are parsed', async ({ page }) => {
@@ -138,9 +137,8 @@ test('a press on a page still being read selects what is there once it is read',
   await holdContentReads(page);
   await loadApp(page);
   await openBytes(page, 'content.pdf', buildPdf([LETTER]));
-  await toolsButton(page).click();
-  await expect(item(page)).not.toHaveAttribute('aria-disabled', 'true', { timeout: 30_000 });
-  await item(page).click();
+  await goToMode(page, 'Edit');
+  await expect(item(page)).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 });
   await expect(layer(page)).toHaveAttribute('data-state', 'loading');
 
   const lineTop = LETTER.heightPt - lineBaseline(LETTER, 0) - LINE_FONT_PT / 2;
@@ -160,9 +158,8 @@ test('a Shift press on a page still being read toggles what is there once it is 
   await holdContentReads(page);
   await loadApp(page);
   await openBytes(page, 'content.pdf', buildPdf([LETTER]));
-  await toolsButton(page).click();
-  await expect(item(page)).not.toHaveAttribute('aria-disabled', 'true', { timeout: 30_000 });
-  await item(page).click();
+  await goToMode(page, 'Edit');
+  await expect(item(page)).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 });
   await expect(layer(page)).toHaveAttribute('data-state', 'loading');
 
   const lineTop = LETTER.heightPt - lineBaseline(LETTER, 0) - LINE_FONT_PT / 2;
@@ -206,10 +203,10 @@ test("a document that forbids modification keeps the toggle off, described by th
   await prompt.getByLabel('Password').press('Enter');
   await expectOpened(page, 'locked.pdf');
 
-  await toolsButton(page).click();
+  await goToMode(page, 'Edit');
   await expect(item(page)).toHaveAccessibleDescription('Content editing is not permitted.', { timeout: 30_000 });
   await expect(item(page)).toHaveAttribute('aria-disabled', 'true');
-  await expect(item(page)).toHaveAttribute('aria-checked', 'false');
+  await expect(item(page)).toHaveAttribute('aria-pressed', 'false');
   // A press does nothing (`force`: Playwright waits for an aria-disabled
   // item to turn enabled otherwise): the menu stays, the mode stays off.
   await item(page).click({ force: true });

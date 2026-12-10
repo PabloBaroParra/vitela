@@ -8,7 +8,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { cards, expectThumbnailsRendered, openOrganize, saveAsDownload, shapes, SHAPE_HEIGHT, tool, toolbar } from './organize';
 import { buildPdf } from './pdf';
 import { pageMediaBoxes } from './pdfObjects';
-import { inkedPixelCount, loadApp, openBytes, pageSlot } from './support';
+import { goToMode, inkedPixelCount, loadApp, openBytes, pageSlot } from './support';
 
 /** Two portrait pages, 300 and 400 pt wide: told apart from an A4 page (595 × 842, drawn "500") by their shape. */
 const TWO = buildPdf([
@@ -53,6 +53,8 @@ test('add a blank page after page 1, undo and redo it, then save: one more page,
 
   await openBytes(page, 'reopened.pdf', bytes);
   await expect(page.getByText('reopened.pdf — 3 pages')).toBeVisible();
+  // It opens in Organize, the mode on screen: its pages are in Annotate's viewer.
+  await goToMode(page, 'Annotate');
   await pageSlot(page, 2).scrollIntoViewIfNeeded();
   await expect(pageSlot(page, 2).locator('canvas.page-canvas')).toHaveAttribute('data-painted', 'true', {
     timeout: 30_000,

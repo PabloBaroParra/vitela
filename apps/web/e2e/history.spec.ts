@@ -8,7 +8,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { fakeLaunchQueue, launchFiles } from './launch';
 import { cards, openOrganize, tool } from './organize';
 import { buildPdf } from './pdf';
-import { dropFile, expectOpened, loadApp, openBytes } from './support';
+import { dropFile, expectOpened, goToMode, loadApp, modeLink, openBytes, toolsPanel } from './support';
 
 const TWO_PAGES = buildPdf([
   { widthPt: 612, heightPt: 792 },
@@ -33,6 +33,9 @@ async function makeAnEdit(page: Page) {
   await cards(page).nth(0).click();
   await tool(page, 'Delete').click();
   await expect(page.getByText('Unsaved changes.')).toBeVisible();
+  // Back off Organize to the mode the document opened in: the next Back is the document's.
+  await page.goBack();
+  await expect.poll(() => new URL(page.url()).pathname).toBe('/annotate');
 }
 
 test('Back from a picked document returns to the home page, still in Vitela', async ({ page }) => {
@@ -85,7 +88,7 @@ test('unsaved edits: Back asks; Keep editing keeps them, Discard goes home', asy
 
   await expect(dialog).toBeHidden();
   await expect(page.getByText('Unsaved changes.')).toBeVisible();
-  await expect(cards(page)).toHaveCount(1);
+  await expect(page.locator('.page-slot')).toHaveCount(1);
   expect(new URL(page.url()).hash).toBe('#document');
 
   await page.goBack();
@@ -122,7 +125,7 @@ test('Forward after Back does not bring the closed document back', async ({ page
   await expect(page.getByText('gone.pdf —')).toHaveCount(0);
 });
 
-test('a reload of the document URL shows the home page: the document is not kept', async ({ page }) => {
+test('a reload of the document URL shows the page of its mode: the document is not kept', async ({ page }) => {
   await loadApp(page);
   await openBytes(page, 'reloaded.pdf', TWO_PAGES);
   expect(new URL(page.url()).hash).toBe('#document');
@@ -130,24 +133,57 @@ test('a reload of the document URL shows the home page: the document is not kept
   await page.reload();
   await expect(page.locator('main.app')).toHaveAttribute('data-engine', 'ready', { timeout: 30_000 });
 
-  await expectHome(page);
-  // And the next document opens and goes Back as usual.
+  // The Annotate page (the mode the document was on), its open action, no document.
+  await expect(page.getByRole('heading', { name: 'Annotate PDF' })).toBeVisible();
+  await expect(page.locator('.workspace__bar')).toHaveCount(0);
+  expect(new URL(page.url()).pathname).toBe('/annotate');
+  await expect.poll(() => new URL(page.url()).hash).toBe('');
+  // And the next document opens there and goes Back as usual.
   await openBytes(page, 'next.pdf', TWO_PAGES);
   await page.goBack();
-  await expectHome(page);
+  await expect(page.getByRole('heading', { name: 'Annotate PDF' })).toBeVisible();
+  await expect(page.locator('.workspace__bar')).toHaveCount(0);
 });
 
-test("the header's Vitela link leaves the document as Back does, asking first", async ({ page }) => {
+test('the brand shows Home over the open document, which Back returns to with its edits', async ({ page }) => {
   await loadApp(page);
   await openBytes(page, 'linked.pdf', TWO_PAGES);
   await makeAnEdit(page);
 
-  await page.getByRole('link', { name: 'Vitela' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Discard changes?' });
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole('button', { name: 'Discard' }).click();
+  await page.getByRole('link', { name: 'Vitela, home' }).click();
+  await expect(hero(page)).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Discard changes?' })).toHaveCount(0);
+  expect(new URL(page.url()).pathname).toBe('/');
+  await expect(page.getByText('Open documents stay open while you are on Home.')).toBeVisible();
 
-  await expectHome(page);
+  await page.goBack();
+  await expect(hero(page)).toHaveCount(0);
+  await expect(page.getByText('linked.pdf — 1 page')).toBeVisible();
+  await expect(page.getByText('Unsaved changes.')).toBeVisible();
+});
+
+test('the modes are entries of their own: Back and Forward step between them', async ({ page }) => {
+  await loadApp(page);
+  await openBytes(page, 'modes.pdf', TWO_PAGES);
+  await expect.poll(() => new URL(page.url()).pathname).toBe('/annotate');
+  await goToMode(page, 'Sign');
+  await goToMode(page, 'Protect');
+  expect(new URL(page.url()).pathname).toBe('/protect');
+
+  await page.goBack();
+  await expect(modeLink(page, 'Sign')).toHaveAttribute('aria-current', 'page');
+  await expect(toolsPanel(page)).toHaveAccessibleName('Sign tools');
+  await page.goForward();
+  await expect(modeLink(page, 'Protect')).toHaveAttribute('aria-current', 'page');
+  await page.goBack();
+  await page.goBack();
+  await expect(modeLink(page, 'Annotate')).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByText('modes.pdf — 2 pages')).toBeVisible();
+  // A mode's URL reloads on that mode (the document itself is not kept).
+  await goToMode(page, 'Organize');
+  await page.reload();
+  await expect(page.locator('main.app')).toHaveAttribute('data-engine', 'ready', { timeout: 30_000 });
+  await expect(modeLink(page, 'Organize')).toHaveAttribute('aria-current', 'page');
 });
 
 test('Back from a document reopened from Recent returns to the home page and its list', async ({ page, browserName }) => {
@@ -175,12 +211,15 @@ test.describe('in Spanish', () => {
     await loadApp(page);
     await page.getByLabel('Abrir PDF').setInputFiles({ name: 'informe.pdf', mimeType: 'application/pdf', buffer: TWO_PAGES });
     await expect(page.getByText('informe.pdf —')).toBeVisible({ timeout: 30_000 });
-    await page.getByRole('button', { name: 'Organizar', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Modos' }).getByRole('link', { name: 'Organizar', exact: true }).click();
     await expect(cards(page).first()).toBeVisible({ timeout: 30_000 });
     await cards(page).nth(0).click();
     await page.getByRole('toolbar', { name: 'Organizar' }).getByRole('button', { name: 'Eliminar', exact: true }).click();
     await expect(page.getByText('Cambios sin guardar.')).toBeVisible();
 
+    // Back off Organizar first, then off the document.
+    await page.goBack();
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/annotate');
     await page.goBack();
 
     const dialog = page.getByRole('dialog', { name: '¿Descartar los cambios?' });

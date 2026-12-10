@@ -22,7 +22,7 @@ import {
   toolbar,
 } from './organize';
 import { buildPdf } from './pdf';
-import { fixtureBytes, loadApp, openBytes, openFixture } from './support';
+import { fixtureBytes, goToMode, loadApp, openBytes, openFixture } from './support';
 
 /** Four portrait pages told apart by their width, all SHAPE_HEIGHT pt tall. */
 const WIDTHS = [300, 400, 500, 600] as const;
@@ -90,7 +90,7 @@ test('reorder with the keyboard, undo and redo, then save', async ({ page }) => 
   await expect(tool(page, 'Redo')).toHaveAttribute('aria-disabled', 'false');
 
   // The viewer shows the edited document too.
-  await page.getByRole('button', { name: 'View' }).click();
+  await goToMode(page, 'Annotate');
   await expect(page.locator('.page-slot[data-page="1"]')).toHaveAttribute('data-state', 'rendered', { timeout: 30_000 });
 
   const { bytes } = await saveAsDownload(page);

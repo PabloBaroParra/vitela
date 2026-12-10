@@ -204,6 +204,9 @@ test('Back closes the tab on screen and stays in Vitela; the last one goes home'
 test('Back on a tab with unsaved edits asks; Discard closes only that tab', async ({ page }) => {
   await openTwo(page);
   await setTitle(page, 'Unsaved');
+  // Back off Protect (where the title was set) first, then off the tab.
+  await page.goBack();
+  await expect.poll(() => new URL(page.url()).pathname).toBe('/annotate');
   await page.goBack();
   const dialog = page.getByRole('dialog', { name: 'Discard changes?' });
   await expect(dialog).toBeVisible();

@@ -456,13 +456,9 @@
     padding: 0 10px;
   }
 
+  /* Icons only, but the current mode's label: each link keeps its name in aria-label. */
   .mode-bar .mode-pill:not([aria-current='page']) .mode-pill__label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+    display: none;
   }
 
   .home {
