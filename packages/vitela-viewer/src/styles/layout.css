@@ -219,7 +219,16 @@
 }
 
 .side-column--rail {
+  overflow: hidden;
   border-right: 1px solid var(--border);
+}
+
+/* The rail scrolls itself: its thumbnails' IntersectionObserver uses it as
+   the root, and a root as tall as its list would see every page. */
+.page-rail {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .side-column--tools {
