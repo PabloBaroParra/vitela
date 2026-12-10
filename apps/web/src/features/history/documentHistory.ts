@@ -30,6 +30,9 @@
 //   took over (`connect`'s close says which), so each Back closes one tab
 //   and the last one goes home. The header's link closes the active tab the
 //   same way, and only goes on home once no tab is left.
+//   The mode entries (below) belong to the workspace, not to a tab: Back onto
+//   one a tab switch left behind steps back a mode and relabels it with the
+//   active tab; only Back off the first document entry closes a tab.
 //
 // - Modes (the mode bar): each mode is a path (`/edit`, `/annotate`…), and
 //   `navigate` goes to one as a new entry, so Back and Forward step through
@@ -233,7 +236,12 @@ export function documentHistory(
       runAfter();
       return;
     }
-    if (ours(state) && open !== null && state.id === open) return;
+    if (ours(state) && open !== null) {
+      // A mode step: the modes belong to the workspace, not to one tab, so an
+      // entry a tab switch left behind is a mode of the tab on screen now.
+      if (state.id !== open) replaceEntry(entry(open), `${pageUrl()}${DOCUMENT_HASH}`);
+      return;
+    }
     if (open === null) {
       // Forward onto a closed document's entry: nothing to show, step back off it.
       if (isDocumentState(state)) history.back();

@@ -14,7 +14,9 @@ import {
   expectOpened,
   expectPagePainted,
   FIXTURES,
+  goToMode,
   loadApp,
+  modeLink,
   openBytes,
   openFixture,
   openTool,
@@ -199,6 +201,21 @@ test('Back closes the tab on screen and stays in Vitela; the last one goes home'
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Work with PDFs, right in your browser' })).toBeVisible();
   await expect.poll(() => new URL(page.url()).hash).toBe('');
+});
+
+test('Back after a tab switch steps back a mode: both tabs stay open', async ({ page }) => {
+  await openTwo(page);
+  await documentTab(page, 'first.pdf').click();
+  await goToMode(page, 'Sign');
+  await documentTab(page, 'second.pdf').click();
+  await expect(documentTab(page, 'second.pdf')).toHaveAttribute('aria-selected', 'true');
+
+  await page.goBack();
+  await expect(modeLink(page, 'Annotate')).toHaveAttribute('aria-current', 'page');
+  await expect(strip(page).getByRole('tab')).toHaveCount(2);
+  await expect(documentTab(page, 'second.pdf')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('dialog', { name: 'Discard changes?' })).toHaveCount(0);
+  expect(new URL(page.url()).hash).toBe('#document');
 });
 
 test('Back on a tab with unsaved edits asks; Discard closes only that tab', async ({ page }) => {

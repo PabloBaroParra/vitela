@@ -373,6 +373,54 @@ describe('documentHistory', () => {
       expect(then).not.toHaveBeenCalled();
       expect(tab.state).toEqual({ vitela: 'document', id: 1, load: 'load-1' });
     });
+
+    it('Back after a tab switch steps back a mode: the modes belong to the workspace, not to one tab', () => {
+      const { tab, history, close } = withTabs(1, 2);
+      history.documentChanged(1);
+      history.navigate('/edit');
+      history.documentChanged(2);
+
+      tab.userBack();
+
+      expect(close).not.toHaveBeenCalled();
+      expect(history.confirming()).toBe(false);
+      expect(history.path()).toBe('/');
+      expect(tab.url).toBe(`https://vitela.test/${DOCUMENT_HASH}`);
+      // The entry names the tab on screen.
+      expect(tab.state).toEqual({ vitela: 'document', id: 2, load: 'load-1' });
+    });
+
+    it('Back after a tab switch steps back a mode without asking, even with unsaved edits', () => {
+      const { tab, history, close } = withTabs(1, 2);
+      history.documentChanged(1);
+      history.navigate('/edit');
+      history.documentChanged(2);
+      history.dirtyChanged(true);
+
+      tab.userBack();
+
+      expect(close).not.toHaveBeenCalled();
+      expect(history.confirming()).toBe(false);
+      expect(history.path()).toBe('/');
+    });
+
+    it('Back past the first entry after a tab switch still closes the active tab, then goes home', () => {
+      const { tab, history, close } = withTabs(1, 2);
+      history.documentChanged(1);
+      history.navigate('/edit');
+      history.documentChanged(2);
+      tab.userBack();
+
+      tab.userBack();
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(tab.state).toEqual({ vitela: 'document', id: 1, load: 'load-1' });
+
+      tab.userBack();
+      tab.settle();
+      expect(close).toHaveBeenCalledTimes(2);
+      expect(tab.url).toBe('https://vitela.test/');
+      expect(tab.index).toBe(0);
+    });
   });
 
   describe('modes', () => {
