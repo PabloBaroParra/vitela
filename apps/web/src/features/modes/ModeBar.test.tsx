@@ -76,6 +76,23 @@ describe('ModeBar', () => {
     expect(rovingIndex('Tab', 0, 6)).toBeNull();
   });
 
+  it('scrolls the current mode into the bar, so a phone that overflows it still shows where you are', () => {
+    const scrolled: string[] = [];
+    const scrollIntoView = vi.fn(function (this: HTMLElement) {
+      scrolled.push(this.textContent ?? '');
+    });
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      const { rerender } = render(<ModeBar current="protect" onNavigate={() => {}} />);
+      expect(scrolled).toEqual(['Protect']);
+      expect(scrollIntoView).toHaveBeenLastCalledWith({ block: 'nearest', inline: 'nearest' });
+      rerender(<ModeBar current="edit" onNavigate={() => {}} />);
+      expect(scrolled).toEqual(['Protect', 'Edit']);
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
   it('speaks Spanish under a Spanish locale', () => {
     render(
       <LocaleProvider locale="es">

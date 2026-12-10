@@ -7,7 +7,7 @@
 import markLight from '../../../../../assets/brand/vitela-app-mark.svg';
 import markDark from '../../../../../assets/brand/vitela-app-mark-dark.svg';
 import { Icon } from '@vitela/viewer';
-import { useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { useAppT } from '../../i18n/catalog';
 import { SOURCE_URL } from '../../ui/SiteFooter';
 import { MODES, type AppMode } from './modes';
@@ -46,6 +46,11 @@ export function ModeBar({ current, onNavigate }: ModeBarProps) {
   // The Tab stop follows the arrows until a mode is chosen, then sits on the current one.
   const [focusIndex, setFocusIndex] = useState<number | null>(null);
   const stop = focusIndex ?? currentIndex;
+
+  // A phone bar overflows: keep the current pill, the only one with a label there, in view.
+  useEffect(() => {
+    links.current[currentIndex]?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [currentIndex]);
 
   const go = (event: MouseEvent<HTMLAnchorElement>, path: string) => {
     if (browsersOwn(event)) return;
