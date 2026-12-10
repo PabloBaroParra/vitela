@@ -41,6 +41,8 @@ public sealed partial class MainWindow
         }
         else
         {
+            // Asked for on purpose: not the focus request a page slot declines.
+            _pageSlotFocusArriving = null;
             slot.Container.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
         }
     }

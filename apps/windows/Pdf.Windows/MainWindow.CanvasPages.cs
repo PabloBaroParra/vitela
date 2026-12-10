@@ -31,7 +31,11 @@ public sealed partial class MainWindow
     private int? _pageTabStop;
     /// <summary>The slot holding the focus itself (not a box on it), if any.</summary>
     private int? _focusedPageSlot;
-    /// <summary>The slot about to take the focus, whose focus-driven bring-into-view is declined.</summary>
+    /// <summary>
+    /// The slot that took the focus and has not yet asked to be brought into
+    /// view for it: that one request is declined. Cleared by the request, by
+    /// the slot losing the focus, or by an explicit bring-into-view.
+    /// </summary>
     private Border? _pageSlotFocusArriving;
 
     /// <summary>Makes a new page slot a named, keyboard-only focus target that is not yet a Tab stop.</summary>
@@ -52,14 +56,16 @@ public sealed partial class MainWindow
         };
         container.GotFocus += (_, args) =>
         {
+            // The flag outlives GotFocus: a focus from the Tab key asks to be
+            // brought into view only after GotFocus has run.
             if (!ReferenceEquals(args.OriginalSource, container)) return;
-            _pageSlotFocusArriving = null;
             _focusedPageSlot = PageSlotIndex(container);
             container.BorderBrush = FocusedPageBorderBrush();
         };
         container.LostFocus += (_, args) =>
         {
             if (!ReferenceEquals(args.OriginalSource, container)) return;
+            if (ReferenceEquals(_pageSlotFocusArriving, container)) _pageSlotFocusArriving = null;
             container.BorderBrush = new SolidColorBrush(Microsoft.UI.Colors.Gray);
             if (_focusedPageSlot is { } index && index < _slots.Count && ReferenceEquals(_slots[index].Container, container))
                 _focusedPageSlot = null;
@@ -152,4 +158,5 @@ public sealed partial class MainWindow
         FocusPageSlot(target, FocusState.Keyboard);
         NavigateToPage(target, left);
     }
+
 }
