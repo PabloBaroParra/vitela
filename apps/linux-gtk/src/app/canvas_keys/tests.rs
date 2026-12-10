@@ -403,7 +403,7 @@ fn gtk_ui_turning_the_page_from_a_button_focuses_the_page() {
 fn gtk_ui_the_page_on_screen_is_the_one_tab_stop() {
     let document = scrollable("keys-tab-stop");
     let viewer = &document.built.viewer;
-    let (second, second_top) = page(viewer, 1);
+    let second = page(viewer, 1).0;
     let tab_stops = || {
         let state = viewer.state.borrow();
         let session = state.session.as_ref().expect("a session");
@@ -417,8 +417,19 @@ fn gtk_ui_the_page_on_screen_is_the_one_tab_stop() {
     };
     assert!(wait_until(|| tab_stops() == [0]), "{:?}", tab_stops());
 
-    viewer.scroll.vadjustment().set_value(second_top + 1.0);
-
-    assert!(wait_until(|| tab_stops() == [1]), "{:?}", tab_stops());
+    // The zoom may still be laying the pages out, which moves the second
+    // page's top: scroll to where it is now, every time, until it holds.
+    let vertical = viewer.scroll.vadjustment();
+    assert!(
+        wait_until(|| {
+            let target = page(viewer, 1).1 + 1.0;
+            if (vertical.value() - target).abs() > 0.5 {
+                vertical.set_value(target);
+            }
+            tab_stops() == [1]
+        }),
+        "{:?}",
+        tab_stops()
+    );
     assert!(second.is_focusable());
 }
