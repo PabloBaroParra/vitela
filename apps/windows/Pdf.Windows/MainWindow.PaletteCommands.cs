@@ -76,6 +76,19 @@ public sealed partial class MainWindow
             case PaletteCommand.Redo: return await RunPaletteHistoryAsync(undo: false);
             case PaletteCommand.Find: return ShowFindFlyout();
 
+            // The editor's own Ctrl+G dialog and toolbar toggles, reached from any screen (GTK #733).
+            case PaletteCommand.GoToPage:
+                ShowPaletteEditor();
+                return await GoToPageAsync();
+            case PaletteCommand.TogglePagesPanel:
+                ShowPaletteEditor();
+                SetPagesPanelVisible(!_pagesColumn.IsOpen);
+                return true;
+            case PaletteCommand.ToggleToolsPanel:
+                ShowPaletteEditor();
+                SetToolsPanelVisible(!_toolsColumn.IsOpen);
+                return true;
+
             case PaletteCommand.Highlight: return ArmPaletteToggle("Annotate", HighlightButton, HighlightButton_Click);
             case PaletteCommand.Underline: return ArmPaletteToggle("Annotate", UnderlineButton, UnderlineButton_Click);
             case PaletteCommand.Strikeout: return ArmPaletteToggle("Annotate", StrikeoutButton, StrikeoutButton_Click);
@@ -130,11 +143,17 @@ public sealed partial class MainWindow
         return true;
     }
 
-    /// <summary>Shows the editor with <paramref name="page"/> up on the tools panel, leaving Organize or Home first.</summary>
-    private void ShowPaletteToolsPage(string page)
+    /// <summary>Shows the editor, leaving Organize or Home first.</summary>
+    private void ShowPaletteEditor()
     {
         if (_organizing) LeaveOrganizeView();
         ShowEditorView();
+    }
+
+    /// <summary>Shows the editor with <paramref name="page"/> up on the tools panel, leaving Organize or Home first.</summary>
+    private void ShowPaletteToolsPage(string page)
+    {
+        ShowPaletteEditor();
         SetToolsPanelVisible(true);
         SelectToolPage(page);
     }

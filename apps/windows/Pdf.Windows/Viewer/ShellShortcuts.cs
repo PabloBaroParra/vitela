@@ -46,11 +46,13 @@ internal static class ShellShortcuts
     public static readonly ShellShortcut Print = new("Print", "P", "home-shortcut-print");
     public static readonly ShellShortcut Undo = new("Undo", "Z", "editor-undo");
     public static readonly ShellShortcut Redo = new("Redo", "Y", "editor-redo");
+    /// <summary>The go-to-page dialog, bound on the toolbar's Go to page button.</summary>
+    public static readonly ShellShortcut GoToPage = new("Go to page", "G", "editor-go-to-page");
     /// <summary>Opens the command palette (B27), which reaches every other command.</summary>
     public static readonly ShellShortcut CommandPalette = new("Command palette", "K", "home-shortcut-command-palette");
 
     /// <summary>The window's accelerators.</summary>
-    public static readonly IReadOnlyList<ShellShortcut> All = [Open, New, Save, Find, Print, Undo, Redo, CommandPalette];
+    public static readonly IReadOnlyList<ShellShortcut> All = [Open, New, Save, Find, Print, Undo, Redo, GoToPage, CommandPalette];
 
     /// <summary>Moves the focused Organize page card one place earlier (GTK #738).</summary>
     public static readonly ShellShortcut MovePageEarlier = new("Move the page earlier in Organize", "Left", "shortcuts-move-page-earlier", ShortcutModifiers.Menu);
