@@ -28,7 +28,6 @@
   border-radius: 999px;
   background: transparent;
   color: var(--text-secondary);
-  font: inherit;
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
@@ -82,6 +81,12 @@
   gap: 4px 6px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
+}
+
+/* The save status sits in the row without growing it: the pages below must
+   not move as "Unsaved changes." comes and goes. */
+.workspace__bar .status-line {
+  margin: 0;
 }
 
 .workspace__bar button,

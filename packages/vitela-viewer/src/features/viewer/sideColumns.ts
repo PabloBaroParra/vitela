@@ -18,9 +18,11 @@ export const COLUMN_BOUNDS: Readonly<Record<SideColumnId, { readonly min: number
   tools: { min: 248, max: 480 },
 };
 
+// Narrow enough by default that a Letter page still opens at 100% in a
+// 1280 px window (816 px of page, the viewer's padding and a scrollbar).
 export const DEFAULT_COLUMNS: SideColumnsState = {
-  rail: { open: true, width: 176 },
-  tools: { open: true, width: 304 },
+  rail: { open: true, width: 128 },
+  tools: { open: true, width: 264 },
 };
 
 /** How far one arrow key press moves a column's edge, in CSS px. */

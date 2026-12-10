@@ -402,8 +402,9 @@ export function DocumentWorkspace({
   }, [contentEditing, document?.generation]);
   const endContentEditing = useCallback(() => {
     setContentOffFor(document?.generation ?? null);
-    toolsButton.current?.focus({ preventScroll: true });
-  }, [document?.generation]);
+    // Back on its toggle in the Edit tools, whether it was pressed or the mode turned it on.
+    rootRef.current?.querySelector<HTMLButtonElement>('[data-tool="edit-content"]')?.focus({ preventScroll: true });
+  }, [document?.generation, rootRef]);
   // The signature pad (T-269) is opened from Sign's tools. It belongs to the
   // document it was opened on, in the viewer.
   const [signingFor, setSigningFor] = useState<number | null>(null);
