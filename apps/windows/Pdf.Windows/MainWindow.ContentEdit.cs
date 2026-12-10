@@ -210,6 +210,7 @@ public sealed partial class MainWindow
         var slot = _slots[(int)pageIndex];
         slot.Render.DropBitmap();
         slot.Tiles.Clear();
+        ForgetThumbnailAt(pageIndex);
         UpdateViewport(intermediate: false);
     }
 
@@ -235,6 +236,7 @@ public sealed partial class MainWindow
                 _slots[(int)pageIndex].Render.DropBitmap();
                 _slots[(int)pageIndex].Tiles.Clear();
             }
+            ForgetThumbnailAt(pageIndex);
         }
 
         UpdateViewport(intermediate: false);

@@ -17,6 +17,7 @@ public sealed partial class MainWindow
         PageScroller.Visibility = Visibility.Collapsed;
         ClearPageField();
         PageNavigationList.ItemsSource = null;
+        ClearRailRows();
         ZoomLevel.Text = "";
         RefreshSessionCommands();
     }

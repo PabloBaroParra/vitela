@@ -16,8 +16,7 @@ public sealed partial class MainWindow
         _syncingPageNavigation = true;
         try
         {
-            PageNavigationList.ItemsSource = Enumerable.Range(1, _slots.Count)
-                .Select(number => I18n.T("editor-page-item", ("page", number))).ToArray();
+            PageNavigationList.ItemsSource = BuildRailRows();
         }
         finally { _syncingPageNavigation = false; }
         UpdatePageNavigationControls();
@@ -39,6 +38,8 @@ public sealed partial class MainWindow
     {
         UpdatePageNavigationControls();
         MovePageTabStop();
+        MarkRailCurrent(_firstVisiblePage);
+        ScheduleRailPass();
         if (_organizing || _syncingPageNavigation || PageNavigationList.SelectedIndex == _firstVisiblePage) return;
         _syncingPageNavigation = true;
         try

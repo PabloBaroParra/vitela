@@ -133,6 +133,7 @@ public sealed partial class MainWindow
             CancelImportButton.IsEnabled = false;
             AnnotationStatus.Text = I18n.T("organize-import-adding");
             _thumbnailGeneration++;
+            BeginPageEditForThumbnails();
             ClearOrganizePageDrag();
             var previousPageCount = _session!.PageCount;
             var imported = await _facade.ImportPreparedAsync(sessionId, sources, previousPageCount);
@@ -150,6 +151,11 @@ public sealed partial class MainWindow
                 var current = await _facade.SessionAsync(sessionId);
                 if (current.IsSuccess) _session = current.Value!;
             }
+            // The imported pages land after the last one, so the pages already
+            // there keep their keys and their pictures.
+            if (imported.IsSuccess && _pageKeys.Count == previousPageCount && _session.PageCount >= previousPageCount)
+                _pageKeys.Insert((int)previousPageCount, (int)(_session.PageCount - previousPageCount));
+            else ResetPageThumbnails();
             if (_session.PageCount != previousPageCount)
             {
                 _pagesEdited = true;

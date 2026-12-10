@@ -204,6 +204,8 @@ public sealed partial class MainWindow
         PageScroller.Visibility = Visibility.Collapsed;
         ClearPageField();
         PageNavigationList.ItemsSource = null;
+        ClearRailRows();
+        ResetPageThumbnails(0);
         ZoomLevel.Text = "";
         RefreshSessionCommands();
         UpdateAnnotationControls(null);

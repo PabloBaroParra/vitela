@@ -76,6 +76,7 @@ public sealed partial class MainWindow
                 _slots[(int)pageIndex].Render.DropBitmap();
                 _slots[(int)pageIndex].Tiles.Clear();
             }
+            ForgetThumbnailAt(pageIndex);
         }
         // Once, not per page: a stamp on every page of a long document would
         // otherwise recompute the viewport once for each of them.

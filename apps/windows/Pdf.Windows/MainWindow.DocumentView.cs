@@ -54,6 +54,8 @@ public sealed partial class MainWindow
         _stampPreviews.BeginSession(session.SessionId);
         // The cards describe the document being replaced.
         CloseOrganizeView();
+        // So do the thumbnails, under keys that meant its pages.
+        ResetPageThumbnails((int)session.PageCount);
         _pagesEdited = false;
         _viewerStale = false;
         _armedAnnotation = null;

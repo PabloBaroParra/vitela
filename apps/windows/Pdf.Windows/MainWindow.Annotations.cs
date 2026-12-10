@@ -503,6 +503,9 @@ public sealed partial class MainWindow
         // catch-up below has nothing left to add.
         if (_pagesEdited)
         {
+            // The step may have moved, turned or restored any page, and does
+            // not say which: no key can be trusted to name its page now.
+            ResetPageThumbnails();
             await SyncPagesAfterHistoryAsync();
             return;
         }

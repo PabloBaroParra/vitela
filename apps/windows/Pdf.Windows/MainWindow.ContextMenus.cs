@@ -194,9 +194,11 @@ public sealed partial class MainWindow
         ScrollAnchor? anchor = _spans.Count > 0 ? CaptureAnchor() : null;
         OperationResult<DocumentSession> result;
         SetBusy(true);
+        BeginPageEditForThumbnails();
+        PageEdit edit = new PageEdit.Rotate((uint)pageIndex, deltaDegrees);
         try
         {
-            result = await _facade.EditPagesAsync(session.SessionId, new PageEdit.Rotate((uint)pageIndex, deltaDegrees));
+            result = await _facade.EditPagesAsync(session.SessionId, edit);
         }
         finally
         {
@@ -208,6 +210,8 @@ public sealed partial class MainWindow
         _pagesEdited = true;
         if (!result.IsSuccess)
         {
+            // The turn may still have been recorded: no picture of it is safe.
+            ResetPageThumbnails();
             AnnotationStatus.Text = result.Error!.Message;
             var current = await _facade.SessionAsync(session.SessionId);
             if (!current.IsSuccess || _session?.SessionId != session.SessionId || _organizing) return;
@@ -216,6 +220,7 @@ public sealed partial class MainWindow
         else
         {
             _session = result.Value!;
+            MirrorPageEdit(edit, _session.PageCount);
         }
         ShowReorganizedDocument(_session);
         if (anchor is { } kept && _spans.Count > 0)

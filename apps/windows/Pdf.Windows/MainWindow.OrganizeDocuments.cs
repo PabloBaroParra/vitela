@@ -166,13 +166,11 @@ public sealed partial class MainWindow
         {
             if (!Current()) return;
             if (pageIndex >= session.Pages.Count) continue;
-            var rendered = await _facade.RenderPageAsync(session.SessionId, pageIndex,
-                ThumbnailDpi(session.Pages[(int)pageIndex], (_xamlRoot?.RasterizationScale ?? 1) * 124 / ThumbnailBox), false);
+            if (ThumbnailKeyAt((int)pageIndex, ThumbnailDpi(session.Pages[(int)pageIndex], (_xamlRoot?.RasterizationScale ?? 1) * 124 / ThumbnailBox)) is not { } key) continue;
+            var outcome = await ThumbnailAsync(session.SessionId, (int)pageIndex, key);
             if (!Current()) return;
-            if (!rendered.IsSuccess) { ToolTipService.SetToolTip(image, rendered.Error!.Message); continue; }
-            var bitmap = await MaterializeBitmapAsync(rendered.Value!);
-            if (!Current()) return;
-            image.Source = bitmap;
+            if (outcome.Error is { } error) { ToolTipService.SetToolTip(image, error); continue; }
+            if (outcome.Bitmap is { } bitmap) image.Source = bitmap;
         }
     }
 
