@@ -135,15 +135,8 @@
         -->
         <viewer:ToolbarPanel x:Name="EditorToolbar">
             <Button x:Name="OpenButton" Click="OpenButton_Click" />
-            <Button x:Name="OpenSampleButton">
-                <Button.Flyout>
-                    <MenuFlyout>
-                        <MenuFlyoutItem Text="{i18n:T Key=editor-sample-plain}" Click="OpenSamplePlain_Click" />
-                        <MenuFlyoutItem Text="{i18n:T Key=editor-sample-aes128}" Click="OpenSampleAes128_Click" />
-                        <MenuFlyoutItem Text="{i18n:T Key=editor-sample-rc4128}" Click="OpenSampleRc4128_Click" />
-                    </MenuFlyout>
-                </Button.Flyout>
-            </Button>
+            <!-- Debug builds only: BuildEditorToolbar gives it the sample menu and a place. -->
+            <Button x:Name="OpenSampleButton" />
             <Button x:Name="PrintButton" Click="PrintButton_Click" />
             <Button x:Name="ShareButton" Click="ShareButton_Click" />
             <Button x:Name="SaveButton" Click="SaveButton_Click" />

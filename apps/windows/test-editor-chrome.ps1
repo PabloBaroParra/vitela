@@ -26,8 +26,8 @@ if ($null -eq $title -or $title.Current.IsOffscreen -or $title.Current.Name -ne 
 }
 
 foreach ($entry in @(
-    @('OpenButton', 'Open PDF'), @('OpenSampleButton', 'Open sample'),
-    @('SaveButton', 'Save as'), @('PrintButton', 'Print'), @('ExportImagesButton', 'Export images'),
+    @('OpenButton', "Open PDF$([char]0x2026)"), @('OpenSampleButton', 'Open sample'),
+    @('SaveButton', "Save as$([char]0x2026)"), @('PrintButton', 'Print'), @('ExportImagesButton', 'Export images'),
     @('UndoButton', 'Undo'), @('RedoButton', 'Redo'),
     @('ZoomOutButton', 'Zoom out'), @('ZoomInButton', 'Zoom in'),
     @('FitWidthButton', 'Fit width'), @('FitPageButton', 'Fit page'),

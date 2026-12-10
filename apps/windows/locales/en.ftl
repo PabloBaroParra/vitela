@@ -9,7 +9,7 @@
 ## Home: header
 
 home-search-placeholder = Search recent files and tools
-home-open-file = Open file
+home-open-file = Open PDF…
 home-open-file-tooltip = Open a PDF (Ctrl+O)
 
 ## Home: welcome and drop zone
@@ -70,13 +70,13 @@ home-tool-protect-description = Require a password to open the document
 
 home-quick-actions-title = Quick actions
 home-quick-new-blank = New blank PDF
-home-quick-open = Open file…
+home-quick-open = Open PDF…
 home-quick-sample = Open the sample
 
 ## Home: keyboard shortcuts
 
 home-shortcuts-title = Keyboard shortcuts
-home-shortcut-open = Open
+home-shortcut-open = Open PDF…
 home-shortcut-new = New
 home-shortcut-save = Save
 home-shortcut-find = Find
@@ -118,16 +118,16 @@ editor-group-find = Find
 
 ## Editor: document commands, navigation and search
 
-editor-open = Open PDF
+editor-open = Open PDF…
 editor-open-short = Open
-editor-open-tooltip = Open PDF (Ctrl+O)
+editor-open-tooltip = Open PDF… (Ctrl+O)
 editor-sample = Open sample
 editor-sample-plain = Vitela sample
 # Keep the sample passwords unchanged: users enter them to open the files.
 editor-sample-aes128 = AES-128 sample (user-aes-pass)
 editor-sample-rc4128 = RC4-128 sample (user-rc4-pass)
-editor-save = Save as
-editor-save-tooltip = Save as (Ctrl+S)
+editor-save = Save as…
+editor-save-tooltip = Save as… (Ctrl+S)
 editor-print = Print
 editor-print-tooltip = Print (Ctrl+P)
 editor-export = Export images
@@ -147,7 +147,9 @@ editor-search-document = Search document
 editor-find-previous = Previous match
 editor-find-next = Next match
 editor-find-hint = Case-sensitive. Press Enter to search.
-editor-idle-status = Choose a PDF file to view, or open the built-in sample.
+editor-idle-status = Choose a PDF file to view.
+# Debug builds only: they offer the built-in sample.
+editor-idle-status-sample = Choose a PDF file to view, or open the built-in sample.
 editor-tools-panel = Tools and properties
 
 ## Mode bar: Windows only (the rail also lists Recent and My files)

@@ -129,8 +129,10 @@ internal static class PaletteCatalog
         new("mode.protect", PaletteCommand.ModeProtect, PaletteCategory.Mode, "Protect", null,
             "password encrypt lock security permissions", "Proteger", "contraseña cifrar encriptar bloquear seguridad permisos"),
 
-        new("file.open", PaletteCommand.Open, PaletteCategory.File, "Open file…", ShellShortcuts.Open,
-            "load browse document", "Abrir archivo…", "cargar documento examinar"),
+        // No "cargar" in the Spanish synonyms: with "PDF" in the title its
+        // scattered g made "page" match Open.
+        new("file.open", PaletteCommand.Open, PaletteCategory.File, "Open PDF…", ShellShortcuts.Open,
+            "load browse document file", "Abrir PDF…", "abrir archivo documento examinar"),
         new("file.new", PaletteCommand.New, PaletteCategory.File, "New blank PDF", ShellShortcuts.New,
             "create empty document", "Nuevo PDF en blanco", "crear vacío documento"),
         new("file.save", PaletteCommand.Save, PaletteCategory.File, "Save", ShellShortcuts.Save,

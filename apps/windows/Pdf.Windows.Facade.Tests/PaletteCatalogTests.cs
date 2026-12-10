@@ -19,7 +19,7 @@ internal static class PaletteCatalogTests
     private static readonly string[] PageRelevant = ["mode.organize", "pages.extract", "pages.split"];
 
     /// <summary>The entries genuinely about "pdf": their result is a PDF other than the open one.</summary>
-    private static readonly string[] PdfRelevant = ["file.new", "pages.add-pdfs"];
+    private static readonly string[] PdfRelevant = ["file.open", "file.new", "pages.add-pdfs"];
 
     public static Task RunAsync()
     {
@@ -147,7 +147,7 @@ internal static class PaletteCatalogTests
     /// <summary>Home's shortcut card (GTK T-232): the five file and search keys it always listed, plus Ctrl+K.</summary>
     private static void HomeCardListsTheFileKeysAndTheCommandPalette()
     {
-        Equal("Open Ctrl+O, New Ctrl+N, Save Ctrl+S, Find Ctrl+F, Print Ctrl+P, Command palette Ctrl+K",
+        Equal("Open PDF… Ctrl+O, New Ctrl+N, Save Ctrl+S, Find Ctrl+F, Print Ctrl+P, Command palette Ctrl+K",
             string.Join(", ", ShellShortcuts.HomeCard.Select(shortcut => $"{shortcut.Name} {shortcut.Label}")), "Home card rows");
         Check(ShellShortcuts.HomeCard.All(ShellShortcuts.All.Contains), "every card row is a bound shortcut");
     }

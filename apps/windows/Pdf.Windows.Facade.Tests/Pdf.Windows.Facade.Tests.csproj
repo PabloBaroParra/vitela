@@ -109,6 +109,7 @@
     <Compile Include="..\Pdf.Windows\Viewer\PaletteRecents.cs" Link="Viewer\PaletteRecents.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\PaletteCatalog.cs" Link="Viewer\PaletteCatalog.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\ShellShortcuts.cs" Link="Viewer\ShellShortcuts.cs" />
+    <Compile Include="..\Pdf.Windows\Viewer\DialogDefaults.cs" Link="Viewer\DialogDefaults.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\ShellModes.cs" Link="Viewer\ShellModes.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\DocumentTabList.cs" Link="Viewer\DocumentTabList.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\TabOpenRouting.cs" Link="Viewer\TabOpenRouting.cs" />

@@ -18,7 +18,7 @@ internal sealed record ShellShortcut(string Name, char Key)
 /// </summary>
 internal static class ShellShortcuts
 {
-    public static readonly ShellShortcut Open = new("Open", 'O');
+    public static readonly ShellShortcut Open = new("Open PDF…", 'O');
     public static readonly ShellShortcut New = new("New", 'N');
     public static readonly ShellShortcut Save = new("Save", 'S');
     public static readonly ShellShortcut Find = new("Find", 'F');

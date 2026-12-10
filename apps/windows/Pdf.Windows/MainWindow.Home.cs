@@ -55,15 +55,19 @@ public sealed partial class MainWindow
     private void BuildHomeQuickActions()
     {
         var actions = new StackPanel { Spacing = 8 };
-        foreach (var (label, icon, run) in new (string, ShellIcon, Func<Task>)[]
+        var quickActions = new List<(string, ShellIcon, Func<Task>)>
         {
             (I18n.T("home-quick-new-blank"), ShellIcon.NewFile, CreateNewDocumentAsync),
             (I18n.T("home-quick-open"), ShellIcon.Files, async () => { await PickShellDocumentAsync(); }),
-            (I18n.T("home-quick-sample"), ShellIcon.Sample, async () =>
-            {
-                if (!_isBusy && !_dialogOpen && !_shellPickingFile) await OpenSampleFileAsync(SamplePath, SampleDisplayName);
-            }),
-        })
+        };
+#if DEBUG
+        // Debug builds only, like the toolbar's sample menu (GTK #737).
+        quickActions.Add((I18n.T("home-quick-sample"), ShellIcon.Sample, async () =>
+        {
+            if (!_isBusy && !_dialogOpen && !_shellPickingFile) await OpenSampleFileAsync(SamplePath, SampleDisplayName);
+        }));
+#endif
+        foreach (var (label, icon, run) in quickActions)
         {
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             var button = new Button { Style = HomeStyle("HomeLinkButtonStyle") };
