@@ -89,7 +89,27 @@ public sealed partial class MainWindow
         }
         // Focusing the scroller itself brings nothing into view, so the
         // ChangeView a navigation just queued is left to land as asked.
-        if (!PageScroller.Focus(FocusState.Programmatic)) FocusAfterPaletteFallback();
+        if (!FocusPageView()) FocusAfterPaletteFallback();
+    }
+
+    /// <summary>
+    /// Hands the page view the focus. It is a tab stop only while it holds
+    /// focus handed to it: a focusable scroller takes the focus on any click
+    /// on its blank canvas, which would pull the keyboard out of an open
+    /// retype editor (<c>Tests/CanvasFocusSmoke.cs</c>).
+    /// </summary>
+    private bool FocusPageView()
+    {
+        PageScroller.IsTabStop = true;
+        if (PageScroller.Focus(FocusState.Programmatic)) return true;
+        PageScroller.IsTabStop = false;
+        return false;
+    }
+
+    /// <summary>The page view gave the focus away: no tab stop again until it is handed back.</summary>
+    private void PageScroller_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (ReferenceEquals(e.OriginalSource, PageScroller)) PageScroller.IsTabStop = false;
     }
 
     /// <summary>

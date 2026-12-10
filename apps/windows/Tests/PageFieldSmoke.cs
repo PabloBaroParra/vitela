@@ -67,7 +67,7 @@ public sealed partial class MainWindow
         Check(PageField.Text == "1" && PageTotal.Text == $"of {count}", $"The field must read 1 of {count}: '{PageField.Text}' '{PageTotal.Text}'");
         Check(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(PageField) == "Go to page", "The field needs its accessible name");
         await PageFieldSetForegroundAsync();
-        PageScroller.Focus(FocusState.Programmatic);
+        FocusPageView();
         await Wait(() => ReferenceEquals(Focused(), PageScroller), "The canvas did not take the focus to start from");
 
         // Ctrl+L: the field, its number selected.

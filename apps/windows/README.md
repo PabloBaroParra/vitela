@@ -1255,6 +1255,11 @@ suite. `Tests/PageFieldSmoke.targets` injects real keys (SendInput): Ctrl+L, a
 page number and Enter, a scroll while typing, Escape, Enter on page 0, then picks
 200% and Fit page from the menu. It writes `page-field-smoke.log`; leave the
 desktop alone while it runs and rebuild without custom targets afterward.
+The page view is a tab stop only while it holds focus handed to it, so a click
+on its blank canvas never pulls the keyboard out of an open retype editor;
+while focused it answers Ctrl+Home/End/Up/Down as the page buttons do.
+`Tests/CanvasFocusSmoke.targets` clicks the blank canvas (real mouse input) with
+the retype editor open and checks the editor keeps its text and the keyboard.
 
 ## Packaging and signing
 
