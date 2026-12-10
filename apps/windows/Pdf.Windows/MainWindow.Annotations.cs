@@ -173,6 +173,10 @@ public sealed partial class MainWindow
             // the tools below. A claimed press is captured by the scroller and
             // never reaches them. See `MainWindow.Pan.cs`.
             if (TryBeginPan(args)) return;
+            // The right button opens the page's menu (MainWindow.ContextMenus.cs)
+            // when it comes up: it never fires a tool, moves anything or drops
+            // the selection a Copy entry would copy.
+            if (args.GetCurrentPoint(slot.Annotations).Properties.IsRightButtonPressed) return;
             if (_isBusy || _dialogOpen) return;
             if (BeginFormFieldPlacement(slot, pageIndex, args)) return;
             // Content editing is asked first, and answers for the whole
@@ -225,6 +229,7 @@ public sealed partial class MainWindow
         };
         ConnectContentHover(slot, pageIndex);
         ConnectFileDrop(slot, pageIndex);
+        ConnectPageContextMenu(slot, pageIndex);
     }
 
     /// <summary>

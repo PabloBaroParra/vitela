@@ -1185,3 +1185,16 @@ tabs-opened-in-background = Opened { $name } in a new tab.
 tabs-close-held = Vitela stayed open: a document is still being worked on. Close the window again once it finishes.
 tabs-reload-skipped = The document was not reloaded because it changed while it was being read.
 tabs-unsaved-detail-reloading = This document has changes that are not saved. Reading it again from disk will discard them.
+# Right-click menus (MainWindow.ContextMenus.cs): a tab's, a block card's in
+# Organize and a page's on the canvas. A page card's and an annotation's reuse
+# the labels of the buttons they stand for.
+tabs-menu-close = Close
+tabs-menu-close-others = Close other tabs
+organize-menu-move-up = Move up
+organize-menu-move-down = Move down
+organize-menu-rotate-left = Rotate left
+organize-menu-rotate-right = Rotate right
+organize-menu-delete = Delete
+page-menu-copy = Copy
+page-menu-export-images = Export as images…
+page-menu-organize = Organize pages

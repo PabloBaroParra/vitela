@@ -89,6 +89,39 @@ public sealed partial class MainWindow
         OrganizeGrid.CanReorderItems = OrganizePagesReady;
     }
 
+    /// <summary>
+    /// The page cards' menu (GTK <c>organize/grid/menu.rs</c>): one handler on
+    /// the grid rather than one per card, since the grid can say which card a
+    /// right-click or the focus is on. Move page earlier/later run the
+    /// Alt+Left / Alt+Right move, focus following the card; then the card's
+    /// own rotate left, rotate right and delete.
+    /// </summary>
+    private void ConnectOrganizePageContextMenu() => AttachContextMenu(OrganizeGrid, args =>
+    {
+        if (OrganizeCardAround(args.OriginalSource as DependencyObject) is not { } card) return null;
+        var anchor = OrganizeGrid.ContainerFromItem(card) as UIElement ?? card;
+        return new ContextMenuRequest(anchor, ContextMenuPointer(args, anchor), OrganizePageMenuSections(card));
+    });
+
+    private IReadOnlyList<IReadOnlyList<ContextMenuEntry>> OrganizePageMenuSections(Border card)
+    {
+        var entries = OrganizePageMenu.For(OrganizePagesReady, _organizeCards.IndexOf(card), _organizeCards.Count);
+        return
+        [
+            [
+                new(I18n.T("organize-page-move-earlier"), entries.MoveEarlier,
+                    async () => await StepOrganizePageAsync(card, PageStep.Earlier), ShellShortcuts.MovePageEarlier.Label),
+                new(I18n.T("organize-page-move-later"), entries.MoveLater,
+                    async () => await StepOrganizePageAsync(card, PageStep.Later), ShellShortcuts.MovePageLater.Label),
+            ],
+            [
+                new(I18n.T("organize-page-rotate-left"), entries.Rotate, async () => await EditPageAtCardAsync(card, DocumentBlockAction.RotateLeft)),
+                new(I18n.T("organize-page-rotate-right"), entries.Rotate, async () => await EditPageAtCardAsync(card, DocumentBlockAction.RotateRight)),
+            ],
+            [new(I18n.T("organize-page-delete"), entries.Delete, async () => await EditPageAtCardAsync(card, DocumentBlockAction.Delete))],
+        ];
+    }
+
     private Border CreateOrganizeCard(int index)
     {
         var thumbnail = new Image { Stretch = Stretch.Uniform };

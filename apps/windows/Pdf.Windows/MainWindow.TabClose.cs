@@ -62,6 +62,29 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
+    /// A tab menu's Close other tabs (GTK <c>tabs/close.rs</c> <c>close_others</c>):
+    /// every other tab, in strip order, through the close its own button runs
+    /// — a clean background tab just goes, an unsaved one comes forward and is
+    /// asked about. Cancel on any question, or a refused close, stops there and
+    /// closes nothing more; otherwise <paramref name="keep"/> ends up on screen.
+    /// </summary>
+    private async Task CloseOtherTabsAsync(TabId keep)
+    {
+        if (!_tabs.ContainsKey(keep))
+        {
+            AnnotationStatus.Text = I18n.T("tabs-gone");
+            return;
+        }
+        foreach (var id in TabMenu.OthersToClose(_tabList.Ids, keep))
+        {
+            if (!_tabs.ContainsKey(id)) continue;
+            await RequestCloseTabAsync(id);
+            if (_tabs.ContainsKey(id)) return;
+        }
+        if (_tabList.Active != keep && _tabs.ContainsKey(keep)) await RequestTabActivationAsync(keep);
+    }
+
+    /// <summary>
     /// Whether a tab's document has unsaved changes. A question the facade
     /// cannot answer counts as yes: only a deliberate choice loses work.
     /// </summary>
