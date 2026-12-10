@@ -3,13 +3,14 @@
 
 import type { CSSProperties } from 'react';
 import { useAppT } from '../i18n/catalog';
+import type { IconName } from '@vitela/viewer';
 import { ToolIcon } from './ToolIcon';
 
 interface ToolCardProps {
   readonly href: string;
   readonly name: string;
   readonly description: string;
-  readonly icon: readonly string[];
+  readonly icon: IconName;
   readonly tone: string;
   /** False while the tool is only in the apps. */
   readonly available: boolean;

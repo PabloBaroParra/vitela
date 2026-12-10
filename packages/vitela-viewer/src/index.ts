@@ -31,6 +31,7 @@ export {
   type TrustedCertificateStorage,
 } from './features/signatures/trustStore';
 export { StatusLine } from './ui/StatusLine';
+export { Icon, type IconName } from './ui/Icon';
 export { WarningDialog } from './features/save/WarningDialog';
 export { detectLocale, resolveLocale, LOCALES, type Locale } from './i18n/locale';
 export { LocaleProvider, useLocale, useTranslator } from './i18n/LocaleContext';

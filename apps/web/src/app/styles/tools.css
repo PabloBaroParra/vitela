@@ -20,6 +20,11 @@
   --tone-fg: var(--tone-rose-fg);
 }
 
+.tone-teal {
+  --tone-bg: var(--tone-teal-bg);
+  --tone-fg: var(--tone-teal-fg);
+}
+
 .tone-violet {
   --tone-bg: var(--tone-violet-bg);
   --tone-fg: var(--tone-violet-fg);
@@ -43,7 +48,7 @@
   height: 22px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.8;
+  stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
