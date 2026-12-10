@@ -194,9 +194,11 @@ public sealed partial class MainWindow
         ScrollAnchor? anchor = _spans.Count > 0 ? CaptureAnchor() : null;
         OperationResult<DocumentSession> result;
         SetBusy(true);
+        _thumbnails.Retire();
+        PageEdit edit = new PageEdit.Rotate((uint)pageIndex, deltaDegrees);
         try
         {
-            result = await _facade.EditPagesAsync(session.SessionId, new PageEdit.Rotate((uint)pageIndex, deltaDegrees));
+            result = await _facade.EditPagesAsync(session.SessionId, edit);
         }
         finally
         {

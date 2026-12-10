@@ -156,6 +156,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ,("moves a focused Organize page card one place with Alt+Left/Alt+Right and lists the keys", OrganizeKeyboardTests.RunAsync)
     ,("goes to a typed page, puts the current one back otherwise, and offers zoom presets", PageFieldTests.RunAsync)
     ,("names the canvas pages, keeps the page on screen the single Tab stop and turns pages with Alt+Page Down/Up", CanvasPagesTests.RunAsync)
+    ,("keys page thumbnails by page identity, renders the rail rows near the viewport and never cancels a page render", PageThumbnailsTests.RunAsync)
     ,("offers right-click menus whose entries are disabled, never hidden, when not allowed", ContextMenuTests.RunAsync)
     ,("keeps samples out of release, names Open PDF… and Save as…, and never defaults to a destructive answer", UsabilityDialogsTests.RunAsync)
     ,("derives the checked mode-bar mode from the screen and the tools page", ShellModeTests.RunAsync)
@@ -4919,6 +4920,10 @@ sealed partial class FakeDocument(uint pageCount, double widthPt = 595, double h
     public uint PageCount => (uint)_pages.Count;
     /// <summary>Live, like the core's: a page edit changes what it reports.</summary>
     public IReadOnlyList<PdfCorePageDimensions> PageDimensions => [.. _pages];
+    /// <summary>Like the core's: minted per page, carried by every page edit.</summary>
+    private readonly List<uint> _ids = [.. Enumerable.Range(0, (int)pageCount).Select(id => (uint)id)];
+    private uint _nextPageId = pageCount;
+    public IReadOnlyList<uint> PageIds => [.. _ids];
     public bool PageEditingAllowed { get; set; } = true;
 
     /// <summary>Replaces the page model with one page per width, all 842pt tall.</summary>
@@ -4926,6 +4931,8 @@ sealed partial class FakeDocument(uint pageCount, double widthPt = 595, double h
     {
         _pages.Clear();
         _pages.AddRange(widths.Select(width => new PdfCorePageDimensions(width, 842, PageRotation.None)));
+        _ids.Clear();
+        _ids.AddRange(widths.Select(_ => _nextPageId++));
     }
     public bool Disposed { get; private set; }
     public bool EditingAllowed { get; set; } = true;
@@ -4965,6 +4972,7 @@ sealed partial class FakeDocument(uint pageCount, double widthPt = 595, double h
             case PdfCoreEdit.InsertBlankPage insert:
                 _pages.Insert((int)insert.Index, insert.Orientation == PageOrientation.Landscape
                     ? new(842, 595, PageRotation.None) : new(595, 842, PageRotation.None));
+                _ids.Insert((int)insert.Index, _nextPageId++);
                 break;
             case PdfCoreEdit.RotatePage rotate:
                 var turned = _pages[(int)rotate.PageIndex];
@@ -4975,9 +4983,11 @@ sealed partial class FakeDocument(uint pageCount, double widthPt = 595, double h
                 break;
             case PdfCoreEdit.RemovePage removePage:
                 _pages.RemoveAt((int)removePage.PageIndex);
+                _ids.RemoveAt((int)removePage.PageIndex);
                 break;
             case PdfCoreEdit.RemovePages removePages:
                 _pages.RemoveRange((int)removePages.Index, (int)removePages.Count);
+                _ids.RemoveRange((int)removePages.Index, (int)removePages.Count);
                 break;
             case PdfCoreEdit.RotatePages rotatePages:
                 for (var pageIndex = rotatePages.From; pageIndex < rotatePages.From + rotatePages.Count; pageIndex++)
@@ -4991,6 +5001,9 @@ sealed partial class FakeDocument(uint pageCount, double widthPt = 595, double h
                 var block = _pages.GetRange((int)move.From, (int)move.Count);
                 _pages.RemoveRange((int)move.From, (int)move.Count);
                 _pages.InsertRange((int)move.To, block);
+                var ids = _ids.GetRange((int)move.From, (int)move.Count);
+                _ids.RemoveRange((int)move.From, (int)move.Count);
+                _ids.InsertRange((int)move.To, ids);
                 break;
             case PdfCoreEdit.Restyle restyle:
                 var index = Annotations.FindIndex(annotation => annotation.Id == restyle.AnnotationId);

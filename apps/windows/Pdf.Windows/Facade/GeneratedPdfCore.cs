@@ -699,6 +699,8 @@ internal sealed partial class GeneratedPdfCore : IPdfCore
         public IReadOnlyList<PdfCorePageDimensions> PageDimensions =>
             [.. Handle.PageDimensions().Select(page => new PdfCorePageDimensions(page.WidthPt, page.HeightPt, Rotation(page.Rotation)))];
 
+        public IReadOnlyList<uint> PageIds => PdfFfiMethods.PageIds(Handle);
+
         public void Dispose() => Handle.Dispose();
     }
 }

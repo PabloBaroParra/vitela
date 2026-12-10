@@ -166,6 +166,9 @@ public sealed partial class MainWindow
         var result = await _facade.SessionAsync(_session.SessionId);
         if (!result.IsSuccess || _session?.SessionId != result.Value!.SessionId) return;
         _session = result.Value;
+        // A thumbnail asked while the session still described the layout
+        // before the step was rendered from the one after it.
+        _thumbnails.Retire();
         RefreshSessionCommands();
         if (_organizing)
         {
@@ -320,6 +323,7 @@ public sealed partial class MainWindow
         // thumbnail asked of the old layout could land once it has — on a
         // card that, after a drop, no longer sits where it was asked for.
         _thumbnailGeneration++;
+        _thumbnails.Retire();
         ClearOrganizePageDrag();
         try
         {
@@ -378,7 +382,8 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Fills in every card still missing its picture, one page at a time.
+    /// Fills in every card still missing its picture, one page at a time,
+    /// from the thumbnail cache the rail shares when it has the page.
     /// Sequential on purpose: renders queue behind one another in the core
     /// anyway, and asking in page order paints the grid top to bottom.
     /// </summary>
@@ -393,17 +398,12 @@ public sealed partial class MainWindow
             if (generation != _thumbnailGeneration || _session?.SessionId != sessionId) return;
             var card = (OrganizeCard)_organizeCards[index].Tag;
             if (card.Thumbnail.Source is not null || index >= _session.Pages.Count) continue;
+            if (ThumbnailKeyAt(index, ThumbnailDpi(_session.Pages[index], scale)) is not { } key) continue;
 
-            var page = _session.Pages[index];
-            var result = await _facade.RenderPageAsync(sessionId, (uint)index, ThumbnailDpi(page, scale), invertContentColors: false);
-            if (generation != _thumbnailGeneration) return;
-            if (result.IsSuccess)
-            {
-                var bitmap = await MaterializeBitmapAsync(result.Value!);
-                if (generation != _thumbnailGeneration || _session?.SessionId != sessionId) return;
-                card.Thumbnail.Source = bitmap;
-            }
-            else ToolTipService.SetToolTip(card.Thumbnail, result.Error!.Message);
+            var outcome = await ThumbnailAsync(sessionId, index, key);
+            if (generation != _thumbnailGeneration || _session?.SessionId != sessionId) return;
+            if (outcome.Bitmap is { } bitmap) card.Thumbnail.Source = bitmap;
+            else if (outcome.Error is { } error) ToolTipService.SetToolTip(card.Thumbnail, error);
         }
     }
 

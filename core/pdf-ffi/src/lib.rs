@@ -75,6 +75,7 @@ mod form;
 mod freetext;
 mod import;
 mod output;
+mod page_ids;
 mod placement;
 mod selection;
 mod sign;
@@ -121,6 +122,7 @@ pub use import::{
     FfiImportReport, PreparedImport,
 };
 pub use output::output_snapshot;
+pub use page_ids::page_ids;
 pub use placement::{
     place_point, place_rect, point_to_pdf, FfiPagePlacement, FfiPageRotation, FfiPlacedRect,
 };

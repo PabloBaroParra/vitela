@@ -54,6 +54,9 @@ public sealed partial class MainWindow
         _stampPreviews.BeginSession(session.SessionId);
         // The cards describe the document being replaced.
         CloseOrganizeView();
+        // So do the thumbnails: PageIds start over in every document.
+        _thumbnails.Invalidate();
+        ClearRailRows();
         _pagesEdited = false;
         _viewerStale = false;
         _armedAnnotation = null;

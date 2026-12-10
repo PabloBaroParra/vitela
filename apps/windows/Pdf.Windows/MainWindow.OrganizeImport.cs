@@ -133,6 +133,7 @@ public sealed partial class MainWindow
             CancelImportButton.IsEnabled = false;
             AnnotationStatus.Text = I18n.T("organize-import-adding");
             _thumbnailGeneration++;
+            _thumbnails.Retire();
             ClearOrganizePageDrag();
             var previousPageCount = _session!.PageCount;
             var imported = await _facade.ImportPreparedAsync(sessionId, sources, previousPageCount);

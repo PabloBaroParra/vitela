@@ -10,6 +10,13 @@ internal interface IPdfCoreDocument : IDisposable
     /// preview draws once it has been refreshed.
     /// </summary>
     IReadOnlyList<PdfCorePageDimensions> PageDimensions { get; }
+
+    /// <summary>
+    /// Each page's stable core <c>PageId</c>, in the same order: follows a
+    /// page through moves, insertions, removals and undo/redo. Unique within
+    /// one document only — the next document's ids start over.
+    /// </summary>
+    IReadOnlyList<uint> PageIds { get; }
 }
 
 internal sealed record PdfCorePageDimensions(double WidthPt, double HeightPt, PageRotation Rotation);
