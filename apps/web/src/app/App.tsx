@@ -224,7 +224,7 @@ function Shell({
     setLandOnMode(false);
     if (routeMode === 'home') goToMode(lastEditorMode.current);
   }, [landOnMode, routeMode, goToMode]);
-  // Alt+Shift+1…6: the modes, in bar order; not while a dialog asks something.
+  // Alt+Shift+1…6: the modes, in bar order; not in a text field, nor while a dialog asks something.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const mode = modeForKey(event);

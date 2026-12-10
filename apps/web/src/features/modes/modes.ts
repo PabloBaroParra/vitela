@@ -5,7 +5,7 @@
 // /annotate, /organize, /sign, /protect); the other tool routes land on the
 // mode their tool lives in (tools.ts `mode`).
 
-import { DEFAULT_MODE, type EditorMode, type IconName } from '@vitela/viewer';
+import { DEFAULT_MODE, isTextField, type EditorMode, type IconName } from '@vitela/viewer';
 import type { en as homeMessages } from '../../i18n/messages/home';
 import type { Route } from '../tools/route';
 
@@ -47,10 +47,14 @@ export function documentPath(path: string): string {
 /**
  * The mode a key goes to: Alt+Shift+1…6, in bar order. Read by `code`, so a
  * keyboard whose Shift+digit is a symbol still works; no browser takes the
- * chord for itself.
+ * chord for itself. Not in a text field: there the chord types a character
+ * (Option+Shift+2 is € on a Mac).
  */
-export function modeForKey(event: Pick<KeyboardEvent, 'code' | 'altKey' | 'shiftKey' | 'ctrlKey' | 'metaKey'>): AppMode | null {
+export function modeForKey(
+  event: Pick<KeyboardEvent, 'code' | 'altKey' | 'shiftKey' | 'ctrlKey' | 'metaKey'> & { readonly target?: EventTarget | null },
+): AppMode | null {
   if (!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey) return null;
+  if (isTextField(event.target ?? null)) return null;
   const match = /^(?:Digit|Numpad)([1-6])$/.exec(event.code);
   return match ? MODES[Number(match[1]) - 1]!.id : null;
 }

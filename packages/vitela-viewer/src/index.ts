@@ -20,6 +20,7 @@ export {
 } from './features/document/DocumentWorkspace';
 export { EditorSession } from './features/document/EditorSession';
 export { DEFAULT_MODE, EDITOR_MODES, isEditorMode, MODE_ICONS, type EditorMode } from './features/document/modes';
+export { isTextField } from './features/document/historyKeys';
 export { LayoutStorageContext, type LayoutStorage } from './features/viewer/useSideColumns';
 export { FilePicker } from './ui/FilePicker';
 export { useFileDrop } from './features/document/useFileDrop';

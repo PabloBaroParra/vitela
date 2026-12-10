@@ -39,6 +39,20 @@ describe('modes', () => {
     expect(modeForKey(key('Digit1', { altKey: true }))).toBeNull();
     expect(modeForKey(key('Digit1', { altKey: true, shiftKey: true, ctrlKey: true }))).toBeNull();
   });
+
+  it('leaves the chord to a text field, where it types a character (Option+Shift+2 is € on a Mac)', () => {
+    const chord = (target: EventTarget | null) => modeForKey({ ...key('Digit2', { altKey: true, shiftKey: true }), target });
+    const editable = document.createElement('div');
+    editable.setAttribute('contenteditable', 'true');
+    const inEditable = document.createElement('span');
+    editable.append(inEditable);
+    for (const field of [document.createElement('input'), document.createElement('textarea'), document.createElement('select'), editable, inEditable]) {
+      expect(chord(field)).toBeNull();
+    }
+    expect(chord(document.createElement('button'))).toBe('edit');
+    expect(chord(document.body)).toBe('edit');
+    expect(chord(null)).toBe('edit');
+  });
 });
 
 describe('ModeBar', () => {
