@@ -1072,3 +1072,14 @@ tabs-opened-in-background = Se abrió { $name } en una pestaña nueva.
 tabs-close-held = Vitela sigue abierto: todavía se está trabajando en un documento. Vuelve a cerrar la ventana cuando termine.
 tabs-reload-skipped = El documento no se volvió a cargar porque cambió mientras se leía.
 tabs-unsaved-detail-reloading = Este documento tiene cambios que no se han guardado. Si vuelves a leerlo del disco, se descartarán.
+# Menús contextuales (MainWindow.ContextMenus.cs).
+tabs-menu-close = Cerrar
+tabs-menu-close-others = Cerrar las demás pestañas
+organize-menu-move-up = Subir
+organize-menu-move-down = Bajar
+organize-menu-rotate-left = Girar a la izquierda
+organize-menu-rotate-right = Girar a la derecha
+organize-menu-delete = Eliminar
+page-menu-copy = Copiar
+page-menu-export-images = Exportar como imágenes…
+page-menu-organize = Organizar páginas

@@ -123,7 +123,7 @@ public sealed partial class MainWindow
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 0 };
         row.Children.Add(select);
         row.Children.Add(close);
-        return new Border
+        var tabElement = new Border
         {
             Child = row,
             CornerRadius = new CornerRadius(6, 6, 0, 0),
@@ -131,6 +131,36 @@ public sealed partial class MainWindow
             Background = active ? ThemeBrush("VitelaWindowBackgroundBrush") : new SolidColorBrush(Microsoft.UI.Colors.Transparent),
             BorderBrush = active ? ThemeBrush("VitelaStrongSeparatorBrush") : new SolidColorBrush(Microsoft.UI.Colors.Transparent),
         };
+        // A right-click anywhere on the tab, or the Menu key / Shift+F10 on its buttons.
+        AttachContextMenu(tabElement, args =>
+            new ContextMenuRequest(tabElement, ContextMenuPointer(args, tabElement), TabMenuSections(id)));
+        return tabElement;
+    }
+
+    /// <summary>
+    /// Tab <paramref name="id"/>'s menu (GTK <c>tabs/menu.rs</c>): Save, which
+    /// brings the tab forward as a click on it does and then saves as Ctrl+S
+    /// does; Close, the tab's close button; Close other tabs.
+    /// </summary>
+    private IReadOnlyList<IReadOnlyList<ContextMenuEntry>> TabMenuSections(TabId id)
+    {
+        var entries = TabMenu.For(_tabList.Active == id, _tabs.TryGetValue(id, out var tab) && tab.Dirty, _tabList.Count);
+        string? Keys(string keys) => entries.ShowKeys ? keys : null;
+        return
+        [
+            [new(I18n.T("editor-save"), entries.Save, async () => await SaveTabAsync(id), Keys(ShellShortcuts.Save.Label))],
+            [
+                new(I18n.T("tabs-menu-close"), entries.Close, async () => await RequestCloseTabAsync(id), Keys("Ctrl+W")),
+                new(I18n.T("tabs-menu-close-others"), entries.CloseOthers, async () => await CloseOtherTabsAsync(id)),
+            ],
+        ];
+    }
+
+    /// <summary>Brings tab <paramref name="id"/> forward, then runs what Ctrl+S runs. A refused switch saves nothing.</summary>
+    private async Task SaveTabAsync(TabId id)
+    {
+        await RequestTabActivationAsync(id);
+        if (_tabList.Active == id) ClickIfEnabled(SaveButton, SaveButton_Click);
     }
 
     /// <summary>The strip shows while there are tabs and the screen is not Home.</summary>

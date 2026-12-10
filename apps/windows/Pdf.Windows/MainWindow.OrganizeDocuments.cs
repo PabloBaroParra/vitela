@@ -136,6 +136,28 @@ public sealed partial class MainWindow
                 args.Data.RequestedOperation = DataPackageOperation.Move;
             };
             card.DropCompleted += (_, _) => _organizeBlockDragToken = null;
+            // The row's five controls as named entries (GTK organize/documents/menu.rs):
+            // a right-click on the card, or the Menu key / Shift+F10 on one of its buttons.
+            var blockCount = snapshot.Blocks.Count;
+            async void Run(DocumentBlockAction action, int slot) =>
+                await EditOrganizeBlockAsync(snapshot, capturedPosition, action, slot, session.SessionId, generation);
+            AttachContextMenu(card, args =>
+            {
+                if (!Current()) return null;
+                var entries = OrganizeBlockMenu.For(!_isBusy && !_organizeBusy && !_dialogOpen, capturedPosition, blockCount);
+                return new ContextMenuRequest(card, ContextMenuPointer(args, card),
+                [
+                    [
+                        new(I18n.T("organize-menu-move-up"), entries.MoveUp, () => Run(DocumentBlockAction.Move, capturedPosition - 1)),
+                        new(I18n.T("organize-menu-move-down"), entries.MoveDown, () => Run(DocumentBlockAction.Move, capturedPosition + 2)),
+                    ],
+                    [
+                        new(I18n.T("organize-menu-rotate-left"), entries.Rotate, () => Run(DocumentBlockAction.RotateLeft, 0)),
+                        new(I18n.T("organize-menu-rotate-right"), entries.Rotate, () => Run(DocumentBlockAction.RotateRight, 0)),
+                    ],
+                    [new(I18n.T("organize-menu-delete"), entries.Delete, () => Run(DocumentBlockAction.Delete, 0))],
+                ]);
+            });
             OrganizeDocumentsList.Children.Add(card);
             OrganizeDocumentsList.Children.Add(CreateOrganizeBlockGap(snapshot, position + 1, session.SessionId, generation));
         }
