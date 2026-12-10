@@ -1,4 +1,4 @@
-/* Document tabs (T-274): the strip, its own row between the site header and
+/* Document tabs (T-274): the strip, its own row between the mode bar and
    the editor's bar (at 1280 px the editor's toolbars have no width to spare),
    and the stack of tab workspaces below it. */
 
@@ -21,9 +21,9 @@
   display: flex;
   align-items: flex-end;
   gap: 4px;
-  padding: 6px 16px 0;
+  padding: 6px 12px 0;
   border-bottom: 1px solid var(--border);
-  background: var(--surface-muted);
+  background: var(--window);
 }
 
 /* The tabs themselves scroll sideways when they do not fit (a phone, or many
@@ -64,6 +64,8 @@
   border-color: var(--border);
   background: var(--surface);
   color: var(--text);
+  font-weight: 600;
+  box-shadow: inset 0 2px 0 var(--accent);
 }
 
 .tabs__name {
@@ -139,6 +141,18 @@
 }
 
 /* Phones: a tab is narrower, the strip still one row that scrolls. */
+@media (pointer: coarse) {
+  .tabs__name {
+    min-height: 40px;
+  }
+
+  .tabs__close,
+  .tabs__open {
+    width: 40px;
+    height: 40px;
+  }
+}
+
 @media (max-width: 600px) {
   .tabs {
     padding: 4px 8px 0;

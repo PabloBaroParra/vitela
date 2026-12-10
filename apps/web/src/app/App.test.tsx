@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DocumentInfo, EngineClient, RenderedPage } from '@vitela/core';
 import { fakeEngine } from '../test/fakeEngine';
@@ -7,6 +7,7 @@ import { createRecents, memoryStorage, type RecentHandle } from '../features/rec
 import { documentHistory, type DocumentHistory } from '../features/history/documentHistory';
 import { createAutosave, recoveryOffers } from '../features/recovery/autosave';
 import { memoryRecoveryStorage, type RecoveryMeta, type RecoveryStorage } from '../features/recovery/recoveryStore';
+import { documentPath } from '../features/modes/modes';
 import { App, type Recovery } from './App';
 
 beforeEach(() => {
@@ -65,8 +66,9 @@ type Queries = ReturnType<typeof render>;
 async function openAndEdit({ getByLabelText, getByRole, findByRole, findByText }: Queries) {
   const pdf = new File([new Uint8Array([37, 80, 68, 70])], 'edited.pdf', { type: 'application/pdf' });
   fireEvent.change(await waitFor(() => getByLabelText('Open PDF')), { target: { files: [pdf] } });
-  fireEvent.click(await waitFor(() => getByRole('button', { name: 'Tools' })));
-  fireEvent.click(getByRole('menuitem', { name: 'Document properties' }));
+  await waitFor(() => getByRole('complementary', { name: 'Annotate tools' }));
+  fireEvent.click(within(getByRole('navigation', { name: 'Modes' })).getByRole('link', { name: 'Protect' }));
+  fireEvent.click(await waitFor(() => within(getByRole('complementary', { name: 'Protect tools' })).getByRole('button', { name: 'Document properties' })));
   const dialog = await findByRole('dialog', { name: 'Document properties' });
   fireEvent.change(getByLabelText('Title'), { target: { value: 'Annual report' } });
   fireEvent.click(dialog.querySelector('button[type="submit"]')!);
@@ -86,13 +88,13 @@ describe('App', () => {
   it('keeps the home page mounted while the engine finishes loading', async () => {
     const { engine, finish } = loadingEngine();
     const { container, getByLabelText } = render(<App engine={engine} pathname="/" />);
-    const hero = container.querySelector('.hero');
+    const hero = container.querySelector('.home');
     expect(hero).not.toBeNull();
 
     await act(async () => finish());
 
     expect(getByLabelText('Open PDF')).toBeTruthy();
-    expect(container.querySelector('.hero')).toBe(hero);
+    expect(container.querySelector('.home')).toBe(hero);
   });
 
   it('speaks English by default and Spanish when given the Spanish locale, editor included', async () => {
@@ -110,7 +112,7 @@ describe('App', () => {
 
   // The page is all editor: a PDF dropped anywhere on it opens, not only
   // one dropped on the editor (the default of an embedded editor).
-  it('opens a PDF dropped anywhere on the page, the site header included', async () => {
+  it('opens a PDF dropped anywhere on the page, the mode bar included', async () => {
     const opened: Uint8Array[] = [];
     const engine = {
       ...fakeEngine({
@@ -125,7 +127,7 @@ describe('App', () => {
     await act(async () => {});
 
     const pdf = new File([new Uint8Array([37, 80, 68, 70])], 'dropped.pdf', { type: 'application/pdf' });
-    const header = container.querySelector('.site-header')!;
+    const header = container.querySelector('.mode-bar')!;
     for (const type of ['dragenter', 'dragover', 'drop']) {
       const event = new Event(type, { bubbles: true, cancelable: true });
       Object.defineProperty(event, 'dataTransfer', { value: { types: ['Files'], files: [pdf], dropEffect: 'none' } });
@@ -395,7 +397,7 @@ describe('App', () => {
 
     it('closes the tab Back is on, and goes home once none is left', async () => {
       window.history.replaceState(null, '', '/');
-      const history = documentHistory(window);
+      const history = documentHistory(window, undefined, { documentPath });
       try {
         const queries = render(<App engine={editingEngine()} pathname="/" history={history} />);
         await pick(queries, pdf('a.pdf'));
@@ -410,7 +412,7 @@ describe('App', () => {
         expect(window.location.hash).toBe('#document');
 
         await act(async () => window.history.back());
-        await waitFor(() => expect(queries.container.querySelector('.hero')).not.toBeNull());
+        await waitFor(() => expect(queries.container.querySelector('.home')).not.toBeNull());
         await waitFor(() => expect(window.location.hash).toBe(''));
       } finally {
         history.dispose();
@@ -435,14 +437,14 @@ describe('App', () => {
     let history: DocumentHistory;
     beforeEach(() => {
       window.history.replaceState(null, '', '/');
-      history = documentHistory(window);
+      history = documentHistory(window, undefined, { documentPath });
     });
     afterEach(() => {
       history.dispose();
       window.history.replaceState(null, '', '/');
     });
 
-    const homeShows = (container: HTMLElement) => container.querySelector('.hero') !== null;
+    const homeShows = (container: HTMLElement) => container.querySelector('.home') !== null;
 
     it('closes a clean document on Back and shows the home page again', async () => {
       const queries = render(<App engine={editingEngine()} pathname="/" history={history} />);
@@ -462,6 +464,9 @@ describe('App', () => {
     it('asks before Back discards unsaved edits: Keep editing keeps them, Discard goes home', async () => {
       const queries = render(<App engine={editingEngine()} pathname="/" history={history} />);
       await openAndEdit(queries);
+      // Back off Protect (the edit's mode) to the mode the document opened in, then off the document.
+      await act(async () => window.history.back());
+      await waitFor(() => expect(window.location.pathname).toBe('/annotate'));
 
       await act(async () => window.history.back());
       const dialog = await queries.findByRole('dialog', { name: 'Discard changes?' });
@@ -483,6 +488,9 @@ describe('App', () => {
     it('keeps editing on Escape', async () => {
       const queries = render(<App engine={editingEngine()} pathname="/" history={history} />);
       await openAndEdit(queries);
+      // Back off Protect (the edit's mode) to the mode the document opened in, then off the document.
+      await act(async () => window.history.back());
+      await waitFor(() => expect(window.location.pathname).toBe('/annotate'));
       await act(async () => window.history.back());
       const dialog = await queries.findByRole('dialog', { name: 'Discard changes?' });
 
@@ -507,30 +515,51 @@ describe('App', () => {
       expect(queries.getByRole('button', { name: 'Descartar' })).toBeTruthy();
     });
 
-    it("leaves the document through the header's Vitela link as Back does, asking first", async () => {
+    it('goes to a mode from the mode bar as a new entry, and Back steps back to the mode before', async () => {
+      const queries = render(<App engine={editingEngine()} pathname="/" history={history} />);
+      const pdf = new File([new Uint8Array([37, 80, 68, 70])], 'modes.pdf', { type: 'application/pdf' });
+      fireEvent.change(await waitFor(() => queries.getByLabelText('Open PDF')), { target: { files: [pdf] } });
+      await queries.findByText('modes.pdf — 1 page');
+      // A document opened on Home lands on Annotate.
+      await waitFor(() => expect(window.location.pathname).toBe('/annotate'));
+      const modes = within(queries.getByRole('navigation', { name: 'Modes' }));
+      expect(modes.getByRole('link', { name: 'Annotate' }).getAttribute('aria-current')).toBe('page');
+
+      fireEvent.click(modes.getByRole('link', { name: 'Sign' }));
+      await waitFor(() => expect(window.location.pathname).toBe('/sign'));
+      expect(queries.getByRole('complementary', { name: 'Sign tools' })).toBeTruthy();
+      expect(modes.getByRole('link', { name: 'Sign' }).getAttribute('aria-current')).toBe('page');
+
+      await act(async () => window.history.back());
+      await waitFor(() => expect(window.location.pathname).toBe('/annotate'));
+      expect(queries.getByRole('complementary', { name: 'Annotate tools' })).toBeTruthy();
+      expect(queries.getByText('modes.pdf — 1 page')).toBeTruthy();
+    });
+
+    it('shows Home over the open documents from the brand, keeping them open, and opens into them from there', async () => {
       const queries = render(<App engine={editingEngine()} pathname="/" history={history} />);
       await openAndEdit(queries);
 
-      const home = queries.getByRole('link', { name: 'Vitela' });
-      const click = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
-      act(() => void home.dispatchEvent(click));
+      fireEvent.click(queries.getByRole('link', { name: 'Vitela, home' }));
+      await waitFor(() => expect(window.location.pathname).toBe('/'));
+      expect(queries.queryByRole('dialog', { name: 'Discard changes?' })).toBeNull();
+      expect(queries.container.querySelector('.home-over .home')).not.toBeNull();
+      expect(queries.getByText('Open documents stay open while you are on Home.')).toBeTruthy();
+      // The document is behind, inactive, its edits kept.
+      expect(queries.container.querySelector('.workspace--inactive')).not.toBeNull();
 
-      expect(click.defaultPrevented).toBe(true);
-      await queries.findByRole('dialog', { name: 'Discard changes?' });
-      fireEvent.click(queries.getByRole('button', { name: 'Discard' }));
-      await waitFor(() => expect(homeShows(queries.container)).toBe(true));
-      await waitFor(() => expect(window.location.hash).toBe(''));
+      await act(async () => window.history.back());
+      await waitFor(() => expect(queries.container.querySelector('.home-over')).toBeNull());
+      expect(queries.getByText('Unsaved changes.')).toBeTruthy();
     });
 
-    it('lets the Vitela link navigate as a link while no document is open', async () => {
-      const queries = render(<App engine={editingEngine()} pathname="/" history={history} />);
+    it('goes to a mode with Alt+Shift and its number', async () => {
+      render(<App engine={editingEngine()} pathname="/" history={history} />);
       await act(async () => {});
-      const click = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
-      // jsdom does not navigate; the app only must not take the click.
-      queries.getByRole('link', { name: 'Vitela' }).addEventListener('click', (event) => event.preventDefault(), { once: true });
-      const taken = vi.spyOn(history, 'leave');
-      act(() => void queries.getByRole('link', { name: 'Vitela' }).dispatchEvent(click));
-      expect(taken).toHaveReturnedWith(false);
+      act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit5', altKey: true, shiftKey: true, cancelable: true })));
+      await waitFor(() => expect(window.location.pathname).toBe('/sign'));
+      act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit1', altKey: true, shiftKey: true, cancelable: true })));
+      await waitFor(() => expect(window.location.pathname).toBe('/'));
     });
   });
 
@@ -653,7 +682,7 @@ describe('App', () => {
     // T-273: a reopened file gets its history entry like a picked one.
     it('gives a reopened file a history entry, and Back brings the Recent list back', async () => {
       window.history.replaceState(null, '', '/');
-      const history = documentHistory(window);
+      const history = documentHistory(window, undefined, { documentPath });
       try {
         const recents = createRecents(memoryStorage());
         await recents.remember({ handle: fileHandle('again.pdf'), name: 'again.pdf', size: 4, lastModified: 5, pageCount: 1 });

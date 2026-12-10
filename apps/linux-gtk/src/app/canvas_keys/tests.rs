@@ -433,3 +433,131 @@ fn gtk_ui_the_page_on_screen_is_the_one_tab_stop() {
     );
     assert!(second.is_focusable());
 }
+
+/// The pages that can take the focus, by index.
+fn tab_stops(viewer: &Viewer) -> Vec<usize> {
+    let state = viewer.state.borrow();
+    let session = state.session.as_ref().expect("a session");
+    session
+        .pages
+        .iter()
+        .enumerate()
+        .filter(|(_, slot)| slot.overlay.is_focusable())
+        .map(|(index, _)| index)
+        .collect()
+}
+
+/// The first page of the range on screen, once one has been computed.
+fn first_on_screen(viewer: &Viewer) -> Option<usize> {
+    let state = viewer.state.borrow();
+    let session = state.session.as_ref().expect("a session");
+    session.last_visible.map(|(first, _)| first)
+}
+
+/// Tab into the canvas lands on the page on screen without moving the
+/// view: GTK scrolls a newly focused child into view, which for a page
+/// taller and wider than a zoomed view means its top-left corner, and the
+/// user would lose their place mid-page.
+#[gtk::test]
+fn gtk_ui_tabbing_onto_the_page_on_screen_keeps_the_scroll() {
+    let document = scrollable("keys-tab-in");
+    let viewer = &document.built.viewer;
+    let (vertical, horizontal) = (viewer.scroll.vadjustment(), viewer.scroll.hadjustment());
+    assert!(
+        wait_until(|| horizontal.upper() - horizontal.page_size() > 40.0),
+        "the zoomed page must be wider than the window"
+    );
+    assert!(
+        wait_until(|| tab_stops(viewer) == [0]),
+        "{:?}",
+        tab_stops(viewer)
+    );
+    horizontal.set_value((horizontal.upper() - horizontal.page_size()) / 2.0);
+    vertical.set_value(100.0);
+    settle();
+    assert_eq!(tab_stops(viewer), [0], "page 1 is still the one on screen");
+    let (left, top) = (horizontal.value(), vertical.value());
+    assert!(viewer.print_button.grab_focus(), "the button takes focus");
+    pump();
+
+    // What Tab does once it has picked the page: grab the focus for it.
+    let first = page(viewer, 0).0;
+    assert!(first.grab_focus(), "the page takes focus");
+    settle();
+
+    assert_eq!(focused(viewer).as_ref(), Some(&first));
+    assert_eq!(horizontal.value(), left, "no jump to the page's left edge");
+    assert_eq!(vertical.value(), top, "no jump to the page's top");
+}
+
+/// Once the focus leaves a page that has been scrolled out of view, the
+/// Tab stop goes back to the page on screen: Shift+Tab into the document
+/// must not jump to where the focus used to be.
+#[gtk::test]
+fn gtk_ui_the_tab_stop_comes_back_on_screen_when_the_focus_leaves() {
+    let document = scrollable("keys-tab-rehome");
+    let viewer = &document.built.viewer;
+    assert!(
+        wait_until(|| tab_stops(viewer) == [0]),
+        "{:?}",
+        tab_stops(viewer)
+    );
+    assert!(page(viewer, 0).0.grab_focus(), "the page takes focus");
+    pump();
+
+    let vertical = viewer.scroll.vadjustment();
+    assert!(
+        wait_until(|| {
+            let target = page(viewer, 1).1 + 1.0;
+            if (vertical.value() - target).abs() > 0.5 {
+                vertical.set_value(target);
+            }
+            first_on_screen(viewer) == Some(1)
+        }),
+        "{:?}",
+        first_on_screen(viewer)
+    );
+    assert_eq!(tab_stops(viewer), [0], "the focused page keeps the stop");
+
+    assert!(viewer.print_button.grab_focus(), "the button takes focus");
+    assert!(
+        wait_until(|| tab_stops(viewer) == [1]),
+        "{:?}",
+        tab_stops(viewer)
+    );
+}
+
+/// With no range on screen computed yet — right after a zoom, a tab
+/// switch or a preview swap — Alt+Page Down turns from the current page,
+/// not from the first page of the document.
+#[gtk::test]
+fn gtk_ui_turning_the_page_before_a_range_is_known_starts_at_the_current_page() {
+    let document = scrollable("keys-turn-unknown-range");
+    let viewer = &document.built.viewer;
+    assert!(
+        wait_until(|| tab_stops(viewer) == [0]),
+        "{:?}",
+        tab_stops(viewer)
+    );
+    assert!(viewer.print_button.grab_focus(), "the button takes focus");
+    pump();
+    let third = page(viewer, 2).0;
+    {
+        let mut state = viewer.state.borrow_mut();
+        let session = state.session.as_mut().expect("a session");
+        let column = session.page_column.as_ref().expect("a page column");
+        column.mark_current(1, &session.pages);
+        session.last_visible = None;
+    }
+
+    assert_eq!(
+        turn(&document, gdk::Key::Page_Down),
+        glib::Propagation::Stop
+    );
+
+    assert_eq!(
+        focused(viewer).as_ref(),
+        Some(&third),
+        "page 3, after page 2"
+    );
+}

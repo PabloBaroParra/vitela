@@ -1,0 +1,511 @@
+/* The desktop layout of an open document (apps/linux-gtk/src/app/shell.rs,
+   editor_toolbar.rs, side_panel.rs): a slim toolbar row, then the page rail,
+   the pages and the tools panel side by side, then a status bar. On a
+   narrow editor the side columns are drawers over the pages, and on a phone
+   the tools panel is a sheet from the bottom. */
+
+/* The mode pills: the editor's own mode switch, and apps/web's mode bar
+   (mode_bar.rs: 999px pills, the current one accent-soft with accent text). */
+.mode-tabs {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  padding: 6px 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.mode-pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 4px 14px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.mode-pill:hover,
+.mode-pill:focus-visible {
+  background: var(--accent-soft);
+}
+
+.mode-pill[aria-pressed='true'],
+.mode-pill[aria-current='page'] {
+  background: var(--checked);
+  border-color: var(--accent-border);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.mode-pill:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Each mode's icon in its tool's tint (icons.rs), the current one in the accent. */
+.mode-pill__icon {
+  flex: none;
+  color: var(--tint-neutral);
+}
+
+.mode-pill[data-mode='edit'] .mode-pill__icon {
+  color: var(--tint-edit);
+}
+.mode-pill[data-mode='annotate'] .mode-pill__icon {
+  color: var(--tint-annotate);
+}
+.mode-pill[data-mode='organize'] .mode-pill__icon {
+  color: var(--tint-organize);
+}
+.mode-pill[data-mode='sign'] .mode-pill__icon {
+  color: var(--tint-sign);
+}
+.mode-pill[data-mode='protect'] .mode-pill__icon {
+  color: var(--tint-protect);
+}
+
+/* The toolbar row: Open and Save, then the screen's own controls. */
+.workspace__bar {
+  flex: none;
+  padding: 6px 10px;
+  gap: 4px 6px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+/* The save status sits in the row without growing it: the pages below must
+   not move as "Unsaved changes." comes and goes. */
+.workspace__bar .status-line {
+  margin: 0;
+}
+
+.workspace__bar button,
+.workspace__bar .file-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  box-sizing: border-box;
+}
+
+.workspace__bar .file-picker {
+  padding-block: 4px;
+}
+
+.workspace__screen-tools {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 0;
+}
+
+.workspace__screen-tools:empty {
+  display: none;
+}
+
+.viewer__toolbars {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+}
+
+/* A hairline between the toolbar's groups, as on desktop. */
+.viewer__toolbars > .viewer-toolbar {
+  padding: 0 0 0 8px;
+  border-left: 1px solid var(--divider);
+}
+
+.viewer__toolbars > .viewer-toolbar:first-child {
+  flex: none;
+}
+
+/* The search takes the room left, the tools-panel toggle goes last. */
+.viewer__toolbars > .text-toolbar {
+  flex: 1 1 auto;
+}
+
+.viewer__toolbars .text-toolbar__search input {
+  width: 12em;
+}
+
+.viewer-toolbar__toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 6px;
+}
+
+.viewer-toolbar__toggle[aria-pressed='true'] {
+  background: var(--checked);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.viewer-toolbar__fit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* The status bar, as on desktop: the document and what it is doing, then
+   the page and the zoom. */
+.workspace__status {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px 16px;
+  min-height: 28px;
+  padding: 2px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: calc(0.88 * var(--font-size));
+}
+
+.workspace__status .status-line {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.workspace__status-screen {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.status-bar__view {
+  display: inline-flex;
+  gap: 8px;
+}
+
+/* The three columns. */
+.viewer {
+  background: var(--viewer-bg);
+}
+
+.viewer__body {
+  position: relative;
+  margin: 0;
+}
+
+.side-column {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-height: 0;
+  box-sizing: border-box;
+  overflow: auto;
+  background: var(--surface);
+}
+
+.side-column[hidden] {
+  display: none;
+}
+
+.side-column--rail {
+  overflow: hidden;
+  border-right: 1px solid var(--border);
+}
+
+/* The rail scrolls itself: its thumbnails' IntersectionObserver uses it as
+   the root, and a root as tall as its list would see every page. */
+.page-rail {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.side-column--tools {
+  gap: 12px;
+  padding: 0 14px 16px;
+  border-left: 1px solid var(--border);
+}
+
+/* The drag handle on a column's inner edge: thin, wider to the pointer. */
+.side-handle {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  width: 8px;
+  margin: 0 -4px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.side-handle::after {
+  content: '';
+  position: absolute;
+  inset: 0 3px;
+  border-radius: 2px;
+  transition: background-color 120ms ease;
+}
+
+.side-handle:hover::after,
+.side-handle:focus-visible::after {
+  background: var(--accent-border);
+}
+
+.side-handle:focus-visible {
+  outline: none;
+}
+
+.side-handle:focus-visible::after {
+  background: var(--accent);
+}
+
+/* The page rail. */
+.page-rail__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 10px 16px;
+  list-style: none;
+}
+
+.page-rail__item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 8px 6px 4px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.page-rail__item[aria-current='page'] {
+  background: var(--checked);
+  border-color: var(--accent-border);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.page-rail__item:focus-visible {
+  outline-offset: -2px;
+}
+
+.page-rail__thumb,
+.page-rail__placeholder {
+  display: block;
+  width: 78%;
+  max-width: 144px;
+  box-shadow: var(--page-shadow);
+  background: #fff;
+}
+
+.page-rail__thumb canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.page-rail__number {
+  font-size: calc(0.85 * var(--font-size));
+  font-variant-numeric: tabular-nums;
+}
+
+/* The tools panel: the mode's heading and its tools, then any side panel. */
+.tools-panel__head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 0 4px;
+  background: var(--surface);
+}
+
+.tools-panel__title {
+  margin: 0;
+  font-size: calc(1.15 * var(--font-size));
+  font-weight: 700;
+  color: var(--text);
+}
+
+.tools-panel .viewer-toolbar {
+  flex-wrap: wrap;
+  padding: 0;
+}
+
+.tools-panel .viewer-toolbar__page {
+  margin-left: 0;
+}
+
+/* The side panels inside the tools panel take its width. */
+.tools-panel .comments-panel,
+.tools-panel .forms-panel,
+.tools-panel .signatures-panel {
+  width: auto;
+  max-height: none;
+  margin: 0 -14px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  overflow: visible;
+}
+
+.workspace-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.workspace-tools__button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 12px;
+  text-align: start;
+}
+
+.workspace-tools__button .icon {
+  color: var(--text-secondary);
+}
+
+.workspace-tools[data-mode='protect'] .workspace-tools__button .icon {
+  color: var(--tint-protect);
+}
+
+.workspace-tools[data-mode='sign'] .workspace-tools__button .icon {
+  color: var(--tint-sign);
+}
+
+.workspace-tools[data-mode='edit'] .workspace-tools__button .icon {
+  color: var(--tint-edit);
+}
+
+.workspace-tools__button[aria-pressed='true'] {
+  background: var(--checked);
+  border-color: var(--accent-border);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.workspace-tools__why,
+.workspace-tools__hint {
+  margin: 2px 2px 0;
+  color: var(--text-muted);
+  font-size: calc(0.88 * var(--font-size));
+}
+
+/* Covers the pages behind an open drawer; a press on it closes the drawer. */
+.side-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  background: rgb(0 0 0 / 28%);
+}
+
+/* Narrow (≤ 860 px, see useSideColumns): the columns are drawers. */
+.viewer__body[data-narrow] > .side-column {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 9;
+  width: min(84%, 320px);
+  box-shadow: var(--card-shadow);
+}
+
+.viewer__body[data-narrow] > .side-column--rail {
+  left: 0;
+}
+
+.viewer__body[data-narrow] > .side-column--tools {
+  right: 0;
+  width: min(88%, 360px);
+}
+
+/* Phones (≤ 600 px): the tools panel is a sheet from the bottom. */
+.viewer__body[data-sheet] > .side-column--tools {
+  top: auto;
+  left: 0;
+  right: 0;
+  width: auto;
+  max-height: 62%;
+  border-left: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 14px 14px 0 0;
+}
+
+@media (max-width: 860px) {
+  .viewer__toolbars .text-toolbar__search input {
+    width: 9em;
+  }
+
+  .viewer-toolbar__fit .viewer-toolbar__label {
+    display: none;
+  }
+}
+
+/* Phones: one toolbar row that scrolls sideways, rather than rows that eat
+   into the pages. */
+@media (max-width: 600px) {
+  .workspace__bar {
+    flex-wrap: nowrap;
+    padding: 4px 6px;
+  }
+
+  .workspace__screen-tools {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .viewer__toolbars {
+    flex-wrap: nowrap;
+  }
+
+  .viewer__toolbars > .viewer-toolbar {
+    flex: none;
+  }
+
+  .viewer-toolbar__page,
+  .text-toolbar__copied {
+    display: none;
+  }
+
+  .mode-pill {
+    padding-inline: 10px;
+  }
+
+  .workspace__status {
+    padding-inline: 8px;
+  }
+}
+
+/* Touch: every control at least 40 px to the finger. */
+@media (pointer: coarse) {
+  :where(.vitela) button,
+  .file-picker,
+  .mode-pill,
+  .page-rail__item {
+    min-height: 40px;
+    min-width: 40px;
+  }
+
+  .side-handle {
+    width: 16px;
+    margin: 0 -8px;
+  }
+}

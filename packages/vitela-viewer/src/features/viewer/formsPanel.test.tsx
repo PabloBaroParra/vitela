@@ -1,6 +1,7 @@
 // The forms panel in the viewer, over a small in-memory engine: filling in
 // goes through the edit queue (undo included), paints the page again, and a
-// field focused in the panel is shown on its page.
+// field focused in the panel is shown on its page. The panel is the Sign
+// mode's (the desktop's "Fill & Sign"): the viewer opens in that mode here.
 
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { useState } from 'react';
@@ -11,7 +12,7 @@ import { fakeEngine } from '../../test/fakeEngine';
 import { ALL_FIELDS, NAME } from '../../test/formFields';
 import type { OpenDocument } from '../document/useDocument';
 import { MarkDirtyContext, SaveWaitsForEditsContext } from '../save/MarkDirtyContext';
-import { DocumentViewer } from './DocumentViewer';
+import { DocumentViewer, type ViewerMode } from './DocumentViewer';
 
 const bitmap: RenderedPage = { width: 1, height: 1, rgba: new Uint8ClampedArray(4) };
 const pages: PageSize[] = [
@@ -43,10 +44,19 @@ interface HostProps {
 
 function Host({ engine, initial, onDirty, waitForEdits }: HostProps) {
   const [document, setDocument] = useState(initial);
+  const [mode, setMode] = useState<ViewerMode>('sign');
   return (
     <SaveWaitsForEditsContext.Provider value={waitForEdits}>
       <MarkDirtyContext.Provider value={onDirty}>
+        {/* The host's mode bar, in short. */}
+        <button type="button" onClick={() => setMode('annotate')}>
+          Mode annotate
+        </button>
+        <button type="button" onClick={() => setMode('sign')}>
+          Mode sign
+        </button>
         <DocumentViewer
+          mode={mode}
           engine={engine}
           document={document}
           onEdited={(_handle, edited) => {
@@ -141,14 +151,19 @@ describe('the forms panel', () => {
     expect(document.activeElement).toBe(toggle);
   });
 
-  it('shares the side of the pages with the comments: one panel at a time', async () => {
+  it("is the Sign mode's: another mode closes it, and the comments are Annotate's", async () => {
     const { click, panel, queryByRole } = await open();
-    await click('Comments');
-    expect(queryByRole('complementary', { name: 'Comments' })).not.toBeNull();
     await click('Forms');
     expect(panel()).not.toBeNull();
-    expect(queryByRole('complementary', { name: 'Comments' })).toBeNull();
+    expect(queryByRole('button', { name: 'Comments' })).toBeNull();
+    await click('Mode annotate');
+    expect(panel()).toBeNull();
+    expect(queryByRole('button', { name: 'Forms' })).toBeNull();
     await click('Comments');
+    expect(queryByRole('complementary', { name: 'Comments' })).not.toBeNull();
+    // Back in Sign the panel stays closed until asked for again.
+    await click('Mode sign');
+    expect(queryByRole('complementary', { name: 'Comments' })).toBeNull();
     expect(panel()).toBeNull();
   });
 
@@ -298,7 +313,7 @@ describe('the forms panel', () => {
     expect(view.onDirty).toHaveBeenCalledTimes(1);
   });
 
-  it('lets an armed field go on Escape on the pages, and when a drawing tool is chosen', async () => {
+  it('lets an armed field go on Escape on the pages, and when the mode changes', async () => {
     const view = await open({ formFieldEditingRefusal: async () => null });
     await view.click('Forms');
     await view.click('Checkbox');
@@ -308,8 +323,10 @@ describe('the forms panel', () => {
     });
     expect(view.container.querySelector('.field-placement-layer')).toBeNull();
     await view.click('Checkbox');
-    await view.click('Ink');
+    await view.click('Mode annotate');
     expect(view.container.querySelector('.field-placement-layer')).toBeNull();
+    await view.click('Mode sign');
+    await view.click('Forms');
     expect(view.button('Checkbox').getAttribute('aria-pressed')).toBe('false');
   });
 });

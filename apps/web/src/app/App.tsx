@@ -1,9 +1,25 @@
 // Application shell: engine lifecycle, the route, and top-level layout.
+//
+// The route is the page's path, and it is the mode (modes.ts): the mode bar,
+// Alt+Shift+1…6, a tool tile and a workspace asking for another mode all go
+// to a path as a new history entry (DocumentHistory.navigate), so Back and
+// Forward step between modes. Home with documents open shows the home page
+// over them (they stay open, inactive, as hidden tabs are), with an open
+// action and a drop target of its own that open into the tabs.
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { EngineClient } from '@vitela/core';
 import {
+  canPickWithHandle,
+  DEFAULT_MODE,
+  FilePicker,
+  LayoutStorageContext,
   LocaleProvider,
+  pickPdfWithHandle,
+  useFileDrop,
+  type EditorMode,
+  type EditorScope,
+  type LayoutStorage,
   SignatureTrustProvider,
   StatusLine,
   useEngineStatus,
@@ -11,6 +27,7 @@ import {
   type Locale,
   type OpenedFile,
   type TrustedCertificateStorage,
+  type WritableFileHandle,
 } from '@vitela/viewer';
 import { DiscardDialog } from '../features/history/DiscardDialog';
 import { NO_HISTORY, type DocumentHistory } from '../features/history/documentHistory';
@@ -28,11 +45,12 @@ import { ToolUnavailable } from '../features/tools/ToolUnavailable';
 import { UpdateBanner } from '../features/pwa/UpdateBanner';
 import { NO_UPDATES, type AppUpdates } from '../features/pwa/updates';
 import { useAppT, type AppT } from '../i18n/catalog';
-import { SiteHeader } from '../ui/SiteHeader';
+import { ModeBar } from '../features/modes/ModeBar';
+import { modeForKey, modeOfRoute, pathOfMode, type AppMode } from '../features/modes/modes';
 
 interface AppProps {
   readonly engine: EngineClient;
-  /** Defaults to the page's own path; each tool opens in its own tab. */
+  /** The path the page loads on. Default: the page's own. Later moves follow `history` (or the app's own state without one). */
   readonly pathname?: string;
   /** New builds of the app (the service worker, production only). Default: none. */
   readonly updates?: AppUpdates;
@@ -61,6 +79,8 @@ interface AppProps {
    * (T-279, the signatures panel). Default: in memory, for the page's life.
    */
   readonly trustedCertificates?: TrustedCertificateStorage;
+  /** Where the editor's column layout (widths, open or closed) is remembered. Default: the page's localStorage. */
+  readonly layoutStorage?: LayoutStorage | null;
 }
 
 /** Crash recovery's two halves: keeping copies, and offering them back. */
@@ -71,14 +91,42 @@ export interface Recovery {
 
 const NO_WARNING = () => {};
 
+/** The page's localStorage, where the browser lets the page have one. */
+function pageStorage(): LayoutStorage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
 /** What the page shows while no document is open, around its open action; the home page lists `recovery` and `recent`. */
-function introFor(route: Route, recovery: ReactNode, recent: ReactNode): (action: ReactNode) => ReactNode {
+function introFor(
+  route: Route,
+  recovery: ReactNode,
+  recent: ReactNode,
+  navigate: (path: string) => void,
+): (action: ReactNode) => ReactNode {
   if (route.kind === 'tool') {
     const { tool } = route;
-    return (action) => <ToolPage tool={tool} action={action} />;
+    return (action) => <ToolPage tool={tool} action={action} onNavigate={navigate} />;
   }
   // Unknown paths get the home page; the host only rewrites tool paths.
-  return (action) => <HomePage action={action} recovery={recovery} recent={recent} />;
+  return (action) => <HomePage action={action} recovery={recovery} recent={recent} onNavigate={navigate} />;
+}
+
+/** The page's path: the history's where it keeps one, else the app's own. */
+function usePath(history: DocumentHistory, initial: string): readonly [string, (path: string) => void] {
+  const [own, setOwn] = useState(initial);
+  const kept = useSyncExternalStore(history.subscribePath, history.path);
+  const navigate = useCallback(
+    (path: string) => {
+      if (history.path() !== null) history.navigate(path);
+      else setOwn(path);
+    },
+    [history],
+  );
+  return [kept ?? own, navigate] as const;
 }
 
 /** Keeps a document that opened with a file handle on the Recent list; one without a handle cannot be opened again. */
@@ -105,11 +153,14 @@ function standInFor(status: EngineStatus, t: AppT): ReactNode | undefined {
   }
 }
 
-export function App({ locale = 'en', trustedCertificates, ...props }: AppProps) {
+export function App({ locale = 'en', trustedCertificates, layoutStorage, ...props }: AppProps) {
+  const [storage] = useState(() => (layoutStorage === undefined ? pageStorage() : layoutStorage));
   const shell = <Shell {...props} />;
   return (
     <LocaleProvider locale={locale}>
-      {trustedCertificates ? <SignatureTrustProvider storage={trustedCertificates}>{shell}</SignatureTrustProvider> : shell}
+      <LayoutStorageContext.Provider value={storage}>
+        {trustedCertificates ? <SignatureTrustProvider storage={trustedCertificates}>{shell}</SignatureTrustProvider> : shell}
+      </LayoutStorageContext.Provider>
     </LocaleProvider>
   );
 }
@@ -123,7 +174,7 @@ function Shell({
   recents,
   history = NO_HISTORY,
   recovery,
-}: Omit<AppProps, 'locale' | 'trustedCertificates'>) {
+}: Omit<AppProps, 'locale' | 'trustedCertificates' | 'layoutStorage'>) {
   const t = useAppT();
   const status = useEngineStatus(engine);
   const update = useSyncExternalStore(updates.subscribe, updates.state);
@@ -142,19 +193,48 @@ function Shell({
   // Every open from outside the editor (an OS launch, a Recent entry) goes
   // through the tabs: a new tab, or the tab that already has the file.
   const tabs = useRef<DocumentTabsHandle>(null);
-  // The header's Vitela link, with a document open, leaves it as Back does
-  // (asking first if it has unsaved edits), then goes home once no document
-  // tab is left. A click that opens a new tab or window is the browser's.
-  const goHome = useCallback(
-    (event: MouseEvent<HTMLAnchorElement>) => {
-      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      const home = () => {
-        if (window.location.pathname !== '/') window.location.assign('/');
-      };
-      if (history.leave(home)) event.preventDefault();
+  const [path, navigate] = usePath(history, pathname);
+  const route = useMemo(() => resolveRoute(path), [path]);
+  const routeMode: AppMode = modeOfRoute(route);
+  // On Home the documents keep the editor mode they were last in.
+  const lastEditorMode = useRef<EditorMode>(DEFAULT_MODE);
+  if (routeMode !== 'home') lastEditorMode.current = routeMode;
+  const editorMode = routeMode === 'home' ? lastEditorMode.current : routeMode;
+  const [documentsOpen, setDocumentsOpen] = useState(false);
+  const homeOver = routeMode === 'home' && documentsOpen;
+  const goToMode = useCallback((mode: AppMode) => navigate(pathOfMode(mode)), [navigate]);
+  const onModeChange = useCallback((mode: EditorMode) => goToMode(mode), [goToMode]);
+  // A tab chosen on the strip while Home is over the documents shows it.
+  const homeOverRef = useRef(homeOver);
+  homeOverRef.current = homeOver;
+  const onTabChosen = useCallback(() => {
+    if (homeOverRef.current) goToMode(lastEditorMode.current);
+  }, [goToMode]);
+  // Without a history to land a document opened on Home on its mode, the app does.
+  const [landOnMode, setLandOnMode] = useState(false);
+  const onDocumentsChange = useCallback(
+    (open: boolean) => {
+      setDocumentsOpen(open);
+      if (open && history.path() === null) setLandOnMode(true);
     },
     [history],
   );
+  useEffect(() => {
+    if (!landOnMode) return;
+    setLandOnMode(false);
+    if (routeMode === 'home') goToMode(lastEditorMode.current);
+  }, [landOnMode, routeMode, goToMode]);
+  // Alt+Shift+1…6: the modes, in bar order; not in a text field, nor while a dialog asks something.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const mode = modeForKey(event);
+      if (mode === null || event.defaultPrevented || document.querySelector('dialog[open], [aria-modal="true"]')) return;
+      event.preventDefault();
+      goToMode(mode);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [goToMode]);
   // Launched PDFs open as picked ones do, once the engine can open them: one
   // tab each (the next one is offered as soon as this one is taken). A launch
   // into the open window (T-276) waits while a dialog is open: a password
@@ -167,7 +247,6 @@ function Shell({
     if (!launched || status.kind !== 'ready' || asked || !tabs.current) return;
     if (launches.take(launched)) tabs.current.open(launched.file, launched.handle, launched.stamp);
   }, [launched, launches, status.kind, asked]);
-  const route = useMemo(() => resolveRoute(pathname), [pathname]);
   // A Recent entry opens as a launched file does: its handle saves over it.
   const reopen = useCallback((file: File, handle: RecentHandle, stamp: { lastModified: number; size: number }) => {
     tabs.current?.open(file, handle, stamp);
@@ -177,14 +256,27 @@ function Shell({
   // A recovered copy opens in a tab of its own, its changes unsaved.
   const recover = useCallback((copy: ClaimedCopy) => tabs.current?.recover(copy), []);
   const offered = recovery && <RecoverySection offers={recovery.offers} onRecover={recover} disabled={status.kind !== 'ready'} />;
-  const intro = useMemo(() => introFor(route, offered, recent), [route, offered, recent]);
+  const intro = useMemo(() => introFor(route, offered, recent, navigate), [route, offered, recent, navigate]);
   const appOnly = route.kind === 'tool' && !route.tool.web ? route.tool : null;
+  // Home over the open documents: its own open action and drop target, opening into the tabs.
+  const openIntoTabs = useCallback(
+    (file: File, handle?: WritableFileHandle) => {
+      tabs.current?.open(file, handle);
+      goToMode(lastEditorMode.current);
+    },
+    [goToMode],
+  );
+  const homeScope = useMemo<EditorScope>(
+    () => ({ ownsEvent: () => homeOverRef.current, takesDrop: () => homeOverRef.current, modalOpen: () => false }),
+    [],
+  );
+  const homeDragging = useFileDrop(openIntoTabs, homeOver && status.kind === 'ready' && !asked, homeScope);
 
   return (
     // data-engine lets E2E tests tell "initial load finished" apart from
     // anything the app does afterwards (see e2e/zero-network.spec.ts).
     <main className="app" data-engine={status.kind}>
-      <SiteHeader onHome={goHome} />
+      <ModeBar current={routeMode} onNavigate={navigate} />
       {update.ready && <UpdateBanner held={update.held} blocked={update.blocked} onReload={updates.apply} />}
       {appOnly ? (
         <div className="workspace">
@@ -194,7 +286,11 @@ function Shell({
         <DocumentTabs
           engine={engine}
           intro={intro}
-          initialScreen={route.kind === 'tool' ? route.tool.screen : undefined}
+          mode={editorMode}
+          onModeChange={onModeChange}
+          paused={homeOver}
+          onDocumentsChange={onDocumentsChange}
+          onTabChosen={onTabChosen}
           standIn={standInFor(status, t)}
           onDirtyChange={onDirtyChange}
           onOpened={onOpened}
@@ -202,6 +298,27 @@ function Shell({
           autosave={recovery?.autosave}
           ref={tabs}
         />
+      )}
+      {homeOver && (
+        <div className="home-over">
+          <HomePage
+            action={
+              standInFor(status, t) ?? (
+                <FilePicker
+                  label={t('home.openPdf')}
+                  accept="application/pdf,.pdf"
+                  pick={canPickWithHandle() ? () => pickPdfWithHandle() : undefined}
+                  onPick={openIntoTabs}
+                />
+              )
+            }
+            recovery={offered}
+            recent={recent}
+            onNavigate={navigate}
+            dragging={homeDragging}
+            documentsOpen
+          />
+        </div>
       )}
       {asking && <DiscardDialog onKeep={history.keep} onDiscard={history.discard} />}
     </main>

@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTranslator, LocaleProvider } from '@vitela/viewer';
 import { appCatalogs } from '../../i18n/catalog';
 import { ToolGrid } from './ToolGrid';
@@ -11,20 +11,22 @@ const t = createTranslator(appCatalogs, 'en');
 
 const cardNames = (listName = 'Tools') =>
   within(screen.getByRole('list', { name: listName }))
-    .getAllByRole('heading')
-    .map((heading) => heading.textContent);
+    .getAllByRole('link')
+    .map((link) => link.querySelector('.tool-card__name')?.textContent);
 
 describe('ToolGrid', () => {
-  it('shows every tool as a link to its path in a new tab', () => {
-    render(<ToolGrid />);
+  it('shows every tool as a tile linking to its path, in this page on a plain click', () => {
+    const onNavigate = vi.fn();
+    render(<ToolGrid onNavigate={onNavigate} />);
     expect(cardNames()).toEqual(TOOLS.map((tool) => t(tool.name)));
     const links = within(screen.getByRole('list', { name: 'Tools' })).getAllByRole('link');
     expect(links.map((link) => link.getAttribute('href'))).toEqual(TOOLS.map((tool) => tool.path));
-    for (const link of links) {
-      expect(link.getAttribute('target')).toBe('_blank');
-      expect(link.getAttribute('rel')).toBe('noopener');
-    }
-    expect(screen.queryByRole('textbox')).toBeNull();
+    for (const link of links) expect(link.getAttribute('target')).toBeNull();
+    fireEvent.click(links[1]!);
+    expect(onNavigate).toHaveBeenCalledWith(TOOLS[1]!.path);
+    // A modified click is the browser's: a new tab.
+    fireEvent.click(links[1]!, { ctrlKey: true });
+    expect(onNavigate).toHaveBeenCalledTimes(1);
     expect(document.querySelector('input')).toBeNull();
   });
 
@@ -45,10 +47,10 @@ describe('ToolGrid', () => {
     expect(chips.map((chip) => chip.textContent)).toEqual(['All', 'Edit']);
   });
 
-  it('marks tools that are not on the web yet', () => {
-    render(<ToolGrid />);
-    expect(screen.getAllByText('Coming soon')).toHaveLength(TOOLS.filter((tool) => !tool.web).length);
-    expect(screen.getAllByText('Available')).toHaveLength(TOOLS.filter((tool) => tool.web).length);
+  it('marks a tool that is not on the web yet, and no other', () => {
+    render(<ToolGrid tools={[TOOLS[0]!, { ...TOOLS[1]!, web: false }]} />);
+    expect(screen.getAllByText('Coming soon')).toHaveLength(1);
+    expect(screen.queryByText('Available')).toBeNull();
   });
 
   it('speaks Spanish under a Spanish locale', () => {
@@ -72,6 +74,6 @@ describe('ToolGrid', () => {
     ]);
     fireEvent.click(screen.getByRole('button', { name: 'Seguridad' }));
     expect(cardNames('Herramientas')).toEqual(['Firmar PDF', 'Proteger PDF']);
-    expect(screen.getAllByText('Próximamente')).toHaveLength(2);
+    expect(screen.queryByText('Próximamente')).toBeNull();
   });
 });

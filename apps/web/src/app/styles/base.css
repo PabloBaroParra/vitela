@@ -3,7 +3,7 @@
 
 body {
   margin: 0;
-  background: var(--surface);
+  background: var(--window);
   color: var(--text);
 }
 

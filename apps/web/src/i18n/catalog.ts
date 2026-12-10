@@ -8,7 +8,7 @@
 
 import { useTranslator, type Catalog, type Catalogs, type Translate, type Translation } from '@vitela/viewer';
 import * as history from './messages/history';
-import * as landing from './messages/landing';
+import * as home from './messages/home';
 import * as pwa from './messages/pwa';
 import * as recent from './messages/recent';
 import * as recovery from './messages/recovery';
@@ -16,7 +16,7 @@ import * as shell from './messages/shell';
 import * as tabs from './messages/tabs';
 import * as tools from './messages/tools';
 
-const SOURCES = [history, landing, pwa, recent, recovery, shell, tabs, tools] as const;
+const SOURCES = [history, home, pwa, recent, recovery, shell, tabs, tools] as const;
 
 type Sources = (typeof SOURCES)[number];
 type UnionToIntersection<U> = (U extends unknown ? (x: U) => void : never) extends (x: infer I) => void ? I : never;

@@ -1,14 +1,21 @@
-/* The home page's Recent list (T-272): between the hero and the tools. */
+/* The home page's Recent list (T-272): a card between the drop zone and the tools. */
 .recent-section {
-  max-width: 880px;
-  margin: 0 auto;
-  padding: 24px 24px 16px;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.recent-section .section-lead {
+  margin: 4px 0 0;
+  font-size: 0.9rem;
+  color: var(--text-muted);
 }
 
 .recent-section__head {
   display: flex;
   align-items: baseline;
-  justify-content: center;
+  justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
 }

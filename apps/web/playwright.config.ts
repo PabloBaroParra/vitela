@@ -6,6 +6,11 @@ const PORT = 4173;
 // E2E runs against the production build (`vite build` + `vite preview`), not
 // the dev server: what ships is what is tested. Browser matrix (user
 // decision 2026-11-11): Chromium, Firefox and WebKit, all three in CI.
+// Wide enough that a turned Letter page (1056 px) still opens at 100% between
+// the page rail and the tools panel: the specs measure pages at 100%. A spec
+// about a narrower window sets its own size.
+const DESKTOP = { width: 1600, height: 720 };
+
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
@@ -23,9 +28,9 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
-    { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
-    { name: 'webkit', use: { ...devices['Desktop Safari'] } },
+    { name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: DESKTOP } },
+    { name: 'firefox', use: { ...devices['Desktop Firefox'], viewport: DESKTOP } },
+    { name: 'webkit', use: { ...devices['Desktop Safari'], viewport: DESKTOP } },
   ],
   webServer: [
     {
