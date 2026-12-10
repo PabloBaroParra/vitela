@@ -5,7 +5,7 @@
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { buildPdf, type PageSpec } from './pdf';
-import { expectOpened, loadApp, openBytes, pageSlot } from './support';
+import { expectOpened, goToMode, loadApp, openBytes, openToolsPanel, pageSlot, toolsPanel } from './support';
 
 const LETTER: PageSpec = { widthPt: 612, heightPt: 792 };
 const SCALE = 96 / 72;
@@ -140,11 +140,11 @@ test('the panel lists file and session notes, goes to them, reads them and follo
 test('follows a page deleted in Organize, and its undo', async ({ page }) => {
   await loadApp(page);
   await openBytes(page, 'commented.pdf', commented());
-  await button(page, 'Organize').click();
+  await goToMode(page, 'Organize');
   await page.locator('.page-card').first().click();
   await page.getByRole('toolbar', { name: 'Organize' }).getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(page.locator('.page-card')).toHaveCount(3);
-  await button(page, 'View').click();
+  await goToMode(page, 'Annotate');
   await button(page, 'Comments').click();
   await expect(panel(page).getByRole('heading', { level: 3 })).toHaveText(['Page 1', 'Page 3']);
   await button(page, 'Undo').click();
@@ -172,17 +172,18 @@ test('works where annotating is forbidden', async ({ page }) => {
   await expect(page.getByText('Unsaved changes.')).toHaveCount(0);
 });
 
-test('a narrow editor puts the panel under the pages, with no sideways overflow', async ({ page }) => {
+test('a narrow editor puts the panel in a sheet over the bottom of the pages, with no sideways overflow', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await loadApp(page);
   await openBytes(page, 'commented.pdf', commented());
+  await openToolsPanel(page);
   await button(page, 'Next annotation').click();
   await button(page, 'Comments').click();
   await expect(rows(page)).toHaveCount(2);
   const pages = (await pagesArea(page).boundingBox())!;
-  const aside = (await panel(page).boundingBox())!;
-  expect(aside.y).toBeGreaterThanOrEqual(pages.y + pages.height - 1);
-  expect(pages.height).toBeGreaterThan(150);
+  const aside = (await toolsPanel(page).boundingBox())!;
+  expect(aside.y).toBeGreaterThan(pages.y + 150);
+  expect(aside.y + aside.height).toBeLessThanOrEqual(844 + 1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await rows(page).nth(1).click();
   await expectInside(ring(page), pagesArea(page));
@@ -195,7 +196,10 @@ for (const height of [844, 600]) {
     await openBytes(page, 'plain.pdf', buildPdf([LETTER]));
     // As low as the only page goes: there must be room to scroll it over the toolbar.
     await pagesArea(page).evaluate((node) => (node.scrollTop = node.scrollHeight));
+    await openToolsPanel(page);
     await button(page, 'Note').click();
+    // The sheet makes way for the click on the page; the Note tool stays armed.
+    await button(page, 'Close panel').click();
     const slot = (await pageSlot(page, 1).boundingBox())!;
     const area = (await pagesArea(page).boundingBox())!;
     const y = Math.min(slot.y + slot.height, area.y + area.height) - 4;
@@ -203,9 +207,11 @@ for (const height of [844, 600]) {
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('textbox').fill('Low note');
     await dialog.getByRole('button', { name: 'Add note' }).click();
+    await openToolsPanel(page);
     await button(page, 'Select').click();
     await button(page, 'Comments').click();
     await rows(page).first().click();
+    await button(page, 'Close panel').click();
     const note = button(page, 'Note on page 1');
     const bar = page.getByRole('toolbar', { name: 'Annotation', exact: true });
     await expect(note).toHaveAttribute('aria-pressed', 'true');
@@ -230,6 +236,7 @@ test('saying where it is moves no page, however long it reads', async ({ page })
       notes: i === 119 ? Array.from({ length: 110 }, () => ({ rect: [100, 60, 120, 80] as const, contents: 'x' })) : undefined,
     }));
     await openBytes(page, 'far.pdf', buildPdf(far));
+    await openToolsPanel(page);
     await expect(button(page, 'Previous annotation')).toHaveAttribute('aria-disabled', 'false');
     const before = await pagesArea(page).boundingBox();
     await button(page, 'Previous annotation').click();

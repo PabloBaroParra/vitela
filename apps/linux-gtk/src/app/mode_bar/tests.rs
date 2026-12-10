@@ -239,3 +239,40 @@ fn gtk_ui_protect_is_an_action_not_a_tab() {
         );
     }
 }
+
+/// The icon a tab is showing: `Some(true)` for the accent drawing, `Some(false)`
+/// for the neutral one, `None` if neither or both are visible.
+fn shows_accent_icon(button: &Button) -> Option<bool> {
+    let content = button.child().expect("a mode button has content");
+    let visible = |class: &str| {
+        std::iter::successors(content.first_child(), |child| child.next_sibling())
+            // `get_visible`, the widget's own flag: `is_visible` also asks
+            // every ancestor, and the test window is never shown.
+            .any(|child| child.has_css_class(class) && child.get_visible())
+    };
+    match (visible(IDLE_ICON_CLASS), visible(CURRENT_ICON_CLASS)) {
+        (true, false) => Some(false),
+        (false, true) => Some(true),
+        _ => None,
+    }
+}
+
+/// Only the checked tab's icon takes the accent, and it follows the check.
+#[gtk::test]
+fn gtk_ui_only_the_checked_tab_shows_the_accent_icon() {
+    let built = built_ui();
+    open_model_document(&built);
+
+    for current in [Mode::Home, Mode::Edit] {
+        built.mode_bar.button(current).emit_clicked();
+        for mode in Mode::ALL {
+            assert_eq!(
+                shows_accent_icon(built.mode_bar.button(mode)),
+                Some(mode == current),
+                "{mode:?} while {current:?} is current"
+            );
+        }
+    }
+
+    close(built);
+}

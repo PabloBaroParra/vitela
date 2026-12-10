@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { LINE_FONT_PT, MODIFY_PROHIBITED, buildPdf, lineBaseline, type PageSpec } from './pdf';
 import { occurrences } from './pdfObjects';
-import { expectOpened, loadApp, openBytes, pageSlot, toolsButton } from './support';
+import { expectOpened, loadApp, openBytes, pageSlot, goToMode, toolButton } from './support';
 
 const LETTER: PageSpec = { widthPt: 612, heightPt: 792, lines: ['Vitela content line'] };
 /** CSS px per point at 100%. */
@@ -16,7 +16,7 @@ const SCALE = 96 / 72;
 /** The middle of the line's first letters, in points from the page's top. */
 const LINE_TOP = LETTER.heightPt - lineBaseline(LETTER, 0) - LINE_FONT_PT / 2;
 
-const item = (page: Page) => page.getByRole('menu', { name: 'Tools' }).getByRole('menuitemcheckbox', { name: 'Edit content' });
+const item = (page: Page) => toolButton(page, 'Edit content');
 const mode = (page: Page) => page.getByRole('group', { name: 'Edit content' });
 const status = (page: Page) => mode(page).getByRole('status');
 const layer = (page: Page) => pageSlot(page, 1).locator('.content-layer');
@@ -28,9 +28,8 @@ const history = (page: Page, name: 'Undo' | 'Redo') =>
   page.getByRole('toolbar', { name: 'History' }).getByRole('button', { name, exact: true });
 
 async function enterMode(page: Page): Promise<void> {
-  await toolsButton(page).click();
-  await expect(item(page)).not.toHaveAttribute('aria-disabled', 'true', { timeout: 30_000 });
-  await item(page).click();
+  await goToMode(page, 'Edit');
+  await expect(item(page)).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 });
   await expect(layer(page)).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
 }
 
@@ -377,7 +376,7 @@ test('a document that forbids modification offers no text edit at all', async ({
   await prompt.getByLabel('Password').press('Enter');
   await expectOpened(page, 'locked.pdf');
 
-  await toolsButton(page).click();
+  await goToMode(page, 'Edit');
   await expect(item(page)).toHaveAttribute('aria-disabled', 'true', { timeout: 30_000 });
   await item(page).click({ force: true });
   await page.keyboard.press('Escape');

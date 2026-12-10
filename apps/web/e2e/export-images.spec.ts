@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Download, type Locator, type Page } from '@playwright/test';
 import { cards, openOrganize, tool } from './organize';
-import { loadApp, openFixture, openTool, toolsButton } from './support';
+import { activeWorkspace, loadApp, openFixture, openTool, toolsButton } from './support';
 
 // Three US Letter pages (612 x 792 pt).
 const THREE_PAGES = 'compress/vector_only.pdf';
@@ -108,7 +108,8 @@ test('a pending page edit is in the image, and the edit stays unsaved', async ({
   expect(image!.name).toBe('vector_only-1.png');
   expect(pngSize(image!.bytes)).toEqual([792, 612]);
   await expect(page.getByText('Unsaved changes.')).toBeVisible();
-  await expect(tool(page, 'Undo')).toHaveAttribute('aria-disabled', 'false');
+  // Still undoable, from the toolbar row of the mode the tool is in.
+  await expect(activeWorkspace(page).getByRole('button', { name: 'Undo', exact: true })).toHaveAttribute('aria-disabled', 'false');
 });
 
 test('a range the core cannot read and a resolution out of range are refused in the dialog, and nothing downloads', async ({ page }) => {

@@ -1,6 +1,6 @@
 // Spanish interface (T-271): a browser whose preferred language is Spanish
-// gets the landing page, the editor's toolbar, its Tools menu and dialogs in
-// Spanish, and a document still goes all the way through open, edit and
+// gets the home page, the mode bar, the editor's toolbars, its tools panels
+// and dialogs in Spanish, and a document still goes all the way through open, edit and
 // save. Every other spec runs in English (playwright.config.ts `locale`).
 
 import { readFileSync } from 'node:fs';
@@ -11,7 +11,7 @@ import { expectPagePainted, loadApp } from './support';
 
 const LETTER = { widthPt: 612, heightPt: 792 };
 const bar = (page: Page) => page.locator('.workspace__bar');
-const tools = (page: Page) => bar(page).getByRole('button', { name: 'Herramientas', exact: true });
+const modes = (page: Page) => page.getByRole('navigation', { name: 'Modos' });
 const save = (page: Page) => bar(page).getByRole('button', { name: 'Guardar', exact: true });
 
 async function openSpanish(page: Page, name: string, buffer: Buffer): Promise<void> {
@@ -27,33 +27,32 @@ test.describe('in Spanish', () => {
     await loadApp(page);
     await expect(page.locator('html')).toHaveAttribute('lang', 'es');
     await expect(page.getByRole('heading', { name: 'Trabaja con PDF directamente en tu navegador' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Herramientas PDF' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Herramientas', exact: true })).toBeVisible();
+    await expect(modes(page).getByRole('link', { name: 'Inicio', exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByLabel('Abrir PDF')).toBeAttached();
   });
 
-  test('toolbar, Tools menu and a dialog are Spanish, and open, edit, save still works', async ({ page }) => {
+  test('mode bar, tools panel and a dialog are Spanish, and open, edit, save still works', async ({ page }) => {
     await loadApp(page);
     await openSpanish(page, 'informe.pdf', buildPdf([LETTER, LETTER]));
     await expect(page.getByText('informe.pdf — 2 páginas')).toBeVisible();
 
-    // The bar and the viewer's toolbars.
-    await expect(bar(page).getByRole('button', { name: 'Ver', exact: true })).toBeVisible();
-    await expect(bar(page).getByRole('button', { name: 'Organizar', exact: true })).toBeVisible();
+    // The mode bar, the bar and the viewer's toolbar row.
+    await expect(modes(page).getByRole('link', { name: 'Anotar', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(modes(page).getByRole('link', { name: 'Organizar', exact: true })).toBeVisible();
     await expect(save(page)).toBeVisible();
-    for (const name of ['Vista', 'Texto', 'Dibujar', 'Historial', 'Anotaciones']) {
-      await expect(page.getByRole('toolbar', { name, exact: true })).toBeVisible();
-    }
+    await expect(page.getByRole('complementary', { name: 'Herramientas: Anotar' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Deshacer', exact: true })).toBeDisabled();
 
-    // The Tools menu.
-    await tools(page).click();
-    const menu = page.getByRole('menu', { name: 'Herramientas' });
+    // The Protect tools panel.
+    await modes(page).getByRole('link', { name: 'Proteger', exact: true }).click();
+    const panel = page.getByRole('complementary', { name: 'Herramientas: Proteger' });
     for (const item of ['Comprimir', 'Exportar imágenes', 'Imprimir', 'Proteger', 'Marca de agua', 'Propiedades del documento']) {
-      await expect(menu.getByRole('menuitem', { name: item, exact: true })).toBeVisible();
+      await expect(panel.getByRole('button', { name: item, exact: true })).toBeVisible();
     }
 
     // A dialog: Document properties, edited and applied.
-    await menu.getByRole('menuitem', { name: 'Propiedades del documento', exact: true }).click();
+    await panel.getByRole('button', { name: 'Propiedades del documento', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Propiedades del documento' });
     await expect(dialog).toBeVisible({ timeout: 30_000 });
     await expect(dialog.getByRole('button', { name: 'Cancelar' })).toBeVisible();
@@ -72,7 +71,7 @@ test.describe('in Spanish', () => {
     expect(documentInfo(bytes).Title).toBe('Informe trimestral');
   });
 
-  test('at 1280 px the longer Spanish labels keep the bar to one row and the toolbars in theirs', async ({ page }) => {
+  test('at 1280 px the longer Spanish labels keep the bar, toolbars included, to one row', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await loadApp(page);
     await openSpanish(page, 'informe.pdf', buildPdf([LETTER]));
@@ -80,10 +79,9 @@ test.describe('in Spanish', () => {
       [...node.children].filter((child) => child.getBoundingClientRect().width > 0).map((child) => child.getBoundingClientRect()),
     );
     expect(Math.max(...boxes.map((box) => box.top))).toBeLessThan(Math.min(...boxes.map((box) => box.bottom)));
-    const top = async (name: string) => (await page.getByRole('toolbar', { name, exact: true }).boundingBox())!.y;
-    // As in English (properties.spec.ts): View beside Text, Annotations beside Draw.
-    expect(await top('Vista')).toBe(await top('Texto'));
-    expect(await top('Anotaciones')).toBe(await top('Dibujar'));
+    // The viewer's own toolbars are in that row too, and the Annotate tools in their panel.
+    await expect(bar(page).getByRole('button', { name: 'Deshacer', exact: true })).toBeVisible();
+    await expect(page.getByRole('complementary', { name: 'Herramientas: Anotar' })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1280);
   });
 });

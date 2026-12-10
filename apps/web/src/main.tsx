@@ -11,6 +11,7 @@ import { recentsSupported } from './features/recent/reopen';
 import { startRecovery } from './features/recovery/startRecovery';
 import { indexedDbTrust } from './features/signatures/indexedDbTrust';
 import { documentHistory } from './features/history/documentHistory';
+import { documentPath } from './features/modes/modes';
 import { unloadWarning } from './features/unload/unloadWarning';
 import '@vitela/viewer/style.css';
 import './app/styles/index.css';
@@ -41,7 +42,7 @@ const launches = launchQueue ? watchLaunches(launchQueue) : NO_LAUNCHES;
 const recents = recentsSupported(window) ? createRecents(indexedDbStorage(window.indexedDB)) : undefined;
 // Back and Forward around an open document (T-273). Created before the
 // first render: a reload of a document URL is put back to its page first.
-const history = documentHistory(window);
+const history = documentHistory(window, undefined, { documentPath });
 // Crash recovery (T-275): a copy of each tab's unsaved work, kept in this
 // origin's IndexedDB while it is unsaved, offered back on the home page after
 // a window closed unexpectedly. Nothing leaves the device.

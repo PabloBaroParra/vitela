@@ -7,34 +7,39 @@
     -->
 
     <!--
-        .mode-bar button: a borderless pill on the bar; hover = accent-soft fill;
-        the current mode (:checked) = the checked fill, accent border, bold accent
-        text — the editor toolbar's :checked tokens. ButtonBase, so the place
-        modes (ToggleButton) and Protect (a plain Button) share one look.
+        .mode-bar button: a borderless tab on the bar; hover = accent-soft fill
+        and primary text. The current mode (:checked) = accent text, semibold,
+        over a 2px accent underline the width of the icon and label; no fill and
+        no border. The underline is always laid out (transparent when idle) so
+        checking a tab never moves the row. The icon follows the check in
+        ShellIconImage. ButtonBase, so the place modes (ToggleButton) and
+        Protect (a plain Button) share one look.
     -->
     <Style x:Key="ModeTabStyle" TargetType="ButtonBase">
         <Setter Property="Foreground" Value="{ThemeResource VitelaTextSecondaryBrush}" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="MinHeight" Value="26" />
-        <Setter Property="Padding" Value="14,5" />
-        <Setter Property="CornerRadius" Value="999" />
+        <Setter Property="Padding" Value="14,5,14,0" />
+        <Setter Property="CornerRadius" Value="6" />
         <Setter Property="UseSystemFocusVisuals" Value="True" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ButtonBase">
-                    <Border x:Name="Root" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+                    <Border x:Name="Root" Background="Transparent" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
                         <VisualStateManager.VisualStateGroups>
                             <VisualStateGroup x:Name="CommonStates">
                                 <VisualState x:Name="Normal" />
                                 <VisualState x:Name="PointerOver">
                                     <VisualState.Setters>
                                         <Setter Target="Root.Background" Value="{ThemeResource VitelaAccentSoftBrush}" />
+                                        <Setter Target="Presenter.Foreground" Value="{ThemeResource VitelaTextPrimaryBrush}" />
                                     </VisualState.Setters>
                                 </VisualState>
                                 <VisualState x:Name="Pressed">
                                     <VisualState.Setters>
                                         <Setter Target="Root.Background" Value="{ThemeResource VitelaAccentSoftBrush}" />
+                                        <Setter Target="Presenter.Foreground" Value="{ThemeResource VitelaTextPrimaryBrush}" />
                                     </VisualState.Setters>
                                 </VisualState>
                                 <VisualState x:Name="Disabled">
@@ -44,42 +49,44 @@
                                 </VisualState>
                                 <VisualState x:Name="Checked">
                                     <VisualState.Setters>
-                                        <Setter Target="Root.Background" Value="{ThemeResource VitelaCheckedBrush}" />
-                                        <Setter Target="Root.BorderBrush" Value="{ThemeResource VitelaAccentBorderBrush}" />
+                                        <Setter Target="Underline.Fill" Value="{ThemeResource VitelaAccentBrush}" />
                                         <Setter Target="Presenter.Foreground" Value="{ThemeResource VitelaAccentBrush}" />
-                                        <Setter Target="Presenter.FontWeight" Value="Bold" />
+                                        <Setter Target="Presenter.FontWeight" Value="SemiBold" />
                                     </VisualState.Setters>
                                 </VisualState>
                                 <VisualState x:Name="CheckedPointerOver">
                                     <VisualState.Setters>
-                                        <Setter Target="Root.Background" Value="{ThemeResource VitelaCheckedBrush}" />
-                                        <Setter Target="Root.BorderBrush" Value="{ThemeResource VitelaAccentBorderBrush}" />
+                                        <Setter Target="Root.Background" Value="{ThemeResource VitelaAccentSoftBrush}" />
+                                        <Setter Target="Underline.Fill" Value="{ThemeResource VitelaAccentBrush}" />
                                         <Setter Target="Presenter.Foreground" Value="{ThemeResource VitelaAccentBrush}" />
-                                        <Setter Target="Presenter.FontWeight" Value="Bold" />
+                                        <Setter Target="Presenter.FontWeight" Value="SemiBold" />
                                     </VisualState.Setters>
                                 </VisualState>
                                 <VisualState x:Name="CheckedPressed">
                                     <VisualState.Setters>
-                                        <Setter Target="Root.Background" Value="{ThemeResource VitelaCheckedBrush}" />
-                                        <Setter Target="Root.BorderBrush" Value="{ThemeResource VitelaAccentBorderBrush}" />
+                                        <Setter Target="Root.Background" Value="{ThemeResource VitelaAccentSoftBrush}" />
+                                        <Setter Target="Underline.Fill" Value="{ThemeResource VitelaAccentBrush}" />
                                         <Setter Target="Presenter.Foreground" Value="{ThemeResource VitelaAccentBrush}" />
-                                        <Setter Target="Presenter.FontWeight" Value="Bold" />
+                                        <Setter Target="Presenter.FontWeight" Value="SemiBold" />
                                     </VisualState.Setters>
                                 </VisualState>
                                 <VisualState x:Name="CheckedDisabled">
                                     <VisualState.Setters>
-                                        <Setter Target="Root.Background" Value="{ThemeResource VitelaCheckedBrush}" />
+                                        <Setter Target="Underline.Fill" Value="{ThemeResource VitelaMutedBrush}" />
                                         <Setter Target="Presenter.Foreground" Value="{ThemeResource VitelaMutedBrush}" />
-                                        <Setter Target="Presenter.FontWeight" Value="Bold" />
+                                        <Setter Target="Presenter.FontWeight" Value="SemiBold" />
                                     </VisualState.Setters>
                                 </VisualState>
                             </VisualStateGroup>
                         </VisualStateManager.VisualStateGroups>
-                        <ContentPresenter x:Name="Presenter" Content="{TemplateBinding Content}"
-                                          ContentTemplate="{TemplateBinding ContentTemplate}"
-                                          Foreground="{TemplateBinding Foreground}"
-                                          HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                          VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+                        <StackPanel HorizontalAlignment="Center">
+                            <ContentPresenter x:Name="Presenter" Content="{TemplateBinding Content}"
+                                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                                              Foreground="{TemplateBinding Foreground}"
+                                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+                            <Rectangle x:Name="Underline" Height="2" Margin="0,3,0,0" Fill="Transparent" />
+                        </StackPanel>
                     </Border>
                 </ControlTemplate>
             </Setter.Value>

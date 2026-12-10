@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Storage.Streams;
@@ -28,8 +29,10 @@ public sealed partial class MainWindow
     /// A decorative icon <paramref name="size"/> px square. It follows the theme and,
     /// when <paramref name="owner"/> is disabled, the muted colour — an Image has no
     /// Foreground for the button's disabled state to dim, unlike the FontIcon it replaces.
+    /// With <paramref name="checkedTint"/>, a checked ToggleButton owner wears that colour
+    /// instead — the mode bar's current tab, whose icon takes the accent with its label.
     /// </summary>
-    private static Image ShellIconImage(ShellIcon icon, double size, IconTint tint, Control? owner = null)
+    private static Image ShellIconImage(ShellIcon icon, double size, IconTint tint, Control? owner = null, IconTint? checkedTint = null)
     {
         var image = new Image
         {
@@ -38,10 +41,20 @@ public sealed partial class MainWindow
         };
         // Callers name the control; announcing the picture too would repeat that name.
         AutomationProperties.SetAccessibilityView(image, AccessibilityView.Raw);
-        void Draw() => image.Source = IconSource(icon, IconHex(owner is { IsEnabled: false } ? IconTint.Muted : tint, image.ActualTheme));
+        void Draw() => image.Source = IconSource(icon, IconHex(owner switch
+        {
+            { IsEnabled: false } => IconTint.Muted,
+            ToggleButton { IsChecked: true } when checkedTint is { } current => current,
+            _ => tint,
+        }, image.ActualTheme));
         Draw();
         image.ActualThemeChanged += (_, _) => Draw();
         if (owner is not null) owner.IsEnabledChanged += (_, _) => Draw();
+        if (checkedTint is not null && owner is ToggleButton toggle)
+        {
+            toggle.Checked += (_, _) => Draw();
+            toggle.Unchecked += (_, _) => Draw();
+        }
         return image;
     }
 

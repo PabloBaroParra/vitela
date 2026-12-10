@@ -22,7 +22,7 @@ import {
   toolbar,
 } from './organize';
 import { buildPdf } from './pdf';
-import { fixtureBytes, loadApp, openBytes, openFixture } from './support';
+import { fixtureBytes, goToMode, loadApp, openBytes, openFixture } from './support';
 
 /** Four portrait pages told apart by their width, all SHAPE_HEIGHT pt tall. */
 const WIDTHS = [300, 400, 500, 600] as const;
@@ -90,7 +90,7 @@ test('reorder with the keyboard, undo and redo, then save', async ({ page }) => 
   await expect(tool(page, 'Redo')).toHaveAttribute('aria-disabled', 'false');
 
   // The viewer shows the edited document too.
-  await page.getByRole('button', { name: 'View' }).click();
+  await goToMode(page, 'Annotate');
   await expect(page.locator('.page-slot[data-page="1"]')).toHaveAttribute('data-state', 'rendered', { timeout: 30_000 });
 
   const { bytes } = await saveAsDownload(page);
@@ -182,4 +182,23 @@ test('a signed document: a turn saves without breaking the signature, a deletion
   await openBytes(page, 'turned.pdf', turned.bytes);
   await openOrganize(page);
   await expect(cards(page).nth(0)).toHaveAttribute('data-rotation', '90');
+});
+
+// The editor's page rail draws with Organize's thumbnail renders, and only
+// those scrolled into it (plus a screen of overscan): a long document must
+// not ask the engine for every page on open.
+test('the page rail of a long document draws only the thumbnails near the ones in view', async ({ page }) => {
+  const pages = 120;
+  await loadApp(page);
+  await openBytes(page, 'long.pdf', buildPdf(Array.from({ length: pages }, () => ({ widthPt: 612, heightPt: 792 }))));
+  const rail = page.locator('.page-rail');
+  await expect(rail.locator('.page-rail__item')).toHaveCount(pages);
+  await expect(rail.locator('[data-rail-page="1"] .page-rail__placeholder')).toHaveCount(0);
+  await expect(rail.locator(`[data-rail-page="${pages}"] .page-rail__placeholder`)).toHaveCount(1);
+  const drawn = await rail.locator('.page-rail__item:not(:has(.page-rail__placeholder))').count();
+  expect(drawn).toBeLessThan(pages / 2);
+
+  // Scrolling the rail to its end draws the last page.
+  await rail.locator(`[data-rail-page="${pages}"]`).scrollIntoViewIfNeeded();
+  await expect(rail.locator(`[data-rail-page="${pages}"] .page-rail__placeholder`)).toHaveCount(0);
 });

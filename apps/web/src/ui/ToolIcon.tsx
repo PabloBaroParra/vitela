@@ -1,8 +1,10 @@
-// A tool's icon on a tinted tile. `tone` picks the hue (`--tone-<tone>-*`).
+// A tool's icon on a tinted tile: the shared shell icon (assets/icons), in
+// the tool's tint. `tone` picks the hue (`--tone-<tone>-*`).
+
+import { Icon, type IconName } from '@vitela/viewer';
 
 interface ToolIconProps {
-  /** SVG path data (`d`) of each stroke, on a 24×24 grid. */
-  readonly icon: readonly string[];
+  readonly icon: IconName;
   readonly tone: string;
   readonly size?: 'md' | 'lg';
 }
@@ -10,11 +12,7 @@ interface ToolIconProps {
 export function ToolIcon({ icon, tone, size = 'md' }: ToolIconProps) {
   return (
     <span className={`tool-icon tool-icon--${size} tone-${tone}`} aria-hidden="true">
-      <svg viewBox="0 0 24 24" width="24" height="24">
-        {icon.map((d) => (
-          <path key={d} d={d} />
-        ))}
-      </svg>
+      <Icon name={icon} size={size === 'lg' ? 32 : 22} />
     </span>
   );
 }

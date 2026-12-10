@@ -50,8 +50,9 @@ function expectSameBox(actual: Box, expected: Box): void {
   for (const key of ['x', 'y', 'width', 'height'] as const) expect(actual[key]).toBeCloseTo(expected[key], 1);
 }
 
-const EDITOR_TEXT = 'rgb(22, 24, 29)'; // --text, light theme
+const EDITOR_TEXT = 'rgb(48, 45, 58)'; // --text, light theme
 const EDITOR_SURFACE = 'rgb(255, 255, 255)'; // --surface, light theme
+const EDITOR_WINDOW = 'rgb(248, 247, 251)'; // --window, light theme: the editor's own background
 
 test('keeps the editor styles off the host page root, body, links and buttons', async ({ page }) => {
   await loadHost(page);
@@ -128,8 +129,8 @@ test('shows the drop hint over the editor, not over the whole viewport', async (
   expect(box.y).toBeCloseTo(root.y + 12, 0);
   expect(box.width).toBeCloseTo(root.width - 24, 0);
   expect(box.height).toBeCloseTo(root.height - 24, 0);
-  // Sized from the editor's 15px, not the host's 20px root (1.3rem would be 26px).
-  expect(await styleOf(page, '.drop-hint', ['font-size'])).toEqual({ 'font-size': '19.5px' });
+  // Sized from the editor's 14px, not the host's 20px root (1.3rem would be 26px).
+  expect(parseFloat((await styleOf(page, '.drop-hint', ['font-size']))['font-size']!)).toBeCloseTo(18.2, 3);
 });
 
 test('keeps its own text, colours and tokens whatever the host page inherits down', async ({ page }) => {
@@ -146,12 +147,12 @@ test('keeps its own text, colours and tokens whatever the host page inherits dow
   ]);
   expect(root).toMatchObject({
     // The host's :root defines --accent and --text too; the editor's win inside.
-    '--accent': '#1b2a57',
-    '--text': '#16181d',
+    '--accent': '#6b4eff',
+    '--text': '#302d3a',
     color: EDITOR_TEXT,
-    'background-color': EDITOR_SURFACE,
-    'font-size': '15px',
-    'line-height': '22.5px',
+    'background-color': EDITOR_WINDOW,
+    'font-size': '14px',
+    'line-height': '21px',
     'color-scheme': 'light dark',
   });
   expect(root['font-family']).not.toContain('Courier');
@@ -175,11 +176,11 @@ test('styles the password dialog in the top layer with the editor tokens', async
   expect(style).toMatchObject({
     'background-color': EDITOR_SURFACE,
     color: EDITOR_TEXT,
-    'border-top-color': 'rgb(227, 228, 232)', // --border
+    'border-top-color': 'rgb(227, 224, 233)', // --border
   });
   expect(style['font-family']).not.toContain('Courier');
-  // 1.15 × the editor's 15px, not × the host's 20px root.
-  expect(await styleOf(page, '.password-dialog__title', ['font-size'])).toEqual({ 'font-size': '17.25px' });
+  // 1.15 × the editor's 14px, not × the host's 20px root.
+  expect(parseFloat((await styleOf(page, '.password-dialog__title', ['font-size']))['font-size']!)).toBeCloseTo(16.1, 3);
 });
 
 // Known leak, kept measurable on purpose (T-245 decision: no Shadow DOM). A
@@ -189,7 +190,7 @@ test('styles the password dialog in the top layer with the editor tokens', async
 test('still lets host type selectors style the editor buttons (known leak)', async ({ page }) => {
   await loadHost(page);
   await openFixture(page, 'compress/vector_only.pdf');
-  const style = await styleOf(page, '.view-switch button', ['text-transform', 'letter-spacing', 'font-family']);
+  const style = await styleOf(page, '.mode-pill', ['text-transform', 'letter-spacing', 'font-family']);
   expect(style).toMatchObject({ 'text-transform': 'uppercase', 'letter-spacing': '3px' });
   expect(style['font-family']).toContain('Courier New');
 });
@@ -264,7 +265,7 @@ test('undoes from the keyboard only with focus in the editor', async ({ page }) 
 
   // A click on a part of the editor that takes no focus (its status line)
   // leaves focus on the page body; the keys are the editor's again.
-  await page.locator('.workspace__bar').getByText('keys.pdf —').click();
+  await page.locator('.workspace__status').getByText('keys.pdf —').click();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Select', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('ControlOrMeta+Z');

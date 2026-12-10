@@ -164,6 +164,8 @@ test('in Organize the thumbnails show the stamp, and Undo takes it off them', as
   await dialog.getByRole('slider', { name: 'Size' }).fill('200');
   await dialog.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(page.getByText('Watermark added to 2 pages.')).toBeVisible({ timeout: 30_000 });
+  // Watermark is a Protect tool: back in Organize, the thumbnails.
+  await openOrganize(page);
   await expect.poll(ink, { timeout: 30_000 }).toBeGreaterThan(before);
   await undo(page).click();
   await expect.poll(ink, { timeout: 30_000 }).toBe(before);

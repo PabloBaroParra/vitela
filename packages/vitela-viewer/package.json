@@ -45,6 +45,7 @@
     "build:core": "npm run build --workspace @vitela/core",
     "build": "tsc -p tsconfig.build.json && node scripts/copy-assets.mjs",
     "watch": "node scripts/watch.mjs",
+    "icons": "node scripts/generate-icons.mjs",
     "clean": "node scripts/clean-dist.mjs",
     "prepack": "npm run clean && npm run build",
     "typecheck": "npm run build:core && tsc -b",

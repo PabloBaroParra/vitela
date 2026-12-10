@@ -75,7 +75,7 @@ enum Bucket {
 impl Bucket {
     const ALL: [Bucket; 3] = [Bucket::Today, Bucket::Yesterday, Bucket::Earlier];
 
-    fn chip(self) -> String {
+    fn heading(self) -> String {
         tr(match self {
             Bucket::Today => "home-recent-today",
             Bucket::Yesterday => "home-recent-yesterday",
@@ -110,7 +110,7 @@ struct Card {
     path: PathBuf,
 }
 
-/// One day-group: its chip, the flow of cards under it, and those cards.
+/// One day-group: its heading, the flow of cards under it, and those cards.
 struct Group {
     container: GtkBox,
     cards: Vec<Card>,
@@ -223,13 +223,13 @@ impl RecentsSection {
             flow.set_row_spacing(10);
             flow.set_column_spacing(10);
 
-            let chip = Label::new(Some(&bucket.chip()));
-            chip.set_xalign(0.0);
-            chip.set_halign(Align::Start);
-            chip.add_css_class("day-chip");
+            let heading = Label::new(Some(&bucket.heading()));
+            heading.set_xalign(0.0);
+            heading.set_halign(Align::Start);
+            heading.add_css_class("day-heading");
 
             let container = GtkBox::new(Orientation::Vertical, 8);
-            container.append(&chip);
+            container.append(&heading);
             container.append(&flow);
             self.body.append(&container);
 
@@ -844,21 +844,27 @@ mod tests {
             &built.viewer,
         );
 
-        let chips: Vec<String> = section
+        let headings: Vec<String> = section
             .groups
             .borrow()
             .iter()
             .filter_map(|group| group.container.first_child())
             .filter_map(|child| child.downcast::<Label>().ok())
-            .map(|chip| chip.text().to_string())
+            .inspect(|heading| {
+                assert!(
+                    heading.has_css_class("day-heading"),
+                    "a day group opens with a plain section label"
+                );
+            })
+            .map(|heading| heading.text().to_string())
             .collect();
-        assert_eq!(chips, vec!["Today".to_string(), "Earlier".to_string()]);
+        assert_eq!(headings, vec!["Today".to_string(), "Earlier".to_string()]);
 
         built.window.close();
     }
 
     /// The search entry filters by filename, and a group whose every card is
-    /// filtered out goes with them rather than leaving a chip over a gap.
+    /// filtered out goes with them rather than leaving a heading over a gap.
     #[gtk::test]
     fn gtk_ui_filtering_hides_non_matching_cards_and_their_empty_groups() {
         let built = built_ui();
@@ -882,7 +888,7 @@ mod tests {
         assert!(groups[0].cards[0].button.is_visible());
         assert!(
             !groups[1].container.is_visible(),
-            "a group with no matching card must not leave its chip on screen"
+            "a group with no matching card must not leave its heading on screen"
         );
         assert!(!section.empty.is_visible());
         drop(groups);

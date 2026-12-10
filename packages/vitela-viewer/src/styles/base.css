@@ -13,9 +13,14 @@
   display: inline-block;
   padding: 6px 14px;
   border-radius: 8px;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
+  font-weight: 600;
   cursor: pointer;
+}
+
+.file-picker:hover {
+  background: var(--accent-fill-deep);
 }
 
 .file-picker:focus-within {
@@ -51,6 +56,10 @@
   cursor: pointer;
 }
 
+:where(.vitela) button:hover:not(:disabled):not([aria-disabled='true']) {
+  background: var(--hover);
+}
+
 :where(.vitela) button:disabled,
 :where(.vitela) button[aria-disabled='true'] {
   opacity: 0.5;
@@ -58,15 +67,25 @@
 }
 
 :where(.vitela) button:focus-visible,
+:where(.vitela) a:focus-visible,
+:where(.vitela) [tabindex]:focus-visible,
+:where(.vitela) input:focus-visible,
+:where(.vitela) select:focus-visible,
+:where(.vitela) textarea:focus-visible,
 .viewer__scroller:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
 .button--primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
   color: var(--on-accent);
+}
+
+.button--primary:hover:not(:disabled) {
+  background: var(--accent-fill-deep);
+  border-color: var(--accent-fill-deep);
 }
 
 /* Read out, not shown. */
