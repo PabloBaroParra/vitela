@@ -1267,11 +1267,23 @@ suite. `Tests/PageFieldSmoke.targets` injects real keys (SendInput): Ctrl+L, a
 page number and Enter, a scroll while typing, Escape, Enter on page 0, then picks
 200% and Fit page from the menu. It writes `page-field-smoke.log`; leave the
 desktop alone while it runs and rebuild without custom targets afterward.
-The page view is a tab stop only while it holds focus handed to it, so a click
-on its blank canvas never pulls the keyboard out of an open retype editor;
-while focused it answers Ctrl+Home/End/Up/Down as the page buttons do.
-`Tests/CanvasFocusSmoke.targets` clicks the blank canvas (real mouse input) with
-the retype editor open and checks the editor keeps its text and the keyboard.
+The canvas is named "Document pages" and each page is an accessible group
+named "Page N of M" (GTK #739). The page on screen is the canvas's single Tab
+stop (a focused page keeps it while scrolled away), so Tab enters the document
+where the user is reading and leaves it with the next press, whatever the page
+count. Enter in the page field hands the focus to that page. A page takes the
+focus only from the keyboard or when handed it, never from a click, so a click
+on the page or its blank canvas never pulls the keyboard out of an open retype
+editor; and a page taking the focus never scrolls itself into view. A focused
+page answers Ctrl+Home/End/Up/Down as the page buttons do, and Alt+Page Down /
+Alt+Page Up turn to the next or previous page and give it the focus, keeping
+the horizontal scroll (listed in Home's shortcuts). The rules live in
+`Viewer/CanvasPages.cs` and `Viewer/CanvasPageKeys.cs`, covered by the facade
+suite. `Tests/CanvasFocusSmoke.targets` clicks the blank canvas and the page
+(real mouse input) with the retype editor open and checks the editor keeps its
+text and the keyboard. `Tests/CanvasPagesSmoke.targets` checks the accessible
+names, injects Tab and Shift+Tab around the canvas and Alt+Page Down/Up at 200%
+with the page scrolled sideways, and writes `canvas-pages-smoke.log`.
 
 ## Packaging and signing
 

@@ -110,7 +110,7 @@ public sealed partial class MainWindow
     /// <summary>The page when it is on screen, otherwise the mode-bar tab of the screen that is.</summary>
     private void FocusAfterPaletteFallback()
     {
-        if (IsFocusableAfterPalette(PageScroller) && PageScroller.Focus(FocusState.Programmatic)) return;
+        if (IsFocusableAfterPalette(PageScroller) && FocusPageView()) return;
         FocusCheckedModeButton();
     }
 

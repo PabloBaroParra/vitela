@@ -68,7 +68,7 @@ public sealed partial class MainWindow
         Check(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(PageField) == "Go to page", "The field needs its accessible name");
         await PageFieldSetForegroundAsync();
         FocusPageView();
-        await Wait(() => ReferenceEquals(Focused(), PageScroller), "The canvas did not take the focus to start from");
+        await Wait(() => IsPageViewFocused(), "The canvas did not take the focus to start from");
 
         // Ctrl+L: the field, its number selected.
         await PageFieldCtrlAsync(PageFieldVkL);
@@ -80,7 +80,7 @@ public sealed partial class MainWindow
         Check(PageField.Text == last, $"Typing replaced the selection: '{PageField.Text}'");
         await PageFieldKeyAsync(PageFieldVkReturn);
         await Wait(() => _firstVisiblePage == count - 1, $"Enter on {last} did not go to the last page ({_firstVisiblePage + 1})");
-        await Wait(() => ReferenceEquals(Focused(), PageScroller), $"Enter must hand the focus to the canvas, not {Focused()}");
+        await Wait(() => ReferenceEquals(Focused(), _slots[count - 1].Container), $"Enter must hand the focus to the page it went to, not {Focused()}");
         Check(PageField.Text == last, $"The field shows the page it went to: '{PageField.Text}'");
 
         // From the focused canvas the page keys stay the toolbar's: Ctrl+Home to the first
@@ -89,7 +89,7 @@ public sealed partial class MainWindow
         await Wait(() => _firstVisiblePage == 0, $"Ctrl+Home from the canvas must go to the first page ({_firstVisiblePage + 1})");
         await PageFieldCtrlAsync(PageFieldVkDown);
         await Wait(() => _firstVisiblePage == 1, $"Ctrl+Down from the canvas must go one page on ({_firstVisiblePage + 1})");
-        Check(ReferenceEquals(Focused(), PageScroller), "The page keys leave the focus on the canvas");
+        Check(IsPageViewFocused(), "The page keys leave the focus on the canvas");
         await PageFieldCtrlAsync(PageFieldVkEnd);
         await Wait(() => _firstVisiblePage == count - 1, $"Ctrl+End from the canvas must go to the last page ({_firstVisiblePage + 1})");
 
@@ -107,7 +107,7 @@ public sealed partial class MainWindow
         await Task.Delay(300);
         Check(PageField.Text == "2", $"A scroll overwrote the number being typed: '{PageField.Text}'");
         await PageFieldKeyAsync(PageFieldVkEscape);
-        await Wait(() => ReferenceEquals(Focused(), PageScroller), "Escape must hand the focus to the canvas");
+        await Wait(() => IsPageViewFocused(), "Escape must hand the focus to the canvas");
         Check(PageField.Text == last && _firstVisiblePage == count - 1, $"Escape must put the current page back and go nowhere: '{PageField.Text}'");
 
         // Enter on a page that does not exist: the current page back, still selected, still focused.
@@ -118,7 +118,7 @@ public sealed partial class MainWindow
         await Wait(() => PageField.Text == last && Selected(), $"Enter on 0 must put the current page back selected: '{PageField.Text}'");
         Check(ReferenceEquals(Focused(), PageField) && _firstVisiblePage == count - 1, "Enter on 0 keeps the field and the page");
         await PageFieldKeyAsync(PageFieldVkEscape);
-        await Wait(() => ReferenceEquals(Focused(), PageScroller), "Escape after the retry");
+        await Wait(() => IsPageViewFocused(), "Escape after the retry");
 
         // The zoom percentage's presets, through the menu itself.
         await PageFieldPickZoomAsync("200");

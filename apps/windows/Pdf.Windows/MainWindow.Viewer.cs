@@ -33,6 +33,8 @@ public sealed partial class MainWindow
     private List<PageSpan> _spans = [];
     /// <summary>Page under the top of the viewport, as of the last walk.</summary>
     private int _firstVisiblePage;
+    /// <summary>The last page the viewport walk found on screen.</summary>
+    private int _lastVisiblePage;
     private XamlRoot? _xamlRoot;
     private double _rasterizationScale = 1.0;
     /// <summary>
@@ -196,9 +198,11 @@ public sealed partial class MainWindow
             };
             var slot = new PageSlot(container, image, tiles, searchHighlights, selection, annotations, content);
             ConnectAnnotationPointer(slot, _slots.Count);
+            ConnectPageSlotFocus(container);
             _slots.Add(slot);
             PageStack.Children.Add(container);
         }
+        NamePageSlots();
 
         LayoutPages(session);
     }
@@ -274,6 +278,7 @@ public sealed partial class MainWindow
             ? visible
             : visible.Expand(PrefetchWindow, _slots.Count);
         _firstVisiblePage = _requestedPage.Current(visible.First, PageScroller.VerticalOffset);
+        _lastVisiblePage = Math.Max(_firstVisiblePage, visible.Last);
         ShowPageInField(_firstVisiblePage, _slots.Count);
         SyncPageNavigation();
         ZoomLevel.Text = $"{_slots[visible.First].Factor * 100:F0}%";

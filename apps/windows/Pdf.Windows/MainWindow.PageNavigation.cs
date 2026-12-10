@@ -38,6 +38,7 @@ public sealed partial class MainWindow
     private void SyncPageNavigation()
     {
         UpdatePageNavigationControls();
+        MovePageTabStop();
         if (_organizing || _syncingPageNavigation || PageNavigationList.SelectedIndex == _firstVisiblePage) return;
         _syncingPageNavigation = true;
         try
@@ -56,13 +57,14 @@ public sealed partial class MainWindow
         NavigateToPage(index);
     }
 
-    private void NavigateToPage(int index)
+    /// <summary>Scrolls page <paramref name="index"/> to the top; <paramref name="horizontal"/> pins the horizontal offset too.</summary>
+    private void NavigateToPage(int index, double? horizontal = null)
     {
         if (index < 0 || index >= _spans.Count) return;
         // The spans are rebuilt at each zoom and page-structure change. Use
         // their current positions, not offsets captured when the list opened.
         var offset = _requestedPage.Request(index, _spans[index].Top, PageScroller.ScrollableHeight);
-        PageScroller.ChangeView(null, offset, null, disableAnimation: true);
+        PageScroller.ChangeView(horizontal, offset, null, disableAnimation: true);
         UpdateViewport(intermediate: false);
     }
 
