@@ -166,6 +166,9 @@ public sealed partial class MainWindow
         var result = await _facade.SessionAsync(_session.SessionId);
         if (!result.IsSuccess || _session?.SessionId != result.Value!.SessionId) return;
         _session = result.Value;
+        // A thumbnail asked while the session still described the layout
+        // before the step was rendered from the one after it.
+        _thumbnails.Retire();
         RefreshSessionCommands();
         if (_organizing)
         {
@@ -320,14 +323,11 @@ public sealed partial class MainWindow
         // thumbnail asked of the old layout could land once it has — on a
         // card that, after a drop, no longer sits where it was asked for.
         _thumbnailGeneration++;
-        BeginPageEditForThumbnails();
+        _thumbnails.Retire();
         ClearOrganizePageDrag();
         try
         {
             var result = await _facade.EditPagesAsync(_session.SessionId, edit);
-            // Whether or not the grid is still up: the rail keys on these too.
-            if (result.IsSuccess) MirrorPageEdit(edit, result.Value!.PageCount);
-            else ResetPageThumbnails();
             if (!_organizing) return;
 
             if (!result.IsSuccess)
@@ -335,7 +335,6 @@ public sealed partial class MainWindow
                 AnnotationStatus.Text = result.Error!.Message;
                 var current = await _facade.SessionAsync(_session.SessionId);
                 if (current.IsSuccess) _session = current.Value!;
-                ResetPageThumbnails();
                 // A preview failure can follow a recorded edit. Reconcile from
                 // core and retain the history refresh obligation even on error.
                 _pagesEdited = true;

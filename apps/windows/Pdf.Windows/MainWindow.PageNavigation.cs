@@ -16,7 +16,7 @@ public sealed partial class MainWindow
         _syncingPageNavigation = true;
         try
         {
-            PageNavigationList.ItemsSource = BuildRailRows();
+            SyncRailRows();
         }
         finally { _syncingPageNavigation = false; }
         UpdatePageNavigationControls();

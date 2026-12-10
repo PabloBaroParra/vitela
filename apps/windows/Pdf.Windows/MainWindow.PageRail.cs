@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -26,9 +27,10 @@ namespace Pdf.Windows;
 /// renders nothing.
 /// </para>
 /// <para>
-/// What a row shows is the shared cache's picture of the page it holds now
-/// (<see cref="_thumbnails"/>, keyed by <see cref="_pageKeys"/>): a row whose
-/// picture was dropped — a content edit, a turned page, an undo, another
+/// A row is its page — matched by the core's PageId — so a page edit keeps
+/// every row it did not touch, picture and all. What a row shows is the
+/// shared cache's picture of its page at its turn (<see cref="_thumbnails"/>):
+/// a row whose picture was dropped — a content edit, a turned page, another
 /// document — renders again, keeping the old picture up until the new one
 /// lands.
 /// </para>
@@ -37,68 +39,123 @@ public sealed partial class MainWindow
 {
     /// <summary>Shared with Organize: one byte budget, one set of moments a picture goes stale.</summary>
     private readonly ThumbnailCache<WriteableBitmap> _thumbnails = new();
-    private readonly PageKeys _pageKeys = new();
+    /// <summary>What the list shows: one item per row, in page order.</summary>
+    private readonly ObservableCollection<ListViewItem> _railItems = [];
     private readonly List<RailRow> _railRows = [];
+    /// <summary>Every row by its page's PageId, so a page edit moves the rows it touched and keeps the rest.</summary>
+    private readonly Dictionary<uint, RailRow> _railRowsById = [];
     /// <summary>The rows whose image shows a thumbnail, so forgetting the far ones does not walk the whole rail.</summary>
-    private readonly HashSet<int> _railPainted = [];
-    private int _railCurrent = -1;
+    private readonly HashSet<RailRow> _railPainted = [];
+    private RailRow? _railCurrent;
     private bool _railPassQueued;
     private bool _railPassRunning;
     private bool _railPassAgain;
     private bool _railConnected;
+    /// <summary>How long the last <see cref="SyncRailRows"/> took, for the opt-in smoke's timings.</summary>
+    private long _railSyncTicks;
 
-    private sealed class RailRow(ListViewItem item, Border frame, Image image)
+    private sealed class RailRow(uint page, ListViewItem item, Border frame, Image image, TextBlock number)
     {
+        public uint Page { get; } = page;
         public ListViewItem Item { get; } = item;
         public Border Frame { get; } = frame;
         public Image Image { get; } = image;
+        public TextBlock Number { get; } = number;
+        /// <summary>The row's position as of the last <see cref="SyncRailRows"/>; -1 before it has one.</summary>
+        public int Index { get; set; } = -1;
         public ThumbnailKey? Shown { get; set; }
         /// <summary>A render that failed for this key in this cache generation: not asked again until one of the two moves on.</summary>
         public (ThumbnailKey Key, ulong Generation)? Failed { get; set; }
     }
 
-    /// <summary>One row per page, each sized from its page before anything renders, so a landing thumbnail moves no row.</summary>
-    private List<ListViewItem> BuildRailRows()
+    /// <summary>
+    /// Brings the rows in line with the session's pages: rows are matched by
+    /// PageId, so a page edit takes out and puts back only the rows it moved
+    /// (<see cref="RailRowOrder"/>), builds rows only for new pages, and
+    /// renumbers or reshapes in place the rest. Each new row is sized from
+    /// its page before anything renders, so a landing thumbnail moves no row.
+    /// </summary>
+    private void SyncRailRows()
     {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         ConnectRail();
-        EnsurePageKeys();
-        _railRows.Clear();
-        _railPainted.Clear();
-        _railCurrent = -1;
+        if (!ReferenceEquals(PageNavigationList.ItemsSource, _railItems)) PageNavigationList.ItemsSource = _railItems;
+        var ids = _session?.PageIds ?? [];
         var pages = _session?.Pages ?? [];
-        var items = new List<ListViewItem>(pages.Count);
-        for (var index = 0; index < pages.Count; index++)
+        foreach (var edit in RailRowOrder.Plan([.. _railRows.Select(row => row.Page)], ids))
         {
-            var (width, height) = RailWindow.ThumbnailSize(pages[index].WidthPt, pages[index].HeightPt);
-            var image = new Image { Stretch = Stretch.Uniform, Width = width, Height = height };
-            var frame = new Border
+            if (edit.Insert)
             {
-                Child = image,
-                BorderThickness = new Thickness(2),
-                BorderBrush = RailFrameBrush(current: false),
-                // An unrendered page reads as paper, as on the canvas.
-                Background = new SolidColorBrush(Microsoft.UI.Colors.White),
-                HorizontalAlignment = HorizontalAlignment.Center,
-            };
-            var number = new TextBlock { Text = (index + 1).ToString(), HorizontalAlignment = HorizontalAlignment.Center };
-            AutomationProperties.SetAccessibilityView(number, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
-            var body = new StackPanel { Spacing = 4, Padding = new Thickness(0, 4, 0, 4) };
-            body.Children.Add(frame);
-            body.Children.Add(number);
-            var item = new ListViewItem { Content = body, HorizontalContentAlignment = HorizontalAlignment.Center };
-            AutomationProperties.SetName(item, I18n.T("editor-page-item", ("page", index + 1)));
-            _railRows.Add(new RailRow(item, frame, image));
-            items.Add(item);
+                if (!_railRowsById.TryGetValue(edit.Page, out var row)) _railRowsById[edit.Page] = row = CreateRailRow(edit.Page);
+                _railRows.Insert(edit.Index, row);
+                _railItems.Insert(edit.Index, row.Item);
+            }
+            else
+            {
+                _railRows.RemoveAt(edit.Index);
+                _railItems.RemoveAt(edit.Index);
+            }
         }
+        if (_railRowsById.Count != _railRows.Count)
+        {
+            var kept = ids.ToHashSet();
+            foreach (var gone in _railRowsById.Keys.Where(id => !kept.Contains(id)).ToArray()) _railRowsById.Remove(gone);
+            _railPainted.RemoveWhere(row => !kept.Contains(row.Page));
+        }
+        for (var index = 0; index < _railRows.Count && index < pages.Count; index++) PlaceRailRow(_railRows[index], index, pages[index]);
+        MarkRailCurrent(-1);
+        _railSyncTicks = clock.ElapsedTicks;
         ScheduleRailPass();
-        return items;
     }
 
+    private RailRow CreateRailRow(uint page)
+    {
+        var image = new Image { Stretch = Stretch.Uniform };
+        var frame = new Border
+        {
+            Child = image,
+            BorderThickness = new Thickness(2),
+            BorderBrush = RailFrameBrush(current: false),
+            // An unrendered page reads as paper, as on the canvas.
+            Background = new SolidColorBrush(Microsoft.UI.Colors.White),
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        var number = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center };
+        AutomationProperties.SetAccessibilityView(number, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+        var body = new StackPanel { Spacing = 4, Padding = new Thickness(0, 4, 0, 4) };
+        body.Children.Add(frame);
+        body.Children.Add(number);
+        var item = new ListViewItem { Content = body, HorizontalContentAlignment = HorizontalAlignment.Center };
+        return new RailRow(page, item, frame, image, number);
+    }
+
+    /// <summary>Gives a row its position's number and name and its page's shape, touching only what changed.</summary>
+    private static void PlaceRailRow(RailRow row, int index, Facade.PageDimensions page)
+    {
+        if (row.Index != index)
+        {
+            row.Index = index;
+            row.Number.Text = (index + 1).ToString();
+            AutomationProperties.SetName(row.Item, I18n.T("editor-page-item", ("page", index + 1)));
+        }
+        var (width, height) = RailWindow.ThumbnailSize(page.WidthPt, page.HeightPt);
+        // A turned page: the box takes its new shape, the old picture stays
+        // up until the turned one lands.
+        if (row.Image.Width != width || row.Image.Height != height)
+        {
+            row.Image.Width = width;
+            row.Image.Height = height;
+        }
+    }
+
+    /// <summary>Another document, or none: its rows mean nothing to the next one, whose PageIds start over.</summary>
     private void ClearRailRows()
     {
         _railRows.Clear();
+        _railItems.Clear();
+        _railRowsById.Clear();
         _railPainted.Clear();
-        _railCurrent = -1;
+        _railCurrent = null;
     }
 
     /// <summary>Hooks the rail's own scrolling and its column folding, once its template exists.</summary>
@@ -132,13 +189,14 @@ public sealed partial class MainWindow
         return null;
     }
 
-    /// <summary>The page the canvas shows gets the accent frame; the one before it goes back to the hairline.</summary>
+    /// <summary>The page the canvas shows gets the accent frame; the one before it goes back to the hairline. -1 frames none.</summary>
     private void MarkRailCurrent(int current)
     {
-        if (current == _railCurrent) return;
-        if (_railCurrent >= 0 && _railCurrent < _railRows.Count) _railRows[_railCurrent].Frame.BorderBrush = RailFrameBrush(current: false);
-        _railCurrent = current >= 0 && current < _railRows.Count ? current : -1;
-        if (_railCurrent >= 0) _railRows[_railCurrent].Frame.BorderBrush = RailFrameBrush(current: true);
+        var row = current >= 0 && current < _railRows.Count ? _railRows[current] : null;
+        if (ReferenceEquals(row, _railCurrent)) return;
+        if (_railCurrent is not null) _railCurrent.Frame.BorderBrush = RailFrameBrush(current: false);
+        _railCurrent = row;
+        if (row is not null) row.Frame.BorderBrush = RailFrameBrush(current: true);
     }
 
     private static Brush RailFrameBrush(bool current) => current
@@ -176,7 +234,7 @@ public sealed partial class MainWindow
         var count = _railRows.Count;
         var visible = RailVisibleRows();
         var kept = RailWindow.Kept(count, visible);
-        foreach (var index in _railPainted.Where(index => !kept.Contains(index)).ToArray()) ForgetRailPicture(index);
+        foreach (var row in _railPainted.Where(row => !kept.Contains(row.Index)).ToArray()) ForgetRailPicture(row);
 
         _railPassRunning = true;
         _railPassAgain = false;
@@ -220,13 +278,13 @@ public sealed partial class MainWindow
 
         var generation = _thumbnails.Generation;
         var outcome = await ThumbnailAsync(sessionId, index, key);
-        if (index >= _railRows.Count || !ReferenceEquals(_railRows[index], row) || _pageKeys.At(index) != key.Page) return;
+        if (index >= _railRows.Count || !ReferenceEquals(_railRows[index], row)) return;
         if (outcome.Bitmap is { } bitmap)
         {
             row.Image.Source = bitmap;
             row.Shown = key;
             row.Failed = null;
-            _railPainted.Add(index);
+            _railPainted.Add(row);
         }
         else if (outcome.Error is { } error)
         {
@@ -235,12 +293,11 @@ public sealed partial class MainWindow
         }
     }
 
-    private void ForgetRailPicture(int index)
+    private void ForgetRailPicture(RailRow row)
     {
-        _railPainted.Remove(index);
-        if (index >= _railRows.Count) return;
-        _railRows[index].Image.Source = null;
-        _railRows[index].Shown = null;
+        _railPainted.Remove(row);
+        row.Image.Source = null;
+        row.Shown = null;
     }
 
     private double RailScale() => _xamlRoot?.RasterizationScale ?? Content?.XamlRoot?.RasterizationScale ?? 1.0;

@@ -503,9 +503,11 @@ public sealed partial class MainWindow
         // catch-up below has nothing left to add.
         if (_pagesEdited)
         {
-            // The step may have moved, turned or restored any page, and does
-            // not say which: no key can be trusted to name its page now.
-            ResetPageThumbnails();
+            // Thumbnails are keyed by PageId and turn: a moved, turned or
+            // restored page finds its own picture. Only content the step may
+            // have undone on a page whose position is no longer known forces
+            // them all out.
+            ForgetThumbnailsAfterHistory(contentChanged: _contentEditedPages.Count > 0 || _filledFieldPages.Count > 0);
             await SyncPagesAfterHistoryAsync();
             return;
         }

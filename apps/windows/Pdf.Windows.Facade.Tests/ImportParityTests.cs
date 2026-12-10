@@ -160,6 +160,7 @@ sealed partial class FakeDocument
         var pages = counts.SelectMany((count, source) => Enumerable.Range(0, (int)count)
             .Select(_ => new PdfCorePageDimensions(300 + source, 842, PageRotation.None)));
         _pages.InsertRange((int)index, pages);
+        _ids.InsertRange((int)index, counts.SelectMany(count => Enumerable.Range(0, (int)count).Select(_ => _nextPageId++)));
         CanUndo = true;
         CanRedo = false;
     }

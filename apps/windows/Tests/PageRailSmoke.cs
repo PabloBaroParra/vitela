@@ -57,12 +57,6 @@ public sealed partial class MainWindow
             && FocusedPageBorderBrush() is SolidColorBrush accent && brush.Color == accent.Color;
 
         await Wait(() => Content.XamlRoot is not null, "Window not loaded");
-        // Optional, and first: a long document, for the timings and the far
-        // rows. After the turn and undo below, opening another document would
-        // stop at the unsaved-changes prompt.
-        var longDocument = Environment.GetEnvironmentVariable("VITELA_RAIL_PERF_PDF") is { Length: > 0 } path
-            ? " " + await PageRailLongDocumentAsync(path, (predicate, message, tries) => Wait(predicate, message, tries))
-            : "";
         var clock = Stopwatch.StartNew();
         await OpenDocumentAsync("Vitela sample.pdf", await File.ReadAllBytesAsync(SamplePath));
         await Wait(() => _railRows.Count > 0 && RailVisibleRows() is not null, "The rail has no laid-out rows");
@@ -98,8 +92,11 @@ public sealed partial class MainWindow
         await Wait(() => Accented(1) && !Accented(0), "The accent frame did not follow the canvas to page 2");
         Check(PageNavigationList.SelectedIndex == 1, "The rail selects the current page");
 
-        // A turned page is rendered again, and an undo brings it back upright.
+        // A turned page is rendered again, and an undo brings it back upright;
+        // the rows and the pictures of the pages that did not turn stay.
         var upright = Picture(1)!;
+        var firstPicture = Picture(0)!;
+        var firstItem = _railRows[0].Item;
         var uprightShape = upright.PixelHeight > upright.PixelWidth;
         Check(upright.PixelHeight != upright.PixelWidth, "The sample's page 2 must not be square");
         await RotateShownPageAsync(1, 90);
@@ -111,16 +108,24 @@ public sealed partial class MainWindow
         await ApplyHistoryAndMetadataAsync(undo: true);
         await Wait(() => Picture(1) is { } back && !ReferenceEquals(back, turnedPicture) && (back.PixelHeight > back.PixelWidth) == uprightShape,
             "Undo did not bring page 2's upright thumbnail back");
+        Check(ReferenceEquals(Picture(1), upright), "Undo found the upright picture in the cache instead of rendering it again");
+        Check(ReferenceEquals(_railRows[0].Item, firstItem) && ReferenceEquals(Picture(0), firstPicture),
+            "The page that did not turn kept its row and its picture through the turn and the undo");
 
         // A folded rail renders nothing, and opening it again paints it.
         SetPagesPanelVisible(false);
         await Wait(() => PagesSidebar.Visibility == Visibility.Collapsed, "The rail did not fold");
-        ResetPageThumbnails();
+        _thumbnails.Invalidate();
         await Task.Delay(750);
         Check(_thumbnails.Count == 0, $"A folded rail rendered {_thumbnails.Count} thumbnails");
         SetPagesPanelVisible(true);
         await Wait(() => _thumbnails.Count > 0 && RailVisibleRows() is { } shown && Picture(shown.First) is not null, "The reopened rail was not painted");
-        return $"{count} pages; first rows painted {firstPainted} ms after the open began; {_thumbnails.Count} thumbnails cached at the end." + longDocument;
+        var report = $"{count} pages; first rows painted {firstPainted} ms after the open began; {_thumbnails.Count} thumbnails cached at the end.";
+        // Optional: a long document, in a tab of its own (this one has
+        // unsaved edits), for the timings and the far rows.
+        return Environment.GetEnvironmentVariable("VITELA_RAIL_PERF_PDF") is { Length: > 0 } path
+            ? report + " " + await PageRailLongDocumentAsync(path, (predicate, message, tries) => Wait(predicate, message, tries))
+            : report;
     }
 
     private async Task<string> PageRailLongDocumentAsync(string path, Func<Func<bool>, string, int, Task> wait)
@@ -130,15 +135,27 @@ public sealed partial class MainWindow
         bool AllVisiblePainted() => RailVisibleRows() is { } shown && Enumerable.Range(shown.First, shown.Last - shown.First + 1).All(Painted);
 
         var clock = Stopwatch.StartNew();
-        await OpenDocumentAsync(Path.GetFileName(path), await File.ReadAllBytesAsync(path));
-        await wait(() => _railRows.Count == _slots.Count && _railRows.Count > 0 && AllVisiblePainted(), "The long document's first rows were not painted", 800);
+        await OpenPathsAsync([path]);
+        await wait(() => _session?.PageCount > 1000 && _railRows.Count == _slots.Count && _railRows.Count == _session.PageCount && AllVisiblePainted(),
+            "The long document's first rows were not painted", 800);
         var opened = clock.ElapsedMilliseconds;
         var count = _railRows.Count;
 
-        clock.Restart();
-        RebuildPageNavigation();
-        var rebuild = clock.ElapsedMilliseconds;
-        SyncPageNavigation();
+        static double Ms(long ticks) => Math.Round(ticks * 1000.0 / Stopwatch.Frequency, 1);
+        var built = Ms(_railSyncTicks);
+        var topItem = _railRows[0].Item;
+        await RotateShownPageAsync(0, 90);
+        await wait(() => !_isBusy, "The turn did not finish", 800);
+        var turned = Ms(_railSyncTicks);
+        Check(ReferenceEquals(_railRows[0].Item, topItem), "A turn rebuilt the rows");
+        var moved = (await _facade.EditPagesAsync(_session!.SessionId, new PageEdit.Move(0, (uint)count - 1))).Value!;
+        _session = moved;
+        ShowReorganizedDocument(moved);
+        var move = Ms(_railSyncTicks);
+        Check(ReferenceEquals(_railRows[^1].Item, topItem), "The moved page's row travelled with it");
+        await ApplyHistoryAndMetadataAsync(undo: true);
+        await wait(() => ReferenceEquals(_railRows[0].Item, topItem), "Undo did not put the moved row back", 800);
+        var undone = Ms(_railSyncTicks);
 
         var middle = count / 2;
         clock.Restart();
@@ -149,7 +166,8 @@ public sealed partial class MainWindow
         var kept = RailWindow.Kept(count, visible);
         var painted = Enumerable.Range(0, count).Where(Painted).ToArray();
         Check(painted.All(kept.Contains), $"Rows outside {kept.First + 1}–{kept.Last + 1} still hold a thumbnail: {string.Join(", ", painted.Where(index => !kept.Contains(index)).Take(5).Select(index => index + 1))}");
-        return $"Long document: {count} pages; open to first rows painted {opened} ms; rebuilding the {count} rows {rebuild} ms; "
+        return $"Long document: {count} pages; open to first rows painted {opened} ms; rail rows: built {built} ms, synced after a turn {turned} ms, "
+            + $"after moving page 1 to the end {move} ms, after its undo {undone} ms; "
             + $"rail scrolled to page {middle + 1} and painted in {scrolled} ms; {painted.Length} rows hold a thumbnail, {_thumbnails.Count} cached.";
     }
 }

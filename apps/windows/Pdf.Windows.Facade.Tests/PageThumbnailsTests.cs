@@ -4,9 +4,9 @@ using Pdf.Windows.Viewer;
 /// <summary>
 /// The page rail's thumbnails (GTK #736 <c>thumbnails.rs</c>,
 /// <c>document/rail/window.rs</c>, <c>rail/row.rs</c>): one cache shared with
-/// Organize, keyed by page identity rather than position and emptied at the
-/// moments a picture goes stale; the rows near the viewport, nearest first;
-/// a page-shaped box; and a render lane of its own in the facade, so a
+/// Organize, keyed by the core's PageId and turn rather than position; the
+/// rows near the viewport, nearest first; rows reused across a page edit; a
+/// page-shaped box; and a render lane of its own in the facade, so a
 /// thumbnail never takes a page render's place.
 /// </summary>
 internal static class PageThumbnailsTests
@@ -21,13 +21,11 @@ internal static class PageThumbnailsTests
         GoingOverBudgetEvictsTheLeastRecentlyUsedPage();
         ReplacingAKeyDoesNotLeakItsOldBytes();
         RetiringKeepsThePicturesButDropsRendersInFlight();
-        ResetMintsKeysNoEarlierDocumentUsed();
-        AMovedPageKeepsItsKey();
-        InsertedAndRemovedPagesShiftTheRest();
-        MirroringAPageCardEditKeepsIdentityAndNamesTheTurnedPage();
-        MirroringABlockEditUsesTheSnapshotItWasResolvedAgainst();
-        MirroringTheCanvasAndWholeDocumentEdits();
-        AnEditTheKeysCannotFollowAsksForAReset();
+        ATurnedPageAsksForAnotherPicture();
+        AnUnchangedRailKeepsEveryRow();
+        AMovedPageCostsTwoStepsWhereverItGoes();
+        RemovedAndInsertedPagesCostOneStepEach();
+        AnyNewOrderIsReachedExactly();
         ALongRailRendersOnlyTheVisibleRowsAndASmallMargin();
         TheMarginStopsAtTheEndsOfTheRail();
         BeforeALayoutTheTopRowsAreRendered();
@@ -40,6 +38,7 @@ internal static class PageThumbnailsTests
         await ThumbnailsOfOnePageDoNotSupersedeEachOtherAsync();
         await AThumbnailForAReplacedSessionIsDiscardedAsync();
         await AThumbnailPastTheLastPageFailsAsync();
+        await TheSessionCarriesPageIdsThatFollowThePagesAsync();
     }
 
     private static void Equal<T>(T expected, T actual, string message)
@@ -61,7 +60,7 @@ internal static class PageThumbnailsTests
 
     private sealed class Picture;
 
-    private static ThumbnailKey Key(ulong page, uint dpi = 20) => new(page, dpi);
+    private static ThumbnailKey Key(uint page, uint dpi = 20) => new(page, dpi);
 
     private static void TheSamePageAtTwoResolutionsIsTwoEntries()
     {
@@ -150,109 +149,76 @@ internal static class PageThumbnailsTests
         True(!cache.IsCurrent(inFlight), "a render asked before the edit is dropped");
     }
 
-    private static void ResetMintsKeysNoEarlierDocumentUsed()
+    private static void ATurnedPageAsksForAnotherPicture()
     {
-        var keys = new PageKeys();
-        keys.Reset(3);
-        var first = keys.ToArray();
-        keys.Reset(3);
-        Equal(3, keys.Count, "one key per page");
-        True(first.Intersect(keys.ToArray()).Count() == 0, "another document's first page is not this one's");
-        Equal(3, keys.ToArray().Distinct().Count(), "every page its own key");
+        var cache = new ThumbnailCache<Picture>();
+        var upright = new ThumbnailKey(1, 20, PageRotation.None);
+        var turned = upright with { Rotation = PageRotation.Clockwise90 };
+        cache.Insert(upright, new Picture(), 16, cache.Generation);
+        True(!cache.TryGet(turned, out _), "a turned page is not served its upright picture");
+        cache.Insert(turned, new Picture(), 16, cache.Generation);
+        True(cache.TryGet(upright, out _), "an undo of the turn finds the upright picture again");
+        cache.ForgetPage(1);
+        Equal(0, cache.Count, "a content edit drops the page at every turn");
     }
 
-    private static void AMovedPageKeepsItsKey()
+    /// <summary>Applies <paramref name="edits"/> to <paramref name="current"/> the way the rail applies them to its rows.</summary>
+    private static List<uint> Applied(IReadOnlyList<uint> current, IReadOnlyList<RailRowEdit> edits)
     {
-        var keys = new PageKeys();
-        keys.Reset(5);
-        var (a, b, c, d, e) = (keys[0], keys[1], keys[2], keys[3], keys[4]);
-        keys.Move(from: 1, count: 2, to: 3);
-        Sequence([a, d, e, b, c], keys.ToArray(), "a block moved to the end");
-        keys.Move(from: 3, count: 1, to: 0);
-        Sequence([b, a, d, e, c], keys.ToArray(), "one page moved to the front");
+        var rows = current.ToList();
+        foreach (var edit in edits)
+        {
+            if (edit.Insert) rows.Insert(edit.Index, edit.Page);
+            else
+            {
+                Equal(edit.Page, rows[edit.Index], "a removal names the row it takes out");
+                rows.RemoveAt(edit.Index);
+            }
+        }
+        return rows;
     }
 
-    private static void InsertedAndRemovedPagesShiftTheRest()
+    private static uint[] Pages(int count) => [.. Enumerable.Range(0, count).Select(page => (uint)page)];
+
+    private static void AnUnchangedRailKeepsEveryRow()
     {
-        var keys = new PageKeys();
-        keys.Reset(3);
-        var (a, b, c) = (keys[0], keys[1], keys[2]);
-        keys.Insert(1, 2);
-        Equal(5, keys.Count, "two pages inserted");
-        True(keys[0] == a && keys[3] == b && keys[4] == c, "the pages after the insert keep their keys");
-        True(new[] { a, b, c }.All(key => key != keys[1] && key != keys[2]), "inserted pages get new keys");
-        keys.Remove(0, 3);
-        Sequence([b, c], keys.ToArray(), "three pages removed from the front");
-        Equal<ulong?>(null, keys.At(2), "no page past the end");
+        Equal(0, RailRowOrder.Plan(Pages(1600), Pages(1600)).Count, "a turn or a content edit reorders nothing");
     }
 
-    private static DocumentBlocksSnapshot Snapshot(params (uint Start, uint Count)[] blocks) =>
-        new("session", 1, [.. blocks.Select(block => new DocumentBlock(DocumentBlockSource.Base, null, block.Start, block.Count))]);
-
-    private static void MirroringAPageCardEditKeepsIdentityAndNamesTheTurnedPage()
+    private static void AMovedPageCostsTwoStepsWhereverItGoes()
     {
-        var keys = new PageKeys();
-        keys.Reset(4);
-        var (a, b, c, d) = (keys[0], keys[1], keys[2], keys[3]);
-        var snapshot = Snapshot((0, 4));
-
-        var moved = keys.Apply(new PageEdit.OrganizePage(snapshot, 0, DocumentBlockAction.Move, 2));
-        True(moved is { Turned.Count: 0 }, "a move turns nothing");
-        Sequence([b, c, a, d], keys.ToArray(), "the card dragged from 1 to 3");
-
-        var turned = keys.Apply(new PageEdit.OrganizePage(snapshot, 1, DocumentBlockAction.RotateRight));
-        Sequence([c], turned!.Turned, "the turned card's page");
-        Sequence([b, c, a, d], keys.ToArray(), "a turn moves nothing");
-
-        keys.Apply(new PageEdit.OrganizePage(snapshot, 3, DocumentBlockAction.Delete));
-        Sequence([b, c, a], keys.ToArray(), "the deleted card's page goes");
-
-        keys.Apply(new PageEdit.InsertBlank(3));
-        Equal(4, keys.Count, "a blank page after the last");
-        Sequence([b, c, a], keys.ToArray().Take(3), "inserted at the end, nothing shifts");
+        var current = Pages(1600);
+        uint[] toTheEnd = [.. current.Skip(1), 0];
+        var edits = RailRowOrder.Plan(current, toTheEnd);
+        Sequence(toTheEnd, Applied(current, edits), "the first page moved to the end");
+        Equal(2, edits.Count, "out and back in, not 1599 single-place moves");
+        uint[] block = [.. current.Take(10), .. current.Skip(100).Take(50), .. current.Skip(10).Take(90), .. current.Skip(150)];
+        edits = RailRowOrder.Plan(current, block);
+        Sequence(block, Applied(current, edits), "a block of 50 moved up 90 places");
+        Equal(100, edits.Count, "only the 50 moved rows travel");
     }
 
-    private static void MirroringABlockEditUsesTheSnapshotItWasResolvedAgainst()
+    private static void RemovedAndInsertedPagesCostOneStepEach()
     {
-        var keys = new PageKeys();
-        keys.Reset(6);
-        var all = keys.ToArray();
-        var snapshot = Snapshot((0, 2), (2, 3), (5, 1));
-
-        // The first document to the end: slot 3, after the last block.
-        keys.Apply(new PageEdit.Block(snapshot, 0, DocumentBlockAction.Move, 3));
-        Sequence([all[2], all[3], all[4], all[5], all[0], all[1]], keys.ToArray(), "a block moved past the others");
-
-        keys.Reset(6);
-        all = keys.ToArray();
-        var turned = keys.Apply(new PageEdit.Block(snapshot, 1, DocumentBlockAction.RotateLeft));
-        Sequence([all[2], all[3], all[4]], turned!.Turned, "every page of the turned document");
-
-        keys.Apply(new PageEdit.Block(snapshot, 1, DocumentBlockAction.Delete));
-        Sequence([all[0], all[1], all[5]], keys.ToArray(), "the deleted document's pages go");
+        var current = Pages(5);
+        var edits = RailRowOrder.Plan(current, [0, 1, 3, 4]);
+        Equal(1, edits.Count, "a removed page");
+        Sequence<uint>([0u, 1, 3, 4], Applied(current, edits), "removed");
+        edits = RailRowOrder.Plan(current, [0, 1, 9, 2, 3, 4]);
+        Equal(1, edits.Count, "an inserted page");
+        Sequence<uint>([0u, 1, 9, 2, 3, 4], Applied(current, edits), "inserted");
     }
 
-    private static void MirroringTheCanvasAndWholeDocumentEdits()
+    private static void AnyNewOrderIsReachedExactly()
     {
-        var keys = new PageKeys();
-        keys.Reset(3);
-        var all = keys.ToArray();
-        Sequence([all[1]], keys.Apply(new PageEdit.Rotate(1, 90))!.Turned, "the canvas page's menu turns one page");
-        Sequence(all, keys.Apply(new PageEdit.RotateAll(-90))!.Turned, "rotate all turns every page");
-        keys.Apply(new PageEdit.Move(0, 2));
-        Sequence([all[1], all[2], all[0]], keys.ToArray(), "a single-page move");
-        keys.Apply(new PageEdit.Remove(1));
-        Sequence([all[1], all[0]], keys.ToArray(), "a single-page removal");
-    }
-
-    private static void AnEditTheKeysCannotFollowAsksForAReset()
-    {
-        var keys = new PageKeys();
-        keys.Reset(2);
-        True(keys.Apply(new PageEdit.Rotate(5, 90)) is null, "a page the keys do not have");
-        True(keys.Apply(new PageEdit.Block(Snapshot((0, 3)), 0, DocumentBlockAction.Delete)) is null, "a snapshot longer than the keys");
-        True(keys.Apply(new PageEdit.InsertBlank(9)) is null, "an insert past the end");
-        Equal(2, keys.Count, "a refused mirror changes nothing");
+        var random = new Random(736);
+        for (var trial = 0; trial < 200; trial++)
+        {
+            var current = Pages(random.Next(0, 40));
+            var target = current.Where(_ => random.Next(4) != 0).Concat(Enumerable.Range(100, random.Next(0, 4)).Select(page => (uint)page))
+                .OrderBy(_ => random.Next()).ToArray();
+            Sequence(target, Applied(current, RailRowOrder.Plan(current, target)), $"trial {trial}");
+        }
     }
 
     private static void ALongRailRendersOnlyTheVisibleRowsAndASmallMargin()
@@ -366,5 +332,20 @@ internal static class PageThumbnailsTests
         var session = (await facade.OpenAsync(new DocumentSource("sample.pdf", [1]))).Value!;
         var result = await facade.RenderThumbnailAsync(session.SessionId, 2, 12);
         True(!result.IsSuccess && !result.IsDiscarded && result.Error is not null, "a row the document no longer has");
+    }
+
+    private static async Task TheSessionCarriesPageIdsThatFollowThePagesAsync()
+    {
+        var core = new FakeCore { PageCount = 3 };
+        using var facade = new PdfDocumentFacade(core, new RecordingLogger());
+        var session = (await facade.OpenAsync(new DocumentSource("sample.pdf", [1]))).Value!;
+        var ids = session.PageIds!;
+        Equal(3, ids.Distinct().Count(), "one id per page");
+        var moved = (await facade.EditPagesAsync(session.SessionId, new PageEdit.Move(0, 2))).Value!;
+        Sequence([ids[1], ids[2], ids[0]], moved.PageIds!, "a moved page carries its id");
+        var turned = (await facade.EditPagesAsync(session.SessionId, new PageEdit.Rotate(0, 90))).Value!;
+        Sequence(moved.PageIds!, turned.PageIds!, "a turn keeps every id");
+        var inserted = (await facade.EditPagesAsync(session.SessionId, new PageEdit.InsertBlank(1))).Value!;
+        True(inserted.PageIds!.Count == 4 && !ids.Contains(inserted.PageIds[1]), "an inserted page gets a new id");
     }
 }

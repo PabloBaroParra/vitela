@@ -19,7 +19,12 @@ public sealed record DocumentSource(string DisplayName, byte[] Bytes);
 /// <paramref name="ContentEditingAllowed"/>; the Print button and Ctrl+P read
 /// it, and <c>PreparePrintAsync</c> refuses without it.
 /// </param>
-public sealed record DocumentSession(string SessionId, string DisplayName, uint PageCount, uint PageIndex, DocumentSessionState State, IReadOnlyList<PageDimensions> Pages, bool ContentEditingAllowed, bool PrintingAllowed, ulong? SourceByteCount = null);
+/// <param name="PageIds">
+/// Each page's stable core identity, in <paramref name="Pages"/>' order — a
+/// key for per-page pictures, never a page argument: every call still takes
+/// positions. Unique within one document only.
+/// </param>
+public sealed record DocumentSession(string SessionId, string DisplayName, uint PageCount, uint PageIndex, DocumentSessionState State, IReadOnlyList<PageDimensions> Pages, bool ContentEditingAllowed, bool PrintingAllowed, ulong? SourceByteCount = null, IReadOnlyList<uint>? PageIds = null);
 
 /// <summary>
 /// One page's layout size in PDF points (1/72 inch), as it is drawn: a

@@ -80,8 +80,8 @@
     <Compile Include="..\Pdf.Windows\Viewer\CanvasPageKeys.cs" Link="Viewer\CanvasPageKeys.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\CanvasPages.cs" Link="Viewer\CanvasPages.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\ThumbnailCache.cs" Link="Viewer\ThumbnailCache.cs" />
-    <Compile Include="..\Pdf.Windows\Viewer\PageKeys.cs" Link="Viewer\PageKeys.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\RailWindow.cs" Link="Viewer\RailWindow.cs" />
+    <Compile Include="..\Pdf.Windows\Viewer\RailRowOrder.cs" Link="Viewer\RailRowOrder.cs" />
     <Compile Include="..\Pdf.Windows\Facade\PdfDocumentFacade.Thumbnails.cs" Link="Facade\PdfDocumentFacade.Thumbnails.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\ViewportTilePlan.cs" Link="Viewer\ViewportTilePlan.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\StampPreviewCache.cs" Link="Viewer\StampPreviewCache.cs" />

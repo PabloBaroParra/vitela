@@ -1,19 +1,22 @@
 using Microsoft.UI.Xaml.Media.Imaging;
-using Pdf.Windows.Facade;
 using Pdf.Windows.Viewer;
 
 namespace Pdf.Windows;
 
 /// <summary>
 /// The page thumbnails the rail and Organize share (GTK <c>app/thumbnails.rs</c>):
-/// where a picture is fetched, and every moment one goes stale.
+/// where a picture is fetched, and the moments one goes stale.
 /// </summary>
 /// <remarks>
-/// The moments, all of them here so neither view can miss one: another
-/// document (<see cref="ResetPageThumbnails"/>), a content edit on a page
-/// (<see cref="ForgetThumbnailAt"/>), a page edit the keys follow or cannot
-/// (<see cref="MirrorPageEdit"/>), and an undo or redo, which says nothing of
-/// what it moved and so resets.
+/// Keyed by the core's <c>PageId</c> and the page's turn, so a page edit —
+/// move, insert, remove, turn — and its undo or redo cost no invalidation: a
+/// moved page finds its picture under its id, a turned one asks for another
+/// key. What is left: another document (<c>InstallDocumentView</c> empties
+/// the cache, PageIds start over), a content edit on a page
+/// (<see cref="ForgetThumbnailAt"/>), and an undo or redo that may have
+/// undone content on pages whose positions it moved
+/// (<see cref="ForgetThumbnailsAfterHistory"/>). Before every page edit and
+/// history step <c>Retire</c> drops renders asked of the old layout.
 /// </remarks>
 public sealed partial class MainWindow
 {
@@ -30,77 +33,44 @@ public sealed partial class MainWindow
         if (_thumbnails.TryGet(key, out var cached)) return new(cached, null);
         var generation = _thumbnails.Generation;
         var result = await _facade.RenderThumbnailAsync(sessionId, (uint)index, key.Dpi);
-        if (_session?.SessionId != sessionId || !_thumbnails.IsCurrent(generation) || result.IsDiscarded || result.IsEmpty) return default;
+        if (!ThumbnailStillNames(sessionId, index, key, generation) || result.IsDiscarded || result.IsEmpty) return default;
         if (!result.IsSuccess) return new(null, result.Error!.Message);
         var rendered = result.Value!;
         var bitmap = await MaterializeBitmapAsync(rendered);
-        return _session?.SessionId == sessionId && _thumbnails.Insert(key, bitmap, (long)rendered.Width * rendered.Height * 4, generation)
+        return ThumbnailStillNames(sessionId, index, key, generation)
+            && _thumbnails.Insert(key, bitmap, (long)rendered.Width * rendered.Height * 4, generation)
             ? new(bitmap, null)
             : default;
     }
 
-    /// <summary>The cache key for page <paramref name="index"/> at <paramref name="dpi"/>, or null past the last page.</summary>
-    private ThumbnailKey? ThumbnailKeyAt(int index, uint dpi)
-    {
-        EnsurePageKeys();
-        return _pageKeys.At(index) is { } page ? new ThumbnailKey(page, dpi) : null;
-    }
+    /// <summary>Whether position <paramref name="index"/> still holds the page, at the turn, the render was asked for.</summary>
+    private bool ThumbnailStillNames(string sessionId, int index, ThumbnailKey key, ulong generation) =>
+        _session?.SessionId == sessionId && _thumbnails.IsCurrent(generation) && ThumbnailKeyAt(index, key.Dpi) == key;
 
-    /// <summary>
-    /// The safety net under the mirror: keys that no longer count the
-    /// session's pages cannot say which page is which, so they start over.
-    /// </summary>
-    private void EnsurePageKeys()
-    {
-        var count = (int)(_session?.PageCount ?? 0);
-        if (_pageKeys.Count != count) ResetPageThumbnails(count);
-    }
+    /// <summary>The cache key for the page at <paramref name="index"/> drawn at <paramref name="dpi"/>, or null past the last page.</summary>
+    private ThumbnailKey? ThumbnailKeyAt(int index, uint dpi) =>
+        _session is { PageIds: { } ids, Pages: { } pages } && index >= 0 && index < ids.Count && index < pages.Count
+            ? new ThumbnailKey(ids[index], dpi, pages[index].Rotation)
+            : null;
 
-    /// <summary>Forgets every picture and gives each of <paramref name="count"/> pages a new key.</summary>
-    private void ResetPageThumbnails(int count)
-    {
-        _thumbnails.Invalidate();
-        _pageKeys.Reset(count);
-        foreach (var row in _railRows)
-        {
-            row.Shown = null;
-            row.Failed = null;
-        }
-        ScheduleRailPass();
-    }
-
-    /// <summary>A content edit repainted page <paramref name="pageIndex"/>: every size of it goes.</summary>
+    /// <summary>A content edit repainted page <paramref name="pageIndex"/>: every size and turn of it goes.</summary>
     private void ForgetThumbnailAt(uint pageIndex)
     {
-        if (_pageKeys.At((int)pageIndex) is not { } page) return;
-        _thumbnails.ForgetPage(page);
-        if (pageIndex < _railRows.Count) _railRows[(int)pageIndex].Shown = null;
+        if (_session?.PageIds is not { } ids || pageIndex >= ids.Count) return;
+        _thumbnails.ForgetPage(ids[(int)pageIndex]);
         ScheduleRailPass();
-    }
-
-    /// <summary>Called just before a page edit: a render asked of the layout about to change must not be cached.</summary>
-    private void BeginPageEditForThumbnails()
-    {
-        EnsurePageKeys();
-        _thumbnails.Retire();
     }
 
     /// <summary>
-    /// After a page edit the core accepted, leaving <paramref name="pageCount"/>
-    /// pages: the keys follow the pages, and a turned page's pictures go. An
-    /// edit they cannot follow, or one that left another count, resets them.
+    /// After an undo or redo in a session that has edited pages. Page edits
+    /// alone keep every picture; content or form edits may have been undone
+    /// on any page, and the positions that recorded them may have moved, so
+    /// those empty the cache.
     /// </summary>
-    private void MirrorPageEdit(PageEdit edit, uint pageCount)
+    private void ForgetThumbnailsAfterHistory(bool contentChanged)
     {
-        if (_pageKeys.Apply(edit) is not { } change || _pageKeys.Count != pageCount)
-        {
-            ResetPageThumbnails((int)pageCount);
-            return;
-        }
-        foreach (var page in change.Turned) _thumbnails.ForgetPage(page);
+        if (contentChanged) _thumbnails.Invalidate();
+        else _thumbnails.Retire();
         ScheduleRailPass();
     }
-
-    /// <summary>After an edit that failed, or one whose effect on the pages is not known.</summary>
-    private void ResetPageThumbnails() => ResetPageThumbnails((int)(_session?.PageCount ?? 0));
 }

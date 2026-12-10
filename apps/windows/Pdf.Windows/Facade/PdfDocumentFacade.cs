@@ -1769,7 +1769,8 @@ public sealed partial class PdfDocumentFacade : IDisposable
             [.. Document.PageDimensions.Select(page => new PageDimensions(page.WidthPt, page.HeightPt, page.Rotation))],
             ContentEditingAllowed,
             PrintingAllowed,
-            SourceByteCount);
+            SourceByteCount,
+            Document.PageIds);
 
         public AnnotationState AnnotationState(IPdfCore core) => new(
             Id,

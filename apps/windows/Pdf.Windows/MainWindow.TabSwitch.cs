@@ -205,7 +205,7 @@ public sealed partial class MainWindow
         ClearPageField();
         PageNavigationList.ItemsSource = null;
         ClearRailRows();
-        ResetPageThumbnails(0);
+        _thumbnails.Invalidate();
         ZoomLevel.Text = "";
         RefreshSessionCommands();
         UpdateAnnotationControls(null);

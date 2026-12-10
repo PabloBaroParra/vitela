@@ -1,7 +1,14 @@
+using Pdf.Windows.Facade;
+
 namespace Pdf.Windows.Viewer;
 
-/// <summary>Which rendered thumbnail this is: the page (a <see cref="PageKeys"/> key) and the DPI it was drawn at.</summary>
-public readonly record struct ThumbnailKey(ulong Page, uint Dpi);
+/// <summary>
+/// Which rendered thumbnail this is: the page's core <c>PageId</c>, the turn
+/// it was drawn at and the DPI. The turn is in the key because it is the one
+/// page edit that changes a page's picture: a turned page simply asks for
+/// another key, and an undo of the turn finds the upright picture again.
+/// </summary>
+public readonly record struct ThumbnailKey(uint Page, uint Dpi, PageRotation Rotation = PageRotation.None);
 
 /// <summary>
 /// The window's page thumbnails, shared by the page rail and Organize (GTK
@@ -11,9 +18,11 @@ public readonly record struct ThumbnailKey(ulong Page, uint Dpi);
 /// </summary>
 /// <remarks>
 /// <para>
-/// Keyed by page identity, never by position: a move renumbers every page
-/// after it, and a position-keyed picture would follow the slot rather than
-/// the page. The rail and Organize ask for different resolutions, so they
+/// Keyed by the core's <c>PageId</c>, never by position: a move renumbers
+/// every page after it, and a position-keyed picture would follow the slot
+/// rather than the page. So a move, an insertion, a removal and their undo
+/// and redo cost no picture at all. PageIds start over in every document, so
+/// another document empties the cache. The rail and Organize ask for different resolutions, so they
 /// never serve each other a picture; what they share is one byte budget and
 /// one set of invalidation points.
 /// </para>
@@ -81,10 +90,11 @@ public sealed class ThumbnailCache<TImage>(long budgetBytes = ThumbnailCache.Def
     }
 
     /// <summary>
-    /// Drops every size of one page — a turned or retyped page — and retires
-    /// renders in flight, which may have read it before the change.
+    /// Drops every size and turn of one page — a retyped, restamped or
+    /// refilled page — and retires renders in flight, which may have read it
+    /// before the change.
     /// </summary>
-    public void ForgetPage(ulong page)
+    public void ForgetPage(uint page)
     {
         Generation++;
         foreach (var key in _entries.Keys.Where(key => key.Page == page).ToArray())
@@ -96,8 +106,8 @@ public sealed class ThumbnailCache<TImage>(long budgetBytes = ThumbnailCache.Def
 
     /// <summary>
     /// Retires renders in flight and keeps every picture — before a page edit
-    /// rebuilds the preview: a cached picture is still its page, a render
-    /// asked by position of the old layout may land as another page's.
+    /// or an undo rebuilds the preview: a cached picture is still its page, a
+    /// render asked by position of the old layout may land as another page's.
     /// </summary>
     public void Retire() => Generation++;
 
