@@ -75,6 +75,8 @@ home-shortcut-command-palette = Paleta de comandos
 shortcuts-move-page-earlier = Mover la página antes en Organizar
 shortcuts-move-page-later = Mover la página después en Organizar
 shortcuts-page-field = Escribir un número de página
+shortcuts-next-page = Ir a la página siguiente
+shortcuts-previous-page = Ir a la página anterior
 
 ## Home: version footer
 
@@ -130,6 +132,7 @@ editor-page-field-tooltip = Escribe un número de página y pulsa Intro (Ctrl+L)
 editor-page-of = de { $total }
 editor-zoom-level = Nivel de zoom
 editor-pages-canvas = Páginas del documento
+canvas-page-name = Página { $page } de { $total }
 editor-zoom-out = Alejar
 editor-zoom-in = Acercar
 editor-fit-width = Ajustar al ancho

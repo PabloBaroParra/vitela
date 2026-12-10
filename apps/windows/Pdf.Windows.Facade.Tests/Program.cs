@@ -155,6 +155,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ,("lists every palette command once with synonyms, shortcuts and its button's gate", PaletteCatalogTests.RunAsync)
     ,("moves a focused Organize page card one place with Alt+Left/Alt+Right and lists the keys", OrganizeKeyboardTests.RunAsync)
     ,("goes to a typed page, puts the current one back otherwise, and offers zoom presets", PageFieldTests.RunAsync)
+    ,("names the canvas pages, keeps the page on screen the single Tab stop and turns pages with Alt+Page Down/Up", CanvasPagesTests.RunAsync)
     ,("offers right-click menus whose entries are disabled, never hidden, when not allowed", ContextMenuTests.RunAsync)
     ,("keeps samples out of release, names Open PDF… and Save as…, and never defaults to a destructive answer", UsabilityDialogsTests.RunAsync)
     ,("derives the checked mode-bar mode from the screen and the tools page", ShellModeTests.RunAsync)

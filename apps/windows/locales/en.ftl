@@ -87,6 +87,9 @@ shortcuts-move-page-earlier = Move the page earlier in Organize
 shortcuts-move-page-later = Move the page later in Organize
 # Ctrl+L: selects the toolbar's page number field.
 shortcuts-page-field = Type a page number
+# Keys the focused canvas page answers (Alt+Page Down / Alt+Page Up).
+shortcuts-next-page = Go to the next page
+shortcuts-previous-page = Go to the previous page
 
 ## Home: version footer
 
@@ -148,6 +151,8 @@ editor-page-of = of { $total }
 editor-zoom-level = Zoom level
 # Accessible name of the scrolling page view, which Enter in the page field focuses.
 editor-pages-canvas = Document pages
+# One page on the canvas, as a screen reader names it when it takes the focus.
+canvas-page-name = Page { $page } of { $total }
 editor-zoom-out = Zoom out
 editor-zoom-in = Zoom in
 editor-fit-width = Fit width

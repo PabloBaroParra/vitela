@@ -144,21 +144,24 @@ internal static class PaletteCatalogTests
             .ToHashSet();
         foreach (var shortcut in ShellShortcuts.All)
             Check(bound.Contains((shortcut.Key, shortcut.Modifiers.ToString())), $"{shortcut.Label} ({shortcut.Name}) is not bound in MainWindow.xaml");
-        var every = ShellShortcuts.All.Concat(ShellShortcuts.OrganizePageCard).ToList();
+        var every = ShellShortcuts.All.Concat(ShellShortcuts.OrganizePageCard).Concat(ShellShortcuts.CanvasPage).ToList();
         Equal(every.Count, every.Select(shortcut => shortcut.Label).Distinct().Count(), "one chord per shortcut");
     }
 
     /// <summary>
     /// Home's shortcut card (GTK T-232): the five file and search keys it
-    /// always listed, plus Ctrl+K, plus the Organize page moves (GTK #738).
+    /// always listed, plus Ctrl+K, plus the Organize page moves (GTK #738),
+    /// plus the canvas's page turns (GTK #739).
     /// </summary>
     private static void HomeCardListsTheFileKeysAndTheCommandPalette()
     {
         Equal("Open PDF… Ctrl+O, New Ctrl+N, Save Ctrl+S, Find Ctrl+F, Print Ctrl+P, Command palette Ctrl+K, "
-            + "Type a page number Ctrl+L, Move the page earlier in Organize Alt+Left, Move the page later in Organize Alt+Right",
+            + "Type a page number Ctrl+L, Move the page earlier in Organize Alt+Left, Move the page later in Organize Alt+Right, "
+            + "Go to the next page Alt+Page Down, Go to the previous page Alt+Page Up",
             string.Join(", ", ShellShortcuts.HomeCard.Select(shortcut => $"{shortcut.Name} {shortcut.Label}")), "Home card rows");
-        Check(ShellShortcuts.HomeCard.All(shortcut => ShellShortcuts.All.Contains(shortcut) || ShellShortcuts.OrganizePageCard.Contains(shortcut)),
-            "every card row is a key the window or the Organize grid answers");
+        Check(ShellShortcuts.HomeCard.All(shortcut => ShellShortcuts.All.Contains(shortcut) || ShellShortcuts.OrganizePageCard.Contains(shortcut)
+            || ShellShortcuts.CanvasPage.Contains(shortcut)),
+            "every card row is a key the window, the Organize grid or the canvas answers");
     }
 
     private static void AnEmptyQueryKeepsCatalogOrder() =>

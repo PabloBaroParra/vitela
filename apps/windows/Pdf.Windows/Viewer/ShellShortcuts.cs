@@ -16,7 +16,15 @@ internal enum ShortcutModifiers { None = 0, Control = 1, Menu = 2, Shift = 4, Wi
 internal sealed record ShellShortcut(string Name, string Key, string MessageId, ShortcutModifiers Modifiers = ShortcutModifiers.Control)
 {
     /// <summary>The text the user reads, e.g. "Ctrl+O" or "Alt+Left".</summary>
-    public string Label => string.Join('+', ModifierLabels().Append(Key));
+    public string Label => string.Join('+', ModifierLabels().Append(KeyLabel));
+
+    /// <summary>The key as printed: <c>VirtualKey</c>'s run-together page keys get their space back.</summary>
+    private string KeyLabel => Key switch
+    {
+        "PageDown" => "Page Down",
+        "PageUp" => "Page Up",
+        _ => Key,
+    };
 
     /// <summary>Whether <paramref name="key"/> pressed with exactly <paramref name="held"/> is this shortcut.</summary>
     public bool Matches(string key, ShortcutModifiers held) => key == Key && held == Modifiers;
@@ -70,12 +78,23 @@ internal static class ShellShortcuts
     /// </summary>
     public static readonly IReadOnlyList<ShellShortcut> OrganizePageCard = [MovePageEarlier, MovePageLater];
 
+    /// <summary>Turns to the next page and gives it the focus (GTK #739).</summary>
+    public static readonly ShellShortcut NextPage = new("Go to the next page", "PageDown", "shortcuts-next-page", ShortcutModifiers.Menu);
+    /// <summary>Turns to the previous page and gives it the focus.</summary>
+    public static readonly ShellShortcut PreviousPage = new("Go to the previous page", "PageUp", "shortcuts-previous-page", ShortcutModifiers.Menu);
+
+    /// <summary>
+    /// The page turns the focused canvas answers itself, through the page
+    /// view's own key handler rather than a window accelerator.
+    /// </summary>
+    public static readonly IReadOnlyList<ShellShortcut> CanvasPage = [NextPage, PreviousPage];
+
     /// <summary>
     /// The rows of Home's shortcut card, in order: the five file and search
     /// keys the card always listed, plus Ctrl+K for the command palette,
     /// which reaches everything else (GTK T-232), plus Ctrl+L for the page
     /// number field (GTK #733), plus the Organize page moves no menu shows
-    /// (GTK #738).
+    /// (GTK #738), plus the canvas's page turns (GTK #739).
     /// </summary>
-    public static readonly IReadOnlyList<ShellShortcut> HomeCard = [Open, New, Save, Find, Print, CommandPalette, PageField, MovePageEarlier, MovePageLater];
+    public static readonly IReadOnlyList<ShellShortcut> HomeCard = [Open, New, Save, Find, Print, CommandPalette, PageField, MovePageEarlier, MovePageLater, NextPage, PreviousPage];
 }

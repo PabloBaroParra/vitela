@@ -31,7 +31,7 @@ public partial class App : Application
         try
         {
             var report = await _window.CanvasFocusSmokeAsync();
-            File.AppendAllText(log, "PASS a real click on the blank canvas beside the page, with the retype editor open, leaves the editor open with its typed text and the keyboard in it; a page view handed the focus keeps it and drops its tab stop when the focus moves on; " + report);
+            File.AppendAllText(log, "PASS a real click on the blank canvas beside the page, with the retype editor open, leaves the editor open with its typed text and the keyboard in it; a click on the page beside the editor leaves the keyboard there too; the current page handed the focus keeps it on a blank click and stays the single Tab stop when the focus moves on; " + report);
         }
         catch (Exception error) { File.AppendAllText(log, "FAIL " + error); }
         finally { _window.Close(); }
@@ -87,14 +87,24 @@ public sealed partial class MainWindow
         await CanvasFocusKeyAsync(0x5A); // Z
         await Wait(() => box.Text.Length == typed.Length + 1, $"Typing after the click did not reach the editor: '{box.Text}'");
 
-        // Handed the focus (Enter in the page field), the page view keeps it on a blank click
-        // and gives up its tab stop once the focus moves on.
-        Check(FocusPageView() && ReferenceEquals(Focused(), PageScroller), "The page view takes the focus it is handed");
+        // A click on the page itself, beside the open editor, leaves the keyboard in it too:
+        // the current page is the canvas's Tab stop, but takes the focus only from the keyboard.
+        Check(_slots[0].Container.IsTabStop, "The page on screen is the canvas's Tab stop");
+        var onPage = new global::Windows.Foundation.Point(pageLeft.X + 12, blank.Y);
+        await CanvasFocusClickAsync(onPage);
+        await Task.Delay(400);
+        Check(ReferenceEquals(Focused(), box), $"A click on the page took the focus from the editor to {Focused()}");
+
+        // Handed the focus (Enter in the page field), the current page keeps it on a blank
+        // click and stays the canvas's only Tab stop once the focus moves on.
+        Check(FocusPageView() && ReferenceEquals(Focused(), _slots[0].Container), "The current page takes the focus it is handed");
         await CanvasFocusClickAsync(blank);
         await Task.Delay(300);
-        Check(ReferenceEquals(Focused(), PageScroller), $"A blank click keeps the handed focus, not {Focused()}");
+        Check(ReferenceEquals(Focused(), _slots[0].Container), $"A blank click keeps the handed focus, not {Focused()}");
         box.Focus(FocusState.Programmatic);
-        await Wait(() => ReferenceEquals(Focused(), box) && !PageScroller.IsTabStop, "Leaving the page view drops its tab stop");
+        await Wait(() => ReferenceEquals(Focused(), box), "The editor takes the focus back");
+        Check(!PageScroller.IsTabStop && _slots.Count(slot => slot.Container.IsTabStop) == 1 && _slots[0].Container.IsTabStop,
+            "Leaving the page keeps it the canvas's single Tab stop");
         CancelContentEditor();
         return $"editor text '{box.Text}'.";
     }

@@ -78,6 +78,7 @@
     <Compile Include="..\Pdf.Windows\Viewer\PageFieldInput.cs" Link="Viewer\PageFieldInput.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\ZoomPresets.cs" Link="Viewer\ZoomPresets.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\CanvasPageKeys.cs" Link="Viewer\CanvasPageKeys.cs" />
+    <Compile Include="..\Pdf.Windows\Viewer\CanvasPages.cs" Link="Viewer\CanvasPages.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\ViewportTilePlan.cs" Link="Viewer\ViewportTilePlan.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\StampPreviewCache.cs" Link="Viewer\StampPreviewCache.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\ImageStampInput.cs" Link="Viewer\ImageStampInput.cs" />

@@ -87,40 +87,22 @@ public sealed partial class MainWindow
             PageField.SelectAll();
             return;
         }
-        // Focusing the scroller itself brings nothing into view, so the
-        // ChangeView a navigation just queued is left to land as asked.
+        // Focusing a page slot brings nothing into view (MainWindow.CanvasPages.cs),
+        // so the ChangeView a navigation just queued is left to land as asked.
         if (!FocusPageView()) FocusAfterPaletteFallback();
     }
 
     /// <summary>
-    /// Hands the page view the focus. It is a tab stop only while it holds
-    /// focus handed to it: a focusable scroller takes the focus on any click
-    /// on its blank canvas, which would pull the keyboard out of an open
-    /// retype editor (<c>Tests/CanvasFocusSmoke.cs</c>).
-    /// </summary>
-    private bool FocusPageView()
-    {
-        PageScroller.IsTabStop = true;
-        if (PageScroller.Focus(FocusState.Programmatic)) return true;
-        PageScroller.IsTabStop = false;
-        return false;
-    }
-
-    /// <summary>The page view gave the focus away: no tab stop again until it is handed back.</summary>
-    private void PageScroller_LostFocus(object sender, RoutedEventArgs e)
-    {
-        if (ReferenceEquals(e.OriginalSource, PageScroller)) PageScroller.IsTabStop = false;
-    }
-
-    /// <summary>
-    /// The focused page view keeps the toolbar's page keys (<see cref="CanvasPageKeys"/>):
+    /// The focused page keeps the toolbar's page keys (<see cref="CanvasPageKeys"/>):
     /// the scroller would take Ctrl+Home/End/Up/Down itself before the
-    /// First/Previous/Next/Last accelerators saw them. Only for the scroller
-    /// itself; a text box on the page keeps its own keys.
+    /// First/Previous/Next/Last accelerators saw them. It also turns the page
+    /// with Alt+Page Down / Alt+Page Up (<see cref="TurnCanvasPage"/>). Only
+    /// for a page slot or the scroller itself; a text box on the page keeps
+    /// its own keys.
     /// </summary>
     private void PageScroller_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (!ReferenceEquals(e.OriginalSource, PageScroller)
+        if ((!ReferenceEquals(e.OriginalSource, PageScroller) && PageSlotIndex(e.OriginalSource) is null)
             || CanvasPageKeys.Pressed(e.Key.ToString(), HeldShortcutModifiers()) is not { } jump) return;
         e.Handled = true;
         switch (jump)
@@ -129,6 +111,8 @@ public sealed partial class MainWindow
             case CanvasPageKey.Previous: StepPage(-1); break;
             case CanvasPageKey.Next: StepPage(1); break;
             case CanvasPageKey.Last: JumpToPageBoundary(last: true); break;
+            case CanvasPageKey.TurnNext:
+            case CanvasPageKey.TurnPrevious: TurnCanvasPage(jump); break;
         }
     }
 

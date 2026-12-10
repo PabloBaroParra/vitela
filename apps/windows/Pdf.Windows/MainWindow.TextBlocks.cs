@@ -202,7 +202,7 @@ public sealed partial class MainWindow
     /// </summary>
     private void ClaimPageFocus()
     {
-        if (TextInputHasFocus()) PageScroller.Focus(FocusState.Programmatic);
+        if (TextInputHasFocus()) FocusPageView();
     }
 
     private void ClearTextBlockSelection()

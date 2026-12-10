@@ -194,6 +194,7 @@ public sealed partial class MainWindow
         _session = null;
         PageStack.Children.Clear();
         _slots = [];
+        ForgetPageSlotFocus();
         _spans = [];
         ClearSearchResults();
         DocumentTitle.Text = I18n.T("editor-no-document");
