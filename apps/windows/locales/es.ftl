@@ -72,6 +72,8 @@ home-shortcut-save = Guardar
 home-shortcut-find = Buscar
 home-shortcut-print = Imprimir
 home-shortcut-command-palette = Paleta de comandos
+shortcuts-move-page-earlier = Mover la página antes en Organizar
+shortcuts-move-page-later = Mover la página después en Organizar
 
 ## Home: version footer
 

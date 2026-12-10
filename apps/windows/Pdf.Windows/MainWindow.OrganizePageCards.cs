@@ -129,8 +129,9 @@ public sealed partial class MainWindow
         left.Click += async (_, _) => await EditPageAtCardAsync(card, DocumentBlockAction.RotateLeft);
         right.Click += async (_, _) => await EditPageAtCardAsync(card, DocumentBlockAction.RotateRight);
         delete.Click += async (_, _) => await EditPageAtCardAsync(card, DocumentBlockAction.Delete);
-        previous.Click += async (_, _) => await EditPageAtCardAsync(card, DocumentBlockAction.Move, _organizeCards.IndexOf(card) - 1);
-        next.Click += async (_, _) => await EditPageAtCardAsync(card, DocumentBlockAction.Move, _organizeCards.IndexOf(card) + 1);
+        // The same move Alt+Left / Alt+Right make, the focus following the card (MainWindow.OrganizePageKeys.cs).
+        previous.Click += async (_, _) => await StepOrganizePageAsync(card, PageStep.Earlier);
+        next.Click += async (_, _) => await StepOrganizePageAsync(card, PageStep.Later);
         async Task Insert(PageOrientation orientation)
         {
             if (!OrganizePagesReady) return;

@@ -82,6 +82,9 @@ home-shortcut-save = Save
 home-shortcut-find = Find
 home-shortcut-print = Print
 home-shortcut-command-palette = Command palette
+# Keys the focused Organize page card answers (Alt+Left / Alt+Right).
+shortcuts-move-page-earlier = Move the page earlier in Organize
+shortcuts-move-page-later = Move the page later in Organize
 
 ## Home: version footer
 

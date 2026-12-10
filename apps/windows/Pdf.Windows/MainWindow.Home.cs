@@ -184,11 +184,5 @@ public sealed partial class MainWindow
     }
 
     /// <summary>The translated name of one of Home's shortcut rows; the key text stays as is in every language.</summary>
-    private static string HomeShortcutName(ShellShortcut shortcut) => I18n.T(
-        shortcut == ShellShortcuts.Open ? "home-shortcut-open"
-        : shortcut == ShellShortcuts.New ? "home-shortcut-new"
-        : shortcut == ShellShortcuts.Save ? "home-shortcut-save"
-        : shortcut == ShellShortcuts.Find ? "home-shortcut-find"
-        : shortcut == ShellShortcuts.Print ? "home-shortcut-print"
-        : "home-shortcut-command-palette");
+    private static string HomeShortcutName(ShellShortcut shortcut) => I18n.T(shortcut.MessageId);
 }

@@ -140,16 +140,22 @@ internal static class PaletteCatalogTests
             .Select(accelerator => ((string?)accelerator.Attribute("Key"), (string?)accelerator.Attribute("Modifiers")))
             .ToHashSet();
         foreach (var shortcut in ShellShortcuts.All)
-            Check(bound.Contains((shortcut.Key.ToString(), "Control")), $"{shortcut.Label} ({shortcut.Name}) is not bound in MainWindow.xaml");
-        Equal(ShellShortcuts.All.Count, ShellShortcuts.All.Select(shortcut => shortcut.Key).Distinct().Count(), "one key per shortcut");
+            Check(bound.Contains((shortcut.Key, shortcut.Modifiers.ToString())), $"{shortcut.Label} ({shortcut.Name}) is not bound in MainWindow.xaml");
+        var every = ShellShortcuts.All.Concat(ShellShortcuts.OrganizePageCard).ToList();
+        Equal(every.Count, every.Select(shortcut => shortcut.Label).Distinct().Count(), "one chord per shortcut");
     }
 
-    /// <summary>Home's shortcut card (GTK T-232): the five file and search keys it always listed, plus Ctrl+K.</summary>
+    /// <summary>
+    /// Home's shortcut card (GTK T-232): the five file and search keys it
+    /// always listed, plus Ctrl+K, plus the Organize page moves (GTK #738).
+    /// </summary>
     private static void HomeCardListsTheFileKeysAndTheCommandPalette()
     {
-        Equal("Open PDF… Ctrl+O, New Ctrl+N, Save Ctrl+S, Find Ctrl+F, Print Ctrl+P, Command palette Ctrl+K",
+        Equal("Open PDF… Ctrl+O, New Ctrl+N, Save Ctrl+S, Find Ctrl+F, Print Ctrl+P, Command palette Ctrl+K, "
+            + "Move the page earlier in Organize Alt+Left, Move the page later in Organize Alt+Right",
             string.Join(", ", ShellShortcuts.HomeCard.Select(shortcut => $"{shortcut.Name} {shortcut.Label}")), "Home card rows");
-        Check(ShellShortcuts.HomeCard.All(ShellShortcuts.All.Contains), "every card row is a bound shortcut");
+        Check(ShellShortcuts.HomeCard.All(shortcut => ShellShortcuts.All.Contains(shortcut) || ShellShortcuts.OrganizePageCard.Contains(shortcut)),
+            "every card row is a key the window or the Organize grid answers");
     }
 
     private static void AnEmptyQueryKeepsCatalogOrder() =>
