@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Pdf.Windows.Facade;
+using Pdf.Windows.Localization;
 using Pdf.Windows.Viewer;
 using System.Runtime.InteropServices.WindowsRuntime;
 
@@ -15,7 +16,11 @@ namespace Pdf.Windows;
 /// </summary>
 public sealed partial class MainWindow : Window
 {
+#if DEBUG || VITELA_UI_SMOKE
     /// <summary>
+    /// Debug and UI-smoke builds only: a release build neither offers the
+    /// samples nor names their passwords (GTK #737).
+    ///
     /// The sample document, copied next to the executable by the csproj from
     /// the shared <c>assets/sample/</c> directory. Read from the base
     /// directory rather than an <c>ms-appx:///</c> URI because this shell is
@@ -35,6 +40,7 @@ public sealed partial class MainWindow : Window
     private const string Aes128SampleDisplayName = "AES-128 sample.pdf";
     private static readonly string Rc4128SamplePath = Path.Combine(AppContext.BaseDirectory, "Assets", "rc4_128_user_and_owner.pdf");
     private const string Rc4128SampleDisplayName = "RC4-128 sample.pdf";
+#endif
 
     /// <summary>
     /// The active document tab's facade. Each tab owns one (see
@@ -81,9 +87,33 @@ public sealed partial class MainWindow : Window
         _pump = new ContentEditPump<ContentEditor>(new FacadeContentWriter(this), new DispatcherEditPause(_liveEdit));
         InitializeWindowLifecycle();
         InitializeWindowChrome();
+#if DEBUG
+        // Only a debug build has the sample to offer (GTK #737).
+        AnnotationStatus.Text = I18n.T("editor-idle-status-sample");
+#endif
     }
 
     private async void OpenButton_Click(object sender, RoutedEventArgs e) => await PickShellDocumentAsync();
+
+#if DEBUG
+    /// <summary>
+    /// The toolbar's Open sample menu. Debug builds only: its entries name the
+    /// encrypted samples' passwords, which a release build never shows.
+    /// </summary>
+    private MenuFlyout BuildSampleMenu()
+    {
+        var menu = new MenuFlyout();
+        void Add(string text, string path, string displayName)
+        {
+            var item = new MenuFlyoutItem { Text = text };
+            item.Click += async (_, _) => await OpenSampleFileAsync(path, displayName);
+            menu.Items.Add(item);
+        }
+        Add(I18n.T("editor-sample-plain"), SamplePath, SampleDisplayName);
+        Add(I18n.T("editor-sample-aes128"), Aes128SamplePath, Aes128SampleDisplayName);
+        Add(I18n.T("editor-sample-rc4128"), Rc4128SamplePath, Rc4128SampleDisplayName);
+        return menu;
+    }
 
     /// <summary>
     /// Opens one of the samples that ship with the app, so a fresh install
@@ -91,12 +121,6 @@ public sealed partial class MainWindow : Window
     /// tester can reach the password prompt without hunting for an encrypted
     /// file. Goes through exactly the same open path as a picked file.
     /// </summary>
-    private async void OpenSamplePlain_Click(object sender, RoutedEventArgs e) => await OpenSampleFileAsync(SamplePath, SampleDisplayName);
-
-    private async void OpenSampleAes128_Click(object sender, RoutedEventArgs e) => await OpenSampleFileAsync(Aes128SamplePath, Aes128SampleDisplayName);
-
-    private async void OpenSampleRc4128_Click(object sender, RoutedEventArgs e) => await OpenSampleFileAsync(Rc4128SamplePath, Rc4128SampleDisplayName);
-
     private async Task OpenSampleFileAsync(string path, string displayName)
     {
         if (_isBusy || _dialogOpen || _shellPickingFile) return;
@@ -117,6 +141,7 @@ public sealed partial class MainWindow : Window
         // A sample has no file of its own a tab could hold: every open of one is a new tab.
         await OpenBytesInTabAsync(displayName, bytes);
     }
+#endif
 
     /// <summary>
     /// Opens bytes into the active tab, replacing its document: open, settle

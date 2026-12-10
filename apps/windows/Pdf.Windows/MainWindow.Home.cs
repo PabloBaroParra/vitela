@@ -55,15 +55,19 @@ public sealed partial class MainWindow
     private void BuildHomeQuickActions()
     {
         var actions = new StackPanel { Spacing = 8 };
-        foreach (var (label, icon, run) in new (string, ShellIcon, Func<Task>)[]
+        var quickActions = new List<(string, ShellIcon, Func<Task>)>
         {
             (I18n.T("home-quick-new-blank"), ShellIcon.NewFile, CreateNewDocumentAsync),
             (I18n.T("home-quick-open"), ShellIcon.Files, async () => { await PickShellDocumentAsync(); }),
-            (I18n.T("home-quick-sample"), ShellIcon.Sample, async () =>
-            {
-                if (!_isBusy && !_dialogOpen && !_shellPickingFile) await OpenSampleFileAsync(SamplePath, SampleDisplayName);
-            }),
-        })
+        };
+#if DEBUG
+        // Debug builds only, like the toolbar's sample menu (GTK #737).
+        quickActions.Add((I18n.T("home-quick-sample"), ShellIcon.Sample, async () =>
+        {
+            if (!_isBusy && !_dialogOpen && !_shellPickingFile) await OpenSampleFileAsync(SamplePath, SampleDisplayName);
+        }));
+#endif
+        foreach (var (label, icon, run) in quickActions)
         {
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             var button = new Button { Style = HomeStyle("HomeLinkButtonStyle") };
@@ -180,11 +184,5 @@ public sealed partial class MainWindow
     }
 
     /// <summary>The translated name of one of Home's shortcut rows; the key text stays as is in every language.</summary>
-    private static string HomeShortcutName(ShellShortcut shortcut) => I18n.T(
-        shortcut == ShellShortcuts.Open ? "home-shortcut-open"
-        : shortcut == ShellShortcuts.New ? "home-shortcut-new"
-        : shortcut == ShellShortcuts.Save ? "home-shortcut-save"
-        : shortcut == ShellShortcuts.Find ? "home-shortcut-find"
-        : shortcut == ShellShortcuts.Print ? "home-shortcut-print"
-        : "home-shortcut-command-palette");
+    private static string HomeShortcutName(ShellShortcut shortcut) => I18n.T(shortcut.MessageId);
 }

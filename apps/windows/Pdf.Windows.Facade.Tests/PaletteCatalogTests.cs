@@ -16,10 +16,10 @@ internal static class PaletteCatalogTests
     private const int MaxStrayHits = 4;
 
     /// <summary>The entries genuinely about "page"/"pagina".</summary>
-    private static readonly string[] PageRelevant = ["mode.organize", "pages.extract", "pages.split"];
+    private static readonly string[] PageRelevant = ["mode.organize", "view.go-to-page", "view.pages-panel", "pages.extract", "pages.split"];
 
     /// <summary>The entries genuinely about "pdf": their result is a PDF other than the open one.</summary>
-    private static readonly string[] PdfRelevant = ["file.new", "pages.add-pdfs"];
+    private static readonly string[] PdfRelevant = ["file.open", "file.new", "pages.add-pdfs"];
 
     public static Task RunAsync()
     {
@@ -50,6 +50,8 @@ internal static class PaletteCatalogTests
         OrganizeAsksTheOpenRefusal();
         FindAsksTheTextExtractionRefusal();
         PrintStatesThePrintRefusal();
+        ViewEntriesGoToAPageAndToggleTheSidePanels();
+        ViewEntriesNeedADocument();
         return Task.CompletedTask;
     }
 
@@ -125,7 +127,7 @@ internal static class PaletteCatalogTests
             (PaletteCommand.Open, ShellShortcuts.Open), (PaletteCommand.New, ShellShortcuts.New),
             (PaletteCommand.Save, ShellShortcuts.Save), (PaletteCommand.Print, ShellShortcuts.Print),
             (PaletteCommand.Undo, ShellShortcuts.Undo), (PaletteCommand.Redo, ShellShortcuts.Redo),
-            (PaletteCommand.Find, ShellShortcuts.Find),
+            (PaletteCommand.Find, ShellShortcuts.Find), (PaletteCommand.GoToPage, ShellShortcuts.GoToPage),
         })
             Equal(shortcut, Entry(command).Shortcut, command.ToString());
         Equal(null, Entry(PaletteCommand.Highlight).Shortcut, "a tool has no shortcut");
@@ -140,16 +142,22 @@ internal static class PaletteCatalogTests
             .Select(accelerator => ((string?)accelerator.Attribute("Key"), (string?)accelerator.Attribute("Modifiers")))
             .ToHashSet();
         foreach (var shortcut in ShellShortcuts.All)
-            Check(bound.Contains((shortcut.Key.ToString(), "Control")), $"{shortcut.Label} ({shortcut.Name}) is not bound in MainWindow.xaml");
-        Equal(ShellShortcuts.All.Count, ShellShortcuts.All.Select(shortcut => shortcut.Key).Distinct().Count(), "one key per shortcut");
+            Check(bound.Contains((shortcut.Key, shortcut.Modifiers.ToString())), $"{shortcut.Label} ({shortcut.Name}) is not bound in MainWindow.xaml");
+        var every = ShellShortcuts.All.Concat(ShellShortcuts.OrganizePageCard).ToList();
+        Equal(every.Count, every.Select(shortcut => shortcut.Label).Distinct().Count(), "one chord per shortcut");
     }
 
-    /// <summary>Home's shortcut card (GTK T-232): the five file and search keys it always listed, plus Ctrl+K.</summary>
+    /// <summary>
+    /// Home's shortcut card (GTK T-232): the five file and search keys it
+    /// always listed, plus Ctrl+K, plus the Organize page moves (GTK #738).
+    /// </summary>
     private static void HomeCardListsTheFileKeysAndTheCommandPalette()
     {
-        Equal("Open Ctrl+O, New Ctrl+N, Save Ctrl+S, Find Ctrl+F, Print Ctrl+P, Command palette Ctrl+K",
+        Equal("Open PDF… Ctrl+O, New Ctrl+N, Save Ctrl+S, Find Ctrl+F, Print Ctrl+P, Command palette Ctrl+K, "
+            + "Move the page earlier in Organize Alt+Left, Move the page later in Organize Alt+Right",
             string.Join(", ", ShellShortcuts.HomeCard.Select(shortcut => $"{shortcut.Name} {shortcut.Label}")), "Home card rows");
-        Check(ShellShortcuts.HomeCard.All(ShellShortcuts.All.Contains), "every card row is a bound shortcut");
+        Check(ShellShortcuts.HomeCard.All(shortcut => ShellShortcuts.All.Contains(shortcut) || ShellShortcuts.OrganizePageCard.Contains(shortcut)),
+            "every card row is a key the window or the Organize grid answers");
     }
 
     private static void AnEmptyQueryKeepsCatalogOrder() =>
@@ -351,6 +359,46 @@ internal static class PaletteCatalogTests
         Equal("This document does not permit printing.", Refusal(PaletteCommand.Print, Allowed() with { PrintingAllowed = false }), "print refused");
         Equal(null, Refusal(PaletteCommand.Print, Allowed()), "print allowed");
         Equal("Open a PDF before printing.", Refusal(PaletteCommand.Print, PaletteContext.NoDocument), "no document first");
+    }
+
+    /// <summary>
+    /// GTK #733's palette entries: Go to page and the two side-panel toggles,
+    /// titled and searchable in English and Spanish.
+    /// </summary>
+    private static void ViewEntriesGoToAPageAndToggleTheSidePanels()
+    {
+        foreach (var (command, id, title, spanish) in new[]
+        {
+            (PaletteCommand.GoToPage, "view.go-to-page", "Go to page", "Ir a la página"),
+            (PaletteCommand.TogglePagesPanel, "view.pages-panel", "Show or hide the pages panel", "Mostrar u ocultar el panel de páginas"),
+            (PaletteCommand.ToggleToolsPanel, "view.tools-panel", "Show or hide the tools panel", "Mostrar u ocultar el panel de herramientas"),
+        })
+        {
+            var entry = Entry(command);
+            Equal(id, entry.Id, $"{command} id");
+            Equal(PaletteCategory.View, entry.Category, $"{command} category");
+            Equal(title, entry.Title, $"{command} title");
+            Equal(spanish, entry.SpanishTitle, $"{command} Spanish title");
+        }
+        Equal("view.go-to-page", Found("go to page").FirstOrDefault(), "go to page");
+        Equal("view.go-to-page", Found("ir a la pagina").FirstOrDefault(), "ir a la pagina");
+        Equal("view.pages-panel", Found("pages panel").FirstOrDefault(), "pages panel");
+        Equal("view.tools-panel", Found("tools panel").FirstOrDefault(), "tools panel");
+        Equal("view.tools-panel", Found("panel de herramientas").FirstOrDefault(), "panel de herramientas");
+        Equal("view.pages-panel", Found("sidebar").FirstOrDefault(), "sidebar");
+    }
+
+    /// <summary>GTK <c>document_then(has_document, "tabs-no-document")</c>.</summary>
+    private static void ViewEntriesNeedADocument()
+    {
+        foreach (var command in new[] { PaletteCommand.GoToPage, PaletteCommand.TogglePagesPanel, PaletteCommand.ToggleToolsPanel })
+        {
+            Equal("No document is open.", Refusal(command, PaletteContext.NoDocument), $"{command} without a document");
+            Equal(null, Refusal(command, Allowed()), $"{command} with one");
+        }
+        // Not gated on any permission: viewing is always allowed.
+        var locked = Allowed() with { ContentEditingAllowed = false, AnnotationEditingAllowed = false, PrintingAllowed = false };
+        Equal(null, Refusal(PaletteCommand.GoToPage, locked), "go to page on a locked document");
     }
 
     private static string FindRepoFile(params string[] parts)

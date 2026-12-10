@@ -87,10 +87,11 @@ public sealed partial class MainWindow
 
     private async void GoToPageButton_Click(object sender, RoutedEventArgs e) => await GoToPageAsync();
 
-    private async Task GoToPageAsync()
+    /// <summary>Asks for a page number and goes there; false when the dialog could not open.</summary>
+    private async Task<bool> GoToPageAsync()
     {
         if (_session is not { PageCount: > 0 } session || _isBusy || _organizing || _dialogOpen
-            || PageScroller.Visibility != Visibility.Visible) return;
+            || PageScroller.Visibility != Visibility.Visible) return false;
         var pages = session.Pages;
         var number = new NumberBox { Header = I18n.T("editor-go-to-page-number", ("total", session.PageCount)), Value = _firstVisiblePage + 1 };
         var dialog = new ContentDialog
@@ -107,13 +108,14 @@ public sealed partial class MainWindow
         number.ValueChanged += (_, _) => dialog.IsPrimaryButtonEnabled = valid();
         dialog.IsPrimaryButtonEnabled = valid();
         dialog.Opened += (_, _) => number.Focus(FocusState.Programmatic);
-        if (await ShowModalAsync(dialog) != ContentDialogResult.Primary) return;
+        if (await ShowModalAsync(dialog) != ContentDialogResult.Primary) return true;
 
         // A page number belongs to the captured document order, but its scroll
         // offset belongs to the current zoom. A refreshed page snapshot is
         // invalid even if every page has the same dimensions.
         if (_session?.SessionId != session.SessionId || !ReferenceEquals(_session.Pages, pages)
-            || _isBusy || _organizing || PageScroller.Visibility != Visibility.Visible || !valid()) return;
+            || _isBusy || _organizing || PageScroller.Visibility != Visibility.Visible || !valid()) return true;
         NavigateToPage((int)number.Value - 1);
+        return true;
     }
 }

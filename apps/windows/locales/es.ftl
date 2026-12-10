@@ -5,7 +5,7 @@
 ## Home: header
 
 home-search-placeholder = Buscar archivos recientes y herramientas
-home-open-file = Abrir archivo
+home-open-file = Abrir PDF…
 home-open-file-tooltip = Abrir un PDF (Ctrl+O)
 
 ## Home: welcome and drop zone
@@ -60,18 +60,20 @@ home-tool-protect-description = Exige una contraseña para abrir el documento
 
 home-quick-actions-title = Acciones rápidas
 home-quick-new-blank = Nuevo PDF en blanco
-home-quick-open = Abrir archivo…
+home-quick-open = Abrir PDF…
 home-quick-sample = Abrir el ejemplo
 
 ## Home: keyboard shortcuts
 
 home-shortcuts-title = Atajos de teclado
-home-shortcut-open = Abrir
+home-shortcut-open = Abrir PDF…
 home-shortcut-new = Nuevo
 home-shortcut-save = Guardar
 home-shortcut-find = Buscar
 home-shortcut-print = Imprimir
 home-shortcut-command-palette = Paleta de comandos
+shortcuts-move-page-earlier = Mover la página antes en Organizar
+shortcuts-move-page-later = Mover la página después en Organizar
 
 ## Home: version footer
 
@@ -106,16 +108,16 @@ editor-group-find = Buscar
 
 ## Editor: document commands, navigation and search
 
-editor-open = Abrir PDF
+editor-open = Abrir PDF…
 editor-open-short = Abrir
-editor-open-tooltip = Abrir PDF (Ctrl+O)
+editor-open-tooltip = Abrir PDF… (Ctrl+O)
 editor-sample = Abrir ejemplo
 editor-sample-plain = Ejemplo de Vitela
 # Keep the sample passwords unchanged: users enter them to open the files.
 editor-sample-aes128 = Ejemplo AES-128 (user-aes-pass)
 editor-sample-rc4128 = Ejemplo RC4-128 (user-rc4-pass)
-editor-save = Guardar como
-editor-save-tooltip = Guardar como (Ctrl+S)
+editor-save = Guardar como…
+editor-save-tooltip = Guardar como… (Ctrl+S)
 editor-print = Imprimir
 editor-print-tooltip = Imprimir (Ctrl+P)
 editor-export = Exportar imágenes
@@ -135,7 +137,8 @@ editor-search-document = Buscar en el documento
 editor-find-previous = Coincidencia anterior
 editor-find-next = Coincidencia siguiente
 editor-find-hint = Distingue mayúsculas y minúsculas. Pulsa Intro para buscar.
-editor-idle-status = Elige un archivo PDF para verlo o abre el ejemplo integrado.
+editor-idle-status = Elige un archivo PDF para verlo.
+editor-idle-status-sample = Elige un archivo PDF para verlo o abre el ejemplo integrado.
 editor-tools-panel = Herramientas y propiedades
 
 ## Mode bar: Windows only (the rail also lists Recent and My files)

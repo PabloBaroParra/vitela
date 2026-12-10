@@ -37,7 +37,11 @@ public sealed partial class MainWindow
         EditorToolbar.Children.Clear();
 
         ToolbarIcon(OpenButton, ShellIcon.Files, I18n.T("editor-open"), I18n.T("editor-open-tooltip"), I18n.T("editor-open-short"));
+#if DEBUG
+        // The samples' menu names their passwords: debug builds only (GTK #737).
         ToolbarIcon(OpenSampleButton, ShellIcon.Sample, I18n.T("editor-sample"));
+        OpenSampleButton.Flyout = BuildSampleMenu();
+#endif
         ToolbarIcon(SaveButton, ShellIcon.Save, I18n.T("editor-save"), I18n.T("editor-save-tooltip"));
         ToolbarIcon(PrintButton, ShellIcon.Print, I18n.T("editor-print"), I18n.T("editor-print-tooltip"));
         ToolbarIcon(ShareButton, ShellIcon.Share, I18n.T("editor-share"), I18n.T("editor-share-tooltip"));
@@ -56,7 +60,12 @@ public sealed partial class MainWindow
 
         ToolTipService.SetToolTip(PageCounter, I18n.T("editor-page-position-tooltip"));
         AutomationProperties.SetName(PageCounter, I18n.T("editor-page-position-tooltip"));
+#if DEBUG
         AddToolbarGroup(I18n.T("editor-group-document"), OpenButton, OpenSampleButton);
+#else
+        // Unparented above and never placed: a release toolbar has no sample button.
+        AddToolbarGroup(I18n.T("editor-group-document"), OpenButton);
+#endif
         AddToolbarGroup(I18n.T("editor-group-output"), SaveButton, PrintButton, ShareButton, ExportImagesButton);
         AddToolbarGroup(I18n.T("editor-group-history"), UndoButton, RedoButton);
         AddToolbarGroup(I18n.T("editor-group-position"), PageCounter);

@@ -76,12 +76,26 @@ public sealed partial class MainWindow
         var content = new StackPanel { Spacing = 8, MinWidth = 360 };
         content.Children.Add(frame);
         content.Children.Add(delete);
+        var first = DialogDefaults.SavedSignatureFocus(canUse: picture is not null);
         var dialog = new ContentDialog
         {
             XamlRoot = Content.XamlRoot, Title = I18n.T("signature-offer-title"), Content = content,
             PrimaryButtonText = I18n.T("signature-use"), SecondaryButtonText = I18n.T("signature-draw-new"), CloseButtonText = I18n.T("signature-cancel"),
-            DefaultButton = picture is null ? ContentDialogButton.Close : ContentDialogButton.Primary,
+            // Use, or Draw new when there is no picture to use: never Delete, and never nothing.
+            DefaultButton = first == DialogButton.Primary ? ContentDialogButton.Primary : ContentDialogButton.Secondary,
             IsPrimaryButtonEnabled = picture is not null,
+        };
+        // Delete is the first focusable control in the content, so WinUI would
+        // focus it on open, and a focused button answers Enter itself: Enter
+        // would forget the saved signature (GTK #738). Start on the default.
+        // WinUI may place that initial focus after Opened has run, and the
+        // template parts may not exist yet inside Opened, so the focus is also
+        // turned away from Delete as it arrives from outside the dialog.
+        dialog.Opened += (_, _) => FocusDialogButton(dialog, first);
+        delete.GettingFocus += (_, args) =>
+        {
+            if (IsWithin(args.OldFocusedElement, dialog)) return; // Tab or a click inside the dialog
+            if (DialogButtonPart(dialog, first) is { } target) args.TrySetNewFocusedElement(target);
         };
         var deleted = false;
         delete.Click += (_, _) =>
@@ -97,5 +111,46 @@ public sealed partial class MainWindow
             ContentDialogResult.Secondary => SavedSignatureChoice.DrawNew,
             _ => SavedSignatureChoice.Cancel,
         };
+    }
+
+    /// <summary>
+    /// Puts the keyboard focus on one of <paramref name="dialog"/>'s own
+    /// answer buttons, found by the template part names WinUI's ContentDialog
+    /// style gives them. Leaves the focus alone if the template has none.
+    /// </summary>
+    private static void FocusDialogButton(ContentDialog dialog, DialogButton button) =>
+        DialogButtonPart(dialog, button)?.Focus(FocusState.Keyboard);
+
+    /// <summary>The template part showing <paramref name="button"/>, or null before the template is applied.</summary>
+    private static Control? DialogButtonPart(ContentDialog dialog, DialogButton button)
+    {
+        var part = button switch
+        {
+            DialogButton.Primary => "PrimaryButton",
+            DialogButton.Secondary => "SecondaryButton",
+            DialogButton.Close => "CloseButton",
+            _ => null,
+        };
+        return part is not null ? FindNamedDescendant(dialog, part) as Control : null;
+    }
+
+    private static bool IsWithin(DependencyObject? element, DependencyObject root)
+    {
+        for (var node = element; node is not null; node = VisualTreeHelper.GetParent(node))
+        {
+            if (node == root) return true;
+        }
+        return false;
+    }
+
+    private static FrameworkElement? FindNamedDescendant(DependencyObject root, string name)
+    {
+        for (var index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++)
+        {
+            var child = VisualTreeHelper.GetChild(root, index);
+            if (child is FrameworkElement { Name: var found } element && found == name) return element;
+            if (FindNamedDescendant(child, name) is { } deeper) return deeper;
+        }
+        return null;
     }
 }

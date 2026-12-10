@@ -1,7 +1,7 @@
 namespace Pdf.Windows.Viewer;
 
 /// <summary>The group an entry is listed under when the search is empty.</summary>
-internal enum PaletteCategory { Mode, File, Edit, Annotate, Forms, Document, Pages, Sign }
+internal enum PaletteCategory { Mode, File, Edit, View, Annotate, Forms, Document, Pages, Sign }
 
 /// <summary>
 /// Every command the palette can run: a closed set, so the shell's dispatch
@@ -12,6 +12,7 @@ internal enum PaletteCommand
     ModeHome, ModeEdit, ModeAnnotate, ModeOrganize, ModeSign, ModeProtect,
     Open, New, Save, Print,
     Undo, Redo, Find,
+    GoToPage, TogglePagesPanel, ToggleToolsPanel,
     Highlight, Underline, Strikeout, Ink, Note, TextBox, Shape, Stamp,
     TextField, Checkbox, RadioGroup, Dropdown,
     ExportImages, Watermark, Compress,
@@ -105,6 +106,7 @@ internal static class PaletteCatalog
     public const string PrintRefusal = "This document does not permit printing.";
     public const string StillOpening = "This document is still opening.";
     public const string SplitNeedsTwoPages = "Split needs a document with at least two pages.";
+    public const string NoDocument = "No document is open.";
 
     /// <summary>
     /// Why Organize cannot open on a document right now, or null when it can:
@@ -113,7 +115,7 @@ internal static class PaletteCatalog
     /// </summary>
     public static string? OrganizeOpenRefusal(bool contentEditingAllowed) => contentEditingAllowed ? null : ContentRefusal;
 
-    /// <summary>Every command, in catalog order: modes, file, edit, annotate, forms, document, pages, sign.</summary>
+    /// <summary>Every command, in catalog order: modes, file, edit, view, annotate, forms, document, pages, sign.</summary>
     public static readonly IReadOnlyList<PaletteEntry> Entries =
     [
         new("mode.home", PaletteCommand.ModeHome, PaletteCategory.Mode, "Home", null,
@@ -129,8 +131,10 @@ internal static class PaletteCatalog
         new("mode.protect", PaletteCommand.ModeProtect, PaletteCategory.Mode, "Protect", null,
             "password encrypt lock security permissions", "Proteger", "contraseña cifrar encriptar bloquear seguridad permisos"),
 
-        new("file.open", PaletteCommand.Open, PaletteCategory.File, "Open file…", ShellShortcuts.Open,
-            "load browse document", "Abrir archivo…", "cargar documento examinar"),
+        // No "cargar" in the Spanish synonyms: with "PDF" in the title its
+        // scattered g made "page" match Open.
+        new("file.open", PaletteCommand.Open, PaletteCategory.File, "Open PDF…", ShellShortcuts.Open,
+            "load browse document file", "Abrir PDF…", "abrir archivo documento examinar"),
         new("file.new", PaletteCommand.New, PaletteCategory.File, "New blank PDF", ShellShortcuts.New,
             "create empty document", "Nuevo PDF en blanco", "crear vacío documento"),
         new("file.save", PaletteCommand.Save, PaletteCategory.File, "Save", ShellShortcuts.Save,
@@ -144,6 +148,15 @@ internal static class PaletteCatalog
             "repeat again", "Rehacer", "repetir"),
         new("edit.find", PaletteCommand.Find, PaletteCategory.Edit, "Find in document", ShellShortcuts.Find,
             "search look locate text", "Buscar en el documento", "buscar búsqueda localizar encontrar texto"),
+
+        // GTK #733. No "page" in the synonyms: the titles already say it, and
+        // the palette's "page" search must stay narrow.
+        new("view.go-to-page", PaletteCommand.GoToPage, PaletteCategory.View, "Go to page", ShellShortcuts.GoToPage,
+            "jump goto number navigate", "Ir a la página", "saltar ir número navegar"),
+        new("view.pages-panel", PaletteCommand.TogglePagesPanel, PaletteCategory.View, "Show or hide the pages panel", null,
+            "sidebar navigator rail", "Mostrar u ocultar el panel de páginas", "barra lateral navegador izquierda"),
+        new("view.tools-panel", PaletteCommand.ToggleToolsPanel, PaletteCategory.View, "Show or hide the tools panel", null,
+            "sidebar properties", "Mostrar u ocultar el panel de herramientas", "barra lateral propiedades derecha"),
 
         new("annotate.highlight", PaletteCommand.Highlight, PaletteCategory.Annotate, "Highlight", null,
             "marker mark color yellow", "Resaltado", "resaltar marcador marcar color amarillo"),
@@ -226,6 +239,9 @@ internal static class PaletteCatalog
         PaletteCommand.Find => Pages(context, "Open a PDF before searching.") ?? context.TextExtractionRefusal,
         PaletteCommand.Undo => context.CanUndo ? null : "Nothing to undo.",
         PaletteCommand.Redo => context.CanRedo ? null : "Nothing to redo.",
+        // GTK document_then(has_document, "tabs-no-document"): viewing asks no permission.
+        PaletteCommand.GoToPage => Pages(context, NoDocument),
+        PaletteCommand.TogglePagesPanel or PaletteCommand.ToggleToolsPanel => context.HasDocument ? null : NoDocument,
         PaletteCommand.Highlight or PaletteCommand.Underline or PaletteCommand.Strikeout or PaletteCommand.Ink
             or PaletteCommand.Note or PaletteCommand.TextBox or PaletteCommand.Shape or PaletteCommand.Stamp =>
             Pages(context, "Open a PDF before annotating.") ?? Annotation(context),
