@@ -82,7 +82,12 @@ public sealed partial class MainWindow
         if (!ReferenceEquals(PageNavigationList.ItemsSource, _railItems)) PageNavigationList.ItemsSource = _railItems;
         var ids = _session?.PageIds ?? [];
         var pages = _session?.Pages ?? [];
-        foreach (var edit in RailRowOrder.Plan([.. _railRows.Select(row => row.Page)], ids))
+        var edits = RailRowOrder.Plan([.. _railRows.Select(row => row.Page)], ids);
+        // Taking the selected row out makes the list pick and lay out a
+        // replacement selection first; SyncPageNavigation selects the current
+        // page again once the rows are in place.
+        if (edits.Count > 0) PageNavigationList.SelectedIndex = -1;
+        foreach (var edit in edits)
         {
             if (edit.Insert)
             {
