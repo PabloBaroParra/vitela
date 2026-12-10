@@ -31,7 +31,7 @@
 
 .recovery-item__recover {
   border: 1px solid var(--accent);
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
 }
 

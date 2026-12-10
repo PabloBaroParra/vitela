@@ -19,9 +19,9 @@ describe('webManifest', () => {
     });
   });
 
-  it("takes its colours from the editor's palette (--accent, --surface)", () => {
-    expect(THEME_COLOR).toBe('#1b2a57');
-    expect(BACKGROUND_COLOR).toBe('#ffffff');
+  it("takes its colours from the editor's palette (--accent, --window)", () => {
+    expect(THEME_COLOR).toBe('#6b4eff');
+    expect(BACKGROUND_COLOR).toBe('#f8f7fb');
     expect(manifest.theme_color).toBe(THEME_COLOR);
     expect(manifest.background_color).toBe(BACKGROUND_COLOR);
   });

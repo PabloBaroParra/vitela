@@ -19,7 +19,7 @@
 }
 
 .view-switch button[aria-pressed='true'] {
-  background: var(--accent);
+  background: var(--accent-fill);
   border-color: var(--accent);
   color: var(--on-accent);
 }
@@ -111,7 +111,7 @@
 .organize__drop-marker {
   position: absolute;
   border-radius: 2px;
-  background: var(--accent);
+  background: var(--accent-fill);
   pointer-events: none;
 }
 
