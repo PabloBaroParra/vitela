@@ -18,6 +18,10 @@ pub(crate) enum Nav {
     LineDown,
     Left,
     Right,
+    /// The top of the page after the current one, which takes the focus.
+    NextPage,
+    /// The top of the page before the current one, which takes the focus.
+    PreviousPage,
 }
 
 impl Nav {
@@ -32,8 +36,8 @@ impl Nav {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Binding {
     pub(crate) key: gdk::Key,
-    /// Whether Ctrl is held. No other modifier may be.
-    pub(crate) control: bool,
+    /// Exactly the modifiers held with it: none, Ctrl or Alt.
+    pub(crate) modifiers: gdk::ModifierType,
     pub(crate) nav: Nav,
     /// Whether the shortcuts window prints this key. The keypad's twins of
     /// the keys above them are bound and not listed.
@@ -43,7 +47,7 @@ pub(crate) struct Binding {
 const fn key(key: gdk::Key, nav: Nav) -> Binding {
     Binding {
         key,
-        control: false,
+        modifiers: gdk::ModifierType::empty(),
         nav,
         listed: true,
     }
@@ -52,7 +56,7 @@ const fn key(key: gdk::Key, nav: Nav) -> Binding {
 const fn keypad(key: gdk::Key, nav: Nav) -> Binding {
     Binding {
         key,
-        control: false,
+        modifiers: gdk::ModifierType::empty(),
         nav,
         listed: false,
     }
@@ -60,7 +64,14 @@ const fn keypad(key: gdk::Key, nav: Nav) -> Binding {
 
 const fn with_control(binding: Binding) -> Binding {
     Binding {
-        control: true,
+        modifiers: gdk::ModifierType::CONTROL_MASK,
+        ..binding
+    }
+}
+
+const fn with_alt(binding: Binding) -> Binding {
+    Binding {
+        modifiers: gdk::ModifierType::ALT_MASK,
         ..binding
     }
 }
@@ -69,7 +80,9 @@ const fn with_control(binding: Binding) -> Binding {
 ///
 /// Ctrl+Home and Ctrl+End go where Home and End go: in a document, unlike
 /// in a line of text, there is no nearer "start" for the bare key to mean.
-pub(crate) const BINDINGS: [Binding; 20] = [
+/// Alt+Page Down and Alt+Page Up turn a whole page rather than a screen;
+/// Ctrl with them is the next and previous document's.
+pub(crate) const BINDINGS: [Binding; 24] = [
     key(gdk::Key::Page_Up, Nav::PageUp),
     key(gdk::Key::Page_Down, Nav::PageDown),
     key(gdk::Key::Home, Nav::FirstPage),
@@ -80,6 +93,8 @@ pub(crate) const BINDINGS: [Binding; 20] = [
     key(gdk::Key::Down, Nav::LineDown),
     key(gdk::Key::Left, Nav::Left),
     key(gdk::Key::Right, Nav::Right),
+    with_alt(key(gdk::Key::Page_Down, Nav::NextPage)),
+    with_alt(key(gdk::Key::Page_Up, Nav::PreviousPage)),
     keypad(gdk::Key::KP_Page_Up, Nav::PageUp),
     keypad(gdk::Key::KP_Page_Down, Nav::PageDown),
     keypad(gdk::Key::KP_Home, Nav::FirstPage),
@@ -90,6 +105,8 @@ pub(crate) const BINDINGS: [Binding; 20] = [
     keypad(gdk::Key::KP_Down, Nav::LineDown),
     keypad(gdk::Key::KP_Left, Nav::Left),
     keypad(gdk::Key::KP_Right, Nav::Right),
+    with_alt(keypad(gdk::Key::KP_Page_Down, Nav::NextPage)),
+    with_alt(keypad(gdk::Key::KP_Page_Up, Nav::PreviousPage)),
 ];
 
 /// The modifiers that make a key press a different key press. Caps Lock and
@@ -108,13 +125,9 @@ fn held(modifiers: gdk::ModifierType) -> gdk::ModifierType {
 /// this module's keys.
 pub(crate) fn nav_for(key: gdk::Key, modifiers: gdk::ModifierType) -> Option<Nav> {
     let held = held(modifiers);
-    let control = held == gdk::ModifierType::CONTROL_MASK;
-    if !control && !held.is_empty() {
-        return None;
-    }
     BINDINGS
         .iter()
-        .find(|binding| binding.key == key && binding.control == control)
+        .find(|binding| binding.key == key && binding.modifiers == held)
         .map(|binding| binding.nav)
 }
 
@@ -167,6 +180,21 @@ mod tests {
         }
     }
 
+    /// Alt with the paging keys moves a whole page, and the focus with it.
+    #[test]
+    fn alt_page_down_and_alt_page_up_turn_the_page() {
+        let alt = gdk::ModifierType::ALT_MASK;
+        assert_eq!(nav_for(gdk::Key::Page_Down, alt), Some(Nav::NextPage));
+        assert_eq!(nav_for(gdk::Key::Page_Up, alt), Some(Nav::PreviousPage));
+        assert_eq!(nav_for(gdk::Key::KP_Page_Down, alt), Some(Nav::NextPage));
+        assert_eq!(nav_for(gdk::Key::KP_Page_Up, alt), Some(Nav::PreviousPage));
+        assert_eq!(nav_for(gdk::Key::Page_Down, alt | CONTROL), None);
+        assert_eq!(
+            nav_for(gdk::Key::Page_Down, alt | gdk::ModifierType::SHIFT_MASK),
+            None
+        );
+    }
+
     #[test]
     fn caps_lock_and_num_lock_do_not_change_the_key() {
         let locks = gdk::ModifierType::LOCK_MASK;
@@ -186,7 +214,7 @@ mod tests {
         for (index, binding) in BINDINGS.iter().enumerate() {
             for other in &BINDINGS[index + 1..] {
                 assert!(
-                    (binding.key, binding.control) != (other.key, other.control),
+                    (binding.key, binding.modifiers) != (other.key, other.modifiers),
                     "{binding:?}"
                 );
             }

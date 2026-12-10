@@ -121,6 +121,10 @@ editor-fit-page = Ajustar a la página
 editor-go-to-page = Ir a la página
 editor-zoom-level = Nivel de zoom
 editor-pages = Páginas
+# The scrolling area that shows the open document, as a screen reader names it.
+editor-document-pages = Páginas del documento
+# One page on the canvas, as a screen reader names it when it takes the focus.
+canvas-page-name = Página { $page } de { $total }
 editor-tools = Herramientas
 editor-find = Buscar en el documento
 editor-search-document = Buscar en el documento
@@ -1102,6 +1106,8 @@ shortcuts-scroll-up = Desplazar hacia arriba
 shortcuts-scroll-down = Desplazar hacia abajo
 shortcuts-scroll-left = Desplazar a la izquierda
 shortcuts-scroll-right = Desplazar a la derecha
+shortcuts-next-page = Ir a la página siguiente
+shortcuts-previous-page = Ir a la página anterior
 shortcuts-pan = Arrastrar la página
 # Teclas tal como se leen: la barra espaciadora pulsada mientras se arrastra con el ratón.
 shortcuts-pan-keys = Espacio + arrastrar

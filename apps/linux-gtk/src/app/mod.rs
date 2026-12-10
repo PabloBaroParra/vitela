@@ -295,6 +295,9 @@ fn build_ui(application: &Application) -> BuiltUi {
         .child(&pages)
         .build();
     scroll.add_css_class("canvas-frame");
+    scroll.update_property(&[gtk::accessible::Property::Label(&tr(
+        "editor-document-pages",
+    ))]);
 
     // The mark rides above the scroller instead of replacing it, so the view
     // keeps its allocation while the empty state is up: the fit width the

@@ -173,7 +173,7 @@ pub(crate) fn update_viewport(viewer: &Viewer) {
         session.last_visible = Some((first, last));
         if range_changed {
             if let Some(column) = &session.page_column {
-                column.mark_current(first);
+                column.mark_current(first, &session.pages);
             }
         }
         range_changed.then_some((first, last, page_count))

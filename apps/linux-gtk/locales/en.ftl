@@ -130,6 +130,10 @@ editor-go-to-page = Go to page
 # The menu behind the zoom percentage: Fit width, Fit page and fixed sizes.
 editor-zoom-level = Zoom level
 editor-pages = Pages
+# The scrolling area that shows the open document, as a screen reader names it.
+editor-document-pages = Document pages
+# One page on the canvas, as a screen reader names it when it takes the focus.
+canvas-page-name = Page { $page } of { $total }
 editor-tools = Tools
 editor-find = Find in document
 editor-search-document = Search document
@@ -1162,6 +1166,8 @@ shortcuts-scroll-up = Scroll up
 shortcuts-scroll-down = Scroll down
 shortcuts-scroll-left = Scroll left
 shortcuts-scroll-right = Scroll right
+shortcuts-next-page = Go to the next page
+shortcuts-previous-page = Go to the previous page
 shortcuts-pan = Drag the page
 # Keys as the user reads them: the Space key held while dragging with the mouse.
 shortcuts-pan-keys = Space + drag

@@ -825,7 +825,14 @@ fn next_form_field_id(document_model: Option<&Document>) -> u64 {
 /// different widths, but nothing here is particular to rotation: any document
 /// that mixes page sizes had it.
 fn page_overlay(picture: &Picture) -> Overlay {
-    let overlay = Overlay::new();
+    // A group, not an image: what an annotation or a form field puts on the
+    // page stays reachable inside it. The role can only be given at
+    // construction; the name ("Page 3 of 12") is `page_column`'s, which
+    // knows the count.
+    let overlay = Overlay::builder()
+        .accessible_role(gtk::AccessibleRole::Group)
+        .css_classes(["page-slot"])
+        .build();
     overlay.set_child(Some(picture));
     overlay.set_halign(gtk::Align::Center);
     overlay

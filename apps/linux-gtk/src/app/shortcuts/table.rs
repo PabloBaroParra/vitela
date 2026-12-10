@@ -139,6 +139,8 @@ pub(crate) const TABLE: &[Row] = &[
     canvas("shortcuts-scroll-down", Nav::LineDown),
     canvas("shortcuts-scroll-left", Nav::Left),
     canvas("shortcuts-scroll-right", Nav::Right),
+    canvas("shortcuts-next-page", Nav::NextPage),
+    canvas("shortcuts-previous-page", Nav::PreviousPage),
     Row {
         group: Group::Navigate,
         label_key: "shortcuts-pan",
@@ -201,14 +203,7 @@ mod tests {
             Keys::Canvas(nav) => canvas_keys::BINDINGS
                 .iter()
                 .filter(|binding| binding.nav == nav)
-                .map(|binding| {
-                    let modifiers = if binding.control {
-                        gdk::ModifierType::CONTROL_MASK
-                    } else {
-                        gdk::ModifierType::empty()
-                    };
-                    (binding.key, modifiers)
-                })
+                .map(|binding| (binding.key, binding.modifiers))
                 .collect(),
             Keys::Focused(accels) => accels.iter().filter_map(|accel| chord(accel)).collect(),
             Keys::Gesture(_) => Vec::new(),

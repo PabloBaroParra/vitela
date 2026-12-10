@@ -311,3 +311,125 @@ fn gtk_ui_a_window_with_no_document_takes_no_key() {
     );
     built.window.close();
 }
+
+const ALT: gdk::ModifierType = gdk::ModifierType::ALT_MASK;
+
+fn settle() {
+    crate::app::test_support::pump_for(std::time::Duration::from_millis(500));
+}
+
+fn turn(document: &FileDocument, key: gdk::Key) -> glib::Propagation {
+    handle_key(&document.built.viewer, key, ALT)
+}
+
+/// Page `index`'s slot, and the top it scrolls to.
+fn page(viewer: &Viewer, index: usize) -> (gtk::Widget, f64) {
+    let state = viewer.state.borrow();
+    let session = state.session.as_ref().expect("a session");
+    assert!(index < session.pages.len(), "the sample has page {index}");
+    (
+        session.pages[index].overlay.clone().upcast(),
+        session.page_stack.top(index),
+    )
+}
+
+/// Alt+Page Down puts the next page at the top of the view and gives it
+/// the focus, so a screen reader says which page it is; Alt+Page Up goes
+/// back. Taking the focus must not drag the zoomed canvas sideways to the
+/// page's left edge, which is where GTK scrolls a newly focused child.
+#[gtk::test]
+fn gtk_ui_alt_page_down_and_up_move_the_focus_page_by_page() {
+    let document = scrollable("keys-turn");
+    let viewer = &document.built.viewer;
+    let (vertical, horizontal) = (viewer.scroll.vadjustment(), viewer.scroll.hadjustment());
+    assert!(
+        wait_until(|| horizontal.upper() - horizontal.page_size() > 40.0),
+        "the zoomed page must be wider than the window"
+    );
+    horizontal.set_value((horizontal.upper() - horizontal.page_size()) / 2.0);
+    let left = horizontal.value();
+    let bottom = || vertical.upper() - vertical.page_size();
+    let (first, _) = page(viewer, 0);
+    let (second, second_top) = page(viewer, 1);
+
+    assert_eq!(
+        turn(&document, gdk::Key::Page_Down),
+        glib::Propagation::Stop
+    );
+    // Long enough for a scroll GTK animates on the frame clock to land.
+    settle();
+    assert_eq!(
+        focused(viewer).as_ref(),
+        Some(&second),
+        "page 2 has the focus"
+    );
+    assert_eq!(vertical.value(), second_top.min(bottom()));
+    assert_eq!(horizontal.value(), left, "the canvas stayed where it was");
+
+    assert_eq!(turn(&document, gdk::Key::Page_Up), glib::Propagation::Stop);
+    settle();
+    assert_eq!(focused(viewer).as_ref(), Some(&first));
+    assert_eq!(vertical.value(), 0.0);
+    assert_eq!(horizontal.value(), left);
+
+    assert_eq!(
+        turn(&document, gdk::Key::Page_Up),
+        glib::Propagation::Stop,
+        "taken at the first page too"
+    );
+    assert_eq!(focused(viewer).as_ref(), Some(&first));
+}
+
+/// With the focus on a button, turning the page takes the focus to the
+/// page — the key's whole point is to say where the user now is.
+#[gtk::test]
+fn gtk_ui_turning_the_page_from_a_button_focuses_the_page() {
+    let document = scrollable("keys-turn-button");
+    let viewer = &document.built.viewer;
+    assert!(viewer.print_button.grab_focus(), "the button takes focus");
+    pump();
+
+    assert_eq!(
+        turn(&document, gdk::Key::Page_Down),
+        glib::Propagation::Stop
+    );
+
+    assert_eq!(focused(viewer).as_ref(), Some(&page(viewer, 1).0));
+}
+
+/// Scrolling moves the one Tab stop among the pages to the page on screen,
+/// so Tab into the document lands where the user is reading.
+#[gtk::test]
+fn gtk_ui_the_page_on_screen_is_the_one_tab_stop() {
+    let document = scrollable("keys-tab-stop");
+    let viewer = &document.built.viewer;
+    let second = page(viewer, 1).0;
+    let tab_stops = || {
+        let state = viewer.state.borrow();
+        let session = state.session.as_ref().expect("a session");
+        session
+            .pages
+            .iter()
+            .enumerate()
+            .filter(|(_, slot)| slot.overlay.is_focusable())
+            .map(|(index, _)| index)
+            .collect::<Vec<_>>()
+    };
+    assert!(wait_until(|| tab_stops() == [0]), "{:?}", tab_stops());
+
+    // The zoom may still be laying the pages out, which moves the second
+    // page's top: scroll to where it is now, every time, until it holds.
+    let vertical = viewer.scroll.vadjustment();
+    assert!(
+        wait_until(|| {
+            let target = page(viewer, 1).1 + 1.0;
+            if (vertical.value() - target).abs() > 0.5 {
+                vertical.set_value(target);
+            }
+            tab_stops() == [1]
+        }),
+        "{:?}",
+        tab_stops()
+    );
+    assert!(second.is_focusable());
+}

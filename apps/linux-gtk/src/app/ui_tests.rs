@@ -63,6 +63,20 @@ fn gtk_ui_exposes_the_exact_search_accessibility_label_without_presenting() {
     drain_main_context();
 }
 
+/// The canvas is named for a screen reader: what it scrolls is the
+/// document's pages.
+#[gtk::test]
+fn gtk_ui_names_the_canvas_for_assistive_technology() {
+    let built = built_ui();
+
+    let mismatch =
+        crate::app::test_support::accessible_label_mismatch(&built.viewer.scroll, "Document pages");
+    assert!(mismatch.is_none(), "canvas label: {mismatch:?}");
+
+    built.window.close();
+    drain_main_context();
+}
+
 #[gtk::test]
 fn gtk_ui_starts_with_find_navigation_disabled() {
     let application = test_application();
