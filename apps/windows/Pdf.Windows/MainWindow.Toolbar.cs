@@ -121,10 +121,10 @@ public sealed partial class MainWindow
 
     /// <summary>Icon plus optional caption: 18px neutral as editor_toolbar.rs draws it, or the caller's size and tint.</summary>
     private static void ToolbarIcon(ButtonBase button, ShellIcon icon, string name, string? tooltip = null, string? caption = null,
-        double size = 18, IconTint tint = IconTint.Neutral)
+        double size = 18, IconTint tint = IconTint.Neutral, IconTint? checkedTint = null)
     {
         var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        content.Children.Add(ShellIconImage(icon, size, tint, button));
+        content.Children.Add(ShellIconImage(icon, size, tint, button, checkedTint));
         if (caption is not null) content.Children.Add(new TextBlock { Text = caption, VerticalAlignment = VerticalAlignment.Center });
         button.Content = content;
         AutomationProperties.SetName(button, name);

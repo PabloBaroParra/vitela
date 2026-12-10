@@ -36,7 +36,8 @@ public sealed partial class MainWindow
             ButtonBase button = ShellModes.IsPlace(mode) ? new ToggleButton() : new Button();
             button.Style = NamedStyle("ModeTabStyle");
             var label = ModeLabel(mode);
-            ToolbarIcon(button, ShellModes.Icon(mode), label, caption: label, size: ModeIconPx);
+            // The current tab's icon takes the accent with its label, as Linux's does.
+            ToolbarIcon(button, ShellModes.Icon(mode), label, caption: label, size: ModeIconPx, checkedTint: IconTint.Accent);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(button, $"Mode_{mode}");
             button.Click += async (_, e) => await ModeButton_ClickAsync(mode, e);
             ModeBar.Children.Add(button);

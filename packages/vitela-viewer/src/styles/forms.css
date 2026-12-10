@@ -1,7 +1,7 @@
 /* The forms panel beside the pages (like the comments panel), and its toggle. */
 
 .forms-toggle[aria-expanded='true'] {
-  background: var(--accent);
+  background: var(--accent-fill);
   border-color: var(--accent);
   color: var(--on-accent);
 }
@@ -146,7 +146,7 @@ textarea.form-field__input {
 
 .field-authoring__kinds button[aria-pressed='true'],
 .field-authoring__actions button[aria-pressed='true'] {
-  background: var(--accent);
+  background: var(--accent-fill);
   border-color: var(--accent);
   color: var(--on-accent);
 }

@@ -13,7 +13,8 @@
 // across pages and documents). Only pages within a viewport of the visible
 // area are mounted (and so rendered); the rest are empty space.
 
-import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import type { Annotation, DocumentHandle, EditedDocument, Engine, MarkupKind, PageRect } from '@vitela/core';
 import { AnnotationDialog } from '../annotations/AnnotationDialog';
 import { AnnotationToolbar } from '../annotations/AnnotationToolbar';
@@ -63,6 +64,12 @@ import { MAX_ZOOM, MIN_ZOOM, zoomIn, zoomOut } from './zoom';
 import { ZoomControls } from './ZoomControls';
 import { ReportCurrentPageContext } from './CurrentPageContext';
 import { useT } from '../../i18n/LocaleContext';
+import { Icon } from '../../ui/Icon';
+import { useLayoutSlots } from '../document/layoutSlots';
+import { MODE_LABELS, type EditorMode } from '../document/modes';
+import { PageRail } from './PageRail';
+import { ResizeHandle } from './ResizeHandle';
+import { useSideColumns } from './useSideColumns';
 
 /** How long a zoom must hold still before pages re-render at its DPI. */
 const RENDER_SETTLE_MS = 150;
@@ -72,8 +79,18 @@ const ANNOTATION_TOOLBAR_ROOM = 112;
 
 const NO_ANNOTATIONS: readonly Annotation[] = [];
 
-/** What sits beside the pages, one at a time. */
+/** What sits in the tools panel under the mode's tools, one at a time. */
 type SidePanel = 'comments' | 'forms' | 'signatures' | null;
+
+/** The modes the viewer shows (Organize is a screen of its own). */
+export type ViewerMode = Exclude<EditorMode, 'organize'>;
+
+/** The mode whose tools panel each side panel belongs to. */
+const PANEL_MODE: Readonly<Record<Exclude<SidePanel, null>, ViewerMode>> = {
+  comments: 'annotate',
+  forms: 'sign',
+  signatures: 'sign',
+};
 
 interface DocumentViewerProps {
   readonly engine: Engine;
@@ -101,6 +118,10 @@ interface DocumentViewerProps {
    * click on a page places its visible signature there, Escape lets it go.
    */
   readonly certificatePlacement?: CertificatePlacement | null;
+  /** Which mode's tools the tools panel shows (default: Annotate). */
+  readonly mode?: ViewerMode;
+  /** The workspace's own tools for the mode, shown at the head of the tools panel. */
+  readonly tools?: ReactNode;
 }
 
 /** Where a click places a certificate signature, and how its placement is cancelled. */
@@ -110,6 +131,14 @@ export interface CertificatePlacement {
 }
 
 const NOTHING = () => {};
+
+/** The heading of the tools panel in each mode. */
+const PANEL_TITLES = {
+  edit: 'document.panelEdit',
+  annotate: 'document.panelAnnotate',
+  sign: 'document.panelSign',
+  protect: 'document.panelProtect',
+} as const satisfies Readonly<Record<ViewerMode, string>>;
 
 export function DocumentViewer({
   engine,
@@ -121,8 +150,14 @@ export function DocumentViewer({
   signing = false,
   onSigningEnd = NOTHING,
   certificatePlacement = null,
+  mode = 'annotate',
+  tools,
 }: DocumentViewerProps) {
   const t = useT();
+  const layoutSlots = useLayoutSlots();
+  const sides = useSideColumns();
+  const railId = useId();
+  const toolsPanelId = useId();
   const scroller = useRef<HTMLDivElement>(null);
   const { pages, pageIds } = document.info;
   // Zoom first: its layout effect must scroll before the metrics re-read.
@@ -260,6 +295,12 @@ export function DocumentViewer({
     chooseTool('select');
     deselectAnnotation();
   }, [content.active, clearSelection, chooseTool, deselectAnnotation]);
+  // The drawing tools and the selected annotation are Annotate's: another mode lets them go.
+  useEffect(() => {
+    if (mode === 'annotate') return;
+    chooseTool('select');
+    deselectAnnotation();
+  }, [mode, chooseTool, deselectAnnotation]);
   const reportCurrentPage = useContext(ReportCurrentPageContext);
   useEffect(() => reportCurrentPage(current - 1), [reportCurrentPage, current]);
 
@@ -289,7 +330,14 @@ export function DocumentViewer({
     annotationToolbar,
   );
   const { marked } = navigation;
-  const [panel, setPanel] = useState<SidePanel>(null);
+  const [chosenPanel, setPanel] = useState<SidePanel>(null);
+  // A side panel shows only in its own mode's tools; another mode closes it.
+  const [panelMode, setPanelMode] = useState(mode);
+  if (panelMode !== mode) {
+    setPanelMode(mode);
+    if (chosenPanel && PANEL_MODE[chosenPanel] !== mode) setPanel(null);
+  }
+  const panel = chosenPanel && PANEL_MODE[chosenPanel] === mode ? chosenPanel : null;
   const commentsShown = panel === 'comments';
   const formsShown = panel === 'forms';
   const togglePanel = (which: Exclude<SidePanel, null>) => setPanel((shown) => (shown === which ? null : which));
@@ -310,7 +358,7 @@ export function DocumentViewer({
     setPanel(null);
     signaturesToggle.current?.focus({ preventScroll: true });
   };
-  const goToSignature = useCallback(
+  const goToPage = useCallback(
     (pageIndex: number) => {
       const page = shownPages.current[pageIndex];
       if (!page) return;
@@ -432,73 +480,121 @@ export function DocumentViewer({
     }
   }
 
+  const { columns, narrow } = sides;
+  const toggleRail = (
+    <button
+      type="button"
+      className="viewer-toolbar__toggle"
+      aria-label={t('viewer.toggleRail')}
+      title={t('viewer.toggleRail')}
+      aria-pressed={columns.rail.open}
+      aria-controls={railId}
+      onClick={() => sides.toggle('rail')}
+    >
+      <Icon name="panel-left" />
+    </button>
+  );
+  const toggleTools = (
+    <button
+      type="button"
+      className="viewer-toolbar__toggle"
+      aria-label={t('viewer.toggleTools')}
+      title={t('viewer.toggleTools')}
+      aria-pressed={columns.tools.open}
+      aria-controls={toolsPanelId}
+      onClick={() => sides.toggle('tools')}
+    >
+      <Icon name="panel-right" />
+    </button>
+  );
+  const toolbarRow = (
+    <div className="viewer__toolbars">
+      {toggleRail}
+      <HistoryControls canUndo={editing.canUndo} canRedo={editing.canRedo} onUndo={editing.undo} onRedo={editing.redo} />
+      <ZoomControls
+        zoom={zoom}
+        page={current}
+        pageCount={pages.length}
+        onZoomIn={() => zoomTo(zoomIn(zoom))}
+        onZoomOut={() => zoomTo(zoomOut(zoom))}
+        onFitWidth={fitWidth}
+        canZoomIn={zoom < MAX_ZOOM}
+        canZoomOut={zoom > MIN_ZOOM}
+      />
+      <TextToolbar
+        part="search"
+        allowed={textAllowed}
+        search={search.state}
+        onSubmit={search.submit}
+        onNext={search.next}
+        onPrevious={search.previous}
+        onClear={search.clear}
+        canCopy={!!selection}
+        onCopy={copy.copy}
+        copyStatus={copy.status}
+        markup={{ allowed: editing.allowed, canMark, onMark: markSelection }}
+      />
+      {toggleTools}
+    </div>
+  );
+  const statusRow = (
+    <span className="status-bar__view">
+      <span>{`${current} / ${pages.length}`}</span>
+      <span aria-hidden="true">·</span>
+      <span>{t('viewer.statusZoom', { zoom: Math.round(zoom * 100) })}</span>
+    </span>
+  );
+  const modeName = t(MODE_LABELS[mode]);
+  // A drawer (narrow editor) closes with Escape, back to its toggle.
+  const drawerKeys = (id: 'rail' | 'tools') => (event: KeyboardEvent<HTMLElement>) => {
+    if (!narrow || event.key !== 'Escape' || event.defaultPrevented) return;
+    event.preventDefault();
+    sides.close(id);
+    (layoutSlots.toolbar ?? globalThis.document)
+      ?.querySelector<HTMLButtonElement>(`[aria-controls="${id === 'rail' ? railId : toolsPanelId}"]`)
+      ?.focus({ preventScroll: true });
+  };
+
   return (
-    <section className="viewer" aria-label={document.name}>
-      <div className="viewer__toolbars">
-        <ZoomControls
-          zoom={zoom}
-          page={current}
-          pageCount={pages.length}
-          onZoomIn={() => zoomTo(zoomIn(zoom))}
-          onZoomOut={() => zoomTo(zoomOut(zoom))}
-          onFitWidth={fitWidth}
-          canZoomIn={zoom < MAX_ZOOM}
-          canZoomOut={zoom > MIN_ZOOM}
-        />
-        <TextToolbar
-          allowed={textAllowed}
-          search={search.state}
-          onSubmit={search.submit}
-          onNext={search.next}
-          onPrevious={search.previous}
-          onClear={search.clear}
-          canCopy={!!selection}
-          onCopy={copy.copy}
-          copyStatus={copy.status}
-          markup={{ allowed: editing.allowed, canMark, onMark: markSelection }}
-        />
-        <DrawToolbar
-          tool={drawing.tool}
-          onTool={drawing.choose}
-          color={drawing.color}
-          onColor={drawing.setColor}
-          onImage={drawing.pickImage}
-          allowed={editing.allowed}
-          ready={!editing.pending}
-        />
-        <HistoryControls
-          canUndo={editing.canUndo}
-          canRedo={editing.canRedo}
-          onUndo={editing.undo}
-          onRedo={editing.redo}
-        />
-        <NavigationToolbar
-          stops={navigation.stops}
-          current={navigation.current}
-          onStep={navigation.step}
-          commentsToggle={commentsToggle}
-          commentsId={commentsId}
-          commentsShown={commentsShown}
-          commentsFailed={comments.state.status === 'failed'}
-          onComments={() => togglePanel('comments')}
+    <section className="viewer" aria-label={document.name} data-mode={mode}>
+      {layoutSlots.toolbar ? createPortal(toolbarRow, layoutSlots.toolbar) : toolbarRow}
+      {layoutSlots.status && createPortal(statusRow, layoutSlots.status)}
+      <div className="viewer__body" data-narrow={narrow || undefined} data-sheet={sides.sheet || undefined}>
+        <div
+          id={railId}
+          className="side-column side-column--rail"
+          hidden={!columns.rail.open}
+          style={narrow ? undefined : { width: columns.rail.width }}
+          onKeyDown={drawerKeys('rail')}
         >
-          <FormsToggle toggle={formsToggle} panelId={formsId} shown={formsShown} onToggle={() => togglePanel('forms')} />
-          <SignaturesToggle
-            toggle={signaturesToggle}
-            panelId={signaturesId}
-            shown={signaturesShown}
-            onToggle={() => togglePanel('signatures')}
+          {columns.rail.open && (
+            <PageRail
+              engine={engine}
+              document={document}
+              current={current}
+              paused={editing.pending}
+              onGo={(index) => {
+                goToPage(index);
+                if (narrow) sides.close('rail');
+              }}
+            />
+          )}
+        </div>
+        {columns.rail.open && !narrow && (
+          <ResizeHandle
+            column="rail"
+            width={columns.rail.width}
+            label={t('viewer.resizeRail')}
+            controls={railId}
+            onResize={(width) => sides.resize('rail', width)}
           />
-        </NavigationToolbar>
-        <ContentToolbar editing={contentEdits} onDone={onContentEditingEnd} />
-        {editing.failure && (
-          <p className="viewer__failure" role="alert">
-            {editing.failure}
-          </p>
         )}
-      </div>
-      <div className="viewer__body">
         <div className="viewer__pages">
+          {editing.failure && (
+            <p className="viewer__failure" role="alert">
+              {editing.failure}
+            </p>
+          )}
           {/* Focusable so the keyboard can scroll it (and Escape drops a selection). */}
           <div
             ref={scroller}
@@ -546,40 +642,131 @@ export function DocumentViewer({
             />
           )}
         </div>
-        {commentsShown && (
-          <CommentsPanel
-            id={commentsId}
-            state={comments.state}
-            entries={entries}
-            currentKey={navigation.current?.key ?? null}
-            onGo={navigation.visitKey}
-            onRead={setReading}
-            onRetry={comments.retry}
-            onClose={closeComments}
+        {columns.tools.open && !narrow && (
+          <ResizeHandle
+            column="tools"
+            width={columns.tools.width}
+            label={t('viewer.resizeTools')}
+            controls={toolsPanelId}
+            onResize={(width) => sides.resize('tools', width)}
           />
         )}
-        {signaturesShown && (
-          <Signatures
-            id={signaturesId}
-            engine={engine}
-            handle={handle}
-            pendingEdits={document.canUndo ?? false}
-            onGo={goToSignature}
-            onClose={closeSignatures}
-          />
-        )}
-        {formsShown && (
-          <FormsPanel
-            id={formsId}
-            state={forms.state}
-            allowed={forms.allowed}
-            errors={forms.errors}
-            onFill={forms.fill}
-            onFocusField={forms.focusField}
-            onBlurField={forms.blurField}
-            onRetry={forms.retry}
-            onClose={closeForms}
-            authoring={authoring}
+        <aside
+          id={toolsPanelId}
+          className="side-column side-column--tools tools-panel"
+          aria-label={t('document.toolsPanel', { mode: modeName })}
+          hidden={!columns.tools.open}
+          style={narrow ? undefined : { width: columns.tools.width }}
+          onKeyDown={drawerKeys('tools')}
+        >
+          <div className="tools-panel__head">
+            <h2 className="tools-panel__title">{t(PANEL_TITLES[mode])}</h2>
+            {narrow && (
+              <button
+                type="button"
+                className="tools-panel__close"
+                aria-label={t('viewer.closePanel')}
+                title={t('viewer.closePanel')}
+                onClick={() => sides.close('tools')}
+              >
+                <Icon name="panel-right" />
+              </button>
+            )}
+          </div>
+          {tools}
+          {mode === 'edit' && <ContentToolbar editing={contentEdits} onDone={onContentEditingEnd} />}
+          {mode === 'annotate' && (
+            <>
+              <TextToolbar
+                part="markup"
+                allowed={textAllowed}
+                search={search.state}
+                onSubmit={search.submit}
+                onNext={search.next}
+                onPrevious={search.previous}
+                onClear={search.clear}
+                canCopy={!!selection}
+                onCopy={copy.copy}
+                copyStatus={copy.status}
+                markup={{ allowed: editing.allowed, canMark, onMark: markSelection }}
+              />
+              <DrawToolbar
+                tool={drawing.tool}
+                onTool={drawing.choose}
+                color={drawing.color}
+                onColor={drawing.setColor}
+                onImage={drawing.pickImage}
+                allowed={editing.allowed}
+                ready={!editing.pending}
+              />
+              <NavigationToolbar
+                stops={navigation.stops}
+                current={navigation.current}
+                onStep={navigation.step}
+                commentsToggle={commentsToggle}
+                commentsId={commentsId}
+                commentsShown={commentsShown}
+                commentsFailed={comments.state.status === 'failed'}
+                onComments={() => togglePanel('comments')}
+              />
+            </>
+          )}
+          {mode === 'sign' && (
+            <div className="viewer-toolbar sign-toolbar" role="toolbar" aria-label={t('document.panelSign')}>
+              <FormsToggle toggle={formsToggle} panelId={formsId} shown={formsShown} onToggle={() => togglePanel('forms')} />
+              <SignaturesToggle
+                toggle={signaturesToggle}
+                panelId={signaturesId}
+                shown={signaturesShown}
+                onToggle={() => togglePanel('signatures')}
+              />
+            </div>
+          )}
+          {commentsShown && (
+            <CommentsPanel
+              id={commentsId}
+              state={comments.state}
+              entries={entries}
+              currentKey={navigation.current?.key ?? null}
+              onGo={navigation.visitKey}
+              onRead={setReading}
+              onRetry={comments.retry}
+              onClose={closeComments}
+            />
+          )}
+          {signaturesShown && (
+            <Signatures
+              id={signaturesId}
+              engine={engine}
+              handle={handle}
+              pendingEdits={document.canUndo ?? false}
+              onGo={goToPage}
+              onClose={closeSignatures}
+            />
+          )}
+          {formsShown && (
+            <FormsPanel
+              id={formsId}
+              state={forms.state}
+              allowed={forms.allowed}
+              errors={forms.errors}
+              onFill={forms.fill}
+              onFocusField={forms.focusField}
+              onBlurField={forms.blurField}
+              onRetry={forms.retry}
+              onClose={closeForms}
+              authoring={authoring}
+            />
+          )}
+        </aside>
+        {narrow && (columns.rail.open || columns.tools.open) && (
+          <div
+            className="side-scrim"
+            aria-hidden="true"
+            onClick={() => {
+              sides.close('rail');
+              sides.close('tools');
+            }}
           />
         )}
       </div>

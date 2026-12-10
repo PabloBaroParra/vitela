@@ -9,6 +9,7 @@ import { createEngine, type Engine, type EngineOptions } from '@vitela/core';
 import { useEngineStatus } from '../engine/useEngineStatus';
 import { DocumentWorkspace, type DocumentScreen, type WorkspaceHandle } from '../features/document/DocumentWorkspace';
 import type { EventScope } from '../features/document/editorScope';
+import type { EditorMode } from '../features/document/modes';
 import type { PdfSource } from '../features/document/useDocument';
 import { callbackDelivery, type SaveCallback } from '../features/save/callbackDelivery';
 import { detectLocale, resolveLocale } from '../i18n/locale';
@@ -46,6 +47,8 @@ export interface VitelaViewerProps {
   readonly filePicker?: boolean;
   /** The screen every document opens in (default: the viewer). */
   readonly initialScreen?: DocumentScreen;
+  /** The mode every document opens in (default: Annotate, or Organize for `initialScreen="organize"`). */
+  readonly initialMode?: EditorMode;
   /**
    * Which page events the editor takes (default `'editor'`): keys only with
    * the focus (or the last click or drop) inside it, dropped PDFs only over
@@ -96,6 +99,7 @@ function Viewer({
   onSave,
   filePicker,
   initialScreen,
+  initialMode,
   eventScope = 'editor',
   ref,
 }: Omit<VitelaViewerProps, 'locale'>) {
@@ -162,6 +166,7 @@ function Viewer({
       engine={active}
       intro={emptyState}
       initialScreen={initialScreen}
+      initialMode={initialMode}
       standIn={standIn}
       eventScope={eventScope}
       filePicker={filePicker}

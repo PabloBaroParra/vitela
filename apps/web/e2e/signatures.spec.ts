@@ -9,7 +9,7 @@
 
 import { expect, test, type Page } from '@playwright/test';
 import { buildPdf } from './pdf';
-import { fixtureBytes, loadApp, openBytes, openFixture } from './support';
+import { fixtureBytes, loadApp, openBytes, openFixture, goToMode } from './support';
 
 const FIXTURE = 'signed/rsa2048_sha256.pdf';
 
@@ -50,6 +50,8 @@ test('lists the signer as valid, and trusts them once their certificate is impor
   await loadApp(page);
   await openFixture(page, FIXTURE);
 
+  await goToMode(page, 'Sign');
+
   await toggle(page).click();
   const row = panel(page).locator('.signature-row');
   await expect(row).toHaveCount(1, { timeout: 30_000 });
@@ -67,6 +69,7 @@ test('lists the signer as valid, and trusts them once their certificate is impor
   // Kept in IndexedDB: still trusted after a reload.
   await loadApp(page);
   await openFixture(page, FIXTURE);
+  await goToMode(page, 'Sign');
   await toggle(page).click();
   await expect(panel(page).locator('.signature-row').getByText('Signer is trusted')).toBeVisible({ timeout: 30_000 });
 
@@ -84,6 +87,7 @@ test("trusting a signer in one window updates another window's open panel", asyn
   for (const page of [here, there]) {
     await loadApp(page);
     await openFixture(page, FIXTURE);
+    await goToMode(page, 'Sign');
     await toggle(page).click();
     await expect(panel(page).locator('.signature-row').getByText('Signer is not in your trusted certificates')).toBeVisible({
       timeout: 30_000,
@@ -99,6 +103,7 @@ test("trusting a signer in one window updates another window's open panel", asyn
 test('says when a document has no signatures', async ({ page }) => {
   await loadApp(page);
   await openBytes(page, 'plain.pdf', buildPdf([{ widthPt: 612, heightPt: 792 }]));
+  await goToMode(page, 'Sign');
   await toggle(page).click();
   await expect(panel(page).getByText('This document has no digital signatures.')).toBeVisible({ timeout: 30_000 });
 });

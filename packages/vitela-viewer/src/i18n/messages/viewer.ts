@@ -13,6 +13,14 @@ export const en = {
   'viewer.pages': 'Pages',
   'viewer.pageLabel': 'Page {page} of {name}',
   'viewer.renderFailed': 'Could not render this page: {reason}',
+  'viewer.rail': 'Page thumbnails',
+  'viewer.railPage': 'Page {page}',
+  'viewer.toggleRail': 'Page thumbnails panel',
+  'viewer.toggleTools': 'Tools panel',
+  'viewer.resizeRail': 'Resize the page thumbnails panel',
+  'viewer.resizeTools': 'Resize the tools panel',
+  'viewer.closePanel': 'Close panel',
+  'viewer.statusZoom': 'Zoom {zoom}%',
 } as const;
 
 export const es: Translation<typeof en> = {
@@ -26,4 +34,12 @@ export const es: Translation<typeof en> = {
   'viewer.pages': 'Páginas',
   'viewer.pageLabel': 'Página {page} de {name}',
   'viewer.renderFailed': 'No se pudo mostrar esta página: {reason}',
+  'viewer.rail': 'Miniaturas de las páginas',
+  'viewer.railPage': 'Página {page}',
+  'viewer.toggleRail': 'Panel de miniaturas',
+  'viewer.toggleTools': 'Panel de herramientas',
+  'viewer.resizeRail': 'Cambiar el ancho del panel de miniaturas',
+  'viewer.resizeTools': 'Cambiar el ancho del panel de herramientas',
+  'viewer.closePanel': 'Cerrar el panel',
+  'viewer.statusZoom': 'Zoom {zoom} %',
 };

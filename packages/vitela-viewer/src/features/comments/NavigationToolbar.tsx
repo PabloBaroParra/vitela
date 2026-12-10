@@ -5,6 +5,7 @@
 import { useId, type ReactNode, type RefObject } from 'react';
 import { useT } from '../../i18n/LocaleContext';
 import { focusing } from '../annotations/focusing';
+import { Icon } from '../../ui/Icon';
 import { stopLabel, type Stop } from './stops';
 
 interface NavigationToolbarProps {
@@ -39,7 +40,7 @@ export function NavigationToolbar(props: NavigationToolbarProps) {
         title={t('comments.previous')}
         onClick={focusing(() => onStep(false))}
       >
-        ←
+        <Icon name="previous" />
       </button>
       <button
         type="button"
@@ -48,7 +49,7 @@ export function NavigationToolbar(props: NavigationToolbarProps) {
         title={t('comments.next')}
         onClick={focusing(() => onStep(true))}
       >
-        →
+        <Icon name="next" />
       </button>
       <button
         ref={commentsToggle}
@@ -61,6 +62,7 @@ export function NavigationToolbar(props: NavigationToolbarProps) {
         title={tellsFailure ? commentsFailedText : undefined}
         onClick={focusing(onComments)}
       >
+        <Icon name="comments" />
         {t('comments.toggle')}
       </button>
       {children}

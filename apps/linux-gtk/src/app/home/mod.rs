@@ -207,15 +207,12 @@ pub(crate) const HOME_CSS: &str = r#"
   color: @vitela_text_muted;
 }
 
-/* "Today" / "Yesterday" / "Earlier". A Label rather than a widget of its own —
-   GTK4 applies padding and a radius to labels, which is the whole pill. */
-.day-chip {
-  background: @vitela_accent_soft;
-  color: @vitela_accent;
-  border-radius: 999px;
-  padding: 2px 10px;
+/* "Today" / "Yesterday" / "Earlier": a plain section label over its cards,
+   no fill and no radius. */
+.day-heading {
+  color: @vitela_text_muted;
   font-size: 0.82em;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 /* Same reasoning as `.editor-toolbar flowboxchild` in `shell::SHELL_CSS`:

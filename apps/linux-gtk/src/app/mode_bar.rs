@@ -31,13 +31,18 @@ use gtk::{
 use super::brand::build_brand_lockup;
 use super::home::{self, EDITOR_PAGE, HOME_PAGE};
 use super::i18n::tr;
-use super::icons::{build_icon, Icon, NEUTRAL_TINT};
+use super::icons::{build_icon, Icon, ACCENT_TINT, NEUTRAL_TINT};
 use super::organize::ORGANIZE_PAGE;
 use super::state::{HomeTool, Viewer};
 use super::tools_panel::{EDIT_PAGE, FILL_SIGN_PAGE};
 
 /// Icon edge on a mode tab, sized against the label beside it.
 const MODE_ICON_PX: i32 = 16;
+
+/// The neutral icon every tab shows while it is not the current mode.
+const IDLE_ICON_CLASS: &str = "mode-icon-idle";
+/// The accent icon a place mode shows in its place while checked.
+const CURRENT_ICON_CLASS: &str = "mode-icon-current";
 
 pub(crate) const MODE_BAR_CSS: &str = r#"
 .mode-bar {
@@ -53,27 +58,39 @@ pub(crate) const MODE_BAR_CSS: &str = r#"
 
 .mode-bar button {
   min-height: 26px;
-  padding: 5px 14px;
-  border: 1px solid transparent;
-  border-radius: 999px;
+  padding: 5px 14px 0;
+  border: none;
+  border-radius: 6px;
   background: transparent;
   box-shadow: none;
   color: @vitela_text_secondary;
   transition: background-color 120ms ease, color 120ms ease;
 }
 
+/* The icon and label. Their bottom edge carries the current mode's
+   underline, transparent on every other tab so checking one never shifts
+   the row by two pixels. */
+.mode-bar button > box {
+  padding-bottom: 3px;
+  border-bottom: 2px solid transparent;
+}
+
 .mode-bar button:hover,
 .mode-bar button:focus-visible {
   background: @vitela_accent_soft;
+  color: @vitela_text;
 }
 
-/* The current mode: an accent pill, the same tokens the editor toolbar's
-   `:checked` and the old rail's active item used. */
+/* The current mode: accent text over a 2px accent underline, no fill and no
+   outline. Semibold, not bold, so the label keeps its width. The icon swaps
+   to its accent drawing in `mode_button`; CSS cannot tint a texture. */
 .mode-bar button:checked {
-  background: @vitela_checked;
-  border-color: @vitela_accent_border;
   color: @vitela_accent;
-  font-weight: 700;
+  font-weight: 600;
+}
+
+.mode-bar button:checked > box {
+  border-bottom-color: @vitela_accent;
 }
 
 .mode-bar flowboxchild {
@@ -248,7 +265,7 @@ pub(crate) fn build_mode_bar() -> ModeBar {
     tabs.set_selection_mode(SelectionMode::None);
     tabs.set_homogeneous(false);
     // Packed at the start at their natural width, like a tab row; left to
-    // fill, a `FlowBox` spreads six pills across the whole window.
+    // fill, a `FlowBox` spreads six tabs across the whole window.
     tabs.set_hexpand(true);
     tabs.set_halign(gtk::Align::Start);
     tabs.set_valign(gtk::Align::Center);
@@ -306,11 +323,26 @@ fn mode_button(mode: Mode) -> Button {
     let label = tr(mode.label_key());
     let content = GtkBox::new(Orientation::Horizontal, 6);
     content.set_halign(gtk::Align::Center);
-    content.append(&build_icon(mode.icon(), MODE_ICON_PX, NEUTRAL_TINT));
+    let idle_icon = build_icon(mode.icon(), MODE_ICON_PX, NEUTRAL_TINT);
+    idle_icon.add_css_class(IDLE_ICON_CLASS);
+    content.append(&idle_icon);
     content.append(&Label::new(Some(&label)));
 
     let button: Button = if mode.is_place() {
-        ToggleButton::new().upcast()
+        // The checked tab's icon takes the accent with its label. An icon is a
+        // texture tinted as it is drawn, so the accent drawing is a second
+        // image shown in place of the neutral one, not a CSS colour.
+        let current_icon = build_icon(mode.icon(), MODE_ICON_PX, ACCENT_TINT);
+        current_icon.add_css_class(CURRENT_ICON_CLASS);
+        current_icon.set_visible(false);
+        content.insert_child_after(&current_icon, Some(&idle_icon));
+        let toggle = ToggleButton::new();
+        toggle.connect_toggled(move |toggle| {
+            let active = toggle.is_active();
+            idle_icon.set_visible(!active);
+            current_icon.set_visible(active);
+        });
+        toggle.upcast()
     } else {
         Button::new()
     };

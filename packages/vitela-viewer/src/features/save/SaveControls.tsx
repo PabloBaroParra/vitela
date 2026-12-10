@@ -10,6 +10,7 @@ import { ChangedOnDiskDialog } from './ChangedOnDiskDialog';
 import type { SaveOutcome } from './outcome';
 import { SignatureDialog } from './SignatureDialog';
 import type { SaveActivity, SaveSession } from './useSave';
+import { Icon } from '../../ui/Icon';
 
 interface SaveControlsProps {
   readonly session: SaveSession;
@@ -34,7 +35,8 @@ export function SaveControls({ session, documentName }: SaveControlsProps) {
   return (
     <>
       {/* Not `disabled`: a disabled button drops the keyboard focus to the page. */}
-      <button ref={button} type="button" onClick={busy ? undefined : save} aria-disabled={busy}>
+      <button ref={button} type="button" className="save-button" onClick={busy ? undefined : save} aria-disabled={busy}>
+        <Icon name="save" />
         {t('save.button')}
       </button>
       <SaveStatus activity={activity} documentName={documentName} dirty={dirty} />

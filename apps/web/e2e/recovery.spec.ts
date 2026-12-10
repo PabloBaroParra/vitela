@@ -158,7 +158,7 @@ test('the section speaks Spanish on a Spanish page', async ({ browser }) => {
   await loadApp(page);
   await page.getByLabel('Abrir PDF').setInputFiles({ name: 'informe.pdf', mimeType: 'application/pdf', buffer: TWO_PAGES });
   await expect(page.getByText('informe.pdf —')).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'Organizar', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Modos' }).getByRole('link', { name: 'Organizar', exact: true }).click();
   await cards(page).nth(0).click();
   await page.getByRole('toolbar', { name: 'Organizar' }).getByRole('button', { name: 'Eliminar', exact: true }).click();
   await expectCopies(page, ['informe.pdf']);

@@ -64,6 +64,14 @@ export async function expectOpened(page: Page, name: string): Promise<void> {
   // Wait for THIS document first, so a previous document's canvas cannot
   // satisfy the painted check below.
   await expect(page.getByText(`${name} —`)).toBeVisible({ timeout: 30_000 });
+  // A document opens in the mode on screen: Organize shows its thumbnails, every other mode its pages.
+  const organize = modeLink(page, 'Organize');
+  if ((await organize.count()) > 0 && (await organize.getAttribute('aria-current')) === 'page') {
+    const cards = activeWorkspace(page).locator('.page-card');
+    await expect(cards.first()).toBeVisible({ timeout: 30_000 });
+    await expect(activeWorkspace(page).locator('.page-card:not([data-state="rendered"])')).toHaveCount(0, { timeout: 30_000 });
+    return;
+  }
   await expectPagePainted(page, 1);
 }
 
@@ -79,15 +87,63 @@ export async function openBytes(page: Page, name: string, buffer: Buffer): Promi
   await expectOpened(page, name);
 }
 
-/** The workspace bar's Tools menu button, the one way into the document tools. */
-export function toolsButton(page: Page): Locator {
-  return page.locator('.workspace__bar').getByRole('button', { name: 'Tools', exact: true });
+/** The mode bar's link to `mode` (`Home`, `Edit`, `Annotate`, `Organize`, `Sign`, `Protect`). */
+export function modeLink(page: Page, mode: string): Locator {
+  return page.getByRole('navigation', { name: 'Modes' }).getByRole('link', { name: mode, exact: true });
 }
 
-/** Opens `tool` (`Compress`, `Watermark`…) from the Tools menu. */
+/** Goes to `mode` from the mode bar (nothing happens if it is the current one). */
+export async function goToMode(page: Page, mode: string): Promise<void> {
+  await modeLink(page, mode).click();
+  await expect(modeLink(page, mode)).toHaveAttribute('aria-current', 'page');
+}
+
+/** The mode whose tools panel holds each document tool. */
+const TOOL_MODES: Readonly<Record<string, string>> = {
+  Protect: 'Protect',
+  Compress: 'Protect',
+  Watermark: 'Protect',
+  'Export images': 'Protect',
+  Print: 'Protect',
+  'Document properties': 'Protect',
+  'Draw signature': 'Sign',
+  'Sign with certificate…': 'Sign',
+  'Edit content': 'Edit',
+};
+
+/** The tools panel of the tab on screen. */
+export function toolsPanel(page: Page): Locator {
+  return page.locator('.workspace:not(.workspace--inactive) .tools-panel');
+}
+
+/** Opens the tools panel where it starts closed (a drawer, or a phone's bottom sheet). */
+export async function openToolsPanel(page: Page): Promise<void> {
+  if (await toolsPanel(page).isVisible()) return;
+  await activeWorkspace(page).getByRole('button', { name: 'Tools panel', exact: true }).click();
+  await expect(toolsPanel(page)).toBeVisible();
+}
+
+/** The tools panel's button `tool`. */
+export function toolButton(page: Page, tool: string): Locator {
+  return toolsPanel(page).getByRole('button', { name: tool, exact: true });
+}
+
+/** The tool opened last on each page: its button is where the focus goes back to. */
+const lastTool = new WeakMap<Page, string>();
+
+/** The tools panel's button of the tool opened last (`openTool`): its dialog gives the focus back to it. */
+export function toolsButton(page: Page): Locator {
+  return toolButton(page, lastTool.get(page) ?? 'Protect');
+}
+
+/** Opens `tool` (`Compress`, `Watermark`…): goes to its mode, and presses it in the tools panel. */
 export async function openTool(page: Page, tool: string): Promise<void> {
-  await toolsButton(page).click();
-  await page.getByRole('menu', { name: 'Tools' }).getByRole('menuitem', { name: tool, exact: true }).click();
+  const mode = TOOL_MODES[tool];
+  if (!mode) throw new Error(`no mode holds ${tool}`);
+  await goToMode(page, mode);
+  lastTool.set(page, tool);
+  await openToolsPanel(page);
+  await toolButton(page, tool).click();
 }
 
 export function fixtureBytes(relativePath: string): Buffer {

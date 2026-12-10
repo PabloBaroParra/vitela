@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { buildPdf, lineBaseline, type PageSpec } from './pdf';
-import { activeWorkspace, closeOtherTabs, loadApp, openBytes, pageSlot, toolsButton } from './support';
+import { activeWorkspace, closeOtherTabs, loadApp, openBytes, pageSlot, goToMode, toolButton } from './support';
 
 /** CSS px per point at 100%. */
 const SCALE = 96 / 72;
@@ -19,7 +19,7 @@ const LINE = { left: 72, top: 792 - lineBaseline(PAGE, 0) - 13 };
 const IMAGE = { left: 300, top: 792 - 610, width: 100, height: 50 };
 const SECOND: PageSpec = { widthPt: 612, heightPt: 792, lines: ['Second page line'] };
 
-const item = (page: Page) => page.getByRole('menu', { name: 'Tools' }).getByRole('menuitemcheckbox', { name: 'Edit content' });
+const item = (page: Page) => toolButton(page, 'Edit content');
 const mode = (page: Page) => page.getByRole('group', { name: 'Edit content' });
 const status = (page: Page) => mode(page).getByRole('status');
 const clipboardButton = (page: Page, name: 'Copy' | 'Cut' | 'Paste') =>
@@ -35,9 +35,8 @@ const TWO_SELECTED = '2 items selected on page 1. Drag them, press Delete, or co
 const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
 
 async function enterMode(page: Page): Promise<void> {
-  await toolsButton(page).click();
-  await expect(item(page)).not.toHaveAttribute('aria-disabled', 'true', { timeout: 30_000 });
-  await item(page).click();
+  await goToMode(page, 'Edit');
+  await expect(item(page)).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 });
   await expect(layer(page, 1)).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
 }
 

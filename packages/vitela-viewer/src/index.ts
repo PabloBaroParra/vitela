@@ -19,6 +19,13 @@ export {
   type WorkspaceSnapshot,
 } from './features/document/DocumentWorkspace';
 export { EditorSession } from './features/document/EditorSession';
+export { DEFAULT_MODE, EDITOR_MODES, isEditorMode, MODE_ICONS, type EditorMode } from './features/document/modes';
+export { isTextField } from './features/document/historyKeys';
+export { LayoutStorageContext, type LayoutStorage } from './features/viewer/useSideColumns';
+export { FilePicker } from './ui/FilePicker';
+export { useFileDrop } from './features/document/useFileDrop';
+export type { EditorScope } from './features/document/editorScope';
+export { canPickWithHandle, pickPdfWithHandle } from './platform/fileHandle';
 export type { WritableFileHandle } from './platform/fileHandle';
 export type { FileStamp } from './platform/fileStamp';
 export type { EventScope } from './features/document/editorScope';
@@ -31,6 +38,7 @@ export {
   type TrustedCertificateStorage,
 } from './features/signatures/trustStore';
 export { StatusLine } from './ui/StatusLine';
+export { Icon, type IconName } from './ui/Icon';
 export { WarningDialog } from './features/save/WarningDialog';
 export { detectLocale, resolveLocale, LOCALES, type Locale } from './i18n/locale';
 export { LocaleProvider, useLocale, useTranslator } from './i18n/LocaleContext';
