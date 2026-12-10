@@ -29,7 +29,8 @@ foreach ($entry in @(
     @('OpenButton', "Open PDF$([char]0x2026)"), @('OpenSampleButton', 'Open sample'),
     @('SaveButton', "Save as$([char]0x2026)"), @('PrintButton', 'Print'), @('ExportImagesButton', 'Export images'),
     @('UndoButton', 'Undo'), @('RedoButton', 'Redo'),
-    @('ZoomOutButton', 'Zoom out'), @('ZoomInButton', 'Zoom in'),
+    @('PageField', 'Go to page'),
+    @('ZoomOutButton', 'Zoom out'), @('ZoomMenuButton', 'Zoom level'), @('ZoomInButton', 'Zoom in'),
     @('FitWidthButton', 'Fit width'), @('FitPageButton', 'Fit page'),
     @('PagesPanelButton', 'Pages'), @('ToolsPanelButton', 'Tools'),
     @('FindDocumentButton', 'Find in document'))) {
@@ -46,8 +47,10 @@ if ((Find-Element 'UndoButton').Current.IsEnabled -or (Find-Element 'RedoButton'
 function Read-Text([string]$Id) {
     (Find-Element $Id).GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern).DocumentRange.GetText(-1)
 }
-# Linux's editor_toolbar.rs readouts: "current / total" and a bare percentage.
-if ((Read-Text 'PageCounter') -notmatch '^\d+ / \d+$') { throw "Page indicator must read 'N / M': $(Read-Text 'PageCounter')" }
+# Linux's editor_toolbar.rs readouts: a page number field beside "of total", and a bare percentage.
+$pageNumber = (Find-Element 'PageField').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
+if ($pageNumber -notmatch '^\d+$') { throw "Page field must hold a page number: $pageNumber" }
+if ((Read-Text 'PageTotal') -notmatch '^of \d+$') { throw "Page total must read 'of N': $(Read-Text 'PageTotal')" }
 if ((Read-Text 'ZoomLevel') -notmatch '^\d+%$') { throw "Zoom indicator must read 'N%': $(Read-Text 'ZoomLevel')" }
 'PASS Page and zoom indicators use the Linux readout'
 

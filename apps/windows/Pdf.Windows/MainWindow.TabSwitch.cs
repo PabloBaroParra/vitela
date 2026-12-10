@@ -201,7 +201,7 @@ public sealed partial class MainWindow
         EmptyState.Visibility = Visibility.Visible;
         ErrorState.Visibility = Visibility.Collapsed;
         PageScroller.Visibility = Visibility.Collapsed;
-        PageCounter.Text = "";
+        ClearPageField();
         PageNavigationList.ItemsSource = null;
         ZoomLevel.Text = "";
         RefreshSessionCommands();

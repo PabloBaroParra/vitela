@@ -12,7 +12,7 @@ internal enum PaletteCommand
     ModeHome, ModeEdit, ModeAnnotate, ModeOrganize, ModeSign, ModeProtect,
     Open, New, Save, Print,
     Undo, Redo, Find,
-    GoToPage, TogglePagesPanel, ToggleToolsPanel,
+    GoToPage, PageField, TogglePagesPanel, ToggleToolsPanel,
     Highlight, Underline, Strikeout, Ink, Note, TextBox, Shape, Stamp,
     TextField, Checkbox, RadioGroup, Dropdown,
     ExportImages, Watermark, Compress,
@@ -153,6 +153,9 @@ internal static class PaletteCatalog
         // the palette's "page" search must stay narrow.
         new("view.go-to-page", PaletteCommand.GoToPage, PaletteCategory.View, "Go to page", ShellShortcuts.GoToPage,
             "jump goto number navigate", "Ir a la página", "saltar ir número navegar"),
+        // The toolbar field Ctrl+L selects: the dialog's keyless twin.
+        new("view.page-field", PaletteCommand.PageField, PaletteCategory.View, "Type a page number", ShellShortcuts.PageField,
+            "field toolbar jump", "Escribir un número de página", "campo barra saltar"),
         new("view.pages-panel", PaletteCommand.TogglePagesPanel, PaletteCategory.View, "Show or hide the pages panel", null,
             "sidebar navigator rail", "Mostrar u ocultar el panel de páginas", "barra lateral navegador izquierda"),
         new("view.tools-panel", PaletteCommand.ToggleToolsPanel, PaletteCategory.View, "Show or hide the tools panel", null,
@@ -240,7 +243,7 @@ internal static class PaletteCatalog
         PaletteCommand.Undo => context.CanUndo ? null : "Nothing to undo.",
         PaletteCommand.Redo => context.CanRedo ? null : "Nothing to redo.",
         // GTK document_then(has_document, "tabs-no-document"): viewing asks no permission.
-        PaletteCommand.GoToPage => Pages(context, NoDocument),
+        PaletteCommand.GoToPage or PaletteCommand.PageField => Pages(context, NoDocument),
         PaletteCommand.TogglePagesPanel or PaletteCommand.ToggleToolsPanel => context.HasDocument ? null : NoDocument,
         PaletteCommand.Highlight or PaletteCommand.Underline or PaletteCommand.Strikeout or PaletteCommand.Ink
             or PaletteCommand.Note or PaletteCommand.TextBox or PaletteCommand.Shape or PaletteCommand.Stamp =>

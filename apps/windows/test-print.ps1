@@ -22,7 +22,7 @@ if ((Find-Element $window 'DocumentTitle').Current.Name -ne 'Vitela sample.pdf' 
     (Find-Element $window 'UndoButton').Current.IsEnabled -or (Find-Element $window 'RedoButton').Current.IsEnabled) {
     throw 'Never print a user document: this test requires the unchanged built-in sample and empty history.'
 }
-$counter = (Find-Element $window 'PageCounter').GetCurrentPattern(
+$counter = (Find-Element $window 'PageTotal').GetCurrentPattern(
     [System.Windows.Automation.TextPattern]::Pattern).DocumentRange.GetText(-1)
 if ($counter -notmatch '(\d+)\D*$') { throw "Cannot read sample page count: $counter" }
 $total = [int]$Matches[1]

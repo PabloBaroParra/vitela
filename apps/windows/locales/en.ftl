@@ -85,6 +85,8 @@ home-shortcut-command-palette = Command palette
 # Keys the focused Organize page card answers (Alt+Left / Alt+Right).
 shortcuts-move-page-earlier = Move the page earlier in Organize
 shortcuts-move-page-later = Move the page later in Organize
+# Ctrl+L: selects the toolbar's page number field.
+shortcuts-page-field = Type a page number
 
 ## Home: version footer
 
@@ -138,6 +140,14 @@ editor-export-tooltip = Export pages as images
 editor-undo = Undo
 editor-redo = Redo
 editor-page-position-tooltip = Current page / total pages
+# The toolbar's page number field: type a page number and press Enter.
+editor-page-field-tooltip = Type a page number and press Enter (Ctrl+L)
+# Beside the page number field. $total (Number) - the page count.
+editor-page-of = of { $total }
+# The menu behind the zoom percentage: Fit width, Fit page and fixed sizes.
+editor-zoom-level = Zoom level
+# Accessible name of the scrolling page view, which Enter in the page field focuses.
+editor-pages-canvas = Document pages
 editor-zoom-out = Zoom out
 editor-zoom-in = Zoom in
 editor-fit-width = Fit width

@@ -80,6 +80,11 @@ public sealed partial class MainWindow
             case PaletteCommand.GoToPage:
                 ShowPaletteEditor();
                 return await GoToPageAsync();
+            // Ctrl+L's field, on the editor's toolbar.
+            case PaletteCommand.PageField:
+                ShowPaletteEditor();
+                EditorView.UpdateLayout();
+                return FocusPageField();
             case PaletteCommand.TogglePagesPanel:
                 ShowPaletteEditor();
                 SetPagesPanelVisible(!_pagesColumn.IsOpen);
