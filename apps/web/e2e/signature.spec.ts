@@ -18,6 +18,8 @@ const SCALE = 96 / 72;
 
 const stamps = (page: Page) => page.locator('.annotation-layer [data-kind="stamp"]');
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+// The armed drawing tool, read off the pages: Sign mode shows no drawing toolbar.
+const armed = (page: Page) => page.locator('.viewer__scroller:visible');
 const pad = (page: Page) => page.getByRole('dialog', { name: 'Draw your signature' });
 
 /** Clicks page 1 at (`x`, `y`) points as drawn. */
@@ -61,6 +63,7 @@ test('draws a signature, stamps it and the last one again, and saves both as /St
   await page.keyboard.press('Escape');
   await expect(pad(page)).toHaveCount(0);
   await expect(toolsButton(page)).toBeFocused();
+  await expect(armed(page)).toHaveAttribute('data-tool', 'select');
 
   await openTool(page, 'Draw signature');
   await sign(page);
@@ -71,16 +74,19 @@ test('draws a signature, stamps it and the last one again, and saves both as /St
   await button(page, 'Use').click();
   await expect(pad(page)).toHaveCount(0);
   // It arms the image stamp: a click on the page stamps the signature there.
+  await expect(armed(page)).toHaveAttribute('data-tool', 'stamp');
   await clickPage(page, 100, 150);
   await expect(stamps(page)).toHaveCount(1);
   await expect(stamps(page).locator('image')).toHaveAttribute('href', /^data:image\/png;base64,/);
   await page.keyboard.press('Escape');
+  await expect(armed(page)).toHaveAttribute('data-tool', 'select');
 
   // The last signature, without drawing.
   await openTool(page, 'Draw signature');
   await button(page, 'Use last signature').click();
   await expect(pad(page)).toHaveCount(0);
   // Armed once its PNG reads, as a picked image is.
+  await expect(armed(page)).toHaveAttribute('data-tool', 'stamp');
   await clickPage(page, 300, 250);
   await expect(stamps(page)).toHaveCount(2);
 
@@ -116,7 +122,7 @@ test('draws a signature, stamps it and the last one again, and saves both as /St
   await openTool(page, 'Draw signature');
   await button(page, 'Use last signature').click();
   await expect(pad(page)).toHaveCount(0);
-  await expectPagePainted(page, 1);
+  await expect(armed(page)).toHaveAttribute('data-tool', 'stamp');
   await clickPage(page, 200, 200);
   await expect(stamps(page)).toHaveCount(1);
 });
