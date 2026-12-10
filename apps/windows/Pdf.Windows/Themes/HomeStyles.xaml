@@ -56,18 +56,12 @@
         <Setter Property="Foreground" Value="{ThemeResource VitelaTextPrimaryBrush}" />
     </Style>
 
-    <!-- .day-chip: a pill. Border + TextBlock, since a TextBlock has no corner radius. -->
-    <Style x:Key="DayChipStyle" TargetType="Border">
-        <Setter Property="Background" Value="{ThemeResource VitelaAccentSoftBrush}" />
-        <Setter Property="CornerRadius" Value="999" />
-        <Setter Property="Padding" Value="10,2" />
-        <Setter Property="HorizontalAlignment" Value="Left" />
-    </Style>
-
-    <Style x:Key="DayChipTextStyle" TargetType="TextBlock">
-        <Setter Property="Foreground" Value="{ThemeResource VitelaAccentBrush}" />
+    <!-- .day-heading: a plain section label over its day's cards, no fill and no radius. -->
+    <Style x:Key="DayHeadingTextStyle" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{ThemeResource VitelaTextHintBrush}" />
         <Setter Property="FontSize" Value="12" />
-        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
     </Style>
 
     <!-- .recent-thumb -->

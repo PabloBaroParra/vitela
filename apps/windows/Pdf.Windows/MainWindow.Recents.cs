@@ -75,7 +75,7 @@ public sealed partial class MainWindow
                 "Yesterday" => I18n.T("home-recent-yesterday"),
                 _ => I18n.T("home-recent-earlier"),
             };
-            group.Children.Add(new Border { Child = new TextBlock { Text = heading, Style = HomeStyle("DayChipTextStyle") }, Style = HomeStyle("DayChipStyle") });
+            group.Children.Add(new TextBlock { Text = heading, Style = HomeStyle("DayHeadingTextStyle") });
             var flow = new Viewer.ToolbarPanel { ColumnSpacing = 10, RowSpacing = 10 }; // .home flow: 10/10 as in recents.rs
             group.Children.Add(flow);
             var cards = new List<Button>();
