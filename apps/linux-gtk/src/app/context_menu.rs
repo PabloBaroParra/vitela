@@ -66,8 +66,14 @@ impl Entry {
 
     /// Shows `shortcut`'s key beside the label. Only for an entry that runs
     /// exactly what the key does.
-    pub(crate) fn shortcut(mut self, shortcut: Shortcut) -> Self {
-        self.accel = Some(shortcut.accel);
+    pub(crate) fn shortcut(self, shortcut: Shortcut) -> Self {
+        self.accel(shortcut.accel)
+    }
+
+    /// Shows `accel`, in GTK accelerator syntax, beside the label: for an
+    /// entry that runs what a key the focused widget handles itself does.
+    pub(crate) fn accel(mut self, accel: &'static str) -> Self {
+        self.accel = Some(accel);
         self
     }
 

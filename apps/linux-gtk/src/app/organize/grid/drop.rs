@@ -116,13 +116,13 @@ pub(in crate::app::organize) fn handle_drop(
 /// Read from the model rather than from `cards` on purpose: the model is what
 /// [`move_page`] indexes into, so resolving the drag's payload anywhere else
 /// would leave the command aimed at a position nothing had agreed on.
-fn page_position(viewer: &Viewer, id: PageId) -> Option<usize> {
+pub(super) fn page_position(viewer: &Viewer, id: PageId) -> Option<usize> {
     let state = viewer.state.borrow();
     let model = state.session.as_ref()?.document_model.as_ref()?;
     model.pages.iter().position(|page| page.id == id)
 }
 
-fn page_count(viewer: &Viewer) -> usize {
+pub(super) fn page_count(viewer: &Viewer) -> usize {
     let state = viewer.state.borrow();
     state
         .session
@@ -223,7 +223,7 @@ fn clear_highlight(highlighted: &Rc<RefCell<Option<GtkBox>>>) {
 /// whole page list and matches every card by `PageId`, for a list that moved
 /// behind the grid's back. Here the move is known exactly, and the order is
 /// changed the way `Command::MovePage` changes the model, step for step.
-fn reorder_cards(viewer: &Viewer, from: usize, to: usize) {
+pub(super) fn reorder_cards(viewer: &Viewer, from: usize, to: usize) {
     viewer.organize.cards.move_card(from, to);
     show_order(viewer);
 }

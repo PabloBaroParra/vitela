@@ -351,3 +351,42 @@ fn left_label(text: &str) -> Label {
     label.set_xalign(0.0);
     label
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::dialog::test_support::{
+        assert_no_cancel_after_submit, assert_one_cancel_per_back_out, counter, Host,
+    };
+
+    /// Cancel, Escape and the title bar each report one cancel.
+    #[gtk::test]
+    fn gtk_ui_every_way_out_reports_one_cancel() {
+        let host = Host::new();
+        assert_one_cancel_per_back_out(
+            &tr("watermark-dialog-title"),
+            &tr("watermark-cancel"),
+            |on_cancel| {
+                prompt_for_options(host.window(), host.viewer(), 3, 0, on_cancel, |_| Ok(()))
+            },
+        );
+    }
+
+    /// The default text stamped on every page: a submit, not a cancel.
+    #[gtk::test]
+    fn gtk_ui_adding_the_watermark_reports_no_cancel() {
+        let host = Host::new();
+        let (submits, on_submit) = counter();
+        assert_no_cancel_after_submit(
+            &tr("watermark-dialog-title"),
+            &tr("watermark-accept"),
+            |on_cancel| {
+                prompt_for_options(host.window(), host.viewer(), 3, 0, on_cancel, move |_| {
+                    on_submit();
+                    Ok(())
+                })
+            },
+        );
+        assert_eq!(submits.get(), 1);
+    }
+}

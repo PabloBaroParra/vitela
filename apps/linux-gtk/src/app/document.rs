@@ -207,6 +207,22 @@ pub(crate) fn open_file(viewer: &Viewer, path: PathBuf) {
     open_initial(&window, viewer, DocumentSource::File(path));
 }
 
+/// Opens several dropped local files, one tab each, in the order given: the
+/// first in front, the rest behind it — what an "Open With" of several files
+/// does (`tabs::open_paths`). The opens are queued, so the password prompt
+/// of one encrypted file waits for the open before it to end, and a file
+/// that fails to open does not stop the ones after it.
+pub(crate) fn open_files(viewer: &Viewer, paths: Vec<PathBuf>) {
+    if paths.is_empty() {
+        return;
+    }
+    let Some(window) = viewer.window() else {
+        viewer.fail(&tr("open-window-unavailable"));
+        return;
+    };
+    super::tabs::open_paths(&window, viewer, paths);
+}
+
 /// Creates a conventional one-page A4 document, then opens it through the same
 /// bytes-based lifecycle used for every other document source.
 pub(crate) fn new_blank_document(window: &ApplicationWindow, viewer: &Viewer) {

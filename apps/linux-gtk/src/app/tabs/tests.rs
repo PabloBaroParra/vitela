@@ -758,6 +758,72 @@ fn gtk_ui_opening_a_parked_file_from_home_lands_on_the_editor() {
     );
 }
 
+/// A drop of `paths` as GTK hands it to a drop target.
+fn dropped(paths: &[&PathBuf]) -> glib::Value {
+    let files: Vec<gtk::gio::File> = paths.iter().map(gtk::gio::File::for_path).collect();
+    gtk::gdk::FileList::from_array(&files).to_value()
+}
+
+/// The tooltips of the strip's tabs — each tab's path — in strip order.
+fn strip_paths(tabbed: &Tabbed) -> Vec<Option<String>> {
+    tabbed
+        .strip()
+        .iter()
+        .map(|tab| tab.tooltip.clone())
+        .collect()
+}
+
+fn shown(path: &std::path::Path) -> Option<String> {
+    Some(path.display().to_string())
+}
+
+/// Several PDFs dropped on Home open one tab each, in the order dropped;
+/// a file Home cannot open among them is refused and costs only itself.
+#[gtk::test]
+fn gtk_ui_every_pdf_dropped_on_home_opens_in_a_tab_of_its_own() {
+    let tabbed = Tabbed::new();
+    let (first, _first) = sample_file("home-drop-first");
+    let (second, _second) = sample_file("home-drop-second");
+    let notes = std::env::temp_dir().join(format!("vitela-tabs-notes-{}.txt", std::process::id()));
+
+    assert!(crate::app::home::accept_home_drop(
+        tabbed.viewer(),
+        &dropped(&[&first, &notes, &second])
+    ));
+
+    assert!(
+        wait_until(|| tabbed.tab_count() == 2),
+        "both PDFs open: {}",
+        tabbed.viewer().last_said()
+    );
+    assert_eq!(strip_paths(&tabbed), [shown(&first), shown(&second)]);
+    assert_eq!(tabbed.active(), Some(tabbed.ids()[0]), "the first in front");
+}
+
+/// Several files dropped on the document area: every PDF opens, in order,
+/// and a file that is not one is refused without stopping the rest.
+#[gtk::test]
+fn gtk_ui_every_pdf_dropped_on_the_document_area_opens_in_a_tab_of_its_own() {
+    let tabbed = Tabbed::new();
+    let (first, _first) = sample_file("area-drop-first");
+    let (second, _second) = sample_file("area-drop-second");
+    let text = std::env::temp_dir().join(format!("vitela-tabs-text-{}.pdf", std::process::id()));
+    std::fs::write(&text, b"plain text wearing a .pdf name").unwrap();
+    let _text = RemoveOnDrop(text.clone());
+
+    assert!(crate::app::input::accept_window_drop(
+        tabbed.viewer(),
+        &dropped(&[&first, &text, &second])
+    ));
+
+    assert!(
+        wait_until(|| tabbed.tab_count() == 2),
+        "both PDFs open: {}",
+        tabbed.viewer().last_said()
+    );
+    assert_eq!(strip_paths(&tabbed), [shown(&first), shown(&second)]);
+}
+
 /// A Home card armed with no document open, then several files picked: the
 /// tool applies to the first, which comes to the front; the rest open in the
 /// background and take nothing from it.

@@ -44,6 +44,8 @@ fn gtk_ui_a_page_card_s_menu_turns_and_deletes_that_page() {
         assert_eq!(
             menu.labels(),
             [
+                tr("organize-page-move-earlier"),
+                tr("organize-page-move-later"),
                 tr("organize-page-rotate-left"),
                 tr("organize-page-rotate-right"),
                 tr("organize-page-delete"),
@@ -71,7 +73,7 @@ fn gtk_ui_a_page_card_s_menu_greys_out_what_the_document_forbids() {
     with_organize(|viewer| {
         session(viewer).page_assembly_access = PageAssemblyAccess::Forbidden;
         let menu = right_click_page_card(viewer, 0);
-        assert_eq!(menu.labels().len(), 3, "every entry is still listed");
+        assert_eq!(menu.labels().len(), 5, "every entry is still listed");
         assert!(!menu.is_enabled(&tr("organize-page-rotate-left")));
         assert!(!menu.is_enabled(&tr("organize-page-rotate-right")));
         assert!(!menu.is_enabled(&tr("organize-page-delete")));

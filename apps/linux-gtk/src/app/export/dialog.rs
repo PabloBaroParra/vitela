@@ -167,3 +167,43 @@ pub(super) fn prompt_for_options<F>(
 
     dialog.present();
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::dialog::test_support::{
+        assert_no_cancel_after_submit, assert_one_cancel_per_back_out, counter, Host,
+    };
+
+    /// Two US Letter pages: small enough that the default DPI is accepted.
+    fn pages() -> Vec<(f32, f32)> {
+        vec![(612.0, 792.0); 2]
+    }
+
+    /// Cancel, Escape and the title bar each report one cancel.
+    #[gtk::test]
+    fn gtk_ui_every_way_out_reports_one_cancel() {
+        let host = Host::new();
+        assert_one_cancel_per_back_out(
+            &tr("export-dialog-title"),
+            &tr("export-cancel"),
+            |on_cancel| prompt_for_options(host.window(), pages(), 0, on_cancel, |_, _| {}),
+        );
+    }
+
+    #[gtk::test]
+    fn gtk_ui_exporting_reports_no_cancel() {
+        let host = Host::new();
+        let (submits, on_submit) = counter();
+        assert_no_cancel_after_submit(
+            &tr("export-dialog-title"),
+            &tr("export-accept"),
+            |on_cancel| {
+                prompt_for_options(host.window(), pages(), 0, on_cancel, move |_, _| {
+                    on_submit()
+                })
+            },
+        );
+        assert_eq!(submits.get(), 1);
+    }
+}

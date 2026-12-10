@@ -8,7 +8,7 @@ use gtk::{gdk, gio, glib, DrawingArea, DropTarget};
 use image::ImageFormat;
 
 use super::annotations;
-use super::document::open_file;
+use super::document::{open_file, open_files};
 use super::selection;
 use super::state::Viewer;
 
@@ -55,10 +55,17 @@ pub(crate) fn connect_file_drop(area: &DrawingArea, viewer: &Viewer, page_index:
     target.connect_drop({
         let viewer = viewer.clone();
         move |_, value, x, y| {
-            let Ok(files) = value.get::<gdk::FileList>() else {
+            let Ok(list) = value.get::<gdk::FileList>() else {
                 return false;
             };
-            let Some(file) = files.files().into_iter().next() else {
+            let mut files = list.files();
+            if files.len() > 1 {
+                // Several files have no one point to land on: the PDFs open
+                // as a drop on the document area opens them, and an image,
+                // which needs the point, is refused.
+                return accept_files(&viewer, files, IMAGES_ONE_AT_A_TIME);
+            }
+            let Some(file) = files.pop() else {
                 return false;
             };
             drop_file(&viewer, page_index, x, y, file);
@@ -74,22 +81,46 @@ pub(crate) fn connect_window_file_drop(area: &gtk::Overlay, viewer: &Viewer) {
     let target = DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
     target.connect_drop({
         let viewer = viewer.clone();
-        move |_, value, _, _| {
-            let Ok(files) = value.get::<gdk::FileList>() else {
-                return false;
-            };
-            let Some(file) = files.files().into_iter().next() else {
-                return false;
-            };
-            let Some(path) = file.path() else {
-                viewer.refuse(&tr("drop-not-local"));
-                return true;
-            };
-            load_window_drop(&viewer, path);
-            true
-        }
+        move |_, value, _, _| accept_window_drop(&viewer, value)
     });
     area.add_controller(target);
+}
+
+/// Opens every PDF in a drop on the document area, one tab each, in the
+/// order they were dropped. Each file is judged on its own, as a drop of it
+/// alone would be: one that is not local, cannot be read or is not a PDF is
+/// refused with the message a single drop of it gets, and the rest still
+/// open.
+pub(in crate::app) fn accept_window_drop(viewer: &Viewer, value: &glib::Value) -> bool {
+    let Ok(files) = value.get::<gdk::FileList>() else {
+        return false;
+    };
+    accept_files(viewer, files.files(), IMAGE_ON_PAGE)
+}
+
+/// What an image in a drop that opens documents is refused with: on the
+/// document area, that it belongs on a page; on a page, among other files,
+/// that it has to come alone.
+const IMAGE_ON_PAGE: &str = "drop-image-on-page";
+const IMAGES_ONE_AT_A_TIME: &str = "drop-images-one-at-a-time";
+
+/// Opens every PDF among `files`, one tab each, in order; refuses the rest
+/// one by one, an image with `image_refusal`.
+fn accept_files(viewer: &Viewer, files: Vec<gio::File>, image_refusal: &'static str) -> bool {
+    if files.is_empty() {
+        return false;
+    }
+    let mut paths = Vec::with_capacity(files.len());
+    for file in files {
+        match file.path() {
+            Some(path) => paths.push(path),
+            None => viewer.refuse(&tr("drop-not-local")),
+        }
+    }
+    if !paths.is_empty() {
+        load_dropped_files(viewer, paths, image_refusal);
+    }
+    true
 }
 
 fn paste_image(viewer: &Viewer) {
@@ -166,19 +197,28 @@ fn drop_file(viewer: &Viewer, page_index: usize, x: f64, y: f64, file: gio::File
     });
 }
 
-fn load_window_drop(viewer: &Viewer, path: PathBuf) {
+/// Reads the dropped files one after another, then opens the PDFs among
+/// them together, so they keep the order they were dropped in and the first
+/// is the one that comes to the front.
+fn load_dropped_files(viewer: &Viewer, paths: Vec<PathBuf>, image_refusal: &'static str) {
     viewer.info(&tr("drop-loading"));
     glib::spawn_future_local({
         let viewer = viewer.clone();
         async move {
-            match read_dropped_file(path).await {
-                Ok((path, bytes)) => match classify_file_contents(&bytes) {
-                    FileDropKind::Pdf => open_file(&viewer, path),
-                    FileDropKind::Image => viewer.refuse(&tr("drop-image-on-page")),
-                    FileDropKind::Unknown => viewer.refuse(&tr("drop-unsupported")),
-                },
-                Err(error) => viewer.fail(&tr_args("drop-read-failed", &[("error", error.into())])),
+            let mut pdfs = Vec::with_capacity(paths.len());
+            for path in paths {
+                match read_dropped_file(path).await {
+                    Ok((path, bytes)) => match classify_file_contents(&bytes) {
+                        FileDropKind::Pdf => pdfs.push(path),
+                        FileDropKind::Image => viewer.refuse(&tr(image_refusal)),
+                        FileDropKind::Unknown => viewer.refuse(&tr("drop-unsupported")),
+                    },
+                    Err(error) => {
+                        viewer.fail(&tr_args("drop-read-failed", &[("error", error.into())]))
+                    }
+                }
             }
+            open_files(&viewer, pdfs);
         }
     });
 }

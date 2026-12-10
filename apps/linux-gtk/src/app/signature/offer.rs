@@ -84,6 +84,12 @@ pub(super) fn open(viewer: &Viewer, session_id: u64, png: Vec<u8>) -> OfferView 
     ));
     flow::track(viewer, &window);
     close_on_escape(&window);
+    // GTK would otherwise focus the first button in the row, Delete, and a
+    // focused button answers Enter itself: Enter would forget the saved
+    // signature. The focus starts on Use, or on Draw new when the saved
+    // file cannot be used — never on the one answer that cannot be undone.
+    let first_focus = if can_show { &use_button } else { &draw_new };
+    gtk::prelude::GtkWindowExt::set_focus(&window, Some(first_focus));
 
     let view = OfferView {
         window,
@@ -185,6 +191,41 @@ mod tests {
         assert_eq!(offer.draw_new.label().as_deref(), Some("Dibujar otra"));
         assert_eq!(offer.delete.label().as_deref(), Some("Eliminar"));
         assert_eq!(offer.cancel.label().as_deref(), Some("Cancelar"));
+    }
+
+    /// Enter answers whatever button has the focus, and Delete comes first
+    /// in the row: the focus must start on Use, never on Delete.
+    #[gtk::test]
+    fn gtk_ui_the_offer_opens_with_the_focus_on_use() {
+        let built = Built::new();
+        let viewer = built.viewer();
+        open_document(viewer);
+
+        let offer = open(viewer, the_session(viewer), a_png());
+
+        assert_eq!(
+            gtk::prelude::GtkWindowExt::focus(&offer.window),
+            Some(offer.use_button.clone().upcast())
+        );
+        assert_eq!(
+            offer.window.default_widget(),
+            Some(offer.use_button.clone().upcast())
+        );
+    }
+
+    /// With nothing to use, the focus starts on Draw new — still not Delete.
+    #[gtk::test]
+    fn gtk_ui_an_unusable_saved_file_opens_with_the_focus_on_draw_new() {
+        let built = Built::new();
+        let viewer = built.viewer();
+        open_document(viewer);
+
+        let offer = open(viewer, the_session(viewer), b"not a png".to_vec());
+
+        assert_eq!(
+            gtk::prelude::GtkWindowExt::focus(&offer.window),
+            Some(offer.draw_new.clone().upcast())
+        );
     }
 
     #[gtk::test]

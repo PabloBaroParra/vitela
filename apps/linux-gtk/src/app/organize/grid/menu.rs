@@ -1,5 +1,7 @@
-//! A page card's right-click menu: the card's own three footer buttons —
-//! rotate left, rotate right, delete — reached without aiming at a 16px icon.
+//! A page card's right-click menu: a move one place earlier or later — the
+//! keyboard's way to reorder, without a drag — then the card's own three
+//! footer buttons, rotate left, rotate right and delete, reached without
+//! aiming at a 16px icon.
 //!
 //! One secondary-click gesture and one key controller on the grid, not two
 //! per card: a 1600-page document builds 1600 cards, and the grid can say
@@ -17,6 +19,7 @@ use crate::app::state::Viewer;
 
 use super::super::command::{page_list_refusal, rotate_page, rotation_refusal};
 use super::card::{delete_card, QUARTER_TURN_DEGREES};
+use super::nudge::{can_step, nudge, Step, EARLIER_KEYS, LATER_KEYS};
 
 /// Wires the menu on the Pages grid.
 pub(in crate::app::organize) fn connect_menu(viewer: &Viewer) {
@@ -71,8 +74,9 @@ fn open(viewer: &Viewer, grid: &FlowBox, child: &FlowBoxChild, at: Option<(f64, 
     .is_some()
 }
 
-/// The menu of the card showing page `id`. A turn is greyed out where the
-/// turn buttons would be refused, and a delete where the delete would be.
+/// The menu of the card showing page `id`. A move is greyed out at the end
+/// of the list it would pass and where a drop would be refused, a turn
+/// where the turn buttons would be, and a delete where the delete would be.
 pub(in crate::app::organize) fn entries(viewer: &Viewer, id: PageId, card: &GtkBox) -> Sections {
     let turns = rotation_refusal(viewer).is_none();
     let turn = |label: &str, delta_degrees: i32| {
@@ -83,6 +87,22 @@ pub(in crate::app::organize) fn entries(viewer: &Viewer, id: PageId, card: &GtkB
             }
         })
         .enabled(turns)
+    };
+    let step = |label: &str, step: Step, keys: &[&'static str]| {
+        let entry = Entry::new(tr(label), {
+            let viewer = viewer.clone();
+            let card = card.downgrade();
+            move || {
+                if let Some(card) = card.upgrade() {
+                    nudge(&viewer, &card, step);
+                }
+            }
+        })
+        .enabled(can_step(viewer, id, step));
+        match keys.first() {
+            Some(accel) => entry.accel(accel),
+            None => entry,
+        }
     };
     let delete = Entry::new(tr("organize-page-delete"), {
         let viewer = viewer.clone();
@@ -96,6 +116,10 @@ pub(in crate::app::organize) fn entries(viewer: &Viewer, id: PageId, card: &GtkB
     })
     .enabled(page_list_refusal(viewer).is_none());
     vec![
+        vec![
+            step("organize-page-move-earlier", Step::Earlier, EARLIER_KEYS),
+            step("organize-page-move-later", Step::Later, LATER_KEYS),
+        ],
         vec![
             turn("organize-page-rotate-left", -QUARTER_TURN_DEGREES),
             turn("organize-page-rotate-right", QUARTER_TURN_DEGREES),

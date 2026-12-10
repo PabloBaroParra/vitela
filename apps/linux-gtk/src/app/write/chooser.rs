@@ -291,6 +291,24 @@ mod tests {
     use crate::app::i18n::{speak, tr, Language};
     use std::path::PathBuf;
 
+    /// Replacing destroys the file already there, so Enter and Escape must
+    /// both answer Cancel — the first button — and Replace must be the
+    /// second.
+    #[gtk::test]
+    fn gtk_ui_the_replace_question_defaults_to_cancel() {
+        let dialog = super::replace_dialog("Replace it?");
+
+        assert_eq!(dialog.default_button(), 0, "Enter answers Cancel");
+        assert_eq!(dialog.cancel_button(), 0, "Escape answers Cancel");
+        let buttons: Vec<String> = dialog
+            .buttons()
+            .iter()
+            .map(|label| label.to_string())
+            .collect();
+        assert_eq!(buttons, [tr("write-replace-cancel"), tr("write-replace")]);
+        assert!(dialog.is_modal());
+    }
+
     #[test]
     fn a_destination_without_an_extension_gets_a_pdf_suffix() {
         assert_eq!(

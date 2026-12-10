@@ -351,6 +351,7 @@ mod lazy;
 mod measure;
 mod menus;
 mod motion;
+mod nudge;
 mod pages;
 mod races;
 mod reading;
