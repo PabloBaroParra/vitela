@@ -295,8 +295,12 @@ grid with Undo and blank-page insertion still available.
 
 The opt-in `Tests/OrganizePagesSmoke.targets` harness checks real-core card/source
 updates, history, stale drags, busy controls, zero-page recovery and clean close.
-Physical mouse drag/insertion feedback, native edge scrolling and keyboard menu
-focus still need a human eye check; the harness does not simulate those gestures.
+Physical mouse drag/insertion feedback and native edge scrolling still need a
+human eye check; the harness does not simulate those gestures.
+`Tests/OrganizePageKeysSmoke.targets` injects real keys (SendInput): Alt+Right on
+a focused card, one Undo, Alt+Left on the first card, and the card menu's
+**Move page later** reached by Enter/Down/Enter, checking the core order and that
+the focus follows the moved card. Leave the desktop alone while it runs.
 
 ## Deep zoom
 
@@ -938,7 +942,10 @@ because the core's stamp builder takes encoded image bytes, as on Android.
 saved one is kept. With a saved signature, **Draw signature** first offers it:
 **Use**, **Draw new** or **Delete** (no confirmation). `Tests/DrawnSignatureSmoke.targets`
 runs the arming, placement and disarming rules in real WinUI; the pad's pointer
-drawing and the dialogs are not automated.
+drawing is not automated. The offer opens with the keyboard focus on **Use**
+(**Draw new** when the picture does not decode), never on **Delete**, so Enter
+never forgets the signature; `Tests/SavedSignatureFocusSmoke.targets` injects a
+real Enter for both cases without touching the remembered signature.
 
 Select a note created in the current session with **Previous annotation** or
 **Next annotation**, then choose

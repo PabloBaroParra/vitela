@@ -88,7 +88,15 @@ public sealed partial class MainWindow
         // Delete is the first focusable control in the content, so WinUI would
         // focus it on open, and a focused button answers Enter itself: Enter
         // would forget the saved signature (GTK #738). Start on the default.
+        // WinUI may place that initial focus after Opened has run, and the
+        // template parts may not exist yet inside Opened, so the focus is also
+        // turned away from Delete as it arrives from outside the dialog.
         dialog.Opened += (_, _) => FocusDialogButton(dialog, first);
+        delete.GettingFocus += (_, args) =>
+        {
+            if (IsWithin(args.OldFocusedElement, dialog)) return; // Tab or a click inside the dialog
+            if (DialogButtonPart(dialog, first) is { } target) args.TrySetNewFocusedElement(target);
+        };
         var deleted = false;
         delete.Click += (_, _) =>
         {
@@ -110,7 +118,11 @@ public sealed partial class MainWindow
     /// answer buttons, found by the template part names WinUI's ContentDialog
     /// style gives them. Leaves the focus alone if the template has none.
     /// </summary>
-    private static void FocusDialogButton(ContentDialog dialog, DialogButton button)
+    private static void FocusDialogButton(ContentDialog dialog, DialogButton button) =>
+        DialogButtonPart(dialog, button)?.Focus(FocusState.Keyboard);
+
+    /// <summary>The template part showing <paramref name="button"/>, or null before the template is applied.</summary>
+    private static Control? DialogButtonPart(ContentDialog dialog, DialogButton button)
     {
         var part = button switch
         {
@@ -119,7 +131,16 @@ public sealed partial class MainWindow
             DialogButton.Close => "CloseButton",
             _ => null,
         };
-        if (part is not null && FindNamedDescendant(dialog, part) is Control target) target.Focus(FocusState.Keyboard);
+        return part is not null ? FindNamedDescendant(dialog, part) as Control : null;
+    }
+
+    private static bool IsWithin(DependencyObject? element, DependencyObject root)
+    {
+        for (var node = element; node is not null; node = VisualTreeHelper.GetParent(node))
+        {
+            if (node == root) return true;
+        }
+        return false;
     }
 
     private static FrameworkElement? FindNamedDescendant(DependencyObject root, string name)
