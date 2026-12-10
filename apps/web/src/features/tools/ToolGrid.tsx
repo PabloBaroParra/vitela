@@ -1,5 +1,5 @@
-// Container: the tool cards with category filter chips. Owns which category
-// is shown; the cards themselves are presentational.
+// Container: the tool tiles with category filter chips. Owns which category
+// is shown; the tiles themselves are presentational.
 
 import { useState } from 'react';
 import { useAppT } from '../../i18n/catalog';
@@ -10,9 +10,11 @@ type Filter = ToolCategory | 'all';
 
 interface ToolGridProps {
   readonly tools?: readonly Tool[];
+  /** A plain click on a tile: go to its route in this page. Default: the link's own navigation. */
+  readonly onNavigate?: (path: string) => void;
 }
 
-export function ToolGrid({ tools = TOOLS }: ToolGridProps) {
+export function ToolGrid({ tools = TOOLS, onNavigate }: ToolGridProps) {
   const t = useAppT();
   const [filter, setFilter] = useState<Filter>('all');
   // Only offer categories that have something in them.
@@ -37,7 +39,7 @@ export function ToolGrid({ tools = TOOLS }: ToolGridProps) {
           </button>
         ))}
       </div>
-      {/* Keyed by filter: a new list replays the cards' entrance. */}
+      {/* Keyed by filter: a new list replays the tiles' entrance. */}
       <ul key={filter} className="tool-grid" aria-label={t('tools.gridLabel')}>
         {shown.map((tool, index) => (
           <ToolCard
@@ -49,6 +51,7 @@ export function ToolGrid({ tools = TOOLS }: ToolGridProps) {
             tone={tool.tone}
             available={tool.web}
             index={index}
+            onNavigate={onNavigate}
           />
         ))}
       </ul>

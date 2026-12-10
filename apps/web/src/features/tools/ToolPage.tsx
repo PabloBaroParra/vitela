@@ -1,32 +1,41 @@
-// A tool this web build can do: its hero with the open action. Once a
-// document is open the workspace replaces this with the viewer.
+// A tool's route before a document is open, as a desktop tool screen: the
+// tool's tinted header, then the drop zone with the open action. Once a
+// document is open the workspace replaces this with the editor, in the
+// tool's mode.
 
 import type { ReactNode } from 'react';
 import { useAppT } from '../../i18n/catalog';
+import { DropZone } from '../../ui/DropZone';
 import { Landing } from '../../ui/Landing';
-import { PrivacyBand } from '../../ui/PrivacyBand';
 import { ToolHero } from '../../ui/ToolHero';
 import type { Tool } from './tools';
-import { useReveal } from './useReveal';
 
 interface ToolPageProps {
   readonly tool: Tool;
   readonly action: ReactNode;
+  readonly dragging?: boolean;
+  /** A plain click on "See all tools": go home in this page. */
+  readonly onNavigate?: (path: string) => void;
 }
 
-export function ToolPage({ tool, action }: ToolPageProps) {
+export function ToolPage({ tool, action, dragging = false, onNavigate }: ToolPageProps) {
   const t = useAppT();
-  const privacyReveal = useReveal<HTMLElement>();
   return (
     <Landing>
       <ToolHero name={t(tool.name)} description={t(tool.description)} icon={tool.icon} tone={tool.tone}>
-        <div className="tool-hero__action">{action}</div>
-        <p className="hero__drop">{t('tools.dropHint')}</p>
-        <a className="text-link" href="/">
+        <DropZone action={action} active={dragging} />
+        <a
+          className="text-link"
+          href="/"
+          onClick={(event) => {
+            if (!onNavigate || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            onNavigate('/');
+          }}
+        >
           {t('tools.seeAll')}
         </a>
       </ToolHero>
-      <PrivacyBand revealRef={privacyReveal} />
     </Landing>
   );
 }

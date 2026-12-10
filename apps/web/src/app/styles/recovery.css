@@ -2,7 +2,6 @@
    its look (recent.css), with a Recover and a Discard button per copy. */
 .recovery-section__notice {
   margin: 12px 0 0;
-  text-align: center;
   font-size: 0.9rem;
   color: var(--text-muted);
 }

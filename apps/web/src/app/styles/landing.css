@@ -1,48 +1,118 @@
-/* The intro pages: top bar, heroes (home and tool), the hero picture, the
-   privacy band, the footer, and their entrance motion. */
+/* The intro pages (Home, a tool's route) and the mode bar, after the
+   desktop shells' Home and mode_bar.rs: the window colour, white cards with
+   a hairline, pills, tinted tool tiles and a dashed drop zone. */
 
-/* Top bar */
-.site-header {
+/* The mode bar: lockup, the mode pills, the source link. One row; on a
+   phone the pills scroll sideways and drop their labels. */
+.mode-bar {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
   flex: none;
-  height: 56px;
-  padding: 0 24px;
-  border-bottom: 1px solid var(--border);
-}
-
-.site-header__brand {
-  margin: 0;
-  font-size: 1.05rem;
-  font-weight: 650;
-  letter-spacing: -0.01em;
-}
-
-.site-header__brand a {
-  display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 16px;
+  min-height: 52px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.mode-bar__brand {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
   text-decoration: none;
 }
 
-.site-header__brand img {
+.mode-bar__brand img {
   display: block;
-  width: 28px;
-  height: 28px;
 }
 
-.site-header__nav a {
-  font-size: 0.9rem;
-  color: var(--text-muted);
+.mode-bar__nav {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.mode-bar__nav::-webkit-scrollbar {
+  display: none;
+}
+
+.mode-bar__list {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+  padding: 6px 2px;
+  list-style: none;
+}
+
+.mode-bar .mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  color: var(--text-secondary);
+  font-weight: 500;
   text-decoration: none;
+  white-space: nowrap;
 }
 
-.site-header__nav a:hover {
+.mode-bar .mode-pill:hover {
+  background: var(--surface-muted);
   color: var(--text);
 }
 
-/* A new version is installed (src/features/pwa/UpdateBanner.tsx). */
+.mode-bar .mode-pill[aria-current='page'] {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+/* Each mode's icon in its tint, as the desktop bar. */
+.mode-pill--edit .mode-pill__icon {
+  color: var(--tint-edit);
+}
+.mode-pill--annotate .mode-pill__icon {
+  color: var(--tint-annotate);
+}
+.mode-pill--organize .mode-pill__icon {
+  color: var(--tint-organize);
+}
+.mode-pill--sign .mode-pill__icon {
+  color: var(--tint-sign);
+}
+.mode-pill--protect .mode-pill__icon {
+  color: var(--tint-protect);
+}
+.mode-pill--home .mode-pill__icon {
+  color: var(--tint-neutral);
+}
+
+.mode-bar__source {
+  flex: none;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.mode-bar__source:hover {
+  color: var(--text);
+}
+
+.mode-bar a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .update-banner {
   display: flex;
   flex: none;
@@ -58,175 +128,178 @@
 
 /* Landing: the scrolling frame of every intro page. */
 .landing {
+  display: flex;
   flex: 1;
+  flex-direction: column;
   min-height: 0;
   overflow: auto;
-  /* Edge to edge: the workspace pads its bar and viewer, not this. */
-  margin: 0 -16px;
+  background: var(--window);
 }
 
-/* Home hero: text on the left, the picture on the right. */
-.hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
-  align-items: center;
-  gap: 48px;
-  max-width: 1120px;
+/* Home over the open documents: the same page, in the tabs' place. */
+.home-over {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  background: var(--window);
+}
+
+.app {
+  position: relative;
+}
+
+.home {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 28px;
+  width: 100%;
+  max-width: 1040px;
   margin: 0 auto;
-  padding: 72px 24px 64px;
+  padding: 32px 24px 40px;
   box-sizing: border-box;
 }
 
-.hero__title {
+.home__title {
   margin: 0;
-  font-size: clamp(2rem, 4.4vw, 3.1rem);
-  line-height: 1.1;
+  font-size: clamp(1.5rem, 3vw, 2rem);
   font-weight: 700;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
 }
 
-.hero__lead {
-  max-width: 500px;
-  margin: 18px 0 0;
-  font-size: 1.1rem;
-  color: var(--text-muted);
+.home__lead {
+  max-width: 640px;
+  margin: 8px 0 0;
+  color: var(--text-secondary);
 }
 
-.hero__action,
-.tool-hero__action {
+.home__note {
+  display: inline-block;
+  margin: 12px 0 0;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.home__section {
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+/* The dashed drop zone, holding the open action. */
+.drop-zone {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  /* The picker's height, held while the engine-loading line stands in for
-     it, so the page does not jump when the button arrives. */
-  min-height: calc(32px + 1.05rem * 1.5);
-  margin-top: 32px;
-}
-
-.tool-hero__action {
   align-items: center;
-}
-
-.hero__action .file-picker,
-.tool-hero__action .file-picker {
-  padding: 16px 44px;
-  border-radius: 10px;
-  font-size: 1.05rem;
-  font-weight: 600;
-  box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 22%, transparent);
+  gap: 4px;
+  padding: 32px 24px;
+  border: 2px dashed var(--accent-border);
+  border-radius: 14px;
+  background: var(--surface);
+  text-align: center;
   transition:
     background-color 120ms ease,
-    transform 160ms ease,
-    box-shadow 160ms ease;
+    border-color 120ms ease;
 }
 
-.hero__action .file-picker:hover,
-.tool-hero__action .file-picker:hover {
-  background: var(--accent-hover);
-  transform: translateY(-1px);
-  box-shadow: 0 10px 24px color-mix(in srgb, var(--accent) 28%, transparent);
+.drop-zone--active {
+  border-color: var(--accent);
+  background: var(--checked);
 }
 
-.hero__action .status-line,
-.tool-hero__action .status-line {
-  margin: 12px 0 0;
+.drop-zone__icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin-bottom: 8px;
+  border-radius: 14px;
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
-.hero__drop {
-  margin: 10px 0 0;
-  font-size: 0.88rem;
+.drop-zone__title {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.drop-zone__hint {
+  margin: 0;
   color: var(--text-muted);
 }
 
-/* The hero picture, on a soft tint of the accent. */
-.hero-illo {
-  position: relative;
+.drop-zone__action {
+  margin-top: 16px;
+}
+
+.drop-zone__action .file-picker {
+  min-height: 40px;
+  padding: 0 22px;
+  border-color: var(--accent-fill);
+  border-radius: 8px;
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  font-size: 1rem;
+}
+
+.drop-zone__action .file-picker:hover {
+  border-color: var(--accent-fill-deep);
+  background: var(--accent-fill-deep);
+}
+
+/* Home's shortcuts card. */
+.shortcuts__list {
   display: grid;
-  place-items: center;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px 24px;
+  margin: 0;
 }
 
-.hero-illo::before {
-  content: '';
-  position: absolute;
-  inset: -8% -4%;
-  background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 11%, transparent), transparent);
-  pointer-events: none;
+.shortcuts__row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
 }
 
-.hero-illo__svg {
-  position: relative;
-  width: 100%;
-  max-width: 440px;
-  height: auto;
-  overflow: visible;
-  filter: drop-shadow(0 12px 22px var(--illo-shadow));
+.shortcuts__row dt {
+  flex: none;
+  min-width: 96px;
+  color: var(--text-muted);
 }
 
-.illo__page {
-  fill: var(--illo-page);
+.shortcuts__row dd {
+  margin: 0;
 }
 
-.illo__heading {
-  fill: var(--illo-heading);
+.shortcuts kbd {
+  display: inline-block;
+  min-width: 1.4em;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: var(--surface-muted);
+  font: inherit;
+  font-size: 0.82rem;
+  text-align: center;
 }
 
-.illo__line {
-  fill: var(--illo-line);
-}
-
-.illo__hit {
-  fill: var(--search-hit-current);
-}
-
-.illo__tile {
-  fill: var(--tone-bg);
-}
-
-.illo__tile-icon,
-.illo__picture {
-  fill: none;
-  stroke: var(--tone-fg);
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.illo__picture {
-  stroke-width: 2.5;
-}
-
-.illo__pill {
-  fill: var(--control-bg);
-  stroke: var(--border);
-}
-
-.illo__pill-dot {
-  fill: var(--tone-green-fg);
-}
-
-.illo__pill-check {
-  fill: none;
-  stroke: var(--control-bg);
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.illo__pill-text {
-  fill: var(--text);
-  font-size: 15px;
-  font-weight: 600;
-}
-
-/* A single tool's hero: centred, one column. */
 .tool-hero {
   display: flex;
   flex-direction: column;
   align-items: center;
   max-width: 640px;
   margin: 0 auto;
-  padding: 80px 24px 64px;
+  padding: 48px 24px 40px;
   text-align: center;
 }
 
@@ -235,8 +308,8 @@
 }
 
 .tool-hero__title {
-  margin: 18px 0 0;
-  font-size: clamp(1.9rem, 4vw, 2.6rem);
+  margin: 16px 0 0;
+  font-size: clamp(1.5rem, 3vw, 2rem);
   line-height: 1.15;
   font-weight: 700;
   letter-spacing: -0.025em;
@@ -257,6 +330,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
+  align-self: stretch;
+  margin-top: 28px;
 }
 
 .tool-hero__body > .text-link {
@@ -319,7 +394,7 @@
 
 .button-link:focus-visible,
 .text-link:focus-visible,
-.site-header a:focus-visible,
+.mode-bar a:focus-visible,
 .site-footer a:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -335,218 +410,81 @@
 }
 
 /* Privacy band: full width, muted. */
-.privacy-band {
-  padding: 56px 24px;
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-  background: var(--surface-muted);
-}
-
-.privacy-band__inner {
-  max-width: 1120px;
-  margin: 0 auto;
-}
-
-.privacy-band__title {
-  margin: 0;
-  text-align: center;
-  font-size: 1.4rem;
-  font-weight: 700;
-  letter-spacing: -0.015em;
-}
-
-.privacy-band__facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 24px 32px;
-  margin: 32px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.privacy-fact {
-  display: flex;
-  align-items: flex-start;
-  gap: 14px;
-}
-
-.privacy-fact__icon {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface);
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.privacy-fact__title {
-  margin: 2px 0 4px;
-  font-size: 0.98rem;
-  font-weight: 600;
-}
-
-.privacy-fact__body {
-  margin: 0;
-  font-size: 0.9rem;
-  line-height: 1.45;
-  color: var(--text-muted);
-}
-
-/* Footer */
+/* The footer: privacy in one line, the source link and the version. */
 .site-footer {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
   gap: 8px 24px;
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: 24px;
-  box-sizing: border-box;
-  font-size: 0.85rem;
+  margin-top: auto;
+  padding: 16px 24px;
+  border-top: 1px solid var(--border);
   color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.site-footer p {
+  margin: 0;
+}
+
+.site-footer__meta {
+  display: flex;
+  gap: 16px;
 }
 
 .site-footer a {
-  text-decoration: none;
+  color: inherit;
 }
 
 .site-footer a:hover {
   color: var(--text);
 }
 
-@media (max-width: 860px) {
-  .hero {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 40px;
-    padding: 56px 24px 48px;
-    text-align: center;
-  }
-
-  .hero__lead {
-    margin-left: auto;
-    margin-right: auto;
-  }
-
-  .hero__action {
-    align-items: center;
-  }
-
-  .hero-illo__svg {
-    max-width: 340px;
-  }
-}
-
 @media (max-width: 600px) {
-  .site-header {
-    padding: 0 16px;
+  .mode-bar {
+    gap: 8px;
+    padding: 0 8px;
   }
 
-  .hero {
-    padding: 40px 16px 40px;
+  .mode-bar__brand span,
+  .mode-bar__source {
+    display: none;
   }
 
-  .tool-hero {
-    padding: 56px 16px 48px;
+  .mode-bar .mode-pill {
+    padding: 0 10px;
   }
 
-  .privacy-band {
-    padding: 44px 16px;
+  .mode-bar .mode-pill:not([aria-current='page']) .mode-pill__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
-  .site-footer {
-    padding: 20px 16px;
+  .home {
+    gap: 20px;
+    padding: 20px 16px 32px;
   }
-}
 
-/* Motion: a staggered rise on load, a slow float for the picture, and a
-   fade-up for sections as they scroll in (see useReveal). */
-@keyframes rise {
-  from {
-    opacity: 0;
-    transform: translateY(14px);
-  }
-}
-
-@keyframes float {
-  to {
-    transform: translateY(-9px);
+  .home__section {
+    padding: 16px;
   }
 }
 
-.rise {
-  animation: rise 640ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
-  animation-delay: calc(var(--i, 0) * 60ms);
-}
-
-.illo__float {
-  animation: float 6s ease-in-out infinite alternate;
-}
-
-.illo__float--slow {
-  animation-duration: 7.5s;
-  animation-delay: -2s;
-}
-
-.illo__float--late {
-  animation-delay: -3.5s;
-}
-
-.reveal {
-  transition:
-    opacity 700ms ease,
-    transform 700ms cubic-bezier(0.2, 0.7, 0.2, 1);
-}
-
-.reveal--pending {
-  opacity: 0;
-  transform: translateY(24px);
-}
-
-.privacy-fact {
-  animation: rise 560ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
-  animation-delay: calc(150ms + var(--i, 0) * 80ms);
-}
-
-.reveal--pending .privacy-fact {
-  animation-play-state: paused;
+@media (pointer: coarse) {
+  .mode-bar .mode-pill,
+  .mode-bar__brand {
+    min-height: 40px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rise,
-  .illo__float,
-  .privacy-fact {
-    animation: none;
-  }
-
-  .reveal,
-  .button-link,
-  .hero__action .file-picker,
-  .tool-hero__action .file-picker {
+  .drop-zone,
+  .button-link {
     transition: none;
   }
-
-  .reveal--pending {
-    opacity: 1;
-    transform: none;
-  }
-
-  .button-link:hover,
-  .hero__action .file-picker:hover,
-  .tool-hero__action .file-picker:hover {
-    transform: none;
-  }
-}
-
-/* Tap targets: the header and footer links reach 44px of height. */
-.site-header__nav a,
-.site-footer a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
 }

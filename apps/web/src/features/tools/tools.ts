@@ -2,8 +2,9 @@
 // lists them. One entry per tool is the single source of truth for the home
 // grid, the tool routes and the hosting rewrites (public/_redirects).
 //
-// `web` says whether this build can do the job. Porting a tool to the web is
-// flipping its `web` to true once the engine supports it.
+// `web` says whether this build can do the job (every tool now: each one is
+// in one of the editor's modes, `mode`, where its route lands). A tool that
+// is in the apps only would say false, and its route explains that instead.
 //
 // Icons are the shared shell icons in assets/icons (drawn by @vitela/viewer's
 // `Icon`); tones follow the desktop shells' per-tool tints.
@@ -11,7 +12,7 @@
 // Names, descriptions and category labels are message keys
 // (i18n/messages/tools.ts), translated where they are shown.
 
-import type { DocumentScreen, IconName } from '@vitela/viewer';
+import type { EditorMode, IconName } from '@vitela/viewer';
 import type { en as toolMessages } from '../../i18n/messages/tools';
 
 /** Keys of the tools messages: the registry holds keys, the UI translates. */
@@ -54,8 +55,8 @@ export interface Tool {
   readonly icon: IconName;
   /** True when this web build can do it; false while it is app-only. */
   readonly web: boolean;
-  /** The screen an opened document starts on; the viewer when absent. */
-  readonly screen?: DocumentScreen;
+  /** The editor mode the tool is in: its route opens there, and so does a document opened on it. */
+  readonly mode: EditorMode;
 }
 
 /** Filter order on the home page. */
@@ -78,6 +79,7 @@ export const TOOLS: readonly Tool[] = [
     tone: 'violet',
     icon: 'files',
     web: true,
+    mode: 'annotate',
   },
   {
     id: 'merge',
@@ -87,7 +89,8 @@ export const TOOLS: readonly Tool[] = [
     category: 'organize',
     tone: 'green',
     icon: 'files',
-    web: false,
+    web: true,
+    mode: 'organize',
   },
   {
     id: 'split',
@@ -97,7 +100,8 @@ export const TOOLS: readonly Tool[] = [
     category: 'organize',
     tone: 'green',
     icon: 'split-pages',
-    web: false,
+    web: true,
+    mode: 'organize',
   },
   {
     id: 'organize',
@@ -108,7 +112,7 @@ export const TOOLS: readonly Tool[] = [
     tone: 'green',
     icon: 'organize',
     web: true,
-    screen: 'organize',
+    mode: 'organize',
   },
   {
     id: 'rotate',
@@ -118,7 +122,8 @@ export const TOOLS: readonly Tool[] = [
     category: 'organize',
     tone: 'green',
     icon: 'rotate-right',
-    web: false,
+    web: true,
+    mode: 'organize',
   },
   {
     id: 'compress',
@@ -128,7 +133,8 @@ export const TOOLS: readonly Tool[] = [
     category: 'optimize',
     tone: 'amber',
     icon: 'compress',
-    web: false,
+    web: true,
+    mode: 'protect',
   },
   {
     id: 'edit',
@@ -138,7 +144,8 @@ export const TOOLS: readonly Tool[] = [
     category: 'edit',
     tone: 'violet',
     icon: 'edit',
-    web: false,
+    web: true,
+    mode: 'edit',
   },
   {
     id: 'annotate',
@@ -148,7 +155,8 @@ export const TOOLS: readonly Tool[] = [
     category: 'edit',
     tone: 'teal',
     icon: 'annotate',
-    web: false,
+    web: true,
+    mode: 'annotate',
   },
   {
     id: 'forms',
@@ -158,7 +166,8 @@ export const TOOLS: readonly Tool[] = [
     category: 'edit',
     tone: 'rose',
     icon: 'text',
-    web: false,
+    web: true,
+    mode: 'sign',
   },
   {
     id: 'watermark',
@@ -168,7 +177,8 @@ export const TOOLS: readonly Tool[] = [
     category: 'edit',
     tone: 'amber',
     icon: 'sample',
-    web: false,
+    web: true,
+    mode: 'protect',
   },
   {
     id: 'sign',
@@ -178,7 +188,8 @@ export const TOOLS: readonly Tool[] = [
     category: 'security',
     tone: 'rose',
     icon: 'sign',
-    web: false,
+    web: true,
+    mode: 'sign',
   },
   {
     id: 'protect',
@@ -188,7 +199,8 @@ export const TOOLS: readonly Tool[] = [
     category: 'security',
     tone: 'blue',
     icon: 'protect',
-    web: false,
+    web: true,
+    mode: 'protect',
   },
   {
     id: 'pdf-to-image',
@@ -198,7 +210,8 @@ export const TOOLS: readonly Tool[] = [
     category: 'convert',
     tone: 'amber',
     icon: 'export-images',
-    web: false,
+    web: true,
+    mode: 'protect',
   },
 ];
 
