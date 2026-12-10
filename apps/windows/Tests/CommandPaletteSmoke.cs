@@ -212,6 +212,9 @@ public sealed partial class MainWindow
         await PaletteKeyAsync(PaletteVkEscape);
         await Wait(() => !IsPaletteOpen, "Esc closes the palette from the list");
         // Control: with the palette shut the same keys do reach the window's accelerators.
+        // From a toolbar button: the focused page view answers Ctrl+End itself, as Last page.
+        FitWidthButton.Focus(FocusState.Keyboard);
+        await Wait(() => FitWidthButton.FocusState != FocusState.Unfocused, "A toolbar button takes the focus for the control");
         await PaletteKeyAsync(PaletteVkDelete);
         await PaletteChordAsync((char)PaletteVkEnd);
         // By key, not by count: from a focused button outside any scroller WinUI raises an

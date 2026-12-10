@@ -274,7 +274,7 @@ public sealed partial class MainWindow
             ? visible
             : visible.Expand(PrefetchWindow, _slots.Count);
         _firstVisiblePage = _requestedPage.Current(visible.First, PageScroller.VerticalOffset);
-        PageCounter.Text = $"{_firstVisiblePage + 1} / {_slots.Count}";
+        ShowPageInField(_firstVisiblePage, _slots.Count);
         SyncPageNavigation();
         ZoomLevel.Text = $"{_slots[visible.First].Factor * 100:F0}%";
 

@@ -24,9 +24,9 @@ public sealed partial class MainWindow
         foreach (var control in new FrameworkElement[]
         {
             OpenButton, OpenSampleButton, SaveButton, PrintButton, ShareButton, ExportImagesButton,
-            UndoButton, RedoButton, DocumentTitle, PageCounter, FirstPageButton,
+            UndoButton, RedoButton, DocumentTitle, PageField, PageTotal, FirstPageButton,
             PreviousPageButton, NextPageButton, LastPageButton, GoToPageButton,
-            ZoomOutButton, ZoomLevel, ZoomInButton, FitWidthButton, FitPageButton,
+            ZoomOutButton, ZoomMenuButton, ZoomInButton, FitWidthButton, FitPageButton,
             PagesPanelButton, ToolsPanelButton, SearchBox, SearchButton,
             ProtectButton, CompressButton, ExtractPagesButton, SplitPagesButton, OrganizeButton,
             PreviousMatchButton, NextMatchButton,
@@ -58,8 +58,10 @@ public sealed partial class MainWindow
         ToolbarIcon(NextMatchButton, ShellIcon.Next, I18n.T("editor-find-next"));
         ToolbarIcon(_findDocumentButton, ShellIcon.Search, I18n.T("editor-find"), I18n.T("editor-find-tooltip"));
 
-        ToolTipService.SetToolTip(PageCounter, I18n.T("editor-page-position-tooltip"));
-        AutomationProperties.SetName(PageCounter, I18n.T("editor-page-position-tooltip"));
+        ToolTipService.SetToolTip(PageField, I18n.T("editor-page-field-tooltip"));
+        AutomationProperties.SetName(PageField, I18n.T("editor-go-to-page"));
+        ToolTipService.SetToolTip(PageTotal, I18n.T("editor-page-position-tooltip"));
+        BuildZoomMenu();
 #if DEBUG
         AddToolbarGroup(I18n.T("editor-group-document"), OpenButton, OpenSampleButton);
 #else
@@ -68,8 +70,8 @@ public sealed partial class MainWindow
 #endif
         AddToolbarGroup(I18n.T("editor-group-output"), SaveButton, PrintButton, ShareButton, ExportImagesButton);
         AddToolbarGroup(I18n.T("editor-group-history"), UndoButton, RedoButton);
-        AddToolbarGroup(I18n.T("editor-group-position"), PageCounter);
-        AddToolbarGroup(I18n.T("editor-group-zoom"), ZoomOutButton, ZoomLevel, ZoomInButton);
+        AddToolbarGroup(I18n.T("editor-group-position"), PageField, PageTotal);
+        AddToolbarGroup(I18n.T("editor-group-zoom"), ZoomOutButton, ZoomMenuButton, ZoomInButton);
         AddToolbarGroup(I18n.T("editor-group-fit"), FitWidthButton, FitPageButton);
         AddToolbarGroup(I18n.T("editor-group-panels"), PagesPanelButton, ToolsPanelButton);
         AddToolbarGroup(I18n.T("editor-group-find"), _findDocumentButton);

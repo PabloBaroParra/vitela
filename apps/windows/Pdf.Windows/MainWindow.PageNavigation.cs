@@ -28,6 +28,7 @@ public sealed partial class MainWindow
         PageNavigationList.IsEnabled = !_isBusy && !_organizing && !_dialogOpen
             && _session is { PageCount: > 0 } && PageScroller.Visibility == Visibility.Visible;
         GoToPageButton.IsEnabled = PageNavigationList.IsEnabled;
+        PageField.IsEnabled = PageNavigationList.IsEnabled;
         PreviousPageButton.IsEnabled = PageNavigationList.IsEnabled && _firstVisiblePage > 0;
         NextPageButton.IsEnabled = PageNavigationList.IsEnabled && _firstVisiblePage < _spans.Count - 1;
         FirstPageButton.IsEnabled = PreviousPageButton.IsEnabled;

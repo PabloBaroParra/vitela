@@ -15,7 +15,7 @@ public sealed partial class MainWindow
         EmptyState.Visibility = Visibility.Visible;
         ErrorState.Visibility = Visibility.Collapsed;
         PageScroller.Visibility = Visibility.Collapsed;
-        PageCounter.Text = "";
+        ClearPageField();
         PageNavigationList.ItemsSource = null;
         ZoomLevel.Text = "";
         RefreshSessionCommands();
@@ -53,6 +53,7 @@ public sealed partial class MainWindow
         ZoomOutButton.IsEnabled = hasPages;
         FitWidthButton.IsEnabled = hasPages;
         FitPageButton.IsEnabled = hasPages;
+        ZoomMenuButton.IsEnabled = hasPages;
         // Off, not hidden, on a document that withholds /P bit 3; the
         // tooltip says why, and Ctrl+P states it on the print status line.
         // Fail-closed like ContentEditingAllowed below; with no session the

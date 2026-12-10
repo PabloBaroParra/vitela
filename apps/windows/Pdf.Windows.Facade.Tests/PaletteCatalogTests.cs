@@ -16,7 +16,7 @@ internal static class PaletteCatalogTests
     private const int MaxStrayHits = 4;
 
     /// <summary>The entries genuinely about "page"/"pagina".</summary>
-    private static readonly string[] PageRelevant = ["mode.organize", "view.go-to-page", "view.pages-panel", "pages.extract", "pages.split"];
+    private static readonly string[] PageRelevant = ["mode.organize", "view.go-to-page", "view.page-field", "view.pages-panel", "pages.extract", "pages.split"];
 
     /// <summary>The entries genuinely about "pdf": their result is a PDF other than the open one.</summary>
     private static readonly string[] PdfRelevant = ["file.open", "file.new", "pages.add-pdfs"];
@@ -128,6 +128,7 @@ internal static class PaletteCatalogTests
             (PaletteCommand.Save, ShellShortcuts.Save), (PaletteCommand.Print, ShellShortcuts.Print),
             (PaletteCommand.Undo, ShellShortcuts.Undo), (PaletteCommand.Redo, ShellShortcuts.Redo),
             (PaletteCommand.Find, ShellShortcuts.Find), (PaletteCommand.GoToPage, ShellShortcuts.GoToPage),
+            (PaletteCommand.PageField, ShellShortcuts.PageField),
         })
             Equal(shortcut, Entry(command).Shortcut, command.ToString());
         Equal(null, Entry(PaletteCommand.Highlight).Shortcut, "a tool has no shortcut");
@@ -154,7 +155,7 @@ internal static class PaletteCatalogTests
     private static void HomeCardListsTheFileKeysAndTheCommandPalette()
     {
         Equal("Open PDF… Ctrl+O, New Ctrl+N, Save Ctrl+S, Find Ctrl+F, Print Ctrl+P, Command palette Ctrl+K, "
-            + "Move the page earlier in Organize Alt+Left, Move the page later in Organize Alt+Right",
+            + "Type a page number Ctrl+L, Move the page earlier in Organize Alt+Left, Move the page later in Organize Alt+Right",
             string.Join(", ", ShellShortcuts.HomeCard.Select(shortcut => $"{shortcut.Name} {shortcut.Label}")), "Home card rows");
         Check(ShellShortcuts.HomeCard.All(shortcut => ShellShortcuts.All.Contains(shortcut) || ShellShortcuts.OrganizePageCard.Contains(shortcut)),
             "every card row is a key the window or the Organize grid answers");
@@ -370,6 +371,7 @@ internal static class PaletteCatalogTests
         foreach (var (command, id, title, spanish) in new[]
         {
             (PaletteCommand.GoToPage, "view.go-to-page", "Go to page", "Ir a la página"),
+            (PaletteCommand.PageField, "view.page-field", "Type a page number", "Escribir un número de página"),
             (PaletteCommand.TogglePagesPanel, "view.pages-panel", "Show or hide the pages panel", "Mostrar u ocultar el panel de páginas"),
             (PaletteCommand.ToggleToolsPanel, "view.tools-panel", "Show or hide the tools panel", "Mostrar u ocultar el panel de herramientas"),
         })
@@ -382,6 +384,8 @@ internal static class PaletteCatalogTests
         }
         Equal("view.go-to-page", Found("go to page").FirstOrDefault(), "go to page");
         Equal("view.go-to-page", Found("ir a la pagina").FirstOrDefault(), "ir a la pagina");
+        Equal("view.page-field", Found("type a page").FirstOrDefault(), "type a page");
+        Equal("view.page-field", Found("escribir numero").FirstOrDefault(), "escribir numero");
         Equal("view.pages-panel", Found("pages panel").FirstOrDefault(), "pages panel");
         Equal("view.tools-panel", Found("tools panel").FirstOrDefault(), "tools panel");
         Equal("view.tools-panel", Found("panel de herramientas").FirstOrDefault(), "panel de herramientas");
@@ -391,7 +395,7 @@ internal static class PaletteCatalogTests
     /// <summary>GTK <c>document_then(has_document, "tabs-no-document")</c>.</summary>
     private static void ViewEntriesNeedADocument()
     {
-        foreach (var command in new[] { PaletteCommand.GoToPage, PaletteCommand.TogglePagesPanel, PaletteCommand.ToggleToolsPanel })
+        foreach (var command in new[] { PaletteCommand.GoToPage, PaletteCommand.PageField, PaletteCommand.TogglePagesPanel, PaletteCommand.ToggleToolsPanel })
         {
             Equal("No document is open.", Refusal(command, PaletteContext.NoDocument), $"{command} without a document");
             Equal(null, Refusal(command, Allowed()), $"{command} with one");

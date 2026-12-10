@@ -1241,6 +1241,26 @@ physical shortcut dispatch and interaction with focused text inputs still need
 a manual check.
 Rebuild without custom targets afterward.
 
+## Page number field and zoom presets
+
+The toolbar's page readout is an editable field beside "of N" (GTK #733). Enter
+on a page that exists goes there and hands the focus to the page view; anything
+else puts the current page back and keeps the number selected for another try.
+Escape, or leaving the field, puts the current page back too, and a scroll never
+overwrites a number being typed. Ctrl+L selects the field; Ctrl+G still opens
+the Go to page dialog. The zoom percentage opens Fit width, Fit page and
+50–400% presets through the zoom buttons' own path. The rules live in
+`Viewer/PageFieldInput.cs` and `Viewer/ZoomPresets.cs`, covered by the facade
+suite. `Tests/PageFieldSmoke.targets` injects real keys (SendInput): Ctrl+L, a
+page number and Enter, a scroll while typing, Escape, Enter on page 0, then picks
+200% and Fit page from the menu. It writes `page-field-smoke.log`; leave the
+desktop alone while it runs and rebuild without custom targets afterward.
+The page view is a tab stop only while it holds focus handed to it, so a click
+on its blank canvas never pulls the keyboard out of an open retype editor;
+while focused it answers Ctrl+Home/End/Up/Down as the page buttons do.
+`Tests/CanvasFocusSmoke.targets` clicks the blank canvas (real mouse input) with
+the retype editor open and checks the editor keeps its text and the keyboard.
+
 ## Packaging and signing
 
 The distribution is a self-contained zip: the shell, the .NET and Windows App

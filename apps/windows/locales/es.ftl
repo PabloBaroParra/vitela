@@ -74,6 +74,7 @@ home-shortcut-print = Imprimir
 home-shortcut-command-palette = Paleta de comandos
 shortcuts-move-page-earlier = Mover la página antes en Organizar
 shortcuts-move-page-later = Mover la página después en Organizar
+shortcuts-page-field = Escribir un número de página
 
 ## Home: version footer
 
@@ -125,6 +126,10 @@ editor-export-tooltip = Exportar páginas como imágenes
 editor-undo = Deshacer
 editor-redo = Rehacer
 editor-page-position-tooltip = Página actual / total de páginas
+editor-page-field-tooltip = Escribe un número de página y pulsa Intro (Ctrl+L)
+editor-page-of = de { $total }
+editor-zoom-level = Nivel de zoom
+editor-pages-canvas = Páginas del documento
 editor-zoom-out = Alejar
 editor-zoom-in = Acercar
 editor-fit-width = Ajustar al ancho

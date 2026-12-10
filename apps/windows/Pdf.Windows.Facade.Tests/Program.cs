@@ -154,6 +154,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ,("ranks palette commands accent-insensitively and keeps session recents first", PaletteMatcherTests.RunAsync)
     ,("lists every palette command once with synonyms, shortcuts and its button's gate", PaletteCatalogTests.RunAsync)
     ,("moves a focused Organize page card one place with Alt+Left/Alt+Right and lists the keys", OrganizeKeyboardTests.RunAsync)
+    ,("goes to a typed page, puts the current one back otherwise, and offers zoom presets", PageFieldTests.RunAsync)
     ,("keeps samples out of release, names Open PDF… and Save as…, and never defaults to a destructive answer", UsabilityDialogsTests.RunAsync)
     ,("derives the checked mode-bar mode from the screen and the tools page", ShellModeTests.RunAsync)
     ,("keeps document tabs in strip order and routes opens, closes and drops between them", DocumentTabsTests.RunAsync)

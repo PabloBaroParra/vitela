@@ -32,6 +32,7 @@
             <KeyboardAccelerator Key="F" Modifiers="Control" Invoked="FindDocument_Invoked" />
             <KeyboardAccelerator Key="N" Modifiers="Control" Invoked="NewDocument_Invoked" />
             <KeyboardAccelerator Key="K" Modifiers="Control" Invoked="CommandPalette_Invoked" />
+            <KeyboardAccelerator Key="L" Modifiers="Control" Invoked="PageField_Invoked" />
             <KeyboardAccelerator Key="W" Modifiers="Control" Invoked="CloseTab_Invoked" />
             <KeyboardAccelerator Key="F4" Modifiers="Control" Invoked="CloseTab_Invoked" />
             <KeyboardAccelerator Key="Tab" Modifiers="Control" Invoked="NextTab_Invoked" />
@@ -149,7 +150,11 @@
             <ToggleButton x:Name="PagesPanelButton" IsChecked="True" Click="PagesPanelButton_Click" />
             <ToggleButton x:Name="ToolsPanelButton" IsChecked="True" Click="ToolsPanelButton_Click" />
             <TextBlock x:Name="DocumentTitle" VerticalAlignment="Center" Text="{i18n:T Key=editor-no-document}" MaxWidth="200" TextTrimming="CharacterEllipsis" />
-            <TextBlock x:Name="PageCounter" VerticalAlignment="Center" MinWidth="54" TextAlignment="Center" />
+            <!-- The page number field (MainWindow.PageField.cs): type a page and press Enter. -->
+            <TextBox x:Name="PageField" VerticalAlignment="Center" Width="64" MinWidth="0" TextAlignment="Right" IsEnabled="False"
+                     InputScope="Number" IsSpellCheckEnabled="False" PreviewKeyDown="PageField_PreviewKeyDown"
+                     GotFocus="PageField_GotFocus" LostFocus="PageField_LostFocus" />
+            <TextBlock x:Name="PageTotal" VerticalAlignment="Center" Margin="6,0,4,0" />
             <Button x:Name="FirstPageButton" Click="FirstPageButton_Click" IsEnabled="False" KeyboardAcceleratorPlacementMode="Auto">
                 <Button.KeyboardAccelerators><KeyboardAccelerator Key="Home" Modifiers="Control" /></Button.KeyboardAccelerators>
             </Button>
@@ -169,7 +174,10 @@
             </Button>
             <StackPanel Orientation="Horizontal" Spacing="12">
                 <Button x:Name="ZoomOutButton" Click="ZoomOutButton_Click" />
-                <TextBlock x:Name="ZoomLevel" VerticalAlignment="Center" MinWidth="48" TextAlignment="Center" />
+                <!-- The percentage opens the zoom presets (BuildZoomMenu). -->
+                <Button x:Name="ZoomMenuButton" IsEnabled="False">
+                    <TextBlock x:Name="ZoomLevel" VerticalAlignment="Center" MinWidth="48" TextAlignment="Center" />
+                </Button>
                 <Button x:Name="ZoomInButton" Click="ZoomInButton_Click" />
             </StackPanel>
             <StackPanel Orientation="Horizontal" Spacing="12">
@@ -247,12 +255,15 @@
             <ScrollViewer
                 x:Name="PageScroller"
                 Grid.Column="2"
+                AutomationProperties.Name="{i18n:T Key=editor-pages-canvas}"
                 Background="{ThemeResource VitelaCanvasBackgroundBrush}"
                 HorizontalScrollBarVisibility="Auto"
                 VerticalScrollBarVisibility="Auto"
                 ZoomMode="Disabled"
                 Visibility="Collapsed"
                 ViewChanged="PageScroller_ViewChanged"
+                PreviewKeyDown="PageScroller_PreviewKeyDown"
+                LostFocus="PageScroller_LostFocus"
                 SizeChanged="PageScroller_SizeChanged">
                 <StackPanel x:Name="PageStack" HorizontalAlignment="Center" />
             </ScrollViewer>
