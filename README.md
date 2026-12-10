@@ -1,3 +1,5 @@
+<p align="center"><strong>English</strong> · <a href="README.es.md">Español</a></p>
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/brand/vitela-app-mark-dark.svg">
@@ -25,8 +27,24 @@
 </p>
 
 <p align="center">
-  <img src="docs/store/screenshots/01-read.png" alt="Vitela on Windows: an open PDF with the page list on the left and the annotation tools on the right" width="880">
+  <img src="docs/store/windows/screenshots/en/01-read.png" alt="Vitela on Windows: an open PDF with the page list on the left and the annotation tools on the right" width="880">
 </p>
+
+<table align="center">
+  <tr>
+    <td align="center"><img src="docs/store/windows/screenshots/en/02-organize.png" alt="Vitela on Windows: organizing pages in a thumbnail grid" width="280"><br><sub>Organize pages</sub></td>
+    <td align="center"><img src="docs/store/windows/screenshots/en/03-sign.png" alt="Vitela on Windows: signing a PDF" width="280"><br><sub>Sign</sub></td>
+    <td align="center"><img src="docs/store/windows/screenshots/en/04-protect.png" alt="Vitela on Windows: protecting a PDF with a password" width="280"><br><sub>Protect with a password</sub></td>
+  </tr>
+</table>
+
+<table align="center">
+  <tr>
+    <td align="center"><img src="docs/store/play/screenshots/en/02-read.png" alt="Vitela on Android: reading a PDF" width="220"><br><sub>Read on Android</sub></td>
+    <td align="center"><img src="docs/store/play/screenshots/en/04-organize.png" alt="Vitela on Android: organizing pages" width="220"><br><sub>Organize on Android</sub></td>
+    <td align="center"><img src="docs/store/play/screenshots/en/05-sign.png" alt="Vitela on Android: signing a PDF" width="220"><br><sub>Sign on Android</sub></td>
+  </tr>
+</table>
 
 <p align="center">
   <a href="#tools--features">Features</a> ·
