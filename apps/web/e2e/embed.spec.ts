@@ -130,7 +130,7 @@ test('shows the drop hint over the editor, not over the whole viewport', async (
   expect(box.width).toBeCloseTo(root.width - 24, 0);
   expect(box.height).toBeCloseTo(root.height - 24, 0);
   // Sized from the editor's 14px, not the host's 20px root (1.3rem would be 26px).
-  expect(await styleOf(page, '.drop-hint', ['font-size'])).toEqual({ 'font-size': '18.2px' });
+  expect(parseFloat((await styleOf(page, '.drop-hint', ['font-size']))['font-size']!)).toBeCloseTo(18.2, 3);
 });
 
 test('keeps its own text, colours and tokens whatever the host page inherits down', async ({ page }) => {
@@ -180,7 +180,7 @@ test('styles the password dialog in the top layer with the editor tokens', async
   });
   expect(style['font-family']).not.toContain('Courier');
   // 1.15 × the editor's 14px, not × the host's 20px root.
-  expect(await styleOf(page, '.password-dialog__title', ['font-size'])).toEqual({ 'font-size': '16.1px' });
+  expect(parseFloat((await styleOf(page, '.password-dialog__title', ['font-size']))['font-size']!)).toBeCloseTo(16.1, 3);
 });
 
 // Known leak, kept measurable on purpose (T-245 decision: no Shadow DOM). A

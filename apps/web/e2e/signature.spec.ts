@@ -115,6 +115,8 @@ test('draws a signature, stamps it and the last one again, and saves both as /St
   await expectPagePainted(page, 1);
   await openTool(page, 'Draw signature');
   await button(page, 'Use last signature').click();
+  await expect(pad(page)).toHaveCount(0);
+  await expectPagePainted(page, 1);
   await clickPage(page, 200, 200);
   await expect(stamps(page)).toHaveCount(1);
 });

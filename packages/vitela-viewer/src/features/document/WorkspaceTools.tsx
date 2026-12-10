@@ -50,6 +50,8 @@ export function WorkspaceTools({ mode, tools, onTrigger, hint }: WorkspaceToolsP
               aria-describedby={describedBy}
               onClick={(event: MouseEvent<HTMLButtonElement>) => {
                 if (tool.disabled) return;
+                // Safari does not focus a clicked button: a dialog closing would give the focus to the page.
+                event.currentTarget.focus({ preventScroll: true });
                 onTrigger(event.currentTarget);
                 tool.onSelect();
               }}
