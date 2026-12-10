@@ -145,6 +145,23 @@ impl PageColumn {
         })
     }
 
+    /// The page [`PageColumn::mark_current`] last marked: the first page on
+    /// screen when the range on screen was last computed.
+    pub(crate) fn current_page(&self) -> Option<usize> {
+        self.current.get()
+    }
+
+    /// Puts the Tab stop back on the current page unless a page holds the
+    /// focus: a page the focus has left may be far off screen by now, and
+    /// Tab or Shift+Tab into the document would jump to it.
+    pub(crate) fn rehome_tab_stop(&self, slots: &[PageSlot]) {
+        if self.focused_page(slots).is_none() {
+            if let Some(current) = self.current.get() {
+                self.move_tab_stop(current, slots);
+            }
+        }
+    }
+
     /// Makes page `page_index` of `slots` the one page that takes the focus,
     /// and the one before it a picture again: two pages touched, whatever
     /// the page count.
@@ -375,8 +392,68 @@ fn build_slot(
     // pipeline slips its tiles in under it (`render::put_tile`).
     let highlights = crate::app::selection::build_highlight_layer(viewer, page_index);
     overlay.add_overlay(&highlights);
+    watch_focus(viewer, &overlay);
     column.pages.append(&overlay);
     fresh_slot(overlay, picture, highlights, shape, fit, 0)
+}
+
+/// What a page does as the focus comes and goes.
+///
+/// Coming in — Tab or Shift+Tab onto the Tab stop, which is on screen — it
+/// keeps the view where it is: the canvas's `GtkViewport` would otherwise
+/// scroll the page into view, which for a page taller or wider than a
+/// zoomed view means its top-left corner. The viewport scrolls on the
+/// window's `focus-widget` notification, which comes after the focus
+/// controllers have been told, so turning its scroll-to-focus off here, for
+/// this one change, stops that scroll before it starts.
+///
+/// Going out, it hands the Tab stop back to the page on screen
+/// ([`PageColumn::rehome_tab_stop`]) once the focus has settled.
+fn watch_focus(viewer: &Viewer, overlay: &gtk::Overlay) {
+    let focus = gtk::EventControllerFocus::new();
+    focus.connect_enter({
+        let scroll = viewer.scroll.clone();
+        move |focus| {
+            let Some(page) = focus.widget() else {
+                return;
+            };
+            if !focus.is_focus() || !partly_on_screen(&page, &scroll) {
+                return;
+            }
+            let Some(viewport) = scroll.child().and_downcast::<gtk::Viewport>() else {
+                return;
+            };
+            viewport.set_scroll_to_focus(false);
+            glib::idle_add_local_once(move || viewport.set_scroll_to_focus(true));
+        }
+    });
+    focus.connect_leave({
+        let viewer = viewer.clone();
+        move |_| {
+            let viewer = viewer.clone();
+            glib::idle_add_local_once(move || {
+                let Ok(state) = viewer.state.try_borrow() else {
+                    return;
+                };
+                if let Some(session) = state.session.as_ref() {
+                    if let Some(column) = &session.page_column {
+                        column.rehome_tab_stop(&session.pages);
+                    }
+                }
+            });
+        }
+    });
+    overlay.add_controller(focus);
+}
+
+/// Whether any of `page` shows in `scroll`'s window.
+fn partly_on_screen(page: &gtk::Widget, scroll: &gtk::ScrolledWindow) -> bool {
+    page.compute_bounds(scroll).is_some_and(|bounds| {
+        bounds.x() < scroll.width() as f32
+            && bounds.x() + bounds.width() > 0.0
+            && bounds.y() < scroll.height() as f32
+            && bounds.y() + bounds.height() > 0.0
+    })
 }
 
 /// Turns a slot that was showing another page (or the same page from
