@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { buildPdf, type PageSpec } from './pdf';
-import { expectPagePainted, loadApp, openBytes, openTool, pageSlot, toolsButton } from './support';
+import { expectPagePainted, loadApp, openBytes, openTool, pageSlot, toolsButton, toolsPanel } from './support';
 
 const LETTER: PageSpec = { widthPt: 612, heightPt: 792 };
 /** CSS px per point at 100%. */
@@ -94,8 +94,8 @@ test.describe('in Spanish', () => {
     await loadApp(page);
     await page.getByLabel('Abrir PDF').setInputFiles({ name: 'contrato.pdf', mimeType: 'application/pdf', buffer: buildPdf([LETTER]) });
     await expectPagePainted(page, 1);
-    await page.locator('.workspace__bar').getByRole('button', { name: 'Herramientas', exact: true }).click();
-    await page.getByRole('menu', { name: 'Herramientas' }).getByRole('menuitem', { name: 'Firmar con certificado…' }).click();
+    await page.getByRole('navigation', { name: 'Modos' }).getByRole('link', { name: 'Firmar', exact: true }).click();
+    await toolsPanel(page).getByRole('button', { name: 'Firmar con certificado…' }).click();
     const shown = page.getByRole('dialog', { name: 'Firmar con un certificado' });
     await expect(shown).toBeVisible({ timeout: 30_000 });
     await expect(shown.getByLabel('Contraseña del certificado')).toBeVisible();

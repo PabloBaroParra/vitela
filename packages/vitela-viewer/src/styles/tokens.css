@@ -4,87 +4,166 @@
    font. The root also sets the editor's text colour, background and font, so
    nothing the host page inherits down reaches the editor's text. */
 
-/* Brand: the navy of the Vitela mark, on white. One accent, hairline
-   borders, no gradients: the document is the colourful thing here. */
+/* The desktop shells' role palette (apps/linux-gtk/src/app/theme.rs, mirrored
+   by apps/windows/Pdf.Windows/Themes/Palette.xaml): a violet accent on a
+   lavender-tinted window, hairline borders, the document on a grey canvas.
+   The light and dark values are the desktop's, token for token, so the web
+   reads as the same application. */
 .vitela {
   color-scheme: light dark;
+  /* Surfaces, back to front. */
+  --window: #f8f7fb;
   --surface: #ffffff;
-  --surface-muted: #f6f6f4;
-  --text: #16181d;
-  --text-muted: #5f636b;
-  --accent: #1b2a57;
-  --accent-hover: #24386f;
-  --accent-soft: #eef1f8;
-  --on-accent: #ffffff;
-  --error: #b42318;
-  --page-shadow: 0 1px 3px rgb(16 24 40 / 18%);
-  --viewer-bg: #eceef1;
+  --surface-muted: #f2f0f5;
+  --input-bg: #fcfbfe;
+  --tile: #f6f4fd;
+  --hover: #f5f3fa;
+  --sheet: #f1eef6;
+  --viewer-bg: #e9e6ec;
+  --sash: #e9e6ec;
   --control-bg: #ffffff;
-  --border: #e3e4e8;
-  --border-strong: #cfd1d7;
-  --warning: #9a5b00;
+  /* Lines. */
+  --border: #e3e0e9;
+  --divider: #eeecf2;
+  --input-border: #ded9e9;
+  --border-strong: #c9c2e0;
+  /* Text. */
+  --text: #302d3a;
+  --text-secondary: #51496a;
+  --text-muted: #625b72;
+  --text-disabled: #a49fb3;
+  /* The accent: text and outlines use `--accent`, filled controls
+     `--accent-fill` (the same violet in both themes, white on it). */
+  --accent: #6b4eff;
+  --accent-fill: #6b4eff;
+  --accent-fill-deep: #5a3ee6;
+  --accent-hover: #5a3ee6;
+  --accent-soft: #eee9fa;
+  --accent-soft-border: #e7e2fb;
+  --checked: #f2edff;
+  --accent-border: #ded3ff;
+  --on-accent: #ffffff;
+  --success: #1f8a4c;
+  --error: #c5303f;
+  --warning: #a15c00;
   --warning-soft: rgb(230 150 30 / 16%);
+  --page-shadow: 0 1px 3px rgb(48 45 58 / 18%);
   /* Highlights sit on the white page in both themes. */
   --search-hit: rgb(255 205 40 / 45%);
   --search-hit-current: rgb(255 130 0 / 60%);
-  --text-selection: rgb(40 110 230 / 35%);
+  --text-selection: rgb(107 78 255 / 30%);
+  /* Per-tool tints (apps/linux-gtk/src/app/icons.rs): the icon of each mode
+     and Home tile. */
+  --tint-edit: #6b4eff;
+  --tint-annotate: #14b8a6;
+  --tint-sign: #ec4899;
+  --tint-organize: #22c55e;
+  --tint-compress: #f59e0b;
+  --tint-protect: #6366f1;
+  --tint-neutral: #51496a;
+  --tint-muted: #a49fb3;
   /* Tool tones: a tint for the icon tile and a saturated stroke on it. */
-  --tone-blue-bg: #e8effc;
-  --tone-blue-fg: #2457c5;
-  --tone-green-bg: #e4f4eb;
-  --tone-green-fg: #1d774a;
-  --tone-amber-bg: #fcf0dd;
-  --tone-amber-fg: #a25a00;
-  --tone-rose-bg: #fce8ec;
-  --tone-rose-fg: #bd2f4e;
-  --tone-violet-bg: #efeafb;
-  --tone-violet-fg: #6542bd;
+  --tone-blue-bg: #eceefe;
+  --tone-blue-fg: #6366f1;
+  --tone-green-bg: #e7f8ed;
+  --tone-green-fg: #16a34a;
+  --tone-amber-bg: #fef4e2;
+  --tone-amber-fg: #c27c06;
+  --tone-rose-bg: #fdebf4;
+  --tone-rose-fg: #db2777;
+  --tone-violet-bg: #eee9fa;
+  --tone-violet-fg: #6b4eff;
+  --tone-teal-bg: #e3f6f3;
+  --tone-teal-fg: #0d9488;
   /* Cards and the hero picture. */
-  --card-shadow: 0 1px 2px rgb(16 24 40 / 5%), 0 8px 24px rgb(16 24 40 / 8%);
+  --card-shadow: 0 1px 2px rgb(48 45 58 / 5%), 0 6px 18px rgb(48 45 58 / 7%);
   --illo-page: #ffffff;
-  --illo-line: #dfe2e8;
-  --illo-heading: #b9bfcb;
-  --illo-shadow: rgb(16 24 40 / 14%);
+  --illo-line: #e3e0e9;
+  --illo-heading: #c9c2e0;
+  --illo-shadow: rgb(48 45 58 / 14%);
   /* Every font size is relative to this one (never `rem`: that is the host
      page's root font size). */
-  --font-size: 15px;
-  font: var(--font-size)/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-size: 14px;
+  font: var(--font-size)/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Cantarell, 'Helvetica Neue', Helvetica, Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   color: var(--text);
-  background: var(--surface);
+  background: var(--window);
 }
 
+/* Dark: the desktop's Obsidian-derived neutrals, the accent lifted to
+   #a882ff for text and outlines. */
 @media (prefers-color-scheme: dark) {
   .vitela {
-    --surface: #121316;
-    --surface-muted: #191a1e;
-    --text: #e8e9ec;
-    --text-muted: #9a9ea8;
-    --accent: #c3cee8;
-    --accent-hover: #d6deef;
-    --accent-soft: #1d2232;
-    --on-accent: #121316;
-    --error: #ff8a80;
-    --viewer-bg: #0c0d0f;
-    --control-bg: #1d1e23;
-    --border: #2a2c32;
-    --border-strong: #3a3d45;
-    --warning: #f2b45a;
-    --warning-soft: rgb(242 180 90 / 14%);
-    --tone-blue-bg: #1a2539;
-    --tone-blue-fg: #93b4f6;
-    --tone-green-bg: #152a20;
-    --tone-green-fg: #7fd2a5;
-    --tone-amber-bg: #2e2314;
-    --tone-amber-fg: #f0b866;
-    --tone-rose-bg: #301a21;
-    --tone-rose-fg: #f29cae;
-    --tone-violet-bg: #241e37;
-    --tone-violet-fg: #b9a4f3;
-    --card-shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 8px 24px rgb(0 0 0 / 35%);
-    --illo-page: #e9ebef;
-    --illo-line: #c7ccd5;
-    --illo-heading: #9aa1ae;
+    --window: #232323;
+    --surface: #282828;
+    --surface-muted: #212121;
+    --input-bg: #2e2e2e;
+    --tile: #2e2e2e;
+    --hover: #333333;
+    --sheet: #2e2e2e;
+    --viewer-bg: #1c1c1c;
+    --sash: #333333;
+    --control-bg: #2e2e2e;
+    --border: #333333;
+    --divider: #333333;
+    --input-border: #3f3f3f;
+    --border-strong: #555555;
+    --text: #dadada;
+    --text-secondary: #b3b3b3;
+    --text-muted: #999999;
+    --text-disabled: #666666;
+    --accent: #a882ff;
+    --accent-fill: #6b4eff;
+    --accent-fill-deep: #5a3ee6;
+    --accent-hover: #5a3ee6;
+    --accent-soft: #373144;
+    --accent-soft-border: #373144;
+    --checked: #3d364f;
+    --accent-border: #58497b;
+    --on-accent: #ffffff;
+    --success: #44cf6e;
+    --error: #ff7b86;
+    --warning: #e0a84a;
+    --warning-soft: rgb(224 168 74 / 14%);
+    --page-shadow: 0 1px 3px rgb(0 0 0 / 50%);
+    --text-selection: rgb(168 130 255 / 35%);
+    --tint-edit: #a882ff;
+    --tint-annotate: #2dd4bf;
+    --tint-sign: #f472b6;
+    --tint-organize: #4ade80;
+    --tint-compress: #fbbf24;
+    --tint-protect: #818cf8;
+    --tint-neutral: #b3b3b3;
+    --tint-muted: #666666;
+    --tone-blue-bg: #2a2c45;
+    --tone-blue-fg: #818cf8;
+    --tone-green-bg: #213326;
+    --tone-green-fg: #4ade80;
+    --tone-amber-bg: #3a3020;
+    --tone-amber-fg: #fbbf24;
+    --tone-rose-bg: #3b2531;
+    --tone-rose-fg: #f472b6;
+    --tone-violet-bg: #373144;
+    --tone-violet-fg: #a882ff;
+    --tone-teal-bg: #1f3533;
+    --tone-teal-fg: #2dd4bf;
+    --card-shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 6px 18px rgb(0 0 0 / 30%);
+    --illo-page: #e9e6ec;
+    --illo-line: #c9c2e0;
+    --illo-heading: #9a93ad;
     --illo-shadow: rgb(0 0 0 / 45%);
+  }
+}
+
+/* No motion for those who asked for none: every transition and animation in
+   the editor (and the app inside its scope) stops. */
+@media (prefers-reduced-motion: reduce) {
+  :where(.vitela) *,
+  :where(.vitela) *::before,
+  :where(.vitela) *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

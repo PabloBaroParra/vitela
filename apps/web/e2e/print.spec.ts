@@ -9,7 +9,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { HOST_PORT } from './host/vite.config';
 import { buildPdf, COPY_PROHIBITED, type PageSpec } from './pdf';
 import { pageMediaBoxes } from './pdfObjects';
-import { expectOpened, expectPagePainted, loadApp, openBytes, openTool, toolsButton } from './support';
+import { expectOpened, expectPagePainted, goToMode, loadApp, openBytes, openTool, toolButton, toolsButton } from './support';
 
 const LETTER: PageSpec = { widthPt: 612, heightPt: 792, lines: ['Printed page'] };
 const HOST = `http://127.0.0.1:${HOST_PORT}/`;
@@ -214,11 +214,11 @@ test('a document whose permissions withhold printing cannot be printed: Print is
   await openLocked(page, 'locked.pdf', locked);
   await expectPagePainted(page, 1);
 
-  await toolsButton(page).click();
-  const item = page.getByRole('menu', { name: 'Tools' }).getByRole('menuitem', { name: 'Print', exact: true });
+  await goToMode(page, 'Protect');
+  const item = toolButton(page, 'Print');
   await expect(item).toHaveAttribute('aria-disabled', 'true');
   await expect(item).toHaveAccessibleDescription('This document does not permit printing.');
-  await page.keyboard.press('Escape');
+  await goToMode(page, 'Annotate');
 
   // The key in the editor is taken: neither the editor's frame nor the browser's own print of the page.
   await page.getByRole('button', { name: 'Select', exact: true }).focus();
@@ -255,7 +255,7 @@ test.describe('embedded in a host page', () => {
     expect((await prints(page)).filter(({ top }) => !top)).toEqual([]);
 
     // A click in the editor's bar: the key is the editor's.
-    await page.locator('.workspace__bar').getByText('embedded.pdf —').click();
+    await page.locator('.workspace__status').getByText('embedded.pdf —').click();
     await page.keyboard.press('ControlOrMeta+P');
     await expect.poll(async () => (await prints(page)).filter(({ top }) => !top).length, { timeout: 30_000 }).toBe(1);
     const printed = (await prints(page)).find(({ top }) => !top)!;

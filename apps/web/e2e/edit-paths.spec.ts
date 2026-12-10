@@ -8,7 +8,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { buildPdf, type PageSpec } from './pdf';
-import { loadApp, openBytes, pageSlot, toolsButton } from './support';
+import { loadApp, openBytes, pageSlot, goToMode, toolButton } from './support';
 
 /**
  * A blue box 100 x 50 pt at left 300, bottom 550 in PDF space (drawn at
@@ -22,7 +22,7 @@ const RULE = { left: 72, top: 292, width: 200, height: 0 };
 const SCALE = 96 / 72;
 type Box = typeof BOX;
 
-const item = (page: Page) => page.getByRole('menu', { name: 'Tools' }).getByRole('menuitemcheckbox', { name: 'Edit content' });
+const item = (page: Page) => toolButton(page, 'Edit content');
 const mode = (page: Page) => page.getByRole('group', { name: 'Edit content' });
 const status = (page: Page) => mode(page).getByRole('status');
 const layer = (page: Page) => pageSlot(page, 1).locator('.content-layer');
@@ -35,9 +35,8 @@ const SHAPE_SELECTED = 'Shape selected on page 1.';
 const HINT = 'Point at text, an image or a shape on a page, and click to select it.';
 
 async function enterMode(page: Page): Promise<void> {
-  await toolsButton(page).click();
-  await expect(item(page)).not.toHaveAttribute('aria-disabled', 'true', { timeout: 30_000 });
-  await item(page).click();
+  await goToMode(page, 'Edit');
+  await expect(item(page)).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 });
   await expect(layer(page)).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
 }
 

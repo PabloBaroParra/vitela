@@ -8,7 +8,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Download, type Locator, type Page } from '@playwright/test';
 import { cards, openOrganize, tool } from './organize';
-import { expectOpened, fixtureBytes, inkedPixelCount, loadApp, openFixture, openTool, toolsButton } from './support';
+import { activeWorkspace, expectOpened, fixtureBytes, goToMode, inkedPixelCount, loadApp, openFixture, openTool, toolsButton } from './support';
 
 const THREE_PAGES = 'compress/vector_only.pdf';
 const SIGNED = 'signed/rsa2048_sha256.pdf';
@@ -77,10 +77,11 @@ test('protects a copy with the pending edits; it reopens with each password, eve
   ).toBeVisible();
   // Not an edit: the deletion is still unsaved and undoable.
   await expect(page.getByText('Unsaved changes.')).toBeVisible();
-  await expect(tool(page, 'Undo')).toHaveAttribute('aria-disabled', 'false');
+  // Still undoable, from the toolbar row of the mode the tool is in.
+  await expect(activeWorkspace(page).getByRole('button', { name: 'Undo', exact: true })).toHaveAttribute('aria-disabled', 'false');
 
   // The copy needs a password: a wrong one is refused, the open one opens it.
-  await page.getByRole('button', { name: 'View' }).click();
+  await goToMode(page, 'Annotate');
   await page.getByLabel('Open PDF').setInputFiles({ name: 'locked.pdf', mimeType: 'application/pdf', buffer: bytes });
   const prompt = passwordPrompt(page);
   await expect(prompt).toBeVisible({ timeout: 30_000 });
@@ -96,7 +97,7 @@ test('protects a copy with the pending edits; it reopens with each password, eve
   await openOrganize(page);
   await cards(page).nth(0).click();
   await expect(tool(page, 'Delete')).toHaveAttribute('aria-disabled', 'false');
-  await page.getByRole('button', { name: 'View' }).click();
+  await goToMode(page, 'Annotate');
 
   // The permissions password opens it too.
   await openWithPassword(page, 'owner.pdf', bytes, PERMISSIONS_PASSWORD);

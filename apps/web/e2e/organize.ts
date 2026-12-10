@@ -6,6 +6,7 @@
 
 import { readFileSync } from 'node:fs';
 import { expect, type Download, type Locator, type Page } from '@playwright/test';
+import { goToMode } from './support';
 
 /** The height every page of a shapes document has, before turning. */
 export const SHAPE_HEIGHT = 700;
@@ -16,7 +17,7 @@ export const toolbar = (page: Page) => page.getByRole('toolbar', { name: 'Organi
 export const tool = (page: Page, name: string) => toolbar(page).getByRole('button', { name, exact: true });
 
 export async function openOrganize(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Organize' }).click();
+  await goToMode(page, 'Organize');
   await expect(grid(page)).toBeVisible();
   await expectThumbnailsRendered(page);
 }

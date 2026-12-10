@@ -10,7 +10,7 @@ import { saveAsDownload } from './organize';
 import { annotationRects } from './pdfObjects';
 import { buildPdf, lineBaseline, type PageSpec } from './pdf';
 import { buildPng } from './png';
-import { dropFileAt, expectOpened, expectPagePainted, loadApp, openBytes, pageSlot, toolsButton } from './support';
+import { dropFileAt, expectOpened, expectPagePainted, goToMode, loadApp, openBytes, pageSlot, toolButton, toolsButton } from './support';
 
 const LETTER: PageSpec = { widthPt: 612, heightPt: 792 };
 /** CSS px per point at 100%. */
@@ -171,12 +171,12 @@ test('a PDF that forbids annotations keeps markup off and says why', async ({ pa
       'This PDF does not allow annotations, so Ink, Shape, Note, Free text and Image are turned off.',
     );
   }
-  // Tools > Draw signature too (T-269): its stamp is an annotation.
-  await toolsButton(page).click();
-  const signature = page.getByRole('menu', { name: 'Tools' }).getByRole('menuitem', { name: 'Draw signature' });
+  // Sign > Draw signature too (T-269): its stamp is an annotation.
+  await goToMode(page, 'Sign');
+  const signature = toolButton(page, 'Draw signature');
   await expect(signature).toHaveAttribute('aria-disabled', 'true');
   await expect(signature).toHaveAccessibleDescription('This PDF does not allow annotations.');
-  await page.keyboard.press('Escape');
+  await goToMode(page, 'Annotate');
   // A PNG dropped on the page is refused with the reason (and not opened in its place).
   const slot = await pageSlot(page, 1).boundingBox();
   await dropFileAt(

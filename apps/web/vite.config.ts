@@ -13,6 +13,8 @@ export default defineConfig({
   // hostRoutes(): and routes as the deployed site (_redirects, 404.html).
   plugins: [react(), pwa(), hostHeaders(), hostRoutes()],
   worker: { format: 'es' },
+  // Home's version footer: the release tag a release build is given (src/features/version).
+  define: { __VITELA_VERSION__: JSON.stringify(process.env.VITELA_VERSION ?? '') },
   build: {
     target: 'es2022',
     // pdfium.wasm is ~5 MB; never inline WASM or the pdfium glue as data: URIs.

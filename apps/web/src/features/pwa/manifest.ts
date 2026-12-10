@@ -3,9 +3,9 @@
 // icons it copies from the repo's brand assets.
 
 /** The editor's `--accent` (packages/vitela-viewer/src/styles/tokens.css). */
-export const THEME_COLOR = '#1b2a57';
-/** The editor's `--surface`: what the splash screen shows while the app loads. */
-export const BACKGROUND_COLOR = '#ffffff';
+export const THEME_COLOR = '#6b4eff';
+/** The editor's `--window`: what the splash screen shows while the app loads. */
+export const BACKGROUND_COLOR = '#f8f7fb';
 
 export interface ManifestIcons {
   /** The brand mark, any size. */

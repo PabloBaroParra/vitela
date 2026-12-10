@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EngineError, type DocumentInfo, type DocumentProperties, type RenderedPage } from '@vitela/core';
 import { fakeEngine } from '../../test/fakeEngine';
@@ -46,17 +46,56 @@ function openPdf(getByLabelText: (label: string) => HTMLElement) {
 
 type ByRole = (role: string, options: { name: string }) => HTMLElement;
 
-/** Opens `tool` from the bar's Tools menu, once the document is open. */
+/** The editor's own mode switch (no host keeps the mode here): the button of mode `name`. */
+function modeButton(getByRole: ByRole, name: string): HTMLElement {
+  return within(getByRole('group', { name: 'Modes' })).getByRole('button', { name });
+}
+
+/** The tools panel's button `name`. */
+function toolButton(getByRole: ByRole, name: string): HTMLElement {
+  return within(getByRole('complementary', { name: /tools$/ } as unknown as { name: string })).getByRole('button', { name });
+}
+
+/** The mode whose tools panel holds each workspace tool. */
+const TOOL_MODES: Readonly<Record<string, string>> = {
+  Protect: 'Protect',
+  Compress: 'Protect',
+  Watermark: 'Protect',
+  'Export images': 'Protect',
+  Print: 'Protect',
+  'Document properties': 'Protect',
+  'Draw signature': 'Sign',
+  'Sign with certificate…': 'Sign',
+};
+
+/** Goes to the mode `tool` is in and presses it there, once the document is open. */
 async function chooseTool(getByRole: ByRole, tool: string) {
-  fireEvent.click(await waitFor(() => getByRole('button', { name: 'Tools' })));
-  fireEvent.click(getByRole('menuitem', { name: tool }));
+  const mode = await waitFor(() => modeButton(getByRole, TOOL_MODES[tool]!));
+  if (mode.getAttribute('aria-pressed') !== 'true') fireEvent.click(mode);
+  fireEvent.click(await waitFor(() => toolButton(getByRole, tool)));
 }
 
 describe('DocumentWorkspace', () => {
-  it('opens a document in the viewer by default', async () => {
-    const { getByLabelText, getByRole } = render(<DocumentWorkspace engine={engine} intro={(action) => action} />);
+  it('opens a document in the viewer, in Annotate, by default', async () => {
+    const { getByLabelText, getByRole, container } = render(<DocumentWorkspace engine={engine} intro={(action) => action} />);
     openPdf(getByLabelText);
-    await waitFor(() => expect(getByRole('button', { name: 'View' }).getAttribute('aria-pressed')).toBe('true'));
+    await waitFor(() => expect(modeButton(getByRole, 'Annotate').getAttribute('aria-pressed')).toBe('true'));
+    expect(container.querySelector('.viewer')).not.toBeNull();
+    expect(getByRole('complementary', { name: 'Annotate tools' })).toBeTruthy();
+  });
+
+  it('opens a document in the mode the host asks for, and asks the host for another', async () => {
+    const asked: string[] = [];
+    const { getByLabelText, getByRole, queryByRole, rerender, container } = render(
+      <DocumentWorkspace engine={engine} intro={(action) => action} mode="protect" onModeChange={(mode) => asked.push(mode)} />,
+    );
+    openPdf(getByLabelText);
+    await waitFor(() => expect(getByRole('complementary', { name: 'Protect tools' })).toBeTruthy());
+    // The host keeps the mode: no switch of the editor's own.
+    expect(queryByRole('group', { name: 'Modes' })).toBeNull();
+    rerender(<DocumentWorkspace engine={engine} intro={(action) => action} mode="organize" onModeChange={(mode) => asked.push(mode)} />);
+    await waitFor(() => expect(container.querySelector('.viewer')).toBeNull());
+    expect(asked).toEqual([]);
   });
 
   it('opens a document in the screen its tool asks for', async () => {
@@ -64,7 +103,7 @@ describe('DocumentWorkspace', () => {
       <DocumentWorkspace engine={engine} intro={(action) => action} initialScreen="organize" />,
     );
     openPdf(getByLabelText);
-    await waitFor(() => expect(getByRole('button', { name: 'Organize' }).getAttribute('aria-pressed')).toBe('true'));
+    await waitFor(() => expect(modeButton(getByRole, 'Organize').getAttribute('aria-pressed')).toBe('true'));
   });
 
   it('carries the .vitela root class its stylesheet is scoped to', () => {
@@ -92,9 +131,9 @@ describe('DocumentWorkspace', () => {
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 20));
       });
-      expect(queryByRole('button', { name: 'View' })).toBeNull();
+      expect(queryByRole('group', { name: 'Modes' })).toBeNull();
       dropOn(container.firstElementChild!);
-      await waitFor(() => expect(getByRole('button', { name: 'View' })).toBeTruthy());
+      await waitFor(() => expect(getByRole('group', { name: 'Modes' })).toBeTruthy());
       outside.remove();
     });
 
@@ -102,7 +141,7 @@ describe('DocumentWorkspace', () => {
       const outside = document.body.appendChild(document.createElement('div'));
       const { getByRole } = render(<DocumentWorkspace engine={engine} intro={(action) => action} eventScope="window" />);
       dropOn(outside);
-      await waitFor(() => expect(getByRole('button', { name: 'View' })).toBeTruthy());
+      await waitFor(() => expect(getByRole('group', { name: 'Modes' })).toBeTruthy());
       outside.remove();
     });
   });
@@ -215,7 +254,7 @@ describe('DocumentWorkspace', () => {
     );
   });
 
-  it('offers Compress in the Tools menu in both screens, delivering the smaller copy where saves go', async () => {
+  it('offers Compress in the Protect tools, delivering the smaller copy where saves go', async () => {
     HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
       this.setAttribute('open', '');
     };
@@ -240,7 +279,7 @@ describe('DocumentWorkspace', () => {
       <DocumentWorkspace engine={compressing} intro={(action) => action} initialScreen="organize" delivery={delivery} />,
     );
     openPdf(getByLabelText);
-    await waitFor(() => expect(getByRole('button', { name: 'Organize' }).getAttribute('aria-pressed')).toBe('true'));
+    await waitFor(() => expect(modeButton(getByRole, 'Organize').getAttribute('aria-pressed')).toBe('true'));
 
     await chooseTool(getByRole, 'Compress');
     const dialog = await findByRole('dialog', { name: 'Compress PDF' });
@@ -249,7 +288,7 @@ describe('DocumentWorkspace', () => {
     expect(delivered).toEqual([{ bytes, name: 'two-compressed.pdf', destination: { kind: 'newFile' } }]);
   });
 
-  it('offers Export images in the Tools menu, delivering each page where saves go', async () => {
+  it('offers Export images in the Protect tools, delivering each page where saves go', async () => {
     HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
       this.setAttribute('open', '');
     };
@@ -275,7 +314,7 @@ describe('DocumentWorkspace', () => {
       <DocumentWorkspace engine={exporting} intro={(action) => action} initialScreen="organize" delivery={delivery} />,
     );
     openPdf(getByLabelText);
-    await waitFor(() => expect(getByRole('button', { name: 'Organize' }).getAttribute('aria-pressed')).toBe('true'));
+    await waitFor(() => expect(modeButton(getByRole, 'Organize').getAttribute('aria-pressed')).toBe('true'));
 
     await chooseTool(getByRole, 'Export images');
     const dialog = await findByRole('dialog', { name: 'Export pages as images' });
@@ -287,7 +326,7 @@ describe('DocumentWorkspace', () => {
     ]);
   });
 
-  it('offers Protect in the Tools menu, delivering the protected copy where saves go after the queued edits', async () => {
+  it('offers Protect in the Protect tools, delivering the protected copy where saves go after the queued edits', async () => {
     HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
       this.setAttribute('open', '');
     };
@@ -311,7 +350,7 @@ describe('DocumentWorkspace', () => {
       <DocumentWorkspace engine={protecting} intro={(action) => action} initialScreen="organize" delivery={delivery} />,
     );
     openPdf(getByLabelText);
-    await waitFor(() => expect(getByRole('button', { name: 'Organize' }).getAttribute('aria-pressed')).toBe('true'));
+    await waitFor(() => expect(modeButton(getByRole, 'Organize').getAttribute('aria-pressed')).toBe('true'));
 
     await chooseTool(getByRole, 'Protect');
     const dialog = await findByRole('dialog', { name: 'Protect with a password' });
@@ -322,7 +361,7 @@ describe('DocumentWorkspace', () => {
     expect(delivered).toEqual([{ bytes, name: 'two-protected.pdf', destination: { kind: 'newFile' } }]);
   });
 
-  it('arms a certificate placement on the pages from the Tools menu, and Cancel lets it go', async () => {
+  it('arms a certificate placement on the pages from the Sign tools, and Cancel lets it go', async () => {
     HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
       this.setAttribute('open', '');
     };
@@ -341,7 +380,7 @@ describe('DocumentWorkspace', () => {
       <DocumentWorkspace engine={signing} intro={(action) => action} initialScreen="organize" />,
     );
     openPdf(getByLabelText);
-    await waitFor(() => expect(getByRole('button', { name: 'Organize' }).getAttribute('aria-pressed')).toBe('true'));
+    await waitFor(() => expect(modeButton(getByRole, 'Organize').getAttribute('aria-pressed')).toBe('true'));
 
     await chooseTool(getByRole, 'Sign with certificate…');
     const dialog = await findByRole('dialog', { name: 'Sign with a certificate' });
@@ -351,8 +390,8 @@ describe('DocumentWorkspace', () => {
     fireEvent.click(dialog.querySelector('button[type="submit"]')!);
 
     expect(await findByText('Click a page to place the signature of Ana.')).toBeTruthy();
-    // The placement is armed on the pages, so the viewer comes back.
-    await waitFor(() => expect(getByRole('button', { name: 'View' }).getAttribute('aria-pressed')).toBe('true'));
+    // The placement is armed on the pages, in Sign.
+    await waitFor(() => expect(modeButton(getByRole, 'Sign').getAttribute('aria-pressed')).toBe('true'));
     await waitFor(() => expect(container.querySelector('[data-certificate-armed]')).not.toBeNull());
 
     fireEvent.click(getByRole('button', { name: 'Cancel' }));
@@ -361,7 +400,7 @@ describe('DocumentWorkspace', () => {
     expect(container.querySelector('[data-certificate-armed]')).toBeNull();
   });
 
-  it('edits the document properties from the Tools menu as an undoable edit that Save writes', async () => {
+  it('edits the document properties from the Protect tools as an undoable edit that Save writes', async () => {
     HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
       this.setAttribute('open', '');
     };
@@ -401,7 +440,7 @@ describe('DocumentWorkspace', () => {
     await waitFor(() => expect(properties).toBe(none));
   });
 
-  it('stamps a watermark from the Tools menu as an undoable edit, and gives the focus back to Tools', async () => {
+  it('stamps a watermark from the Protect tools as an undoable edit, and gives the focus back to its button', async () => {
     HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
       this.setAttribute('open', '');
     };
@@ -445,7 +484,7 @@ describe('DocumentWorkspace', () => {
         behind: false,
       },
     ]);
-    await waitFor(() => expect(getByRole('button', { name: 'Tools' })).toBe(document.activeElement));
+    await waitFor(() => expect(toolButton(getByRole, 'Watermark')).toBe(document.activeElement));
     const undo = getByRole('button', { name: 'Undo' }) as HTMLButtonElement;
     await waitFor(() => expect(undo.disabled).toBe(false));
   });
@@ -479,7 +518,7 @@ describe('DocumentWorkspace', () => {
       <DocumentWorkspace engine={extracting} intro={(action) => action} initialScreen="organize" delivery={delivery} />,
     );
     openPdf(getByLabelText);
-    await waitFor(() => expect(getByRole('button', { name: 'Organize' }).getAttribute('aria-pressed')).toBe('true'));
+    await waitFor(() => expect(modeButton(getByRole, 'Organize').getAttribute('aria-pressed')).toBe('true'));
 
     // Organize's Extract opens the dialog on its selection (the first page, as opened).
     fireEvent.click(getByRole('button', { name: 'Extract' }));
@@ -523,7 +562,7 @@ describe('DocumentWorkspace', () => {
       <DocumentWorkspace engine={organizing} intro={(action) => action} initialScreen="organize" delivery={delivery} />,
     );
     openPdf(getByLabelText);
-    await waitFor(() => expect(getByRole('button', { name: 'Organize' }).getAttribute('aria-pressed')).toBe('true'));
+    await waitFor(() => expect(modeButton(getByRole, 'Organize').getAttribute('aria-pressed')).toBe('true'));
     fireEvent.click(getByRole('button', { name: 'Add blank page' }));
     fireEvent.click(await findByRole('menuitem', { name: 'Portrait A4' }));
     await waitFor(() => expect(getByRole('button', { name: 'Split' }).getAttribute('aria-disabled')).toBe('true'));
@@ -537,7 +576,7 @@ describe('DocumentWorkspace', () => {
     await waitFor(() => expect(getByRole('button', { name: 'Split' }).getAttribute('aria-disabled')).toBe('false'));
   });
 
-  it('offers the document tools in one Tools menu, placed in the bar before Save, with no button of their own', async () => {
+  it("puts each mode's document tools in its tools panel, and Open and Save first in the bar", async () => {
     HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
       this.setAttribute('open', '');
     };
@@ -548,36 +587,30 @@ describe('DocumentWorkspace', () => {
       <DocumentWorkspace engine={engine} intro={(action) => action} initialScreen="organize" />,
     );
     openPdf(getByLabelText);
-    const tools = await waitFor(() => getByRole('button', { name: 'Tools' }));
-    // DOM order is the order on screen: the menu sits before Save, and the tools have no buttons of their own.
-    const bar = tools.closest('.workspace__bar')!;
-    const order = [...bar.querySelectorAll('button')].map((button) => button.getAttribute('aria-label') ?? button.textContent);
-    expect(order.indexOf('Tools')).toBeGreaterThan(order.indexOf('Organize'));
-    expect(order.indexOf('Tools')).toBeLessThan(order.indexOf('Save'));
-    for (const tool of ['Compress', 'Export images', 'Print', 'Protect', 'Watermark', 'Properties', 'Document properties']) {
-      expect(order).not.toContain(tool);
-    }
+    const bar = await waitFor(() => getByRole('toolbar', { name: 'Document' }));
+    const order = [...bar.querySelectorAll('button, label')].map((each) => each.getAttribute('aria-label') ?? each.textContent);
+    expect(order.indexOf('Save')).toBeLessThan(3);
+    // Organize has its own toolbar and no tools panel.
+    expect(queryByRole('complementary', { name: /tools$/ } as unknown as { name: string })).toBeNull();
 
-    fireEvent.click(tools);
-    const menu = getByRole('menu', { name: 'Tools' });
-    expect([...menu.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent)).toEqual([
-      'Compress',
-      'Export images',
-      'Print',
-      'Protect',
-      'Watermark',
-      'Document properties',
-      'Draw signature',
-      'Sign with certificate…',
-    ]);
-    fireEvent.click(getByRole('menuitem', { name: 'Export images' }));
-    expect(queryByRole('menu')).toBeNull();
+    const panel = (mode: string) => {
+      fireEvent.click(modeButton(getByRole, mode));
+      const tools = getByRole('complementary', { name: `${mode} tools` });
+      return [...tools.querySelectorAll('.workspace-tools__button')].map((button) => button.textContent);
+    };
+    expect(panel('Protect')).toEqual(['Protect', 'Compress', 'Watermark', 'Export images', 'Print', 'Document properties']);
+    expect(panel('Sign')).toEqual(['Draw signature', 'Sign with certificate…']);
+    expect(panel('Edit')).toEqual(['Edit content']);
+    expect(panel('Annotate')).toEqual([]);
+    // The menu is gone: the tools are where their mode is.
+    expect(queryByRole('button', { name: 'Tools' })).toBeNull();
+
+    fireEvent.click(modeButton(getByRole, 'Protect'));
+    fireEvent.click(toolButton(getByRole, 'Export images'));
     expect(await findByRole('dialog', { name: 'Export pages as images' })).toBeTruthy();
-    // Nothing in the viewer's View toolbar opens a tool any more.
-    expect(queryByRole('button', { name: 'Properties' })).toBeNull();
   });
 
-  it('turns the Edit content mode on and off from the Tools menu, from either screen', async () => {
+  it('turns Edit content on as Edit is entered, off and on again from its button and Done, and off in another mode', async () => {
     const reads: number[] = [];
     const content = fakeEngine({
       open: async () => ({ handle: 1, info }),
@@ -589,37 +622,34 @@ describe('DocumentWorkspace', () => {
       <DocumentWorkspace engine={content} intro={(action) => action} initialScreen="organize" />,
     );
     openPdf(getByLabelText);
-    const tools = await waitFor(() => getByRole('button', { name: 'Tools' }));
-    fireEvent.click(tools);
-    const item = await waitFor(() => {
-      const found = getByRole('menuitemcheckbox', { name: 'Edit content' });
+    fireEvent.click(await waitFor(() => modeButton(getByRole, 'Edit')));
+    const toggle = await waitFor(() => {
+      const found = toolButton(getByRole, 'Edit content');
       expect(found.getAttribute('aria-disabled')).toBeNull();
       return found;
     });
-    expect(item.getAttribute('aria-checked')).toBe('false');
-    fireEvent.click(item);
-    // On from Organize: the viewer comes back with the mode on.
-    await waitFor(() => expect(getByRole('button', { name: 'View' }).getAttribute('aria-pressed')).toBe('true'));
+    // On as the mode is entered.
+    await waitFor(() => expect(toggle.getAttribute('aria-pressed')).toBe('true'));
     expect(getByRole('group', { name: 'Edit content' })).toBeTruthy();
-    fireEvent.click(tools);
-    expect(getByRole('menuitemcheckbox', { name: 'Edit content' }).getAttribute('aria-checked')).toBe('true');
-    fireEvent.click(getByRole('menuitemcheckbox', { name: 'Edit content' }));
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
     expect(queryByRole('group', { name: 'Edit content' })).toBeNull();
 
-    // Done turns it off and gives the focus back to Tools; Organize does too.
-    fireEvent.click(tools);
-    fireEvent.click(getByRole('menuitemcheckbox', { name: 'Edit content' }));
+    // Done turns it off and gives the focus back to its button.
+    fireEvent.click(toggle);
+    expect(getByRole('group', { name: 'Edit content' })).toBeTruthy();
     fireEvent.click(getByRole('button', { name: 'Done' }));
     expect(queryByRole('group', { name: 'Edit content' })).toBeNull();
-    expect(document.activeElement).toBe(tools);
-    fireEvent.click(tools);
-    fireEvent.click(getByRole('menuitemcheckbox', { name: 'Edit content' }));
-    fireEvent.click(getByRole('button', { name: 'Organize' }));
-    fireEvent.click(getByRole('button', { name: 'View' }));
+    expect(document.activeElement).toBe(toggle);
+
+    // Another mode turns it off; back in Edit it is on again.
+    fireEvent.click(modeButton(getByRole, 'Annotate'));
     expect(queryByRole('group', { name: 'Edit content' })).toBeNull();
+    fireEvent.click(modeButton(getByRole, 'Edit'));
+    expect(getByRole('group', { name: 'Edit content' })).toBeTruthy();
   });
 
-  it('opens the signature pad from the Tools menu, from either screen, and gives the focus back to Tools', async () => {
+  it('opens the signature pad from the Sign tools, from Organize too, and gives the focus back to its button', async () => {
     // The pad's canvas paints nothing here (the shared stub draws page bitmaps only).
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
@@ -633,12 +663,12 @@ describe('DocumentWorkspace', () => {
     );
     openPdf(getByLabelText);
     await chooseTool(getByRole, 'Draw signature');
-    // From Organize: the viewer comes back with the pad over it.
-    await waitFor(() => expect(getByRole('button', { name: 'View' }).getAttribute('aria-pressed')).toBe('true'));
-    expect(getByRole('dialog', { name: 'Draw your signature' })).toBeTruthy();
+    // From Organize: Sign's viewer, with the pad over it.
+    await waitFor(() => expect(modeButton(getByRole, 'Sign').getAttribute('aria-pressed')).toBe('true'));
+    await waitFor(() => expect(getByRole('dialog', { name: 'Draw your signature' })).toBeTruthy());
     fireEvent.click(getByRole('button', { name: 'Cancel' }));
     expect(queryByRole('dialog', { name: 'Draw your signature' })).toBeNull();
-    expect(document.activeElement).toBe(getByRole('button', { name: 'Tools' }));
+    expect(document.activeElement).toBe(toolButton(getByRole, 'Draw signature'));
     // Escape cancels it too.
     await chooseTool(getByRole, 'Draw signature');
     expect(getByRole('dialog', { name: 'Draw your signature' })).toBeTruthy();
@@ -653,8 +683,8 @@ describe('DocumentWorkspace', () => {
     });
     const { getByLabelText, getByRole, queryByRole } = render(<DocumentWorkspace engine={locked} intro={(action) => action} />);
     openPdf(getByLabelText);
-    fireEvent.click(await waitFor(() => getByRole('button', { name: 'Tools' })));
-    const item = getByRole('menuitem', { name: 'Draw signature' });
+    fireEvent.click(await waitFor(() => modeButton(getByRole, 'Sign')));
+    const item = toolButton(getByRole, 'Draw signature');
     expect(item.getAttribute('aria-disabled')).toBe('true');
     expect(document.getElementById(item.getAttribute('aria-describedby')!)?.textContent).toBe(
       'This PDF does not allow annotations.',
@@ -671,9 +701,9 @@ describe('DocumentWorkspace', () => {
     });
     const { getByLabelText, getByRole, queryByRole } = render(<DocumentWorkspace engine={refused} intro={(action) => action} />);
     openPdf(getByLabelText);
-    fireEvent.click(await waitFor(() => getByRole('button', { name: 'Tools' })));
+    fireEvent.click(await waitFor(() => modeButton(getByRole, 'Edit')));
     const item = await waitFor(() => {
-      const found = getByRole('menuitemcheckbox', { name: 'Edit content' });
+      const found = toolButton(getByRole, 'Edit content');
       expect(found.getAttribute('aria-describedby')).not.toBeNull();
       return found;
     });
@@ -693,8 +723,8 @@ describe('DocumentWorkspace', () => {
     const printed = vi.spyOn(window, 'print').mockImplementation(() => {});
     const { getByLabelText, getByRole } = render(<DocumentWorkspace engine={unprintable} intro={(action) => action} />);
     openPdf(getByLabelText);
-    fireEvent.click(await waitFor(() => getByRole('button', { name: 'Tools' })));
-    const item = getByRole('menuitem', { name: 'Print' });
+    fireEvent.click(await waitFor(() => modeButton(getByRole, 'Protect')));
+    const item = toolButton(getByRole, 'Print');
     expect(item.getAttribute('aria-disabled')).toBe('true');
     expect(document.getElementById(item.getAttribute('aria-describedby')!)?.textContent).toBe(
       'This document does not permit printing.',
@@ -703,7 +733,7 @@ describe('DocumentWorkspace', () => {
 
     // The key is the editor's: taken, so the browser does not print the restricted pages on screen either.
     const key = new KeyboardEvent('keydown', { key: 'p', ctrlKey: true, bubbles: true, cancelable: true });
-    act(() => void getByRole('button', { name: 'Tools' }).dispatchEvent(key));
+    act(() => void item.dispatchEvent(key));
     expect(key.defaultPrevented).toBe(true);
     await act(async () => {});
     expect(opened).toEqual([]);
@@ -1037,20 +1067,17 @@ describe('DocumentWorkspace', () => {
       target: { files: [new File([new Uint8Array([37, 80, 68, 70])], 'two.pdf', { type: 'application/pdf' })] },
     });
     expect(await findByText('two.pdf — 2 páginas')).toBeTruthy();
-    expect(getByRole('button', { name: 'Ver' }).getAttribute('aria-pressed')).toBe('true');
-    expect(getByRole('button', { name: 'Organizar' })).toBeTruthy();
-    fireEvent.click(getByRole('button', { name: 'Herramientas' }));
-    for (const tool of [
-      'Comprimir',
-      'Exportar imágenes',
-      'Imprimir',
-      'Proteger',
-      'Marca de agua',
-      'Propiedades del documento',
-      'Dibujar firma',
-    ]) {
-      expect(getByRole('menuitem', { name: tool })).toBeTruthy();
+    const modes = within(getByRole('group', { name: 'Modos' }));
+    expect(modes.getByRole('button', { name: 'Anotar' }).getAttribute('aria-pressed')).toBe('true');
+    expect(modes.getByRole('button', { name: 'Organizar' })).toBeTruthy();
+    fireEvent.click(modes.getByRole('button', { name: 'Proteger' }));
+    const tools = within(getByRole('complementary', { name: 'Herramientas: Proteger' }));
+    for (const tool of ['Comprimir', 'Exportar imágenes', 'Imprimir', 'Proteger', 'Marca de agua', 'Propiedades del documento']) {
+      expect(tools.getByRole('button', { name: tool })).toBeTruthy();
     }
-    expect(getByRole('menuitemcheckbox', { name: 'Editar contenido' })).toBeTruthy();
+    fireEvent.click(modes.getByRole('button', { name: 'Firmar' }));
+    expect(within(getByRole('complementary', { name: 'Herramientas: Firmar' })).getByRole('button', { name: 'Dibujar firma' })).toBeTruthy();
+    fireEvent.click(modes.getByRole('button', { name: 'Editar' }));
+    expect(within(getByRole('complementary', { name: 'Herramientas: Editar' })).getByRole('button', { name: 'Editar contenido' })).toBeTruthy();
   });
 });

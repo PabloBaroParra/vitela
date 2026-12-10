@@ -2,6 +2,7 @@
 // Presentational.
 
 import { useT } from '../../i18n/LocaleContext';
+import { Icon } from '../../ui/Icon';
 
 interface ZoomControlsProps {
   readonly zoom: number;
@@ -19,15 +20,16 @@ export function ZoomControls(props: ZoomControlsProps) {
   const t = useT();
   return (
     <div className="viewer-toolbar" role="toolbar" aria-label={t('viewer.toolbar')}>
-      <button type="button" onClick={onZoomOut} disabled={!canZoomOut} aria-label={t('viewer.zoomOut')}>
-        −
+      <button type="button" onClick={onZoomOut} disabled={!canZoomOut} aria-label={t('viewer.zoomOut')} title={t('viewer.zoomOut')}>
+        <Icon name="zoom-out" />
       </button>
       <output className="viewer-toolbar__zoom" aria-label={t('viewer.zoomLevel')}>{`${Math.round(zoom * 100)}%`}</output>
-      <button type="button" onClick={onZoomIn} disabled={!canZoomIn} aria-label={t('viewer.zoomIn')}>
-        +
+      <button type="button" onClick={onZoomIn} disabled={!canZoomIn} aria-label={t('viewer.zoomIn')} title={t('viewer.zoomIn')}>
+        <Icon name="zoom-in" />
       </button>
-      <button type="button" onClick={onFitWidth}>
-        {t('viewer.fitWidth')}
+      <button type="button" className="viewer-toolbar__fit" onClick={onFitWidth} title={t('viewer.fitWidth')}>
+        <Icon name="fit-width" />
+        <span className="viewer-toolbar__label">{t('viewer.fitWidth')}</span>
       </button>
       <span className="viewer-toolbar__page" aria-live="polite">{t('viewer.pageOf', { page, total: pageCount })}</span>
     </div>

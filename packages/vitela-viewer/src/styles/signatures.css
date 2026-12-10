@@ -16,7 +16,7 @@
 }
 
 .signatures-toggle[aria-expanded='true'] {
-  background: var(--accent);
+  background: var(--accent-fill);
   border-color: var(--accent);
   color: var(--on-accent);
 }

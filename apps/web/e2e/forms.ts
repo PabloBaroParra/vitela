@@ -2,7 +2,7 @@
 // memory from the repo's signed fixture, never written to disk.
 
 import { expect, type Locator, type Page } from '@playwright/test';
-import { fixtureBytes, pageSlot } from './support';
+import { fixtureBytes, goToMode, pageSlot } from './support';
 
 export const SIGNED = 'signed/rsa2048_sha256.pdf';
 
@@ -10,6 +10,7 @@ export const formsPanel = (page: Page) => page.getByRole('complementary', { name
 
 /** Opens the forms panel and waits for its fields. */
 export async function openForms(page: Page): Promise<Locator> {
+  await goToMode(page, 'Sign');
   await page.getByRole('button', { name: 'Forms', exact: true }).click();
   const panel = formsPanel(page);
   await expect(panel.getByRole('status')).toHaveCount(0, { timeout: 30_000 });

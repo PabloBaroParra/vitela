@@ -17,6 +17,12 @@
 // or in a new tab (see tabs.ts for the rules). The page history follows the
 // active tab (see documentHistory.ts): Back closes it.
 //
+// The mode (Edit, Annotate, Organize, Sign, Protect) is the app's: it is the
+// page's path, so every tab shows the mode the mode bar has, and a workspace
+// that asks for another (Draw signature from Organize goes to Sign) asks the
+// app (`onModeChange`). While Home is over the open documents (`paused`)
+// every workspace is inactive, as a hidden tab is.
+//
 // Crash recovery (T-275, ../recovery/autosave.ts): each tab tells autosave of
 // its edits, and autosave takes the tab's copy from its workspace. A tab with
 // nothing unsaved left (saved), or closed (Discard included), has its copy
@@ -40,7 +46,7 @@ import {
   EditorSession,
   StatusLine,
   type AbandonedOpen,
-  type DocumentScreen,
+  type EditorMode,
   type FileStamp,
   type OpenedFile,
   type PdfSource,
@@ -73,7 +79,16 @@ interface DocumentTabsProps {
   readonly engine: EngineClient;
   /** The page an empty tab shows (home, or a tool's page), around its open action. */
   readonly intro: (action: ReactNode) => ReactNode;
-  readonly initialScreen?: DocumentScreen;
+  /** The editor mode every tab shows (the app's, from the path). */
+  readonly mode: EditorMode;
+  /** A workspace asks for another mode. */
+  readonly onModeChange?: (mode: EditorMode) => void;
+  /** Home is over the documents: every workspace is inactive. Default: false. */
+  readonly paused?: boolean;
+  /** Told whether any tab has a document open. */
+  readonly onDocumentsChange?: (open: boolean) => void;
+  /** A tab was chosen on the strip. */
+  readonly onTabChosen?: () => void;
   /** Shown instead of the open action while the engine cannot open documents yet. */
   readonly standIn?: ReactNode;
   /** Whether any tab, shown or not, has unsaved edits. */
@@ -108,7 +123,11 @@ function writableHandle(handle: unknown): WritableFileHandle | undefined {
 export function DocumentTabs({
   engine,
   intro,
-  initialScreen,
+  mode,
+  onModeChange,
+  paused = false,
+  onDocumentsChange,
+  onTabChosen,
   standIn,
   onDirtyChange,
   onOpened,
@@ -240,6 +259,8 @@ export function DocumentTabs({
   );
   const view = viewKey(state);
   useEffect(() => history.documentChanged(view), [history, view]);
+  const anyOpen = documentsOpen(state);
+  useEffect(() => onDocumentsChange?.(anyOpen), [anyOpen, onDocumentsChange]);
 
   // A switch with a key, from anywhere on the page (see tabKeys.ts).
   useEffect(() => {
@@ -271,8 +292,9 @@ export function DocumentTabs({
     (key: number) => {
       setFailure(null);
       tabs.activate(key);
+      onTabChosen?.();
     },
-    [tabs],
+    [tabs, onTabChosen],
   );
   const openAnother = useCallback(() => handles.current.get(tabs.state().active)?.pick(), [tabs]);
 
@@ -306,12 +328,13 @@ export function DocumentTabs({
             <TabWorkspace
               key={tab.key}
               tabKey={tab.key}
-              active={tab.key === state.active}
+              active={tab.key === state.active && !paused}
               tabs={tabs}
               engine={engine}
               // A tab made for a file shows only how its open goes; the home page is the first tab's.
               intro={tab.origin === null ? intro : openingIntro}
-              initialScreen={initialScreen}
+              mode={mode}
+              onModeChange={onModeChange}
               standIn={standIn}
               onOpened={onOpened}
               request={request}
@@ -346,7 +369,8 @@ interface TabWorkspaceProps {
   readonly tabs: Tabs;
   readonly engine: EngineClient;
   readonly intro: (action: ReactNode) => ReactNode;
-  readonly initialScreen?: DocumentScreen;
+  readonly mode: EditorMode;
+  readonly onModeChange?: (mode: EditorMode) => void;
   readonly standIn?: ReactNode;
   readonly onOpened?: (opened: OpenedFile) => void;
   readonly request: (from: number, source: PdfSource, fileHandle?: WritableFileHandle) => void;
@@ -363,7 +387,8 @@ function TabWorkspace({
   tabs,
   engine,
   intro,
-  initialScreen,
+  mode,
+  onModeChange,
   standIn,
   onOpened,
   request,
@@ -392,7 +417,8 @@ function TabWorkspace({
     <DocumentWorkspace
       engine={engine}
       intro={intro}
-      initialScreen={initialScreen}
+      mode={mode}
+      onModeChange={onModeChange}
       standIn={standIn}
       // The page is all editor: every key and dropped PDF on it is the editor's (the active tab's).
       eventScope="window"
