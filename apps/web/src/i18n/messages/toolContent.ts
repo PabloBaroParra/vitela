@@ -60,7 +60,7 @@ export const en = {
     'Merge PDF files online for free, without uploading them. Open the first PDF, click Add PDFs to pick the others, drag the pages into the order you want and save the combined file. No sign-up needed.',
   'toolContent.mergeQ1': 'How many PDFs can I merge?',
   'toolContent.mergeA1':
-    'You can pick several PDFs at once with Add PDFs, or drop them onto the page, and add more as many times as you need.',
+    'You can pick several PDFs at once with Add PDFs, or drop them onto the pages in Organize, and add more as many times as you need.',
   'toolContent.mergeQ2': 'Can I change the order of the pages?',
   'toolContent.mergeA2':
     'Yes. Drag pages to move them, or switch to the Documents view to move a whole file at once. Each time you add files is one step you can undo.',
@@ -89,7 +89,7 @@ export const en = {
     'Yes. Add blank page inserts an A4 page, portrait or landscape, and Add PDFs brings in the pages of other files.',
   'toolContent.organizeQ3': 'Why can I not move the pages of some PDFs?',
   'toolContent.organizeA3':
-    'Some PDFs are protected so their pages cannot be rearranged, and Vitela respects that. Open the file with its owner password to organize it.',
+    'Some PDFs are protected so their pages cannot be rearranged, and Vitela respects that. Open the file with its permissions password to organize it.',
 
   'toolContent.rotateIntro':
     'Rotate PDF pages online for free, without uploading anything. Open the PDF, select a page or a run of pages and click Rotate left or Rotate right: each click turns them a quarter turn. Save, and the pages stay turned in other PDF readers too.',
@@ -109,7 +109,7 @@ export const en = {
     'Not with Lossless: it only repacks the file, and every page looks exactly the same. Balanced, the default, also brings images down to 150 DPI and looks the same on screen; Small goes down to 96 DPI for when size matters most.',
   'toolContent.compressQ2': 'How much smaller will my PDF be?',
   'toolContent.compressA2':
-    'It depends on what is inside: files full of photos or scans usually shrink the most. Vitela shows the size before and after, and if there is nothing to gain it does not write a file at all.',
+    'It depends on what is inside: files full of photos or scans usually shrink the most. Vitela shows how much smaller the copy is, and if there is nothing to gain it does not write a file at all.',
   'toolContent.compressQ3': 'Can I compress a signed PDF?',
   'toolContent.compressA3':
     'Yes, but Vitela warns you first: compressing rewrites the file, so the digital signature in the copy will no longer verify.',
@@ -171,7 +171,7 @@ export const en = {
     'Yes. The Signatures panel shows whether each signature is valid or the document changed after it was signed. The check runs on your device, without contacting any online service.',
 
   'toolContent.protectIntro':
-    'Protect a PDF with a password online, free and without uploading it. Open the PDF, click Protect and set two different passwords: one to open the document and one for its permissions. Vitela saves an encrypted copy.',
+    'Protect a PDF with a password online, free and without uploading it. Open the PDF, click Protect and set two different passwords: one to open the document and a permissions password that you will need to remove the protection later. Vitela saves an encrypted copy.',
   'toolContent.protectQ1': 'What encryption does it use?',
   'toolContent.protectA1':
     'AES with 128-bit keys, the standard PDF password encryption. Without the open password the contents of the file cannot be read.',
@@ -186,7 +186,7 @@ export const en = {
     'Remove the password from a PDF online, for free and without uploading it. Open the PDF with its password, click Remove password and type the permissions password if asked. You get a copy that opens with no password and no restrictions.',
   'toolContent.unlockQ1': 'Which password do I need?',
   'toolContent.unlockA1':
-    'The one that opens the file, and also its permissions password, unless you opened the file with that one. Lifting the protection is the owner’s decision, so Vitela always needs it.',
+    'The one that opens the file, and also its permissions password, unless you opened the file with the permissions password itself. Lifting the protection is the owner’s decision, so Vitela always needs it.',
   'toolContent.unlockQ2': 'Can Vitela unlock a PDF if I have forgotten the password?',
   'toolContent.unlockA2': 'No. Vitela does not crack or bypass passwords: it only removes protection when you know them.',
   'toolContent.unlockQ3': 'Is the original file changed?',
@@ -225,7 +225,7 @@ export const es: Translation<typeof en> = {
     'Une archivos PDF online y gratis, sin subirlos. Abre el primer PDF, pulsa Añadir PDF para elegir los demás, arrastra las páginas hasta dejarlas en el orden que quieras y guarda el archivo combinado. Sin registrarte.',
   'toolContent.mergeQ1': '¿Cuántos PDF puedo unir?',
   'toolContent.mergeA1':
-    'Puedes elegir varios PDF a la vez con Añadir PDF, o soltarlos sobre la página, y añadir más tantas veces como necesites.',
+    'Puedes elegir varios PDF a la vez con Añadir PDF, o soltarlos sobre las páginas en Organizar, y añadir más tantas veces como necesites.',
   'toolContent.mergeQ2': '¿Puedo cambiar el orden de las páginas?',
   'toolContent.mergeA2':
     'Sí. Arrastra las páginas para moverlas, o cambia a la vista Documentos para mover un archivo entero de una vez. Cada vez que añades archivos es un paso que puedes deshacer.',
@@ -254,7 +254,7 @@ export const es: Translation<typeof en> = {
     'Sí. Página en blanco inserta una página A4, vertical u horizontal, y Añadir PDF trae las páginas de otros archivos.',
   'toolContent.organizeQ3': '¿Por qué no puedo mover las páginas de algunos PDF?',
   'toolContent.organizeA3':
-    'Algunos PDF están protegidos para que no se puedan reorganizar sus páginas, y Vitela lo respeta. Abre el archivo con su contraseña de propietario para organizarlo.',
+    'Algunos PDF están protegidos para que no se puedan reorganizar sus páginas, y Vitela lo respeta. Abre el archivo con su contraseña de permisos para organizarlo.',
 
   'toolContent.rotateIntro':
     'Gira páginas de un PDF online y gratis, sin subir nada. Abre el PDF, selecciona una página o varias seguidas y pulsa Girar izquierda o Girar derecha: cada clic las gira un cuarto de vuelta. Guarda, y las páginas se quedan giradas también en otros lectores de PDF.',
@@ -275,7 +275,7 @@ export const es: Translation<typeof en> = {
     'Con Sin pérdida, no: solo reorganiza el archivo y todas las páginas se ven exactamente igual. Equilibrado, la opción por defecto, además reduce las imágenes a 150 DPI y en pantalla se ve igual; Pequeño baja a 96 DPI para cuando lo que más importa es el tamaño.',
   'toolContent.compressQ2': '¿Cuánto se reduce mi PDF?',
   'toolContent.compressA2':
-    'Depende de lo que contenga: los archivos llenos de fotos o escaneos suelen ser los que más se reducen. Vitela te muestra el tamaño antes y después, y si no hay nada que ganar, no crea ningún archivo.',
+    'Depende de lo que contenga: los archivos llenos de fotos o escaneos suelen ser los que más se reducen. Vitela te muestra cuánto se reduce la copia, y si no hay nada que ganar, no crea ningún archivo.',
   'toolContent.compressQ3': '¿Puedo comprimir un PDF firmado?',
   'toolContent.compressA3':
     'Sí, pero Vitela te avisa antes: al comprimir se reescribe el archivo, así que la firma digital de la copia dejará de ser válida.',
@@ -337,7 +337,7 @@ export const es: Translation<typeof en> = {
     'Sí. El panel Firmas indica si cada firma es válida o si el documento cambió después de firmarlo. La comprobación se hace en tu dispositivo, sin consultar ningún servicio online.',
 
   'toolContent.protectIntro':
-    'Protege un PDF con contraseña online, gratis y sin subirlo. Abre el PDF, pulsa Proteger y pon dos contraseñas distintas: una para abrir el documento y otra de permisos. Vitela guarda una copia cifrada.',
+    'Protege un PDF con contraseña online, gratis y sin subirlo. Abre el PDF, pulsa Proteger y pon dos contraseñas distintas: una para abrir el documento y otra de permisos, que necesitarás para quitar la protección más adelante. Vitela guarda una copia cifrada.',
   'toolContent.protectQ1': '¿Qué cifrado usa?',
   'toolContent.protectA1':
     'AES con claves de 128 bits, el cifrado estándar de los PDF con contraseña. Sin la contraseña de apertura no se puede leer el contenido del archivo.',
@@ -351,7 +351,7 @@ export const es: Translation<typeof en> = {
     'Quita la contraseña de un PDF online, gratis y sin subirlo. Abre el PDF con su contraseña, pulsa Quitar contraseña y escribe la contraseña de permisos si te la pide. Obtienes una copia que se abre sin contraseña y sin restricciones.',
   'toolContent.unlockQ1': '¿Qué contraseña necesito?',
   'toolContent.unlockA1':
-    'La que abre el archivo y, además, la de permisos, salvo que lo hayas abierto con esa. Quitar la protección es decisión del propietario, así que Vitela siempre la necesita.',
+    'La que abre el archivo y, además, la de permisos, salvo que lo hayas abierto con la propia contraseña de permisos. Quitar la protección es decisión del propietario, así que Vitela siempre la necesita.',
   'toolContent.unlockQ2': '¿Puede Vitela desbloquear un PDF si he olvidado la contraseña?',
   'toolContent.unlockA2':
     'No. Vitela no descifra ni se salta contraseñas: solo quita la protección cuando las conoces.',
