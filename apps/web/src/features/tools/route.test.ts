@@ -26,6 +26,20 @@ describe('resolveRoute', () => {
     expect(resolveRoute('/view//')).toMatchObject({ kind: 'tool', tool: { id: 'view' } });
   });
 
+  it('resolves a page under a language prefix as the same page', () => {
+    expect(resolveRoute('/es/')).toEqual({ kind: 'home' });
+    expect(resolveRoute('/en')).toEqual({ kind: 'home' });
+    for (const tool of TOOLS) {
+      expect(resolveRoute(`/es${tool.path}`)).toEqual({ kind: 'tool', tool });
+      expect(resolveRoute(`/en${tool.path}/`)).toEqual({ kind: 'tool', tool });
+    }
+  });
+
+  it('knows only the prefixes of the languages Vitela speaks, and only one', () => {
+    expect(resolveRoute('/fr/edit')).toEqual({ kind: 'not-found' });
+    expect(resolveRoute('/es/es/edit')).toEqual({ kind: 'not-found' });
+  });
+
   it('reports anything else as not found', () => {
     expect(resolveRoute('/nope')).toEqual({ kind: 'not-found' });
     expect(resolveRoute('/edit/more')).toEqual({ kind: 'not-found' });

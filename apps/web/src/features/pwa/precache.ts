@@ -12,14 +12,19 @@ export interface BuiltFile {
   readonly digest: string;
 }
 
-/** dist/ files the worker must not cache: itself, host config, the not-found page. */
-const LEFT_OUT = new Set(['sw.js', '_headers', '_redirects', '404.html']);
+/** dist/ files the worker must not cache: itself, host config, the not-found page, the crawler files. */
+const LEFT_OUT = new Set(['sw.js', '_headers', '_redirects', '404.html', 'robots.txt', 'sitemap.xml']);
 
 function toUrlPath(path: string): string {
   return path.replace(/\\/g, '/').replace(/^\/+/, '');
 }
 
+/**
+ * Every page but the shell is left out too: the static pages (src/features/seo)
+ * are for crawlers, and offline the worker answers every route with the shell.
+ */
 function precached(path: string): boolean {
+  if (path.endsWith('.html') && path !== 'index.html') return false;
   return !LEFT_OUT.has(path) && !path.endsWith('.map') && !/\.pdf$/i.test(path);
 }
 

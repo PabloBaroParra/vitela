@@ -69,6 +69,15 @@ describe('servesShell', () => {
     expect(servesShell('/nope')).toBe(false);
     expect(servesShell('/sw.js')).toBe(false);
   });
+
+  it('is also every page under a language prefix', () => {
+    for (const prefix of ['/es', '/en']) {
+      expect(servesShell(`${prefix}/`), prefix).toBe(true);
+      for (const tool of TOOLS) expect(servesShell(`${prefix}${tool.path}`), `${prefix}${tool.path}`).toBe(true);
+    }
+    expect(servesShell('/fr/edit')).toBe(false);
+    expect(servesShell('/es/es/edit')).toBe(false);
+  });
 });
 
 /** A tab that answers the hold question with `held`, never (`'silent'`), or with nonsense (`'garbled'`). */

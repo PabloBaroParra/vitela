@@ -31,6 +31,10 @@ function site(): Record<string, Served> {
   return {
     '/': { type: 'text/html; charset=utf-8', body: SHELL },
     '/edit': { type: 'text/html; charset=utf-8', body: SHELL },
+    '/es/': { type: 'text/html; charset=utf-8', body: SHELL },
+    '/es/edit': { type: 'text/html; charset=utf-8', body: SHELL },
+    '/robots.txt': { type: 'text/plain; charset=utf-8', body: 'User-agent: *\nAllow: /\n' },
+    '/sitemap.xml': { type: 'application/xml', body: '<?xml version="1.0"?><urlset/>' },
     '/assets/index-abc.js': { type: 'application/javascript', body: 'new Worker(new URL("/assets/worker-abc.js", import.meta.url))' },
     '/assets/index-abc.css': { type: 'text/css; charset=utf-8', body: 'body{}' },
     '/assets/worker-abc.js': {
@@ -70,13 +74,17 @@ async function serve(files: Record<string, Served>, { headersText = HEADERS, fal
 const run = (base: string) => smoke(base, { headers: HEADERS, attempts: 1, retryDelayMs: 0, log: () => {} });
 
 describe('smoke (the deployed site)', () => {
-  it('passes a site served right, having checked the shell, a tool route, the hashed assets, the worker and both WASM files', async () => {
+  it('passes a site served right, having checked the shell, the tool and language pages, the crawler files, the hashed assets, the worker and both WASM files', async () => {
     const result = await run(await serve(site()));
     expect(result.failures).toEqual([]);
     expect(result.checked).toEqual(
       expect.arrayContaining([
         '/',
         '/edit',
+        '/es/',
+        '/es/edit',
+        '/robots.txt',
+        '/sitemap.xml',
         '/manifest.webmanifest',
         '/sw.js',
         '/assets/index-abc.js',
@@ -130,6 +138,13 @@ describe('smoke (the deployed site)', () => {
     delete files['/sw.js'];
     const { failures } = await run(await serve(files));
     expect(failures).toContain('/sw.js: status 404, expected 200');
+  });
+
+  it('fails when a language page is missing (Pages would answer 404.html)', async () => {
+    const files = site();
+    delete files['/es/edit'];
+    const { failures } = await run(await serve(files));
+    expect(failures).toContain('/es/edit: status 404, expected 200');
   });
 
   it('fails when no hashed asset can be found in the page', async () => {

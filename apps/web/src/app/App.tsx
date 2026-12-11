@@ -6,6 +6,9 @@
 // Forward step between modes. Home with documents open shows the home page
 // over them (they stay open, inactive, as hidden tabs are), with an open
 // action and a drop target of its own that open into the tabs.
+//
+// A page loaded under a language prefix (/es/…, features/locale) stays in
+// it: every in-app link and move keeps the prefix.
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { EngineClient } from '@vitela/core';
@@ -45,6 +48,9 @@ import { ToolUnavailable } from '../features/tools/ToolUnavailable';
 import { UpdateBanner } from '../features/pwa/UpdateBanner';
 import { NO_UPDATES, type AppUpdates } from '../features/pwa/updates';
 import { useAppT, type AppT } from '../i18n/catalog';
+import { localeOfPath, localizePath } from '../features/locale/localePath';
+import { seoKeysOf } from '../features/seo/pages';
+import { PathLocaleContext } from '../features/locale/LocalePathContext';
 import { ModeBar } from '../features/modes/ModeBar';
 import { modeForKey, modeOfRoute, pathOfMode, type AppMode } from '../features/modes/modes';
 
@@ -111,7 +117,7 @@ function introFor(
     const { tool } = route;
     return (action) => <ToolPage tool={tool} action={action} onNavigate={navigate} />;
   }
-  // Unknown paths get the home page; the host only rewrites tool paths.
+  // Unknown paths get the home page; the host serves only the app's routes.
   return (action) => <HomePage action={action} recovery={recovery} recent={recent} onNavigate={navigate} />;
 }
 
@@ -193,8 +199,16 @@ function Shell({
   // Every open from outside the editor (an OS launch, a Recent entry) goes
   // through the tabs: a new tab, or the tab that already has the file.
   const tabs = useRef<DocumentTabsHandle>(null);
-  const [path, navigate] = usePath(history, pathname);
+  const [path, navigateTo] = usePath(history, pathname);
+  // The page's fixed language, if its URL has one: moves stay under its prefix.
+  const [pathLocale] = useState(() => localeOfPath(pathname));
+  const navigate = useCallback((to: string) => navigateTo(localizePath(to, pathLocale)), [navigateTo, pathLocale]);
   const route = useMemo(() => resolveRoute(path), [path]);
+  // The tab title: the route's static page title (features/seo), in the app's language.
+  const titleKey = route.kind === 'not-found' ? null : seoKeysOf(route.kind === 'tool' ? route.tool : null).title;
+  useEffect(() => {
+    document.title = titleKey ? t(titleKey) : 'Vitela';
+  }, [t, titleKey]);
   const routeMode: AppMode = modeOfRoute(route);
   // On Home the documents keep the editor mode they were last in.
   const lastEditorMode = useRef<EditorMode>(DEFAULT_MODE);
@@ -275,52 +289,54 @@ function Shell({
   return (
     // data-engine lets E2E tests tell "initial load finished" apart from
     // anything the app does afterwards (see e2e/zero-network.spec.ts).
-    <main className="app" data-engine={status.kind}>
-      <ModeBar current={routeMode} onNavigate={navigate} />
-      {update.ready && <UpdateBanner held={update.held} blocked={update.blocked} onReload={updates.apply} />}
-      {appOnly ? (
-        <div className="workspace">
-          <ToolUnavailable tool={appOnly} />
-        </div>
-      ) : (
-        <DocumentTabs
-          engine={engine}
-          intro={intro}
-          mode={editorMode}
-          onModeChange={onModeChange}
-          paused={homeOver}
-          onDocumentsChange={onDocumentsChange}
-          onTabChosen={onTabChosen}
-          standIn={standInFor(status, t)}
-          onDirtyChange={onDirtyChange}
-          onOpened={onOpened}
-          history={history}
-          autosave={recovery?.autosave}
-          ref={tabs}
-        />
-      )}
-      {homeOver && (
-        <div className="home-over">
-          <HomePage
-            action={
-              standInFor(status, t) ?? (
-                <FilePicker
-                  label={t('home.openPdf')}
-                  accept="application/pdf,.pdf"
-                  pick={canPickWithHandle() ? () => pickPdfWithHandle() : undefined}
-                  onPick={openIntoTabs}
-                />
-              )
-            }
-            recovery={offered}
-            recent={recent}
-            onNavigate={navigate}
-            dragging={homeDragging}
-            documentsOpen
+    <PathLocaleContext.Provider value={pathLocale}>
+      <main className="app" data-engine={status.kind}>
+        <ModeBar current={routeMode} onNavigate={navigate} />
+        {update.ready && <UpdateBanner held={update.held} blocked={update.blocked} onReload={updates.apply} />}
+        {appOnly ? (
+          <div className="workspace">
+            <ToolUnavailable tool={appOnly} />
+          </div>
+        ) : (
+          <DocumentTabs
+            engine={engine}
+            intro={intro}
+            mode={editorMode}
+            onModeChange={onModeChange}
+            paused={homeOver}
+            onDocumentsChange={onDocumentsChange}
+            onTabChosen={onTabChosen}
+            standIn={standInFor(status, t)}
+            onDirtyChange={onDirtyChange}
+            onOpened={onOpened}
+            history={history}
+            autosave={recovery?.autosave}
+            ref={tabs}
           />
-        </div>
-      )}
-      {asking && <DiscardDialog onKeep={history.keep} onDiscard={history.discard} />}
-    </main>
+        )}
+        {homeOver && (
+          <div className="home-over">
+            <HomePage
+              action={
+                standInFor(status, t) ?? (
+                  <FilePicker
+                    label={t('home.openPdf')}
+                    accept="application/pdf,.pdf"
+                    pick={canPickWithHandle() ? () => pickPdfWithHandle() : undefined}
+                    onPick={openIntoTabs}
+                  />
+                )
+              }
+              recovery={offered}
+              recent={recent}
+              onNavigate={navigate}
+              dragging={homeDragging}
+              documentsOpen
+            />
+          </div>
+        )}
+        {asking && <DiscardDialog onKeep={history.keep} onDiscard={history.discard} />}
+      </main>
+    </PathLocaleContext.Provider>
   );
 }

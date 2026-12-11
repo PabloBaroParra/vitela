@@ -19,8 +19,9 @@ export function staleCaches(names: readonly string[], current: string): string[]
 
 /**
  * Whether the app shell answers `pathname`: the home page and each tool
- * route, as the router resolves them (the same routes public/_redirects
- * rewrites). Any other path is the host's, which answers it with 404.html.
+ * route, unprefixed or under a language prefix, as the router resolves them
+ * (the routes the build writes a static page for). Any other path is the
+ * host's, which answers it with 404.html.
  */
 export function servesShell(pathname: string): boolean {
   return resolveRoute(pathname).kind !== 'not-found';

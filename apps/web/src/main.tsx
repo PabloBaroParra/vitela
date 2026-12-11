@@ -2,7 +2,6 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
 import { createEngine } from '@vitela/core';
-import { detectLocale } from '@vitela/viewer';
 import { NO_LAUNCHES, launchQueueOf, watchLaunches } from './features/launch/launchQueue';
 import { NO_UPDATES, watchForUpdates, windowLoaded } from './features/pwa/updates';
 import { indexedDbStorage } from './features/recent/indexedDbStorage';
@@ -13,14 +12,16 @@ import { indexedDbTrust } from './features/signatures/indexedDbTrust';
 import { documentHistory } from './features/history/documentHistory';
 import { documentPath } from './features/modes/modes';
 import { unloadWarning } from './features/unload/unloadWarning';
+import { pageLocale } from './features/locale/pageLocale';
 import '@vitela/viewer/style.css';
 import './app/styles/index.css';
 
 const engine = createEngine();
 
-// One language for the page, from the browser's preferences: Spanish for
-// any `es-*`, else English. Screen readers and hyphenation read `lang`.
-const locale = detectLocale();
+// One language for the page: the URL's when it is under a language prefix
+// (/es/…, /en/…), else the browser's preferences: Spanish for any `es-*`,
+// else English. Screen readers and hyphenation read `lang`.
+const locale = pageLocale(window.location.pathname);
 document.documentElement.lang = locale;
 
 // The service worker (offline use, installable app) is a production build's

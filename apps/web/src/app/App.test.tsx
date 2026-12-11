@@ -9,6 +9,7 @@ import { createAutosave, recoveryOffers } from '../features/recovery/autosave';
 import { memoryRecoveryStorage, type RecoveryMeta, type RecoveryStorage } from '../features/recovery/recoveryStore';
 import { documentPath } from '../features/modes/modes';
 import { App, type Recovery } from './App';
+import { en as seoEn, es as seoEs } from '../i18n/messages/seo';
 
 beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
@@ -136,6 +137,59 @@ describe('App', () => {
       });
     }
     await waitFor(() => expect(opened).toHaveLength(1));
+  });
+
+  describe('fixed-language pages', () => {
+    const hrefs = (root: HTMLElement) => Array.from(root.querySelectorAll('a[href^="/"]'), (link) => link.getAttribute('href'));
+
+    it('keeps the language prefix on every in-app link, and on the pages they go to', async () => {
+      const { getByRole, findByRole, container } = render(<App engine={loadingEngine().engine} pathname="/es/edit" locale="es" />);
+      const modes = getByRole('navigation', { name: 'Modos' });
+      expect(within(modes).getByRole('link', { name: 'Inicio' }).getAttribute('href')).toBe('/es/');
+      expect(within(modes).getByRole('link', { name: 'Firmar' }).getAttribute('href')).toBe('/es/sign');
+      const seeAll = getByRole('link', { name: 'Ver todas las herramientas' });
+      expect(seeAll.getAttribute('href')).toBe('/es/');
+
+      fireEvent.click(seeAll);
+      const merge = await findByRole('link', { name: /Unir PDF/ });
+      expect(merge.getAttribute('href')).toBe('/es/merge');
+      for (const href of hrefs(container)) expect(href, href ?? '').toMatch(/^\/es\//);
+
+      fireEvent.click(merge);
+      await findByRole('heading', { name: 'Unir PDF' });
+      expect(getByRole('link', { name: 'Ver todas las herramientas' }).getAttribute('href')).toBe('/es/');
+    });
+
+    it('leaves the links of an unprefixed page unprefixed', () => {
+      const { container } = render(<App engine={loadingEngine().engine} pathname="/" />);
+      const links = hrefs(container);
+      expect(links).toContain('/edit');
+      for (const href of links) expect(href, href ?? '').not.toMatch(/^\/(es|en)\//);
+    });
+  });
+
+  describe('tab title', () => {
+    it("titles the tab as the route's static page does, in the page's language, and follows in-app moves", async () => {
+      const { getByRole, findByRole } = render(<App engine={loadingEngine().engine} pathname="/edit" locale="es" />);
+      expect(document.title).toBe(seoEs['seo.editTitle']);
+
+      fireEvent.click(getByRole('link', { name: 'Ver todas las herramientas' }));
+      fireEvent.click(await findByRole('link', { name: /Unir PDF/ }));
+      await findByRole('heading', { name: 'Unir PDF' });
+      expect(document.title).toBe(seoEs['seo.mergeTitle']);
+
+      fireEvent.click(getByRole('link', { name: 'Ver todas las herramientas' }));
+      await findByRole('link', { name: /Unir PDF/ });
+      expect(document.title).toBe(seoEs['seo.homeTitle']);
+    });
+
+    it('titles the English home with its SEO title, and an unknown path plainly', () => {
+      const home = render(<App engine={loadingEngine().engine} pathname="/" />);
+      expect(document.title).toBe(seoEn['seo.homeTitle']);
+      home.unmount();
+      render(<App engine={loadingEngine().engine} pathname="/no-such-page" />);
+      expect(document.title).toBe('Vitela');
+    });
   });
 
   describe('updates', () => {

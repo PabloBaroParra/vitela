@@ -1,8 +1,12 @@
-// Every tool route needs its own hosting rewrite, or the deployed site answers
-// it with 404.html. This keeps public/_redirects and the registry in step.
+// Every route is a static page the build writes (src/features/seo/pages.ts),
+// which Cloudflare Pages serves at its clean URL. A rule in public/_redirects
+// for one of them would shadow it ("redirects are always followed, regardless
+// of whether or not an asset matches"), and a catch-all would hand unknown
+// paths the shell instead of 404.html.
 
 import { describe, expect, it } from 'vitest';
 import redirects from '../../../public/_redirects?raw';
+import { seoPages } from '../seo/pages';
 import { TOOLS } from './tools';
 
 const rules = redirects
@@ -12,16 +16,13 @@ const rules = redirects
   .map((line) => line.split(/\s+/));
 
 describe('public/_redirects', () => {
-  it('rewrites each tool path to the app shell with a 200', () => {
-    for (const rule of rules) expect(rule.slice(1)).toEqual(['/', '200']);
-  });
-
-  it('lists exactly one rewrite per tool path and nothing else', () => {
-    const sources = rules.map((rule) => rule[0]);
-    expect([...sources].sort()).toEqual(TOOLS.map((tool) => tool.path).sort());
+  it('rewrites no page route, so each is served by its own static page', () => {
+    const routes = new Set(['/', ...seoPages().map((page) => page.path)]);
+    for (const tool of TOOLS) expect(routes.has(tool.path), tool.path).toBe(true);
+    expect(rules.filter((rule) => routes.has(rule[0]!))).toEqual([]);
   });
 
   it('has no catch-all, so 404.html still answers unknown paths', () => {
-    expect(rules.some((rule) => rule[0]?.includes('*'))).toBe(false);
+    expect(rules.some((rule) => rule[0]?.includes('*') || rule[0]?.includes(':'))).toBe(false);
   });
 });

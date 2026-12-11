@@ -13,8 +13,10 @@
 //
 // What it checks, starting from `/` and following the build's own references
 // (so no hashed name is hard-coded):
-//   - status 200 and the right Content-Type for `/`, a tool route (`/edit`,
-//     the same shell), /manifest.webmanifest, /sw.js, the page's hashed
+//   - status 200 and the right Content-Type for `/`, a tool route (`/edit`),
+//     a language's home and tool page (`/es/`, `/es/edit`: static pages at
+//     their clean URLs, no redirect), /robots.txt, /sitemap.xml,
+//     /manifest.webmanifest, /sw.js, the page's hashed
 //     entry script and stylesheet, the engine worker, pdfium's glue and both
 //     WASM files (application/wasm, which streaming compilation requires);
 //   - every header public/_headers gives each of those paths, read with the
@@ -33,8 +35,8 @@ import { headersFor, parseHeaders } from '../src/features/hosting/headers.ts';
 /** The headers the site is expected to send: the file the build copies into dist/. */
 export const HEADERS_FILE = fileURLToPath(new URL('../public/_headers', import.meta.url));
 
-/** A tool route (public/_redirects): the shell again, by a 200 rewrite. */
-const TOOL_ROUTE = '/edit';
+/** Pages besides `/` (src/features/seo): a tool route, and a language's home and tool page. */
+const PAGES = ['/edit', '/es/', '/es/edit'];
 
 const JAVASCRIPT = ['text/javascript', 'application/javascript'];
 const HTML = ['text/html'];
@@ -166,7 +168,9 @@ export async function smoke(base, options = {}) {
   if (home.body !== undefined && !pageCsp && !home.failed.has('content-security-policy')) {
     failures.push('/: no Content-Security-Policy');
   }
-  await check(TOOL_ROUTE, { types: HTML });
+  for (const path of PAGES) await check(path, { types: HTML });
+  await check('/robots.txt', { types: ['text/plain'] });
+  await check('/sitemap.xml', { types: ['application/xml', 'text/xml'] });
 
   const manifest = await check('/manifest.webmanifest', { types: ['application/manifest+json'] });
   requireNoCache('/manifest.webmanifest', manifest);
