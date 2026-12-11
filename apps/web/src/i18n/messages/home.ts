@@ -32,6 +32,16 @@ export const en = {
   'home.shortcutModes': 'Go to a mode (Home, Edit, Annotate, Organize, Sign, Protect)',
   'home.shortcutTabs': 'Next or previous document',
   'home.openDocuments': 'Open documents stay open while you are on Home.',
+  'home.installTitle': 'Get the app',
+  'home.installLead': 'The same Vitela, installed on your computer or phone. Free, no account.',
+  'home.installWindows': 'Install it from the Microsoft Store, which also keeps it up to date.',
+  'home.installWindowsAction': 'Get it from the Microsoft Store',
+  'home.installLinux': 'Debian, Ubuntu and derivatives (x86_64): one line adds the repository, and apt keeps it updated.',
+  'home.installCopy': 'Copy',
+  'home.installCopied': 'Copied',
+  'home.installLinuxFiles': 'Or download the .deb or AppImage',
+  'home.installAndroid': 'The Android app is in a closed beta on Google Play. The public release is coming soon.',
+  'home.installAndroidBadge': 'Closed beta on Google Play',
 } as const;
 
 export const es: Translation<typeof en> = {
@@ -63,4 +73,14 @@ export const es: Translation<typeof en> = {
   'home.shortcutModes': 'Ir a un modo (Inicio, Editar, Anotar, Organizar, Firmar, Proteger)',
   'home.shortcutTabs': 'Documento siguiente o anterior',
   'home.openDocuments': 'Los documentos abiertos siguen abiertos mientras estás en Inicio.',
+  'home.installTitle': 'Instala la app',
+  'home.installLead': 'El mismo Vitela, instalado en tu ordenador o tu móvil. Gratis y sin cuenta.',
+  'home.installWindows': 'Instálalo desde Microsoft Store, que además lo mantiene actualizado.',
+  'home.installWindowsAction': 'Descárgalo de Microsoft Store',
+  'home.installLinux': 'Debian, Ubuntu y derivadas (x86_64): una línea añade el repositorio y apt lo mantiene al día.',
+  'home.installCopy': 'Copiar',
+  'home.installCopied': 'Copiado',
+  'home.installLinuxFiles': 'O descarga el .deb o el AppImage',
+  'home.installAndroid': 'La app de Android está en beta cerrada en Google Play. La versión pública llegará pronto.',
+  'home.installAndroidBadge': 'Beta cerrada en Google Play',
 };
