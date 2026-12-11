@@ -72,15 +72,14 @@ impl DocumentModel {
     /// Whether removing this document's password needs its permissions
     /// password typed: `false` when it was opened with that password, `true`
     /// when it was opened with its open password or with none (an empty open
-    /// password). Refused with `UnsupportedOperation` when there is no
+    /// password) — unless the permissions password is itself empty, which the
+    /// core proves on its own. Refused with `UnsupportedOperation` when there is no
     /// password to remove. Cheap: it reads the security, it saves nothing.
     pub fn unprotection_needs_permissions_password(&self) -> Result<bool, EngineError> {
         if let Some(refusal) = pdf_save::unprotection_refusal(&self.document) {
             return Err(pdf_save::UnprotectError::Refused(refusal).into());
         }
-        Ok(pdf_save::unprotection_needs_permissions_password(
-            &self.document,
-        ))
+        Ok(self.with_save_source(pdf_save::unprotection_needs_permissions_password))
     }
 
     /// Whether the unprotected copy breaks a signature the file carries:
@@ -354,6 +353,35 @@ mod tests {
         let bytes = model
             .unprotected_bytes(Some(pdfs::OWNER_PASSWORD), false)
             .unwrap();
+        let reopened = open(&bytes);
+        assert!(reopened.document.security.is_none());
+        assert!(reopened.text_extraction_allowed());
+    }
+
+    #[test]
+    fn an_empty_permissions_password_is_not_asked_for() {
+        // Both passwords empty: the document opens with no prompt as the
+        // user, and its permissions password is the empty string.
+        let mut doc = lopdf::Document::load_mem(&pdfs::text_document(&["one"])).unwrap();
+        let version = lopdf::EncryptionVersion::V2 {
+            document: &doc,
+            owner_password: "",
+            user_password: "",
+            key_length: 128,
+            permissions: lopdf::Permissions::PRINTABLE,
+        };
+        let state = lopdf::EncryptionState::try_from(version).expect("encryption state");
+        doc.encrypt(&state).expect("encrypt");
+        let mut bytes = Vec::new();
+        doc.save_to(&mut bytes).expect("save");
+        let model = open(&bytes);
+        assert_eq!(
+            model.document.security.as_ref().map(|s| s.credential),
+            Some(pdf_document::Credential::User)
+        );
+        assert_eq!(model.unprotection_needs_permissions_password(), Ok(false));
+
+        let bytes = model.unprotected_bytes(None, false).unwrap();
         let reopened = open(&bytes);
         assert!(reopened.document.security.is_none());
         assert!(reopened.text_extraction_allowed());

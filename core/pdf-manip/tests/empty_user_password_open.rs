@@ -455,7 +455,12 @@ fn a_promptless_aes_256_document_resolves_every_role() {
 
 #[test]
 fn an_already_open_document_verifies_its_owner_password() {
-    for bytes in [promptless_aes(), promptless_rc4()] {
+    for bytes in [
+        promptless_aes(),
+        promptless_rc4(),
+        promptless_aes_256(),
+        promptless_rc4_40(),
+    ] {
         let (doc, _) = open_document_from_bytes(&bytes, None).expect("opens without a password");
 
         assert!(pdf_manip::authenticates_owner_password(

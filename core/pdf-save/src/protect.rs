@@ -210,18 +210,24 @@ pub fn unprotection_refusal(document: &Document) -> Option<UnprotectRefusal> {
         .then_some(UnprotectRefusal::NotProtected)
 }
 
-/// Whether removing `document`'s password needs its permissions (owner)
-/// password typed: it is protected and was not opened with that password —
-/// opened with its open password, or with none (an empty open password).
+/// Whether removing `source.document`'s password needs its permissions
+/// (owner) password typed: it is protected, was not opened with that
+/// password — opened with its open password, or with none (an empty open
+/// password) — and that password is not itself empty.
 ///
 /// Whoever holds only the open password was let in under the owner's policy,
 /// and removing the encryption would lift that policy for everyone, so the
-/// owner password is verified before any copy is written.
-pub fn unprotection_needs_permissions_password(document: &Document) -> bool {
-    document
+/// owner password is verified before any copy is written. An empty owner
+/// password is proven against the document's own encryption here instead:
+/// the open does not upgrade an empty password to the owner (other shells'
+/// permission gates rely on that), yet nothing typed could prove more.
+pub fn unprotection_needs_permissions_password(source: SaveSource<'_>) -> bool {
+    source
+        .document
         .security
         .as_ref()
         .is_some_and(|security| security.credential != Credential::Owner)
+        && !pdf_manip::authenticates_owner_password(source.base, "")
 }
 
 /// Writes a snapshot of `source.document` with its encryption removed and
@@ -252,7 +258,7 @@ pub fn unprotected_bytes(
     if let Some(refusal) = unprotection_refusal(source.document) {
         return Err(UnprotectError::Refused(refusal));
     }
-    if unprotection_needs_permissions_password(source.document) {
+    if unprotection_needs_permissions_password(source) {
         let Some(password) = permissions_password else {
             return Err(UnprotectError::Refused(
                 UnprotectRefusal::PermissionsPasswordRequired,
@@ -524,7 +530,7 @@ mod tests {
         let spec = gen_fixtures::CORPUS[1];
         let fixture = encrypted_fixture(spec.user_password);
         assert_eq!(unprotection_refusal(&fixture.document), None);
-        assert!(unprotection_needs_permissions_password(&fixture.document));
+        assert!(unprotection_needs_permissions_password(fixture.source()));
 
         let without = unprotected_bytes(
             fixture.source(),
@@ -588,7 +594,7 @@ mod tests {
             Some(Credential::User)
         );
         assert_eq!(unprotection_refusal(&fixture.document), None);
-        assert!(unprotection_needs_permissions_password(&fixture.document));
+        assert!(unprotection_needs_permissions_password(fixture.source()));
 
         for wrong in [None, Some(""), Some("not-it")] {
             let refused = unprotected_bytes(
@@ -615,10 +621,75 @@ mod tests {
         assert!(text.contains("Promptless"), "{text:?}");
     }
 
+    /// One page encrypted under `spec`, opened with `password`.
+    fn spec_fixture(spec: &gen_fixtures::FixtureSpec, password: Option<&str>) -> Fixture {
+        let mut doc = gen_fixtures::build_base_document("Empty owner");
+        gen_fixtures::encrypt_with_spec(&mut doc, spec).expect("encrypt fixture");
+        let mut bytes = Vec::new();
+        doc.save_to(&mut bytes).expect("save fixture");
+        let (base, security) =
+            pdf_manip::open_document_from_bytes(&bytes, password).expect("open fixture");
+        Fixture {
+            document: document_from_lopdf(&base, security).expect("model"),
+            base,
+            bytes,
+        }
+    }
+
+    #[test]
+    fn an_empty_permissions_password_is_already_proven() {
+        // Both passwords empty: it opens with no prompt as the user, and the
+        // owner password the user would type is the empty string the web
+        // never sends — so it is not asked for.
+        let spec = gen_fixtures::FixtureSpec {
+            file_name: "empty-both.pdf",
+            algorithm: gen_fixtures::Algorithm::Aes128,
+            user_password: "",
+            owner_password: "",
+        };
+        let fixture = spec_fixture(&spec, None);
+        assert_eq!(
+            fixture.document.security.as_ref().map(|s| s.credential),
+            Some(Credential::User)
+        );
+        assert_eq!(unprotection_refusal(&fixture.document), None);
+        assert!(!unprotection_needs_permissions_password(fixture.source()));
+
+        let bytes = unprotected_bytes(
+            fixture.source(),
+            None,
+            SignatureAcknowledgement::Unacknowledged,
+        )
+        .expect("an empty permissions password removes it untyped");
+        reloads_unencrypted(&bytes);
+        let reloaded = lopdf::Document::load_mem(&bytes).unwrap();
+        assert!(reloaded.trailer.get(b"Encrypt").is_err());
+    }
+
+    #[test]
+    fn an_open_password_with_an_empty_permissions_password_removes_it_untyped() {
+        let spec = gen_fixtures::FixtureSpec {
+            file_name: "empty-owner.pdf",
+            algorithm: gen_fixtures::Algorithm::Rc4_128,
+            user_password: "open-only",
+            owner_password: "",
+        };
+        let fixture = spec_fixture(&spec, Some(spec.user_password));
+        assert!(!unprotection_needs_permissions_password(fixture.source()));
+
+        let bytes = unprotected_bytes(
+            fixture.source(),
+            None,
+            SignatureAcknowledgement::Unacknowledged,
+        )
+        .expect("an empty permissions password removes it untyped");
+        reloads_unencrypted(&bytes);
+    }
+
     #[test]
     fn the_owner_needs_no_password_typed() {
         let fixture = owner_fixture();
-        assert!(!unprotection_needs_permissions_password(&fixture.document));
+        assert!(!unprotection_needs_permissions_password(fixture.source()));
         // Whatever is passed is not asked for, so it is not checked.
         let bytes = unprotected_bytes(
             fixture.source(),
@@ -636,7 +707,7 @@ mod tests {
             unprotection_refusal(&fixture.document),
             Some(UnprotectRefusal::NotProtected)
         );
-        assert!(!unprotection_needs_permissions_password(&fixture.document));
+        assert!(!unprotection_needs_permissions_password(fixture.source()));
 
         let result = unprotected_bytes(
             fixture.source(),

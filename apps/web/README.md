@@ -651,8 +651,9 @@ document opened with its permissions password needs nothing typed; one opened
 with its open password — or with none, the restricted PDFs whose open
 password is empty — gets a **Permissions password** field in the dialog, and
 the core verifies it against the document's own encryption
-(`pdf_manip::authenticates_owner_password`) before writing anything. It is
-never stripped unverified. A wrong one is said under the field, which keeps
+(`pdf_manip::authenticates_owner_password`) before writing anything. A
+document whose permissions password is itself empty gets no field: the core
+proves the empty password the same way. It is never stripped unverified. A wrong one is said under the field, which keeps
 what was typed for another try; the password stays in the field and the one
 call, never in state, a log or a URL. Refusals are whole localized sentences
 chosen by the core's error kind (`UnsupportedOperation`: no password;
