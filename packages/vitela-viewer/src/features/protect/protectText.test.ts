@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { viewerCatalogs } from '../../i18n/catalog';
 import { createTranslator } from '../../i18n/translate';
-import { protectStatus, protectedName } from './protectText';
+import { protectStatus, protectedName, unprotectStatus, unprotectedName } from './protectText';
 
 const t = createTranslator(viewerCatalogs, 'en');
 
@@ -35,5 +35,32 @@ describe('protectStatus', () => {
   it('speaks Spanish with a Spanish translator', () => {
     const es = createTranslator(viewerCatalogs, 'es');
     expect(protectStatus(es, { how: 'cancelled' })).toBe('Protección cancelada. No se escribió ningún archivo.');
+  });
+});
+
+describe('unprotectedName', () => {
+  it('adds -unlocked before the extension', () => {
+    expect(unprotectedName('report.pdf')).toBe('report-unlocked.pdf');
+    expect(unprotectedName('Scan.PDF')).toBe('Scan-unlocked.pdf');
+    expect(unprotectedName('.pdf')).toBe('document-unlocked.pdf');
+  });
+});
+
+describe('unprotectStatus', () => {
+  it('says where the copy went and that the open document is still protected', () => {
+    expect(unprotectStatus(t, { how: 'downloaded', name: 'a-unlocked.pdf', fellBack: null })).toBe(
+      'Downloaded a-unlocked.pdf without a password. The open document is still protected.',
+    );
+    expect(unprotectStatus(t, { how: 'delivered', name: 'a-unlocked.pdf' })).toBe(
+      'Saved a-unlocked.pdf without a password. The open document is still protected.',
+    );
+    expect(unprotectStatus(t, { how: 'cancelled' })).toBe('Cancelled. The password was not removed and no file was written.');
+  });
+
+  it('speaks Spanish with a Spanish translator', () => {
+    const es = createTranslator(viewerCatalogs, 'es');
+    expect(unprotectStatus(es, { how: 'cancelled' })).toBe(
+      'Se canceló. No se quitó la contraseña ni se escribió ningún archivo.',
+    );
   });
 });

@@ -642,6 +642,30 @@ modification) is refused in the dialog. `e2e/phone-bar.spec.ts` checks Protect
 is listed in Tools at 390 px, its dialog fits, and the focus comes back to
 Tools.
 
+**Remove password.** Protect's inverse, next to it in the Protect tools
+(`useUnprotect`, `UnprotectDialog`), in the same order: the questions
+(`unprotectionNeedsPermissionsPassword`, which refuses a document with no
+password, then `unprotectionInvalidatesSignatures`), then one confirmation.
+Only the owner may lift the protection (`pdf_save::unprotected_bytes`): a
+document opened with its permissions password needs nothing typed; one opened
+with its open password — or with none, the restricted PDFs whose open
+password is empty — gets a **Permissions password** field in the dialog, and
+the core verifies it against the document's own encryption
+(`pdf_manip::authenticates_owner_password`) before writing anything. A
+document whose permissions password is itself empty gets no field: the core
+proves the empty password the same way. It is never stripped unverified. A wrong one is said under the field, which keeps
+what was typed for another try; the password stays in the field and the one
+call, never in state, a log or a URL. Refusals are whole localized sentences
+chosen by the core's error kind (`UnsupportedOperation`: no password;
+`EditNotPermitted`: none typed, an empty field included; `WrongPassword`: not this document's); any
+other failure keeps the core's message as a parameter. A signed document
+warns and the button reads **Remove anyway**. `unprotectToBytes` is a
+strip-protection full rewrite of a clone with the unsaved edits in, delivered
+as `<name>-unlocked.pdf`; the open document keeps its protection, edits and
+history. The **Unlock PDF** tile (`/unlock`) opens documents in the Protect
+mode, where the tool is; its description says the permissions password may
+be asked for. E2E: `e2e/unlock.spec.ts`.
+
 ## Digital signatures (T-277)
 
 `features/certificate/`, the order of pdf-ffi's `sign.rs`. **Sign with

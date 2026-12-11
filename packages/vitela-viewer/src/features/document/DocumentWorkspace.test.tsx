@@ -59,6 +59,7 @@ function toolButton(getByRole: ByRole, name: string): HTMLElement {
 /** The mode whose tools panel holds each workspace tool. */
 const TOOL_MODES: Readonly<Record<string, string>> = {
   Protect: 'Protect',
+  'Remove password': 'Protect',
   Compress: 'Protect',
   Watermark: 'Protect',
   'Export images': 'Protect',
@@ -361,6 +362,42 @@ describe('DocumentWorkspace', () => {
     expect(delivered).toEqual([{ bytes, name: 'two-protected.pdf', destination: { kind: 'newFile' } }]);
   });
 
+  it('offers Remove password in the Protect tools, delivering the copy without the password where saves go', async () => {
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+      this.setAttribute('open', '');
+    };
+    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+      this.removeAttribute('open');
+    };
+    const delivered: DeliverRequest[] = [];
+    const delivery: Delivery = {
+      prepare: async () => ({ kind: 'copy' }),
+      deliver: async (request) => (delivered.push(request), { how: 'delivered', name: request.name }),
+    };
+    const bytes = new Uint8Array([7]);
+    const runs: [string | null, boolean][] = [];
+    const unlocking = fakeEngine({
+      open: async () => ({ handle: 1, info }),
+      renderPage: async () => page,
+      unprotectionNeedsPermissionsPassword: async () => true,
+      unprotectionInvalidatesSignatures: async () => false,
+      unprotectToBytes: async (_handle, permissionsPassword, invalidate) => (runs.push([permissionsPassword, invalidate]), bytes),
+    });
+    const { getByLabelText, getByRole, findByRole, findByText } = render(
+      <DocumentWorkspace engine={unlocking} intro={(action) => action} initialScreen="organize" delivery={delivery} />,
+    );
+    openPdf(getByLabelText);
+    await waitFor(() => expect(modeButton(getByRole, 'Organize').getAttribute('aria-pressed')).toBe('true'));
+
+    await chooseTool(getByRole, 'Remove password');
+    const dialog = await findByRole('dialog', { name: 'Remove password' });
+    fireEvent.change(within(dialog).getByLabelText('Permissions password'), { target: { value: 'owner-pw' } });
+    fireEvent.click(dialog.querySelector('button[type="submit"]')!);
+    expect(await findByText('Saved two-unlocked.pdf without a password. The open document is still protected.')).toBeTruthy();
+    expect(runs).toEqual([['owner-pw', false]]);
+    expect(delivered).toEqual([{ bytes, name: 'two-unlocked.pdf', destination: { kind: 'newFile' } }]);
+  });
+
   it('arms a certificate placement on the pages from the Sign tools, and Cancel lets it go', async () => {
     HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
       this.setAttribute('open', '');
@@ -598,7 +635,7 @@ describe('DocumentWorkspace', () => {
       const tools = getByRole('complementary', { name: `${mode} tools` });
       return [...tools.querySelectorAll('.workspace-tools__button')].map((button) => button.textContent);
     };
-    expect(panel('Protect')).toEqual(['Protect', 'Compress', 'Watermark', 'Export images', 'Print', 'Document properties']);
+    expect(panel('Protect')).toEqual(['Protect', 'Remove password', 'Compress', 'Watermark', 'Export images', 'Print', 'Document properties']);
     expect(panel('Sign')).toEqual(['Draw signature', 'Sign with certificate…']);
     expect(panel('Edit')).toEqual(['Edit content']);
     expect(panel('Annotate')).toEqual([]);

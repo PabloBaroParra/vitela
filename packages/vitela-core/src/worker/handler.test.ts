@@ -72,6 +72,9 @@ function fakeEngine(overrides: Partial<Engine> = {}): Engine {
     protectionRefusal: async () => null,
     protectionInvalidatesSignatures: async () => false,
     protectToBytes: async () => new Uint8Array(0),
+    unprotectionNeedsPermissionsPassword: async () => false,
+    unprotectionInvalidatesSignatures: async () => false,
+    unprotectToBytes: async () => new Uint8Array(0),
     openSigningCertificate: async () => ({ id: 1, identities: [] }),
     closeSigningCertificate: async () => true,
     signingRefusal: async () => null,
@@ -484,6 +487,34 @@ describe('handleRequest', () => {
     });
     expect(calls).toEqual([[5, { openPassword: 'o', permissionsPassword: 'p' }, true]]);
     expect(reply).toEqual({ message: { type: 'result', id: 7, value: bytes }, transfer: [bytes.buffer] });
+  });
+
+  it('answers the remove-password questions copied, and the copy transferred', async () => {
+    const calls: unknown[][] = [];
+    const bytes = new Uint8Array([37, 80, 68, 70]);
+    const engine = fakeEngine({
+      unprotectionNeedsPermissionsPassword: async (document) => (calls.push(['needs', document]), true),
+      unprotectionInvalidatesSignatures: async (document) => (calls.push(['signed', document]), true),
+      unprotectToBytes: async (...args) => (calls.push(['unprotect', ...args]), bytes),
+    });
+    expect(await handleRequest(engine, { id: 1, request: { kind: 'unprotectionNeedsPermissionsPassword', document: 5 } })).toEqual({
+      message: { type: 'result', id: 1, value: true },
+      transfer: [],
+    });
+    expect(
+      await handleRequest(engine, { id: 2, request: { kind: 'unprotectionInvalidatesSignatures', document: 5 } }),
+    ).toEqual({ message: { type: 'result', id: 2, value: true }, transfer: [] });
+    expect(
+      await handleRequest(engine, {
+        id: 3,
+        request: { kind: 'unprotect', document: 5, permissionsPassword: 'owner-pw', invalidateSignatures: true },
+      }),
+    ).toEqual({ message: { type: 'result', id: 3, value: bytes }, transfer: [bytes.buffer] });
+    expect(calls).toEqual([
+      ['needs', 5],
+      ['signed', 5],
+      ['unprotect', 5, 'owner-pw', true],
+    ]);
   });
 
   it('answers the certificate requests with ids and names only, copied', async () => {

@@ -101,6 +101,7 @@ export async function goToMode(page: Page, mode: string): Promise<void> {
 /** The mode whose tools panel holds each document tool. */
 const TOOL_MODES: Readonly<Record<string, string>> = {
   Protect: 'Protect',
+  'Remove password': 'Protect',
   Compress: 'Protect',
   Watermark: 'Protect',
   'Export images': 'Protect',

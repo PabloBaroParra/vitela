@@ -34,6 +34,7 @@ export type ToolId =
   | 'watermark'
   | 'sign'
   | 'protect'
+  | 'unlock'
   | 'pdf-to-image';
 
 export type ToolCategory = 'view' | 'organize' | 'optimize' | 'edit' | 'security' | 'convert';
@@ -198,6 +199,18 @@ export const TOOLS: readonly Tool[] = [
     description: 'tools.protectDescription',
     category: 'security',
     tone: 'blue',
+    icon: 'protect',
+    web: true,
+    mode: 'protect',
+  },
+  {
+    // Lands in the Protect mode, whose tools hold "Remove password".
+    id: 'unlock',
+    path: '/unlock',
+    name: 'tools.unlockName',
+    description: 'tools.unlockDescription',
+    category: 'security',
+    tone: 'teal',
     icon: 'protect',
     web: true,
     mode: 'protect',

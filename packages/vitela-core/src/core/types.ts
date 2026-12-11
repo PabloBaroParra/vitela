@@ -1032,6 +1032,38 @@ export interface Engine {
     invalidateSignatures: boolean,
   ): Promise<Uint8Array>;
   /**
+   * Whether removing `document`'s password needs its permissions password
+   * typed: `true` when it was opened with its open password, or with none
+   * (an empty open password); `false` when it was opened with the
+   * permissions password. Only the owner may lift the protection. Rejects
+   * with `UnsupportedOperation` when there is no password to remove. Ask
+   * before offering to run.
+   */
+  unprotectionNeedsPermissionsPassword(document: DocumentHandle): Promise<boolean>;
+  /**
+   * Whether the unprotected copy breaks a signature the file carries (it is
+   * always a full rewrite). When `true`, `unprotectToBytes` rejects with
+   * `SignaturesWouldBeInvalidated` unless `invalidateSignatures` says the
+   * user agreed.
+   */
+  unprotectionInvalidatesSignatures(document: DocumentHandle): Promise<boolean>;
+  /**
+   * The document with every edit applied and its encryption removed (the
+   * bytes, transferred, not copied). `permissionsPassword` is what was typed
+   * when `unprotectionNeedsPermissionsPassword` said so (`null` otherwise):
+   * the core checks it against the document's own encryption and never
+   * keeps it. Records no edit, and the open document stays protected.
+   * Rejects with `UnsupportedOperation` (no password to remove),
+   * `EditNotPermitted` (the permissions password is needed and none was
+   * given), `WrongPassword` (it is not this document's),
+   * `SignaturesWouldBeInvalidated` or `SaveFailed`.
+   */
+  unprotectToBytes(
+    document: DocumentHandle,
+    permissionsPassword: string | null,
+    invalidateSignatures: boolean,
+  ): Promise<Uint8Array>;
+  /**
    * Unlocks the `.pfx`/`.p12` file in `bytes` with `password` (the bytes
    * are transferred, and the caller's buffer detached). The engine keeps the
    * certificate, not the password. Rejects with `WrongPassword` (which also

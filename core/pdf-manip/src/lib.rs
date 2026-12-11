@@ -43,8 +43,9 @@ pub use import_source::open_import_source_from_bytes;
 pub use layout::{current_page_dimensions, CurrentPageDimensions, OpenedRotations};
 pub use merge_split::{merge, split};
 pub use open::{
-    open_document, open_document_from_bytes, open_document_with_credentials_from_bytes,
-    open_document_with_passwords, open_document_with_passwords_from_bytes, read_security_context,
+    authenticates_owner_password, open_document, open_document_from_bytes,
+    open_document_with_credentials_from_bytes, open_document_with_passwords,
+    open_document_with_passwords_from_bytes, read_security_context,
     read_security_context_from_bytes, OpenCredentials,
 };
 pub use page_ops::{delete_pages, extract_pages, reorder_pages, rotate_page};

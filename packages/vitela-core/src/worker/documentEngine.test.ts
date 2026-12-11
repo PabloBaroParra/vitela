@@ -192,6 +192,8 @@ function fakeCore(
   const compressions: [number, string, boolean][] = [];
   /** Every protected save the core ran: document, both passwords, acknowledgement. */
   const protections: [number, string, string, boolean][] = [];
+  /** Every unprotected save the core ran: document, permissions password, acknowledgement. */
+  const unprotections: [number, string | undefined, boolean][] = [];
   /** Every signature the core ran: document, certificate, identity, page, box, lines, reason, location. */
   const signings: [number, number, string, number, number[], string[], string | undefined, string | undefined][] = [];
   /** Certificates the fake engine holds. */
@@ -582,6 +584,20 @@ function fakeCore(
     },
     protectionRefusal: (doc) => (known(doc), options.restricted ? 'this document does not permit protection changes' : undefined),
     protectionInvalidatesSignatures: (doc) => (known(doc), options.signed ?? false),
+    unprotectionNeedsPermissionsPassword: (doc) => {
+      known(doc);
+      if (!options.encrypted) throw named('UnsupportedOperation', 'this document is not password-protected');
+      return true;
+    },
+    unprotectionInvalidatesSignatures: (doc) => (known(doc), options.signed ?? false),
+    unprotectToBytes: (doc, permissionsPassword, invalidate) => {
+      const { marker, pages } = known(doc);
+      if (!options.encrypted) throw named('UnsupportedOperation', 'this document is not password-protected');
+      if (permissionsPassword !== 'owner-pw') throw named('WrongPassword', "that is not this document's permissions password");
+      if (options.signed && !invalidate) throw named('SignaturesWouldBeInvalidated', 'the document is signed');
+      unprotections.push([doc, permissionsPassword, invalidate]);
+      return new Uint8Array([marker, ...pages.map((page) => page.id)]);
+    },
     protectToBytes: (doc, openPassword, permissionsPassword, invalidate) => {
       const { marker, pages } = known(doc);
       if (!openPassword || !permissionsPassword) throw named('InvalidPasswords', 'both open and permissions passwords are required');
@@ -884,7 +900,7 @@ function fakeCore(
       };
     },
   };
-  return { core, edits, closed, freed, saves, refreshed, prepared, applied, compressions, protections, signings, certificates, extractions, exports };
+  return { core, edits, closed, freed, saves, refreshed, prepared, applied, compressions, protections, unprotections, signings, certificates, extractions, exports };
 }
 
 describe('documentEngine', () => {
@@ -1056,6 +1072,54 @@ describe('documentEngine', () => {
       engine.protectionRefusal(handle),
       engine.protectionInvalidatesSignatures(handle),
       engine.protectToBytes(handle, { openPassword: 'o', permissionsPassword: 'p' }, false),
+    ]) {
+      await expect(request).rejects.toMatchObject({ name: 'DocumentNotFound' });
+    }
+  });
+
+  it('asks the remove-password gates of the document its handle names', async () => {
+    const plain = fakeCore();
+    const engine = documentEngine(plain.core, geometry, plain.edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    await expect(engine.unprotectionNeedsPermissionsPassword(handle)).rejects.toMatchObject({
+      name: 'UnsupportedOperation',
+    });
+
+    const locked = fakeCore({ encrypted: true, signed: true });
+    const other = documentEngine(locked.core, geometry, locked.edits);
+    const opened = await other.open(new Uint8Array([20]));
+    expect(await other.unprotectionNeedsPermissionsPassword(opened.handle)).toBe(true);
+    expect(await other.unprotectionInvalidatesSignatures(opened.handle)).toBe(true);
+  });
+
+  it('removes the password from the session as it is now, records no step and refreshes nothing', async () => {
+    const { core, edits, unprotections, refreshed } = fakeCore({ pages: 3, encrypted: true, signed: true });
+    const engine = documentEngine(core, geometry, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    const removed = await engine.applyEdit(handle, { kind: 'remove', from: 0, count: 1 });
+    const refreshes = refreshed.length;
+
+    await expect(engine.unprotectToBytes(handle, 'wrong', true)).rejects.toMatchObject({ name: 'WrongPassword' });
+    await expect(engine.unprotectToBytes(handle, 'owner-pw', false)).rejects.toMatchObject({
+      name: 'SignaturesWouldBeInvalidated',
+    });
+    const bytes = await engine.unprotectToBytes(handle, 'owner-pw', true);
+    expect(unprotections).toEqual([[handle, 'owner-pw', true]]);
+    expect(bytes).toEqual(new Uint8Array([10, ...removed.info.pageIds]));
+    expect(refreshed.length).toBe(refreshes);
+    const undone = await engine.undo(handle);
+    expect(undone.info.pageCount).toBe(3);
+  });
+
+  it('refuses every remove-password request for a document once it was closed', async () => {
+    const { core, edits } = fakeCore({ encrypted: true });
+    const engine = documentEngine(core, geometry, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    await engine.close(handle);
+    for (const request of [
+      engine.unprotectionNeedsPermissionsPassword(handle),
+      engine.unprotectionInvalidatesSignatures(handle),
+      engine.unprotectToBytes(handle, null, false),
     ]) {
       await expect(request).rejects.toMatchObject({ name: 'DocumentNotFound' });
     }
