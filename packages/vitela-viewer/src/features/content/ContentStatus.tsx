@@ -1,4 +1,4 @@
-// The "Edit content" mode's status row under the viewer's toolbars (B26
+// The "Edit content" mode's status block in the tools panel (B26
 // T-258b), there only while the mode is on. Presentational.
 //
 // The mode is turned on and off from the workspace's Tools menu (a

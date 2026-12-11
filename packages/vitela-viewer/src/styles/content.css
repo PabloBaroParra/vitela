@@ -1,27 +1,27 @@
-/* The "Edit content" mode (B26 T-258b): its status row under the viewer's
-   toolbars, and the layer over each page that outlines the item
-   under the pointer and the selected one. Each kind has its own outline: a
-   text run solid, an image dashed, a shape dotted. */
+/* The "Edit content" mode (B26 T-258b): its status block in the tools
+   panel, and the layer over each page that outlines the item under the
+   pointer and the selected one. Each kind has its own outline: a text run
+   solid, an image dashed, a shape dotted.
+
+   The status block sits in the tools panel, a column flex container: it
+   keeps its own height (a growing basis would stretch it, and its rows,
+   down the whole panel) and stacks the status, each insert, the clipboard
+   and Done, one full-width row each. */
 
 .content-status {
-  flex: 1 0 100%;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 0 0 6px;
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin: 0;
 }
 
 .content-status__text {
-  flex: 1 1 auto;
   min-width: 0;
   margin: 0;
   color: var(--text-muted);
   font-size: 0.87em;
   overflow-wrap: anywhere;
-}
-
-.content-status__done {
-  flex: none;
 }
 
 .content-layer {
@@ -183,11 +183,7 @@
 
 /* The selected image's edits (B26 T-260): eight resize handles on its box,
    the box a handle drag would give it, and a toolbar above it. Insert image
-   sits in the status row, pressed while an insert waits for a click. */
-
-.content-status__insert {
-  flex: none;
-}
+   sits in the status block, pressed while an insert waits for a click. */
 
 .content-status__insert[aria-pressed='true'] {
   background: var(--tone-amber-bg, rgb(230 150 30 / 18%));
@@ -197,16 +193,12 @@
 /* Several items selected at once and the content clipboard (B26 T-262): the
    group's members are outlined as one selected item each, inside a dashed
    box that is what a drag takes; a marquee is drawn while it is dragged; the
-   status row gains Copy, Cut and Paste and wraps when it runs out of room. */
-
-.content-status {
-  flex-wrap: wrap;
-}
+   status block gains Copy, Cut and Paste, one row of equal buttons. */
 
 .content-status__clipboard {
-  flex: none;
-  display: flex;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
 }
 
 .content-group,
