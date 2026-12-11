@@ -5,6 +5,7 @@
 
 import type { ReactNode } from 'react';
 import { useAppT } from '../../i18n/catalog';
+import { useLocalHref } from '../locale/LocalePathContext';
 import { DropZone } from '../../ui/DropZone';
 import { Landing } from '../../ui/Landing';
 import { ToolHero } from '../../ui/ToolHero';
@@ -20,13 +21,14 @@ interface ToolPageProps {
 
 export function ToolPage({ tool, action, dragging = false, onNavigate }: ToolPageProps) {
   const t = useAppT();
+  const href = useLocalHref();
   return (
     <Landing>
       <ToolHero name={t(tool.name)} description={t(tool.description)} icon={tool.icon} tone={tool.tone}>
         <DropZone action={action} active={dragging} />
         <a
           className="text-link"
-          href="/"
+          href={href('/')}
           onClick={(event) => {
             if (!onNavigate || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
             event.preventDefault();

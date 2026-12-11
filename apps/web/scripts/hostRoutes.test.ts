@@ -19,8 +19,12 @@ type Middleware = (
 
 const root = mkdtempSync(join(tmpdir(), 'vitela-routes-'));
 mkdirSync(join(root, 'dist/assets'), { recursive: true });
-writeFileSync(join(root, 'dist/_redirects'), '/edit / 200\n');
+mkdirSync(join(root, 'dist/es'), { recursive: true });
+writeFileSync(join(root, 'dist/_redirects'), '# no rules\n');
 writeFileSync(join(root, 'dist/index.html'), '<div id="root"></div>');
+writeFileSync(join(root, 'dist/edit.html'), '<h1>Edit PDF</h1>');
+writeFileSync(join(root, 'dist/es/index.html'), '<h1>Inicio</h1>');
+writeFileSync(join(root, 'dist/es/edit.html'), '<h1>Editar PDF</h1>');
 writeFileSync(join(root, 'dist/404.html'), 'not found');
 writeFileSync(join(root, 'dist/assets/index-abc.js'), '');
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -59,9 +63,16 @@ describe('hostRoutes (vite preview)', () => {
     expect(names).toContain('vitela-host-routes');
   });
 
-  it('hands the shell for the home page and a rewritten tool route to the static server', () => {
+  it("hands each page's static file to the static server, at its clean URL", () => {
     expect(route('/')).toEqual({ passed: '/' });
-    expect(route('/edit?x=1')).toEqual({ passed: '/?x=1' });
+    expect(route('/edit?x=1')).toEqual({ passed: '/edit.html?x=1' });
+    expect(route('/es/')).toEqual({ passed: '/es/index.html' });
+    expect(route('/es/edit')).toEqual({ passed: '/es/edit.html' });
+  });
+
+  it('redirects the other spellings of a page to its clean URL, as Pages does', () => {
+    expect(route('/es')).toEqual({ status: 307, headers: { Location: '/es/' } });
+    expect(route('/es/edit.html?x=1')).toEqual({ status: 307, headers: { Location: '/es/edit?x=1' } });
   });
 
   it('hands an existing file to the static server as is', () => {

@@ -37,6 +37,12 @@ describe('precacheUrls', () => {
     ).toEqual(['/assets/index-DkBMLp3E.js']);
   });
 
+  it('leaves out the static pages and the crawler files: the shell answers every route offline', () => {
+    expect(
+      precacheUrls(['index.html', 'edit.html', 'es/index.html', 'es/edit.html', 'sitemap.xml', 'robots.txt', 'assets/index-a.js']),
+    ).toEqual(['/', '/assets/index-a.js']);
+  });
+
   it('never takes a PDF, so a document can never end up in the cache', () => {
     expect(precacheUrls(['sample.pdf', 'assets/x.PDF', 'index.html'])).toEqual(['/']);
   });

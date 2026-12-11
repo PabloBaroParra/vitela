@@ -9,6 +9,7 @@ import markDark from '../../../../../assets/brand/vitela-app-mark-dark.svg';
 import { Icon } from '@vitela/viewer';
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { useAppT } from '../../i18n/catalog';
+import { useLocalHref } from '../locale/LocalePathContext';
 import { SOURCE_URL } from '../../ui/SiteFooter';
 import { MODES, type AppMode } from './modes';
 
@@ -41,6 +42,7 @@ function browsersOwn(event: MouseEvent): boolean {
 
 export function ModeBar({ current, onNavigate }: ModeBarProps) {
   const t = useAppT();
+  const href = useLocalHref();
   const links = useRef<(HTMLAnchorElement | null)[]>([]);
   const currentIndex = Math.max(0, MODES.findIndex((mode) => mode.id === current));
   // The Tab stop follows the arrows until a mode is chosen, then sits on the current one.
@@ -68,7 +70,7 @@ export function ModeBar({ current, onNavigate }: ModeBarProps) {
 
   return (
     <header className="mode-bar">
-      <a className="mode-bar__brand" href="/" aria-label={t('home.brand')} onClick={(event) => go(event, '/')}>
+      <a className="mode-bar__brand" href={href('/')} aria-label={t('home.brand')} onClick={(event) => go(event, '/')}>
         <picture>
           <source srcSet={markDark} media="(prefers-color-scheme: dark)" />
           <img src={markLight} alt="" width={24} height={24} />
@@ -89,7 +91,7 @@ export function ModeBar({ current, onNavigate }: ModeBarProps) {
               <a
                 ref={(element) => void (links.current[index] = element)}
                 className={`mode-pill mode-pill--${mode.id}`}
-                href={mode.path}
+                href={href(mode.path)}
                 aria-current={mode.id === current ? 'page' : undefined}
                 // The name stays when a phone shows the icon alone.
                 aria-label={t(mode.label)}

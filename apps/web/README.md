@@ -1277,12 +1277,12 @@ worker, so they always run the code on disk.
 - **Service worker:** after the build has written every file, the plugin
   lists `dist/` (`src/features/pwa/precache.ts`: `index.html` as `/`, the
   hashed JS/CSS, the engine worker, both WASM modules, icons and manifest;
-  never `sw.js`, `_headers`, `_redirects`, `404.html`, source maps or a
-  `.pdf`), names the cache after a SHA-256 of those files' names and bytes,
+  never `sw.js`, `_headers`, `_redirects`, `404.html`, the other static
+  pages, `robots.txt`, `sitemap.xml`, source maps or a `.pdf`), names the cache after a SHA-256 of those files' names and bytes,
   and bundles `src/features/pwa/sw.ts` into `dist/sw.js` with both baked in.
   Install precaches everything (~9 MB); activate deletes older builds'
   caches. A navigation to one of the app's routes (home and every tool route,
-  as `resolveRoute` resolves them — the paths `public/_redirects` rewrites)
+  unprefixed or under `/es/` or `/en/`, as `resolveRoute` resolves them)
   gets the cached app shell, a precached asset its cached copy, and on a miss
   the network refills the cache (`src/features/pwa/swRules.ts`). Any other
   path goes to the network, so the host still answers it with `404.html`;
@@ -1595,7 +1595,7 @@ tab is what Back does).
 
 - **URL:** the same page plus `#document` (`/#document`, `/edit#document`).
   A path was ruled out: every app path is already a page (`/edit` is a
-  tool), and Cloudflare Pages (`public/_redirects`), `vite preview` and the
+  tool), and Cloudflare Pages (a static page per route), `vite preview` and the
   service worker's navigation fallback all route on the path alone, so a
   hash needs no new route and works offline.
 - **State:** `{ vitela: 'document', id, load }`: `id` is the workspace's
@@ -1723,6 +1723,32 @@ container `App` renders in place of the one `DocumentWorkspace` it had).
   several launched PDFs open one tab each; Spanish. `e2e/unload.spec.ts`: a
   dirty background tab still makes closing the page ask.
 
+## Search engines: language URLs and static pages
+
+Every route also exists under a language prefix: `/es/` and `/en/` are the
+home page, `/es/<tool>` and `/en/<tool>` each tool (`src/features/locale`).
+A prefixed page is in that language whatever the browser prefers, and every
+in-app link keeps the prefix; `/` and the unprefixed tool routes still follow
+`navigator.languages`.
+
+The build (`scripts/seoPlugin.ts`, `src/features/seo`) writes a static page
+for every route of a tool the web build runs, unprefixed and prefixed, from
+the built `index.html`: its
+own `<html lang>`, title and description (`src/i18n/messages/seo.ts`, at most
+60 and 155 characters), a canonical URL on `https://vitelapdf.es`, `hreflang`
+alternates (es, en, and the unprefixed page as x-default), Open Graph and
+Twitter tags with the app icon, JSON-LD (`WebApplication`, plus `WebSite` on
+the homes). A prefixed page also carries, inside `#root`, the words the app
+shows on that route (the tool's name and description, the privacy line),
+which React replaces on mount; an unprefixed page keeps `#root` empty, since
+the app may speak another language there (and the service worker serves the
+unprefixed home for every route), so no English text flashes first. The app
+sets the tab title from the same `seo.*` title keys, in its own language, on
+every route change. It also writes `sitemap.xml` (every prefixed page with its
+alternates); `public/robots.txt` points at it. All of it comes from the tool
+registry, so a new tool gets its pages and sitemap entries once it has its
+`seo.*` messages.
+
 ## Content-Security-Policy
 
 `public/_headers` is the one source of truth for the response headers, the
@@ -1730,11 +1756,16 @@ policies included, and `vite preview` serves it too (`scripts/hostHeaders.ts`
 reads the built copy with `src/features/hosting/headers.ts`, Cloudflare
 Pages' rules: every matching rule in file order, `! Name` detaches), so every
 e2e spec runs under the policy that ships. Preview also routes like Pages
-(`scripts/hostRoutes.ts`, `src/features/hosting/routes.ts`): the
-`public/_redirects` rewrites serve the shell, a file is itself, and any other
-path gets `404.html` with a 404 — Vite's own preview would answer it with the
-shell, as a single-page app. The dev server has none (its hot
-reload is inline script).
+(`scripts/hostRoutes.ts`, `src/features/hosting/routes.ts`): each page is
+its static file at its clean URL (`/es/edit` is `es/edit.html`, `/es/` is
+`es/index.html`; `/es`, `/es/edit/` and the `.html` spellings redirect
+there), a file is itself, and any other path gets `404.html` with a 404 —
+Vite's own preview would answer it with the shell, as a single-page app.
+`public/_redirects` has no rules: Pages follows a redirect even when a file
+matches, so a rule would shadow a page. The dev server has none (its hot
+reload is inline script). The static pages' structured data is a
+`<script type="application/ld+json">` data block, which browsers never
+execute, so `script-src 'self'` still holds.
 
 - **The page:** `default-src 'none'; script-src 'self'; style-src 'self';
   img-src 'self' blob: data:; connect-src 'self'; worker-src 'self';

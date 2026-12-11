@@ -31,6 +31,12 @@ describe('modes', () => {
     expect(documentPath('/sign')).toBe('/sign');
   });
 
+  it("keeps a fixed language's prefix: its home lands on the landing mode in that language", () => {
+    expect(documentPath('/es/')).toBe('/es/annotate');
+    expect(documentPath('/es')).toBe('/es/annotate');
+    expect(documentPath('/en/sign')).toBe('/en/sign');
+  });
+
   it('goes to the modes in bar order with Alt+Shift+1…6, and no other chord', () => {
     expect(modeForKey(key('Digit1', { altKey: true, shiftKey: true }))).toBe('home');
     expect(modeForKey(key('Digit6', { altKey: true, shiftKey: true }))).toBe('protect');

@@ -1,6 +1,7 @@
 // The tool registry: every PDF tool Vitela has, in the order the home page
 // lists them. One entry per tool is the single source of truth for the home
-// grid, the tool routes and the hosting rewrites (public/_redirects).
+// grid, the tool routes and the static pages and sitemap the build writes
+// for them (src/features/seo).
 //
 // `web` says whether this build can do the job (every tool now: each one is
 // in one of the editor's modes, `mode`, where its route lands). A tool that
@@ -44,7 +45,7 @@ export type ToolTone = 'blue' | 'green' | 'amber' | 'rose' | 'violet' | 'teal';
 
 export interface Tool {
   readonly id: ToolId;
-  /** Where the tool lives, e.g. `/edit`. Needs a rewrite in public/_redirects. */
+  /** Where the tool lives, e.g. `/edit` (and `/es/edit`, `/en/edit`). The build writes its static pages. */
   readonly path: string;
   /** Message key of the tool's name. */
   readonly name: ToolNameKey;

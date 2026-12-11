@@ -7,6 +7,7 @@
 
 import { DEFAULT_MODE, isTextField, type EditorMode, type IconName } from '@vitela/viewer';
 import type { en as homeMessages } from '../../i18n/messages/home';
+import { splitLocale, localizePath } from '../locale/localePath';
 import type { Route } from '../tools/route';
 
 export type AppMode = 'home' | EditorMode;
@@ -39,9 +40,11 @@ export function modeOfRoute(route: Route): AppMode {
   return route.kind === 'tool' ? route.tool.mode : 'home';
 }
 
-/** Where a document opened on `path` lands: the home page's land on the editor's landing mode. */
+/** Where a document opened on `path` lands: the home page's land on the editor's landing mode, in the page's fixed language if it has one. */
 export function documentPath(path: string): string {
-  return path === '/' || path === '' || path === '/index.html' ? pathOfMode(DEFAULT_MODE) : path;
+  const { locale, path: bare } = splitLocale(path);
+  if (bare !== '/' && bare !== '' && bare !== '/index.html') return path;
+  return locale === null ? pathOfMode(DEFAULT_MODE) : localizePath(pathOfMode(DEFAULT_MODE), locale);
 }
 
 /**

@@ -3,6 +3,7 @@
 
 import { useState } from 'react';
 import { useAppT } from '../../i18n/catalog';
+import { useLocalHref } from '../locale/LocalePathContext';
 import { ToolCard } from '../../ui/ToolCard';
 import { CATEGORIES, TOOLS, type Tool, type ToolCategory, type ToolCategoryKey } from './tools';
 
@@ -16,6 +17,7 @@ interface ToolGridProps {
 
 export function ToolGrid({ tools = TOOLS, onNavigate }: ToolGridProps) {
   const t = useAppT();
+  const href = useLocalHref();
   const [filter, setFilter] = useState<Filter>('all');
   // Only offer categories that have something in them.
   const chips: readonly { readonly id: Filter; readonly label: ToolCategoryKey }[] = [
@@ -44,7 +46,7 @@ export function ToolGrid({ tools = TOOLS, onNavigate }: ToolGridProps) {
         {shown.map((tool, index) => (
           <ToolCard
             key={tool.id}
-            href={tool.path}
+            href={href(tool.path)}
             name={t(tool.name)}
             description={t(tool.description)}
             icon={tool.icon}

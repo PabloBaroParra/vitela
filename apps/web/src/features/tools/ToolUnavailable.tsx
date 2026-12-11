@@ -3,6 +3,7 @@
 // with the file.
 
 import { useAppT } from '../../i18n/catalog';
+import { useLocalHref } from '../locale/LocalePathContext';
 import { Landing } from '../../ui/Landing';
 import { ToolHero } from '../../ui/ToolHero';
 import { VIEWER_PATH, type Tool } from './tools';
@@ -13,6 +14,7 @@ interface ToolUnavailableProps {
 
 export function ToolUnavailable({ tool }: ToolUnavailableProps) {
   const t = useAppT();
+  const href = useLocalHref();
   const name = t(tool.name);
   return (
     <Landing>
@@ -25,10 +27,10 @@ export function ToolUnavailable({ tool }: ToolUnavailableProps) {
       >
         <p className="tool-hero__note">{t('tools.unavailableNote', { name })}</p>
         <div className="tool-hero__links">
-          <a className="button-link button-link--primary" href={VIEWER_PATH}>
+          <a className="button-link button-link--primary" href={href(VIEWER_PATH)}>
             {t('tools.openViewer')}
           </a>
-          <a className="button-link" href="/">
+          <a className="button-link" href={href('/')}>
             {t('tools.seeAll')}
           </a>
         </div>
