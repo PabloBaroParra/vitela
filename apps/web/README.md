@@ -1739,8 +1739,8 @@ own `<html lang>`, title and description (`src/i18n/messages/seo.ts`, at most
 alternates (es, en, and the unprefixed page as x-default), Open Graph and
 Twitter tags with the app icon, JSON-LD (`WebApplication`, plus `WebSite` on
 the homes). A prefixed page also carries, inside `#root`, the words the app
-shows on that route (the tool's name and description, the privacy line),
-which React replaces on mount; an unprefixed page keeps `#root` empty, since
+shows on that route (the tool's name and description, how the tool works
+and its three questions, the privacy line), which React replaces on mount; an unprefixed page keeps `#root` empty, since
 the app may speak another language there (and the service worker serves the
 unprefixed home for every route), so no English text flashes first. The app
 sets the tab title from the same `seo.*` title keys, in its own language, on
@@ -1748,6 +1748,16 @@ every route change. It also writes `sitemap.xml` (every prefixed page with its
 alternates); `public/robots.txt` points at it. All of it comes from the tool
 registry, so a new tool gets its pages and sitemap entries once it has its
 `seo.*` messages.
+
+What a tool's page says about the tool lives in
+`src/i18n/messages/toolContent.ts` (English and Spanish): an intro (what it
+does, in plain steps) and three questions with their answers, per tool.
+`src/features/tools/toolContent.ts` maps each tool to its keys and is typed
+so a new tool does not compile until it has them. The app shows the text
+below the open action on the tool's landing (`src/ui/ToolAbout.tsx`), and
+the build writes the same words into the tool's prefixed static pages, so
+people and crawlers read one text. Every claim in it must be true of this
+build: the file's header lists the code behind the non-obvious ones.
 
 ## Content-Security-Policy
 

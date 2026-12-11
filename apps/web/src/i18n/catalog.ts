@@ -1,6 +1,7 @@
 // The app's own messages (its landing and tool pages, header, footer,
 // update banner, Back's discard question, the document tabs, crash
-// recovery, the static pages' SEO titles and descriptions); the editor's
+// recovery, the static pages' SEO titles and descriptions, what each tool's
+// page says about it); the editor's
 // live in @vitela/viewer. One file per part under ./messages, English
 // source and Spanish translation side by side, keys prefixed with the part
 // (`tools.mergeName`).
@@ -16,9 +17,10 @@ import * as recovery from './messages/recovery';
 import * as seo from './messages/seo';
 import * as shell from './messages/shell';
 import * as tabs from './messages/tabs';
+import * as toolContent from './messages/toolContent';
 import * as tools from './messages/tools';
 
-const SOURCES = [history, home, pwa, recent, recovery, seo, shell, tabs, tools] as const;
+const SOURCES = [history, home, pwa, recent, recovery, seo, shell, tabs, toolContent, tools] as const;
 
 type Sources = (typeof SOURCES)[number];
 type UnionToIntersection<U> = (U extends unknown ? (x: U) => void : never) extends (x: infer I) => void ? I : never;

@@ -10,6 +10,7 @@ import { memoryRecoveryStorage, type RecoveryMeta, type RecoveryStorage } from '
 import { documentPath } from '../features/modes/modes';
 import { App, type Recovery } from './App';
 import { en as seoEn, es as seoEs } from '../i18n/messages/seo';
+import { en as contentEn, es as contentEs } from '../i18n/messages/toolContent';
 
 beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
@@ -137,6 +138,31 @@ describe('App', () => {
       });
     }
     await waitFor(() => expect(opened).toHaveLength(1));
+  });
+
+  describe("a tool's landing", () => {
+    it('explains the tool and answers its questions in the page language', () => {
+      const { getByRole, getByText } = render(<App engine={loadingEngine().engine} pathname="/es/compress" locale="es" />);
+      expect(getByRole('heading', { level: 2, name: contentEs['toolContent.howTitle'] })).toBeTruthy();
+      expect(getByText(contentEs['toolContent.compressIntro'])).toBeTruthy();
+      expect(getByRole('heading', { level: 2, name: contentEs['toolContent.faqTitle'] })).toBeTruthy();
+      expect(getByRole('heading', { level: 3, name: contentEs['toolContent.compressQ1'] })).toBeTruthy();
+      expect(getByText(contentEs['toolContent.compressA1'])).toBeTruthy();
+    });
+
+    it('puts the explanation after the open action, and drops it once a document is open', async () => {
+      const queries = render(<App engine={editingEngine()} pathname="/merge" />);
+      const { getByLabelText, findByText, queryByText, getByText } = queries;
+      const intro = getByText(contentEn['toolContent.mergeIntro']);
+      const open = await waitFor(() => getByLabelText('Open PDF'));
+      expect(open.compareDocumentPosition(intro) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+      const pdf = new File([new Uint8Array([37, 80, 68, 70])], 'merged.pdf', { type: 'application/pdf' });
+      fireEvent.change(open, { target: { files: [pdf] } });
+      await findByText('merged.pdf — 1 page');
+      expect(queryByText(contentEn['toolContent.mergeIntro'])).toBeNull();
+      expect(queryByText(contentEn['toolContent.mergeQ1'])).toBeNull();
+    });
   });
 
   describe('fixed-language pages', () => {

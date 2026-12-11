@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { en as seoEn, es as seoEs } from '../../i18n/messages/seo';
 import { en as toolsEn, es as toolsEs } from '../../i18n/messages/tools';
+import { en as contentEn, es as contentEs } from '../../i18n/messages/toolContent';
+import { toolContentOf } from '../tools/toolContent';
 import { TOOLS } from '../tools/tools';
 import { resolveRoute } from '../tools/route';
 import { localeOfPath } from '../locale/localePath';
 import { SITE_ORIGIN, seoPages } from './pages';
 
 const pages = seoPages();
+const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const byPath = (path: string) => pages.find((page) => page.path === path)!;
 
 describe('the SEO messages', () => {
@@ -21,6 +24,23 @@ describe('the SEO messages', () => {
 });
 
 describe('seoPages', () => {
+  it("puts each tool's intro and questions, as the app shows them, inside a prefixed page's #root", () => {
+    for (const tool of TOOLS) {
+      const content = toolContentOf(tool);
+      for (const [prefix, messages] of [['/es', contentEs], ['/en', contentEn]] as const) {
+        const html = byPath(`${prefix}${tool.path}`).content;
+        expect(html).toContain(`<p>${escape(messages[content.intro])}</p>`);
+        for (const faq of content.faqs) {
+          expect(html).toContain(`<h3>${escape(messages[faq.question])}</h3>`);
+          expect(html).toContain(`<p>${escape(messages[faq.answer])}</p>`);
+        }
+        expect(html).toContain(`<h2>${escape(messages['toolContent.howTitle'])}</h2>`);
+        expect(html).toContain(`<h2>${escape(messages['toolContent.faqTitle'])}</h2>`);
+      }
+      expect(byPath(tool.path).content).toBe('');
+    }
+  });
+
   it('has a home and one page per tool, unprefixed and under each language', () => {
     const expected = ['/', '/en/', '/es/', ...TOOLS.flatMap((tool) => [tool.path, `/en${tool.path}`, `/es${tool.path}`])];
     expect(pages.map((page) => page.path).sort()).toEqual(expected.sort());

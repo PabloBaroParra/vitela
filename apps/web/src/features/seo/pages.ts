@@ -4,7 +4,8 @@
 // follows the browser; English for crawlers, x-default) and under each
 // language prefix (/es/…, /en/…). Every page has its own title, description,
 // canonical URL, language versions and structured data. A prefixed page also
-// has, inside #root, the words the app itself shows on that route (React
+// has, inside #root, the words the app itself shows on that route, the
+// tool's intro and questions included (React
 // replaces them on mount); an unprefixed one keeps #root empty, since the
 // app may speak another language there (and the service worker serves the
 // unprefixed home for every route), so no English text flashes first.
@@ -20,8 +21,10 @@
 import type { Locale } from '@vitela/viewer';
 import * as homeMessages from '../../i18n/messages/home';
 import * as seoMessages from '../../i18n/messages/seo';
+import * as toolContentMessages from '../../i18n/messages/toolContent';
 import * as toolsMessages from '../../i18n/messages/tools';
 import { localizePath, PATH_LOCALES } from '../locale/localePath';
+import { toolContentOf } from '../tools/toolContent';
 import { TOOLS, type Tool, type ToolId } from '../tools/tools';
 
 /** Where the site is served; every canonical and alternate URL is under it. */
@@ -64,8 +67,8 @@ export function seoKeysOf(tool: Pick<Tool, 'id'> | null): { readonly title: SeoK
 }
 
 const MESSAGES = {
-  en: { ...homeMessages.en, ...toolsMessages.en, ...seoMessages.en },
-  es: { ...homeMessages.es, ...toolsMessages.es, ...seoMessages.es },
+  en: { ...homeMessages.en, ...toolsMessages.en, ...seoMessages.en, ...toolContentMessages.en },
+  es: { ...homeMessages.es, ...toolsMessages.es, ...seoMessages.es, ...toolContentMessages.es },
 } as const;
 
 type MessageKey = keyof (typeof MESSAGES)['en'];
@@ -129,10 +132,23 @@ function homeContent(locale: Locale, tools: readonly Tool[]): string {
   );
 }
 
+/** How the tool works and its questions: what ToolAbout shows below the open action. */
+function aboutContent(locale: Locale, tool: Tool): string {
+  const { intro, faqs } = toolContentOf(tool);
+  const questions = faqs
+    .map((faq) => `<h3>${escapeHtml(text(locale, faq.question))}</h3><p>${escapeHtml(text(locale, faq.answer))}</p>`)
+    .join('');
+  return (
+    `<section><h2>${escapeHtml(text(locale, 'toolContent.howTitle'))}</h2><p>${escapeHtml(text(locale, intro))}</p></section>` +
+    `<section><h2>${escapeHtml(text(locale, 'toolContent.faqTitle'))}</h2>${questions}</section>`
+  );
+}
+
 function toolContent(locale: Locale, tool: Tool): string {
   return (
     `<h1>${escapeHtml(text(locale, tool.name))}</h1>` +
     `<p>${escapeHtml(text(locale, tool.description))}</p>` +
+    aboutContent(locale, tool) +
     `<p><a href="${localizePath('/', locale)}">${escapeHtml(text(locale, 'tools.seeAll'))}</a></p>` +
     `<p>${escapeHtml(text(locale, 'home.privacy'))}</p>`
   );
