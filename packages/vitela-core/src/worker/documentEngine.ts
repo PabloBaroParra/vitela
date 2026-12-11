@@ -228,6 +228,11 @@ export interface CoreEngine extends CoreText {
   protectionRefusal(doc: number): string | null | undefined;
   protectionInvalidatesSignatures(doc: number): boolean;
   protectToBytes(doc: number, openPassword: string, permissionsPassword: string, invalidateSignatures: boolean): Uint8Array;
+  /** Throws `UnsupportedOperation` when the document has no password to remove. */
+  unprotectionNeedsPermissionsPassword(doc: number): boolean;
+  unprotectionInvalidatesSignatures(doc: number): boolean;
+  /** `permissionsPassword` is `undefined` (wasm-bindgen's `None`) when none was typed. */
+  unprotectToBytes(doc: number, permissionsPassword: string | undefined, invalidateSignatures: boolean): Uint8Array;
   openSigningCertificate(
     bytes: Uint8Array,
     password: string,
@@ -532,6 +537,18 @@ export function documentEngine(core: CoreEngine, functions: CoreFunctions, edits
     async protectToBytes(document: DocumentHandle, passwords: ProtectionPasswords, invalidateSignatures: boolean) {
       assertOpen(document);
       return core.protectToBytes(document, passwords.openPassword, passwords.permissionsPassword, invalidateSignatures);
+    },
+    async unprotectionNeedsPermissionsPassword(document: DocumentHandle) {
+      assertOpen(document);
+      return core.unprotectionNeedsPermissionsPassword(document);
+    },
+    async unprotectionInvalidatesSignatures(document: DocumentHandle) {
+      assertOpen(document);
+      return core.unprotectionInvalidatesSignatures(document);
+    },
+    async unprotectToBytes(document: DocumentHandle, permissionsPassword: string | null, invalidateSignatures: boolean) {
+      assertOpen(document);
+      return core.unprotectToBytes(document, permissionsPassword ?? undefined, invalidateSignatures);
     },
     async openSigningCertificate(bytes: Uint8Array, password: string): Promise<SigningCertificate> {
       const opened = core.openSigningCertificate(bytes, password);

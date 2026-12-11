@@ -73,7 +73,7 @@ describe('ToolGrid', () => {
       'Convertir',
     ]);
     fireEvent.click(screen.getByRole('button', { name: 'Seguridad' }));
-    expect(cardNames('Herramientas')).toEqual(['Firmar PDF', 'Proteger PDF']);
+    expect(cardNames('Herramientas')).toEqual(['Firmar PDF', 'Proteger PDF', 'Desbloquear PDF']);
     expect(screen.queryByText('Próximamente')).toBeNull();
   });
 });

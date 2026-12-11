@@ -41,7 +41,7 @@
 //! - [`extract`] (T-249): pulling a subset of pages out into a new PDF — the
 //!   permission and rewrite gates, the prune of a clone, and its save.
 //! - [`protect`] (T-249): applying new AES-128 password protection to a
-//!   snapshot of a document.
+//!   snapshot of a document, and writing one with its protection removed.
 //! - [`imported_sources`]: session-lifetime registry of imported PDFs,
 //!   feeding [`ImportedSources`] at save time (batch PDF assembly §1).
 //! - [`import`] (B26 T-223): adding other PDFs' pages as one undo step —
@@ -137,7 +137,9 @@ pub use preview::{session_preview, shows_in_session_preview};
 #[cfg(not(target_arch = "wasm32"))]
 pub use preview_geometry::{preview_page_geometry, preview_page_turns};
 pub use protect::{
-    protected_bytes, protection_will_invalidate_signatures, ProtectError,
+    protected_bytes, protection_will_invalidate_signatures, unprotected_bytes,
+    unprotection_needs_permissions_password, unprotection_refusal,
+    unprotection_will_invalidate_signatures, ProtectError, UnprotectError, UnprotectRefusal,
     GRANTED_PROTECTION_PERMISSIONS,
 };
 pub use record::{record_content_batch, record_content_command, target, RecordError, Target};

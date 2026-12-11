@@ -28,6 +28,8 @@ export const en = {
   'tools.signDescription': 'Draw your signature, or sign with a digital certificate.',
   'tools.protectName': 'Protect PDF',
   'tools.protectDescription': 'Lock a file with a password before you share it.',
+  'tools.unlockName': 'Unlock PDF',
+  'tools.unlockDescription': 'Save a copy without its password. Removing it needs the permissions password, which Vitela asks for.',
   'tools.pdfToImageName': 'PDF to image',
   'tools.pdfToImageDescription': 'Save pages as JPG or PNG images at the resolution you need.',
 
@@ -78,6 +80,8 @@ export const es: Translation<typeof en> = {
   'tools.signDescription': 'Dibuja tu firma o firma con un certificado digital.',
   'tools.protectName': 'Proteger PDF',
   'tools.protectDescription': 'Bloquea un archivo con una contraseña antes de compartirlo.',
+  'tools.unlockName': 'Desbloquear PDF',
+  'tools.unlockDescription': 'Guarda una copia sin contraseña. Para quitarla hace falta la contraseña de permisos, que Vitela te pide.',
   'tools.pdfToImageName': 'PDF a imagen',
   'tools.pdfToImageDescription': 'Guarda las páginas como imágenes JPG o PNG con la resolución que necesites.',
 

@@ -143,6 +143,17 @@ impl DocumentModel {
     }
 }
 
+/// The user's answer to "this will break the file's signature" as the
+/// core's acknowledgement: `true` only after the UI showed the warning and
+/// the user confirmed it.
+fn acknowledgement(invalidate_signatures: bool) -> pdf_save::SignatureAcknowledgement {
+    if invalidate_signatures {
+        pdf_save::SignatureAcknowledgement::ProceedAndInvalidate
+    } else {
+        pdf_save::SignatureAcknowledgement::Unacknowledged
+    }
+}
+
 fn degrees(rotation: Rotation) -> u32 {
     match rotation {
         Rotation::None => 0,

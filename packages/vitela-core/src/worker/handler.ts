@@ -149,6 +149,20 @@ export async function handleRequest(engine: Engine, { id, request }: RequestEnve
         // A whole PDF: handed over, not copied.
         return { message: { type: 'result', id, value: bytes }, transfer: [bytes.buffer as ArrayBuffer] };
       }
+      // Removing the password: two questions, then the plain copy, transferred.
+      // The permissions password goes to the core and is never echoed.
+      case 'unprotectionNeedsPermissionsPassword':
+        return result(id, await engine.unprotectionNeedsPermissionsPassword(request.document));
+      case 'unprotectionInvalidatesSignatures':
+        return result(id, await engine.unprotectionInvalidatesSignatures(request.document));
+      case 'unprotect': {
+        const bytes = await engine.unprotectToBytes(
+          request.document,
+          request.permissionsPassword,
+          request.invalidateSignatures,
+        );
+        return { message: { type: 'result', id, value: bytes }, transfer: [bytes.buffer as ArrayBuffer] };
+      }
       // Signing: the certificate stays in the engine; only its id and its
       // identities' names come back, copied. The password is never echoed.
       case 'openSigningCertificate':

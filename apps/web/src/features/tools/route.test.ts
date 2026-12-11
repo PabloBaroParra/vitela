@@ -15,6 +15,11 @@ describe('resolveRoute', () => {
     }
   });
 
+  it('resolves /unlock to Unlock PDF, which lands in the Protect mode next to Protect', () => {
+    const route = resolveRoute('/unlock');
+    expect(route).toMatchObject({ kind: 'tool', tool: { id: 'unlock', category: 'security', mode: 'protect', web: true } });
+  });
+
   it('tolerates a trailing slash', () => {
     const route = resolveRoute('/edit/');
     expect(route.kind === 'tool' && route.tool.id).toBe('edit');

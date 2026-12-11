@@ -177,6 +177,30 @@ impl From<pdf_save::ProtectError> for EngineError {
     }
 }
 
+impl From<pdf_save::UnprotectError> for EngineError {
+    /// A password removal the core refused, with the core's sentence: a
+    /// document with no password is `UnsupportedOperation`, a missing
+    /// permissions password is `EditNotPermitted`, a wrong one is
+    /// `WrongPassword`. A failed save keeps the save's kinds.
+    fn from(err: pdf_save::UnprotectError) -> Self {
+        use pdf_save::{UnprotectError, UnprotectRefusal};
+        match err {
+            UnprotectError::Save(err) => err.into(),
+            UnprotectError::Refused(refusal) => {
+                let kind = match refusal {
+                    UnprotectRefusal::NotProtected => ErrorKind::UnsupportedOperation,
+                    UnprotectRefusal::PermissionsPasswordRequired => ErrorKind::EditNotPermitted,
+                    UnprotectRefusal::WrongPermissionsPassword => ErrorKind::WrongPassword,
+                    // `non_exhaustive`: a refusal added later is still a refusal.
+                    _ => ErrorKind::UnsupportedOperation,
+                };
+                Self::new(kind, refusal.reason())
+            }
+            _ => Self::new(ErrorKind::SaveFailed, err.to_string()),
+        }
+    }
+}
+
 impl From<pdf_save::EditRefusal> for EngineError {
     /// A permission the document withholds is `EditNotPermitted`; an edit no
     /// writer could save under its encryption is not a permission question,

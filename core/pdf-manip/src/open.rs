@@ -382,6 +382,27 @@ fn unlocked_security_with_passwords(
     }))
 }
 
+/// Whether `password` is the permissions (owner) password of `document`, a
+/// document already open — whichever credential opened it.
+///
+/// Checked against the encryption lopdf recovered when it decrypted the
+/// document (its `encryption_state` and the trailer's `/ID`), so it needs
+/// neither the original bytes nor a second parse, and it covers the
+/// promptless shape too: a document lopdf unlocked with the empty user
+/// password, whose `/Encrypt` is already gone. `false` for a document that
+/// carries no encryption. The password is only compared, never kept.
+pub fn authenticates_owner_password(document: &LopdfDocument, password: &str) -> bool {
+    let document = document.as_lopdf();
+    if document.is_encrypted() {
+        return document.authenticate_owner_password(password).is_ok();
+    }
+    let Some(state) = document.encryption_state.as_ref() else {
+        return false;
+    };
+    relocked(document, state)
+        .is_ok_and(|stand_in| stand_in.authenticate_owner_password(password).is_ok())
+}
+
 /// A stand-in that carries only what lopdf's password checks read — the
 /// `/Encrypt` dictionary re-encoded from `state` and the trailer's `/ID` —
 /// so a password can be verified against a document lopdf already unlocked

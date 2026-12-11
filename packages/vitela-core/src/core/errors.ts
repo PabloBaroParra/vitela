@@ -8,6 +8,8 @@ export const WRONG_PASSWORD = 'WrongPassword';
 export const TEXT_EXTRACTION_DENIED = 'TextExtractionDenied';
 export const SIGNATURES_WOULD_BE_INVALIDATED = 'SignaturesWouldBeInvalidated';
 export const EDIT_NOT_PERMITTED = 'EditNotPermitted';
+/** The core cannot do this to this document (for Remove password: it has no password). */
+export const UNSUPPORTED_OPERATION = 'UnsupportedOperation';
 /** Free text holds a character the box's font (Helvetica) cannot show; the message names it. */
 export const ENCODING_GAP = 'EncodingGap';
 /** No annotation of this session has that id (removed, or undone away). */

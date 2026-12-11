@@ -20,9 +20,7 @@
 //! both the log and the document that owns it).
 
 use pdf_document::{Command, Document, EditLog, Orientation, PageSize};
-use pdf_save::{
-    EditClass, ImportedSources, SaveInput, SaveIntent, SaveSource, SignatureAcknowledgement,
-};
+use pdf_save::{EditClass, ImportedSources, SaveInput, SaveIntent, SaveSource};
 
 use super::DocumentModel;
 use crate::error::{EngineError, ErrorKind};
@@ -224,11 +222,7 @@ impl DocumentModel {
         invalidate_signatures: bool,
         save: impl FnOnce(SaveInput<'_>) -> T,
     ) -> T {
-        let signatures = if invalidate_signatures {
-            SignatureAcknowledgement::ProceedAndInvalidate
-        } else {
-            SignatureAcknowledgement::Unacknowledged
-        };
+        let signatures = super::acknowledgement(invalidate_signatures);
         self.with_save_source(|source| {
             save(source.input_for(source.document, SaveIntent::Default, signatures))
         })

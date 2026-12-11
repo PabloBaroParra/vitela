@@ -452,3 +452,41 @@ fn a_promptless_rc4_40_document_resolves_every_role() {
 fn a_promptless_aes_256_document_resolves_every_role() {
     assert_promptless_roles("aes-256", &promptless_aes_256(), SecurityHandler::Aes256);
 }
+
+#[test]
+fn an_already_open_document_verifies_its_owner_password() {
+    for bytes in [promptless_aes(), promptless_rc4()] {
+        let (doc, _) = open_document_from_bytes(&bytes, None).expect("opens without a password");
+
+        assert!(pdf_manip::authenticates_owner_password(
+            &doc,
+            OWNER_PASSWORD
+        ));
+        assert!(!pdf_manip::authenticates_owner_password(&doc, ""));
+        assert!(!pdf_manip::authenticates_owner_password(&doc, "not-it"));
+    }
+}
+
+#[test]
+fn a_document_opened_with_its_user_password_verifies_the_owner_password_too() {
+    let bytes = support::restricted_pdf("user-pw", OWNER_PASSWORD, Permissions::PRINTABLE);
+    let (doc, security) = open_document_from_bytes(&bytes, Some("user-pw")).expect("user opens");
+    assert_eq!(security.expect("encrypted").credential, Credential::User);
+
+    assert!(pdf_manip::authenticates_owner_password(
+        &doc,
+        OWNER_PASSWORD
+    ));
+    assert!(!pdf_manip::authenticates_owner_password(&doc, "user-pw"));
+}
+
+#[test]
+fn an_unencrypted_document_has_no_owner_password() {
+    let mut plain = support::build_pdf_with_pages(&["plain"]);
+    let mut bytes = Vec::new();
+    plain.save_to(&mut bytes).expect("save");
+    let (doc, _) = open_document_from_bytes(&bytes, None).expect("opens");
+
+    assert!(!pdf_manip::authenticates_owner_password(&doc, ""));
+    assert!(!pdf_manip::authenticates_owner_password(&doc, "anything"));
+}

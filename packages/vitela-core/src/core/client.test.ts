@@ -248,6 +248,27 @@ describe('EngineClient', () => {
     await expect(protectedBytes).resolves.toBe(bytes);
   });
 
+  it('sends the remove-password requests and resolves with their replies', async () => {
+    const { port, sent, reply } = fakePort();
+    const client = new EngineClient(port);
+    const needs = client.unprotectionNeedsPermissionsPassword(4);
+    const signed = client.unprotectionInvalidatesSignatures(4);
+    const unprotected = client.unprotectToBytes(4, 'owner-pw', true);
+    expect(sent.map(({ message }) => message.request)).toEqual([
+      { kind: 'unprotectionNeedsPermissionsPassword', document: 4 },
+      { kind: 'unprotectionInvalidatesSignatures', document: 4 },
+      { kind: 'unprotect', document: 4, permissionsPassword: 'owner-pw', invalidateSignatures: true },
+    ]);
+    const bytes = new Uint8Array([37, 80, 68, 70]);
+    const ids = sent.map(({ message }) => message.id);
+    reply({ type: 'result', id: ids[0]!, value: true });
+    reply({ type: 'result', id: ids[1]!, value: false });
+    reply({ type: 'result', id: ids[2]!, value: bytes });
+    await expect(needs).resolves.toBe(true);
+    await expect(signed).resolves.toBe(false);
+    await expect(unprotected).resolves.toBe(bytes);
+  });
+
   it('transfers the certificate bytes and sends the signing requests', async () => {
     const { port, sent, reply } = fakePort();
     const client = new EngineClient(port);

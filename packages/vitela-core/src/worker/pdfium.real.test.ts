@@ -554,6 +554,53 @@ describe('real pdfium chromium/7763 + core/pdf-wasm', () => {
     await engine.close(handle);
   });
 
+  it('removes the password through the real core: only with the permissions password, the session keeps its protection', async () => {
+    expect(core.initialize_pdfium_render(pdfium, coreExports, false)).toBe(true);
+    const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);
+    const vector = readFileSync(resolve(here, '../../../../tests/fixtures/compress/vector_only.pdf'));
+    const plain = await engine.open(new Uint8Array(vector));
+    await expect(engine.unprotectionNeedsPermissionsPassword(plain.handle)).rejects.toMatchObject({
+      name: 'UnsupportedOperation',
+      message: 'this document is not password-protected',
+    });
+    const passwords = { openPassword: 'open-pw', permissionsPassword: 'permissions-pw' };
+    const locked = await engine.protectToBytes(plain.handle, passwords, false);
+    await engine.close(plain.handle);
+
+    // Opened with the open password: the permissions password must be typed,
+    // and the core checks it against the document's own encryption.
+    const byOpen = await engine.open(locked.slice(), passwords.openPassword);
+    expect(await engine.unprotectionNeedsPermissionsPassword(byOpen.handle)).toBe(true);
+    await expect(engine.unprotectToBytes(byOpen.handle, null, false)).rejects.toMatchObject({ name: 'EditNotPermitted' });
+    await expect(engine.unprotectToBytes(byOpen.handle, passwords.openPassword, false)).rejects.toMatchObject({
+      name: 'WrongPassword',
+      message: "that is not this document's permissions password",
+    });
+    const typed = await engine.unprotectToBytes(byOpen.handle, passwords.permissionsPassword, false);
+    const typedCopy = await engine.open(typed.slice());
+    expect(typedCopy.info.pageCount).toBe(3);
+    expect(await engine.holdsEncryptedContent(typedCopy.handle)).toBe(false);
+    await engine.close(typedCopy.handle);
+    await engine.close(byOpen.handle);
+
+    // One password opens it, so no page edit could be saved under its
+    // protection — but removing the protection needs only the owner's.
+    const { handle } = await engine.open(locked.slice(), passwords.permissionsPassword);
+    expect(await engine.unprotectionNeedsPermissionsPassword(handle)).toBe(false);
+    expect(await engine.unprotectionInvalidatesSignatures(handle)).toBe(false);
+    const bytes = await engine.unprotectToBytes(handle, null, false);
+    const copy = await engine.open(bytes.slice());
+    expect(copy.info.pageCount).toBe(3);
+    expect(copy.info.documentAssemblyAllowed).toBe(true);
+    expect(await engine.holdsEncryptedContent(copy.handle)).toBe(false);
+    expect((await engine.renderPage(copy.handle, 0, 36)).width).toBeGreaterThan(0);
+    await engine.close(copy.handle);
+    // Not an edit: nothing to undo or redo, and the session is still the protected one.
+    expect(await engine.undo(handle)).toMatchObject({ canUndo: false, canRedo: false, info: { pageCount: 3 } });
+    expect(await engine.holdsEncryptedContent(handle)).toBe(true);
+    await engine.close(handle);
+  });
+
   it('extracts and splits through the real core: the pages as they are now, named by the core, the session untouched', async () => {
     expect(core.initialize_pdfium_render(pdfium, coreExports, false)).toBe(true);
     const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);

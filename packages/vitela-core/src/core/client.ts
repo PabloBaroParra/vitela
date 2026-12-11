@@ -253,6 +253,22 @@ export class EngineClient implements Engine {
     return this.send({ kind: 'protect', document, openPassword, permissionsPassword, invalidateSignatures });
   }
 
+  unprotectionNeedsPermissionsPassword(document: DocumentHandle): Promise<boolean> {
+    return this.send({ kind: 'unprotectionNeedsPermissionsPassword', document });
+  }
+
+  unprotectionInvalidatesSignatures(document: DocumentHandle): Promise<boolean> {
+    return this.send({ kind: 'unprotectionInvalidatesSignatures', document });
+  }
+
+  unprotectToBytes(
+    document: DocumentHandle,
+    permissionsPassword: string | null,
+    invalidateSignatures: boolean,
+  ): Promise<Uint8Array> {
+    return this.send({ kind: 'unprotect', document, permissionsPassword, invalidateSignatures });
+  }
+
   openSigningCertificate(bytes: Uint8Array, password: string): Promise<SigningCertificate> {
     // Like open: the bytes are transferred, and the caller's buffer detached.
     return this.send({ kind: 'openSigningCertificate', bytes, password }, [bytes.buffer as ArrayBuffer]);

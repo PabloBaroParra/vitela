@@ -43,6 +43,8 @@ import { CertificateControls } from '../certificate/CertificateControls';
 import { certificateBusy, useCertificateSigning } from '../certificate/useCertificateSigning';
 import { ProtectControls } from '../protect/ProtectControls';
 import { protectBusy, useProtect } from '../protect/useProtect';
+import { UnprotectControls } from '../protect/UnprotectControls';
+import { unprotectBusy, useUnprotect } from '../protect/useUnprotect';
 import { PropertiesControls } from '../properties/PropertiesControls';
 import { propertiesBusy, useDocumentProperties } from '../properties/useDocumentProperties';
 import { ContentClipContext, useClipStore } from '../content/clipStore';
@@ -364,6 +366,8 @@ export function DocumentWorkspace({
   usePrintKey(document ? () => void startPrint() : null, scope);
   // A protected copy goes where a compressed one goes, after the same queued edits.
   const protect = useProtect(engine, document, delivery ?? browserDelivery, save.settleEdits);
+  // So does a copy without the password.
+  const unprotect = useUnprotect(engine, document, delivery ?? browserDelivery, save.settleEdits);
   // An extracted PDF and a split's parts go there too, after the same queued edits.
   const extract = useExtract(engine, document, delivery ?? browserDelivery, save.settleEdits, pageCountNow);
   const split = useSplit(engine, document, delivery ?? browserDelivery, save.settleEdits, pageCountNow);
@@ -546,6 +550,13 @@ export function DocumentWorkspace({
       case 'protect':
         return [
           { id: 'protect', label: t('document.toolProtect'), icon: 'protect', disabled: protectBusy(protect.activity), onSelect: () => void protect.open() },
+          {
+            id: 'unprotect',
+            label: t('document.toolUnprotect'),
+            icon: 'protect',
+            disabled: unprotectBusy(unprotect.activity),
+            onSelect: () => void unprotect.open(),
+          },
           { id: 'compress', label: t('document.toolCompress'), icon: 'compress', disabled: compressBusy(compress.activity), onSelect: () => void compress.open() },
           { id: 'watermark', label: t('document.toolWatermark'), icon: 'sample', disabled: watermarkBusy(watermark.activity), onSelect: () => void watermark.open() },
           {
@@ -607,6 +618,7 @@ export function DocumentWorkspace({
               <ExportImagesControls session={exportImages} trigger={toolsButton} />
               <PrintControls session={print} />
               <ProtectControls session={protect} documentName={document.name} trigger={toolsButton} />
+              <UnprotectControls session={unprotect} documentName={document.name} trigger={toolsButton} />
               <CertificateControls session={certificate} documentName={document.name} pendingEdits={dirty} trigger={toolsButton} />
               <WatermarkControls session={watermark} trigger={toolsButton} />
               <PropertiesControls session={properties} trigger={toolsButton} />

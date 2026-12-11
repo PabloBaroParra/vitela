@@ -148,6 +148,14 @@ export type EngineRequest =
       readonly permissionsPassword: string;
       readonly invalidateSignatures: boolean;
     }
+  | { readonly kind: 'unprotectionNeedsPermissionsPassword'; readonly document: DocumentHandle }
+  | { readonly kind: 'unprotectionInvalidatesSignatures'; readonly document: DocumentHandle }
+  | {
+      readonly kind: 'unprotect';
+      readonly document: DocumentHandle;
+      readonly permissionsPassword: string | null;
+      readonly invalidateSignatures: boolean;
+    }
   | { readonly kind: 'openSigningCertificate'; readonly bytes: Uint8Array; readonly password: string }
   | { readonly kind: 'closeSigningCertificate'; readonly id: number }
   | { readonly kind: 'signingRefusal'; readonly document: DocumentHandle }
@@ -233,6 +241,9 @@ export interface EngineResults {
   protectionRefusal: string | null;
   protectionInvalidatesSignatures: boolean;
   protect: Uint8Array;
+  unprotectionNeedsPermissionsPassword: boolean;
+  unprotectionInvalidatesSignatures: boolean;
+  unprotect: Uint8Array;
   openSigningCertificate: SigningCertificate;
   closeSigningCertificate: boolean;
   signingRefusal: string | null;
