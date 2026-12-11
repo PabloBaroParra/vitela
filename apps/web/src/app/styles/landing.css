@@ -241,7 +241,13 @@
   margin-top: 16px;
 }
 
+/* A flex box so its label sits in the middle of the taller button, not on
+   its top edge. */
 .drop-zone__action .file-picker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
   min-height: 40px;
   padding: 0 22px;
   border-color: var(--accent-fill);
