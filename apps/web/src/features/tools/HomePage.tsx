@@ -1,12 +1,14 @@
 // The home page, as the desktop shells' Home: a header, the drop zone with
 // the open action, the work a closed window left unsaved (crash recovery),
 // the Recent list (where the browser keeps one), the tools as tinted tiles,
-// the keyboard shortcuts, and the footer (privacy, version). The caller
+// how to install the app (Windows, Linux, Android), the keyboard shortcuts,
+// and the footer (privacy, version). The caller
 // supplies the action (picker or engine status) and the lists.
 
 import type { ReactNode } from 'react';
 import { useAppT } from '../../i18n/catalog';
 import { DropZone } from '../../ui/DropZone';
+import { InstallCard } from '../../ui/InstallCard';
 import { Landing } from '../../ui/Landing';
 import { ShortcutsCard } from '../../ui/ShortcutsCard';
 import { ToolGrid } from './ToolGrid';
@@ -44,6 +46,7 @@ export function HomePage({ action, recovery, recent, onNavigate, dragging = fals
           </h2>
           <ToolGrid onNavigate={onNavigate} />
         </section>
+        <InstallCard />
         <ShortcutsCard />
       </div>
     </Landing>

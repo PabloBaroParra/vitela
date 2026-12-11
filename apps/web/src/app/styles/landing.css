@@ -262,6 +262,141 @@
   background: var(--accent-fill-deep);
 }
 
+/* Home's "Get the app" card: one quiet column per platform, each with a
+   tinted top edge, as the tool tiles. */
+.install__header {
+  margin-bottom: 16px;
+}
+
+.install__lead {
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+}
+
+.install__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.install__item {
+  --install-tint: var(--tone-blue-fg);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 16px 16px;
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--install-tint);
+  border-radius: 10px;
+  background: var(--tile);
+}
+
+.install__item--linux {
+  --install-tint: var(--tone-amber-fg);
+}
+
+.install__item--android {
+  --install-tint: var(--tone-green-fg);
+}
+
+.install__platform {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 700;
+}
+
+.install__text {
+  flex: 1;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+}
+
+.install__action {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.install__action:hover {
+  background: var(--accent-fill-deep);
+}
+
+.install__command {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 4px 4px 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.install__command code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  font-family: ui-monospace, 'Cascadia Code', 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 0.78rem;
+  white-space: nowrap;
+  scrollbar-width: none;
+  mask-image: linear-gradient(to right, #000 85%, transparent);
+}
+
+.install__command code::-webkit-scrollbar {
+  display: none;
+}
+
+.install__copy {
+  flex: none;
+  min-height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-muted);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.install__copy:hover {
+  background: var(--hover);
+}
+
+.install__link {
+  color: var(--accent);
+  font-size: 0.88rem;
+}
+
+.install__badge {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--tone-green-bg);
+  color: var(--tone-green-fg);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.install a:focus-visible,
+.install button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /* Home's shortcuts card. */
 .shortcuts__list {
   display: grid;
