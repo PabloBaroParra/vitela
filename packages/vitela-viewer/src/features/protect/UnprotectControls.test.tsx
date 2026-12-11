@@ -154,10 +154,15 @@ describe('UnprotectControls', () => {
     expect(within(shown).getByText(/was not opened with its permissions password/)).toBeTruthy();
 
     fireEvent.change(field, { target: { value: 'open-pw' } });
-    fireEvent.click(within(shown).getByRole('button', { name: 'Remove password' }));
+    const accept = within(shown).getByRole('button', { name: 'Remove password' });
+    // As a real click does: the button takes the focus.
+    accept.focus();
+    fireEvent.click(accept);
     const error = await within(shown).findByRole('alert');
     expect(error.textContent).toBe("That is not this document's permissions password.");
     expect(field.getAttribute('aria-invalid')).toBe('true');
+    // Back in the field, for retyping.
+    expect(field).toBe(window.document.activeElement);
     // The dialog stays, with what was typed, and nothing was delivered.
     expect(screen.getByRole('dialog', { name: 'Remove password' })).toBe(shown);
     expect(field.value).toBe('open-pw');
@@ -175,15 +180,23 @@ describe('UnprotectControls', () => {
     expect(delivered).toHaveLength(1);
   });
 
-  it('asks again, in its own words, when the core says the permissions password is missing', async () => {
-    const { engine } = unprotectEngine({ needs: true, answer: () => checked(null) });
-    render(<Harness engine={engine} delivery={recording().delivery} />);
+  it('an empty field sends no password, and the dialog asks for one instead of calling it wrong', async () => {
+    const { engine, runs } = unprotectEngine({ needs: true, answer: checked });
+    const { delivery, delivered } = recording();
+    render(<Harness engine={engine} delivery={delivery} />);
     fireEvent.click(unlockButton());
     const shown = await dialog();
-    fireEvent.click(within(shown).getByRole('button', { name: 'Remove password' }));
+    const field = within(shown).getByLabelText('Permissions password') as HTMLInputElement;
+    const accept = within(shown).getByRole('button', { name: 'Remove password' });
+    accept.focus();
+    fireEvent.click(accept);
     expect((await within(shown).findByRole('alert')).textContent).toBe(
       'Type the permissions password to remove the protection.',
     );
+    expect(runs).toEqual([[7, null, false]]);
+    expect(screen.getByRole('dialog', { name: 'Remove password' })).toBe(shown);
+    expect(field).toBe(window.document.activeElement);
+    expect(delivered).toEqual([]);
   });
 
   it('warns about a signed document and "Remove anyway" is the consent', async () => {

@@ -21,9 +21,9 @@
 //! protected, and only the owner may lift the protection — a document not
 //! opened with its permissions password (opened with its open password, or
 //! with none) takes it typed, and the core verifies it against the
-//! document's own encryption before writing anything. The copy is a strip-protection full rewrite of a
-//! clone, so it too has its own signature question
-//! (`unprotection_will_invalidate_signatures`).
+//! document's own encryption before writing anything. The copy is a
+//! strip-protection full rewrite of a clone, so it too has its own signature
+//! question (`unprotection_will_invalidate_signatures`).
 //!
 //! Neither is an edit: they record no undo step and leave the session as
 //! they found it.

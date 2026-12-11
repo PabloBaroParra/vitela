@@ -8,7 +8,8 @@
 // open password, or with none (an empty open password), asks for the
 // permissions password, and the core checks it against the document's own
 // encryption. A missing or wrong one keeps the dialog open, with what was
-// typed still in it. The password lives only in the dialog's field and in
+// typed still in it; an empty field is sent as none, so the core asks for it
+// rather than calling it wrong. The password lives only in the dialog's field and in
 // the one call that removes the protection: never in this state.
 //
 // Refusals are shown as whole localized sentences chosen by the core's
@@ -105,7 +106,6 @@ export function useUnprotect(
       signaturesWillBreak = await engine.unprotectionInvalidatesSignatures(document.handle);
     } catch (error) {
       refusal = unprotectRefusalText(t, error);
-      needsPassword = false;
     }
     if (shown.current !== asking) return;
     setActivity({ kind: 'choosing', refusal, needsPassword, signaturesWillBreak, error: null, running: false });
@@ -131,7 +131,7 @@ export function useUnprotect(
         // confirming it is the acknowledgement, never a second prompt.
         bytes = await engine.unprotectToBytes(
           document.handle,
-          needsPassword ? (permissionsPassword ?? '') : null,
+          needsPassword ? permissionsPassword || null : null,
           signaturesWillBreak,
         );
       } catch (error) {

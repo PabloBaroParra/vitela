@@ -109,6 +109,8 @@ test('opened with the open password, the dialog asks for the permissions passwor
   await expect(dialog.getByRole('alert')).toHaveText("That is not this document's permissions password.");
   await expect(field).toHaveAttribute('aria-invalid', 'true');
   await expect(field).toHaveValue(ENCRYPTED_USER_PASSWORD);
+  // Back in the field, not on the button that was clicked.
+  await expect(field).toBeFocused();
   await expect(unlockDialog(page)).toBeVisible();
   expect(downloads).toBe(0);
 
@@ -118,7 +120,15 @@ test('opened with the open password, the dialog asks for the permissions passwor
   expect(bytes.toString('latin1')).not.toContain('/Encrypt');
   await expect(unlockDialog(page)).toHaveCount(0);
   await expect(toolsButton(page)).toBeFocused();
-  // The password is nowhere in the page once the dialog is gone.
+  // The password is nowhere in the page once the dialog is gone: its field is
+  // detached, and no password field left holds it (an input's value is not in
+  // the markup, so each is read).
+  await expect(field).toHaveCount(0);
+  for (const value of await page.locator('input[type="password"]').evaluateAll((inputs) =>
+    inputs.map((input) => (input as HTMLInputElement).value),
+  )) {
+    expect(value).not.toContain(ENCRYPTED_OWNER_PASSWORD);
+  }
   expect(await page.content()).not.toContain(ENCRYPTED_OWNER_PASSWORD);
   expect(page.url()).not.toContain(ENCRYPTED_OWNER_PASSWORD);
 

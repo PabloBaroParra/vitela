@@ -53,9 +53,12 @@ export function UnprotectDialog({
     };
   }, []);
 
-  // A refused password: back to the field, what was typed selected for retyping.
+  // A refused password: back to the field (the button clicked had the focus),
+  // what was typed selected for retyping.
   useLayoutEffect(() => {
-    if (error !== null) password.current?.select();
+    if (error === null) return;
+    password.current?.focus();
+    password.current?.select();
   }, [error]);
 
   return (
@@ -83,7 +86,7 @@ export function UnprotectDialog({
           {asking && <p className="protect-dialog__detail">{t('protect.unprotectAskPermissions')}</p>}
           {asking && (
             <label className="protect-dialog__field">
-              {t('protect.unprotectPermissionsLabel')}
+              {t('protect.permissionsLabel')}
               <input
                 ref={password}
                 type="password"

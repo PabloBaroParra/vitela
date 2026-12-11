@@ -656,14 +656,14 @@ never stripped unverified. A wrong one is said under the field, which keeps
 what was typed for another try; the password stays in the field and the one
 call, never in state, a log or a URL. Refusals are whole localized sentences
 chosen by the core's error kind (`UnsupportedOperation`: no password;
-`EditNotPermitted`: none typed; `WrongPassword`: not this document's); any
+`EditNotPermitted`: none typed, an empty field included; `WrongPassword`: not this document's); any
 other failure keeps the core's message as a parameter. A signed document
 warns and the button reads **Remove anyway**. `unprotectToBytes` is a
 strip-protection full rewrite of a clone with the unsaved edits in, delivered
 as `<name>-unlocked.pdf`; the open document keeps its protection, edits and
 history. The **Unlock PDF** tile (`/unlock`) opens documents in the Protect
-mode, where the tool is; its description says the permissions password is
-needed and asked for. E2E: `e2e/unlock.spec.ts`.
+mode, where the tool is; its description says the permissions password may
+be asked for. E2E: `e2e/unlock.spec.ts`.
 
 ## Digital signatures (T-277)
 

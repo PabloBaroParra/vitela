@@ -22,7 +22,6 @@ export const en = {
     'Writes a copy that opens without a password and without restrictions. The open document stays protected.',
   'protect.unprotectAskPermissions':
     'This document was not opened with its permissions password. Only its owner can remove the protection: type the permissions password to continue.',
-  'protect.unprotectPermissionsLabel': 'Permissions password',
   'protect.unprotectSigned':
     'This document is signed. Removing the password rewrites the file, so its existing digital signature will no longer verify.',
   'protect.unprotectAccept': 'Remove password',
@@ -57,7 +56,6 @@ export const es: Translation<typeof en> = {
     'Se escribe una copia que se abre sin contraseña y sin restricciones. El documento abierto sigue protegido.',
   'protect.unprotectAskPermissions':
     'Este documento no se abrió con su contraseña de permisos. Solo su propietario puede quitar la protección: escribe la contraseña de permisos para continuar.',
-  'protect.unprotectPermissionsLabel': 'Contraseña de permisos',
   'protect.unprotectSigned':
     'Este documento está firmado. Al quitar la contraseña se reescribe el archivo, así que su firma digital dejará de ser válida.',
   'protect.unprotectAccept': 'Quitar contraseña',
