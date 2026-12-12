@@ -323,6 +323,7 @@ pub(crate) fn sync(viewer: &Viewer) {
     let viewer = viewer.clone();
     glib::idle_add_local_once(move || {
         viewer.content_quick_actions.scheduled.set(false);
+        crate::app::selection_toolbar::refresh(&viewer);
         refresh(&viewer);
     });
 }
@@ -342,7 +343,13 @@ pub(crate) fn refresh(viewer: &Viewer) {
     actions.root.set_visible(true);
     actions.root.set_margin_start(0);
     actions.root.set_margin_top(0);
-    match origin(viewer, &target) {
+    let rect = TextRect {
+        x_pt: target.bbox.x as f32,
+        y_pt: target.bbox.y as f32,
+        width_pt: target.bbox.width as f32,
+        height_pt: target.bbox.height as f32,
+    };
+    match origin(viewer, &actions.root, target.page_index, rect) {
         Some((x, y)) => {
             actions.root.set_margin_start(x.round() as i32);
             actions.root.set_margin_top(y.round() as i32);
@@ -363,23 +370,19 @@ pub(crate) fn apply(actions: &QuickActions, target: &Target) {
     actions.delete.set_sensitive(target.delete);
 }
 
-/// The bar's origin on the canvas for `target`, measured off the page's
+/// The bar's origin on the canvas for `rect`, measured off the page's
 /// layer as it is laid out now.
-fn origin(viewer: &Viewer, target: &Target) -> Option<(f64, f64)> {
-    let actions = &viewer.content_quick_actions;
-    let canvas = actions.root.parent()?;
+pub(crate) fn origin(
+    viewer: &Viewer,
+    root: &GtkBox,
+    page_index: usize,
+    rect: TextRect,
+) -> Option<(f64, f64)> {
+    let canvas = root.parent()?;
     let (layer, placed) = {
         let state = viewer.state.borrow();
-        let page = state.session.as_ref()?.pages.get(target.page_index)?;
-        let placed = place_rect(
-            TextRect {
-                x_pt: target.bbox.x as f32,
-                y_pt: target.bbox.y as f32,
-                width_pt: target.bbox.width as f32,
-                height_pt: target.bbox.height as f32,
-            },
-            page.placement(),
-        );
+        let page = state.session.as_ref()?.pages.get(page_index)?;
+        let placed = place_rect(rect, page.placement());
         (page.highlights.clone(), placed)
     };
     let corner = layer.compute_point(
@@ -391,8 +394,8 @@ fn origin(viewer: &Viewer, target: &Target) -> Option<(f64, f64)> {
         top: f64::from(corner.y()),
         ..placed
     };
-    let (_, width, _, _) = actions.root.measure(Orientation::Horizontal, -1);
-    let (_, height, _, _) = actions.root.measure(Orientation::Vertical, width);
+    let (_, width, _, _) = root.measure(Orientation::Horizontal, -1);
+    let (_, height, _, _) = root.measure(Orientation::Vertical, width);
     bar_origin(
         anchor,
         (f64::from(width), f64::from(height)),

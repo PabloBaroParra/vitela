@@ -162,8 +162,6 @@ pub(crate) fn build_highlight_layer(viewer: &Viewer, page_index: usize) -> Drawi
     });
     drag.connect_drag_end({
         let viewer = viewer.clone();
-        // No-ops unless this drag was placing or reshaping an annotation; a
-        // text selection is already complete by the time the button comes up.
         move |gesture, offset_x, offset_y| {
             if content_edit::mode_is_active(&viewer) {
                 content_edit::handle_drag_end(&viewer, page_index, gesture, offset_x, offset_y);
@@ -175,6 +173,7 @@ pub(crate) fn build_highlight_layer(viewer: &Viewer, page_index: usize) -> Drawi
             }
             annotations::finish_placement(&viewer);
             annotations::finish_annotation_drag(&viewer);
+            super::selection_toolbar::finish(&viewer, page_index);
         }
     });
     area.add_controller(drag);
@@ -1358,6 +1357,7 @@ fn fill_all(
 }
 
 fn begin_selection(viewer: &Viewer, page_index: usize, x: f64, y: f64, shift: bool) {
+    super::selection_toolbar::dismiss(viewer);
     // Content-edit mode claims the whole gesture. An image press is
     // live-claimed right here (T-162's `content_edit::begin_drag`, so its
     // drag has a live preview); a text-run click still has none and only
@@ -1438,6 +1438,7 @@ fn begin_selection(viewer: &Viewer, page_index: usize, x: f64, y: f64, shift: bo
     if needs_text {
         load_page_text(viewer, page_index);
     }
+    viewer.selection_toolbar.dragging.set(Some(page_index));
     redraw(viewer);
 }
 
