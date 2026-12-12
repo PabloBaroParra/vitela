@@ -770,7 +770,8 @@ export interface SplitPart {
 
 /**
  * The page each image of "Images to PDF" gets: `fit` is the image itself
- * (one pixel a point, 72 dpi), `a4` and `letter` turn to landscape for a
+ * (one pixel a point, 72 dpi, scaled down whole past A4's 842 pt long
+ * side), `a4` and `letter` turn to landscape for a
  * wide image and scale it to fit, centred.
  */
 export type ImagePageSize = 'fit' | 'a4' | 'letter';

@@ -350,7 +350,7 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   Images to PDF: `imagesToPdf(images, { pageSize, margin })` needs no open
   document. It answers a new PDF with one page per image (PNG or JPEG bytes,
   transferred), in order: `pageSize` `fit` makes each page the image itself
-  (one pixel a point, scaled down whole past 14 400 pt), `a4` and `letter`
+  (one pixel a point, scaled down whole past A4's long side, 842 pt), `a4` and `letter`
   turn to landscape for a wide image and scale it to fit inside the margin,
   centred; `margin` is `none` or `small` (20 pt, A4 and Letter only). A JPEG
   goes in as it is (`/DCTDecode`, baseline or progressive, gray or RGB),

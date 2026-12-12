@@ -8,11 +8,17 @@
 // else the selected item has — its toolbar, its editor — comes in as
 // `children`. Presentational: what is under a point, and what a drag
 // records, is the container's to decide.
+//
+// On a touch screen a finger pans the page (the layer lets the browser
+// scroll both ways), so a touch selects only when it is lifted without the
+// browser having taken it for a scroll (a tap), draws no marquee, and only
+// the selection's box (`.content-grab`, which keeps the browser out) takes
+// the finger for a drag, as an annotation does and the Android app does.
 
 import type { ContentItem, PagePoint, PageRect } from '@vitela/core';
 import { useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { toPagePoint } from '../text/pageRects';
-import { hits, itemAt, type PageContentState } from './contentModel';
+import { HIT_SLOP_PT, hits, itemAt, type PageContentState } from './contentModel';
 import { pressWaits } from './pendingPress';
 import { boundsOf, marqueeRect } from './selection';
 import { isDrag } from './textRuns';
@@ -46,9 +52,12 @@ interface ContentLayerProps {
   readonly children?: ReactNode;
 }
 
-/** A press on what is selected, which a drag may follow, or on nothing, which a marquee may. */
+/**
+ * A press on what is selected, which a drag may follow, or on nothing, which a marquee may;
+ * or a finger anywhere else, which is a press only if it is lifted where it landed.
+ */
 interface Press {
-  readonly kind: 'drag' | 'marquee';
+  readonly kind: 'drag' | 'marquee' | 'tap';
   readonly pointerId: number;
   readonly x: number;
   readonly y: number;
@@ -70,6 +79,23 @@ export function ContentLayer({ pageIndex, scale, state, hovered, selected, group
   /** Whether a press at `point` is on what a drag would move: the group's box, or the selected item (a path as it is hit). */
   const onDraggable = (point: PagePoint) =>
     groupBox ? holds(groupBox, point) : selected ? (selected.kind === 'path' ? hits(selected, point) : holds(selected.rect, point)) : false;
+  /** Where a finger drags the selection instead of panning the page: what a press would drag from. */
+  const grabRect = groupBox ?? (selected ? (selected.kind === 'path' ? inflate(selected.rect, HIT_SLOP_PT) : selected.rect) : null);
+  /** A press at `point` that drags nothing: a toggle, or a select; whether it was on an item. */
+  const pressAt = (point: PagePoint, additive: boolean): boolean => {
+    const onItem = state?.status === 'ready' && itemAt(state.content, point) !== null;
+    if (additive && onItem) {
+      input.onToggle(pageIndex, point);
+      return true;
+    }
+    // No read shows here: the page is not read yet, or an edit runs (no page reads as ready
+    // then). The toggle goes to the container, which holds it for an unread page and drops
+    // it while an edit runs; a drag from it is still a marquee.
+    if (additive && pressWaits(state)) input.onToggle(pageIndex, point);
+    // A press where nothing is still lets go of the selection.
+    if (!additive) input.onSelect(pageIndex, point);
+    return onItem;
+  };
   const moved = (event: PointerEvent<HTMLDivElement>, pressed: Press) => ({ x: event.clientX - pressed.x, y: event.clientY - pressed.y });
   return (
     <div
@@ -81,6 +107,7 @@ export function ContentLayer({ pageIndex, scale, state, hovered, selected, group
         const pressed = press.current;
         if (pressed && pressed.pointerId === event.pointerId) {
           const { x, y } = moved(event, pressed);
+          if (pressed.kind === 'tap') return;
           if (pressed.kind === 'drag') {
             if (offset || isDrag(x, y)) setOffset({ x, y });
           } else if (marquee || isDrag(x, y)) {
@@ -102,21 +129,24 @@ export function ContentLayer({ pageIndex, scale, state, hovered, selected, group
           event.currentTarget.setPointerCapture?.(event.pointerId);
         };
         if (!additive && onDraggable(point)) return start('drag');
-        const onItem = state?.status === 'ready' && itemAt(state.content, point) !== null;
-        if (additive && onItem) return input.onToggle(pageIndex, point);
-        // No read shows here: the page is not read yet, or an edit runs (no page reads as ready
-        // then). The toggle goes to the container, which holds it for an unread page and drops
-        // it while an edit runs; a drag from it is still a marquee.
-        if (additive && pressWaits(state)) input.onToggle(pageIndex, point);
-        // From where nothing is, a drag is a marquee; a press there still lets go of the selection.
-        if (!additive) input.onSelect(pageIndex, point);
-        if (!onItem) start('marquee');
+        // A finger here may be the start of a scroll: it waits to be lifted (the browser
+        // cancels it if it pans), and is not captured, so the page scrolls under it.
+        if (event.pointerType === 'touch') {
+          press.current = { kind: 'tap', pointerId: event.pointerId, x: event.clientX, y: event.clientY, point, additive };
+          return;
+        }
+        // From where nothing is, a drag is a marquee.
+        if (!pressAt(point, additive)) start('marquee');
       }}
       onPointerUp={(event) => {
         const pressed = press.current;
         if (!pressed || pressed.pointerId !== event.pointerId) return;
         press.current = null;
         const { x, y } = moved(event, pressed);
+        if (pressed.kind === 'tap') {
+          if (!isDrag(x, y)) pressAt(pressed.point, pressed.additive);
+          return;
+        }
         if (pressed.kind === 'marquee') {
           setMarquee(null);
           if (marquee || isDrag(x, y)) input.onGather(pageIndex, marqueeRect(pressed.point, pointOf(event)), pressed.additive);
@@ -133,6 +163,7 @@ export function ContentLayer({ pageIndex, scale, state, hovered, selected, group
       }}
       onDoubleClick={(event) => input.onOpen(pageIndex, pointOf(event))}
     >
+      {grabRect && <Box rect={grabRect} scale={scale} className="content-grab" />}
       {hovered && !offset && !marquee && !sameBox(hovered, selected) && !group?.some((item) => sameBox(hovered, item)) && (
         <Outline item={hovered} scale={scale} state="hover" />
       )}
@@ -186,6 +217,10 @@ function Box({ rect, scale, className, offset = null }: { rect: PageRect; scale:
       }}
     />
   );
+}
+
+function inflate({ left, top, width, height }: PageRect, by: number): PageRect {
+  return { left: left - by, top: top - by, width: width + 2 * by, height: height + 2 * by };
 }
 
 function holds(rect: PageRect, point: PagePoint): boolean {

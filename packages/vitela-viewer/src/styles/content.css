@@ -30,8 +30,15 @@
   cursor: default;
   user-select: none;
   -webkit-user-select: none;
-  /* The pointer is the mode's, not a pan, while it is on. */
-  touch-action: pan-y;
+  /* A finger pans the page, both ways; a tap selects (ContentLayer). */
+  touch-action: pan-x pan-y;
+}
+
+/* The selection's box: a finger on it drags it instead of panning, as on a
+   selected annotation. Invisible; the pointer goes on to the layer. */
+.content-grab {
+  position: absolute;
+  touch-action: none;
 }
 
 .content-layer[data-state='loading'] {

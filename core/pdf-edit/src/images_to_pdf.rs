@@ -38,10 +38,13 @@ use crate::edit::format_number;
 use crate::insert::{rgb_xobject, ImageXObject};
 use crate::EditError;
 
-/// The largest page side a PDF reader is required to accept (ISO 32000-1,
-/// Annex C: 14 400 user units). A "fit to image" page larger than this is
-/// scaled down whole.
-pub const MAX_PAGE_SIDE_PT: f64 = 14_400.0;
+/// The longest side of a "fit to image" page: A4's long side. At one pixel
+/// a point a phone photo (3000 x 4000 px) would be a page over a metre tall
+/// that no zoom fits on a phone screen, so a larger image is scaled down
+/// whole to this, keeping its aspect ratio and every pixel (it is only
+/// placed at a higher resolution). Far inside the 14 400 user units ISO
+/// 32000-1, Annex C requires a reader to accept.
+pub const MAX_FIT_PAGE_SIDE_PT: f64 = 842.0;
 
 /// The smallest page side (ISO 32000-1, Annex C: 3 user units). A "fit to
 /// image" page smaller than this grows to it, its image centred at its own
@@ -70,8 +73,8 @@ pub const INPUT_BUDGET_BYTES: u64 = 384 * 1024 * 1024;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImagePageSize {
     /// The page is the image, upright: one pixel is one point (72 dpi),
-    /// scaled down whole past [`MAX_PAGE_SIDE_PT`] and grown to
-    /// [`MIN_PAGE_SIDE_PT`]. No margin.
+    /// scaled down whole past [`MAX_FIT_PAGE_SIDE_PT`] (A4's long side) and
+    /// grown to [`MIN_PAGE_SIDE_PT`]. No margin.
     FitToImage,
     /// A4, turned to landscape for an image wider than it is tall.
     A4,
@@ -474,7 +477,7 @@ fn layout(pixels_wide: u32, pixels_high: u32, options: ImagesToPdfOptions) -> Pa
     let (wide, high) = (f64::from(pixels_wide), f64::from(pixels_high));
     let paper = match options.page_size {
         ImagePageSize::FitToImage => {
-            let scale = (MAX_PAGE_SIDE_PT / wide.max(high)).min(1.0);
+            let scale = (MAX_FIT_PAGE_SIDE_PT / wide.max(high)).min(1.0);
             let (image_width, image_height) = (wide * scale, high * scale);
             let width = image_width.max(MIN_PAGE_SIDE_PT);
             let height = image_height.max(MIN_PAGE_SIDE_PT);
@@ -818,18 +821,56 @@ mod tests {
     }
 
     #[test]
-    fn a_fit_to_image_page_past_the_largest_page_is_scaled_down_whole() {
+    fn a_fit_to_image_page_is_no_longer_than_an_a4_page() {
+        // A phone photo at one pixel a point would be over a metre tall.
+        let photo = layout(3000, 4000, ImagesToPdfOptions::default());
+        assert!((photo.height - 842.0).abs() < 0.01, "{}", photo.height);
+        assert!((photo.width - 631.5).abs() < 0.01, "{}", photo.width);
+        assert_eq!(photo.image, [photo.width, photo.height, 0.0, 0.0]);
+        let wide = layout(4000, 3000, ImagesToPdfOptions::default());
+        assert!((wide.width - 842.0).abs() < 0.01, "{}", wide.width);
+        assert!((wide.height - 631.5).abs() < 0.01, "{}", wide.height);
+    }
+
+    #[test]
+    fn the_fit_to_image_cap_is_the_a4_long_side() {
+        let (_, long) = pdf_document::PageSize::A4.dimensions_pt();
+        assert_eq!(MAX_FIT_PAGE_SIDE_PT, long);
+    }
+
+    #[test]
+    fn a_large_image_keeps_every_pixel_on_its_capped_page() {
+        let document = build(&[png(1000, 500, false)], ImagesToPdfOptions::default());
+        let page = pages(&document)[0];
+        assert_eq!(media_box(&document, page), [0.0, 0.0, 842.0, 421.0]);
+        close(
+            placement(&document, page),
+            [842.0, 0.0, 0.0, 421.0, 0.0, 0.0],
+        );
+        let image = image_of(&document, page);
+        assert_eq!(image.dict.get(b"Width").unwrap().as_i64().unwrap(), 1000);
+        assert_eq!(image.dict.get(b"Height").unwrap().as_i64().unwrap(), 500);
+    }
+
+    #[test]
+    fn an_image_no_longer_than_a4_keeps_one_pixel_a_point() {
+        let page = layout(842, 100, ImagesToPdfOptions::default());
+        assert_eq!((page.width, page.height), (842.0, 100.0));
+    }
+
+    #[test]
+    fn a_thin_capped_page_still_grows_to_the_smallest_page() {
         let document = build(&[png(16_000, 2, false)], ImagesToPdfOptions::default());
         let page = pages(&document)[0];
         let [_, _, width, height] = media_box(&document, page);
-        assert!((width - MAX_PAGE_SIDE_PT).abs() < 0.01, "{width}");
-        // 1.8 pt of image, on a page no shorter than the smallest allowed.
+        assert!((width - MAX_FIT_PAGE_SIDE_PT).abs() < 0.01, "{width}");
+        // 0.1 pt of image, on a page no shorter than the smallest allowed.
         assert!((height - MIN_PAGE_SIDE_PT).abs() < 0.01, "{height}");
-        let image_height = 2.0 * MAX_PAGE_SIDE_PT / 16_000.0;
+        let image_height = 2.0 * MAX_FIT_PAGE_SIDE_PT / 16_000.0;
         close(
             placement(&document, page),
             [
-                MAX_PAGE_SIDE_PT,
+                MAX_FIT_PAGE_SIDE_PT,
                 0.0,
                 0.0,
                 image_height,

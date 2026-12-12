@@ -10,7 +10,12 @@
 
 .file-picker {
   position: relative;
-  display: inline-block;
+  /* A flex box: where a toolbar makes it taller (40 px to a finger), its
+     label stays in the middle, and its height is the buttons' beside it. */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
   padding: 6px 14px;
   border-radius: 8px;
   background: var(--accent-fill);

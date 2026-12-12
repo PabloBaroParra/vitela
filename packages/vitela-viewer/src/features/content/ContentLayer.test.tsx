@@ -128,4 +128,60 @@ describe('ContentLayer', () => {
     release(150, 450);
     expect(calls).toEqual([['select', 0, { x: 150, y: 450 }]]);
   });
+  // A finger pans the page (the layer lets the browser scroll it), so a touch
+  // selects only once it is lifted without the browser having taken it, and
+  // only the selection's box takes the finger for a drag.
+  describe('on a touch screen', () => {
+    const touch = { pointerType: 'touch' };
+
+    it('a finger on an item selects it when lifted, not when it lands', () => {
+      const { calls, press, release } = setup();
+      press(210, 110, touch);
+      expect(calls).toEqual([]);
+      release(211, 110);
+      expect(calls).toEqual([['select', 0, { x: 210, y: 110 }]]);
+    });
+
+    it('a finger the browser takes to pan selects nothing and draws no marquee', () => {
+      const { calls, layer, press, move, release } = setup();
+      press(210, 110, touch);
+      fireEvent.pointerCancel(layer, { pointerId: 1 });
+      expect(calls).toEqual([]);
+      press(50, 50, touch);
+      move(150, 90);
+      expect(layer.querySelector('.content-marquee')).toBeNull();
+      release(150, 90);
+      expect(calls).toEqual([]);
+    });
+
+    it('a tap where nothing is lets the selection go', () => {
+      const { calls, press, release } = setup({ selected: photo });
+      press(50, 50, touch);
+      release(50, 50);
+      expect(calls).toEqual([['select', 0, { x: 50, y: 50 }]]);
+    });
+
+    it('a finger on the selected item drags it', () => {
+      const { calls, layer, press, move, release } = setup({ selected: photo });
+      press(210, 110, touch);
+      move(240, 120);
+      expect(layer.getAttribute('data-dragging')).toBe('true');
+      release(240, 120);
+      expect(calls).toEqual([['drag', 0, 30, 10]]);
+    });
+
+    it('only the selection has a box that keeps the finger from panning', () => {
+      const grab = (layer: Element) => layer.querySelector<HTMLElement>('.content-grab');
+      const boxOf = (element: HTMLElement) => [element.style.left, element.style.top, element.style.width, element.style.height];
+      expect(grab(setup().layer)).toBeNull();
+      cleanup();
+      expect(boxOf(grab(setup({ selected: photo }).layer)!)).toEqual(['200px', '100px', '100px', '50px']);
+      cleanup();
+      expect(boxOf(grab(setup({ group: [hello, photo] }).layer)!)).toEqual(['100px', '100px', '200px', '50px']);
+      cleanup();
+      // A rule of no height is grabbed within reach of it, as a press drags it.
+      const ruleBox = grab(setup({ selected: rule }).layer)!;
+      expect(parseFloat(ruleBox.style.height)).toBeGreaterThan(0);
+    });
+  });
 });
