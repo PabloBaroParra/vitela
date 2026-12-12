@@ -117,7 +117,7 @@ fn click_rect(placement: &Placement) -> Rect {
 /// any sane threshold; judging that axis on its own called a real drag a
 /// click, so the preview jumped to a default-sized box, and crossing the
 /// threshold while moving up and down made it flip back and forth.
-fn is_a_drag(placement: &Placement) -> bool {
+pub(super) fn is_a_drag(placement: &Placement) -> bool {
     let (origin_x, origin_y) = placement.origin;
     let (current_x, current_y) = placement.current;
     let across = current_x - origin_x;

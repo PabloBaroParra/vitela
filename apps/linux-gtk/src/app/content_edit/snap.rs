@@ -1,7 +1,7 @@
 //! Adjust the pointer once so the preview and the recorded edit agree.
 
+use crate::app::page_grid::translation;
 use pdf_document::Rect;
-use pdf_render::{point_to_pdf, PagePlacement};
 
 use crate::app::state::{AnnotationDragMode, DocumentSession, SelectionGesture, Viewer};
 
@@ -56,39 +56,13 @@ pub(super) fn drag_pointer(viewer: &Viewer, point: Point) -> Option<Point> {
     Some((press.0 + dx, press.1 + dy))
 }
 
-fn translation(page: PagePlacement, bounds: Rect, delta: Point, step: f64) -> Point {
-    // The displayed top-left is a PDF corner. On each axis it is either
-    // zero or the far edge. A quarter turn swaps axes, but both use the same step.
-    let (x, y) = point_to_pdf(0.0, 0.0, page);
-    let (width, height) = page.unrotated();
-    let axis = |origin: f32, start: f64, size: f64, travel: f64, extent: f64| {
-        let sign = if origin == 0.0 { 1.0 } else { -1.0 };
-        let near = if origin == 0.0 {
-            start
-        } else {
-            extent - start - size
-        };
-        let target = near + sign * travel;
-        let mut snapped = (target / step).round() * step;
-        // Never push an otherwise fully visible object past the page edge.
-        if (0.0..=extent - size).contains(&target) {
-            snapped = snapped.min(((extent - size) / step).floor() * step);
-        }
-        sign * (snapped - near)
-    };
-    (
-        axis(x, bounds.x, bounds.width, delta.0, width),
-        axis(y, bounds.y, bounds.height, delta.1, height),
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::app::content_edit::{begin_drag, extend_drag, test_support::Fixture, text};
     use crate::app::rulers::POINTS_PER_MM;
     use gtk::prelude::*;
-    use pdf_render::{place_point, PageRotation};
+    use pdf_render::{place_point, PagePlacement, PageRotation};
 
     #[gtk::test]
     fn gtk_ui_resize_snaps_the_handle_and_preserves_the_opposite_corner() {

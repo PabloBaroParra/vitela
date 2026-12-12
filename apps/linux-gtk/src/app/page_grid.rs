@@ -1,14 +1,55 @@
-//! A page grid with optional snapping for content edits. Like the rulers, each
+//! A page grid with optional snapping for content and annotations. Like the rulers, each
 //! displayed page starts at its own top-left corner, including after rotation.
 
 use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{cairo, Box as GtkBox, CheckButton, Label, MenuButton, Orientation, Popover, SpinButton};
+use pdf_document::Rect;
+use pdf_render::{point_to_pdf, PagePlacement};
 
 use super::i18n::{tr, tr_args};
 use super::rulers::POINTS_PER_MM;
 use super::state::Viewer;
+
+type Point = (f64, f64);
+
+pub(crate) fn snap_point(page: PagePlacement, point: Point, step: f64) -> Point {
+    let bounds = Rect {
+        x: point.0,
+        y: point.1,
+        width: 0.0,
+        height: 0.0,
+    };
+    let (dx, dy) = translation(page, bounds, (0.0, 0.0), step);
+    (point.0 + dx, point.1 + dy)
+}
+
+pub(crate) fn translation(page: PagePlacement, bounds: Rect, delta: Point, step: f64) -> Point {
+    // The displayed top-left is a PDF corner. On each axis it is either
+    // zero or the far edge. A quarter turn swaps axes, but both use the same step.
+    let (x, y) = point_to_pdf(0.0, 0.0, page);
+    let (width, height) = page.unrotated();
+    let axis = |origin: f32, start: f64, size: f64, travel: f64, extent: f64| {
+        let sign = if origin == 0.0 { 1.0 } else { -1.0 };
+        let near = if origin == 0.0 {
+            start
+        } else {
+            extent - start - size
+        };
+        let target = near + sign * travel;
+        let mut snapped = (target / step).round() * step;
+        // Never push an otherwise fully visible object past the page edge.
+        if (0.0..=extent - size).contains(&target) {
+            snapped = snapped.min(((extent - size) / step).floor() * step);
+        }
+        sign * (snapped - near)
+    };
+    (
+        axis(x, bounds.x, bounds.width, delta.0, width),
+        axis(y, bounds.y, bounds.height, delta.1, height),
+    )
+}
 
 pub(crate) struct PageGrid {
     pub(crate) menu: MenuButton,

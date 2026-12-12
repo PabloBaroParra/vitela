@@ -7,6 +7,7 @@
 use pdf_document::{AnnotationId, Command};
 
 use crate::app::i18n::{tr, tr_args};
+use crate::app::page_grid::{snap_point, translation};
 use crate::app::selection;
 use crate::app::state::{AnnotationDrag, AnnotationDragMode, Placement, Tool, Viewer};
 
@@ -14,12 +15,15 @@ use super::builder::annotation_at;
 use super::command::{apply_command, command, model};
 use super::edit::supports_resize;
 use super::freetext::prompt_for_free_text;
-use super::geometry::{bounds, committed_rect, contains, corner_at, dragged};
+use super::geometry::{
+    bounds, committed_rect, contains, corner_at, dragged, is_a_drag, traced_rect,
+};
 use super::note::prompt_for_note;
 use super::toolbar::{disarm, update_annotation_controls};
 use super::SELECTION_GONE;
 
 const DRAG_UNSUPPORTED: &str = "annotate-drag-unsupported";
+const SNAP_THRESHOLD_PX: f64 = 4.0;
 
 /// Starts drawing an annotation, if a tool is armed. Returns whether the drag
 /// was claimed — a `false` leaves it to text selection.
@@ -68,6 +72,32 @@ pub(crate) fn extend_placement(viewer: &Viewer, point: (f64, f64)) -> bool {
     true
 }
 
+/// Keep raw samples for ink and for the click threshold. Rounding first
+/// would turn a tiny wobble across a cell midpoint into a full-cell drag.
+pub(crate) fn grid_placement(
+    viewer: &Viewer,
+    page: &crate::app::state::PageSlot,
+    raw: &Placement,
+) -> Option<Placement> {
+    let step = viewer.page_grid.snap_interval()?;
+    if raw.tool.is_freehand() {
+        return None;
+    }
+    let page = page.placement();
+    let origin = snap_point(page, raw.origin, step);
+    Some(Placement {
+        tool: raw.tool,
+        page_index: raw.page_index,
+        origin,
+        current: if is_a_drag(raw) {
+            snap_point(page, raw.current, step)
+        } else {
+            origin
+        },
+        points: Vec::new(),
+    })
+}
+
 /// Commits the placement in flight, if any, and disarms the tool.
 ///
 /// Disarming after one annotation is deliberate: a tool that stays armed turns
@@ -86,15 +116,28 @@ pub(crate) fn finish_placement(viewer: &Viewer) {
             None => return,
         }
     };
+    let rect = {
+        let state = viewer.state.borrow();
+        let snapped = state
+            .session
+            .as_ref()
+            .and_then(|session| session.pages.get(placement.page_index))
+            .and_then(|page| grid_placement(viewer, page, &placement));
+        match snapped {
+            Some(p) if is_a_drag(&placement) => traced_rect(&p),
+            Some(p) => committed_rect(&p),
+            None => committed_rect(&placement),
+        }
+    };
     disarm(viewer);
     // A note needs its text first: ask, and let the dialog's Add record it.
     if placement.tool == Tool::TextNote {
-        prompt_for_note(viewer, placement.page_index, committed_rect(&placement));
+        prompt_for_note(viewer, placement.page_index, rect);
         return;
     }
     // So does a text box: it is never recorded blank.
     if placement.tool == Tool::FreeText {
-        prompt_for_free_text(viewer, placement.page_index, committed_rect(&placement));
+        prompt_for_free_text(viewer, placement.page_index, rect);
         return;
     }
     command(viewer, move |session| {
@@ -104,7 +147,7 @@ pub(crate) fn finish_placement(viewer: &Viewer) {
         let page = session
             .backend_page_id(placement.page_index)
             .ok_or_else(crate::app::state::page_no_longer_present)?;
-        let annotation = annotation_at(&placement, id, page, committed_rect(&placement))?;
+        let annotation = annotation_at(&placement, id, page, rect)?;
         {
             let document = model(session)?;
             apply_command(document, Command::AddAnnotation(annotation));
@@ -260,18 +303,43 @@ pub(crate) fn select_at(viewer: &Viewer, page_index: usize, point: (f64, f64)) -
     true
 }
 
+fn snapped_drag(
+    viewer: &Viewer,
+    session: &crate::app::state::DocumentSession,
+    drag: &AnnotationDrag,
+    point: (f64, f64),
+) -> Option<(f64, f64)> {
+    let step = viewer.page_grid.snap_interval()?;
+    let annotation = session.document_model.as_ref()?.annotations.get(drag.id)?;
+    let page = session
+        .pages
+        .get(session.backend_index(annotation.page)?)?
+        .placement();
+    let delta = (point.0 - drag.origin.0, point.1 - drag.origin.1);
+    if delta.0.abs().max(delta.1.abs()) * page.scale < SNAP_THRESHOLD_PX {
+        return Some(drag.origin);
+    }
+    match drag.mode {
+        AnnotationDragMode::Resize(_) => Some(snap_point(page, point, step)),
+        AnnotationDragMode::Move => {
+            let (dx, dy) = translation(page, bounds(annotation)?, delta, step);
+            Some((drag.origin.0 + dx, drag.origin.1 + dy))
+        }
+    }
+}
+
 /// Extends the annotation drag in flight. Returns whether there was one.
 pub(crate) fn extend_annotation_drag(viewer: &Viewer, point: (f64, f64)) -> bool {
     {
         let mut state = viewer.state.borrow_mut();
-        let Some(drag) = state
-            .session
-            .as_mut()
-            .and_then(|session| session.annotation_drag.as_mut())
-        else {
+        let Some(session) = state.session.as_mut() else {
             return false;
         };
-        drag.current = point;
+        let Some(mut drag) = session.annotation_drag.take() else {
+            return false;
+        };
+        drag.current = snapped_drag(viewer, session, &drag, point).unwrap_or(point);
+        session.annotation_drag = Some(drag);
     }
     selection::redraw(viewer);
     true
@@ -311,4 +379,93 @@ pub(crate) fn finish_annotation_drag(viewer: &Viewer) {
             AnnotationDragMode::Resize(_) => tr("annotate-resized"),
         })
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::annotations::test_support::drag;
+    use crate::app::content_edit::test_support::Fixture;
+    use crate::app::rulers::POINTS_PER_MM;
+    use gtk::prelude::*;
+    use pdf_render::PageRotation;
+
+    #[gtk::test]
+    fn gtk_ui_grid_preserves_ink_and_classifies_clicks_before_rounding() {
+        let fixture = Fixture::new(PageRotation::Clockwise90);
+        let viewer = fixture.viewer();
+        let state = viewer.state.borrow();
+        let page = &state.session.as_ref().unwrap().pages[0];
+        let raw = drag(Tool::Shape, (14.0, 14.0), (15.0, 15.0));
+        viewer.page_grid.snap.set_active(true);
+        assert!(grid_placement(viewer, page, &raw).is_none());
+        drop(state);
+        viewer.page_grid.show.set_active(true);
+        let state = viewer.state.borrow();
+        let page = &state.session.as_ref().unwrap().pages[0];
+        let click = grid_placement(viewer, page, &raw).unwrap();
+        assert_eq!(click.origin, click.current);
+        let ink = drag(Tool::Ink, (11.0, 13.0), (63.0, 45.0));
+        assert!(grid_placement(viewer, page, &ink).is_none());
+    }
+
+    #[gtk::test]
+    fn gtk_ui_rotated_annotation_keeps_grid_alignment_through_placement_move_and_resize() {
+        let fixture = Fixture::new(PageRotation::Clockwise90);
+        let viewer = fixture.viewer();
+        viewer.page_grid.show.set_active(true);
+        viewer.page_grid.snap.set_active(true);
+        let step = 10.0 * POINTS_PER_MM;
+        {
+            let mut state = viewer.state.borrow_mut();
+            state.content_edit_mode = false;
+            state.preview_refresh_in_flight = true;
+            state.active_tool = Some(Tool::Shape);
+        }
+        assert!(begin_placement(viewer, 0, (30.0, 31.0)));
+        assert!(extend_placement(viewer, (112.0, 85.0)));
+        let preview = {
+            let state = viewer.state.borrow();
+            let session = state.session.as_ref().unwrap();
+            let p = grid_placement(
+                viewer,
+                &session.pages[0],
+                session.placement.as_ref().unwrap(),
+            )
+            .unwrap();
+            bounds(&super::super::placement_preview(&p).unwrap()).unwrap()
+        };
+        finish_placement(viewer);
+        let recorded = || {
+            let state = viewer.state.borrow();
+            let session = state.session.as_ref().unwrap();
+            let document = session.document_model.as_ref().unwrap();
+            bounds(
+                document
+                    .annotations
+                    .get(session.selected_annotation.unwrap())
+                    .unwrap(),
+            )
+            .unwrap()
+        };
+        assert_eq!(recorded(), preview);
+        let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-6, "{a} vs {b}");
+        close(preview.x, step);
+        close(preview.y, step);
+        assert!(begin_annotation_drag(viewer, 0, (50.0, 50.0), 4.0));
+        assert!(extend_annotation_drag(viewer, (80.0, 105.0)));
+        finish_annotation_drag(viewer);
+        let moved = recorded();
+        close(moved.x, 2.0 * step);
+        close(moved.y, 3.0 * step);
+        let corner = (moved.x + moved.width, moved.y + moved.height);
+        assert!(begin_annotation_drag(viewer, 0, corner, 4.0));
+        assert!(extend_annotation_drag(viewer, (202.0, 171.0)));
+        finish_annotation_drag(viewer);
+        let resized = recorded();
+        close(resized.x, moved.x);
+        close(resized.y, moved.y);
+        close(resized.width, 5.0 * step);
+        close(resized.height, 3.0 * step);
+    }
 }
