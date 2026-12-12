@@ -14,7 +14,8 @@
 //!   the preview snapshot, import and the Documents view's blocks, and the
 //!   session's annotations and comments, the form fields and filling them
 //!   in, the compressed save, image export, document properties,
-//!   watermarks, and the page-content model with its checkpoints).
+//!   watermarks, and the page-content model with its checkpoints), and
+//!   new PDFs made of images, which need no open document.
 //! - `engine`, `dto` and `geometry` are the `#[wasm_bindgen]` surface and
 //!   exist only on wasm32; they are tested by `wasm-bindgen-test` in a
 //!   headless browser (`tests/engine.rs`).
@@ -43,14 +44,14 @@ mod geometry;
 pub use dto::{
     AnnotationEntry, CertificateDescription, CommentEntry, CompressRefusalEntry, CompressedSave,
     ContentImageEntry, ContentPathEntry, ContentRunEntry, DocumentBlock, DocumentPropertiesEntry,
-    FontProgramEntry, FormFieldEntry, FreeTextLines, ImportedPages, OpenedCertificate,
-    OpenedImageExport, PageCharacters, PageContentEntry, PageDimensions, PreparedImport,
-    RenderedPage, SearchMatch, SignatureEntry, SignaturesRead, SplitPart, TextBlockEntry,
-    TextLineEntry, TextRun, TextRunLookEntry, TextRunStyleEntry, WatermarkLook,
+    FontProgramEntry, FormFieldEntry, FreeTextLines, ImagesToPdfResult, ImportedPages,
+    OpenedCertificate, OpenedImageExport, PageCharacters, PageContentEntry, PageDimensions,
+    PreparedImport, RenderedPage, SearchMatch, SignatureEntry, SignaturesRead, SplitPart,
+    TextBlockEntry, TextLineEntry, TextRun, TextRunLookEntry, TextRunStyleEntry, WatermarkLook,
 };
 #[cfg(target_arch = "wasm32")]
 pub use engine::{
-    compress_presets, describe_certificate, free_text_layout, image_export_formats,
+    compress_presets, describe_certificate, free_text_layout, image_export_formats, images_to_pdf,
     page_image_file_name, parse_page_selection, plan_split, stamp_placement, watermark_defaults,
     EditCommand, Engine,
 };

@@ -215,6 +215,15 @@ export async function handleRequest(engine: Engine, { id, request }: RequestEnve
         const { cuts, totalPages, documentName } = request;
         return result(id, await engine.planSplit(cuts, totalPages, documentName));
       }
+      case 'imagesToPdf': {
+        const { images, pageSize, margin } = request;
+        const outcome = await engine.imagesToPdf(images, { pageSize, margin });
+        // A whole PDF: handed over, not copied. A refusal is a few words.
+        return {
+          message: { type: 'result', id, value: outcome },
+          transfer: outcome.kind === 'created' ? [outcome.bytes.buffer as ArrayBuffer] : [],
+        };
+      }
       case 'extract': {
         const bytes = await engine.extractPages(request.document, request.pages);
         // A whole PDF: handed over, not copied.

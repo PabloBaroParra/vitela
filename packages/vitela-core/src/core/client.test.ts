@@ -443,6 +443,19 @@ describe('EngineClient', () => {
     await expect(refusal).resolves.toBe('no');
   });
 
+  it('transfers the images of an images-to-PDF request and resolves with its outcome', async () => {
+    const { port, sent, reply } = fakePort();
+    const client = new EngineClient(port);
+    const first = new Uint8Array([0x89, 0x50]);
+    const second = new Uint8Array([0xff, 0xd8]);
+    const made = client.imagesToPdf([first, second], { pageSize: 'a4', margin: 'small' });
+    expect(sent[0]!.message.request).toEqual({ kind: 'imagesToPdf', images: [first, second], pageSize: 'a4', margin: 'small' });
+    expect(sent[0]!.transfer).toEqual([first.buffer, second.buffer]);
+    const outcome = { kind: 'created', bytes: new Uint8Array([37, 80, 68, 70]) } as const;
+    reply({ type: 'result', id: sent[0]!.message.id, value: outcome });
+    await expect(made).resolves.toBe(outcome);
+  });
+
   it('sends the extract and split requests and resolves with their replies', async () => {
     const { port, sent, reply } = fakePort();
     const client = new EngineClient(port);

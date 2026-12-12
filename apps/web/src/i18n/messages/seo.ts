@@ -52,6 +52,9 @@ export const en = {
   'seo.pdfToImageTitle': 'PDF to JPG or PNG online, without uploading | Vitela',
   'seo.pdfToImageDescription':
     'Save PDF pages as JPG or PNG images at the resolution you need, in your browser. Free, no account, and your file never leaves your device.',
+  'seo.imagesToPdfTitle': 'JPG and PNG to PDF online, without uploading | Vitela',
+  'seo.imagesToPdfDescription':
+    'Turn JPG or PNG images into one PDF, one page per image, in your browser. Free, no account, and your images never leave your device.',
 } as const;
 
 export const es: Translation<typeof en> = {
@@ -100,4 +103,7 @@ export const es: Translation<typeof en> = {
   'seo.pdfToImageTitle': 'PDF a JPG o PNG online, sin subir archivos | Vitela',
   'seo.pdfToImageDescription':
     'Guarda las páginas de un PDF como imágenes JPG o PNG con la resolución que necesites. Gratis, sin cuenta y sin salir de tu dispositivo.',
+  'seo.imagesToPdfTitle': 'JPG y PNG a PDF online, sin subir archivos | Vitela',
+  'seo.imagesToPdfDescription':
+    'Convierte imágenes JPG o PNG en un solo PDF, una página por imagen, en tu navegador. Gratis, sin cuenta y sin salir de tu dispositivo.',
 };

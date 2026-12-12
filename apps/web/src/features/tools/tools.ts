@@ -4,7 +4,8 @@
 // for them (src/features/seo).
 //
 // `web` says whether this build can do the job (every tool now: each one is
-// in one of the editor's modes, `mode`, where its route lands). A tool that
+// in one of the editor's modes, `mode`, where its route lands; Images to PDF
+// makes its document first, and it opens in that mode). A tool that
 // is in the apps only would say false, and its route explains that instead.
 //
 // Icons are the shared shell icons in assets/icons (drawn by @vitela/viewer's
@@ -36,7 +37,8 @@ export type ToolId =
   | 'sign'
   | 'protect'
   | 'unlock'
-  | 'pdf-to-image';
+  | 'pdf-to-image'
+  | 'images-to-pdf';
 
 export type ToolCategory = 'view' | 'organize' | 'optimize' | 'edit' | 'security' | 'convert';
 
@@ -226,6 +228,19 @@ export const TOOLS: readonly Tool[] = [
     icon: 'export-images',
     web: true,
     mode: 'protect',
+  },
+  {
+    // Needs no open document: its page takes images (features/imagesToPdf),
+    // and the PDF it makes opens in Organize, as a merge does.
+    id: 'images-to-pdf',
+    path: '/images-to-pdf',
+    name: 'tools.imagesToPdfName',
+    description: 'tools.imagesToPdfDescription',
+    category: 'convert',
+    tone: 'teal',
+    icon: 'image',
+    web: true,
+    mode: 'organize',
   },
 ];
 

@@ -55,6 +55,21 @@ pub fn decode_image(bytes: &[u8]) -> Result<DynamicImage, EditError> {
     reader(bytes)?.decode().map_err(invalid)
 }
 
+/// Decodes `bytes` as [`decode_image`] does, and reads how the file says
+/// to turn or flip its pixels to view them (EXIF orientation: a phone photo
+/// held sideways). The pixels are returned as stored, not turned.
+pub(crate) fn decode_with_orientation(
+    bytes: &[u8],
+) -> Result<(DynamicImage, image::metadata::Orientation), EditError> {
+    probe_image(bytes)?;
+    let mut decoder = reader(bytes)?.into_decoder().map_err(invalid)?;
+    let orientation = decoder
+        .orientation()
+        .unwrap_or(image::metadata::Orientation::NoTransforms);
+    let decoded = DynamicImage::from_decoder(decoder).map_err(invalid)?;
+    Ok((decoded, orientation))
+}
+
 fn reader(bytes: &[u8]) -> Result<ImageReader<Cursor<&[u8]>>, EditError> {
     let mut reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()

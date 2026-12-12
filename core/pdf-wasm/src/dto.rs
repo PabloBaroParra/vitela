@@ -17,6 +17,7 @@ mod content;
 mod export;
 mod extract;
 mod form;
+mod images_to_pdf;
 mod import;
 mod metadata;
 mod sign;
@@ -33,6 +34,7 @@ pub use content::{
 pub use export::OpenedImageExport;
 pub use extract::SplitPart;
 pub use form::FormFieldEntry;
+pub use images_to_pdf::ImagesToPdfResult;
 pub use import::{DocumentBlock, ImportedPages, PreparedImport};
 pub use metadata::DocumentPropertiesEntry;
 pub use sign::OpenedCertificate;

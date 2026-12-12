@@ -14,6 +14,8 @@
 //!   it did not target untouched.
 //! - [`insert`] (T-155): appends genuinely new text or images as page
 //!   content, registering the resources they need.
+//! - [`images_to_pdf`]: a new PDF with one page per picture, the web's
+//!   "Images to PDF" tool.
 //! - [`path`] (B25 T-206): move, resize and delete vector paths — the
 //!   loose `re`/`m`/`l` operators a table border is made of — by rewriting
 //!   their coordinates, so a stretched frame keeps its line width.
@@ -59,6 +61,7 @@ pub mod edit;
 pub mod encoding;
 pub mod error;
 pub mod group;
+pub mod images_to_pdf;
 pub mod insert;
 pub mod insert_like;
 pub mod parse;
@@ -83,6 +86,9 @@ pub use error::EditError;
 pub use group::{
     group_text_lines, group_text_paragraphs, group_text_runs, move_block, remove_block,
     retype_block, retype_paragraph, Alignment, TextBlock, TextLine,
+};
+pub use images_to_pdf::{
+    images_to_pdf, ImageMargin, ImagePageSize, ImagesToPdfError, ImagesToPdfOptions,
 };
 pub use insert::{insert_image, insert_text_run, inserted_text_run_bbox};
 pub use insert_like::insert_text_run_like;

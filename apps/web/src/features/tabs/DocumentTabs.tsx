@@ -71,6 +71,11 @@ export interface DocumentTabsHandle {
    * if it is open already, else the empty tab on screen, else a new tab.
    */
   open(source: PdfSource, fileHandle?: WritableFileHandle, opened?: FileStamp): void;
+  /**
+   * Opens a PDF the app has just made (Images to PDF) as a pick would, but
+   * with its changes unsaved: it is in no file yet, so closing it asks first.
+   */
+  create(source: PdfSource): void;
   /** Opens a crash-recovery copy in a tab of its own, with its changes unsaved; its later copies replace it. */
   recover(copy: ClaimedCopy): void;
 }
@@ -107,6 +112,14 @@ interface OpenRequest {
   readonly opened?: FileStamp;
   readonly recovered?: RecoveredDocument;
 }
+
+/**
+ * How a PDF the app made (Images to PDF) opens: with its changes unsaved, as
+ * a recovered copy does, since it is in no file yet; and with no signature
+ * warning, since it has no signature to break. The workspace takes this
+ * through its recovered-copy parameter, the one way to open unsaved.
+ */
+const MADE_BY_THE_APP: RecoveredDocument = { breaksSignatures: false };
 
 const NO_SUBSCRIPTION = () => () => {};
 const ALL_KEPT = (): AutosaveStatus => 'ok';
@@ -151,8 +164,9 @@ export function DocumentTabs({
   const adopting = useRef(new Map<number, string>());
 
   const request = useCallback(
-    (from: number, source: PdfSource, fileHandle?: WritableFileHandle, opened?: FileStamp) => {
+    (from: number, source: PdfSource, fileHandle?: WritableFileHandle, opened?: FileStamp, startsUnsaved = false) => {
       const file = fileOf(source, fileHandle);
+      const recovered = startsUnsaved ? MADE_BY_THE_APP : undefined;
       setFailure(null);
       queue.current = queue.current.then(async () => {
         const holder = await findOpen(tabs.state().tabs, file);
@@ -161,8 +175,8 @@ export function DocumentTabs({
           return;
         }
         const { key, fresh } = tabs.place(from, file);
-        if (fresh) waiting.current.set(key, { source, fileHandle, opened });
-        else handles.current.get(key)?.open(source, fileHandle, opened);
+        if (fresh) waiting.current.set(key, { source, fileHandle, opened, recovered });
+        else handles.current.get(key)?.open(source, fileHandle, opened, recovered);
       });
     },
     [tabs],
@@ -221,7 +235,11 @@ export function DocumentTabs({
 
   useImperativeHandle(
     ref,
-    () => ({ open: (source, fileHandle, opened) => request(tabs.state().active, source, fileHandle, opened), recover }),
+    () => ({
+      open: (source, fileHandle, opened) => request(tabs.state().active, source, fileHandle, opened),
+      create: (source) => request(tabs.state().active, source, undefined, undefined, true),
+      recover,
+    }),
     [request, recover, tabs],
   );
 

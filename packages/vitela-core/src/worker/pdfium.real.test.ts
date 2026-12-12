@@ -629,6 +629,67 @@ describe('real pdfium chromium/7763 + core/pdf-wasm', () => {
     await engine.close(handle);
   });
 
+  it('makes a PDF of images through the real core, one page each, and names the one it cannot read', async () => {
+    expect(core.initialize_pdfium_render(pdfium, coreExports, false)).toBe(true);
+    const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);
+    const made = await engine.imagesToPdf([Uint8Array.from(WIDE_PNG), Uint8Array.from(WIDE_PNG)], { pageSize: 'a4', margin: 'none' });
+    if (made.kind !== 'created') throw new Error(`not made: ${made.kind}`);
+    const { handle, info } = await engine.open(made.bytes);
+    expect(info.pageCount).toBe(2);
+    // A 2:1 image turns A4 to landscape.
+    expect(info.pages[0]).toMatchObject({ widthPt: 842, heightPt: 595 });
+    await engine.close(handle);
+
+    const fit = await engine.imagesToPdf([Uint8Array.from(WIDE_PNG)], { pageSize: 'fit', margin: 'small' });
+    if (fit.kind !== 'created') throw new Error('not made');
+    const opened = await engine.open(fit.bytes);
+    // A 2 x 1 image is smaller than the smallest page a PDF allows (3 pt a side): centred on it.
+    expect(opened.info.pages[0]).toMatchObject({ widthPt: 3, heightPt: 3 });
+    await engine.close(opened.handle);
+
+    expect(
+      await engine.imagesToPdf([Uint8Array.from(WIDE_PNG), new Uint8Array([1, 2, 3])], { pageSize: 'fit', margin: 'none' }),
+    ).toMatchObject({ kind: 'unreadable', index: 1 });
+    await expect(engine.imagesToPdf([], { pageSize: 'fit', margin: 'none' })).rejects.toMatchObject({ name: 'UnsupportedOperation' });
+    // Six 5792 x 5792 RGB PNG headers (~96 MiB decoded each) pass the core's 512 MiB budget.
+    const big = pngHeader(5792, 5792);
+    expect(await engine.imagesToPdf(Array.from({ length: 6 }, () => big.slice()), { pageSize: 'fit', margin: 'none' })).toEqual({
+      kind: 'tooLarge',
+    });
+  });
+
+  it('draws a JPEG upright by its EXIF orientation, kept as it is', async () => {
+    expect(core.initialize_pdfium_render(pdfium, coreExports, false)).toBe(true);
+    const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);
+    // Stored 40 x 20: the left half red, the right half blue.
+    const cases: [number, [number, number], 'left' | 'right' | 'top' | 'bottom'][] = [
+      [1, [40, 20], 'left'],
+      [2, [40, 20], 'right'],
+      [6, [20, 40], 'top'],
+      [8, [20, 40], 'bottom'],
+    ];
+    for (const [orientation, [width, height], red] of cases) {
+      const made = await engine.imagesToPdf([withOrientation(HALVES_JPEG, orientation)], { pageSize: 'fit', margin: 'none' });
+      if (made.kind !== 'created') throw new Error('not made');
+      const { handle } = await engine.open(made.bytes);
+      const page = await engine.renderPage(handle, 0, 72);
+      expect([page.width, page.height], `orientation ${orientation}`).toEqual([width, height]);
+      const isRed = (x: number, y: number) => {
+        const at = (y * page.width + x) * 4;
+        return page.rgba[at]! > 150 && page.rgba[at + 2]! < 100;
+      };
+      const [rx, ry, bx, by] = {
+        left: [5, 10, 35, 10],
+        right: [35, 10, 5, 10],
+        top: [10, 5, 10, 35],
+        bottom: [10, 35, 10, 5],
+      }[red];
+      expect(isRed(rx!, ry!), `orientation ${orientation} red`).toBe(true);
+      expect(isRed(bx!, by!), `orientation ${orientation} blue`).toBe(false);
+      await engine.close(handle);
+    }
+  });
+
   it('exports pages through the real core: the pending edits drawn, sized by the DPI, named and encoded by the core', async () => {
     expect(core.initialize_pdfium_render(pdfium, coreExports, false)).toBe(true);
     const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);
@@ -1026,6 +1087,40 @@ const WIDE_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAADUlEQVR4nGP4z8AARAAI/gH/xp559wAAAABJRU5ErkJggg==',
   'base64',
 );
+
+/** WIDE_PNG's header made to declare `width` x `height`: readable as a header, never decodable. */
+function pngHeader(width: number, height: number): Uint8Array {
+  const bytes = Uint8Array.from(WIDE_PNG);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(16, width);
+  view.setUint32(20, height);
+  view.setUint32(29, crc32(bytes.subarray(12, 29)));
+  return bytes;
+}
+
+/** PNG's CRC-32, bit by bit. */
+function crc32(data: Uint8Array): number {
+  let crc = ~0;
+  for (const byte of data) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = crc & 1 ? (crc >>> 1) ^ 0xedb88320 : crc >>> 1;
+  }
+  return ~crc >>> 0;
+}
+
+/** A 40 x 20 JPEG, left half red and right half blue. */
+const HALVES_JPEG = Buffer.from(
+  '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAIBAQEBAQIBAQECAgICAgQDAgICAgUEBAMEBgUGBgYFBgYGBwkIBgcJBwYGCAsICQoKCgoKBggLDAsKDAkKCgr/2wBDAQICAgICAgUDAwUKBwYHCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgr/wAARCAAUACgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD4/ooor+dz/ZA81/aG/wCYP/28f+0681r0r9ob/mD/APbx/wC0681r/ZL6Kf8AyYPJ/wDuY/8AUquf5R/SV/5PXmv/AHA/9RqIUUUV/Qx+Fn0pRRRX/POf7oHmv7Q3/MH/AO3j/wBp15rRRX+yX0U/+TB5P/3Mf+pVc/yj+kr/AMnrzX/uB/6jUQooor+hj8LP/9k=',
+  'base64',
+);
+
+/** `jpeg` with an EXIF block (APP1) saying how to turn or flip it to view, right after its start-of-image marker. */
+function withOrientation(jpeg: Buffer, orientation: number): Uint8Array {
+  const tiff = [0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, orientation, 0, 0, 0, 0, 0, 0];
+  const payload = [...Buffer.from('Exif\0\0', 'latin1'), ...tiff];
+  const length = payload.length + 2;
+  return Uint8Array.from([0xff, 0xd8, 0xff, 0xe1, length >> 8, length & 0xff, ...payload, ...jpeg.subarray(2)]);
+}
 
 /** How many `/Highlight` annotations the bytes spell out (the core writes them uncompressed). */
 function highlights(bytes: Uint8Array): number {

@@ -35,6 +35,13 @@
 //   UnprotectRefusal).
 // - pdf to image: PNG (default) or JPEG, 72-400 DPI, default 150
 //   (vitela-viewer exportImages/exportText.ts).
+// - images to pdf: JPEG/PNG only (core/pdf-edit's `image` features), JPEG
+//   embedded as DCTDecode (baseline/progressive, gray/RGB) with EXIF/XMP/COM
+//   dropped, others re-encoded from pixels (no metadata), PNG alpha as
+//   /SMask, EXIF orientation applied, Fit to image at 72 dpi within
+//   3-14,400 pt (MIN/MAX_PAGE_SIDE_PT), unreadable image refuses the whole PDF
+//   (core/pdf-edit/src/images_to_pdf.rs); opens in Organize unsaved
+//   (src/features/imagesToPdf, tools.ts `mode`).
 //
 // Plain text only: the static pages print these as they are.
 
@@ -203,6 +210,18 @@ export const en = {
   'toolContent.pdfToImageQ3': 'Should I choose PNG or JPG?',
   'toolContent.pdfToImageA3':
     'PNG, the default, keeps text and lines sharp without losing detail. JPG makes smaller files and suits pages that are mostly photos.',
+
+  'toolContent.imagesToPdfIntro':
+    'Turn photos, scans and screenshots into one PDF in your browser, free and without uploading them. Choose JPG or PNG images, put them in the order you want, pick a page size and click Create PDF. Each image becomes one page, and the PDF opens in Organize, ready to rearrange and save.',
+  'toolContent.imagesToPdfQ1': 'Which image formats can I use?',
+  'toolContent.imagesToPdfA1':
+    'JPG and PNG. Most JPG photos go into the PDF as they are, without being compressed again, a PNG keeps its transparency, and a photo taken sideways is turned upright. Photo details such as the camera and the location are not copied into the PDF. If an image cannot be read, Vitela names it and makes no PDF.',
+  'toolContent.imagesToPdfQ2': 'What size are the pages?',
+  'toolContent.imagesToPdfA2':
+    'Fit to image, the default, makes each page the size of its image at 72 pixels per inch, within the page sizes a PDF allows: an image over 14,400 pixels on a side is scaled down to fit. A4 and Letter scale each image to fit the page, centred, and turn the page sideways for wide images; you can add a small margin around it.',
+  'toolContent.imagesToPdfQ3': 'Are my images uploaded to make the PDF?',
+  'toolContent.imagesToPdfA3':
+    'No. The PDF is made by the engine running inside your browser, so your images never leave your device.',
 } as const;
 
 export const es: Translation<typeof en> = {
@@ -369,4 +388,16 @@ export const es: Translation<typeof en> = {
   'toolContent.pdfToImageQ3': '¿Elijo PNG o JPG?',
   'toolContent.pdfToImageA3':
     'PNG, la opción por defecto, mantiene nítidos el texto y las líneas sin perder detalle. JPG crea archivos más pequeños y va bien para páginas que son sobre todo fotos.',
+
+  'toolContent.imagesToPdfIntro':
+    'Convierte fotos, escaneos y capturas en un solo PDF en tu navegador, gratis y sin subirlos. Elige imágenes JPG o PNG, ponlas en el orden que quieras, elige el tamaño de página y pulsa Crear PDF. Cada imagen es una página, y el PDF se abre en Organizar, listo para reordenarlo y guardarlo.',
+  'toolContent.imagesToPdfQ1': '¿Qué formatos de imagen puedo usar?',
+  'toolContent.imagesToPdfA1':
+    'JPG y PNG. La mayoría de las fotos JPG entran en el PDF tal cual, sin volver a comprimirlas, un PNG conserva su transparencia y una foto hecha de lado se pone derecha. Los datos de la foto, como la cámara o la ubicación, no se copian al PDF. Si una imagen no se puede leer, Vitela dice cuál es y no crea el PDF.',
+  'toolContent.imagesToPdfQ2': '¿De qué tamaño son las páginas?',
+  'toolContent.imagesToPdfA2':
+    'Ajustar a la imagen, la opción por defecto, hace cada página del tamaño de su imagen a 72 píxeles por pulgada, dentro de los tamaños de página que admite un PDF: una imagen de más de 14.400 píxeles de lado se reduce para caber. A4 y Carta ajustan cada imagen a la página, centrada, y giran la página en horizontal para las imágenes anchas; puedes añadir un margen pequeño alrededor.',
+  'toolContent.imagesToPdfQ3': '¿Se suben mis imágenes para crear el PDF?',
+  'toolContent.imagesToPdfA3':
+    'No. El PDF lo crea el motor que funciona dentro de tu navegador, así que tus imágenes nunca salen de tu dispositivo.',
 };

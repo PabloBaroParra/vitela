@@ -13,6 +13,7 @@ src/
                     landing, tools)
   features/
     tools/          tool registry, routes, home and tool pages
+    imagesToPdf/    the Images to PDF page: images, order, options, Create PDF
     recent/         the home page's Recent list (IndexedDB, Chromium)
     recovery/       crash recovery: autosave copies and the Recover section
   ui/               landing pieces (header, hero, footer, tool cards)
@@ -528,6 +529,41 @@ scrolling to page 3) as PNG at 144 DPI is one download, `vector_only-3.png`,
 turned in Organize and not saved exports landscape and stays unsaved and
 undoable; a range past the last page shows the core's sentence and 600 DPI the
 range refusal, with nothing downloaded.
+
+## Images to PDF
+
+`features/imagesToPdf/`, the **Images to PDF** tile (`/images-to-pdf`, Convert).
+It is the one tool with no document to open: its page shows, in place of the
+drop zone's Open PDF, a drop box and **Choose images** that take JPEG and PNG
+only (by type, or by extension when the browser gives none; the formats the
+core decodes). Anything else is refused as it is picked, naming the file, and
+never listed. Images dropped on the box are claimed there, so the page's PDF
+drop target never sees them. The list is in page order, each image with its
+thumbnail (a `blob:` URL, allowed by the CSP's `img-src`), **Move up**,
+**Move down** and **Remove**. **Page size** is Fit to image (default: each page
+is its image, one pixel a point), A4 or Letter (the image scaled to fit,
+centred, the page turned to landscape for a wide image); **Margin** is None or
+Small (20 pt), for A4 and Letter only. **Create PDF** is off until there is an
+image and the engine has loaded.
+
+Create reads the files then and hands their bytes to the core
+(`imagesToPdf`, transferred; `pdf_edit::images_to_pdf`). An image the core
+cannot read (a truncated or mislabelled file, one past its 32 Mpx limit)
+comes back as its position: the page names the file and no PDF is made, and
+the list stays, so it can be removed and Create tried again. The PDF opens in
+a tab in **Organize**, where a merge lands, named after the first image
+(`holiday.jpg` makes `holiday.pdf`), with its changes unsaved: it is in no
+file yet, so Save downloads or asks where, and closing it or the page asks
+first, as with a recovered copy (`DocumentTabs.create`). Most JPEGs
+(baseline or progressive, gray or RGB) go into the PDF as they are
+(`/DCTDecode`), their EXIF orientation drawn by the page and their metadata
+(EXIF with GPS, XMP, comments) dropped; anything else, a CMYK JPEG or a PNG,
+is re-encoded from its pixels, upright. When the images to re-encode need
+more than 512 MiB of pixels together, the core refuses before decoding and
+the page asks for fewer images at a time; a file that can no longer be read
+when Create is pressed is named. Drops are ignored while a PDF is being made. It is not in the **Tools** menu, which
+holds the open document's tools: there is no document until Create. E2E:
+`e2e/images-to-pdf.spec.ts`.
 
 ## Print
 

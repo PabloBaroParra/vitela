@@ -57,6 +57,7 @@ const TOOL_SEO: Record<ToolId, { readonly title: SeoKey; readonly description: S
   protect: { title: 'seo.protectTitle', description: 'seo.protectDescription' },
   unlock: { title: 'seo.unlockTitle', description: 'seo.unlockDescription' },
   'pdf-to-image': { title: 'seo.pdfToImageTitle', description: 'seo.pdfToImageDescription' },
+  'images-to-pdf': { title: 'seo.imagesToPdfTitle', description: 'seo.imagesToPdfDescription' },
 };
 
 const HOME_SEO = { title: 'seo.homeTitle', description: 'seo.homeDescription' } as const;

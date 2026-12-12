@@ -492,6 +492,113 @@
   margin-top: 28px;
 }
 
+/* Images to PDF's page body, in place of the drop zone: the drop box with
+   its picker, the images in page order, the options and Create PDF. */
+.images-to-pdf {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  align-self: stretch;
+  text-align: left;
+}
+
+.images-to-pdf__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.images-to-pdf__item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.images-to-pdf__thumb {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--accent-soft);
+}
+
+.images-to-pdf__thumb img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.images-to-pdf__label {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.images-to-pdf__page {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.images-to-pdf__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.images-to-pdf__actions {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+
+.images-to-pdf__actions button {
+  display: grid;
+  place-items: center;
+  padding: 4px;
+}
+
+.images-to-pdf__options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.images-to-pdf__option {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+.images-to-pdf__option select {
+  color: var(--text);
+}
+
+.images-to-pdf__create {
+  min-height: 36px;
+  margin-left: auto;
+  padding: 0 22px;
+  font-weight: 600;
+}
+
+.images-to-pdf__error {
+  margin: 0;
+  color: var(--error);
+}
+
 /* Below a tool's open action: how it works and its questions. Quiet, left-aligned
    reading text in the hero's column, so the open action stays the first thing seen. */
 .tool-about {

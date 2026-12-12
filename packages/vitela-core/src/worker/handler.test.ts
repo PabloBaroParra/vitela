@@ -83,6 +83,7 @@ function fakeEngine(overrides: Partial<Engine> = {}): Engine {
     extractSourceIsSigned: async () => false,
     extractPages: async () => new Uint8Array(0),
     planSplit: async () => [],
+    imagesToPdf: async () => ({ kind: 'unreadable', index: 0, reason: '' }),
     readSignatures: async () => ({ signatures: [], pendingEdits: false }),
     describeCertificate: async () => null,
     documentProperties: async () => ({ title: null, author: null, subject: null, keywords: null, creator: null, producer: null }),
@@ -555,6 +556,28 @@ describe('handleRequest', () => {
     });
     expect(calls).toEqual([[5, 3, 'k', placement]]);
     expect(reply).toEqual({ message: { type: 'result', id: 7, value: bytes }, transfer: [bytes.buffer] });
+  });
+
+  it('answers an images-to-PDF request with the new PDF transferred, and an unreadable image copied', async () => {
+    const calls: unknown[][] = [];
+    const bytes = new Uint8Array([37, 80, 68, 70]);
+    const image = new Uint8Array([0x89]);
+    const engine = fakeEngine({
+      imagesToPdf: async (images, options) => (
+        calls.push([images, options]),
+        images.length > 1 ? { kind: 'created', bytes } : { kind: 'unreadable', index: 0, reason: 'bad' }
+      ),
+    });
+    const request = { kind: 'imagesToPdf', images: [image, image], pageSize: 'fit', margin: 'none' } as const;
+    expect(await handleRequest(engine, { id: 4, request })).toEqual({
+      message: { type: 'result', id: 4, value: { kind: 'created', bytes } },
+      transfer: [bytes.buffer],
+    });
+    expect(await handleRequest(engine, { id: 5, request: { ...request, images: [image] } })).toEqual({
+      message: { type: 'result', id: 5, value: { kind: 'unreadable', index: 0, reason: 'bad' } },
+      transfer: [],
+    });
+    expect(calls[0]).toEqual([[image, image], { pageSize: 'fit', margin: 'none' }]);
   });
 
   it('answers the extract questions and a split plan, copied', async () => {
