@@ -1,4 +1,4 @@
-//! A page grid with optional snapping for content moves. Like the rulers, each
+//! A page grid with optional snapping for content edits. Like the rulers, each
 //! displayed page starts at its own top-left corner, including after rotation.
 
 use std::rc::Rc;

@@ -659,7 +659,7 @@ fn clear_selected_path(viewer: &Viewer) {
 /// Delegates a page's drag-update to whichever item gesture is in flight.
 /// Returns whether one was.
 pub(crate) fn extend_drag(viewer: &Viewer, point: (f64, f64)) -> bool {
-    let point = snap::move_pointer(viewer, point).unwrap_or(point);
+    let point = snap::drag_pointer(viewer, point).unwrap_or(point);
     image::extend_image_drag(viewer, point)
         || path::extend_path_drag(viewer, point)
         || multi::extend(viewer, point)

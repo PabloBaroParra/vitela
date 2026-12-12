@@ -79,6 +79,10 @@ pub(super) fn resized_rect(rect: Rect, corner: Corner, point: (f64, f64)) -> Rec
 /// mirror the annotation twin's shape and leave room for a future placement
 /// mode that can.
 pub(crate) fn dragged_rect(bbox: Rect, drag: &ImageDrag) -> Option<Rect> {
+    // A handle can be grabbed a few pixels away from the actual corner.
+    if drag.current == drag.origin {
+        return Some(bbox);
+    }
     match drag.mode {
         AnnotationDragMode::Move => {
             let dx = drag.current.0 - drag.origin.0;

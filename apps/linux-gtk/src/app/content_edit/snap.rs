@@ -1,5 +1,4 @@
-//! Adjust the pointer once so the preview and the recorded move use the
-//! same translation, regardless of where inside the object the press landed.
+//! Adjust the pointer once so the preview and the recorded edit agree.
 
 use pdf_document::Rect;
 use pdf_render::{point_to_pdf, PagePlacement};
@@ -8,20 +7,26 @@ use crate::app::state::{AnnotationDragMode, DocumentSession, SelectionGesture, V
 
 type Point = (f64, f64);
 
-fn moving(session: &DocumentSession) -> Option<(usize, Point, Rect)> {
+fn target(session: &DocumentSession) -> Option<(usize, Point, Rect)> {
+    // A move aligns the whole box. A resize follows the pointer directly,
+    // so align just that point and let the existing geometry hold the anchor.
+    let handle = |index, press: Point, bounds, mode| {
+        let target = match mode {
+            AnnotationDragMode::Move => bounds,
+            AnnotationDragMode::Resize(_) => Rect {
+                x: press.0,
+                y: press.1,
+                width: 0.0,
+                height: 0.0,
+            },
+        };
+        Some((index, press, target))
+    };
     if let Some(drag) = &session.image_drag {
-        return matches!(drag.mode, AnnotationDragMode::Move).then_some((
-            drag.page_index,
-            drag.origin,
-            drag.item.bbox,
-        ));
+        return handle(drag.page_index, drag.origin, drag.item.bbox, drag.mode);
     }
     if let Some(drag) = &session.path_drag {
-        return matches!(drag.mode, AnnotationDragMode::Move).then_some((
-            drag.page_index,
-            drag.origin,
-            drag.item.bbox,
-        ));
+        return handle(drag.page_index, drag.origin, drag.item.bbox, drag.mode);
     }
     if let Some(gesture) = &session.selection_gesture {
         let SelectionGesture::Move {
@@ -37,11 +42,11 @@ fn moving(session: &DocumentSession) -> Option<(usize, Point, Rect)> {
     Some((drag.page_index, drag.origin, drag.run.bbox))
 }
 
-pub(super) fn move_pointer(viewer: &Viewer, point: Point) -> Option<Point> {
+pub(super) fn drag_pointer(viewer: &Viewer, point: Point) -> Option<Point> {
     let step = viewer.page_grid.snap_interval()?;
     let state = viewer.state.borrow();
     let session = state.session.as_ref()?;
-    let (index, press, bounds) = moving(session)?;
+    let (index, press, bounds) = target(session)?;
     let page = session.pages.get(index)?.placement();
     let delta = (point.0 - press.0, point.1 - press.1);
     if delta.0.abs().max(delta.1.abs()) * page.scale < super::CLICK_EPSILON_PX {
@@ -84,6 +89,59 @@ mod tests {
     use crate::app::rulers::POINTS_PER_MM;
     use gtk::prelude::*;
     use pdf_render::{place_point, PageRotation};
+
+    #[gtk::test]
+    fn gtk_ui_resize_snaps_the_handle_and_preserves_the_opposite_corner() {
+        use crate::app::content_edit::geometry;
+        use crate::app::state::{Corner, ImageDrag};
+
+        let fixture = Fixture::image_page();
+        let viewer = fixture.viewer();
+        let item = crate::app::test_fixtures::shown_images(
+            viewer.state.borrow().session.as_ref().unwrap(),
+        )
+        .remove(0);
+        let bounds = item.bbox;
+        let press = (
+            bounds.x + bounds.width - 1.0,
+            bounds.y + bounds.height - 1.0,
+        );
+        let page = {
+            let mut state = viewer.state.borrow_mut();
+            let session = state.session.as_mut().unwrap();
+            session.image_drag = Some(ImageDrag {
+                page_index: 0,
+                item,
+                mode: AnnotationDragMode::Resize(Corner::TopRight),
+                origin: press,
+                current: press,
+            });
+            session.pages[0].placement()
+        };
+        let resize = |point| {
+            assert!(extend_drag(viewer, point));
+            let state = viewer.state.borrow();
+            let drag = state.session.as_ref().unwrap().image_drag.as_ref().unwrap();
+            geometry::dragged_rect(bounds, drag).unwrap()
+        };
+        let to = (press.0 + 34.0, press.1 + 27.0);
+        viewer.page_grid.show.set_active(true);
+        let free = resize(to);
+        assert_eq!((free.x + free.width, free.y + free.height), to);
+        viewer.page_grid.snap.set_active(true);
+        assert_eq!(resize(press), bounds);
+        let snapped = resize(to);
+        assert_eq!((snapped.x, snapped.y), (bounds.x, bounds.y));
+        let corner = place_point(
+            (snapped.x + snapped.width, snapped.y + snapped.height),
+            page,
+        );
+        let pointer = place_point(to, page);
+        let step = 10.0 * POINTS_PER_MM * page.scale;
+        for (edge, raw) in [(corner.0, pointer.0), (corner.1, pointer.1)] {
+            assert!((edge - (raw / step).round() * step).abs() < 1e-8);
+        }
+    }
 
     #[test]
     fn displayed_corner_lands_on_grid_at_every_rotation_and_zoom() {
