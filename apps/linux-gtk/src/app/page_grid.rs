@@ -1,4 +1,4 @@
-//! A display-only grid on the page highlight layer. Like the rulers, each
+//! A page grid with optional snapping for content moves. Like the rulers, each
 //! displayed page starts at its own top-left corner, including after rotation.
 
 use std::rc::Rc;
@@ -13,6 +13,7 @@ use super::state::Viewer;
 pub(crate) struct PageGrid {
     pub(crate) menu: MenuButton,
     pub(crate) show: CheckButton,
+    pub(crate) snap: CheckButton,
     pub(crate) spacing: SpinButton,
 }
 
@@ -24,6 +25,11 @@ impl PageGrid {
         let content = GtkBox::new(Orientation::Vertical, 10);
         let show = CheckButton::with_label(&tr("editor-grid-show"));
         content.append(&show);
+        let snap = CheckButton::with_label(&tr("editor-grid-snap"));
+        show.bind_property("active", &snap, "sensitive")
+            .sync_create()
+            .build();
+        content.append(&snap);
         let row = GtkBox::new(Orientation::Horizontal, 10);
         let name = tr("editor-grid-spacing");
         row.append(&Label::new(Some(&name)));
@@ -38,6 +44,7 @@ impl PageGrid {
         Rc::new(Self {
             menu,
             show,
+            snap,
             spacing,
         })
     }
@@ -46,6 +53,10 @@ impl PageGrid {
         self.show
             .is_active()
             .then(|| f64::from(self.spacing.value_as_int()) * POINTS_PER_MM)
+    }
+
+    pub(crate) fn snap_interval(&self) -> Option<f64> {
+        self.spacing_points().filter(|_| self.snap.is_active())
     }
 
     pub(crate) fn draw(&self, cr: &cairo::Context, zoom: f64) {

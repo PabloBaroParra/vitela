@@ -85,6 +85,7 @@ pub(crate) mod panel;
 mod paragraph_editor;
 pub(crate) mod path;
 pub(crate) mod quick_actions;
+mod snap;
 pub(crate) mod style_toggles;
 #[cfg(test)]
 pub(crate) mod test_support;
@@ -658,6 +659,7 @@ fn clear_selected_path(viewer: &Viewer) {
 /// Delegates a page's drag-update to whichever item gesture is in flight.
 /// Returns whether one was.
 pub(crate) fn extend_drag(viewer: &Viewer, point: (f64, f64)) -> bool {
+    let point = snap::move_pointer(viewer, point).unwrap_or(point);
     image::extend_image_drag(viewer, point)
         || path::extend_path_drag(viewer, point)
         || multi::extend(viewer, point)

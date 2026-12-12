@@ -334,6 +334,11 @@ pub(crate) fn finish_text_drag(viewer: &Viewer, offset_x: f64, offset_y: f64) ->
         return true;
     }
 
+    // A real drag can snap back to the starting intersection.
+    if drag.current == drag.origin {
+        selection::redraw(viewer);
+        return true;
+    }
     let to = dragged_origin(&drag);
     let outcome = {
         let mut state = viewer.state.borrow_mut();
