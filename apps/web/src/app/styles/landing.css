@@ -492,6 +492,47 @@
   margin-top: 28px;
 }
 
+/* Below a tool's open action: how it works and its questions. Quiet, left-aligned
+   reading text in the hero's column, so the open action stays the first thing seen. */
+.tool-about {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 0 24px 48px;
+  box-sizing: border-box;
+}
+
+.tool-about__part {
+  padding-top: 24px;
+  border-top: 1px solid var(--border);
+}
+
+.tool-about__title {
+  margin: 0 0 10px;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.tool-about__intro,
+.tool-about__answer {
+  margin: 0;
+  color: var(--text-secondary);
+  line-height: 1.55;
+}
+
+.tool-about__faq + .tool-about__faq {
+  margin-top: 16px;
+}
+
+.tool-about__question {
+  margin: 0 0 4px;
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+
 /* Small shared pieces: a pill label and link-styled buttons. */
 .pill {
   display: inline-block;
