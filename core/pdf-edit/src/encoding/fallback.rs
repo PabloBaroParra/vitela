@@ -171,6 +171,7 @@ pub(crate) fn standard_font_info(base_font: &str, resource_name: &str) -> FontIn
         cmap: None,
         widths,
         missing_width: super::FALLBACK_WIDTH,
+        cid_widths: None,
         fallback_base_font: face_for(Look::default()),
     }
 }

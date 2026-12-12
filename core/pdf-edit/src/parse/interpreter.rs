@@ -836,9 +836,8 @@ fn collect_codes(operand: &Operand) -> (Vec<u8>, f64) {
 /// Horizontal advance of the run in text space, per PDF 32000-1 9.4.4.
 fn run_advance(state: &State, font: &FontInfo, codes: &[u8], kern_adjustment: f64) -> f64 {
     let glyph_width = font.width_of(codes) * state.font_size;
-    let spacing = state.char_spacing * codes.len() as f64;
-    let word_spacing =
-        state.word_spacing * codes.iter().filter(|&&code| code == b' ').count() as f64;
+    let spacing = state.char_spacing * font.glyph_count(codes) as f64;
+    let word_spacing = state.word_spacing * font.word_space_count(codes) as f64;
     let kerning = kern_adjustment / 1000.0 * state.font_size;
 
     (glyph_width + spacing + word_spacing - kerning) * state.horizontal_scale

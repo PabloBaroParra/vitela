@@ -17,6 +17,7 @@
 //! nothing else explains (see [`to_unicode`]).
 
 mod afm_widths;
+mod cid_widths;
 pub mod fallback;
 pub mod tables;
 pub mod to_unicode;
@@ -24,6 +25,7 @@ pub mod winansi;
 pub mod wrap;
 
 use crate::error::EditError;
+use cid_widths::CidWidths;
 use lopdf::{Dictionary, Document, Object};
 use pdf_document::FontKind;
 use to_unicode::ToUnicodeMap;
@@ -58,6 +60,8 @@ pub struct FontInfo {
     /// Advance widths in glyph space (thousandths of an em), by code.
     widths: Vec<Option<f64>>,
     missing_width: f64,
+    /// A composite font's widths by CID; `None` for a simple font.
+    cid_widths: Option<CidWidths>,
     /// The standard-14 face a character this font lacks is written in —
     /// see [`fallback`].
     fallback_base_font: &'static str,
@@ -118,11 +122,37 @@ impl FontInfo {
     /// The total advance of `codes`, in text-space units where 1.0 is one
     /// em — multiply by the font size to get points.
     pub fn width_of(&self, codes: &[u8]) -> f64 {
+        if let Some(cid_widths) = &self.cid_widths {
+            return composite_codes(codes)
+                .map(|code| cid_widths.width(code))
+                .sum::<f64>()
+                / 1000.0;
+        }
         codes
             .iter()
             .map(|&code| self.widths[code as usize].unwrap_or(self.missing_width))
             .sum::<f64>()
             / 1000.0
+    }
+
+    /// How many glyphs `codes` paint — what `Tc` character spacing applies
+    /// to once each (PDF 32000-1 §9.3.2).
+    pub fn glyph_count(&self, codes: &[u8]) -> usize {
+        if self.cid_widths.is_some() {
+            composite_codes(codes).count()
+        } else {
+            codes.len()
+        }
+    }
+
+    /// How many of `codes` take `Tw` word spacing: single-byte code 32
+    /// only (§9.3.3), so never a composite font's 2-byte code.
+    pub fn word_space_count(&self, codes: &[u8]) -> usize {
+        if self.cid_widths.is_some() {
+            0
+        } else {
+            codes.iter().filter(|&&code| code == b' ').count()
+        }
     }
 
     /// The lowest code painting `character`. Lowest, not any: `/Differences`
@@ -138,6 +168,16 @@ impl FontInfo {
             .position(|mapped| *mapped == Some(character))
             .map(|code| code as u8)
     }
+}
+
+/// A composite font's string as codes of [`cid_widths::CODE_LENGTH`] bytes;
+/// a short tail is one final code.
+fn composite_codes(codes: &[u8]) -> impl Iterator<Item = u32> + '_ {
+    codes.chunks(cid_widths::CODE_LENGTH).map(|chunk| {
+        chunk
+            .iter()
+            .fold(0, |code, &byte| code << 8 | u32::from(byte))
+    })
 }
 
 /// Builds a [`FontInfo`] from a page's font resource.
@@ -189,6 +229,8 @@ pub fn resolve_font(
         encodable,
         widths,
         missing_width,
+        cid_widths: (kind == FontKind::EmbeddedComposite)
+            .then(|| CidWidths::read(document, font_dict)),
         fallback_base_font: fallback::closest_standard_font(document, font_dict),
     })
 }
@@ -751,6 +793,52 @@ mod tests {
         let font = resolve_in(font);
 
         assert!((font.width_of(b"AB") - 1.0).abs() < 1e-9);
+    }
+
+    fn identity_h(descendant: Dictionary) -> FontInfo {
+        resolve_in(dictionary! {
+            "Subtype" => "Type0",
+            "BaseFont" => "AAAAAA+Arial",
+            "Encoding" => "Identity-H",
+            "DescendantFonts" => vec![Object::Dictionary(descendant)],
+        })
+    }
+
+    #[test]
+    fn a_composite_font_measures_each_two_byte_cid_by_its_w_array() {
+        // Both /W forms: `c [w1 w2 …]` and `c_first c_last w`, then /DW.
+        let font = identity_h(dictionary! {
+            "Subtype" => "CIDFontType2",
+            "DW" => 900,
+            "W" => vec![
+                0.into(), vec![697.into(), 224.into()].into(),
+                10.into(), 20.into(), 300.into(),
+            ],
+        });
+
+        let codes = [0x00, 0x00, 0x00, 0x01, 0x00, 0x0F, 0x00, 0x63];
+        assert!((font.width_of(&codes) - (697.0 + 224.0 + 300.0 + 900.0) / 1000.0).abs() < 1e-9);
+        assert_eq!(font.glyph_count(&codes), 4);
+        assert_eq!(
+            font.word_space_count(&codes),
+            0,
+            "Tw never applies to a 2-byte code"
+        );
+    }
+
+    #[test]
+    fn a_composite_font_without_widths_is_one_em_per_glyph_not_per_byte() {
+        let font = identity_h(dictionary! { "Subtype" => "CIDFontType2" });
+
+        assert!((font.width_of(&[0x00, 0x05, 0x00, 0x06]) - 2.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_simple_font_counts_glyphs_and_spaces_by_byte() {
+        let font = resolve_in(helvetica());
+
+        assert_eq!(font.glyph_count(b"a b"), 3);
+        assert_eq!(font.word_space_count(b"a b"), 1);
     }
 
     #[test]
