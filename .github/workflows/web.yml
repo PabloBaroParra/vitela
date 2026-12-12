@@ -8,6 +8,12 @@ name: web
 # Last, examples/embed-vite installs both packages as `npm pack` tarballs (what
 # a consumer gets from npm) and runs its own flows, build and dev server.
 #
+# Jobs: `build` makes the WASM, the packages' dist/ and the app's dist/ once
+# and runs the Vitest suites; the Playwright flows then run in parallel, one
+# job per browser shard, against that same build (one runner ran all three
+# browsers in ~16 minutes); `example` packs and tests the consumer alongside.
+# The last job keeps the original single check name as the workflow's verdict.
+#
 # npm-release.yml calls this as its gate and publishes those same tarballs:
 # packed once here, tested here, uploaded here, never rebuilt.
 on:
@@ -75,10 +81,10 @@ permissions:
   contents: read
 
 jobs:
-  web:
-    name: build, Vitest, Playwright (chromium/firefox/webkit)
+  build:
+    name: build and Vitest (core, viewer, web)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: apps/web
@@ -164,23 +170,110 @@ jobs:
       - name: Type-check and production build
         run: npm run build
 
-      - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium firefox webkit
-      - name: Playwright (chromium, firefox, webkit)
-        run: npx playwright test
-      # Not a workspace member: its own lockfile for React, Vite and Playwright,
-      # then the two packed tarballs on top (`npm run setup`). It runs after
-      # the app's flows because packing cleans and rebuilds the packages' dist/.
-      - name: "Example consumer (examples/embed-vite): install the packed packages"
+      # What the Playwright shards serve (the app's dist/, and the packages'
+      # dist/ the embed host fixture builds from) and what the example
+      # consumer packs (the engine's generated WASM, which `prepack` copies).
+      - name: Upload the build for the Playwright and example jobs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-build
+          path: |
+            apps/web/dist
+            packages/vitela-core/dist
+            packages/vitela-core/src/generated
+            packages/vitela-viewer/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  playwright:
+    name: Playwright (${{ matrix.project }} ${{ matrix.shard }}/${{ matrix.shards }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Shards per browser follow its measured cost on one 2-worker runner
+    # (2026-12-12): Chromium ~420s, Firefox ~530s, WebKit ~900s of tests.
+    # Workers stay at Playwright's default: more of them per runner would make
+    # the timing-sensitive flows flakier, more runners do not.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { project: chromium, shard: 1, shards: 2 }
+          - { project: chromium, shard: 2, shards: 2 }
+          - { project: firefox, shard: 1, shards: 2 }
+          - { project: firefox, shard: 2, shards: 2 }
+          - { project: webkit, shard: 1, shards: 3 }
+          - { project: webkit, shard: 2, shards: 3 }
+          - { project: webkit, shard: 3, shards: 3 }
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install npm dependencies
+        run: npm ci
+        working-directory: .
+      - name: Download the build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-build
+          path: .
+      - name: Install Playwright browser (${{ matrix.project }})
+        run: npx playwright install --with-deps ${{ matrix.project }}
+      - name: Playwright (${{ matrix.project }} ${{ matrix.shard }}/${{ matrix.shards }})
+        run: npx playwright test --project=${{ matrix.project }} --shard=${{ matrix.shard }}/${{ matrix.shards }}
+      - name: Upload the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report-${{ matrix.project }}-${{ matrix.shard }}
+          path: |
+            apps/web/playwright-report
+            apps/web/test-results
+          retention-days: 7
+
+  example:
+    name: example consumer (packed packages, chromium/firefox/webkit)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
         working-directory: examples/embed-vite
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            examples/embed-vite/package-lock.json
+      # The workspace's TypeScript builds the packages again when they pack.
+      - name: Install npm dependencies
+        run: npm ci
+        working-directory: .
+      - name: Download the build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-build
+          path: .
+      # Not a workspace member: its own lockfile for React, Vite and Playwright,
+      # then the two packed tarballs on top (`npm run setup`).
+      - name: "Example consumer (examples/embed-vite): install the packed packages"
         run: |
           npm ci
           npm run setup
       - name: "Example consumer: type-check against the packed declarations"
-        working-directory: examples/embed-vite
         run: npm run typecheck
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium firefox webkit
       - name: "Example consumer: Playwright (chromium, firefox, webkit; build and dev server)"
-        working-directory: examples/embed-vite
         run: npx playwright test
 
       # The tarballs just tested, through npm's publish path up to the upload.
@@ -189,7 +282,6 @@ jobs:
       # request between two releases has one. scripts/npm-release/publish.mjs
       # decides about published versions, on a release.
       - name: "npm publish --dry-run (the tested tarballs)"
-        working-directory: examples/embed-vite
         run: |
           for tarball in ./.packs/vitela-core-*.tgz ./.packs/vitela-viewer-*.tgz; do
             npm publish "$tarball" --dry-run --force --tag dry-run
@@ -208,10 +300,26 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report
+          name: playwright-report-example
           path: |
-            apps/web/playwright-report
-            apps/web/test-results
             examples/embed-vite/playwright-report
             examples/embed-vite/test-results
           retention-days: 7
+
+  # The check name every earlier run reported: green only when all of the
+  # above are, so anything watching the old name still sees the whole verdict.
+  web:
+    name: build, Vitest, Playwright (chromium/firefox/webkit)
+    needs: [build, playwright, example]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: All web jobs passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "build, playwright, example: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = success ] || exit 1
+          done
