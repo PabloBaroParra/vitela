@@ -252,7 +252,7 @@ pub(crate) fn release_tool(viewer: &Viewer, tool: Tool) {
 /// rect: the PDF way to say "these three lines" in one annotation is
 /// `/QuadPoints`, which the model does not express yet. Until it does, three
 /// bands beat one box swallowing the margins between them.
-fn markup_text_selection(viewer: &Viewer, tool: Tool) -> bool {
+pub(crate) fn markup_text_selection(viewer: &Viewer, tool: Tool) -> bool {
     if !tool.marks_up_text() {
         return false;
     }

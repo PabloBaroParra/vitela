@@ -4,11 +4,11 @@
 use gtk::prelude::*;
 use gtk::{Overlay, Picture};
 use pdf_document::{AnnotationId, Document, Page, PageId, PageSize, Rotation};
-use pdf_render::{place_rect, TextRect};
+use pdf_render::{place_rect, PageCharacters, TextRect, TextRun};
 
 use crate::app::context_menu::{press_menu_key, right_click, take_opened, Opened};
 use crate::app::i18n::tr;
-use crate::app::state::{Tool, Viewer};
+use crate::app::state::{AnnotationAccess, Selection, Tool, Viewer};
 use crate::app::test_fixtures::{a_highlight, model_session, page_slot};
 use crate::app::test_support::pump;
 use crate::app::ui_tests::built_ui;
@@ -61,6 +61,27 @@ impl Canvas {
 
     fn viewer(&self) -> &Viewer {
         &self.built.viewer
+    }
+
+    fn select_text(&self) {
+        let mut state = self.viewer().state.borrow_mut();
+        let session = state.session.as_mut().expect("a session");
+        session.pages[0].characters = Some(PageCharacters::from_runs(&[TextRun {
+            text: "A".into(),
+            font_name: "Test".into(),
+            font_size_pt: 10.0,
+            character_bounds: vec![TextRect {
+                x_pt: 295.0,
+                y_pt: 495.0,
+                width_pt: 10.0,
+                height_pt: 10.0,
+            }],
+        }]));
+        session.selection = Some(Selection {
+            page_index: 0,
+            anchor: (296.0, 500.0),
+            focus: (304.0, 500.0),
+        });
     }
 
     /// Where `point` (PDF page space) is drawn on the layer.
@@ -152,6 +173,40 @@ fn gtk_ui_a_right_click_on_an_annotation_selects_it_and_offers_its_edits() {
         0,
         "Delete ran the toolbar's delete"
     );
+}
+
+#[gtk::test]
+fn gtk_ui_selected_text_can_be_marked_without_arming_a_tool() {
+    let canvas = Canvas::new(900);
+    canvas.select_text();
+    let menu = canvas.right_click(ON_BARE_PAGE);
+    assert!(menu.is_enabled(&tr("shortcuts-copy")));
+    for tool in [Tool::Highlight, Tool::Underline, Tool::Strikeout] {
+        assert!(menu.is_enabled(&tool.label()));
+    }
+    menu.choose(&Tool::Underline.label());
+    pump();
+    assert_eq!(canvas.annotation_count(), 2);
+    assert!(canvas.viewer().state.borrow().active_tool.is_none());
+    assert!(super::selected_page(canvas.viewer()).is_none());
+}
+
+#[gtk::test]
+fn gtk_ui_keyboard_menu_respects_annotation_restrictions_independently_of_copy() {
+    let canvas = Canvas::new(900);
+    canvas.select_text();
+    let viewer = canvas.viewer();
+    viewer
+        .state
+        .borrow_mut()
+        .session
+        .as_mut()
+        .expect("a session")
+        .annotation_access = AnnotationAccess::Forbidden;
+    assert!(press_menu_key(&viewer.scroll));
+    let menu = take_opened().expect("selection menu");
+    assert!(menu.is_enabled(&tr("shortcuts-copy")));
+    assert!(!menu.is_enabled(&Tool::Highlight.label()));
 }
 
 /// Anywhere else on the page, the page's own menu: Copy greyed out with no
