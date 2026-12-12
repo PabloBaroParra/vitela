@@ -11,7 +11,7 @@ use super::i18n::tr;
 use super::state::{PageSlot, Viewer};
 
 const THICKNESS: i32 = 26;
-const POINTS_PER_MM: f64 = 72.0 / 25.4;
+pub(crate) const POINTS_PER_MM: f64 = 72.0 / 25.4;
 
 pub(crate) struct Rulers {
     pub(crate) toggle: CheckButton,

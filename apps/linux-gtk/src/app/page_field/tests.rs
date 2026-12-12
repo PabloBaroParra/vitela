@@ -167,6 +167,31 @@ fn marked(viewer: &Viewer) -> Vec<usize> {
 }
 
 #[gtk::test]
+fn gtk_ui_grid_spacing_follows_page_navigation_and_repaints_on_toggle() {
+    let built = shown();
+    let viewer = &built.viewer;
+    let grid = &viewer.page_grid;
+    assert!(grid.menu.is_mapped());
+    assert!(!grid.show.is_active());
+    grid.spacing.set_value(5.0);
+    let before = crate::app::selection::highlight_draws(0);
+    grid.show.set_active(true);
+    assert!(wait_until(
+        || crate::app::selection::highlight_draws(0) > before
+    ));
+    assert_eq!(grid.menu.label().as_deref(), Some("Grid · 5 mm"));
+    scroll_to(viewer, 2);
+    assert_eq!(first_visible(viewer), 2);
+    assert!(grid.show.is_active());
+    assert_eq!(grid.spacing.value_as_int(), 5);
+    show_home(viewer);
+    assert!(!grid.menu.get_visible());
+    show_editor(viewer);
+    grid.show.set_active(false);
+    assert_eq!(grid.menu.label().as_deref(), Some("Grid"));
+}
+
+#[gtk::test]
 fn gtk_ui_rulers_leave_the_canvas_clear_and_follow_the_document_view() {
     let built = shown();
     let viewer = &built.viewer;

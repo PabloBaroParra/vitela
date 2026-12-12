@@ -76,6 +76,7 @@ pub(crate) struct Viewer {
     pub(crate) status: Label,
     pub(crate) page_dimensions: Label,
     pub(crate) rulers: Rc<super::rulers::Rulers>,
+    pub(crate) page_grid: Rc<super::page_grid::PageGrid>,
     /// Where outcomes are reported — the toast over the window's content.
     /// Nothing sets `status` or shows a toast directly: messages go through
     /// `Viewer::info`/`success`/`refuse`/`fail` (see `feedback`).

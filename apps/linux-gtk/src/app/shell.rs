@@ -210,6 +210,11 @@ pub(crate) const SHELL_CSS: &str = r#"
   padding: 6px 12px;
 }
 
+.status-bar .page-grid > button {
+  min-height: 20px;
+  padding: 1px 6px;
+}
+
 .page-total,
 .zoom-indicator {
   color: @vitela_text_secondary;

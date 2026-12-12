@@ -29,6 +29,7 @@ mod metadata;
 mod mode_bar;
 mod organize;
 mod page_field;
+mod page_grid;
 mod page_menu;
 mod page_stack;
 mod palette;
@@ -465,6 +466,8 @@ fn build_ui(application: &Application) -> BuiltUi {
     });
     footer.append(&page_dimensions);
     footer.append(&rulers.toggle);
+    let page_grid = page_grid::PageGrid::build();
+    footer.append(&page_grid.menu);
     let content = GtkBox::new(Orientation::Vertical, 0);
     content.add_css_class("vitela-shell");
     content.append(&mode_bar.root);
@@ -505,6 +508,7 @@ fn build_ui(application: &Application) -> BuiltUi {
         status,
         page_dimensions,
         rulers,
+        page_grid,
         feedback,
         page_entry,
         page_total,
@@ -588,6 +592,7 @@ fn build_ui(application: &Application) -> BuiltUi {
     viewer.view_stack.set_visible_child_name(HOME_PAGE);
     connect_viewport_updates(&viewer);
     rulers::connect(&viewer);
+    page_grid::connect(&viewer);
     document::rail::connect(&viewer, &page_navigation_scroll);
     tabs::connect(&viewer);
     write::connect_pending_view(&viewer);
