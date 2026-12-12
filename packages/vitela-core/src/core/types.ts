@@ -768,6 +768,42 @@ export interface SplitPart {
   readonly fileName: string;
 }
 
+/**
+ * The page each image of "Images to PDF" gets: `fit` is the image itself
+ * (one pixel a point, 72 dpi), `a4` and `letter` turn to landscape for a
+ * wide image and scale it to fit, centred.
+ */
+export type ImagePageSize = 'fit' | 'a4' | 'letter';
+
+/** The blank border around each image on an A4 or Letter page: `small` is 20 pt. A `fit` page has none. */
+export type ImageMargin = 'none' | 'small';
+
+export interface ImagesToPdfOptions {
+  readonly pageSize: ImagePageSize;
+  readonly margin: ImageMargin;
+}
+
+/**
+ * The most bytes one `imagesToPdf` batch may add up to, as given: mirrors
+ * `INPUT_BUDGET_BYTES` in core/pdf-edit/src/images_to_pdf.rs (keep the two
+ * equal). Checked before the images are read or copied into the core, so an
+ * oversized batch is `tooLarge` rather than an engine out of memory.
+ */
+export const IMAGES_TO_PDF_INPUT_LIMIT_BYTES = 384 * 1024 * 1024;
+
+/**
+ * What `imagesToPdf` came to: the new PDF; the zero-based position of the
+ * image the core could not read, with its reason in the core's words; or
+ * `tooLarge`: the images add up to more than 384 MiB, or those it would
+ * re-encode (PNGs, and JPEGs it cannot embed as they are) to more than
+ * 512 MiB of pixels, so fewer at a time would fit. Nothing is made on either
+ * refusal.
+ */
+export type ImagesToPdfResult =
+  | { readonly kind: 'created'; readonly bytes: Uint8Array }
+  | { readonly kind: 'unreadable'; readonly index: number; readonly reason: string }
+  | { readonly kind: 'tooLarge' };
+
 /** The encoding of an exported page image (the core's `ExportFormat`). JPEG has no alpha: the page is flattened onto white. */
 export type ImageExportFormat = 'png' | 'jpeg';
 
@@ -1194,4 +1230,13 @@ export interface Engine {
    * person who typed it (one page, no cut, a cut after the last page).
    */
   planSplit(cuts: string, totalPages: number, documentName: string): Promise<SplitPart[]>;
+  /**
+   * A new PDF with one page per image of `images` (PNG or JPEG bytes,
+   * transferred, not copied), in order, laid out as `options` says; no
+   * document needs to be open. An image the core cannot read (`unreadable`,
+   * naming its position) and a batch past the core's memory budget
+   * (`tooLarge`) are outcomes, never a partial PDF. Rejects with
+   * `UnsupportedOperation` (no images) or `SaveFailed`.
+   */
+  imagesToPdf(images: readonly Uint8Array[], options: ImagesToPdfOptions): Promise<ImagesToPdfResult>;
 }

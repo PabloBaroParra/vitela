@@ -32,6 +32,9 @@ import type {
   RenderedPage,
   SearchHit,
   SplitPart,
+  ImagePageSize,
+  ImageMargin,
+  ImagesToPdfResult,
   TextSelection,
   ContentClip,
   ContentMembers,
@@ -172,6 +175,12 @@ export type EngineRequest =
   | { readonly kind: 'extractSourceIsSigned'; readonly document: DocumentHandle }
   | { readonly kind: 'extract'; readonly document: DocumentHandle; readonly pages: readonly number[] }
   | { readonly kind: 'planSplit'; readonly cuts: string; readonly totalPages: number; readonly documentName: string }
+  | {
+      readonly kind: 'imagesToPdf';
+      readonly images: readonly Uint8Array[];
+      readonly pageSize: ImagePageSize;
+      readonly margin: ImageMargin;
+    }
   | { readonly kind: 'imageExportFormats' }
   | { readonly kind: 'parsePageSelection'; readonly input: string; readonly totalPages: number }
   | {
@@ -262,6 +271,7 @@ export interface EngineResults {
   extractSourceIsSigned: boolean;
   extract: Uint8Array;
   planSplit: SplitPart[];
+  imagesToPdf: ImagesToPdfResult;
 }
 
 /** UI -> worker. `id` correlates the reply. */

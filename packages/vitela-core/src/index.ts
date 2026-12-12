@@ -3,6 +3,7 @@
 
 export { createEngine, type EngineOptions } from './createEngine.js';
 export { EngineClient } from './core/client.js';
+export { IMAGES_TO_PDF_INPUT_LIMIT_BYTES } from './core/types.js';
 export {
   EngineError,
   ANNOTATION_NOT_FOUND,
@@ -46,6 +47,10 @@ export type {
   ImageExport,
   ImageExportFormat,
   ImageExportHandle,
+  ImageMargin,
+  ImagePageSize,
+  ImagesToPdfOptions,
+  ImagesToPdfResult,
   ImportedDocument,
   MarkupKind,
   MetadataEdit,

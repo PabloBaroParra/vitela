@@ -42,6 +42,7 @@ export const coreFunctions: CoreFunctions = {
   parsePageSelection: core.parsePageSelection,
   pageImageFileName: core.pageImageFileName,
   planSplit: core.planSplit,
+  imagesToPdf: core.imagesToPdf,
 };
 
 /** The core's `EditCommand` constructors, as `documentEngine` takes them. */

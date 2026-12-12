@@ -27,6 +27,9 @@
 // content: a step the pixels show, refreshed like a watermark; its move
 // delta crosses through the page's frame.
 //
+// Images to PDF needs no open document: the core makes a new PDF and the
+// worker hands its bytes back. Like a split's plan, it touches no session.
+//
 // A compressed save is not a step at all: it records nothing and refreshes
 // nothing, like an ordinary save, and so is a protected copy (its passwords
 // go to the core and are kept nowhere). Neither is an image export: it draws from
@@ -41,6 +44,7 @@ import type {
   DocumentHandle,
   DocumentInfo,
   ImageExportFormat,
+  ImagesToPdfOptions,
   Edit,
   EditedDocument,
   Engine,
@@ -138,6 +142,7 @@ import {
   type CoreSignaturesRead,
 } from './signatures.js';
 import { splitParts, type CoreSplitFunctions } from './extract.js';
+import { imagesToPdf, type CoreImagesToPdfFunctions } from './imagesToPdf.js';
 import { imageExportFormats, type CoreExportFunctions } from './imageExport.js';
 import { PageText, type CoreGeometry, type CoreText, type Owned } from './pageText.js';
 
@@ -160,7 +165,7 @@ export interface CoreEdits
 }
 
 /** core/pdf-wasm's free functions: placement, and the geometry asked before an annotation exists. */
-export interface CoreFunctions extends CoreGeometry, CoreExportFunctions, CoreSplitFunctions {
+export interface CoreFunctions extends CoreGeometry, CoreExportFunctions, CoreSplitFunctions, CoreImagesToPdfFunctions {
   freeTextLayout(contents: string, widthPt: number, heightPt: number): CoreFreeTextLines;
   /** `x, y, width, height` in PDF space. */
   stampPlacement(image: Uint8Array, anchorX: number, anchorY: number): Float64Array;
@@ -648,6 +653,9 @@ export function documentEngine(core: CoreEngine, functions: CoreFunctions, edits
     },
     async planSplit(cuts: string, totalPages: number, documentName: string) {
       return splitParts(functions.planSplit(cuts, totalPages, documentName));
+    },
+    async imagesToPdf(images: readonly Uint8Array[], options: ImagesToPdfOptions) {
+      return imagesToPdf(functions, images, options);
     },
     async applyEdit(document: DocumentHandle, edit: Edit) {
       return step(

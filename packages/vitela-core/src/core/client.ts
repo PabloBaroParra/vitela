@@ -44,6 +44,8 @@ import type {
   RenderedPage,
   SearchHit,
   SplitPart,
+  ImagesToPdfOptions,
+  ImagesToPdfResult,
   TextSelection,
   ContentClip,
   ContentMembers,
@@ -309,6 +311,12 @@ export class EngineClient implements Engine {
 
   planSplit(cuts: string, totalPages: number, documentName: string): Promise<SplitPart[]> {
     return this.send({ kind: 'planSplit', cuts, totalPages, documentName });
+  }
+
+  imagesToPdf(images: readonly Uint8Array[], options: ImagesToPdfOptions): Promise<ImagesToPdfResult> {
+    // Like open: the images are transferred, and the caller's buffers detached.
+    const buffers = [...new Set(images.map((image) => image.buffer as ArrayBuffer))];
+    return this.send({ kind: 'imagesToPdf', images, pageSize: options.pageSize, margin: options.margin }, buffers);
   }
 
   imageExportFormats(): Promise<ImageExportFormat[]> {

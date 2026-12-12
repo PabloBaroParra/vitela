@@ -99,6 +99,30 @@ describe('App', () => {
     expect(container.querySelector('.home')).toBe(hero);
   });
 
+  // Images to PDF has no document to open: its page takes images instead, and
+  // the PDF it makes opens in a tab with nothing saved yet.
+  it('makes a PDF of images on /images-to-pdf and opens it as an unsaved document', async () => {
+    const made = new Uint8Array([37, 80, 68, 70, 45, 49]);
+    const opened: Uint8Array[] = [];
+    const engine = {
+      ...fakeEngine({
+        imagesToPdf: async () => ({ kind: 'created', bytes: made }),
+        open: async (bytes) => (opened.push(bytes), { handle: 1, info }),
+        renderPage: async () => page,
+      }),
+      ready: Promise.resolve(),
+    } as unknown as EngineClient;
+    const queries = render(<App engine={engine} pathname="/images-to-pdf" />);
+    await act(async () => {});
+    expect(queries.queryByLabelText('Open PDF')).toBeNull();
+    const photo = new File([new Uint8Array([0xff, 0xd8])], 'photo.jpg', { type: 'image/jpeg' });
+    fireEvent.change(queries.getByLabelText('Choose images'), { target: { files: [photo] } });
+    fireEvent.click(queries.getByRole('button', { name: 'Create PDF' }));
+
+    await waitFor(() => expect(opened).toEqual([made]));
+    expect(await queries.findByText('Unsaved changes.')).toBeTruthy();
+  });
+
   it('speaks English by default and Spanish when given the Spanish locale, editor included', async () => {
     const { unmount, getByText } = render(<App engine={loadingEngine().engine} pathname="/" />);
     expect(getByText('Loading the PDF engine…')).toBeTruthy();

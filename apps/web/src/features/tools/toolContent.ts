@@ -62,6 +62,7 @@ export const TOOL_CONTENT: Record<ToolId, ToolContent> = {
   protect: stem('protect'),
   unlock: stem('unlock'),
   'pdf-to-image': stem('pdfToImage'),
+  'images-to-pdf': stem('imagesToPdf'),
 };
 
 export function toolContentOf(tool: Pick<Tool, 'id'>): ToolContent {

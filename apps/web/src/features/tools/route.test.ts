@@ -20,6 +20,14 @@ describe('resolveRoute', () => {
     expect(route).toMatchObject({ kind: 'tool', tool: { id: 'unlock', category: 'security', mode: 'protect', web: true } });
   });
 
+  it('resolves /images-to-pdf to Images to PDF, a Convert tool whose PDF opens in Organize', () => {
+    const route = resolveRoute('/images-to-pdf');
+    expect(route).toMatchObject({
+      kind: 'tool',
+      tool: { id: 'images-to-pdf', category: 'convert', mode: 'organize', icon: 'image', web: true },
+    });
+  });
+
   it('tolerates a trailing slash', () => {
     const route = resolveRoute('/edit/');
     expect(route.kind === 'tool' && route.tool.id).toBe('edit');

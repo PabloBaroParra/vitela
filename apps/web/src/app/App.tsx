@@ -29,6 +29,7 @@ import {
   type EngineStatus,
   type Locale,
   type OpenedFile,
+  type PdfSource,
   type TrustedCertificateStorage,
   type WritableFileHandle,
 } from '@vitela/viewer';
@@ -41,6 +42,7 @@ import type { Autosave, ClaimedCopy, RecoveryOffers } from '../features/recovery
 import { RecoverySection } from '../features/recovery/RecoverySection';
 import { DocumentTabs, type DocumentTabsHandle } from '../features/tabs/DocumentTabs';
 import { isRecentHandle, type RecentHandle, type Recents } from '../features/recent/recents';
+import { ImagesToPdf } from '../features/imagesToPdf/ImagesToPdf';
 import { HomePage } from '../features/tools/HomePage';
 import { resolveRoute, type Route } from '../features/tools/route';
 import { ToolPage } from '../features/tools/ToolPage';
@@ -112,10 +114,13 @@ function introFor(
   recovery: ReactNode,
   recent: ReactNode,
   navigate: (path: string) => void,
+  imagesToPdf: ReactNode,
 ): (action: ReactNode) => ReactNode {
   if (route.kind === 'tool') {
     const { tool } = route;
-    return (action) => <ToolPage tool={tool} action={action} onNavigate={navigate} />;
+    // Images to PDF opens no file: it makes one (features/imagesToPdf).
+    const body = tool.id === 'images-to-pdf' ? imagesToPdf : undefined;
+    return (action) => <ToolPage tool={tool} action={action} body={body} onNavigate={navigate} />;
   }
   // Unknown paths get the home page; the host serves only the app's routes.
   return (action) => <HomePage action={action} recovery={recovery} recent={recent} onNavigate={navigate} />;
@@ -270,7 +275,13 @@ function Shell({
   // A recovered copy opens in a tab of its own, its changes unsaved.
   const recover = useCallback((copy: ClaimedCopy) => tabs.current?.recover(copy), []);
   const offered = recovery && <RecoverySection offers={recovery.offers} onRecover={recover} disabled={status.kind !== 'ready'} />;
-  const intro = useMemo(() => introFor(route, offered, recent, navigate), [route, offered, recent, navigate]);
+  // The PDF Images to PDF makes opens as a document with nothing saved yet.
+  const created = useCallback((source: PdfSource) => tabs.current?.create(source), []);
+  const ready = status.kind === 'ready';
+  const intro = useMemo(
+    () => introFor(route, offered, recent, navigate, <ImagesToPdf engine={engine} ready={ready} onCreated={created} />),
+    [route, offered, recent, navigate, engine, ready, created],
+  );
   const appOnly = route.kind === 'tool' && !route.tool.web ? route.tool : null;
   // Home over the open documents: its own open action and drop target, opening into the tabs.
   const openIntoTabs = useCallback(

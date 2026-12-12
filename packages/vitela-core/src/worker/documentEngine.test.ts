@@ -1,3 +1,5 @@
+import { IMAGES_TO_PDF_INPUT_LIMIT_BYTES } from '../core/types.js';
+import { imagesToPdf } from './imagesToPdf.js';
 import { describe, expect, it } from 'vitest';
 import { documentEngine, type CoreEdits, type CoreEngine, type CoreFunctions } from './documentEngine.js';
 import type { CoreAnnotation, CoreFreeTextLines } from './annotations.js';
@@ -53,6 +55,21 @@ const annotationFunctions = {
   },
   pageImageFileName: (name: string, index: number, total: number, format: string) =>
     `${name}#${index + 1}of${total}.${format}`,
+  // A PDF of the image count and options; an image starting with 0 is
+  // unreadable, one starting with 9 too large for the budget.
+  imagesToPdf: (images: Uint8Array[], pageSize: string, margin: string) => {
+    if (pageSize === 'bad') throw named('UnsupportedOperation', `'bad' is not a page size for images`);
+    const unreadable = images.findIndex((image) => image[0] === 0);
+    const tooLarge = images.some((image) => image[0] === 9);
+    const bytes = new TextEncoder().encode(`${images.length}:${pageSize}:${margin}`);
+    return {
+      unreadableIndex: unreadable < 0 ? undefined : unreadable,
+      reason: unreadable < 0 ? undefined : 'not an image',
+      tooLarge,
+      takeBytes: () => (unreadable < 0 ? bytes : new Uint8Array(0)),
+      free: () => {},
+    };
+  },
   planSplit: (cuts: string, total: number, name: string) => {
     if (cuts === 'bad') throw named('InvalidPageSelection', 'Split position is not valid');
     // One cut after the first page, whatever was typed.
@@ -1229,6 +1246,32 @@ describe('documentEngine', () => {
       name: 'InvalidPageSelection',
       message: 'Split position is not valid',
     });
+  });
+
+  it('refuses images past the core\'s input limit before copying them into the core', () => {
+    const called: unknown[] = [];
+    const functions = { imagesToPdf: (...args: unknown[]) => (called.push(args), undefined as never) };
+    // Views that claim their size: nothing is read before the refusal.
+    const half = { byteLength: IMAGES_TO_PDF_INPUT_LIMIT_BYTES / 2 + 1 } as Uint8Array;
+    expect(imagesToPdf(functions, [half, half], { pageSize: 'fit', margin: 'none' })).toEqual({ kind: 'tooLarge' });
+    expect(called).toEqual([]);
+  });
+
+  it('makes a PDF of images by the core, or names the position of the one it cannot read', async () => {
+    const { core, edits } = fakeCore();
+    const engine = documentEngine(core, geometry, edits);
+    const made = await engine.imagesToPdf([new Uint8Array([1]), new Uint8Array([2])], { pageSize: 'a4', margin: 'small' });
+    expect(made.kind).toBe('created');
+    expect(made.kind === 'created' && new TextDecoder().decode(made.bytes)).toBe('2:a4:small');
+    expect(await engine.imagesToPdf([new Uint8Array([1]), new Uint8Array([0])], { pageSize: 'fit', margin: 'none' })).toEqual({
+      kind: 'unreadable',
+      index: 1,
+      reason: 'not an image',
+    });
+    expect(await engine.imagesToPdf([new Uint8Array([9])], { pageSize: 'fit', margin: 'none' })).toEqual({ kind: 'tooLarge' });
+    await expect(
+      engine.imagesToPdf([new Uint8Array([1])], { pageSize: 'bad' as 'fit', margin: 'none' }),
+    ).rejects.toMatchObject({ name: 'UnsupportedOperation' });
   });
 
   it('refuses every extract request for a document once it was closed', async () => {

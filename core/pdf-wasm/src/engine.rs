@@ -20,7 +20,8 @@
 //! properties are in [`metadata`]; watermarks are in [`watermark`]; the page
 //! content model (what a page paints, its text blocks, a run's style) is in
 //! [`content`]; editing a page's text runs is in [`text_run`] and its images
-//! in [`image`].
+//! in [`image`]. Making a new PDF of images, with no document open, is in
+//! [`images_to_pdf`].
 
 use std::collections::HashMap;
 
@@ -41,6 +42,7 @@ mod export;
 mod extract;
 mod form;
 mod image;
+mod images_to_pdf;
 mod import;
 mod metadata;
 mod path;
@@ -57,6 +59,7 @@ pub use compress::compress_presets;
 pub use edit::EditCommand;
 pub use export::{image_export_formats, page_image_file_name, parse_page_selection};
 pub use extract::plan_split;
+pub use images_to_pdf::images_to_pdf;
 pub use signatures::describe_certificate;
 pub use watermark::watermark_defaults;
 

@@ -37,7 +37,13 @@ pub struct ImageXObject {
 /// Shared with [`crate::edit::replace_image_source`] — inserting an image
 /// and swapping one both need exactly this.
 pub fn image_xobject(bytes: &[u8]) -> Result<ImageXObject, EditError> {
-    let decoded = crate::decode::decode_image(bytes)?;
+    Ok(rgb_xobject(crate::decode::decode_image(bytes)?))
+}
+
+/// The XObject [`image_xobject`] builds, from pixels already decoded: raw
+/// 8-bit RGB, plus a gray soft mask when the image has alpha. Shared with
+/// [`crate::images_to_pdf`], which decodes first to turn a photo upright.
+pub(crate) fn rgb_xobject(decoded: image::DynamicImage) -> ImageXObject {
     let (width, height) = decoded.dimensions();
     let has_alpha = decoded.color().has_alpha();
     // Taken, not copied, when the file already is 8-bit RGBA.
@@ -65,7 +71,7 @@ pub fn image_xobject(bytes: &[u8]) -> Result<ImageXObject, EditError> {
         )
     });
 
-    Ok(ImageXObject {
+    ImageXObject {
         image: Stream::new(
             dictionary! {
                 "Type" => "XObject",
@@ -78,7 +84,7 @@ pub fn image_xobject(bytes: &[u8]) -> Result<ImageXObject, EditError> {
             rgb,
         ),
         smask,
-    })
+    }
 }
 
 /// Appends `run` to the page as real page content.

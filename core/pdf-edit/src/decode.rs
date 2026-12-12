@@ -48,11 +48,37 @@ pub fn probe_image(bytes: &[u8]) -> Result<ImageHeader, EditError> {
     })
 }
 
+/// How many bytes `bytes` (PNG or JPEG) decodes to, from its header alone:
+/// width times height times its channels times bytes a channel, so a 16-bit
+/// PNG counts twice an 8-bit one. Refuses what [`probe_image`] refuses.
+pub(crate) fn decoded_size(bytes: &[u8]) -> Result<u64, EditError> {
+    probe_image(bytes)?;
+    Ok(reader(bytes)?
+        .into_decoder()
+        .map_err(invalid)?
+        .total_bytes())
+}
+
 /// Decodes `bytes` (PNG or JPEG), refusing before any allocation a picture
 /// larger than the core's limits.
 pub fn decode_image(bytes: &[u8]) -> Result<DynamicImage, EditError> {
     probe_image(bytes)?;
     reader(bytes)?.decode().map_err(invalid)
+}
+
+/// Decodes `bytes` as [`decode_image`] does, and reads how the file says
+/// to turn or flip its pixels to view them (EXIF orientation: a phone photo
+/// held sideways). The pixels are returned as stored, not turned.
+pub(crate) fn decode_with_orientation(
+    bytes: &[u8],
+) -> Result<(DynamicImage, image::metadata::Orientation), EditError> {
+    probe_image(bytes)?;
+    let mut decoder = reader(bytes)?.into_decoder().map_err(invalid)?;
+    let orientation = decoder
+        .orientation()
+        .unwrap_or(image::metadata::Orientation::NoTransforms);
+    let decoded = DynamicImage::from_decoder(decoder).map_err(invalid)?;
+    Ok((decoded, orientation))
 }
 
 fn reader(bytes: &[u8]) -> Result<ImageReader<Cursor<&[u8]>>, EditError> {

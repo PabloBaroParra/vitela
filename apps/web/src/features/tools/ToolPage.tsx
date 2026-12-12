@@ -1,5 +1,6 @@
 // A tool's route before a document is open, as a desktop tool screen: the
-// tool's tinted header, then the drop zone with the open action, then how
+// tool's tinted header, then the drop zone with the open action (or, for a
+// tool that makes its document, `body`: Images to PDF), then how
 // the tool works and its questions (toolContent.ts). Once a
 // document is open the workspace replaces this with the editor, in the
 // tool's mode.
@@ -17,19 +18,21 @@ import type { Tool } from './tools';
 interface ToolPageProps {
   readonly tool: Tool;
   readonly action: ReactNode;
+  /** Shown instead of the drop zone and its open action. */
+  readonly body?: ReactNode;
   readonly dragging?: boolean;
   /** A plain click on "See all tools": go home in this page. */
   readonly onNavigate?: (path: string) => void;
 }
 
-export function ToolPage({ tool, action, dragging = false, onNavigate }: ToolPageProps) {
+export function ToolPage({ tool, action, body, dragging = false, onNavigate }: ToolPageProps) {
   const t = useAppT();
   const href = useLocalHref();
   const content = toolContentOf(tool);
   return (
     <Landing>
       <ToolHero name={t(tool.name)} description={t(tool.description)} icon={tool.icon} tone={tool.tone}>
-        <DropZone action={action} active={dragging} />
+        {body ?? <DropZone action={action} active={dragging} />}
         <a
           className="text-link"
           href={href('/')}

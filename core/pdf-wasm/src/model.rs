@@ -173,6 +173,7 @@ mod export;
 mod extract;
 mod form;
 mod image;
+mod images_to_pdf;
 mod import;
 mod metadata;
 mod path;
@@ -203,6 +204,9 @@ pub use export::{
 pub use extract::{plan_split, SplitPartPlan};
 pub use form::{FieldAuthoring, FieldFill, FieldShape, FormFieldView, NewFieldKind};
 pub use image::ImageEdit;
+pub use images_to_pdf::{
+    image_margin_from_name, image_page_size_from_name, images_to_pdf, ImagesToPdfOutcome,
+};
 pub use import::{BlockSpan, ImportReport, PreparedInfo, PreparedSources, SpanSource};
 pub use metadata::{DocumentProperties, METADATA_FORBIDDEN};
 pub use path::PathEdit;

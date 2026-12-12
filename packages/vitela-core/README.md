@@ -347,6 +347,22 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   after the one-based pages `cuts` (`"3,7"`) makes, by the core's grammar and
   names (rejects with `InvalidPageSelection` and a sentence: one page, no
   cut, a cut after the last page); each part is then one `extractPages`.
+  Images to PDF: `imagesToPdf(images, { pageSize, margin })` needs no open
+  document. It answers a new PDF with one page per image (PNG or JPEG bytes,
+  transferred), in order: `pageSize` `fit` makes each page the image itself
+  (one pixel a point, scaled down whole past 14 400 pt), `a4` and `letter`
+  turn to landscape for a wide image and scale it to fit inside the margin,
+  centred; `margin` is `none` or `small` (20 pt, A4 and Letter only). A JPEG
+  goes in as it is (`/DCTDecode`, baseline or progressive, gray or RGB),
+  its EXIF orientation drawn by the page, cut at its end-of-image marker and
+  its metadata (EXIF, XMP, MPF, comments) dropped; anything else is re-encoded, and a PNG keeps its alpha
+  as a soft mask. It answers `{ kind: 'created', bytes }`; `{ kind:
+  'unreadable', index, reason }` when an image cannot be read (`index` says
+  which to name); or `{ kind: 'tooLarge' }` when the images add up to more
+  than 384 MiB, or those it re-encodes need more than 512 MiB of pixels
+  together (fewer at a time would fit).
+  Nothing is made on a refusal. It rejects with `UnsupportedOperation` (no
+  images) and `SaveFailed`.
   Export images: `imageExportFormats()` (`png`, `jpeg`; there is no JPEG
   quality — the core's encoder has none), `parsePageSelection(input,
   totalPages)` reads `"1-3,7"` into zero-based pages by the core's grammar

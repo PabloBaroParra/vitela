@@ -32,6 +32,8 @@ export const en = {
   'tools.unlockDescription': 'Save a copy without its password. You may be asked for the permissions password.',
   'tools.pdfToImageName': 'PDF to image',
   'tools.pdfToImageDescription': 'Save pages as JPG or PNG images at the resolution you need.',
+  'tools.imagesToPdfName': 'Images to PDF',
+  'tools.imagesToPdfDescription': 'Turn JPG or PNG images into one PDF, one page per image, in the order you choose.',
 
   'tools.categoryAll': 'All',
   'tools.categoryView': 'View',
@@ -84,6 +86,8 @@ export const es: Translation<typeof en> = {
   'tools.unlockDescription': 'Guarda una copia sin contraseña. Puede que te pida la contraseña de permisos.',
   'tools.pdfToImageName': 'PDF a imagen',
   'tools.pdfToImageDescription': 'Guarda las páginas como imágenes JPG o PNG con la resolución que necesites.',
+  'tools.imagesToPdfName': 'Imágenes a PDF',
+  'tools.imagesToPdfDescription': 'Convierte imágenes JPG o PNG en un solo PDF, una página por imagen, en el orden que elijas.',
 
   'tools.categoryAll': 'Todas',
   'tools.categoryView': 'Ver',
