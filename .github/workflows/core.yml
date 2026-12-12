@@ -192,6 +192,12 @@ jobs:
         env:
           PDFIUM_WASM_DIR: ${{ github.workspace }}/target/pdfium-wasm
           CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: wasm-bindgen-test-runner
+          # The runner gives chromedriver 5 s (its default) to bind its port,
+          # then kills it and fails the job; a loaded runner has missed that
+          # ("driver failed to bind port during startup", PR #758). It still
+          # connects as soon as the port is up, and restarts a driver that
+          # has not bound within 10 s.
+          WASM_BINDGEN_TEST_DRIVER_TIMEOUT: "30"
         run: |
           export CHROMEDRIVER="$CHROMEWEBDRIVER/chromedriver"
           cargo test --locked --target wasm32-unknown-unknown -p pdf-wasm
