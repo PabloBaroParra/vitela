@@ -784,6 +784,14 @@ export interface ImagesToPdfOptions {
 }
 
 /**
+ * The most bytes one `imagesToPdf` batch may add up to, as given: mirrors
+ * `INPUT_BUDGET_BYTES` in core/pdf-edit/src/images_to_pdf.rs (keep the two
+ * equal). Checked before the images are read or copied into the core, so an
+ * oversized batch is `tooLarge` rather than an engine out of memory.
+ */
+export const IMAGES_TO_PDF_INPUT_LIMIT_BYTES = 384 * 1024 * 1024;
+
+/**
  * What `imagesToPdf` came to: the new PDF; the zero-based position of the
  * image the core could not read, with its reason in the core's words; or
  * `tooLarge`: the images add up to more than 384 MiB, or those it would

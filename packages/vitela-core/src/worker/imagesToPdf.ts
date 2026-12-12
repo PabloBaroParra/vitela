@@ -3,7 +3,7 @@
 // `ImagesToPdfResult` of core/types.ts, and the wasm object it came in is
 // freed.
 
-import type { ImagesToPdfOptions, ImagesToPdfResult } from '../core/types.js';
+import { IMAGES_TO_PDF_INPUT_LIMIT_BYTES, type ImagesToPdfOptions, type ImagesToPdfResult } from '../core/types.js';
 import type { Owned } from './pageText.js';
 
 /** The core's outcome as core/pdf-wasm hands it over: a wasm object. */
@@ -28,6 +28,9 @@ export function imagesToPdf(
   images: readonly Uint8Array[],
   { pageSize, margin }: ImagesToPdfOptions,
 ): ImagesToPdfResult {
+  // Refused before the copy into wasm memory, which an oversized batch could exhaust.
+  const total = images.reduce((sum, image) => sum + image.byteLength, 0);
+  if (total > IMAGES_TO_PDF_INPUT_LIMIT_BYTES) return { kind: 'tooLarge' };
   const outcome = functions.imagesToPdf([...images], pageSize, margin);
   try {
     if (outcome.tooLarge) return { kind: 'tooLarge' };

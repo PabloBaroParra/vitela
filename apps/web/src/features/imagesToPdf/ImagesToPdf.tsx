@@ -10,7 +10,7 @@
 // past the core's memory budget asks for fewer images.
 
 import { useCallback, useState } from 'react';
-import { errorMessage, type Engine, type ImageMargin, type ImagePageSize } from '@vitela/core';
+import { errorMessage, IMAGES_TO_PDF_INPUT_LIMIT_BYTES, type Engine, type ImageMargin, type ImagePageSize } from '@vitela/core';
 import type { PdfSource } from '@vitela/viewer';
 import { useAppT } from '../../i18n/catalog';
 import { addImages, moveImage, pdfNameFor, removeImage, type PickedImage } from './imageList';
@@ -53,13 +53,21 @@ export function ImagesToPdf({ engine, ready, onCreated }: ImagesToPdfProps) {
     setBusy(true);
     setError(null);
     try {
+      // Past the core's limit nothing is read: a batch that size could run
+      // the page, or the engine every tab shares, out of memory.
+      if (picked.reduce((sum, { file }) => sum + file.size, 0) > IMAGES_TO_PDF_INPUT_LIMIT_BYTES) {
+        setError(t('imagesToPdf.tooLarge'));
+        return;
+      }
       // A fresh buffer per image: the engine takes them by transfer. A file
-      // gone since it was picked (moved, deleted) is named.
+      // gone since it was picked (moved, deleted) is named; any other read
+      // failure is reported as it is.
       const bytes: Uint8Array[] = [];
       for (const { file } of picked) {
         try {
           bytes.push(new Uint8Array(await file.arrayBuffer()));
-        } catch {
+        } catch (failure) {
+          if (!(failure instanceof DOMException && ['NotFoundError', 'NotReadableError'].includes(failure.name))) throw failure;
           setError(t('imagesToPdf.notFound', { name: file.name }));
           return;
         }

@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { IMAGES_TO_PDF_INPUT_LIMIT_BYTES } from '@vitela/core';
 import type { ImagesToPdfOptions, ImagesToPdfResult } from '@vitela/core';
 import { LocaleProvider, type PdfSource } from '@vitela/viewer';
 import { ImagesToPdf, type ImagesToPdfEngine } from './ImagesToPdf';
@@ -126,11 +127,35 @@ describe('ImagesToPdf', () => {
   it('names a picked file that can no longer be read', async () => {
     const { calls } = setUp();
     const gone = image('gone.png', 2);
-    Object.defineProperty(gone, 'arrayBuffer', { value: () => Promise.reject(new Error('NotReadableError')) });
+    Object.defineProperty(gone, 'arrayBuffer', { value: () => Promise.reject(new DOMException('gone', 'NotFoundError')) });
     pick(image('a.png', 1), gone);
     fireEvent.click(create());
     expect((await screen.findByRole('alert')).textContent).toContain('gone.png');
     expect(calls).toEqual([]);
+  });
+
+  it('says why, not that the file is gone, when reading it fails otherwise', async () => {
+    const { calls } = setUp();
+    const huge = image('huge.png', 2);
+    Object.defineProperty(huge, 'arrayBuffer', { value: () => Promise.reject(new RangeError('Array buffer allocation failed')) });
+    pick(huge);
+    fireEvent.click(create());
+    const alert = (await screen.findByRole('alert')).textContent;
+    expect(alert).toContain('Array buffer allocation failed');
+    expect(alert).not.toContain('could not be read from your device');
+    expect(calls).toEqual([]);
+  });
+
+  it('refuses images past the core\'s input limit without reading them', async () => {
+    const { calls } = setUp();
+    const half = image('a.png', 1);
+    Object.defineProperty(half, 'size', { value: IMAGES_TO_PDF_INPUT_LIMIT_BYTES / 2 + 1 });
+    let reads = 0;
+    Object.defineProperty(half, 'arrayBuffer', { value: () => (reads++, Promise.resolve(new ArrayBuffer(1))) });
+    pick(half, half);
+    fireEvent.click(create());
+    expect((await screen.findByRole('alert')).textContent).toContain('fewer images');
+    expect([reads, calls.length]).toEqual([0, 0]);
   });
 
   it('ignores images dropped while a PDF is being created', async () => {

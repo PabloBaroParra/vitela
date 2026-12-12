@@ -1,3 +1,5 @@
+import { IMAGES_TO_PDF_INPUT_LIMIT_BYTES } from '../core/types.js';
+import { imagesToPdf } from './imagesToPdf.js';
 import { describe, expect, it } from 'vitest';
 import { documentEngine, type CoreEdits, type CoreEngine, type CoreFunctions } from './documentEngine.js';
 import type { CoreAnnotation, CoreFreeTextLines } from './annotations.js';
@@ -1244,6 +1246,15 @@ describe('documentEngine', () => {
       name: 'InvalidPageSelection',
       message: 'Split position is not valid',
     });
+  });
+
+  it('refuses images past the core\'s input limit before copying them into the core', () => {
+    const called: unknown[] = [];
+    const functions = { imagesToPdf: (...args: unknown[]) => (called.push(args), undefined as never) };
+    // Views that claim their size: nothing is read before the refusal.
+    const half = { byteLength: IMAGES_TO_PDF_INPUT_LIMIT_BYTES / 2 + 1 } as Uint8Array;
+    expect(imagesToPdf(functions, [half, half], { pageSize: 'fit', margin: 'none' })).toEqual({ kind: 'tooLarge' });
+    expect(called).toEqual([]);
   });
 
   it('makes a PDF of images by the core, or names the position of the one it cannot read', async () => {
