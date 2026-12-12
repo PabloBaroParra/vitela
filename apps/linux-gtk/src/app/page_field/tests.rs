@@ -167,6 +167,37 @@ fn marked(viewer: &Viewer) -> Vec<usize> {
 }
 
 #[gtk::test]
+fn gtk_ui_rulers_leave_the_canvas_clear_and_follow_the_document_view() {
+    let built = shown();
+    let viewer = &built.viewer;
+    let rulers = &viewer.rulers;
+    assert!(rulers.toggle.is_mapped());
+    assert!(!rulers.horizontal.is_mapped());
+    assert!(!rulers.vertical.is_mapped());
+
+    rulers.toggle.set_active(true);
+    assert!(wait_until(
+        || rulers.horizontal.height() > 0 && rulers.vertical.width() > 0
+    ));
+    // The scroller's content origin is inset by .canvas-frame padding.
+    let canvas = viewer.scroll.parent().expect("canvas overlay");
+    let horizontal = rulers.horizontal.compute_bounds(&canvas).unwrap();
+    let vertical = rulers.vertical.compute_bounds(&canvas).unwrap();
+    assert!((horizontal.y() + horizontal.height()).abs() < 1.0);
+    assert!((vertical.x() + vertical.width()).abs() < 1.0);
+    scroll_to(viewer, 2);
+    assert_eq!(first_visible(viewer), 2);
+    show_home(viewer);
+    assert!(!rulers.toggle.get_visible());
+    show_editor(viewer);
+    assert!(rulers.toggle.is_active());
+    assert!(rulers.vertical.get_visible());
+    rulers.toggle.set_active(false);
+    assert!(!rulers.horizontal.get_visible());
+    assert!(!rulers.vertical.get_visible());
+}
+
+#[gtk::test]
 fn gtk_ui_page_dimensions_follow_the_viewport_and_survive_status_messages() {
     let mut shapes = [LETTER; PAGES];
     shapes[2].width_pt = 842.0;

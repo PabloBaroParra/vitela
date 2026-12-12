@@ -39,6 +39,7 @@ mod protect;
 mod recovery;
 mod render;
 mod resident_pages;
+mod rulers;
 mod search;
 mod selection;
 mod selection_toolbar;
@@ -376,7 +377,8 @@ fn build_ui(application: &Application) -> BuiltUi {
     let canvas_tools_paned = Paned::new(Orientation::Horizontal);
     canvas_tools_paned.set_wide_handle(true);
     canvas_tools_paned.set_hexpand(true);
-    canvas_tools_paned.set_start_child(Some(&page_area));
+    let (rulers, canvas) = rulers::build(&page_area);
+    canvas_tools_paned.set_start_child(Some(&canvas));
     canvas_tools_paned.set_end_child(Some(&tools_slot));
     // The canvas absorbs a window resize; the tools panel keeps the width the
     // user last dragged it to, the same way a code editor's side panel does.
@@ -462,6 +464,7 @@ fn build_ui(application: &Application) -> BuiltUi {
         }
     });
     footer.append(&page_dimensions);
+    footer.append(&rulers.toggle);
     let content = GtkBox::new(Orientation::Vertical, 0);
     content.add_css_class("vitela-shell");
     content.append(&mode_bar.root);
@@ -501,6 +504,7 @@ fn build_ui(application: &Application) -> BuiltUi {
         app_mark,
         status,
         page_dimensions,
+        rulers,
         feedback,
         page_entry,
         page_total,
@@ -583,6 +587,7 @@ fn build_ui(application: &Application) -> BuiltUi {
     viewer.view_stack.add_named(&home.root, Some(HOME_PAGE));
     viewer.view_stack.set_visible_child_name(HOME_PAGE);
     connect_viewport_updates(&viewer);
+    rulers::connect(&viewer);
     document::rail::connect(&viewer, &page_navigation_scroll);
     tabs::connect(&viewer);
     write::connect_pending_view(&viewer);

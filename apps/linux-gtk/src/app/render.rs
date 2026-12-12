@@ -24,6 +24,7 @@ const MAX_RASTER_BYTES: u64 = 128 * 1024 * 1024;
 const VIEWPORT_TRACE_FLOOR: Duration = Duration::from_millis(2);
 
 pub(crate) fn update_viewport(viewer: &Viewer) {
+    viewer.rulers.redraw();
     let started = perf::now();
     let adjustment = viewer.scroll.vadjustment();
     let mut jobs = Vec::new();

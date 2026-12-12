@@ -199,6 +199,11 @@ pub(crate) const SHELL_CSS: &str = r#"
   background: @vitela_canvas;
 }
 
+.page-ruler {
+  background: @vitela_surface;
+  color: @vitela_text_secondary;
+}
+
 .status-bar {
   border-top: 1px solid @vitela_border;
   color: @vitela_text_muted;

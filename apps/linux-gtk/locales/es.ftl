@@ -971,6 +971,8 @@ print-error = No se pudo imprimir: { $error }
 # $first, $last, $total (Number) - one-based visible page range and page count.
 render-showing-pages = Mostrando las páginas { $first }-{ $last } de { $total }.
 editor-page-dimensions = Tamaño de página (ancho × alto)
+editor-rulers = Reglas
+editor-rulers-tooltip = Mostrar las reglas horizontal y vertical de la página en milímetros
 # $page (Number) - one-based page number.
 render-page-too-large = La página { $page } no se puede mostrar de forma segura con este tamaño.
 # $page, $total (Number) - one-based page and page count; $error (String) - renderer detail, kept verbatim.
