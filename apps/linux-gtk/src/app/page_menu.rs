@@ -3,7 +3,7 @@
 //!
 //! A secondary press on an annotation selects it first — the selection the
 //! toolbar's buttons act on — and opens [`annotations::menu`]; anywhere else
-//! on a page it opens the page's: Copy, the two quarter-turns of that page,
+//! on a page it opens the page's: Copy, text markup, the two quarter-turns,
 //! Export images and Organize. In content-edit and forms-edit mode the page
 //! belongs to the mode, so annotations are not picked there and the page's
 //! menu opens instead; the mode itself is left as it was.
@@ -19,7 +19,7 @@ use crate::app::i18n::tr;
 use crate::app::mode_bar::Mode;
 use crate::app::selection::{pointer_to_pdf, selected_line_rects};
 use crate::app::shortcuts;
-use crate::app::state::Viewer;
+use crate::app::state::{Tool, Viewer};
 use crate::app::{annotations, content_edit, forms};
 
 /// A quarter-turn, in the sign `organize::rotate_shown_page` reads.
@@ -58,7 +58,7 @@ pub(crate) fn connect_canvas_key(viewer: &Viewer) {
             let sections = if selected && annotations_are_picked(&viewer) {
                 annotations::menu::entries(&viewer)
             } else {
-                page_entries(&viewer, first_page)
+                page_entries(&viewer, first_page, selected_page(&viewer))
             };
             context_menu::popup(canvas, context_menu::middle_of(canvas), sections).is_some()
         }
@@ -80,7 +80,11 @@ pub(crate) fn open_at(
     let sections = if on_annotation {
         annotations::menu::entries(viewer)
     } else {
-        page_entries(viewer, page_index)
+        page_entries(
+            viewer,
+            page_index,
+            selected_page(viewer).filter(|page| *page == page_index),
+        )
     };
     context_menu::popup(layer, (x, y), sections).is_some()
 }
@@ -92,7 +96,7 @@ fn annotations_are_picked(viewer: &Viewer) -> bool {
 }
 
 /// The menu of page `page_index`, as things stand when it opens.
-pub(crate) fn page_entries(viewer: &Viewer, page_index: usize) -> Sections {
+fn page_entries(viewer: &Viewer, page_index: usize, text_page: Option<usize>) -> Sections {
     let copy = Entry::new(tr("shortcuts-copy"), {
         let viewer = viewer.clone();
         move || {
@@ -102,7 +106,7 @@ pub(crate) fn page_entries(viewer: &Viewer, page_index: usize) -> Sections {
         }
     })
     .shortcut(shortcuts::COPY)
-    .enabled(can_copy(viewer));
+    .enabled(text_page.is_some() || can_copy_content(viewer));
 
     let turns = crate::app::organize::page_turn_refusal(viewer).is_none();
     let turn = |label: &str, delta_degrees: i32| {
@@ -130,25 +134,50 @@ pub(crate) fn page_entries(viewer: &Viewer, page_index: usize) -> Sections {
     })
     .enabled(crate::app::organize::open_refusal(viewer).is_none());
 
-    vec![
-        vec![copy],
-        vec![
-            turn("organize-page-rotate-left", -QUARTER_TURN_DEGREES),
-            turn("organize-page-rotate-right", QUARTER_TURN_DEGREES),
-        ],
-        vec![export, organize],
-    ]
+    let mut sections = vec![vec![copy]];
+    if let Some(page) = text_page.filter(|_| annotations_are_picked(viewer)) {
+        sections.push(markup_entries(viewer, page));
+    }
+    sections.push(vec![
+        turn("organize-page-rotate-left", -QUARTER_TURN_DEGREES),
+        turn("organize-page-rotate-right", QUARTER_TURN_DEGREES),
+    ]);
+    sections.push(vec![export, organize]);
+    sections
 }
 
-/// Whether Ctrl+C would copy something now: the content selection in
-/// content-edit mode, otherwise selected page text — and the document lets
-/// its text be extracted. What `win.copy` does, asked ahead of time.
-fn can_copy(viewer: &Viewer) -> bool {
+fn selected_page(viewer: &Viewer) -> Option<usize> {
     if viewer.text_extraction_refusal().is_some() {
-        return false;
+        return None;
     }
-    (content_edit::mode_is_active(viewer) && content_edit::clipboard::has_selection(viewer))
-        || selected_line_rects(viewer).is_some()
+    selected_line_rects(viewer).map(|(page, _)| page)
+}
+
+fn can_copy_content(viewer: &Viewer) -> bool {
+    viewer.text_extraction_refusal().is_none()
+        && content_edit::mode_is_active(viewer)
+        && content_edit::clipboard::has_selection(viewer)
+}
+
+fn markup_entries(viewer: &Viewer, page_index: usize) -> Vec<Entry> {
+    let allowed = viewer.annotation_editing_refusal().is_none();
+    Tool::ALL
+        .into_iter()
+        .filter(|tool| tool.marks_up_text())
+        .map(|tool| {
+            let viewer = viewer.clone();
+            Entry::new(tool.label(), move || {
+                if selected_page(&viewer) == Some(page_index)
+                    && annotations_are_picked(&viewer)
+                    && viewer.annotation_editing_refusal().is_none()
+                    && annotations::markup_text_selection(&viewer, tool)
+                {
+                    annotations::disarm(&viewer);
+                }
+            })
+            .enabled(allowed)
+        })
+        .collect()
 }
 
 #[cfg(test)]
