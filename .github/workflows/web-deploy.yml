@@ -10,7 +10,9 @@ name: web-deploy
 # A manual run (Actions → web-deploy → Run workflow) always deploys main.
 #
 # Nothing is published unless the exact build being uploaded passes the unit
-# suites and the Playwright flows in Chromium, Firefox and WebKit. Once it is
+# suites and the Playwright flows in Chromium, Firefox and WebKit. The build
+# is made once and passed as an artifact: Playwright runs on it in parallel
+# shards, and the deploy job uploads that same apps/web/dist. Once it is
 # published, a smoke test (apps/web/scripts/smoke.mjs) checks how Cloudflare
 # serves it; a failure there fails the run, the deploy stays.
 #
@@ -120,12 +122,12 @@ jobs:
           echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
           echo "deploy: $deploy"
 
-  deploy:
-    name: test and publish to Cloudflare Pages
+  build:
+    name: build and Vitest (core, viewer, web)
     needs: changes
     if: needs.changes.outputs.deploy == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: apps/web
@@ -213,22 +215,89 @@ jobs:
       - name: Type-check and production build
         run: npm run build
 
-      # The gate: these flows run against the dist/ uploaded below, served by
-      # `vite preview` from the same build, so what passes is what ships.
-      - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium firefox webkit
-      - name: Playwright (chromium, firefox, webkit)
-        run: npx playwright test
+      # The one build: the Playwright shards serve this dist/ (and the
+      # packages' dist/ the embed host fixture builds from), and the deploy
+      # job uploads this same apps/web/dist, so what passes is what ships.
+      - name: Upload the build for the Playwright and deploy jobs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-deploy-build
+          path: |
+            apps/web/dist
+            packages/vitela-core/dist
+            packages/vitela-viewer/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  # The gate, split like web.yml's: same shards, same build.
+  playwright:
+    name: Playwright (${{ matrix.project }} ${{ matrix.shard }}/${{ matrix.shards }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { project: chromium, shard: 1, shards: 2 }
+          - { project: chromium, shard: 2, shards: 2 }
+          - { project: firefox, shard: 1, shards: 2 }
+          - { project: firefox, shard: 2, shards: 2 }
+          - { project: webkit, shard: 1, shards: 3 }
+          - { project: webkit, shard: 2, shards: 3 }
+          - { project: webkit, shard: 3, shards: 3 }
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install npm dependencies
+        run: npm ci
+        working-directory: .
+      - name: Download the build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-deploy-build
+          path: .
+      - name: Install Playwright browser (${{ matrix.project }})
+        run: npx playwright install --with-deps ${{ matrix.project }}
+      - name: Playwright (${{ matrix.project }} ${{ matrix.shard }}/${{ matrix.shards }})
+        run: npx playwright test --project=${{ matrix.project }} --shard=${{ matrix.shard }}/${{ matrix.shards }}
       - name: Upload the Playwright report
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report-deploy
+          name: playwright-report-deploy-${{ matrix.project }}-${{ matrix.shard }}
           path: |
             apps/web/playwright-report
             apps/web/test-results
           retention-days: 7
 
+  # Keep this name: the changes job finds the last deploy by it.
+  deploy:
+    name: test and publish to Cloudflare Pages
+    needs: [changes, build, playwright]
+    if: needs.changes.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Download the tested build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-deploy-build
+          path: .
       # The API token reaches wrangler through the environment only, never the
       # command line. Wrangler also writes what it deployed to
       # WRANGLER_OUTPUT_FILE_PATH (ND-JSON), where the smoke test below finds
