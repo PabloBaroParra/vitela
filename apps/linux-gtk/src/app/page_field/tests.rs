@@ -10,6 +10,11 @@ use crate::app::ui_tests::built_ui;
 use crate::app::BuiltUi;
 
 const PAGES: usize = 6;
+const LETTER: PageShape = PageShape {
+    width_pt: 612.0,
+    height_pt: 792.0,
+    turn: PageTurn::Known(PageRotation::None),
+};
 
 #[test]
 fn a_page_number_names_its_index() {
@@ -61,14 +66,13 @@ impl std::ops::Deref for Shown {
 }
 
 fn shown() -> Shown {
+    shown_with_pages(&[LETTER; PAGES])
+}
+
+fn shown_with_pages(shapes: &[PageShape; PAGES]) -> Shown {
     let built = Shown(built_ui());
     let viewer = &built.viewer;
-    let letter = PageShape {
-        width_pt: 612.0,
-        height_pt: 792.0,
-        turn: PageTurn::Known(PageRotation::None),
-    };
-    let laid_out = build_pages(viewer, &[letter; PAGES]);
+    let laid_out = build_pages(viewer, shapes);
     let mut session = model_session(pdf_document::Document::blank());
     session.pages = laid_out.slots;
     session.page_stack = laid_out.page_stack;
@@ -160,6 +164,26 @@ fn marked(viewer: &Viewer) -> Vec<usize> {
     .filter(|(_, button)| button.has_css_class("current-page"))
     .map(|(index, _)| index)
     .collect()
+}
+
+#[gtk::test]
+fn gtk_ui_page_dimensions_follow_the_viewport_and_survive_status_messages() {
+    let mut shapes = [LETTER; PAGES];
+    shapes[2].width_pt = 842.0;
+    shapes[2].height_pt = 595.0;
+    let built = shown_with_pages(&shapes);
+    let viewer = &built.viewer;
+    let label = &viewer.page_dimensions;
+    assert_eq!(label.text(), "216 × 279 mm");
+    scroll_to(viewer, 2);
+    viewer.info("Saved");
+    assert_eq!(label.text(), "297 × 210 mm");
+    show_home(viewer);
+    assert!(!label.is_visible());
+    show_editor(viewer);
+    assert!(label.is_visible());
+    clear_page_widgets(viewer);
+    assert!(!label.is_visible());
 }
 
 #[gtk::test]

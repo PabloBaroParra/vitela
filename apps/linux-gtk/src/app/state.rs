@@ -74,6 +74,7 @@ pub(crate) struct Viewer {
     /// nothing to show — see `brand::build_app_mark`.
     pub(crate) app_mark: Picture,
     pub(crate) status: Label,
+    pub(crate) page_dimensions: Label,
     /// Where outcomes are reported — the toast over the window's content.
     /// Nothing sets `status` or shows a toast directly: messages go through
     /// `Viewer::info`/`success`/`refuse`/`fail` (see `feedback`).
