@@ -91,6 +91,9 @@ fn area(rect: &Rect) -> f64 {
 /// dragged: the core cannot stretch nothing.
 pub(crate) fn dragged_rect(drag: &PathDrag) -> Rect {
     let bbox = drag.item.bbox;
+    if drag.current == drag.origin {
+        return bbox;
+    }
     match drag.mode {
         AnnotationDragMode::Move => Rect {
             x: bbox.x + drag.current.0 - drag.origin.0,
