@@ -199,7 +199,8 @@ jobs:
   zero-network:
     name: zero-network enforcement (T-005)
     runs-on: ubuntu-latest
-    needs: test
+    # No `needs: test`: it builds and runs the suite on its own, so waiting for
+    # the `test` job only put its ~4 minutes in front of this one's.
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
