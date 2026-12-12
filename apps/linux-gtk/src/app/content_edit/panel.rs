@@ -224,6 +224,8 @@ pub(crate) fn build_edit_content() -> (EditContent, GtkBox) {
     availability.set_xalign(0.0);
     availability.add_css_class("edit-notice");
     root.append(&availability);
+    let inspector = super::inspector::Inspector::build();
+    root.append(&inspector.root);
 
     // --- text --------------------------------------------------------------
     let (text_card, text_row) = card(&tr("edit-card-text"));
@@ -351,6 +353,7 @@ pub(crate) fn build_edit_content() -> (EditContent, GtkBox) {
             add_watermark,
             style_toggles,
             panel: EditPanel {
+                inspector,
                 availability,
                 image_hint,
                 path_hint,
