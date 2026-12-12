@@ -467,6 +467,23 @@
     padding: 4px 6px;
   }
 
+  /* Open and Save keep their size, rather than being squeezed until Save's
+     label spills over the status beside it. The save status gives way on
+     one line, cut short (read out whole), and slower than the screen's own
+     controls, which scroll sideways anyway. */
+  .workspace__bar > .file-picker,
+  .workspace__bar > .save-button {
+    flex: none;
+  }
+
+  .workspace__bar > .status-line {
+    flex: 0 0.25 auto;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
   .workspace__screen-tools {
     overflow-x: auto;
     scrollbar-width: none;

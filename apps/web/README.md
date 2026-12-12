@@ -541,7 +541,8 @@ never listed. Images dropped on the box are claimed there, so the page's PDF
 drop target never sees them. The list is in page order, each image with its
 thumbnail (a `blob:` URL, allowed by the CSP's `img-src`), **Move up**,
 **Move down** and **Remove**. **Page size** is Fit to image (default: each page
-is its image, one pixel a point), A4 or Letter (the image scaled to fit,
+is its image, one pixel a point, scaled down whole so its longer side is at
+most A4's 842 pt, so a phone photo is not a metre-tall page), A4 or Letter (the image scaled to fit,
 centred, the page turned to landscape for a wide image); **Margin** is None or
 Small (20 pt), for A4 and Letter only. **Create PDF** is off until there is an
 image and the engine has loaded.
