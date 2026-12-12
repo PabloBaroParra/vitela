@@ -84,6 +84,32 @@ impl Canvas {
         });
     }
 
+    fn finish_text_drag(&self) {
+        let drag = self
+            .layer
+            .observe_controllers()
+            .into_iter()
+            .find_map(|controller| controller.ok()?.downcast::<gtk::GestureDrag>().ok())
+            .expect("selection gesture");
+        let (x, y) = self.on_screen((296.0, 500.0));
+        drag.emit_by_name::<()>("drag-begin", &[&x, &y]);
+        // A synthetic drag has no GTK start_point for the update handler.
+        self.viewer()
+            .state
+            .borrow_mut()
+            .session
+            .as_mut()
+            .expect("session")
+            .selection
+            .as_mut()
+            .expect("drag started")
+            .focus = (304.0, 500.0);
+        pump();
+        assert!(!self.viewer().selection_toolbar.root.is_visible());
+        drag.emit_by_name::<()>("drag-end", &[&8.0, &0.0]);
+        pump();
+    }
+
     /// Where `point` (PDF page space) is drawn on the layer.
     fn on_screen(&self, point: (f64, f64)) -> (f64, f64) {
         let state = self.viewer().state.borrow();
@@ -207,6 +233,73 @@ fn gtk_ui_keyboard_menu_respects_annotation_restrictions_independently_of_copy()
     let menu = take_opened().expect("selection menu");
     assert!(menu.is_enabled(&tr("shortcuts-copy")));
     assert!(!menu.is_enabled(&Tool::Highlight.label()));
+}
+
+#[gtk::test]
+fn gtk_ui_reading_toolbar_marks_a_finished_selection_and_rejects_stale_clicks() {
+    let canvas = Canvas::new(900);
+    canvas.select_text();
+    canvas.finish_text_drag();
+    let viewer = canvas.viewer();
+    let bar = &viewer.selection_toolbar;
+    assert!(bar.root.is_visible());
+    let highlight = &bar.markup[0].1;
+    viewer
+        .state
+        .borrow_mut()
+        .session
+        .as_mut()
+        .expect("session")
+        .selection = None;
+    highlight.emit_clicked();
+    assert_eq!(canvas.annotation_count(), 1);
+    canvas.select_text();
+    canvas.finish_text_drag();
+    assert!(bar.root.is_visible());
+    highlight.emit_clicked();
+    assert_eq!(canvas.annotation_count(), 2);
+    assert!(!bar.root.is_visible());
+    assert!(viewer.state.borrow().active_tool.is_none());
+}
+
+#[gtk::test]
+fn gtk_ui_reading_toolbar_waits_for_text_and_escape_keeps_it_closed() {
+    let canvas = Canvas::new(900);
+    canvas.select_text();
+    let viewer = canvas.viewer();
+    let bar = &viewer.selection_toolbar;
+    let characters = {
+        let mut state = viewer.state.borrow_mut();
+        let session = state.session.as_mut().expect("session");
+        session.annotation_access = AnnotationAccess::Forbidden;
+        session.pages[0].characters_requested = true;
+        session.pages[0].characters.take()
+    };
+    canvas.finish_text_drag();
+    assert!(!bar.root.is_visible());
+    viewer
+        .state
+        .borrow_mut()
+        .session
+        .as_mut()
+        .expect("session")
+        .pages[0]
+        .characters = characters;
+    crate::app::selection::redraw(viewer);
+    pump();
+    assert!(bar.root.is_visible());
+    assert!(bar.copy.is_sensitive());
+    assert!(bar.markup.iter().all(|(_, button)| !button.is_sensitive()));
+    canvas
+        .built
+        .window
+        .lookup_action("escape")
+        .expect("Escape")
+        .activate(None);
+    crate::app::selection::redraw(viewer);
+    pump();
+    assert!(!bar.root.is_visible());
+    assert_eq!(super::selected_page(viewer), Some(0));
 }
 
 /// Anywhere else on the page, the page's own menu: Copy greyed out with no

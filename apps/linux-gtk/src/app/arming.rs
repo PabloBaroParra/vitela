@@ -173,6 +173,9 @@ pub(crate) fn sync(viewer: &Viewer) {
         }
     }
     drop(state);
+    if wanted.is_some() {
+        super::selection_toolbar::dismiss(viewer);
+    }
     super::escape::update(viewer);
 }
 

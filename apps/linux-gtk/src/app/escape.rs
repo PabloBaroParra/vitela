@@ -13,7 +13,7 @@
 //!    of their own and never see this action.
 //! 2. **An armed tool** is released: an annotation tool, a waiting drawn
 //!    signature, a form-field kind, a content insert kind (`arming`).
-//! 3. **A content selection** is cleared.
+//! 3. **The reading toolbar** is dismissed or a content selection is cleared.
 //! 4. **A toast** on screen is dismissed.
 //!
 //! One press does one thing; a second press reaches the next.
@@ -175,7 +175,8 @@ fn context(viewer: &Viewer) -> Option<Context> {
         focus: focus(viewer, editor.as_ref()),
         popover_focused: focus_in_popover(viewer),
         armed,
-        selection: super::content_edit::multi::has_selection(viewer)
+        selection: viewer.selection_toolbar.pending.get().is_some()
+            || super::content_edit::multi::has_selection(viewer)
             || super::content_edit::block::has_selection(viewer),
         toast: viewer.feedback.toasts.is_showing(),
     })
@@ -213,6 +214,9 @@ fn run(viewer: &Viewer) {
     };
     match target {
         Target::Armed(armed) => arming::disarm(viewer, armed),
+        Target::Selection if viewer.selection_toolbar.pending.get().is_some() => {
+            super::selection_toolbar::dismiss(viewer);
+        }
         Target::Selection => super::content_edit::multi::clear_all(viewer),
         Target::Toast => viewer.feedback.toasts.dismiss(),
     }

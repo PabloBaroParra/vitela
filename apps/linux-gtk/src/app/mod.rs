@@ -41,6 +41,7 @@ mod render;
 mod resident_pages;
 mod search;
 mod selection;
+mod selection_toolbar;
 mod session_state;
 mod shell;
 mod shortcuts;
@@ -316,6 +317,8 @@ fn build_ui(application: &Application) -> BuiltUi {
     // Above the pages, beside whatever is selected in content-edit mode.
     let content_quick_actions = content_edit::quick_actions::build();
     page_area.add_overlay(&content_quick_actions.root);
+    let selection_toolbar = selection_toolbar::Toolbar::build();
+    page_area.add_overlay(&selection_toolbar.root);
 
     let page_navigation = GtkBox::new(Orientation::Vertical, 4);
     page_navigation.add_css_class("page-navigation");
@@ -523,6 +526,7 @@ fn build_ui(application: &Application) -> BuiltUi {
         add_watermark_button,
         edit_panel,
         content_quick_actions,
+        selection_toolbar,
         style_toggles,
         forms: form_field_toolbar,
         choose_signing_certificate,
@@ -587,6 +591,7 @@ fn build_ui(application: &Application) -> BuiltUi {
     content_edit::connect_toggle(&viewer);
     content_edit::connect_insert_toggles(&viewer);
     content_edit::quick_actions::connect(&viewer);
+    selection_toolbar::connect(&viewer);
     forms::connect_forms_toolbar(&viewer);
     connect_sign_toolbar(&window, &viewer);
     signature::connect_signature(&viewer);

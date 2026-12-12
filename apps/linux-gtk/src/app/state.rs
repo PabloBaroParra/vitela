@@ -143,6 +143,7 @@ pub(crate) struct Viewer {
     /// The floating bar beside a content-edit selection, on the canvas
     /// overlay — see `content_edit::quick_actions`.
     pub(crate) content_quick_actions: crate::app::content_edit::quick_actions::QuickActions,
+    pub(crate) selection_toolbar: Rc<crate::app::selection_toolbar::Toolbar>,
     /// Bold / italic / underline on the Edit page's text card; state and
     /// sensitivity are owned by `content_edit::style_toggles::update`.
     pub(crate) style_toggles: crate::app::content_edit::style_toggles::StyleToggles,
@@ -1953,6 +1954,7 @@ pub(crate) enum SearchProgress {
 /// One page, not a document-wide range: a selection is only ever consumed
 /// per page — by the paint below and by the text-markup annotations of T-047,
 /// whose `/Rect` lives on a single page by construction.
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Selection {
     pub(crate) page_index: usize,
     pub(crate) anchor: (f32, f32),
