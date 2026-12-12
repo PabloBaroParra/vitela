@@ -354,12 +354,13 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   turn to landscape for a wide image and scale it to fit inside the margin,
   centred; `margin` is `none` or `small` (20 pt, A4 and Letter only). A JPEG
   goes in as it is (`/DCTDecode`, baseline or progressive, gray or RGB),
-  its EXIF orientation drawn by the page and its metadata (EXIF, XMP,
-  comments) dropped; anything else is re-encoded, and a PNG keeps its alpha
+  its EXIF orientation drawn by the page, cut at its end-of-image marker and
+  its metadata (EXIF, XMP, MPF, comments) dropped; anything else is re-encoded, and a PNG keeps its alpha
   as a soft mask. It answers `{ kind: 'created', bytes }`; `{ kind:
   'unreadable', index, reason }` when an image cannot be read (`index` says
-  which to name); or `{ kind: 'tooLarge' }` when the images it re-encodes
-  need more than 512 MiB of pixels together (fewer at a time would fit).
+  which to name); or `{ kind: 'tooLarge' }` when the images add up to more
+  than 384 MiB, or those it re-encodes need more than 512 MiB of pixels
+  together (fewer at a time would fit).
   Nothing is made on a refusal. It rejects with `UnsupportedOperation` (no
   images) and `SaveFailed`.
   Export images: `imageExportFormats()` (`png`, `jpeg`; there is no JPEG

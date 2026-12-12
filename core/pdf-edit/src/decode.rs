@@ -48,6 +48,17 @@ pub fn probe_image(bytes: &[u8]) -> Result<ImageHeader, EditError> {
     })
 }
 
+/// How many bytes `bytes` (PNG or JPEG) decodes to, from its header alone:
+/// width times height times its channels times bytes a channel, so a 16-bit
+/// PNG counts twice an 8-bit one. Refuses what [`probe_image`] refuses.
+pub(crate) fn decoded_size(bytes: &[u8]) -> Result<u64, EditError> {
+    probe_image(bytes)?;
+    Ok(reader(bytes)?
+        .into_decoder()
+        .map_err(invalid)?
+        .total_bytes())
+}
+
 /// Decodes `bytes` (PNG or JPEG), refusing before any allocation a picture
 /// larger than the core's limits.
 pub fn decode_image(bytes: &[u8]) -> Result<DynamicImage, EditError> {

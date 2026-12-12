@@ -556,10 +556,12 @@ a tab in **Organize**, where a merge lands, named after the first image
 file yet, so Save downloads or asks where, and closing it or the page asks
 first, as with a recovered copy (`DocumentTabs.create`). Most JPEGs
 (baseline or progressive, gray or RGB) go into the PDF as they are
-(`/DCTDecode`), their EXIF orientation drawn by the page and their metadata
-(EXIF with GPS, XMP, comments) dropped; anything else, a CMYK JPEG or a PNG,
-is re-encoded from its pixels, upright. When the images to re-encode need
-more than 512 MiB of pixels together, the core refuses before decoding and
+(`/DCTDecode`), their EXIF orientation drawn by the page, cut at their
+end-of-image marker (no MPF secondary images or motion-photo video) and their
+metadata (EXIF with GPS, XMP, MPF, comments) dropped; anything else, a CMYK
+JPEG or a PNG, is re-encoded from its pixels, upright. When the images add up
+to more than 384 MiB, or those to re-encode need more than 512 MiB of pixels
+together, the core refuses before decoding and
 the page asks for fewer images at a time; a file that can no longer be read
 when Create is pressed is named. Drops are ignored while a PDF is being made. It is not in the **Tools** menu, which
 holds the open document's tools: there is no document until Create. E2E:

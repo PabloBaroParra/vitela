@@ -10,15 +10,18 @@
 //!
 //! Every image is read before anything is written, so an unreadable one
 //! refuses the whole job, naming its position, instead of leaving a partial
-//! PDF behind; and the memory the job's re-encoded images need is summed
-//! from their headers first and refused past [`REENCODE_BUDGET_BYTES`].
+//! PDF behind; and the job's size as given, and the memory its re-encoded
+//! images need (from their headers), are refused first past
+//! [`INPUT_BUDGET_BYTES`] and [`REENCODE_BUDGET_BYTES`].
 //!
 //! A baseline or progressive JPEG of one or three 8-bit components is
 //! embedded as it is (`/DCTDecode`): re-encoding a photo as raw pixels would
 //! make the PDF many times the size of the file picked. Its EXIF orientation
 //! (a phone photo held sideways) is drawn by the page's `cm` instead of by
-//! turning pixels, so it stays lossless too, and its metadata segments (EXIF
-//! with its GPS position, XMP, Photoshop, comments) are dropped first.
+//! turning pixels, so it stays lossless too; it is cut at its end-of-image
+//! marker (what a phone appends after it — secondary images, video — stays
+//! out) and its metadata segments (EXIF with its GPS position, XMP, MPF,
+//! Photoshop, comments) are dropped first.
 //! Anything else — PNG, a CMYK JPEG, another JPEG process — is decoded,
 //! turned upright and re-encoded by the shared encoder
 //! ([`crate::insert::rgb_xobject`]), with a soft mask for alpha, and
@@ -30,7 +33,7 @@ use std::fmt;
 use image::metadata::Orientation;
 use lopdf::{dictionary, Document, Object, Stream};
 
-use crate::decode::{decode_with_orientation, probe_image};
+use crate::decode::{decode_with_orientation, decoded_size};
 use crate::edit::format_number;
 use crate::insert::{rgb_xobject, ImageXObject};
 use crate::EditError;
@@ -49,11 +52,19 @@ pub const MIN_PAGE_SIDE_PT: f64 = 3.0;
 pub const SMALL_MARGIN_PT: f64 = 20.0;
 
 /// The most memory, in bytes, the decoded pixels of one job's re-encoded
-/// images may add up to (8-bit RGB, or RGBA with alpha, as their headers
-/// declare; JPEGs embedded as they are do not count). 512 MiB: one image is
+/// images may add up to, as their headers declare them (channels times
+/// bytes a channel: a 16-bit PNG counts twice an 8-bit one; JPEGs embedded
+/// as they are do not count). 512 MiB: one image is
 /// already capped at 32 Mpx ([`crate::MAX_IMAGE_PIXELS`]), and a wasm32
 /// worker has 4 GiB at most for the inputs, the pixels and the output.
 pub const REENCODE_BUDGET_BYTES: u64 = 512 * 1024 * 1024;
+
+/// The most bytes one job's images may add up to, as given. A JPEG embedded
+/// as it is lives three times over while the PDF is made (the input, its
+/// stripped copy, the output), so 384 MiB of input stays near 1.1 GiB, which
+/// with [`REENCODE_BUDGET_BYTES`] keeps a job well inside a wasm32 worker's
+/// 4 GiB.
+pub const INPUT_BUDGET_BYTES: u64 = 384 * 1024 * 1024;
 
 /// What size each page is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,9 +112,10 @@ pub enum ImagesToPdfError {
     /// The image at `index` (zero-based, in the order given) is not a PNG
     /// or JPEG this core can decode, or is larger than it decodes.
     UnreadableImage { index: usize, reason: String },
-    /// The images that have to be re-encoded need `needed_bytes` of decoded
-    /// pixels together, more than `budget_bytes` ([`REENCODE_BUDGET_BYTES`]):
-    /// fewer of them at a time would fit.
+    /// The images need more memory than one job may use: `needed_bytes`
+    /// against `budget_bytes` — their size as given against
+    /// [`INPUT_BUDGET_BYTES`], or the decoded pixels of those to re-encode
+    /// against [`REENCODE_BUDGET_BYTES`]. Fewer of them at a time would fit.
     TooLarge {
         needed_bytes: u64,
         budget_bytes: u64,
@@ -125,8 +137,8 @@ impl fmt::Display for ImagesToPdfError {
                 budget_bytes,
             } => write!(
                 f,
-                "the images need {} MiB of memory to convert, more than the {} MiB \
-                 allowed: convert fewer images at a time",
+                "the images are too large to convert together ({} MiB against a \
+                 {} MiB limit): convert fewer images at a time",
                 needed_bytes.div_ceil(MIB),
                 budget_bytes / MIB
             ),
@@ -155,14 +167,22 @@ pub fn images_to_pdf(
             reason: error.to_string(),
         }
     };
-    // Every header is read, and the job's memory summed, before any pixel
-    // is decoded.
+    // The job's memory is bounded before any pixel is decoded. Its input,
+    // all of it at once (a JPEG embedded as it is is also held as its
+    // stripped copy and in the output)...
+    let input_bytes: u64 = images.iter().map(|bytes| bytes.len() as u64).sum();
+    if input_bytes > INPUT_BUDGET_BYTES {
+        return Err(ImagesToPdfError::TooLarge {
+            needed_bytes: input_bytes,
+            budget_bytes: INPUT_BUDGET_BYTES,
+        });
+    }
+    // ...and the decoded pixels of what it re-encodes, from the headers.
     let mut needed_bytes = 0u64;
     for (index, bytes) in images.iter().enumerate() {
-        let header = probe_image(bytes).map_err(unreadable(index))?;
+        let decoded_bytes = decoded_size(bytes).map_err(unreadable(index))?;
         if jpeg_color_space(bytes).is_none() {
-            let channels = if header.has_alpha { 4 } else { 3 };
-            needed_bytes += u64::from(header.width) * u64::from(header.height) * channels;
+            needed_bytes += decoded_bytes;
         }
     }
     if needed_bytes > REENCODE_BUDGET_BYTES {
@@ -189,7 +209,13 @@ pub fn images_to_pdf(
         let image_id = document.add_object(image);
         let matrix = placement(picture.orientation, page.image);
         let operators = format!("q {} cm /Im1 Do Q\n", matrix.map(format_number).join(" "));
-        let content_id = document.add_object(Stream::new(dictionary! {}, operators.into_bytes()));
+        // Compressed alone: every image is compressed already, and a second
+        // pass over its stream would gain nothing.
+        let mut content = Stream::new(dictionary! {}, operators.into_bytes());
+        content
+            .compress()
+            .map_err(|error| ImagesToPdfError::Write(error.to_string()))?;
+        let content_id = document.add_object(content);
         let media_box: Vec<Object> = [0.0, 0.0, page.width, page.height]
             .into_iter()
             .map(|value| Object::Real(value as f32))
@@ -218,8 +244,6 @@ pub fn images_to_pdf(
         "Pages" => pages_id,
     });
     document.trailer.set("Root", catalog_id);
-    // The content streams; every image already has its filter.
-    document.compress();
 
     let mut bytes = Vec::new();
     document
@@ -315,14 +339,18 @@ fn placement(orientation: Orientation, [w, h, x, y]: [f64; 4]) -> [f64; 6] {
     }
 }
 
-/// One marker segment of a JPEG header: `(marker, start, end)`, with
-/// `start` at its `0xFF` and `end` past its last byte.
+/// One marker segment of a JPEG: `(marker, start, end)`, with `start` at
+/// its `0xFF` and `end` past its last byte. A start-of-scan segment's end
+/// takes in the entropy-coded data after its header.
 type Segment = (u8, usize, usize);
 
-/// A JPEG's marker segments before its scan, and the offset of the
-/// start-of-scan marker, from which the rest is entropy-coded data. `None`
-/// for anything that is not a well-formed JPEG header.
-fn jpeg_header(bytes: &[u8]) -> Option<(Vec<Segment>, usize)> {
+/// The marker segments of a JPEG's primary image, from after its
+/// start-of-image marker to its end-of-image marker (the last segment), and
+/// nothing after: a phone JPEG can carry more past it — MPF secondary images
+/// (gain or depth maps, with their own EXIF), a motion photo's video. A
+/// progressive JPEG has a scan per pass, with tables between them. `None`
+/// for anything that is not a well-formed JPEG through its end.
+fn jpeg_segments(bytes: &[u8]) -> Option<Vec<Segment>> {
     if bytes.get(..2)? != [0xFF, 0xD8] {
         return None;
     }
@@ -337,36 +365,59 @@ fn jpeg_header(bytes: &[u8]) -> Option<(Vec<Segment>, usize)> {
             at += 1;
         }
         let marker = *bytes.get(at + 1)?;
-        if marker == 0x01 || (0xD0..=0xD7).contains(&marker) {
-            segments.push((marker, at, at + 2));
-            at += 2;
-            continue;
-        }
-        if marker == 0xDA {
-            return Some((segments, at));
+        match marker {
+            0xD9 => {
+                segments.push((marker, at, at + 2));
+                return Some(segments);
+            }
+            0x01 | 0xD0..=0xD7 => {
+                segments.push((marker, at, at + 2));
+                at += 2;
+                continue;
+            }
+            _ => {}
         }
         let length = usize::from(u16::from_be_bytes([
             *bytes.get(at + 2)?,
             *bytes.get(at + 3)?,
         ]));
-        let end = at + 2 + length;
+        let mut end = at + 2 + length;
         if length < 2 || end > bytes.len() {
             return None;
+        }
+        if marker == 0xDA {
+            end = entropy_coded_end(bytes, end)?;
         }
         segments.push((marker, at, end));
         at = end;
     }
 }
 
+/// Where the entropy-coded data starting at `from` ends: at the next marker.
+/// A stuffed `FF 00` is a data byte and a restart marker (`FF D0` to
+/// `FF D7`) sits inside the scan; neither ends it.
+fn entropy_coded_end(bytes: &[u8], from: usize) -> Option<usize> {
+    let mut at = from;
+    loop {
+        at += bytes.get(at..)?.iter().position(|byte| *byte == 0xFF)?;
+        match *bytes.get(at + 1)? {
+            0x00 | 0xD0..=0xD7 => at += 2,
+            0xFF => at += 1,
+            _ => return Some(at),
+        }
+    }
+}
+
 /// The colour space a JPEG can be embedded under as it is: `DeviceGray`
 /// or `DeviceRGB` for a baseline (SOF0, SOF1) or progressive (SOF2) JPEG of
-/// one or three 8-bit components. `None` for anything else — not a JPEG, a
-/// CMYK one (whose Adobe inversion a plain `/DCTDecode` would not carry),
-/// another precision, or another process (lossless, hierarchical,
-/// arithmetic-coded) — which then goes through the decoder: re-encoded from
-/// its pixels, or refused when the decoder cannot read it.
+/// one or three 8-bit components, read through its end-of-image marker.
+/// `None` for anything else — not a JPEG, a CMYK one (whose Adobe inversion
+/// a plain `/DCTDecode` would not carry), another precision, or another
+/// process (lossless, hierarchical, arithmetic-coded) — which then goes
+/// through the decoder: re-encoded from its pixels, or refused when the
+/// decoder cannot read it.
 fn jpeg_color_space(bytes: &[u8]) -> Option<&'static str> {
-    let (segments, _) = jpeg_header(bytes)?;
+    let segments = jpeg_segments(bytes)?;
     // The frame header: every SOFn but DHT (C4), JPG (C8) and DAC (CC).
     let &(marker, start, _) = segments.iter().find(|(marker, _, _)| {
         (0xC0..=0xCF).contains(marker) && ![0xC4, 0xC8, 0xCC].contains(marker)
@@ -381,24 +432,33 @@ fn jpeg_color_space(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// `bytes` (a JPEG [`jpeg_color_space`] accepted) without its metadata:
-/// every APPn segment but APP0 (JFIF), APP2 (ICC profile) and APP14 (Adobe,
+/// The payload an APP2 segment starts with when it carries an ICC profile
+/// (ICC.1, Annex B.4); other APP2 segments (MPF) index secondary images.
+const ICC_PROFILE_TAG: &[u8] = b"ICC_PROFILE\0";
+
+/// `bytes` (a JPEG [`jpeg_color_space`] accepted) as its primary image
+/// alone, cut at its end-of-image marker, without its metadata: every APPn
+/// segment but APP0 (JFIF), APP2 holding an ICC profile and APP14 (Adobe,
 /// which says how its colours are coded) is dropped — EXIF and XMP (APP1,
-/// with a photo's GPS position and camera), Photoshop (APP13) and the rest —
-/// and so are comments (COM). The orientation EXIF held is the page's `cm`.
+/// with a photo's GPS position and camera), MPF (APP2), Photoshop (APP13)
+/// and the rest — and so are comments (COM). The orientation EXIF held is
+/// the page's `cm`.
 fn strip_jpeg_metadata(bytes: &[u8]) -> Vec<u8> {
-    let Some((segments, scan)) = jpeg_header(bytes) else {
+    let Some(segments) = jpeg_segments(bytes) else {
         return bytes.to_vec();
     };
     let mut kept = bytes[..2].to_vec();
     for (marker, start, end) in segments {
-        let metadata = ((0xE0..=0xEF).contains(&marker) && ![0xE0, 0xE2, 0xEE].contains(&marker))
-            || marker == 0xFE;
-        if !metadata {
+        let keep = match marker {
+            0xE0 | 0xEE => true,
+            0xE2 => bytes[start + 4..end].starts_with(ICC_PROFILE_TAG),
+            0xE1..=0xEF | 0xFE => false,
+            _ => true,
+        };
+        if keep {
             kept.extend_from_slice(&bytes[start..end]);
         }
     }
-    kept.extend_from_slice(&bytes[scan..]);
     kept
 }
 
@@ -560,10 +620,14 @@ mod tests {
     /// A PNG whose header declares `width` × `height` RGB pixels and whose
     /// data is a stub: enough for a header read, never decodable.
     fn png_header_only(width: u32, height: u32) -> Vec<u8> {
+        png_header_only_of_depth(width, height, 8)
+    }
+
+    fn png_header_only_of_depth(width: u32, height: u32, depth: u8) -> Vec<u8> {
         let mut ihdr = b"IHDR".to_vec();
         ihdr.extend_from_slice(&width.to_be_bytes());
         ihdr.extend_from_slice(&height.to_be_bytes());
-        ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
+        ihdr.extend_from_slice(&[depth, 2, 0, 0, 0]);
         let mut crc = flate2::Crc::new();
         crc.update(&ihdr);
         let mut bytes = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
@@ -576,6 +640,73 @@ mod tests {
         bytes.extend_from_slice(&idat.sum().to_be_bytes());
         bytes.extend_from_slice(&[0, 0, 0, 0, b'I', b'E', b'N', b'D', 0xAE, 0x42, 0x60, 0x82]);
         bytes
+    }
+
+    /// A 24 × 16 progressive JPEG (PIL, `progressive=True`,
+    /// `restart_marker_blocks=2`): ten scans, restart markers and a stuffed
+    /// `FF 00` in its entropy-coded data.
+    fn progressive_jpeg() -> Vec<u8> {
+        base64(concat!(
+            "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsN",
+            "DhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQU",
+            "FBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wgARCAAQABgDASIAAhEBAxEB/8QA",
+            "GAAAAgMAAAAAAAAAAAAAAAAAAAQCAwX/xAAWAQEBAQAAAAAAAAAAAAAAAAACBAX/3QAEAAL/2gAMAwEA",
+            "AhADEAAAAUHXshuZWZ13/8QAGhABAAIDAQAAAAAAAAAAAAAAAgMEABIUEf/aAAgBAQABBQL0tbZ//9CE",
+            "q3Aj1v8A/9G1vJhsdkn/xAAfEQABAwMFAAAAAAAAAAAAAAABAhFRAANhITGSodH/2gAIAQMBAT8Bsah0",
+            "bp69nDGrKVlSiH5NiRFf/8QAHxEAAgICAQUAAAAAAAAAAAAAAQIhMRFxBANRkeHw/9oACAECAQE/AXw5",
+            "Qmo7zdR7XVc7qcgspDppxjE6H3gf/8QALBAAAgECAwQKAwAAAAAAAAAAAQIDESEAEmETIjFRBBQjMkFC",
+            "UoGRoaKx8P/aAAgBAQAGPwJerQ5rHMzRA71Q9TlsVp+zphhASsxDpEqrTOC1PKeBofjlTH//0Idr2W0F",
+            "aXjqKWINbd4DhpphlVo2dshLzrut96XGvjj/0ZJG6Q7GSJiio/NaMWAvbd/q0gnglTKTeSb1KwPH2/Ia",
+            "4//EABsQAQEAAwEBAQAAAAAAAAAAAAERACExQVFh/9oACAEBAAE/IXYQ1pFAQZHT9DEAwkUHAeRd03rB",
+            "X//QXppLoqAVSH21AGHNgPajJ4ZBRCh5c//RQ3sI9fBjmU+TJnl3wURVNUQoTomP/9oADAMBAAIAAwAA",
+            "ABB3D//EABkRAQEBAQEBAAAAAAAAAAAAAAERITEAQf/aAAgBAwEBPxDTEQ5FxCw6WxBoKQ9piZ8CFHUX",
+            "RXWDxL//xAAZEQEBAAMBAAAAAAAAAAAAAAABEQAhMWH/2gAIAQIBAT8QbAQAt8LQK2wpKqKuGDlFULZz",
+            "0t6EhMP/xAAYEAEBAQEBAAAAAAAAAAAAAAABESEAQf/aAAgBAQABPxBjPGGtpKSSLKUHuZvkLfkUgMB3",
+            "/9CIWgxWTELTHJLLZD1lUbJexOnX/9EE9fKFKaN2Gq5uPUZG2tsEyzFJH//Z",
+        ))
+    }
+
+    /// A 40 × 20 CMYK JPEG (PIL) with an Adobe APP14 segment.
+    fn cmyk_jpeg() -> Vec<u8> {
+        base64(concat!(
+            "/9j/7gAOQWRvYmUAZAAAAAAA/9sAQwADAgIDAgIDAwMDBAMDBAUIBQUEBAUKBwcGCAwKDAwLCgsLDQ4S",
+            "EA0OEQ4LCxAWEBETFBUVFQwPFxgWFBgSFBUU/8AAFAgAFAAoBEMRAE0RAFkRAEsRAP/EAB8AAAEFAQEB",
+            "AQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQci",
+            "cRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVm",
+            "Z2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV",
+            "1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/aAA4EQwBNAFkASwAAPwD9U6+PK+PK/VOiiiiiiiiiiiii",
+            "iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiv/9k=",
+        ))
+    }
+
+    fn base64(text: &str) -> Vec<u8> {
+        let value = |c: u8| match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            _ => 63,
+        };
+        let digits: Vec<u8> = text.bytes().filter(|c| *c != b'=').map(value).collect();
+        digits
+            .chunks(4)
+            .flat_map(|group| {
+                let n = group
+                    .iter()
+                    .enumerate()
+                    .fold(0u32, |n, (i, d)| n | u32::from(*d) << (18 - 6 * i));
+                let bytes = n.to_be_bytes();
+                bytes[1..group.len()].to_vec()
+            })
+            .collect()
+    }
+
+    /// An APP2 segment carrying `payload`.
+    fn app2(payload: &[u8]) -> Vec<u8> {
+        let mut segment = vec![0xFF, 0xE2];
+        segment.extend_from_slice(&((payload.len() + 2) as u16).to_be_bytes());
+        segment.extend_from_slice(payload);
+        segment
     }
 
     fn build(images: &[Vec<u8>], options: ImagesToPdfOptions) -> Document {
@@ -848,6 +979,95 @@ mod tests {
         assert!(haystack.contains("JFIF"));
         assert_eq!(image.content, plain);
         crate::decode::decode_image(&image.content).expect("still a JPEG");
+    }
+
+    #[test]
+    fn data_after_the_end_of_a_jpeg_is_not_embedded() {
+        // A phone JPEG can carry more after its end-of-image marker: MPF
+        // secondary images (gain or depth maps, with their own EXIF and GPS)
+        // or a motion photo's video.
+        let plain = jpeg(16, 16);
+        let mut tailed = plain.clone();
+        tailed.extend_from_slice(&[0xFF, 0xD8]);
+        tailed.extend_from_slice(&exif_segment(1, b"GPSLatitude 40.4168N"));
+        tailed.extend_from_slice(b"ftypmp42 motion photo video");
+        let document = build(&[tailed], ImagesToPdfOptions::default());
+        let image = image_of(&document, pages(&document)[0]);
+        assert_eq!(image.content, plain);
+        crate::decode::decode_image(&image.content).expect("still a JPEG");
+    }
+
+    #[test]
+    fn a_progressive_jpeg_with_restarts_goes_in_whole() {
+        let original = progressive_jpeg();
+        let tailed = [original.as_slice(), b"trailing junk"].concat();
+        let document = build(&[tailed], ImagesToPdfOptions::default());
+        let image = image_of(&document, pages(&document)[0]);
+        assert_eq!(
+            image.dict.get(b"Filter").unwrap().as_name().unwrap(),
+            b"DCTDecode"
+        );
+        assert_eq!(image.content, original);
+        crate::decode::decode_image(&image.content).expect("still a JPEG");
+    }
+
+    #[test]
+    fn an_icc_profile_is_kept_and_a_multi_picture_index_dropped() {
+        let plain = jpeg(16, 16);
+        let icc = app2(b"ICC_PROFILE\0\x01\x01not a real profile");
+        let mpf = app2(b"MPF\0MM\0\x2a\0\0\0\x08");
+        let tagged = with_segment(&with_segment(&plain, &mpf), &icc);
+        let document = build(&[tagged], ImagesToPdfOptions::default());
+        let image = image_of(&document, pages(&document)[0]);
+        assert_eq!(image.content, with_segment(&plain, &icc));
+    }
+
+    #[test]
+    fn a_turned_jpeg_that_is_re_encoded_is_turned_in_its_pixels_not_its_matrix() {
+        // CMYK cannot go in as it is: decoded, turned upright, re-encoded.
+        let turned = with_segment(&cmyk_jpeg(), &exif_segment(6, &[]));
+        let document = build(&[turned], ImagesToPdfOptions::default());
+        let page = pages(&document)[0];
+        assert_eq!(media_box(&document, page), [0.0, 0.0, 20.0, 40.0]);
+        close(placement(&document, page), [20.0, 0.0, 0.0, 40.0, 0.0, 0.0]);
+        let image = image_of(&document, page);
+        assert_eq!(image.dict.get(b"Width").unwrap().as_i64().unwrap(), 20);
+        assert_eq!(image.dict.get(b"Height").unwrap().as_i64().unwrap(), 40);
+        assert_eq!(
+            image.dict.get(b"Filter").unwrap().as_name().unwrap(),
+            b"FlateDecode"
+        );
+    }
+
+    #[test]
+    fn more_input_than_the_input_budget_is_refused_before_decoding() {
+        // One 1 MiB JPEG (padding after its end) lent out many times.
+        let mut padded = jpeg(8, 8);
+        padded.resize(1024 * 1024, 0);
+        let at_budget: Vec<&[u8]> = vec![&padded; 384];
+        assert!(images_to_pdf(&at_budget, ImagesToPdfOptions::default()).is_ok());
+        let past: Vec<&[u8]> = vec![&padded; 385];
+        assert_eq!(
+            images_to_pdf(&past, ImagesToPdfOptions::default()),
+            Err(ImagesToPdfError::TooLarge {
+                needed_bytes: 385 * 1024 * 1024,
+                budget_bytes: INPUT_BUDGET_BYTES,
+            })
+        );
+    }
+
+    #[test]
+    fn a_sixteen_bit_png_counts_two_bytes_a_channel() {
+        // 4096 × 4096 16-bit RGB is 96 MiB decoded: five fit, six do not.
+        let deep = png_header_only_of_depth(4096, 4096, 16);
+        let six: Vec<&[u8]> = vec![&deep; 6];
+        assert_eq!(
+            images_to_pdf(&six, ImagesToPdfOptions::default()),
+            Err(ImagesToPdfError::TooLarge {
+                needed_bytes: 6 * 4096 * 4096 * 6,
+                budget_bytes: REENCODE_BUDGET_BYTES,
+            })
+        );
     }
 
     #[test]

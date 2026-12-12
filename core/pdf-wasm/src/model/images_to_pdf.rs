@@ -19,9 +19,10 @@ pub enum ImagesToPdfOutcome {
     /// The image at `index` (zero-based, in the order given) is not one the
     /// core can read; nothing was made. `reason` is the core's.
     Unreadable { index: u32, reason: String },
-    /// The images that would be re-encoded need more memory together than
-    /// the core allows one job (`pdf_edit::images_to_pdf::REENCODE_BUDGET_BYTES`);
-    /// nothing was made. Fewer images at a time would fit.
+    /// The images need more memory than the core allows one job (their
+    /// size as given past `pdf_edit::images_to_pdf::INPUT_BUDGET_BYTES`, or
+    /// the pixels to re-encode past `REENCODE_BUDGET_BYTES`); nothing was
+    /// made. Fewer images at a time would fit.
     TooLarge,
 }
 

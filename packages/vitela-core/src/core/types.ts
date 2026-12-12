@@ -786,9 +786,10 @@ export interface ImagesToPdfOptions {
 /**
  * What `imagesToPdf` came to: the new PDF; the zero-based position of the
  * image the core could not read, with its reason in the core's words; or
- * `tooLarge`: the images it would re-encode (PNGs, and JPEGs it cannot embed
- * as they are) need more than 512 MiB of pixels together, so fewer at a
- * time would fit. Nothing is made on either refusal.
+ * `tooLarge`: the images add up to more than 384 MiB, or those it would
+ * re-encode (PNGs, and JPEGs it cannot embed as they are) to more than
+ * 512 MiB of pixels, so fewer at a time would fit. Nothing is made on either
+ * refusal.
  */
 export type ImagesToPdfResult =
   | { readonly kind: 'created'; readonly bytes: Uint8Array }
