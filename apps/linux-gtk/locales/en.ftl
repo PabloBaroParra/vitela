@@ -1025,6 +1025,7 @@ print-error = Could not print: { $error }
 
 # $first, $last, $total (Number) - one-based visible page range and page count.
 render-showing-pages = Showing pages { $first }-{ $last } of { $total }.
+editor-page-dimensions = Page size (width × height)
 # $page (Number) - one-based page number.
 render-page-too-large = Page { $page } cannot be rendered safely at this size.
 # $page, $total (Number) - one-based page and page count; $error (String) - renderer detail, kept verbatim.

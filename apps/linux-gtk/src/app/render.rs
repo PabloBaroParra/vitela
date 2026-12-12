@@ -176,10 +176,21 @@ pub(crate) fn update_viewport(viewer: &Viewer) {
                 column.mark_current(first, &session.pages);
             }
         }
-        range_changed.then_some((first, last, page_count))
+        range_changed.then(|| {
+            let page = &session.pages[first];
+            (first, last, page_count, page.width_pt, page.height_pt)
+        })
     };
 
-    if let Some((first, last, page_count)) = visible {
+    if let Some((first, last, page_count, width_pt, height_pt)) = visible {
+        // The layout already accounts for page rotation. Zoom only changes pixels.
+        let mm = |pt: f32| f64::from(pt) * 25.4 / POINTS_PER_INCH;
+        viewer
+            .page_dimensions
+            .set_text(&format!("{:.0} × {:.0} mm", mm(width_pt), mm(height_pt)));
+        viewer.page_dimensions.set_visible(
+            viewer.view_stack.visible_child_name().as_deref() == Some(super::EDITOR_PAGE),
+        );
         viewer.info(&tr_args(
             "render-showing-pages",
             &[

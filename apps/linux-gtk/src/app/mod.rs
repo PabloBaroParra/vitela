@@ -442,12 +442,28 @@ fn build_ui(application: &Application) -> BuiltUi {
     stage.append(&view_stack);
     main.append(&stage);
 
-    status.add_css_class("status-bar");
+    let footer = GtkBox::new(Orientation::Horizontal, 12);
+    footer.add_css_class("status-bar");
+    status.set_hexpand(true);
+    footer.append(&status);
+    let page_dimensions = Label::new(None);
+    page_dimensions.set_tooltip_text(Some(&tr("editor-page-dimensions")));
+    page_dimensions.set_visible(false);
+    view_stack.connect_visible_child_name_notify({
+        let dimensions = page_dimensions.clone();
+        move |stack| {
+            dimensions.set_visible(
+                stack.visible_child_name().as_deref() == Some(EDITOR_PAGE)
+                    && !dimensions.text().is_empty(),
+            );
+        }
+    });
+    footer.append(&page_dimensions);
     let content = GtkBox::new(Orientation::Vertical, 0);
     content.add_css_class("vitela-shell");
     content.append(&mode_bar.root);
     content.append(&main);
-    content.append(&status);
+    content.append(&footer);
     // The window's content sits in an overlay so the command palette can
     // float over every screen without a window of its own (B27 decision 5).
     // An overlay sizes and allocates to its main child alone, so the layout
@@ -481,6 +497,7 @@ fn build_ui(application: &Application) -> BuiltUi {
         organize: organize_panel,
         app_mark,
         status,
+        page_dimensions,
         feedback,
         page_entry,
         page_total,

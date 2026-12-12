@@ -152,6 +152,8 @@ pub(crate) fn clear_page_widgets(viewer: &Viewer) {
 
 /// [`clear_page_widgets`], leaving `kept` where it is.
 fn clear_page_widgets_except(viewer: &Viewer, kept: Option<&PageColumn>) {
+    viewer.page_dimensions.set_text("");
+    viewer.page_dimensions.set_visible(false);
     let mut child = viewer.pages.first_child();
     while let Some(widget) = child {
         child = widget.next_sibling();
