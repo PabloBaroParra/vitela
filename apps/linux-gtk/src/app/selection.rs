@@ -254,6 +254,7 @@ fn draw_highlights(viewer: &Viewer, page_index: usize, context: &cairo::Context)
         return;
     };
     let scale = page.budget.factor;
+    viewer.page_grid.draw(context, scale);
 
     // Always on, independent of forms-edit mode (T-142): filling a field
     // happens from the side panel, not by clicking the page, so the value a
