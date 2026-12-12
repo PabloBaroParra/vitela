@@ -183,11 +183,12 @@ pub(crate) fn update_viewport(viewer: &Viewer) {
     };
 
     if let Some((first, last, page_count, width_pt, height_pt)) = visible {
-        // The layout already accounts for page rotation. Zoom only changes pixels.
-        let mm = |pt: f32| f64::from(pt) * 25.4 / POINTS_PER_INCH;
-        viewer
-            .page_dimensions
-            .set_text(&format!("{:.0} × {:.0} mm", mm(width_pt), mm(height_pt)));
+        viewer.page_dimensions.set_text(&super::i18n::dimensions_mm(
+            width_pt.into(),
+            height_pt.into(),
+            0,
+        ));
+        super::content_edit::inspector::refresh(viewer);
         viewer.page_dimensions.set_visible(
             viewer.view_stack.visible_child_name().as_deref() == Some(super::EDITOR_PAGE),
         );

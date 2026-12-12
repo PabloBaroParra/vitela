@@ -1107,12 +1107,13 @@ pub(crate) struct OrganizePanel {
 /// `content_edit::panel` for why the page states its own condition instead of
 /// leaving a column of greyed-out tiles to be interpreted.
 ///
-/// Only the labels live here. The six controls they describe stay flat
+/// The inspector and hints live here. The controls they describe stay flat
 /// `Viewer` fields, because `content_edit`, `content_edit::image` and
 /// `home::tools` all address them by name and moving them would be a rename
 /// across four modules for no behavioural gain.
 #[derive(Clone)]
 pub(crate) struct EditPanel {
+    pub(crate) inspector: crate::app::content_edit::inspector::Inspector,
     /// Why content editing is unavailable — no document, or a document whose
     /// permission bits refuse it. Maintained by `content_edit::update_controls`,
     /// the same call that owns the controls' sensitivity.

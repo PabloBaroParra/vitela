@@ -62,6 +62,20 @@ fn initial_language() -> Language {
     Language::English
 }
 
+/// Physical dimensions from PDF points, independent of display zoom.
+pub(crate) fn dimensions_mm(width_pt: f64, height_pt: f64, decimals: usize) -> String {
+    let mm = |pt: f64| pt * 25.4 / 72.0;
+    let size = format!(
+        "{:.decimals$} × {:.decimals$} mm",
+        mm(width_pt),
+        mm(height_pt)
+    );
+    match ACTIVE.with(Cell::get) {
+        Language::English => size,
+        Language::Spanish => size.replace('.', ","),
+    }
+}
+
 /// Message `key` in the active language.
 pub(crate) fn tr(key: &str) -> String {
     tr_args(key, &[])

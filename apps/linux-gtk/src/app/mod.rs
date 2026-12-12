@@ -857,6 +857,7 @@ fn connect_standard_shortcuts(
 /// recomputed rather than cached precisely so that none of them can leave it
 /// stale. Resolving it is a log scan — see [`content_edit::image_controls`].
 pub(crate) fn update_content_edit_controls(viewer: &Viewer) {
+    content_edit::inspector::refresh(viewer);
     let state = viewer.state.borrow();
     // The image half is one value, resolved where the reasoning about it
     // lives (`content_edit::image_controls`); this function's remaining job
