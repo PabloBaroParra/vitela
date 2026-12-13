@@ -94,7 +94,8 @@ pub(crate) struct PageGrid {
     pub(crate) measure: CheckButton,
     pub(crate) measure_area: CheckButton,
     pub(crate) measure_polygon: CheckButton,
-    pub(crate) polygon: super::selection::Polygon,
+    pub(crate) measure_angle: CheckButton,
+    pub(crate) vertices: super::selection::Vertices,
     pub(crate) guide: RefCell<Option<EdgeGuide>>,
     pub(crate) spacing: SpinButton,
     center: CheckButton,
@@ -147,8 +148,9 @@ impl PageGrid {
         let measure = CheckButton::with_label(&tr("editor-measure-distance"));
         let measure_area = CheckButton::with_label(&tr("editor-measure-area"));
         let measure_polygon = CheckButton::with_label(&tr("editor-measure-polygon"));
+        let measure_angle = CheckButton::with_label(&tr("editor-measure-angle"));
         // Unlike radio buttons, each tool can be disarmed before drawing.
-        let tools = [&measure, &measure_area, &measure_polygon];
+        let tools = [&measure, &measure_area, &measure_polygon, &measure_angle];
         for tool in tools {
             content.append(tool);
             let weak = popover.downgrade();
@@ -177,13 +179,23 @@ impl PageGrid {
             measure,
             measure_area,
             measure_polygon,
-            polygon: Default::default(),
+            measure_angle,
+            vertices: Default::default(),
             guide: RefCell::new(None),
             spacing,
             center,
             margins,
             inset,
         })
+    }
+
+    pub(crate) fn vertex_tool_active(&self) -> bool {
+        self.measure_polygon.is_active() || self.measure_angle.is_active()
+    }
+
+    pub(crate) fn clear_vertex_tool(&self) {
+        self.measure_polygon.set_active(false);
+        self.measure_angle.set_active(false);
     }
 
     fn spacing_points(&self) -> Option<f64> {
@@ -361,21 +373,24 @@ pub(crate) fn connect(viewer: &Viewer) {
                 if let Some(grid) = weak.upgrade() {
                     grid.measure.set_active(false);
                     grid.measure_area.set_active(false);
-                    grid.measure_polygon.set_active(false);
+                    grid.clear_vertex_tool();
                 }
             }
         }
     });
-    for tool in [&grid.measure, &grid.measure_area, &grid.measure_polygon] {
+    for tool in [
+        &grid.measure,
+        &grid.measure_area,
+        &grid.measure_polygon,
+        &grid.measure_angle,
+    ] {
         let weak = weak.clone();
         tool.connect_toggled(move |_| {
             if let Some(grid) = weak.upgrade() {
-                if !grid.measure_polygon.is_active() {
-                    grid.polygon.clear();
-                }
+                grid.vertices.clear();
                 if grid.measure.is_active()
                     || grid.measure_area.is_active()
-                    || grid.measure_polygon.is_active()
+                    || grid.vertex_tool_active()
                 {
                     grid.menu.add_css_class("suggested-action");
                 } else {

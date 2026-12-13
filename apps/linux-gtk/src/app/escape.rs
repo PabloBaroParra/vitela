@@ -52,7 +52,7 @@ pub(crate) const ACTION: &str = "escape";
 /// What Escape acts on.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Target {
-    Polygon,
+    Measurement,
     Armed(Armed),
     Selection,
     Toast,
@@ -101,7 +101,7 @@ pub(crate) struct Context {
     pub(crate) focus: Focus,
     /// The focus is inside a popover.
     pub(crate) popover_focused: bool,
-    pub(crate) polygon: bool,
+    pub(crate) measurement: bool,
     pub(crate) armed: Option<Armed>,
     /// A content-edit selection, or a selected text block.
     pub(crate) selection: bool,
@@ -115,8 +115,8 @@ pub(crate) fn target(context: Context) -> Option<Target> {
     if context.palette_open || context.popover_focused || field_cancels {
         return None;
     }
-    if context.polygon {
-        return Some(Target::Polygon);
+    if context.measurement {
+        return Some(Target::Measurement);
     }
     let toast = context.toast && context.focus != Focus::IdleField;
     context
@@ -179,7 +179,7 @@ fn context(viewer: &Viewer) -> Option<Context> {
         palette_open,
         focus: focus(viewer, editor.as_ref()),
         popover_focused: focus_in_popover(viewer),
-        polygon: viewer.page_grid.measure_polygon.is_active(),
+        measurement: viewer.page_grid.vertex_tool_active(),
         armed,
         selection: viewer.selection_toolbar.pending.get().is_some()
             || super::content_edit::multi::has_selection(viewer)
@@ -219,7 +219,7 @@ fn run(viewer: &Viewer) {
         return;
     };
     match target {
-        Target::Polygon => viewer.page_grid.measure_polygon.set_active(false),
+        Target::Measurement => viewer.page_grid.clear_vertex_tool(),
         Target::Armed(armed) => arming::disarm(viewer, armed),
         Target::Selection if viewer.selection_toolbar.pending.get().is_some() => {
             super::selection_toolbar::dismiss(viewer);
@@ -242,14 +242,17 @@ pub(crate) fn connect(
     // The window action owns the callback state. The button is itself part
     // of Viewer, so its signal must not keep the viewer alive.
     let owner = std::rc::Rc::new(viewer.clone());
-    viewer.page_grid.measure_polygon.connect_toggled({
+    for tool in [
+        &viewer.page_grid.measure_polygon,
+        &viewer.page_grid.measure_angle,
+    ] {
         let weak = std::rc::Rc::downgrade(&owner);
-        move |_| {
+        tool.connect_toggled(move |_| {
             if let Some(viewer) = weak.upgrade() {
                 update(&viewer);
             }
-        }
-    });
+        });
+    }
     action.connect_activate(move |_, _| run(&owner));
     window.add_action(&action);
     super::shortcuts::ESCAPE.install(application);
@@ -420,14 +423,19 @@ mod tests {
     }
 
     #[gtk::test]
-    fn gtk_ui_escape_disarms_polygon_measurement() {
+    fn gtk_ui_escape_disarms_vertex_measurements() {
         let fixture = Fixture::new(PageRotation::Clockwise90);
         let viewer = fixture.viewer();
-        viewer.page_grid.measure_polygon.set_active(true);
-        assert!(escape(viewer).is_enabled());
-        escape(viewer).activate(None);
-        assert!(!viewer.page_grid.measure_polygon.is_active());
-        assert!(!escape(viewer).is_enabled());
+        for tool in [
+            &viewer.page_grid.measure_polygon,
+            &viewer.page_grid.measure_angle,
+        ] {
+            tool.set_active(true);
+            assert!(escape(viewer).is_enabled());
+            escape(viewer).activate(None);
+            assert!(!tool.is_active());
+            assert!(!escape(viewer).is_enabled());
+        }
     }
 
     #[gtk::test]

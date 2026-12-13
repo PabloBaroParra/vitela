@@ -86,7 +86,7 @@ pub(crate) fn area_mm2(square_points: f64) -> String {
     decimal(square_points * (25.4_f64 / 72.0).powi(2))
 }
 
-fn decimal(value: f64) -> String {
+pub(crate) fn decimal(value: f64) -> String {
     let value = format!("{value:.1}");
     match ACTIVE.with(Cell::get) {
         Language::English => value,
