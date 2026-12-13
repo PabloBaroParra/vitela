@@ -76,6 +76,16 @@ pub(crate) fn dimensions_mm(width_pt: f64, height_pt: f64, decimals: usize) -> S
     }
 }
 
+/// One decimal is enough for the live cursor readout; keep the same decimal
+/// separator as the page dimensions without changing the PDF-space position.
+pub(crate) fn coordinate_mm(points: f64) -> String {
+    let value = format!("{:.1}", points * 25.4 / 72.0);
+    match ACTIVE.with(Cell::get) {
+        Language::English => value,
+        Language::Spanish => value.replace('.', ","),
+    }
+}
+
 /// Message `key` in the active language.
 pub(crate) fn tr(key: &str) -> String {
     tr_args(key, &[])
@@ -166,6 +176,15 @@ mod tests {
     fn tests_speak_english_by_default() {
         assert_eq!(tr("home-recent-title"), "Recent");
         assert_eq!(tr("home-welcome-title"), "Welcome to Vitela");
+    }
+
+    #[test]
+    fn coordinate_mm_limits_precision_and_uses_the_active_decimal_separator() {
+        assert_eq!(coordinate_mm(100.0), "35.3");
+        assert_eq!(coordinate_mm(0.0), "0.0");
+        let _spanish = speak(Language::Spanish);
+        assert_eq!(coordinate_mm(100.0), "35,3");
+        assert_eq!(coordinate_mm(0.0), "0,0");
     }
 
     #[test]
