@@ -1043,6 +1043,8 @@ editor-edge-snap = Snap to content edges
 editor-effective-zoom = Effective zoom
 editor-spacing-overlay = Show object spacing while dragging
 editor-grid-spacing = Spacing (mm)
+editor-page-center = Show page center lines
+editor-page-margin = Show margins (mm)
 # $page (Number) - one-based page number.
 render-page-too-large = Page { $page } cannot be rendered safely at this size.
 # $page, $total (Number) - one-based page and page count; $error (String) - renderer detail, kept verbatim.
