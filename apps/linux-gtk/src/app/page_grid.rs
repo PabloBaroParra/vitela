@@ -93,6 +93,9 @@ pub(crate) struct PageGrid {
     pub(crate) spacing_overlay: CheckButton,
     pub(crate) guide: RefCell<Option<EdgeGuide>>,
     pub(crate) spacing: SpinButton,
+    center: CheckButton,
+    margins: CheckButton,
+    inset: SpinButton,
 }
 
 impl PageGrid {
@@ -121,6 +124,22 @@ impl PageGrid {
         spacing.update_property(&[gtk::accessible::Property::Label(&name)]);
         row.append(&spacing);
         content.append(&row);
+        let center = CheckButton::with_label(&tr("editor-page-center"));
+        content.append(&center);
+        let margin_row = GtkBox::new(Orientation::Horizontal, 10);
+        let name = tr("editor-page-margin");
+        let margins = CheckButton::with_label(&name);
+        let inset = SpinButton::with_range(1.0, 100.0, 1.0);
+        inset.set_value(10.0);
+        inset.set_numeric(true);
+        inset.update_property(&[gtk::accessible::Property::Label(&name)]);
+        margins
+            .bind_property("active", &inset, "sensitive")
+            .sync_create()
+            .build();
+        margin_row.append(&margins);
+        margin_row.append(&inset);
+        content.append(&margin_row);
         popover.set_child(Some(&content));
         menu.set_popover(Some(&popover));
         Rc::new(Self {
@@ -131,6 +150,9 @@ impl PageGrid {
             spacing_overlay,
             guide: RefCell::new(None),
             spacing,
+            center,
+            margins,
+            inset,
         })
     }
 
@@ -210,6 +232,46 @@ impl PageGrid {
         let _ = cr.restore();
     }
 
+    fn overlay_lines(&self, page: PagePlacement) -> Vec<(Point, Point)> {
+        // Placement already includes the page turn. Clipping must not shift the center.
+        let w = f64::from(page.width_pt) * page.scale;
+        let h = f64::from(page.height_pt) * page.scale;
+        let mut lines = Vec::with_capacity(6);
+        if self.center.is_active() {
+            lines.push(((w / 2.0, 0.0), (w / 2.0, h)));
+            lines.push(((0.0, h / 2.0), (w, h / 2.0)));
+        }
+        let m = f64::from(self.inset.value_as_int()) * POINTS_PER_MM * page.scale;
+        if self.margins.is_active() && 2.0 * m < w.min(h) {
+            let (r, b) = (w - m, h - m);
+            lines.extend([
+                ((m, m), (r, m)),
+                ((r, m), (r, b)),
+                ((r, b), (m, b)),
+                ((m, b), (m, m)),
+            ]);
+        }
+        lines
+    }
+
+    pub(crate) fn draw_overlays(&self, cr: &cairo::Context, page: &super::state::PageSlot) {
+        if !self.center.is_active() && !self.margins.is_active() {
+            return;
+        }
+        if cr.save().is_err() {
+            return;
+        }
+        cr.set_source_rgba(0.47, 0.25, 0.75, 0.78);
+        cr.set_line_width(1.0);
+        cr.set_dash(&[6.0, 4.0], 0.0);
+        for ((x, y), (end_x, end_y)) in self.overlay_lines(page.placement()) {
+            cr.move_to(x, y);
+            cr.line_to(end_x, end_y);
+        }
+        let _ = cr.stroke();
+        let _ = cr.restore();
+    }
+
     pub(crate) fn draw(&self, cr: &cairo::Context, zoom: f64) {
         let Some(spacing) = self.spacing_points() else {
             return;
@@ -282,11 +344,16 @@ pub(crate) fn connect(viewer: &Viewer) {
             }
         }
     };
-    grid.show.connect_toggled({
+    for toggle in [
+        &grid.show,
+        &grid.spacing_overlay,
+        &grid.center,
+        &grid.margins,
+    ] {
         let update = update.clone();
-        move |_| update()
-    });
-    grid.spacing_overlay.connect_toggled({
+        toggle.connect_toggled(move |_| update());
+    }
+    grid.inset.connect_value_changed({
         let update = update.clone();
         move |_| update()
     });
@@ -296,6 +363,39 @@ pub(crate) fn connect(viewer: &Viewer) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gtk::test]
+    fn gtk_ui_page_guides_follow_displayed_size_without_enabling_grid_snap() {
+        let grid = PageGrid::build();
+        let page = PagePlacement {
+            width_pt: 600.0,
+            height_pt: 400.0,
+            rotation: pdf_render::PageRotation::Clockwise90,
+            scale: 1.5,
+        };
+        assert!(grid.overlay_lines(page).is_empty());
+        assert!(!grid.inset.is_sensitive());
+        grid.center.set_active(true);
+        let axes = [
+            ((450.0, 0.0), (450.0, 600.0)),
+            ((0.0, 300.0), (900.0, 300.0)),
+        ];
+        assert_eq!(grid.overlay_lines(page), axes);
+        grid.margins.set_active(true);
+        assert!(grid.inset.is_sensitive());
+        grid.inset.set_value(25.0);
+        let m = 25.0 * POINTS_PER_MM * 1.5;
+        let lines = grid.overlay_lines(page);
+        assert_eq!(lines.len(), 6);
+        assert_eq!(lines[3], ((900.0 - m, m), (900.0 - m, 600.0 - m)));
+        grid.center.set_active(false);
+        assert_eq!(grid.overlay_lines(page), &lines[2..]);
+        assert_eq!(grid.snap_interval(), None);
+        grid.inset.set_value(100.0);
+        assert!(grid.overlay_lines(page).is_empty());
+        grid.center.set_active(true);
+        assert_eq!(grid.overlay_lines(page), axes);
+    }
 
     #[test]
     fn zoomed_out_lines_remain_multiples_of_the_requested_interval() {
