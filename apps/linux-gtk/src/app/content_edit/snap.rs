@@ -1,7 +1,9 @@
 //! Adjust the pointer once so the preview and the recorded edit agree.
 
 use crate::app::page_grid::translation;
-use pdf_document::Rect;
+use gtk::prelude::*;
+use pdf_document::{PageContent, Rect};
+use pdf_render::PagePlacement;
 
 use crate::app::state::{AnnotationDragMode, DocumentSession, SelectionGesture, Viewer};
 
@@ -43,7 +45,11 @@ fn target(session: &DocumentSession) -> Option<(usize, Point, Rect)> {
 }
 
 pub(super) fn drag_pointer(viewer: &Viewer, point: Point) -> Option<Point> {
-    let step = viewer.page_grid.snap_interval()?;
+    let step = viewer.page_grid.snap_interval();
+    let edges = viewer.page_grid.edges.is_active();
+    if step.is_none() && !edges {
+        return None;
+    }
     let state = viewer.state.borrow();
     let session = state.session.as_ref()?;
     let (index, press, bounds) = target(session)?;
@@ -52,8 +58,101 @@ pub(super) fn drag_pointer(viewer: &Viewer, point: Point) -> Option<Point> {
     if delta.0.abs().max(delta.1.abs()) * page.scale < super::CLICK_EPSILON_PX {
         return Some(press);
     }
-    let (dx, dy) = translation(page, bounds, delta, step);
+    let (mut dx, mut dy) = step.map_or(delta, |step| translation(page, bounds, delta, step));
+    if edges {
+        if let Some(content) = session.pages.get(index)?.content.as_ref() {
+            let (x, y) = edge_translation(session, content, page, bounds, delta);
+            dx = x.unwrap_or(dx);
+            dy = y.unwrap_or(dy);
+        }
+    }
     Some((press.0 + dx, press.1 + dy))
+}
+
+/// Find the closest edge on each PDF axis, independently of grid snapping.
+/// A quarter-turned page swaps displayed axes, but both still have `page.scale`
+/// pixels per PDF point.
+fn edge_translation(
+    session: &DocumentSession,
+    content: &PageContent,
+    page: PagePlacement,
+    bounds: Rect,
+    delta: Point,
+) -> (Option<f64>, Option<f64>) {
+    const TOLERANCE_PX: f64 = 8.0;
+    let tolerance = TOLERANCE_PX / page.scale;
+    let selection = matches!(
+        session.selection_gesture,
+        Some(SelectionGesture::Move { .. })
+    )
+    .then(|| session.content_selection.as_ref().map(|s| &s.members))
+    .flatten();
+    let excluded_run = session.text_drag.as_ref();
+    let excluded_image = session.image_drag.as_ref();
+    let excluded_path = session.path_drag.as_ref();
+    let mut x = None;
+    let mut y = None;
+    let mut consider = |other: Rect| {
+        for (best, start, size, travel, edge, extent) in [
+            (
+                &mut x,
+                bounds.x,
+                bounds.width,
+                delta.0,
+                other.x,
+                other.width,
+            ),
+            (
+                &mut y,
+                bounds.y,
+                bounds.height,
+                delta.1,
+                other.y,
+                other.height,
+            ),
+        ] {
+            for moving in [start + travel, start + size + travel] {
+                for fixed in [edge, edge + extent] {
+                    let correction = fixed - moving;
+                    if correction.abs() <= tolerance
+                        && best.is_none_or(|previous: f64| correction.abs() < previous.abs())
+                    {
+                        *best = Some(correction);
+                    }
+                }
+            }
+        }
+    };
+    for run in &content.text_runs {
+        if excluded_run.is_some_and(|drag| {
+            drag.run.id == run.id || drag.block.iter().any(|member| member.id == run.id)
+        }) || selection.is_some_and(|members| members.runs.iter().any(|item| item.id == run.id))
+        {
+            continue;
+        }
+        consider(run.bbox);
+    }
+    for image in &content.images {
+        if excluded_image.is_some_and(|drag| drag.item.id == image.id)
+            || selection
+                .is_some_and(|members| members.images.iter().any(|item| item.id == image.id))
+        {
+            continue;
+        }
+        consider(image.bbox);
+    }
+    for path in &content.paths {
+        if excluded_path.is_some_and(|drag| drag.item.id == path.id)
+            || selection.is_some_and(|members| members.paths.iter().any(|item| item.id == path.id))
+        {
+            continue;
+        }
+        consider(path.bbox);
+    }
+    (
+        x.map(|correction| delta.0 + correction),
+        y.map(|correction| delta.1 + correction),
+    )
 }
 
 #[cfg(test)]
@@ -61,7 +160,6 @@ mod tests {
     use super::*;
     use crate::app::content_edit::{begin_drag, extend_drag, test_support::Fixture, text};
     use crate::app::rulers::POINTS_PER_MM;
-    use gtk::prelude::*;
     use pdf_render::{place_point, PagePlacement, PageRotation};
 
     #[gtk::test]
@@ -176,5 +274,133 @@ mod tests {
         }
         grid.show.set_active(false);
         assert_eq!(drag_at(to).0, to);
+    }
+
+    #[gtk::test]
+    fn gtk_ui_edge_snap_excludes_dragged_run_and_overrides_grid_per_axis() {
+        let fixture = Fixture::new(PageRotation::Clockwise90);
+        let viewer = fixture.viewer();
+        let press = Fixture::middle(&fixture.runs[0]);
+        assert!(begin_drag(viewer, 0, press, 8.0, false));
+        let (bounds, page) = {
+            let mut state = viewer.state.borrow_mut();
+            let session = state.session.as_mut().unwrap();
+            let bounds = session.text_drag.as_ref().unwrap().run.bbox;
+            let content = session.pages[0].content.as_mut().unwrap();
+            content.text_runs.truncate(1);
+            let mut neighbor = content.text_runs[0].clone();
+            neighbor.id = pdf_document::ContentItemId(987);
+            neighbor.bbox = Rect {
+                x: bounds.x + 113.0,
+                y: bounds.y + 104.0,
+                width: 20.0,
+                height: 12.0,
+            };
+            content.text_runs.push(neighbor);
+            (bounds, session.pages[0].placement())
+        };
+        let grid = &viewer.page_grid;
+        grid.show.set_active(true);
+        grid.snap.set_active(true);
+        grid.edges.set_active(true);
+        let delta = (116.0, 27.0);
+        let to = (press.0 + delta.0, press.1 + delta.1);
+        assert!(extend_drag(viewer, to));
+        let actual = viewer
+            .state
+            .borrow()
+            .session
+            .as_ref()
+            .unwrap()
+            .text_drag
+            .as_ref()
+            .unwrap()
+            .current;
+        let grid_delta = translation(page, bounds, delta, grid.snap_interval().unwrap());
+        assert!((actual.0 - press.0 - 113.0).abs() < 1e-8);
+        assert!((actual.1 - press.1 - grid_delta.1).abs() < 1e-8);
+        grid.snap.set_active(false);
+        assert_eq!(drag_pointer(viewer, to), Some((press.0 + 113.0, to.1)));
+        grid.edges.set_active(false);
+        assert_eq!(drag_pointer(viewer, to), None);
+    }
+
+    #[gtk::test]
+    fn gtk_ui_edge_snap_ignores_the_only_selected_image() {
+        use crate::app::state::ImageDrag;
+
+        let fixture = Fixture::image_page();
+        let viewer = fixture.viewer();
+        let item = crate::app::test_fixtures::shown_images(
+            viewer.state.borrow().session.as_ref().unwrap(),
+        )
+        .remove(0);
+        let press = (item.bbox.x + 1.0, item.bbox.y + 1.0);
+        {
+            let mut state = viewer.state.borrow_mut();
+            state.session.as_mut().unwrap().image_drag = Some(ImageDrag {
+                page_index: 0,
+                item,
+                mode: AnnotationDragMode::Move,
+                origin: press,
+                current: press,
+            });
+        }
+        viewer.page_grid.edges.set_active(true);
+        let to = (press.0 + 5.0, press.1 + 6.0);
+        assert_eq!(drag_pointer(viewer, to), Some(to));
+    }
+
+    #[gtk::test]
+    fn gtk_ui_group_edges_use_screen_tolerance_and_exclude_every_member() {
+        use crate::app::state::ContentSelection;
+        use pdf_edit::Selection;
+
+        let fixture = Fixture::new(PageRotation::None);
+        let viewer = fixture.viewer();
+        let mut state = viewer.state.borrow_mut();
+        let session = state.session.as_mut().unwrap();
+        let members = session.pages[0].content.as_ref().unwrap().text_runs.clone();
+        let bounds = super::super::multi::union(&Selection {
+            runs: members.clone(),
+            images: vec![],
+            paths: vec![],
+        })
+        .unwrap();
+        let mut neighbor = members[0].clone();
+        neighbor.id = pdf_document::ContentItemId(988);
+        neighbor.bbox = Rect {
+            x: bounds.x + 100.0,
+            y: bounds.y + 120.0,
+            width: 10.0,
+            height: 10.0,
+        };
+        session.pages[0]
+            .content
+            .as_mut()
+            .unwrap()
+            .text_runs
+            .push(neighbor);
+        session.content_selection = Some(ContentSelection {
+            page_index: 0,
+            members: Selection {
+                runs: members,
+                images: vec![],
+                paths: vec![],
+            },
+        });
+        session.selection_gesture = Some(SelectionGesture::Move {
+            page_index: 0,
+            origin: (bounds.x, bounds.y),
+            current: (bounds.x, bounds.y),
+        });
+        let content = session.pages[0].content.as_ref().unwrap();
+        let delta = (95.0, 25.0);
+        for (scale, expected) in [(0.5, Some(100.0)), (3.0, None)] {
+            let page = PagePlacement::upright(595.0, 842.0, scale);
+            let (x, y) = edge_translation(session, content, page, bounds, delta);
+            assert_eq!(x, expected);
+            assert_eq!(y, None);
+        }
     }
 }
