@@ -7,7 +7,7 @@
 //! What lives here is the toolkit half: the gesture, the paint, and the
 //! asynchronous text load the two depend on.
 
-use crate::app::i18n::{tr, tr_args};
+use crate::app::i18n::{coordinate_mm, tr, tr_args};
 use std::collections::HashMap;
 
 use gtk::prelude::*;
@@ -24,7 +24,6 @@ use super::annotations;
 use super::content_edit;
 use super::forms;
 use super::freetext_overlay;
-use super::rulers::POINTS_PER_MM;
 use super::signature;
 use super::state::{DocumentSession, PageSlot, Selection, Viewer};
 
@@ -254,8 +253,8 @@ fn show_pointer_coordinates(viewer: &Viewer, page_index: usize, x: f64, y: f64) 
     viewer.pointer_coordinates.set_text(&tr_args(
         "editor-pointer-coordinates",
         &[
-            ("x", (x / POINTS_PER_MM).into()),
-            ("y", (y / POINTS_PER_MM).into()),
+            ("x", coordinate_mm(x).into()),
+            ("y", coordinate_mm(y).into()),
         ],
     ));
     viewer
@@ -1708,11 +1707,12 @@ mod tests {
             tr_args(
                 "editor-pointer-coordinates",
                 &[
-                    ("x", (pdf_x / POINTS_PER_MM).into()),
-                    ("y", (pdf_y / POINTS_PER_MM).into())
+                    ("x", coordinate_mm(pdf_x).into()),
+                    ("y", coordinate_mm(pdf_y).into())
                 ]
             )
         );
+        assert_eq!(viewer.pointer_coordinates.text(), "X: 35.3 mm · Y: 70.6 mm");
         assert!(viewer.pointer_coordinates.is_visible());
         assert_eq!(viewer.status.text(), status);
         clear_pointer_coordinates(viewer);
@@ -1735,6 +1735,19 @@ mod tests {
             .set_visible_child_name(crate::app::home::HOME_PAGE);
         assert!(viewer.pointer_coordinates.text().is_empty());
         assert!(!viewer.pointer_coordinates.is_visible());
+    }
+
+    #[gtk::test]
+    fn gtk_ui_pointer_coordinates_use_spanish_decimal_separator() {
+        let fixture =
+            crate::app::content_edit::test_support::Fixture::new(pdf_render::PageRotation::None);
+        let _spanish = crate::app::i18n::speak(crate::app::i18n::Language::Spanish);
+        let (x, y) = fixture.on_screen((100.0, 200.0));
+        show_pointer_coordinates(fixture.viewer(), 0, x, y);
+        assert_eq!(
+            fixture.viewer().pointer_coordinates.text(),
+            "X: 35,3 mm · Y: 70,6 mm"
+        );
     }
 
     /// A tooltip query that lands while a handler holds the state — a
