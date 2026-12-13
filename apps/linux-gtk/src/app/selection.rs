@@ -28,6 +28,7 @@ use super::signature;
 use super::state::{DocumentSession, PageSlot, Selection, Viewer};
 
 mod measurement;
+pub(crate) use measurement::Polygon;
 
 /// Selection fill. Alpha rather than an opaque box because the glyphs have to
 /// stay legible underneath it.
@@ -200,8 +201,19 @@ pub(crate) fn build_highlight_layer(viewer: &Viewer, page_index: usize) -> Drawi
             super::selection_toolbar::finish(&viewer, page_index);
         }
     });
-    drag.connect_cancel(move |_, _| {
-        measurement.finish();
+    drag.connect_cancel({
+        let viewer = viewer.clone();
+        move |_, _| measurement.cancel(&viewer)
+    });
+    area.connect_unmap({
+        let grid = std::rc::Rc::downgrade(&viewer.page_grid);
+        move |area| {
+            if let Some(grid) = grid.upgrade() {
+                if grid.polygon.belongs_to(area) {
+                    grid.measure_polygon.set_active(false);
+                }
+            }
+        }
     });
     area.add_controller(drag);
     // A double click on text opens its inline editor in content-edit mode;

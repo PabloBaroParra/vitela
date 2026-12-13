@@ -8,6 +8,9 @@ use pdf_render::{place_point, point_to_pdf, PagePlacement};
 use super::{coordinate_mm, Viewer};
 use crate::app::i18n::area_mm2;
 
+mod polygon;
+pub(crate) use polygon::Polygon;
+
 type Point = (f64, f64);
 
 fn placement(viewer: &Viewer, index: usize) -> Option<PagePlacement> {
@@ -53,6 +56,7 @@ impl Segment {
 pub(super) struct Measurement {
     layer: glib::WeakRef<DrawingArea>,
     segment: Cell<Option<Segment>>,
+    polygon_press: Cell<bool>,
 }
 
 impl Measurement {
@@ -60,6 +64,7 @@ impl Measurement {
         Self {
             layer: area.downgrade(),
             segment: Cell::new(None),
+            polygon_press: Cell::new(false),
         }
     }
 
@@ -71,6 +76,13 @@ impl Measurement {
 
     pub(super) fn begin(&self, viewer: &Viewer, index: usize, x: f64, y: f64) -> bool {
         let grid = &viewer.page_grid;
+        if grid.measure_polygon.is_active() {
+            self.polygon_press.set(true);
+            if let (Some(page), Some(layer)) = (placement(viewer, index), self.layer.upgrade()) {
+                grid.polygon.push(&layer, endpoint(page, x, y));
+            }
+            return true;
+        }
         let (button, kind) = if grid.measure_area.is_active() {
             (&grid.measure_area, Kind::Rectangle)
         } else if grid.measure.is_active() {
@@ -95,6 +107,9 @@ impl Measurement {
     }
 
     pub(super) fn update(&self, viewer: &Viewer, index: usize, x: f64, y: f64) -> bool {
+        if self.polygon_press.get() {
+            return true;
+        }
         let Some(mut segment) = self.segment.get() else {
             return false;
         };
@@ -107,11 +122,21 @@ impl Measurement {
     }
 
     pub(super) fn finish(&self) -> bool {
+        if self.polygon_press.replace(false) {
+            return true;
+        }
         if self.segment.take().is_none() {
             return false;
         }
         self.redraw();
         true
+    }
+
+    pub(super) fn cancel(&self, viewer: &Viewer) {
+        if self.polygon_press.get() {
+            viewer.page_grid.measure_polygon.set_active(false);
+        }
+        self.finish();
     }
 
     pub(super) fn draw(
@@ -122,6 +147,18 @@ impl Measurement {
         width: i32,
         height: i32,
     ) {
+        let polygon = &viewer.page_grid.polygon;
+        if viewer.page_grid.measure_polygon.is_active()
+            && self
+                .layer
+                .upgrade()
+                .is_some_and(|layer| polygon.belongs_to(&layer))
+        {
+            if let Some(page) = placement(viewer, index) {
+                polygon.draw(cr, page, width, height);
+            }
+            return;
+        }
         let Some(segment) = self.segment.get() else {
             return;
         };
@@ -152,19 +189,22 @@ impl Measurement {
             cr.rectangle(x - 3.0, y - 3.0, 6.0, 6.0);
         }
         let _ = cr.fill();
-        let label = segment.label();
-        let box_width = label.chars().count() as f64 * 8.0 + 12.0;
-        let x = (b.0 + 10.0).min(f64::from(width) - box_width).max(0.0);
-        let y = (b.1 - 30.0).min(f64::from(height) - 22.0).max(0.0);
-        cr.set_source_rgba(0.06, 0.15, 0.27, 0.95);
-        cr.rectangle(x, y, box_width, 22.0);
-        let _ = cr.fill();
-        cr.set_source_rgba(1.0, 1.0, 1.0, 1.0);
-        cr.set_font_size(12.0);
-        cr.move_to(x + 6.0, y + 15.0);
-        let _ = cr.show_text(&label);
+        draw_label(cr, b, &segment.label(), width, height);
         let _ = cr.restore();
     }
+}
+
+fn draw_label(cr: &cairo::Context, b: Point, label: &str, width: i32, height: i32) {
+    let box_width = label.chars().count() as f64 * 8.0 + 12.0;
+    let x = (b.0 + 10.0).min(f64::from(width) - box_width).max(0.0);
+    let y = (b.1 - 30.0).min(f64::from(height) - 22.0).max(0.0);
+    cr.set_source_rgba(0.06, 0.15, 0.27, 0.95);
+    cr.rectangle(x, y, box_width, 22.0);
+    let _ = cr.fill();
+    cr.set_source_rgba(1.0, 1.0, 1.0, 1.0);
+    cr.set_font_size(12.0);
+    cr.move_to(x + 6.0, y + 15.0);
+    let _ = cr.show_text(label);
 }
 
 #[cfg(test)]
@@ -187,6 +227,32 @@ mod tests {
             ..segment
         };
         assert_eq!(rectangle.label(), "14934.3 mm²");
+    }
+
+    #[gtk::test]
+    fn gtk_ui_polygon_consumes_rotated_clicks_until_switching_tools() {
+        let fixture = Fixture::new(PageRotation::Clockwise90);
+        let viewer = fixture.viewer();
+        let grid = &viewer.page_grid;
+        let layer = DrawingArea::new();
+        let tool = Measurement::new(&layer);
+        grid.measure_polygon.set_active(true);
+        for point in [(30., 50.), (102., 50.), (30., 122.)] {
+            let (x, y) = fixture.on_screen(point);
+            assert!(tool.begin(viewer, 0, x, y));
+            assert!(tool.update(viewer, 0, x, y));
+            assert!(tool.finish());
+        }
+        assert!(grid.polygon.belongs_to(&layer));
+        let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 900, 900).unwrap();
+        {
+            let cr = cairo::Context::new(&surface).unwrap();
+            tool.draw(viewer, 0, &cr, 900, 900);
+        }
+        assert!(surface.data().unwrap().iter().any(|pixel| *pixel != 0));
+        grid.measure.set_active(true);
+        assert!(!grid.measure_polygon.is_active());
+        assert!(!grid.polygon.belongs_to(&layer));
     }
 
     #[gtk::test]
