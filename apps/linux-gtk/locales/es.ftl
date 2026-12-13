@@ -985,6 +985,7 @@ editor-spacing-overlay = Mostrar distancias entre objetos al arrastrar
 editor-grid-spacing = Separación (mm)
 editor-page-center = Mostrar ejes centrales de la página
 editor-page-margin = Mostrar márgenes (mm)
+editor-measure-distance = Arrastrar para medir distancia
 # $page (Number) - one-based page number.
 render-page-too-large = La página { $page } no se puede mostrar de forma segura con este tamaño.
 # $page, $total (Number) - one-based page and page count; $error (String) - renderer detail, kept verbatim.

@@ -27,6 +27,8 @@ use super::freetext_overlay;
 use super::signature;
 use super::state::{DocumentSession, PageSlot, Selection, Viewer};
 
+mod distance;
+
 /// Selection fill. Alpha rather than an opaque box because the glyphs have to
 /// stay legible underneath it.
 const SELECTION_RGBA: (f64, f64, f64, f64) = (0.20, 0.45, 0.90, 0.35);
@@ -91,9 +93,14 @@ const SELECTED_FORM_FIELD_RGBA: (f64, f64, f64, f64) = (0.85, 0.55, 0.10, 0.85);
 /// receives its drag gestures.
 pub(crate) fn build_highlight_layer(viewer: &Viewer, page_index: usize) -> DrawingArea {
     let area = DrawingArea::new();
+    let distance = std::rc::Rc::new(distance::Measurement::new(&area));
     area.set_draw_func({
         let viewer = viewer.clone();
-        move |_, context, _, _| draw_highlights(&viewer, page_index, context)
+        let distance = distance.clone();
+        move |_, context, width, height| {
+            draw_highlights(&viewer, page_index, context);
+            distance.draw(&viewer, page_index, context, width, height);
+        }
     });
 
     // A text note is drawn only as an outline, so resting the pointer on one
@@ -145,7 +152,11 @@ pub(crate) fn build_highlight_layer(viewer: &Viewer, page_index: usize) -> Drawi
     let drag = GestureDrag::new();
     drag.connect_drag_begin({
         let viewer = viewer.clone();
+        let distance = distance.clone();
         move |gesture, x, y| {
+            if distance.begin(&viewer, page_index, x, y) {
+                return;
+            }
             // Read at the press itself: SHIFT turns a content-edit press into
             // a toggle of the item under it (B25 T-208).
             let shift = gesture
@@ -156,18 +167,26 @@ pub(crate) fn build_highlight_layer(viewer: &Viewer, page_index: usize) -> Drawi
     });
     drag.connect_drag_update({
         let viewer = viewer.clone();
+        let distance = distance.clone();
         move |gesture, offset_x, offset_y| {
             // `start_point` is in the widget's coordinates and the offsets are
             // relative to it, so the current pointer position is their sum.
             let Some((start_x, start_y)) = gesture.start_point() else {
                 return;
             };
-            extend_selection(&viewer, page_index, start_x + offset_x, start_y + offset_y);
+            let (x, y) = (start_x + offset_x, start_y + offset_y);
+            if !distance.update(&viewer, page_index, x, y) {
+                extend_selection(&viewer, page_index, x, y);
+            }
         }
     });
     drag.connect_drag_end({
         let viewer = viewer.clone();
+        let distance = distance.clone();
         move |gesture, offset_x, offset_y| {
+            if distance.finish() {
+                return;
+            }
             if content_edit::mode_is_active(&viewer) {
                 content_edit::handle_drag_end(&viewer, page_index, gesture, offset_x, offset_y);
                 return;
@@ -180,6 +199,9 @@ pub(crate) fn build_highlight_layer(viewer: &Viewer, page_index: usize) -> Drawi
             annotations::finish_annotation_drag(&viewer);
             super::selection_toolbar::finish(&viewer, page_index);
         }
+    });
+    drag.connect_cancel(move |_, _| {
+        distance.finish();
     });
     area.add_controller(drag);
     // A double click on text opens its inline editor in content-edit mode;

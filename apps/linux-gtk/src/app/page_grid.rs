@@ -91,6 +91,7 @@ pub(crate) struct PageGrid {
     pub(crate) snap: CheckButton,
     pub(crate) edges: CheckButton,
     pub(crate) spacing_overlay: CheckButton,
+    pub(crate) measure: CheckButton,
     pub(crate) guide: RefCell<Option<EdgeGuide>>,
     pub(crate) spacing: SpinButton,
     center: CheckButton,
@@ -140,6 +141,18 @@ impl PageGrid {
         margin_row.append(&margins);
         margin_row.append(&inset);
         content.append(&margin_row);
+        let measure = CheckButton::with_label(&tr("editor-measure-distance"));
+        content.append(&measure);
+        measure.connect_toggled({
+            let weak = popover.downgrade();
+            move |button| {
+                if button.is_active() {
+                    if let Some(menu) = weak.upgrade() {
+                        menu.popdown();
+                    }
+                }
+            }
+        });
         popover.set_child(Some(&content));
         menu.set_popover(Some(&popover));
         Rc::new(Self {
@@ -148,6 +161,7 @@ impl PageGrid {
             snap,
             edges,
             spacing_overlay,
+            measure,
             guide: RefCell::new(None),
             spacing,
             center,
@@ -324,6 +338,26 @@ pub(crate) fn connect(viewer: &Viewer) {
         .sync_create()
         .build();
     let weak = Rc::downgrade(grid);
+    grid.menu.connect_visible_notify({
+        let measure = grid.measure.clone();
+        move |menu| {
+            if !menu.is_visible() {
+                measure.set_active(false);
+            }
+        }
+    });
+    grid.measure.connect_toggled({
+        let weak = weak.clone();
+        move |button| {
+            if let Some(grid) = weak.upgrade() {
+                if button.is_active() {
+                    grid.menu.add_css_class("suggested-action");
+                } else {
+                    grid.menu.remove_css_class("suggested-action");
+                }
+            }
+        }
+    });
     let state = Rc::downgrade(&viewer.state);
     let update = move || {
         let Some(grid) = weak.upgrade() else { return };
