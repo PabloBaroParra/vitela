@@ -1051,6 +1051,8 @@ editor-page-center = Show page center lines
 editor-page-margin = Show margins (mm)
 editor-measure-distance = Drag to measure distance
 editor-measure-area = Drag to measure rectangular area
+editor-measure-polygon = Click polygon corners · Esc to clear
+editor-measure-crossing = Edges cross
 # $page (Number) - one-based page number.
 render-page-too-large = Page { $page } cannot be rendered safely at this size.
 # $page, $total (Number) - one-based page and page count; $error (String) - renderer detail, kept verbatim.

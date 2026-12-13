@@ -93,6 +93,8 @@ pub(crate) struct PageGrid {
     pub(crate) spacing_overlay: CheckButton,
     pub(crate) measure: CheckButton,
     pub(crate) measure_area: CheckButton,
+    pub(crate) measure_polygon: CheckButton,
+    pub(crate) polygon: super::selection::Polygon,
     pub(crate) guide: RefCell<Option<EdgeGuide>>,
     pub(crate) spacing: SpinButton,
     center: CheckButton,
@@ -144,15 +146,19 @@ impl PageGrid {
         content.append(&margin_row);
         let measure = CheckButton::with_label(&tr("editor-measure-distance"));
         let measure_area = CheckButton::with_label(&tr("editor-measure-area"));
-        // Unlike radio buttons, either tool can be disarmed before drawing.
-        for (tool, other) in [(&measure, &measure_area), (&measure_area, &measure)] {
+        let measure_polygon = CheckButton::with_label(&tr("editor-measure-polygon"));
+        // Unlike radio buttons, each tool can be disarmed before drawing.
+        let tools = [&measure, &measure_area, &measure_polygon];
+        for tool in tools {
             content.append(tool);
             let weak = popover.downgrade();
-            let other = other.downgrade();
+            let buttons = tools.map(|item| item.downgrade());
             tool.connect_toggled(move |button| {
                 if button.is_active() {
-                    if let Some(other) = other.upgrade() {
-                        other.set_active(false);
+                    for other in buttons.iter().filter_map(|item| item.upgrade()) {
+                        if &other != button {
+                            other.set_active(false);
+                        }
                     }
                     if let Some(menu) = weak.upgrade() {
                         menu.popdown();
@@ -170,6 +176,8 @@ impl PageGrid {
             spacing_overlay,
             measure,
             measure_area,
+            measure_polygon,
+            polygon: Default::default(),
             guide: RefCell::new(None),
             spacing,
             center,
@@ -353,15 +361,22 @@ pub(crate) fn connect(viewer: &Viewer) {
                 if let Some(grid) = weak.upgrade() {
                     grid.measure.set_active(false);
                     grid.measure_area.set_active(false);
+                    grid.measure_polygon.set_active(false);
                 }
             }
         }
     });
-    for tool in [&grid.measure, &grid.measure_area] {
+    for tool in [&grid.measure, &grid.measure_area, &grid.measure_polygon] {
         let weak = weak.clone();
         tool.connect_toggled(move |_| {
             if let Some(grid) = weak.upgrade() {
-                if grid.measure.is_active() || grid.measure_area.is_active() {
+                if !grid.measure_polygon.is_active() {
+                    grid.polygon.clear();
+                }
+                if grid.measure.is_active()
+                    || grid.measure_area.is_active()
+                    || grid.measure_polygon.is_active()
+                {
                     grid.menu.add_css_class("suggested-action");
                 } else {
                     grid.menu.remove_css_class("suggested-action");
