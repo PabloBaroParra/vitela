@@ -313,6 +313,7 @@ fn draw_highlights(viewer: &Viewer, page_index: usize, context: &cairo::Context)
         viewer
             .page_grid
             .draw_guide(context, session, page_index, page.placement());
+        content_edit::spacing::draw(viewer, context, session, page_index, page);
     }
 
     if forms::mode_is_active(viewer) {
