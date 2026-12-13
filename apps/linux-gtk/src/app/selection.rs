@@ -177,7 +177,11 @@ pub(crate) fn build_highlight_layer(viewer: &Viewer, page_index: usize) -> Drawi
             };
             let (x, y) = (start_x + offset_x, start_y + offset_y);
             if !measurement.update(&viewer, page_index, x, y) {
-                extend_selection(&viewer, page_index, x, y);
+                // Shift at press toggles selection; during a move it locks an axis.
+                let shift = gesture
+                    .current_event_state()
+                    .contains(gtk::gdk::ModifierType::SHIFT_MASK);
+                extend_selection(&viewer, page_index, x, y, shift);
             }
         }
     });
@@ -1540,13 +1544,13 @@ fn begin_selection(viewer: &Viewer, page_index: usize, x: f64, y: f64, shift: bo
     redraw(viewer);
 }
 
-fn extend_selection(viewer: &Viewer, page_index: usize, x: f64, y: f64) {
+fn extend_selection(viewer: &Viewer, page_index: usize, x: f64, y: f64, shift: bool) {
     // The gesture belongs to the page the drag started on, so the placement
     // stays in that page's space even if the pointer wanders past its edge.
     if let Some(point) = pointer_to_pdf(viewer, page_index, x, y) {
         if annotations::extend_placement(viewer, point)
             || annotations::extend_annotation_drag(viewer, point)
-            || content_edit::extend_drag(viewer, point)
+            || content_edit::extend_drag(viewer, point, shift)
             || forms::extend_drag(viewer, point)
         {
             return;

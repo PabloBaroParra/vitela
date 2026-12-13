@@ -1208,7 +1208,7 @@ mod tests {
         assert!(super::super::begin_drag(viewer, 0, press, 8.0, false));
         let released = fixture.on_screen(to);
         track(viewer, 0, released.0, released.1);
-        super::super::extend_drag(viewer, to);
+        super::super::extend_drag(viewer, to, false);
         // Held back so the move queues its refresh instead of reopening
         // anything through pdfium in a test.
         viewer.state.borrow_mut().preview_refresh_in_flight = true;
