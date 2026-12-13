@@ -274,7 +274,13 @@ fn draw_highlights(viewer: &Viewer, page_index: usize, context: &cairo::Context)
     }
 
     if forms::mode_is_active(viewer) {
-        draw_form_field_outlines(context, page, session, page_index);
+        draw_form_field_outlines(
+            context,
+            page,
+            session,
+            page_index,
+            viewer.page_grid.snap_interval(),
+        );
     }
 
     if let Some(search) = session.search.as_ref() {
@@ -995,6 +1001,7 @@ fn draw_form_field_outlines(
     page: &PageSlot,
     session: &DocumentSession,
     page_index: usize,
+    grid_step: Option<f64>,
 ) {
     let Some(document) = session.document_model.as_ref() else {
         return;
@@ -1047,7 +1054,10 @@ fn draw_form_field_outlines(
         .as_ref()
         .filter(|placement| placement.page_index == page_index)
     {
-        let rect = forms::geometry::traced_rect(placement);
+        let rect = match grid_step {
+            Some(step) => forms::geometry::grid_rect(placement, page.placement(), step),
+            None => forms::geometry::traced_rect(placement),
+        };
         let placed = place_rect(
             TextRect {
                 x_pt: rect.x as f32,

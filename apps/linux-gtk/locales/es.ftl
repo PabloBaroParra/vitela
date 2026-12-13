@@ -976,7 +976,7 @@ editor-rulers-tooltip = Mostrar las reglas horizontal y vertical de la página e
 editor-grid = Cuadrícula
 editor-grid-enabled = Cuadrícula · { $spacing } mm
 editor-grid-show = Mostrar cuadrícula
-editor-grid-snap = Ajustar contenido y anotaciones a la cuadrícula
+editor-grid-snap = Ajustar a la cuadrícula
 editor-grid-spacing = Separación (mm)
 # $page (Number) - one-based page number.
 render-page-too-large = La página { $page } no se puede mostrar de forma segura con este tamaño.

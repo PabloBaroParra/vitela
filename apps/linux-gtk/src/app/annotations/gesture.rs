@@ -7,7 +7,7 @@
 use pdf_document::{AnnotationId, Command};
 
 use crate::app::i18n::{tr, tr_args};
-use crate::app::page_grid::{snap_point, translation};
+use crate::app::page_grid::{snap_drag, snap_point};
 use crate::app::selection;
 use crate::app::state::{AnnotationDrag, AnnotationDragMode, Placement, Tool, Viewer};
 
@@ -23,7 +23,6 @@ use super::toolbar::{disarm, update_annotation_controls};
 use super::SELECTION_GONE;
 
 const DRAG_UNSUPPORTED: &str = "annotate-drag-unsupported";
-const SNAP_THRESHOLD_PX: f64 = 4.0;
 
 /// Starts drawing an annotation, if a tool is armed. Returns whether the drag
 /// was claimed — a `false` leaves it to text selection.
@@ -315,17 +314,14 @@ fn snapped_drag(
         .pages
         .get(session.backend_index(annotation.page)?)?
         .placement();
-    let delta = (point.0 - drag.origin.0, point.1 - drag.origin.1);
-    if delta.0.abs().max(delta.1.abs()) * page.scale < SNAP_THRESHOLD_PX {
-        return Some(drag.origin);
-    }
-    match drag.mode {
-        AnnotationDragMode::Resize(_) => Some(snap_point(page, point, step)),
-        AnnotationDragMode::Move => {
-            let (dx, dy) = translation(page, bounds(annotation)?, delta, step);
-            Some((drag.origin.0 + dx, drag.origin.1 + dy))
-        }
-    }
+    Some(snap_drag(
+        page,
+        drag.mode,
+        bounds(annotation)?,
+        drag.origin,
+        point,
+        step,
+    ))
 }
 
 /// Extends the annotation drag in flight. Returns whether there was one.
