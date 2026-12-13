@@ -185,7 +185,13 @@ pub(crate) fn build_highlight_layer(viewer: &Viewer, page_index: usize) -> Drawi
         let viewer = viewer.clone();
         let measurement = measurement.clone();
         move |gesture, offset_x, offset_y| {
-            if measurement.finish() {
+            if measurement.release(
+                &viewer,
+                page_index,
+                gesture.start_point(),
+                offset_x,
+                offset_y,
+            ) {
                 return;
             }
             if content_edit::mode_is_active(&viewer) {

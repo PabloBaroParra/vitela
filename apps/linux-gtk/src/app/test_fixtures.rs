@@ -150,6 +150,7 @@ pub(crate) fn model_session(document: Document) -> DocumentSession {
         next_render_id: 0,
         zoom: super::layout::Zoom::FitWidth,
         zoom_generation: 0,
+        drawing_scale: 1.0,
         active_tiles: Default::default(),
     }
 }

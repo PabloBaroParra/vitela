@@ -95,6 +95,9 @@ pub(crate) struct PageGrid {
     pub(crate) measure_area: CheckButton,
     pub(crate) measure_polygon: CheckButton,
     pub(crate) measure_angle: CheckButton,
+    pub(crate) calibrate: CheckButton,
+    pub(crate) reference: SpinButton,
+    pub(crate) reset_scale: gtk::Button,
     pub(crate) vertices: super::selection::Vertices,
     pub(crate) guide: RefCell<Option<EdgeGuide>>,
     pub(crate) spacing: SpinButton,
@@ -150,9 +153,30 @@ impl PageGrid {
         let measure_polygon = CheckButton::with_label(&tr("editor-measure-polygon"));
         let measure_angle = CheckButton::with_label(&tr("editor-measure-angle"));
         // Unlike radio buttons, each tool can be disarmed before drawing.
-        let tools = [&measure, &measure_area, &measure_polygon, &measure_angle];
-        for tool in tools {
+        let name = tr("editor-calibrate");
+        let calibrate = CheckButton::with_label(&name);
+        let reference = SpinButton::with_range(0.01, 100_000_000.0, 1.0);
+        reference.set_digits(2);
+        reference.set_value(100.0);
+        reference.set_numeric(true);
+        reference.update_property(&[gtk::accessible::Property::Label(&name)]);
+        let reset_scale = gtk::Button::with_label(&tr("editor-scale-reset"));
+        let tools = [
+            &measure,
+            &measure_area,
+            &measure_polygon,
+            &measure_angle,
+            &calibrate,
+        ];
+        for tool in [&measure, &measure_area, &measure_polygon, &measure_angle] {
             content.append(tool);
+        }
+        let row = GtkBox::new(Orientation::Horizontal, 10);
+        row.append(&reference);
+        row.append(&calibrate);
+        content.append(&row);
+        content.append(&reset_scale);
+        for tool in tools {
             let weak = popover.downgrade();
             let buttons = tools.map(|item| item.downgrade());
             tool.connect_toggled(move |button| {
@@ -180,6 +204,9 @@ impl PageGrid {
             measure_area,
             measure_polygon,
             measure_angle,
+            calibrate,
+            reference,
+            reset_scale,
             vertices: Default::default(),
             guide: RefCell::new(None),
             spacing,
@@ -374,7 +401,23 @@ pub(crate) fn connect(viewer: &Viewer) {
                     grid.measure.set_active(false);
                     grid.measure_area.set_active(false);
                     grid.clear_vertex_tool();
+                    grid.calibrate.set_active(false);
                 }
+            }
+        }
+    });
+    grid.reset_scale.connect_clicked({
+        let state = Rc::downgrade(&viewer.state);
+        let weak = weak.clone();
+        move |_| {
+            if let Some(state) = state.upgrade() {
+                if let Some(session) = &mut state.borrow_mut().session {
+                    session.drawing_scale = 1.0;
+                }
+            }
+            if let Some(grid) = weak.upgrade() {
+                grid.calibrate.set_active(false);
+                grid.clear_vertex_tool();
             }
         }
     });
@@ -383,6 +426,7 @@ pub(crate) fn connect(viewer: &Viewer) {
         &grid.measure_area,
         &grid.measure_polygon,
         &grid.measure_angle,
+        &grid.calibrate,
     ] {
         let weak = weak.clone();
         tool.connect_toggled(move |_| {
@@ -391,6 +435,7 @@ pub(crate) fn connect(viewer: &Viewer) {
                 if grid.measure.is_active()
                     || grid.measure_area.is_active()
                     || grid.vertex_tool_active()
+                    || grid.calibrate.is_active()
                 {
                     grid.menu.add_css_class("suggested-action");
                 } else {

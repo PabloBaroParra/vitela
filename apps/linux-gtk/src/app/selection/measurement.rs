@@ -6,7 +6,8 @@ use gtk::{cairo, glib, prelude::*, DrawingArea};
 use pdf_render::{place_point, point_to_pdf, PagePlacement};
 
 use super::{coordinate_mm, Viewer};
-use crate::app::i18n::area_mm2;
+use crate::app::i18n::{area_mm2, tr};
+use crate::app::rulers::POINTS_PER_MM;
 
 mod vertices;
 use vertices::Shape;
@@ -27,15 +28,29 @@ fn endpoint(page: PagePlacement, x: f64, y: f64) -> Point {
 
 #[derive(Clone, Copy)]
 enum Kind {
+    Calibrate(f64),
     Distance,
     Rectangle,
 }
 
 #[derive(Clone, Copy)]
 struct Segment {
+    scale: f64,
     kind: Kind,
     start: Point,
     end: Point,
+}
+
+fn reading(value: String, unit: &str, scale: f64) -> String {
+    if scale == 1.0 {
+        format!("{value} {unit}")
+    } else {
+        format!("{value} {unit} ({})", tr("editor-scaled"))
+    }
+}
+
+fn area_label(area: f64, scale: f64) -> String {
+    reading(area_mm2(area * scale.powi(2)), "mm²", scale)
 }
 
 impl Segment {
@@ -45,10 +60,11 @@ impl Segment {
 
     fn label(self) -> String {
         match self.kind {
-            Kind::Distance => format!("{} mm", coordinate_mm(self.length())),
+            Kind::Calibrate(_) => format!("{} mm", coordinate_mm(self.length())),
+            Kind::Distance => reading(coordinate_mm(self.length() * self.scale), "mm", self.scale),
             Kind::Rectangle => {
                 let area = ((self.end.0 - self.start.0) * (self.end.1 - self.start.1)).abs();
-                format!("{} mm²", area_mm2(area))
+                area_label(area, self.scale)
             }
         }
     }
@@ -77,6 +93,12 @@ impl Measurement {
 
     pub(super) fn begin(&self, viewer: &Viewer, index: usize, x: f64, y: f64) -> bool {
         let grid = &viewer.page_grid;
+        let scale = viewer
+            .state
+            .borrow()
+            .session
+            .as_ref()
+            .map_or(1.0, |s| s.drawing_scale);
         if grid.vertex_tool_active() {
             self.vertex_press.set(true);
             if let (Some(page), Some(layer)) = (placement(viewer, index), self.layer.upgrade()) {
@@ -85,11 +107,15 @@ impl Measurement {
                 } else {
                     Shape::Polygon
                 };
-                grid.vertices.push(&layer, endpoint(page, x, y), shape);
+                grid.vertices
+                    .push(&layer, endpoint(page, x, y), shape, scale);
             }
             return true;
         }
-        let (button, kind) = if grid.measure_area.is_active() {
+        let (button, kind) = if grid.calibrate.is_active() {
+            grid.reference.update();
+            (&grid.calibrate, Kind::Calibrate(grid.reference.value()))
+        } else if grid.measure_area.is_active() {
             (&grid.measure_area, Kind::Rectangle)
         } else if grid.measure.is_active() {
             (&grid.measure, Kind::Distance)
@@ -104,6 +130,7 @@ impl Measurement {
         button.set_active(false);
         let start = endpoint(page, x, y);
         self.segment.set(Some(Segment {
+            scale,
             kind,
             start,
             end: start,
@@ -127,7 +154,44 @@ impl Measurement {
         true
     }
 
-    pub(super) fn finish(&self) -> bool {
+    // Only a release on the original page commits a reference. Cancellation
+    // shares cleanup with ordinary drags but never changes the scale.
+    pub(super) fn release(
+        &self,
+        viewer: &Viewer,
+        index: usize,
+        start: Option<Point>,
+        dx: f64,
+        dy: f64,
+    ) -> bool {
+        if let Some(Segment {
+            kind: Kind::Calibrate(mm),
+            ..
+        }) = self.segment.get()
+        {
+            if let Some((x, y)) = start {
+                self.update(viewer, index, x + dx, y + dy);
+            }
+            if let (Some(segment), Some(layer), Some(session)) = (
+                self.segment.get(),
+                self.layer.upgrade(),
+                viewer.state.borrow_mut().session.as_mut(),
+            ) {
+                let length = segment.length();
+                if length > 0.0
+                    && session
+                        .pages
+                        .get(index)
+                        .is_some_and(|p| p.highlights == layer)
+                {
+                    session.drawing_scale = mm * POINTS_PER_MM / length;
+                }
+            }
+        }
+        self.finish()
+    }
+
+    fn finish(&self) -> bool {
         if self.vertex_press.replace(false) {
             return true;
         }
@@ -179,7 +243,7 @@ impl Measurement {
         cr.set_source_rgba(0.08, 0.39, 0.78, 1.0);
         cr.set_line_width(2.0);
         match segment.kind {
-            Kind::Distance => {
+            Kind::Distance | Kind::Calibrate(_) => {
                 cr.move_to(a.0, a.1);
                 cr.line_to(b.0, b.1);
             }
@@ -223,6 +287,7 @@ mod tests {
     fn zoomed_drag_stops_at_page_edges() {
         let page = PagePlacement::upright(300.0, 400.0, 2.0);
         let segment = Segment {
+            scale: 1.0,
             kind: Kind::Distance,
             start: endpoint(page, -20.0, 0.0),
             end: endpoint(page, 800.0, 900.0),
@@ -233,6 +298,59 @@ mod tests {
             ..segment
         };
         assert_eq!(rectangle.label(), "14934.3 mm²");
+    }
+
+    #[gtk::test]
+    fn gtk_ui_rotated_calibration_scales_lengths_and_areas_until_reset() {
+        let fixture = Fixture::new(PageRotation::Clockwise90);
+        let viewer = fixture.viewer();
+        let grid = &viewer.page_grid;
+        let layer = viewer.state.borrow().session.as_ref().unwrap().pages[0]
+            .highlights
+            .clone();
+        let tool = Measurement::new(&layer);
+        let start = fixture.on_screen((30., 50.));
+        let end = fixture.on_screen((102., 50.));
+        let arm = || {
+            grid.calibrate.set_active(true);
+            assert!(tool.begin(viewer, 0, start.0, start.1));
+        };
+        grid.reference.set_value(50.8);
+        arm();
+        assert!(tool.release(viewer, 0, Some(start), end.0 - start.0, end.1 - start.1));
+        grid.reference.set_value(100.);
+        arm();
+        tool.update(viewer, 0, end.0, end.1);
+        tool.cancel(viewer);
+        arm();
+        assert!(tool.release(viewer, 0, Some(start), 0., 0.));
+        grid.measure.set_active(true);
+        assert!(tool.begin(viewer, 0, start.0, start.1));
+        tool.update(viewer, 0, end.0, end.1);
+        assert_eq!(tool.segment.get().unwrap().label(), "50.8 mm (scaled)");
+        tool.finish();
+        grid.measure_polygon.set_active(true);
+        for point in [(30., 50.), (102., 50.), (30., 122.)] {
+            let (x, y) = fixture.on_screen(point);
+            assert!(tool.begin(viewer, 0, x, y));
+            tool.finish();
+        }
+        assert_eq!(
+            grid.vertices.label().as_deref(),
+            Some("1290.3 mm² (scaled)")
+        );
+        grid.reset_scale.emit_clicked();
+        assert!(grid.vertices.label().is_none());
+        assert_eq!(
+            viewer
+                .state
+                .borrow()
+                .session
+                .as_ref()
+                .unwrap()
+                .drawing_scale,
+            1.0
+        );
     }
 
     #[gtk::test]

@@ -179,7 +179,8 @@ fn context(viewer: &Viewer) -> Option<Context> {
         palette_open,
         focus: focus(viewer, editor.as_ref()),
         popover_focused: focus_in_popover(viewer),
-        measurement: viewer.page_grid.vertex_tool_active(),
+        measurement: viewer.page_grid.vertex_tool_active()
+            || viewer.page_grid.calibrate.is_active(),
         armed,
         selection: viewer.selection_toolbar.pending.get().is_some()
             || super::content_edit::multi::has_selection(viewer)
@@ -219,7 +220,10 @@ fn run(viewer: &Viewer) {
         return;
     };
     match target {
-        Target::Measurement => viewer.page_grid.clear_vertex_tool(),
+        Target::Measurement => {
+            viewer.page_grid.clear_vertex_tool();
+            viewer.page_grid.calibrate.set_active(false);
+        }
         Target::Armed(armed) => arming::disarm(viewer, armed),
         Target::Selection if viewer.selection_toolbar.pending.get().is_some() => {
             super::selection_toolbar::dismiss(viewer);
@@ -245,6 +249,7 @@ pub(crate) fn connect(
     for tool in [
         &viewer.page_grid.measure_polygon,
         &viewer.page_grid.measure_angle,
+        &viewer.page_grid.calibrate,
     ] {
         let weak = std::rc::Rc::downgrade(&owner);
         tool.connect_toggled(move |_| {
@@ -429,6 +434,7 @@ mod tests {
         for tool in [
             &viewer.page_grid.measure_polygon,
             &viewer.page_grid.measure_angle,
+            &viewer.page_grid.calibrate,
         ] {
             tool.set_active(true);
             assert!(escape(viewer).is_enabled());

@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 
-use super::{area_mm2, cairo, draw_label, glib, place_point, DrawingArea, PagePlacement, Point};
+use super::{area_label, cairo, draw_label, glib, place_point, DrawingArea, PagePlacement, Point};
 use crate::app::i18n::{decimal, tr};
 use gtk::prelude::*;
 
@@ -42,7 +42,7 @@ impl Vertices {
         }
     }
 
-    pub(super) fn push(&self, layer: &DrawingArea, point: Point, shape: Shape) {
+    pub(super) fn push(&self, layer: &DrawingArea, point: Point, shape: Shape, scale: f64) {
         if !self.belongs_to(layer) {
             self.clear();
         }
@@ -71,7 +71,7 @@ impl Vertices {
             }
         } else if points.len() >= 3 {
             outline.label = Some(match area(points) {
-                Some(value) => format!("{} mm²", area_mm2(value)),
+                Some(value) => area_label(value, scale),
                 None => tr("editor-measure-crossing"),
             });
         }
@@ -175,7 +175,7 @@ mod tests {
     fn gtk_ui_angle_ignores_empty_arms_and_restarts_after_three_points() {
         let vertices = Vertices::default();
         let layer = DrawingArea::new();
-        let click = |p| vertices.push(&layer, p, Shape::Angle);
+        let click = |p| vertices.push(&layer, p, Shape::Angle, 2.0);
         click((0., 0.));
         click((0., 0.));
         click((1., 1.));
@@ -205,13 +205,13 @@ mod tests {
         let first = DrawingArea::new();
         let second = DrawingArea::new();
         for p in [(0., 0.), (72., 0.), (72., 0.), (0., 72.)] {
-            polygon.push(&first, p, Shape::Polygon);
+            polygon.push(&first, p, Shape::Polygon, 1.0);
         }
         assert_eq!(
             polygon.0.borrow().as_ref().unwrap().label.as_deref(),
             Some("322.6 mm²")
         );
-        polygon.push(&second, (0., 0.), Shape::Polygon);
+        polygon.push(&second, (0., 0.), Shape::Polygon, 1.0);
         assert!(!polygon.belongs_to(&first));
         assert!(polygon.0.borrow().as_ref().unwrap().label.is_none());
         polygon.clear();
