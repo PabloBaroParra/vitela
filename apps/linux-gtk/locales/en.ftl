@@ -1036,7 +1036,7 @@ editor-rulers-tooltip = Show horizontal and vertical page rulers in millimetres
 editor-grid = Grid
 editor-grid-enabled = Grid · { $spacing } mm
 editor-grid-show = Show page grid
-editor-grid-snap = Snap content and annotations to grid
+editor-grid-snap = Snap to grid
 editor-grid-spacing = Spacing (mm)
 # $page (Number) - one-based page number.
 render-page-too-large = Page { $page } cannot be rendered safely at this size.

@@ -11,10 +11,10 @@ use crate::app::i18n::{tr, tr_args};
 use crate::app::selection;
 use crate::app::state::{AnnotationDragMode, FormFieldDrag, FormPlacement, Viewer};
 
-use super::builder::field_for_placement;
+use super::builder::{field_at, field_for_placement};
 use super::command::{apply_command, command, model, structural_edit_refusal};
 use super::fill::focus_field;
-use super::geometry::{contains, corner_at, dragged_rect};
+use super::geometry::{contains, corner_at, dragged_rect, grid_rect};
 use super::toolbar::update_forms_controls;
 use super::SELECTION_GONE;
 
@@ -83,8 +83,15 @@ pub(crate) fn finish_placement(viewer: &Viewer) {
             .backend_page_id(placement.page_index)
             .ok_or_else(crate::app::state::page_no_longer_present)?;
         {
+            let snapped = viewer.page_grid.snap_interval().and_then(|step| {
+                let slot = session.pages.get(placement.page_index)?;
+                Some(grid_rect(&placement, slot.placement(), step))
+            });
             let document = model(session)?;
-            let field = field_for_placement(&document.form_fields, id, page, &placement);
+            let field = match snapped {
+                Some(rect) => field_at(&document.form_fields, placement.kind, id, page, rect),
+                None => field_for_placement(&document.form_fields, id, page, &placement),
+            };
             apply_command(document, Command::AddFormField(field));
         }
         session.next_form_field_id += 1;
@@ -216,14 +223,29 @@ pub(crate) fn begin_field_drag(
 pub(crate) fn extend_field_drag(viewer: &Viewer, point: (f64, f64)) -> bool {
     {
         let mut state = viewer.state.borrow_mut();
-        let Some(drag) = state
-            .session
-            .as_mut()
-            .and_then(|session| session.form_field_drag.as_mut())
-        else {
+        let Some(session) = state.session.as_mut() else {
             return false;
         };
-        drag.current = point;
+        let Some(mut drag) = session.form_field_drag.take() else {
+            return false;
+        };
+        drag.current = viewer
+            .page_grid
+            .snap_interval()
+            .and_then(|step| {
+                let field = session.document_model.as_ref()?.form_fields.get(drag.id)?;
+                let page = session.pages.get(session.backend_index(field.page)?)?;
+                Some(crate::app::page_grid::snap_drag(
+                    page.placement(),
+                    drag.mode,
+                    field.rect,
+                    drag.origin,
+                    point,
+                    step,
+                ))
+            })
+            .unwrap_or(point);
+        session.form_field_drag = Some(drag);
     }
     selection::redraw(viewer);
     true
@@ -275,4 +297,75 @@ pub(crate) fn finish_field_drag(viewer: &Viewer) {
             AnnotationDragMode::Resize(_) => tr("forms-resized"),
         })
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::content_edit::test_support::Fixture;
+    use crate::app::forms;
+    use crate::app::rulers::POINTS_PER_MM;
+    use crate::app::state::FieldKind;
+    use gtk::prelude::*;
+    use pdf_render::PageRotation;
+
+    #[gtk::test]
+    fn gtk_ui_form_grid_aligns_rotated_preview_and_edits_until_hidden() {
+        let fixture = Fixture::new(PageRotation::Clockwise90);
+        let viewer = fixture.viewer();
+        viewer.state.borrow_mut().preview_refresh_in_flight = true;
+        forms::set_mode(viewer, true);
+        viewer.page_grid.show.set_active(true);
+        viewer.page_grid.spacing.set_value(5.0);
+        viewer.page_grid.snap.set_active(true);
+        let step = 5.0 * POINTS_PER_MM;
+        forms::set_field_kind(viewer, Some(FieldKind::Text));
+        assert!(forms::begin_drag(viewer, 0, (30.0, 31.0), 4.0));
+        assert!(forms::extend_drag(viewer, (115.0, 87.0)));
+        let preview = {
+            let state = viewer.state.borrow();
+            let session = state.session.as_ref().unwrap();
+            grid_rect(
+                session.form_placement.as_ref().unwrap(),
+                session.pages[0].placement(),
+                step,
+            )
+        };
+        forms::finish_drag(viewer);
+        let recorded = || {
+            let state = viewer.state.borrow();
+            let session = state.session.as_ref().unwrap();
+            session
+                .document_model
+                .as_ref()
+                .unwrap()
+                .form_fields
+                .get(session.selected_form_field.unwrap())
+                .unwrap()
+                .rect
+        };
+        let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-6, "{a} vs {b}");
+        assert_eq!(recorded(), preview);
+        close(preview.x, 2.0 * step);
+        close(preview.width, 6.0 * step);
+        let edit = |from, to| {
+            assert!(forms::begin_drag(viewer, 0, from, 4.0));
+            assert!(forms::extend_drag(viewer, to));
+            forms::finish_drag(viewer);
+            recorded()
+        };
+        let moved = edit((50.0, 50.0), (80.0, 65.0));
+        close(moved.x, 4.0 * step);
+        close(moved.y, 3.0 * step);
+        let resized = edit(
+            (moved.x + moved.width, moved.y + moved.height),
+            (173.0, 128.0),
+        );
+        close(resized.width, 8.0 * step);
+        close(resized.height, 6.0 * step);
+        viewer.page_grid.show.set_active(false);
+        let free = edit((80.0, 65.0), (91.0, 72.0));
+        close(free.x, resized.x + 11.0);
+        close(free.y, resized.y + 7.0);
+    }
 }

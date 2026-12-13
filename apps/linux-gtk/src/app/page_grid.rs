@@ -1,4 +1,4 @@
-//! A page grid with optional snapping for content and annotations. Like the rulers, each
+//! A page grid with optional snapping for content, annotations and fields. Like the rulers, each
 //! displayed page starts at its own top-left corner, including after rotation.
 
 use std::rc::Rc;
@@ -10,9 +10,33 @@ use pdf_render::{point_to_pdf, PagePlacement};
 
 use super::i18n::{tr, tr_args};
 use super::rulers::POINTS_PER_MM;
-use super::state::Viewer;
+use super::state::{AnnotationDragMode, Viewer};
 
 type Point = (f64, f64);
+
+/// Shared by form and annotation drags. A small wobble must not move an
+/// off-grid object when the user only meant to select it.
+pub(crate) fn snap_drag(
+    page: PagePlacement,
+    mode: AnnotationDragMode,
+    bounds: Rect,
+    origin: Point,
+    point: Point,
+    step: f64,
+) -> Point {
+    const SNAP_THRESHOLD_PX: f64 = 4.0;
+    let delta = (point.0 - origin.0, point.1 - origin.1);
+    if delta.0.abs().max(delta.1.abs()) * page.scale < SNAP_THRESHOLD_PX {
+        return origin;
+    }
+    match mode {
+        AnnotationDragMode::Resize(_) => snap_point(page, point, step),
+        AnnotationDragMode::Move => {
+            let (dx, dy) = translation(page, bounds, delta, step);
+            (origin.0 + dx, origin.1 + dy)
+        }
+    }
+}
 
 pub(crate) fn snap_point(page: PagePlacement, point: Point, step: f64) -> Point {
     let bounds = Rect {

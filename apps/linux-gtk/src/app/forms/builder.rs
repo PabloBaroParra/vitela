@@ -27,7 +27,7 @@ const DEFAULT_STYLE: TextStyle = TextStyle {
 /// `fields` supplies the `/T` name (`FormFieldSet::unique_name`) — read, not
 /// mutated, since recording happens through `Command::AddFormField` like
 /// every other edit.
-fn field_at(
+pub(super) fn field_at(
     fields: &FormFieldSet,
     kind: FieldKind,
     id: FormFieldId,

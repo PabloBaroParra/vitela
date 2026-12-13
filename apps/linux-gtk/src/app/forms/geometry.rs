@@ -10,7 +10,9 @@
 //! session state — same posture as `annotations::geometry`.
 
 use pdf_document::Rect;
+use pdf_render::PagePlacement;
 
+use crate::app::page_grid::{snap_point, translation};
 use crate::app::state::{AnnotationDragMode, Corner, FieldKind, FormFieldDrag, FormPlacement};
 
 /// Size given to a field the user placed with a click rather than a drag, in
@@ -89,6 +91,25 @@ pub(super) fn committed_rect(placement: &FormPlacement) -> Rect {
     }
 }
 
+/// Classify the raw gesture before rounding. A click keeps the field's
+/// default dimensions; a drag aligns both corners, even on a turned page.
+pub(crate) fn grid_rect(raw: &FormPlacement, page: PagePlacement, step: f64) -> Rect {
+    if !is_a_drag(raw) {
+        let rect = click_rect(raw);
+        let (dx, dy) = translation(page, rect, (0.0, 0.0), step);
+        return Rect {
+            x: rect.x + dx,
+            y: rect.y + dy,
+            ..rect
+        };
+    }
+    traced_rect(&FormPlacement {
+        origin: snap_point(page, raw.origin, step),
+        current: snap_point(page, raw.current, step),
+        ..*raw
+    })
+}
+
 /// Where a corner sits, in PDF page space.
 fn corner_point(rect: Rect, corner: Corner) -> (f64, f64) {
     let (left, bottom) = (rect.x, rect.y);
@@ -147,6 +168,9 @@ fn resized_rect(rect: Rect, corner: Corner, point: (f64, f64)) -> Rect {
 /// refuse (`pdf-form::ops`'s own doc), because `rect` is unconditional on
 /// every `FormField` regardless of kind.
 pub(crate) fn dragged_rect(bbox: Rect, drag: &FormFieldDrag) -> Rect {
+    if drag.current == drag.origin {
+        return bbox;
+    }
     match drag.mode {
         AnnotationDragMode::Move => {
             let dx = drag.current.0 - drag.origin.0;
@@ -165,6 +189,13 @@ pub(crate) fn dragged_rect(bbox: Rect, drag: &FormFieldDrag) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grid_click_across_a_cell_midpoint_preserves_checkbox_size() {
+        let raw = placement_of_kind(FieldKind::Checkbox, (14.9, 185.1), (15.1, 184.9));
+        let rect = grid_rect(&raw, PagePlacement::upright(300.0, 200.0, 2.0), 10.0);
+        assert_eq!(rect, a_rect(10.0, 172.0, 18.0, 18.0));
+    }
 
     fn a_rect(x: f64, y: f64, width: f64, height: f64) -> Rect {
         Rect {
