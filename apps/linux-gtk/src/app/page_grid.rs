@@ -92,6 +92,7 @@ pub(crate) struct PageGrid {
     pub(crate) edges: CheckButton,
     pub(crate) spacing_overlay: CheckButton,
     pub(crate) measure: CheckButton,
+    pub(crate) measure_area: CheckButton,
     pub(crate) guide: RefCell<Option<EdgeGuide>>,
     pub(crate) spacing: SpinButton,
     center: CheckButton,
@@ -142,17 +143,23 @@ impl PageGrid {
         margin_row.append(&inset);
         content.append(&margin_row);
         let measure = CheckButton::with_label(&tr("editor-measure-distance"));
-        content.append(&measure);
-        measure.connect_toggled({
+        let measure_area = CheckButton::with_label(&tr("editor-measure-area"));
+        // Unlike radio buttons, either tool can be disarmed before drawing.
+        for (tool, other) in [(&measure, &measure_area), (&measure_area, &measure)] {
+            content.append(tool);
             let weak = popover.downgrade();
-            move |button| {
+            let other = other.downgrade();
+            tool.connect_toggled(move |button| {
                 if button.is_active() {
+                    if let Some(other) = other.upgrade() {
+                        other.set_active(false);
+                    }
                     if let Some(menu) = weak.upgrade() {
                         menu.popdown();
                     }
                 }
-            }
-        });
+            });
+        }
         popover.set_child(Some(&content));
         menu.set_popover(Some(&popover));
         Rc::new(Self {
@@ -162,6 +169,7 @@ impl PageGrid {
             edges,
             spacing_overlay,
             measure,
+            measure_area,
             guide: RefCell::new(None),
             spacing,
             center,
@@ -339,25 +347,28 @@ pub(crate) fn connect(viewer: &Viewer) {
         .build();
     let weak = Rc::downgrade(grid);
     grid.menu.connect_visible_notify({
-        let measure = grid.measure.clone();
+        let weak = weak.clone();
         move |menu| {
             if !menu.is_visible() {
-                measure.set_active(false);
+                if let Some(grid) = weak.upgrade() {
+                    grid.measure.set_active(false);
+                    grid.measure_area.set_active(false);
+                }
             }
         }
     });
-    grid.measure.connect_toggled({
+    for tool in [&grid.measure, &grid.measure_area] {
         let weak = weak.clone();
-        move |button| {
+        tool.connect_toggled(move |_| {
             if let Some(grid) = weak.upgrade() {
-                if button.is_active() {
+                if grid.measure.is_active() || grid.measure_area.is_active() {
                     grid.menu.add_css_class("suggested-action");
                 } else {
                     grid.menu.remove_css_class("suggested-action");
                 }
             }
-        }
-    });
+        });
+    }
     let state = Rc::downgrade(&viewer.state);
     let update = move || {
         let Some(grid) = weak.upgrade() else { return };

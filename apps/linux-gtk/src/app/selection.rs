@@ -27,7 +27,7 @@ use super::freetext_overlay;
 use super::signature;
 use super::state::{DocumentSession, PageSlot, Selection, Viewer};
 
-mod distance;
+mod measurement;
 
 /// Selection fill. Alpha rather than an opaque box because the glyphs have to
 /// stay legible underneath it.
@@ -93,13 +93,13 @@ const SELECTED_FORM_FIELD_RGBA: (f64, f64, f64, f64) = (0.85, 0.55, 0.10, 0.85);
 /// receives its drag gestures.
 pub(crate) fn build_highlight_layer(viewer: &Viewer, page_index: usize) -> DrawingArea {
     let area = DrawingArea::new();
-    let distance = std::rc::Rc::new(distance::Measurement::new(&area));
+    let measurement = std::rc::Rc::new(measurement::Measurement::new(&area));
     area.set_draw_func({
         let viewer = viewer.clone();
-        let distance = distance.clone();
+        let measurement = measurement.clone();
         move |_, context, width, height| {
             draw_highlights(&viewer, page_index, context);
-            distance.draw(&viewer, page_index, context, width, height);
+            measurement.draw(&viewer, page_index, context, width, height);
         }
     });
 
@@ -152,9 +152,9 @@ pub(crate) fn build_highlight_layer(viewer: &Viewer, page_index: usize) -> Drawi
     let drag = GestureDrag::new();
     drag.connect_drag_begin({
         let viewer = viewer.clone();
-        let distance = distance.clone();
+        let measurement = measurement.clone();
         move |gesture, x, y| {
-            if distance.begin(&viewer, page_index, x, y) {
+            if measurement.begin(&viewer, page_index, x, y) {
                 return;
             }
             // Read at the press itself: SHIFT turns a content-edit press into
@@ -167,7 +167,7 @@ pub(crate) fn build_highlight_layer(viewer: &Viewer, page_index: usize) -> Drawi
     });
     drag.connect_drag_update({
         let viewer = viewer.clone();
-        let distance = distance.clone();
+        let measurement = measurement.clone();
         move |gesture, offset_x, offset_y| {
             // `start_point` is in the widget's coordinates and the offsets are
             // relative to it, so the current pointer position is their sum.
@@ -175,16 +175,16 @@ pub(crate) fn build_highlight_layer(viewer: &Viewer, page_index: usize) -> Drawi
                 return;
             };
             let (x, y) = (start_x + offset_x, start_y + offset_y);
-            if !distance.update(&viewer, page_index, x, y) {
+            if !measurement.update(&viewer, page_index, x, y) {
                 extend_selection(&viewer, page_index, x, y);
             }
         }
     });
     drag.connect_drag_end({
         let viewer = viewer.clone();
-        let distance = distance.clone();
+        let measurement = measurement.clone();
         move |gesture, offset_x, offset_y| {
-            if distance.finish() {
+            if measurement.finish() {
                 return;
             }
             if content_edit::mode_is_active(&viewer) {
@@ -201,7 +201,7 @@ pub(crate) fn build_highlight_layer(viewer: &Viewer, page_index: usize) -> Drawi
         }
     });
     drag.connect_cancel(move |_, _| {
-        distance.finish();
+        measurement.finish();
     });
     area.add_controller(drag);
     // A double click on text opens its inline editor in content-edit mode;
