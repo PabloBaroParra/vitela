@@ -220,7 +220,7 @@ pub(crate) fn begin_field_drag(
 }
 
 /// Extends the field drag in flight. Returns whether there was one.
-pub(crate) fn extend_field_drag(viewer: &Viewer, point: (f64, f64)) -> bool {
+pub(crate) fn extend_field_drag(viewer: &Viewer, point: (f64, f64), shift: bool) -> bool {
     {
         let mut state = viewer.state.borrow_mut();
         let Some(session) = state.session.as_mut() else {
@@ -229,7 +229,7 @@ pub(crate) fn extend_field_drag(viewer: &Viewer, point: (f64, f64)) -> bool {
         let Some(mut drag) = session.form_field_drag.take() else {
             return false;
         };
-        drag.current = viewer
+        let adjusted = viewer
             .page_grid
             .snap_interval()
             .and_then(|step| {
@@ -245,6 +245,11 @@ pub(crate) fn extend_field_drag(viewer: &Viewer, point: (f64, f64)) -> bool {
                 ))
             })
             .unwrap_or(point);
+        drag.current = if shift && drag.mode == AnnotationDragMode::Move {
+            crate::app::page_grid::lock_axis(drag.origin, point, adjusted)
+        } else {
+            adjusted
+        };
         session.form_field_drag = Some(drag);
     }
     selection::redraw(viewer);
@@ -310,6 +315,53 @@ mod tests {
     use pdf_render::PageRotation;
 
     #[gtk::test]
+    fn gtk_ui_shift_keeps_an_off_grid_field_on_its_row_through_commit() {
+        let fixture = Fixture::new(PageRotation::Clockwise90);
+        let viewer = fixture.viewer();
+        viewer.state.borrow_mut().preview_refresh_in_flight = true;
+        forms::set_mode(viewer, true);
+        forms::set_field_kind(viewer, Some(FieldKind::Text));
+        assert!(forms::begin_drag(viewer, 0, (37., 39.), 4.));
+        assert!(forms::extend_drag(viewer, (117., 99.), false));
+        forms::finish_drag(viewer);
+        let geometry = || {
+            let state = viewer.state.borrow();
+            let session = state.session.as_ref().unwrap();
+            let rect = session
+                .document_model
+                .as_ref()
+                .unwrap()
+                .form_fields
+                .get(session.selected_form_field.unwrap())
+                .unwrap()
+                .rect;
+            session
+                .form_field_drag
+                .as_ref()
+                .map_or(rect, |drag| dragged_rect(rect, drag))
+        };
+        let before = geometry();
+        assert!(forms::begin_drag(viewer, 0, (60., 60.), 4.));
+        let move_to = |point, shift| {
+            assert!(forms::extend_drag(viewer, point, shift));
+            geometry()
+        };
+        let vertical = move_to((75., 100.), true);
+        assert_eq!((vertical.x, vertical.y), (before.x, before.y + 40.));
+        let horizontal = move_to((100., 75.), true);
+        assert_eq!((horizontal.x, horizontal.y), (before.x + 40., before.y));
+        assert_eq!(move_to((100., 75.), false).y, before.y + 15.);
+        viewer.page_grid.show.set_active(true);
+        viewer.page_grid.snap.set_active(true);
+        let free = move_to((100., 75.), false);
+        assert_ne!(free.y, before.y);
+        let locked = move_to((100., 75.), true);
+        assert_eq!((locked.x, locked.y), (free.x, before.y));
+        forms::finish_drag(viewer);
+        assert_eq!(geometry(), locked);
+    }
+
+    #[gtk::test]
     fn gtk_ui_form_grid_aligns_rotated_preview_and_edits_until_hidden() {
         let fixture = Fixture::new(PageRotation::Clockwise90);
         let viewer = fixture.viewer();
@@ -321,7 +373,7 @@ mod tests {
         let step = 5.0 * POINTS_PER_MM;
         forms::set_field_kind(viewer, Some(FieldKind::Text));
         assert!(forms::begin_drag(viewer, 0, (30.0, 31.0), 4.0));
-        assert!(forms::extend_drag(viewer, (115.0, 87.0)));
+        assert!(forms::extend_drag(viewer, (115.0, 87.0), true));
         let preview = {
             let state = viewer.state.borrow();
             let session = state.session.as_ref().unwrap();
@@ -348,23 +400,24 @@ mod tests {
         assert_eq!(recorded(), preview);
         close(preview.x, 2.0 * step);
         close(preview.width, 6.0 * step);
-        let edit = |from, to| {
+        let edit = |from, to, shift| {
             assert!(forms::begin_drag(viewer, 0, from, 4.0));
-            assert!(forms::extend_drag(viewer, to));
+            assert!(forms::extend_drag(viewer, to, shift));
             forms::finish_drag(viewer);
             recorded()
         };
-        let moved = edit((50.0, 50.0), (80.0, 65.0));
+        let moved = edit((50.0, 50.0), (80.0, 65.0), false);
         close(moved.x, 4.0 * step);
         close(moved.y, 3.0 * step);
         let resized = edit(
             (moved.x + moved.width, moved.y + moved.height),
             (173.0, 128.0),
+            true,
         );
         close(resized.width, 8.0 * step);
         close(resized.height, 6.0 * step);
         viewer.page_grid.show.set_active(false);
-        let free = edit((80.0, 65.0), (91.0, 72.0));
+        let free = edit((80.0, 65.0), (91.0, 72.0), false);
         close(free.x, resized.x + 11.0);
         close(free.y, resized.y + 7.0);
     }
