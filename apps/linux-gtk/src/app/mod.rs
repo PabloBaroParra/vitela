@@ -465,6 +465,18 @@ fn build_ui(application: &Application) -> BuiltUi {
         }
     });
     footer.append(&page_dimensions);
+    let footer_zoom = Label::new(None);
+    footer_zoom.set_tooltip_text(Some(&tr("editor-effective-zoom")));
+    footer_zoom.set_visible(false);
+    zoom_label
+        .bind_property("label", &footer_zoom, "label")
+        .sync_create()
+        .build();
+    view_stack.connect_visible_child_name_notify({
+        let zoom = footer_zoom.clone();
+        move |stack| zoom.set_visible(stack.visible_child_name().as_deref() == Some(EDITOR_PAGE))
+    });
+    footer.append(&footer_zoom);
     let pointer_coordinates = Label::new(None);
     pointer_coordinates.set_tooltip_text(Some(&tr("editor-pointer-tooltip")));
     pointer_coordinates.set_visible(false);
@@ -520,6 +532,7 @@ fn build_ui(application: &Application) -> BuiltUi {
         app_mark,
         status,
         page_dimensions,
+        footer_zoom,
         pointer_coordinates,
         rulers,
         page_grid,
