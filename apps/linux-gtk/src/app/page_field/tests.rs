@@ -243,6 +243,32 @@ fn gtk_ui_page_dimensions_follow_the_viewport_and_survive_status_messages() {
 }
 
 #[gtk::test]
+fn gtk_ui_footer_mirrors_effective_zoom_without_taking_over_status() {
+    let built = shown();
+    let viewer = &built.viewer;
+    let label = &viewer.footer_zoom;
+    assert_eq!(label.text(), "100%");
+    assert!(label.is_visible());
+    let footer = label.parent().expect("zoom belongs to the footer");
+    let (minimum_width, _, _, _) = footer.measure(gtk::Orientation::Horizontal, -1);
+    assert!(
+        minimum_width <= 700,
+        "footer minimum width: {minimum_width}"
+    );
+    crate::app::layout::set_zoom(viewer, crate::app::layout::Zoom::Custom(1.5));
+    assert_eq!(label.text(), viewer.zoom_label.text());
+    assert_eq!(label.text(), "150%");
+    viewer.info("Saved");
+    assert_eq!(label.text(), "150%");
+    show_home(viewer);
+    assert!(!label.is_visible());
+    show_editor(viewer);
+    assert!(label.is_visible());
+    clear_page_widgets(viewer);
+    assert!(!label.is_visible());
+}
+
+#[gtk::test]
 fn gtk_ui_the_field_follows_the_first_page_on_screen() {
     let built = shown();
     let viewer = &built.viewer;

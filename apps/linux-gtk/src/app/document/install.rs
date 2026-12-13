@@ -155,6 +155,7 @@ fn clear_page_widgets_except(viewer: &Viewer, kept: Option<&PageColumn>) {
     crate::app::selection_toolbar::dismiss(viewer);
     viewer.page_dimensions.set_text("");
     viewer.page_dimensions.set_visible(false);
+    viewer.footer_zoom.set_visible(false);
     viewer.pointer_coordinates.set_text("");
     viewer.pointer_coordinates.set_visible(false);
     viewer.edit_panel.inspector.root.set_visible(false);

@@ -75,6 +75,8 @@ pub(crate) struct Viewer {
     pub(crate) app_mark: Picture,
     pub(crate) status: Label,
     pub(crate) page_dimensions: Label,
+    /// The toolbar's effective zoom readout mirrored in the editor footer.
+    pub(crate) footer_zoom: Label,
     /// Live PDF page coordinates, separate from status and page dimensions.
     pub(crate) pointer_coordinates: Label,
     pub(crate) rulers: Rc<super::rulers::Rulers>,
