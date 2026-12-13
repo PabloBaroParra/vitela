@@ -257,6 +257,7 @@ fn new_session(
         next_render_id: 0,
         zoom: crate::app::layout::Zoom::FitWidth,
         zoom_generation: 0,
+        drawing_scale: 1.0,
         active_tiles: HashMap::new(),
     }
 }

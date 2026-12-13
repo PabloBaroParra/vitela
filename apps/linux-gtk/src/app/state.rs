@@ -1923,6 +1923,8 @@ pub(crate) struct DocumentSession {
     pub(crate) next_render_id: u64,
     pub(crate) zoom: super::layout::Zoom,
     pub(crate) zoom_generation: u64,
+    /// Real length per paper length, independent of display zoom.
+    pub(crate) drawing_scale: f64,
     pub(crate) active_tiles: HashMap<usize, ActiveRender>,
 }
 
