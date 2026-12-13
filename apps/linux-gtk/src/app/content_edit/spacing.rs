@@ -102,18 +102,10 @@ fn choose(best: &mut Option<Gap>, gap: Gap, reach: f64) {
 }
 
 fn moving_box(session: &DocumentSession, index: usize, scale: f64) -> Option<Rect> {
-    if session
-        .image_drag
-        .as_ref()
-        .is_some_and(|drag| drag.mode != AnnotationDragMode::Move)
-        || session
-            .path_drag
-            .as_ref()
-            .is_some_and(|drag| drag.mode != AnnotationDragMode::Move)
-    {
+    let (page, press, bounds, mode) = snap::target(session)?;
+    if mode != AnnotationDragMode::Move {
         return None;
     }
-    let (page, press, bounds) = snap::target(session)?;
     if page != index || bounds.width < 0.0 || bounds.height < 0.0 {
         return None;
     }
@@ -294,7 +286,7 @@ mod tests {
             };
             content.text_runs.push(neighbor);
         }
-        assert!(extend_drag(viewer, (press.0 + 12.0, press.1)));
+        assert!(extend_drag(viewer, (press.0 + 12.0, press.1), false));
         let paint = || {
             let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 900, 900).unwrap();
             {

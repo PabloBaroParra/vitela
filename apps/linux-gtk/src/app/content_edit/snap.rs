@@ -9,7 +9,9 @@ use crate::app::state::{AnnotationDragMode, DocumentSession, SelectionGesture, V
 
 type Point = (f64, f64);
 
-pub(super) fn target(session: &DocumentSession) -> Option<(usize, Point, Rect)> {
+pub(super) fn target(
+    session: &DocumentSession,
+) -> Option<(usize, Point, Rect, AnnotationDragMode)> {
     // A move aligns the whole box. A resize follows the pointer directly,
     // so align just that point and let the existing geometry hold the anchor.
     let handle = |index, press: Point, bounds, mode| {
@@ -22,7 +24,7 @@ pub(super) fn target(session: &DocumentSession) -> Option<(usize, Point, Rect)> 
                 height: 0.0,
             },
         };
-        Some((index, press, target))
+        Some((index, press, target, mode))
     };
     if let Some(drag) = &session.image_drag {
         return handle(drag.page_index, drag.origin, drag.item.bbox, drag.mode);
@@ -38,31 +40,52 @@ pub(super) fn target(session: &DocumentSession) -> Option<(usize, Point, Rect)> 
             return None;
         };
         let bounds = super::multi::union(&session.content_selection.as_ref()?.members)?;
-        return Some((*page_index, *origin, bounds));
+        return Some((*page_index, *origin, bounds, AnnotationDragMode::Move));
     }
     let drag = session.text_drag.as_ref()?;
-    Some((drag.page_index, drag.origin, drag.run.bbox))
+    Some((
+        drag.page_index,
+        drag.origin,
+        drag.run.bbox,
+        AnnotationDragMode::Move,
+    ))
 }
 
-pub(super) fn drag_pointer(viewer: &Viewer, point: Point) -> Option<Point> {
+pub(super) fn drag_pointer(viewer: &Viewer, point: Point, shift: bool) -> Option<Point> {
     viewer.page_grid.guide.replace(None);
     let step = viewer.page_grid.snap_interval();
     let edges = viewer.page_grid.edges.is_active();
-    if step.is_none() && !edges {
+    if step.is_none() && !edges && !shift {
         return None;
     }
     let state = viewer.state.borrow();
     let session = state.session.as_ref()?;
-    let (index, press, bounds) = target(session)?;
+    let (index, press, bounds, mode) = target(session)?;
+    let constrain = shift && mode == AnnotationDragMode::Move;
+    if !constrain && step.is_none() && !edges {
+        return None;
+    }
     let page = session.pages.get(index)?.placement();
     let delta = (point.0 - press.0, point.1 - press.1);
     if delta.0.abs().max(delta.1.abs()) * page.scale < super::CLICK_EPSILON_PX {
         return Some(press);
     }
+    // Choose from raw travel, before a nearby grid line can change the
+    // dominant axis. A locked coordinate must not acquire an edge guide.
+    let lock_x = constrain && delta.0.abs() < delta.1.abs();
+    let lock_y = constrain && !lock_x;
     let (mut dx, mut dy) = step.map_or(delta, |step| translation(page, bounds, delta, step));
+    if lock_x {
+        dx = 0.0;
+    }
+    if lock_y {
+        dy = 0.0;
+    }
     if edges {
         if let Some(content) = session.pages.get(index)?.content.as_ref() {
             let [x, y] = edge_matches(session, content, page, bounds, delta);
+            let x = x.filter(|_| !lock_x);
+            let y = y.filter(|_| !lock_y);
             dx = x.map_or(dx, |matched| delta.0 + matched.correction);
             dy = y.map_or(dy, |matched| delta.1 + matched.correction);
             if x.is_some() || y.is_some() {
@@ -232,7 +255,7 @@ mod tests {
             session.pages[0].placement()
         };
         let resize = |point| {
-            assert!(extend_drag(viewer, point));
+            assert!(extend_drag(viewer, point, true));
             let state = viewer.state.borrow();
             let drag = state.session.as_ref().unwrap().image_drag.as_ref().unwrap();
             geometry::dragged_rect(bounds, drag).unwrap()
@@ -298,7 +321,7 @@ mod tests {
         let to = (press.0 + 31.0, press.1 - 22.0);
         assert!(begin_drag(viewer, 0, press, 8.0, false));
         let drag_at = |point| {
-            assert!(extend_drag(viewer, point));
+            assert!(extend_drag(viewer, point, false));
             let state = viewer.state.borrow();
             let drag = state.session.as_ref().unwrap().text_drag.as_ref().unwrap();
             (drag.current, text::dragged_origin(drag))
@@ -346,7 +369,7 @@ mod tests {
         grid.edges.set_active(true);
         let delta = (116.0, 27.0);
         let to = (press.0 + delta.0, press.1 + delta.1);
-        assert!(extend_drag(viewer, to));
+        assert!(extend_drag(viewer, to, false));
         let actual = viewer
             .state
             .borrow()
@@ -387,10 +410,22 @@ mod tests {
             .iter()
             .all(|byte| *byte == 0));
         drop(painted);
+        let diagonal = (to.0, press.1 + 105.);
+        assert_eq!(
+            drag_pointer(viewer, diagonal, true),
+            Some((press.0 + 113., press.1))
+        );
+        let locked = grid.guide.borrow().unwrap();
+        assert_eq!(locked.x, guide.x);
+        assert_eq!(locked.y, None);
+        assert_eq!(locked.pointer, (press.0 + 113., press.1));
         grid.snap.set_active(false);
-        assert_eq!(drag_pointer(viewer, to), Some((press.0 + 113.0, to.1)));
+        assert_eq!(
+            drag_pointer(viewer, to, false),
+            Some((press.0 + 113.0, to.1))
+        );
         grid.edges.set_active(false);
-        assert_eq!(drag_pointer(viewer, to), None);
+        assert_eq!(drag_pointer(viewer, to, false), None);
         assert!(grid.guide.borrow().is_none());
         grid.edges.set_active(true);
         grid.guide.replace(Some(guide));
@@ -431,7 +466,34 @@ mod tests {
         }
         viewer.page_grid.edges.set_active(true);
         let to = (press.0 + 5.0, press.1 + 6.0);
-        assert_eq!(drag_pointer(viewer, to), Some(to));
+        assert_eq!(drag_pointer(viewer, to, false), Some(to));
+    }
+
+    #[gtk::test]
+    fn gtk_ui_shift_tracks_raw_travel_and_releases_without_restarting() {
+        let fixture = Fixture::new(PageRotation::Clockwise90);
+        let viewer = fixture.viewer();
+        let press = Fixture::middle(&fixture.runs[0]);
+        assert!(begin_drag(viewer, 0, press, 8.0, false));
+        let drag = |dx, dy, shift| {
+            assert!(extend_drag(viewer, (press.0 + dx, press.1 + dy), shift));
+            let state = viewer.state.borrow();
+            state
+                .session
+                .as_ref()
+                .unwrap()
+                .text_drag
+                .as_ref()
+                .unwrap()
+                .current
+        };
+        assert_eq!(drag(30., -12., true), (press.0 + 30., press.1));
+        assert_eq!(drag(30., -42., true), (press.0, press.1 - 42.));
+        assert_eq!(drag(30., -42., false), (press.0 + 30., press.1 - 42.));
+        viewer.page_grid.show.set_active(true);
+        viewer.page_grid.snap.set_active(true);
+        let free = drag(30., -42., false);
+        assert_eq!(drag(30., -42., true), (press.0, free.1));
     }
 
     #[gtk::test]
@@ -485,5 +547,8 @@ mod tests {
             assert_eq!(x, expected);
             assert_eq!(y, None);
         }
+        drop(state);
+        let to = (bounds.x + 95., bounds.y + 25.);
+        assert_eq!(drag_pointer(viewer, to, true), Some((to.0, bounds.y)));
     }
 }
