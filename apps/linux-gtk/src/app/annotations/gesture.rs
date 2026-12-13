@@ -7,7 +7,7 @@
 use pdf_document::{AnnotationId, Command};
 
 use crate::app::i18n::{tr, tr_args};
-use crate::app::page_grid::{snap_drag, snap_point};
+use crate::app::page_grid::{lock_axis, snap_drag, snap_point};
 use crate::app::selection;
 use crate::app::state::{AnnotationDrag, AnnotationDragMode, Placement, Tool, Viewer};
 
@@ -325,7 +325,7 @@ fn snapped_drag(
 }
 
 /// Extends the annotation drag in flight. Returns whether there was one.
-pub(crate) fn extend_annotation_drag(viewer: &Viewer, point: (f64, f64)) -> bool {
+pub(crate) fn extend_annotation_drag(viewer: &Viewer, point: (f64, f64), shift: bool) -> bool {
     {
         let mut state = viewer.state.borrow_mut();
         let Some(session) = state.session.as_mut() else {
@@ -334,7 +334,12 @@ pub(crate) fn extend_annotation_drag(viewer: &Viewer, point: (f64, f64)) -> bool
         let Some(mut drag) = session.annotation_drag.take() else {
             return false;
         };
-        drag.current = snapped_drag(viewer, session, &drag, point).unwrap_or(point);
+        let adjusted = snapped_drag(viewer, session, &drag, point).unwrap_or(point);
+        drag.current = if shift && drag.mode == AnnotationDragMode::Move {
+            lock_axis(drag.origin, point, adjusted)
+        } else {
+            adjusted
+        };
         session.annotation_drag = Some(drag);
     }
     selection::redraw(viewer);
@@ -406,6 +411,55 @@ mod tests {
     }
 
     #[gtk::test]
+    fn gtk_ui_shift_preserves_the_off_grid_axis_through_preview_and_commit() {
+        let fixture = Fixture::new(PageRotation::Clockwise90);
+        let viewer = fixture.viewer();
+        {
+            let mut state = viewer.state.borrow_mut();
+            state.content_edit_mode = false;
+            state.preview_refresh_in_flight = true;
+            state.active_tool = Some(Tool::Shape);
+        }
+        assert!(begin_placement(viewer, 0, (37., 39.)));
+        assert!(extend_placement(viewer, (117., 99.)));
+        finish_placement(viewer);
+        let geometry = || {
+            let state = viewer.state.borrow();
+            let session = state.session.as_ref().unwrap();
+            let annotation = session
+                .document_model
+                .as_ref()
+                .unwrap()
+                .annotations
+                .get(session.selected_annotation.unwrap())
+                .unwrap();
+            match &session.annotation_drag {
+                Some(drag) => bounds(&dragged(annotation, drag).unwrap()).unwrap(),
+                None => bounds(annotation).unwrap(),
+            }
+        };
+        let before = geometry();
+        assert!(begin_annotation_drag(viewer, 0, (60., 60.), 4.));
+        let move_to = |point, shift| {
+            assert!(extend_annotation_drag(viewer, point, shift));
+            geometry()
+        };
+        let horizontal = move_to((100., 75.), true);
+        assert_eq!((horizontal.x, horizontal.y), (before.x + 40., before.y));
+        let vertical = move_to((75., 100.), true);
+        assert_eq!((vertical.x, vertical.y), (before.x, before.y + 40.));
+        assert_eq!(move_to((75., 100.), false).x, before.x + 15.);
+        viewer.page_grid.show.set_active(true);
+        viewer.page_grid.snap.set_active(true);
+        let free = move_to((75., 100.), false);
+        assert_ne!(free.x, before.x);
+        let locked = move_to((75., 100.), true);
+        assert_eq!((locked.x, locked.y), (before.x, free.y));
+        finish_annotation_drag(viewer);
+        assert_eq!(geometry(), locked);
+    }
+
+    #[gtk::test]
     fn gtk_ui_rotated_annotation_keeps_grid_alignment_through_placement_move_and_resize() {
         let fixture = Fixture::new(PageRotation::Clockwise90);
         let viewer = fixture.viewer();
@@ -449,14 +503,14 @@ mod tests {
         close(preview.x, step);
         close(preview.y, step);
         assert!(begin_annotation_drag(viewer, 0, (50.0, 50.0), 4.0));
-        assert!(extend_annotation_drag(viewer, (80.0, 105.0)));
+        assert!(extend_annotation_drag(viewer, (80.0, 105.0), false));
         finish_annotation_drag(viewer);
         let moved = recorded();
         close(moved.x, 2.0 * step);
         close(moved.y, 3.0 * step);
         let corner = (moved.x + moved.width, moved.y + moved.height);
         assert!(begin_annotation_drag(viewer, 0, corner, 4.0));
-        assert!(extend_annotation_drag(viewer, (202.0, 171.0)));
+        assert!(extend_annotation_drag(viewer, (202.0, 171.0), true));
         finish_annotation_drag(viewer);
         let resized = recorded();
         close(resized.x, moved.x);

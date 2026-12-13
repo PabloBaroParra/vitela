@@ -376,7 +376,7 @@ fn gtk_ui_a_drag_in_flight_is_dropped_by_a_turn_of_its_page() {
         .get(pdf_document::AnnotationId(1))
         .cloned();
     assert!(begin_annotation_drag(viewer, 0, (10.0, 10.0), 4.0));
-    assert!(extend_annotation_drag(viewer, (60.0, 80.0)));
+    assert!(extend_annotation_drag(viewer, (60.0, 80.0), false));
 
     assert!(super::command::rotate_page(viewer, page, 90));
     assert!(wait_until(|| !viewer
