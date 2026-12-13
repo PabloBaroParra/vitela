@@ -251,7 +251,10 @@ fn gtk_ui_footer_mirrors_effective_zoom_without_taking_over_status() {
     assert!(label.is_visible());
     let footer = label.parent().expect("zoom belongs to the footer");
     let (minimum_width, _, _, _) = footer.measure(gtk::Orientation::Horizontal, -1);
-    assert!(minimum_width <= 700, "footer minimum width: {minimum_width}");
+    assert!(
+        minimum_width <= 700,
+        "footer minimum width: {minimum_width}"
+    );
     crate::app::layout::set_zoom(viewer, crate::app::layout::Zoom::Custom(1.5));
     assert_eq!(label.text(), viewer.zoom_label.text());
     assert_eq!(label.text(), "150%");
