@@ -1,18 +1,28 @@
 //! A page grid with optional snapping for content, annotations and fields. Like the rulers, each
 //! displayed page starts at its own top-left corner, including after rotation.
 
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc};
 
 use gtk::prelude::*;
 use gtk::{cairo, Box as GtkBox, CheckButton, Label, MenuButton, Orientation, Popover, SpinButton};
 use pdf_document::Rect;
-use pdf_render::{point_to_pdf, PagePlacement};
+use pdf_render::{place_point, point_to_pdf, PagePlacement};
 
 use super::i18n::{tr, tr_args};
 use super::rulers::POINTS_PER_MM;
-use super::state::{AnnotationDragMode, Viewer};
+use super::state::{AnnotationDragMode, DocumentSession, SelectionGesture, Viewer};
 
 type Point = (f64, f64);
+
+/// One drag update, not document state: only an actual edge match produces a
+/// guide, and the painted pointer must still belong to that active drag.
+#[derive(Clone, Copy)]
+pub(crate) struct EdgeGuide {
+    pub(crate) page_index: usize,
+    pub(crate) pointer: Point,
+    pub(crate) x: Option<f64>,
+    pub(crate) y: Option<f64>,
+}
 
 /// Shared by form and annotation drags. A small wobble must not move an
 /// off-grid object when the user only meant to select it.
@@ -80,6 +90,7 @@ pub(crate) struct PageGrid {
     pub(crate) show: CheckButton,
     pub(crate) snap: CheckButton,
     pub(crate) edges: CheckButton,
+    pub(crate) guide: RefCell<Option<EdgeGuide>>,
     pub(crate) spacing: SpinButton,
 }
 
@@ -114,6 +125,7 @@ impl PageGrid {
             show,
             snap,
             edges,
+            guide: RefCell::new(None),
             spacing,
         })
     }
@@ -126,6 +138,72 @@ impl PageGrid {
 
     pub(crate) fn snap_interval(&self) -> Option<f64> {
         self.spacing_points().filter(|_| self.snap.is_active())
+    }
+
+    pub(crate) fn draw_guide(
+        &self,
+        cr: &cairo::Context,
+        session: &DocumentSession,
+        index: usize,
+        page: PagePlacement,
+    ) {
+        if !self.edges.is_active() {
+            return;
+        }
+        let Some(guide) = *self.guide.borrow() else {
+            return;
+        };
+        let current = session
+            .image_drag
+            .as_ref()
+            .filter(|drag| drag.page_index == index)
+            .map(|drag| drag.current)
+            .or_else(|| {
+                session
+                    .path_drag
+                    .as_ref()
+                    .filter(|drag| drag.page_index == index)
+                    .map(|drag| drag.current)
+            })
+            .or(match session.selection_gesture.as_ref() {
+                Some(SelectionGesture::Move {
+                    page_index,
+                    current,
+                    ..
+                }) if *page_index == index => Some(*current),
+                _ => None,
+            })
+            .or_else(|| {
+                session
+                    .text_drag
+                    .as_ref()
+                    .filter(|drag| drag.page_index == index && drag.refusal.is_none())
+                    .map(|drag| drag.current)
+            });
+        if guide.page_index != index || current != Some(guide.pointer) {
+            return;
+        }
+        let (width, height) = page.unrotated();
+        if cr.save().is_err() {
+            return;
+        }
+        cr.set_source_rgba(0.10, 0.53, 0.73, 0.85);
+        cr.set_line_width(1.0);
+        cr.set_dash(&[4.0, 3.0], 0.0);
+        for (start, end) in [
+            guide.x.map(|x| ((x, 0.0), (x, height))),
+            guide.y.map(|y| ((0.0, y), (width, y))),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let a = place_point(start, page);
+            let b = place_point(end, page);
+            cr.move_to(a.0, a.1);
+            cr.line_to(b.0, b.1);
+        }
+        let _ = cr.stroke();
+        let _ = cr.restore();
     }
 
     pub(crate) fn draw(&self, cr: &cairo::Context, zoom: f64) {

@@ -271,6 +271,9 @@ fn draw_highlights(viewer: &Viewer, page_index: usize, context: &cairo::Context)
         draw_content_image_outlines(context, page, session, page_index);
         draw_content_selection(context, page, session, page_index);
         content_edit::hover::draw(context, page, session, page_index);
+        viewer
+            .page_grid
+            .draw_guide(context, session, page_index, page.placement());
     }
 
     if forms::mode_is_active(viewer) {

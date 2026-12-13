@@ -1,6 +1,6 @@
 //! Adjust the pointer once so the preview and the recorded edit agree.
 
-use crate::app::page_grid::translation;
+use crate::app::page_grid::{translation, EdgeGuide};
 use gtk::prelude::*;
 use pdf_document::{PageContent, Rect};
 use pdf_render::PagePlacement;
@@ -45,6 +45,7 @@ fn target(session: &DocumentSession) -> Option<(usize, Point, Rect)> {
 }
 
 pub(super) fn drag_pointer(viewer: &Viewer, point: Point) -> Option<Point> {
+    viewer.page_grid.guide.replace(None);
     let step = viewer.page_grid.snap_interval();
     let edges = viewer.page_grid.edges.is_active();
     if step.is_none() && !edges {
@@ -61,9 +62,17 @@ pub(super) fn drag_pointer(viewer: &Viewer, point: Point) -> Option<Point> {
     let (mut dx, mut dy) = step.map_or(delta, |step| translation(page, bounds, delta, step));
     if edges {
         if let Some(content) = session.pages.get(index)?.content.as_ref() {
-            let (x, y) = edge_translation(session, content, page, bounds, delta);
-            dx = x.unwrap_or(dx);
-            dy = y.unwrap_or(dy);
+            let [x, y] = edge_matches(session, content, page, bounds, delta);
+            dx = x.map_or(dx, |matched| delta.0 + matched.correction);
+            dy = y.map_or(dy, |matched| delta.1 + matched.correction);
+            if x.is_some() || y.is_some() {
+                viewer.page_grid.guide.replace(Some(EdgeGuide {
+                    page_index: index,
+                    pointer: (press.0 + dx, press.1 + dy),
+                    x: x.map(|matched| matched.edge),
+                    y: y.map(|matched| matched.edge),
+                }));
+            }
         }
     }
     Some((press.0 + dx, press.1 + dy))
@@ -72,13 +81,19 @@ pub(super) fn drag_pointer(viewer: &Viewer, point: Point) -> Option<Point> {
 /// Find the closest edge on each PDF axis, independently of grid snapping.
 /// A quarter-turned page swaps displayed axes, but both still have `page.scale`
 /// pixels per PDF point.
-fn edge_translation(
+#[derive(Clone, Copy)]
+struct EdgeMatch {
+    correction: f64,
+    edge: f64,
+}
+
+fn edge_matches(
     session: &DocumentSession,
     content: &PageContent,
     page: PagePlacement,
     bounds: Rect,
     delta: Point,
-) -> (Option<f64>, Option<f64>) {
+) -> [Option<EdgeMatch>; 2] {
     const TOLERANCE_PX: f64 = 8.0;
     let tolerance = TOLERANCE_PX / page.scale;
     let selection = matches!(
@@ -115,9 +130,14 @@ fn edge_translation(
                 for fixed in [edge, edge + extent] {
                     let correction = fixed - moving;
                     if correction.abs() <= tolerance
-                        && best.is_none_or(|previous: f64| correction.abs() < previous.abs())
+                        && best.is_none_or(|previous: EdgeMatch| {
+                            correction.abs() < previous.correction.abs()
+                        })
                     {
-                        *best = Some(correction);
+                        *best = Some(EdgeMatch {
+                            correction,
+                            edge: fixed,
+                        });
                     }
                 }
             }
@@ -149,12 +169,23 @@ fn edge_translation(
         }
         consider(path.bbox);
     }
-    (
-        x.map(|correction| delta.0 + correction),
-        y.map(|correction| delta.1 + correction),
-    )
+    [x, y]
 }
 
+#[cfg(test)]
+fn edge_translation(
+    session: &DocumentSession,
+    content: &PageContent,
+    page: PagePlacement,
+    bounds: Rect,
+    delta: Point,
+) -> (Option<f64>, Option<f64>) {
+    let [x, y] = edge_matches(session, content, page, bounds, delta);
+    (
+        x.map(|match_| delta.0 + match_.correction),
+        y.map(|match_| delta.1 + match_.correction),
+    )
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -319,10 +350,52 @@ mod tests {
         let grid_delta = translation(page, bounds, delta, grid.snap_interval().unwrap());
         assert!((actual.0 - press.0 - 113.0).abs() < 1e-8);
         assert!((actual.1 - press.1 - grid_delta.1).abs() < 1e-8);
+        let guide = grid.guide.borrow().expect("edge match has a guide");
+        assert_eq!(guide.pointer, actual);
+        assert_eq!(guide.x, Some(bounds.x + 113.0));
+        assert_eq!(guide.y, None);
+        let mut surface = gtk::cairo::ImageSurface::create(gtk::cairo::Format::ARgb32, 900, 900)
+            .expect("surface");
+        {
+            let context = gtk::cairo::Context::new(&surface).expect("context");
+            let state = viewer.state.borrow();
+            grid.draw_guide(&context, state.session.as_ref().unwrap(), 0, page);
+        }
+        let guide_start = place_point((bounds.x + 113.0, 0.0), page);
+        let guide_end = place_point((bounds.x + 113.0, page.unrotated().1), page);
+        assert!((guide_start.1 - guide_end.1).abs() < 1e-8);
+        let row = guide_start.1.round() as usize;
+        let stride = surface.stride() as usize;
+        let painted = surface.data().unwrap();
+        assert!(
+            (row - 1..=row + 1).any(|y| painted[y * stride..(y + 1) * stride]
+                .iter()
+                .any(|byte| *byte != 0)),
+            "a rotated page paints a horizontal matching guide"
+        );
+        assert!(painted[(row + 30) * stride..(row + 31) * stride]
+            .iter()
+            .all(|byte| *byte == 0));
+        drop(painted);
         grid.snap.set_active(false);
         assert_eq!(drag_pointer(viewer, to), Some((press.0 + 113.0, to.1)));
         grid.edges.set_active(false);
         assert_eq!(drag_pointer(viewer, to), None);
+        assert!(grid.guide.borrow().is_none());
+        grid.edges.set_active(true);
+        grid.guide.replace(Some(guide));
+        {
+            let mut state = viewer.state.borrow_mut();
+            state.session.as_mut().unwrap().text_drag = None;
+        }
+        let mut cleared =
+            gtk::cairo::ImageSurface::create(gtk::cairo::Format::ARgb32, 900, 900).unwrap();
+        {
+            let context = gtk::cairo::Context::new(&cleared).unwrap();
+            let state = viewer.state.borrow();
+            grid.draw_guide(&context, state.session.as_ref().unwrap(), 0, page);
+        }
+        assert!(cleared.data().unwrap().iter().all(|pixel| *pixel == 0));
     }
 
     #[gtk::test]
