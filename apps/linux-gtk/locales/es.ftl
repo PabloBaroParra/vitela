@@ -981,6 +981,7 @@ editor-pointer-tooltip = Posición del puntero en la página PDF
 editor-pointer-coordinates = X: { $x } mm · Y: { $y } mm
 editor-edge-snap = Ajustar a los bordes del contenido
 editor-effective-zoom = Zoom efectivo
+editor-spacing-overlay = Mostrar distancias entre objetos al arrastrar
 editor-grid-spacing = Separación (mm)
 # $page (Number) - one-based page number.
 render-page-too-large = La página { $page } no se puede mostrar de forma segura con este tamaño.
