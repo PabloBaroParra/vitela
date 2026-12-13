@@ -490,24 +490,9 @@ fn finish_group_move(viewer: &Viewer, page_index: usize, origin: (f64, f64), cur
         let Some(session) = state.session.as_mut() else {
             return;
         };
-        let Some(members) = session
-            .content_selection
-            .as_ref()
-            .filter(|held| held.page_index == page_index)
-            .map(|held| held.members.clone())
-        else {
+        let Some(result) = move_held_selection(session, page_index, dx, dy) else {
             return;
         };
-        let result = command::record_selection_move(session, &members, dx, dy);
-        if result.is_ok() {
-            // The overlay reads every member back at its new box under the
-            // same id, so the selection follows them there, and a second
-            // drag folds into this batch.
-            session.content_selection = Some(ContentSelection {
-                page_index,
-                members: translated(&members, dx, dy),
-            });
-        }
         result
     };
     match result {
@@ -515,6 +500,39 @@ fn finish_group_move(viewer: &Viewer, page_index: usize, origin: (f64, f64), cur
         Err(error) => viewer.refuse(&error),
     }
     selection_changed(viewer);
+}
+
+/// Moves the selection held on `page_index` by `(dx, dy)` as one undo step;
+/// `None` when nothing is held there.
+///
+/// The selection follows its members to their new boxes — unless the move
+/// went through a checkpoint, which wrote the queue into a new base whose
+/// items carry ids of their own: kept, the selection would name items that
+/// base does not hold, and the next drag or delete would fail on them.
+fn move_held_selection(
+    session: &mut DocumentSession,
+    page_index: usize,
+    dx: f64,
+    dy: f64,
+) -> Option<Result<(), String>> {
+    let members = session
+        .content_selection
+        .as_ref()
+        .filter(|held| held.page_index == page_index)
+        .map(|held| held.members.clone())?;
+    let generation = session.content_checkpoints.generation();
+    let result = command::record_selection_move(session, &members, dx, dy);
+    if result.is_ok() {
+        // The overlay reads every member back at its new box under the same
+        // id, so the selection follows them there, and a second drag folds
+        // into this batch.
+        session.content_selection =
+            (session.content_checkpoints.generation() == generation).then(|| ContentSelection {
+                page_index,
+                members: translated(&members, dx, dy),
+            });
+    }
+    Some(result)
 }
 
 /// Deletes every selected item as one undo step. Returns whether there was a
@@ -789,5 +807,65 @@ mod tests {
         assert!(
             matches!(entries, [Command::Batch(children)] if children.len() == members.runs.len())
         );
+    }
+
+    /// A drag that had to go through a checkpoint lands in a new base whose
+    /// items carry ids of their own: the selection is let go rather than
+    /// kept naming items that base does not hold. A drag that did not keeps
+    /// following its members.
+    ///
+    /// The checkpoint is forced the way a reader meets it: a paragraph
+    /// retyped onto one more line, then only its first line dragged — a
+    /// move the queue cannot take without keeping the inserted line beside
+    /// it (`pdf_save::record_content_batch`).
+    #[test]
+    fn a_selection_moved_through_a_checkpoint_is_let_go() {
+        use crate::app::test_fixtures::{checkpointable_session, shown_runs};
+
+        let mut session = checkpointable_session(&["First line", "Second line"]);
+        let block = shown_runs(&session);
+        command::record_block_retype(&mut session, &block, "First line\nSecond line\nThird line")
+            .expect("the retype records");
+        let first = shown_runs(&session)
+            .into_iter()
+            .find(|run| run.text == "First line")
+            .expect("the first line is shown");
+        session.content_selection = Some(ContentSelection {
+            page_index: 0,
+            members: Selection {
+                runs: vec![first],
+                ..Selection::default()
+            },
+        });
+
+        move_held_selection(&mut session, 0, 10.0, 0.0)
+            .expect("a selection is held")
+            .expect("the move records");
+
+        assert_eq!(session.content_checkpoints.generation(), 1);
+        assert!(session.content_selection.is_none());
+    }
+
+    #[test]
+    fn a_selection_moved_without_a_checkpoint_follows_its_members() {
+        use crate::app::test_fixtures::{checkpointable_session, shown_runs};
+
+        let mut session = checkpointable_session(&["Original text"]);
+        let held = Selection {
+            runs: shown_runs(&session),
+            ..Selection::default()
+        };
+        session.content_selection = Some(ContentSelection {
+            page_index: 0,
+            members: held.clone(),
+        });
+
+        move_held_selection(&mut session, 0, 10.0, 0.0)
+            .expect("a selection is held")
+            .expect("the move records");
+
+        assert_eq!(session.content_checkpoints.generation(), 0);
+        let kept = session.content_selection.expect("the selection follows");
+        assert_eq!(kept.members, translated(&held, 10.0, 0.0));
     }
 }

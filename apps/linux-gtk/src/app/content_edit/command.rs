@@ -499,7 +499,17 @@ fn record_checkpointed(
         )
         .map_err(|refusal| failure.take().unwrap_or_else(|| refusal.to_string()))
     } else {
-        pdf_save::checkpoint::record(&mut live, command, apply).map_err(|error| error.to_string())
+        pdf_save::checkpoint::record(&mut live, command, apply).map_err(|error| match error {
+            // A refusal the checkpoint would have taken care of, had the
+            // session allowed one: say why it did not.
+            pdf_save::RecordError::Refused(refusal) => {
+                match super::checkpoint::no_checkpoint_reason(session) {
+                    Some(reason) => format!("{refusal} {}", tr(reason)),
+                    None => refusal,
+                }
+            }
+            invalid => invalid.to_string(),
+        })
     }?;
     if session.content_checkpoints.generation() != generation {
         forget_page_content(session);
