@@ -6,6 +6,7 @@ use gtk::{cairo, glib, prelude::*, DrawingArea};
 use pdf_render::{place_point, point_to_pdf, PagePlacement};
 
 use super::{coordinate_mm, Viewer};
+use crate::app::i18n::area_mm2;
 
 type Point = (f64, f64);
 
@@ -21,7 +22,14 @@ fn endpoint(page: PagePlacement, x: f64, y: f64) -> Point {
 }
 
 #[derive(Clone, Copy)]
+enum Kind {
+    Distance,
+    Rectangle,
+}
+
+#[derive(Clone, Copy)]
 struct Segment {
+    kind: Kind,
     start: Point,
     end: Point,
 }
@@ -29,6 +37,16 @@ struct Segment {
 impl Segment {
     fn length(self) -> f64 {
         (self.end.0 - self.start.0).hypot(self.end.1 - self.start.1)
+    }
+
+    fn label(self) -> String {
+        match self.kind {
+            Kind::Distance => format!("{} mm", coordinate_mm(self.length())),
+            Kind::Rectangle => {
+                let area = ((self.end.0 - self.start.0) * (self.end.1 - self.start.1)).abs();
+                format!("{} mm²", area_mm2(area))
+            }
+        }
     }
 }
 
@@ -52,10 +70,14 @@ impl Measurement {
     }
 
     pub(super) fn begin(&self, viewer: &Viewer, index: usize, x: f64, y: f64) -> bool {
-        let button = &viewer.page_grid.measure;
-        if !button.is_active() {
+        let grid = &viewer.page_grid;
+        let (button, kind) = if grid.measure_area.is_active() {
+            (&grid.measure_area, Kind::Rectangle)
+        } else if grid.measure.is_active() {
+            (&grid.measure, Kind::Distance)
+        } else {
             return false;
-        }
+        };
         let Some(page) = placement(viewer, index) else {
             return false;
         };
@@ -63,7 +85,11 @@ impl Measurement {
         // including release, even if the editor mode changes mid-drag.
         button.set_active(false);
         let start = endpoint(page, x, y);
-        self.segment.set(Some(Segment { start, end: start }));
+        self.segment.set(Some(Segment {
+            kind,
+            start,
+            end: start,
+        }));
         self.redraw();
         true
     }
@@ -109,15 +135,25 @@ impl Measurement {
         let b = place_point(segment.end, page);
         cr.set_source_rgba(0.08, 0.39, 0.78, 1.0);
         cr.set_line_width(2.0);
-        cr.move_to(a.0, a.1);
-        cr.line_to(b.0, b.1);
+        match segment.kind {
+            Kind::Distance => {
+                cr.move_to(a.0, a.1);
+                cr.line_to(b.0, b.1);
+            }
+            Kind::Rectangle => cr.rectangle(
+                a.0.min(b.0),
+                a.1.min(b.1),
+                (b.0 - a.0).abs(),
+                (b.1 - a.1).abs(),
+            ),
+        }
         let _ = cr.stroke();
         for (x, y) in [a, b] {
             cr.rectangle(x - 3.0, y - 3.0, 6.0, 6.0);
         }
         let _ = cr.fill();
-        let label = format!("{} mm", coordinate_mm(segment.length()));
-        let box_width = label.len() as f64 * 8.0 + 12.0;
+        let label = segment.label();
+        let box_width = label.chars().count() as f64 * 8.0 + 12.0;
         let x = (b.0 + 10.0).min(f64::from(width) - box_width).max(0.0);
         let y = (b.1 - 30.0).min(f64::from(height) - 22.0).max(0.0);
         cr.set_source_rgba(0.06, 0.15, 0.27, 0.95);
@@ -141,10 +177,44 @@ mod tests {
     fn zoomed_drag_stops_at_page_edges() {
         let page = PagePlacement::upright(300.0, 400.0, 2.0);
         let segment = Segment {
+            kind: Kind::Distance,
             start: endpoint(page, -20.0, 0.0),
             end: endpoint(page, 800.0, 900.0),
         };
         assert_eq!(segment.length(), 500.0);
+        let rectangle = Segment {
+            kind: Kind::Rectangle,
+            ..segment
+        };
+        assert_eq!(rectangle.label(), "14934.3 mm²");
+    }
+
+    #[gtk::test]
+    fn gtk_ui_area_replaces_distance_and_measures_a_rotated_reverse_drag() {
+        let fixture = Fixture::new(PageRotation::Clockwise90);
+        let viewer = fixture.viewer();
+        let grid = &viewer.page_grid;
+        grid.measure.set_active(true);
+        grid.measure_area.set_active(true);
+        assert!(!grid.measure.is_active());
+        let layer = DrawingArea::new();
+        let tool = Measurement::new(&layer);
+        let (x, y) = fixture.on_screen((122.0, 100.0));
+        assert!(tool.begin(viewer, 0, x, y));
+        assert!(!grid.measure_area.is_active());
+        assert_eq!(tool.segment.get().unwrap().label(), "0.0 mm²");
+        let (x, y) = fixture.on_screen((50.0, 136.0));
+        assert!(tool.update(viewer, 0, x, y));
+        assert_eq!(tool.segment.get().unwrap().label(), "322.6 mm²");
+        let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 900, 900).unwrap();
+        {
+            let cr = cairo::Context::new(&surface).unwrap();
+            tool.draw(viewer, 0, &cr, 900, 900);
+        }
+        assert!(surface.data().unwrap().iter().any(|pixel| *pixel != 0));
+        assert!(tool.finish());
+        assert!(tool.segment.get().is_none());
+        assert!(!tool.begin(viewer, 0, x, y));
     }
 
     #[gtk::test]

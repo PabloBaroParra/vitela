@@ -79,7 +79,15 @@ pub(crate) fn dimensions_mm(width_pt: f64, height_pt: f64, decimals: usize) -> S
 /// One decimal is enough for the live cursor readout; keep the same decimal
 /// separator as the page dimensions without changing the PDF-space position.
 pub(crate) fn coordinate_mm(points: f64) -> String {
-    let value = format!("{:.1}", points * 25.4 / 72.0);
+    decimal(points * 25.4 / 72.0)
+}
+
+pub(crate) fn area_mm2(square_points: f64) -> String {
+    decimal(square_points * (25.4_f64 / 72.0).powi(2))
+}
+
+fn decimal(value: f64) -> String {
+    let value = format!("{value:.1}");
     match ACTIVE.with(Cell::get) {
         Language::English => value,
         Language::Spanish => value.replace('.', ","),
@@ -185,6 +193,13 @@ mod tests {
         let _spanish = speak(Language::Spanish);
         assert_eq!(coordinate_mm(100.0), "35,3");
         assert_eq!(coordinate_mm(0.0), "0,0");
+    }
+
+    #[test]
+    fn square_inch_uses_squared_conversion_and_local_decimal_separator() {
+        assert_eq!(area_mm2(72.0 * 72.0), "645.2");
+        let _spanish = speak(Language::Spanish);
+        assert_eq!(area_mm2(72.0 * 72.0), "645,2");
     }
 
     #[test]
