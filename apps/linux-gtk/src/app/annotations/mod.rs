@@ -44,7 +44,7 @@ pub(crate) use command::connect_history_shortcuts;
 pub(crate) use geometry::{bounds, dragged};
 pub(crate) use gesture::{
     begin_annotation_drag, begin_placement, extend_annotation_drag, extend_placement,
-    finish_annotation_drag, finish_placement, select_at,
+    finish_annotation_drag, finish_placement, grid_placement, select_at,
 };
 pub(crate) use toolbar::{
     add_annotation_toolbar, connect_annotation_toolbar, connect_delete_shortcut, disarm,

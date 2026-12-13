@@ -336,7 +336,10 @@ fn draw_highlights(viewer: &Viewer, page_index: usize, context: &cairo::Context)
         .placement
         .as_ref()
         .filter(|placement| placement.page_index == page_index)
-        .and_then(super::annotations::placement_preview)
+        .and_then(|raw| {
+            let snapped = super::annotations::grid_placement(viewer, page, raw);
+            super::annotations::placement_preview(snapped.as_ref().unwrap_or(raw))
+        })
     {
         draw_annotation(context, &preview, None, page.placement(), true);
     }
