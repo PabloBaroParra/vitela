@@ -465,6 +465,19 @@ fn build_ui(application: &Application) -> BuiltUi {
         }
     });
     footer.append(&page_dimensions);
+    let pointer_coordinates = Label::new(None);
+    pointer_coordinates.set_tooltip_text(Some(&tr("editor-pointer-tooltip")));
+    pointer_coordinates.set_visible(false);
+    view_stack.connect_visible_child_name_notify({
+        let coordinates = pointer_coordinates.clone();
+        move |stack| {
+            if stack.visible_child_name().as_deref() != Some(EDITOR_PAGE) {
+                coordinates.set_text("");
+                coordinates.set_visible(false);
+            }
+        }
+    });
+    footer.append(&pointer_coordinates);
     footer.append(&rulers.toggle);
     let page_grid = page_grid::PageGrid::build();
     footer.append(&page_grid.menu);
@@ -507,6 +520,7 @@ fn build_ui(application: &Application) -> BuiltUi {
         app_mark,
         status,
         page_dimensions,
+        pointer_coordinates,
         rulers,
         page_grid,
         feedback,

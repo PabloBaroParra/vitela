@@ -977,6 +977,8 @@ editor-grid = Cuadrícula
 editor-grid-enabled = Cuadrícula · { $spacing } mm
 editor-grid-show = Mostrar cuadrícula
 editor-grid-snap = Ajustar a la cuadrícula
+editor-pointer-tooltip = Posición del puntero en la página PDF
+editor-pointer-coordinates = X: { $x } mm · Y: { $y } mm
 editor-edge-snap = Ajustar a los bordes del contenido
 editor-grid-spacing = Separación (mm)
 # $page (Number) - one-based page number.

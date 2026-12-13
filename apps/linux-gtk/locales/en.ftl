@@ -1037,6 +1037,8 @@ editor-grid = Grid
 editor-grid-enabled = Grid · { $spacing } mm
 editor-grid-show = Show page grid
 editor-grid-snap = Snap to grid
+editor-pointer-tooltip = Pointer position on the PDF page
+editor-pointer-coordinates = X: { $x } mm · Y: { $y } mm
 editor-edge-snap = Snap to content edges
 editor-grid-spacing = Spacing (mm)
 # $page (Number) - one-based page number.

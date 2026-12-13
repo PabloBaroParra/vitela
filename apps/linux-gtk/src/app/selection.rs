@@ -24,6 +24,7 @@ use super::annotations;
 use super::content_edit;
 use super::forms;
 use super::freetext_overlay;
+use super::rulers::POINTS_PER_MM;
 use super::signature;
 use super::state::{DocumentSession, PageSlot, Selection, Viewer};
 
@@ -122,6 +123,7 @@ pub(crate) fn build_highlight_layer(viewer: &Viewer, page_index: usize) -> Drawi
     motion.connect_motion({
         let viewer = viewer.clone();
         move |_, x, y| {
+            show_pointer_coordinates(&viewer, page_index, x, y);
             if !content_edit::mode_is_active(&viewer) {
                 return;
             }
@@ -132,6 +134,10 @@ pub(crate) fn build_highlight_layer(viewer: &Viewer, page_index: usize) -> Drawi
                 session.content_pointer = Some((page_index, point));
             }
         }
+    });
+    motion.connect_leave({
+        let viewer = viewer.clone();
+        move |_| clear_pointer_coordinates(&viewer)
     });
     area.add_controller(motion);
     // The outline round the content item under the pointer.
@@ -221,6 +227,40 @@ pub(crate) fn pointer_to_pdf(
     let page = state.session.as_ref()?.pages.get(page_index)?;
     let (x, y) = point_to_pdf(x, y, page.placement());
     Some((f64::from(x), f64::from(y)))
+}
+
+fn clear_pointer_coordinates(viewer: &Viewer) {
+    viewer.pointer_coordinates.set_text("");
+    viewer.pointer_coordinates.set_visible(false);
+}
+
+fn show_pointer_coordinates(viewer: &Viewer, page_index: usize, x: f64, y: f64) {
+    let point = pointer_to_pdf(viewer, page_index, x, y);
+    let extent = viewer
+        .state
+        .borrow()
+        .session
+        .as_ref()
+        .and_then(|session| session.pages.get(page_index))
+        .map(|page| page.placement().unrotated());
+    let (Some((x, y)), Some((width, height))) = (point, extent) else {
+        clear_pointer_coordinates(viewer);
+        return;
+    };
+    if !(0.0..=width).contains(&x) || !(0.0..=height).contains(&y) {
+        clear_pointer_coordinates(viewer);
+        return;
+    }
+    viewer.pointer_coordinates.set_text(&tr_args(
+        "editor-pointer-coordinates",
+        &[
+            ("x", (x / POINTS_PER_MM).into()),
+            ("y", (y / POINTS_PER_MM).into()),
+        ],
+    ));
+    viewer
+        .pointer_coordinates
+        .set_visible(viewer.view_stack.visible_child_name().as_deref() == Some(super::EDITOR_PAGE));
 }
 
 #[cfg(test)]
@@ -1649,6 +1689,53 @@ pub(crate) fn connect_copy(
 mod tests {
     use super::*;
     use pdf_document::{FormFieldId, FormFieldKind, PageId, TextStyle};
+
+    #[gtk::test]
+    fn gtk_ui_pointer_coordinates_follow_rotation_and_leave_without_touching_status() {
+        let fixture = crate::app::content_edit::test_support::Fixture::new(
+            pdf_render::PageRotation::Clockwise90,
+        );
+        let viewer = fixture.viewer();
+        let (screen_x, screen_y) = fixture.on_screen((100.0, 200.0));
+        viewer.info("Saved");
+        let status = viewer.status.text();
+        show_pointer_coordinates(viewer, 0, screen_x, screen_y);
+        let (pdf_x, pdf_y) = pointer_to_pdf(viewer, 0, screen_x, screen_y).unwrap();
+        assert!((pdf_x - 100.0).abs() < 0.01);
+        assert!((pdf_y - 200.0).abs() < 0.01);
+        assert_eq!(
+            viewer.pointer_coordinates.text(),
+            tr_args(
+                "editor-pointer-coordinates",
+                &[
+                    ("x", (pdf_x / POINTS_PER_MM).into()),
+                    ("y", (pdf_y / POINTS_PER_MM).into())
+                ]
+            )
+        );
+        assert!(viewer.pointer_coordinates.is_visible());
+        assert_eq!(viewer.status.text(), status);
+        clear_pointer_coordinates(viewer);
+        assert!(viewer.pointer_coordinates.text().is_empty());
+        assert!(!viewer.pointer_coordinates.is_visible());
+    }
+
+    #[gtk::test]
+    fn gtk_ui_pointer_coordinates_clear_outside_page_and_on_screen_change() {
+        let fixture =
+            crate::app::content_edit::test_support::Fixture::new(pdf_render::PageRotation::None);
+        let viewer = fixture.viewer();
+        show_pointer_coordinates(viewer, 0, 50.0, 50.0);
+        assert!(!viewer.pointer_coordinates.text().is_empty());
+        show_pointer_coordinates(viewer, 0, -20.0, 50.0);
+        assert!(viewer.pointer_coordinates.text().is_empty());
+        show_pointer_coordinates(viewer, 0, 50.0, 50.0);
+        viewer
+            .view_stack
+            .set_visible_child_name(crate::app::home::HOME_PAGE);
+        assert!(viewer.pointer_coordinates.text().is_empty());
+        assert!(!viewer.pointer_coordinates.is_visible());
+    }
 
     /// A tooltip query that lands while a handler holds the state — a
     /// status change re-queries the tooltip under the pointer on the spot —
