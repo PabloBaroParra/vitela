@@ -822,6 +822,7 @@ pub(crate) fn handle_drag_end(
     offset_x: f64,
     offset_y: f64,
 ) {
+    viewer.page_grid.guide.replace(None);
     if image::finish_image_drag(viewer) || path::finish_path_drag(viewer) || multi::finish(viewer) {
         return;
     }
