@@ -79,6 +79,7 @@ pub(crate) struct PageGrid {
     pub(crate) menu: MenuButton,
     pub(crate) show: CheckButton,
     pub(crate) snap: CheckButton,
+    pub(crate) edges: CheckButton,
     pub(crate) spacing: SpinButton,
 }
 
@@ -95,6 +96,8 @@ impl PageGrid {
             .sync_create()
             .build();
         content.append(&snap);
+        let edges = CheckButton::with_label(&tr("editor-edge-snap"));
+        content.append(&edges);
         let row = GtkBox::new(Orientation::Horizontal, 10);
         let name = tr("editor-grid-spacing");
         row.append(&Label::new(Some(&name)));
@@ -110,6 +113,7 @@ impl PageGrid {
             menu,
             show,
             snap,
+            edges,
             spacing,
         })
     }

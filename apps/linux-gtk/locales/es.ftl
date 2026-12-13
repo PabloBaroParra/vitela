@@ -977,6 +977,7 @@ editor-grid = Cuadrícula
 editor-grid-enabled = Cuadrícula · { $spacing } mm
 editor-grid-show = Mostrar cuadrícula
 editor-grid-snap = Ajustar a la cuadrícula
+editor-edge-snap = Ajustar a los bordes del contenido
 editor-grid-spacing = Separación (mm)
 # $page (Number) - one-based page number.
 render-page-too-large = La página { $page } no se puede mostrar de forma segura con este tamaño.

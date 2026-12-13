@@ -1037,6 +1037,7 @@ editor-grid = Grid
 editor-grid-enabled = Grid · { $spacing } mm
 editor-grid-show = Show page grid
 editor-grid-snap = Snap to grid
+editor-edge-snap = Snap to content edges
 editor-grid-spacing = Spacing (mm)
 # $page (Number) - one-based page number.
 render-page-too-large = Page { $page } cannot be rendered safely at this size.
