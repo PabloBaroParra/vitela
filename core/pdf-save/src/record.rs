@@ -14,7 +14,10 @@ use pdf_document::{Command, ContentItemId, Document, PageId, TextRun};
 use pdf_manip::LopdfDocument;
 
 use crate::bridge::ImportedSources;
-use crate::content::{validate_content_command, validate_content_command_after_pending};
+use crate::content::{
+    validate_content_command, validate_content_command_after_pending,
+    validate_pending_content_edits,
+};
 use crate::error::SaveError;
 
 mod blank_page;
@@ -85,6 +88,20 @@ fn record_single(
     };
     if let Some((index, batch)) = folded {
         validate_content_command(document, base, sources, &batch)?;
+        if edited_again_later(document, index, &batch) {
+            // An edit queued after the batch was checked against what the
+            // batch used to write — a retype of a moved block names its
+            // first run where the move put it. Only replaying the whole
+            // queue says whether it still can be; when it cannot, "save
+            // first" is what lets the checkpoint write the queue as it
+            // stands and retry this edit against the result.
+            let mut probe = document.clone();
+            if !probe.pending_edits.amend(index, batch.clone())
+                || validate_pending_content_edits(&probe, base, sources).is_err()
+            {
+                return Err(save_first());
+            }
+        }
         return amend(document, index, batch);
     }
     // Bold / italic / underline toggles, and edits of a run that has one
@@ -697,6 +714,27 @@ fn fold_into_queued_batch(
         return Ok(Some((index, Command::Batch(folded))));
     }
     Ok(None)
+}
+
+/// Whether an entry queued after `index` edits the page `batch` edits: it
+/// was checked against what the entry at `index` wrote before an amendment.
+fn edited_again_later(document: &Document, index: usize, batch: &Command) -> bool {
+    let pages: Vec<PageId> = children(batch)
+        .iter()
+        .filter_map(target)
+        .map(|target| target_page(&target))
+        .collect();
+    document.pending_edits.entries()[index + 1..]
+        .iter()
+        .flat_map(children)
+        .filter_map(target)
+        .any(|target| pages.contains(&target_page(&target)))
+}
+
+fn target_page(target: &Target) -> PageId {
+    match target {
+        Target::Text(_, page) | Target::Image(_, page) | Target::Path(_, page) => *page,
+    }
 }
 
 /// Whether `command` edits items of a queued batch that inserted a line, yet

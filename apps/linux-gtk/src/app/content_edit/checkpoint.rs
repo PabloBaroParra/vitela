@@ -159,6 +159,37 @@ pub(crate) fn may_checkpoint(session: &DocumentSession) -> bool {
     )
 }
 
+/// Why [`may_checkpoint`] says no for a session whose content edits it
+/// would otherwise write into a new base, as a Fluent key: what a "save
+/// first" refusal adds so the reader knows why it could not be done in
+/// memory this time. `None` when a checkpoint may be taken, or when nothing
+/// the reader did explains why not.
+pub(crate) fn no_checkpoint_reason(session: &DocumentSession) -> Option<&'static str> {
+    if may_checkpoint(session) {
+        return None;
+    }
+    let (document, backing) = (
+        session.document_model.as_ref()?,
+        session.save_backing.as_ref()?,
+    );
+    if document.security.is_some() || backing.base.as_lopdf().encryption_state.is_some() {
+        Some("edit-save-first-encrypted")
+    } else if pdf_manip::document_has_signatures(&backing.base) {
+        Some("edit-save-first-signed")
+    } else if !session.imported_sources.is_empty() {
+        Some("edit-save-first-imported")
+    } else if document
+        .pending_edits
+        .entries()
+        .iter()
+        .any(|entry| !entry.is_content_edit())
+    {
+        Some("edit-save-first-other-edits")
+    } else {
+        None
+    }
+}
+
 /// Whether `session` has anything to undo, a checkpoint behind included.
 pub(crate) fn can_undo(session: &DocumentSession) -> bool {
     session.document_model.as_ref().is_some_and(|document| {
@@ -178,13 +209,14 @@ pub(crate) fn can_redo(session: &DocumentSession) -> bool {
 }
 
 /// Forgets every page's parsed content: after the base is swapped, each item
-/// read before names the old one — a selected text block's runs and the
-/// hovered item among them.
+/// read before names the old one — a selected text block's runs, a
+/// several-item selection and the hovered item among them.
 pub(crate) fn forget_page_content(session: &mut DocumentSession) {
     for page in &mut session.pages {
         page.content = None;
     }
     session.selected_text_block = None;
+    session.content_selection = None;
     super::hover::forget(session);
 }
 
@@ -587,5 +619,97 @@ mod tests {
         .expect("the inserted image is deleted");
 
         assert!(images(&session).is_empty());
+    }
+
+    /// A several-item selection is a snapshot of the page content a base
+    /// swap just replaced: its ids name the base it left.
+    #[test]
+    fn forgetting_page_content_lets_go_of_the_several_item_selection() {
+        let mut session = checkpointable_session(&["Original text"]);
+        session.content_selection = Some(crate::app::state::ContentSelection {
+            page_index: 0,
+            members: pdf_edit::Selection {
+                runs: shown_runs(&session),
+                ..pdf_edit::Selection::default()
+            },
+        });
+
+        forget_page_content(&mut session);
+
+        assert!(session.content_selection.is_none());
+    }
+
+    /// Queues an annotation beside the content edits, which is what keeps
+    /// the core from writing the queue into a new base.
+    fn annotated(session: &mut DocumentSession) {
+        let document = session.document_model.as_mut().expect("a model");
+        let mut log = std::mem::take(&mut document.pending_edits);
+        assert!(log.apply(
+            document,
+            Command::AddAnnotation(crate::app::test_fixtures::a_highlight(
+                1,
+                pdf_document::PageId(0),
+            )),
+        ));
+        document.pending_edits = log;
+    }
+
+    #[test]
+    fn a_checkpointable_session_names_no_reason() {
+        let mut session = checkpointable_session(&["Original text"]);
+        let original = shown(&session, "Original text");
+        record(&mut session, moved(&original, 80.0, 90.0)).expect("the move records");
+
+        assert!(may_checkpoint(&session));
+        assert_eq!(no_checkpoint_reason(&session), None);
+    }
+
+    #[test]
+    fn an_annotation_in_the_queue_is_named_as_why_no_checkpoint() {
+        let mut session = checkpointable_session(&["Original text"]);
+        annotated(&mut session);
+
+        assert!(!may_checkpoint(&session));
+        assert_eq!(
+            no_checkpoint_reason(&session),
+            Some("edit-save-first-other-edits")
+        );
+    }
+
+    #[test]
+    fn imported_pdfs_are_named_as_why_no_checkpoint() {
+        let mut session = checkpointable_session(&["Original text"]);
+        session
+            .imported_sources
+            .push(crate::app::state::ImportedSource {
+                id: pdf_document::ImportedDocumentId(0),
+                document: (*session.save_backing.as_ref().expect("a backing").base).clone(),
+                name: "imported.pdf".to_string(),
+            });
+
+        assert_eq!(
+            no_checkpoint_reason(&session),
+            Some("edit-save-first-imported")
+        );
+    }
+
+    /// The reader's report: a retype of a moved run said only "save first",
+    /// with nothing to say why this time it could not be done in memory.
+    #[test]
+    fn the_save_first_refusal_says_why_no_checkpoint_was_taken() {
+        let mut session = checkpointable_session(&["Original text"]);
+        let original = shown(&session, "Original text");
+        record(&mut session, moved(&original, 80.0, 90.0)).expect("the move records");
+        annotated(&mut session);
+
+        let after_move = shown(&session, "Original text");
+        let refusal = record(&mut session, retyped(&after_move, "Changed"))
+            .expect_err("no checkpoint may be taken");
+
+        assert!(
+            refusal.ends_with(&crate::app::i18n::tr("edit-save-first-other-edits")),
+            "{refusal}"
+        );
+        assert_eq!(session.content_checkpoints.generation(), 0);
     }
 }
