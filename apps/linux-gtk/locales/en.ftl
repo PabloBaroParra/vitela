@@ -1040,6 +1040,7 @@ editor-grid-snap = Snap to grid
 editor-pointer-tooltip = Pointer position on the PDF page
 editor-pointer-coordinates = X: { $x } mm · Y: { $y } mm
 editor-edge-snap = Snap to content edges
+editor-spacing-overlay = Show object spacing while dragging
 editor-grid-spacing = Spacing (mm)
 # $page (Number) - one-based page number.
 render-page-too-large = Page { $page } cannot be rendered safely at this size.

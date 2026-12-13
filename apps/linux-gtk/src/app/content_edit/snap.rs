@@ -9,7 +9,7 @@ use crate::app::state::{AnnotationDragMode, DocumentSession, SelectionGesture, V
 
 type Point = (f64, f64);
 
-fn target(session: &DocumentSession) -> Option<(usize, Point, Rect)> {
+pub(super) fn target(session: &DocumentSession) -> Option<(usize, Point, Rect)> {
     // A move aligns the whole box. A resize follows the pointer directly,
     // so align just that point and let the existing geometry hold the anchor.
     let handle = |index, press: Point, bounds, mode| {
@@ -96,15 +96,6 @@ fn edge_matches(
 ) -> [Option<EdgeMatch>; 2] {
     const TOLERANCE_PX: f64 = 8.0;
     let tolerance = TOLERANCE_PX / page.scale;
-    let selection = matches!(
-        session.selection_gesture,
-        Some(SelectionGesture::Move { .. })
-    )
-    .then(|| session.content_selection.as_ref().map(|s| &s.members))
-    .flatten();
-    let excluded_run = session.text_drag.as_ref();
-    let excluded_image = session.image_drag.as_ref();
-    let excluded_path = session.path_drag.as_ref();
     let mut x = None;
     let mut y = None;
     let mut consider = |other: Rect| {
@@ -143,6 +134,26 @@ fn edge_matches(
             }
         }
     };
+    for_each_other_box(session, content, &mut consider);
+    [x, y]
+}
+
+/// Page-content boxes except the members carried by the current gesture.
+/// IDs are scoped by kind: an image and a run may share a numeric ID.
+pub(super) fn for_each_other_box(
+    session: &DocumentSession,
+    content: &PageContent,
+    visit: &mut impl FnMut(Rect),
+) {
+    let selection = matches!(
+        session.selection_gesture,
+        Some(SelectionGesture::Move { .. })
+    )
+    .then(|| session.content_selection.as_ref().map(|s| &s.members))
+    .flatten();
+    let excluded_run = session.text_drag.as_ref();
+    let excluded_image = session.image_drag.as_ref();
+    let excluded_path = session.path_drag.as_ref();
     for run in &content.text_runs {
         if excluded_run.is_some_and(|drag| {
             drag.run.id == run.id || drag.block.iter().any(|member| member.id == run.id)
@@ -150,7 +161,7 @@ fn edge_matches(
         {
             continue;
         }
-        consider(run.bbox);
+        visit(run.bbox);
     }
     for image in &content.images {
         if excluded_image.is_some_and(|drag| drag.item.id == image.id)
@@ -159,7 +170,7 @@ fn edge_matches(
         {
             continue;
         }
-        consider(image.bbox);
+        visit(image.bbox);
     }
     for path in &content.paths {
         if excluded_path.is_some_and(|drag| drag.item.id == path.id)
@@ -167,9 +178,8 @@ fn edge_matches(
         {
             continue;
         }
-        consider(path.bbox);
+        visit(path.bbox);
     }
-    [x, y]
 }
 
 #[cfg(test)]

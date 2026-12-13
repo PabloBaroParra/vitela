@@ -90,6 +90,7 @@ pub(crate) struct PageGrid {
     pub(crate) show: CheckButton,
     pub(crate) snap: CheckButton,
     pub(crate) edges: CheckButton,
+    pub(crate) spacing_overlay: CheckButton,
     pub(crate) guide: RefCell<Option<EdgeGuide>>,
     pub(crate) spacing: SpinButton,
 }
@@ -109,6 +110,8 @@ impl PageGrid {
         content.append(&snap);
         let edges = CheckButton::with_label(&tr("editor-edge-snap"));
         content.append(&edges);
+        let spacing_overlay = CheckButton::with_label(&tr("editor-spacing-overlay"));
+        content.append(&spacing_overlay);
         let row = GtkBox::new(Orientation::Horizontal, 10);
         let name = tr("editor-grid-spacing");
         row.append(&Label::new(Some(&name)));
@@ -125,6 +128,7 @@ impl PageGrid {
             show,
             snap,
             edges,
+            spacing_overlay,
             guide: RefCell::new(None),
             spacing,
         })
@@ -279,6 +283,10 @@ pub(crate) fn connect(viewer: &Viewer) {
         }
     };
     grid.show.connect_toggled({
+        let update = update.clone();
+        move |_| update()
+    });
+    grid.spacing_overlay.connect_toggled({
         let update = update.clone();
         move |_| update()
     });
