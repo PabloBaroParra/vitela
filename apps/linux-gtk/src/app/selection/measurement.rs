@@ -8,8 +8,9 @@ use pdf_render::{place_point, point_to_pdf, PagePlacement};
 use super::{coordinate_mm, Viewer};
 use crate::app::i18n::area_mm2;
 
-mod polygon;
-pub(crate) use polygon::Polygon;
+mod vertices;
+use vertices::Shape;
+pub(crate) use vertices::Vertices;
 
 type Point = (f64, f64);
 
@@ -56,7 +57,7 @@ impl Segment {
 pub(super) struct Measurement {
     layer: glib::WeakRef<DrawingArea>,
     segment: Cell<Option<Segment>>,
-    polygon_press: Cell<bool>,
+    vertex_press: Cell<bool>,
 }
 
 impl Measurement {
@@ -64,7 +65,7 @@ impl Measurement {
         Self {
             layer: area.downgrade(),
             segment: Cell::new(None),
-            polygon_press: Cell::new(false),
+            vertex_press: Cell::new(false),
         }
     }
 
@@ -76,10 +77,15 @@ impl Measurement {
 
     pub(super) fn begin(&self, viewer: &Viewer, index: usize, x: f64, y: f64) -> bool {
         let grid = &viewer.page_grid;
-        if grid.measure_polygon.is_active() {
-            self.polygon_press.set(true);
+        if grid.vertex_tool_active() {
+            self.vertex_press.set(true);
             if let (Some(page), Some(layer)) = (placement(viewer, index), self.layer.upgrade()) {
-                grid.polygon.push(&layer, endpoint(page, x, y));
+                let shape = if grid.measure_angle.is_active() {
+                    Shape::Angle
+                } else {
+                    Shape::Polygon
+                };
+                grid.vertices.push(&layer, endpoint(page, x, y), shape);
             }
             return true;
         }
@@ -107,7 +113,7 @@ impl Measurement {
     }
 
     pub(super) fn update(&self, viewer: &Viewer, index: usize, x: f64, y: f64) -> bool {
-        if self.polygon_press.get() {
+        if self.vertex_press.get() {
             return true;
         }
         let Some(mut segment) = self.segment.get() else {
@@ -122,7 +128,7 @@ impl Measurement {
     }
 
     pub(super) fn finish(&self) -> bool {
-        if self.polygon_press.replace(false) {
+        if self.vertex_press.replace(false) {
             return true;
         }
         if self.segment.take().is_none() {
@@ -133,8 +139,8 @@ impl Measurement {
     }
 
     pub(super) fn cancel(&self, viewer: &Viewer) {
-        if self.polygon_press.get() {
-            viewer.page_grid.measure_polygon.set_active(false);
+        if self.vertex_press.get() {
+            viewer.page_grid.clear_vertex_tool();
         }
         self.finish();
     }
@@ -147,15 +153,15 @@ impl Measurement {
         width: i32,
         height: i32,
     ) {
-        let polygon = &viewer.page_grid.polygon;
-        if viewer.page_grid.measure_polygon.is_active()
+        let vertices = &viewer.page_grid.vertices;
+        if viewer.page_grid.vertex_tool_active()
             && self
                 .layer
                 .upgrade()
-                .is_some_and(|layer| polygon.belongs_to(&layer))
+                .is_some_and(|layer| vertices.belongs_to(&layer))
         {
             if let Some(page) = placement(viewer, index) {
-                polygon.draw(cr, page, width, height);
+                vertices.draw(cr, page, width, height);
             }
             return;
         }
@@ -243,16 +249,25 @@ mod tests {
             assert!(tool.update(viewer, 0, x, y));
             assert!(tool.finish());
         }
-        assert!(grid.polygon.belongs_to(&layer));
+        assert!(grid.vertices.belongs_to(&layer));
         let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 900, 900).unwrap();
         {
             let cr = cairo::Context::new(&surface).unwrap();
             tool.draw(viewer, 0, &cr, 900, 900);
         }
         assert!(surface.data().unwrap().iter().any(|pixel| *pixel != 0));
-        grid.measure.set_active(true);
+        grid.measure_angle.set_active(true);
         assert!(!grid.measure_polygon.is_active());
-        assert!(!grid.polygon.belongs_to(&layer));
+        assert!(!grid.vertices.belongs_to(&layer));
+        for point in [(30., 50.), (102., 50.), (102., 122.)] {
+            let (x, y) = fixture.on_screen(point);
+            assert!(tool.begin(viewer, 0, x, y));
+            assert!(tool.finish());
+        }
+        assert_eq!(grid.vertices.label().as_deref(), Some("90.0°"));
+        grid.measure.set_active(true);
+        assert!(!grid.measure_angle.is_active());
+        assert!(!grid.vertices.belongs_to(&layer));
     }
 
     #[gtk::test]

@@ -1,20 +1,32 @@
 use std::cell::RefCell;
 
 use super::{area_mm2, cairo, draw_label, glib, place_point, DrawingArea, PagePlacement, Point};
-use crate::app::i18n::tr;
+use crate::app::i18n::{decimal, tr};
 use gtk::prelude::*;
 
 // Keep page identity tied to the actual layer, not a reusable page number.
 #[derive(Default)]
-pub(crate) struct Polygon(RefCell<Option<Outline>>);
+pub(crate) struct Vertices(RefCell<Option<Outline>>);
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Shape {
+    Polygon,
+    Angle,
+}
 
 struct Outline {
+    shape: Shape,
     layer: glib::WeakRef<DrawingArea>,
     points: Vec<Point>,
     label: Option<String>,
 }
 
-impl Polygon {
+impl Vertices {
+    #[cfg(test)]
+    pub(super) fn label(&self) -> Option<String> {
+        self.0.borrow().as_ref()?.label.clone()
+    }
+
     pub(crate) fn belongs_to(&self, area: &DrawingArea) -> bool {
         self.0
             .borrow()
@@ -30,22 +42,34 @@ impl Polygon {
         }
     }
 
-    pub(super) fn push(&self, layer: &DrawingArea, point: Point) {
+    pub(super) fn push(&self, layer: &DrawingArea, point: Point, shape: Shape) {
         if !self.belongs_to(layer) {
             self.clear();
         }
         let mut state = self.0.borrow_mut();
         let outline = state.get_or_insert_with(|| Outline {
+            shape,
             layer: layer.downgrade(),
             points: Vec::new(),
             label: None,
         });
         let points = &mut outline.points;
-        if points.last() == Some(&point) || points.first() == Some(&point) {
+        if outline.shape != shape || (shape == Shape::Angle && points.len() == 3) {
+            points.clear();
+            outline.label = None;
+            outline.shape = shape;
+        }
+        if points.last() == Some(&point)
+            || (shape == Shape::Polygon && points.first() == Some(&point))
+        {
             return;
         }
         points.push(point);
-        if points.len() >= 3 {
+        if shape == Shape::Angle {
+            if let [a, vertex, b] = points.as_slice() {
+                outline.label = Some(format!("{}°", decimal(angle(*a, *vertex, *b))));
+            }
+        } else if points.len() >= 3 {
             outline.label = Some(match area(points) {
                 Some(value) => format!("{} mm²", area_mm2(value)),
                 None => tr("editor-measure-crossing"),
@@ -72,7 +96,7 @@ impl Polygon {
             last = place_point(point, page);
             cr.line_to(last.0, last.1);
         }
-        if points.len() >= 3 {
+        if outline.shape == Shape::Polygon && points.len() >= 3 {
             cr.line_to(first.0, first.1);
         }
         let _ = cr.stroke();
@@ -86,6 +110,13 @@ impl Polygon {
         }
         let _ = cr.restore();
     }
+}
+
+// Absolute cross product gives the smaller angle regardless of winding.
+// Consecutive duplicates are filtered before either arm is constructed.
+fn angle(a: Point, vertex: Point, b: Point) -> f64 {
+    let dot = (a.0 - vertex.0) * (b.0 - vertex.0) + (a.1 - vertex.1) * (b.1 - vertex.1);
+    cross(vertex, a, b).abs().atan2(dot).to_degrees()
 }
 
 fn cross(a: Point, b: Point, c: Point) -> f64 {
@@ -126,6 +157,40 @@ mod tests {
     use super::*;
 
     #[test]
+    fn angle_uses_middle_vertex_and_is_independent_of_winding() {
+        let v = (10., 10.);
+        let a = (12., 10.);
+        for (b, expected) in [
+            ((12., 12.), 45.),
+            ((8., 12.), 135.),
+            ((8., 10.), 180.),
+            (a, 0.),
+        ] {
+            assert!((angle(a, v, b) - expected).abs() < 1e-9);
+            assert!((angle(b, v, a) - expected).abs() < 1e-9);
+        }
+    }
+
+    #[gtk::test]
+    fn gtk_ui_angle_ignores_empty_arms_and_restarts_after_three_points() {
+        let vertices = Vertices::default();
+        let layer = DrawingArea::new();
+        let click = |p| vertices.push(&layer, p, Shape::Angle);
+        click((0., 0.));
+        click((0., 0.));
+        click((1., 1.));
+        click((1., 1.));
+        assert_eq!(vertices.label(), None);
+        click((0., 0.));
+        assert_eq!(vertices.label().as_deref(), Some("0.0°"));
+        click((0., 0.));
+        assert_eq!(vertices.label(), None);
+        click((1., 1.));
+        click((2., 2.));
+        assert_eq!(vertices.label().as_deref(), Some("180.0°"));
+    }
+
+    #[test]
     fn concave_cutout_is_subtracted_in_both_directions() {
         let mut points = [(1., 1.), (5., 1.), (5., 5.), (3., 3.), (1., 5.)];
         assert_eq!(area(&points), Some(12.0));
@@ -136,17 +201,17 @@ mod tests {
 
     #[gtk::test]
     fn gtk_ui_vertices_stay_on_one_layer_and_ignore_duplicate_clicks() {
-        let polygon = Polygon::default();
+        let polygon = Vertices::default();
         let first = DrawingArea::new();
         let second = DrawingArea::new();
         for p in [(0., 0.), (72., 0.), (72., 0.), (0., 72.)] {
-            polygon.push(&first, p);
+            polygon.push(&first, p, Shape::Polygon);
         }
         assert_eq!(
             polygon.0.borrow().as_ref().unwrap().label.as_deref(),
             Some("322.6 mm²")
         );
-        polygon.push(&second, (0., 0.));
+        polygon.push(&second, (0., 0.), Shape::Polygon);
         assert!(!polygon.belongs_to(&first));
         assert!(polygon.0.borrow().as_ref().unwrap().label.is_none());
         polygon.clear();

@@ -28,7 +28,7 @@ use super::signature;
 use super::state::{DocumentSession, PageSlot, Selection, Viewer};
 
 mod measurement;
-pub(crate) use measurement::Polygon;
+pub(crate) use measurement::Vertices;
 
 /// Selection fill. Alpha rather than an opaque box because the glyphs have to
 /// stay legible underneath it.
@@ -209,8 +209,8 @@ pub(crate) fn build_highlight_layer(viewer: &Viewer, page_index: usize) -> Drawi
         let grid = std::rc::Rc::downgrade(&viewer.page_grid);
         move |area| {
             if let Some(grid) = grid.upgrade() {
-                if grid.polygon.belongs_to(area) {
-                    grid.measure_polygon.set_active(false);
+                if grid.vertices.belongs_to(area) {
+                    grid.clear_vertex_tool();
                 }
             }
         }
