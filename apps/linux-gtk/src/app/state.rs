@@ -75,6 +75,8 @@ pub(crate) struct Viewer {
     pub(crate) app_mark: Picture,
     pub(crate) status: Label,
     pub(crate) page_dimensions: Label,
+    /// Live PDF page coordinates, separate from status and page dimensions.
+    pub(crate) pointer_coordinates: Label,
     pub(crate) rulers: Rc<super::rulers::Rulers>,
     pub(crate) page_grid: Rc<super::page_grid::PageGrid>,
     /// Where outcomes are reported — the toast over the window's content.
