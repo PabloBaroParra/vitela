@@ -1549,7 +1549,7 @@ fn extend_selection(viewer: &Viewer, page_index: usize, x: f64, y: f64, shift: b
     // stays in that page's space even if the pointer wanders past its edge.
     if let Some(point) = pointer_to_pdf(viewer, page_index, x, y) {
         if annotations::extend_placement(viewer, point)
-            || annotations::extend_annotation_drag(viewer, point)
+            || annotations::extend_annotation_drag(viewer, point, shift)
             || content_edit::extend_drag(viewer, point, shift)
             || forms::extend_drag(viewer, point)
         {

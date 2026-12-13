@@ -24,6 +24,16 @@ pub(crate) struct EdgeGuide {
     pub(crate) y: Option<f64>,
 }
 
+/// Choose the axis from raw travel, then restore the fixed coordinate.
+/// Snapping first could otherwise change the axis or pull an off-grid item sideways.
+pub(crate) fn lock_axis(origin: Point, raw: Point, adjusted: Point) -> Point {
+    if (raw.0 - origin.0).abs() >= (raw.1 - origin.1).abs() {
+        (adjusted.0, origin.1)
+    } else {
+        (origin.0, adjusted.1)
+    }
+}
+
 /// Shared by form and annotation drags. A small wobble must not move an
 /// off-grid object when the user only meant to select it.
 pub(crate) fn snap_drag(
