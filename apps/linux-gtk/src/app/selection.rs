@@ -1551,7 +1551,7 @@ fn extend_selection(viewer: &Viewer, page_index: usize, x: f64, y: f64, shift: b
         if annotations::extend_placement(viewer, point)
             || annotations::extend_annotation_drag(viewer, point, shift)
             || content_edit::extend_drag(viewer, point, shift)
-            || forms::extend_drag(viewer, point)
+            || forms::extend_drag(viewer, point, shift)
         {
             return;
         }

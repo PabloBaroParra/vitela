@@ -160,8 +160,8 @@ pub(crate) fn begin_drag(
 
 /// Delegates a page drag-update to whichever gesture is in flight. Returns
 /// whether one was.
-pub(crate) fn extend_drag(viewer: &Viewer, point: (f64, f64)) -> bool {
-    extend_placement(viewer, point) || extend_field_drag(viewer, point)
+pub(crate) fn extend_drag(viewer: &Viewer, point: (f64, f64), shift: bool) -> bool {
+    extend_placement(viewer, point) || extend_field_drag(viewer, point, shift)
 }
 
 /// Resolves whichever gesture the press claimed, at release — mirrors
