@@ -1,0 +1,270 @@
+/* The not-found page (404.html). It loads none of the app's bundles, so the
+   few tokens it uses are copied from packages/vitela-viewer/src/styles/tokens.css,
+   light and dark. */
+
+:root {
+  color-scheme: light dark;
+  --window: #f8f7fb;
+  --surface: #ffffff;
+  --tile: #f6f4fd;
+  --border: #e3e0e9;
+  --text: #302d3a;
+  --text-secondary: #51496a;
+  --text-muted: #625b72;
+  --accent: #6b4eff;
+  --accent-fill: #6b4eff;
+  --accent-fill-deep: #5a3ee6;
+  --accent-soft: #eee9fa;
+  --on-accent: #ffffff;
+  --card-shadow: 0 1px 2px rgb(48 45 58 / 5%), 0 6px 18px rgb(48 45 58 / 7%);
+  --illo-page: #ffffff;
+  --illo-line: #e3e0e9;
+  --illo-shadow: rgb(48 45 58 / 14%);
+  --violet: #6b4eff;
+  --blue: #6366f1;
+  --amber: #f59e0b;
+  --rose: #ec4899;
+  --green: #22c55e;
+  --teal: #14b8a6;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --window: #232323;
+    --surface: #282828;
+    --tile: #2e2e2e;
+    --border: #333333;
+    --text: #dadada;
+    --text-secondary: #b3b3b3;
+    --text-muted: #999999;
+    --accent: #a882ff;
+    --accent-soft: #373144;
+    --card-shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 6px 18px rgb(0 0 0 / 35%);
+    --illo-page: #2e2e2e;
+    --illo-line: #3f3f3f;
+    --illo-shadow: rgb(0 0 0 / 45%);
+    --violet: #a882ff;
+    --blue: #818cf8;
+    --amber: #fbbf24;
+    --rose: #f472b6;
+    --green: #4ade80;
+    --teal: #2dd4bf;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  margin: 0;
+  font: 15px/1.55 -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Cantarell, 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  color: var(--text);
+  background: var(--window);
+}
+
+a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The mode bar's lockup, alone. */
+.nf-bar {
+  display: flex;
+  align-items: center;
+  min-height: 52px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.nf-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+
+.nf {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 16px 48px;
+}
+
+.nf-card {
+  width: 100%;
+  max-width: 520px;
+  padding: 36px 32px 32px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--card-shadow);
+  text-align: center;
+}
+
+/* Two stacked pages, the front one carrying the code. */
+.nf-illo {
+  position: relative;
+  width: 128px;
+  height: 150px;
+  margin: 0 auto 24px;
+}
+
+.nf-sheet {
+  position: absolute;
+  width: 104px;
+  height: 136px;
+  border: 1px solid var(--illo-line);
+  border-radius: 8px;
+  background: var(--illo-page);
+  box-shadow: 0 4px 14px var(--illo-shadow);
+}
+
+.nf-sheet--back {
+  top: 10px;
+  left: 22px;
+  transform: rotate(8deg);
+  opacity: 0.7;
+}
+
+.nf-sheet--front {
+  top: 0;
+  left: 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  transform: rotate(-4deg);
+}
+
+.nf-code {
+  color: var(--accent);
+  font-size: 2rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+.nf-line {
+  width: 64px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--illo-line);
+}
+
+.nf-line--short {
+  width: 40px;
+}
+
+h1 {
+  margin: 0 0 8px;
+  font-size: 1.6rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+
+.nf-lead {
+  max-width: 400px;
+  margin: 0 auto 24px;
+  color: var(--text-muted);
+}
+
+.nf-primary {
+  display: inline-block;
+  padding: 10px 22px;
+  border-radius: 999px;
+  color: var(--on-accent);
+  background: var(--accent-fill);
+  font-weight: 600;
+  text-decoration: none;
+  transition: background 120ms ease;
+}
+
+.nf-primary:hover {
+  background: var(--accent-fill-deep);
+}
+
+.nf-subtitle {
+  margin: 32px 0 12px;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.nf-tools {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nf-tools a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  background: var(--tile);
+  font-weight: 500;
+  text-align: left;
+  text-decoration: none;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.nf-tools a:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.nf-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.nf-dot--violet { background: var(--violet); }
+.nf-dot--blue { background: var(--blue); }
+.nf-dot--amber { background: var(--amber); }
+.nf-dot--rose { background: var(--rose); }
+.nf-dot--green { background: var(--green); }
+.nf-dot--teal { background: var(--teal); }
+
+@media (max-width: 420px) {
+  .nf-card {
+    padding: 28px 20px 24px;
+  }
+
+  .nf-tools {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nf-primary,
+  .nf-tools a {
+    transition: none;
+  }
+}
