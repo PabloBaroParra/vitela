@@ -38,7 +38,9 @@ pub(super) fn stroke_dash(annotation: &Annotation) -> Option<DashPattern> {
 }
 
 pub(super) fn drawing_style(state: &ViewerState) -> Option<DrawingStyle> {
-    matches!(state.active_tool, Some(Tool::Ink | Tool::Shape)).then_some(state.drawing_style)
+    state
+        .active_tool
+        .and_then(|tool| state.drawing_styles.get(tool))
 }
 
 pub(super) fn annotation_opacity(annotation: &Annotation) -> Option<Opacity> {
@@ -117,11 +119,22 @@ pub(super) fn annotation_opacity_mut(annotation: &mut Annotation) -> Option<&mut
     }
 }
 
+/// Changes the preset of the armed drawing tool only (issue #839).
 fn change_drawing_style(viewer: &Viewer, update: impl FnOnce(&mut DrawingStyle)) {
-    if viewer.annotation_editing_refusal().is_none() {
-        update(&mut viewer.state.borrow_mut().drawing_style);
-        super::update_annotation_controls(viewer);
+    if viewer.annotation_editing_refusal().is_some() {
+        return;
     }
+    {
+        let mut state = viewer.state.borrow_mut();
+        let Some(tool) = state.active_tool else {
+            return;
+        };
+        let Some(style) = state.drawing_styles.get_mut(tool) else {
+            return;
+        };
+        update(style);
+    }
+    super::update_annotation_controls(viewer);
 }
 
 fn change_opacity(viewer: &Viewer, opacity: Opacity) {
@@ -624,7 +637,11 @@ mod tests {
             assert_eq!(menu.label().as_deref(), Some("Line style"));
             change_dash(viewer, DashPattern::Dotted);
         }
-        assert_eq!(viewer.state.borrow().drawing_style.dash, DashPattern::Solid);
+        {
+            let state = viewer.state.borrow();
+            assert_eq!(state.drawing_styles.ink.dash, DashPattern::Solid);
+            assert_eq!(state.drawing_styles.shape.dash, DashPattern::Solid);
+        }
 
         // Solid stays the default for a freshly drawn ink.
         let (_, ink) = viewer
@@ -754,6 +771,119 @@ mod tests {
             viewer.redo_action.activate(None);
             assert_eq!(count(), annotations_before + 1);
         }
+    }
+
+    /// Issue #839: ink and rectangles each remember their own width, opacity
+    /// and line style; arming one shows its preset and never touches the
+    /// other's.
+    #[gtk::test]
+    fn gtk_ui_ink_and_shape_keep_their_own_drawing_presets() {
+        use super::super::{begin_placement, extend_placement, finish_placement};
+        use crate::app::signature::test_support::{open_document, Built};
+
+        let built = Built::new();
+        let viewer = built.viewer();
+        open_document(viewer);
+        let buttons = &viewer.annotation_buttons;
+        let arm = |tool: Tool| {
+            let (_, button) = buttons.create.iter().find(|(t, _)| *t == tool).unwrap();
+            button.set_active(true);
+        };
+        let labels = || {
+            (
+                buttons.stroke_width.label().unwrap().to_string(),
+                buttons.opacity.label().unwrap().to_string(),
+                buttons.dash.label().unwrap().to_string(),
+            )
+        };
+        let shown = |width: &str, opacity: &str, dash: &str| {
+            (
+                format!("Stroke width: {width}"),
+                format!("Opacity: {opacity}"),
+                format!("Line style: {dash}"),
+            )
+        };
+        let draw = || {
+            assert!(begin_placement(viewer, 0, (30., 40.)));
+            assert!(extend_placement(viewer, (120., 140.), false));
+            finish_placement(viewer);
+            let state = viewer.state.borrow();
+            let session = state.session.as_ref().unwrap();
+            session
+                .document_model
+                .as_ref()
+                .unwrap()
+                .annotations
+                .get(session.selected_annotation.unwrap())
+                .cloned()
+                .unwrap()
+        };
+
+        // Defaults are unchanged for both tools.
+        for tool in [Tool::Ink, Tool::Shape] {
+            arm(tool);
+            assert_eq!(labels(), shown("1 pt", "100%", "Solid"));
+        }
+
+        arm(Tool::Ink);
+        change_width(viewer, NonZeroU8::new(4).unwrap());
+        change_opacity(viewer, Opacity::from_percent(50).unwrap());
+        change_dash(viewer, DashPattern::Dashed);
+        assert_eq!(labels(), shown("4 pt", "50%", "Dashed"));
+
+        arm(Tool::Shape);
+        assert_eq!(
+            labels(),
+            shown("1 pt", "100%", "Solid"),
+            "the ink preset does not leak into rectangles"
+        );
+        change_width(viewer, NonZeroU8::new(8).unwrap());
+        change_dash(viewer, DashPattern::Dotted);
+        assert_eq!(labels(), shown("8 pt", "100%", "Dotted"));
+
+        arm(Tool::Ink);
+        assert_eq!(
+            labels(),
+            shown("4 pt", "50%", "Dashed"),
+            "the rectangle preset does not overwrite ink's"
+        );
+
+        let ink = draw();
+        assert!(matches!(ink.kind, AnnotationKind::Ink { .. }));
+        assert_eq!(stroke_width(&ink), NonZeroU8::new(4));
+        assert_eq!(annotation_opacity(&ink), Opacity::from_percent(50));
+        assert_eq!(stroke_dash(&ink), Some(DashPattern::Dashed));
+
+        arm(Tool::Shape);
+        assert_eq!(labels(), shown("8 pt", "100%", "Dotted"));
+        let shape = draw();
+        assert!(matches!(shape.kind, AnnotationKind::Shape { .. }));
+        assert_eq!(stroke_width(&shape), NonZeroU8::new(8));
+        assert_eq!(annotation_opacity(&shape), Some(Opacity::OPAQUE));
+        assert_eq!(stroke_dash(&shape), Some(DashPattern::Dotted));
+
+        // With no tool armed the menus restyle the selection (the shape just
+        // drawn) and leave both presets alone.
+        assert_eq!(viewer.state.borrow().active_tool, None);
+        change_width(viewer, NonZeroU8::new(2).unwrap());
+        assert_eq!(labels(), shown("2 pt", "100%", "Dotted"));
+        let restyled = {
+            let state = viewer.state.borrow();
+            let session = state.session.as_ref().unwrap();
+            session
+                .document_model
+                .as_ref()
+                .unwrap()
+                .annotations
+                .get(shape.id)
+                .cloned()
+                .unwrap()
+        };
+        assert_eq!(stroke_width(&restyled), NonZeroU8::new(2));
+        arm(Tool::Shape);
+        assert_eq!(labels(), shown("8 pt", "100%", "Dotted"));
+        arm(Tool::Ink);
+        assert_eq!(labels(), shown("4 pt", "50%", "Dashed"));
     }
 
     #[test]

@@ -34,7 +34,8 @@ pub(crate) fn begin_placement(viewer: &Viewer, page_index: usize, point: (f64, f
     let Some(tool) = state.active_tool else {
         return false;
     };
-    let style = state.drawing_style;
+    // Text markup and the other tools ignore the drawing preset entirely.
+    let style = state.drawing_styles.get(tool).unwrap_or_default();
     let Some(session) = state.session.as_mut() else {
         return false;
     };
