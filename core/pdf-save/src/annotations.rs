@@ -154,19 +154,37 @@ fn text_markup_dict(subtype: &str, rect: &Rect, color: Color) -> Dictionary {
     dict
 }
 
-fn shape_dict(rect: &Rect, color: Color) -> Dictionary {
+fn stroke_border(dict: &mut Dictionary, width_pt: std::num::NonZeroU8) {
+    // One point is the implicit PDF border. Preserve existing default output.
+    if width_pt.get() != 1 {
+        let mut border = Dictionary::new();
+        border.set("W", Object::Integer(i64::from(width_pt.get())));
+        border.set("S", "S");
+        dict.set("BS", border);
+    }
+}
+
+fn shape_dict(rect: &Rect, color: Color, width_pt: std::num::NonZeroU8) -> Dictionary {
     let mut dict = Dictionary::new();
     dict.set("Type", "Annot");
     dict.set("Subtype", "Square");
+    stroke_border(&mut dict, width_pt);
     dict.set("Rect", rect_array(rect));
     dict.set("C", color_array(color));
     dict
 }
 
-fn ink_dict(points: &[(f64, f64)], color: Color) -> Dictionary {
+fn ink_dict(points: &[(f64, f64)], color: Color, width_pt: std::num::NonZeroU8) -> Dictionary {
     let mut dict = Dictionary::new();
     dict.set("Type", "Annot");
     dict.set("Subtype", "Ink");
+    stroke_border(&mut dict, width_pt);
+    // InkList describes the centreline; include the thicker stroke in its clip.
+    let pad = if width_pt.get() == 1 {
+        0.0
+    } else {
+        f64::from(width_pt.get()) / 2.0
+    };
 
     let (min_x, max_x, min_y, max_y) = points.iter().fold(
         (f64::MAX, f64::MIN, f64::MAX, f64::MIN),
@@ -175,10 +193,10 @@ fn ink_dict(points: &[(f64, f64)], color: Color) -> Dictionary {
     dict.set(
         "Rect",
         vec![
-            Object::Real(min_x as f32),
-            Object::Real(min_y as f32),
-            Object::Real(max_x as f32),
-            Object::Real(max_y as f32),
+            Object::Real((min_x - pad) as f32),
+            Object::Real((min_y - pad) as f32),
+            Object::Real((max_x + pad) as f32),
+            Object::Real((max_y + pad) as f32),
         ],
     );
 
@@ -300,12 +318,16 @@ fn write_annotation_object<S: ObjectSink>(
         AnnotationKind::Strikeout { rect, color } => Ok(sink.add_object(Object::Dictionary(
             text_markup_dict("StrikeOut", rect, *color),
         ))),
-        AnnotationKind::Shape { rect, color } => {
-            Ok(sink.add_object(Object::Dictionary(shape_dict(rect, *color))))
-        }
-        AnnotationKind::Ink { points, color } => {
-            Ok(sink.add_object(Object::Dictionary(ink_dict(points, *color))))
-        }
+        AnnotationKind::Shape {
+            rect,
+            color,
+            width_pt,
+        } => Ok(sink.add_object(Object::Dictionary(shape_dict(rect, *color, *width_pt)))),
+        AnnotationKind::Ink {
+            points,
+            color,
+            width_pt,
+        } => Ok(sink.add_object(Object::Dictionary(ink_dict(points, *color, *width_pt)))),
         _ => Err(SaveError::InvalidSaveRequest(
             "unsupported annotation kind for save (unhandled non_exhaustive variant)",
         )),
@@ -393,6 +415,43 @@ mod tests {
         });
         doc.trailer.set("Root", catalog_id);
         doc
+    }
+
+    #[test]
+    fn custom_strokes_write_border_width_and_allow_for_ink_extents() {
+        let mut doc = one_page_doc();
+        let mut ink = pdf_annotate::ink(
+            AnnotationId(1),
+            PageId(0),
+            vec![(10., 20.), (30., 20.)],
+            color(),
+        );
+        let mut shape = pdf_annotate::shape(AnnotationId(2), PageId(0), rect(), color());
+        for annotation in [&mut ink, &mut shape] {
+            let id = write_annotation_object(&mut doc, annotation).unwrap();
+            assert!(!doc.get_dictionary(id).unwrap().has(b"BS"));
+            match &mut annotation.kind {
+                AnnotationKind::Ink { width_pt, .. } | AnnotationKind::Shape { width_pt, .. } => {
+                    *width_pt = std::num::NonZeroU8::new(6).unwrap();
+                }
+                _ => unreachable!(),
+            }
+            let id = write_annotation_object(&mut doc, annotation).unwrap();
+            let dict = doc.get_dictionary(id).unwrap();
+            let border = dict.get(b"BS").unwrap().as_dict().unwrap();
+            assert_eq!(border.get(b"W").unwrap().as_i64().unwrap(), 6);
+            if dict.has(b"InkList") {
+                let bounds: Vec<_> = dict
+                    .get(b"Rect")
+                    .unwrap()
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|n| n.as_float().unwrap())
+                    .collect();
+                assert_eq!(bounds, [7., 17., 33., 23.]);
+            }
+        }
     }
 
     #[test]

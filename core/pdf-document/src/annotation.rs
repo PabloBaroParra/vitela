@@ -63,6 +63,7 @@ pub enum AnnotationKind {
     Ink {
         points: Vec<(f64, f64)>,
         color: Color,
+        width_pt: std::num::NonZeroU8,
     },
     TextNote {
         rect: Rect,
@@ -72,6 +73,7 @@ pub enum AnnotationKind {
     Shape {
         rect: Rect,
         color: Color,
+        width_pt: std::num::NonZeroU8,
     },
     /// Image-based stamp appearance (spec "Image Stamp Annotations" /
     /// "Insert Image from Bytes"). `image_bytes` holds the already-decoded

@@ -1224,24 +1224,38 @@ fn draw_annotation(
             );
             let _ = context.fill();
         }
-        AnnotationKind::Shape { rect, color } => {
+        AnnotationKind::Shape {
+            rect,
+            color,
+            width_pt,
+        } => {
             let placed = place_annotation(*rect, page);
             set_annotation_color(context, *color, alpha);
+            let previous = context.line_width();
+            context.set_line_width(f64::from(width_pt.get()) * page.scale);
             context.rectangle(placed.left, placed.top, placed.width, placed.height);
             let _ = context.stroke();
+            context.set_line_width(previous);
         }
-        AnnotationKind::Ink { points, color } => {
+        AnnotationKind::Ink {
+            points,
+            color,
+            width_pt,
+        } => {
             let Some(&first) = points.first() else {
                 return;
             };
             set_annotation_color(context, *color, alpha);
             let (x, y) = place_point(first, page);
+            let previous = context.line_width();
+            context.set_line_width(f64::from(width_pt.get()) * page.scale);
             context.move_to(x, y);
             for &point in &points[1..] {
                 let (x, y) = place_point(point, page);
                 context.line_to(x, y);
             }
             let _ = context.stroke();
+            context.set_line_width(previous);
         }
         AnnotationKind::Stamp { rect, .. } => {
             // A stamp is a bitmap, so it has an up — and once written out it
