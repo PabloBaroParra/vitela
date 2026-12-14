@@ -575,6 +575,7 @@ fn build_ui(application: &Application) -> BuiltUi {
             session: None,
             viewport_deferred: false,
             active_tool: None,
+            drawing_width_pt: std::num::NonZeroU8::MIN,
             content_edit_mode: false,
             content_insert_mode: None,
             content_clip: None,

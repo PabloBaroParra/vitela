@@ -371,6 +371,8 @@ pub(crate) struct ViewerState {
     /// open document, so opening a second PDF does not silently disarm the
     /// tool the user just picked.
     pub(crate) active_tool: Option<Tool>,
+    /// Shared by Ink and Shape, independent of the selected annotation.
+    pub(crate) drawing_width_pt: std::num::NonZeroU8,
     /// Whether a page click opens the inline content editor instead of
     /// selecting text or placing an annotation. Lives here rather than on
     /// `DocumentSession` for the same reason `active_tool` does: it is a
@@ -1506,6 +1508,7 @@ pub(crate) struct FormPlacement {
 /// document drops any half-drawn annotation with it.
 pub(crate) struct Placement {
     pub(crate) tool: Tool,
+    pub(crate) width_pt: std::num::NonZeroU8,
     pub(crate) page_index: usize,
     /// Where the pointer went down, in PDF page space.
     pub(crate) origin: (f64, f64),

@@ -234,6 +234,7 @@ fn arm_tool(viewer: &Viewer, tool: Tool, active: bool) {
             &[("tool", tool.label().into())],
         ));
     }
+    update_annotation_controls(viewer);
     crate::app::arming::sync(viewer);
 }
 
@@ -322,6 +323,7 @@ pub(crate) fn disarm(viewer: &Viewer) {
     for (_, button) in &viewer.annotation_buttons.create {
         button.set_active(false);
     }
+    update_annotation_controls(viewer);
     crate::app::arming::sync(viewer);
 }
 
@@ -354,7 +356,7 @@ pub(crate) fn update_annotation_controls(viewer: &Viewer) {
     buttons
         .restyle_selection
         .set_sensitive(enabled && selected.is_some_and(supports_restyle));
-    let width = selected.and_then(stroke_width);
+    let width = super::style::drawing_width(&state).or_else(|| selected.and_then(stroke_width));
     buttons
         .stroke_width
         .set_sensitive(enabled && width.is_some());
