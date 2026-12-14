@@ -784,6 +784,7 @@ annotate-nudge = Desplazar
 annotate-grow = Agrandar
 annotate-restyle = Cambiar estilo
 annotate-stroke-width = Grosor de trazo
+annotate-opacity = Opacidad
 annotate-edit-text = Editar texto
 annotate-delete = Eliminar
 annotate-color-title = Elegir el color de la anotación
