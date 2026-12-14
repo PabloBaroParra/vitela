@@ -100,12 +100,20 @@ pub(crate) fn grid_placement(
     })
 }
 
-/// Commits the placement in flight, if any, and disarms the tool.
+/// Commits the placement in flight, if any, and disarms the tool — unless the
+/// user turned on "Keep tool selected".
 ///
-/// Disarming after one annotation is deliberate: a tool that stays armed turns
-/// the next stray drag into another annotation. Ctrl+Z takes that back, but
-/// only after the user notices — not arming the trap in the first place is
-/// cheaper than undoing it.
+/// Disarming after one annotation is the default, and deliberately so: a tool
+/// that stays armed turns the next stray drag into another annotation. Ctrl+Z
+/// takes that back, but only after the user notices — not arming the trap in
+/// the first place is cheaper than undoing it. Marking up a long document one
+/// highlight at a time is the case that trap is worth it for, so the toolbar
+/// offers it as an explicit opt-in (issue #835): the tool then stays armed
+/// until another tool is picked, its own button is clicked again, or Escape
+/// releases it. Every placement is still its own command, so each one is still
+/// its own undo step. A note or text box keeps its prompt either way; the tool
+/// simply stays armed under it, so it is still armed once the prompt closes,
+/// whether its Add or its Cancel closed it.
 pub(crate) fn finish_placement(viewer: &Viewer) {
     let placement = {
         let mut state = viewer.state.borrow_mut();
@@ -131,7 +139,9 @@ pub(crate) fn finish_placement(viewer: &Viewer) {
             None => committed_rect(&placement),
         }
     };
-    disarm(viewer);
+    if !viewer.state.borrow().keep_tool_armed {
+        disarm(viewer);
+    }
     // A note needs its text first: ask, and let the dialog's Add record it.
     if placement.tool == Tool::TextNote {
         prompt_for_note(viewer, placement.page_index, rect);

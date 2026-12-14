@@ -37,6 +37,8 @@ mod toolbar;
 mod tooltip;
 
 #[cfg(test)]
+mod keep_tool_tests;
+#[cfg(test)]
 mod test_support;
 
 pub(crate) use builder::{placement_preview, stamp_from_image_bytes};

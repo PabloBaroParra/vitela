@@ -791,6 +791,8 @@ annotate-dash-dashed = Discontinua
 annotate-dash-dotted = Punteada
 annotate-edit-text = Editar texto
 annotate-delete = Eliminar
+annotate-keep-tool = Mantener herramienta seleccionada
+annotate-keep-tool-tooltip = Mantén activa la herramienta de anotación después de colocar cada anotación, hasta que elijas otra herramienta, vuelvas a pulsarla o pulses Escape
 annotate-color-title = Elegir el color de la anotación
 
 ## Annotate: status messages and refusals

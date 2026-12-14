@@ -72,8 +72,11 @@ pub(crate) fn add_annotation_toolbar() -> (AnnotationToolbar, ScrolledWindow) {
         menu
     };
     let create = Tool::ALL.iter().map(|&tool| toggle(tool)).collect();
+    let keep_tool = keep_tool_toggle();
+    annotation_toolbar.append(&keep_tool);
     let toolbar_buttons = AnnotationToolbar {
         create,
+        keep_tool,
         select_previous: button(&tr("annotate-previous")),
         // Named for what they actually do. These are fixed-step fine
         // adjustments; dragging the annotation itself is how you place it.
@@ -97,7 +100,24 @@ pub(crate) fn add_annotation_toolbar() -> (AnnotationToolbar, ScrolledWindow) {
     (toolbar_buttons, row)
 }
 
+/// "Keep tool selected" (issue #835): an opt-in that leaves a creation tool
+/// armed after each placement. Always sensitive — it is a preference about
+/// the next placement, not an edit, so it needs no document.
+fn keep_tool_toggle() -> ToggleButton {
+    let label = tr("annotate-keep-tool");
+    let button = ToggleButton::with_label(&label);
+    button.set_tooltip_text(Some(&tr("annotate-keep-tool-tooltip")));
+    button.update_property(&[gtk::accessible::Property::Label(&label)]);
+    button
+}
+
 pub(crate) fn connect_annotation_toolbar(viewer: &Viewer) {
+    viewer.annotation_buttons.keep_tool.connect_toggled({
+        let viewer = viewer.clone();
+        // Only the preference: an armed tool stays armed until its next
+        // placement, which then follows the new setting.
+        move |button| viewer.state.borrow_mut().keep_tool_armed = button.is_active()
+    });
     for (tool, button) in &viewer.annotation_buttons.create {
         button.connect_toggled({
             let viewer = viewer.clone();
