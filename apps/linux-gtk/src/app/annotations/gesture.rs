@@ -34,11 +34,13 @@ pub(crate) fn begin_placement(viewer: &Viewer, page_index: usize, point: (f64, f
     let Some(tool) = state.active_tool else {
         return false;
     };
+    let width_pt = state.drawing_width_pt;
     let Some(session) = state.session.as_mut() else {
         return false;
     };
     session.placement = Some(Placement {
         tool,
+        width_pt,
         page_index,
         origin: point,
         current: point,
@@ -86,6 +88,7 @@ pub(crate) fn grid_placement(
     let origin = snap_point(page, raw.origin, step);
     Some(Placement {
         tool: raw.tool,
+        width_pt: raw.width_pt,
         page_index: raw.page_index,
         origin,
         current: if is_a_drag(raw) {

@@ -43,7 +43,7 @@ pub(super) fn annotation_at(
     page: PageId,
     rect: Rect,
 ) -> Result<Annotation, String> {
-    match placement.tool {
+    let mut annotation = match placement.tool {
         Tool::Highlight | Tool::Underline | Tool::Strikeout => {
             markup_annotation(placement.tool, id, page, rect)
         }
@@ -74,7 +74,11 @@ pub(super) fn annotation_at(
         Tool::Shape => Ok(pdf_annotate::shape(id, page, rect, DEFAULT_COLOR)),
         Tool::Stamp => pdf_annotate::stamp_from_image_bytes(id, page, PLACEHOLDER_STAMP_PNG, rect)
             .map_err(|error| error.to_string()),
+    }?;
+    if let Some(width) = super::style::stroke_width_mut(&mut annotation) {
+        *width = placement.width_pt;
     }
+    Ok(annotation)
 }
 
 /// Whether `text` says nothing: empty or only whitespace.

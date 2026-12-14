@@ -7,7 +7,7 @@ use gtk::{gdk, ColorDialog};
 use pdf_document::{Annotation, AnnotationKind, Color, Command};
 
 use crate::app::i18n::tr;
-use crate::app::state::{SessionToken, Viewer};
+use crate::app::state::{SessionToken, Tool, Viewer, ViewerState};
 
 use super::command::{apply_command, command, model};
 
@@ -18,6 +18,19 @@ pub(super) fn stroke_width(annotation: &Annotation) -> Option<NonZeroU8> {
         }
         _ => None,
     }
+}
+
+pub(super) fn stroke_width_mut(annotation: &mut Annotation) -> Option<&mut NonZeroU8> {
+    match &mut annotation.kind {
+        AnnotationKind::Ink { width_pt, .. } | AnnotationKind::Shape { width_pt, .. } => {
+            Some(width_pt)
+        }
+        _ => None,
+    }
+}
+
+pub(super) fn drawing_width(state: &ViewerState) -> Option<NonZeroU8> {
+    matches!(state.active_tool, Some(Tool::Ink | Tool::Shape)).then_some(state.drawing_width_pt)
 }
 
 pub(super) fn connect_width_menu(viewer: &Viewer) {
@@ -46,6 +59,13 @@ pub(super) fn connect_width_menu(viewer: &Viewer) {
 }
 
 fn change_width(viewer: &Viewer, width: NonZeroU8) {
+    if drawing_width(&viewer.state.borrow()).is_some() {
+        if viewer.annotation_editing_refusal().is_none() {
+            viewer.state.borrow_mut().drawing_width_pt = width;
+            super::update_annotation_controls(viewer);
+        }
+        return;
+    }
     // A successful command marks the document dirty, even for an empty edit.
     let before = {
         let state = viewer.state.borrow();
@@ -65,12 +85,7 @@ fn change_width(viewer: &Viewer, width: NonZeroU8) {
     };
     command(viewer, move |session| {
         let mut after = before.clone();
-        match &mut after.kind {
-            AnnotationKind::Ink { width_pt, .. } | AnnotationKind::Shape { width_pt, .. } => {
-                *width_pt = width
-            }
-            _ => return Err(tr(super::SELECTION_GONE)),
-        }
+        *stroke_width_mut(&mut after).ok_or_else(|| tr(super::SELECTION_GONE))? = width;
         apply_command(
             model(session)?,
             Command::ReplaceAnnotation { before, after },
@@ -216,6 +231,72 @@ pub(super) fn supports_restyle(annotation: &Annotation) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gtk::test]
+    fn gtk_ui_drawing_width_follows_preview_and_commit_without_restyling_selection() {
+        use super::super::{
+            begin_placement, extend_placement, finish_placement, placement_preview,
+        };
+        use crate::app::signature::test_support::{open_document, Built};
+
+        let built = Built::new();
+        let viewer = built.viewer();
+        open_document(viewer);
+        let menu = &viewer.annotation_buttons.stroke_width;
+        let revision = || {
+            viewer
+                .state
+                .borrow()
+                .session
+                .as_ref()
+                .unwrap()
+                .edit_revision
+        };
+        for (tool, points) in [(Tool::Ink, 6), (Tool::Shape, 3)] {
+            let before = revision();
+            let (_, button) = viewer
+                .annotation_buttons
+                .create
+                .iter()
+                .find(|(t, _)| *t == tool)
+                .unwrap();
+            button.set_active(true);
+            assert!(menu.is_sensitive());
+            let width = NonZeroU8::new(points).unwrap();
+            change_width(viewer, width);
+            assert_eq!(revision(), before);
+            assert!(begin_placement(viewer, 0, (30., 40.)));
+            assert!(extend_placement(viewer, (120., 140.)));
+            {
+                let state = viewer.state.borrow();
+                let session = state.session.as_ref().unwrap();
+                let preview = placement_preview(session.placement.as_ref().unwrap()).unwrap();
+                assert_eq!(stroke_width(&preview), Some(width));
+            }
+            finish_placement(viewer);
+            assert_eq!(revision(), before + 1);
+            let state = viewer.state.borrow();
+            let session = state.session.as_ref().unwrap();
+            let annotations = &session.document_model.as_ref().unwrap().annotations;
+            assert_eq!(
+                stroke_width(
+                    annotations
+                        .get(session.selected_annotation.unwrap())
+                        .unwrap()
+                ),
+                Some(width)
+            );
+            assert_eq!(
+                stroke_width(
+                    annotations
+                        .iter()
+                        .find(|a| matches!(a.kind, AnnotationKind::Ink { .. }))
+                        .unwrap()
+                ),
+                NonZeroU8::new(6)
+            );
+        }
+    }
 
     #[gtk::test]
     fn gtk_ui_ink_width_is_undoable_and_reselecting_it_is_a_no_op() {
