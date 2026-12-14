@@ -3,16 +3,51 @@
   Cloudflare Pages serves this for any path that is not a file. Without it,
   Pages falls back to index.html for every unknown URL, so a stale
   /assets/<hash>.js would be answered with HTML under the immutable
-  Cache-Control from _headers. Tool routes (/view, /edit, ...) are rewritten
-  explicitly in _redirects; there is no catch-all.
+  Cache-Control from _headers. Every page route is a static file the build
+  writes (src/features/seo); there is no catch-all.
+
+  It is served at whatever path was asked for (/es/foo/bar too), so every
+  URL here is absolute. The page CSP allows no inline style or script, so
+  its look is /404.css and /404.js turns it Spanish under /es/ or for a
+  Spanish browser (English without JavaScript).
 -->
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Not found · Vitela</title>
+    <meta name="robots" content="noindex" />
+    <title>Page not found · Vitela</title>
+    <link rel="icon" href="/icons/vitela.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/404.css" />
+    <script src="/404.js" defer></script>
   </head>
   <body>
-    <p>This page does not exist. <a href="/">Open Vitela</a></p>
+    <header class="nf-bar">
+      <a class="nf-brand" href="/" data-route="home"><img src="/icons/vitela.svg" alt="" width="26" height="26" />Vitela</a>
+    </header>
+    <main class="nf">
+      <section class="nf-card" aria-labelledby="nf-title">
+        <div class="nf-illo" aria-hidden="true">
+          <div class="nf-sheet nf-sheet--back"></div>
+          <div class="nf-sheet nf-sheet--front">
+            <span class="nf-code">404</span>
+            <span class="nf-line"></span>
+            <span class="nf-line nf-line--short"></span>
+          </div>
+        </div>
+        <h1 id="nf-title" data-i18n="title">This page does not exist</h1>
+        <p class="nf-lead" data-i18n="lead">The link may be broken, or the page may have moved. Your files are safe: Vitela never uploads them.</p>
+        <a class="nf-primary" href="/" data-route="home" data-i18n="home">Open Vitela</a>
+        <h2 class="nf-subtitle" data-i18n="tools">Or go straight to a tool</h2>
+        <ul class="nf-tools">
+          <li><a href="/edit" data-route="edit"><span class="nf-dot nf-dot--violet"></span><span data-i18n="edit">Edit PDF</span></a></li>
+          <li><a href="/merge" data-route="merge"><span class="nf-dot nf-dot--blue"></span><span data-i18n="merge">Merge PDF</span></a></li>
+          <li><a href="/compress" data-route="compress"><span class="nf-dot nf-dot--amber"></span><span data-i18n="compress">Compress PDF</span></a></li>
+          <li><a href="/sign" data-route="sign"><span class="nf-dot nf-dot--rose"></span><span data-i18n="sign">Sign PDF</span></a></li>
+          <li><a href="/split" data-route="split"><span class="nf-dot nf-dot--green"></span><span data-i18n="split">Split PDF</span></a></li>
+          <li><a href="/pdf-to-image" data-route="pdf-to-image"><span class="nf-dot nf-dot--teal"></span><span data-i18n="toImage">PDF to image</span></a></li>
+        </ul>
+      </section>
+    </main>
   </body>
 </html>
