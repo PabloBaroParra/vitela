@@ -49,12 +49,18 @@ pub(crate) fn begin_placement(viewer: &Viewer, page_index: usize, point: (f64, f
         } else {
             Vec::new()
         },
+        lock_aspect: false,
     });
     true
 }
 
 /// Extends the placement in flight. Returns whether there was one.
-pub(crate) fn extend_placement(viewer: &Viewer, point: (f64, f64)) -> bool {
+///
+/// `shift` squares a shape (issue #837). It is read on every update, as the
+/// move axis lock reads it, so pressing or releasing Shift mid-drag changes
+/// the preview at the next pointer motion. Every other tool ignores it: ink
+/// is freehand, and a square highlight, note or text box means nothing.
+pub(crate) fn extend_placement(viewer: &Viewer, point: (f64, f64), shift: bool) -> bool {
     {
         let mut state = viewer.state.borrow_mut();
         let Some(placement) = state
@@ -65,6 +71,7 @@ pub(crate) fn extend_placement(viewer: &Viewer, point: (f64, f64)) -> bool {
             return false;
         };
         placement.current = point;
+        placement.lock_aspect = shift && placement.tool == Tool::Shape;
         if placement.tool.is_freehand() {
             placement.points.push(point);
         }
@@ -97,6 +104,9 @@ pub(crate) fn grid_placement(
             origin
         },
         points: Vec::new(),
+        // Squared after snapping, in `traced_rect`: both corners are then
+        // on grid lines, so the side is whole steps and the square is too.
+        lock_aspect: raw.lock_aspect,
     })
 }
 
@@ -223,6 +233,7 @@ pub(crate) fn begin_annotation_drag(
                     mode,
                     origin: point,
                     current: point,
+                    lock_aspect: false,
                 });
                 return true;
             }
@@ -238,6 +249,7 @@ pub(crate) fn begin_annotation_drag(
                 mode: AnnotationDragMode::Move,
                 origin: point,
                 current: point,
+                lock_aspect: false,
             });
             drop(state);
             update_annotation_controls(viewer);
@@ -338,6 +350,11 @@ fn snapped_drag(
 }
 
 /// Extends the annotation drag in flight. Returns whether there was one.
+///
+/// `shift` locks a move to one axis, and keeps a corner resize at the ratio
+/// the annotation had when the drag began (issue #837). The pointer is
+/// snapped first either way; see `aspect_locked_rect` for what that means
+/// for a resize.
 pub(crate) fn extend_annotation_drag(viewer: &Viewer, point: (f64, f64), shift: bool) -> bool {
     {
         let mut state = viewer.state.borrow_mut();
@@ -353,6 +370,7 @@ pub(crate) fn extend_annotation_drag(viewer: &Viewer, point: (f64, f64), shift: 
         } else {
             adjusted
         };
+        drag.lock_aspect = shift && matches!(drag.mode, AnnotationDragMode::Resize(_));
         session.annotation_drag = Some(drag);
     }
     selection::redraw(viewer);
@@ -436,7 +454,7 @@ mod tests {
             state.active_tool = Some(Tool::Shape);
         }
         assert!(begin_placement(viewer, 0, (37., 39.)));
-        assert!(extend_placement(viewer, (117., 99.)));
+        assert!(extend_placement(viewer, (117., 99.), false));
         finish_placement(viewer);
         let geometry = || {
             let state = viewer.state.borrow();
@@ -488,7 +506,7 @@ mod tests {
             state.active_tool = Some(Tool::Shape);
         }
         assert!(begin_placement(viewer, 0, (30.0, 31.0)));
-        assert!(extend_placement(viewer, (112.0, 85.0)));
+        assert!(extend_placement(viewer, (112.0, 85.0), false));
         let preview = {
             let state = viewer.state.borrow();
             let session = state.session.as_ref().unwrap();
@@ -525,12 +543,218 @@ mod tests {
         close(moved.y, 3.0 * step);
         let corner = (moved.x + moved.width, moved.y + moved.height);
         assert!(begin_annotation_drag(viewer, 0, corner, 4.0));
-        assert!(extend_annotation_drag(viewer, (202.0, 171.0), true));
+        assert!(extend_annotation_drag(viewer, (202.0, 171.0), false));
         finish_annotation_drag(viewer);
         let resized = recorded();
         close(resized.x, moved.x);
         close(resized.y, moved.y);
         close(resized.width, 5.0 * step);
         close(resized.height, 3.0 * step);
+    }
+
+    /// A viewer with `tool` armed on a page shown upright, where PDF space and
+    /// the grid line up without a quarter turn in between.
+    fn armed(tool: Tool) -> Fixture {
+        let fixture = Fixture::new(PageRotation::None);
+        {
+            let mut state = fixture.viewer().state.borrow_mut();
+            state.content_edit_mode = false;
+            state.preview_refresh_in_flight = true;
+            state.active_tool = Some(tool);
+        }
+        fixture
+    }
+
+    /// What the canvas paints for the placement in flight.
+    fn placement_bounds(viewer: &Viewer) -> pdf_document::Rect {
+        let state = viewer.state.borrow();
+        let session = state.session.as_ref().unwrap();
+        let raw = session.placement.as_ref().unwrap();
+        let snapped = grid_placement(viewer, &session.pages[0], raw);
+        bounds(&super::super::placement_preview(snapped.as_ref().unwrap_or(raw)).unwrap()).unwrap()
+    }
+
+    /// The selected annotation as the canvas paints it: through the drag in
+    /// flight, if there is one.
+    fn selected_bounds(viewer: &Viewer) -> pdf_document::Rect {
+        let state = viewer.state.borrow();
+        let session = state.session.as_ref().unwrap();
+        let annotation = session
+            .document_model
+            .as_ref()
+            .unwrap()
+            .annotations
+            .get(session.selected_annotation.unwrap())
+            .unwrap();
+        match &session.annotation_drag {
+            Some(drag) => bounds(&dragged(annotation, drag).unwrap()).unwrap(),
+            None => bounds(annotation).unwrap(),
+        }
+    }
+
+    fn annotation_count(viewer: &Viewer) -> usize {
+        let state = viewer.state.borrow();
+        let session = state.session.as_ref().unwrap();
+        session
+            .document_model
+            .as_ref()
+            .unwrap()
+            .annotations
+            .iter()
+            .count()
+    }
+
+    fn ratio(rect: pdf_document::Rect) -> f64 {
+        rect.width / rect.height
+    }
+
+    fn close(a: f64, b: f64) {
+        assert!((a - b).abs() < 1e-6, "{a} vs {b}");
+    }
+
+    #[gtk::test]
+    fn gtk_ui_shift_squares_a_shape_through_preview_and_commit_in_one_undo_step() {
+        let fixture = armed(Tool::Shape);
+        let viewer = fixture.viewer();
+        let before = annotation_count(viewer);
+        assert!(begin_placement(viewer, 0, (100., 300.)));
+
+        assert!(extend_placement(viewer, (160., 270.), true));
+        let square = placement_bounds(viewer);
+        close(square.width, square.height);
+        // Shift released mid-drag: the next update traces the free rect.
+        assert!(extend_placement(viewer, (160., 270.), false));
+        let free = placement_bounds(viewer);
+        assert!(free.width > free.height, "{free:?}");
+        // And pressed again: square once more, without lifting the pointer.
+        assert!(extend_placement(viewer, (160., 270.), true));
+        assert_eq!(placement_bounds(viewer), square);
+
+        finish_placement(viewer);
+        assert_eq!(selected_bounds(viewer), square);
+        assert_eq!(annotation_count(viewer), before + 1);
+        viewer.undo_action.activate(None);
+        assert_eq!(annotation_count(viewer), before, "one undo step");
+    }
+
+    #[gtk::test]
+    fn gtk_ui_a_shape_drawn_without_shift_keeps_its_traced_proportions() {
+        let fixture = armed(Tool::Shape);
+        let viewer = fixture.viewer();
+        assert!(begin_placement(viewer, 0, (100., 300.)));
+        assert!(extend_placement(viewer, (160., 270.), false));
+        let preview = placement_bounds(viewer);
+        finish_placement(viewer);
+        let committed = selected_bounds(viewer);
+        assert_eq!(committed, preview);
+        assert!(committed.width > committed.height, "{committed:?}");
+    }
+
+    /// Snap first, then square: both traced corners sit on grid lines, so
+    /// the side — the larger of two whole-step extents — is whole steps too.
+    #[gtk::test]
+    fn gtk_ui_a_squared_shape_stays_on_the_grid() {
+        let fixture = armed(Tool::Shape);
+        let viewer = fixture.viewer();
+        viewer.page_grid.show.set_active(true);
+        viewer.page_grid.snap.set_active(true);
+        let step = 10.0 * POINTS_PER_MM;
+        assert!(begin_placement(viewer, 0, (31., 302.)));
+        assert!(extend_placement(viewer, (118., 268.), true));
+        let preview = placement_bounds(viewer);
+        finish_placement(viewer);
+        let committed = selected_bounds(viewer);
+        assert_eq!(committed, preview);
+        close(committed.width, committed.height);
+        // Rows count down from the page's top edge, so only the column and
+        // the side are whole steps from the origin.
+        for edge in [committed.x, committed.width] {
+            close((edge / step).round() * step, edge);
+        }
+    }
+
+    #[gtk::test]
+    fn gtk_ui_shift_leaves_ink_freehand() {
+        let fixture = armed(Tool::Ink);
+        let viewer = fixture.viewer();
+        assert!(begin_placement(viewer, 0, (100., 300.)));
+        assert!(extend_placement(viewer, (130., 290.), true));
+        assert!(extend_placement(viewer, (160., 270.), true));
+        assert!(
+            !viewer
+                .state
+                .borrow()
+                .session
+                .as_ref()
+                .unwrap()
+                .placement
+                .as_ref()
+                .unwrap()
+                .lock_aspect
+        );
+        finish_placement(viewer);
+        let ink = selected_bounds(viewer);
+        assert!(ink.width > ink.height, "{ink:?}");
+    }
+
+    #[gtk::test]
+    fn gtk_ui_shift_keeps_the_ratio_of_a_corner_resize_in_one_undo_step() {
+        let fixture = armed(Tool::Shape);
+        let viewer = fixture.viewer();
+        assert!(begin_placement(viewer, 0, (100., 300.)));
+        assert!(extend_placement(viewer, (180., 260.), false));
+        finish_placement(viewer);
+        let original = selected_bounds(viewer);
+        let count = annotation_count(viewer);
+        let corner = (original.x + original.width, original.y + original.height);
+        let pulled = (corner.0 + 100., corner.1 + 10.);
+
+        assert!(begin_annotation_drag(viewer, 0, corner, 4.));
+        assert!(extend_annotation_drag(viewer, pulled, true));
+        let locked = selected_bounds(viewer);
+        close(ratio(locked), ratio(original));
+        assert_eq!((locked.x, locked.y), (original.x, original.y));
+        close(locked.width, original.width + 100.);
+        // Toggling Shift mid-drag switches the preview at the next update.
+        assert!(extend_annotation_drag(viewer, pulled, false));
+        let free = selected_bounds(viewer);
+        close(free.height, original.height + 10.);
+        assert!(extend_annotation_drag(viewer, pulled, true));
+        assert_eq!(selected_bounds(viewer), locked);
+
+        finish_annotation_drag(viewer);
+        assert_eq!(selected_bounds(viewer), locked);
+        assert_eq!(annotation_count(viewer), count);
+        viewer.undo_action.activate(None);
+        assert_eq!(selected_bounds(viewer), original, "one undo step");
+    }
+
+    /// Snap first, then keep the ratio: the pointer lands on the grid, the
+    /// wider pull's edge keeps that grid line and the other edge follows.
+    #[gtk::test]
+    fn gtk_ui_a_ratio_locked_resize_keeps_its_dominant_edge_on_the_grid() {
+        let fixture = armed(Tool::Shape);
+        let viewer = fixture.viewer();
+        assert!(begin_placement(viewer, 0, (100., 300.)));
+        assert!(extend_placement(viewer, (180., 260.), false));
+        finish_placement(viewer);
+        let original = selected_bounds(viewer);
+        viewer.page_grid.show.set_active(true);
+        viewer.page_grid.snap.set_active(true);
+        let step = 10.0 * POINTS_PER_MM;
+        let corner = (original.x + original.width, original.y + original.height);
+
+        assert!(begin_annotation_drag(viewer, 0, corner, 4.));
+        assert!(extend_annotation_drag(
+            viewer,
+            (corner.0 + 97., corner.1 + 3.),
+            true
+        ));
+        finish_annotation_drag(viewer);
+        let resized = selected_bounds(viewer);
+        close(ratio(resized), ratio(original));
+        assert_eq!((resized.x, resized.y), (original.x, original.y));
+        let right = resized.x + resized.width;
+        close((right / step).round() * step, right);
     }
 }

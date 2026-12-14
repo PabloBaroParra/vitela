@@ -383,7 +383,7 @@ mod tests {
             change_width(viewer, width);
             assert_eq!(revision(), before);
             assert!(begin_placement(viewer, 0, (30., 40.)));
-            assert!(extend_placement(viewer, (120., 140.)));
+            assert!(extend_placement(viewer, (120., 140.), false));
             {
                 let state = viewer.state.borrow();
                 let session = state.session.as_ref().unwrap();
@@ -432,7 +432,7 @@ mod tests {
                 .unwrap();
             button.set_active(true);
             assert!(begin_placement(viewer, 0, (20., 60.)));
-            assert!(extend_placement(viewer, (140., 75.)));
+            assert!(extend_placement(viewer, (140., 75.), false));
             finish_placement(viewer);
             assert!(menu.is_sensitive());
             assert_eq!(menu.label().as_deref(), Some(initial));
@@ -637,7 +637,7 @@ mod tests {
         assert!(menu.is_sensitive());
         assert_eq!(menu.label().as_deref(), Some("Line style: Solid"));
         assert!(begin_placement(viewer, 0, (30., 40.)));
-        assert!(extend_placement(viewer, (120., 140.)));
+        assert!(extend_placement(viewer, (120., 140.), false));
         finish_placement(viewer);
         let state = viewer.state.borrow();
         let session = state.session.as_ref().unwrap();
@@ -702,7 +702,7 @@ mod tests {
             assert_eq!(revision(), before, "a drawing preset is not an edit");
             assert_eq!(menu.label().as_deref(), Some(label));
             assert!(begin_placement(viewer, 0, (30., 40.)));
-            assert!(extend_placement(viewer, (120., 140.)));
+            assert!(extend_placement(viewer, (120., 140.), false));
             {
                 let state = viewer.state.borrow();
                 let session = state.session.as_ref().unwrap();

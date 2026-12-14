@@ -61,9 +61,16 @@ const RULE_BAND_PT: f64 = 2.0;
 /// zero-height band that paints nothing and can never be selected again. A
 /// floor only stops the rect shrinking; it never moves it, so the preview
 /// keeps tracking the pointer.
+///
+/// A [`Placement::lock_aspect`] drag (Shift held on a shape) traces the square
+/// [`square_corner`] gives instead of the free rect.
 pub(super) fn traced_rect(placement: &Placement) -> Rect {
     let (origin_x, origin_y) = placement.origin;
-    let (current_x, current_y) = placement.current;
+    let (current_x, current_y) = if placement.lock_aspect {
+        square_corner(placement.origin, placement.current)
+    } else {
+        placement.current
+    };
     let (floor_width, floor_height) = traced_floor(placement.tool);
     let width = (current_x - origin_x).abs().max(floor_width);
 
@@ -83,6 +90,17 @@ pub(super) fn traced_rect(placement: &Placement) -> Rect {
         width,
         height: (current_y - origin_y).abs().max(floor_height),
     }
+}
+
+/// The far corner of the square traced from `origin` toward `current`: its
+/// side is the larger of the two extents, and on each axis it stays on the
+/// side of `origin` the pointer is on, so it squares in all four directions.
+pub(super) fn square_corner(origin: (f64, f64), current: (f64, f64)) -> (f64, f64) {
+    let side = (current.0 - origin.0)
+        .abs()
+        .max((current.1 - origin.1).abs());
+    let toward = |from: f64, to: f64| if to >= from { from + side } else { from - side };
+    (toward(origin.0, current.0), toward(origin.1, current.1))
 }
 
 /// A default-sized rect with the press point at its top-left corner. PDF space
@@ -246,6 +264,55 @@ fn resized_rect_at_least(rect: Rect, corner: Corner, point: (f64, f64), floor: (
     }
 }
 
+/// [`resized_rect_at_least`] holding `rect`'s width to height ratio — the
+/// ratio the annotation had when the drag began, since the drag never touches
+/// the annotation until it commits.
+///
+/// The pull that is larger relative to its side sets the size, the same "the
+/// larger extent wins" rule as [`square_corner`]; the other side follows the
+/// ratio. Under grid snapping the pointer is already snapped, so the winning
+/// edge keeps its grid line and only the following edge may fall between
+/// lines. The floor scales the whole rect up rather than flooring one side,
+/// so a squeeze down to nothing keeps the ratio too. A rect with a side
+/// already under its floor (or under a point) has no ratio worth keeping —
+/// scaling a hairline up to the floor would make it thousands of points
+/// long — so it resizes freely.
+fn aspect_locked_rect(rect: Rect, corner: Corner, point: (f64, f64), floor: (f64, f64)) -> Rect {
+    if rect.width < floor.0.max(1.0) || rect.height < floor.1.max(1.0) {
+        return resized_rect_at_least(rect, corner, point, floor);
+    }
+    let (anchor_x, anchor_y) = corner_point(rect, opposite(corner));
+    let by_width = |width: f64| (width, width * rect.height / rect.width);
+    let by_height = |height: f64| (height * rect.width / rect.height, height);
+    let (pull_x, pull_y) = ((point.0 - anchor_x).abs(), (point.1 - anchor_y).abs());
+    let (mut width, mut height) = if pull_y * rect.width > pull_x * rect.height {
+        by_height(pull_y)
+    } else {
+        by_width(pull_x)
+    };
+    if width < floor.0 || height < floor.1 {
+        (width, height) = if floor.1 * rect.width > floor.0 * rect.height {
+            by_height(floor.1)
+        } else {
+            by_width(floor.0)
+        };
+    }
+    Rect {
+        x: if point.0 >= anchor_x {
+            anchor_x
+        } else {
+            anchor_x - width
+        },
+        y: if point.1 >= anchor_y {
+            anchor_y
+        } else {
+            anchor_y - height
+        },
+        width,
+        height,
+    }
+}
+
 fn opposite(corner: Corner) -> Corner {
     match corner {
         Corner::BottomLeft => Corner::TopRight,
@@ -271,7 +338,12 @@ pub(crate) fn dragged(annotation: &Annotation, drag: &AnnotationDrag) -> Option<
                 AnnotationKind::FreeText { style, .. } => pdf_annotate::min_free_text_size(style),
                 _ => (MIN_TRACED_PT, MIN_TRACED_PT),
             };
-            let rect = resized_rect_at_least(bounds(annotation)?, corner, drag.current, floor);
+            let original = bounds(annotation)?;
+            let rect = if drag.lock_aspect {
+                aspect_locked_rect(original, corner, drag.current, floor)
+            } else {
+                resized_rect_at_least(original, corner, drag.current, floor)
+            };
             pdf_annotate::resize_annotation(&mut moved, rect).ok()?;
         }
     }
@@ -523,6 +595,7 @@ mod tests {
                 mode: AnnotationDragMode::Move,
                 origin: (150.0, 520.0),
                 current: (170.0, 495.0),
+                lock_aspect: false,
             },
         )
         .expect("a shape can be moved");
@@ -544,6 +617,7 @@ mod tests {
             mode: AnnotationDragMode::Resize(Corner::TopRight),
             origin: (60.0, 40.0),
             current: (90.0, 70.0),
+            lock_aspect: false,
         };
 
         assert!(bounds(&ink).is_some(), "ink still reports bounds");
@@ -628,6 +702,7 @@ mod tests {
                 mode: AnnotationDragMode::Resize(Corner::TopRight),
                 origin: (300.0, 550.0),
                 current: (101.0, 501.0),
+                lock_aspect: false,
             },
         )
         .expect("a text box clamps instead of refusing");
@@ -660,6 +735,7 @@ mod tests {
                 mode: AnnotationDragMode::Move,
                 origin: (150.0, 520.0),
                 current: (160.0, 500.0),
+                lock_aspect: false,
             },
         )
         .expect("a text box moves");
@@ -689,5 +765,189 @@ mod tests {
         let rect = clamped_to_page(a_rect(0.0, 0.0, 900.0, 50.0), 612.0, 792.0);
 
         assert_eq!((rect.x, rect.width), (0.0, 612.0));
+    }
+
+    fn shape_drag(origin: (f64, f64), end: (f64, f64), lock_aspect: bool) -> Rect {
+        let mut placement = drag(Tool::Shape, origin, end);
+        placement.lock_aspect = lock_aspect;
+        traced_rect(&placement)
+    }
+
+    /// Shift squares a shape from the press point toward the pointer, the
+    /// side following the larger extent, whichever way the pointer went.
+    #[test]
+    fn a_locked_shape_drag_traces_a_square_in_every_direction() {
+        for (end, x, y) in [
+            ((160.0, 130.0), 100.0, 100.0),
+            ((40.0, 130.0), 40.0, 100.0),
+            ((160.0, 70.0), 100.0, 40.0),
+            ((40.0, 70.0), 40.0, 40.0),
+        ] {
+            let rect = shape_drag((100.0, 100.0), end, true);
+            assert_eq!(rect, a_rect(x, y, 60.0, 60.0), "towards {end:?}");
+        }
+    }
+
+    #[test]
+    fn a_locked_shape_drag_follows_the_taller_extent_too() {
+        assert_eq!(
+            shape_drag((100.0, 100.0), (80.0, 190.0), true),
+            a_rect(10.0, 100.0, 90.0, 90.0)
+        );
+    }
+
+    #[test]
+    fn an_unlocked_shape_drag_is_left_free() {
+        assert_eq!(
+            shape_drag((100.0, 100.0), (160.0, 130.0), false),
+            a_rect(100.0, 100.0, 60.0, 30.0)
+        );
+    }
+
+    #[test]
+    fn a_locked_shape_drag_that_never_moved_floors_to_a_square() {
+        assert_eq!(
+            shape_drag((100.0, 100.0), (100.0, 100.0), true),
+            a_rect(100.0, 100.0, MIN_TRACED_PT, MIN_TRACED_PT)
+        );
+    }
+
+    #[test]
+    fn square_corner_keeps_the_pointer_side_of_each_axis() {
+        assert_eq!(square_corner((0.0, 0.0), (3.0, -7.0)), (7.0, -7.0));
+        assert_eq!(square_corner((0.0, 0.0), (-9.0, 2.0)), (-9.0, 9.0));
+        assert_eq!(square_corner((5.0, 5.0), (5.0, 5.0)), (5.0, 5.0));
+    }
+
+    /// Every corner, pulled out by (400, 60) from its anchor: the wider pull
+    /// wins and a 200x50 rect grows to 400x100, the anchor held still.
+    #[test]
+    fn a_locked_resize_keeps_the_ratio_from_every_corner() {
+        let rect = a_rect(100.0, 500.0, 200.0, 50.0);
+        for corner in Corner::ALL {
+            let (anchor_x, anchor_y) = corner_point(rect, opposite(corner));
+            let (grabbed_x, grabbed_y) = corner_point(rect, corner);
+            let sign = |grabbed: f64, anchor: f64| if grabbed > anchor { 1.0 } else { -1.0 };
+            let point = (
+                anchor_x + 400.0 * sign(grabbed_x, anchor_x),
+                anchor_y + 60.0 * sign(grabbed_y, anchor_y),
+            );
+            let resized = aspect_locked_rect(rect, corner, point, (MIN_TRACED_PT, MIN_TRACED_PT));
+            assert_eq!(
+                (resized.width, resized.height),
+                (400.0, 100.0),
+                "{corner:?}"
+            );
+            assert_eq!(
+                corner_point(resized, opposite(corner)),
+                (anchor_x, anchor_y),
+                "{corner:?}: the anchor must not move"
+            );
+        }
+    }
+
+    #[test]
+    fn a_locked_resize_follows_the_taller_pull() {
+        let resized = aspect_locked_rect(
+            a_rect(100.0, 500.0, 200.0, 50.0),
+            Corner::TopRight,
+            (200.0, 700.0),
+            (MIN_TRACED_PT, MIN_TRACED_PT),
+        );
+        assert_eq!(resized, a_rect(100.0, 500.0, 800.0, 200.0));
+    }
+
+    #[test]
+    fn a_locked_resize_past_the_anchor_flips_and_keeps_the_ratio() {
+        let resized = aspect_locked_rect(
+            a_rect(100.0, 500.0, 200.0, 50.0),
+            Corner::TopRight,
+            (0.0, 480.0),
+            (MIN_TRACED_PT, MIN_TRACED_PT),
+        );
+        assert_eq!(resized, a_rect(0.0, 475.0, 100.0, 25.0));
+    }
+
+    /// The floor scales the whole rect up rather than flooring one side, so
+    /// the ratio survives a squeeze down to nothing.
+    #[test]
+    fn a_locked_resize_below_the_floor_keeps_the_ratio() {
+        let resized = aspect_locked_rect(
+            a_rect(100.0, 500.0, 200.0, 50.0),
+            Corner::TopRight,
+            (101.0, 501.0),
+            (16.0, 18.0),
+        );
+        assert_eq!(resized, a_rect(100.0, 500.0, 72.0, 18.0));
+    }
+
+    #[test]
+    fn a_locked_resize_of_a_flat_rect_falls_back_to_the_free_resize() {
+        let flat = a_rect(100.0, 500.0, 200.0, 0.0);
+        let floor = (MIN_TRACED_PT, MIN_TRACED_PT);
+        assert_eq!(
+            aspect_locked_rect(flat, Corner::TopRight, (400.0, 560.0), floor),
+            resized_rect_at_least(flat, Corner::TopRight, (400.0, 560.0), floor)
+        );
+    }
+
+    /// A hairline's ratio is not worth keeping: holding it would turn the
+    /// floor or a small pull into a rect thousands of points wide.
+    #[test]
+    fn a_locked_resize_of_a_near_flat_rect_falls_back_to_the_free_resize() {
+        let floor = (MIN_TRACED_PT, MIN_TRACED_PT);
+        for (thin, point) in [
+            (a_rect(100.0, 500.0, 200.0, 0.001), (101.0, 501.0)),
+            (a_rect(100.0, 500.0, 200.0, 0.001), (150.0, 900.0)),
+            (a_rect(100.0, 500.0, 0.001, 200.0), (900.0, 650.0)),
+        ] {
+            let resized = aspect_locked_rect(thin, Corner::TopRight, point, floor);
+            assert_eq!(
+                resized,
+                resized_rect_at_least(thin, Corner::TopRight, point, floor)
+            );
+            assert!(resized.width.is_finite() && resized.width < 1_000.0);
+            assert!(resized.height.is_finite() && resized.height < 1_000.0);
+        }
+    }
+
+    #[test]
+    fn a_locked_resize_drag_commits_the_original_ratio() {
+        let annotation = built(&drag(Tool::Shape, (100.0, 500.0), (200.0, 560.0)));
+        let drag = |lock_aspect| AnnotationDrag {
+            id: annotation.id,
+            mode: AnnotationDragMode::Resize(Corner::TopRight),
+            origin: (200.0, 560.0),
+            current: (400.0, 580.0),
+            lock_aspect,
+        };
+        let before = bounds(&annotation).unwrap();
+        let locked = bounds(&dragged(&annotation, &drag(true)).unwrap()).unwrap();
+        let free = bounds(&dragged(&annotation, &drag(false)).unwrap()).unwrap();
+        let ratio = |rect: Rect| rect.width / rect.height;
+        assert!((ratio(locked) - ratio(before)).abs() < 1e-9, "{locked:?}");
+        assert_eq!((locked.x, locked.y), (before.x, before.y));
+        assert_eq!(locked.width, free.width, "the wider pull sets the size");
+        assert_ne!(ratio(free), ratio(before));
+    }
+
+    #[test]
+    fn a_locked_move_is_still_a_plain_move() {
+        let annotation = built(&drag(Tool::Shape, (100.0, 500.0), (200.0, 560.0)));
+        let moved = dragged(
+            &annotation,
+            &AnnotationDrag {
+                id: annotation.id,
+                mode: AnnotationDragMode::Move,
+                origin: (150.0, 520.0),
+                current: (170.0, 495.0),
+                lock_aspect: true,
+            },
+        )
+        .unwrap();
+        let before = bounds(&annotation).unwrap();
+        let after = bounds(&moved).unwrap();
+        assert_eq!((after.x - before.x, after.y - before.y), (20.0, -25.0));
+        assert_eq!((after.width, after.height), (before.width, before.height));
     }
 }

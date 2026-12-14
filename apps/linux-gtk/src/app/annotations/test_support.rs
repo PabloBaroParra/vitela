@@ -26,6 +26,7 @@ pub(super) fn drag(tool: Tool, origin: (f64, f64), end: (f64, f64)) -> Placement
         } else {
             Vec::new()
         },
+        lock_aspect: false,
     }
 }
 
@@ -38,6 +39,7 @@ pub(super) fn click(tool: Tool, at: (f64, f64)) -> Placement {
         origin: at,
         current: at,
         points: if tool.is_freehand() { vec![at] } else { vec![] },
+        lock_aspect: false,
     }
 }
 

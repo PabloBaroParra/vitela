@@ -41,7 +41,7 @@ fn annotation_count(viewer: &Viewer) -> usize {
 /// One drag on page 0, offset so consecutive placements do not overlap.
 fn draw(viewer: &Viewer, offset: f64) {
     assert!(begin_placement(viewer, 0, (40., 80. + offset)));
-    assert!(extend_placement(viewer, (160., 120. + offset)));
+    assert!(extend_placement(viewer, (160., 120. + offset), false));
     finish_placement(viewer);
 }
 

@@ -1337,6 +1337,10 @@ pub(crate) struct AnnotationDrag {
     pub(crate) origin: (f64, f64),
     /// Where the pointer is now, in PDF page space.
     pub(crate) current: (f64, f64),
+    /// Shift is held on a corner resize: the annotation keeps the width to
+    /// height ratio it had when the drag began. Re-read on every pointer
+    /// update, so pressing or releasing Shift mid-drag takes effect at once.
+    pub(crate) lock_aspect: bool,
 }
 
 /// The content-edit twin of [`AnnotationDrag`]: a selected image being moved
@@ -1547,6 +1551,10 @@ pub(crate) struct Placement {
     /// only for freehand tools (see [`Tool::is_freehand`]); a rectangular tool
     /// needs nothing but `origin` and `current`.
     pub(crate) points: Vec<(f64, f64)>,
+    /// Shift is held while drawing a shape: it traces a square anchored at
+    /// the press point. Re-read on every pointer update, like the move axis
+    /// lock, and only ever set for [`Tool::Shape`].
+    pub(crate) lock_aspect: bool,
 }
 
 /// Shown when the document allows annotation changes but this shell could not
