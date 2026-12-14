@@ -8,10 +8,23 @@
   var path = location.pathname;
   var prefix = /^\/es(\/|$)/.test(path) ? '/es' : /^\/en(\/|$)/.test(path) ? '/en' : '';
 
+  // Each link names its route (data-route); the URL comes from this table,
+  // never from the page's own text.
+  var ROUTES = {
+    home: '/',
+    edit: '/edit',
+    merge: '/merge',
+    compress: '/compress',
+    sign: '/sign',
+    split: '/split',
+    'pdf-to-image': '/pdf-to-image',
+  };
   if (prefix) {
-    document.querySelectorAll('[data-href]').forEach(function (link) {
-      var href = link.getAttribute('data-href');
-      link.setAttribute('href', href === '/' ? prefix + '/' : prefix + href);
+    document.querySelectorAll('[data-route]').forEach(function (link) {
+      var route = Object.prototype.hasOwnProperty.call(ROUTES, link.getAttribute('data-route'))
+        ? ROUTES[link.getAttribute('data-route')]
+        : null;
+      if (route) link.setAttribute('href', prefix + route);
     });
   }
 
