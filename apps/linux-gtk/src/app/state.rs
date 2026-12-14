@@ -377,7 +377,7 @@ pub(crate) struct ViewerState {
     /// stays what a fresh window does.
     pub(crate) keep_tool_armed: bool,
     /// One preset per drawing tool (issue #839), independent of the selected
-    /// annotation. Session-scoped: never persisted.
+    /// annotation. Remembered between runs (issue #841, `session_state`).
     pub(crate) drawing_styles: DrawingStyles,
     /// Whether a page click opens the inline content editor instead of
     /// selecting text or placing an annotation. Lives here rather than on
@@ -1517,11 +1517,18 @@ pub(crate) struct FormPlacement {
 }
 
 /// Captured at pointer-down so preview and commit use the same presets.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct DrawingStyle {
     pub(crate) width_pt: std::num::NonZeroU8,
     pub(crate) opacity: pdf_document::annotation::Opacity,
     pub(crate) dash: pdf_document::annotation::DashPattern,
+}
+
+impl DrawingStyle {
+    /// The stroke widths, in points, the toolbar's width menu offers.
+    pub(crate) const WIDTH_PRESETS: [u8; 7] = [1, 2, 3, 4, 6, 8, 12];
+    /// The opacities, in percent, the toolbar's opacity menu offers.
+    pub(crate) const OPACITY_PRESETS: [u8; 6] = [10, 25, 50, 75, 90, 100];
 }
 
 impl Default for DrawingStyle {
@@ -1536,7 +1543,7 @@ impl Default for DrawingStyle {
 
 /// The width, opacity and line style each drawing tool remembers on its own:
 /// changing the ink preset never touches the rectangle's, and vice versa.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct DrawingStyles {
     pub(crate) ink: DrawingStyle,
     pub(crate) shape: DrawingStyle,

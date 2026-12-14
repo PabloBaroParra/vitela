@@ -1,7 +1,8 @@
 //! What the shell remembers between runs: the window's size and whether it
 //! was maximized, which side panels were open and how wide the tools panel
-//! was, and — for each of the last documents read — the page, the place on
-//! it and the zoom.
+//! was, the ink and rectangle tools' width, opacity and line style, and —
+//! for each of the last documents read — the page, the place on it and the
+//! zoom.
 //!
 //! Three parts, one responsibility each:
 //!
@@ -12,7 +13,8 @@
 //!
 //! ## When it is written
 //!
-//! A change — a resize, a divider drag, a scroll, a zoom — starts one timer
+//! A change — a resize, a divider drag, a scroll, a zoom, a drawing preset
+//! ([`drawing_styles_changed`]) — starts one timer
 //! ([`WRITE_DELAY`]) if none is running. When it fires, the window is read
 //! once and, if anything differs from what was last written, the file is
 //! replaced on a worker thread. A burst of changes is one write; a window
@@ -148,6 +150,8 @@ pub(crate) fn install_at(
     if let Some(panels) = state.panels {
         apply_panels(chrome, panels);
     }
+    // Shown by the toolbar the next time either tool is armed.
+    viewer.state.borrow_mut().drawing_styles = state.drawing;
     inner.state.replace(state);
     inner.store.replace(Some(store));
     inner
@@ -251,11 +255,17 @@ fn capture(viewer: &Viewer) -> Option<()> {
     };
     let geometry = window_geometry(&window, inner.state.borrow().window);
     let panels = panels(&chrome, inner.state.borrow().panels);
+    // A viewer busy elsewhere keeps what was known; the next write reads it.
+    let drawing = viewer
+        .state
+        .try_borrow()
+        .map_or(inner.state.borrow().drawing, |state| state.drawing_styles);
     {
         let mut state = inner.state.borrow_mut();
-        if state.window != geometry || state.panels != panels {
+        if state.window != geometry || state.panels != panels || state.drawing != drawing {
             state.window = geometry;
             state.panels = panels;
+            state.drawing = drawing;
             inner.changed();
         }
     }
@@ -340,6 +350,12 @@ fn active_path(viewer: &Viewer) -> Option<PathBuf> {
         return None;
     }
     session.origin_path.clone()
+}
+
+/// A drawing tool's preset changed: it is written with the next timer, like
+/// any other change. Nothing while remembering is off.
+pub(crate) fn drawing_styles_changed(viewer: &Viewer) {
+    schedule(viewer);
 }
 
 /// Records the active document's view now, ahead of the timer — for the

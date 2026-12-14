@@ -1,5 +1,5 @@
-//! What is remembered, as values: the window's size, the side panels, and
-//! where each document was being read. Pure — no widgets, no files, no
+//! What is remembered, as values: the window's size, the side panels, the
+//! drawing tools' presets, and where each document was being read. Pure — no widgets, no files, no
 //! clock — so reading a damaged file and clamping a stale position are
 //! tested as text in, values out.
 //!
@@ -14,6 +14,8 @@
 //! vitela-session-state ⇥ 1
 //! window ⇥ 1280 ⇥ 900 ⇥ 0
 //! panels ⇥ 1 ⇥ 0 ⇥ 360
+//! drawing ⇥ ink ⇥ 4 ⇥ 50 ⇥ dashed
+//! drawing ⇥ shape ⇥ 1 ⇥ 100 ⇥ solid
 //! document ⇥ 1795823029 ⇥ 4 ⇥ 0.2500 ⇥ fit-width ⇥ file:///home/user/report.pdf
 //! ```
 //!
@@ -29,6 +31,15 @@
 //! * `panels` — pages column open, tools column open, tools column width.
 //!   A width that was never measured is written as `0`, which no real width
 //!   is, and reads back as unmeasured.
+//! * `drawing` — one line per drawing tool (`ink`, `shape`): its stroke
+//!   width in points, its opacity in percent, and its line style (`solid`,
+//!   `dashed` or `dotted`). A tool still on the default preset has no
+//!   line. Added after the first files were written, as a
+//!   new record kind: a file without these lines reads as the defaults, and
+//!   an older reader skips them. A width or opacity the toolbar does not
+//!   offer is brought to the nearest one it does, a value that is not a
+//!   number is the default, and a line style not known here is `solid`; a
+//!   line naming no drawing tool is skipped.
 //! * `document` — when it was last seen (Unix seconds), the page index, how
 //!   far down that page, the zoom (`fit-width`, `fit-page` or a factor), and
 //!   the file as a URI, which escapes the tabs and newlines a path may hold.
@@ -44,8 +55,13 @@ use std::path::{Path, PathBuf};
 use gtk::gio;
 use gtk::prelude::FileExt;
 
+use std::num::NonZeroU8;
+
+use pdf_document::annotation::{DashPattern, Opacity};
+
 use crate::app::layout::Zoom;
 use crate::app::page_stack::ReadingPosition;
+use crate::app::state::{DrawingStyle, DrawingStyles, Tool};
 
 /// The first line of the file: its name and format version. Written, not
 /// checked on reading — see the module documentation.
@@ -100,6 +116,8 @@ pub(crate) struct DocumentView {
 pub(crate) struct State {
     pub(crate) window: Option<WindowGeometry>,
     pub(crate) panels: Option<Panels>,
+    /// Ink's and rectangles' width, opacity and line style.
+    pub(crate) drawing: DrawingStyles,
     /// Most recently seen first, at most [`MAX_DOCUMENTS`].
     documents: Vec<(PathBuf, DocumentView)>,
     /// The documents this process recorded itself
@@ -124,6 +142,7 @@ impl PartialEq for State {
     fn eq(&self, other: &Self) -> bool {
         self.window == other.window
             && self.panels == other.panels
+            && self.drawing == other.drawing
             && self.documents == other.documents
     }
 }
@@ -189,6 +208,52 @@ fn parse_panels(fields: &[&str]) -> Option<Panels> {
     })
 }
 
+/// The drawing tools with a preset, by the name each has in the file.
+const DRAWING_TOOLS: [(&str, Tool); 2] = [("ink", Tool::Ink), ("shape", Tool::Shape)];
+
+fn dash_text(dash: DashPattern) -> &'static str {
+    match dash {
+        DashPattern::Solid => "solid",
+        DashPattern::Dashed => "dashed",
+        DashPattern::Dotted => "dotted",
+    }
+}
+
+/// The preset in `presets` nearest to `text`, the lower one on a tie; `None`
+/// when `text` is not a number.
+fn nearest_preset(text: &str, presets: &[u8]) -> Option<u8> {
+    let value = text.parse::<f64>().ok().filter(|value| value.is_finite())?;
+    presets.iter().copied().min_by(|a, b| {
+        let distance = |preset: u8| (f64::from(preset) - value).abs();
+        distance(*a).total_cmp(&distance(*b))
+    })
+}
+
+/// One drawing tool's line. Each value that does not parse falls back to
+/// that value's default rather than costing the other two.
+fn parse_drawing(fields: &[&str]) -> Option<(Tool, DrawingStyle)> {
+    let [name, width, opacity, dash] = fields else {
+        return None;
+    };
+    let (_, tool) = DRAWING_TOOLS.into_iter().find(|(known, _)| known == name)?;
+    let default = DrawingStyle::default();
+    Some((
+        tool,
+        DrawingStyle {
+            width_pt: nearest_preset(width, &DrawingStyle::WIDTH_PRESETS)
+                .and_then(NonZeroU8::new)
+                .unwrap_or(default.width_pt),
+            opacity: nearest_preset(opacity, &DrawingStyle::OPACITY_PRESETS)
+                .and_then(Opacity::from_percent)
+                .unwrap_or(default.opacity),
+            dash: DashPattern::ALL
+                .into_iter()
+                .find(|known| dash_text(*known) == *dash)
+                .unwrap_or_default(),
+        },
+    ))
+}
+
 fn parse_document(fields: &[&str]) -> Option<(PathBuf, DocumentView)> {
     let [seen, page_index, fraction, zoom, uri] = fields else {
         return None;
@@ -225,6 +290,13 @@ impl State {
             match kind {
                 "window" => state.window = parse_window(&fields).or(state.window),
                 "panels" => state.panels = parse_panels(&fields).or(state.panels),
+                "drawing" => {
+                    if let Some((tool, style)) = parse_drawing(&fields) {
+                        if let Some(preset) = state.drawing.get_mut(tool) {
+                            *preset = style;
+                        }
+                    }
+                }
                 "document" => {
                     if let Some((path, view)) = parse_document(&fields) {
                         state.keep_newer(&mut index, path, view);
@@ -256,6 +328,22 @@ impl State {
                 // `0`: never measured. Outside `PANEL_WIDTH`, so it reads
                 // back as `None`.
                 panels.tools_width.unwrap_or(0)
+            ));
+        }
+        for (name, tool) in DRAWING_TOOLS {
+            // A default preset has no line: what a missing one reads as.
+            let Some(style) = self
+                .drawing
+                .get(tool)
+                .filter(|style| *style != DrawingStyle::default())
+            else {
+                continue;
+            };
+            text.push_str(&format!(
+                "drawing\t{name}\t{}\t{}\t{}\n",
+                style.width_pt,
+                style.opacity.percent(),
+                dash_text(style.dash)
             ));
         }
         for (path, view) in &self.documents {
@@ -999,6 +1087,161 @@ mod tests {
                 .page_index,
             0
         );
+    }
+
+    fn preset(width: u8, opacity: u8, dash: DashPattern) -> DrawingStyle {
+        DrawingStyle {
+            width_pt: NonZeroU8::new(width).expect("a width"),
+            opacity: Opacity::from_percent(opacity).expect("an opacity"),
+            dash,
+        }
+    }
+
+    fn presets() -> DrawingStyles {
+        DrawingStyles {
+            ink: preset(4, 50, DashPattern::Dashed),
+            shape: preset(8, 100, DashPattern::Dotted),
+        }
+    }
+
+    /// Issue #841: each drawing tool's preset reads back as it was written.
+    #[test]
+    fn both_drawing_presets_read_back_as_they_were_written() {
+        let state = State {
+            drawing: presets(),
+            ..sample()
+        };
+
+        let text = state.serialize();
+        let read = State::parse(&text);
+
+        assert!(text.contains("drawing\tink\t4\t50\tdashed\n"), "{text}");
+        assert!(text.contains("drawing\tshape\t8\t100\tdotted\n"), "{text}");
+        assert_eq!(read.drawing, presets());
+        assert!(read == state);
+    }
+
+    /// A preset left at the default writes no line, so a file is what it
+    /// was before presets were remembered until one is changed.
+    #[test]
+    fn a_default_drawing_preset_writes_no_line() {
+        let state = State {
+            drawing: DrawingStyles {
+                shape: preset(8, 100, DashPattern::Dotted),
+                ..DrawingStyles::default()
+            },
+            ..State::default()
+        };
+
+        let text = state.serialize();
+
+        assert_eq!(
+            text,
+            "vitela-session-state\t1\ndrawing\tshape\t8\t100\tdotted\n"
+        );
+        assert_eq!(State::parse(&text).drawing, state.drawing);
+    }
+
+    /// A file written before presets were remembered has no `drawing`
+    /// lines: both tools start on the defaults, and the rest is read.
+    #[test]
+    fn a_file_without_drawing_presets_reads_them_as_the_defaults() {
+        let text = "vitela-session-state\t1\n\
+                    window\t1280\t900\t0\n\
+                    panels\t1\t0\t412\n\
+                    document\t100\t4\t0.2500\tfit-page\tfile:///home/user/a.pdf\n";
+
+        let read = State::parse(text);
+
+        assert_eq!(read.drawing, DrawingStyles::default());
+        assert_eq!(
+            read.window,
+            sample().window.map(|window| WindowGeometry {
+                maximized: false,
+                ..window
+            })
+        );
+        assert_eq!(read.panels, sample().panels);
+        assert_eq!(read.document_count(), 1);
+    }
+
+    /// The presets' lines change nothing about what else the file says.
+    #[test]
+    fn drawing_presets_do_not_disturb_the_other_records() {
+        let mut text = sample().serialize();
+        text.push_str("drawing\tink\t4\t50\tdashed\ndrawing\tshape\t8\t100\tdotted\n");
+
+        let read = State::parse(&text);
+
+        assert_eq!(read.window, sample().window);
+        assert_eq!(read.panels, sample().panels);
+        assert_eq!(read.document_count(), 2);
+        assert_eq!(read.drawing, presets());
+    }
+
+    /// A value the toolbar never offers is brought to the nearest preset it
+    /// does; one that is not a number at all is the default.
+    #[test]
+    fn a_drawing_value_that_cannot_be_right_is_snapped_or_the_default() {
+        for (line, expected) in [
+            (
+                "drawing\tink\t5\t60\tdashed",
+                preset(4, 50, DashPattern::Dashed),
+            ),
+            (
+                "drawing\tink\t200\t0\tsolid",
+                preset(12, 10, DashPattern::Solid),
+            ),
+            (
+                "drawing\tink\t-3\t999\tdotted",
+                preset(1, 100, DashPattern::Dotted),
+            ),
+            (
+                "drawing\tink\t7.4\t80.1\tsolid",
+                preset(8, 75, DashPattern::Solid),
+            ),
+            (
+                "drawing\tink\twide\t50\tdashed",
+                preset(1, 50, DashPattern::Dashed),
+            ),
+            (
+                "drawing\tink\tNaN\tinf\tdashed",
+                preset(1, 100, DashPattern::Dashed),
+            ),
+            (
+                "drawing\tink\t4\t\tdashed",
+                preset(4, 100, DashPattern::Dashed),
+            ),
+            (
+                "drawing\tink\t4\t50\twavy",
+                preset(4, 50, DashPattern::Solid),
+            ),
+            ("drawing\tink\t4\t50\t", preset(4, 50, DashPattern::Solid)),
+        ] {
+            let read = State::parse(line);
+
+            assert_eq!(read.drawing.ink, expected, "{line:?}");
+            assert_eq!(read.drawing.shape, DrawingStyle::default(), "{line:?}");
+        }
+    }
+
+    /// A line naming no drawing tool, or with the wrong number of fields,
+    /// is skipped: the presets stay the defaults.
+    #[test]
+    fn a_drawing_line_that_does_not_parse_is_skipped() {
+        for line in [
+            "drawing\thighlight\t4\t50\tdashed",
+            "drawing\t\t4\t50\tdashed",
+            "drawing\tink\t4\t50",
+            "drawing\tink\t4\t50\tdashed\textra",
+            "drawing",
+        ] {
+            assert_eq!(
+                State::parse(line).drawing,
+                DrawingStyles::default(),
+                "{line:?}"
+            );
+        }
     }
 
     fn reading(page_index: usize, fraction: f64) -> ReadingPosition {

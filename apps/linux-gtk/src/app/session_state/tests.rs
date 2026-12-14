@@ -630,3 +630,89 @@ fn gtk_ui_closing_the_window_writes_and_stops() {
         std::fs::read_to_string(store_file(&scratch))
     );
 }
+
+/// Issue #841: the ink and rectangle presets are written when one changes,
+/// and the next run starts with them — shown in the toolbar as soon as
+/// either tool is armed.
+#[gtk::test]
+fn gtk_ui_drawing_presets_come_back_in_the_next_run() {
+    use std::num::NonZeroU8;
+
+    use pdf_document::annotation::{DashPattern, Opacity};
+
+    use crate::app::state::{DrawingStyle, DrawingStyles, Tool};
+    use crate::app::test_support::find_button;
+
+    fn arm(viewer: &Viewer, tool: Tool) {
+        let (_, button) = viewer
+            .annotation_buttons
+            .create
+            .iter()
+            .find(|(armed, _)| *armed == tool)
+            .expect("a toolbar button for the tool");
+        button.set_active(true);
+    }
+    fn pick(menu: &gtk::MenuButton, label: &str) {
+        let popover = menu.popover().expect("the presets popover");
+        find_button(popover.upcast_ref(), label)
+            .unwrap_or_else(|| panic!("a {label:?} preset"))
+            .emit_clicked();
+    }
+    fn shown(viewer: &Viewer) -> [String; 3] {
+        let buttons = &viewer.annotation_buttons;
+        [&buttons.stroke_width, &buttons.opacity, &buttons.dash]
+            .map(|menu| menu.label().unwrap_or_default().to_string())
+    }
+    let expected = DrawingStyles {
+        ink: DrawingStyle {
+            width_pt: NonZeroU8::new(4).expect("4"),
+            opacity: Opacity::from_percent(50).expect("50"),
+            dash: DashPattern::Dashed,
+        },
+        shape: DrawingStyle {
+            width_pt: NonZeroU8::new(8).expect("8"),
+            opacity: Opacity::OPAQUE,
+            dash: DashPattern::Dotted,
+        },
+    };
+
+    let first = Remembering::first_run("remember-presets-one");
+    first.document.open_file();
+    let viewer = first.viewer();
+    let buttons = &viewer.annotation_buttons;
+    arm(viewer, Tool::Ink);
+    pump();
+    flush(viewer);
+    assert!(
+        !first.timer_running(),
+        "nothing is due before a preset changes"
+    );
+
+    pick(&buttons.stroke_width, "4 pt");
+    assert!(first.timer_running(), "a preset change starts the timer");
+    pick(&buttons.opacity, "50%");
+    pick(&buttons.dash, "Dashed");
+    arm(viewer, Tool::Shape);
+    pick(&buttons.stroke_width, "8 pt");
+    pick(&buttons.dash, "Dotted");
+    flush(viewer);
+
+    assert_eq!(first.written().drawing, expected);
+    let text = std::fs::read_to_string(store_file(&first.scratch)).expect("the state file");
+
+    let second = Remembering::over("remember-presets-two", Some(&text));
+    let viewer = second.viewer();
+    assert_eq!(viewer.state.borrow().drawing_styles, expected);
+    second.document.open_file();
+
+    arm(viewer, Tool::Ink);
+    assert_eq!(
+        shown(viewer),
+        ["Stroke width: 4 pt", "Opacity: 50%", "Line style: Dashed"]
+    );
+    arm(viewer, Tool::Shape);
+    assert_eq!(
+        shown(viewer),
+        ["Stroke width: 8 pt", "Opacity: 100%", "Line style: Dotted"]
+    );
+}
