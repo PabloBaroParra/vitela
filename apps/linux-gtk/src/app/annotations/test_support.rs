@@ -17,7 +17,7 @@ use super::geometry::committed_rect;
 pub(super) fn drag(tool: Tool, origin: (f64, f64), end: (f64, f64)) -> Placement {
     Placement {
         tool,
-        width_pt: std::num::NonZeroU8::MIN,
+        style: Default::default(),
         page_index: 0,
         origin,
         current: end,
@@ -33,7 +33,7 @@ pub(super) fn drag(tool: Tool, origin: (f64, f64), end: (f64, f64)) -> Placement
 pub(super) fn click(tool: Tool, at: (f64, f64)) -> Placement {
     Placement {
         tool,
-        width_pt: std::num::NonZeroU8::MIN,
+        style: Default::default(),
         page_index: 0,
         origin: at,
         current: at,

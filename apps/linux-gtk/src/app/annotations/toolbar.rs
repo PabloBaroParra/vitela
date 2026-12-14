@@ -356,7 +356,10 @@ pub(crate) fn update_annotation_controls(viewer: &Viewer) {
     buttons
         .restyle_selection
         .set_sensitive(enabled && selected.is_some_and(supports_restyle));
-    let width = super::style::drawing_width(&state).or_else(|| selected.and_then(stroke_width));
+    let drawing = super::style::drawing_style(&state);
+    let width = drawing
+        .map(|style| style.width_pt)
+        .or_else(|| selected.and_then(stroke_width));
     buttons
         .stroke_width
         .set_sensitive(enabled && width.is_some());
@@ -365,9 +368,10 @@ pub(crate) fn update_annotation_controls(viewer: &Viewer) {
         Some(value) => format!("{name}: {value} pt"),
         None => name,
     });
-    let opacity = selected
-        .filter(|_| state.active_tool.is_none())
-        .and_then(super::style::stroke_opacity);
+    let opacity = match state.active_tool {
+        Some(_) => drawing.map(|style| style.opacity),
+        None => selected.and_then(super::style::stroke_opacity),
+    };
     buttons.opacity.set_sensitive(enabled && opacity.is_some());
     let name = tr("annotate-opacity");
     buttons.opacity.set_label(&match opacity {

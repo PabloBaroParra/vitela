@@ -34,13 +34,13 @@ pub(crate) fn begin_placement(viewer: &Viewer, page_index: usize, point: (f64, f
     let Some(tool) = state.active_tool else {
         return false;
     };
-    let width_pt = state.drawing_width_pt;
+    let style = state.drawing_style;
     let Some(session) = state.session.as_mut() else {
         return false;
     };
     session.placement = Some(Placement {
         tool,
-        width_pt,
+        style,
         page_index,
         origin: point,
         current: point,
@@ -88,7 +88,7 @@ pub(crate) fn grid_placement(
     let origin = snap_point(page, raw.origin, step);
     Some(Placement {
         tool: raw.tool,
-        width_pt: raw.width_pt,
+        style: raw.style,
         page_index: raw.page_index,
         origin,
         current: if is_a_drag(raw) {
@@ -400,7 +400,8 @@ mod tests {
         let viewer = fixture.viewer();
         let state = viewer.state.borrow();
         let page = &state.session.as_ref().unwrap().pages[0];
-        let raw = drag(Tool::Shape, (14.0, 14.0), (15.0, 15.0));
+        let mut raw = drag(Tool::Shape, (14.0, 14.0), (15.0, 15.0));
+        raw.style.opacity = pdf_document::annotation::Opacity::from_percent(25).unwrap();
         viewer.page_grid.snap.set_active(true);
         assert!(grid_placement(viewer, page, &raw).is_none());
         drop(state);
@@ -409,6 +410,7 @@ mod tests {
         let page = &state.session.as_ref().unwrap().pages[0];
         let click = grid_placement(viewer, page, &raw).unwrap();
         assert_eq!(click.origin, click.current);
+        assert_eq!(click.style.opacity, raw.style.opacity);
         let ink = drag(Tool::Ink, (11.0, 13.0), (63.0, 45.0));
         assert!(grid_placement(viewer, page, &ink).is_none());
     }

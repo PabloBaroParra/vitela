@@ -8,7 +8,7 @@ use pdf_document::annotation::Opacity;
 use pdf_document::{Annotation, AnnotationKind, Color, Command};
 
 use crate::app::i18n::tr;
-use crate::app::state::{SessionToken, Tool, Viewer, ViewerState};
+use crate::app::state::{DrawingStyle, SessionToken, Tool, Viewer, ViewerState};
 
 use super::command::{apply_command, command, model};
 
@@ -30,8 +30,8 @@ pub(super) fn stroke_width_mut(annotation: &mut Annotation) -> Option<&mut NonZe
     }
 }
 
-pub(super) fn drawing_width(state: &ViewerState) -> Option<NonZeroU8> {
-    matches!(state.active_tool, Some(Tool::Ink | Tool::Shape)).then_some(state.drawing_width_pt)
+pub(super) fn drawing_style(state: &ViewerState) -> Option<DrawingStyle> {
+    matches!(state.active_tool, Some(Tool::Ink | Tool::Shape)).then_some(state.drawing_style)
 }
 
 pub(super) fn stroke_opacity(annotation: &Annotation) -> Option<Opacity> {
@@ -89,29 +89,36 @@ fn connect_presets<T: Copy + 'static>(
     menu.set_popover(Some(&popover));
 }
 
-fn change_opacity(viewer: &Viewer, opacity: Opacity) {
-    if viewer.state.borrow().active_tool.is_some() {
-        return;
+pub(super) fn stroke_opacity_mut(annotation: &mut Annotation) -> Option<&mut Opacity> {
+    match &mut annotation.kind {
+        AnnotationKind::Ink { opacity, .. } | AnnotationKind::Shape { opacity, .. } => {
+            Some(opacity)
+        }
+        _ => None,
     }
-    change_selected(
-        viewer,
-        opacity,
-        stroke_opacity,
-        |annotation| match &mut annotation.kind {
-            AnnotationKind::Ink { opacity, .. } | AnnotationKind::Shape { opacity, .. } => {
-                Some(opacity)
-            }
-            _ => None,
-        },
-    );
+}
+
+fn change_drawing_style(viewer: &Viewer, update: impl FnOnce(&mut DrawingStyle)) {
+    if viewer.annotation_editing_refusal().is_none() {
+        update(&mut viewer.state.borrow_mut().drawing_style);
+        super::update_annotation_controls(viewer);
+    }
+}
+
+fn change_opacity(viewer: &Viewer, opacity: Opacity) {
+    let tool = viewer.state.borrow().active_tool;
+    match tool {
+        Some(Tool::Ink | Tool::Shape) => {
+            change_drawing_style(viewer, |style| style.opacity = opacity)
+        }
+        None => change_selected(viewer, opacity, stroke_opacity, stroke_opacity_mut),
+        _ => {}
+    }
 }
 
 fn change_width(viewer: &Viewer, width: NonZeroU8) {
-    if drawing_width(&viewer.state.borrow()).is_some() {
-        if viewer.annotation_editing_refusal().is_none() {
-            viewer.state.borrow_mut().drawing_width_pt = width;
-            super::update_annotation_controls(viewer);
-        }
+    if drawing_style(&viewer.state.borrow()).is_some() {
+        change_drawing_style(viewer, |style| style.width_pt = width);
         return;
     }
     change_selected(viewer, width, stroke_width, stroke_width_mut);
@@ -290,7 +297,7 @@ mod tests {
     use super::*;
 
     #[gtk::test]
-    fn gtk_ui_drawing_width_follows_preview_and_commit_without_restyling_selection() {
+    fn gtk_ui_drawing_style_follows_preview_and_commit_without_restyling_selection() {
         use super::super::{
             begin_placement, extend_placement, finish_placement, placement_preview,
         };
@@ -309,7 +316,8 @@ mod tests {
                 .unwrap()
                 .edit_revision
         };
-        for (tool, points) in [(Tool::Ink, 6), (Tool::Shape, 3)] {
+        let opacity_menu = &viewer.annotation_buttons.opacity;
+        for (tool, points, percent) in [(Tool::Ink, 6, 25), (Tool::Shape, 3, 75)] {
             let before = revision();
             let (_, button) = viewer
                 .annotation_buttons
@@ -319,6 +327,13 @@ mod tests {
                 .unwrap();
             button.set_active(true);
             assert!(menu.is_sensitive());
+            assert!(opacity_menu.is_sensitive());
+            let opacity = Opacity::from_percent(percent).unwrap();
+            change_opacity(viewer, opacity);
+            assert_eq!(
+                opacity_menu.label().unwrap().as_str(),
+                format!("Opacity: {percent}%")
+            );
             let width = NonZeroU8::new(points).unwrap();
             change_width(viewer, width);
             assert_eq!(revision(), before);
@@ -329,29 +344,24 @@ mod tests {
                 let session = state.session.as_ref().unwrap();
                 let preview = placement_preview(session.placement.as_ref().unwrap()).unwrap();
                 assert_eq!(stroke_width(&preview), Some(width));
+                assert_eq!(stroke_opacity(&preview), Some(opacity));
             }
             finish_placement(viewer);
             assert_eq!(revision(), before + 1);
             let state = viewer.state.borrow();
             let session = state.session.as_ref().unwrap();
             let annotations = &session.document_model.as_ref().unwrap().annotations;
-            assert_eq!(
-                stroke_width(
-                    annotations
-                        .get(session.selected_annotation.unwrap())
-                        .unwrap()
-                ),
-                Some(width)
-            );
-            assert_eq!(
-                stroke_width(
-                    annotations
-                        .iter()
-                        .find(|a| matches!(a.kind, AnnotationKind::Ink { .. }))
-                        .unwrap()
-                ),
-                NonZeroU8::new(6)
-            );
+            let selected = annotations
+                .get(session.selected_annotation.unwrap())
+                .unwrap();
+            assert_eq!(stroke_width(selected), Some(width));
+            assert_eq!(stroke_opacity(selected), Some(opacity));
+            let ink = annotations
+                .iter()
+                .find(|a| matches!(a.kind, AnnotationKind::Ink { .. }))
+                .unwrap();
+            assert_eq!(stroke_width(ink), NonZeroU8::new(6));
+            assert_eq!(stroke_opacity(ink), Opacity::from_percent(25));
         }
     }
 
