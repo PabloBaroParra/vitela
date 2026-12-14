@@ -176,11 +176,11 @@ pub(crate) fn build_highlight_layer(viewer: &Viewer, page_index: usize) -> Drawi
                 return;
             };
             let (x, y) = (start_x + offset_x, start_y + offset_y);
-            if !measurement.update(&viewer, page_index, x, y) {
-                // Shift at press toggles selection; during a move it locks an axis.
-                let shift = gesture
-                    .current_event_state()
-                    .contains(gtk::gdk::ModifierType::SHIFT_MASK);
+            // Shift at press toggles selection; during a move it locks an axis.
+            let shift = gesture
+                .current_event_state()
+                .contains(gtk::gdk::ModifierType::SHIFT_MASK);
+            if !measurement.update(&viewer, page_index, x, y, shift) {
                 extend_selection(&viewer, page_index, x, y, shift);
             }
         }
@@ -195,6 +195,9 @@ pub(crate) fn build_highlight_layer(viewer: &Viewer, page_index: usize) -> Drawi
                 gesture.start_point(),
                 offset_x,
                 offset_y,
+                gesture
+                    .current_event_state()
+                    .contains(gtk::gdk::ModifierType::SHIFT_MASK),
             ) {
                 return;
             }

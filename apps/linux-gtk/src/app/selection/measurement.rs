@@ -7,6 +7,7 @@ use pdf_render::{place_point, point_to_pdf, PagePlacement};
 
 use super::{coordinate_mm, Viewer};
 use crate::app::i18n::{area_mm2, tr};
+use crate::app::page_grid::lock_axis;
 use crate::app::rulers::POINTS_PER_MM;
 
 mod vertices;
@@ -22,8 +23,12 @@ fn placement(viewer: &Viewer, index: usize) -> Option<PagePlacement> {
 
 fn endpoint(page: PagePlacement, x: f64, y: f64) -> Point {
     let (x, y) = point_to_pdf(x, y, page);
+    clamp_to_page(page, (x.into(), y.into()))
+}
+
+fn clamp_to_page(page: PagePlacement, (x, y): Point) -> Point {
     let (w, h) = page.unrotated();
-    (f64::from(x).clamp(0.0, w), f64::from(y).clamp(0.0, h))
+    (x.clamp(0.0, w), y.clamp(0.0, h))
 }
 
 #[derive(Clone, Copy)]
@@ -139,7 +144,14 @@ impl Measurement {
         true
     }
 
-    pub(super) fn update(&self, viewer: &Viewer, index: usize, x: f64, y: f64) -> bool {
+    pub(super) fn update(
+        &self,
+        viewer: &Viewer,
+        index: usize,
+        x: f64,
+        y: f64,
+        shift: bool,
+    ) -> bool {
         if self.vertex_press.get() {
             return true;
         }
@@ -147,7 +159,14 @@ impl Measurement {
             return false;
         };
         if let Some(page) = placement(viewer, index) {
-            segment.end = endpoint(page, x, y);
+            let (x, y) = point_to_pdf(x, y, page);
+            let raw = (x.into(), y.into());
+            let bounded = clamp_to_page(page, raw);
+            segment.end = if shift && matches!(segment.kind, Kind::Distance | Kind::Calibrate(_)) {
+                lock_axis(segment.start, raw, bounded)
+            } else {
+                bounded
+            };
             self.segment.set(Some(segment));
             self.redraw();
         }
@@ -163,6 +182,7 @@ impl Measurement {
         start: Option<Point>,
         dx: f64,
         dy: f64,
+        shift: bool,
     ) -> bool {
         if let Some(Segment {
             kind: Kind::Calibrate(mm),
@@ -170,7 +190,7 @@ impl Measurement {
         }) = self.segment.get()
         {
             if let Some((x, y)) = start {
-                self.update(viewer, index, x + dx, y + dy);
+                self.update(viewer, index, x + dx, y + dy, shift);
             }
             if let (Some(segment), Some(layer), Some(session)) = (
                 self.segment.get(),
@@ -317,16 +337,26 @@ mod tests {
         };
         grid.reference.set_value(50.8);
         arm();
-        assert!(tool.release(viewer, 0, Some(start), end.0 - start.0, end.1 - start.1));
+        let diagonal = fixture.on_screen((102., 74.));
+        assert!(tool.update(viewer, 0, diagonal.0, diagonal.1, true));
+        assert_eq!(tool.segment.get().unwrap().label(), "25.4 mm");
+        assert!(tool.release(
+            viewer,
+            0,
+            Some(start),
+            diagonal.0 - start.0,
+            diagonal.1 - start.1,
+            true
+        ));
         grid.reference.set_value(100.);
         arm();
-        tool.update(viewer, 0, end.0, end.1);
+        tool.update(viewer, 0, end.0, end.1, false);
         tool.cancel(viewer);
         arm();
-        assert!(tool.release(viewer, 0, Some(start), 0., 0.));
+        assert!(tool.release(viewer, 0, Some(start), 0., 0., false));
         grid.measure.set_active(true);
         assert!(tool.begin(viewer, 0, start.0, start.1));
-        tool.update(viewer, 0, end.0, end.1);
+        tool.update(viewer, 0, end.0, end.1, false);
         assert_eq!(tool.segment.get().unwrap().label(), "50.8 mm (scaled)");
         tool.finish();
         grid.measure_polygon.set_active(true);
@@ -364,7 +394,7 @@ mod tests {
         for point in [(30., 50.), (102., 50.), (30., 122.)] {
             let (x, y) = fixture.on_screen(point);
             assert!(tool.begin(viewer, 0, x, y));
-            assert!(tool.update(viewer, 0, x, y));
+            assert!(tool.update(viewer, 0, x, y, false));
             assert!(tool.finish());
         }
         assert!(grid.vertices.belongs_to(&layer));
@@ -403,7 +433,7 @@ mod tests {
         assert!(!grid.measure_area.is_active());
         assert_eq!(tool.segment.get().unwrap().label(), "0.0 mm²");
         let (x, y) = fixture.on_screen((50.0, 136.0));
-        assert!(tool.update(viewer, 0, x, y));
+        assert!(tool.update(viewer, 0, x, y, true));
         assert_eq!(tool.segment.get().unwrap().label(), "322.6 mm²");
         let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 900, 900).unwrap();
         {
@@ -426,13 +456,18 @@ mod tests {
         assert!(!tool.begin(viewer, 0, x, y));
         viewer.page_grid.measure.set_active(true);
         assert!(tool.begin(viewer, 0, x, y));
+        let (x, y) = fixture.on_screen((90.0, 115.0));
+        assert!(tool.update(viewer, 0, x, y, true));
+        assert_eq!(tool.segment.get().unwrap().end, (90., 100.));
         let (x, y) = fixture.on_screen((80.0, 140.0));
-        assert!(tool.update(viewer, 0, x, y));
+        assert!(tool.update(viewer, 0, x, y, true));
+        assert_eq!(tool.segment.get().unwrap().end, (50., 140.));
+        assert!(tool.update(viewer, 0, x, y, false));
         let length = tool.segment.get().unwrap().length();
         assert!((length - 50.0).abs() < 0.01);
         assert_eq!(coordinate_mm(length), "17.6");
         assert!(tool.finish());
-        assert!(!tool.update(viewer, 0, x, y));
+        assert!(!tool.update(viewer, 0, x, y, false));
         assert!(!tool.begin(viewer, 0, x, y));
         assert!(!tool.finish());
     }
