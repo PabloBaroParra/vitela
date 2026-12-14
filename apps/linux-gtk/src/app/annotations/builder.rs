@@ -76,7 +76,10 @@ pub(super) fn annotation_at(
             .map_err(|error| error.to_string()),
     }?;
     if let Some(width) = super::style::stroke_width_mut(&mut annotation) {
-        *width = placement.width_pt;
+        *width = placement.style.width_pt;
+    }
+    if let Some(opacity) = super::style::stroke_opacity_mut(&mut annotation) {
+        *opacity = placement.style.opacity;
     }
     Ok(annotation)
 }

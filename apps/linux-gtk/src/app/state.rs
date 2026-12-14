@@ -372,7 +372,7 @@ pub(crate) struct ViewerState {
     /// tool the user just picked.
     pub(crate) active_tool: Option<Tool>,
     /// Shared by Ink and Shape, independent of the selected annotation.
-    pub(crate) drawing_width_pt: std::num::NonZeroU8,
+    pub(crate) drawing_style: DrawingStyle,
     /// Whether a page click opens the inline content editor instead of
     /// selecting text or placing an annotation. Lives here rather than on
     /// `DocumentSession` for the same reason `active_tool` does: it is a
@@ -1501,6 +1501,22 @@ pub(crate) struct FormPlacement {
     pub(crate) current: (f64, f64),
 }
 
+/// Captured at pointer-down so preview and commit use the same presets.
+#[derive(Clone, Copy)]
+pub(crate) struct DrawingStyle {
+    pub(crate) width_pt: std::num::NonZeroU8,
+    pub(crate) opacity: pdf_document::annotation::Opacity,
+}
+
+impl Default for DrawingStyle {
+    fn default() -> Self {
+        Self {
+            width_pt: std::num::NonZeroU8::MIN,
+            opacity: pdf_document::annotation::Opacity::OPAQUE,
+        }
+    }
+}
+
 /// An annotation being drawn on a page right now, between the pointer going
 /// down and coming back up.
 ///
@@ -1509,7 +1525,7 @@ pub(crate) struct FormPlacement {
 /// document drops any half-drawn annotation with it.
 pub(crate) struct Placement {
     pub(crate) tool: Tool,
-    pub(crate) width_pt: std::num::NonZeroU8,
+    pub(crate) style: DrawingStyle,
     pub(crate) page_index: usize,
     /// Where the pointer went down, in PDF page space.
     pub(crate) origin: (f64, f64),
