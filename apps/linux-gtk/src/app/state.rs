@@ -376,8 +376,9 @@ pub(crate) struct ViewerState {
     /// default and session-scoped — never persisted — so one-shot placement
     /// stays what a fresh window does.
     pub(crate) keep_tool_armed: bool,
-    /// Shared by Ink and Shape, independent of the selected annotation.
-    pub(crate) drawing_style: DrawingStyle,
+    /// One preset per drawing tool (issue #839), independent of the selected
+    /// annotation. Session-scoped: never persisted.
+    pub(crate) drawing_styles: DrawingStyles,
     /// Whether a page click opens the inline content editor instead of
     /// selecting text or placing an annotation. Lives here rather than on
     /// `DocumentSession` for the same reason `active_tool` does: it is a
@@ -1529,6 +1530,34 @@ impl Default for DrawingStyle {
             width_pt: std::num::NonZeroU8::MIN,
             opacity: pdf_document::annotation::Opacity::OPAQUE,
             dash: pdf_document::annotation::DashPattern::Solid,
+        }
+    }
+}
+
+/// The width, opacity and line style each drawing tool remembers on its own:
+/// changing the ink preset never touches the rectangle's, and vice versa.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct DrawingStyles {
+    pub(crate) ink: DrawingStyle,
+    pub(crate) shape: DrawingStyle,
+}
+
+impl DrawingStyles {
+    /// The preset `tool` draws with, or `None` for a tool that has no line
+    /// (text markup keeps its own opacity handling).
+    pub(crate) fn get(&self, tool: Tool) -> Option<DrawingStyle> {
+        match tool {
+            Tool::Ink => Some(self.ink),
+            Tool::Shape => Some(self.shape),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn get_mut(&mut self, tool: Tool) -> Option<&mut DrawingStyle> {
+        match tool {
+            Tool::Ink => Some(&mut self.ink),
+            Tool::Shape => Some(&mut self.shape),
+            _ => None,
         }
     }
 }
