@@ -1157,6 +1157,8 @@ pub(crate) struct AnnotationToolbar {
     pub(crate) restyle_selection: Button,
     pub(crate) stroke_width: gtk::MenuButton,
     pub(crate) opacity: gtk::MenuButton,
+    /// Solid, dashed or dotted line for the selected ink or shape.
+    pub(crate) dash: gtk::MenuButton,
     /// Re-types the selected text box. Only sensitive for a `FreeText`.
     pub(crate) edit_text_selection: Button,
     pub(crate) delete_selection: Button,

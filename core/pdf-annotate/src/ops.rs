@@ -160,6 +160,7 @@ mod tests {
                 color: color(),
                 width_pt: std::num::NonZeroU8::MIN,
                 opacity: pdf_document::annotation::Opacity::OPAQUE,
+                dash: pdf_document::annotation::DashPattern::Solid,
             },
         }
     }
