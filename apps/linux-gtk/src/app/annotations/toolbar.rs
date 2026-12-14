@@ -15,7 +15,7 @@ use super::builder::markup_annotation;
 use super::command::{apply_command, command, model};
 use super::edit::{delete, edit_move, edit_resize, select_previous, supports_resize};
 use super::freetext::{edit_selected_text, is_text_box};
-use super::style::{choose_restyle_color, supports_restyle};
+use super::style::{choose_restyle_color, connect_width_menu, stroke_width, supports_restyle};
 
 /// Builds the annotation toolbar and the row that carries it.
 ///
@@ -74,6 +74,14 @@ pub(crate) fn add_annotation_toolbar() -> (AnnotationToolbar, ScrolledWindow) {
         move_selection: button(&tr("annotate-nudge")),
         resize_selection: button(&tr("annotate-grow")),
         restyle_selection: button(&tr("annotate-restyle")),
+        stroke_width: {
+            let menu = gtk::MenuButton::builder()
+                .label(tr("annotate-stroke-width"))
+                .build();
+            menu.set_sensitive(false);
+            annotation_toolbar.append(&menu);
+            menu
+        },
         edit_text_selection: button(&tr("annotate-edit-text")),
         delete_selection: button(&tr("annotate-delete")),
         delete_action: gio::SimpleAction::new("delete-annotation", None),
@@ -102,6 +110,7 @@ pub(crate) fn connect_annotation_toolbar(viewer: &Viewer) {
     connect(viewer, &buttons.move_selection, edit_move);
     connect(viewer, &buttons.resize_selection, edit_resize);
     connect(viewer, &buttons.restyle_selection, choose_restyle_color);
+    connect_width_menu(viewer);
     connect(viewer, &buttons.edit_text_selection, edit_selected_text);
     connect(viewer, &buttons.delete_selection, delete);
 }
@@ -345,6 +354,15 @@ pub(crate) fn update_annotation_controls(viewer: &Viewer) {
     buttons
         .restyle_selection
         .set_sensitive(enabled && selected.is_some_and(supports_restyle));
+    let width = selected.and_then(stroke_width);
+    buttons
+        .stroke_width
+        .set_sensitive(enabled && width.is_some());
+    let name = tr("annotate-stroke-width");
+    buttons.stroke_width.set_label(&match width {
+        Some(value) => format!("{name}: {value} pt"),
+        None => name,
+    });
     buttons
         .edit_text_selection
         .set_sensitive(enabled && selected.is_some_and(is_text_box));
@@ -379,6 +397,8 @@ pub(crate) fn update_annotation_controls(viewer: &Viewer) {
 
 /// Every annotation control off, as `add_annotation_toolbar` builds them.
 fn disable_annotation_controls(buttons: &AnnotationToolbar) {
+    buttons.stroke_width.set_sensitive(false);
+    buttons.stroke_width.set_label(&tr("annotate-stroke-width"));
     for (_, button) in &buttons.create {
         button.set_sensitive(false);
     }
@@ -484,6 +504,7 @@ mod tests {
         }
         update_annotation_controls(viewer);
         assert!(!viewer.annotation_buttons.edit_text_selection.is_sensitive());
+        assert!(!viewer.annotation_buttons.stroke_width.is_sensitive());
 
         viewer
             .state

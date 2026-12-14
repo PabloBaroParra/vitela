@@ -1,5 +1,6 @@
-//! Annotation colour: converting GTK's normalized RGBA into the model's
-//! RGB-only `Color`, and the dialog that asks for one.
+//! Undoable annotation colour and stroke width changes.
+
+use std::num::NonZeroU8;
 
 use gtk::prelude::*;
 use gtk::{gdk, ColorDialog};
@@ -9,6 +10,74 @@ use crate::app::i18n::tr;
 use crate::app::state::{SessionToken, Viewer};
 
 use super::command::{apply_command, command, model};
+
+pub(super) fn stroke_width(annotation: &Annotation) -> Option<NonZeroU8> {
+    match annotation.kind {
+        AnnotationKind::Ink { width_pt, .. } | AnnotationKind::Shape { width_pt, .. } => {
+            Some(width_pt)
+        }
+        _ => None,
+    }
+}
+
+pub(super) fn connect_width_menu(viewer: &Viewer) {
+    let popover = gtk::Popover::new();
+    let choices = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    for width in [1, 2, 3, 4, 6, 8, 12]
+        .into_iter()
+        .filter_map(NonZeroU8::new)
+    {
+        let button = gtk::Button::with_label(&format!("{width} pt"));
+        let weak = popover.downgrade();
+        let viewer = viewer.clone();
+        button.connect_clicked(move |_| {
+            if let Some(menu) = weak.upgrade() {
+                menu.popdown();
+            }
+            change_width(&viewer, width);
+        });
+        choices.append(&button);
+    }
+    popover.set_child(Some(&choices));
+    viewer
+        .annotation_buttons
+        .stroke_width
+        .set_popover(Some(&popover));
+}
+
+fn change_width(viewer: &Viewer, width: NonZeroU8) {
+    // A successful command marks the document dirty, even for an empty edit.
+    let before = {
+        let state = viewer.state.borrow();
+        let Some(session) = state.session.as_ref() else {
+            return;
+        };
+        let Some(selected) = session
+            .selected_annotation
+            .and_then(|id| session.document_model.as_ref()?.annotations.get(id))
+        else {
+            return;
+        };
+        if !stroke_width(selected).is_some_and(|old| old != width) {
+            return;
+        }
+        selected.clone()
+    };
+    command(viewer, move |session| {
+        let mut after = before.clone();
+        match &mut after.kind {
+            AnnotationKind::Ink { width_pt, .. } | AnnotationKind::Shape { width_pt, .. } => {
+                *width_pt = width
+            }
+            _ => return Err(tr(super::SELECTION_GONE)),
+        }
+        apply_command(
+            model(session)?,
+            Command::ReplaceAnnotation { before, after },
+        );
+        Ok(tr("annotate-restyled"))
+    });
+}
 
 /// Converts GTK's normalized RGB representation to the model's RGB-only color.
 fn color_from_rgba(red: f64, green: f64, blue: f64, _alpha: f64) -> Option<Color> {
@@ -147,6 +216,43 @@ pub(super) fn supports_restyle(annotation: &Annotation) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gtk::test]
+    fn gtk_ui_ink_width_is_undoable_and_reselecting_it_is_a_no_op() {
+        use crate::app::signature::test_support::{open_document, Built};
+        use pdf_document::{AnnotationId, PageId};
+        let built = Built::new();
+        let viewer = built.viewer();
+        open_document(viewer);
+        let id = AnnotationId(1);
+        {
+            let mut state = viewer.state.borrow_mut();
+            let session = state.session.as_mut().unwrap();
+            session
+                .document_model
+                .as_mut()
+                .unwrap()
+                .annotations
+                .insert(pdf_annotate::ink(
+                    id,
+                    PageId(0),
+                    vec![(10., 20.), (40., 30.)],
+                    Color { r: 0, g: 0, b: 0 },
+                ));
+            session.selected_annotation = Some(id);
+        }
+        super::super::update_annotation_controls(viewer);
+        let menu = &viewer.annotation_buttons.stroke_width;
+        assert!(menu.is_sensitive());
+        let width = NonZeroU8::new(6).unwrap();
+        change_width(viewer, width);
+        change_width(viewer, width);
+        assert_eq!(menu.label().as_deref(), Some("Stroke width: 6 pt"));
+        viewer.undo_action.activate(None);
+        assert_eq!(menu.label().as_deref(), Some("Stroke width: 1 pt"));
+        viewer.redo_action.activate(None);
+        assert_eq!(menu.label().as_deref(), Some("Stroke width: 6 pt"));
+    }
 
     #[test]
     fn rgba_conversion_rounds_rgb_and_ignores_alpha() {

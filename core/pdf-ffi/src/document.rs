@@ -957,11 +957,11 @@ fn ffi_annotation(snapshot: pdf_annotate::AnnotationSnapshot<'_>) -> Option<FfiA
             rect: (*rect).into(),
             color: (*color).into(),
         },
-        AnnotationKind::Ink { points, color } => FfiAnnotationKind::Ink {
+        AnnotationKind::Ink { points, color, .. } => FfiAnnotationKind::Ink {
             points: points.iter().map(|&(x, y)| FfiPoint { x, y }).collect(),
             color: (*color).into(),
         },
-        AnnotationKind::Shape { rect, color } => FfiAnnotationKind::Shape {
+        AnnotationKind::Shape { rect, color, .. } => FfiAnnotationKind::Shape {
             rect: (*rect).into(),
             color: (*color).into(),
         },

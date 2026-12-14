@@ -45,7 +45,11 @@ pub fn ink(id: AnnotationId, page: PageId, points: Vec<(f64, f64)>, color: Color
     Annotation {
         id,
         page,
-        kind: AnnotationKind::Ink { points, color },
+        kind: AnnotationKind::Ink {
+            points,
+            color,
+            width_pt: std::num::NonZeroU8::MIN,
+        },
     }
 }
 
@@ -54,7 +58,11 @@ pub fn shape(id: AnnotationId, page: PageId, rect: Rect, color: Color) -> Annota
     Annotation {
         id,
         page,
-        kind: AnnotationKind::Shape { rect, color },
+        kind: AnnotationKind::Shape {
+            rect,
+            color,
+            width_pt: std::num::NonZeroU8::MIN,
+        },
     }
 }
 
@@ -235,7 +243,9 @@ mod tests {
             AnnotationKind::Ink {
                 points: p,
                 color: c,
+                width_pt,
             } => {
+                assert_eq!(width_pt.get(), 1);
                 assert_eq!(p, points);
                 assert_eq!(c, color());
             }
@@ -247,7 +257,12 @@ mod tests {
     fn shape_has_expected_shape() {
         let annotation = shape(AnnotationId(5), PageId(0), rect(), color());
         match annotation.kind {
-            AnnotationKind::Shape { rect: r, color: c } => {
+            AnnotationKind::Shape {
+                rect: r,
+                color: c,
+                width_pt,
+            } => {
+                assert_eq!(width_pt.get(), 1);
                 assert_eq!(r, rect());
                 assert_eq!(c, color());
             }

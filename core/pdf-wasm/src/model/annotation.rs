@@ -177,11 +177,11 @@ impl DocumentModel {
                         rect: *rect,
                         color: *color,
                     },
-                    AnnotationKind::Shape { rect, color } => AnnotationShape::Shape {
+                    AnnotationKind::Shape { rect, color, .. } => AnnotationShape::Shape {
                         rect: *rect,
                         color: *color,
                     },
-                    AnnotationKind::Ink { points, color } => AnnotationShape::Ink {
+                    AnnotationKind::Ink { points, color, .. } => AnnotationShape::Ink {
                         points: points.clone(),
                         color: *color,
                     },

@@ -843,6 +843,7 @@ annotate-previous = Previous annotation
 annotate-nudge = Nudge
 annotate-grow = Grow
 annotate-restyle = Restyle
+annotate-stroke-width = Stroke width
 annotate-edit-text = Edit text
 annotate-delete = Delete
 annotate-color-title = Choose annotation color

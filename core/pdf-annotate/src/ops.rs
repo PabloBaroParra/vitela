@@ -157,6 +157,7 @@ mod tests {
             kind: AnnotationKind::Ink {
                 points: vec![(0.0, 0.0), (1.0, 1.0)],
                 color: color(),
+                width_pt: std::num::NonZeroU8::MIN,
             },
         }
     }
