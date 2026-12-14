@@ -945,15 +945,15 @@ fn is_annotation_command(command: &FfiEditCommand) -> bool {
 fn ffi_annotation(snapshot: pdf_annotate::AnnotationSnapshot<'_>) -> Option<FfiAnnotation> {
     let annotation = snapshot.annotation;
     let kind = match &annotation.kind {
-        AnnotationKind::Highlight { rect, color } => FfiAnnotationKind::Highlight {
+        AnnotationKind::Highlight { rect, color, .. } => FfiAnnotationKind::Highlight {
             rect: (*rect).into(),
             color: (*color).into(),
         },
-        AnnotationKind::Underline { rect, color } => FfiAnnotationKind::Underline {
+        AnnotationKind::Underline { rect, color, .. } => FfiAnnotationKind::Underline {
             rect: (*rect).into(),
             color: (*color).into(),
         },
-        AnnotationKind::Strikeout { rect, color } => FfiAnnotationKind::Strikeout {
+        AnnotationKind::Strikeout { rect, color, .. } => FfiAnnotationKind::Strikeout {
             rect: (*rect).into(),
             color: (*color).into(),
         },

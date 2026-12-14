@@ -144,6 +144,7 @@ mod tests {
             id: AnnotationId(1),
             page: PageId(0),
             kind: AnnotationKind::Highlight {
+                opacity: pdf_document::annotation::Opacity::OPAQUE,
                 rect: rect(),
                 color: color(),
             },

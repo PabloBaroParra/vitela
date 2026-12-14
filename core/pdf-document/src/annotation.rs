@@ -26,6 +26,7 @@ pub struct Opacity(u8);
 
 impl Opacity {
     pub const OPAQUE: Self = Self(100);
+    pub const HALF: Self = Self(50);
 
     pub fn from_percent(percent: u8) -> Option<Self> {
         (1..=100).contains(&percent).then_some(Self(percent))
@@ -71,14 +72,17 @@ pub enum AnnotationKind {
     Highlight {
         rect: Rect,
         color: Color,
+        opacity: Opacity,
     },
     Underline {
         rect: Rect,
         color: Color,
+        opacity: Opacity,
     },
     Strikeout {
         rect: Rect,
         color: Color,
+        opacity: Opacity,
     },
     Ink {
         points: Vec<(f64, f64)>,
@@ -244,6 +248,7 @@ mod tests {
             id: AnnotationId(id),
             page: PageId(0),
             kind: AnnotationKind::Highlight {
+                opacity: Opacity::OPAQUE,
                 rect: Rect {
                     x: 0.0,
                     y: 0.0,

@@ -150,6 +150,7 @@ fn highlight_on(page: PageId, id: u64) -> pdf_document::Annotation {
         id: pdf_document::AnnotationId(id),
         page,
         kind: pdf_document::AnnotationKind::Highlight {
+            opacity: pdf_document::annotation::Opacity::OPAQUE,
             rect: pdf_document::Rect {
                 x: 0.0,
                 y: 0.0,

@@ -1196,15 +1196,23 @@ fn draw_annotation(
         ANNOTATION_ALPHA
     };
     match &annotation.kind {
-        AnnotationKind::Highlight { rect, color } => {
+        AnnotationKind::Highlight {
+            rect,
+            color,
+            opacity,
+        } => {
             let placed = place_annotation(*rect, page);
-            set_annotation_color(context, *color, alpha);
+            set_annotation_color(context, *color, opacity.alpha());
             context.rectangle(placed.left, placed.top, placed.width, placed.height);
             let _ = context.fill();
         }
-        AnnotationKind::Underline { rect, color } => {
+        AnnotationKind::Underline {
+            rect,
+            color,
+            opacity,
+        } => {
             let placed = place_annotation(*rect, page);
-            set_annotation_color(context, *color, alpha);
+            set_annotation_color(context, *color, opacity.alpha());
             context.rectangle(
                 placed.left,
                 placed.top + placed.height - RULE_THICKNESS,
@@ -1213,9 +1221,13 @@ fn draw_annotation(
             );
             let _ = context.fill();
         }
-        AnnotationKind::Strikeout { rect, color } => {
+        AnnotationKind::Strikeout {
+            rect,
+            color,
+            opacity,
+        } => {
             let placed = place_annotation(*rect, page);
-            set_annotation_color(context, *color, alpha);
+            set_annotation_color(context, *color, opacity.alpha());
             context.rectangle(
                 placed.left,
                 placed.top + (placed.height - RULE_THICKNESS) / 2.0,

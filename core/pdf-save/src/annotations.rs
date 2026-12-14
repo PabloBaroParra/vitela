@@ -145,20 +145,25 @@ fn quad_points(rect: &Rect) -> Vec<Object> {
     ]
 }
 
-fn text_markup_dict(subtype: &str, rect: &Rect, color: Color) -> Dictionary {
+fn text_markup_dict(subtype: &str, rect: &Rect, color: Color, opacity: Opacity) -> Dictionary {
     let mut dict = Dictionary::new();
     dict.set("Type", "Annot");
     dict.set("Subtype", subtype);
     dict.set("Rect", rect_array(rect));
     dict.set("C", color_array(color));
     dict.set("QuadPoints", quad_points(rect));
+    set_opacity(&mut dict, opacity);
     dict
 }
 
-fn stroke_style(dict: &mut Dictionary, width_pt: std::num::NonZeroU8, opacity: Opacity) {
+fn set_opacity(dict: &mut Dictionary, opacity: Opacity) {
     if opacity != Opacity::OPAQUE {
         dict.set("CA", Object::Real(opacity.alpha() as f32));
     }
+}
+
+fn stroke_style(dict: &mut Dictionary, width_pt: std::num::NonZeroU8, opacity: Opacity) {
+    set_opacity(dict, opacity);
     // One point is the implicit PDF border. Preserve existing default output.
     if width_pt.get() != 1 {
         let mut border = Dictionary::new();
@@ -323,15 +328,36 @@ fn write_annotation_object<S: ObjectSink>(
             dict.set("AP", ap);
             Ok(sink.add_object(Object::Dictionary(dict)))
         }
-        AnnotationKind::Highlight { rect, color } => Ok(sink.add_object(Object::Dictionary(
-            text_markup_dict("Highlight", rect, *color),
-        ))),
-        AnnotationKind::Underline { rect, color } => Ok(sink.add_object(Object::Dictionary(
-            text_markup_dict("Underline", rect, *color),
-        ))),
-        AnnotationKind::Strikeout { rect, color } => Ok(sink.add_object(Object::Dictionary(
-            text_markup_dict("StrikeOut", rect, *color),
-        ))),
+        AnnotationKind::Highlight {
+            rect,
+            color,
+            opacity,
+        } => Ok(sink.add_object(Object::Dictionary(text_markup_dict(
+            "Highlight",
+            rect,
+            *color,
+            *opacity,
+        )))),
+        AnnotationKind::Underline {
+            rect,
+            color,
+            opacity,
+        } => Ok(sink.add_object(Object::Dictionary(text_markup_dict(
+            "Underline",
+            rect,
+            *color,
+            *opacity,
+        )))),
+        AnnotationKind::Strikeout {
+            rect,
+            color,
+            opacity,
+        } => Ok(sink.add_object(Object::Dictionary(text_markup_dict(
+            "StrikeOut",
+            rect,
+            *color,
+            *opacity,
+        )))),
         AnnotationKind::Shape {
             rect,
             color,
@@ -483,6 +509,33 @@ mod tests {
     }
 
     #[test]
+    fn markup_writes_custom_opacity_without_losing_quad_points() {
+        let mut doc = one_page_doc();
+        for build in [
+            pdf_annotate::highlight,
+            pdf_annotate::underline,
+            pdf_annotate::strikeout,
+        ] {
+            let mut annotation = build(AnnotationId(1), PageId(0), rect(), color());
+            let id = write_annotation_object(&mut doc, &annotation).unwrap();
+            assert!(!doc.get_dictionary(id).unwrap().has(b"CA"));
+            match &mut annotation.kind {
+                AnnotationKind::Highlight { opacity, .. }
+                | AnnotationKind::Underline { opacity, .. }
+                | AnnotationKind::Strikeout { opacity, .. } => *opacity = Opacity::HALF,
+                _ => unreachable!(),
+            }
+            let id = write_annotation_object(&mut doc, &annotation).unwrap();
+            let dict = doc.get_dictionary(id).unwrap();
+            assert_eq!(dict.get(b"CA").unwrap().as_float().unwrap(), 0.5);
+            assert_eq!(
+                dict.get(b"QuadPoints").unwrap().as_array().unwrap(),
+                &quad_points(&rect())
+            );
+        }
+    }
+
+    #[test]
     fn attach_highlight_sets_annots_on_the_target_page() {
         let mut doc = one_page_doc();
         let page_object_id = *doc.get_pages().get(&1).unwrap();
@@ -494,6 +547,7 @@ mod tests {
             id: AnnotationId(1),
             page: PageId(0),
             kind: AnnotationKind::Highlight {
+                opacity: Opacity::OPAQUE,
                 rect: rect(),
                 color: color(),
             },
@@ -745,6 +799,7 @@ mod tests {
             id: AnnotationId(8),
             page: PageId(0),
             kind: AnnotationKind::Highlight {
+                opacity: Opacity::OPAQUE,
                 rect: rect(),
                 color: color(),
             },
@@ -762,6 +817,7 @@ mod tests {
             id: AnnotationId(4),
             page: PageId(0),
             kind: AnnotationKind::Highlight {
+                opacity: Opacity::OPAQUE,
                 rect: rect(),
                 color: color(),
             },
@@ -793,6 +849,7 @@ mod tests {
             id: AnnotationId(5),
             page: PageId(0),
             kind: AnnotationKind::Highlight {
+                opacity: Opacity::OPAQUE,
                 rect: rect(),
                 color: color(),
             },

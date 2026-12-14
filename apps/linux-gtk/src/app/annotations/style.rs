@@ -34,11 +34,13 @@ pub(super) fn drawing_style(state: &ViewerState) -> Option<DrawingStyle> {
     matches!(state.active_tool, Some(Tool::Ink | Tool::Shape)).then_some(state.drawing_style)
 }
 
-pub(super) fn stroke_opacity(annotation: &Annotation) -> Option<Opacity> {
+pub(super) fn annotation_opacity(annotation: &Annotation) -> Option<Opacity> {
     match annotation.kind {
-        AnnotationKind::Ink { opacity, .. } | AnnotationKind::Shape { opacity, .. } => {
-            Some(opacity)
-        }
+        AnnotationKind::Highlight { opacity, .. }
+        | AnnotationKind::Underline { opacity, .. }
+        | AnnotationKind::Strikeout { opacity, .. }
+        | AnnotationKind::Ink { opacity, .. }
+        | AnnotationKind::Shape { opacity, .. } => Some(opacity),
         _ => None,
     }
 }
@@ -89,11 +91,13 @@ fn connect_presets<T: Copy + 'static>(
     menu.set_popover(Some(&popover));
 }
 
-pub(super) fn stroke_opacity_mut(annotation: &mut Annotation) -> Option<&mut Opacity> {
+pub(super) fn annotation_opacity_mut(annotation: &mut Annotation) -> Option<&mut Opacity> {
     match &mut annotation.kind {
-        AnnotationKind::Ink { opacity, .. } | AnnotationKind::Shape { opacity, .. } => {
-            Some(opacity)
-        }
+        AnnotationKind::Highlight { opacity, .. }
+        | AnnotationKind::Underline { opacity, .. }
+        | AnnotationKind::Strikeout { opacity, .. }
+        | AnnotationKind::Ink { opacity, .. }
+        | AnnotationKind::Shape { opacity, .. } => Some(opacity),
         _ => None,
     }
 }
@@ -111,7 +115,7 @@ fn change_opacity(viewer: &Viewer, opacity: Opacity) {
         Some(Tool::Ink | Tool::Shape) => {
             change_drawing_style(viewer, |style| style.opacity = opacity)
         }
-        None => change_selected(viewer, opacity, stroke_opacity, stroke_opacity_mut),
+        None => change_selected(viewer, opacity, annotation_opacity, annotation_opacity_mut),
         _ => {}
     }
 }
@@ -344,7 +348,7 @@ mod tests {
                 let session = state.session.as_ref().unwrap();
                 let preview = placement_preview(session.placement.as_ref().unwrap()).unwrap();
                 assert_eq!(stroke_width(&preview), Some(width));
-                assert_eq!(stroke_opacity(&preview), Some(opacity));
+                assert_eq!(annotation_opacity(&preview), Some(opacity));
             }
             finish_placement(viewer);
             assert_eq!(revision(), before + 1);
@@ -355,13 +359,48 @@ mod tests {
                 .get(session.selected_annotation.unwrap())
                 .unwrap();
             assert_eq!(stroke_width(selected), Some(width));
-            assert_eq!(stroke_opacity(selected), Some(opacity));
+            assert_eq!(annotation_opacity(selected), Some(opacity));
             let ink = annotations
                 .iter()
                 .find(|a| matches!(a.kind, AnnotationKind::Ink { .. }))
                 .unwrap();
             assert_eq!(stroke_width(ink), NonZeroU8::new(6));
-            assert_eq!(stroke_opacity(ink), Opacity::from_percent(25));
+            assert_eq!(annotation_opacity(ink), Opacity::from_percent(25));
+        }
+    }
+
+    #[gtk::test]
+    fn gtk_ui_markup_opacity_tracks_selection_and_undo() {
+        use super::super::{begin_placement, extend_placement, finish_placement};
+        use crate::app::signature::test_support::{open_document, Built};
+
+        let built = Built::new();
+        let viewer = built.viewer();
+        open_document(viewer);
+        let menu = &viewer.annotation_buttons.opacity;
+        for (tool, initial) in [
+            (Tool::Highlight, "Opacity: 50%"),
+            (Tool::Underline, "Opacity: 100%"),
+            (Tool::Strikeout, "Opacity: 100%"),
+        ] {
+            let (_, button) = viewer
+                .annotation_buttons
+                .create
+                .iter()
+                .find(|(t, _)| *t == tool)
+                .unwrap();
+            button.set_active(true);
+            assert!(begin_placement(viewer, 0, (20., 60.)));
+            assert!(extend_placement(viewer, (140., 75.)));
+            finish_placement(viewer);
+            assert!(menu.is_sensitive());
+            assert_eq!(menu.label().as_deref(), Some(initial));
+            change_opacity(viewer, Opacity::from_percent(25).unwrap());
+            assert_eq!(menu.label().as_deref(), Some("Opacity: 25%"));
+            viewer.undo_action.activate(None);
+            assert_eq!(menu.label().as_deref(), Some(initial));
+            viewer.redo_action.activate(None);
+            assert_eq!(menu.label().as_deref(), Some("Opacity: 25%"));
         }
     }
 

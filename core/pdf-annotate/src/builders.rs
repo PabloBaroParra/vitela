@@ -14,7 +14,11 @@ pub fn highlight(id: AnnotationId, page: PageId, rect: Rect, color: Color) -> An
     Annotation {
         id,
         page,
-        kind: AnnotationKind::Highlight { rect, color },
+        kind: AnnotationKind::Highlight {
+            rect,
+            color,
+            opacity: pdf_document::annotation::Opacity::OPAQUE,
+        },
     }
 }
 
@@ -23,7 +27,11 @@ pub fn underline(id: AnnotationId, page: PageId, rect: Rect, color: Color) -> An
     Annotation {
         id,
         page,
-        kind: AnnotationKind::Underline { rect, color },
+        kind: AnnotationKind::Underline {
+            rect,
+            color,
+            opacity: pdf_document::annotation::Opacity::OPAQUE,
+        },
     }
 }
 
@@ -32,7 +40,11 @@ pub fn strikeout(id: AnnotationId, page: PageId, rect: Rect, color: Color) -> An
     Annotation {
         id,
         page,
-        kind: AnnotationKind::Strikeout { rect, color },
+        kind: AnnotationKind::Strikeout {
+            rect,
+            color,
+            opacity: pdf_document::annotation::Opacity::OPAQUE,
+        },
     }
 }
 
@@ -205,7 +217,9 @@ mod tests {
         assert_eq!(annotation.id, AnnotationId(1));
         assert_eq!(annotation.page, PageId(0));
         match annotation.kind {
-            AnnotationKind::Highlight { rect: r, color: c } => {
+            AnnotationKind::Highlight {
+                rect: r, color: c, ..
+            } => {
                 assert_eq!(r, rect());
                 assert_eq!(c, color());
             }
@@ -217,7 +231,9 @@ mod tests {
     fn underline_has_expected_shape() {
         let annotation = underline(AnnotationId(2), PageId(1), rect(), color());
         match annotation.kind {
-            AnnotationKind::Underline { rect: r, color: c } => {
+            AnnotationKind::Underline {
+                rect: r, color: c, ..
+            } => {
                 assert_eq!(r, rect());
                 assert_eq!(c, color());
             }
@@ -229,7 +245,9 @@ mod tests {
     fn strikeout_has_expected_shape() {
         let annotation = strikeout(AnnotationId(3), PageId(1), rect(), color());
         match annotation.kind {
-            AnnotationKind::Strikeout { rect: r, color: c } => {
+            AnnotationKind::Strikeout {
+                rect: r, color: c, ..
+            } => {
                 assert_eq!(r, rect());
                 assert_eq!(c, color());
             }
