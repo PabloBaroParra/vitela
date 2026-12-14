@@ -1156,6 +1156,7 @@ pub(crate) struct AnnotationToolbar {
     pub(crate) resize_selection: Button,
     pub(crate) restyle_selection: Button,
     pub(crate) stroke_width: gtk::MenuButton,
+    pub(crate) opacity: gtk::MenuButton,
     /// Re-types the selected text box. Only sensitive for a `FreeText`.
     pub(crate) edit_text_selection: Button,
     pub(crate) delete_selection: Button,

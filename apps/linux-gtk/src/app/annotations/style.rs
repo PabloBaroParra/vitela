@@ -1,9 +1,10 @@
-//! Undoable annotation colour and stroke width changes.
+//! Undoable annotation colour, width and opacity changes.
 
 use std::num::NonZeroU8;
 
 use gtk::prelude::*;
 use gtk::{gdk, ColorDialog};
+use pdf_document::annotation::Opacity;
 use pdf_document::{Annotation, AnnotationKind, Color, Command};
 
 use crate::app::i18n::tr;
@@ -33,29 +34,76 @@ pub(super) fn drawing_width(state: &ViewerState) -> Option<NonZeroU8> {
     matches!(state.active_tool, Some(Tool::Ink | Tool::Shape)).then_some(state.drawing_width_pt)
 }
 
-pub(super) fn connect_width_menu(viewer: &Viewer) {
+pub(super) fn stroke_opacity(annotation: &Annotation) -> Option<Opacity> {
+    match annotation.kind {
+        AnnotationKind::Ink { opacity, .. } | AnnotationKind::Shape { opacity, .. } => {
+            Some(opacity)
+        }
+        _ => None,
+    }
+}
+
+pub(super) fn connect_style_menus(viewer: &Viewer) {
+    let buttons = &viewer.annotation_buttons;
+    connect_presets(
+        viewer,
+        &buttons.stroke_width,
+        [1, 2, 3, 4, 6, 8, 12]
+            .into_iter()
+            .filter_map(NonZeroU8::new)
+            .map(|w| (w, format!("{w} pt"))),
+        change_width,
+    );
+    connect_presets(
+        viewer,
+        &buttons.opacity,
+        [10, 25, 50, 75, 90, 100]
+            .into_iter()
+            .filter_map(Opacity::from_percent)
+            .map(|o| (o, format!("{}%", o.percent()))),
+        change_opacity,
+    );
+}
+
+fn connect_presets<T: Copy + 'static>(
+    viewer: &Viewer,
+    menu: &gtk::MenuButton,
+    presets: impl Iterator<Item = (T, String)>,
+    apply: fn(&Viewer, T),
+) {
     let popover = gtk::Popover::new();
     let choices = gtk::Box::new(gtk::Orientation::Vertical, 4);
-    for width in [1, 2, 3, 4, 6, 8, 12]
-        .into_iter()
-        .filter_map(NonZeroU8::new)
-    {
-        let button = gtk::Button::with_label(&format!("{width} pt"));
+    for (value, label) in presets {
+        let button = gtk::Button::with_label(&label);
         let weak = popover.downgrade();
         let viewer = viewer.clone();
         button.connect_clicked(move |_| {
             if let Some(menu) = weak.upgrade() {
                 menu.popdown();
             }
-            change_width(&viewer, width);
+            apply(&viewer, value);
         });
         choices.append(&button);
     }
     popover.set_child(Some(&choices));
-    viewer
-        .annotation_buttons
-        .stroke_width
-        .set_popover(Some(&popover));
+    menu.set_popover(Some(&popover));
+}
+
+fn change_opacity(viewer: &Viewer, opacity: Opacity) {
+    if viewer.state.borrow().active_tool.is_some() {
+        return;
+    }
+    change_selected(
+        viewer,
+        opacity,
+        stroke_opacity,
+        |annotation| match &mut annotation.kind {
+            AnnotationKind::Ink { opacity, .. } | AnnotationKind::Shape { opacity, .. } => {
+                Some(opacity)
+            }
+            _ => None,
+        },
+    );
 }
 
 fn change_width(viewer: &Viewer, width: NonZeroU8) {
@@ -66,6 +114,15 @@ fn change_width(viewer: &Viewer, width: NonZeroU8) {
         }
         return;
     }
+    change_selected(viewer, width, stroke_width, stroke_width_mut);
+}
+
+fn change_selected<T: PartialEq>(
+    viewer: &Viewer,
+    value: T,
+    read: fn(&Annotation) -> Option<T>,
+    field: fn(&mut Annotation) -> Option<&mut T>,
+) {
     // A successful command marks the document dirty, even for an empty edit.
     let before = {
         let state = viewer.state.borrow();
@@ -78,14 +135,14 @@ fn change_width(viewer: &Viewer, width: NonZeroU8) {
         else {
             return;
         };
-        if !stroke_width(selected).is_some_and(|old| old != width) {
+        if !read(selected).is_some_and(|old| old != value) {
             return;
         }
         selected.clone()
     };
     command(viewer, move |session| {
         let mut after = before.clone();
-        *stroke_width_mut(&mut after).ok_or_else(|| tr(super::SELECTION_GONE))? = width;
+        *field(&mut after).ok_or_else(|| tr(super::SELECTION_GONE))? = value;
         apply_command(
             model(session)?,
             Command::ReplaceAnnotation { before, after },
@@ -299,7 +356,7 @@ mod tests {
     }
 
     #[gtk::test]
-    fn gtk_ui_ink_width_is_undoable_and_reselecting_it_is_a_no_op() {
+    fn gtk_ui_ink_width_and_opacity_are_independently_undoable_and_ignore_repeats() {
         use crate::app::signature::test_support::{open_document, Built};
         use pdf_document::{AnnotationId, PageId};
         let built = Built::new();
@@ -333,6 +390,17 @@ mod tests {
         assert_eq!(menu.label().as_deref(), Some("Stroke width: 1 pt"));
         viewer.redo_action.activate(None);
         assert_eq!(menu.label().as_deref(), Some("Stroke width: 6 pt"));
+        let opacity = &viewer.annotation_buttons.opacity;
+        assert!(opacity.is_sensitive());
+        let half = Opacity::from_percent(50).unwrap();
+        change_opacity(viewer, half);
+        change_opacity(viewer, half);
+        assert_eq!(opacity.label().as_deref(), Some("Opacity: 50%"));
+        viewer.undo_action.activate(None);
+        assert_eq!(opacity.label().as_deref(), Some("Opacity: 100%"));
+        assert_eq!(menu.label().as_deref(), Some("Stroke width: 6 pt"));
+        viewer.redo_action.activate(None);
+        assert_eq!(opacity.label().as_deref(), Some("Opacity: 50%"));
     }
 
     #[test]

@@ -1228,9 +1228,10 @@ fn draw_annotation(
             rect,
             color,
             width_pt,
+            opacity,
         } => {
             let placed = place_annotation(*rect, page);
-            set_annotation_color(context, *color, alpha);
+            set_annotation_color(context, *color, opacity.alpha());
             let previous = context.line_width();
             context.set_line_width(f64::from(width_pt.get()) * page.scale);
             context.rectangle(placed.left, placed.top, placed.width, placed.height);
@@ -1241,11 +1242,12 @@ fn draw_annotation(
             points,
             color,
             width_pt,
+            opacity,
         } => {
             let Some(&first) = points.first() else {
                 return;
             };
-            set_annotation_color(context, *color, alpha);
+            set_annotation_color(context, *color, opacity.alpha());
             let (x, y) = place_point(first, page);
             let previous = context.line_width();
             context.set_line_width(f64::from(width_pt.get()) * page.scale);

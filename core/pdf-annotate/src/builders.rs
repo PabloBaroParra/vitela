@@ -49,6 +49,7 @@ pub fn ink(id: AnnotationId, page: PageId, points: Vec<(f64, f64)>, color: Color
             points,
             color,
             width_pt: std::num::NonZeroU8::MIN,
+            opacity: pdf_document::annotation::Opacity::OPAQUE,
         },
     }
 }
@@ -62,6 +63,7 @@ pub fn shape(id: AnnotationId, page: PageId, rect: Rect, color: Color) -> Annota
             rect,
             color,
             width_pt: std::num::NonZeroU8::MIN,
+            opacity: pdf_document::annotation::Opacity::OPAQUE,
         },
     }
 }
@@ -244,7 +246,9 @@ mod tests {
                 points: p,
                 color: c,
                 width_pt,
+                opacity,
             } => {
+                assert_eq!(opacity.percent(), 100);
                 assert_eq!(width_pt.get(), 1);
                 assert_eq!(p, points);
                 assert_eq!(c, color());
@@ -261,7 +265,9 @@ mod tests {
                 rect: r,
                 color: c,
                 width_pt,
+                opacity,
             } => {
+                assert_eq!(opacity.percent(), 100);
                 assert_eq!(width_pt.get(), 1);
                 assert_eq!(r, rect());
                 assert_eq!(c, color());

@@ -21,6 +21,7 @@
 use std::collections::HashMap;
 
 use lopdf::{Dictionary, Object, ObjectId, Stream};
+use pdf_document::annotation::Opacity;
 use pdf_document::{Annotation, AnnotationKind, AnnotationSet, Color, PageId, Rect};
 
 use crate::error::SaveError;
@@ -154,7 +155,10 @@ fn text_markup_dict(subtype: &str, rect: &Rect, color: Color) -> Dictionary {
     dict
 }
 
-fn stroke_border(dict: &mut Dictionary, width_pt: std::num::NonZeroU8) {
+fn stroke_style(dict: &mut Dictionary, width_pt: std::num::NonZeroU8, opacity: Opacity) {
+    if opacity != Opacity::OPAQUE {
+        dict.set("CA", Object::Real(opacity.alpha() as f32));
+    }
     // One point is the implicit PDF border. Preserve existing default output.
     if width_pt.get() != 1 {
         let mut border = Dictionary::new();
@@ -164,21 +168,31 @@ fn stroke_border(dict: &mut Dictionary, width_pt: std::num::NonZeroU8) {
     }
 }
 
-fn shape_dict(rect: &Rect, color: Color, width_pt: std::num::NonZeroU8) -> Dictionary {
+fn shape_dict(
+    rect: &Rect,
+    color: Color,
+    width_pt: std::num::NonZeroU8,
+    opacity: Opacity,
+) -> Dictionary {
     let mut dict = Dictionary::new();
     dict.set("Type", "Annot");
     dict.set("Subtype", "Square");
-    stroke_border(&mut dict, width_pt);
+    stroke_style(&mut dict, width_pt, opacity);
     dict.set("Rect", rect_array(rect));
     dict.set("C", color_array(color));
     dict
 }
 
-fn ink_dict(points: &[(f64, f64)], color: Color, width_pt: std::num::NonZeroU8) -> Dictionary {
+fn ink_dict(
+    points: &[(f64, f64)],
+    color: Color,
+    width_pt: std::num::NonZeroU8,
+    opacity: Opacity,
+) -> Dictionary {
     let mut dict = Dictionary::new();
     dict.set("Type", "Annot");
     dict.set("Subtype", "Ink");
-    stroke_border(&mut dict, width_pt);
+    stroke_style(&mut dict, width_pt, opacity);
     // InkList describes the centreline; include the thicker stroke in its clip.
     let pad = if width_pt.get() == 1 {
         0.0
@@ -322,12 +336,18 @@ fn write_annotation_object<S: ObjectSink>(
             rect,
             color,
             width_pt,
-        } => Ok(sink.add_object(Object::Dictionary(shape_dict(rect, *color, *width_pt)))),
+            opacity,
+        } => Ok(sink.add_object(Object::Dictionary(shape_dict(
+            rect, *color, *width_pt, *opacity,
+        )))),
         AnnotationKind::Ink {
             points,
             color,
             width_pt,
-        } => Ok(sink.add_object(Object::Dictionary(ink_dict(points, *color, *width_pt)))),
+            opacity,
+        } => Ok(sink.add_object(Object::Dictionary(ink_dict(
+            points, *color, *width_pt, *opacity,
+        )))),
         _ => Err(SaveError::InvalidSaveRequest(
             "unsupported annotation kind for save (unhandled non_exhaustive variant)",
         )),
@@ -430,8 +450,15 @@ mod tests {
         for annotation in [&mut ink, &mut shape] {
             let id = write_annotation_object(&mut doc, annotation).unwrap();
             assert!(!doc.get_dictionary(id).unwrap().has(b"BS"));
+            assert!(!doc.get_dictionary(id).unwrap().has(b"CA"));
             match &mut annotation.kind {
-                AnnotationKind::Ink { width_pt, .. } | AnnotationKind::Shape { width_pt, .. } => {
+                AnnotationKind::Ink {
+                    width_pt, opacity, ..
+                }
+                | AnnotationKind::Shape {
+                    width_pt, opacity, ..
+                } => {
+                    *opacity = Opacity::from_percent(25).unwrap();
                     *width_pt = std::num::NonZeroU8::new(6).unwrap();
                 }
                 _ => unreachable!(),
@@ -439,6 +466,7 @@ mod tests {
             let id = write_annotation_object(&mut doc, annotation).unwrap();
             let dict = doc.get_dictionary(id).unwrap();
             let border = dict.get(b"BS").unwrap().as_dict().unwrap();
+            assert_eq!(dict.get(b"CA").unwrap().as_float().unwrap(), 0.25);
             assert_eq!(border.get(b"W").unwrap().as_i64().unwrap(), 6);
             if dict.has(b"InkList") {
                 let bounds: Vec<_> = dict

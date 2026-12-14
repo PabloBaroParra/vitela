@@ -20,6 +20,26 @@ pub struct Rect {
     pub height: f64,
 }
 
+/// Visible annotation opacity in whole percent. Zero would hide the edit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Opacity(u8);
+
+impl Opacity {
+    pub const OPAQUE: Self = Self(100);
+
+    pub fn from_percent(percent: u8) -> Option<Self> {
+        (1..=100).contains(&percent).then_some(Self(percent))
+    }
+
+    pub fn percent(self) -> u8 {
+        self.0
+    }
+
+    pub fn alpha(self) -> f64 {
+        f64::from(self.0) / 100.0
+    }
+}
+
 /// RGB color, 8 bits per channel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Color {
@@ -64,6 +84,7 @@ pub enum AnnotationKind {
         points: Vec<(f64, f64)>,
         color: Color,
         width_pt: std::num::NonZeroU8,
+        opacity: Opacity,
     },
     TextNote {
         rect: Rect,
@@ -74,6 +95,7 @@ pub enum AnnotationKind {
         rect: Rect,
         color: Color,
         width_pt: std::num::NonZeroU8,
+        opacity: Opacity,
     },
     /// Image-based stamp appearance (spec "Image Stamp Annotations" /
     /// "Insert Image from Bytes"). `image_bytes` holds the already-decoded
