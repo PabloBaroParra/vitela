@@ -371,6 +371,11 @@ pub(crate) struct ViewerState {
     /// open document, so opening a second PDF does not silently disarm the
     /// tool the user just picked.
     pub(crate) active_tool: Option<Tool>,
+    /// "Keep tool selected" on the toolbar: when set, `active_tool` survives
+    /// a placement instead of disarming after it (issue #835). Off by
+    /// default and session-scoped — never persisted — so one-shot placement
+    /// stays what a fresh window does.
+    pub(crate) keep_tool_armed: bool,
     /// Shared by Ink and Shape, independent of the selected annotation.
     pub(crate) drawing_style: DrawingStyle,
     /// Whether a page click opens the inline content editor instead of
@@ -1151,6 +1156,8 @@ pub(crate) struct AnnotationToolbar {
     /// toggles, not push buttons: creating an annotation takes two steps —
     /// arm the tool here, then draw it on the page.
     pub(crate) create: Vec<(Tool, ToggleButton)>,
+    /// "Keep tool selected": mirrors `ViewerState::keep_tool_armed`.
+    pub(crate) keep_tool: ToggleButton,
     pub(crate) select_previous: Button,
     pub(crate) move_selection: Button,
     pub(crate) resize_selection: Button,

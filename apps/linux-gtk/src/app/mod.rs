@@ -575,6 +575,7 @@ fn build_ui(application: &Application) -> BuiltUi {
             session: None,
             viewport_deferred: false,
             active_tool: None,
+            keep_tool_armed: false,
             drawing_style: state::DrawingStyle::default(),
             content_edit_mode: false,
             content_insert_mode: None,
