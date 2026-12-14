@@ -82,6 +82,9 @@ pub(super) fn annotation_at(
     if let Some(opacity) = super::style::annotation_opacity_mut(&mut annotation) {
         *opacity = placement.style.opacity;
     }
+    if let Some(dash) = super::style::stroke_dash_mut(&mut annotation) {
+        *dash = placement.style.dash;
+    }
     Ok(annotation)
 }
 

@@ -379,9 +379,10 @@ pub(crate) fn update_annotation_controls(viewer: &Viewer) {
         Some(value) => format!("{name}: {}%", value.percent()),
         None => name,
     });
-    let dash = selected
-        .filter(|_| state.active_tool.is_none())
-        .and_then(super::style::stroke_dash);
+    let dash = match state.active_tool {
+        Some(_) => drawing.map(|style| style.dash),
+        None => selected.and_then(super::style::stroke_dash),
+    };
     buttons.dash.set_sensitive(enabled && dash.is_some());
     let name = tr("annotate-dash");
     buttons.dash.set_label(&match dash {

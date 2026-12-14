@@ -150,10 +150,14 @@ pub(super) fn dash_label(dash: DashPattern) -> String {
     })
 }
 
-/// Selected annotations only: a pattern chosen before drawing is not offered.
+/// The next ink or shape while one of those tools is armed, otherwise the
+/// selected ink or shape. Markup tools have no line to break up.
 fn change_dash(viewer: &Viewer, dash: DashPattern) {
-    if viewer.state.borrow().active_tool.is_none() {
-        change_selected(viewer, dash, stroke_dash, stroke_dash_mut);
+    let tool = viewer.state.borrow().active_tool;
+    match tool {
+        Some(Tool::Ink | Tool::Shape) => change_drawing_style(viewer, |style| style.dash = dash),
+        None => change_selected(viewer, dash, stroke_dash, stroke_dash_mut),
+        _ => {}
     }
 }
 
@@ -606,7 +610,23 @@ mod tests {
             revision
         );
 
-        // Choosing a pattern before drawing is not offered yet.
+        // A markup tool has no line to break up: the menu stays off and a
+        // pattern picked anyway never reaches the next ink or shape.
+        for tool in [Tool::Highlight, Tool::Underline, Tool::Strikeout] {
+            let (_, button) = viewer
+                .annotation_buttons
+                .create
+                .iter()
+                .find(|(t, _)| *t == tool)
+                .unwrap();
+            button.set_active(true);
+            assert!(!menu.is_sensitive());
+            assert_eq!(menu.label().as_deref(), Some("Line style"));
+            change_dash(viewer, DashPattern::Dotted);
+        }
+        assert_eq!(viewer.state.borrow().drawing_style.dash, DashPattern::Solid);
+
+        // Solid stays the default for a freshly drawn ink.
         let (_, ink) = viewer
             .annotation_buttons
             .create
@@ -614,7 +634,8 @@ mod tests {
             .find(|(t, _)| *t == Tool::Ink)
             .unwrap();
         ink.set_active(true);
-        assert!(!menu.is_sensitive());
+        assert!(menu.is_sensitive());
+        assert_eq!(menu.label().as_deref(), Some("Line style: Solid"));
         assert!(begin_placement(viewer, 0, (30., 40.)));
         assert!(extend_placement(viewer, (120., 140.)));
         finish_placement(viewer);
@@ -628,6 +649,111 @@ mod tests {
             .get(session.selected_annotation.unwrap())
             .unwrap();
         assert_eq!(stroke_dash(drawn), Some(DashPattern::Solid));
+    }
+
+    #[gtk::test]
+    fn gtk_ui_drawing_dash_follows_preview_commit_and_undo() {
+        use super::super::{
+            begin_placement, extend_placement, finish_placement, placement_preview,
+        };
+        use crate::app::signature::test_support::{open_document, Built};
+
+        let built = Built::new();
+        let viewer = built.viewer();
+        open_document(viewer);
+        let menu = &viewer.annotation_buttons.dash;
+        let revision = || {
+            viewer
+                .state
+                .borrow()
+                .session
+                .as_ref()
+                .unwrap()
+                .edit_revision
+        };
+        let count = || {
+            viewer
+                .state
+                .borrow()
+                .session
+                .as_ref()
+                .unwrap()
+                .document_model
+                .as_ref()
+                .unwrap()
+                .annotations
+                .iter()
+                .count()
+        };
+        for (tool, pattern, label) in [
+            (Tool::Ink, DashPattern::Dashed, "Line style: Dashed"),
+            (Tool::Shape, DashPattern::Dotted, "Line style: Dotted"),
+        ] {
+            let (_, button) = viewer
+                .annotation_buttons
+                .create
+                .iter()
+                .find(|(t, _)| *t == tool)
+                .unwrap();
+            button.set_active(true);
+            assert!(menu.is_sensitive());
+            let before = revision();
+            change_dash(viewer, pattern);
+            assert_eq!(revision(), before, "a drawing preset is not an edit");
+            assert_eq!(menu.label().as_deref(), Some(label));
+            assert!(begin_placement(viewer, 0, (30., 40.)));
+            assert!(extend_placement(viewer, (120., 140.)));
+            {
+                let state = viewer.state.borrow();
+                let session = state.session.as_ref().unwrap();
+                let preview = placement_preview(session.placement.as_ref().unwrap()).unwrap();
+                assert_eq!(stroke_dash(&preview), Some(pattern));
+            }
+            let annotations_before = count();
+            finish_placement(viewer);
+            assert_eq!(revision(), before + 1);
+            assert_eq!(count(), annotations_before + 1);
+            let drawn = {
+                let state = viewer.state.borrow();
+                let session = state.session.as_ref().unwrap();
+                session
+                    .document_model
+                    .as_ref()
+                    .unwrap()
+                    .annotations
+                    .get(session.selected_annotation.unwrap())
+                    .cloned()
+                    .unwrap()
+            };
+            assert_eq!(stroke_dash(&drawn), Some(pattern));
+
+            // Committing disarms the tool: the label now reads the selection.
+            // Re-armed, it reads the next stroke's pattern, which a change
+            // leaves the selected annotation alone for.
+            assert_eq!(menu.label().as_deref(), Some(label));
+            button.set_active(true);
+            assert_eq!(menu.label().as_deref(), Some(label), "preset persists");
+            change_dash(viewer, DashPattern::Solid);
+            assert_eq!(menu.label().as_deref(), Some("Line style: Solid"));
+            assert_eq!(revision(), before + 1);
+            button.set_active(false);
+            assert_eq!(
+                viewer
+                    .state
+                    .borrow()
+                    .session
+                    .as_ref()
+                    .unwrap()
+                    .selected_annotation,
+                Some(drawn.id)
+            );
+            assert_eq!(menu.label().as_deref(), Some(label));
+
+            viewer.undo_action.activate(None);
+            assert_eq!(count(), annotations_before);
+            viewer.redo_action.activate(None);
+            assert_eq!(count(), annotations_before + 1);
+        }
     }
 
     #[test]

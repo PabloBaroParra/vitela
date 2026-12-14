@@ -1157,7 +1157,8 @@ pub(crate) struct AnnotationToolbar {
     pub(crate) restyle_selection: Button,
     pub(crate) stroke_width: gtk::MenuButton,
     pub(crate) opacity: gtk::MenuButton,
-    /// Solid, dashed or dotted line for the selected ink or shape.
+    /// Solid, dashed or dotted line for the selected ink or shape, or for the
+    /// next one while the ink or shape tool is armed.
     pub(crate) dash: gtk::MenuButton,
     /// Re-types the selected text box. Only sensitive for a `FreeText`.
     pub(crate) edit_text_selection: Button,
@@ -1508,6 +1509,7 @@ pub(crate) struct FormPlacement {
 pub(crate) struct DrawingStyle {
     pub(crate) width_pt: std::num::NonZeroU8,
     pub(crate) opacity: pdf_document::annotation::Opacity,
+    pub(crate) dash: pdf_document::annotation::DashPattern,
 }
 
 impl Default for DrawingStyle {
@@ -1515,6 +1517,7 @@ impl Default for DrawingStyle {
         Self {
             width_pt: std::num::NonZeroU8::MIN,
             opacity: pdf_document::annotation::Opacity::OPAQUE,
+            dash: pdf_document::annotation::DashPattern::Solid,
         }
     }
 }
