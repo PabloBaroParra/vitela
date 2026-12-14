@@ -203,7 +203,7 @@ describe('Previous and Next annotation', () => {
   it('drops the mark on a press on a page or Escape in the pages, and keeps its place', async () => {
     const { click, container, ring, scroller, status } = await open([shape], { allowed: false });
     await click('Next annotation');
-    fireEvent.pointerDown(container.querySelector('[data-page="1"] .text-layer')!, { button: 0, isPrimary: true });
+    fireEvent.pointerDown(container.querySelector('[data-page="1"] .text-layer')!, { pointerId: 1, button: 0, isPrimary: true });
     expect(ring()).toBeNull();
     await click('Next annotation');
     expect(status()).toBe('Comment on page 2, 2 of 2');

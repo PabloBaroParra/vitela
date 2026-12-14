@@ -105,8 +105,8 @@ describe('DrawingLayer', () => {
     fireEvent.pointerUp(surface, at(50, 50));
     expect(onGesture).not.toHaveBeenCalled();
 
-    fireEvent.pointerDown(surface, { ...at(100, 100), pointerId: 2 });
-    fireEvent.pointerUp(surface, { ...at(120, 100), pointerId: 2 });
+    fireEvent.pointerDown(surface, at(100, 100));
+    fireEvent.pointerUp(surface, at(120, 100));
     expect(onGesture).toHaveBeenCalledTimes(1);
     expect(onGesture.mock.calls[0]![3]).toMatchObject({ kind: 'stroke' });
   });
