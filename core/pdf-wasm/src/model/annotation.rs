@@ -165,15 +165,15 @@ impl DocumentModel {
             .filter_map(|entry| {
                 let annotation = entry.annotation;
                 let shape = match &annotation.kind {
-                    AnnotationKind::Highlight { rect, color } => AnnotationShape::Highlight {
+                    AnnotationKind::Highlight { rect, color, .. } => AnnotationShape::Highlight {
                         rect: *rect,
                         color: *color,
                     },
-                    AnnotationKind::Underline { rect, color } => AnnotationShape::Underline {
+                    AnnotationKind::Underline { rect, color, .. } => AnnotationShape::Underline {
                         rect: *rect,
                         color: *color,
                     },
-                    AnnotationKind::Strikeout { rect, color } => AnnotationShape::Strikeout {
+                    AnnotationKind::Strikeout { rect, color, .. } => AnnotationShape::Strikeout {
                         rect: *rect,
                         color: *color,
                     },

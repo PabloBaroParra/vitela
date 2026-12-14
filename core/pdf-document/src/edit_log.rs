@@ -1563,6 +1563,7 @@ mod tests {
             id: AnnotationId(id),
             page,
             kind: AnnotationKind::Highlight {
+                opacity: crate::annotation::Opacity::OPAQUE,
                 rect: Rect {
                     x: 0.0,
                     y: 0.0,

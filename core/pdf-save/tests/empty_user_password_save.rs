@@ -87,6 +87,7 @@ fn highlight(page: u32) -> Command {
         id: AnnotationId(1),
         page: pdf_document::PageId(page),
         kind: AnnotationKind::Highlight {
+            opacity: pdf_document::annotation::Opacity::OPAQUE,
             rect: Rect {
                 x: 1.0,
                 y: 2.0,

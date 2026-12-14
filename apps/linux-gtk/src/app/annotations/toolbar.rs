@@ -370,7 +370,7 @@ pub(crate) fn update_annotation_controls(viewer: &Viewer) {
     });
     let opacity = match state.active_tool {
         Some(_) => drawing.map(|style| style.opacity),
-        None => selected.and_then(super::style::stroke_opacity),
+        None => selected.and_then(super::style::annotation_opacity),
     };
     buttons.opacity.set_sensitive(enabled && opacity.is_some());
     let name = tr("annotate-opacity");

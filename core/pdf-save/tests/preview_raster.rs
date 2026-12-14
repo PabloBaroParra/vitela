@@ -47,6 +47,7 @@ fn document_with_one_highlight() -> (pdf_document::Document, pdf_manip::LopdfDoc
             id: AnnotationId(1),
             page: PageId(0),
             kind: AnnotationKind::Highlight {
+                opacity: pdf_document::annotation::Opacity::OPAQUE,
                 rect: HIGHLIGHT,
                 color: Color { r: 255, g: 0, b: 0 },
             },

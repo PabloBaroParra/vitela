@@ -45,7 +45,8 @@ pub(super) fn annotation_at(
 ) -> Result<Annotation, String> {
     let mut annotation = match placement.tool {
         Tool::Highlight | Tool::Underline | Tool::Strikeout => {
-            markup_annotation(placement.tool, id, page, rect)
+            // Text markup does not inherit the ink/shape drawing presets.
+            return markup_annotation(placement.tool, id, page, rect);
         }
         Tool::Ink => {
             // A tap leaves a single point, which is not a stroke — better to
@@ -78,7 +79,7 @@ pub(super) fn annotation_at(
     if let Some(width) = super::style::stroke_width_mut(&mut annotation) {
         *width = placement.style.width_pt;
     }
-    if let Some(opacity) = super::style::stroke_opacity_mut(&mut annotation) {
+    if let Some(opacity) = super::style::annotation_opacity_mut(&mut annotation) {
         *opacity = placement.style.opacity;
     }
     Ok(annotation)
@@ -118,7 +119,14 @@ pub(super) fn markup_annotation(
     rect: Rect,
 ) -> Result<Annotation, String> {
     match tool {
-        Tool::Highlight => Ok(pdf_annotate::highlight(id, page, rect, DEFAULT_COLOR)),
+        Tool::Highlight => {
+            // The overlay paints over the text, so start with a translucent mark.
+            let mut mark = pdf_annotate::highlight(id, page, rect, DEFAULT_COLOR);
+            if let pdf_document::AnnotationKind::Highlight { opacity, .. } = &mut mark.kind {
+                *opacity = pdf_document::annotation::Opacity::HALF;
+            }
+            Ok(mark)
+        }
         Tool::Underline => Ok(pdf_annotate::underline(id, page, rect, DEFAULT_COLOR)),
         Tool::Strikeout => Ok(pdf_annotate::strikeout(id, page, rect, DEFAULT_COLOR)),
         other => Err(tr_args(
@@ -338,7 +346,8 @@ mod tests {
     #[test]
     fn both_creation_paths_share_one_markup_builder() {
         for tool in Tool::ALL.iter().filter(|tool| tool.marks_up_text()) {
-            let placement = drag(*tool, (10.0, 20.0), (110.0, 32.0));
+            let mut placement = drag(*tool, (10.0, 20.0), (110.0, 32.0));
+            placement.style.opacity = pdf_document::annotation::Opacity::from_percent(10).unwrap();
             let rect = committed_rect(&placement);
 
             let from_drag = built(&placement);
