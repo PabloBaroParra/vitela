@@ -345,8 +345,8 @@ describe('ImageOverlay', () => {
     // 200 px at scale 2 = 100 pt wider; the height follows.
     expect(onResize).toHaveBeenLastCalledWith({ left: 100, top: 200, width: 300, height: 150 });
 
-    fireEvent.pointerDown(corner, { pointerId: 2, button: 0, isPrimary: true, clientX: 600, clientY: 600 });
-    fireEvent.pointerUp(corner, { pointerId: 2, clientX: 800, clientY: 610, shiftKey: true });
+    fireEvent.pointerDown(corner, { pointerId: 1, button: 0, isPrimary: true, clientX: 600, clientY: 600 });
+    fireEvent.pointerUp(corner, { pointerId: 1, clientX: 800, clientY: 610, shiftKey: true });
     expect(onResize).toHaveBeenLastCalledWith({ left: 100, top: 200, width: 300, height: 105 });
   });
 

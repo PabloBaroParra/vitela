@@ -137,9 +137,9 @@ describe('PathOverlay', () => {
     fireEvent.pointerUp(corner, { pointerId: 1, clientX: 700, clientY: 620 });
     expect(onResize).toHaveBeenLastCalledWith({ left: 100, top: 200, width: 250, height: 110 });
 
-    fireEvent.pointerDown(corner, { button: 0, isPrimary: true, pointerId: 2, clientX: 600, clientY: 600 });
-    fireEvent.pointerMove(corner, { pointerId: 2, clientX: 700, clientY: 620, shiftKey: true });
-    fireEvent.pointerUp(corner, { pointerId: 2, clientX: 700, clientY: 620, shiftKey: true });
+    fireEvent.pointerDown(corner, { button: 0, isPrimary: true, pointerId: 1, clientX: 600, clientY: 600 });
+    fireEvent.pointerMove(corner, { pointerId: 1, clientX: 700, clientY: 620, shiftKey: true });
+    fireEvent.pointerUp(corner, { pointerId: 1, clientX: 700, clientY: 620, shiftKey: true });
     expect(onResize).toHaveBeenLastCalledWith({ left: 100, top: 200, width: 250, height: 125 });
   });
 
