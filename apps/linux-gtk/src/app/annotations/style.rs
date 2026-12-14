@@ -1,10 +1,10 @@
-//! Undoable annotation colour, width and opacity changes.
+//! Undoable annotation colour, width, opacity and dash changes.
 
 use std::num::NonZeroU8;
 
 use gtk::prelude::*;
 use gtk::{gdk, ColorDialog};
-use pdf_document::annotation::Opacity;
+use pdf_document::annotation::{DashPattern, Opacity};
 use pdf_document::{Annotation, AnnotationKind, Color, Command};
 
 use crate::app::i18n::tr;
@@ -26,6 +26,13 @@ pub(super) fn stroke_width_mut(annotation: &mut Annotation) -> Option<&mut NonZe
         AnnotationKind::Ink { width_pt, .. } | AnnotationKind::Shape { width_pt, .. } => {
             Some(width_pt)
         }
+        _ => None,
+    }
+}
+
+pub(super) fn stroke_dash(annotation: &Annotation) -> Option<DashPattern> {
+    match annotation.kind {
+        AnnotationKind::Ink { dash, .. } | AnnotationKind::Shape { dash, .. } => Some(dash),
         _ => None,
     }
 }
@@ -64,6 +71,14 @@ pub(super) fn connect_style_menus(viewer: &Viewer) {
             .filter_map(Opacity::from_percent)
             .map(|o| (o, format!("{}%", o.percent()))),
         change_opacity,
+    );
+    connect_presets(
+        viewer,
+        &buttons.dash,
+        DashPattern::ALL
+            .into_iter()
+            .map(|dash| (dash, dash_label(dash))),
+        change_dash,
     );
 }
 
@@ -117,6 +132,28 @@ fn change_opacity(viewer: &Viewer, opacity: Opacity) {
         }
         None => change_selected(viewer, opacity, annotation_opacity, annotation_opacity_mut),
         _ => {}
+    }
+}
+
+pub(super) fn stroke_dash_mut(annotation: &mut Annotation) -> Option<&mut DashPattern> {
+    match &mut annotation.kind {
+        AnnotationKind::Ink { dash, .. } | AnnotationKind::Shape { dash, .. } => Some(dash),
+        _ => None,
+    }
+}
+
+pub(super) fn dash_label(dash: DashPattern) -> String {
+    tr(match dash {
+        DashPattern::Solid => "annotate-dash-solid",
+        DashPattern::Dashed => "annotate-dash-dashed",
+        DashPattern::Dotted => "annotate-dash-dotted",
+    })
+}
+
+/// Selected annotations only: a pattern chosen before drawing is not offered.
+fn change_dash(viewer: &Viewer, dash: DashPattern) {
+    if viewer.state.borrow().active_tool.is_none() {
+        change_selected(viewer, dash, stroke_dash, stroke_dash_mut);
     }
 }
 
@@ -450,6 +487,147 @@ mod tests {
         assert_eq!(menu.label().as_deref(), Some("Stroke width: 6 pt"));
         viewer.redo_action.activate(None);
         assert_eq!(opacity.label().as_deref(), Some("Opacity: 50%"));
+    }
+
+    #[gtk::test]
+    fn gtk_ui_selected_ink_and_shape_dash_is_undoable_and_ignores_repeats() {
+        use crate::app::signature::test_support::{open_document, Built};
+        use pdf_document::{AnnotationId, PageId, Rect};
+
+        let built = Built::new();
+        let viewer = built.viewer();
+        open_document(viewer);
+        let black = Color { r: 0, g: 0, b: 0 };
+        let area = Rect {
+            x: 50.,
+            y: 60.,
+            width: 80.,
+            height: 40.,
+        };
+        {
+            let mut state = viewer.state.borrow_mut();
+            let session = state.session.as_mut().unwrap();
+            let annotations = &mut session.document_model.as_mut().unwrap().annotations;
+            annotations.insert(pdf_annotate::ink(
+                AnnotationId(1),
+                PageId(0),
+                vec![(10., 20.), (40., 30.)],
+                black,
+            ));
+            annotations.insert(pdf_annotate::shape(AnnotationId(2), PageId(0), area, black));
+        }
+        let revision = || {
+            viewer
+                .state
+                .borrow()
+                .session
+                .as_ref()
+                .unwrap()
+                .edit_revision
+        };
+        let dash_of = |id| {
+            let state = viewer.state.borrow();
+            let session = state.session.as_ref().unwrap();
+            let annotations = &session.document_model.as_ref().unwrap().annotations;
+            stroke_dash(annotations.get(id).unwrap())
+        };
+        let menu = &viewer.annotation_buttons.dash;
+        for (id, pattern, label) in [
+            (AnnotationId(1), DashPattern::Dashed, "Line style: Dashed"),
+            (AnnotationId(2), DashPattern::Dotted, "Line style: Dotted"),
+        ] {
+            viewer
+                .state
+                .borrow_mut()
+                .session
+                .as_mut()
+                .unwrap()
+                .selected_annotation = Some(id);
+            super::super::update_annotation_controls(viewer);
+            assert!(menu.is_sensitive());
+            assert_eq!(menu.label().as_deref(), Some("Line style: Solid"));
+            let before = revision();
+            change_dash(viewer, DashPattern::Solid);
+            assert_eq!(revision(), before, "picking the current pattern is a no-op");
+            change_dash(viewer, pattern);
+            change_dash(viewer, pattern);
+            assert_eq!(revision(), before + 1, "one history entry per change");
+            assert_eq!(dash_of(id), Some(pattern));
+            assert_eq!(menu.label().as_deref(), Some(label));
+            viewer.undo_action.activate(None);
+            assert_eq!(dash_of(id), Some(DashPattern::Solid));
+            assert_eq!(menu.label().as_deref(), Some("Line style: Solid"));
+            viewer.redo_action.activate(None);
+            assert_eq!(dash_of(id), Some(pattern));
+            assert_eq!(menu.label().as_deref(), Some(label));
+        }
+    }
+
+    #[gtk::test]
+    fn gtk_ui_dash_is_offered_only_for_a_selected_ink_or_shape() {
+        use super::super::{begin_placement, extend_placement, finish_placement};
+        use crate::app::signature::test_support::{open_document, Built};
+        use pdf_document::{AnnotationId, PageId};
+
+        let built = Built::new();
+        let viewer = built.viewer();
+        open_document(viewer);
+        let menu = &viewer.annotation_buttons.dash;
+        {
+            let mut state = viewer.state.borrow_mut();
+            let session = state.session.as_mut().unwrap();
+            session
+                .document_model
+                .as_mut()
+                .unwrap()
+                .annotations
+                .insert(crate::app::test_fixtures::a_highlight(7, PageId(0)));
+            session.selected_annotation = Some(AnnotationId(7));
+        }
+        super::super::update_annotation_controls(viewer);
+        assert!(!menu.is_sensitive());
+        assert_eq!(menu.label().as_deref(), Some("Line style"));
+        let revision = viewer
+            .state
+            .borrow()
+            .session
+            .as_ref()
+            .unwrap()
+            .edit_revision;
+        change_dash(viewer, DashPattern::Dashed);
+        assert_eq!(
+            viewer
+                .state
+                .borrow()
+                .session
+                .as_ref()
+                .unwrap()
+                .edit_revision,
+            revision
+        );
+
+        // Choosing a pattern before drawing is not offered yet.
+        let (_, ink) = viewer
+            .annotation_buttons
+            .create
+            .iter()
+            .find(|(t, _)| *t == Tool::Ink)
+            .unwrap();
+        ink.set_active(true);
+        assert!(!menu.is_sensitive());
+        assert!(begin_placement(viewer, 0, (30., 40.)));
+        assert!(extend_placement(viewer, (120., 140.)));
+        finish_placement(viewer);
+        let state = viewer.state.borrow();
+        let session = state.session.as_ref().unwrap();
+        let drawn = session
+            .document_model
+            .as_ref()
+            .unwrap()
+            .annotations
+            .get(session.selected_annotation.unwrap())
+            .unwrap();
+        assert_eq!(stroke_dash(drawn), Some(DashPattern::Solid));
     }
 
     #[test]

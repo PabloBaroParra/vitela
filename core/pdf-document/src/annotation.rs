@@ -41,6 +41,31 @@ impl Opacity {
     }
 }
 
+/// How a stroked annotation's line is broken up. `Solid` is the PDF default
+/// and writes no dash at all; the others scale with the stroke width so a
+/// thicker line keeps the same rhythm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DashPattern {
+    #[default]
+    Solid,
+    Dashed,
+    Dotted,
+}
+
+impl DashPattern {
+    pub const ALL: [Self; 3] = [Self::Solid, Self::Dashed, Self::Dotted];
+
+    /// The on/off lengths as multiples of the stroke width, or `None` for an
+    /// unbroken line. Butt caps: a dot is a square one stroke wide.
+    pub fn units(self) -> Option<[u8; 2]> {
+        match self {
+            Self::Solid => None,
+            Self::Dashed => Some([3, 3]),
+            Self::Dotted => Some([1, 2]),
+        }
+    }
+}
+
 /// RGB color, 8 bits per channel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Color {
@@ -89,6 +114,7 @@ pub enum AnnotationKind {
         color: Color,
         width_pt: std::num::NonZeroU8,
         opacity: Opacity,
+        dash: DashPattern,
     },
     TextNote {
         rect: Rect,
@@ -100,6 +126,7 @@ pub enum AnnotationKind {
         color: Color,
         width_pt: std::num::NonZeroU8,
         opacity: Opacity,
+        dash: DashPattern,
     },
     /// Image-based stamp appearance (spec "Image Stamp Annotations" /
     /// "Insert Image from Bytes"). `image_bytes` holds the already-decoded

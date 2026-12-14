@@ -1241,13 +1241,15 @@ fn draw_annotation(
             color,
             width_pt,
             opacity,
+            dash,
         } => {
             let placed = place_annotation(*rect, page);
             set_annotation_color(context, *color, opacity.alpha());
             let previous = context.line_width();
-            context.set_line_width(f64::from(width_pt.get()) * page.scale);
+            set_stroke(context, *width_pt, *dash, page.scale);
             context.rectangle(placed.left, placed.top, placed.width, placed.height);
             let _ = context.stroke();
+            context.set_dash(&[], 0.0);
             context.set_line_width(previous);
         }
         AnnotationKind::Ink {
@@ -1255,6 +1257,7 @@ fn draw_annotation(
             color,
             width_pt,
             opacity,
+            dash,
         } => {
             let Some(&first) = points.first() else {
                 return;
@@ -1262,13 +1265,14 @@ fn draw_annotation(
             set_annotation_color(context, *color, opacity.alpha());
             let (x, y) = place_point(first, page);
             let previous = context.line_width();
-            context.set_line_width(f64::from(width_pt.get()) * page.scale);
+            set_stroke(context, *width_pt, *dash, page.scale);
             context.move_to(x, y);
             for &point in &points[1..] {
                 let (x, y) = place_point(point, page);
                 context.line_to(x, y);
             }
             let _ = context.stroke();
+            context.set_dash(&[], 0.0);
             context.set_line_width(previous);
         }
         AnnotationKind::Stamp { rect, .. } => {
@@ -1423,6 +1427,22 @@ fn place_annotation(rect: Rect, page: PagePlacement) -> PlacedRect {
         },
         page,
     )
+}
+
+/// Stroke width and dash for an ink or shape, in device units at `scale` so
+/// the preview keeps the saved `/BS` proportions at every zoom.
+fn set_stroke(
+    context: &cairo::Context,
+    width_pt: std::num::NonZeroU8,
+    dash: pdf_document::annotation::DashPattern,
+    scale: f64,
+) {
+    let width = f64::from(width_pt.get()) * scale;
+    context.set_line_width(width);
+    let lengths = dash
+        .units()
+        .map(|units| units.map(|unit| f64::from(unit) * width));
+    context.set_dash(lengths.as_ref().map_or(&[][..], |l| &l[..]), 0.0);
 }
 
 fn set_annotation_color(context: &cairo::Context, color: Color, alpha: f64) {
@@ -1765,6 +1785,21 @@ pub(crate) fn connect_copy(
 mod tests {
     use super::*;
     use pdf_document::{FormFieldId, FormFieldKind, PageId, TextStyle};
+
+    #[test]
+    fn stroke_dash_scales_with_width_and_zoom() {
+        use pdf_document::annotation::DashPattern;
+        let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 4, 4).unwrap();
+        let context = cairo::Context::new(&surface).unwrap();
+        let width = std::num::NonZeroU8::new(2).unwrap();
+        set_stroke(&context, width, DashPattern::Dashed, 1.5);
+        assert_eq!(context.line_width(), 3.0);
+        assert_eq!(context.dash().0, vec![9.0, 9.0]);
+        set_stroke(&context, width, DashPattern::Dotted, 2.0);
+        assert_eq!(context.dash().0, vec![4.0, 8.0]);
+        set_stroke(&context, width, DashPattern::Solid, 2.0);
+        assert!(context.dash().0.is_empty());
+    }
 
     #[gtk::test]
     fn gtk_ui_pointer_coordinates_follow_rotation_and_leave_without_touching_status() {

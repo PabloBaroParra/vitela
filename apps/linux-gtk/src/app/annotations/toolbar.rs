@@ -82,6 +82,7 @@ pub(crate) fn add_annotation_toolbar() -> (AnnotationToolbar, ScrolledWindow) {
         restyle_selection: button(&tr("annotate-restyle")),
         stroke_width: style_menu("annotate-stroke-width"),
         opacity: style_menu("annotate-opacity"),
+        dash: style_menu("annotate-dash"),
         edit_text_selection: button(&tr("annotate-edit-text")),
         delete_selection: button(&tr("annotate-delete")),
         delete_action: gio::SimpleAction::new("delete-annotation", None),
@@ -378,6 +379,15 @@ pub(crate) fn update_annotation_controls(viewer: &Viewer) {
         Some(value) => format!("{name}: {}%", value.percent()),
         None => name,
     });
+    let dash = selected
+        .filter(|_| state.active_tool.is_none())
+        .and_then(super::style::stroke_dash);
+    buttons.dash.set_sensitive(enabled && dash.is_some());
+    let name = tr("annotate-dash");
+    buttons.dash.set_label(&match dash {
+        Some(value) => format!("{name}: {}", super::style::dash_label(value)),
+        None => name,
+    });
     buttons
         .edit_text_selection
         .set_sensitive(enabled && selected.is_some_and(is_text_box));
@@ -416,6 +426,8 @@ fn disable_annotation_controls(buttons: &AnnotationToolbar) {
     buttons.stroke_width.set_label(&tr("annotate-stroke-width"));
     buttons.opacity.set_sensitive(false);
     buttons.opacity.set_label(&tr("annotate-opacity"));
+    buttons.dash.set_sensitive(false);
+    buttons.dash.set_label(&tr("annotate-dash"));
     for (_, button) in &buttons.create {
         button.set_sensitive(false);
     }
@@ -523,6 +535,7 @@ mod tests {
         assert!(!viewer.annotation_buttons.edit_text_selection.is_sensitive());
         assert!(!viewer.annotation_buttons.stroke_width.is_sensitive());
         assert!(!viewer.annotation_buttons.opacity.is_sensitive());
+        assert!(!viewer.annotation_buttons.dash.is_sensitive());
 
         viewer
             .state

@@ -21,7 +21,7 @@
 use std::collections::HashMap;
 
 use lopdf::{Dictionary, Object, ObjectId, Stream};
-use pdf_document::annotation::Opacity;
+use pdf_document::annotation::{DashPattern, Opacity};
 use pdf_document::{Annotation, AnnotationKind, AnnotationSet, Color, PageId, Rect};
 
 use crate::error::SaveError;
@@ -162,15 +162,36 @@ fn set_opacity(dict: &mut Dictionary, opacity: Opacity) {
     }
 }
 
-fn stroke_style(dict: &mut Dictionary, width_pt: std::num::NonZeroU8, opacity: Opacity) {
+fn stroke_style(
+    dict: &mut Dictionary,
+    width_pt: std::num::NonZeroU8,
+    opacity: Opacity,
+    dash: DashPattern,
+) {
     set_opacity(dict, opacity);
-    // One point is the implicit PDF border. Preserve existing default output.
-    if width_pt.get() != 1 {
-        let mut border = Dictionary::new();
-        border.set("W", Object::Integer(i64::from(width_pt.get())));
-        border.set("S", "S");
-        dict.set("BS", border);
+    let width = i64::from(width_pt.get());
+    // A solid one-point line is the implicit PDF border. Preserve existing
+    // default output.
+    let dash = dash.units();
+    if width == 1 && dash.is_none() {
+        return;
     }
+    let mut border = Dictionary::new();
+    border.set("W", Object::Integer(width));
+    match dash {
+        Some(units) => {
+            border.set("S", "D");
+            border.set(
+                "D",
+                units
+                    .iter()
+                    .map(|&unit| Object::Integer(i64::from(unit) * width))
+                    .collect::<Vec<_>>(),
+            );
+        }
+        None => border.set("S", "S"),
+    }
+    dict.set("BS", border);
 }
 
 fn shape_dict(
@@ -178,11 +199,12 @@ fn shape_dict(
     color: Color,
     width_pt: std::num::NonZeroU8,
     opacity: Opacity,
+    dash: DashPattern,
 ) -> Dictionary {
     let mut dict = Dictionary::new();
     dict.set("Type", "Annot");
     dict.set("Subtype", "Square");
-    stroke_style(&mut dict, width_pt, opacity);
+    stroke_style(&mut dict, width_pt, opacity, dash);
     dict.set("Rect", rect_array(rect));
     dict.set("C", color_array(color));
     dict
@@ -193,11 +215,12 @@ fn ink_dict(
     color: Color,
     width_pt: std::num::NonZeroU8,
     opacity: Opacity,
+    dash: DashPattern,
 ) -> Dictionary {
     let mut dict = Dictionary::new();
     dict.set("Type", "Annot");
     dict.set("Subtype", "Ink");
-    stroke_style(&mut dict, width_pt, opacity);
+    stroke_style(&mut dict, width_pt, opacity, dash);
     // InkList describes the centreline; include the thicker stroke in its clip.
     let pad = if width_pt.get() == 1 {
         0.0
@@ -363,16 +386,18 @@ fn write_annotation_object<S: ObjectSink>(
             color,
             width_pt,
             opacity,
+            dash,
         } => Ok(sink.add_object(Object::Dictionary(shape_dict(
-            rect, *color, *width_pt, *opacity,
+            rect, *color, *width_pt, *opacity, *dash,
         )))),
         AnnotationKind::Ink {
             points,
             color,
             width_pt,
             opacity,
+            dash,
         } => Ok(sink.add_object(Object::Dictionary(ink_dict(
-            points, *color, *width_pt, *opacity,
+            points, *color, *width_pt, *opacity, *dash,
         )))),
         _ => Err(SaveError::InvalidSaveRequest(
             "unsupported annotation kind for save (unhandled non_exhaustive variant)",
@@ -504,6 +529,72 @@ mod tests {
                     .map(|n| n.as_float().unwrap())
                     .collect();
                 assert_eq!(bounds, [7., 17., 33., 23.]);
+            }
+        }
+    }
+
+    #[test]
+    fn dash_patterns_write_a_dashed_border_scaled_to_the_stroke_width() {
+        let mut doc = one_page_doc();
+        let ink = pdf_annotate::ink(
+            AnnotationId(1),
+            PageId(0),
+            vec![(10., 20.), (30., 20.)],
+            color(),
+        );
+        let shape = pdf_annotate::shape(AnnotationId(2), PageId(0), rect(), color());
+        for base in [ink, shape] {
+            for (width, dash, expected) in [
+                (1, DashPattern::Dashed, Some([3, 3])),
+                (1, DashPattern::Dotted, Some([1, 2])),
+                (4, DashPattern::Dashed, Some([12, 12])),
+                (4, DashPattern::Dotted, Some([4, 8])),
+                (4, DashPattern::Solid, None),
+            ] {
+                let mut annotation = base.clone();
+                match &mut annotation.kind {
+                    AnnotationKind::Ink {
+                        width_pt, dash: d, ..
+                    }
+                    | AnnotationKind::Shape {
+                        width_pt, dash: d, ..
+                    } => {
+                        *width_pt = std::num::NonZeroU8::new(width).unwrap();
+                        *d = dash;
+                    }
+                    _ => unreachable!(),
+                }
+                let id = write_annotation_object(&mut doc, &annotation).unwrap();
+                let border = doc
+                    .get_dictionary(id)
+                    .unwrap()
+                    .get(b"BS")
+                    .unwrap()
+                    .as_dict()
+                    .unwrap();
+                assert_eq!(
+                    border.get(b"W").unwrap().as_i64().unwrap(),
+                    i64::from(width)
+                );
+                let style = border.get(b"S").unwrap().as_name().unwrap();
+                match expected {
+                    Some(lengths) => {
+                        assert_eq!(style, b"D");
+                        let array: Vec<_> = border
+                            .get(b"D")
+                            .unwrap()
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .map(|n| n.as_i64().unwrap())
+                            .collect();
+                        assert_eq!(array, lengths);
+                    }
+                    None => {
+                        assert_eq!(style, b"S");
+                        assert!(!border.has(b"D"));
+                    }
+                }
             }
         }
     }
