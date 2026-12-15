@@ -987,6 +987,9 @@ print-error = No se pudo imprimir: { $error }
 # $first, $last, $total (Number) - one-based visible page range and page count.
 render-showing-pages = Mostrando las páginas { $first }-{ $last } de { $total }.
 editor-page-dimensions = Tamaño de página (ancho × alto)
+# $page, $total (Number) - one-based first page on screen and page count.
+editor-footer-page = Página { $page } de { $total }
+editor-footer-page-tooltip = Primera página en pantalla
 editor-rulers = Reglas
 editor-rulers-tooltip = Mostrar las reglas horizontal y vertical de la página en milímetros
 editor-grid = Cuadrícula

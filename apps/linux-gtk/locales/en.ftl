@@ -1047,6 +1047,9 @@ print-error = Could not print: { $error }
 # $first, $last, $total (Number) - one-based visible page range and page count.
 render-showing-pages = Showing pages { $first }-{ $last } of { $total }.
 editor-page-dimensions = Page size (width × height)
+# $page, $total (Number) - one-based first page on screen and page count.
+editor-footer-page = Page { $page } of { $total }
+editor-footer-page-tooltip = First page on screen
 editor-rulers = Rulers
 editor-rulers-tooltip = Show horizontal and vertical page rulers in millimetres
 editor-grid = Grid

@@ -74,6 +74,10 @@ pub(crate) struct Viewer {
     /// nothing to show — see `brand::build_app_mark`.
     pub(crate) app_mark: Picture,
     pub(crate) status: Label,
+    /// "Page N of M" for the first page on screen, beside the page size.
+    /// Written by `page_field::show_page` even while the user types in the
+    /// toolbar field, and never by status messages.
+    pub(crate) footer_page: Label,
     pub(crate) page_dimensions: Label,
     /// The toolbar's effective zoom readout mirrored in the editor footer.
     pub(crate) footer_zoom: Label,

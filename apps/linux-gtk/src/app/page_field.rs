@@ -28,6 +28,7 @@ use gtk::prelude::*;
 use gtk::{gdk, glib, EventControllerFocus, EventControllerKey, PropagationPhase};
 
 use super::home::EDITOR_PAGE;
+use super::i18n::tr_args;
 use super::shortcuts;
 use super::state::Viewer;
 
@@ -41,12 +42,26 @@ pub(crate) fn parse_page(text: &str, page_count: usize) -> Option<usize> {
 
 /// Shows `first`, a page index, out of `page_count` — unless the user is
 /// typing in the field, which keeps what they typed. The total is always
-/// written: it is not something they type.
+/// written: it is not something they type. The footer's "Page N of M" is
+/// always written too: it reports where the view is, not what is typed.
 pub(crate) fn show_page(viewer: &Viewer, first: usize, page_count: usize) {
     viewer.page_total.set_text(&format!("/ {page_count}"));
+    write_footer(viewer, first, page_count);
     if !is_typing(viewer) {
         write_page(viewer, first);
     }
+}
+
+/// The footer's "Page N of M", shown on the editor only.
+fn write_footer(viewer: &Viewer, first: usize, page_count: usize) {
+    let text = tr_args(
+        "editor-footer-page",
+        &[("page", (first + 1).into()), ("total", page_count.into())],
+    );
+    let label = &viewer.footer_page;
+    label.set_text(&text);
+    label.update_property(&[gtk::accessible::Property::Label(&text)]);
+    label.set_visible(viewer.view_stack.visible_child_name().as_deref() == Some(EDITOR_PAGE));
 }
 
 /// Writes the session's current page into the field, typing or not: the

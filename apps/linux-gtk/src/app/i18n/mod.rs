@@ -241,6 +241,16 @@ mod tests {
     }
 
     #[test]
+    fn footer_page_reads_in_both_languages() {
+        let args = [("page", 3.into()), ("total", 12.into())];
+        assert_eq!(tr_args("editor-footer-page", &args), "Page 3 of 12");
+        let _spanish = speak(Language::Spanish);
+        assert_eq!(tr_args("editor-footer-page", &args), "Página 3 de 12");
+        assert!(has_message(Language::Spanish, "editor-footer-page-tooltip"));
+        assert!(has_message(Language::English, "editor-footer-page-tooltip"));
+    }
+
+    #[test]
     fn the_guard_restores_the_previous_language() {
         {
             let _spanish = speak(Language::Spanish);
