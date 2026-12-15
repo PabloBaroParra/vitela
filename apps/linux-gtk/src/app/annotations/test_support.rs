@@ -18,6 +18,7 @@ pub(super) fn drag(tool: Tool, origin: (f64, f64), end: (f64, f64)) -> Placement
     Placement {
         tool,
         style: Default::default(),
+        markup_color: super::builder::DEFAULT_MARKUP_COLOR,
         page_index: 0,
         origin,
         current: end,
@@ -35,6 +36,7 @@ pub(super) fn click(tool: Tool, at: (f64, f64)) -> Placement {
     Placement {
         tool,
         style: Default::default(),
+        markup_color: super::builder::DEFAULT_MARKUP_COLOR,
         page_index: 0,
         origin: at,
         current: at,

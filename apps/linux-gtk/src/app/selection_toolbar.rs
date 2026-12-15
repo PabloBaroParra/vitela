@@ -1,15 +1,21 @@
 //! Reading actions follow a finished text drag, even if the page's characters
 //! arrive later. The same canvas overlay and placement rules serve Edit PDF.
+//!
+//! The colour button (issue #865) picks `ViewerState::markup_color` from
+//! presets and the recent colours without touching the selection, so the
+//! next markup click paints in it.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
 use gtk::prelude::*;
-use gtk::{Align, Box as GtkBox, Button, Orientation};
+use gtk::{Align, Box as GtkBox, Button, DrawingArea, MenuButton, Orientation, Popover};
+use pdf_document::Color;
 use pdf_render::{DocumentHandle, TextRect};
 
+use super::annotations::recent_colors::color_hex;
 use super::content_edit::quick_actions;
-use super::i18n::tr;
+use super::i18n::{tr, tr_args};
 use super::state::{Selection, Tool, Viewer};
 use super::{annotations, arming, content_edit, escape, forms, selection};
 
@@ -19,6 +25,9 @@ pub(crate) struct Toolbar {
     pub(crate) pending: Cell<Option<(DocumentHandle, Selection)>>,
     pub(crate) copy: Button,
     pub(crate) markup: Vec<(Tool, Button)>,
+    /// Shows the current markup colour; its popover picks another.
+    pub(crate) color: MenuButton,
+    chip: DrawingArea,
 }
 
 impl Toolbar {
@@ -42,10 +51,23 @@ impl Toolbar {
             .filter(|tool| tool.marks_up_text())
             .map(|tool| (tool, add(&tool.label())))
             .collect();
+        let chip = DrawingArea::new();
+        chip.set_content_width(16);
+        chip.set_content_height(16);
+        let color = MenuButton::new();
+        color.add_css_class("edit-tile");
+        // The canvas keeps the focus, as with the other buttons.
+        color.set_focus_on_click(false);
+        color.set_child(Some(&chip));
+        // Filled each time it opens, by `fill_color_popover`.
+        color.set_popover(Some(&Popover::new()));
+        root.append(&color);
         Rc::new(Self {
             root,
             copy,
             markup,
+            color,
+            chip,
             dragging: Cell::new(None),
             pending: Cell::new(None),
         })
@@ -67,6 +89,22 @@ pub(crate) fn connect(viewer: &Viewer) {
             dismiss(&viewer);
         }
     });
+    bar.chip.set_draw_func({
+        let state = Rc::downgrade(&viewer.state);
+        move |_, cairo, width, height| {
+            let color = state
+                .upgrade()
+                .and_then(|state| state.try_borrow().ok().map(|state| state.markup_color));
+            if let Some(color) = color {
+                annotations::paint_color_chip(cairo, width, height, color);
+            }
+        }
+    });
+    if let Some(popover) = bar.color.popover() {
+        let viewer = viewer.clone();
+        popover.connect_show(move |_| fill_color_popover(&viewer));
+    }
+    show_markup_color(viewer);
     for (tool, button) in &bar.markup {
         let viewer = viewer.clone();
         let tool = *tool;
@@ -77,6 +115,56 @@ pub(crate) fn connect(viewer: &Viewer) {
             dismiss(&viewer);
         });
     }
+}
+
+/// The colour popover: the presets, then the recent colours when there are
+/// any. Rebuilt on every opening so a colour Restyle just remembered shows.
+fn fill_color_popover(viewer: &Viewer) {
+    let Some(popover) = viewer.selection_toolbar.color.popover() else {
+        return;
+    };
+    let row = |colors: &[Color]| {
+        let row = GtkBox::new(Orientation::Horizontal, 4);
+        for &color in colors {
+            let viewer = viewer.clone();
+            row.append(&annotations::color_swatch(&popover, color, move |color| {
+                choose_markup_color(&viewer, color);
+            }));
+        }
+        row
+    };
+    let content = GtkBox::new(Orientation::Vertical, 6);
+    content.append(&row(&annotations::MARKUP_PRESETS));
+    let recent = viewer.state.borrow().recent_colors.colors().to_vec();
+    if !recent.is_empty() {
+        let label = gtk::Label::new(Some(&tr("annotate-recent-colors")));
+        label.set_halign(Align::Start);
+        content.append(&label);
+        content.append(&row(&recent));
+    }
+    popover.set_child(Some(&content));
+}
+
+/// A swatch was picked: new marks use `color`, and it becomes the newest
+/// recent colour. The selection and this toolbar stay, for the markup click.
+fn choose_markup_color(viewer: &Viewer, color: Color) {
+    viewer.state.borrow_mut().markup_color = color;
+    annotations::remember_recent_color(viewer, color);
+    show_markup_color(viewer);
+}
+
+/// Names the colour button after the current markup colour and repaints it.
+fn show_markup_color(viewer: &Viewer) {
+    let bar = &viewer.selection_toolbar;
+    let color = viewer.state.borrow().markup_color;
+    let label = tr_args(
+        "selection-markup-color",
+        &[("color", color_hex(color).into())],
+    );
+    bar.color.set_tooltip_text(Some(&label));
+    bar.color
+        .update_property(&[gtk::accessible::Property::Label(&label)]);
+    bar.chip.queue_draw();
 }
 
 pub(crate) fn dismiss(viewer: &Viewer) {
@@ -155,6 +243,7 @@ pub(crate) fn refresh(viewer: &Viewer) {
     for (_, button) in &bar.markup {
         button.set_sensitive(allowed);
     }
+    bar.color.set_sensitive(allowed);
     let root = &bar.root;
     root.set_margin_start(0);
     root.set_margin_top(0);

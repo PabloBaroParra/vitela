@@ -321,6 +321,8 @@ pub(crate) fn markup_text_selection(viewer: &Viewer, tool: Tool) -> bool {
     let Some((page_index, rects)) = selection::selected_line_rects(viewer) else {
         return false;
     };
+    // Every caller marks in the current markup colour (issue #865).
+    let color = viewer.state.borrow().markup_color;
     command(viewer, move |session| {
         // See `DocumentSession::backend_pages`.
         let page = session
@@ -328,7 +330,7 @@ pub(crate) fn markup_text_selection(viewer: &Viewer, tool: Tool) -> bool {
             .ok_or_else(crate::app::state::page_no_longer_present)?;
         for rect in &rects {
             let id = AnnotationId(session.next_annotation_id);
-            let annotation = markup_annotation(tool, id, page, text_rect_to_pdf(*rect))?;
+            let annotation = markup_annotation(tool, id, page, text_rect_to_pdf(*rect), color)?;
             {
                 let document = model(session)?;
                 apply_command(document, Command::AddAnnotation(annotation));

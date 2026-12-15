@@ -48,7 +48,9 @@ mod keep_tool_tests;
 #[cfg(test)]
 mod test_support;
 
-pub(crate) use builder::{placement_preview, stamp_from_image_bytes};
+pub(crate) use builder::{
+    placement_preview, stamp_from_image_bytes, DEFAULT_MARKUP_COLOR, MARKUP_PRESETS,
+};
 pub(crate) use command::connect_history_shortcuts;
 pub(crate) use duplicate::duplicate;
 pub(crate) use geometry::{bounds, dragged};
@@ -58,7 +60,7 @@ pub(crate) use gesture::{
 };
 pub(crate) use note::prompt_for_note_on_selection;
 pub(crate) use recent_colors::RecentColors;
-pub(crate) use style::show_recent_colors;
+pub(crate) use style::{color_swatch, paint_color_chip, remember_recent_color, show_recent_colors};
 pub(crate) use toolbar::{
     add_annotation_toolbar, connect_annotation_toolbar, connect_delete_shortcut, disarm,
     markup_text_selection, release_tool, text_input_has_focus, update_annotation_controls,

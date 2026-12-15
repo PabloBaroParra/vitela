@@ -37,12 +37,14 @@ pub(crate) fn begin_placement(viewer: &Viewer, page_index: usize, point: (f64, f
     };
     // Text markup and the other tools ignore the drawing preset entirely.
     let style = state.drawing_styles.get(tool).unwrap_or_default();
+    let markup_color = state.markup_color;
     let Some(session) = state.session.as_mut() else {
         return false;
     };
     session.placement = Some(Placement {
         tool,
         style,
+        markup_color,
         page_index,
         origin: point,
         current: point,
@@ -98,6 +100,7 @@ pub(crate) fn grid_placement(
     Some(Placement {
         tool: raw.tool,
         style: raw.style,
+        markup_color: raw.markup_color,
         page_index: raw.page_index,
         origin,
         current: if is_a_drag(raw) {
