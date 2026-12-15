@@ -1059,3 +1059,209 @@ mod selection_note {
         tr_args("annotate-note-title", &[("page", 1.into())])
     }
 }
+
+/// Issue #869: the reading toolbar's More (⋯) menu — Find in document and
+/// Edit text.
+mod selection_more {
+    use super::*;
+    use crate::app::state::TextAccess;
+    use crate::app::test_support::wait_until;
+
+    const MORE: &str = "selection-more";
+    const FIND: &str = "selection-find-in-document";
+
+    /// Opens the More popover, the way a click on the button does.
+    fn open_more(viewer: &Viewer) {
+        viewer.selection_toolbar.more.popup();
+        pump();
+    }
+
+    /// Shows the toolbar for `TextPage`'s selection, as a finished drag
+    /// over it would.
+    fn show_toolbar(page: &TextPage) {
+        let viewer = page.viewer();
+        viewer.selection_toolbar.dragging.set(Some(0));
+        crate::app::selection_toolbar::finish(viewer, 0);
+        pump();
+        assert!(viewer.selection_toolbar.pending.get().is_some());
+    }
+
+    fn search_query(viewer: &Viewer) -> Option<String> {
+        let state = viewer.state.borrow();
+        let search = state.session.as_ref()?.search.as_ref()?;
+        Some(search.query.clone())
+    }
+
+    #[test]
+    fn more_strings_exist_in_both_locales() {
+        for key in [MORE, FIND] {
+            assert!(has_message(Language::English, key), "{key}");
+            assert!(has_message(Language::Spanish, key), "{key}");
+        }
+    }
+
+    #[gtk::test]
+    fn gtk_ui_the_more_button_is_the_toolbar_s_last() {
+        let canvas = Canvas::new(900);
+        let bar = &canvas.viewer().selection_toolbar;
+        assert_eq!(
+            bar.color.next_sibling().as_ref(),
+            Some(bar.more.upcast_ref::<gtk::Widget>()),
+            "right after the colour button"
+        );
+        assert!(bar.more.next_sibling().is_none(), "and last");
+        assert_eq!(bar.more.tooltip_text().as_deref(), Some(tr(MORE).as_str()));
+        assert!(
+            !bar.more.gets_focus_on_click(),
+            "the canvas keeps its focus"
+        );
+        open_more(canvas.viewer());
+        let popover = bar.more.popover().expect("a popover");
+        let labels = [&bar.find, &bar.edit_text].map(|button| {
+            assert!(
+                button.is_ancestor(&popover),
+                "the entries live in the popover"
+            );
+            button.label().map(|label| label.to_string())
+        });
+        assert_eq!(labels, [Some(tr(FIND)), Some(tr(EDIT_TEXT))]);
+        bar.more.popdown();
+    }
+
+    #[gtk::test]
+    fn gtk_ui_opening_the_more_menu_keeps_the_toolbar_and_selection() {
+        let canvas = Canvas::new(900);
+        let viewer = canvas.viewer();
+        canvas.select_text();
+        canvas.finish_text_drag();
+        assert!(viewer.selection_toolbar.root.is_visible());
+
+        open_more(viewer);
+
+        let bar = &viewer.selection_toolbar;
+        assert!(bar.more.popover().expect("a popover").is_visible());
+        assert!(bar.root.is_visible(), "the toolbar stays");
+        assert!(bar.pending.get().is_some());
+        assert_eq!(super::super::selected_page(viewer), Some(0));
+        bar.more.popdown();
+        pump();
+        assert!(bar.root.is_visible(), "closing the menu keeps it too");
+    }
+
+    #[gtk::test]
+    fn gtk_ui_find_in_document_searches_for_the_selected_text() {
+        let canvas = Canvas::new(900);
+        let viewer = canvas.viewer();
+        canvas.select_text();
+        canvas.finish_text_drag();
+        open_more(viewer);
+        let bar = &viewer.selection_toolbar;
+        assert!(bar.find.is_sensitive());
+        let said = viewer.said_log();
+
+        bar.find.emit_clicked();
+
+        assert_eq!(viewer.search_entry.text(), "A");
+        assert_eq!(search_query(viewer).as_deref(), Some("A"), "a search ran");
+        assert!(
+            said.borrow()
+                .contains(&tr_args("search-running", &[("query", "A".into())])),
+            "{:?}",
+            said.borrow()
+        );
+        assert!(!bar.root.is_visible(), "the toolbar is dismissed");
+        assert!(bar.pending.get().is_none());
+        assert!(!bar.more.popover().expect("a popover").is_visible());
+        let find = viewer
+            .search_entry
+            .ancestor(gtk::Popover::static_type())
+            .expect("the Find entry lives in a popover");
+        assert!(wait_until(|| find.is_visible()), "the Find bar is open");
+        find.downcast_ref::<gtk::Popover>()
+            .expect("a popover")
+            .popdown();
+        pump();
+    }
+
+    #[gtk::test]
+    fn gtk_ui_find_in_document_follows_the_extraction_refusal() {
+        let canvas = Canvas::new(900);
+        let viewer = canvas.viewer();
+        canvas.select_text();
+        canvas.finish_text_drag();
+        viewer
+            .state
+            .borrow_mut()
+            .session
+            .as_mut()
+            .expect("a session")
+            .text_access = TextAccess::Forbidden;
+
+        open_more(viewer);
+
+        let bar = &viewer.selection_toolbar;
+        assert!(!bar.find.is_sensitive());
+        bar.find.emit_clicked();
+        assert!(search_query(viewer).is_none(), "nothing searched");
+        assert!(viewer.search_entry.text().is_empty());
+        assert!(bar.pending.get().is_none(), "still dismissed");
+    }
+
+    #[gtk::test]
+    fn gtk_ui_edit_text_from_more_opens_the_retype_box() {
+        let page = TextPage::new();
+        show_toolbar(&page);
+        let viewer = page.viewer();
+        open_more(viewer);
+        let bar = &viewer.selection_toolbar;
+        assert!(bar.edit_text.is_sensitive());
+
+        bar.edit_text.emit_clicked();
+        pump();
+
+        assert!(crate::app::content_edit::mode_is_active(viewer));
+        let field = page
+            .editor_field()
+            .unwrap_or_else(|| panic!("no box opened: {:?}", viewer.last_said()));
+        assert_eq!(field.text(), TextPage::SELECTED);
+        assert!(bar.pending.get().is_none(), "the toolbar is dismissed");
+        assert!(!bar.root.is_visible());
+    }
+
+    #[gtk::test]
+    fn gtk_ui_edit_text_from_more_is_greyed_where_the_context_menu_s_is() {
+        let page = TextPage::new();
+        page.viewer()
+            .state
+            .borrow_mut()
+            .session
+            .as_mut()
+            .expect("a session")
+            .content_edit_access = crate::app::state::ContentEditAccess::Forbidden;
+        show_toolbar(&page);
+        let viewer = page.viewer();
+        open_more(viewer);
+        let bar = &viewer.selection_toolbar;
+        assert!(!bar.edit_text.is_sensitive());
+        assert!(!page.menu().is_enabled(&tr(EDIT_TEXT)), "the same rule");
+        assert!(bar.find.is_sensitive(), "its own gate");
+    }
+
+    /// No backing to read the page's content from: nothing to retype.
+    #[gtk::test]
+    fn gtk_ui_edit_text_from_more_is_greyed_without_retypeable_text() {
+        let canvas = Canvas::new(900);
+        let viewer = canvas.viewer();
+        canvas.select_text();
+        canvas.finish_text_drag();
+
+        open_more(viewer);
+
+        let bar = &viewer.selection_toolbar;
+        assert!(!bar.edit_text.is_sensitive());
+        bar.edit_text.emit_clicked();
+        pump();
+        assert!(!crate::app::content_edit::mode_is_active(viewer));
+        assert!(bar.pending.get().is_none(), "still dismissed");
+    }
+}

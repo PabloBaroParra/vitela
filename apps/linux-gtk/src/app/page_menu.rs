@@ -197,23 +197,37 @@ fn markup_entries(viewer: &Viewer, page_index: usize) -> Vec<Entry> {
 /// Retypes the text under the selection's start in Edit PDF mode — enabled
 /// where that mode may edit content and has text there to open on.
 fn edit_text_entry(viewer: &Viewer, page_index: usize) -> Entry {
-    let start = move |viewer: &Viewer| {
-        selection_start(viewer)
-            .filter(|(page, _)| *page == page_index)
-            .map(|(_, point)| point)
-    };
-    let editable = viewer.content_edit_refusal().is_none()
-        && start(viewer)
-            .is_some_and(|point| content_edit::block::has_text_at(viewer, page_index, point));
     Entry::new(tr("page-menu-edit-text"), {
         let viewer = viewer.clone();
-        move || {
-            if let Some(point) = start(&viewer).filter(|_| annotations_are_picked(&viewer)) {
-                content_edit::block::edit_text_at(&viewer, page_index, point);
-            }
-        }
+        move || edit_selected_text(&viewer, page_index)
     })
-    .enabled(editable)
+    .enabled(can_edit_selected_text(viewer, page_index))
+}
+
+/// Where the selection on page `page_index` starts, in PDF page space.
+fn edit_text_start(viewer: &Viewer, page_index: usize) -> Option<(f64, f64)> {
+    selection_start(viewer)
+        .filter(|(page, _)| *page == page_index)
+        .map(|(_, point)| point)
+}
+
+/// Whether "Edit text" is offered for the selection on page `page_index`:
+/// content editing is allowed and there is retypeable text at its start.
+/// The page menu and the selection toolbar's More menu share this rule.
+pub(crate) fn can_edit_selected_text(viewer: &Viewer, page_index: usize) -> bool {
+    viewer.content_edit_refusal().is_none()
+        && edit_text_start(viewer, page_index)
+            .is_some_and(|point| content_edit::block::has_text_at(viewer, page_index, point))
+}
+
+/// "Edit text": opens Edit PDF's retype box on the text under the
+/// selection's start on page `page_index`, unless a mode owns the page.
+pub(crate) fn edit_selected_text(viewer: &Viewer, page_index: usize) {
+    if let Some(point) =
+        edit_text_start(viewer, page_index).filter(|_| annotations_are_picked(viewer))
+    {
+        content_edit::block::edit_text_at(viewer, page_index, point);
+    }
 }
 
 #[cfg(test)]

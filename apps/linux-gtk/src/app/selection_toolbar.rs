@@ -7,6 +7,12 @@
 //!
 //! The Note button (issue #867) opens the page menu's "Add note…" dialog,
 //! anchored after the selected text.
+//!
+//! The More button (issue #869) ends the toolbar with a popover of the less
+//! frequent actions: "Find in document" searches for the selected text, its
+//! whitespace collapsed (`search::selection_query`), and "Edit text" is the
+//! page menu's, under the same rule (`page_menu::can_edit_selected_text`).
+//! Opening the popover leaves the toolbar up; choosing an entry dismisses it.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -20,7 +26,7 @@ use super::annotations::recent_colors::color_hex;
 use super::content_edit::quick_actions;
 use super::i18n::{tr, tr_args};
 use super::state::{Selection, Tool, Viewer};
-use super::{annotations, arming, content_edit, escape, forms, selection};
+use super::{annotations, arming, content_edit, escape, forms, page_menu, search, selection};
 
 pub(crate) struct Toolbar {
     pub(crate) root: GtkBox,
@@ -32,6 +38,12 @@ pub(crate) struct Toolbar {
     pub(crate) note: Button,
     /// Shows the current markup colour; its popover picks another.
     pub(crate) color: MenuButton,
+    /// The last button: a popover of the entries below.
+    pub(crate) more: MenuButton,
+    /// "Find in document", in `more`'s popover.
+    pub(crate) find: Button,
+    /// "Edit text", in `more`'s popover.
+    pub(crate) edit_text: Button,
     chip: DrawingArea,
 }
 
@@ -68,12 +80,38 @@ impl Toolbar {
         // Filled each time it opens, by `fill_color_popover`.
         color.set_popover(Some(&Popover::new()));
         root.append(&color);
+        let entry = |label: &str| {
+            let button = Button::with_label(label);
+            button.add_css_class("flat");
+            if let Some(label) = button.child().and_downcast::<gtk::Label>() {
+                label.set_xalign(0.0);
+            }
+            button
+        };
+        let find = entry(&tr("selection-find-in-document"));
+        let edit_text = entry(&tr("page-menu-edit-text"));
+        let entries = GtkBox::new(Orientation::Vertical, 0);
+        entries.append(&find);
+        entries.append(&edit_text);
+        let more_popover = Popover::new();
+        more_popover.set_child(Some(&entries));
+        let more = MenuButton::new();
+        more.add_css_class("edit-tile");
+        more.set_focus_on_click(false);
+        more.set_label("\u{22ef}");
+        more.set_tooltip_text(Some(&tr("selection-more")));
+        more.update_property(&[gtk::accessible::Property::Label(&tr("selection-more"))]);
+        more.set_popover(Some(&more_popover));
+        root.append(&more);
         Rc::new(Self {
             root,
             copy,
             markup,
             note,
             color,
+            more,
+            find,
+            edit_text,
             chip,
             dragging: Cell::new(None),
             pending: Cell::new(None),
@@ -112,6 +150,40 @@ pub(crate) fn connect(viewer: &Viewer) {
         popover.connect_show(move |_| fill_color_popover(&viewer));
     }
     show_markup_color(viewer);
+    if let Some(popover) = bar.more.popover() {
+        let viewer = viewer.clone();
+        popover.connect_show(move |_| sync_more_entries(&viewer));
+    }
+    bar.find.connect_clicked({
+        let viewer = viewer.clone();
+        move |_| {
+            viewer.selection_toolbar.more.popdown();
+            let text = current(&viewer)
+                .then(|| selection::selected_text(&viewer))
+                .flatten();
+            dismiss(&viewer);
+            if let Some(text) = text {
+                search::find_text(&viewer, &text);
+            }
+        }
+    });
+    bar.edit_text.connect_clicked({
+        let viewer = viewer.clone();
+        move |_| {
+            let bar = &viewer.selection_toolbar;
+            bar.more.popdown();
+            let page = current(&viewer)
+                .then(|| bar.pending.get().map(|(_, selected)| selected.page_index))
+                .flatten()
+                .filter(|page| page_menu::can_edit_selected_text(&viewer, *page));
+            // Dismissing only hides this toolbar; the selection the retype
+            // box opens on stays.
+            dismiss(&viewer);
+            if let Some(page) = page {
+                page_menu::edit_selected_text(&viewer, page);
+            }
+        }
+    });
     for (tool, button) in &bar.markup {
         let viewer = viewer.clone();
         let tool = *tool;
@@ -161,6 +233,17 @@ fn fill_color_popover(viewer: &Viewer) {
         content.append(&row(&recent));
     }
     popover.set_child(Some(&content));
+}
+
+/// Greys out the More entries that cannot act on the selection now; run
+/// each time the popover opens, as the page menu decides when it opens.
+fn sync_more_entries(viewer: &Viewer) {
+    let bar = &viewer.selection_toolbar;
+    bar.find
+        .set_sensitive(viewer.text_extraction_refusal().is_none());
+    let page = bar.pending.get().map(|(_, selected)| selected.page_index);
+    bar.edit_text
+        .set_sensitive(page.is_some_and(|page| page_menu::can_edit_selected_text(viewer, page)));
 }
 
 /// A swatch was picked: new marks use `color`, and it becomes the newest

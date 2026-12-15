@@ -134,6 +134,29 @@ pub(crate) fn show_find(viewer: &Viewer) {
     }
 }
 
+/// The query for a search on selected `text`: its words joined by single
+/// spaces. A selection over several lines carries the page's line breaks
+/// (and any run of spaces or tabs); a one-line Find entry cannot show them,
+/// and a query reads as words, so every run of whitespace becomes one space
+/// and the ends are trimmed.
+pub(crate) fn selection_query(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Opens Find with `text` ([`selection_query`]) in its entry and searches
+/// the document for it, from its first match — what "Find in document" on
+/// selected text does. Refused, like any search, where the document
+/// withholds text extraction.
+pub(crate) fn find_text(viewer: &Viewer, text: &str) {
+    if let Some(refusal) = viewer.text_extraction_refusal() {
+        viewer.refuse(&refusal);
+        return;
+    }
+    viewer.search_entry.set_text(&selection_query(text));
+    show_find(viewer);
+    run_search(viewer);
+}
+
 /// Wires the Find entry and its two buttons, installs `win.find`,
 /// `win.find-next` and `win.find-previous`, and binds their keys.
 pub(crate) fn connect(
@@ -454,6 +477,18 @@ mod tests {
             Submit::Search
         );
         assert_eq!(submit("", INSENSITIVE, None), Submit::Search);
+    }
+
+    /// A selection over several lines comes in with its line breaks; the
+    /// query reads it as one line of words.
+    #[test]
+    fn a_selected_text_query_collapses_its_whitespace() {
+        assert_eq!(
+            selection_query("  Bottom\r\nline\t two \n"),
+            "Bottom line two"
+        );
+        assert_eq!(selection_query("vellum"), "vellum");
+        assert_eq!(selection_query(" \n\t"), "");
     }
 
     #[test]
