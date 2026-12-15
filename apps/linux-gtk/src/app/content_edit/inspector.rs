@@ -6,7 +6,8 @@ use gtk::{Box as GtkBox, Label, Orientation};
 use pdf_document::Rect;
 use pdf_render::PageRotation;
 
-use crate::app::i18n::{dimensions_mm, tr_args};
+use crate::app::i18n::{dimensions, tr_args};
+use crate::app::measure_unit::MeasureUnit;
 use crate::app::state::{DocumentSession, Viewer};
 
 #[derive(Clone)]
@@ -56,7 +57,9 @@ fn selected(session: &DocumentSession) -> Option<(&'static str, usize, Rect)> {
         .map(|shape| ("edit-inspector-shape", shape.page_index, shape.item.bbox))
 }
 
-fn summary(session: &DocumentSession) -> Option<(String, String)> {
+/// A selection at the cursor readout's precision, the page as the footer
+/// shows it.
+fn summary(session: &DocumentSession, unit: MeasureUnit) -> Option<(String, String)> {
     let (key, index, size) = if let Some((key, index, rect)) = selected(session) {
         // Content boxes are unrotated PDF coordinates; page slots already
         // include the turn, so only swap the axes for selected objects.
@@ -65,14 +68,20 @@ fn summary(session: &DocumentSession) -> Option<(String, String)> {
             PageRotation::Clockwise90 | PageRotation::Clockwise270 => (rect.height, rect.width),
             _ => (rect.width, rect.height),
         };
-        (key, index, dimensions_mm(width, height, 1))
+        let decimals = unit.coordinate_decimals();
+        (key, index, dimensions(unit, width, height, decimals))
     } else {
         let index = session.last_visible.map_or(0, |(first, _)| first);
         let page = session.pages.get(index)?;
         (
             "edit-inspector-page",
             index,
-            dimensions_mm(page.width_pt.into(), page.height_pt.into(), 0),
+            dimensions(
+                unit,
+                page.width_pt.into(),
+                page.height_pt.into(),
+                unit.size_decimals(),
+            ),
         )
     };
     Some((tr_args(key, &[("page", (index + 1).into())]), size))
@@ -80,7 +89,13 @@ fn summary(session: &DocumentSession) -> Option<(String, String)> {
 
 pub(crate) fn refresh(viewer: &Viewer) {
     let inspector = &viewer.edit_panel.inspector;
-    let summary = viewer.state.borrow().session.as_ref().and_then(summary);
+    let unit = viewer.page_grid.unit();
+    let summary = viewer
+        .state
+        .borrow()
+        .session
+        .as_ref()
+        .and_then(|session| summary(session, unit));
     let Some((title, size)) = summary else {
         inspector.root.set_visible(false);
         return;
@@ -95,6 +110,7 @@ mod tests {
     use super::*;
     use crate::app::content_edit::{block, resolve_click, test_support::Fixture};
     use crate::app::i18n::{speak, Language};
+    use crate::app::measure_unit::MeasureUnit;
 
     #[gtk::test]
     fn gtk_ui_inspector_follows_the_visible_page_and_hides_without_a_document() {
@@ -131,5 +147,49 @@ mod tests {
         block::clear(viewer);
         assert_eq!(inspector.title.text(), "Página 1");
         assert_eq!(inspector.size.text(), "297 × 210 mm");
+    }
+
+    /// Issue #855: the page and a selection read in the chosen unit, and
+    /// switching relabels the sidebar at once.
+    #[gtk::test]
+    fn gtk_ui_inspector_reads_and_relabels_in_the_chosen_unit() {
+        let fixture = Fixture::new(PageRotation::None);
+        let viewer = fixture.viewer();
+        let inspector = &viewer.edit_panel.inspector;
+        refresh(viewer);
+        for (unit, text) in [
+            (MeasureUnit::Cm, "21.0 × 29.7 cm"),
+            (MeasureUnit::In, "8.26 × 11.69 in"),
+            (MeasureUnit::Pt, "595 × 842 pt"),
+            (MeasureUnit::Mm, "210 × 297 mm"),
+        ] {
+            viewer.page_grid.set_unit(unit);
+            assert_eq!(inspector.size.text(), text, "{unit:?}");
+        }
+        resolve_click(viewer, 0, Fixture::middle(&fixture.runs[0]));
+        let bbox = {
+            let state = viewer.state.borrow();
+            let session = state.session.as_ref().expect("document");
+            session
+                .selected_text_block
+                .as_ref()
+                .expect("a block")
+                .run
+                .bbox
+        };
+        viewer.page_grid.set_unit(MeasureUnit::Pt);
+        assert_eq!(
+            inspector.size.text(),
+            format!("{:.1} × {:.1} pt", bbox.width, bbox.height)
+        );
+        viewer.page_grid.set_unit(MeasureUnit::Mm);
+        assert_eq!(
+            inspector.size.text(),
+            format!(
+                "{:.1} × {:.1} mm",
+                bbox.width * 25.4 / 72.0,
+                bbox.height * 25.4 / 72.0
+            )
+        );
     }
 }

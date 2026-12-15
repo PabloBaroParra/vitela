@@ -623,6 +623,7 @@ pub(crate) fn connect(viewer: &Viewer) {
             update();
             viewer.rulers.set_unit(grid.unit());
             super::render::relabel_page_dimensions(&viewer);
+            super::content_edit::inspector::refresh(&viewer);
             super::session_state::measure_unit_changed(&viewer);
         });
     }

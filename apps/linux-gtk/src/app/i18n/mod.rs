@@ -64,12 +64,7 @@ fn initial_language() -> Language {
     Language::English
 }
 
-/// Physical dimensions from PDF points, independent of display zoom.
-pub(crate) fn dimensions_mm(width_pt: f64, height_pt: f64, decimals: usize) -> String {
-    dimensions(MeasureUnit::Mm, width_pt, height_pt, decimals)
-}
-
-/// [`dimensions_mm`] in `unit`.
+/// Physical dimensions in `unit` from PDF points, independent of display zoom.
 pub(crate) fn dimensions(
     unit: MeasureUnit,
     width_pt: f64,
@@ -89,14 +84,21 @@ pub(crate) fn coordinate(unit: MeasureUnit, points: f64) -> String {
     fixed(unit.of_points(points), unit.coordinate_decimals())
 }
 
-/// One decimal is enough for the live cursor readout; keep the same decimal
-/// separator as the page dimensions without changing the PDF-space position.
-pub(crate) fn coordinate_mm(points: f64) -> String {
-    decimal(points * 25.4 / 72.0)
+/// A length in `unit` with its symbol, at the cursor readout's precision.
+pub(crate) fn length(unit: MeasureUnit, points: f64) -> String {
+    format!("{} {}", coordinate(unit, points), unit.symbol())
 }
 
-pub(crate) fn area_mm2(square_points: f64) -> String {
-    decimal(square_points * (25.4_f64 / 72.0).powi(2))
+/// An area in the squared `unit` with its symbol.
+pub(crate) fn area(unit: MeasureUnit, square_points: f64) -> String {
+    format!(
+        "{} {}",
+        fixed(
+            unit.of_points(unit.of_points(square_points)),
+            unit.area_decimals()
+        ),
+        unit.area_symbol()
+    )
 }
 
 pub(crate) fn decimal(value: f64) -> String {
@@ -205,19 +207,34 @@ mod tests {
     }
 
     #[test]
-    fn coordinate_mm_limits_precision_and_uses_the_active_decimal_separator() {
-        assert_eq!(coordinate_mm(100.0), "35.3");
-        assert_eq!(coordinate_mm(0.0), "0.0");
+    fn coordinate_limits_precision_and_uses_the_active_decimal_separator() {
+        assert_eq!(coordinate(MeasureUnit::Mm, 100.0), "35.3");
+        assert_eq!(coordinate(MeasureUnit::Mm, 0.0), "0.0");
         let _spanish = speak(Language::Spanish);
-        assert_eq!(coordinate_mm(100.0), "35,3");
-        assert_eq!(coordinate_mm(0.0), "0,0");
+        assert_eq!(coordinate(MeasureUnit::Mm, 100.0), "35,3");
+        assert_eq!(coordinate(MeasureUnit::Mm, 0.0), "0,0");
     }
 
     #[test]
     fn square_inch_uses_squared_conversion_and_local_decimal_separator() {
-        assert_eq!(area_mm2(72.0 * 72.0), "645.2");
+        assert_eq!(area(MeasureUnit::Mm, 72.0 * 72.0), "645.2 mm²");
         let _spanish = speak(Language::Spanish);
-        assert_eq!(area_mm2(72.0 * 72.0), "645,2");
+        assert_eq!(area(MeasureUnit::Mm, 72.0 * 72.0), "645,2 mm²");
+        assert_eq!(length(MeasureUnit::Cm, 72.0), "2,54 cm");
+    }
+
+    /// Issue #855: an inch, and a square inch, in every unit.
+    #[test]
+    fn lengths_and_areas_read_in_the_chosen_unit() {
+        for (unit, inch, square_inch) in [
+            (MeasureUnit::Mm, "25.4 mm", "645.2 mm²"),
+            (MeasureUnit::Cm, "2.54 cm", "6.45 cm²"),
+            (MeasureUnit::In, "1.00 in", "1.00 in²"),
+            (MeasureUnit::Pt, "72.0 pt", "5184 pt²"),
+        ] {
+            assert_eq!(length(unit, 72.0), inch);
+            assert_eq!(area(unit, 72.0 * 72.0), square_inch);
+        }
     }
 
     #[test]

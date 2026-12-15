@@ -4,7 +4,8 @@ use gtk::{cairo, prelude::*};
 use pdf_document::Rect;
 use pdf_render::place_point;
 
-use crate::app::i18n::coordinate_mm;
+use crate::app::i18n::length;
+use crate::app::measure_unit::MeasureUnit;
 use crate::app::state::{AnnotationDragMode, DocumentSession, PageSlot, SelectionGesture, Viewer};
 
 use super::{snap, CLICK_EPSILON_PX};
@@ -22,6 +23,10 @@ impl Gap {
         (self.to.0 - self.from.0)
             .abs()
             .max((self.to.1 - self.from.1).abs())
+    }
+
+    fn label(self, unit: MeasureUnit) -> String {
+        length(unit, self.length())
     }
 }
 
@@ -164,13 +169,14 @@ pub(crate) fn draw(
     cr.set_line_width(1.0);
     cr.set_font_size(11.0);
     cr.set_source_rgba(0.10, 0.53, 0.73, 0.95);
+    let unit = viewer.page_grid.unit();
     for gap in gaps.into_iter().flatten() {
         let start = place_point(gap.from, placement);
         let end = place_point(gap.to, placement);
         cr.move_to(start.0, start.1);
         cr.line_to(end.0, end.1);
         let _ = cr.stroke();
-        let label = format!("{} mm", coordinate_mm(gap.length()));
+        let label = gap.label(unit);
         cr.move_to((start.0 + end.0) / 2.0 + 4.0, (start.1 + end.1) / 2.0 - 4.0);
         let _ = cr.show_text(&label);
     }
@@ -181,6 +187,7 @@ pub(crate) fn draw(
 mod tests {
     use super::*;
     use crate::app::content_edit::{begin_drag, extend_drag, test_support::Fixture};
+    use crate::app::measure_unit::MeasureUnit;
     use pdf_render::PageRotation;
 
     fn box_at(x: f64, y: f64) -> Rect {
@@ -229,6 +236,23 @@ mod tests {
             ),
             [None, None]
         );
+    }
+
+    /// Issue #855: a ten-point gap in every unit.
+    #[test]
+    fn gap_labels_read_in_the_chosen_unit() {
+        let gap = Gap {
+            from: (50.0, 40.0),
+            to: (60.0, 40.0),
+        };
+        for (unit, text) in [
+            (MeasureUnit::Mm, "3.5 mm"),
+            (MeasureUnit::Cm, "0.35 cm"),
+            (MeasureUnit::In, "0.14 in"),
+            (MeasureUnit::Pt, "10.0 pt"),
+        ] {
+            assert_eq!(gap.label(unit), text);
+        }
     }
 
     #[test]
