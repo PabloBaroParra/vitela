@@ -1,14 +1,19 @@
 //! A page grid with optional snapping for content, annotations and fields. Like the rulers, each
 //! displayed page starts at its own top-left corner, including after rotation.
 
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    ops::Deref,
+    rc::Rc,
+};
 
 use gtk::prelude::*;
 use gtk::{cairo, Box as GtkBox, CheckButton, Label, MenuButton, Orientation, Popover, SpinButton};
 use pdf_document::Rect;
 use pdf_render::{place_point, point_to_pdf, PagePlacement};
 
-use super::i18n::{tr, tr_args};
+use super::i18n::{fixed, tr, tr_args};
+use super::measure_unit::MeasureUnit;
 use super::rulers::POINTS_PER_MM;
 use super::state::{AnnotationDragMode, DocumentSession, SelectionGesture, Viewer};
 
@@ -95,6 +100,69 @@ pub(crate) fn translation(page: PagePlacement, bounds: Rect, delta: Point, step:
     )
 }
 
+/// A length field shown in the chosen unit but kept in millimetres, so
+/// switching units back and forth never drifts the stored value.
+pub(crate) struct UnitSpin {
+    spin: SpinButton,
+    mm: Rc<Cell<f64>>,
+    unit: Rc<Cell<MeasureUnit>>,
+    syncing: Rc<Cell<bool>>,
+    range_mm: (f64, f64),
+    /// Decimals whatever the unit; otherwise [`MeasureUnit::input_digits`].
+    digits: Option<u32>,
+}
+
+impl Deref for UnitSpin {
+    type Target = SpinButton;
+
+    fn deref(&self) -> &SpinButton {
+        &self.spin
+    }
+}
+
+impl UnitSpin {
+    fn new(range_mm: (f64, f64), mm: f64, digits: Option<u32>) -> Self {
+        let field = Self {
+            spin: SpinButton::with_range(range_mm.0, range_mm.1, 1.0),
+            mm: Rc::new(Cell::new(mm)),
+            unit: Rc::default(),
+            syncing: Rc::default(),
+            range_mm,
+            digits,
+        };
+        field.spin.set_numeric(true);
+        field.show(MeasureUnit::Mm);
+        let (stored, unit, syncing) = (field.mm.clone(), field.unit.clone(), field.syncing.clone());
+        field.spin.connect_value_changed(move |spin| {
+            let unit = unit.get();
+            // Committing the shown text must not round what is stored.
+            let digits = spin.digits() as i32;
+            let shown = |value: f64| (value * 10_f64.powi(digits)).round();
+            if !syncing.get() && shown(spin.value()) != shown(unit.of_mm(stored.get())) {
+                stored.set(unit.to_mm(spin.value()));
+            }
+        });
+        field
+    }
+
+    pub(crate) fn mm(&self) -> f64 {
+        self.mm.get()
+    }
+
+    fn show(&self, unit: MeasureUnit) {
+        self.syncing.set(true);
+        self.unit.set(unit);
+        let digits = self.digits.unwrap_or(unit.input_digits());
+        let step = 10_f64.powi(-(digits as i32));
+        self.spin.set_digits(digits);
+        self.spin.set_increments(step, step * 10.0);
+        self.spin
+            .set_range(unit.of_mm(self.range_mm.0), unit.of_mm(self.range_mm.1));
+        self.spin.set_value(unit.of_mm(self.mm.get()));
+        self.syncing.set(false);
+    }
+}
+
 pub(crate) struct PageGrid {
     pub(crate) menu: MenuButton,
     pub(crate) show: CheckButton,
@@ -106,14 +174,16 @@ pub(crate) struct PageGrid {
     pub(crate) measure_polygon: CheckButton,
     pub(crate) measure_angle: CheckButton,
     pub(crate) calibrate: CheckButton,
-    pub(crate) reference: SpinButton,
+    pub(crate) reference: UnitSpin,
     pub(crate) reset_scale: gtk::Button,
     pub(crate) vertices: super::selection::Vertices,
     pub(crate) guide: RefCell<Option<EdgeGuide>>,
-    pub(crate) spacing: SpinButton,
+    pub(crate) spacing: UnitSpin,
+    pub(crate) spacing_label: Label,
+    pub(crate) units: [CheckButton; 4],
     center: CheckButton,
-    margins: CheckButton,
-    inset: SpinButton,
+    pub(crate) margins: CheckButton,
+    pub(crate) inset: UnitSpin,
 }
 
 impl PageGrid {
@@ -134,42 +204,30 @@ impl PageGrid {
         let spacing_overlay = CheckButton::with_label(&tr("editor-spacing-overlay"));
         content.append(&spacing_overlay);
         let row = GtkBox::new(Orientation::Horizontal, 10);
-        let name = tr("editor-grid-spacing");
-        row.append(&Label::new(Some(&name)));
-        let spacing = SpinButton::with_range(1.0, 100.0, 1.0);
-        spacing.set_value(10.0);
-        spacing.set_numeric(true);
-        spacing.update_property(&[gtk::accessible::Property::Label(&name)]);
-        row.append(&spacing);
+        let spacing_label = Label::new(None);
+        row.append(&spacing_label);
+        let spacing = UnitSpin::new((1.0, 100.0), 10.0, None);
+        row.append(&*spacing);
         content.append(&row);
         let center = CheckButton::with_label(&tr("editor-page-center"));
         content.append(&center);
         let margin_row = GtkBox::new(Orientation::Horizontal, 10);
-        let name = tr("editor-page-margin");
-        let margins = CheckButton::with_label(&name);
-        let inset = SpinButton::with_range(1.0, 100.0, 1.0);
-        inset.set_value(10.0);
-        inset.set_numeric(true);
-        inset.update_property(&[gtk::accessible::Property::Label(&name)]);
+        let margins = CheckButton::new();
+        let inset = UnitSpin::new((1.0, 100.0), 10.0, None);
         margins
-            .bind_property("active", &inset, "sensitive")
+            .bind_property("active", &*inset, "sensitive")
             .sync_create()
             .build();
         margin_row.append(&margins);
-        margin_row.append(&inset);
+        margin_row.append(&*inset);
         content.append(&margin_row);
         let measure = CheckButton::with_label(&tr("editor-measure-distance"));
         let measure_area = CheckButton::with_label(&tr("editor-measure-area"));
         let measure_polygon = CheckButton::with_label(&tr("editor-measure-polygon"));
         let measure_angle = CheckButton::with_label(&tr("editor-measure-angle"));
         // Unlike radio buttons, each tool can be disarmed before drawing.
-        let name = tr("editor-calibrate");
-        let calibrate = CheckButton::with_label(&name);
-        let reference = SpinButton::with_range(0.01, 100_000_000.0, 1.0);
-        reference.set_digits(2);
-        reference.set_value(100.0);
-        reference.set_numeric(true);
-        reference.update_property(&[gtk::accessible::Property::Label(&name)]);
+        let calibrate = CheckButton::new();
+        let reference = UnitSpin::new((0.01, 100_000_000.0), 100.0, Some(2));
         let reset_scale = gtk::Button::with_label(&tr("editor-scale-reset"));
         let tools = [
             &measure,
@@ -182,10 +240,20 @@ impl PageGrid {
             content.append(tool);
         }
         let row = GtkBox::new(Orientation::Horizontal, 10);
-        row.append(&reference);
+        row.append(&*reference);
         row.append(&calibrate);
         content.append(&row);
         content.append(&reset_scale);
+        // Radio buttons: one group, reached by Tab and the arrow keys.
+        content.append(&Label::new(Some(&tr("editor-unit"))));
+        let units = MeasureUnit::ALL.map(|unit| CheckButton::with_label(&tr(unit.message())));
+        for unit in &units {
+            if unit != &units[0] {
+                unit.set_group(Some(&units[0]));
+            }
+            content.append(unit);
+        }
+        units[0].set_active(true);
         for tool in tools {
             let weak = popover.downgrade();
             let buttons = tools.map(|item| item.downgrade());
@@ -204,7 +272,7 @@ impl PageGrid {
         }
         popover.set_child(Some(&content));
         menu.set_popover(Some(&popover));
-        Rc::new(Self {
+        let grid = Rc::new(Self {
             menu,
             show,
             snap,
@@ -220,10 +288,65 @@ impl PageGrid {
             vertices: Default::default(),
             guide: RefCell::new(None),
             spacing,
+            spacing_label,
+            units,
             center,
             margins,
             inset,
-        })
+        });
+        grid.relabel();
+        grid
+    }
+
+    /// The unit lengths are shown in: the checked radio button.
+    pub(crate) fn unit(&self) -> MeasureUnit {
+        MeasureUnit::ALL
+            .into_iter()
+            .zip(&self.units)
+            .find_map(|(unit, button)| button.is_active().then_some(unit))
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn set_unit(&self, unit: MeasureUnit) {
+        if let Some(index) = MeasureUnit::ALL.iter().position(|item| *item == unit) {
+            self.units[index].set_active(true);
+        }
+    }
+
+    /// Shows every length field and its name in the current unit.
+    fn relabel(&self) {
+        let unit = self.unit();
+        let symbol = [("unit", unit.symbol().into())];
+        for (field, name) in [
+            (&self.spacing, tr_args("editor-grid-spacing", &symbol)),
+            (&self.inset, tr_args("editor-page-margin", &symbol)),
+            (&self.reference, tr_args("editor-calibrate", &symbol)),
+        ] {
+            field.show(unit);
+            field.update_property(&[gtk::accessible::Property::Label(&name)]);
+        }
+        self.spacing_label
+            .set_text(&tr_args("editor-grid-spacing", &symbol));
+        self.margins
+            .set_label(Some(&tr_args("editor-page-margin", &symbol)));
+        self.calibrate
+            .set_label(Some(&tr_args("editor-calibrate", &symbol)));
+    }
+
+    /// The grid menu's label while the grid is shown.
+    fn spacing_text(&self) -> String {
+        let unit = self.unit();
+        let digits = unit.input_digits() as usize;
+        tr_args(
+            "editor-grid-enabled",
+            &[
+                (
+                    "spacing",
+                    fixed(unit.of_mm(self.spacing.mm()), digits).into(),
+                ),
+                ("unit", unit.symbol().into()),
+            ],
+        )
     }
 
     pub(crate) fn vertex_tool_active(&self) -> bool {
@@ -238,7 +361,7 @@ impl PageGrid {
     fn spacing_points(&self) -> Option<f64> {
         self.show
             .is_active()
-            .then(|| f64::from(self.spacing.value_as_int()) * POINTS_PER_MM)
+            .then(|| self.spacing.mm() * POINTS_PER_MM)
     }
 
     pub(crate) fn snap_interval(&self) -> Option<f64> {
@@ -320,7 +443,7 @@ impl PageGrid {
             lines.push(((w / 2.0, 0.0), (w / 2.0, h)));
             lines.push(((0.0, h / 2.0), (w, h / 2.0)));
         }
-        let m = f64::from(self.inset.value_as_int()) * POINTS_PER_MM * page.scale;
+        let m = self.inset.mm() * POINTS_PER_MM * page.scale;
         if self.margins.is_active() && 2.0 * m < w.min(h) {
             let (r, b) = (w - m, h - m);
             lines.extend([
@@ -458,10 +581,7 @@ pub(crate) fn connect(viewer: &Viewer) {
     let update = move || {
         let Some(grid) = weak.upgrade() else { return };
         let label = if grid.show.is_active() {
-            tr_args(
-                "editor-grid-enabled",
-                &[("spacing", grid.spacing.value_as_int().into())],
-            )
+            grid.spacing_text()
         } else {
             tr("editor-grid")
         };
@@ -487,7 +607,25 @@ pub(crate) fn connect(viewer: &Viewer) {
         let update = update.clone();
         move |_| update()
     });
-    grid.spacing.connect_value_changed(move |_| update());
+    grid.spacing.connect_value_changed({
+        let update = update.clone();
+        move |_| update()
+    });
+    for button in &grid.units {
+        let viewer = viewer.clone();
+        let update = update.clone();
+        button.connect_toggled(move |button| {
+            if !button.is_active() {
+                return;
+            }
+            let grid = &viewer.page_grid;
+            grid.relabel();
+            update();
+            viewer.rulers.set_unit(grid.unit());
+            super::render::relabel_page_dimensions(&viewer);
+            super::session_state::measure_unit_changed(&viewer);
+        });
+    }
 }
 
 #[cfg(test)]

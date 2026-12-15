@@ -45,6 +45,8 @@ pub(crate) use locale::Language;
 
 use bundle::Rendered;
 
+use super::measure_unit::MeasureUnit;
+
 thread_local! {
     static ACTIVE: Cell<Language> = Cell::new(initial_language());
     static ENGLISH: OnceCell<FluentBundle<FluentResource>> = const { OnceCell::new() };
@@ -64,16 +66,27 @@ fn initial_language() -> Language {
 
 /// Physical dimensions from PDF points, independent of display zoom.
 pub(crate) fn dimensions_mm(width_pt: f64, height_pt: f64, decimals: usize) -> String {
-    let mm = |pt: f64| pt * 25.4 / 72.0;
-    let size = format!(
-        "{:.decimals$} × {:.decimals$} mm",
-        mm(width_pt),
-        mm(height_pt)
-    );
-    match ACTIVE.with(Cell::get) {
-        Language::English => size,
-        Language::Spanish => size.replace('.', ","),
-    }
+    dimensions(MeasureUnit::Mm, width_pt, height_pt, decimals)
+}
+
+/// [`dimensions_mm`] in `unit`.
+pub(crate) fn dimensions(
+    unit: MeasureUnit,
+    width_pt: f64,
+    height_pt: f64,
+    decimals: usize,
+) -> String {
+    format!(
+        "{} × {} {}",
+        fixed(unit.of_points(width_pt), decimals),
+        fixed(unit.of_points(height_pt), decimals),
+        unit.symbol()
+    )
+}
+
+/// The live cursor readout in `unit`, at that unit's precision.
+pub(crate) fn coordinate(unit: MeasureUnit, points: f64) -> String {
+    fixed(unit.of_points(points), unit.coordinate_decimals())
 }
 
 /// One decimal is enough for the live cursor readout; keep the same decimal
@@ -87,7 +100,12 @@ pub(crate) fn area_mm2(square_points: f64) -> String {
 }
 
 pub(crate) fn decimal(value: f64) -> String {
-    let value = format!("{value:.1}");
+    fixed(value, 1)
+}
+
+/// `value` with `decimals` decimals and the active decimal separator.
+pub(crate) fn fixed(value: f64, decimals: usize) -> String {
+    let value = format!("{value:.decimals$}");
     match ACTIVE.with(Cell::get) {
         Language::English => value,
         Language::Spanish => value.replace('.', ","),

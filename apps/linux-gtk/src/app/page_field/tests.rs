@@ -3,6 +3,7 @@ use pdf_render::PageRotation;
 use super::*;
 use crate::app::document::{build_pages, clear_page_widgets, PageShape};
 use crate::app::home::{show_editor, show_home};
+use crate::app::measure_unit::MeasureUnit;
 use crate::app::state::{PageTurn, Tool};
 use crate::app::test_fixtures::model_session;
 use crate::app::test_support::{pump, wait_until};
@@ -240,6 +241,51 @@ fn gtk_ui_page_dimensions_follow_the_viewport_and_survive_status_messages() {
     assert!(label.is_visible());
     clear_page_widgets(viewer);
     assert!(!label.is_visible());
+}
+
+/// Issue #853: a unit relabels the footer, shows the grid fields converted,
+/// and stores what is typed in it in millimetres.
+#[gtk::test]
+fn gtk_ui_a_measurement_unit_relabels_the_footer_and_converts_the_grid_fields() {
+    let built = shown();
+    let viewer = &built.viewer;
+    let grid = &viewer.page_grid;
+    assert_eq!(grid.unit(), MeasureUnit::Mm);
+    assert_eq!(viewer.page_dimensions.text(), "216 × 279 mm");
+    assert_eq!(grid.spacing_label.text(), "Spacing (mm)");
+    assert_eq!(grid.spacing.value(), 10.0);
+
+    grid.set_unit(MeasureUnit::In);
+    assert_eq!(viewer.page_dimensions.text(), "8.50 × 11.00 in");
+    assert_eq!(grid.spacing_label.text(), "Spacing (in)");
+    assert_eq!(grid.margins.label().as_deref(), Some("Show margins (in)"));
+    assert_eq!(
+        grid.calibrate.label().as_deref(),
+        Some("Drag reference (in)")
+    );
+    assert!((grid.spacing.value() - 10.0 / 25.4).abs() < 1e-9);
+    assert_eq!(grid.spacing.mm(), 10.0);
+
+    grid.spacing.set_value(0.25);
+    assert!((grid.spacing.mm() - 6.35).abs() < 1e-9);
+    grid.inset.set_value(1.0);
+    assert!((grid.inset.mm() - 25.4).abs() < 1e-9);
+    grid.show.set_active(true);
+    grid.snap.set_active(true);
+    assert!((grid.snap_interval().unwrap() - 18.0).abs() < 1e-9);
+    assert_eq!(grid.menu.label().as_deref(), Some("Grid · 0.25 in"));
+
+    grid.set_unit(MeasureUnit::Pt);
+    assert_eq!(viewer.page_dimensions.text(), "612 × 792 pt");
+    assert_eq!(grid.menu.label().as_deref(), Some("Grid · 18 pt"));
+
+    grid.set_unit(MeasureUnit::Mm);
+    assert!(
+        (grid.spacing.mm() - 6.35).abs() < 1e-9,
+        "switching never rounds"
+    );
+    assert_eq!(viewer.page_dimensions.text(), "216 × 279 mm");
+    assert_eq!(grid.menu.label().as_deref(), Some("Grid · 6 mm"));
 }
 
 #[gtk::test]

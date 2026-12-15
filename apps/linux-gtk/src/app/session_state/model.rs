@@ -1,5 +1,6 @@
 //! What is remembered, as values: the window's size, the side panels, the
-//! drawing tools' presets, the recently applied annotation colours, and where each document was being read. Pure — no widgets, no files, no
+//! drawing tools' presets, the recently applied annotation colours, the
+//! measurement unit, and where each document was being read. Pure — no widgets, no files, no
 //! clock — so reading a damaged file and clamping a stale position are
 //! tested as text in, values out.
 //!
@@ -18,6 +19,7 @@
 //! drawing ⇥ shape ⇥ 1 ⇥ 100 ⇥ solid
 //! recent-color ⇥ #FF8800
 //! recent-color ⇥ #0000FF
+//! measure-unit ⇥ in
 //! document ⇥ 1795823029 ⇥ 4 ⇥ 0.2500 ⇥ fit-width ⇥ file:///home/user/report.pdf
 //! ```
 //!
@@ -57,6 +59,11 @@
 //!   kind, so an older reader skips it. A line that is not one `#RRGGBB`
 //!   value is skipped, a colour already read is not read again, and only the
 //!   first [`RecentColors::MAX`] are kept.
+//! * `measure-unit` — the unit lengths are shown in (issue #853): `cm`,
+//!   `in` or `pt`. Millimetres, the default, write no line, so a file is
+//!   what it was before units could be chosen. A new record kind, so an
+//!   older reader skips it; a unit not known here is millimetres. Only what
+//!   is shown changes: no remembered length is stored in this unit.
 //! * `document` — when it was last seen (Unix seconds), the page index, how
 //!   far down that page, the zoom (`fit-width`, `fit-page` or a factor), and
 //!   the file as a URI, which escapes the tabs and newlines a path may hold.
@@ -79,6 +86,7 @@ use pdf_document::annotation::{DashPattern, Opacity};
 use crate::app::annotations::recent_colors::{color_hex, parse_color_hex};
 use crate::app::annotations::RecentColors;
 use crate::app::layout::Zoom;
+use crate::app::measure_unit::MeasureUnit;
 use crate::app::page_stack::ReadingPosition;
 use crate::app::state::{DrawingStyle, DrawingStyles, Tool};
 
@@ -139,6 +147,8 @@ pub(crate) struct State {
     pub(crate) drawing: DrawingStyles,
     /// The colours last applied through Restyle, newest first.
     pub(crate) recent_colors: RecentColors,
+    /// The unit lengths are shown in.
+    pub(crate) unit: MeasureUnit,
     /// Most recently seen first, at most [`MAX_DOCUMENTS`].
     documents: Vec<(PathBuf, DocumentView)>,
     /// The documents this process recorded itself
@@ -165,6 +175,7 @@ impl PartialEq for State {
             && self.panels == other.panels
             && self.drawing == other.drawing
             && self.recent_colors == other.recent_colors
+            && self.unit == other.unit
             && self.documents == other.documents
     }
 }
@@ -332,6 +343,11 @@ impl State {
                         recent_colors.extend(parse_color_hex(hex));
                     }
                 }
+                "measure-unit" => {
+                    if let [symbol] = fields.as_slice() {
+                        state.unit = MeasureUnit::parse(symbol).unwrap_or(state.unit);
+                    }
+                }
                 "document" => {
                     if let Some((path, view)) = parse_document(&fields) {
                         state.keep_newer(&mut index, path, view);
@@ -392,6 +408,10 @@ impl State {
         // An empty list has no line: what a missing one reads as.
         for color in self.recent_colors.colors() {
             text.push_str(&format!("recent-color\t{}\n", color_hex(*color)));
+        }
+        // Millimetres have no line: what a missing one reads as.
+        if self.unit != MeasureUnit::default() {
+            text.push_str(&format!("measure-unit\t{}\n", self.unit.symbol()));
         }
         for (path, view) in &self.documents {
             text.push_str(&format!(
@@ -1508,5 +1528,43 @@ mod tests {
             read.serialize().matches("recent-color").count(),
             RecentColors::MAX
         );
+    }
+
+    /// Issue #853: a chosen unit reads back, and only a non-default one
+    /// writes a line, so a millimetre file is what it was before.
+    #[test]
+    fn the_measurement_unit_reads_back_and_only_a_chosen_one_is_written() {
+        use crate::app::measure_unit::MeasureUnit;
+        assert!(!sample().serialize().contains("measure-unit"));
+        assert_eq!(State::parse(&sample().serialize()).unit, MeasureUnit::Mm);
+        for unit in [MeasureUnit::Cm, MeasureUnit::In, MeasureUnit::Pt] {
+            let state = State { unit, ..sample() };
+            let text = state.serialize();
+            assert!(
+                text.contains(&format!("measure-unit\t{}\n", unit.symbol())),
+                "{text}"
+            );
+            let read = State::parse(&text);
+            assert_eq!(read.unit, unit);
+            assert!(read == state);
+            assert!(state != sample());
+        }
+    }
+
+    /// A unit not known here, or a damaged line, is millimetres.
+    #[test]
+    fn an_unknown_measurement_unit_is_millimetres() {
+        use crate::app::measure_unit::MeasureUnit;
+        for line in [
+            "measure-unit\tfurlong",
+            "measure-unit\t",
+            "measure-unit",
+            "measure-unit\tin\textra",
+            "measure-unit\tIN",
+        ] {
+            assert_eq!(State::parse(line).unit, MeasureUnit::Mm, "{line:?}");
+        }
+        let read = State::parse("measure-unit\tpt\nmeasure-unit\tbogus\n");
+        assert_eq!(read.unit, MeasureUnit::Pt);
     }
 }

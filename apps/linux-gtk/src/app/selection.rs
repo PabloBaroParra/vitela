@@ -7,7 +7,7 @@
 //! What lives here is the toolkit half: the gesture, the paint, and the
 //! asynchronous text load the two depend on.
 
-use crate::app::i18n::{coordinate_mm, tr, tr_args};
+use crate::app::i18n::{coordinate, coordinate_mm, tr, tr_args};
 use std::collections::HashMap;
 
 use gtk::prelude::*;
@@ -298,11 +298,13 @@ fn show_pointer_coordinates(viewer: &Viewer, page_index: usize, x: f64, y: f64) 
         clear_pointer_coordinates(viewer);
         return;
     }
+    let unit = viewer.page_grid.unit();
     viewer.pointer_coordinates.set_text(&tr_args(
         "editor-pointer-coordinates",
         &[
-            ("x", coordinate_mm(x).into()),
-            ("y", coordinate_mm(y).into()),
+            ("x", coordinate(unit, x).into()),
+            ("y", coordinate(unit, y).into()),
+            ("unit", unit.symbol().into()),
         ],
     ));
     viewer
@@ -1785,6 +1787,7 @@ pub(crate) fn connect_copy(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::measure_unit::MeasureUnit;
     use pdf_document::{FormFieldId, FormFieldKind, PageId, TextStyle};
 
     #[test]
@@ -1821,12 +1824,24 @@ mod tests {
                 "editor-pointer-coordinates",
                 &[
                     ("x", coordinate_mm(pdf_x).into()),
-                    ("y", coordinate_mm(pdf_y).into())
+                    ("y", coordinate_mm(pdf_y).into()),
+                    ("unit", "mm".into())
                 ]
             )
         );
         assert_eq!(viewer.pointer_coordinates.text(), "X: 35.3 mm · Y: 70.6 mm");
         assert!(viewer.pointer_coordinates.is_visible());
+        // Issue #853: the next readout speaks the chosen unit.
+        for (unit, text) in [
+            (MeasureUnit::In, "X: 1.39 in · Y: 2.78 in"),
+            (MeasureUnit::Cm, "X: 3.53 cm · Y: 7.06 cm"),
+            (MeasureUnit::Pt, "X: 100.0 pt · Y: 200.0 pt"),
+            (MeasureUnit::Mm, "X: 35.3 mm · Y: 70.6 mm"),
+        ] {
+            viewer.page_grid.set_unit(unit);
+            show_pointer_coordinates(viewer, 0, screen_x, screen_y);
+            assert_eq!(viewer.pointer_coordinates.text(), text);
+        }
         assert_eq!(viewer.status.text(), status);
         clear_pointer_coordinates(viewer);
         assert!(viewer.pointer_coordinates.text().is_empty());

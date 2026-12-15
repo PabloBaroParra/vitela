@@ -1058,24 +1058,34 @@ editor-page-dimensions = Page size (width × height)
 editor-footer-page = Page { $page } of { $total }
 editor-footer-page-tooltip = First page on screen
 editor-rulers = Rulers
-editor-rulers-tooltip = Show horizontal and vertical page rulers in millimetres
+editor-rulers-tooltip = Show horizontal and vertical page rulers
 editor-grid = Grid
-editor-grid-enabled = Grid · { $spacing } mm
+# $spacing (String) - grid spacing; $unit (String) - unit symbol such as mm or in.
+editor-grid-enabled = Grid · { $spacing } { $unit }
 editor-grid-show = Show page grid
 editor-grid-snap = Snap to grid
 editor-pointer-tooltip = Pointer position on the PDF page
-editor-pointer-coordinates = X: { $x } mm · Y: { $y } mm
+# $x, $y (String) - pointer position; $unit (String) - unit symbol such as mm or in.
+editor-pointer-coordinates = X: { $x } { $unit } · Y: { $y } { $unit }
 editor-edge-snap = Snap to content edges
 editor-effective-zoom = Effective zoom
 editor-spacing-overlay = Show object spacing while dragging
-editor-grid-spacing = Spacing (mm)
+# $unit (String) - unit symbol such as mm or in.
+editor-grid-spacing = Spacing ({ $unit })
 editor-page-center = Show page center lines
-editor-page-margin = Show margins (mm)
+# $unit (String) - unit symbol such as mm or in.
+editor-page-margin = Show margins ({ $unit })
 editor-measure-distance = Drag to measure distance
 editor-measure-area = Drag to measure rectangular area
 editor-measure-polygon = Click polygon corners · Esc to clear
 editor-measure-angle = Angle: point, vertex, point · Esc to clear
-editor-calibrate = Drag reference (mm)
+# $unit (String) - unit symbol such as mm or in.
+editor-calibrate = Drag reference ({ $unit })
+editor-unit = Units
+editor-unit-mm = Millimetres (mm)
+editor-unit-cm = Centimetres (cm)
+editor-unit-in = Inches (in)
+editor-unit-pt = Points (pt)
 editor-scale-reset = Reset scale to 1:1
 editor-scaled = scaled
 editor-measure-crossing = Edges cross
