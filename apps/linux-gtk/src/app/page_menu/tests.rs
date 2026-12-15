@@ -513,3 +513,205 @@ fn gtk_ui_add_note_canceled_leaves_the_document_alone() {
     assert_eq!(canvas.annotation_count(), 1);
     assert!(!canvas.viewer().undo_action.is_enabled(), "no undo entry");
 }
+
+const EDIT_TEXT: &str = "page-menu-edit-text";
+
+/// Issue #863: a page opened from real bytes with two lines far enough
+/// apart to be two text blocks, its content not yet parsed, and the second
+/// line selected from its first character the way a reading drag leaves it.
+struct TextPage {
+    built: BuiltUi,
+}
+
+impl TextPage {
+    const SELECTED: &'static str = "Bottom line";
+
+    fn new() -> Self {
+        use crate::app::test_fixtures::{opened_session, shown_runs};
+
+        let built = built_ui();
+        built.viewer.view_stack.set_visible_child_name("editor");
+        built.window.present();
+
+        let mut base = gen_fixtures::build_multi_line_page_document(&["Top line"]);
+        let page = *base.get_pages().get(&1).expect("the fixture's page");
+        base.change_page_content(
+            page,
+            b"BT /F1 24 Tf 100 700 Td (Top line) Tj ET\nBT /F1 24 Tf 100 400 Td (Bottom line) Tj ET"
+                .to_vec(),
+        )
+        .expect("the page takes the new content");
+        let mut session = opened_session(base);
+        let run = shown_runs(&session)
+            .into_iter()
+            .find(|run| run.text == Self::SELECTED)
+            .expect("the fixture shows its second line");
+        let overlay = Overlay::new();
+        overlay.set_child(Some(&Picture::new()));
+        built.viewer.pages.append(&overlay);
+        let mut slot = page_slot(overlay);
+        let count = Self::SELECTED.chars().count();
+        let width = run.bbox.width / count as f64;
+        slot.characters = Some(PageCharacters::from_runs(&[TextRun {
+            text: Self::SELECTED.into(),
+            font_name: "Helvetica".into(),
+            font_size_pt: 24.0,
+            character_bounds: (0..count)
+                .map(|index| TextRect {
+                    x_pt: (run.bbox.x + width * index as f64) as f32,
+                    y_pt: run.bbox.y as f32,
+                    width_pt: width as f32,
+                    height_pt: run.bbox.height as f32,
+                })
+                .collect(),
+        }]));
+        let middle = (run.bbox.y + run.bbox.height / 2.0) as f32;
+        session.selection = Some(Selection {
+            page_index: 0,
+            anchor: ((run.bbox.x + run.bbox.width - 1.0) as f32, middle),
+            focus: ((run.bbox.x + 1.0) as f32, middle),
+        });
+        session.pages.push(slot);
+        session.page_stack.push(842);
+        built.viewer.state.borrow_mut().session = Some(session);
+        pump();
+        take_opened();
+        Self { built }
+    }
+
+    fn viewer(&self) -> &Viewer {
+        &self.built.viewer
+    }
+
+    fn menu(&self) -> Opened {
+        assert!(press_menu_key(&self.viewer().scroll));
+        take_opened().expect("the selection's menu")
+    }
+
+    fn editor_field(&self) -> Option<crate::app::state::EditorField> {
+        self.viewer()
+            .state
+            .borrow()
+            .session
+            .as_ref()
+            .and_then(|session| session.content_editor.as_ref())
+            .map(|editor| editor.field.clone())
+    }
+
+    fn pending_edits(&self) -> usize {
+        self.viewer()
+            .state
+            .borrow()
+            .session
+            .as_ref()
+            .and_then(|session| session.document_model.as_ref())
+            .map_or(0, |model| model.pending_edits.entries().len())
+    }
+}
+
+impl Drop for TextPage {
+    fn drop(&mut self) {
+        take_opened();
+        let mut state = self.built.viewer.state.borrow_mut();
+        state.session = None;
+        state.content_edit_mode = false;
+        drop(state);
+        self.built.viewer.content_edit_button.set_active(false);
+        self.built.window.close();
+    }
+}
+
+#[test]
+fn edit_text_strings_exist_in_both_locales() {
+    assert!(has_message(Language::English, EDIT_TEXT));
+    assert!(has_message(Language::Spanish, EDIT_TEXT));
+}
+
+#[gtk::test]
+fn gtk_ui_edit_text_is_offered_on_selected_text_with_text_under_it() {
+    let page = TextPage::new();
+    let menu = page.menu();
+    let labels = menu.labels();
+    assert_eq!(
+        labels.iter().position(|label| *label == tr(EDIT_TEXT)),
+        labels
+            .iter()
+            .position(|label| *label == tr(ADD_NOTE))
+            .map(|index| index + 1),
+        "right after Add note"
+    );
+    assert!(menu.is_enabled(&tr(EDIT_TEXT)));
+    assert!(
+        !crate::app::content_edit::mode_is_active(page.viewer()),
+        "opening the menu changes no mode"
+    );
+}
+
+#[gtk::test]
+fn gtk_ui_edit_text_is_disabled_when_content_editing_is_forbidden() {
+    let page = TextPage::new();
+    page.viewer()
+        .state
+        .borrow_mut()
+        .session
+        .as_mut()
+        .expect("a session")
+        .content_edit_access = crate::app::state::ContentEditAccess::Forbidden;
+    let menu = page.menu();
+    assert!(!menu.is_enabled(&tr(EDIT_TEXT)));
+    assert!(menu.is_enabled(&Tool::Highlight.label()), "its own gate");
+}
+
+/// A selection over text the page's content cannot be read from (no
+/// backing here) has nothing to retype.
+#[gtk::test]
+fn gtk_ui_edit_text_is_disabled_without_retypeable_text_there() {
+    let canvas = Canvas::new(900);
+    canvas.select_text();
+    let menu = canvas.right_click(ON_BARE_PAGE);
+    assert!(!menu.is_enabled(&tr(EDIT_TEXT)));
+}
+
+#[gtk::test]
+fn gtk_ui_edit_text_opens_the_retype_box_on_the_selection_start_and_escape_cancels() {
+    let page = TextPage::new();
+    page.menu().choose(&tr(EDIT_TEXT));
+    pump();
+
+    let viewer = page.viewer();
+    assert!(crate::app::content_edit::mode_is_active(viewer));
+    assert_eq!(
+        viewer.tools_stack.visible_child_name().as_deref(),
+        Some(crate::app::tools_panel::EDIT_PAGE)
+    );
+    let field = page
+        .editor_field()
+        .unwrap_or_else(|| panic!("no box opened: {:?}", viewer.last_said()));
+    assert_eq!(field.text(), TextPage::SELECTED);
+
+    let crate::app::state::EditorField::Line(entry) = field else {
+        panic!("a one-line block retypes in an entry");
+    };
+    let escape = entry
+        .observe_controllers()
+        .into_iter()
+        .filter_map(|controller| controller.ok()?.downcast::<gtk::EventControllerKey>().ok())
+        .find(|keys| keys.propagation_phase() == gtk::PropagationPhase::Capture)
+        .expect("the box's Escape controller");
+    {
+        use gtk::glib::translate::IntoGlib;
+        escape.emit_by_name::<bool>(
+            "key-pressed",
+            &[
+                &gtk::gdk::Key::Escape.into_glib(),
+                &0u32,
+                &gtk::gdk::ModifierType::empty(),
+            ],
+        );
+    }
+    pump();
+
+    assert!(page.editor_field().is_none(), "Escape closed the box");
+    assert_eq!(page.pending_edits(), 0, "nothing was recorded");
+    assert!(!viewer.undo_action.is_enabled(), "no undo entry");
+}

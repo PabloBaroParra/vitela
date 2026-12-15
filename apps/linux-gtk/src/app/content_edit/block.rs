@@ -243,6 +243,27 @@ pub(crate) fn open_editor_at(viewer: &Viewer, page_index: usize, point: (f64, f6
     }
 }
 
+/// Whether [`open_editor_at`] has text to open on at `point`: the same
+/// hit-test, parsing the page on first need.
+pub(crate) fn has_text_at(viewer: &Viewer, page_index: usize, point: (f64, f64)) -> bool {
+    matches!(text_block_at(viewer, page_index, point), TextHit::Block(..))
+}
+
+/// Edit text on selected text (issue #863): Edit PDF's page, the mode, and
+/// the editor over the text under `point` — what a double click there does
+/// once the mode is on. Refused where the mode's own toggle is.
+pub(crate) fn edit_text_at(viewer: &Viewer, page_index: usize, point: (f64, f64)) {
+    if let Some(refusal) = viewer.content_edit_refusal() {
+        viewer.refuse(&refusal);
+        return;
+    }
+    viewer
+        .tools_stack
+        .set_visible_child_name(crate::app::tools_panel::EDIT_PAGE);
+    super::set_mode(viewer, true);
+    open_editor_at(viewer, page_index, point);
+}
+
 /// Wires a double click on a page to [`open_editor_at`].
 ///
 /// A `GestureClick` beside the page's `GestureDrag`, read on **release**
