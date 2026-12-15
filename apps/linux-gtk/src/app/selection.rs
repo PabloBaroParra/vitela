@@ -1481,6 +1481,21 @@ pub(crate) fn selected_line_rects(viewer: &Viewer) -> Option<(usize, Vec<TextRec
     (!rects.is_empty()).then_some((selection.page_index, rects))
 }
 
+/// The selection's page and a point (PDF page space) just inside its first
+/// character, wherever the drag started.
+pub(crate) fn selection_start(viewer: &Viewer) -> Option<(usize, (f64, f64))> {
+    let state = viewer.state.borrow();
+    let selection = state.session.as_ref()?.selection.as_ref()?;
+    let page = state.session.as_ref()?.pages.get(selection.page_index)?;
+    let characters = page.characters.as_ref()?;
+    let first = *characters
+        .rects_in(resolve_range(characters, selection)?)
+        .first()?;
+    let x = first.x_pt + (first.width_pt / 2.0).min(1.0);
+    let y = first.y_pt + first.height_pt / 2.0;
+    Some((selection.page_index, (f64::from(x), f64::from(y))))
+}
+
 /// Resolves a selection's two PDF-space points into a caret range.
 fn resolve_range(
     characters: &PageCharacters,

@@ -3,8 +3,8 @@
 //!
 //! A secondary press on an annotation selects it first — the selection the
 //! toolbar's buttons act on — and opens [`annotations::menu`]; anywhere else
-//! on a page it opens the page's: Copy, text markup and Add note, the two quarter-turns,
-//! Export images and Organize. In content-edit and forms-edit mode the page
+//! on a page it opens the page's: Copy, text markup, Add note and Edit text,
+//! the two quarter-turns, Export images and Organize. In content-edit and forms-edit mode the page
 //! belongs to the mode, so annotations are not picked there and the page's
 //! menu opens instead; the mode itself is left as it was.
 //!
@@ -17,7 +17,7 @@ use gtk::prelude::*;
 use crate::app::context_menu::{self, Entry, Sections};
 use crate::app::i18n::tr;
 use crate::app::mode_bar::Mode;
-use crate::app::selection::{pointer_to_pdf, selected_line_rects};
+use crate::app::selection::{pointer_to_pdf, selected_line_rects, selection_start};
 use crate::app::shortcuts;
 use crate::app::state::{Tool, Viewer};
 use crate::app::{annotations, content_edit, forms};
@@ -136,7 +136,9 @@ fn page_entries(viewer: &Viewer, page_index: usize, text_page: Option<usize>) ->
 
     let mut sections = vec![vec![copy]];
     if let Some(page) = text_page.filter(|_| annotations_are_picked(viewer)) {
-        sections.push(markup_entries(viewer, page));
+        let mut text = markup_entries(viewer, page);
+        text.push(edit_text_entry(viewer, page));
+        sections.push(text);
     }
     sections.push(vec![
         turn("organize-page-rotate-left", -QUARTER_TURN_DEGREES),
@@ -190,6 +192,28 @@ fn markup_entries(viewer: &Viewer, page_index: usize) -> Vec<Entry> {
         })
         .enabled(allowed)])
         .collect()
+}
+
+/// Retypes the text under the selection's start in Edit PDF mode — enabled
+/// where that mode may edit content and has text there to open on.
+fn edit_text_entry(viewer: &Viewer, page_index: usize) -> Entry {
+    let start = move |viewer: &Viewer| {
+        selection_start(viewer)
+            .filter(|(page, _)| *page == page_index)
+            .map(|(_, point)| point)
+    };
+    let editable = viewer.content_edit_refusal().is_none()
+        && start(viewer)
+            .is_some_and(|point| content_edit::block::has_text_at(viewer, page_index, point));
+    Entry::new(tr("page-menu-edit-text"), {
+        let viewer = viewer.clone();
+        move || {
+            if let Some(point) = start(&viewer).filter(|_| annotations_are_picked(&viewer)) {
+                content_edit::block::edit_text_at(&viewer, page_index, point);
+            }
+        }
+    })
+    .enabled(editable)
 }
 
 #[cfg(test)]
