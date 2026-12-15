@@ -29,7 +29,7 @@ use super::{command, mode_is_active, model, multi};
 
 /// What a copy or a cut would take: the several-item selection, or a single
 /// selected text block, image or shape — with the page they are on.
-fn current_selection(session: &DocumentSession) -> Option<(usize, Selection)> {
+pub(super) fn current_selection(session: &DocumentSession) -> Option<(usize, Selection)> {
     if let Some(held) = session.content_selection.as_ref() {
         return Some((held.page_index, held.members.clone()));
     }
@@ -215,7 +215,7 @@ fn paste_point(session: &DocumentSession) -> Option<(usize, (f64, f64))> {
 /// Selects every item the paste just recorded added: the page is read again
 /// with the queue layered on, and the items whose synthetic id points at the
 /// last entry are the paste's.
-fn select_pasted(session: &mut DocumentSession, page_index: usize) {
+pub(super) fn select_pasted(session: &mut DocumentSession, page_index: usize) {
     let Some(document) = session.document_model.as_ref() else {
         return;
     };

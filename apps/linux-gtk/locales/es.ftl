@@ -921,6 +921,12 @@ edit-clipboard-cut =
     }
 edit-clipboard-paste-off-page = El contenido solo se puede pegar en una página del documento.
 edit-clipboard-pasted = Pegado.
+# $count (Number) - items the duplicate copied.
+edit-clipboard-duplicated =
+    { $count ->
+        [one] { $count } elemento duplicado. Los cambios están pendientes de guardar.
+       *[other] { $count } elementos duplicados. Los cambios están pendientes de guardar.
+    }
 
 ## Forms: toolbar, field kinds and fill panel
 
@@ -1140,7 +1146,7 @@ shortcuts-cut = Cortar
 shortcuts-copy = Copiar
 shortcuts-paste = Pegar
 shortcuts-delete = Eliminar la selección
-shortcuts-duplicate = Duplicar la anotación seleccionada
+shortcuts-duplicate = Duplicar la selección
 shortcuts-retype = Reescribir el texto seleccionado
 shortcuts-escape = Cancelar la herramienta o quitar la selección
 shortcuts-zoom-reset = Tamaño real

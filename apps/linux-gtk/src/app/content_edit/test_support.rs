@@ -48,14 +48,71 @@ impl Fixture {
         )
     }
 
+    /// [`Fixture::new`]'s two lines over a session opened from real bytes,
+    /// the way `document::open` opens a file, so an edit of content a
+    /// pending edit already changed can checkpoint.
+    pub(crate) fn opened(rotation: PageRotation) -> Self {
+        Self::opened_over(
+            gen_fixtures::build_multi_line_page_document(&["First line", "Second line"]),
+            rotation,
+        )
+    }
+
+    /// [`Fixture::image_page`]'s image, opened from real bytes.
+    pub(crate) fn opened_image_page() -> Self {
+        Self::opened_over(
+            gen_fixtures::content_edit::build_image_page_document(),
+            PageRotation::None,
+        )
+    }
+
+    /// One A4 page, opened from real bytes, holding a line of text and one
+    /// filled rectangle: a shape beside a text block.
+    pub(crate) fn opened_shape_page(rotation: PageRotation) -> Self {
+        let mut base = gen_fixtures::build_multi_line_page_document(&["Hello world"]);
+        let page = *base.get_pages().get(&1).expect("the fixture's page");
+        base.change_page_content(
+            page,
+            b"BT /F1 24 Tf 100 700 Td (Hello world) Tj ET\n0 0 1 rg 100 300 80 40 re f".to_vec(),
+        )
+        .expect("the page takes the new content");
+        Self::opened_over(base, rotation)
+    }
+
+    fn opened_over(base: lopdf::Document, rotation: PageRotation) -> Self {
+        let session = crate::app::test_fixtures::opened_session(base);
+        let content = pdf_edit::read_page_content(
+            session
+                .save_backing
+                .as_ref()
+                .expect("a backing")
+                .base
+                .as_lopdf(),
+            PageId(0),
+        )
+        .expect("the fixture parses");
+        Self::showing(session, content, rotation)
+    }
+
     fn over(base: lopdf::Document, rotation: PageRotation) -> Self {
+        let content = pdf_edit::read_page_content(&base, PageId(0)).expect("the fixture parses");
+        Self::showing(
+            crate::app::test_fixtures::backed_session(base),
+            content,
+            rotation,
+        )
+    }
+
+    fn showing(
+        mut session: DocumentSession,
+        content: pdf_document::PageContent,
+        rotation: PageRotation,
+    ) -> Self {
         let built = built_ui();
         built.viewer.view_stack.set_visible_child_name("editor");
         built.window.present();
 
-        let content = pdf_edit::read_page_content(&base, PageId(0)).expect("the fixture parses");
         let runs = content.text_runs.clone();
-        let mut session = crate::app::test_fixtures::backed_session(base);
         let overlay = Overlay::new();
         overlay.set_child(Some(&Picture::new()));
         built.viewer.pages.append(&overlay);
