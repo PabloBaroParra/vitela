@@ -928,3 +928,134 @@ mod markup_color {
         assert!(!viewer.selection_toolbar.color.is_sensitive());
     }
 }
+
+/// Issue #867: the reading toolbar's Note button opens the page menu's
+/// "Add note…" dialog for the selection, then gets out of the way.
+mod selection_note {
+    use super::*;
+
+    fn note_button(viewer: &Viewer) -> gtk::Button {
+        viewer.selection_toolbar.note.clone()
+    }
+
+    #[gtk::test]
+    fn gtk_ui_the_note_button_sits_after_the_markup_buttons() {
+        let canvas = Canvas::new(900);
+        let bar = &canvas.viewer().selection_toolbar;
+        assert_eq!(
+            bar.note.label().as_deref(),
+            Some(Tool::TextNote.label().as_str())
+        );
+        let last_markup = bar.markup.last().expect("markup buttons").1.clone();
+        assert_eq!(
+            last_markup.next_sibling().as_ref(),
+            Some(bar.note.upcast_ref::<gtk::Widget>()),
+            "right after the markup buttons"
+        );
+        assert!(
+            !bar.note.gets_focus_on_click(),
+            "the canvas keeps its focus"
+        );
+    }
+
+    #[gtk::test]
+    fn gtk_ui_the_note_button_adds_one_note_after_the_selection() {
+        let canvas = Canvas::new(900);
+        let viewer = canvas.viewer();
+        canvas.select_text();
+        canvas.finish_text_drag();
+        assert!(viewer.selection_toolbar.root.is_visible());
+
+        note_button(viewer).emit_clicked();
+        pump();
+
+        assert!(
+            !viewer.selection_toolbar.root.is_visible(),
+            "the toolbar is dismissed"
+        );
+        assert_eq!(canvas.annotation_count(), 1, "nothing before Add");
+        let dialog = note_dialog();
+        let add = button_labelled(&dialog, &tr("annotate-dialog-add"));
+        assert!(!add.is_sensitive(), "opened empty");
+        type_into(&dialog, "Check this");
+        add.emit_clicked();
+        pump();
+
+        let note = {
+            let state = viewer.state.borrow();
+            let session = state.session.as_ref().expect("a session");
+            let id = session.selected_annotation.expect("the note is selected");
+            let model = session.document_model.as_ref().expect("a model");
+            let note = model.annotations.iter().find(|a| a.id == id).cloned();
+            note.expect("the new note")
+        };
+        assert_eq!(note.page, PageId(0));
+        match note.kind {
+            AnnotationKind::TextNote { rect, contents, .. } => {
+                assert_eq!(contents, "Check this");
+                assert_eq!(rect, NOTE_AFTER_THE_SELECTION);
+            }
+            other => panic!("a sticky note, not {other:?}"),
+        }
+        assert_eq!(canvas.annotation_count(), 2);
+        viewer.undo_action.activate(None);
+        assert_eq!(canvas.annotation_count(), 1, "one undo step");
+        assert!(!viewer.undo_action.is_enabled(), "and only one");
+    }
+
+    #[gtk::test]
+    fn gtk_ui_the_note_button_follows_the_annotation_refusal() {
+        let canvas = Canvas::new(900);
+        let viewer = canvas.viewer();
+        canvas.select_text();
+        canvas.finish_text_drag();
+        assert!(note_button(viewer).is_sensitive());
+
+        viewer
+            .state
+            .borrow_mut()
+            .session
+            .as_mut()
+            .expect("a session")
+            .annotation_access = AnnotationAccess::Forbidden;
+        crate::app::selection_toolbar::refresh(viewer);
+
+        assert!(viewer.selection_toolbar.root.is_visible());
+        assert!(!note_button(viewer).is_sensitive());
+        note_button(viewer).emit_clicked();
+        pump();
+        assert!(!is_open(&note_dialog_title()), "no dialog");
+        assert!(!viewer.selection_toolbar.root.is_visible());
+    }
+
+    #[gtk::test]
+    fn gtk_ui_a_stale_note_click_opens_nothing() {
+        let canvas = Canvas::new(900);
+        let viewer = canvas.viewer();
+        canvas.select_text();
+        canvas.finish_text_drag();
+        assert!(viewer.selection_toolbar.root.is_visible());
+        // The selection moved on since the toolbar appeared.
+        viewer
+            .state
+            .borrow_mut()
+            .session
+            .as_mut()
+            .expect("session")
+            .selection
+            .as_mut()
+            .expect("a selection")
+            .focus = (303.0, 500.0);
+
+        note_button(viewer).emit_clicked();
+        pump();
+
+        assert!(!is_open(&note_dialog_title()), "no dialog");
+        assert!(!viewer.selection_toolbar.root.is_visible());
+        assert_eq!(canvas.annotation_count(), 1);
+    }
+
+    fn note_dialog_title() -> String {
+        tr_args("annotate-note-title", &[("page", 1.into())])
+    }
+}
