@@ -219,6 +219,31 @@ pub(crate) fn begin_field_drag(
     }
 }
 
+/// The grid and ruler guides' pull on a field drag, if either is on.
+fn snapped_drag(
+    viewer: &Viewer,
+    session: &crate::app::state::DocumentSession,
+    drag: &FormFieldDrag,
+    point: (f64, f64),
+) -> Option<(f64, f64)> {
+    let step = viewer.page_grid.snap_interval();
+    let field = session.document_model.as_ref()?.form_fields.get(drag.id)?;
+    let index = session.backend_index(field.page)?;
+    let guides = crate::app::guides::snap_lines(viewer, session, index);
+    if step.is_none() && guides.is_none() {
+        return None;
+    }
+    Some(crate::app::page_grid::snap_drag(
+        session.pages.get(index)?.placement(),
+        drag.mode,
+        field.rect,
+        drag.origin,
+        point,
+        step,
+        &guides.unwrap_or_default(),
+    ))
+}
+
 /// Extends the field drag in flight. Returns whether there was one.
 pub(crate) fn extend_field_drag(viewer: &Viewer, point: (f64, f64), shift: bool) -> bool {
     {
@@ -229,22 +254,7 @@ pub(crate) fn extend_field_drag(viewer: &Viewer, point: (f64, f64), shift: bool)
         let Some(mut drag) = session.form_field_drag.take() else {
             return false;
         };
-        let adjusted = viewer
-            .page_grid
-            .snap_interval()
-            .and_then(|step| {
-                let field = session.document_model.as_ref()?.form_fields.get(drag.id)?;
-                let page = session.pages.get(session.backend_index(field.page)?)?;
-                Some(crate::app::page_grid::snap_drag(
-                    page.placement(),
-                    drag.mode,
-                    field.rect,
-                    drag.origin,
-                    point,
-                    step,
-                ))
-            })
-            .unwrap_or(point);
+        let adjusted = snapped_drag(viewer, session, &drag, point).unwrap_or(point);
         drag.current = if shift && drag.mode == AnnotationDragMode::Move {
             crate::app::page_grid::lock_axis(drag.origin, point, adjusted)
         } else {
@@ -420,5 +430,59 @@ mod tests {
         let free = edit((80.0, 65.0), (91.0, 72.0), false);
         close(free.x, resized.x + 11.0);
         close(free.y, resized.y + 7.0);
+    }
+
+    #[gtk::test]
+    fn gtk_ui_field_move_and_resize_snap_to_ruler_guides_on_a_turned_page() {
+        use crate::app::guides::{self, Axis, Guide};
+
+        let fixture = Fixture::new(PageRotation::Clockwise90);
+        let viewer = fixture.viewer();
+        viewer.state.borrow_mut().preview_refresh_in_flight = true;
+        forms::set_mode(viewer, true);
+        forms::set_field_kind(viewer, Some(FieldKind::Text));
+        assert!(forms::begin_drag(viewer, 0, (37., 39.), 4.));
+        assert!(forms::extend_drag(viewer, (117., 99.), false));
+        forms::finish_drag(viewer);
+        let recorded = || {
+            let state = viewer.state.borrow();
+            let session = state.session.as_ref().unwrap();
+            session
+                .document_model
+                .as_ref()
+                .unwrap()
+                .form_fields
+                .get(session.selected_form_field.unwrap())
+                .unwrap()
+                .rect
+        };
+        let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-6, "{a} vs {b}");
+        let before = recorded();
+        // A quarter turn: a horizontal guide fixes PDF x, a vertical one PDF y.
+        let guide = |axis, offset| Guide {
+            page_index: 0,
+            axis,
+            offset,
+        };
+        guides::place_for_test(viewer, guide(Axis::Horizontal, before.x + 20.));
+        assert!(forms::begin_drag(viewer, 0, (60., 60.), 4.));
+        assert!(forms::extend_drag(viewer, (79.5, 64.), false));
+        forms::finish_drag(viewer);
+        let moved = recorded();
+        close(moved.x, before.x + 20.);
+        close(moved.y, before.y + 4.);
+
+        let corner = (moved.x + moved.width, moved.y + moved.height);
+        guides::place_for_test(viewer, guide(Axis::Vertical, corner.1 + 10.));
+        assert!(forms::begin_drag(viewer, 0, corner, 4.));
+        assert!(forms::extend_drag(
+            viewer,
+            (corner.0 + 5., corner.1 + 9.5),
+            false
+        ));
+        forms::finish_drag(viewer);
+        let resized = recorded();
+        close(resized.x + resized.width, corner.0 + 5.);
+        close(resized.y + resized.height, corner.1 + 10.);
     }
 }

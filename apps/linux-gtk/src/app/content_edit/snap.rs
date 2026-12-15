@@ -1,9 +1,11 @@
 //! Adjust the pointer once so the preview and the recorded edit agree.
 
-use crate::app::page_grid::{translation, EdgeGuide};
+use crate::app::guides;
+use crate::app::page_grid::{
+    add_guides, nearest, translation, EdgeGuide, EdgeMatch, SNAP_REACH_PX,
+};
 use gtk::prelude::*;
 use pdf_document::{PageContent, Rect};
-use pdf_render::PagePlacement;
 
 use crate::app::state::{AnnotationDragMode, DocumentSession, SelectionGesture, Viewer};
 
@@ -55,14 +57,12 @@ pub(super) fn drag_pointer(viewer: &Viewer, point: Point, shift: bool) -> Option
     viewer.page_grid.guide.replace(None);
     let step = viewer.page_grid.snap_interval();
     let edges = viewer.page_grid.edges.is_active();
-    if step.is_none() && !edges && !shift {
-        return None;
-    }
     let state = viewer.state.borrow();
     let session = state.session.as_ref()?;
     let (index, press, bounds, mode) = target(session)?;
+    let guides = guides::snap_lines(viewer, session, index);
     let constrain = shift && mode == AnnotationDragMode::Move;
-    if !constrain && step.is_none() && !edges {
+    if !constrain && step.is_none() && !edges && guides.is_none() {
         return None;
     }
     let page = session.pages.get(index)?.placement();
@@ -81,44 +81,42 @@ pub(super) fn drag_pointer(viewer: &Viewer, point: Point, shift: bool) -> Option
     if lock_y {
         dy = 0.0;
     }
+    let tolerance = SNAP_REACH_PX / page.scale;
+    let mut matched = [None, None];
     if edges {
         if let Some(content) = session.pages.get(index)?.content.as_ref() {
-            let [x, y] = edge_matches(session, content, page, bounds, delta);
-            let x = x.filter(|_| !lock_x);
-            let y = y.filter(|_| !lock_y);
-            dx = x.map_or(dx, |matched| delta.0 + matched.correction);
-            dy = y.map_or(dy, |matched| delta.1 + matched.correction);
-            if x.is_some() || y.is_some() {
-                viewer.page_grid.guide.replace(Some(EdgeGuide {
-                    page_index: index,
-                    pointer: (press.0 + dx, press.1 + dy),
-                    x: x.map(|matched| matched.edge),
-                    y: y.map(|matched| matched.edge),
-                }));
-            }
+            matched = edge_matches(session, content, tolerance, bounds, delta);
         }
+    }
+    if let Some(lines) = &guides {
+        add_guides(&mut matched, lines, bounds, delta, tolerance);
+    }
+    let [x, y] = matched;
+    let x = x.filter(|_| !lock_x);
+    let y = y.filter(|_| !lock_y);
+    dx = x.map_or(dx, |matched| delta.0 + matched.correction);
+    dy = y.map_or(dy, |matched| delta.1 + matched.correction);
+    if x.is_some() || y.is_some() {
+        viewer.page_grid.guide.replace(Some(EdgeGuide {
+            page_index: index,
+            pointer: (press.0 + dx, press.1 + dy),
+            x: x.map(|matched| matched.edge),
+            y: y.map(|matched| matched.edge),
+        }));
     }
     Some((press.0 + dx, press.1 + dy))
 }
 
 /// Find the closest edge on each PDF axis, independently of grid snapping.
 /// A quarter-turned page swaps displayed axes, but both still have `page.scale`
-/// pixels per PDF point.
-#[derive(Clone, Copy)]
-struct EdgeMatch {
-    correction: f64,
-    edge: f64,
-}
-
+/// pixels per PDF point, so `tolerance` is in PDF points.
 fn edge_matches(
     session: &DocumentSession,
     content: &PageContent,
-    page: PagePlacement,
+    tolerance: f64,
     bounds: Rect,
     delta: Point,
 ) -> [Option<EdgeMatch>; 2] {
-    const TOLERANCE_PX: f64 = 8.0;
-    let tolerance = TOLERANCE_PX / page.scale;
     let mut x = None;
     let mut y = None;
     let mut consider = |other: Rect| {
@@ -142,17 +140,7 @@ fn edge_matches(
         ] {
             for moving in [start + travel, start + size + travel] {
                 for fixed in [edge, edge + extent] {
-                    let correction = fixed - moving;
-                    if correction.abs() <= tolerance
-                        && best.is_none_or(|previous: EdgeMatch| {
-                            correction.abs() < previous.correction.abs()
-                        })
-                    {
-                        *best = Some(EdgeMatch {
-                            correction,
-                            edge: fixed,
-                        });
-                    }
+                    nearest(best, &[moving], fixed, tolerance);
                 }
             }
         }
@@ -209,11 +197,11 @@ pub(super) fn for_each_other_box(
 fn edge_translation(
     session: &DocumentSession,
     content: &PageContent,
-    page: PagePlacement,
+    page: pdf_render::PagePlacement,
     bounds: Rect,
     delta: Point,
 ) -> (Option<f64>, Option<f64>) {
-    let [x, y] = edge_matches(session, content, page, bounds, delta);
+    let [x, y] = edge_matches(session, content, SNAP_REACH_PX / page.scale, bounds, delta);
     (
         x.map(|match_| delta.0 + match_.correction),
         y.map(|match_| delta.1 + match_.correction),
@@ -441,6 +429,104 @@ mod tests {
             grid.draw_guide(&context, state.session.as_ref().unwrap(), 0, page);
         }
         assert!(cleared.data().unwrap().iter().all(|pixel| *pixel == 0));
+    }
+
+    #[gtk::test]
+    fn gtk_ui_text_move_snaps_to_a_ruler_guide_only_while_rulers_show() {
+        use crate::app::guides::{self, Axis, Guide};
+
+        let fixture = Fixture::new(PageRotation::Clockwise90);
+        let viewer = fixture.viewer();
+        let press = Fixture::middle(&fixture.runs[0]);
+        assert!(begin_drag(viewer, 0, press, 8.0, false));
+        let bounds = {
+            let state = viewer.state.borrow();
+            state
+                .session
+                .as_ref()
+                .unwrap()
+                .text_drag
+                .as_ref()
+                .unwrap()
+                .run
+                .bbox
+        };
+        // A quarter turn draws PDF y across the page: a vertical guide fixes it.
+        let guide = Guide {
+            page_index: 0,
+            axis: Axis::Vertical,
+            offset: bounds.y + 50.0,
+        };
+        let to = (press.0 + 20.0, press.1 + 49.5);
+        guides::place_for_test(viewer, guide);
+        viewer.rulers.toggle.set_active(false);
+        assert_eq!(drag_pointer(viewer, to, false), None);
+        viewer.rulers.toggle.set_active(true);
+        let snapped = (press.0 + 20.0, press.1 + 50.0);
+        assert_eq!(drag_pointer(viewer, to, false), Some(snapped));
+        let feedback = viewer
+            .page_grid
+            .guide
+            .borrow()
+            .expect("a guide match shows");
+        assert_eq!((feedback.x, feedback.y), (None, Some(guide.offset)));
+        assert_eq!(feedback.pointer, snapped);
+        // Shift keeps the locked coordinate off the guide.
+        let sideways = (press.0 + 60.0, press.1 + 49.5);
+        assert_eq!(
+            drag_pointer(viewer, sideways, true),
+            Some((press.0 + 60.0, press.1))
+        );
+        assert!(viewer.page_grid.guide.borrow().is_none());
+        let along = (press.0 + 3.0, press.1 + 49.5);
+        assert_eq!(
+            drag_pointer(viewer, along, true),
+            Some((press.0, press.1 + 50.0))
+        );
+    }
+
+    #[gtk::test]
+    fn gtk_ui_image_resize_snaps_its_handle_to_a_ruler_guide() {
+        use crate::app::guides::{self, Axis, Guide};
+        use crate::app::state::{Corner, ImageDrag};
+
+        let fixture = Fixture::image_page();
+        let viewer = fixture.viewer();
+        let item = crate::app::test_fixtures::shown_images(
+            viewer.state.borrow().session.as_ref().unwrap(),
+        )
+        .remove(0);
+        let press = (
+            item.bbox.x + item.bbox.width,
+            item.bbox.y + item.bbox.height,
+        );
+        let height = {
+            let mut state = viewer.state.borrow_mut();
+            let session = state.session.as_mut().unwrap();
+            session.image_drag = Some(ImageDrag {
+                page_index: 0,
+                item,
+                mode: AnnotationDragMode::Resize(Corner::TopRight),
+                origin: press,
+                current: press,
+            });
+            session.pages[0].placement().unrotated().1
+        };
+        // Upright, a horizontal guide sits `offset` below the top: PDF y is
+        // the page height minus it.
+        guides::place_for_test(
+            viewer,
+            Guide {
+                page_index: 0,
+                axis: Axis::Horizontal,
+                offset: height - (press.1 + 30.0),
+            },
+        );
+        let to = (press.0 + 17.0, press.1 + 29.5);
+        assert_eq!(
+            drag_pointer(viewer, to, false),
+            Some((press.0 + 17.0, press.1 + 30.0))
+        );
     }
 
     #[gtk::test]

@@ -6,6 +6,7 @@
 
 use pdf_document::{AnnotationId, Command};
 
+use crate::app::guides;
 use crate::app::i18n::{tr, tr_args};
 use crate::app::page_grid::{lock_axis, snap_drag, snap_point};
 use crate::app::selection;
@@ -334,19 +335,21 @@ fn snapped_drag(
     drag: &AnnotationDrag,
     point: (f64, f64),
 ) -> Option<(f64, f64)> {
-    let step = viewer.page_grid.snap_interval()?;
+    let step = viewer.page_grid.snap_interval();
     let annotation = session.document_model.as_ref()?.annotations.get(drag.id)?;
-    let page = session
-        .pages
-        .get(session.backend_index(annotation.page)?)?
-        .placement();
+    let index = session.backend_index(annotation.page)?;
+    let guides = guides::snap_lines(viewer, session, index);
+    if step.is_none() && guides.is_none() {
+        return None;
+    }
     Some(snap_drag(
-        page,
+        session.pages.get(index)?.placement(),
         drag.mode,
         bounds(annotation)?,
         drag.origin,
         point,
         step,
+        &guides.unwrap_or_default(),
     ))
 }
 
@@ -757,5 +760,58 @@ mod tests {
         assert_eq!((resized.x, resized.y), (original.x, original.y));
         let right = resized.x + resized.width;
         close((right / step).round() * step, right);
+    }
+
+    #[gtk::test]
+    fn gtk_ui_annotation_move_and_resize_snap_to_ruler_guides() {
+        use crate::app::guides::{self, Axis, Guide};
+
+        let fixture = armed(Tool::Shape);
+        let viewer = fixture.viewer();
+        assert!(begin_placement(viewer, 0, (100., 300.)));
+        assert!(extend_placement(viewer, (180., 260.), false));
+        finish_placement(viewer);
+        let original = selected_bounds(viewer);
+        // Upright, a vertical guide's offset is PDF x.
+        let vertical = |offset| Guide {
+            page_index: 0,
+            axis: Axis::Vertical,
+            offset,
+        };
+        guides::place_for_test(viewer, vertical(original.x + 30.));
+        let press = (140., 280.);
+        assert!(begin_annotation_drag(viewer, 0, press, 4.));
+        let to = (press.0 + 29.5, press.1 + 5.);
+        viewer.rulers.toggle.set_active(false);
+        assert!(extend_annotation_drag(viewer, to, false));
+        close(selected_bounds(viewer).x, original.x + 29.5);
+        viewer.rulers.toggle.set_active(true);
+        assert!(extend_annotation_drag(viewer, to, false));
+        let moved = selected_bounds(viewer);
+        close(moved.x, original.x + 30.);
+        close(moved.y, original.y + 5.);
+        // Shift keeps a vertical move off a vertical guide.
+        assert!(extend_annotation_drag(
+            viewer,
+            (press.0 + 29.5, press.1 + 60.),
+            true
+        ));
+        close(selected_bounds(viewer).x, original.x);
+        assert!(extend_annotation_drag(viewer, to, false));
+        finish_annotation_drag(viewer);
+
+        let right = moved.x + moved.width;
+        guides::place_for_test(viewer, vertical(right + 10.));
+        let corner = (right, moved.y + moved.height);
+        assert!(begin_annotation_drag(viewer, 0, corner, 4.));
+        assert!(extend_annotation_drag(
+            viewer,
+            (corner.0 + 9.5, corner.1 + 6.),
+            false
+        ));
+        finish_annotation_drag(viewer);
+        let resized = selected_bounds(viewer);
+        close(resized.x + resized.width, right + 10.);
+        close(resized.y + resized.height, corner.1 + 6.);
     }
 }
