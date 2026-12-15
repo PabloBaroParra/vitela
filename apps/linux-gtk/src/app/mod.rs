@@ -21,6 +21,7 @@ mod export;
 mod feedback;
 mod forms;
 mod freetext_overlay;
+mod guides;
 mod home;
 mod i18n;
 mod icons;
@@ -506,6 +507,7 @@ fn build_ui(application: &Application) -> BuiltUi {
     });
     footer.append(&pointer_coordinates);
     footer.append(&rulers.toggle);
+    footer.append(&rulers.clear);
     let page_grid = page_grid::PageGrid::build();
     footer.append(&page_grid.menu);
     let content = GtkBox::new(Orientation::Vertical, 0);
@@ -638,6 +640,7 @@ fn build_ui(application: &Application) -> BuiltUi {
     viewer.view_stack.set_visible_child_name(HOME_PAGE);
     connect_viewport_updates(&viewer);
     rulers::connect(&viewer);
+    guides::connect(&viewer, &page_area);
     page_grid::connect(&viewer);
     document::rail::connect(&viewer, &page_navigation_scroll);
     tabs::connect(&viewer);

@@ -1059,6 +1059,9 @@ editor-footer-page = Page { $page } of { $total }
 editor-footer-page-tooltip = First page on screen
 editor-rulers = Rulers
 editor-rulers-tooltip = Show horizontal and vertical page rulers
+editor-guides-ruler-tooltip = Drag onto the page to add a guide
+editor-guides-clear = Clear guides
+editor-guides-clear-tooltip = Remove every ruler guide from this document
 editor-grid = Grid
 # $spacing (String) - grid spacing; $unit (String) - unit symbol such as mm or in.
 editor-grid-enabled = Grid · { $spacing } { $unit }

@@ -292,7 +292,8 @@ impl Measurement {
     }
 }
 
-fn draw_label(cr: &cairo::Context, b: Point, label: &str, width: i32, height: i32) {
+/// A readout box beside `b`, kept inside the `width` × `height` layer.
+pub(crate) fn draw_label(cr: &cairo::Context, b: Point, label: &str, width: i32, height: i32) {
     let box_width = label.chars().count() as f64 * 8.0 + 12.0;
     let x = (b.0 + 10.0).min(f64::from(width) - box_width).max(0.0);
     let y = (b.1 - 30.0).min(f64::from(height) - 22.0).max(0.0);

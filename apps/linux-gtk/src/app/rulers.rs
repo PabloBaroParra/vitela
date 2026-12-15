@@ -1,11 +1,15 @@
 //! Scales in the chosen unit outside the scrolling canvas. The top scale follows the
 //! first visible page, just like the page field. Each sheet resets the left
-//! scale to zero, leaving the gaps between sheets unmarked.
+//! scale to zero, leaving the gaps between sheets unmarked. Dragging from
+//! a scale places a guide (`guides`).
 
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 use gtk::prelude::*;
-use gtk::{cairo, CheckButton, DrawingArea, Grid, Label, Overlay};
+use gtk::{cairo, Button, CheckButton, DrawingArea, Grid, Label, Overlay};
 
 use super::i18n::{fixed, tr};
 use super::measure_unit::{label_decimals, MeasureUnit};
@@ -18,6 +22,9 @@ pub(crate) struct Rulers {
     pub(crate) toggle: CheckButton,
     pub(crate) horizontal: DrawingArea,
     pub(crate) vertical: DrawingArea,
+    /// "Clear guides", beside the toggle and shown with the scales.
+    pub(crate) clear: Button,
+    pub(crate) guide_drag: RefCell<Option<super::guides::Drag>>,
     unit: Label,
     measure_unit: Cell<MeasureUnit>,
 }
@@ -28,6 +35,12 @@ impl Rulers {
         self.horizontal.set_visible(show);
         self.vertical.set_visible(show);
         self.unit.set_visible(show);
+        self.clear.set_visible(show);
+    }
+
+    /// Whether the scales are on screen, and with them the guides.
+    pub(crate) fn shown(&self) -> bool {
+        self.horizontal.get_visible()
     }
 
     pub(crate) fn set_unit(&self, unit: MeasureUnit) {
@@ -59,12 +72,19 @@ pub(crate) fn build(page_area: &Overlay) -> (Rc<Rulers>, Grid) {
     grid.attach(&horizontal, 1, 0, 1, 1);
     grid.attach(&vertical, 0, 1, 1, 1);
     grid.attach(page_area, 1, 1, 1, 1);
+    for area in [&horizontal, &vertical] {
+        area.set_tooltip_text(Some(&tr("editor-guides-ruler-tooltip")));
+    }
     let toggle = CheckButton::with_label(&tr("editor-rulers"));
     toggle.set_tooltip_text(Some(&tr("editor-rulers-tooltip")));
+    let clear = Button::with_label(&tr("editor-guides-clear"));
+    clear.set_tooltip_text(Some(&tr("editor-guides-clear-tooltip")));
     let rulers = Rc::new(Rulers {
         toggle,
         horizontal,
         vertical,
+        clear,
+        guide_drag: RefCell::default(),
         unit,
         measure_unit: Cell::default(),
     });

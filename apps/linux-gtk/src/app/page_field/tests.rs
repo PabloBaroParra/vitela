@@ -533,3 +533,194 @@ fn gtk_ui_the_rail_marks_the_first_page_on_screen() {
     viewer.page_entry.emit_activate();
     assert_eq!(marked(viewer), [first_visible(viewer)]);
 }
+
+fn page_bounds(viewer: &Viewer, canvas: &gtk::Widget, page_index: usize) -> gtk::graphene::Rect {
+    viewer
+        .state
+        .borrow()
+        .session
+        .as_ref()
+        .expect("a session")
+        .pages[page_index]
+        .highlights
+        .compute_bounds(canvas)
+        .expect("the page is laid out")
+}
+
+fn guides_on(viewer: &Viewer, page_index: usize) -> Vec<crate::app::guides::Guide> {
+    viewer
+        .state
+        .borrow()
+        .session
+        .as_ref()
+        .expect("a session")
+        .guides
+        .on_page(page_index)
+        .collect()
+}
+
+/// Issue #857: a guide pulled from a ruler lands on the page under the
+/// pointer, in that page's points, keeps its paper spot when zooming, moves,
+/// goes back when dropped between pages, leaves on its ruler, and "Clear
+/// guides" removes the rest.
+#[gtk::test]
+fn gtk_ui_ruler_guides_are_placed_moved_removed_and_cleared() {
+    use crate::app::guides::{self, Axis, Guide, Target};
+    let mut shapes = [LETTER; PAGES];
+    shapes[1].width_pt = 842.0;
+    shapes[1].height_pt = 595.0;
+    let built = shown_with_pages(&shapes);
+    let viewer = &built.viewer;
+    let rulers = &viewer.rulers;
+    let canvas = viewer.scroll.parent().expect("canvas overlay");
+    let at = |page_index, axis, offset| Guide {
+        page_index,
+        axis,
+        offset,
+    };
+    assert!(!rulers.clear.get_visible());
+    assert!(
+        !guides::start_new(viewer, Axis::Horizontal),
+        "no guides while the rulers are off"
+    );
+    rulers.toggle.set_active(true);
+    assert!(wait_until(|| rulers.horizontal.height() > 0));
+    assert!(rulers.clear.is_mapped());
+    assert!(!rulers.clear.is_sensitive());
+
+    let first = page_bounds(viewer, &canvas, 0);
+    let (left, top) = (f64::from(first.x()), f64::from(first.y()));
+    assert!(guides::start_new(viewer, Axis::Horizontal));
+    guides::drag_to(viewer, &canvas, (left + 50.0, top + 100.0));
+    let dragged = rulers.guide_drag.borrow().as_ref().map(|drag| drag.target);
+    assert_eq!(dragged, Some(Target::Place(at(0, Axis::Horizontal, 100.0))));
+    guides::finish(viewer);
+    assert_eq!(guides_on(viewer, 0), [at(0, Axis::Horizontal, 100.0)]);
+    assert!(rulers.clear.is_sensitive());
+
+    // The landscape page counts from its own top-left corner.
+    assert!(wait_until(|| {
+        scroll_to(viewer, 1);
+        (0.0..100.0).contains(&page_bounds(viewer, &canvas, 1).y())
+    }));
+    crate::app::render::update_viewport(viewer);
+    let second = page_bounds(viewer, &canvas, 1);
+    assert!(guides::start_new(viewer, Axis::Vertical));
+    guides::drag_to(
+        viewer,
+        &canvas,
+        (f64::from(second.x()) + 30.0, f64::from(second.y()) + 10.0),
+    );
+    guides::finish(viewer);
+    assert_eq!(guides_on(viewer, 1), [at(1, Axis::Vertical, 30.0)]);
+
+    // Back onto its ruler: gone.
+    let row = f64::from(second.y()) + 200.0;
+    assert!(guides::start_move(
+        viewer,
+        &canvas,
+        (f64::from(second.x()) + 31.0, row)
+    ));
+    assert!(
+        guides_on(viewer, 1).is_empty(),
+        "out of the list while moved"
+    );
+    guides::drag_to(viewer, &canvas, (-4.0, row));
+    guides::finish(viewer);
+    assert!(guides_on(viewer, 1).is_empty());
+
+    // Twice the zoom: the same paper spot is twice as far down the page.
+    crate::app::layout::set_zoom(viewer, crate::app::layout::Zoom::Custom(2.0));
+    assert!(wait_until(|| {
+        (page_bounds(viewer, &canvas, 0).width() - 1224.0).abs() < 1.0
+    }));
+    // The zoom keeps the reading position, a page down; back to the top.
+    assert!(wait_until(|| {
+        scroll_to(viewer, 0);
+        page_bounds(viewer, &canvas, 0).y() >= 0.0
+    }));
+    crate::app::render::update_viewport(viewer);
+    let first = page_bounds(viewer, &canvas, 0);
+    let (left, top) = (f64::from(first.x()), f64::from(first.y()));
+    assert!(
+        !guides::start_move(viewer, &canvas, (left + 10.0, top + 100.0)),
+        "nothing at the old pixel"
+    );
+    assert!(guides::start_move(
+        viewer,
+        &canvas,
+        (left + 10.0, top + 200.0)
+    ));
+    guides::drag_to(viewer, &canvas, (left + 10.0, top + 220.0));
+    let dragged = rulers.guide_drag.borrow().as_ref().map(|drag| drag.target);
+    assert_eq!(
+        dragged,
+        Some(Target::Place(at(0, Axis::Horizontal, 110.0))),
+        "page at {left},{top}"
+    );
+    guides::finish(viewer);
+    assert_eq!(guides_on(viewer, 0), [at(0, Axis::Horizontal, 110.0)]);
+
+    // Between two pages: the moved guide goes back.
+    let bottom = top + f64::from(first.height());
+    let next = f64::from(page_bounds(viewer, &canvas, 1).y());
+    assert!(next > bottom + 2.0, "pages are spaced: {bottom} .. {next}");
+    assert!(guides::start_move(
+        viewer,
+        &canvas,
+        (left + 10.0, top + 220.0)
+    ));
+    guides::drag_to(viewer, &canvas, (left + 10.0, (bottom + next) / 2.0));
+    guides::finish(viewer);
+    assert_eq!(guides_on(viewer, 0), [at(0, Axis::Horizontal, 110.0)]);
+
+    rulers.clear.emit_clicked();
+    assert!(guides_on(viewer, 0).is_empty());
+    assert!(!rulers.clear.is_sensitive());
+    rulers.toggle.set_active(false);
+    assert!(!rulers.clear.get_visible());
+}
+
+/// A press on a bar floating over the canvas belongs to the bar, even right
+/// on a guide.
+#[gtk::test]
+fn gtk_ui_a_guide_under_a_floating_bar_leaves_the_press_to_the_bar() {
+    use crate::app::guides::{self, Axis, Guide};
+    let built = shown();
+    let viewer = &built.viewer;
+    viewer.rulers.toggle.set_active(true);
+    let canvas = viewer.scroll.parent().expect("canvas overlay");
+    let bar = gtk::Button::with_label("bar");
+    bar.set_halign(gtk::Align::Start);
+    bar.set_valign(gtk::Align::Start);
+    bar.set_margin_start(300);
+    bar.set_margin_top(100);
+    let overlay = canvas.downcast_ref::<gtk::Overlay>().expect("an overlay");
+    overlay.add_overlay(&bar);
+    assert!(wait_until(|| bar.is_mapped() && bar.height() > 0));
+    let page = page_bounds(viewer, &canvas, 0);
+    let (x, y) = (310.0, 105.0);
+    let guide = Guide {
+        page_index: 0,
+        axis: Axis::Horizontal,
+        offset: y - f64::from(page.y()),
+    };
+    let session_guides = |push: bool| {
+        let mut state = viewer.state.borrow_mut();
+        let guides = &mut state.session.as_mut().expect("a session").guides;
+        if push {
+            guides.push(guide);
+        }
+        guides.on_page(0).count()
+    };
+    session_guides(true);
+    assert!(!guides::start_move(viewer, &canvas, (x, y)));
+    assert_eq!(session_guides(false), 1, "the guide stays put");
+    overlay.remove_overlay(&bar);
+    pump();
+    assert!(
+        guides::start_move(viewer, &canvas, (x, y)),
+        "on the page itself"
+    );
+    guides::cancel(viewer);
+}

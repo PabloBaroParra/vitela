@@ -28,7 +28,7 @@ use super::signature;
 use super::state::{DocumentSession, PageSlot, Selection, Viewer};
 
 mod measurement;
-pub(crate) use measurement::Vertices;
+pub(crate) use measurement::{draw_label, Vertices};
 
 /// Selection fill. Alpha rather than an opaque box because the glyphs have to
 /// stay legible underneath it.
@@ -345,6 +345,7 @@ fn draw_highlights(viewer: &Viewer, page_index: usize, context: &cairo::Context)
     let scale = page.budget.factor;
     viewer.page_grid.draw(context, scale);
     viewer.page_grid.draw_overlays(context, page);
+    super::guides::draw(viewer, context, session, page_index, page);
 
     // Always on, independent of forms-edit mode (T-142): filling a field
     // happens from the side panel, not by clicking the page, so the value a
