@@ -393,7 +393,10 @@ fn apply_restyle_color(viewer: &Viewer, target: &RestyleTarget, color: Color) {
     }
 }
 
-fn remember_recent_color(viewer: &Viewer, color: Color) {
+/// `color` was just used: it becomes the newest recent colour, and the
+/// "Recent colors" menu and the session state follow. Restyle and the
+/// reading toolbar's markup colour (issue #865) both remember through here.
+pub(crate) fn remember_recent_color(viewer: &Viewer, color: Color) {
     if !viewer.state.borrow_mut().recent_colors.remember(color) {
         return;
     }
@@ -421,33 +424,47 @@ pub(crate) fn show_recent_colors(viewer: &Viewer) {
     let colors = viewer.state.borrow().recent_colors.colors().to_vec();
     let swatches = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     for color in colors {
-        swatches.append(&swatch(viewer, &popover, color));
+        let viewer = viewer.clone();
+        swatches.append(&color_swatch(&popover, color, move |color| {
+            pick_recent_color(&viewer, color);
+        }));
     }
     popover.set_child(Some(&swatches));
 }
 
+/// Paints a colour chip: `color` filling the area, with a grey outline so
+/// white and near-white still show. The swatches and the reading toolbar's
+/// colour button share it.
+pub(crate) fn paint_color_chip(cairo: &gtk::cairo::Context, width: i32, height: i32, color: Color) {
+    let (width, height) = (f64::from(width), f64::from(height));
+    cairo.rectangle(0.5, 0.5, width - 1.0, height - 1.0);
+    cairo.set_source_rgb(
+        f64::from(color.r) / 255.0,
+        f64::from(color.g) / 255.0,
+        f64::from(color.b) / 255.0,
+    );
+    // A failed fill or stroke only costs this chip's paint.
+    let _ = cairo.fill_preserve();
+    cairo.set_source_rgba(0.5, 0.5, 0.5, 0.8);
+    cairo.set_line_width(1.0);
+    let _ = cairo.stroke();
+}
+
 /// A button showing `color`, named and labelled by its `#RRGGBB` so a screen
 /// reader and a hover both say which colour it is. A plain button: Tab
-/// reaches it, and Space or Enter picks it.
-fn swatch(viewer: &Viewer, popover: &gtk::Popover, color: Color) -> gtk::Button {
+/// reaches it, and Space or Enter picks it — which closes `popover` first,
+/// then hands the colour to `on_pick`.
+pub(crate) fn color_swatch(
+    popover: &gtk::Popover,
+    color: Color,
+    on_pick: impl Fn(Color) + 'static,
+) -> gtk::Button {
     let hex = color_hex(color);
     let chip = gtk::DrawingArea::new();
     chip.set_content_width(20);
     chip.set_content_height(20);
     chip.set_draw_func(move |_, cairo, width, height| {
-        let (width, height) = (f64::from(width), f64::from(height));
-        cairo.rectangle(0.5, 0.5, width - 1.0, height - 1.0);
-        cairo.set_source_rgb(
-            f64::from(color.r) / 255.0,
-            f64::from(color.g) / 255.0,
-            f64::from(color.b) / 255.0,
-        );
-        // A failed fill or stroke only costs this chip's paint.
-        let _ = cairo.fill_preserve();
-        // An outline, so white and near-white show against the popover.
-        cairo.set_source_rgba(0.5, 0.5, 0.5, 0.8);
-        cairo.set_line_width(1.0);
-        let _ = cairo.stroke();
+        paint_color_chip(cairo, width, height, color);
     });
     let button = gtk::Button::builder()
         .child(&chip)
@@ -455,12 +472,11 @@ fn swatch(viewer: &Viewer, popover: &gtk::Popover, color: Color) -> gtk::Button 
         .build();
     button.update_property(&[gtk::accessible::Property::Label(&hex)]);
     let weak = popover.downgrade();
-    let viewer = viewer.clone();
     button.connect_clicked(move |_| {
         if let Some(menu) = weak.upgrade() {
             menu.popdown();
         }
-        pick_recent_color(&viewer, color);
+        on_pick(color);
     });
     button
 }

@@ -715,3 +715,216 @@ fn gtk_ui_edit_text_opens_the_retype_box_on_the_selection_start_and_escape_cance
     assert_eq!(page.pending_edits(), 0, "nothing was recorded");
     assert!(!viewer.undo_action.is_enabled(), "no undo entry");
 }
+/// Issue #865: the reading toolbar's colour button and the marks it paints.
+mod markup_color {
+    use super::*;
+    use crate::app::annotations::recent_colors::color_hex;
+    use crate::app::annotations::{DEFAULT_MARKUP_COLOR, MARKUP_PRESETS};
+    use pdf_document::annotation::Opacity;
+    use pdf_document::Color;
+
+    /// Every mark but the fixture's highlight, as (kind, colour, opacity).
+    fn marks(canvas: &Canvas) -> Vec<(&'static str, Color, Opacity)> {
+        let state = canvas.viewer().state.borrow();
+        let model = state
+            .session
+            .as_ref()
+            .and_then(|session| session.document_model.as_ref())
+            .expect("a model");
+        model
+            .annotations
+            .iter()
+            .filter(|annotation| annotation.id != AnnotationId(1))
+            .map(|annotation| match annotation.kind {
+                AnnotationKind::Highlight { color, opacity, .. } => ("highlight", color, opacity),
+                AnnotationKind::Underline { color, opacity, .. } => ("underline", color, opacity),
+                AnnotationKind::Strikeout { color, opacity, .. } => ("strikeout", color, opacity),
+                _ => panic!("only text markup is added here"),
+            })
+            .collect()
+    }
+
+    fn markup_button(viewer: &Viewer, tool: Tool) -> gtk::Button {
+        viewer
+            .selection_toolbar
+            .markup
+            .iter()
+            .find(|(candidate, _)| *candidate == tool)
+            .map(|(_, button)| button.clone())
+            .expect("a markup button")
+    }
+
+    /// The swatch buttons in the colour popover, in widget order.
+    fn swatches(viewer: &Viewer) -> Vec<gtk::Button> {
+        fn walk(widget: &gtk::Widget, found: &mut Vec<gtk::Button>) {
+            if let Some(button) = widget.downcast_ref::<gtk::Button>() {
+                if button
+                    .tooltip_text()
+                    .is_some_and(|tip| tip.starts_with('#'))
+                {
+                    found.push(button.clone());
+                    return;
+                }
+            }
+            let mut child = widget.first_child();
+            while let Some(next) = child {
+                walk(&next, found);
+                child = next.next_sibling();
+            }
+        }
+        let popover = viewer.selection_toolbar.color.popover().expect("a popover");
+        let mut found = Vec::new();
+        walk(popover.upcast_ref(), &mut found);
+        found
+    }
+
+    fn swatch_names(viewer: &Viewer) -> Vec<String> {
+        swatches(viewer)
+            .iter()
+            .map(|swatch| swatch.tooltip_text().unwrap().to_string())
+            .collect()
+    }
+
+    /// Opens the colour popover and clicks the `color` swatch in it.
+    fn pick(viewer: &Viewer, color: Color) {
+        viewer.selection_toolbar.color.popup();
+        pump();
+        let hex = color_hex(color);
+        swatches(viewer)
+            .into_iter()
+            .find(|swatch| swatch.tooltip_text().as_deref() == Some(hex.as_str()))
+            .unwrap_or_else(|| panic!("a {hex} swatch"))
+            .emit_clicked();
+        pump();
+    }
+
+    fn button_says(color: Color) -> String {
+        tr_args(
+            "selection-markup-color",
+            &[("color", color_hex(color).into())],
+        )
+    }
+
+    #[test]
+    fn the_presets_start_with_the_unchanged_default() {
+        assert_eq!(MARKUP_PRESETS.len(), 5);
+        assert_eq!(MARKUP_PRESETS[0], DEFAULT_MARKUP_COLOR);
+        assert_eq!(color_hex(DEFAULT_MARKUP_COLOR), "#FFDC00");
+    }
+
+    #[gtk::test]
+    fn gtk_ui_reading_toolbar_marks_in_the_default_colour_until_one_is_picked() {
+        let canvas = Canvas::new(900);
+        let viewer = canvas.viewer();
+        let color = &viewer.selection_toolbar.color;
+        assert_eq!(viewer.state.borrow().markup_color, DEFAULT_MARKUP_COLOR);
+        assert_eq!(
+            color.tooltip_text().as_deref(),
+            Some(button_says(DEFAULT_MARKUP_COLOR).as_str())
+        );
+        canvas.select_text();
+        canvas.finish_text_drag();
+        markup_button(viewer, Tool::Highlight).emit_clicked();
+        assert_eq!(
+            marks(&canvas),
+            [("highlight", DEFAULT_MARKUP_COLOR, Opacity::HALF)]
+        );
+        assert!(viewer.state.borrow().recent_colors.is_empty());
+    }
+
+    #[gtk::test]
+    fn gtk_ui_a_picked_markup_colour_keeps_the_toolbar_and_paints_the_next_marks() {
+        let canvas = Canvas::new(900);
+        let viewer = canvas.viewer();
+        let bar = &viewer.selection_toolbar;
+        let green = MARKUP_PRESETS[1];
+        canvas.select_text();
+        canvas.finish_text_drag();
+        assert!(bar.root.is_visible());
+        assert!(
+            !bar.color.gets_focus_on_click(),
+            "the canvas keeps its focus"
+        );
+        bar.color.popup();
+        pump();
+        let names = swatch_names(viewer);
+        for preset in MARKUP_PRESETS {
+            assert!(names.contains(&color_hex(preset)), "{names:?}");
+        }
+        bar.color.popdown();
+        pump();
+
+        pick(viewer, green);
+
+        assert!(
+            bar.root.is_visible(),
+            "the toolbar stays for the markup click"
+        );
+        assert!(
+            super::super::selected_page(viewer).is_some(),
+            "the selection too"
+        );
+        assert_eq!(viewer.state.borrow().markup_color, green);
+        assert_eq!(viewer.state.borrow().recent_colors.colors(), [green]);
+        assert_eq!(
+            bar.color.tooltip_text().as_deref(),
+            Some(button_says(green).as_str())
+        );
+        markup_button(viewer, Tool::Highlight).emit_clicked();
+        assert_eq!(marks(&canvas), [("highlight", green, Opacity::HALF)]);
+    }
+
+    #[gtk::test]
+    fn gtk_ui_a_picked_markup_colour_paints_an_underline_opaque() {
+        let canvas = Canvas::new(900);
+        let viewer = canvas.viewer();
+        let red = MARKUP_PRESETS[4];
+        canvas.select_text();
+        canvas.finish_text_drag();
+
+        pick(viewer, red);
+        markup_button(viewer, Tool::Underline).emit_clicked();
+
+        assert_eq!(marks(&canvas), [("underline", red, Opacity::OPAQUE)]);
+    }
+
+    #[gtk::test]
+    fn gtk_ui_the_markup_colour_popover_offers_recent_colours() {
+        let canvas = Canvas::new(900);
+        let viewer = canvas.viewer();
+        let orange = Color {
+            r: 0xFF,
+            g: 0x88,
+            b: 0x00,
+        };
+        viewer.state.borrow_mut().recent_colors.remember(orange);
+        canvas.select_text();
+        canvas.finish_text_drag();
+
+        pick(viewer, orange);
+
+        assert_eq!(viewer.state.borrow().markup_color, orange);
+        assert!(viewer.selection_toolbar.root.is_visible());
+    }
+
+    #[gtk::test]
+    fn gtk_ui_the_markup_colour_button_follows_the_annotation_refusal() {
+        let canvas = Canvas::new(900);
+        let viewer = canvas.viewer();
+        canvas.select_text();
+        canvas.finish_text_drag();
+        assert!(viewer.selection_toolbar.color.is_sensitive());
+
+        viewer
+            .state
+            .borrow_mut()
+            .session
+            .as_mut()
+            .expect("a session")
+            .annotation_access = AnnotationAccess::Forbidden;
+        crate::app::selection_toolbar::refresh(viewer);
+
+        assert!(viewer.selection_toolbar.root.is_visible());
+        assert!(!viewer.selection_toolbar.color.is_sensitive());
+    }
+}

@@ -387,6 +387,13 @@ pub(crate) struct ViewerState {
     /// the toolbar's "Recent colors" swatches. Remembered between runs
     /// (`session_state`).
     pub(crate) recent_colors: crate::app::annotations::RecentColors,
+    /// The colour new highlights, underlines and strikeouts are drawn in,
+    /// chosen from the reading toolbar's colour button (issue #865). Every
+    /// way of creating text markup uses it: the reading toolbar, the canvas
+    /// context menu, an armed toolbar tool over a selection, and a drag with
+    /// an armed tool. Shell state, like `active_tool`: it outlives the open
+    /// document, and is not remembered between runs.
+    pub(crate) markup_color: pdf_document::Color,
     /// Whether a page click opens the inline content editor instead of
     /// selecting text or placing an annotation. Lives here rather than on
     /// `DocumentSession` for the same reason `active_tool` does: it is a
@@ -1604,6 +1611,9 @@ impl DrawingStyles {
 pub(crate) struct Placement {
     pub(crate) tool: Tool,
     pub(crate) style: DrawingStyle,
+    /// `ViewerState::markup_color` when the drag began: the colour a text
+    /// markup tool draws in. Every other tool ignores it.
+    pub(crate) markup_color: pdf_document::Color,
     pub(crate) page_index: usize,
     /// Where the pointer went down, in PDF page space.
     pub(crate) origin: (f64, f64),

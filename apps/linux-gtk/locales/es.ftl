@@ -236,6 +236,7 @@ edit-delete-image-tooltip = Elimina de la página la imagen seleccionada
 edit-delete-shape = Eliminar forma
 edit-delete-shape-tooltip = Elimina de la página la línea, el borde o el recuadro seleccionado
 edit-quick-actions = Acciones rápidas
+selection-markup-color = Color de marcado { $color }
 edit-quick-retype = Editar texto
 edit-quick-retype-tooltip = Reescribe el texto seleccionado en su sitio
 edit-quick-replace = Reemplazar

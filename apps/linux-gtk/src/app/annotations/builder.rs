@@ -18,6 +18,36 @@ const DEFAULT_COLOR: Color = Color {
     b: 0,
 };
 
+/// The text-markup colour of a fresh window, and the first preset: picking
+/// nothing marks text exactly as before issue #865.
+pub(crate) const DEFAULT_MARKUP_COLOR: Color = DEFAULT_COLOR;
+
+/// The reading toolbar's preset markup colours (issue #865): yellow, green,
+/// blue, pink, red.
+pub(crate) const MARKUP_PRESETS: [Color; 5] = [
+    DEFAULT_MARKUP_COLOR,
+    Color {
+        r: 0x7E,
+        g: 0xD3,
+        b: 0x21,
+    },
+    Color {
+        r: 0x4F,
+        g: 0xC3,
+        b: 0xF7,
+    },
+    Color {
+        r: 0xFF,
+        g: 0x80,
+        b: 0xC0,
+    },
+    Color {
+        r: 0xFF,
+        g: 0x3B,
+        b: 0x30,
+    },
+];
+
 const INK_NEEDS_A_DRAG: &str = "annotate-ink-needs-drag";
 const NOTE_NEEDS_TEXT: &str = "annotate-note-needs-text";
 
@@ -46,7 +76,7 @@ pub(super) fn annotation_at(
     let mut annotation = match placement.tool {
         Tool::Highlight | Tool::Underline | Tool::Strikeout => {
             // Text markup does not inherit the ink/shape drawing presets.
-            return markup_annotation(placement.tool, id, page, rect);
+            return markup_annotation(placement.tool, id, page, rect, placement.markup_color);
         }
         Tool::Ink => {
             // A tap leaves a single point, which is not a stroke — better to
@@ -117,23 +147,25 @@ pub(super) fn note_annotation(
 /// Shared by the two ways a markup annotation can be born: dragged over a
 /// region, or applied to an existing text selection. Keeping one builder is
 /// what stops the two paths from drifting into different colours or kinds.
+/// Both pass the viewer's current markup colour (`ViewerState::markup_color`).
 pub(super) fn markup_annotation(
     tool: Tool,
     id: AnnotationId,
     page: PageId,
     rect: Rect,
+    color: Color,
 ) -> Result<Annotation, String> {
     match tool {
         Tool::Highlight => {
             // The overlay paints over the text, so start with a translucent mark.
-            let mut mark = pdf_annotate::highlight(id, page, rect, DEFAULT_COLOR);
+            let mut mark = pdf_annotate::highlight(id, page, rect, color);
             if let pdf_document::AnnotationKind::Highlight { opacity, .. } = &mut mark.kind {
                 *opacity = pdf_document::annotation::Opacity::HALF;
             }
             Ok(mark)
         }
-        Tool::Underline => Ok(pdf_annotate::underline(id, page, rect, DEFAULT_COLOR)),
-        Tool::Strikeout => Ok(pdf_annotate::strikeout(id, page, rect, DEFAULT_COLOR)),
+        Tool::Underline => Ok(pdf_annotate::underline(id, page, rect, color)),
+        Tool::Strikeout => Ok(pdf_annotate::strikeout(id, page, rect, color)),
         other => Err(tr_args(
             "annotate-not-markup",
             &[("tool", other.label().into())],
@@ -356,8 +388,14 @@ mod tests {
             let rect = committed_rect(&placement);
 
             let from_drag = built(&placement);
-            let from_selection = markup_annotation(*tool, AnnotationId(1), PageId(0), rect)
-                .expect("a markup tool builds from a rect");
+            let from_selection = markup_annotation(
+                *tool,
+                AnnotationId(1),
+                PageId(0),
+                rect,
+                placement.markup_color,
+            )
+            .expect("a markup tool builds from a rect");
 
             assert_eq!(
                 from_drag, from_selection,
@@ -375,8 +413,54 @@ mod tests {
             height: 10.0,
         };
 
-        assert!(markup_annotation(Tool::Shape, AnnotationId(1), PageId(0), rect).is_err());
-        assert!(markup_annotation(Tool::Ink, AnnotationId(1), PageId(0), rect).is_err());
+        for tool in [Tool::Shape, Tool::Ink] {
+            assert!(markup_annotation(
+                tool,
+                AnnotationId(1),
+                PageId(0),
+                rect,
+                DEFAULT_MARKUP_COLOR
+            )
+            .is_err());
+        }
+    }
+
+    fn markup_paint(annotation: &Annotation) -> (Color, pdf_document::annotation::Opacity) {
+        match annotation.kind {
+            AnnotationKind::Highlight { color, opacity, .. }
+            | AnnotationKind::Underline { color, opacity, .. }
+            | AnnotationKind::Strikeout { color, opacity, .. } => (color, opacity),
+            ref other => panic!("expected text markup, got {other:?}"),
+        }
+    }
+
+    /// Issue #865: a markup mark takes the colour it is given; a highlight
+    /// stays half see-through whatever the colour.
+    #[test]
+    fn a_markup_mark_takes_the_given_colour_and_a_highlight_stays_half_opaque() {
+        use pdf_document::annotation::Opacity;
+        let rect = committed_rect(&drag(Tool::Highlight, (10.0, 10.0), (100.0, 30.0)));
+        let blue = MARKUP_PRESETS[2];
+        for (tool, opacity) in [
+            (Tool::Highlight, Opacity::HALF),
+            (Tool::Underline, Opacity::OPAQUE),
+            (Tool::Strikeout, Opacity::OPAQUE),
+        ] {
+            let mark = markup_annotation(tool, AnnotationId(1), PageId(0), rect, blue).unwrap();
+            assert_eq!(markup_paint(&mark), (blue, opacity), "{tool:?}");
+        }
+    }
+
+    /// A dragged mark follows the placement's markup colour, as a selection
+    /// mark follows the viewer's.
+    #[test]
+    fn a_dragged_mark_takes_its_placement_s_markup_colour() {
+        let mut placement = drag(Tool::Underline, (10.0, 10.0), (100.0, 30.0));
+        assert_eq!(markup_paint(&built(&placement)).0, DEFAULT_MARKUP_COLOR);
+
+        placement.markup_color = MARKUP_PRESETS[4];
+
+        assert_eq!(markup_paint(&built(&placement)).0, MARKUP_PRESETS[4]);
     }
 
     #[test]
