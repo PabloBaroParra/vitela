@@ -810,3 +810,32 @@ fn gtk_ui_recent_colors_come_back_in_the_next_run() {
         "{text}"
     );
 }
+
+/// Issue #853: the measurement unit comes back in the next run, a new one
+/// is written, and millimetres write no line.
+#[gtk::test]
+fn gtk_ui_the_measurement_unit_comes_back_in_the_next_run() {
+    use crate::app::measure_unit::MeasureUnit;
+
+    let remembering = Remembering::over(
+        "remember-measure-unit",
+        Some("vitela-session-state\t1\nmeasure-unit\tin\n"),
+    );
+    let viewer = remembering.viewer();
+    let grid = &viewer.page_grid;
+    assert_eq!(grid.unit(), MeasureUnit::In);
+    assert_eq!(grid.spacing_label.text(), "Spacing (in)");
+    pump();
+    flush(viewer);
+    assert!(!remembering.timer_running());
+
+    grid.set_unit(MeasureUnit::Cm);
+    assert!(remembering.timer_running());
+    flush(viewer);
+    assert_eq!(remembering.written().unit, MeasureUnit::Cm);
+
+    grid.set_unit(MeasureUnit::Mm);
+    flush(viewer);
+    let text = std::fs::read_to_string(store_file(&remembering.scratch)).expect("the state file");
+    assert!(!text.contains("measure-unit"), "{text}");
+}

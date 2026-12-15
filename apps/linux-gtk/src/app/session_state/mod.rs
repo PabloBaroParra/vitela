@@ -16,7 +16,7 @@
 //!
 //! A change — a resize, a divider drag, a scroll, a zoom, a drawing preset
 //! ([`drawing_styles_changed`]), a newly applied colour
-//! ([`recent_colors_changed`]) — starts one timer
+//! ([`recent_colors_changed`]), a unit ([`measure_unit_changed`]) — starts one timer
 //! ([`WRITE_DELAY`]) if none is running. When it fires, the window is read
 //! once and, if anything differs from what was last written, the file is
 //! replaced on a worker thread. A burst of changes is one write; a window
@@ -157,6 +157,8 @@ pub(crate) fn install_at(
     // The "Recent colors" swatches, offered once something is selected.
     viewer.state.borrow_mut().recent_colors = state.recent_colors.clone();
     crate::app::annotations::show_recent_colors(viewer);
+    // Before the watch: restoring is not a change to write.
+    viewer.page_grid.set_unit(state.unit);
     inner.state.replace(state);
     inner.store.replace(Some(store));
     inner
@@ -261,6 +263,7 @@ fn capture(viewer: &Viewer) -> Option<()> {
     let geometry = window_geometry(&window, inner.state.borrow().window);
     let panels = panels(&chrome, inner.state.borrow().panels);
     // A viewer busy elsewhere keeps what was known; the next write reads it.
+    let unit = viewer.page_grid.unit();
     let (drawing, recent_colors) = match viewer.state.try_borrow() {
         Ok(state) => (state.drawing_styles, state.recent_colors.clone()),
         Err(_) => {
@@ -274,11 +277,13 @@ fn capture(viewer: &Viewer) -> Option<()> {
             || state.panels != panels
             || state.drawing != drawing
             || state.recent_colors != recent_colors
+            || state.unit != unit
         {
             state.window = geometry;
             state.panels = panels;
             state.drawing = drawing;
             state.recent_colors = recent_colors;
+            state.unit = unit;
             inner.changed();
         }
     }
@@ -374,6 +379,12 @@ pub(crate) fn drawing_styles_changed(viewer: &Viewer) {
 /// A colour was applied and the recent list changed: written with the next
 /// timer. Nothing while remembering is off.
 pub(crate) fn recent_colors_changed(viewer: &Viewer) {
+    schedule(viewer);
+}
+
+/// The measurement unit changed: written with the next timer. Nothing while
+/// remembering is off.
+pub(crate) fn measure_unit_changed(viewer: &Viewer) {
     schedule(viewer);
 }
 

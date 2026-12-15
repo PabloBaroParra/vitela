@@ -184,11 +184,7 @@ pub(crate) fn update_viewport(viewer: &Viewer) {
     };
 
     if let Some((first, last, page_count, width_pt, height_pt)) = visible {
-        viewer.page_dimensions.set_text(&super::i18n::dimensions_mm(
-            width_pt.into(),
-            height_pt.into(),
-            0,
-        ));
+        show_page_dimensions(viewer, width_pt.into(), height_pt.into());
         super::content_edit::inspector::refresh(viewer);
         viewer.page_dimensions.set_visible(
             viewer.view_stack.visible_child_name().as_deref() == Some(super::EDITOR_PAGE),
@@ -238,6 +234,28 @@ pub(crate) fn update_viewport(viewer: &Viewer) {
             ("tile_batches", tile_batch_count.into()),
         ],
     );
+}
+
+fn show_page_dimensions(viewer: &Viewer, width_pt: f64, height_pt: f64) {
+    let unit = viewer.page_grid.unit();
+    viewer.page_dimensions.set_text(&super::i18n::dimensions(
+        unit,
+        width_pt,
+        height_pt,
+        unit.size_decimals(),
+    ));
+}
+
+/// The footer's page size again, after the unit changed (issue #853).
+pub(crate) fn relabel_page_dimensions(viewer: &Viewer) {
+    let size = viewer.state.try_borrow().ok().and_then(|state| {
+        let session = state.session.as_ref()?;
+        let page = session.pages.get(session.last_visible?.0)?;
+        Some((page.width_pt, page.height_pt))
+    });
+    if let Some((width_pt, height_pt)) = size {
+        show_page_dimensions(viewer, width_pt.into(), height_pt.into());
+    }
 }
 
 pub(crate) fn raster_dimensions(width_pt: f32, height_pt: f32, dpi: u32) -> Option<(u32, u32)> {

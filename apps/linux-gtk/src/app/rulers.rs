@@ -1,13 +1,14 @@
-//! Millimetre scales outside the scrolling canvas. The top scale follows the
+//! Scales in the chosen unit outside the scrolling canvas. The top scale follows the
 //! first visible page, just like the page field. Each sheet resets the left
 //! scale to zero, leaving the gaps between sheets unmarked.
 
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc};
 
 use gtk::prelude::*;
 use gtk::{cairo, CheckButton, DrawingArea, Grid, Label, Overlay};
 
-use super::i18n::tr;
+use super::i18n::{fixed, tr};
+use super::measure_unit::{label_decimals, MeasureUnit};
 use super::state::{PageSlot, Viewer};
 
 const THICKNESS: i32 = 26;
@@ -18,6 +19,7 @@ pub(crate) struct Rulers {
     pub(crate) horizontal: DrawingArea,
     pub(crate) vertical: DrawingArea,
     unit: Label,
+    measure_unit: Cell<MeasureUnit>,
 }
 
 impl Rulers {
@@ -26,6 +28,12 @@ impl Rulers {
         self.horizontal.set_visible(show);
         self.vertical.set_visible(show);
         self.unit.set_visible(show);
+    }
+
+    pub(crate) fn set_unit(&self, unit: MeasureUnit) {
+        self.measure_unit.set(unit);
+        self.unit.set_text(unit.symbol());
+        self.redraw();
     }
 
     pub(crate) fn redraw(&self) {
@@ -43,7 +51,7 @@ pub(crate) fn build(page_area: &Overlay) -> (Rc<Rulers>, Grid) {
     horizontal.set_content_height(THICKNESS);
     let vertical = DrawingArea::new();
     vertical.set_content_width(THICKNESS);
-    let unit = Label::new(Some("mm"));
+    let unit = Label::new(Some(MeasureUnit::Mm.symbol()));
     unit.add_css_class("page-ruler");
     horizontal.add_css_class("page-ruler");
     vertical.add_css_class("page-ruler");
@@ -58,6 +66,7 @@ pub(crate) fn build(page_area: &Overlay) -> (Rc<Rulers>, Grid) {
         horizontal,
         vertical,
         unit,
+        measure_unit: Cell::default(),
     });
     rulers.sync();
     (rulers, grid)
@@ -90,8 +99,12 @@ pub(crate) fn connect(viewer: &Viewer) {
     });
     for (area, vertical) in [(&rulers.horizontal, false), (&rulers.vertical, true)] {
         let state = Rc::downgrade(&viewer.state);
+        let weak = Rc::downgrade(rulers);
         area.set_draw_func(move |area, cr, width, height| {
-            let Some(state) = state.upgrade() else { return };
+            let (Some(state), Some(rulers)) = (state.upgrade(), weak.upgrade()) else {
+                return;
+            };
+            let unit = rulers.measure_unit.get();
             let Ok(state) = state.try_borrow() else {
                 return;
             };
@@ -121,7 +134,7 @@ pub(crate) fn connect(viewer: &Viewer) {
                 (width, height)
             };
             for page in pages {
-                if let Some(scale) = Scale::for_page(page, area, vertical) {
+                if let Some(scale) = Scale::for_page(page, area, vertical, unit) {
                     scale.draw(cr, length.into(), depth.into(), vertical);
                 }
             }
@@ -132,11 +145,17 @@ pub(crate) fn connect(viewer: &Viewer) {
 struct Scale {
     start: f64,
     end: f64,
-    pixels_per_mm: f64,
+    pixels_per_unit: f64,
+    unit: MeasureUnit,
 }
 
 impl Scale {
-    fn for_page(page: &PageSlot, area: &DrawingArea, vertical: bool) -> Option<Self> {
+    fn for_page(
+        page: &PageSlot,
+        area: &DrawingArea,
+        vertical: bool,
+        unit: MeasureUnit,
+    ) -> Option<Self> {
         // The highlight layer already accounts for centring, scroll offsets,
         // padding and the displayed orientation. Its units are logical pixels.
         let bounds = page.highlights.compute_bounds(area)?;
@@ -148,13 +167,16 @@ impl Scale {
         Some(Self {
             start: start.into(),
             end: f64::from(start) + f64::from(extent),
-            pixels_per_mm: page.budget.factor * POINTS_PER_MM,
+            pixels_per_unit: page.budget.factor * unit.points_per_unit(),
+            unit,
         })
     }
 
     fn draw(&self, cr: &cairo::Context, length: f64, depth: f64, vertical: bool) {
-        let major = major_mm(self.pixels_per_mm);
-        let step = major * self.pixels_per_mm / 10.0;
+        let ruler = self.unit.ruler_step(self.pixels_per_unit);
+        let (major, divisions) = (ruler.major, ruler.divisions);
+        let step = major * self.pixels_per_unit / divisions as f64;
+        let decimals = label_decimals(major);
         if !step.is_finite() || step <= 0.0 {
             return;
         }
@@ -164,15 +186,19 @@ impl Scale {
         let edge = if vertical { 0.0 } else { depth };
         for i in first..=last {
             let x = (self.start + i as f64 * step).floor() + 0.5;
-            let tick = match i % 10 {
-                0 => 10.0,
-                5 => 7.0,
-                _ => 4.0,
+            let tick = if i % divisions == 0 {
+                10.0
+            } else if i % (divisions / 2) == 0 {
+                7.0
+            } else if divisions == 8 && i % 2 == 0 {
+                5.5
+            } else {
+                4.0
             };
             cr.move_to(x, edge);
             cr.line_to(x, if vertical { tick } else { depth - tick });
-            if i % 10 == 0 {
-                let label = format!("{:.0}", (i / 10) as f64 * major);
+            if i % divisions == 0 {
+                let label = fixed((i / divisions) as f64 * major, decimals);
                 if x + 3.0 + label.len() as f64 * 7.0 < self.end.min(length) {
                     cr.move_to(x + 3.0, if vertical { depth - 4.0 } else { 12.0 });
                     let _ = cr.show_text(&label);
@@ -183,25 +209,16 @@ impl Scale {
     }
 }
 
-/// Pick a 1/2/5 interval with enough room for numbers and subdivisions.
-fn major_mm(pixels_per_mm: f64) -> f64 {
-    let minimum = (48.0 / pixels_per_mm).max(1.0);
-    let decade = 10.0_f64.powf(minimum.log10().floor());
-    [1.0, 2.0, 5.0, 10.0]
-        .into_iter()
-        .map(|factor| factor * decade)
-        .find(|step| *step >= minimum)
-        .unwrap_or(minimum)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn zoom_changes_label_density_without_changing_units() {
-        for (factor, expected) in [(0.1, 200.0), (1.0, 20.0), (2.0, 10.0), (8.0, 5.0)] {
-            assert_eq!(major_mm(factor * POINTS_PER_MM), expected);
-        }
+    #[gtk::test]
+    fn gtk_ui_the_corner_names_the_chosen_unit() {
+        let (rulers, _) = build(&Overlay::new());
+        assert_eq!(rulers.unit.text(), "mm");
+        rulers.set_unit(MeasureUnit::In);
+        assert_eq!(rulers.unit.text(), "in");
+        assert_eq!(rulers.measure_unit.get(), MeasureUnit::In);
     }
 }

@@ -26,6 +26,7 @@ mod i18n;
 mod icons;
 mod input;
 mod layout;
+mod measure_unit;
 mod metadata;
 mod mode_bar;
 mod organize;

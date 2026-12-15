@@ -6,7 +6,8 @@ use gtk::{cairo, glib, prelude::*, DrawingArea};
 use pdf_render::{place_point, point_to_pdf, PagePlacement};
 
 use super::{coordinate_mm, Viewer};
-use crate::app::i18n::{area_mm2, tr};
+use crate::app::i18n::{area_mm2, coordinate, tr};
+use crate::app::measure_unit::MeasureUnit;
 use crate::app::page_grid::lock_axis;
 use crate::app::rulers::POINTS_PER_MM;
 
@@ -33,7 +34,8 @@ fn clamp_to_page(page: PagePlacement, (x, y): Point) -> Point {
 
 #[derive(Clone, Copy)]
 enum Kind {
-    Calibrate(f64),
+    /// The reference length in millimetres, and the unit it was typed in.
+    Calibrate(f64, MeasureUnit),
     Distance,
     Rectangle,
 }
@@ -65,7 +67,9 @@ impl Segment {
 
     fn label(self) -> String {
         match self.kind {
-            Kind::Calibrate(_) => format!("{} mm", coordinate_mm(self.length())),
+            Kind::Calibrate(_, unit) => {
+                format!("{} {}", coordinate(unit, self.length()), unit.symbol())
+            }
             Kind::Distance => reading(coordinate_mm(self.length() * self.scale), "mm", self.scale),
             Kind::Rectangle => {
                 let area = ((self.end.0 - self.start.0) * (self.end.1 - self.start.1)).abs();
@@ -119,7 +123,8 @@ impl Measurement {
         }
         let (button, kind) = if grid.calibrate.is_active() {
             grid.reference.update();
-            (&grid.calibrate, Kind::Calibrate(grid.reference.value()))
+            let kind = Kind::Calibrate(grid.reference.mm(), grid.unit());
+            (&grid.calibrate, kind)
         } else if grid.measure_area.is_active() {
             (&grid.measure_area, Kind::Rectangle)
         } else if grid.measure.is_active() {
@@ -162,7 +167,7 @@ impl Measurement {
             let (x, y) = point_to_pdf(x, y, page);
             let raw = (x.into(), y.into());
             let bounded = clamp_to_page(page, raw);
-            segment.end = if shift && matches!(segment.kind, Kind::Distance | Kind::Calibrate(_)) {
+            segment.end = if shift && matches!(segment.kind, Kind::Distance | Kind::Calibrate(..)) {
                 lock_axis(segment.start, raw, bounded)
             } else {
                 bounded
@@ -185,7 +190,7 @@ impl Measurement {
         shift: bool,
     ) -> bool {
         if let Some(Segment {
-            kind: Kind::Calibrate(mm),
+            kind: Kind::Calibrate(mm, _),
             ..
         }) = self.segment.get()
         {
@@ -263,7 +268,7 @@ impl Measurement {
         cr.set_source_rgba(0.08, 0.39, 0.78, 1.0);
         cr.set_line_width(2.0);
         match segment.kind {
-            Kind::Distance | Kind::Calibrate(_) => {
+            Kind::Distance | Kind::Calibrate(..) => {
                 cr.move_to(a.0, a.1);
                 cr.line_to(b.0, b.1);
             }
@@ -318,6 +323,37 @@ mod tests {
             ..segment
         };
         assert_eq!(rectangle.label(), "14934.3 mm²");
+    }
+
+    /// Issue #853: the reference is typed, and the drag shown, in inches.
+    #[gtk::test]
+    fn gtk_ui_calibration_takes_its_reference_in_the_chosen_unit() {
+        let fixture = Fixture::new(PageRotation::None);
+        let viewer = fixture.viewer();
+        let grid = &viewer.page_grid;
+        let layer = viewer.state.borrow().session.as_ref().unwrap().pages[0]
+            .highlights
+            .clone();
+        let tool = Measurement::new(&layer);
+        let start = fixture.on_screen((30., 50.));
+        let end = fixture.on_screen((102., 50.));
+        grid.set_unit(MeasureUnit::In);
+        assert!((grid.reference.value() - 100.0 / 25.4).abs() < 1e-9);
+        grid.reference.set_value(2.0);
+        assert!((grid.reference.mm() - 50.8).abs() < 1e-9);
+        grid.calibrate.set_active(true);
+        assert!(tool.begin(viewer, 0, start.0, start.1));
+        assert!(tool.update(viewer, 0, end.0, end.1, false));
+        assert_eq!(tool.segment.get().unwrap().label(), "1.00 in");
+        assert!(tool.release(viewer, 0, Some(start), end.0 - start.0, 0., false));
+        let scale = viewer
+            .state
+            .borrow()
+            .session
+            .as_ref()
+            .unwrap()
+            .drawing_scale;
+        assert!((scale - 2.0).abs() < 1e-6, "{scale}");
     }
 
     #[gtk::test]
