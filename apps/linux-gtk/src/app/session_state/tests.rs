@@ -668,11 +668,13 @@ fn gtk_ui_drawing_presets_come_back_in_the_next_run() {
             width_pt: NonZeroU8::new(4).expect("4"),
             opacity: Opacity::from_percent(50).expect("50"),
             dash: DashPattern::Dashed,
+            smooth: false,
         },
         shape: DrawingStyle {
             width_pt: NonZeroU8::new(8).expect("8"),
             opacity: Opacity::OPAQUE,
             dash: DashPattern::Dotted,
+            smooth: false,
         },
     };
 

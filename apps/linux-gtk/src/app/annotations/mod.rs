@@ -23,6 +23,8 @@
 //! - [`freetext`] asks for a text box's text (and retypes one later), and
 //!   refuses what Helvetica cannot show.
 //! - [`edit`] and [`style`] implement the operations on an existing selection.
+//! - [`smoothing`] is the pure "Smooth strokes" maths for a freehand ink
+//!   stroke, applied by [`builder`].
 
 mod builder;
 pub(crate) mod command;
@@ -32,6 +34,7 @@ mod geometry;
 mod gesture;
 pub(crate) mod menu;
 mod note;
+mod smoothing;
 mod style;
 mod toolbar;
 mod tooltip;
