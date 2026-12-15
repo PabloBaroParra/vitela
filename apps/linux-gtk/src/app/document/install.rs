@@ -153,6 +153,8 @@ pub(crate) fn clear_page_widgets(viewer: &Viewer) {
 /// [`clear_page_widgets`], leaving `kept` where it is.
 fn clear_page_widgets_except(viewer: &Viewer, kept: Option<&PageColumn>) {
     crate::app::selection_toolbar::dismiss(viewer);
+    viewer.footer_page.set_text("");
+    viewer.footer_page.set_visible(false);
     viewer.page_dimensions.set_text("");
     viewer.page_dimensions.set_visible(false);
     viewer.footer_zoom.set_visible(false);

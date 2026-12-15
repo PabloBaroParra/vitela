@@ -452,6 +452,19 @@ fn build_ui(application: &Application) -> BuiltUi {
     footer.add_css_class("status-bar");
     status.set_hexpand(true);
     footer.append(&status);
+    let footer_page = Label::new(None);
+    footer_page.set_tooltip_text(Some(&tr("editor-footer-page-tooltip")));
+    footer_page.set_visible(false);
+    view_stack.connect_visible_child_name_notify({
+        let page = footer_page.clone();
+        move |stack| {
+            page.set_visible(
+                stack.visible_child_name().as_deref() == Some(EDITOR_PAGE)
+                    && !page.text().is_empty(),
+            );
+        }
+    });
+    footer.append(&footer_page);
     let page_dimensions = Label::new(None);
     page_dimensions.set_tooltip_text(Some(&tr("editor-page-dimensions")));
     page_dimensions.set_visible(false);
@@ -531,6 +544,7 @@ fn build_ui(application: &Application) -> BuiltUi {
         organize: organize_panel,
         app_mark,
         status,
+        footer_page,
         page_dimensions,
         footer_zoom,
         pointer_coordinates,

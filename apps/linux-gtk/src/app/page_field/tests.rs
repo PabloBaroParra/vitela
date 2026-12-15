@@ -269,6 +269,59 @@ fn gtk_ui_footer_mirrors_effective_zoom_without_taking_over_status() {
 }
 
 #[gtk::test]
+fn gtk_ui_footer_page_follows_the_first_page_and_survives_status_messages() {
+    let built = shown();
+    let viewer = &built.viewer;
+    let label = &viewer.footer_page;
+    assert_eq!(label.text(), format!("Page 1 of {PAGES}"));
+    assert!(label.is_visible());
+    assert_eq!(
+        label.parent().as_ref(),
+        viewer.page_dimensions.parent().as_ref(),
+        "the page readout sits in the footer"
+    );
+    scroll_to(viewer, 2);
+    assert_eq!(label.text(), format!("Page 3 of {PAGES}"));
+    viewer.info("Saved");
+    assert_eq!(viewer.status.text(), "Saved");
+    assert_eq!(label.text(), format!("Page 3 of {PAGES}"));
+    viewer.success("Exported");
+    assert_eq!(label.text(), format!("Page 3 of {PAGES}"));
+    show_home(viewer);
+    assert!(!label.is_visible());
+    show_editor(viewer);
+    assert!(label.is_visible());
+    clear_page_widgets(viewer);
+    assert!(!label.is_visible());
+    assert!(label.text().is_empty());
+}
+
+/// The footer shows where the view is, not the number being typed: it moves
+/// with a scroll while the field keeps the half-typed number, and with the
+/// view once Enter goes there.
+#[gtk::test]
+fn gtk_ui_footer_page_ignores_typing_in_the_field() {
+    let built = shown();
+    let viewer = &built.viewer;
+    let label = &viewer.footer_page;
+
+    type_in(&built, "5");
+    assert_eq!(label.text(), format!("Page 1 of {PAGES}"));
+
+    scroll_to(viewer, 1);
+    assert_eq!(viewer.page_entry.text(), "5");
+    assert_eq!(label.text(), format!("Page 2 of {PAGES}"));
+
+    type_in(&built, "4");
+    viewer.page_entry.emit_activate();
+    assert_eq!(
+        label.text(),
+        format!("Page {} of {PAGES}", first_visible(viewer) + 1)
+    );
+    assert_ne!(first_visible(viewer), 1);
+}
+
+#[gtk::test]
 fn gtk_ui_the_field_follows_the_first_page_on_screen() {
     let built = shown();
     let viewer = &built.viewer;
