@@ -3,11 +3,14 @@
 
 use gtk::prelude::*;
 use gtk::{Overlay, Picture};
-use pdf_document::{AnnotationId, Document, Page, PageId, PageSize, Rotation};
+use pdf_document::{
+    AnnotationId, AnnotationKind, Document, Page, PageId, PageSize, Rect, Rotation,
+};
 use pdf_render::{place_rect, PageCharacters, TextRect, TextRun};
 
 use crate::app::context_menu::{press_menu_key, right_click, take_opened, Opened};
-use crate::app::i18n::tr;
+use crate::app::dialog::test_support::{button_labelled, dialog_titled, is_open};
+use crate::app::i18n::{has_message, tr, tr_args, Language};
 use crate::app::state::{AnnotationAccess, Selection, Tool, Viewer};
 use crate::app::test_fixtures::{a_highlight, model_session, page_slot};
 use crate::app::test_support::pump;
@@ -156,6 +159,15 @@ impl Canvas {
 impl Drop for Canvas {
     fn drop(&mut self) {
         take_opened();
+        // A dialog a test left up (also on panic): the cases share one thread.
+        let main: &gtk::Window = self.built.window.upcast_ref();
+        for window in gtk::Window::list_toplevels() {
+            if let Ok(window) = window.downcast::<gtk::Window>() {
+                if window.transient_for().as_ref() == Some(main) {
+                    window.destroy();
+                }
+            }
+        }
         let mut state = self.built.viewer.state.borrow_mut();
         state.session = None;
         state.active_tool = None;
@@ -233,6 +245,7 @@ fn gtk_ui_keyboard_menu_respects_annotation_restrictions_independently_of_copy()
     let menu = take_opened().expect("selection menu");
     assert!(menu.is_enabled(&tr("shortcuts-copy")));
     assert!(!menu.is_enabled(&Tool::Highlight.label()));
+    assert!(!menu.is_enabled(&tr(ADD_NOTE)), "the markup items' gate");
 }
 
 #[gtk::test]
@@ -388,4 +401,115 @@ fn gtk_ui_the_menu_key_on_the_canvas_opens_the_selection_s_menu() {
     assert!(press_menu_key(&scroll));
     let menu = take_opened().expect("the annotation's menu");
     assert!(menu.labels().contains(&tr("annotate-delete")));
+}
+
+const ADD_NOTE: &str = "page-menu-add-note";
+
+/// Where [`Canvas::select_text`]'s one-line selection puts its note: the
+/// top-left corner on the line's top-right one (305, 505), at the size a
+/// note-tool click gives.
+const NOTE_AFTER_THE_SELECTION: Rect = Rect {
+    x: 305.0,
+    y: 469.0,
+    width: 144.0,
+    height: 36.0,
+};
+
+fn note_dialog() -> gtk::Window {
+    dialog_titled(&tr_args("annotate-note-title", &[("page", 1.into())]))
+}
+
+fn type_into(window: &gtk::Window, text: &str) {
+    fn find(widget: &gtk::Widget) -> Option<gtk::TextView> {
+        if let Some(view) = widget.downcast_ref::<gtk::TextView>() {
+            return Some(view.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if let Some(found) = find(&current) {
+                return Some(found);
+            }
+            child = current.next_sibling();
+        }
+        None
+    }
+    find(window.upcast_ref())
+        .expect("the note dialog has a text field")
+        .buffer()
+        .set_text(text);
+}
+
+#[test]
+fn add_note_strings_exist_in_both_locales() {
+    assert!(has_message(Language::English, ADD_NOTE));
+    assert!(has_message(Language::Spanish, ADD_NOTE));
+}
+
+/// Issue #861: "Add note" sits with the markup items, opens the note tool's
+/// own dialog empty, and Add records one note after the selection as one
+/// undo step.
+#[gtk::test]
+fn gtk_ui_add_note_on_selected_text_records_one_note_after_it() {
+    let canvas = Canvas::new(900);
+    canvas.select_text();
+    let menu = canvas.right_click(ON_BARE_PAGE);
+    let labels = menu.labels();
+    let markup = labels
+        .iter()
+        .position(|label| *label == Tool::Strikeout.label());
+    assert_eq!(
+        labels.iter().position(|label| *label == tr(ADD_NOTE)),
+        markup.map(|index| index + 1),
+        "right after the markup items"
+    );
+    assert!(menu.is_enabled(&tr(ADD_NOTE)));
+    menu.choose(&tr(ADD_NOTE));
+    pump();
+    assert_eq!(canvas.annotation_count(), 1, "nothing before Add");
+
+    let dialog = note_dialog();
+    let add = button_labelled(&dialog, &tr("annotate-dialog-add"));
+    assert!(!add.is_sensitive(), "opened empty");
+    type_into(&dialog, "Check this");
+    add.emit_clicked();
+    pump();
+
+    let viewer = canvas.viewer();
+    let note = {
+        let state = viewer.state.borrow();
+        let session = state.session.as_ref().expect("a session");
+        let id = session.selected_annotation.expect("the note is selected");
+        let model = session.document_model.as_ref().expect("a model");
+        let note = model.annotations.iter().find(|a| a.id == id).cloned();
+        note.expect("the new note")
+    };
+    assert_eq!(note.page, PageId(0));
+    match note.kind {
+        AnnotationKind::TextNote { rect, contents, .. } => {
+            assert_eq!(contents, "Check this");
+            assert_eq!(rect, NOTE_AFTER_THE_SELECTION);
+        }
+        other => panic!("a sticky note, not {other:?}"),
+    }
+    assert_eq!(canvas.annotation_count(), 2);
+    viewer.undo_action.activate(None);
+    assert_eq!(canvas.annotation_count(), 1, "one undo step");
+    assert!(!viewer.undo_action.is_enabled(), "and only one");
+}
+
+#[gtk::test]
+fn gtk_ui_add_note_canceled_leaves_the_document_alone() {
+    let canvas = Canvas::new(900);
+    canvas.select_text();
+    let menu = canvas.right_click(ON_BARE_PAGE);
+    menu.choose(&tr(ADD_NOTE));
+    pump();
+    let dialog = note_dialog();
+    type_into(&dialog, "Never mind");
+    button_labelled(&dialog, &tr("annotate-dialog-cancel")).emit_clicked();
+    pump();
+
+    assert!(!is_open(&dialog.title().unwrap_or_default()));
+    assert_eq!(canvas.annotation_count(), 1);
+    assert!(!canvas.viewer().undo_action.is_enabled(), "no undo entry");
 }

@@ -367,6 +367,27 @@ pub(super) fn clamped_to_page(rect: Rect, page_width: f64, page_height: f64) -> 
     }
 }
 
+/// The rect of a sticky note left at the end of a selected text `line`: its
+/// top-left corner on the line's top-right one, at the size a note-tool click
+/// gives, and slid back inside a page of unrotated size `page` when known.
+///
+/// PDF space, like the click placement, so a rotated page treats it exactly
+/// as it treats a note the tool placed there.
+pub(super) fn note_after_line(line: Rect, page: Option<(f64, f64)>) -> Rect {
+    let (width, height) = CLICK_SIZE_PT;
+    let top = line.y + line.height;
+    let rect = Rect {
+        x: line.x + line.width,
+        y: top - height,
+        width,
+        height,
+    };
+    match page {
+        Some((page_width, page_height)) => clamped_to_page(rect, page_width, page_height),
+        None => rect,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -758,6 +779,21 @@ mod tests {
         let inside = a_rect(100.0, 100.0, 200.0, 50.0);
 
         assert_eq!(clamped_to_page(inside, 612.0, 792.0), inside);
+    }
+
+    #[test]
+    fn a_note_after_a_line_hangs_from_its_top_right_corner() {
+        let rect = note_after_line(a_rect(100.0, 500.0, 200.0, 12.0), Some((612.0, 792.0)));
+
+        assert_eq!((rect.x, rect.y), (300.0, 476.0));
+        assert_eq!((rect.width, rect.height), CLICK_SIZE_PT);
+    }
+
+    #[test]
+    fn a_note_after_a_line_at_the_page_edge_stays_on_the_page() {
+        let rect = note_after_line(a_rect(400.0, 780.0, 200.0, 12.0), Some((612.0, 792.0)));
+
+        assert_eq!((rect.x, rect.y), (468.0, 756.0));
     }
 
     #[test]
