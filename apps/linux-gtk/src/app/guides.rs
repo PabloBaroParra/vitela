@@ -21,6 +21,7 @@
 
 use gtk::prelude::*;
 use gtk::{cairo, gdk, graphene, EventSequenceState, GestureDrag, Overlay, PropagationPhase};
+use pdf_render::{PagePlacement, PageRotation};
 
 use super::i18n::length;
 use super::measure_unit::MeasureUnit;
@@ -66,6 +67,24 @@ impl Guide {
         }
     }
 
+    /// This guide as a line in the unrotated PDF space content rects live
+    /// in: which PDF axis it fixes (0 for x, 1 for y) and where. PDF y counts
+    /// up from the bottom, and a quarter turn makes a vertical guide fix y.
+    pub(crate) fn pdf_line(self, page: PagePlacement) -> (usize, f64) {
+        let (width, height) = page.unrotated();
+        let at = self.offset;
+        match (page.rotation, self.axis) {
+            (PageRotation::None, Axis::Vertical) => (0, at),
+            (PageRotation::None, Axis::Horizontal) => (1, height - at),
+            (PageRotation::Clockwise90, Axis::Vertical) => (1, at),
+            (PageRotation::Clockwise90, Axis::Horizontal) => (0, at),
+            (PageRotation::Clockwise180, Axis::Vertical) => (0, width - at),
+            (PageRotation::Clockwise180, Axis::Horizontal) => (1, at),
+            (PageRotation::Clockwise270, Axis::Vertical) => (1, height - at),
+            (PageRotation::Clockwise270, Axis::Horizontal) => (0, width - at),
+        }
+    }
+
     /// How far `point`, in the page's points, is from this guide.
     fn distance(self, point: Point) -> f64 {
         match self.axis {
@@ -92,7 +111,7 @@ impl Guides {
         self.0.clear();
     }
 
-    /// The guides on one page: what drawing, and a future snap, ask for.
+    /// The guides on one page: what drawing and snapping ask for.
     pub(crate) fn on_page(&self, page_index: usize) -> impl Iterator<Item = Guide> + '_ {
         self.0
             .iter()
@@ -118,6 +137,44 @@ impl Guides {
             .min_by(|a, b| a.1.total_cmp(&b.1))?;
         Some(self.0.remove(index))
     }
+}
+
+/// Guide positions a drag can snap to: PDF x lines, then PDF y lines.
+pub(crate) type SnapLines = [Vec<f64>; 2];
+
+/// The guides a drag on `page_index` snaps to (issue #859), or `None` when
+/// the page has none or the rulers, and with them the guides, are hidden.
+pub(crate) fn snap_lines(
+    viewer: &Viewer,
+    session: &DocumentSession,
+    page_index: usize,
+) -> Option<SnapLines> {
+    if !viewer.rulers.shown() {
+        return None;
+    }
+    let page = session.pages.get(page_index)?.placement();
+    let mut lines = SnapLines::default();
+    for guide in session.guides.on_page(page_index) {
+        let (axis, at) = guide.pdf_line(page);
+        lines[axis].push(at);
+    }
+    lines.iter().any(|axis| !axis.is_empty()).then_some(lines)
+}
+
+/// Shows the rulers and places `guide`, as dragging one out would.
+#[cfg(test)]
+pub(crate) fn place_for_test(viewer: &Viewer, guide: Guide) {
+    // The rulers are offered only once a page's size is shown.
+    viewer.page_dimensions.set_visible(true);
+    viewer.rulers.toggle.set_active(true);
+    assert!(viewer.rulers.shown());
+    let mut state = viewer.state.borrow_mut();
+    state
+        .session
+        .as_mut()
+        .expect("a session")
+        .guides
+        .push(guide);
 }
 
 /// A page as laid out on the canvas, in the canvas's logical pixels.
@@ -566,6 +623,43 @@ mod tests {
             width,
             height,
             factor,
+        }
+    }
+
+    #[test]
+    fn a_guide_fixes_the_pdf_axis_it_is_drawn_along_at_every_rotation() {
+        use pdf_render::{place_point, PageRotation};
+        for rotation in [
+            PageRotation::None,
+            PageRotation::Clockwise90,
+            PageRotation::Clockwise180,
+            PageRotation::Clockwise270,
+        ] {
+            let page = PagePlacement {
+                rotation,
+                ..PagePlacement::upright(300.0, 500.0, 2.0)
+            };
+            for (axis, offset) in [(Axis::Vertical, 37.0), (Axis::Horizontal, 41.0)] {
+                let guide = Guide {
+                    page_index: 0,
+                    axis,
+                    offset,
+                };
+                let (pdf_axis, at) = guide.pdf_line(page);
+                for other in [13.0, 170.0] {
+                    let mut point = [other, other];
+                    point[pdf_axis] = at;
+                    let shown = place_point((point[0], point[1]), page);
+                    let shown = match axis {
+                        Axis::Vertical => shown.0,
+                        Axis::Horizontal => shown.1,
+                    };
+                    assert!(
+                        (shown / page.scale - offset).abs() < 1e-9,
+                        "{rotation:?} {axis:?}"
+                    );
+                }
+            }
         }
     }
 

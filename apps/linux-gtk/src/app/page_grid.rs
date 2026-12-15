@@ -39,28 +39,104 @@ pub(crate) fn lock_axis(origin: Point, raw: Point, adjusted: Point) -> Point {
     }
 }
 
-/// Shared by form and annotation drags. A small wobble must not move an
-/// off-grid object when the user only meant to select it.
+/// How near an edge or guide pulls a dragged object, in screen pixels, so
+/// the reach does not change with zoom.
+pub(crate) const SNAP_REACH_PX: f64 = 8.0;
+
+/// The closest alignment found on one PDF axis: the travel to add, and the
+/// edge or guide it lands on.
+#[derive(Clone, Copy)]
+pub(crate) struct EdgeMatch {
+    pub(crate) correction: f64,
+    pub(crate) edge: f64,
+}
+
+/// Keeps in `best` the smallest correction, within `tolerance`, that brings
+/// one of `moving` onto `fixed`.
+pub(crate) fn nearest(best: &mut Option<EdgeMatch>, moving: &[f64], fixed: f64, tolerance: f64) {
+    for start in moving {
+        let correction = fixed - start;
+        if correction.abs() <= tolerance
+            && best.is_none_or(|previous| correction.abs() < previous.correction.abs())
+        {
+            *best = Some(EdgeMatch {
+                correction,
+                edge: fixed,
+            });
+        }
+    }
+}
+
+/// Lets ruler guides compete for `best` on each PDF axis: the moved box's
+/// edges and centre align to them.
+pub(crate) fn add_guides(
+    best: &mut [Option<EdgeMatch>; 2],
+    lines: &super::guides::SnapLines,
+    bounds: Rect,
+    delta: Point,
+    tolerance: f64,
+) {
+    let spans = [
+        (bounds.x + delta.0, bounds.width),
+        (bounds.y + delta.1, bounds.height),
+    ];
+    for ((best, lines), (start, size)) in best.iter_mut().zip(lines).zip(spans) {
+        for line in lines {
+            nearest(
+                best,
+                &[start, start + size / 2.0, start + size],
+                *line,
+                tolerance,
+            );
+        }
+    }
+}
+
+/// Shared by form and annotation drags: the grid when `step` is set, then a
+/// nearby guide on each axis. A small wobble must not move an off-grid
+/// object when the user only meant to select it.
 pub(crate) fn snap_drag(
     page: PagePlacement,
     mode: AnnotationDragMode,
     bounds: Rect,
     origin: Point,
     point: Point,
-    step: f64,
+    step: Option<f64>,
+    guides: &super::guides::SnapLines,
 ) -> Point {
     const SNAP_THRESHOLD_PX: f64 = 4.0;
     let delta = (point.0 - origin.0, point.1 - origin.1);
     if delta.0.abs().max(delta.1.abs()) * page.scale < SNAP_THRESHOLD_PX {
         return origin;
     }
-    match mode {
-        AnnotationDragMode::Resize(_) => snap_point(page, point, step),
-        AnnotationDragMode::Move => {
-            let (dx, dy) = translation(page, bounds, delta, step);
-            (origin.0 + dx, origin.1 + dy)
-        }
-    }
+    // A resize follows the pointer, so align just that point.
+    let (base, bounds, travel) = match mode {
+        AnnotationDragMode::Resize(_) => (
+            point,
+            Rect {
+                x: point.0,
+                y: point.1,
+                width: 0.0,
+                height: 0.0,
+            },
+            (0.0, 0.0),
+        ),
+        AnnotationDragMode::Move => (origin, bounds, delta),
+    };
+    let (dx, dy) = step.map_or(travel, |step| translation(page, bounds, travel, step));
+    let mut matched = [None, None];
+    add_guides(
+        &mut matched,
+        guides,
+        bounds,
+        travel,
+        SNAP_REACH_PX / page.scale,
+    );
+    let [x, y] = matched;
+    (
+        base.0 + x.map_or(dx, |m| travel.0 + m.correction),
+        base.1 + y.map_or(dy, |m| travel.1 + m.correction),
+    )
 }
 
 pub(crate) fn snap_point(page: PagePlacement, point: Point, step: f64) -> Point {
@@ -375,9 +451,6 @@ impl PageGrid {
         index: usize,
         page: PagePlacement,
     ) {
-        if !self.edges.is_active() {
-            return;
-        }
         let Some(guide) = *self.guide.borrow() else {
             return;
         };
@@ -632,6 +705,69 @@ pub(crate) fn connect(viewer: &Viewer) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_guide_pulls_the_nearest_edge_or_centre_and_beats_the_grid() {
+        let page = PagePlacement::upright(600.0, 800.0, 2.0);
+        let bounds = Rect {
+            x: 100.0,
+            y: 200.0,
+            width: 40.0,
+            height: 20.0,
+        };
+        // x: the centre lands 3 pt short of 153; y: no guide within 4 pt.
+        let lines = [vec![153.0, 400.0], vec![250.0]];
+        let moved = snap_drag(
+            page,
+            AnnotationDragMode::Move,
+            bounds,
+            (0.0, 0.0),
+            (30.0, 20.0),
+            None,
+            &lines,
+        );
+        assert_eq!(moved, (33.0, 20.0));
+        let mut best = [None, None];
+        add_guides(&mut best, &lines, bounds, (30.0, 26.0), 4.0);
+        assert_eq!(best[0].map(|m| (m.correction, m.edge)), Some((3.0, 153.0)));
+        // The bottom edge, 246, is within reach of 250.
+        assert_eq!(best[1].map(|m| (m.correction, m.edge)), Some((4.0, 250.0)));
+        // A guide outranks the grid on its axis only.
+        let step = 10.0;
+        let grid = snap_drag(
+            page,
+            AnnotationDragMode::Move,
+            bounds,
+            (0.0, 0.0),
+            (30.0, 23.0),
+            Some(step),
+            &lines,
+        );
+        assert_eq!(grid, (33.0, 20.0));
+        // A resize aligns the pointer itself.
+        let resized = snap_drag(
+            page,
+            AnnotationDragMode::Resize(crate::app::state::Corner::TopRight),
+            bounds,
+            (140.0, 220.0),
+            (151.0, 247.0),
+            None,
+            &lines,
+        );
+        assert_eq!(resized, (153.0, 250.0));
+        // The reach is in screen pixels: zoomed in, 3 pt is out of it.
+        let near = PagePlacement::upright(600.0, 800.0, 4.0);
+        let free = snap_drag(
+            near,
+            AnnotationDragMode::Move,
+            bounds,
+            (0.0, 0.0),
+            (30.0, 20.0),
+            None,
+            &lines,
+        );
+        assert_eq!(free, (30.0, 20.0));
+    }
 
     #[gtk::test]
     fn gtk_ui_page_guides_follow_displayed_size_without_enabling_grid_snap() {
