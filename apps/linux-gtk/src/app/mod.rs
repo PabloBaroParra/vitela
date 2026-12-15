@@ -577,6 +577,7 @@ fn build_ui(application: &Application) -> BuiltUi {
             active_tool: None,
             keep_tool_armed: false,
             drawing_styles: state::DrawingStyles::default(),
+            recent_colors: annotations::RecentColors::default(),
             content_edit_mode: false,
             content_insert_mode: None,
             content_clip: None,

@@ -86,6 +86,13 @@ pub(crate) fn add_annotation_toolbar() -> (AnnotationToolbar, ScrolledWindow) {
         move_selection: button(&tr("annotate-nudge")),
         resize_selection: button(&tr("annotate-grow")),
         restyle_selection: button(&tr("annotate-restyle")),
+        recent_colors: {
+            let menu = style_menu("annotate-recent-colors");
+            menu.set_tooltip_text(Some(&tr("annotate-recent-colors-tooltip")));
+            // Filled with swatches by `style::show_recent_colors`.
+            menu.set_popover(Some(&gtk::Popover::new()));
+            menu
+        },
         stroke_width: style_menu("annotate-stroke-width"),
         opacity: style_menu("annotate-opacity"),
         dash: style_menu("annotate-dash"),
@@ -396,9 +403,12 @@ pub(crate) fn update_annotation_controls(viewer: &Viewer) {
     buttons
         .resize_selection
         .set_sensitive(enabled && selected.is_some_and(supports_resize));
+    let restyle = enabled && selected.is_some_and(supports_restyle);
+    buttons.restyle_selection.set_sensitive(restyle);
+    // Nothing to offer until a colour has been applied once.
     buttons
-        .restyle_selection
-        .set_sensitive(enabled && selected.is_some_and(supports_restyle));
+        .recent_colors
+        .set_sensitive(restyle && !state.recent_colors.is_empty());
     let drawing = super::style::drawing_style(&state);
     let width = drawing
         .map(|style| style.width_pt)
@@ -479,6 +489,7 @@ fn disable_annotation_controls(buttons: &AnnotationToolbar) {
     buttons.dash.set_sensitive(false);
     buttons.dash.set_label(&tr("annotate-dash"));
     buttons.smooth.set_sensitive(false);
+    buttons.recent_colors.set_sensitive(false);
     for (_, button) in &buttons.create {
         button.set_sensitive(false);
     }

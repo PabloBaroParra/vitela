@@ -1,5 +1,5 @@
 //! What is remembered, as values: the window's size, the side panels, the
-//! drawing tools' presets, and where each document was being read. Pure — no widgets, no files, no
+//! drawing tools' presets, the recently applied annotation colours, and where each document was being read. Pure — no widgets, no files, no
 //! clock — so reading a damaged file and clamping a stale position are
 //! tested as text in, values out.
 //!
@@ -16,6 +16,8 @@
 //! panels ⇥ 1 ⇥ 0 ⇥ 360
 //! drawing ⇥ ink ⇥ 4 ⇥ 50 ⇥ dashed ⇥ smooth
 //! drawing ⇥ shape ⇥ 1 ⇥ 100 ⇥ solid
+//! recent-color ⇥ #FF8800
+//! recent-color ⇥ #0000FF
 //! document ⇥ 1795823029 ⇥ 4 ⇥ 0.2500 ⇥ fit-width ⇥ file:///home/user/report.pdf
 //! ```
 //!
@@ -48,6 +50,13 @@
 //!   smoothing off, and a rectangle's line ignores it. (A reader from before
 //!   it existed skips an ink line that has it, and starts ink on the
 //!   defaults — the one cost of turning smoothing on.)
+//! * `recent-color` — one line per colour last applied through Restyle
+//!   (issue #845), newest first, as `#RRGGBB` (either case reads). None is
+//!   written while the list is empty, so a file is byte for byte what it was
+//!   before the list was remembered until a colour is applied. A new record
+//!   kind, so an older reader skips it. A line that is not one `#RRGGBB`
+//!   value is skipped, a colour already read is not read again, and only the
+//!   first [`RecentColors::MAX`] are kept.
 //! * `document` — when it was last seen (Unix seconds), the page index, how
 //!   far down that page, the zoom (`fit-width`, `fit-page` or a factor), and
 //!   the file as a URI, which escapes the tabs and newlines a path may hold.
@@ -67,6 +76,8 @@ use std::num::NonZeroU8;
 
 use pdf_document::annotation::{DashPattern, Opacity};
 
+use crate::app::annotations::recent_colors::{color_hex, parse_color_hex};
+use crate::app::annotations::RecentColors;
 use crate::app::layout::Zoom;
 use crate::app::page_stack::ReadingPosition;
 use crate::app::state::{DrawingStyle, DrawingStyles, Tool};
@@ -126,6 +137,8 @@ pub(crate) struct State {
     pub(crate) panels: Option<Panels>,
     /// Ink's and rectangles' width, opacity and line style.
     pub(crate) drawing: DrawingStyles,
+    /// The colours last applied through Restyle, newest first.
+    pub(crate) recent_colors: RecentColors,
     /// Most recently seen first, at most [`MAX_DOCUMENTS`].
     documents: Vec<(PathBuf, DocumentView)>,
     /// The documents this process recorded itself
@@ -151,6 +164,7 @@ impl PartialEq for State {
         self.window == other.window
             && self.panels == other.panels
             && self.drawing == other.drawing
+            && self.recent_colors == other.recent_colors
             && self.documents == other.documents
     }
 }
@@ -297,6 +311,8 @@ impl State {
         // Where each path's record is in `state.documents`, so a file of
         // many lines is read in one pass rather than searched at each.
         let mut index = HashMap::new();
+        // In file order, which is newest first; settled once all are read.
+        let mut recent_colors = Vec::new();
         for line in text.lines() {
             let mut fields = line.split('\t');
             let kind = fields.next().unwrap_or_default();
@@ -311,6 +327,11 @@ impl State {
                         }
                     }
                 }
+                "recent-color" => {
+                    if let [hex] = fields.as_slice() {
+                        recent_colors.extend(parse_color_hex(hex));
+                    }
+                }
                 "document" => {
                     if let Some((path, view)) = parse_document(&fields) {
                         state.keep_newer(&mut index, path, view);
@@ -319,6 +340,7 @@ impl State {
                 _ => {}
             }
         }
+        state.recent_colors = RecentColors::from_newest_first(recent_colors);
         state.settle();
         state
     }
@@ -366,6 +388,10 @@ impl State {
                 style.opacity.percent(),
                 dash_text(style.dash)
             ));
+        }
+        // An empty list has no line: what a missing one reads as.
+        for color in self.recent_colors.colors() {
+            text.push_str(&format!("recent-color\t{}\n", color_hex(*color)));
         }
         for (path, view) in &self.documents {
             text.push_str(&format!(
@@ -1379,6 +1405,108 @@ mod tests {
         assert_eq!(
             clamp_reading(reading(2, f64::NAN), 5),
             Some(reading(2, 0.0))
+        );
+    }
+
+    fn rgb(r: u8, g: u8, b: u8) -> pdf_document::Color {
+        pdf_document::Color { r, g, b }
+    }
+
+    fn recent(colors: &[pdf_document::Color]) -> RecentColors {
+        RecentColors::from_newest_first(colors.iter().copied())
+    }
+
+    /// Issue #845: the recent colours read back as they were written,
+    /// newest first, beside everything else.
+    #[test]
+    fn recent_colors_read_back_in_their_order() {
+        let colors = [
+            rgb(0xFF, 0x88, 0x00),
+            rgb(0, 0, 0xFF),
+            rgb(0x12, 0xAB, 0xEF),
+        ];
+        let state = State {
+            recent_colors: recent(&colors),
+            ..sample()
+        };
+
+        let text = state.serialize();
+        let read = State::parse(&text);
+
+        assert!(
+            text.contains("recent-color\t#FF8800\nrecent-color\t#0000FF\nrecent-color\t#12ABEF\n"),
+            "{text}"
+        );
+        assert_eq!(read.recent_colors.colors(), colors);
+        assert!(read == state);
+        assert_eq!(read.window, sample().window);
+        assert_eq!(read.document_count(), 2);
+    }
+
+    /// An empty list writes no line, so a default file is what it was
+    /// before recent colours were remembered.
+    #[test]
+    fn no_recent_colors_write_no_line() {
+        assert_eq!(State::default().serialize(), "vitela-session-state\t1\n");
+        assert!(!sample().serialize().contains("recent-color"));
+    }
+
+    /// A list differing only in its colours is a different file.
+    #[test]
+    fn recent_colors_are_part_of_what_is_written() {
+        let state = State {
+            recent_colors: recent(&[rgb(1, 2, 3)]),
+            ..sample()
+        };
+
+        assert!(state != sample());
+    }
+
+    /// A file from before the list existed reads as no recent colours.
+    #[test]
+    fn a_file_without_recent_colors_reads_as_an_empty_list() {
+        let read = State::parse(&sample().serialize());
+
+        assert!(read.recent_colors.is_empty());
+        assert!(read == sample());
+    }
+
+    /// A line that is not one `#RRGGBB` value costs that line only.
+    #[test]
+    fn a_recent_color_line_that_does_not_parse_is_skipped() {
+        let text = "recent-color\t#FF8800\n\
+                    recent-color\tFF8800\n\
+                    recent-color\t#FF880\n\
+                    recent-color\t#GG0000\n\
+                    recent-color\t#00FF00\textra\n\
+                    recent-color\t\n\
+                    recent-color\n\
+                    recent-color\t#00ff00\n";
+
+        let read = State::parse(text);
+
+        assert_eq!(
+            read.recent_colors.colors(),
+            [rgb(0xFF, 0x88, 0x00), rgb(0, 0xFF, 0)]
+        );
+    }
+
+    /// More than six lines, or a colour twice: the first six distinct ones,
+    /// in file order.
+    #[test]
+    fn recent_colors_read_back_deduplicated_and_capped_at_six() {
+        let mut text = String::new();
+        for level in [1, 2, 1, 3, 4, 5, 2, 6, 7, 8] {
+            text.push_str(&format!("recent-color\t#{level:02X}0000\n"));
+        }
+
+        let read = State::parse(&text);
+
+        let levels: Vec<u8> = read.recent_colors.colors().iter().map(|c| c.r).collect();
+        assert_eq!(levels, [1, 2, 3, 4, 5, 6]);
+        assert_eq!(
+            read.serialize().matches("recent-color").count(),
+            RecentColors::MAX
         );
     }
 }

@@ -1,6 +1,7 @@
 //! What the shell remembers between runs: the window's size and whether it
 //! was maximized, which side panels were open and how wide the tools panel
-//! was, the ink and rectangle tools' width, opacity and line style, and —
+//! was, the ink and rectangle tools' width, opacity and line style, the
+//! colours last applied to an annotation, and —
 //! for each of the last documents read — the page, the place on it and the
 //! zoom.
 //!
@@ -14,7 +15,8 @@
 //! ## When it is written
 //!
 //! A change — a resize, a divider drag, a scroll, a zoom, a drawing preset
-//! ([`drawing_styles_changed`]) — starts one timer
+//! ([`drawing_styles_changed`]), a newly applied colour
+//! ([`recent_colors_changed`]) — starts one timer
 //! ([`WRITE_DELAY`]) if none is running. When it fires, the window is read
 //! once and, if anything differs from what was last written, the file is
 //! replaced on a worker thread. A burst of changes is one write; a window
@@ -152,6 +154,9 @@ pub(crate) fn install_at(
     }
     // Shown by the toolbar the next time either tool is armed.
     viewer.state.borrow_mut().drawing_styles = state.drawing;
+    // The "Recent colors" swatches, offered once something is selected.
+    viewer.state.borrow_mut().recent_colors = state.recent_colors.clone();
+    crate::app::annotations::show_recent_colors(viewer);
     inner.state.replace(state);
     inner.store.replace(Some(store));
     inner
@@ -256,16 +261,24 @@ fn capture(viewer: &Viewer) -> Option<()> {
     let geometry = window_geometry(&window, inner.state.borrow().window);
     let panels = panels(&chrome, inner.state.borrow().panels);
     // A viewer busy elsewhere keeps what was known; the next write reads it.
-    let drawing = viewer
-        .state
-        .try_borrow()
-        .map_or(inner.state.borrow().drawing, |state| state.drawing_styles);
+    let (drawing, recent_colors) = match viewer.state.try_borrow() {
+        Ok(state) => (state.drawing_styles, state.recent_colors.clone()),
+        Err(_) => {
+            let known = inner.state.borrow();
+            (known.drawing, known.recent_colors.clone())
+        }
+    };
     {
         let mut state = inner.state.borrow_mut();
-        if state.window != geometry || state.panels != panels || state.drawing != drawing {
+        if state.window != geometry
+            || state.panels != panels
+            || state.drawing != drawing
+            || state.recent_colors != recent_colors
+        {
             state.window = geometry;
             state.panels = panels;
             state.drawing = drawing;
+            state.recent_colors = recent_colors;
             inner.changed();
         }
     }
@@ -355,6 +368,12 @@ fn active_path(viewer: &Viewer) -> Option<PathBuf> {
 /// A drawing tool's preset changed: it is written with the next timer, like
 /// any other change. Nothing while remembering is off.
 pub(crate) fn drawing_styles_changed(viewer: &Viewer) {
+    schedule(viewer);
+}
+
+/// A colour was applied and the recent list changed: written with the next
+/// timer. Nothing while remembering is off.
+pub(crate) fn recent_colors_changed(viewer: &Viewer) {
     schedule(viewer);
 }
 

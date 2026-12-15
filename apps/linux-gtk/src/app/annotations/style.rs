@@ -1,16 +1,18 @@
-//! Undoable annotation colour, width, opacity and dash changes.
+//! Undoable annotation colour, width, opacity and dash changes, and the
+//! "Recent colors" swatches that re-apply a colour Restyle applied before.
 
 use std::num::NonZeroU8;
 
 use gtk::prelude::*;
 use gtk::{gdk, ColorDialog};
 use pdf_document::annotation::{DashPattern, Opacity};
-use pdf_document::{Annotation, AnnotationKind, Color, Command};
+use pdf_document::{Annotation, AnnotationId, AnnotationKind, Color, Command};
 
 use crate::app::i18n::tr;
 use crate::app::state::{DrawingStyle, SessionToken, Tool, Viewer, ViewerState};
 
 use super::command::{apply_command, command, model};
+use super::recent_colors::color_hex;
 
 pub(super) fn stroke_width(annotation: &Annotation) -> Option<NonZeroU8> {
     match annotation.kind {
@@ -273,35 +275,41 @@ fn selected_color(annotation: &Annotation) -> Option<Color> {
     }
 }
 
+/// The selected annotation as Restyle found it: what a chosen colour is
+/// applied to, and what it must still be by then.
+struct RestyleTarget {
+    token: SessionToken,
+    id: AnnotationId,
+    before: Annotation,
+    /// The colour it has now.
+    color: Color,
+}
+
+/// The selected annotation, when it is one Restyle can recolour.
+fn restyle_target(viewer: &Viewer) -> Option<RestyleTarget> {
+    let state = viewer.state.borrow();
+    let session = state.session.as_ref()?;
+    let id = session.selected_annotation?;
+    let before = session
+        .document_model
+        .as_ref()
+        .and_then(|document| document.annotations.get(id))
+        .cloned()?;
+    let color = selected_color(&before)?;
+    Some(RestyleTarget {
+        token: SessionToken {
+            generation: state.generation,
+            edit_revision: session.edit_revision,
+        },
+        id,
+        before,
+        color,
+    })
+}
+
 pub(super) fn choose_restyle_color(viewer: &Viewer) {
-    let (token, id, before, initial) = {
-        let state = viewer.state.borrow();
-        let Some(session) = state.session.as_ref() else {
-            return;
-        };
-        let Some(id) = session.selected_annotation else {
-            return;
-        };
-        let Some(before) = session
-            .document_model
-            .as_ref()
-            .and_then(|document| document.annotations.get(id))
-            .cloned()
-        else {
-            return;
-        };
-        let Some(initial) = selected_color(&before) else {
-            return;
-        };
-        (
-            SessionToken {
-                generation: state.generation,
-                edit_revision: session.edit_revision,
-            },
-            id,
-            before,
-            initial,
-        )
+    let Some(target) = restyle_target(viewer) else {
+        return;
     };
     let parent = viewer
         .status
@@ -313,9 +321,9 @@ pub(super) fn choose_restyle_color(viewer: &Viewer) {
         .with_alpha(false)
         .build();
     let initial = gdk::RGBA::new(
-        f32::from(initial.r) / 255.0,
-        f32::from(initial.g) / 255.0,
-        f32::from(initial.b) / 255.0,
+        f32::from(target.color.r) / 255.0,
+        f32::from(target.color.g) / 255.0,
+        f32::from(target.color.b) / 255.0,
         1.0,
     );
     dialog.choose_rgba(
@@ -336,38 +344,125 @@ pub(super) fn choose_restyle_color(viewer: &Viewer) {
                 ) else {
                     return;
                 };
-                // The dialog is modeless as far as the model is concerned: anything
-                // could have replaced the document or edited it while it was open.
-                let current = {
-                    let state = viewer.state.borrow();
-                    state.session.as_ref().is_some_and(|session| {
-                        token.matches(state.generation, session.edit_revision)
-                    })
-                };
-                if !current {
-                    return;
-                }
-                // `connect_response` is an `Fn`, so the command below cannot consume
-                // the captured annotation — it works from a clone per response.
-                let before = before.clone();
-                command(&viewer, move |session| {
-                    let current = session
-                        .document_model
-                        .as_ref()
-                        .and_then(|document| document.annotations.get(id));
-                    if current != Some(&before) {
-                        return Ok(tr("annotate-color-stale"));
-                    }
-                    let mut after = before.clone();
-                    pdf_annotate::restyle_annotation(&mut after, color)
-                        .map_err(|error| error.to_string())?;
-                    let document = model(session)?;
-                    apply_command(document, Command::ReplaceAnnotation { before, after });
-                    Ok(tr("annotate-restyled"))
-                });
+                apply_restyle_color(&viewer, &target, color);
             }
         },
     );
+}
+
+/// Recolours `target` with `color` as one undoable replace — the one way a
+/// colour reaches an annotation, from Restyle's dialog or from a recent
+/// swatch. A colour it already has is not an edit and records nothing. A
+/// colour that is applied becomes the newest recent one (issue #845).
+fn apply_restyle_color(viewer: &Viewer, target: &RestyleTarget, color: Color) {
+    if color == target.color {
+        return;
+    }
+    // The dialog is modeless as far as the model is concerned: anything
+    // could have replaced the document or edited it while it was open.
+    let current = {
+        let state = viewer.state.borrow();
+        state.session.as_ref().is_some_and(|session| {
+            target
+                .token
+                .matches(state.generation, session.edit_revision)
+        })
+    };
+    if !current {
+        return;
+    }
+    let (id, before) = (target.id, target.before.clone());
+    let mut applied = false;
+    command(viewer, |session| {
+        let current = session
+            .document_model
+            .as_ref()
+            .and_then(|document| document.annotations.get(id));
+        if current != Some(&before) {
+            return Ok(tr("annotate-color-stale"));
+        }
+        let mut after = before.clone();
+        pdf_annotate::restyle_annotation(&mut after, color).map_err(|error| error.to_string())?;
+        let document = model(session)?;
+        apply_command(document, Command::ReplaceAnnotation { before, after });
+        applied = true;
+        Ok(tr("annotate-restyled"))
+    });
+    if applied {
+        remember_recent_color(viewer, color);
+    }
+}
+
+fn remember_recent_color(viewer: &Viewer, color: Color) {
+    if !viewer.state.borrow_mut().recent_colors.remember(color) {
+        return;
+    }
+    show_recent_colors(viewer);
+    // The menu may just have gained its first colour.
+    super::update_annotation_controls(viewer);
+    crate::app::session_state::recent_colors_changed(viewer);
+}
+
+/// A recent swatch was picked: the selection now, recoloured exactly as the
+/// dialog would.
+fn pick_recent_color(viewer: &Viewer, color: Color) {
+    if let Some(target) = restyle_target(viewer) {
+        apply_restyle_color(viewer, &target, color);
+    }
+}
+
+/// Rebuilds the "Recent colors" popover from `ViewerState::recent_colors`:
+/// one swatch per colour, newest first. An empty list leaves the popover
+/// empty, and `update_annotation_controls` keeps the menu insensitive then.
+pub(crate) fn show_recent_colors(viewer: &Viewer) {
+    let Some(popover) = viewer.annotation_buttons.recent_colors.popover() else {
+        return;
+    };
+    let colors = viewer.state.borrow().recent_colors.colors().to_vec();
+    let swatches = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    for color in colors {
+        swatches.append(&swatch(viewer, &popover, color));
+    }
+    popover.set_child(Some(&swatches));
+}
+
+/// A button showing `color`, named and labelled by its `#RRGGBB` so a screen
+/// reader and a hover both say which colour it is. A plain button: Tab
+/// reaches it, and Space or Enter picks it.
+fn swatch(viewer: &Viewer, popover: &gtk::Popover, color: Color) -> gtk::Button {
+    let hex = color_hex(color);
+    let chip = gtk::DrawingArea::new();
+    chip.set_content_width(20);
+    chip.set_content_height(20);
+    chip.set_draw_func(move |_, cairo, width, height| {
+        let (width, height) = (f64::from(width), f64::from(height));
+        cairo.rectangle(0.5, 0.5, width - 1.0, height - 1.0);
+        cairo.set_source_rgb(
+            f64::from(color.r) / 255.0,
+            f64::from(color.g) / 255.0,
+            f64::from(color.b) / 255.0,
+        );
+        // A failed fill or stroke only costs this chip's paint.
+        let _ = cairo.fill_preserve();
+        // An outline, so white and near-white show against the popover.
+        cairo.set_source_rgba(0.5, 0.5, 0.5, 0.8);
+        cairo.set_line_width(1.0);
+        let _ = cairo.stroke();
+    });
+    let button = gtk::Button::builder()
+        .child(&chip)
+        .tooltip_text(hex.as_str())
+        .build();
+    button.update_property(&[gtk::accessible::Property::Label(&hex)]);
+    let weak = popover.downgrade();
+    let viewer = viewer.clone();
+    button.connect_clicked(move |_| {
+        if let Some(menu) = weak.upgrade() {
+            menu.popdown();
+        }
+        pick_recent_color(&viewer, color);
+    });
+    button
 }
 
 pub(super) fn supports_restyle(annotation: &Annotation) -> bool {
@@ -1071,6 +1166,268 @@ mod tests {
         let (preview, committed) = draw();
         assert_eq!(committed, samples, "off records every sample");
         assert_eq!(preview, samples);
+    }
+
+    const BLACK: Color = Color { r: 0, g: 0, b: 0 };
+    const RED: Color = Color { r: 255, g: 0, b: 0 };
+    const BLUE: Color = Color { r: 0, g: 0, b: 255 };
+
+    /// An open document holding a black ink (id 1), a text note (id 2) and
+    /// a text box (id 3), with the ink selected.
+    fn open_with_ink(viewer: &Viewer) {
+        use crate::app::signature::test_support::open_document;
+        use pdf_document::{PageId, Rect};
+
+        open_document(viewer);
+        let area = Rect {
+            x: 100.,
+            y: 600.,
+            width: 200.,
+            height: 50.,
+        };
+        {
+            let mut state = viewer.state.borrow_mut();
+            let session = state.session.as_mut().unwrap();
+            let annotations = &mut session.document_model.as_mut().unwrap().annotations;
+            annotations.insert(pdf_annotate::ink(
+                AnnotationId(1),
+                PageId(0),
+                vec![(10., 20.), (40., 30.)],
+                BLACK,
+            ));
+            annotations.insert(pdf_annotate::text_note(
+                AnnotationId(2),
+                PageId(0),
+                area,
+                "n",
+            ));
+            annotations.insert(
+                pdf_annotate::free_text(AnnotationId(3), PageId(0), area, "Hello").unwrap(),
+            );
+            session.selected_annotation = Some(AnnotationId(1));
+        }
+        super::super::update_annotation_controls(viewer);
+    }
+
+    fn select(viewer: &Viewer, id: Option<AnnotationId>) {
+        viewer
+            .state
+            .borrow_mut()
+            .session
+            .as_mut()
+            .unwrap()
+            .selected_annotation = id;
+        super::super::update_annotation_controls(viewer);
+    }
+
+    fn revision(viewer: &Viewer) -> u64 {
+        viewer
+            .state
+            .borrow()
+            .session
+            .as_ref()
+            .unwrap()
+            .edit_revision
+    }
+
+    fn color_of(viewer: &Viewer, id: u64) -> Option<Color> {
+        let state = viewer.state.borrow();
+        let session = state.session.as_ref().unwrap();
+        let annotations = &session.document_model.as_ref().unwrap().annotations;
+        selected_color(annotations.get(AnnotationId(id)).unwrap())
+    }
+
+    fn recent(viewer: &Viewer) -> Vec<Color> {
+        viewer.state.borrow().recent_colors.colors().to_vec()
+    }
+
+    /// The swatches the "Recent colors" popover shows, in order.
+    fn swatches(viewer: &Viewer) -> Vec<gtk::Button> {
+        let popover = viewer.annotation_buttons.recent_colors.popover().unwrap();
+        let mut found = Vec::new();
+        let mut child = popover.child().and_then(|row| row.first_child());
+        while let Some(widget) = child {
+            found.push(widget.clone().downcast::<gtk::Button>().unwrap());
+            child = widget.next_sibling();
+        }
+        found
+    }
+
+    fn swatch_names(viewer: &Viewer) -> Vec<String> {
+        swatches(viewer)
+            .iter()
+            .map(|swatch| swatch.tooltip_text().unwrap().to_string())
+            .collect()
+    }
+
+    fn pick(viewer: &Viewer, hex: &str) {
+        swatches(viewer)
+            .into_iter()
+            .find(|swatch| swatch.tooltip_text().as_deref() == Some(hex))
+            .unwrap_or_else(|| panic!("a {hex} swatch"))
+            .emit_clicked();
+    }
+
+    /// Issue #845: a colour the dialog's callback applies is one undo step
+    /// and becomes the newest recent colour; the colour the annotation
+    /// already has changes nothing and is not remembered.
+    #[gtk::test]
+    fn gtk_ui_an_applied_restyle_color_becomes_the_newest_recent_one() {
+        use crate::app::signature::test_support::Built;
+
+        let built = Built::new();
+        let viewer = built.viewer();
+        open_with_ink(viewer);
+        let menu = &viewer.annotation_buttons.recent_colors;
+        assert!(viewer.annotation_buttons.restyle_selection.is_sensitive());
+        assert!(!menu.is_sensitive(), "no colour to offer yet");
+        assert!(swatches(viewer).is_empty());
+
+        let before = revision(viewer);
+        apply_restyle_color(viewer, &restyle_target(viewer).unwrap(), BLACK);
+        assert_eq!(revision(viewer), before, "the colour it has is no edit");
+        assert!(recent(viewer).is_empty());
+        assert!(!menu.is_sensitive());
+
+        apply_restyle_color(viewer, &restyle_target(viewer).unwrap(), RED);
+        assert_eq!(revision(viewer), before + 1, "one history entry");
+        assert_eq!(color_of(viewer, 1), Some(RED));
+        assert_eq!(recent(viewer), [RED]);
+        assert!(menu.is_sensitive());
+        assert_eq!(swatch_names(viewer), ["#FF0000"]);
+
+        apply_restyle_color(viewer, &restyle_target(viewer).unwrap(), RED);
+        assert_eq!(revision(viewer), before + 1, "same colour again: no-op");
+
+        apply_restyle_color(viewer, &restyle_target(viewer).unwrap(), BLUE);
+        assert_eq!(revision(viewer), before + 2);
+        assert_eq!(recent(viewer), [BLUE, RED]);
+        assert_eq!(swatch_names(viewer), ["#0000FF", "#FF0000"]);
+
+        viewer.undo_action.activate(None);
+        assert_eq!(color_of(viewer, 1), Some(RED));
+        assert_eq!(recent(viewer), [BLUE, RED], "undo keeps what was used");
+    }
+
+    /// A colour chosen for a selection that has since changed is refused by
+    /// the session token: nothing applied, nothing remembered.
+    #[gtk::test]
+    fn gtk_ui_a_stale_restyle_color_is_neither_applied_nor_remembered() {
+        use crate::app::signature::test_support::Built;
+
+        let built = Built::new();
+        let viewer = built.viewer();
+        open_with_ink(viewer);
+        let stale = restyle_target(viewer).unwrap();
+        apply_restyle_color(viewer, &restyle_target(viewer).unwrap(), BLUE);
+        let before = revision(viewer);
+
+        apply_restyle_color(viewer, &stale, RED);
+
+        assert_eq!(revision(viewer), before);
+        assert_eq!(color_of(viewer, 1), Some(BLUE));
+        assert_eq!(recent(viewer), [BLUE]);
+    }
+
+    /// Issue #845: a swatch recolours the selection through the same
+    /// undoable replace as the dialog and moves its colour to the front;
+    /// the colour the selection already has is a no-op.
+    #[gtk::test]
+    fn gtk_ui_a_recent_swatch_recolours_the_selection_as_one_undo_step() {
+        use crate::app::signature::test_support::Built;
+
+        let built = Built::new();
+        let viewer = built.viewer();
+        open_with_ink(viewer);
+        apply_restyle_color(viewer, &restyle_target(viewer).unwrap(), RED);
+        apply_restyle_color(viewer, &restyle_target(viewer).unwrap(), BLUE);
+        assert_eq!(swatch_names(viewer), ["#0000FF", "#FF0000"]);
+        let before = revision(viewer);
+
+        pick(viewer, "#FF0000");
+
+        assert_eq!(revision(viewer), before + 1, "one history entry");
+        assert_eq!(color_of(viewer, 1), Some(RED));
+        assert_eq!(recent(viewer), [RED, BLUE]);
+        assert_eq!(swatch_names(viewer), ["#FF0000", "#0000FF"]);
+
+        pick(viewer, "#FF0000");
+        assert_eq!(revision(viewer), before + 1, "its own colour: no-op");
+        assert_eq!(recent(viewer), [RED, BLUE]);
+
+        viewer.undo_action.activate(None);
+        assert_eq!(color_of(viewer, 1), Some(BLUE));
+        viewer.redo_action.activate(None);
+        assert_eq!(color_of(viewer, 1), Some(RED));
+    }
+
+    /// The menu follows Restyle: off with nothing selected, with a selection
+    /// Restyle cannot recolour, and on a document that forbids annotating.
+    #[gtk::test]
+    fn gtk_ui_recent_colors_are_offered_only_when_restyle_is() {
+        use crate::app::signature::test_support::Built;
+        use crate::app::state::AnnotationAccess;
+
+        let built = Built::new();
+        let viewer = built.viewer();
+        let menu = &viewer.annotation_buttons.recent_colors;
+        assert!(!menu.is_sensitive(), "no document");
+        open_with_ink(viewer);
+        apply_restyle_color(viewer, &restyle_target(viewer).unwrap(), RED);
+        assert!(menu.is_sensitive());
+
+        select(viewer, None);
+        assert!(!menu.is_sensitive(), "nothing selected");
+        for unsupported in [AnnotationId(2), AnnotationId(3)] {
+            select(viewer, Some(unsupported));
+            assert!(!viewer.annotation_buttons.restyle_selection.is_sensitive());
+            assert!(!menu.is_sensitive(), "{unsupported:?} has no colour");
+            let before = revision(viewer);
+            pick(viewer, "#FF0000");
+            assert_eq!(revision(viewer), before);
+        }
+
+        select(viewer, Some(AnnotationId(1)));
+        assert!(menu.is_sensitive());
+        apply_restyle_color(viewer, &restyle_target(viewer).unwrap(), BLUE);
+        viewer
+            .state
+            .borrow_mut()
+            .session
+            .as_mut()
+            .unwrap()
+            .annotation_access = AnnotationAccess::Forbidden;
+        super::super::update_annotation_controls(viewer);
+        assert!(!menu.is_sensitive(), "read-only");
+        let before = revision(viewer);
+        pick(viewer, "#FF0000");
+        assert_eq!(revision(viewer), before, "refused");
+        assert_eq!(color_of(viewer, 1), Some(BLUE));
+        assert_eq!(recent(viewer), [BLUE, RED], "a refusal is not remembered");
+    }
+
+    /// Each swatch is a focusable button named by its colour.
+    #[gtk::test]
+    fn gtk_ui_a_recent_swatch_is_named_by_its_hex() {
+        use crate::app::signature::test_support::Built;
+
+        let built = Built::new();
+        let viewer = built.viewer();
+        open_with_ink(viewer);
+        let orange = Color {
+            r: 0xFF,
+            g: 0x88,
+            b: 0x00,
+        };
+        apply_restyle_color(viewer, &restyle_target(viewer).unwrap(), orange);
+
+        let [swatch] = swatches(viewer).try_into().unwrap();
+        assert_eq!(swatch.tooltip_text().as_deref(), Some("#FF8800"));
+        assert!(swatch.is_focusable());
+        assert_eq!(
+            viewer.annotation_buttons.recent_colors.label().as_deref(),
+            Some("Recent colors")
+        );
     }
 
     #[test]
