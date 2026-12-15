@@ -4,6 +4,9 @@
 //! The colour button (issue #865) picks `ViewerState::markup_color` from
 //! presets and the recent colours without touching the selection, so the
 //! next markup click paints in it.
+//!
+//! The Note button (issue #867) opens the page menu's "Add note…" dialog,
+//! anchored after the selected text.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -25,6 +28,8 @@ pub(crate) struct Toolbar {
     pub(crate) pending: Cell<Option<(DocumentHandle, Selection)>>,
     pub(crate) copy: Button,
     pub(crate) markup: Vec<(Tool, Button)>,
+    /// Opens the note dialog for the selection.
+    pub(crate) note: Button,
     /// Shows the current markup colour; its popover picks another.
     pub(crate) color: MenuButton,
     chip: DrawingArea,
@@ -51,6 +56,7 @@ impl Toolbar {
             .filter(|tool| tool.marks_up_text())
             .map(|tool| (tool, add(&tool.label())))
             .collect();
+        let note = add(&Tool::TextNote.label());
         let chip = DrawingArea::new();
         chip.set_content_width(16);
         chip.set_content_height(16);
@@ -66,6 +72,7 @@ impl Toolbar {
             root,
             copy,
             markup,
+            note,
             color,
             chip,
             dragging: Cell::new(None),
@@ -115,6 +122,17 @@ pub(crate) fn connect(viewer: &Viewer) {
             dismiss(&viewer);
         });
     }
+    bar.note.connect_clicked({
+        let viewer = viewer.clone();
+        move |_| {
+            // The dialog reads the selection, so it opens before the dismiss;
+            // dismissing only hides this toolbar and keeps the selection.
+            if current(&viewer) && viewer.annotation_editing_refusal().is_none() {
+                annotations::prompt_for_note_on_selection(&viewer);
+            }
+            dismiss(&viewer);
+        }
+    });
 }
 
 /// The colour popover: the presets, then the recent colours when there are
@@ -243,6 +261,7 @@ pub(crate) fn refresh(viewer: &Viewer) {
     for (_, button) in &bar.markup {
         button.set_sensitive(allowed);
     }
+    bar.note.set_sensitive(allowed);
     bar.color.set_sensitive(allowed);
     let root = &bar.root;
     root.set_margin_start(0);
