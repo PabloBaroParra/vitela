@@ -78,6 +78,9 @@ pub(super) struct EditState {
     next_form_field_id: u64,
     selected_form_field: Option<pdf_document::FormFieldId>,
     stamp_surfaces: HashMap<pdf_document::AnnotationId, cairo::ImageSurface>,
+    /// Not an edit, but every content edit refreshes the preview, and a guide
+    /// is a page position and a distance into it, which the reopen keeps.
+    guides: crate::app::guides::Guides,
 }
 
 fn surviving_edit_selections(
@@ -138,6 +141,7 @@ pub(super) fn take_edit_state(viewer: &Viewer) -> Option<EditState> {
         // Moved out rather than cloned: a stamp surface is a full-size
         // bitmap, and the session this is taken from is about to be dropped.
         stamp_surfaces: std::mem::take(&mut session.stamp_surfaces),
+        guides: std::mem::take(&mut session.guides),
     })
 }
 
@@ -183,6 +187,7 @@ pub(super) fn restore_edit_state(viewer: &Viewer, preserved: Option<EditState>) 
                 session.next_form_field_id = preserved.next_form_field_id;
                 session.selected_form_field = selected_form_field;
                 session.stamp_surfaces = preserved.stamp_surfaces;
+                session.guides = preserved.guides;
             }
             session.unsaved_to_disk = true;
         }
@@ -268,6 +273,11 @@ mod tests {
             let mut state = built.viewer.state.borrow_mut();
             let mut session = model_session(document.clone());
             session.stamp_surfaces.insert(AnnotationId(3), surface);
+            session.guides.push(crate::app::guides::Guide {
+                page_index: 0,
+                axis: crate::app::guides::Axis::Horizontal,
+                offset: 72.0,
+            });
             session.selection = Some(Selection {
                 page_index: 0,
                 anchor: (0.0, 0.0),
@@ -295,6 +305,11 @@ mod tests {
             assert!(
                 session.stamp_surfaces.contains_key(&AnnotationId(3)),
                 "a stamp's decoded bitmap is keyed by an id the reopen does not change"
+            );
+            assert_eq!(
+                session.guides.on_page(0).count(),
+                1,
+                "a ruler guide is a page position, which a content edit's reopen keeps"
             );
             assert!(
                 session.selection.is_none(),

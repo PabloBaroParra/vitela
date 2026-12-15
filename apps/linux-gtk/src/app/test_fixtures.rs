@@ -152,6 +152,7 @@ pub(crate) fn model_session(document: Document) -> DocumentSession {
         zoom: super::layout::Zoom::FitWidth,
         zoom_generation: 0,
         drawing_scale: 1.0,
+        guides: Default::default(),
         active_tiles: Default::default(),
     }
 }

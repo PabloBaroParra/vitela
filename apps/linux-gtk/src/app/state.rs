@@ -2028,6 +2028,8 @@ pub(crate) struct DocumentSession {
     pub(crate) zoom_generation: u64,
     /// Real length per paper length, independent of display zoom.
     pub(crate) drawing_scale: f64,
+    /// The ruler guides on this document's pages: display only, never saved.
+    pub(crate) guides: super::guides::Guides,
     pub(crate) active_tiles: HashMap<usize, ActiveRender>,
 }
 

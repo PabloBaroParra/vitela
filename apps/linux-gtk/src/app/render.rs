@@ -25,6 +25,7 @@ const VIEWPORT_TRACE_FLOOR: Duration = Duration::from_millis(2);
 
 pub(crate) fn update_viewport(viewer: &Viewer) {
     viewer.rulers.redraw();
+    super::guides::sync_clear(viewer);
     let started = perf::now();
     let adjustment = viewer.scroll.vadjustment();
     let mut jobs = Vec::new();

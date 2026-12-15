@@ -260,6 +260,7 @@ fn new_session(
         zoom: crate::app::layout::Zoom::FitWidth,
         zoom_generation: 0,
         drawing_scale: 1.0,
+        guides: Default::default(),
         active_tiles: HashMap::new(),
     }
 }
