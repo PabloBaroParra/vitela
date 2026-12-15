@@ -1733,16 +1733,7 @@ pub(crate) fn copy_selection(viewer: &Viewer) {
         viewer.refuse(&refusal);
         return;
     }
-    let text = {
-        let state = viewer.state.borrow();
-        let selected = state.session.as_ref().and_then(|session| {
-            let selection = session.selection.as_ref()?;
-            let page = session.pages.get(selection.page_index)?;
-            let characters = page.characters.as_ref()?;
-            Some(characters.text_in(resolve_range(characters, selection)?))
-        });
-        selected.unwrap_or_default()
-    };
+    let text = selected_text(viewer).unwrap_or_default();
 
     if text.is_empty() {
         viewer.refuse(&tr("selection-copy-empty"));
@@ -1751,6 +1742,20 @@ pub(crate) fn copy_selection(viewer: &Viewer) {
     let count = text.chars().count();
     viewer.scroll.clipboard().set_text(&text);
     viewer.info(&tr_args("selection-copied", &[("count", count.into())]));
+}
+
+/// The selected text as the page's characters read it, line breaks
+/// included; `None` with no selection or no characters for its page yet.
+///
+/// Asks no permission: a caller that hands the text on answers to
+/// [`Viewer::text_extraction_refusal`] itself, as [`copy_selection`] does.
+pub(crate) fn selected_text(viewer: &Viewer) -> Option<String> {
+    let state = viewer.state.borrow();
+    let session = state.session.as_ref()?;
+    let selection = session.selection.as_ref()?;
+    let page = session.pages.get(selection.page_index)?;
+    let characters = page.characters.as_ref()?;
+    Some(characters.text_in(resolve_range(characters, selection)?))
 }
 
 /// Requests a repaint of every page's highlight layer.
