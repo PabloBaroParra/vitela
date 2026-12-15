@@ -7,7 +7,7 @@
 //! What lives here is the toolkit half: the gesture, the paint, and the
 //! asynchronous text load the two depend on.
 
-use crate::app::i18n::{coordinate, coordinate_mm, tr, tr_args};
+use crate::app::i18n::{coordinate, tr, tr_args};
 use std::collections::HashMap;
 
 use gtk::prelude::*;
@@ -1823,8 +1823,8 @@ mod tests {
             tr_args(
                 "editor-pointer-coordinates",
                 &[
-                    ("x", coordinate_mm(pdf_x).into()),
-                    ("y", coordinate_mm(pdf_y).into()),
+                    ("x", coordinate(MeasureUnit::Mm, pdf_x).into()),
+                    ("y", coordinate(MeasureUnit::Mm, pdf_y).into()),
                     ("unit", "mm".into())
                 ]
             )

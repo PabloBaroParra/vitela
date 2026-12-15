@@ -2,6 +2,7 @@ use std::cell::RefCell;
 
 use super::{area_label, cairo, draw_label, glib, place_point, DrawingArea, PagePlacement, Point};
 use crate::app::i18n::{decimal, tr};
+use crate::app::measure_unit::MeasureUnit;
 use gtk::prelude::*;
 
 // Keep page identity tied to the actual layer, not a reusable page number.
@@ -14,17 +15,29 @@ pub(super) enum Shape {
     Angle,
 }
 
+/// What the outline measured, kept as a number so the label follows the unit.
+#[derive(Clone, Copy)]
+enum Reading {
+    Degrees(f64),
+    /// Square page points, and the drawing scale when they were measured.
+    Area(f64, f64),
+    Crossing,
+}
+
 struct Outline {
     shape: Shape,
     layer: glib::WeakRef<DrawingArea>,
     points: Vec<Point>,
-    label: Option<String>,
+    reading: Option<Reading>,
 }
 
 impl Vertices {
-    #[cfg(test)]
-    pub(super) fn label(&self) -> Option<String> {
-        self.0.borrow().as_ref()?.label.clone()
+    pub(super) fn label(&self, unit: MeasureUnit) -> Option<String> {
+        Some(match self.0.borrow().as_ref()?.reading? {
+            Reading::Degrees(angle) => format!("{}°", decimal(angle)),
+            Reading::Area(value, scale) => area_label(value, scale, unit),
+            Reading::Crossing => tr("editor-measure-crossing"),
+        })
     }
 
     pub(crate) fn belongs_to(&self, area: &DrawingArea) -> bool {
@@ -51,12 +64,12 @@ impl Vertices {
             shape,
             layer: layer.downgrade(),
             points: Vec::new(),
-            label: None,
+            reading: None,
         });
         let points = &mut outline.points;
         if outline.shape != shape || (shape == Shape::Angle && points.len() == 3) {
             points.clear();
-            outline.label = None;
+            outline.reading = None;
             outline.shape = shape;
         }
         if points.last() == Some(&point)
@@ -67,18 +80,26 @@ impl Vertices {
         points.push(point);
         if shape == Shape::Angle {
             if let [a, vertex, b] = points.as_slice() {
-                outline.label = Some(format!("{}°", decimal(angle(*a, *vertex, *b))));
+                outline.reading = Some(Reading::Degrees(angle(*a, *vertex, *b)));
             }
         } else if points.len() >= 3 {
-            outline.label = Some(match area(points) {
-                Some(value) => area_label(value, scale),
-                None => tr("editor-measure-crossing"),
+            outline.reading = Some(match area(points) {
+                Some(value) => Reading::Area(value, scale),
+                None => Reading::Crossing,
             });
         }
         layer.queue_draw();
     }
 
-    pub(super) fn draw(&self, cr: &cairo::Context, page: PagePlacement, width: i32, height: i32) {
+    pub(super) fn draw(
+        &self,
+        cr: &cairo::Context,
+        page: PagePlacement,
+        width: i32,
+        height: i32,
+        unit: MeasureUnit,
+    ) {
+        let label = self.label(unit);
         let state = self.0.borrow();
         let Some(outline) = state.as_ref() else {
             return;
@@ -105,7 +126,7 @@ impl Vertices {
             cr.rectangle(x - 3.0, y - 3.0, 6.0, 6.0);
         }
         let _ = cr.fill();
-        if let Some(label) = &outline.label {
+        if let Some(label) = &label {
             draw_label(cr, last, label, width, height);
         }
         let _ = cr.restore();
@@ -180,14 +201,14 @@ mod tests {
         click((0., 0.));
         click((1., 1.));
         click((1., 1.));
-        assert_eq!(vertices.label(), None);
+        assert_eq!(vertices.label(MeasureUnit::In), None);
         click((0., 0.));
-        assert_eq!(vertices.label().as_deref(), Some("0.0°"));
+        assert_eq!(vertices.label(MeasureUnit::In).as_deref(), Some("0.0°"));
         click((0., 0.));
-        assert_eq!(vertices.label(), None);
+        assert_eq!(vertices.label(MeasureUnit::In), None);
         click((1., 1.));
         click((2., 2.));
-        assert_eq!(vertices.label().as_deref(), Some("180.0°"));
+        assert_eq!(vertices.label(MeasureUnit::In).as_deref(), Some("180.0°"));
     }
 
     #[test]
@@ -207,13 +228,11 @@ mod tests {
         for p in [(0., 0.), (72., 0.), (72., 0.), (0., 72.)] {
             polygon.push(&first, p, Shape::Polygon, 1.0);
         }
-        assert_eq!(
-            polygon.0.borrow().as_ref().unwrap().label.as_deref(),
-            Some("322.6 mm²")
-        );
+        assert_eq!(polygon.label(MeasureUnit::Mm).as_deref(), Some("322.6 mm²"));
+        assert_eq!(polygon.label(MeasureUnit::In).as_deref(), Some("0.50 in²"));
         polygon.push(&second, (0., 0.), Shape::Polygon, 1.0);
         assert!(!polygon.belongs_to(&first));
-        assert!(polygon.0.borrow().as_ref().unwrap().label.is_none());
+        assert!(polygon.label(MeasureUnit::Mm).is_none());
         polygon.clear();
         assert!(!polygon.belongs_to(&second));
     }

@@ -1,5 +1,6 @@
 //! The unit on-screen lengths are shown in: rulers, the pointer readout, the
-//! page size and the grid fields (issue #853). Pure. Only what is shown
+//! page size and the grid fields (issue #853), and the measurement, spacing
+//! and Edit PDF size readouts (issue #855). Pure. Only what is shown
 //! changes: stored lengths keep millimetres or points, so a remembered value
 //! means the same thing in every unit.
 
@@ -84,6 +85,26 @@ impl MeasureUnit {
         match self {
             Self::Mm | Self::Pt => 1,
             Self::Cm | Self::In => 2,
+        }
+    }
+
+    /// The symbol after an area.
+    pub(crate) fn area_symbol(self) -> &'static str {
+        match self {
+            Self::Mm => "mm²",
+            Self::Cm => "cm²",
+            Self::In => "in²",
+            Self::Pt => "pt²",
+        }
+    }
+
+    /// Areas: a tenth of a square millimetre, as before units could be
+    /// chosen; a hundredth of the larger units; whole square points.
+    pub(crate) fn area_decimals(self) -> usize {
+        match self {
+            Self::Mm => 1,
+            Self::Cm | Self::In => 2,
+            Self::Pt => 0,
         }
     }
 
@@ -225,5 +246,15 @@ mod tests {
         assert_eq!(label_decimals(0.5), 1);
         assert_eq!(label_decimals(1.25), 2);
         assert_eq!(label_decimals(0.3), 1);
+    }
+
+    /// Issue #855: areas read in the squared unit.
+    #[test]
+    fn areas_use_the_squared_unit_at_a_readable_precision() {
+        let area = |unit: MeasureUnit| (unit.area_symbol(), unit.area_decimals());
+        assert_eq!(area(MeasureUnit::Mm), ("mm²", 1));
+        assert_eq!(area(MeasureUnit::Cm), ("cm²", 2));
+        assert_eq!(area(MeasureUnit::In), ("in²", 2));
+        assert_eq!(area(MeasureUnit::Pt), ("pt²", 0));
     }
 }

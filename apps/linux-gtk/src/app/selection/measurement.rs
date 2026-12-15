@@ -5,8 +5,8 @@ use std::cell::Cell;
 use gtk::{cairo, glib, prelude::*, DrawingArea};
 use pdf_render::{place_point, point_to_pdf, PagePlacement};
 
-use super::{coordinate_mm, Viewer};
-use crate::app::i18n::{area_mm2, coordinate, tr};
+use super::Viewer;
+use crate::app::i18n::{area, length, tr};
 use crate::app::measure_unit::MeasureUnit;
 use crate::app::page_grid::lock_axis;
 use crate::app::rulers::POINTS_PER_MM;
@@ -34,8 +34,8 @@ fn clamp_to_page(page: PagePlacement, (x, y): Point) -> Point {
 
 #[derive(Clone, Copy)]
 enum Kind {
-    /// The reference length in millimetres, and the unit it was typed in.
-    Calibrate(f64, MeasureUnit),
+    /// The reference length in millimetres.
+    Calibrate(f64),
     Distance,
     Rectangle,
 }
@@ -48,16 +48,18 @@ struct Segment {
     end: Point,
 }
 
-fn reading(value: String, unit: &str, scale: f64) -> String {
+fn reading(value: String, scale: f64) -> String {
     if scale == 1.0 {
-        format!("{value} {unit}")
+        value
     } else {
-        format!("{value} {unit} ({})", tr("editor-scaled"))
+        format!("{value} ({})", tr("editor-scaled"))
     }
 }
 
-fn area_label(area: f64, scale: f64) -> String {
-    reading(area_mm2(area * scale.powi(2)), "mm²", scale)
+/// The drawing scale is real length per page length, unitless, so a scaled
+/// reading converts to `unit` like any other: real points, squared for areas.
+fn area_label(square_points: f64, scale: f64, unit: MeasureUnit) -> String {
+    reading(area(unit, square_points * scale.powi(2)), scale)
 }
 
 impl Segment {
@@ -65,15 +67,15 @@ impl Segment {
         (self.end.0 - self.start.0).hypot(self.end.1 - self.start.1)
     }
 
-    fn label(self) -> String {
+    /// Built at draw time, so a unit change relabels a drag in progress.
+    fn label(self, unit: MeasureUnit) -> String {
         match self.kind {
-            Kind::Calibrate(_, unit) => {
-                format!("{} {}", coordinate(unit, self.length()), unit.symbol())
-            }
-            Kind::Distance => reading(coordinate_mm(self.length() * self.scale), "mm", self.scale),
+            // The reference drag reads the page itself, never the old scale.
+            Kind::Calibrate(_) => length(unit, self.length()),
+            Kind::Distance => reading(length(unit, self.length() * self.scale), self.scale),
             Kind::Rectangle => {
                 let area = ((self.end.0 - self.start.0) * (self.end.1 - self.start.1)).abs();
-                area_label(area, self.scale)
+                area_label(area, self.scale, unit)
             }
         }
     }
@@ -123,7 +125,7 @@ impl Measurement {
         }
         let (button, kind) = if grid.calibrate.is_active() {
             grid.reference.update();
-            let kind = Kind::Calibrate(grid.reference.mm(), grid.unit());
+            let kind = Kind::Calibrate(grid.reference.mm());
             (&grid.calibrate, kind)
         } else if grid.measure_area.is_active() {
             (&grid.measure_area, Kind::Rectangle)
@@ -190,7 +192,7 @@ impl Measurement {
         shift: bool,
     ) -> bool {
         if let Some(Segment {
-            kind: Kind::Calibrate(mm, _),
+            kind: Kind::Calibrate(mm),
             ..
         }) = self.segment.get()
         {
@@ -250,7 +252,7 @@ impl Measurement {
                 .is_some_and(|layer| vertices.belongs_to(&layer))
         {
             if let Some(page) = placement(viewer, index) {
-                vertices.draw(cr, page, width, height);
+                vertices.draw(cr, page, width, height, viewer.page_grid.unit());
             }
             return;
         }
@@ -284,7 +286,8 @@ impl Measurement {
             cr.rectangle(x - 3.0, y - 3.0, 6.0, 6.0);
         }
         let _ = cr.fill();
-        draw_label(cr, b, &segment.label(), width, height);
+        let label = segment.label(viewer.page_grid.unit());
+        draw_label(cr, b, &label, width, height);
         let _ = cr.restore();
     }
 }
@@ -306,6 +309,7 @@ fn draw_label(cr: &cairo::Context, b: Point, label: &str, width: i32, height: i3
 mod tests {
     use super::*;
     use crate::app::content_edit::test_support::Fixture;
+    use crate::app::i18n::coordinate;
     use pdf_render::PageRotation;
 
     #[test]
@@ -322,7 +326,63 @@ mod tests {
             kind: Kind::Rectangle,
             ..segment
         };
-        assert_eq!(rectangle.label(), "14934.3 mm²");
+        assert_eq!(rectangle.label(MeasureUnit::Mm), "14934.3 mm²");
+    }
+
+    /// Issue #855: a one-inch drag and a one-inch square, plain and at a 2:1
+    /// drawing scale, in every unit.
+    #[test]
+    fn readouts_follow_the_unit_and_the_drawing_scale() {
+        let distance = Segment {
+            scale: 1.0,
+            kind: Kind::Distance,
+            start: (0.0, 0.0),
+            end: (72.0, 0.0),
+        };
+        let rectangle = Segment {
+            kind: Kind::Rectangle,
+            end: (72.0, 72.0),
+            ..distance
+        };
+        let scaled = |segment: Segment| Segment {
+            scale: 2.0,
+            ..segment
+        };
+        for (unit, length, area, scaled_length, scaled_area) in [
+            (
+                MeasureUnit::Mm,
+                "25.4 mm",
+                "645.2 mm²",
+                "50.8 mm (scaled)",
+                "2580.6 mm² (scaled)",
+            ),
+            (
+                MeasureUnit::Cm,
+                "2.54 cm",
+                "6.45 cm²",
+                "5.08 cm (scaled)",
+                "25.81 cm² (scaled)",
+            ),
+            (
+                MeasureUnit::In,
+                "1.00 in",
+                "1.00 in²",
+                "2.00 in (scaled)",
+                "4.00 in² (scaled)",
+            ),
+            (
+                MeasureUnit::Pt,
+                "72.0 pt",
+                "5184 pt²",
+                "144.0 pt (scaled)",
+                "20736 pt² (scaled)",
+            ),
+        ] {
+            assert_eq!(distance.label(unit), length);
+            assert_eq!(rectangle.label(unit), area);
+            assert_eq!(scaled(distance).label(unit), scaled_length);
+            assert_eq!(scaled(rectangle).label(unit), scaled_area);
+        }
     }
 
     /// Issue #853: the reference is typed, and the drag shown, in inches.
@@ -344,7 +404,7 @@ mod tests {
         grid.calibrate.set_active(true);
         assert!(tool.begin(viewer, 0, start.0, start.1));
         assert!(tool.update(viewer, 0, end.0, end.1, false));
-        assert_eq!(tool.segment.get().unwrap().label(), "1.00 in");
+        assert_eq!(tool.segment.get().unwrap().label(grid.unit()), "1.00 in");
         assert!(tool.release(viewer, 0, Some(start), end.0 - start.0, 0., false));
         let scale = viewer
             .state
@@ -375,7 +435,7 @@ mod tests {
         arm();
         let diagonal = fixture.on_screen((102., 74.));
         assert!(tool.update(viewer, 0, diagonal.0, diagonal.1, true));
-        assert_eq!(tool.segment.get().unwrap().label(), "25.4 mm");
+        assert_eq!(tool.segment.get().unwrap().label(grid.unit()), "25.4 mm");
         assert!(tool.release(
             viewer,
             0,
@@ -393,7 +453,10 @@ mod tests {
         grid.measure.set_active(true);
         assert!(tool.begin(viewer, 0, start.0, start.1));
         tool.update(viewer, 0, end.0, end.1, false);
-        assert_eq!(tool.segment.get().unwrap().label(), "50.8 mm (scaled)");
+        assert_eq!(
+            tool.segment.get().unwrap().label(grid.unit()),
+            "50.8 mm (scaled)"
+        );
         tool.finish();
         grid.measure_polygon.set_active(true);
         for point in [(30., 50.), (102., 50.), (30., 122.)] {
@@ -402,11 +465,18 @@ mod tests {
             tool.finish();
         }
         assert_eq!(
-            grid.vertices.label().as_deref(),
+            grid.vertices.label(grid.unit()).as_deref(),
             Some("1290.3 mm² (scaled)")
         );
+        // Issue #855: the outline on the canvas reads the new unit.
+        grid.set_unit(MeasureUnit::Cm);
+        assert_eq!(
+            grid.vertices.label(grid.unit()).as_deref(),
+            Some("12.90 cm² (scaled)")
+        );
+        grid.set_unit(MeasureUnit::Mm);
         grid.reset_scale.emit_clicked();
-        assert!(grid.vertices.label().is_none());
+        assert!(grid.vertices.label(grid.unit()).is_none());
         assert_eq!(
             viewer
                 .state
@@ -448,7 +518,7 @@ mod tests {
             assert!(tool.begin(viewer, 0, x, y));
             assert!(tool.finish());
         }
-        assert_eq!(grid.vertices.label().as_deref(), Some("90.0°"));
+        assert_eq!(grid.vertices.label(grid.unit()).as_deref(), Some("90.0°"));
         grid.measure.set_active(true);
         assert!(!grid.measure_angle.is_active());
         assert!(!grid.vertices.belongs_to(&layer));
@@ -467,10 +537,10 @@ mod tests {
         let (x, y) = fixture.on_screen((122.0, 100.0));
         assert!(tool.begin(viewer, 0, x, y));
         assert!(!grid.measure_area.is_active());
-        assert_eq!(tool.segment.get().unwrap().label(), "0.0 mm²");
+        assert_eq!(tool.segment.get().unwrap().label(grid.unit()), "0.0 mm²");
         let (x, y) = fixture.on_screen((50.0, 136.0));
         assert!(tool.update(viewer, 0, x, y, true));
-        assert_eq!(tool.segment.get().unwrap().label(), "322.6 mm²");
+        assert_eq!(tool.segment.get().unwrap().label(grid.unit()), "322.6 mm²");
         let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 900, 900).unwrap();
         {
             let cr = cairo::Context::new(&surface).unwrap();
@@ -501,7 +571,7 @@ mod tests {
         assert!(tool.update(viewer, 0, x, y, false));
         let length = tool.segment.get().unwrap().length();
         assert!((length - 50.0).abs() < 0.01);
-        assert_eq!(coordinate_mm(length), "17.6");
+        assert_eq!(coordinate(MeasureUnit::Mm, length), "17.6");
         assert!(tool.finish());
         assert!(!tool.update(viewer, 0, x, y, false));
         assert!(!tool.begin(viewer, 0, x, y));
