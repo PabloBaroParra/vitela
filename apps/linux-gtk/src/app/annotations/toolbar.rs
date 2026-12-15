@@ -348,7 +348,7 @@ pub(crate) fn markup_text_selection(viewer: &Viewer, tool: Tool) -> bool {
 }
 
 /// Widens a renderer-space text rect into the document model's `f64` rect.
-fn text_rect_to_pdf(rect: TextRect) -> Rect {
+pub(super) fn text_rect_to_pdf(rect: TextRect) -> Rect {
     Rect {
         x: f64::from(rect.x_pt),
         y: f64::from(rect.y_pt),

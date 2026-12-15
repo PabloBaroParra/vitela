@@ -3,7 +3,7 @@
 //!
 //! A secondary press on an annotation selects it first — the selection the
 //! toolbar's buttons act on — and opens [`annotations::menu`]; anywhere else
-//! on a page it opens the page's: Copy, text markup, the two quarter-turns,
+//! on a page it opens the page's: Copy, text markup and Add note, the two quarter-turns,
 //! Export images and Organize. In content-edit and forms-edit mode the page
 //! belongs to the mode, so annotations are not picked there and the page's
 //! menu opens instead; the mode itself is left as it was.
@@ -177,6 +177,18 @@ fn markup_entries(viewer: &Viewer, page_index: usize) -> Vec<Entry> {
             })
             .enabled(allowed)
         })
+        .chain([Entry::new(tr("page-menu-add-note"), {
+            let viewer = viewer.clone();
+            move || {
+                if selected_page(&viewer) == Some(page_index)
+                    && annotations_are_picked(&viewer)
+                    && viewer.annotation_editing_refusal().is_none()
+                {
+                    annotations::prompt_for_note_on_selection(&viewer);
+                }
+            }
+        })
+        .enabled(allowed)])
         .collect()
 }
 

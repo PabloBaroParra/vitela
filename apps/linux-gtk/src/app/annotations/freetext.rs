@@ -139,7 +139,7 @@ fn refused(viewer: &Viewer) -> bool {
 }
 
 /// The page's size in PDF space, when it is known.
-fn page_size(viewer: &Viewer, page_index: usize) -> Option<(f64, f64)> {
+pub(super) fn page_size(viewer: &Viewer, page_index: usize) -> Option<(f64, f64)> {
     let state = viewer.state.borrow();
     let slot = state.session.as_ref()?.pages.get(page_index)?;
     Some(slot.placement().unrotated())

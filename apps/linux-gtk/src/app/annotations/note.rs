@@ -22,6 +22,9 @@ use crate::app::state::{page_no_longer_present, Viewer};
 
 use super::builder::{is_blank_note, note_annotation};
 use super::command::{apply_command, command, model};
+use super::freetext::page_size;
+use super::geometry::note_after_line;
+use super::toolbar::text_rect_to_pdf;
 
 const CANCELED: &str = "annotate-note-canceled";
 
@@ -121,6 +124,19 @@ pub(super) fn prompt_for_note(viewer: &Viewer, page_index: usize, rect: Rect) {
 
     dialog.present();
     text.grab_focus();
+}
+
+/// Opens the same dialog for a note at the end of the selected text — the
+/// page menu's "Add note". Whether there was a selection to anchor it to.
+pub(crate) fn prompt_for_note_on_selection(viewer: &Viewer) -> bool {
+    let Some((page_index, line)) = crate::app::selection::selected_line_rects(viewer)
+        .and_then(|(page_index, lines)| Some((page_index, *lines.last()?)))
+    else {
+        return false;
+    };
+    let rect = note_after_line(text_rect_to_pdf(line), page_size(viewer, page_index));
+    prompt_for_note(viewer, page_index, rect);
+    true
 }
 
 /// Records the note, unless the dialog outlived the document it was opened on.
