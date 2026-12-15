@@ -54,12 +54,14 @@ pub(super) fn annotation_at(
             if placement.points.len() < 2 {
                 return Err(tr(INK_NEEDS_A_DRAG));
             }
-            Ok(pdf_annotate::ink(
-                id,
-                page,
-                placement.points.clone(),
-                DEFAULT_COLOR,
-            ))
+            // Smoothed here, the one place preview and commit share, so the
+            // stroke on screen while drawing is the stroke that is recorded.
+            let points = if placement.style.smooth {
+                super::smoothing::smooth_stroke(&placement.points)
+            } else {
+                placement.points.clone()
+            };
+            Ok(pdf_annotate::ink(id, page, points, DEFAULT_COLOR))
         }
         // A draft: it only exists so the placement preview can outline the
         // note while the pointer is down. The note that lands in the document

@@ -1168,6 +1168,9 @@ pub(crate) struct AnnotationToolbar {
     /// Solid, dashed or dotted line for the selected ink or shape, or for the
     /// next one while the ink or shape tool is armed.
     pub(crate) dash: gtk::MenuButton,
+    /// "Smooth strokes" for the next ink stroke (issue #843): mirrors
+    /// `DrawingStyles::ink.smooth`, and is sensitive only while ink is armed.
+    pub(crate) smooth: ToggleButton,
     /// Re-types the selected text box. Only sensitive for a `FreeText`.
     pub(crate) edit_text_selection: Button,
     pub(crate) delete_selection: Button,
@@ -1522,6 +1525,11 @@ pub(crate) struct DrawingStyle {
     pub(crate) width_pt: std::num::NonZeroU8,
     pub(crate) opacity: pdf_document::annotation::Opacity,
     pub(crate) dash: pdf_document::annotation::DashPattern,
+    /// "Smooth strokes" (issue #843): a finished ink stroke is smoothed and
+    /// simplified before it is recorded (`annotations::smoothing`). Only the
+    /// ink preset offers it; a rectangle has no stroke to smooth and ignores
+    /// it. Off by default, which records the samples exactly as drawn.
+    pub(crate) smooth: bool,
 }
 
 impl DrawingStyle {
@@ -1537,6 +1545,7 @@ impl Default for DrawingStyle {
             width_pt: std::num::NonZeroU8::MIN,
             opacity: pdf_document::annotation::Opacity::OPAQUE,
             dash: pdf_document::annotation::DashPattern::Solid,
+            smooth: false,
         }
     }
 }

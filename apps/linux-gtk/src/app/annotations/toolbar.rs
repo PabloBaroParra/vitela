@@ -15,7 +15,10 @@ use super::builder::markup_annotation;
 use super::command::{apply_command, command, model};
 use super::edit::{delete, edit_move, edit_resize, select_previous, supports_resize};
 use super::freetext::{edit_selected_text, is_text_box};
-use super::style::{choose_restyle_color, connect_style_menus, stroke_width, supports_restyle};
+use super::style::{
+    choose_restyle_color, connect_smooth_toggle, connect_style_menus, stroke_width,
+    supports_restyle,
+};
 
 /// Builds the annotation toolbar and the row that carries it.
 ///
@@ -86,6 +89,11 @@ pub(crate) fn add_annotation_toolbar() -> (AnnotationToolbar, ScrolledWindow) {
         stroke_width: style_menu("annotate-stroke-width"),
         opacity: style_menu("annotate-opacity"),
         dash: style_menu("annotate-dash"),
+        smooth: {
+            let toggle = smooth_toggle();
+            annotation_toolbar.append(&toggle);
+            toggle
+        },
         edit_text_selection: button(&tr("annotate-edit-text")),
         delete_selection: button(&tr("annotate-delete")),
         delete_action: gio::SimpleAction::new("delete-annotation", None),
@@ -111,6 +119,19 @@ fn keep_tool_toggle() -> ToggleButton {
     button
 }
 
+/// "Smooth strokes" (issue #843): part of the ink preset, so it starts off
+/// and is only sensitive while the ink tool is armed —
+/// [`update_annotation_controls`] owns that, like it owns the style menus.
+/// A toggle button, so Tab reaches it and Space flips it.
+fn smooth_toggle() -> ToggleButton {
+    let label = tr("annotate-smooth");
+    let button = ToggleButton::with_label(&label);
+    button.set_sensitive(false);
+    button.set_tooltip_text(Some(&tr("annotate-smooth-tooltip")));
+    button.update_property(&[gtk::accessible::Property::Label(&label)]);
+    button
+}
+
 pub(crate) fn connect_annotation_toolbar(viewer: &Viewer) {
     viewer.annotation_buttons.keep_tool.connect_toggled({
         let viewer = viewer.clone();
@@ -132,6 +153,7 @@ pub(crate) fn connect_annotation_toolbar(viewer: &Viewer) {
     connect(viewer, &buttons.resize_selection, edit_resize);
     connect(viewer, &buttons.restyle_selection, choose_restyle_color);
     connect_style_menus(viewer);
+    connect_smooth_toggle(viewer);
     connect(viewer, &buttons.edit_text_selection, edit_selected_text);
     connect(viewer, &buttons.delete_selection, delete);
 }
@@ -409,6 +431,13 @@ pub(crate) fn update_annotation_controls(viewer: &Viewer) {
         Some(value) => format!("{name}: {}", super::style::dash_label(value)),
         None => name,
     });
+    // Shows the ink preset whether or not ink is armed; only ink may change
+    // it. Set before the handler can read it back: `toggled` finds the state
+    // already agreeing and does nothing.
+    buttons.smooth.set_active(state.drawing_styles.ink.smooth);
+    buttons
+        .smooth
+        .set_sensitive(enabled && state.active_tool == Some(Tool::Ink));
     buttons
         .edit_text_selection
         .set_sensitive(enabled && selected.is_some_and(is_text_box));
@@ -449,6 +478,7 @@ fn disable_annotation_controls(buttons: &AnnotationToolbar) {
     buttons.opacity.set_label(&tr("annotate-opacity"));
     buttons.dash.set_sensitive(false);
     buttons.dash.set_label(&tr("annotate-dash"));
+    buttons.smooth.set_sensitive(false);
     for (_, button) in &buttons.create {
         button.set_sensitive(false);
     }

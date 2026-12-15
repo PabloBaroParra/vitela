@@ -14,7 +14,7 @@
 //! vitela-session-state ⇥ 1
 //! window ⇥ 1280 ⇥ 900 ⇥ 0
 //! panels ⇥ 1 ⇥ 0 ⇥ 360
-//! drawing ⇥ ink ⇥ 4 ⇥ 50 ⇥ dashed
+//! drawing ⇥ ink ⇥ 4 ⇥ 50 ⇥ dashed ⇥ smooth
 //! drawing ⇥ shape ⇥ 1 ⇥ 100 ⇥ solid
 //! document ⇥ 1795823029 ⇥ 4 ⇥ 0.2500 ⇥ fit-width ⇥ file:///home/user/report.pdf
 //! ```
@@ -40,6 +40,14 @@
 //!   offer is brought to the nearest one it does, a value that is not a
 //!   number is the default, and a line style not known here is `solid`; a
 //!   line naming no drawing tool is skipped.
+//!
+//!   Ink's line may carry a fifth value, `smooth`, when "Smooth strokes"
+//!   (issue #843) is on. It is written only then, so an ink preset with
+//!   smoothing off is the same line the first `drawing` readers wrote and
+//!   read; a line without it, or with anything else there, reads as
+//!   smoothing off, and a rectangle's line ignores it. (A reader from before
+//!   it existed skips an ink line that has it, and starts ink on the
+//!   defaults — the one cost of turning smoothing on.)
 //! * `document` — when it was last seen (Unix seconds), the page index, how
 //!   far down that page, the zoom (`fit-width`, `fit-page` or a factor), and
 //!   the file as a URI, which escapes the tabs and newlines a path may hold.
@@ -229,11 +237,16 @@ fn nearest_preset(text: &str, presets: &[u8]) -> Option<u8> {
     })
 }
 
+/// Ink's "Smooth strokes" (issue #843), as the line's optional last value.
+const SMOOTH: &str = "smooth";
+
 /// One drawing tool's line. Each value that does not parse falls back to
-/// that value's default rather than costing the other two.
+/// that value's default rather than costing the other three.
 fn parse_drawing(fields: &[&str]) -> Option<(Tool, DrawingStyle)> {
-    let [name, width, opacity, dash] = fields else {
-        return None;
+    let (name, width, opacity, dash, smooth) = match fields {
+        [name, width, opacity, dash] => (name, width, opacity, dash, None),
+        [name, width, opacity, dash, smooth] => (name, width, opacity, dash, Some(*smooth)),
+        _ => return None,
     };
     let (_, tool) = DRAWING_TOOLS.into_iter().find(|(known, _)| known == name)?;
     let default = DrawingStyle::default();
@@ -250,6 +263,7 @@ fn parse_drawing(fields: &[&str]) -> Option<(Tool, DrawingStyle)> {
                 .into_iter()
                 .find(|known| dash_text(*known) == *dash)
                 .unwrap_or_default(),
+            smooth: tool == Tool::Ink && smooth == Some(SMOOTH),
         },
     ))
 }
@@ -339,8 +353,15 @@ impl State {
             else {
                 continue;
             };
+            // Only ink smooths, and only an ink line that does carries the
+            // extra value: see the module documentation.
+            let smooth = if tool == Tool::Ink && style.smooth {
+                format!("\t{SMOOTH}")
+            } else {
+                String::new()
+            };
             text.push_str(&format!(
-                "drawing\t{name}\t{}\t{}\t{}\n",
+                "drawing\t{name}\t{}\t{}\t{}{smooth}\n",
                 style.width_pt,
                 style.opacity.percent(),
                 dash_text(style.dash)
@@ -1094,7 +1115,87 @@ mod tests {
             width_pt: NonZeroU8::new(width).expect("a width"),
             opacity: Opacity::from_percent(opacity).expect("an opacity"),
             dash,
+            smooth: false,
         }
+    }
+
+    fn smoothed(style: DrawingStyle) -> DrawingStyle {
+        DrawingStyle {
+            smooth: true,
+            ..style
+        }
+    }
+
+    /// Issue #843: ink's "Smooth strokes" reads back as it was written, as
+    /// a fifth value only ink's line carries.
+    #[test]
+    fn ink_smoothing_reads_back_as_it_was_written() {
+        let state = State {
+            drawing: DrawingStyles {
+                ink: smoothed(preset(4, 50, DashPattern::Dashed)),
+                shape: preset(8, 100, DashPattern::Dotted),
+            },
+            ..sample()
+        };
+
+        let text = state.serialize();
+        let read = State::parse(&text);
+
+        assert!(
+            text.contains("drawing\tink\t4\t50\tdashed\tsmooth\n"),
+            "{text}"
+        );
+        assert!(text.contains("drawing\tshape\t8\t100\tdotted\n"), "{text}");
+        assert_eq!(read.drawing, state.drawing);
+        assert!(read == state);
+    }
+
+    /// Smoothing alone is a change from the default preset: it gets a line.
+    #[test]
+    fn smoothing_alone_writes_an_ink_line() {
+        let state = State {
+            drawing: DrawingStyles {
+                ink: smoothed(DrawingStyle::default()),
+                ..DrawingStyles::default()
+            },
+            ..State::default()
+        };
+
+        let text = state.serialize();
+
+        assert_eq!(
+            text,
+            "vitela-session-state\t1\ndrawing\tink\t1\t100\tsolid\tsmooth\n"
+        );
+        assert_eq!(State::parse(&text).drawing, state.drawing);
+    }
+
+    /// A line written before smoothing existed has four values after the
+    /// tool: it reads as it always did, with smoothing off.
+    #[test]
+    fn an_ink_line_without_the_smoothing_value_reads_as_off() {
+        let read = State::parse("drawing\tink\t4\t50\tdashed\n");
+
+        assert_eq!(read.drawing.ink, preset(4, 50, DashPattern::Dashed));
+    }
+
+    /// Anything but `smooth` in that place is off, and the rest of the line
+    /// still counts; a rectangle never smooths, whatever its line says.
+    #[test]
+    fn a_smoothing_value_that_cannot_be_right_is_off() {
+        for value in ["", "1", "true", "SMOOTH", "smooth ", "garbage"] {
+            let line = format!("drawing\tink\t4\t50\tdashed\t{value}");
+
+            let read = State::parse(&line);
+
+            assert_eq!(
+                read.drawing.ink,
+                preset(4, 50, DashPattern::Dashed),
+                "{line:?}"
+            );
+        }
+        let read = State::parse("drawing\tshape\t8\t100\tdotted\tsmooth");
+        assert_eq!(read.drawing.shape, preset(8, 100, DashPattern::Dotted));
     }
 
     fn presets() -> DrawingStyles {
@@ -1233,7 +1334,7 @@ mod tests {
             "drawing\thighlight\t4\t50\tdashed",
             "drawing\t\t4\t50\tdashed",
             "drawing\tink\t4\t50",
-            "drawing\tink\t4\t50\tdashed\textra",
+            "drawing\tink\t4\t50\tdashed\tsmooth\textra",
             "drawing",
         ] {
             assert_eq!(

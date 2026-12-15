@@ -84,6 +84,36 @@ pub(super) fn connect_style_menus(viewer: &Viewer) {
     );
 }
 
+/// The "Smooth strokes" toggle writes the ink preset. A flip that already
+/// agrees with it — `update_annotation_controls` syncing the button — is not
+/// a change.
+pub(super) fn connect_smooth_toggle(viewer: &Viewer) {
+    viewer.annotation_buttons.smooth.connect_toggled({
+        let viewer = viewer.clone();
+        move |button| change_smooth(&viewer, button.is_active())
+    });
+}
+
+/// Turns ink smoothing on or off for the next stroke, while ink is armed.
+/// Anything else puts the button back on the preset.
+fn change_smooth(viewer: &Viewer, smooth: bool) {
+    let (tool, current) = {
+        let state = viewer.state.borrow();
+        (state.active_tool, state.drawing_styles.ink.smooth)
+    };
+    if current == smooth {
+        return;
+    }
+    if tool == Some(Tool::Ink) {
+        change_drawing_style(viewer, |style| style.smooth = smooth);
+    }
+    // Refused (no ink armed, or the document forbids annotating): the
+    // button goes back to what the preset says.
+    if viewer.state.borrow().drawing_styles.ink.smooth != smooth {
+        super::update_annotation_controls(viewer);
+    }
+}
+
 fn connect_presets<T: Copy + 'static>(
     viewer: &Viewer,
     menu: &gtk::MenuButton,
@@ -885,6 +915,162 @@ mod tests {
         assert_eq!(labels(), shown("8 pt", "100%", "Dotted"));
         arm(Tool::Ink);
         assert_eq!(labels(), shown("4 pt", "50%", "Dashed"));
+    }
+
+    fn ink_points(annotation: &Annotation) -> Vec<(f64, f64)> {
+        match &annotation.kind {
+            AnnotationKind::Ink { points, .. } => points.clone(),
+            other => panic!("not an ink: {other:?}"),
+        }
+    }
+
+    /// Issue #843: "Smooth strokes" belongs to the ink preset, so only an
+    /// armed ink tool may change it; anything else puts the button back.
+    #[gtk::test]
+    fn gtk_ui_smooth_strokes_is_offered_only_while_ink_is_armed() {
+        use crate::app::signature::test_support::{open_document, Built};
+
+        let built = Built::new();
+        let viewer = built.viewer();
+        let toggle = &viewer.annotation_buttons.smooth;
+        assert!(!toggle.is_sensitive(), "no document");
+        open_document(viewer);
+        assert!(!toggle.is_sensitive(), "no tool armed");
+        let arm = |tool: Tool| {
+            let (_, button) = viewer
+                .annotation_buttons
+                .create
+                .iter()
+                .find(|(t, _)| *t == tool)
+                .unwrap();
+            button.set_active(true);
+        };
+        for tool in [Tool::Shape, Tool::Highlight, Tool::TextNote] {
+            arm(tool);
+            assert!(!toggle.is_sensitive(), "{tool:?} has no stroke to smooth");
+            toggle.set_active(true);
+            assert!(!toggle.is_active(), "{tool:?} refused the change");
+            let state = viewer.state.borrow();
+            assert!(!state.drawing_styles.ink.smooth);
+            assert!(!state.drawing_styles.shape.smooth);
+        }
+        arm(Tool::Ink);
+        assert!(toggle.is_sensitive());
+        assert!(!toggle.is_active(), "off by default");
+        toggle.set_active(true);
+        assert!(viewer.state.borrow().drawing_styles.ink.smooth);
+        assert!(!viewer.state.borrow().drawing_styles.shape.smooth);
+        arm(Tool::Shape);
+        assert!(!toggle.is_sensitive());
+        assert!(toggle.is_active(), "it still shows the ink preset");
+        arm(Tool::Ink);
+        assert!(toggle.is_active(), "the preset persists");
+    }
+
+    /// Issue #843: with smoothing on, the stroke drawn while the pointer is
+    /// down is the stroke recorded — fewer points than were sampled, the
+    /// same ends — as one undo step. Off, the samples are recorded as is.
+    #[gtk::test]
+    fn gtk_ui_smoothed_ink_preview_equals_commit_and_off_keeps_the_samples() {
+        use super::super::{
+            begin_placement, extend_placement, finish_placement, placement_preview,
+        };
+        use crate::app::signature::test_support::{open_document, Built};
+
+        let built = Built::new();
+        let viewer = built.viewer();
+        open_document(viewer);
+        let toggle = &viewer.annotation_buttons.smooth;
+        let (_, ink) = viewer
+            .annotation_buttons
+            .create
+            .iter()
+            .find(|(t, _)| *t == Tool::Ink)
+            .unwrap();
+        let revision = || {
+            viewer
+                .state
+                .borrow()
+                .session
+                .as_ref()
+                .unwrap()
+                .edit_revision
+        };
+        let count = || {
+            viewer
+                .state
+                .borrow()
+                .session
+                .as_ref()
+                .unwrap()
+                .document_model
+                .as_ref()
+                .unwrap()
+                .annotations
+                .iter()
+                .count()
+        };
+        let wobble = [0.0, 0.3, -0.2, 0.4, -0.4, 0.1, -0.3];
+        let samples: Vec<(f64, f64)> = (0..=120)
+            .map(|i| {
+                (
+                    30.0 + f64::from(i),
+                    40.0 + wobble[i as usize % wobble.len()],
+                )
+            })
+            .collect();
+        // Draws `samples`, returning the preview's points and the recorded
+        // annotation's.
+        let draw = || {
+            assert!(begin_placement(viewer, 0, samples[0]));
+            for &point in &samples[1..] {
+                assert!(extend_placement(viewer, point, false));
+            }
+            let preview = {
+                let state = viewer.state.borrow();
+                let session = state.session.as_ref().unwrap();
+                ink_points(&placement_preview(session.placement.as_ref().unwrap()).unwrap())
+            };
+            finish_placement(viewer);
+            let state = viewer.state.borrow();
+            let session = state.session.as_ref().unwrap();
+            let drawn = session
+                .document_model
+                .as_ref()
+                .unwrap()
+                .annotations
+                .get(session.selected_annotation.unwrap())
+                .unwrap();
+            (preview, ink_points(drawn))
+        };
+
+        ink.set_active(true);
+        let before = revision();
+        toggle.set_active(true);
+        assert_eq!(revision(), before, "a drawing preset is not an edit");
+        let annotations_before = count();
+        let (preview, committed) = draw();
+        assert_eq!(committed, preview, "preview == commit");
+        assert!(
+            committed.len() < samples.len() / 4,
+            "{} points from {} samples",
+            committed.len(),
+            samples.len()
+        );
+        assert_eq!(committed.first(), samples.first());
+        assert_eq!(committed.last(), samples.last());
+        assert_eq!(revision(), before + 1, "one undo step");
+        viewer.undo_action.activate(None);
+        assert_eq!(count(), annotations_before);
+        viewer.redo_action.activate(None);
+        assert_eq!(count(), annotations_before + 1);
+
+        ink.set_active(true);
+        toggle.set_active(false);
+        assert!(!viewer.state.borrow().drawing_styles.ink.smooth);
+        let (preview, committed) = draw();
+        assert_eq!(committed, samples, "off records every sample");
+        assert_eq!(preview, samples);
     }
 
     #[test]
