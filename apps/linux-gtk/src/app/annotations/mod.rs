@@ -50,7 +50,7 @@ mod test_support;
 
 pub(crate) use builder::{placement_preview, stamp_from_image_bytes};
 pub(crate) use command::connect_history_shortcuts;
-pub(crate) use duplicate::connect_duplicate_shortcut;
+pub(crate) use duplicate::duplicate;
 pub(crate) use geometry::{bounds, dragged};
 pub(crate) use gesture::{
     begin_annotation_drag, begin_placement, extend_annotation_drag, extend_placement,

@@ -234,7 +234,7 @@ pub(crate) fn inline_image_session() -> DocumentSession {
 
 /// A session over `fixture` opened the way `document::open` opens a file:
 /// the model read from the parse, and a backing holding the real bytes.
-fn opened_session(mut fixture: lopdf::Document) -> DocumentSession {
+pub(crate) fn opened_session(mut fixture: lopdf::Document) -> DocumentSession {
     let mut bytes = Vec::new();
     fixture.save_to(&mut bytes).expect("serialize the fixture");
     let (base, _) = pdf_manip::open_document_from_bytes(&bytes, None).expect("the fixture opens");

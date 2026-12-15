@@ -18,14 +18,14 @@
 //! the selection, so pressing Ctrl+D again cascades.
 //!
 //! Not in content-edit mode: there the page's own content is what is being
-//! edited, duplicating a text run or an image is not offered yet, and the
-//! annotation selection is not what the user is working on. The key does
-//! nothing there. It does not touch the system clipboard either.
+//! edited, and the same key duplicates that instead (`crate::app::duplicate`
+//! routes it to `content_edit::duplicate`). It does not touch the system
+//! clipboard either.
 
-use gtk::prelude::*;
 use pdf_document::{Annotation, AnnotationId, Command, Orientation, PageId, Rotation};
 use pdf_render::PageRotation;
 
+use crate::app::duplicate::{step_in_pdf, DUPLICATE_STEP_PT};
 use crate::app::i18n::tr;
 use crate::app::state::{DocumentSession, Viewer};
 
@@ -33,41 +33,9 @@ use super::command::{apply_command, command, model};
 use super::geometry::{bounds, clamped_to_page};
 use super::SELECTION_GONE;
 
-/// How far the copy lands from the original, right and down as the page is
-/// drawn, in PDF points.
-pub(super) const DUPLICATE_STEP_PT: f64 = 10.0;
-
-/// Wires Ctrl+D to duplicating the selected annotation.
-///
-/// A window action with an accelerator, gated the way Delete's is
-/// (`toolbar::connect_delete_shortcut`): its enabled state is kept by
-/// `update_annotation_controls`, off while a text field has the focus, so the
-/// key is never taken from someone typing.
-pub(crate) fn connect_duplicate_shortcut(
-    application: &gtk::Application,
-    window: &gtk::ApplicationWindow,
-    viewer: &Viewer,
-) {
-    let action = &viewer.annotation_buttons.duplicate_action;
-    action.set_enabled(false);
-    action.connect_activate({
-        let viewer = viewer.clone();
-        move |_, _| duplicate(&viewer)
-    });
-    window.add_action(action);
-    crate::app::shortcuts::DUPLICATE.install(application);
-}
-
-/// Whether Ctrl+D has something to act on: a selected annotation, outside
-/// content-edit mode. Permission is not part of it — a read-only document's
-/// selection keeps the key live so [`command`] can say why it is refused.
-pub(super) fn can_duplicate(content_edit_mode: bool, selected: Option<&Annotation>) -> bool {
-    selected.is_some() && !content_edit_mode
-}
-
 /// Records a copy of the selected annotation, offset and kept on its page,
 /// and selects it. Does nothing without a selection or in content-edit mode.
-pub(super) fn duplicate(viewer: &Viewer) {
+pub(crate) fn duplicate(viewer: &Viewer) {
     {
         let state = viewer.state.borrow();
         let selected = state
@@ -128,18 +96,6 @@ fn page_frame(session: &DocumentSession, page: PageId) -> Option<(PageRotation, 
     Some((rotation, size))
 }
 
-/// A step of `(right, down)` as the page is drawn, in the unrotated PDF
-/// space an annotation lives in: the inverse of `pdf_render::place_point`
-/// for a difference, where the origin's offsets cancel out.
-pub(super) fn step_in_pdf(rotation: PageRotation, (right, down): (f64, f64)) -> (f64, f64) {
-    match rotation {
-        PageRotation::None => (right, -down),
-        PageRotation::Clockwise90 => (down, right),
-        PageRotation::Clockwise180 => (-right, down),
-        PageRotation::Clockwise270 => (-down, -right),
-    }
-}
-
 /// `original` copied under `id`, one step down and right as drawn, and slid
 /// back inside a page of unrotated size `page` when one is known.
 pub(super) fn duplicated(
@@ -168,46 +124,11 @@ mod tests {
     use crate::app::annotations::test_support::{built, drag, rect_of};
     use crate::app::state::Tool;
     use pdf_document::AnnotationKind;
-    use pdf_render::{point_to_pdf, PagePlacement};
 
     const A4: (f64, f64) = (595.0, 842.0);
 
     fn close(a: f64, b: f64) {
         assert!((a - b).abs() < 1e-6, "{a} vs {b}");
-    }
-
-    /// The step matches what the canvas's own pointer transform makes of a
-    /// move right and down, on every turn.
-    #[test]
-    fn the_step_is_right_and_down_as_drawn_on_every_turn() {
-        for rotation in [
-            PageRotation::None,
-            PageRotation::Clockwise90,
-            PageRotation::Clockwise180,
-            PageRotation::Clockwise270,
-        ] {
-            let quarter = matches!(
-                rotation,
-                PageRotation::Clockwise90 | PageRotation::Clockwise270
-            );
-            let (width, height) = if quarter {
-                (842.0, 595.0)
-            } else {
-                (595.0, 842.0)
-            };
-            let page = PagePlacement {
-                width_pt: width,
-                height_pt: height,
-                rotation,
-                scale: 1.0,
-            };
-            let from = point_to_pdf(100.0, 100.0, page);
-            let to = point_to_pdf(110.0, 120.0, page);
-            let expected = (f64::from(to.0 - from.0), f64::from(to.1 - from.1));
-            let step = step_in_pdf(rotation, (10.0, 20.0));
-            close(step.0, expected.0);
-            close(step.1, expected.1);
-        }
     }
 
     #[test]
@@ -292,6 +213,7 @@ mod gtk_tests {
     use crate::app::annotations::update_annotation_controls;
     use crate::app::content_edit::test_support::Fixture;
     use crate::app::state::AnnotationAccess;
+    use gtk::prelude::*;
     use pdf_document::{Color, Rect};
 
     const RED: Color = Color { r: 255, g: 0, b: 0 };

@@ -73,6 +73,7 @@ pub(crate) mod block;
 pub(crate) mod camouflage;
 pub(crate) mod checkpoint;
 pub(crate) mod clipboard;
+pub(crate) mod duplicate;
 pub(crate) mod editor;
 pub(crate) mod geometry;
 pub(crate) mod hover;
