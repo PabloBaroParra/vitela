@@ -225,6 +225,13 @@ pub(crate) const DELETE: Shortcut = Shortcut {
     accel: "Delete",
     also: &[],
 };
+/// Duplicates the selected annotation on its page
+/// (`annotations::connect_duplicate_shortcut`).
+pub(crate) const DUPLICATE: Shortcut = Shortcut {
+    action: "duplicate-annotation",
+    accel: "<Control>d",
+    also: &[],
+};
 /// Retypes the selected text block (`content_edit::block`).
 pub(crate) const RETYPE: Shortcut = Shortcut {
     action: "retype-text",

@@ -104,6 +104,7 @@ pub(crate) const TABLE: &[Row] = &[
     action(Group::Edit, "shortcuts-copy", super::COPY),
     action(Group::Edit, "shortcuts-paste", super::PASTE),
     action(Group::Edit, "shortcuts-delete", super::DELETE),
+    action(Group::Edit, "shortcuts-duplicate", super::DUPLICATE),
     action(Group::Edit, "shortcuts-retype", super::RETYPE),
     action(Group::Edit, "edit-style-bold", super::BOLD),
     action(Group::Edit, "edit-style-italic", super::ITALIC),
