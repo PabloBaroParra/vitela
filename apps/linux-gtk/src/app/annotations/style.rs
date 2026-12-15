@@ -59,7 +59,7 @@ pub(super) fn connect_style_menus(viewer: &Viewer) {
     connect_presets(
         viewer,
         &buttons.stroke_width,
-        [1, 2, 3, 4, 6, 8, 12]
+        DrawingStyle::WIDTH_PRESETS
             .into_iter()
             .filter_map(NonZeroU8::new)
             .map(|w| (w, format!("{w} pt"))),
@@ -68,7 +68,7 @@ pub(super) fn connect_style_menus(viewer: &Viewer) {
     connect_presets(
         viewer,
         &buttons.opacity,
-        [10, 25, 50, 75, 90, 100]
+        DrawingStyle::OPACITY_PRESETS
             .into_iter()
             .filter_map(Opacity::from_percent)
             .map(|o| (o, format!("{}%", o.percent()))),
@@ -135,6 +135,7 @@ fn change_drawing_style(viewer: &Viewer, update: impl FnOnce(&mut DrawingStyle))
         update(style);
     }
     super::update_annotation_controls(viewer);
+    crate::app::session_state::drawing_styles_changed(viewer);
 }
 
 fn change_opacity(viewer: &Viewer, opacity: Opacity) {
