@@ -718,3 +718,95 @@ fn gtk_ui_drawing_presets_come_back_in_the_next_run() {
         ["Stroke width: 8 pt", "Opacity: 100%", "Line style: Dotted"]
     );
 }
+
+/// Issue #845: the recent colours come back as swatches in the next run,
+/// and a swatch picked then is written as the newest.
+#[gtk::test]
+fn gtk_ui_recent_colors_come_back_in_the_next_run() {
+    use pdf_document::{AnnotationId, AnnotationKind, Color, PageId};
+
+    fn swatches(viewer: &Viewer) -> Vec<gtk::Button> {
+        let popover = viewer
+            .annotation_buttons
+            .recent_colors
+            .popover()
+            .expect("the swatches popover");
+        let mut found = Vec::new();
+        let mut child = popover.child().and_then(|row| row.first_child());
+        while let Some(widget) = child {
+            found.push(widget.clone().downcast::<gtk::Button>().expect("a swatch"));
+            child = widget.next_sibling();
+        }
+        found
+    }
+    fn names(viewer: &Viewer) -> Vec<String> {
+        swatches(viewer)
+            .iter()
+            .map(|swatch| swatch.tooltip_text().unwrap_or_default().to_string())
+            .collect()
+    }
+    let blue = Color { r: 0, g: 0, b: 255 };
+
+    let remembering = Remembering::over(
+        "remember-recent-colors",
+        Some(
+            "vitela-session-state\t1\n\
+             recent-color\t#FF8800\n\
+             recent-color\tnot-a-colour\n\
+             recent-color\t#0000ff\n",
+        ),
+    );
+    let viewer = remembering.viewer();
+    assert_eq!(names(viewer), ["#FF8800", "#0000FF"]);
+    let menu = &viewer.annotation_buttons.recent_colors;
+    assert!(!menu.is_sensitive(), "nothing is selected yet");
+
+    remembering.document.open_file();
+    {
+        let mut state = viewer.state.borrow_mut();
+        let session = state.session.as_mut().expect("a document");
+        session
+            .document_model
+            .as_mut()
+            .expect("a model")
+            .annotations
+            .insert(crate::app::test_fixtures::a_highlight(7, PageId(0)));
+        session.selected_annotation = Some(AnnotationId(7));
+    }
+    crate::app::annotations::update_annotation_controls(viewer);
+    assert!(menu.is_sensitive());
+    pump();
+    flush(viewer);
+    assert!(!remembering.timer_running());
+
+    swatches(viewer)
+        .into_iter()
+        .find(|swatch| swatch.tooltip_text().as_deref() == Some("#0000FF"))
+        .expect("the blue swatch")
+        .emit_clicked();
+
+    let recoloured = {
+        let state = viewer.state.borrow();
+        let session = state.session.as_ref().expect("a document");
+        session
+            .document_model
+            .as_ref()
+            .expect("a model")
+            .annotations
+            .get(AnnotationId(7))
+            .cloned()
+            .expect("the highlight")
+    };
+    assert!(matches!(
+        recoloured.kind,
+        AnnotationKind::Highlight { color, .. } if color == blue
+    ));
+    assert_eq!(names(viewer), ["#0000FF", "#FF8800"]);
+    assert!(remembering.timer_running(), "a new order starts the timer");
+    flush(viewer);
+    let text = std::fs::read_to_string(store_file(&remembering.scratch)).expect("the state file");
+    assert!(
+        text.contains("recent-color\t#0000FF\nrecent-color\t#FF8800\n"),
+        "{text}"
+    );
+}

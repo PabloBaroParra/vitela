@@ -23,6 +23,7 @@
 //! - [`freetext`] asks for a text box's text (and retypes one later), and
 //!   refuses what Helvetica cannot show.
 //! - [`edit`] and [`style`] implement the operations on an existing selection.
+//! - [`recent_colors`] is the pure list behind the "Recent colours" menu.
 //! - [`smoothing`] is the pure "Smooth strokes" maths for a freehand ink
 //!   stroke, applied by [`builder`].
 
@@ -34,6 +35,7 @@ mod geometry;
 mod gesture;
 pub(crate) mod menu;
 mod note;
+pub(crate) mod recent_colors;
 mod smoothing;
 mod style;
 mod toolbar;
@@ -51,6 +53,8 @@ pub(crate) use gesture::{
     begin_annotation_drag, begin_placement, extend_annotation_drag, extend_placement,
     finish_annotation_drag, finish_placement, grid_placement, select_at,
 };
+pub(crate) use recent_colors::RecentColors;
+pub(crate) use style::show_recent_colors;
 pub(crate) use toolbar::{
     add_annotation_toolbar, connect_annotation_toolbar, connect_delete_shortcut, disarm,
     markup_text_selection, release_tool, text_input_has_focus, update_annotation_controls,

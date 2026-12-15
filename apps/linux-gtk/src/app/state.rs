@@ -379,6 +379,10 @@ pub(crate) struct ViewerState {
     /// One preset per drawing tool (issue #839), independent of the selected
     /// annotation. Remembered between runs (issue #841, `session_state`).
     pub(crate) drawing_styles: DrawingStyles,
+    /// The colours last applied through Restyle, newest first (issue #845):
+    /// the toolbar's "Recent colors" swatches. Remembered between runs
+    /// (`session_state`).
+    pub(crate) recent_colors: crate::app::annotations::RecentColors,
     /// Whether a page click opens the inline content editor instead of
     /// selecting text or placing an annotation. Lives here rather than on
     /// `DocumentSession` for the same reason `active_tool` does: it is a
@@ -1163,6 +1167,10 @@ pub(crate) struct AnnotationToolbar {
     pub(crate) move_selection: Button,
     pub(crate) resize_selection: Button,
     pub(crate) restyle_selection: Button,
+    /// One swatch per recently applied colour (issue #845): picking one
+    /// recolours the selection the way Restyle's dialog does. Sensitive
+    /// exactly when Restyle is and there is a colour to offer.
+    pub(crate) recent_colors: gtk::MenuButton,
     pub(crate) stroke_width: gtk::MenuButton,
     pub(crate) opacity: gtk::MenuButton,
     /// Solid, dashed or dotted line for the selected ink or shape, or for the
