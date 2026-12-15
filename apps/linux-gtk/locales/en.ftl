@@ -876,6 +876,7 @@ annotate-undone-pending = Edit undone. Changes are pending save.
 annotate-redone-pending = Edit redone. Changes are pending save.
 annotate-edited = Annotation edited. Changes are pending save.
 annotate-deleted = Annotation deleted. Changes are pending save.
+annotate-duplicated = Annotation duplicated. Changes are pending save.
 # $id (Number) - the annotation's internal number.
 annotate-selected = Selected annotation { $id }.
 annotate-moved = Annotation moved. Changes are pending save.
@@ -1199,6 +1200,7 @@ shortcuts-cut = Cut
 shortcuts-copy = Copy
 shortcuts-paste = Paste
 shortcuts-delete = Delete the selection
+shortcuts-duplicate = Duplicate the selected annotation
 shortcuts-retype = Retype the selected text
 shortcuts-escape = Cancel the tool or clear the selection
 shortcuts-zoom-reset = Actual size

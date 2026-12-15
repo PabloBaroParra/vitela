@@ -1190,6 +1190,9 @@ pub(crate) struct AnnotationToolbar {
     /// that decides whether the button is usable decides whether the
     /// accelerator is live — see `annotations::update_annotation_controls`.
     pub(crate) delete_action: gio::SimpleAction,
+    /// Ctrl+D: duplicates the selected annotation. Its enabled state is kept
+    /// beside Delete's, by `annotations::update_annotation_controls`.
+    pub(crate) duplicate_action: gio::SimpleAction,
 }
 
 /// Which corner of a selected annotation a resize drag has hold of.

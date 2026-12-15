@@ -816,6 +816,7 @@ annotate-undone-pending = Cambio deshecho. Los cambios están pendientes de guar
 annotate-redone-pending = Cambio rehecho. Los cambios están pendientes de guardar.
 annotate-edited = Anotación editada. Los cambios están pendientes de guardar.
 annotate-deleted = Anotación eliminada. Los cambios están pendientes de guardar.
+annotate-duplicated = Anotación duplicada. Los cambios están pendientes de guardar.
 # $id (Number) - the annotation's internal number.
 annotate-selected = Anotación { $id } seleccionada.
 annotate-moved = Anotación movida. Los cambios están pendientes de guardar.
@@ -1139,6 +1140,7 @@ shortcuts-cut = Cortar
 shortcuts-copy = Copiar
 shortcuts-paste = Pegar
 shortcuts-delete = Eliminar la selección
+shortcuts-duplicate = Duplicar la anotación seleccionada
 shortcuts-retype = Reescribir el texto seleccionado
 shortcuts-escape = Cancelar la herramienta o quitar la selección
 shortcuts-zoom-reset = Tamaño real

@@ -686,6 +686,7 @@ fn build_ui(application: &Application) -> BuiltUi {
     canvas_keys::connect(&window, &page_area, &viewer);
     page_menu::connect_canvas_key(&viewer);
     annotations::connect_delete_shortcut(application, &window, &viewer);
+    annotations::connect_duplicate_shortcut(application, &window, &viewer);
     escape::connect(application, &window, &viewer);
     content_edit::block::connect_retype_shortcut(application, &window, &viewer);
     content_edit::style_toggles::connect(application, &window, &viewer);

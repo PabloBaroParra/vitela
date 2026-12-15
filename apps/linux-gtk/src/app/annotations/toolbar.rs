@@ -104,6 +104,7 @@ pub(crate) fn add_annotation_toolbar() -> (AnnotationToolbar, ScrolledWindow) {
         edit_text_selection: button(&tr("annotate-edit-text")),
         delete_selection: button(&tr("annotate-delete")),
         delete_action: gio::SimpleAction::new("delete-annotation", None),
+        duplicate_action: gio::SimpleAction::new("duplicate-annotation", None),
     };
 
     let row = ScrolledWindow::builder()
@@ -466,6 +467,12 @@ pub(crate) fn update_annotation_controls(viewer: &Viewer) {
     buttons
         .delete_action
         .set_enabled(deletable && !text_input_has_focus(viewer));
+    // Ctrl+D stands down the same way, and in content-edit mode, where the
+    // selection being worked on is the page's content.
+    buttons.duplicate_action.set_enabled(
+        super::duplicate::can_duplicate(state.content_edit_mode, selected)
+            && !text_input_has_focus(viewer),
+    );
     // Through the checkpoints too: once the core has written the queue into
     // an in-memory base (`content_edit::checkpoint`), the live log can be
     // empty while there is still an edit to undo and to save.
@@ -504,6 +511,7 @@ fn disable_annotation_controls(buttons: &AnnotationToolbar) {
         button.set_sensitive(false);
     }
     buttons.delete_action.set_enabled(false);
+    buttons.duplicate_action.set_enabled(false);
 }
 
 #[cfg(test)]
