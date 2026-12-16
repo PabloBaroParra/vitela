@@ -55,6 +55,48 @@ pub fn document_has_signatures(document: &LopdfDocument) -> bool {
     raw_document_has_signatures(&document.0)
 }
 
+/// The DocMDP permission of the file's certification signature (ISO
+/// 32000-1 §12.8.2.2), or `None` when the file is not certified.
+///
+/// A certification is the catalog's `/Perms /DocMDP` signature; its
+/// `/Reference` entry with `/TransformMethod /DocMDP` carries `/P`: `1` no
+/// change at all, `2` form filling and signing only, `3` those plus
+/// annotations. A missing or unreadable `/P` reads as `2`, the standard's
+/// default — a certification is never read as more permissive than it can
+/// be shown to be.
+pub fn certification_permission(document: &LopdfDocument) -> Option<u8> {
+    raw_certification_permission(&document.0)
+}
+
+fn raw_certification_permission(document: &LopdfRawDocument) -> Option<u8> {
+    const DEFAULT: u8 = 2;
+    let catalog = dereferenced_dict(document, document.trailer.get(b"Root").ok()?)?;
+    let perms = dereferenced_dict(document, catalog.get(b"Perms").ok()?)?;
+    let signature = perms.get(b"DocMDP").ok()?;
+    let Some(signature) = dereferenced_dict(document, signature) else {
+        return Some(DEFAULT);
+    };
+    let references = signature
+        .get(b"Reference")
+        .ok()
+        .and_then(|value| match value {
+            Object::Reference(id) => document.get_object(*id).ok(),
+            other => Some(other),
+        })
+        .and_then(|value| value.as_array().ok());
+    let permission = references
+        .into_iter()
+        .flatten()
+        .filter_map(|reference| dereferenced_dict(document, reference))
+        .find(|reference| name_is(reference, b"TransformMethod", b"DocMDP"))
+        .and_then(|reference| dereferenced_dict(document, reference.get(b"TransformParams").ok()?))
+        .and_then(|params| params.get(b"P").ok()?.as_i64().ok());
+    Some(match permission {
+        Some(p @ 1..=3) => p as u8,
+        _ => DEFAULT,
+    })
+}
+
 pub(crate) fn raw_document_has_signatures(document: &LopdfRawDocument) -> bool {
     if acroform_declares_signatures(document) {
         return true;
@@ -193,6 +235,53 @@ mod tests {
     fn page_with_annotation(doc: &mut LopdfRawDocument, annot: Dictionary) -> Dictionary {
         let annot_id = doc.add_object(annot);
         dictionary! { "Annots" => vec![Object::Reference(annot_id)] }
+    }
+
+    /// `doc` certified: `/Perms /DocMDP` names a signature whose DocMDP
+    /// reference carries `params` as its `/TransformParams`.
+    fn certify(doc: &mut LopdfRawDocument, params: Option<Dictionary>) {
+        let mut reference = dictionary! { "Type" => "SigRef", "TransformMethod" => "DocMDP" };
+        if let Some(params) = params {
+            reference.set("TransformParams", params);
+        }
+        let signature = doc.add_object(dictionary! {
+            "Type" => "Sig",
+            "Reference" => vec![Object::Dictionary(reference)],
+        });
+        let Ok(Object::Reference(catalog_id)) = doc.trailer.get(b"Root") else {
+            panic!("the fixture has a catalog");
+        };
+        let catalog_id = *catalog_id;
+        doc.get_dictionary_mut(catalog_id)
+            .expect("catalog")
+            .set("Perms", dictionary! { "DocMDP" => signature });
+    }
+
+    #[test]
+    fn an_uncertified_document_has_no_certification_permission() {
+        let mut doc = document();
+        doc.add_object(dictionary! { "Type" => "Sig", "Filter" => "Adobe.PPKLite" });
+
+        assert_eq!(raw_certification_permission(&doc), None);
+    }
+
+    #[test]
+    fn a_certification_reports_its_docmdp_permission() {
+        for p in 1..=3 {
+            let mut doc = document();
+            certify(&mut doc, Some(dictionary! { "P" => p }));
+            assert_eq!(raw_certification_permission(&doc), Some(p as u8));
+        }
+    }
+
+    /// The standard's default, and never more permissive than that.
+    #[test]
+    fn a_certification_without_a_readable_permission_reads_as_two() {
+        for params in [None, Some(dictionary! {}), Some(dictionary! { "P" => 9 })] {
+            let mut doc = document();
+            certify(&mut doc, params);
+            assert_eq!(raw_certification_permission(&doc), Some(2));
+        }
     }
 
     #[test]

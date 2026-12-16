@@ -242,3 +242,52 @@ fn comments_follow_reorder_remove_undo_and_imported_page_origins() {
         without_ids(handle.comments())
     );
 }
+
+/// `fixture()` certified with DocMDP permission `p`.
+fn certified(p: i64) -> Vec<u8> {
+    let mut doc = lopdf::Document::load_mem(&fixture()).unwrap();
+    let signature = doc.add_object(dictionary! {
+        "Type" => "Sig",
+        "Reference" => vec![Object::Dictionary(dictionary! {
+            "Type" => "SigRef",
+            "TransformMethod" => "DocMDP",
+            "TransformParams" => dictionary! { "P" => p },
+        })],
+    });
+    let root = doc.trailer.get(b"Root").unwrap().as_reference().unwrap();
+    doc.get_dictionary_mut(root)
+        .unwrap()
+        .set("Perms", dictionary! { "DocMDP" => signature });
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).unwrap();
+    bytes
+}
+
+/// A certification that permits no annotation change refuses removing a
+/// comment the file carries, with the gate's own message; `/P` 3 permits it.
+#[test]
+fn a_certified_file_refuses_removing_its_comments_unless_docmdp_permits_annotations() {
+    let handle = open_from_bytes(certified(2), None).unwrap();
+    let id = handle.comments()[0].annotation_id.expect("lifted");
+    let refused = apply_edit(
+        &handle,
+        FfiEditCommand::RemoveAnnotation { annotation_id: id },
+    );
+    assert!(
+        matches!(
+            &refused,
+            Err(pdf_ffi::FfiError::UnsupportedOperation { detail })
+                if *detail == pdf_save::EditRefusal::CertifiedDocument.to_string()
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(handle.comments()[0].annotation_id, Some(id), "still there");
+
+    let handle = open_from_bytes(certified(3), None).unwrap();
+    let id = handle.comments()[0].annotation_id.expect("lifted");
+    apply_edit(
+        &handle,
+        FfiEditCommand::RemoveAnnotation { annotation_id: id },
+    )
+    .unwrap();
+}

@@ -132,7 +132,7 @@ pub enum Command {
     ///
     /// Leaving those behind is not a cosmetic loose end: an annotation or a
     /// new form field whose `page` is absent from `Document.pages` makes the
-    /// **whole document unsaveable**, because `pdf_save::attach_annotations`
+    /// **whole document unsaveable**, because `pdf_save::annotations::attach_with_lifted`
     /// and `pdf_save::write_form_fields` refuse the save outright rather than
     /// write a reference to a page that is not there. A user who highlighted
     /// a page and then deleted it would be unable to save until they undid
@@ -1970,7 +1970,7 @@ mod tests {
     }
 
     /// A page removal that leaves annotations behind does not merely look
-    /// untidy: `pdf_save::attach_annotations` refuses to save a document
+    /// untidy: `pdf_save::annotations::attach_with_lifted` refuses to save a document
     /// whose annotation names a page that is not in it, so the orphan makes
     /// the *whole document* unsaveable until the delete is undone.
     #[test]

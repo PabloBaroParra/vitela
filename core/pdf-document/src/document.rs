@@ -430,6 +430,7 @@ mod tests {
                 number: 9,
                 generation: 0,
             },
+            subtype: "Text".to_string(),
             lifted: note(7),
             date: None,
         });

@@ -55,7 +55,7 @@ public sealed partial class MainWindow
     private async Task ReadCommentAsync(Comment comment)
     {
         if (_session is null || _isBusy || _organizing || _dialogOpen || comment.PageIndex >= _slots.Count) return;
-        _selectedAnnotationId = comment.AnnotationId;
+        _selectedAnnotationId = _annotationState?.SelectionFor(comment);
         UpdateAnnotationControls(_annotationState);
         RedrawAnnotations();
         var index = (int)comment.PageIndex;

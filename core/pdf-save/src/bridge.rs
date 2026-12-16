@@ -366,6 +366,25 @@ pub fn page_annotation_objects(
     lopdf: &LopdfDocument,
     page_objects: &HashMap<PageId, ObjectId>,
 ) -> Result<HashMap<PageId, Vec<Object>>, SaveError> {
+    collect_page_annotation_objects(lopdf, page_objects, false)
+}
+
+/// [`page_annotation_objects`] for a preview, which never failed over a
+/// page's `/Annots`: a page whose `/Annots` is not an array is left out —
+/// and so is never rewritten — instead of failing the whole snapshot. A real
+/// save keeps refusing it.
+pub(crate) fn preview_page_annotation_objects(
+    lopdf: &LopdfDocument,
+    page_objects: &HashMap<PageId, ObjectId>,
+) -> Result<HashMap<PageId, Vec<Object>>, SaveError> {
+    collect_page_annotation_objects(lopdf, page_objects, true)
+}
+
+fn collect_page_annotation_objects(
+    lopdf: &LopdfDocument,
+    page_objects: &HashMap<PageId, ObjectId>,
+    skip_malformed: bool,
+) -> Result<HashMap<PageId, Vec<Object>>, SaveError> {
     let raw = lopdf.as_lopdf();
     let mut annotations = HashMap::new();
 
@@ -374,10 +393,16 @@ pub fn page_annotation_objects(
         let Ok(annots) = page.get(b"Annots") else {
             continue;
         };
-        let annots = resolve_object(raw, annots)?;
-        let entries = annots
-            .as_array()
-            .map_err(|_| SaveError::InvalidSaveRequest("page /Annots entry is not an array"))?;
+        let entries = match resolve_object(raw, annots).map(Object::as_array) {
+            Ok(Ok(entries)) => entries,
+            _ if skip_malformed => continue,
+            Ok(Err(_)) => {
+                return Err(SaveError::InvalidSaveRequest(
+                    "page /Annots entry is not an array",
+                ))
+            }
+            Err(error) => return Err(error),
+        };
         annotations.insert(page_id, entries.clone());
     }
 

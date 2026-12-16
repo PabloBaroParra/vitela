@@ -171,7 +171,7 @@ fn replay_item_edit(
 ) -> Result<(), SaveError> {
     let Some(page) = content_page(command) else {
         // Page and annotation commands reach the file through
-        // `bridge::replay_page_ops` and `annotations::attach_annotations`.
+        // `bridge::replay_page_ops` and `annotations::attach_with_lifted`.
         return Ok(());
     };
     let Some(&page_object) = page_objects.get(&page) else {

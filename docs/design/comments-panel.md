@@ -183,20 +183,39 @@ state changes; orphan replies become roots.
    `AnnotationKind::ReviewState { parent, state, meta }`.
 2. **File comments become editable** (decided, 9.1: behave like Docs). The
    real blocker: comments from the opened file live only in the object graph.
-   On open, lift every comment thread (roots + `/IRT` children + their popups)
-   into the `AnnotationSet` and drop the originals from the page's `/Annots`
-   at save time, the same "own it once" rule the overlay follows. A lifted
-   annotation keeps the keys Vitela does not model (`/AP`, `/C`, `/F`,
-   `/Subj`, custom keys) and writes them back unchanged unless its text,
-   state or geometry was edited, so an untouched file comment round-trips
-   byte-for-byte in meaning. Applies to imported PDFs' comments too.
-3. **Commands**: `AddReply`, `SetReviewState`, `EditCommentText`, and bulk
-   removal through the existing `Batch` + `RemoveAnnotation` (which must remove
-   children with the root).
+   On open, every comment thread of the opened file (roots + `/IRT` children)
+   is lifted into the `AnnotationSet`: a root as
+   `AnnotationKind::FileComment { subtype, rect, contents, meta }`, a reply
+   as `Reply`, a review state as `ReviewState`. `Document.file_annotations`
+   pairs each with the object it came from and the value it was lifted as.
+   A lifted annotation is never re-appended: the save edits it **in place**,
+   in its own object, writing only the keys whose model value changed
+   (`/Contents` — dropping a stale `/RC` with it — `/T`, `/NM`,
+   `/CreationDate`, `/M`, `/State`, the lock bits of `/F`); `/AP`, `/C`,
+   `/QuadPoints`, its popup and custom keys stay as the file had them, and an
+   untouched one is not written at all. A removed one leaves every page's
+   `/Annots` that lists it, with its own popup and whatever names it as
+   `/IRT` or `/Parent`. Not lifted, and so still read-only: imported PDFs'
+   comments, comments written inline in `/Annots`, and an entry naming an
+   object that is only a reference; an object listed twice is lifted once,
+   where it is first listed. A free-text box (root or reply) cannot be
+   retyped — its `/AP` draws its words. A file certified with DocMDP `/P` 1
+   or 2 refuses editing or removing the comments it carries
+   (`EditRefusal::CertifiedDocument`).
+3. **Commands**: `AddReply`, `SetReviewState`, `EditCommentText` build
+   ordinary `AddAnnotation`/`ReplaceAnnotation` commands; removing a comment
+   removes its thread (children with the root) as one
+   `RemoveAnnotations`, whose undo is `RestoreAnnotations` putting each
+   one back in its own slot — not a `Batch` of `RemoveAnnotation`.
 4. **Save**: write `/T`, `/CreationDate`, `/M`, `/NM`, `/IRT`, `/RT`,
    `/StateModel`, `/State`; `/AP` for the `/Text` icon.
-5. **Query**: `comments()` returns threads
-   (`Thread { root: Comment, replies, state }`) with ids for every entry.
+5. **Query**: a separate `comment_threads()` returns threads
+   (`CommentThread { root, replies, state }`) with ids for every entry the
+   model holds; the flat `comments()` list is kept for the shells that read
+   it, and now carries the ids of lifted file comments too. Those ids are
+   not in `annotations()` (pdfium draws lifted comments, no overlay does),
+   so a shell selects a comment's annotation only when `annotations()`
+   lists it.
 6. **FFI**: same surface for the other shells; web's T-241 list migrates.
 7. Permissions: all writes go through the existing annotation permission gate
    (`refusal-annotation-forbidden`); the panel stays readable.

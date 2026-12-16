@@ -17,7 +17,7 @@
 //! the session's move/resize/restyle/remove (`crate::session`).
 
 use pdf_document::{
-    Annotation, AnnotationId, AnnotationKind, AnnotationSet, Color, Command, CommentMeta,
+    Annotation, AnnotationId, AnnotationKind, AnnotationSet, Color, Command, CommentMeta, Document,
     MarkupComment, PageId, PdfDate, Rect, ReviewStatus,
 };
 
@@ -108,16 +108,27 @@ pub fn set_review_state(
 /// The author is never touched (spec §9.3); `modified` becomes `/M` when the
 /// caller passes one — the date setting is the caller's, and so is the clock.
 ///
-/// A free-text box the file carried is refused: its words are drawn by its
-/// own appearance stream, which a lifted annotation keeps, so a new
-/// `/Contents` would not change what any viewer shows.
+/// A free-text box the file carried — a thread root or a reply — is
+/// refused: its words are drawn by its own appearance stream, which a lifted
+/// annotation keeps, so a new `/Contents` would not change what any viewer
+/// shows. Which lifted reply is one only `document.file_annotations` knows,
+/// so this reads the document, not just its set.
 pub fn edit_comment_text(
-    annotations: &AnnotationSet,
+    document: &Document,
     id: AnnotationId,
     contents: &str,
     modified: Option<PdfDate>,
 ) -> Result<Option<Command>, AnnotateError> {
-    let before = unlocked(annotations, id)?;
+    let before = unlocked(&document.annotations, id)?;
+    if document
+        .file_annotations
+        .get(id)
+        .is_some_and(|entry| entry.subtype == "FreeText")
+    {
+        return Err(AnnotateError::UnsupportedOperation(
+            "edit the text of a free-text box the file carried",
+        ));
+    }
     let mut after = before.clone();
     let text = match &mut after.kind {
         AnnotationKind::TextNote {
@@ -303,7 +314,7 @@ fn existing(annotations: &AnnotationSet, id: AnnotationId) -> Result<Annotation,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pdf_document::{Document, EditLog, Orientation, Page, PageSize, PdfDateOffset};
+    use pdf_document::{EditLog, Orientation, Page, PageSize, PdfDateOffset};
 
     fn rect() -> Rect {
         Rect {
@@ -480,14 +491,9 @@ mod tests {
     fn editing_a_comment_keeps_its_author_and_stamps_the_modified_date_given() {
         let (document, _, _) = session();
 
-        let command = edit_comment_text(
-            &document.annotations,
-            AnnotationId(1),
-            "Why not?",
-            Some(date(16)),
-        )
-        .expect("unlocked")
-        .expect("changed");
+        let command = edit_comment_text(&document, AnnotationId(1), "Why not?", Some(date(16)))
+            .expect("unlocked")
+            .expect("changed");
 
         let Command::ReplaceAnnotation { after, .. } = command else {
             panic!("expected a replacement, got {command:?}");
@@ -515,8 +521,7 @@ mod tests {
         let (document, _, _) = session();
 
         let Some(Command::ReplaceAnnotation { after, .. }) =
-            edit_comment_text(&document.annotations, AnnotationId(0), "Changed", None)
-                .expect("unlocked")
+            edit_comment_text(&document, AnnotationId(0), "Changed", None).expect("unlocked")
         else {
             panic!("a changed note is a replacement");
         };
@@ -541,12 +546,7 @@ mod tests {
     fn retyping_the_same_text_records_nothing() {
         let (document, _, _) = session();
         assert_eq!(
-            edit_comment_text(
-                &document.annotations,
-                AnnotationId(0),
-                "A note",
-                Some(date(1))
-            ),
+            edit_comment_text(&document, AnnotationId(0), "A note", Some(date(1))),
             Ok(None)
         );
     }
@@ -562,7 +562,7 @@ mod tests {
         let set = &document.annotations;
 
         assert_eq!(
-            edit_comment_text(set, id, "x", None),
+            edit_comment_text(&document, id, "x", None),
             Err(AnnotateError::Locked(id))
         );
         assert_eq!(
@@ -583,7 +583,7 @@ mod tests {
             .expect("a comment")
             .expect("was locked");
         apply(&mut document, &mut log, unlock);
-        assert!(edit_comment_text(&document.annotations, id, "x", None)
+        assert!(edit_comment_text(&document, id, "x", None)
             .expect("unlocked now")
             .is_some());
     }
@@ -797,7 +797,7 @@ mod tests {
         .expect("and a state");
         apply(&mut document, &mut log, resolve);
 
-        let edit = edit_comment_text(&document.annotations, root, "Edited", Some(date(16)))
+        let edit = edit_comment_text(&document, root, "Edited", Some(date(16)))
             .expect("retypes")
             .expect("changes");
         apply(&mut document, &mut log, edit);
@@ -839,12 +839,52 @@ mod tests {
     /// showing the old words.
     #[test]
     fn the_text_of_a_free_text_box_the_file_carried_is_not_retyped() {
-        let mut annotations = AnnotationSet::new();
-        annotations.insert(file_comment(3, "FreeText"));
+        let mut document = Document::blank();
+        document.annotations.insert(file_comment(3, "FreeText"));
 
         assert!(matches!(
-            edit_comment_text(&annotations, AnnotationId(3), "New", None),
+            edit_comment_text(&document, AnnotationId(3), "New", None),
             Err(AnnotateError::UnsupportedOperation(_))
         ));
+    }
+
+    /// The same holds for a free-text box the file carried as a reply: the
+    /// model keeps it as a `Reply`, and only the record of what it was
+    /// lifted from knows it draws its own words.
+    #[test]
+    fn a_free_text_reply_the_file_carried_is_not_retyped_but_a_text_one_is() {
+        let mut document = Document::blank();
+        document.annotations.insert(file_comment(3, "Text"));
+        for (id, subtype) in [(4, "FreeText"), (5, "Text")] {
+            let reply = Annotation {
+                id: AnnotationId(id),
+                page: PageId(0),
+                kind: AnnotationKind::Reply {
+                    parent: AnnotationId(3),
+                    contents: "From the file".to_string(),
+                    meta: CommentMeta::default(),
+                },
+            };
+            document.annotations.insert(reply.clone());
+            document
+                .file_annotations
+                .insert(pdf_document::FileAnnotation {
+                    object: pdf_document::FileObjectId {
+                        number: id as u32,
+                        generation: 0,
+                    },
+                    subtype: subtype.to_string(),
+                    lifted: reply,
+                    date: None,
+                });
+        }
+
+        assert!(matches!(
+            edit_comment_text(&document, AnnotationId(4), "New", None),
+            Err(AnnotateError::UnsupportedOperation(_))
+        ));
+        assert!(edit_comment_text(&document, AnnotationId(5), "New", None)
+            .unwrap()
+            .is_some());
     }
 }

@@ -55,5 +55,5 @@ pub use security::{
     ensure_text_extraction_allowed, printing_is_allowed, text_extraction_is_allowed,
     TextExtractionDenied,
 };
-pub use signatures::document_has_signatures;
+pub use signatures::{certification_permission, document_has_signatures};
 pub use text_string::{encode_pdf_text_string, pdf_text_string_object};

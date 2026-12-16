@@ -86,7 +86,7 @@ pub mod run_look;
 pub mod security;
 pub mod strategy;
 
-pub use annotations::{attach_annotations, ObjectSink};
+pub use annotations::ObjectSink;
 pub use bridge::{
     document_from_lopdf, has_structural_page_changes, imported_pages_from_lopdf,
     page_annotation_objects, page_object_ids, populate_document, read_page_content,
@@ -114,7 +114,8 @@ pub use content_edit::{
     text_run_has_pending_move, text_run_text_is_decoded, ContentEditRefusal,
 };
 pub use edit_gate::{
-    check_edit, form_field_editing_allowed, form_fill_allowed, EditClass, EditRefusal,
+    check_edit, check_file_comment_edit, form_field_editing_allowed, form_fill_allowed, EditClass,
+    EditRefusal,
 };
 pub use error::SaveError;
 #[cfg(not(target_arch = "wasm32"))]

@@ -1063,6 +1063,13 @@ impl DocumentHandle {
 
     /// Annotation snapshots in paint order. Querying is read-only and remains
     /// available when editing permission is withheld.
+    ///
+    /// The comments lifted from the opened file — thread roots, replies,
+    /// review states — are not listed: pdfium draws them from their own
+    /// dictionaries, so no shell overlay has a shape for one to draw or
+    /// select. [`Self::comments`] names them by the ids an edit takes, so a
+    /// shell must not treat a comment's id as a selection unless it is also
+    /// listed here.
     pub fn annotations(&self) -> Vec<FfiAnnotation> {
         let state = self.lock();
         pdf_annotate::annotation_snapshot(&state.document)
@@ -1924,6 +1931,9 @@ pub fn apply_edit(handle: &DocumentHandle, command: FfiEditCommand) -> Result<()
     let Some(core_command) = state.build_core_command(command)? else {
         return Ok(());
     };
+    // Which comments an edit touches is only known once it is built: a
+    // thread removal takes the replies with it.
+    pdf_save::check_file_comment_edit(&state.document, &core_command)?;
     if is_content {
         // Tried as it stands first: a checkpoint costs a rewrite, and most
         // edits never need one.
@@ -1972,10 +1982,12 @@ fn apply_content_command(state: &mut DocumentState, core_command: Command) -> Re
 /// shell draws those as its own overlay over the bitmap — that is what makes
 /// them selectable and draggable before a save — so baking them in here would
 /// paint each of them twice, once by pdfium and once by the shell. Only the
-/// session's annotations are dropped: annotations the file already carried
-/// are never in this set (`pdf_save::document_from_lopdf` starts it empty)
-/// and reach the snapshot through `base` like the rest of the page, so they
-/// keep rendering exactly once.
+/// session's own annotations are dropped. The comments lifted from the file
+/// on open are in the model's set, but no overlay draws them, so the
+/// snapshot keeps them — minus the ones the session removed
+/// (`pdf_save::session_preview`); every other annotation the file carried
+/// reaches the snapshot through `base` like the rest of the page. Each keeps
+/// rendering exactly once.
 #[uniffi::export]
 pub fn refresh_preview(handle: &DocumentHandle) -> Result<(), FfiError> {
     let mut state = handle.lock();

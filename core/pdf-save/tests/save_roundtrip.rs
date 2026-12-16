@@ -578,7 +578,7 @@ fn an_acknowledged_reorder_of_a_signed_document_saves() {
 /// The regression this pair of assertions exists for: before `RemovePage`
 /// carried the page's annotations with it, highlighting a page and then
 /// deleting that page left the annotation naming a `PageId` the saved
-/// document no longer held. `attach_annotations` refuses that outright, so
+/// document no longer held. `attach_with_lifted` refuses that outright, so
 /// the *whole document* became unsaveable — every Ctrl+S and every preview
 /// refresh failed with `InvalidSaveRequest` until the user undid the delete.
 #[test]
