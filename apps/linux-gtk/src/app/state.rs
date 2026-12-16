@@ -224,6 +224,8 @@ pub(crate) struct Viewer {
     /// Whether a page rail pass is already queued for the next idle
     /// callback (`document::rail::schedule`).
     pub(crate) rail_pass_scheduled: Rc<std::cell::Cell<bool>>,
+    /// The comments column beside the canvas (`comments`).
+    pub(crate) comments: crate::app::comments::Column,
 }
 
 impl Viewer {

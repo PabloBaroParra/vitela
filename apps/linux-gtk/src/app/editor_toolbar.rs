@@ -53,7 +53,7 @@ const FIND_ENTRY_CHARS: i32 = 14;
 
 /// Room for a three-digit page number in the page field; a longer one
 /// scrolls inside it. Any wider and the bar no longer fits one row on an
-/// 860px-wide window (`gtk_ui_toolbar_fits_one_row_…`).
+/// 900px-wide window (`gtk_ui_toolbar_fits_one_row_…`).
 const PAGE_ENTRY_CHARS: i32 = 3;
 
 /// The zoom menu's presets, in menu order: each one's target id and the
@@ -160,6 +160,10 @@ pub(crate) struct EditorToolbar {
     pub(crate) show_pages: ToggleButton,
     /// Twin of [`Self::show_pages`] for the tools column.
     pub(crate) show_tools: ToggleButton,
+    /// Shows or hides the comments column for the current document. Off,
+    /// and insensitive, until a document with comments opens — see
+    /// `comments::Column::apply_visibility`.
+    pub(crate) show_comments: ToggleButton,
     pub(crate) search_entry: Entry,
     pub(crate) find_previous: Button,
     pub(crate) find_next: Button,
@@ -371,7 +375,11 @@ fn build_editor_toolbar_offering(samples_offered: bool) -> EditorToolbar {
         "editor-tools",
         shortcuts::TOGGLE_TOOLS,
     )));
+    let show_comments = ToggleButton::with_label(&tr("editor-comments"));
+    decorate_button(&show_comments, &tr("editor-comments"), Icon::Comments);
+    show_comments.set_sensitive(false);
     panels.append(&show_pages);
+    panels.append(&show_comments);
     panels.append(&show_tools);
 
     // --- find --------------------------------------------------------------
@@ -458,6 +466,7 @@ fn build_editor_toolbar_offering(samples_offered: bool) -> EditorToolbar {
         fit_page,
         show_pages,
         show_tools,
+        show_comments,
         search_entry,
         find_previous,
         find_next,
@@ -560,7 +569,9 @@ mod tests {
         let toolbar = build_editor_toolbar();
         toolbar.page_entry.set_text("1");
         toolbar.page_total.set_text("/ 12");
-        let (_, desktop_height, _, _) = toolbar.root.measure(Orientation::Vertical, 860);
+        // 900 rather than the 860 it once was: the comments toggle joined
+        // the panels group. Still one row inside the default 1000px window.
+        let (_, desktop_height, _, _) = toolbar.root.measure(Orientation::Vertical, 900);
         let (_, narrow_height, _, _) = toolbar.root.measure(Orientation::Vertical, 560);
         assert!(
             desktop_height <= 64,
@@ -595,6 +606,11 @@ mod tests {
             (&toolbar.fit_page, "Fit page", "Ajustar a la página"),
             (toolbar.show_pages.upcast_ref(), "Pages", "Páginas"),
             (toolbar.show_tools.upcast_ref(), "Tools", "Herramientas"),
+            (
+                toolbar.show_comments.upcast_ref(),
+                "Comments",
+                "Comentarios",
+            ),
             (
                 &toolbar.find_previous,
                 "Previous match",

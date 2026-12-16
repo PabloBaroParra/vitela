@@ -10,6 +10,7 @@ mod annotations;
 mod arming;
 mod brand;
 mod canvas_keys;
+mod comments;
 mod content_edit;
 mod context_menu;
 mod dialog;
@@ -219,6 +220,7 @@ fn build_ui(application: &Application) -> BuiltUi {
         fit_page,
         show_pages,
         show_tools,
+        show_comments,
         search_entry,
         find_previous,
         find_next,
@@ -382,7 +384,16 @@ fn build_ui(application: &Application) -> BuiltUi {
     canvas_tools_paned.set_wide_handle(true);
     canvas_tools_paned.set_hexpand(true);
     let (rulers, canvas) = rulers::build(&page_area);
-    canvas_tools_paned.set_start_child(Some(&canvas));
+    // The comments column rides beside the canvas, inside the pane the
+    // tools divider resizes, at a fixed width of its own: the divider and
+    // the tools column's remembered width stay exactly as they were.
+    let comments_column = comments::Column::build(show_comments);
+    let canvas_row = GtkBox::new(Orientation::Horizontal, 0);
+    canvas_row.set_hexpand(true);
+    canvas.set_hexpand(true);
+    canvas_row.append(&canvas);
+    canvas_row.append(&comments_column.root);
+    canvas_tools_paned.set_start_child(Some(&canvas_row));
     canvas_tools_paned.set_end_child(Some(&tools_slot));
     // The canvas absorbs a window resize; the tools panel keeps the width the
     // user last dragged it to, the same way a code editor's side panel does.
@@ -631,6 +642,7 @@ fn build_ui(application: &Application) -> BuiltUi {
         hand_shown: Default::default(),
         thumbnails: thumbnails::Thumbnails::new(),
         rail_pass_scheduled: Default::default(),
+        comments: comments_column,
     };
 
     // Built last, and by its own module: every control on Home acts through
@@ -753,6 +765,7 @@ fn build_ui(application: &Application) -> BuiltUi {
     connect_standard_shortcuts(application, &window, &viewer, &palette);
     window_commands::connect(application, &window, &viewer, &show_pages, &show_tools);
     tabs::connect_shortcuts(application, &window, &viewer);
+    comments::connect(application, &window, &viewer);
     shortcuts::help::connect(application, &window);
     // After every text-editing key is bound (copy, paste, cut, history,
     // above), so its first sync sees them all.

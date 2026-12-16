@@ -24,6 +24,7 @@ use pdf_document::{
 };
 use pdf_manip::{LopdfDocument, PdfComment};
 
+use crate::bridge::ImportedSources;
 use crate::imported_sources::ImportedSourceRegistry;
 
 /// One comment, wherever it came from.
@@ -220,11 +221,23 @@ pub fn comment_threads(
     base: &LopdfDocument,
     imported: &ImportedSourceRegistry,
 ) -> Vec<CommentThread> {
+    let pairs = imported.pairs();
+    comment_threads_in(document, base, ImportedSources::new(&pairs))
+}
+
+/// [`comment_threads`] over imported PDFs a shell lends for the call — the
+/// ones it keeps itself, under the ids its session gave them — instead of a
+/// registry it would have to clone them into.
+pub fn comment_threads_in(
+    document: &Document,
+    base: &LopdfDocument,
+    imported: ImportedSources<'_, '_>,
+) -> Vec<CommentThread> {
     let base = base.comments();
     let imported: HashMap<_, _> = imported
         .pairs()
-        .into_iter()
-        .map(|(id, source)| (id, source.comments()))
+        .iter()
+        .map(|(id, source)| (*id, source.comments()))
         .collect();
     let session = session_threads(document);
     let lifted = lifted_by_object(document);
@@ -982,6 +995,32 @@ mod tests {
         assert_eq!(
             threads.iter().map(texts).collect::<Vec<_>>(),
             vec![("A", vec![]), ("B", vec![])]
+        );
+    }
+    /// A shell keeps its imported PDFs itself, under the ids the session
+    /// gave them, and lends them for one call rather than cloning them into
+    /// a registry.
+    #[test]
+    fn borrowed_imported_sources_thread_like_the_registry() {
+        let base = blank_pages(1);
+        let mut document = model(&base);
+        let source = with_comment(2, 1, "From the import");
+        let mut page = Page::blank(PageId(50), PageSize::A4, Orientation::Portrait);
+        page.origin = PageOrigin::Imported {
+            source: ImportedDocumentId(7),
+            page_index: 1,
+        };
+        document.pages.insert(0, page);
+        let mut registry = ImportedSourceRegistry::new();
+        registry.insert(ImportedDocumentId(7), source.clone());
+        let lent = [(ImportedDocumentId(7), &source)];
+
+        let borrowed = comment_threads_in(&document, &base, ImportedSources::new(&lent));
+
+        assert_eq!(borrowed, comment_threads(&document, &base, &registry));
+        assert_eq!(
+            borrowed.iter().map(texts).collect::<Vec<_>>(),
+            vec![("From the import", vec![])]
         );
     }
 }

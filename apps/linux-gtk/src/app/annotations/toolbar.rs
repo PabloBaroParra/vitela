@@ -384,6 +384,9 @@ pub(crate) fn update_annotation_controls(viewer: &Viewer) {
     // Every command, undo, redo and reopen comes through here, so this is
     // where a tab's unsaved marker learns that its document changed.
     crate::app::tabs::schedule_sync(viewer);
+    // And where the comments column learns that its threads, or the
+    // canvas selection it follows, may have changed.
+    crate::app::comments::schedule_refresh(viewer);
     let state = viewer.state.borrow();
     let buttons = &viewer.annotation_buttons;
     let Some(session) = state.session.as_ref() else {

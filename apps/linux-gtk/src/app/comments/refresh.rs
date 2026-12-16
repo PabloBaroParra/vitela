@@ -1,0 +1,349 @@
+//! Keeping the column in step with the document and the canvas.
+//!
+//! Nothing announces a change to the comments, so the column asks again
+//! wherever the shell already refreshes its views: every command, undo,
+//! redo, reopen and session install reaches
+//! `annotations::update_annotation_controls`, which queues one
+//! [`refresh`] here however many times it is asked. A refresh rebuilds the
+//! cards only when the document may have changed ([`Fingerprint`]), and
+//! keeps the widget of every card whose content did not.
+//!
+//! Scrolling and zooming rebuild nothing: [`reposition`] only moves cards.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use gtk::glib;
+use gtk::graphene;
+use gtk::prelude::*;
+use pdf_document::PageId;
+use pdf_render::{place_rect, TextRect};
+
+use super::card::Card;
+use super::column::Column;
+use super::layout;
+use super::model::{self, CardKey, CardModel};
+use crate::app::state::{DocumentSession, Viewer};
+
+/// Space between two cards that would otherwise touch.
+const GAP: f64 = 8.0;
+
+/// What the cards were last built from. A refresh whose fingerprint matches
+/// keeps the cards it has: a click that only moved the selection costs no
+/// walk over the file's comments.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Fingerprint {
+    generation: u64,
+    session_id: u64,
+    edit_revision: u64,
+    /// The base a reopen replaced, by address.
+    base: usize,
+    annotations: usize,
+    pages: usize,
+    imported: usize,
+    /// The local day the cards' dates were worded on: "Today" goes stale.
+    today: Option<(i32, u8, u8)>,
+}
+
+impl Fingerprint {
+    fn of(generation: u64, session_id: u64, session: &DocumentSession) -> Self {
+        Self {
+            generation,
+            session_id,
+            edit_revision: session.edit_revision,
+            base: session
+                .save_backing
+                .as_ref()
+                .map_or(0, |backing| Arc::as_ptr(&backing.base) as usize),
+            annotations: session
+                .document_model
+                .as_ref()
+                .map_or(0, |model| model.annotations.iter().count()),
+            pages: session
+                .document_model
+                .as_ref()
+                .map_or(0, |model| model.pages.len()),
+            imported: session.imported_sources.len(),
+            today: super::date::now().map(|now| (now.year, now.month, now.day)),
+        }
+    }
+}
+
+/// Queues one [`refresh`] on the main loop, however many times it is asked
+/// for before it runs. Deferred because the asker often still holds the
+/// window state.
+pub(crate) fn schedule_refresh(viewer: &Viewer) {
+    {
+        let Ok(mut state) = viewer.comments.state.try_borrow_mut() else {
+            return;
+        };
+        if state.scheduled {
+            return;
+        }
+        state.scheduled = true;
+    }
+    glib::idle_add_local_once({
+        let viewer = viewer.clone();
+        move || {
+            viewer.comments.state.borrow_mut().scheduled = false;
+            refresh(&viewer);
+        }
+    });
+}
+
+/// Brings the column in line with the open document and the canvas
+/// selection now.
+pub(crate) fn refresh(viewer: &Viewer) {
+    let column = &viewer.comments;
+    let rebuilt = read_cards(viewer, column);
+    if let Some(models) = rebuilt {
+        rebuild(viewer, models);
+    }
+    follow_selection(viewer, column);
+    column.update_header();
+    column.apply_visibility(active_tab(viewer));
+    super::update_navigation_actions(viewer);
+    reposition(viewer);
+}
+
+/// The cards the document has now, or `None` when they cannot have
+/// changed since the last build.
+fn read_cards(viewer: &Viewer, column: &Column) -> Option<Vec<CardModel>> {
+    let state = viewer.state.borrow();
+    let Some(session) = state.session.as_ref() else {
+        column.state.borrow_mut().fingerprint = None;
+        return Some(Vec::new());
+    };
+    let fingerprint = Fingerprint::of(state.generation, state.session_id, session);
+    if column.state.borrow().fingerprint == Some(fingerprint) {
+        return None;
+    }
+    {
+        let mut column = column.state.borrow_mut();
+        // Another tab or another document: its cards are not this one's.
+        let same = |old: Fingerprint| {
+            (old.session_id, old.generation) == (fingerprint.session_id, fingerprint.generation)
+        };
+        if !column.fingerprint.is_some_and(same) {
+            column.focused = None;
+            column.last_selection = None;
+        }
+        column.fingerprint = Some(fingerprint);
+    }
+    let Some(document) = session.document_model.as_ref() else {
+        return Some(Vec::new());
+    };
+    let sources: Vec<_> = session
+        .imported_sources
+        .iter()
+        .map(|source| (source.id, &source.document))
+        .collect();
+    let empty;
+    let base = match session.save_backing.as_ref() {
+        Some(backing) => &*backing.base,
+        // A session with no file behind it — a test's bare model — has
+        // only the comments its model holds.
+        None => {
+            empty = pdf_manip::LopdfDocument::from_lopdf(lopdf::Document::new());
+            &empty
+        }
+    };
+    let threads =
+        pdf_save::comment_threads_in(document, base, pdf_save::ImportedSources::new(&sources));
+    let slots = page_slots(session);
+    Some(model::cards(&threads, |page| {
+        let slot = *slots.get(&document.pages.get(page)?.id)?;
+        session.pages.get(slot).map(|page| page.placement())
+    }))
+}
+
+/// Replaces the cards with `models`, keeping the widget of every card whose
+/// content is unchanged.
+fn rebuild(viewer: &Viewer, models: Vec<CardModel>) {
+    let column = &viewer.comments;
+    let now = super::date::now();
+    let mut state = column.state.borrow_mut();
+    let today = now.map(|now| (now.year, now.month, now.day));
+    // Keyed by thread: a rebuild of thousands of cards stays linear.
+    let mut old: HashMap<CardKey, Card> = std::mem::take(&mut state.cards)
+        .into_iter()
+        .map(|card| (card.model.key, card))
+        .collect();
+    let mut cards = Vec::with_capacity(models.len());
+    for model in models {
+        let kept = match old.remove(&model.key) {
+            Some(card) if card.model == model && card.worded_on == today => Some(card),
+            Some(stale) => {
+                column.area.remove(&stale.root);
+                None
+            }
+            None => None,
+        };
+        let card = kept.unwrap_or_else(|| {
+            let card = Card::build(model, now);
+            connect_card(viewer, &card);
+            column
+                .area
+                .put(&card.root, f64::from(super::column::MARGIN), 0.0);
+            card
+        });
+        cards.push(card);
+    }
+    for card in old.into_values() {
+        column.area.remove(&card.root);
+    }
+    let focused = state
+        .focused
+        .filter(|key| cards.iter().any(|card| card.model.key == *key));
+    state.cards = cards;
+    drop(state);
+    column.set_focus(focused);
+}
+
+fn connect_card(viewer: &Viewer, card: &Card) {
+    let click = gtk::GestureClick::new();
+    let key = card.model.key;
+    let viewer = viewer.clone();
+    click.connect_released(move |gesture, _, _, _| {
+        gesture.set_state(gtk::EventSequenceState::Claimed);
+        super::focus_card(&viewer, key);
+    });
+    card.root.add_controller(click);
+}
+
+/// A canvas click on an annotation that roots a thread focuses its card.
+fn follow_selection(viewer: &Viewer, column: &Column) {
+    let selected = viewer
+        .state
+        .borrow()
+        .session
+        .as_ref()
+        .and_then(|session| session.selected_annotation);
+    let changed = {
+        let mut state = column.state.borrow_mut();
+        let changed = state.last_selection != selected;
+        state.last_selection = selected;
+        changed
+    };
+    let Some(id) = selected.filter(|_| changed) else {
+        return;
+    };
+    let key = CardKey::Annotation(id);
+    let has_card = column
+        .state
+        .borrow()
+        .cards
+        .iter()
+        .any(|card| card.model.key == key);
+    if has_card {
+        column.set_focus(Some(key));
+    }
+}
+
+/// The active tab, which the toggle's choice belongs to.
+pub(crate) fn active_tab(viewer: &Viewer) -> Option<crate::app::tabs::TabId> {
+    viewer
+        .tabs
+        .try_borrow()
+        .ok()
+        .and_then(|tabs| tabs.active_tab())
+}
+
+/// Where each card's anchor is on the canvas, in content pixels (what the
+/// canvas scrolls), in column order. A card whose page is not on the canvas
+/// takes the anchor of the card before it.
+pub(crate) fn anchors(viewer: &Viewer) -> Vec<f64> {
+    let column = viewer.comments.state.borrow();
+    let Ok(state) = viewer.state.try_borrow() else {
+        return Vec::new();
+    };
+    let Some(session) = state.session.as_ref() else {
+        return Vec::new();
+    };
+    let slots = page_slots(session);
+    let mut last = 0.0;
+    column
+        .cards
+        .iter()
+        .map(|card| {
+            if let Some((top, _)) = anchor_in(session, &slots, &card.model) {
+                last = top;
+            }
+            last
+        })
+        .collect()
+}
+
+/// The top and bottom of `model`'s anchor on the canvas, in content pixels.
+pub(crate) fn anchor(session: &DocumentSession, model: &CardModel) -> Option<(f64, f64)> {
+    anchor_in(session, &page_slots(session), model)
+}
+
+/// Each page's slot on the canvas, by id: one walk over the pages rather
+/// than one per card on every scroll tick.
+fn page_slots(session: &DocumentSession) -> HashMap<PageId, usize> {
+    (session.backend_pages.iter().enumerate())
+        .map(|(slot, id)| (*id, slot))
+        .collect()
+}
+
+fn anchor_in(
+    session: &DocumentSession,
+    slots: &HashMap<PageId, usize>,
+    model: &CardModel,
+) -> Option<(f64, f64)> {
+    let page_id = session.document_model.as_ref()?.pages.get(model.page)?.id;
+    let slot = *slots.get(&page_id)?;
+    let page = session.pages.get(slot)?;
+    let placed = place_rect(
+        TextRect {
+            x_pt: model.rect.x as f32,
+            y_pt: model.rect.y as f32,
+            width_pt: model.rect.width as f32,
+            height_pt: model.rect.height as f32,
+        },
+        page.placement(),
+    );
+    let top = session.page_stack.top(slot) + placed.top;
+    Some((top, top + placed.height))
+}
+
+/// Moves every card beside its anchor for the canvas as it is scrolled and
+/// zoomed now. Moves widgets only; never rebuilds a card.
+pub(crate) fn reposition(viewer: &Viewer) {
+    let column = &viewer.comments;
+    if !column.root.is_visible() {
+        return;
+    }
+    let anchors = anchors(viewer);
+    let Ok(state) = column.state.try_borrow() else {
+        return;
+    };
+    if anchors.len() != state.cards.len() {
+        return;
+    }
+    let heights: Vec<f64> = state.cards.iter().map(Card::height).collect();
+    let tops = layout::place(&anchors, &heights, state.focused_index(), GAP);
+    // The canvas's first visible content pixel, in the area's coordinates:
+    // whatever sits above the scroller (a ruler) or the area (the header)
+    // is taken into account by asking GTK where one is from the other.
+    let origin = viewer
+        .scroll
+        .compute_point(&column.area, &graphene::Point::new(0.0, 0.0))
+        .map_or(0.0, |point| f64::from(point.y()));
+    let scrolled = viewer.scroll.vadjustment().value();
+    // Before its first allocation the area has no height: show every card
+    // rather than none, and let the next pass hide what is off screen.
+    let visible_height = match column.area.height() {
+        0 => f64::INFINITY,
+        height => f64::from(height),
+    };
+    for ((card, top), height) in state.cards.iter().zip(&tops).zip(&heights) {
+        let y = top - scrolled + origin;
+        let on_screen = y + height >= 0.0 && y <= visible_height;
+        card.root.set_child_visible(on_screen);
+        column
+            .area
+            .move_(&card.root, f64::from(super::column::MARGIN), y);
+    }
+}

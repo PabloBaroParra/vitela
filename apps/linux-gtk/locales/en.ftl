@@ -1280,3 +1280,37 @@ page-menu-export-images = Export as images…
 page-menu-organize = Organize pages
 page-menu-add-note = Add note…
 page-menu-edit-text = Edit text
+
+# Comments column (comments panel spec §3)
+editor-comments = Comments
+comments-column = Comments
+comments-title = Comments ({ $count })
+comments-position = Comment { $index } of { $count }
+comments-previous = Previous comment
+comments-next = Next comment
+comments-replies =
+    { $count ->
+        [one] { $count } reply
+       *[other] { $count } replies
+    }
+comments-resolved = Resolved
+comments-locked = Locked against accidental changes
+comments-date-today = { $time } Today
+comments-date-yesterday = Yesterday
+comments-date-day = { $day } { $month }
+comments-date-day-year = { $day } { $month } { $year }
+comments-month =
+    { $month ->
+        [1] Jan
+        [2] Feb
+        [3] Mar
+        [4] Apr
+        [5] May
+        [6] Jun
+        [7] Jul
+        [8] Aug
+        [9] Sep
+        [10] Oct
+        [11] Nov
+       *[12] Dec
+    }

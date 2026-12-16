@@ -119,12 +119,15 @@ pub(crate) enum Icon {
     /// so a horizontal flip has to be authored, not applied.
     RotateLeft,
     RotateRight,
+    /// The comments column's toggle, and the avatar of a comment without
+    /// an author.
+    Comments,
 }
 
 /// Every icon, for the test that checks the whole set at once rather than
 /// whichever one someone remembered to add a case for.
 #[cfg(test)]
-const ALL_ICONS: [Icon; 31] = [
+const ALL_ICONS: [Icon; 32] = [
     Icon::Home,
     Icon::Files,
     Icon::Edit,
@@ -156,6 +159,7 @@ const ALL_ICONS: [Icon; 31] = [
     Icon::MoveDown,
     Icon::RotateLeft,
     Icon::RotateRight,
+    Icon::Comments,
 ];
 
 macro_rules! icon_source {
@@ -202,6 +206,7 @@ impl Icon {
             Icon::MoveDown => icon_source!("move-down.svg"),
             Icon::RotateLeft => icon_source!("rotate-left.svg"),
             Icon::RotateRight => icon_source!("rotate-right.svg"),
+            Icon::Comments => icon_source!("comments.svg"),
         }
     }
 }

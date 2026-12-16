@@ -100,7 +100,10 @@ pub use clipboard::{
 pub use clock::{
     Clock, FixedClock, IdGenerator, RandomIdGenerator, SequentialIdGenerator, SystemClock,
 };
-pub use comments::{comment_threads, comments, Comment, CommentThread, ThreadComment, ThreadState};
+pub use comments::{
+    comment_threads, comment_threads_in, comments, Comment, CommentThread, ThreadComment,
+    ThreadState,
+};
 pub use compress::{
     compressed_save_will_invalidate_signatures, compression_blocker, save_document_compressed,
     CompressedSave,
