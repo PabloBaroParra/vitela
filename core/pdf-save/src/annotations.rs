@@ -350,13 +350,14 @@ fn anchor_rect(kind: &AnnotationKind) -> Option<Rect> {
         | AnnotationKind::TextNote { rect, .. }
         | AnnotationKind::Shape { rect, .. }
         | AnnotationKind::Stamp { rect, .. }
-        | AnnotationKind::FreeText { rect, .. } => Some(*rect),
+        | AnnotationKind::FreeText { rect, .. }
+        | AnnotationKind::FileComment { rect, .. } => Some(*rect),
         _ => None,
     }
 }
 
 /// The dictionary of a reply or review state, still without its `/IRT`:
-/// [`attach_annotations`] adds that once every parent has an object id.
+/// [`attach_with_lifted`] adds that once every parent has an object id.
 /// `None` for any other kind.
 ///
 /// A reply whose parent is not in the set (`orphan`) is written visible:
@@ -518,13 +519,10 @@ fn write_annotation_object<S: ObjectSink>(
     }
 }
 
-/// Writes every annotation in `annotations` into `sink`, grouping by page and
-/// appending them after `existing_annotations` in each touched page's
-/// `/Annots` array.
-///
-/// For a set holding no annotation lifted from the file; a save goes
-/// through [`attach_with_lifted`].
-pub fn attach_annotations<S: ObjectSink>(
+/// [`attach_with_lifted`] for a set holding no annotation lifted from the
+/// file — what this module's tests write with.
+#[cfg(test)]
+pub(crate) fn attach_annotations<S: ObjectSink>(
     sink: &mut S,
     page_object_ids: &HashMap<PageId, ObjectId>,
     existing_annotations: &HashMap<PageId, Vec<Object>>,
@@ -540,11 +538,15 @@ pub fn attach_annotations<S: ObjectSink>(
     )
 }
 
-/// [`attach_annotations`] for a set that may hold annotations lifted from
-/// the file (`crate::file_comments`): each of those is already listed in
-/// its page's `/Annots`, so it is never appended — only rewritten in place
-/// when it differs from what was lifted. A lifted one the set no longer
-/// holds leaves its page's `/Annots` (`lifted`).
+/// Writes every annotation in `annotations` into `sink`, grouping by page and
+/// appending them after `existing_annotations` in each touched page's
+/// `/Annots` array.
+///
+/// The set may hold annotations lifted from the file
+/// (`crate::file_comments`): each of those is already listed in its page's
+/// `/Annots`, so it is never appended — only rewritten in place when it
+/// differs from what was lifted. A lifted one the set no longer holds
+/// leaves every page's `/Annots` that lists it (`lifted`).
 pub(crate) fn attach_with_lifted<S: ObjectSink>(
     sink: &mut S,
     page_object_ids: &HashMap<PageId, ObjectId>,
@@ -632,17 +634,12 @@ pub(crate) fn attach_with_lifted<S: ObjectSink>(
     );
     for page_id in pages {
         let page_object_id = page_object_ids[&page_id];
-        let removed = lifted.removed(page_id);
         let mut entries: Vec<Object> = existing_annotations
             .get(&page_id)
             .cloned()
             .unwrap_or_default()
             .into_iter()
-            .filter(|entry| {
-                !entry
-                    .as_reference()
-                    .is_ok_and(|id| removed.is_some_and(|removed| removed.contains(&id)))
-            })
+            .filter(|entry| !entry.as_reference().is_ok_and(|id| lifted.is_removed(id)))
             .collect();
         entries.extend(
             by_page

@@ -100,8 +100,8 @@ class ViewerViewModelNoteReadingTest {
         assertNull(viewModel.state.value.noteReading)
     }
 
-    private suspend fun TestScope.opened(): Pair<ViewerViewModel, NotesDocument> {
-        val document = NotesDocument()
+    private suspend fun TestScope.opened(commentId: Long? = null): Pair<ViewerViewModel, NotesDocument> {
+        val document = NotesDocument(commentId = commentId)
         val viewModel = dispatchers.viewModel(OrganizeQueueCore(document, NotesDocument()))
         viewModel.open("a.pdf", byteArrayOf(1))
         viewModel.state.first { it.documentId != 0L && !it.isLoading }
@@ -122,6 +122,29 @@ class ViewerViewModelNoteReadingTest {
         assertTrue(document.edits.isEmpty())
     }
 
+    /**
+     * A comment the opened file carried has an id (the core lifted it so it
+     * can be edited) but no annotation on the canvas — pdfium draws it — so
+     * reading it selects nothing: an invisible selection would spend a Back
+     * press and keep full-screen reading off.
+     */
+    @Test
+    fun aLiftedFileCommentReadsWithoutAnInvisibleSelection() = runTest {
+        val (viewModel, _) = opened(commentId = 42)
+        viewModel.readComment(viewModel.state.value.comments.single())
+
+        assertEquals("External — 日本語", viewModel.state.value.noteReading?.contents)
+        assertNull(viewModel.state.value.selectedAnnotationId)
+    }
+
+    @Test
+    fun aSessionNotesCommentSelectsTheNote() = runTest {
+        val (viewModel, _) = opened(commentId = 7)
+        viewModel.readComment(viewModel.state.value.comments.single())
+
+        assertEquals(7L, viewModel.state.value.selectedAnnotationId)
+    }
+
     @Test
     fun staleCommentDoesNotOpenInAnotherDocument() = runTest {
         val (viewModel, _) = opened()
@@ -131,7 +154,10 @@ class ViewerViewModelNoteReadingTest {
 }
 
 /** A restricted document with two session notes (one blank) and a shape; edits are recorded, never expected. */
-private class NotesDocument(private val base: PdfDocument = RetypableDocument()) : PdfDocument by base {
+private class NotesDocument(
+    private val base: PdfDocument = RetypableDocument(),
+    private val commentId: Long? = null,
+) : PdfDocument by base {
     val edits = mutableListOf<AnnotationEdit>()
     private val notes = listOf(
         Annotation(7, 0, AnnotationKind.TextNote, AnnotationRect(10.0, 20.0, 30.0, 40.0), null, contents = "  First line\rSecond line — 日本語  "),
@@ -140,7 +166,7 @@ private class NotesDocument(private val base: PdfDocument = RetypableDocument())
     )
 
     override fun annotations() = PdfCoreResult.Success(AnnotationSnapshot(notes, false, false, false,
-        listOf(dev.vitela.pdf.core.PdfComment(1, AnnotationRect(10.0, 20.0, 30.0, 40.0), "External — 日本語", "Author", "D:20261008", null))))
+        listOf(dev.vitela.pdf.core.PdfComment(1, AnnotationRect(10.0, 20.0, 30.0, 40.0), "External — 日本語", "Author", "D:20261008", commentId))))
 
     override fun applyAnnotationEdit(edit: AnnotationEdit): PdfCoreResult<Unit> {
         edits += edit

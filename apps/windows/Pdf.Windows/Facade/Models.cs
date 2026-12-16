@@ -324,6 +324,16 @@ public sealed record AnnotationState(string SessionId, IReadOnlyList<Annotation>
     public IReadOnlyList<Comment> Comments { get; init; } = [];
 
     /// <summary>
+    /// The annotation reading <paramref name="comment"/> selects: its id when
+    /// the canvas lists that annotation, otherwise none. A comment the opened
+    /// file carried has an id (the core lifted it so it can be edited) but no
+    /// canvas annotation — pdfium draws it — so selecting it would be an
+    /// invisible selection that opens an all-disabled annotation menu.
+    /// </summary>
+    public ulong? SelectionFor(Comment comment) =>
+        comment.AnnotationId is { } id && Annotations.Any(annotation => annotation.Id == id) ? id : null;
+
+    /// <summary>
     /// The core's content base generation when this state was read. A change
     /// means every content item the shell holds is stale.
     /// </summary>

@@ -419,6 +419,7 @@ mod tests {
             R::DocumentAssembly,
             R::FormFieldEditing,
             R::ContentEditing,
+            R::CertifiedDocument,
         ] {
             let err = EngineError::from(refusal);
             assert_eq!(err.kind, ErrorKind::EditNotPermitted, "{refusal:?}");

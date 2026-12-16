@@ -67,6 +67,7 @@ pub fn comments(
         .map(|(id, source)| (id, source.comments()))
         .collect();
     let lifted = lifted_by_object(document);
+    let mut listed_lifted = std::collections::HashSet::new();
     let mut result = Vec::new();
     for (position, page) in document.pages.iter().enumerate() {
         let from_file = match page.origin {
@@ -83,9 +84,12 @@ pub fn comments(
                 .filter(|_| is_base)
                 .and_then(|object| lifted.get(&object));
             let listed = match lifted {
+                // Lifted where the file first lists it (`crate::file_comments`):
+                // listed there, once, however often the file repeats it.
                 Some(&id) => document
                     .annotations
                     .get(id)
+                    .filter(|annotation| annotation.page == page.id && listed_lifted.insert(id))
                     .and_then(|annotation| lifted_comment(document, annotation, comment, position)),
                 None => Some(Comment {
                     page: position,

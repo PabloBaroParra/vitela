@@ -504,7 +504,7 @@ fn save_full_rewrite(
         // Read from the materialized document, not from `base`: an imported
         // page is not in `base` at all, and its `/Annots` arrived with the
         // graft.
-        let existing_annotations = bridge::page_annotation_objects(&working, &page_ids)?;
+        let existing_annotations = page_annotation_objects(&working, &page_ids, layer)?;
         let lifted =
             LiftedObjects::resolve(input.document, input.base, working.as_lopdf(), &page_ids)?;
         annotations::attach_with_lifted(
@@ -635,7 +635,7 @@ fn save_incremental(
     let annotation_layer = match annotation_layer(input.document, layer) {
         Some(set) => Some((
             set,
-            bridge::page_annotation_objects(input.base, &page_ids)?,
+            page_annotation_objects(input.base, &page_ids, layer)?,
             LiftedObjects::resolve(input.document, input.base, input.base.as_lopdf(), &page_ids)?,
         )),
         None => None,
@@ -701,6 +701,21 @@ fn annotation_layer(
             std::borrow::Cow::Owned(file_comments::lifted_only(document)),
         ),
         AnnotationLayer::Preserve => None,
+    }
+}
+
+/// Each page's `/Annots` entries, read the way `layer` needs: a real save
+/// refuses a page whose `/Annots` is not an array, a preview leaves that
+/// page out (`bridge::preview_page_annotation_objects`) as it did before it
+/// wrote any annotation.
+fn page_annotation_objects(
+    document: &LopdfDocument,
+    page_ids: &std::collections::HashMap<pdf_document::PageId, ObjectId>,
+    layer: AnnotationLayer,
+) -> Result<std::collections::HashMap<pdf_document::PageId, Vec<Object>>, SaveError> {
+    match layer {
+        AnnotationLayer::Materialize => bridge::page_annotation_objects(document, page_ids),
+        AnnotationLayer::Preserve => bridge::preview_page_annotation_objects(document, page_ids),
     }
 }
 
@@ -1018,9 +1033,10 @@ mod tests {
 
     /// A one-page base whose page already carries an `/Annots` entry of its
     /// own — an annotation some other PDF editor left in the file, which the
-    /// model never sees (`document_from_lopdf` starts with an empty
-    /// annotation set). Distinguishes "the preview skipped the model's layer"
-    /// from "the preview stripped the page's annotations".
+    /// model never holds: it is no comment, and `document_from_lopdf` lifts
+    /// only comment threads into the model (`crate::file_comments`).
+    /// Distinguishes "the preview skipped the model's layer" from "the
+    /// preview stripped the page's annotations".
     fn base_with_an_existing_annotation() -> LopdfDocument {
         use lopdf::dictionary;
 

@@ -17,7 +17,7 @@
 //! built [`Command`] with `pdf_document`'s own predicates, for a boundary
 //! that builds first and for checking a boundary's own classification.
 
-use pdf_document::{Command, SecurityContext};
+use pdf_document::{Command, Document, SecurityContext};
 
 use crate::rewrite::{full_rewrite_blocker, RewriteBlocker};
 
@@ -99,6 +99,10 @@ pub enum EditRefusal {
     /// The edit forces a full rewrite that this document's encryption cannot
     /// survive.
     FullRewrite(RewriteBlocker),
+    /// The edit changes or removes a comment the file carries, and the
+    /// file's certification permits no annotation change (DocMDP `/P` 1 or
+    /// 2): see [`check_file_comment_edit`].
+    CertifiedDocument,
 }
 
 impl std::fmt::Display for EditRefusal {
@@ -112,6 +116,10 @@ impl std::fmt::Display for EditRefusal {
                 f.write_str("this document does not permit creating or modifying its form fields")
             }
             EditRefusal::ContentEditing => f.write_str("content editing is not permitted"),
+            EditRefusal::CertifiedDocument => f.write_str(
+                "this document is certified, and its certification does not permit changing the \
+                 comments it carries",
+            ),
             EditRefusal::FullRewrite(blocker) => write!(
                 f,
                 "this edit rewrites the whole file, which this document's encryption does not \
@@ -161,6 +169,41 @@ pub fn check_edit(security: Option<&SecurityContext>, class: EditClass) -> Resul
         }
     }
     Ok(())
+}
+
+/// Refuses `command` when it changes, removes or puts back a comment the
+/// opened file carries and the file's certification forbids that (DocMDP
+/// `/P` 1 or 2, recorded at open: `FileAnnotations::certified_unchangeable`).
+///
+/// Asked of a built command, after [`check_edit`]: which annotations an edit
+/// touches is only known once it names them — a thread removal takes the
+/// replies with it. An edit that touches only the session's own annotations
+/// passes; so does every edit on a file that is not certified that way.
+pub fn check_file_comment_edit(document: &Document, command: &Command) -> Result<(), EditRefusal> {
+    if document.file_annotations.certified_unchangeable()
+        && touches_file_annotations(document, command)
+    {
+        return Err(EditRefusal::CertifiedDocument);
+    }
+    Ok(())
+}
+
+fn touches_file_annotations(document: &Document, command: &Command) -> bool {
+    let lifted =
+        |annotation: &pdf_document::Annotation| document.file_annotations.contains(annotation.id);
+    match command {
+        Command::AddAnnotation(annotation) | Command::RemoveAnnotation(annotation) => {
+            lifted(annotation)
+        }
+        Command::ReplaceAnnotation { before, after } => lifted(before) || lifted(after),
+        Command::RemoveAnnotations(taken) | Command::RestoreAnnotations(taken) => {
+            taken.iter().any(|(_, annotation)| lifted(annotation))
+        }
+        Command::Batch(commands) => commands
+            .iter()
+            .any(|command| touches_file_annotations(document, command)),
+        _ => false,
+    }
 }
 
 /// Whether a document opened with `security` lets an existing form field

@@ -339,7 +339,7 @@ impl AnnotationSet {
     ///
     /// Exists because a page and what sits on it cannot be separated: an
     /// annotation whose `page` is not in `Document.pages` makes the document
-    /// **unsaveable** — `pdf_save::attach_annotations` rejects the whole save
+    /// **unsaveable** — `pdf_save::annotations::attach_with_lifted` rejects the whole save
     /// with `InvalidSaveRequest` rather than write a dangling reference. So
     /// `Command::RemovePage` takes these with it and its inverse puts them
     /// back through [`AnnotationSet::restore`].

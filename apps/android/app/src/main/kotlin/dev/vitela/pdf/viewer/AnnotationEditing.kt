@@ -183,11 +183,18 @@ internal class AnnotationEditing(
         if (state.value.noteReading != null) state.value = state.value.copy(noteReading = null)
     }
 
+    /**
+     * Reads [comment] and reveals where it sits. It selects its annotation
+     * only when the canvas lists one: a comment the opened file carried has
+     * an id (the core lifted it so it can be edited) but nothing on the
+     * canvas — pdfium draws it — and an invisible selection would spend a
+     * Back press and keep full-screen reading off.
+     */
     fun readComment(comment: dev.vitela.pdf.core.PdfComment) {
         val current = state.value
         if (current.isLoading || current.organize != null || current.contentEdit != null || comment !in current.comments) return
         state.value = current.copy(
-            selectedAnnotationId = comment.annotationId,
+            selectedAnnotationId = comment.annotationId?.takeIf { id -> current.annotations.any { it.id == id } },
             annotationReveal = AnnotationReveal(comment.pageIndex, comment.rect),
             noteReading = NoteReading(comment.pageIndex, comment.contents, comment.author, comment.date),
         )

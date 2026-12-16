@@ -87,6 +87,14 @@ pub fn shows_in_session_preview(command: &Command) -> bool {
 /// can be visible. A retype or a lock changes no appearance, so only a
 /// removal or its undo counts. A session reply answers `true` as well: one
 /// redraw too many, never one too few.
+///
+/// Why an `AddAnnotation` counts only for a `FileComment` while a removal
+/// counts replies and states too: an added reply or state is the session's
+/// own, which the preview leaves out, so adding one changes nothing there.
+/// A lifted reply or state never leaves alone as a `RemoveAnnotation` —
+/// `pdf_annotate::remove_annotation` takes every comment out as
+/// `RemoveAnnotations` — so its way back is `RestoreAnnotations`, counted
+/// with the removals.
 fn removes_or_restores_drawn_comments(command: &Command) -> bool {
     let drawn = |annotation: &pdf_document::Annotation| {
         matches!(

@@ -31,6 +31,11 @@ pub struct FileObjectId {
 pub struct FileAnnotation {
     /// The annotation's own object in the opened file.
     pub object: FileObjectId,
+    /// The file's `/Subtype` for it (`Highlight`, `Text`, `FreeText`, ...).
+    /// A root keeps it in its kind as well; a reply's kind has no room for
+    /// it, and a free-text reply draws its own words (`/AP`), so its text
+    /// cannot be retyped.
+    pub subtype: String,
     /// The annotation as it was lifted. A save writes back only what the
     /// live annotation changed against it.
     pub lifted: Annotation,
@@ -43,6 +48,7 @@ pub struct FileAnnotation {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct FileAnnotations {
     entries: BTreeMap<AnnotationId, FileAnnotation>,
+    certified_unchangeable: bool,
 }
 
 impl FileAnnotations {
@@ -57,6 +63,19 @@ impl FileAnnotations {
 
     pub fn get(&self, id: AnnotationId) -> Option<&FileAnnotation> {
         self.entries.get(&id)
+    }
+
+    /// Records whether the opened file is certified with a DocMDP
+    /// permission that allows no annotation change (ISO 32000-1 §12.8.2.2,
+    /// `/P` 1 or 2): its comments are then not to be edited or removed.
+    pub fn set_certified_unchangeable(&mut self, unchangeable: bool) {
+        self.certified_unchangeable = unchangeable;
+    }
+
+    /// Whether the opened file's certification forbids changing the
+    /// annotations it carries ([`Self::set_certified_unchangeable`]).
+    pub fn certified_unchangeable(&self) -> bool {
+        self.certified_unchangeable
     }
 
     /// Whether annotation `id` came from the opened file.
@@ -98,6 +117,7 @@ mod tests {
                 number,
                 generation: 0,
             },
+            subtype: "Text".to_string(),
             lifted: Annotation {
                 id: AnnotationId(id),
                 page: PageId(0),

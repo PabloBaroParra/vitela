@@ -116,7 +116,9 @@ impl DocumentModel {
     /// `AnnotationNotFound`, `EncodingGap` (free text Helvetica cannot
     /// show), `InvalidImage` (a stamp that is no PNG/JPEG) or
     /// `UnsupportedOperation` (a change the kind cannot take, an unusable
-    /// box).
+    /// box). Also `EditNotPermitted` for an edit of a comment the file
+    /// carries when the file's certification forbids changing it
+    /// (`pdf_save::check_file_comment_edit`, asked once the edit is built).
     pub fn apply_annotation_edit(
         &mut self,
         edit: AnnotationEdit,
@@ -146,6 +148,7 @@ impl DocumentModel {
                 pdf_annotate::remove_annotation(&self.document.annotations, core_id(id))?
             }
         };
+        pdf_save::check_file_comment_edit(&self.document, &command)?;
         let added = match &command {
             Command::AddAnnotation(annotation) => Some(js_id(annotation.id)?),
             _ => None,

@@ -349,7 +349,7 @@ fn retyping_a_file_comment_writes_its_text_and_date_and_keeps_every_other_key() 
     let (original, thread) = fixture(1, false);
     let (base, mut document) = open(&original);
     let root = the_root(&document);
-    let edit = pdf_annotate::edit_comment_text(&document.annotations, root, "Edited", None)
+    let edit = pdf_annotate::edit_comment_text(&document, root, "Edited", None)
         .unwrap()
         .unwrap();
     apply(&mut document, edit);
@@ -377,10 +377,9 @@ fn retyping_a_file_comment_writes_its_text_and_date_and_keeps_every_other_key() 
 
     // With a date, /M is the one given.
     let (base, mut document) = open(&original);
-    let edit =
-        pdf_annotate::edit_comment_text(&document.annotations, root, "Again", Some(date(20)))
-            .unwrap()
-            .unwrap();
+    let edit = pdf_annotate::edit_comment_text(&document, root, "Again", Some(date(20)))
+        .unwrap()
+        .unwrap();
     apply(&mut document, edit);
     let saved = save(&document, &base, &original);
     let after = dict(
@@ -527,10 +526,9 @@ fn a_signed_file_keeps_its_signed_bytes_with_file_comments_untouched_or_edited()
         .expect("an untouched save needs no acknowledgement");
     appended(&untouched, &original);
 
-    let edit =
-        pdf_annotate::edit_comment_text(&document.annotations, the_root(&document), "Edited", None)
-            .unwrap()
-            .unwrap();
+    let edit = pdf_annotate::edit_comment_text(&document, the_root(&document), "Edited", None)
+        .unwrap()
+        .unwrap();
     apply(&mut document, edit);
     assert!(!pdf_save::will_invalidate_signatures(input(&document, &base, &original)).unwrap());
     let edited = save_document(input(&document, &base, &original))
@@ -547,10 +545,9 @@ fn a_signed_file_keeps_its_signed_bytes_with_file_comments_untouched_or_edited()
 fn a_file_comment_stays_with_its_page_through_a_delete_that_renumbers_the_file() {
     let (original, thread) = fixture(2, false);
     let (base, mut document) = open(&original);
-    let edit =
-        pdf_annotate::edit_comment_text(&document.annotations, the_root(&document), "Edited", None)
-            .unwrap()
-            .unwrap();
+    let edit = pdf_annotate::edit_comment_text(&document, the_root(&document), "Edited", None)
+        .unwrap()
+        .unwrap();
     apply(&mut document, edit);
     let removal = Command::remove_page(&document, 0).unwrap();
     apply(&mut document, removal);
@@ -726,10 +723,9 @@ fn a_file_comment_of_an_encrypted_file_is_edited_in_place_and_reads_back() {
 
     let (base, security) = pdf_manip::open_document_from_bytes(&original, Some("user")).unwrap();
     let mut document = pdf_save::document_from_lopdf(&base, security).unwrap();
-    let edit =
-        pdf_annotate::edit_comment_text(&document.annotations, the_root(&document), "Edited", None)
-            .unwrap()
-            .unwrap();
+    let edit = pdf_annotate::edit_comment_text(&document, the_root(&document), "Edited", None)
+        .unwrap()
+        .unwrap();
     apply(&mut document, edit);
 
     let saved = save(&document, &base, &original);
@@ -747,5 +743,372 @@ fn a_file_comment_of_an_encrypted_file_is_edited_in_place_and_reads_back() {
     assert_eq!(
         after.get(b"XYZOtherEditorKey").unwrap().as_str().unwrap(),
         b"kept"
+    );
+}
+
+/// `original` reloaded, changed by `change` and saved again.
+fn rewritten(original: &[u8], change: impl FnOnce(&mut lopdf::Document)) -> Vec<u8> {
+    let mut doc = lopdf::Document::load_mem(original).unwrap();
+    change(&mut doc);
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).unwrap();
+    bytes
+}
+
+fn the_reply(document: &Document) -> pdf_document::AnnotationId {
+    document
+        .annotations
+        .iter()
+        .find(|annotation| matches!(annotation.kind, AnnotationKind::Reply { .. }))
+        .expect("a lifted reply")
+        .id
+}
+
+fn rect_of(dict: &Dictionary) -> Vec<f32> {
+    dict.get(b"Rect")
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|value| value.as_float().unwrap())
+        .collect()
+}
+
+/// A reply the session adds to a file comment borrows the comment's
+/// `/Rect`, as one to a session note does — never a zero box at the
+/// page's corner, where a viewer listing it would place it.
+#[test]
+fn a_reply_to_a_file_comment_borrows_its_rect() {
+    let (original, thread) = fixture(1, false);
+    let (base, mut document) = open(&original);
+    let mut ids = pdf_annotate::AnnotationIdCursor::for_document(&document);
+    let reply = pdf_annotate::add_reply(
+        &mut ids,
+        &document.annotations,
+        the_root(&document),
+        "Thanks",
+        CommentMeta::default(),
+    )
+    .unwrap();
+    apply(&mut document, reply);
+
+    let saved = save(&document, &base, &original);
+    let reread = lopdf::Document::load_mem(&saved).unwrap();
+    let listed = annots(&reread, thread.page);
+    assert_eq!(
+        rect_of(&dict(&reread, listed[4])),
+        rect_of(&dict(&reread, thread.highlight))
+    );
+}
+
+/// `/RC` is the rich text of `/Contents`, and Acrobat shows it in
+/// preference: a retype that kept the old one would show the old words.
+#[test]
+fn retyping_a_file_comment_or_reply_drops_its_rich_text() {
+    let (plain, thread) = fixture(1, false);
+    let original = rewritten(&plain, |doc| {
+        for id in [thread.highlight, thread.reply] {
+            doc.get_dictionary_mut(id)
+                .unwrap()
+                .set("RC", Object::string_literal("<body><p>Old</p></body>"));
+        }
+    });
+    let (base, mut document) = open(&original);
+    for id in [the_root(&document), the_reply(&document)] {
+        let edit = pdf_annotate::edit_comment_text(&document, id, "Edited", None)
+            .unwrap()
+            .unwrap();
+        apply(&mut document, edit);
+    }
+
+    let saved = save(&document, &base, &original);
+    let reread = lopdf::Document::load_mem(&saved).unwrap();
+    for id in [thread.highlight, thread.reply] {
+        let after = dict(&reread, id);
+        assert!(after.get(b"RC").is_err(), "{id:?} kept its stale /RC");
+        assert_eq!(
+            lopdf::decode_text_string(after.get(b"Contents").unwrap()).unwrap(),
+            "Edited"
+        );
+    }
+}
+
+/// A free-text reply draws its words with its own `/AP`, which a lifted
+/// one keeps: retyping only `/Contents` would leave the page unchanged.
+#[test]
+fn a_free_text_reply_the_file_carried_is_not_retyped() {
+    let (plain, thread) = fixture(1, false);
+    let original = rewritten(&plain, |doc| {
+        doc.get_dictionary_mut(thread.reply)
+            .unwrap()
+            .set("Subtype", "FreeText");
+    });
+    let (_, document) = open(&original);
+
+    assert!(matches!(
+        pdf_annotate::edit_comment_text(&document, the_reply(&document), "New", None),
+        Err(pdf_annotate::AnnotateError::UnsupportedOperation(_))
+    ));
+}
+
+/// RES-1: a `/Popup` naming something that is not the removed comment's
+/// own pop-up — another comment the model still holds, an annotation of
+/// another subtype, a pop-up of someone else — stays in `/Annots`.
+#[test]
+fn removing_a_file_comment_keeps_a_popup_target_it_does_not_own() {
+    let (plain, thread) = fixture(1, false);
+    let mut other = (0, 0);
+    let mut link = (0, 0);
+    let mut foreign_popup = (0, 0);
+    let original = rewritten(&plain, |doc| {
+        let rect = || -> Object { vec![10.into(), 10.into(), 20.into(), 20.into()].into() };
+        other = doc.add_object(dictionary! {
+            "Type" => "Annot",
+            "Subtype" => "Text",
+            "Rect" => rect(),
+            "Contents" => Object::string_literal("Another thread"),
+        });
+        link = doc.add_object(dictionary! {
+            "Type" => "Annot",
+            "Subtype" => "Link",
+            "Rect" => rect(),
+        });
+        foreign_popup = doc.add_object(dictionary! {
+            "Type" => "Annot",
+            "Subtype" => "Popup",
+            "Rect" => rect(),
+            "Parent" => other,
+        });
+        // The root's own popup goes; each malformed `/Popup` below names
+        // something it does not own.
+        doc.get_dictionary_mut(thread.reply)
+            .unwrap()
+            .set("Popup", Object::Reference(other));
+        doc.get_dictionary_mut(thread.state)
+            .unwrap()
+            .set("Popup", Object::Reference(link));
+        let highlight = doc.get_dictionary_mut(thread.highlight).unwrap();
+        highlight.set("Popup", Object::Reference(foreign_popup));
+        let page = doc.get_dictionary_mut(thread.page).unwrap();
+        let mut listed = page.get(b"Annots").unwrap().as_array().unwrap().clone();
+        listed.extend([other, link, foreign_popup].map(Object::Reference));
+        page.set("Annots", listed);
+    });
+    let (base, mut document) = open(&original);
+    let root = document
+        .annotations
+        .iter()
+        .find(|annotation| {
+            matches!(&annotation.kind, AnnotationKind::FileComment { contents, .. } if contents == "Is this current?")
+        })
+        .unwrap()
+        .id;
+    let removal = pdf_annotate::remove_comment_thread(&document.annotations, root).unwrap();
+    apply(&mut document, removal);
+
+    let saved = save(&document, &base, &original);
+    let reread = lopdf::Document::load_mem(&saved).unwrap();
+    assert_eq!(
+        annots(&reread, thread.page),
+        vec![other, link, foreign_popup],
+        "only the removed thread and its own popup left"
+    );
+}
+
+/// The fixture's thread listed on page 1 as well as on page 2 (where it
+/// is listed twice).
+fn listed_on_two_pages() -> (Vec<u8>, Thread, ObjectId) {
+    let (plain, thread) = fixture(2, false);
+    let mut first = (0, 0);
+    let original = rewritten(&plain, |doc| {
+        first = *doc.get_pages().get(&1).unwrap();
+        let listed = doc
+            .get_dictionary(thread.page)
+            .unwrap()
+            .get(b"Annots")
+            .unwrap()
+            .clone();
+        doc.get_dictionary_mut(first)
+            .unwrap()
+            .set("Annots", listed.clone());
+        let mut twice = listed.as_array().unwrap().clone();
+        twice.push(Object::Reference(thread.highlight));
+        doc.get_dictionary_mut(thread.page)
+            .unwrap()
+            .set("Annots", twice);
+    });
+    (original, thread, first)
+}
+
+/// RES-2: an annotation object listed twice, or on two pages, is lifted
+/// once — where it is first listed — and removing it takes it off every
+/// page that lists it.
+#[test]
+fn an_annotation_listed_twice_is_lifted_once_and_removed_everywhere() {
+    let (original, thread, first) = listed_on_two_pages();
+    let (base, mut document) = open(&original);
+
+    assert_eq!(document.annotations.len(), 3, "root, reply and state, once");
+    assert!(document
+        .annotations
+        .iter()
+        .all(|annotation| annotation.page == document.pages[0].id));
+    let registry = ImportedSourceRegistry::new();
+    assert_eq!(comment_threads(&document, &base, &registry).len(), 1);
+    let listed: Vec<_> = pdf_save::comments(&document, &base, &registry)
+        .into_iter()
+        .filter(|comment| comment.contents == "Is this current?")
+        .collect();
+    assert_eq!(listed.len(), 1, "{listed:#?}");
+
+    let untouched = save(&document, &base, &original);
+    appended(&untouched, &original);
+
+    let removal =
+        pdf_annotate::remove_comment_thread(&document.annotations, the_root(&document)).unwrap();
+    apply(&mut document, removal);
+    let saved = save(&document, &base, &original);
+    let reread = lopdf::Document::load_mem(&saved).unwrap();
+    assert!(annots(&reread, first).is_empty());
+    assert!(annots(&reread, thread.page).is_empty());
+}
+
+/// RES-3: an `/Annots` entry naming an object that is itself only a
+/// reference is not lifted — a save writes a lifted comment back into its
+/// own object — and stays read-only, read from the file.
+#[test]
+fn an_annots_entry_naming_a_reference_is_read_only_and_saves_still_work() {
+    let (plain, thread) = fixture(1, false);
+    let original = rewritten(&plain, |doc| {
+        let target = doc.add_object(dictionary! {
+            "Type" => "Annot",
+            "Subtype" => "Text",
+            "Rect" => vec![10.into(), 10.into(), 20.into(), 20.into()],
+            "Contents" => Object::string_literal("Behind a reference"),
+        });
+        let indirection = doc.add_object(Object::Reference(target));
+        let page = doc.get_dictionary_mut(thread.page).unwrap();
+        let mut listed = page.get(b"Annots").unwrap().as_array().unwrap().clone();
+        listed.push(Object::Reference(indirection));
+        page.set("Annots", listed);
+    });
+    let (base, mut document) = open(&original);
+    assert_eq!(document.annotations.len(), 3, "the thread, not the entry");
+    let threads = comment_threads(&document, &base, &ImportedSourceRegistry::new());
+    let indirect = threads
+        .iter()
+        .find(|thread| thread.root.contents == "Behind a reference")
+        .expect("still listed");
+    assert_eq!(indirect.root.annotation, None);
+
+    let edit = pdf_annotate::edit_comment_text(&document, the_root(&document), "Edited", None)
+        .unwrap()
+        .unwrap();
+    apply(&mut document, edit);
+    save(&document, &base, &original);
+    save_preview(input(&document, &base, &original)).expect("preview");
+}
+
+/// RES-4: a page whose `/Annots` is not an array never stopped a preview,
+/// and a removed file comment on another page must not make it start.
+#[test]
+fn a_preview_tolerates_a_malformed_annots_on_another_page() {
+    let (plain, thread) = fixture(2, false);
+    let original = rewritten(&plain, |doc| {
+        let first = *doc.get_pages().get(&1).unwrap();
+        doc.get_dictionary_mut(first)
+            .unwrap()
+            .set("Annots", Object::Integer(7));
+    });
+    let (base, mut document) = open(&original);
+    let removal =
+        pdf_annotate::remove_comment_thread(&document.annotations, the_root(&document)).unwrap();
+    apply(&mut document, removal);
+
+    let preview = save_preview(input(&document, &base, &original)).expect("preview");
+    let reread = lopdf::Document::load_mem(&preview).unwrap();
+    assert!(annots(&reread, thread.page).is_empty());
+    // A real save still refuses the malformed page, as it always did.
+    assert!(matches!(
+        save_document(input(&document, &base, &original)),
+        Err(SaveError::InvalidSaveRequest(_))
+    ));
+}
+
+/// The fixture certified with DocMDP permission `p`.
+fn certified(p: i64) -> (Vec<u8>, Thread) {
+    let (plain, thread) = fixture(1, false);
+    let original = rewritten(&plain, |doc| {
+        let signature = doc.add_object(dictionary! {
+            "Type" => "Sig",
+            "Filter" => "Adobe.PPKLite",
+            "SubFilter" => "adbe.pkcs7.detached",
+            "Reference" => vec![Object::Dictionary(dictionary! {
+                "Type" => "SigRef",
+                "TransformMethod" => "DocMDP",
+                "TransformParams" => dictionary! { "Type" => "TransformParams", "P" => p, "V" => "1.2" },
+            })],
+        });
+        let root = doc.trailer.get(b"Root").unwrap().as_reference().unwrap();
+        doc.get_dictionary_mut(root)
+            .unwrap()
+            .set("Perms", dictionary! { "DocMDP" => signature });
+    });
+    (original, thread)
+}
+
+/// Item 6: a certification that permits no annotation changes (DocMDP
+/// `/P` 1 or 2) refuses editing or removing a comment the file carries;
+/// `/P` 3 permits it, and a session note is not the file's.
+#[test]
+fn a_certified_file_refuses_editing_its_comments_unless_docmdp_permits_annotations() {
+    for p in [1, 2] {
+        let (original, _) = certified(p);
+        let (_, document) = open(&original);
+        let root = the_root(&document);
+        let removal = pdf_annotate::remove_comment_thread(&document.annotations, root).unwrap();
+        assert_eq!(
+            pdf_save::check_file_comment_edit(&document, &removal),
+            Err(pdf_save::EditRefusal::CertifiedDocument),
+            "P {p}"
+        );
+        let edit = pdf_annotate::edit_comment_text(&document, root, "Edited", None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            pdf_save::check_file_comment_edit(&document, &edit),
+            Err(pdf_save::EditRefusal::CertifiedDocument)
+        );
+        let note = Command::AddAnnotation(pdf_annotate::highlight(
+            pdf_document::AnnotationId(99),
+            document.pages[0].id,
+            pdf_document::Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 1.0,
+                height: 1.0,
+            },
+            pdf_document::Color { r: 0, g: 0, b: 0 },
+        ));
+        assert_eq!(pdf_save::check_file_comment_edit(&document, &note), Ok(()));
+    }
+
+    let (original, _) = certified(3);
+    let (_, document) = open(&original);
+    let removal =
+        pdf_annotate::remove_comment_thread(&document.annotations, the_root(&document)).unwrap();
+    assert_eq!(
+        pdf_save::check_file_comment_edit(&document, &removal),
+        Ok(())
+    );
+
+    let (original, _) = fixture(1, true);
+    let (_, document) = open(&original);
+    let removal =
+        pdf_annotate::remove_comment_thread(&document.annotations, the_root(&document)).unwrap();
+    assert_eq!(
+        pdf_save::check_file_comment_edit(&document, &removal),
+        Ok(()),
+        "an approval signature is no certification"
     );
 }

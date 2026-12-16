@@ -14,7 +14,11 @@
 //! widget, a highlight without text, a `/RT /Group` member, a `/Marked`
 //! state — is not lifted and stays in the file as it always did. Neither is a
 //! comment written inline in `/Annots`: with no object of its own there is
-//! nothing to write it back into, and no `/IRT` can name it.
+//! nothing to write it back into, and no `/IRT` can name it. Nor one whose
+//! `/Annots` entry names an object that is only a reference to another: a
+//! save writes a lifted comment back into the object its entry names. An
+//! object a malformed file lists twice, on one page or on two, is lifted
+//! once, where it is first listed.
 //!
 //! A textless highlight that someone replied to is not lifted either: the
 //! reply reads as a root of its own (spec §4's orphan rule) and is lifted as
@@ -31,8 +35,11 @@
 //! ([`edited`]): `/AP`, `/C`, `/QuadPoints`, its popup and keys of other
 //! editors stay as the file had them. An untouched one costs nothing: an
 //! incremental save writes neither it nor its page. One the session removed
-//! is taken out of its page's `/Annots` with its popup and every annotation
-//! whose `/IRT` or `/Parent` named it.
+//! is taken out of every page's `/Annots` that lists it, with every
+//! annotation whose `/IRT` or `/Parent` named it and the pop-up its
+//! `/Popup` names when that really is its own (a `/Popup` whose `/Parent`
+//! is the comment). An annotation the model still holds never leaves with
+//! it.
 //!
 //! Lifted annotations are drawn by the page render from their own
 //! dictionaries — never by a shell's overlay, which knows no `FileComment`
@@ -53,8 +60,18 @@ use crate::error::SaveError;
 
 /// Lifts the comment threads of `base`'s pages into `document` — one just
 /// built from `base`, whose pages are still the file's own.
+///
+/// Records, too, whether the file's certification forbids changing them
+/// (`crate::check_file_comment_edit`).
 pub(crate) fn lift(base: &LopdfDocument, document: &mut Document) {
+    document
+        .file_annotations
+        .set_certified_unchangeable(matches!(
+            pdf_manip::certification_permission(base),
+            Some(1 | 2)
+        ));
     let file = base.comments();
+    let raw = base.as_lopdf();
     let mut next = document.next_annotation_id().0;
     let pages: Vec<(PageId, usize)> = document
         .pages
@@ -64,11 +81,26 @@ pub(crate) fn lift(base: &LopdfDocument, document: &mut Document) {
             _ => None,
         })
         .collect();
+    // Every object met so far, on any page: one listed twice, or on two
+    // pages, is lifted where it is first listed and nowhere else.
+    let mut seen: HashSet<ObjectId> = HashSet::new();
     for (page, index) in pages {
         let Some(entries) = file.get(index) else {
             continue;
         };
-        for entry in lift_page(page, entries, &mut next) {
+        let liftable: Vec<bool> = entries
+            .iter()
+            .map(|entry| {
+                entry.object.is_some_and(|object| {
+                    // A save writes a lifted comment back into its own
+                    // object, so one that is only a reference to another
+                    // stays the file's, read-only.
+                    let own = matches!(raw.objects.get(&object), Some(Object::Dictionary(_)));
+                    seen.insert(object) && own
+                })
+            })
+            .collect();
+        for entry in lift_page(page, entries, &liftable, &mut next) {
             document.annotations.insert(entry.lifted.clone());
             document.file_annotations.insert(entry);
         }
@@ -82,12 +114,23 @@ enum Role {
     State(ReviewStatus),
 }
 
-fn lift_page(page: PageId, entries: &[PdfComment], next: &mut u64) -> Vec<FileAnnotation> {
-    let by_object: HashMap<ObjectId, usize> = entries
-        .iter()
-        .enumerate()
-        .filter_map(|(at, entry)| Some((entry.object?, at)))
-        .collect();
+/// The annotations `entries` — one page's comments, in `/Annots` order —
+/// lift as. Only an entry `liftable` marks is lifted; a child is lifted only
+/// with its root.
+fn lift_page(
+    page: PageId,
+    entries: &[PdfComment],
+    liftable: &[bool],
+    next: &mut u64,
+) -> Vec<FileAnnotation> {
+    // An `/IRT` names an object, which a page may list twice: it names the
+    // first listing, the one that can be lifted.
+    let mut by_object: HashMap<ObjectId, usize> = HashMap::new();
+    for (at, entry) in entries.iter().enumerate() {
+        if let Some(object) = entry.object {
+            by_object.entry(object).or_insert(at);
+        }
+    }
     let parent = |at: usize| by_object.get(&entries[at].in_reply_to?).copied();
     let has_text = |at: usize| !entries[at].contents.trim().is_empty();
     let is_state = |at: usize| entries[at].state_model.is_some();
@@ -98,12 +141,16 @@ fn lift_page(page: PageId, entries: &[PdfComment], next: &mut u64) -> Vec<FileAn
         |at| !entries[at].grouped,
     );
     let role = |at: usize| -> Option<Role> {
-        entries[at].object?;
+        if !liftable[at] {
+            return None;
+        }
         let root = roots[at]?;
         if root == at {
             return Some(Role::Root);
         }
-        entries[root].object?;
+        if !liftable[root] {
+            return None;
+        }
         if is_state(at) {
             let entry = &entries[at];
             review_status(entry.state_model.as_deref(), entry.state.as_deref()).map(Role::State)
@@ -180,6 +227,7 @@ fn lift_page(page: PageId, entries: &[PdfComment], next: &mut u64) -> Vec<FileAn
         };
         lifted.push(FileAnnotation {
             object: file_object(object),
+            subtype: entry.subtype.clone(),
             lifted: Annotation { id, page, kind },
             date: entry.date.clone(),
         });
@@ -196,14 +244,16 @@ fn object_id(object: FileObjectId) -> ObjectId {
 }
 
 /// Where the lifted annotations live in the document a save is writing, and
-/// which of its `/Annots` entries leave with the ones the session removed.
+/// which `/Annots` entries leave with the ones the session removed.
 #[derive(Debug, Default)]
 pub(crate) struct LiftedObjects {
     /// Each lifted annotation the model still holds, by its object in the
     /// written document.
     objects: HashMap<AnnotationId, ObjectId>,
-    /// Per page, the `/Annots` entries to drop.
-    removed: HashMap<PageId, HashSet<ObjectId>>,
+    /// The `/Annots` entries to drop, on every page that lists one.
+    removed: HashSet<ObjectId>,
+    /// The pages whose `/Annots` list an entry of `removed`.
+    pages: Vec<PageId>,
 }
 
 impl LiftedObjects {
@@ -245,19 +295,6 @@ impl LiftedObjects {
                     continue;
                 };
                 renumbered.insert(before, after);
-                let popup = |doc: &lopdf::Document, id| {
-                    doc.get_dictionary(id)
-                        .ok()?
-                        .get(b"Popup")
-                        .ok()?
-                        .as_reference()
-                        .ok()
-                };
-                if let (Some(before), Some(after)) =
-                    (popup(base.as_lopdf(), before), popup(written, after))
-                {
-                    renumbered.insert(before, after);
-                }
             }
         }
 
@@ -276,64 +313,65 @@ impl LiftedObjects {
             if document.annotations.get(id).is_some() {
                 resolved.objects.insert(id, object);
             } else {
-                resolved
-                    .removed
-                    .entry(entry.lifted.page)
-                    .or_default()
-                    .insert(object);
+                resolved.removed.insert(object);
             }
+        }
+        if resolved.removed.is_empty() {
+            return Ok(resolved);
         }
 
-        // What leaves with a removed annotation: its popup, and whatever
-        // names it as `/IRT` or `/Parent` (children the model did not lift,
-        // such as a `/Marked` state), to a fixed point. A lifted annotation
-        // the model still holds stays, whatever it names.
+        // What leaves with a removed annotation, on whichever page lists it:
+        // whatever names it as `/IRT` or `/Parent` (children the model did
+        // not lift, such as a `/Marked` state, and its pop-up), and the
+        // pop-up its `/Popup` names, to a fixed point. A lifted annotation
+        // the model still holds stays, whatever it names or whatever names
+        // it.
         let kept: HashSet<ObjectId> = resolved.objects.values().copied().collect();
-        for (page, removed) in &mut resolved.removed {
-            let Some(&page_object) = page_objects.get(page) else {
-                continue;
-            };
-            let listed = annots(written, page_object);
-            loop {
-                let before = removed.len();
-                for entry in &listed {
-                    let Ok(entry) = entry.as_reference() else {
-                        continue;
-                    };
-                    if removed.contains(&entry) || kept.contains(&entry) {
-                        continue;
-                    }
-                    let Ok(dict) = written.get_dictionary(entry) else {
-                        continue;
-                    };
-                    let names_removed = [b"IRT".as_slice(), b"Parent"].iter().any(|key| {
-                        dict.get(key)
-                            .and_then(Object::as_reference)
-                            .is_ok_and(|named| removed.contains(&named))
-                    });
-                    if names_removed {
-                        removed.insert(entry);
-                    }
-                }
-                // A popup reached only through `/Popup`, not `/Annots`.
-                let popups: Vec<ObjectId> = removed
+        let mut listed: Vec<(PageId, Vec<ObjectId>)> = page_objects
+            .iter()
+            .map(|(&page, &object)| {
+                let entries = annots(written, object)
                     .iter()
-                    .filter_map(|&id| {
-                        written
-                            .get_dictionary(id)
-                            .ok()?
-                            .get(b"Popup")
-                            .ok()?
-                            .as_reference()
-                            .ok()
-                    })
+                    .filter_map(|entry| entry.as_reference().ok())
                     .collect();
-                removed.extend(popups);
-                if removed.len() == before {
-                    break;
+                (page, entries)
+            })
+            .collect();
+        listed.sort_by_key(|(page, _)| *page);
+        let removed = &mut resolved.removed;
+        loop {
+            let before = removed.len();
+            for entry in listed.iter().flat_map(|(_, entries)| entries) {
+                if removed.contains(entry) || kept.contains(entry) {
+                    continue;
+                }
+                let Ok(dict) = written.get_dictionary(*entry) else {
+                    continue;
+                };
+                let names_removed = [b"IRT".as_slice(), b"Parent"].iter().any(|key| {
+                    dict.get(key)
+                        .and_then(Object::as_reference)
+                        .is_ok_and(|named| removed.contains(&named))
+                });
+                if names_removed {
+                    removed.insert(*entry);
                 }
             }
+            let popups: Vec<ObjectId> = removed
+                .iter()
+                .filter_map(|&id| owned_popup(written, id))
+                .filter(|popup| !kept.contains(popup))
+                .collect();
+            removed.extend(popups);
+            if removed.len() == before {
+                break;
+            }
         }
+        resolved.pages = listed
+            .into_iter()
+            .filter(|(_, entries)| entries.iter().any(|entry| removed.contains(entry)))
+            .map(|(page, _)| page)
+            .collect();
         Ok(resolved)
     }
 
@@ -342,15 +380,36 @@ impl LiftedObjects {
         self.objects.get(&id).copied()
     }
 
-    /// The `/Annots` entries of `page` to drop.
-    pub(crate) fn removed(&self, page: PageId) -> Option<&HashSet<ObjectId>> {
-        self.removed.get(&page)
+    /// Whether `/Annots` entry `entry` leaves its page.
+    pub(crate) fn is_removed(&self, entry: ObjectId) -> bool {
+        self.removed.contains(&entry)
     }
 
     /// The pages whose `/Annots` lose an entry.
     pub(crate) fn pages_with_removals(&self) -> impl Iterator<Item = PageId> + '_ {
-        self.removed.keys().copied()
+        self.pages.iter().copied()
     }
+}
+
+/// The pop-up annotation `id`'s `/Popup` names, when it really is its own:
+/// a `/Popup` whose `/Parent` is `id`. Anything else a malformed `/Popup`
+/// may name — another comment, an annotation of another subtype, someone
+/// else's pop-up — is not taken with it.
+fn owned_popup(doc: &lopdf::Document, id: ObjectId) -> Option<ObjectId> {
+    let popup = doc
+        .get_dictionary(id)
+        .ok()?
+        .get(b"Popup")
+        .ok()?
+        .as_reference()
+        .ok()?;
+    let dict = doc.get_dictionary(popup).ok()?;
+    let is_popup = dict
+        .get(b"Subtype")
+        .and_then(Object::as_name)
+        .is_ok_and(|subtype| subtype == b"Popup");
+    let parent = dict.get(b"Parent").and_then(Object::as_reference).ok();
+    (is_popup && parent == Some(id)).then_some(popup)
 }
 
 /// Whether a save has anything of the lifted annotations to write: one the
@@ -397,8 +456,12 @@ fn annots(doc: &lopdf::Document, page: ObjectId) -> Vec<Object> {
 /// `/F` bits 8 (`Locked`) and 10 (`LockedContents`).
 const FLAGS_LOCKED: i64 = (1 << 7) | (1 << 9);
 
-/// The file's dictionary `original` for an annotation lifted as `lifted`,
+/// `dict`, the file's own dictionary for an annotation lifted as `lifted`,
 /// with only what `current` changed written over it.
+///
+/// A new text drops `/RC`: that is the rich-text form of `/Contents`, which
+/// viewers such as Acrobat show in its place, so keeping it would keep
+/// showing the old words.
 pub(crate) fn edited(
     mut dict: Dictionary,
     lifted: &Annotation,
@@ -414,6 +477,7 @@ pub(crate) fn edited(
             AnnotationKind::Reply { contents: now, .. },
         ) if was != now => {
             dict.set("Contents", pdf_manip::pdf_text_string_object(now));
+            dict.remove(b"RC");
         }
         (
             AnnotationKind::ReviewState { status: was, .. },
@@ -515,6 +579,12 @@ mod tests {
         }
     }
 
+    /// Every entry with an object of its own marked liftable, as `lift`
+    /// marks a page whose entries are each listed once.
+    fn all(entries: &[PdfComment]) -> Vec<bool> {
+        entries.iter().map(|entry| entry.object.is_some()).collect()
+    }
+
     fn kinds(lifted: &[FileAnnotation]) -> Vec<(u64, &str, Option<u64>)> {
         lifted
             .iter()
@@ -539,7 +609,7 @@ mod tests {
     fn a_reply_listed_before_its_root_still_names_it() {
         let entries = [comment(2, "Reply", Some(1)), comment(1, "Root", None)];
 
-        let lifted = lift_page(PageId(0), &entries, &mut 10);
+        let lifted = lift_page(PageId(0), &entries, &all(&entries), &mut 10);
 
         assert_eq!(
             kinds(&lifted),
@@ -556,7 +626,7 @@ mod tests {
         plain.subtype = "Highlight".to_string();
         let entries = [plain, comment(2, "Orphan", Some(1))];
 
-        let lifted = lift_page(PageId(0), &entries, &mut 0);
+        let lifted = lift_page(PageId(0), &entries, &all(&entries), &mut 0);
 
         assert_eq!(kinds(&lifted), vec![(0, "root", None)]);
         assert_eq!(lifted[0].object.number, 2);
@@ -573,7 +643,7 @@ mod tests {
         inline.object = None;
         let entries = [comment(1, "Root", None), grouped, marked, inline];
 
-        let lifted = lift_page(PageId(0), &entries, &mut 0);
+        let lifted = lift_page(PageId(0), &entries, &all(&entries), &mut 0);
 
         assert_eq!(kinds(&lifted), vec![(0, "root", None)]);
     }
@@ -590,7 +660,7 @@ mod tests {
             state,
         ];
 
-        let lifted = lift_page(PageId(0), &entries, &mut 0);
+        let lifted = lift_page(PageId(0), &entries, &all(&entries), &mut 0);
 
         assert_eq!(
             kinds(&lifted),
