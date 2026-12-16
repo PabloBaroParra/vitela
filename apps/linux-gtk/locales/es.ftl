@@ -819,6 +819,8 @@ annotate-undone-pending = Cambio deshecho. Los cambios están pendientes de guar
 annotate-redone-pending = Cambio rehecho. Los cambios están pendientes de guardar.
 annotate-edited = Anotación editada. Los cambios están pendientes de guardar.
 annotate-deleted = Anotación eliminada. Los cambios están pendientes de guardar.
+annotate-comment-locked = Este comentario está bloqueado. Desbloquéalo para eliminarlo.
+annotate-comment-certified = La certificación de este documento no permite cambiar sus comentarios.
 annotate-duplicated = Anotación duplicada. Los cambios están pendientes de guardar.
 # $id (Number) - the annotation's internal number.
 annotate-selected = Anotación { $id } seleccionada.

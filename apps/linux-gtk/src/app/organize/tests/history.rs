@@ -43,8 +43,9 @@ fn gtk_ui_delete_enables_bound_history_and_round_trips_the_grid() {
 /// annotations with it, and undo must bring both back.
 ///
 /// Not cosmetic: an annotation left naming a deleted `PageId` is refused by
-/// `pdf_save::attach_annotations`, so the orphan would make every later save
-/// — and every preview refresh — fail until the user undid the delete.
+/// the save (`pdf-save`'s crate-private `annotations::attach_annotations`),
+/// so the orphan would make every later save — and every preview refresh —
+/// fail until the user undid the delete.
 #[gtk::test]
 fn gtk_ui_delete_takes_the_pages_annotations_with_it_and_undo_restores_them() {
     with_organize(|viewer| {
