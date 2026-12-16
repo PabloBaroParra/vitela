@@ -839,9 +839,9 @@ fn gtk_ui_a_discard_whose_reload_is_dropped_keeps_the_work_and_its_entry() {
     };
     settle_until(|| discard().is_some());
     discard().expect("Discard").emit_clicked();
-    while discard().is_some() {
-        gtk::glib::MainContext::default().iteration(false);
-    }
+    // Bounded, like `settle_until`: a prompt left over by an earlier case
+    // fails here instead of hanging the shared GTK test thread.
+    settle_until(|| discard().is_none());
     crate::app::tabs::switch_to(window.viewer(), 0);
     let state = window.viewer().state.borrow();
     assert!(
