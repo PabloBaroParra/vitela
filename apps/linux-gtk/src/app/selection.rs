@@ -42,8 +42,16 @@ const CURRENT_MATCH_RGBA: (f64, f64, f64, f64) = (0.95, 0.55, 0.10, 0.60);
 const ANNOTATION_ALPHA: f64 = 0.45;
 /// The selected annotation, distinct so the edit buttons visibly target it.
 const SELECTED_ANNOTATION_ALPHA: f64 = 0.75;
+/// The sticky-note icon's sheet, a warm yellow (#F5C518).
+const NOTE_ICON_FILL_RGB: (f64, f64, f64) = (0.96, 0.77, 0.09);
+/// Its folded corner, a shade darker so the fold reads as paper turned over.
+const NOTE_ICON_FOLD_RGB: (f64, f64, f64) = (0.85, 0.66, 0.05);
+/// Its edge and ruled lines: dark enough to hold the icon's shape on a white
+/// page and on a yellow highlight alike.
+const NOTE_ICON_INK_RGB: (f64, f64, f64) = (0.30, 0.24, 0.05);
 /// Outline colour for annotation kinds this preview cannot draw faithfully
-/// (text notes and image stamps) — deliberately not one of their real colours.
+/// (an image stamp that did not decode), and the selection outline around a
+/// text note or a free-text box — deliberately not one of their real colours.
 /// Alpha comes from the selection state, like every other annotation.
 const PLACEHOLDER_ANNOTATION_RGB: (f64, f64, f64) = (0.20, 0.40, 0.80);
 /// Thickness of an underline/strikeout rule, in device pixels. Deliberately
@@ -1307,10 +1315,18 @@ fn draw_annotation(
             }
             let _ = context.restore();
         }
-        // No preview appearance yet: outlined so the user can see where the
-        // annotation landed and that it is selected.
+        // A sticky-note glyph in the rect's top-left corner, the way viewers
+        // show a `/Text` annotation — a faint outline alone read as nothing
+        // there. Opaque and unfaded like the free-text arm; only the selection
+        // outline, around the whole rect a click selects, takes the alpha.
+        // The icon's position follows the page's turn through
+        // `place_annotation`, and the glyph stays upright on screen.
         AnnotationKind::TextNote { rect, .. } => {
-            draw_annotation_outline(context, place_annotation(*rect, page), alpha);
+            let icon = annotations::note_icon_rect(*rect);
+            draw_note_icon(context, place_annotation(icon, page));
+            if selected {
+                draw_annotation_outline(context, place_annotation(*rect, page), alpha);
+            }
         }
         _ => {}
     }
@@ -1377,6 +1393,64 @@ fn downloaded_texture_surface(
     stride: i32,
 ) -> Option<cairo::ImageSurface> {
     cairo::ImageSurface::create_for_data(pixels, cairo::Format::ARgb32, width, height, stride).ok()
+}
+
+/// Paints the sticky-note glyph filling `placed`: a yellow sheet with a dark
+/// edge, its bottom-right corner folded over, and three ruled lines standing
+/// for text. Every length is a fraction of the icon, so it scales with the
+/// zoom the way `placed` does.
+fn draw_note_icon(context: &cairo::Context, placed: PlacedRect) {
+    let side = placed.width.min(placed.height);
+    if side <= 0.0 {
+        return;
+    }
+    let line = (side / 20.0).max(1.0);
+    // Inset by half the stroke so the edge stays inside the icon's rect.
+    let inset = line / 2.0;
+    let (left, top) = (placed.left + inset, placed.top + inset);
+    let (right, bottom) = (
+        placed.left + placed.width - inset,
+        placed.top + placed.height - inset,
+    );
+    let fold = side * 0.3;
+
+    let _ = context.save();
+    context.set_line_width(line);
+    context.set_line_join(cairo::LineJoin::Round);
+
+    context.move_to(left, top);
+    context.line_to(right, top);
+    context.line_to(right, bottom - fold);
+    context.line_to(right - fold, bottom);
+    context.line_to(left, bottom);
+    context.close_path();
+    let (red, green, blue) = NOTE_ICON_FILL_RGB;
+    context.set_source_rgb(red, green, blue);
+    let _ = context.fill_preserve();
+    let (red, green, blue) = NOTE_ICON_INK_RGB;
+    context.set_source_rgb(red, green, blue);
+    let _ = context.stroke();
+
+    context.move_to(right, bottom - fold);
+    context.line_to(right - fold, bottom - fold);
+    context.line_to(right - fold, bottom);
+    context.close_path();
+    let (red, green, blue) = NOTE_ICON_FOLD_RGB;
+    context.set_source_rgb(red, green, blue);
+    let _ = context.fill_preserve();
+    let (red, green, blue) = NOTE_ICON_INK_RGB;
+    context.set_source_rgb(red, green, blue);
+    let _ = context.stroke();
+
+    // The last line stops short of the fold.
+    let lines_left = placed.left + side * 0.2;
+    for (row, end) in [(0.3, 0.8), (0.48, 0.8), (0.66, 0.55)] {
+        let y = placed.top + side * row;
+        context.move_to(lines_left, y);
+        context.line_to(placed.left + side * end, y);
+    }
+    let _ = context.stroke();
+    let _ = context.restore();
 }
 
 fn draw_annotation_outline(context: &cairo::Context, placed: PlacedRect, alpha: f64) {
@@ -2104,5 +2178,114 @@ mod tests {
             u32::from_ne_bytes(pixels[..4].try_into().unwrap()),
             0x8080_4000
         );
+    }
+
+    /// A 144 x 36 pt note — the size notes used to be made at — with its
+    /// top-left corner at PDF (50, 186), on a 300 x 300 pt page.
+    fn a_wide_note() -> Annotation {
+        pdf_annotate::text_note(
+            pdf_document::AnnotationId(1),
+            PageId(0),
+            Rect {
+                x: 50.0,
+                y: 150.0,
+                width: 144.0,
+                height: 36.0,
+            },
+            "Call back",
+        )
+    }
+
+    /// Paints `note` alone on a 300 x 300 pt page at `scale`, and returns a
+    /// reader for the straight `(red, green, blue, alpha)` of a device pixel.
+    fn paint_note(
+        note: &Annotation,
+        page: PagePlacement,
+        selected: bool,
+    ) -> impl Fn(f64, f64) -> (u8, u8, u8, u8) {
+        let side = (300.0 * page.scale) as i32;
+        let mut surface =
+            cairo::ImageSurface::create(cairo::Format::ARgb32, side, side).expect("surface");
+        {
+            let context = cairo::Context::new(&surface).expect("context");
+            draw_annotation(&context, note, None, page, selected);
+        }
+        surface.flush();
+        let stride = surface.stride() as usize;
+        let data = surface.data().expect("surface data").to_vec();
+        move |x: f64, y: f64| {
+            let at = y as usize * stride + x as usize * 4;
+            // ARGB32 is a native-endian premultiplied u32 per pixel.
+            let pixel = u32::from_ne_bytes(data[at..at + 4].try_into().unwrap());
+            let alpha = (pixel >> 24) as u8;
+            let straight = |shift: u32| {
+                let channel = (pixel >> shift) & 0xff;
+                if alpha == 0 {
+                    0
+                } else {
+                    (channel * 255 / u32::from(alpha)) as u8
+                }
+            };
+            (straight(16), straight(8), straight(0), alpha)
+        }
+    }
+
+    fn is_note_yellow((red, green, blue, alpha): (u8, u8, u8, u8)) -> bool {
+        alpha == 255 && red > 200 && green > 150 && blue < 100
+    }
+
+    /// The bug: a note was a faint blue outline the size of its rect, and
+    /// its text only a hover tooltip. Now it is a solid sticky-note glyph in
+    /// its top-left corner, and the rest of the rect stays clear.
+    #[test]
+    fn a_note_paints_an_opaque_icon_at_its_top_left() {
+        let page = PagePlacement::upright(300.0, 300.0, 2.0);
+        let pixel = paint_note(&a_wide_note(), page, false);
+        // The icon's top-left on screen: x = 50 pt, y = 300 - 186 = 114 pt,
+        // and it is 20 pt (40 px at this zoom) on each side.
+        let (left, top) = (100.0, 228.0);
+
+        assert!(
+            is_note_yellow(pixel(left + 6.0, top + 35.0)),
+            "the icon body, clear of its outline, fold and lines: {:?}",
+            pixel(left + 6.0, top + 35.0)
+        );
+        assert_eq!(
+            pixel(left + 200.0, top + 35.0).3,
+            0,
+            "nothing is painted in the rest of an unselected note's rect"
+        );
+        assert_eq!(pixel(left + 200.0, top).3, 0, "nor around its edge");
+    }
+
+    /// Selection still needs to be seen: the note's whole rect is outlined,
+    /// since that rect is what a click selects and a handle resizes.
+    #[test]
+    fn a_selected_note_is_outlined_around_its_whole_rect() {
+        let page = PagePlacement::upright(300.0, 300.0, 2.0);
+        let pixel = paint_note(&a_wide_note(), page, true);
+
+        // The rect's top edge, well right of the icon.
+        assert!(pixel(300.0, 228.0).3 > 0, "the selection outline");
+        assert!(is_note_yellow(pixel(106.0, 263.0)), "and the icon");
+    }
+
+    /// On a turned page the icon follows the note's corner through the same
+    /// transform every annotation uses, and stays upright on screen.
+    #[test]
+    fn a_note_icon_follows_the_page_rotation() {
+        let note = a_wide_note();
+        let AnnotationKind::TextNote { rect, .. } = note.kind else {
+            unreachable!("a text note")
+        };
+        let page = PagePlacement {
+            rotation: pdf_render::PageRotation::Clockwise90,
+            ..PagePlacement::upright(300.0, 300.0, 2.0)
+        };
+        let icon = place_annotation(annotations::note_icon_rect(rect), page);
+        let pixel = paint_note(&note, page, false);
+
+        assert!((icon.width - 40.0).abs() < 1e-9 && (icon.height - 40.0).abs() < 1e-9);
+        assert!(is_note_yellow(pixel(icon.left + 6.0, icon.top + 35.0)));
     }
 }

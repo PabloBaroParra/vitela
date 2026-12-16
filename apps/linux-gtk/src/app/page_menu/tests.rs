@@ -407,12 +407,12 @@ const ADD_NOTE: &str = "page-menu-add-note";
 
 /// Where [`Canvas::select_text`]'s one-line selection puts its note: the
 /// top-left corner on the line's top-right one (305, 505), at the size a
-/// note-tool click gives.
+/// note-tool click gives: the 20pt icon.
 const NOTE_AFTER_THE_SELECTION: Rect = Rect {
     x: 305.0,
-    y: 469.0,
-    width: 144.0,
-    height: 36.0,
+    y: 485.0,
+    width: 20.0,
+    height: 20.0,
 };
 
 fn note_dialog() -> gtk::Window {
