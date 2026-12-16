@@ -48,14 +48,16 @@ pub(crate) fn connect_search_field_handoff(
     });
 }
 
-/// Whether the window's focus is in one of `fields`. A `GtkEntry` hands its
-/// focus to an inner `GtkText`, so the focus widget is a descendant.
+/// Whether the window's focus is in one of `fields` or in a comment
+/// composer. A `GtkEntry` hands its focus to an inner `GtkText`, so the
+/// focus widget is a descendant.
 fn focus_is_in(window: &gtk::ApplicationWindow, fields: &[gtk::Widget]) -> bool {
     // `focus` is ambiguous: `RootExt` has one too.
     gtk::prelude::GtkWindowExt::focus(window).is_some_and(|focused| {
-        fields
-            .iter()
-            .any(|field| focused == *field || focused.is_ancestor(field))
+        focused.has_css_class(crate::app::comments::COMPOSER)
+            || fields
+                .iter()
+                .any(|field| focused == *field || focused.is_ancestor(field))
     })
 }
 

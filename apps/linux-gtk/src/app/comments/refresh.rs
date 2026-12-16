@@ -151,10 +151,20 @@ fn read_cards(viewer: &Viewer, column: &Column) -> Option<Vec<CardModel>> {
     let threads =
         pdf_save::comment_threads_in(document, base, pdf_save::ImportedSources::new(&sources));
     let slots = page_slots(session);
-    Some(model::cards(&threads, |page| {
+    let mut cards = model::cards(&threads, |page| {
         let slot = *slots.get(&document.pages.get(page)?.id)?;
         session.pages.get(slot).map(|page| page.placement())
-    }))
+    });
+    // The core's own rule: no retyping a free-text box the file carried.
+    for card in &mut cards {
+        card.text_editable &= card.annotation.is_some_and(|id| {
+            !matches!(
+                pdf_annotate::edit_comment_text(document, id, "", None),
+                Err(pdf_annotate::AnnotateError::UnsupportedOperation(_))
+            )
+        });
+    }
+    Some(cards)
 }
 
 /// Replaces the cards with `models`, keeping the widget of every card whose
@@ -203,12 +213,15 @@ fn rebuild(viewer: &Viewer, models: Vec<CardModel>) {
 fn connect_card(viewer: &Viewer, card: &Card) {
     let click = gtk::GestureClick::new();
     let key = card.model.key;
-    let viewer = viewer.clone();
-    click.connect_released(move |gesture, _, _, _| {
-        gesture.set_state(gtk::EventSequenceState::Claimed);
-        super::focus_card(&viewer, key);
+    click.connect_released({
+        let viewer = viewer.clone();
+        move |gesture, _, _, _| {
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+            super::focus_card(&viewer, key);
+        }
     });
     card.root.add_controller(click);
+    super::actions::connect(viewer, card);
 }
 
 /// A canvas click on an annotation that roots a thread focuses its card.

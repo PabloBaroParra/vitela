@@ -258,9 +258,27 @@ pub(crate) const COMMENTS_CSS: &str = r#"
   color: @vitela_text;
 }
 
-.comment-resolved-mark {
-  color: @vitela_success;
+.comment-resolve {
+  color: @vitela_text_muted;
   font-weight: 700;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0 4px;
+}
+
+.comment-resolve-on {
+  color: @vitela_success;
+}
+
+.comment-reply {
+  border-left: 2px solid @vitela_border;
+  padding-left: 8px;
+}
+
+.comment-field {
+  border: 1px solid @vitela_border_strong;
+  border-radius: 6px;
+  min-height: 48px;
 }
 
 .comment-avatar-initials {

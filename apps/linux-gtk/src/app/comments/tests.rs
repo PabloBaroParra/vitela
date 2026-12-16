@@ -303,14 +303,21 @@ fn gtk_ui_a_card_shows_author_date_replies_and_state() {
     assert!(signed.contains(&expected_date), "{signed:?}");
 
     let anonymous = window.card_labels(key(2));
-    assert_eq!(
-        anonymous,
-        vec!["✓".to_string(), "Anonymous".into(), "2 replies".into()],
-        "no initials, author or date; the resolved mark, text and replies"
+    assert!(!anonymous.contains(&"AG".to_string()), "{anonymous:?}");
+    assert!(!anonymous.contains(&expected_date), "{anonymous:?}");
+    assert!(
+        anonymous.contains(&"Anonymous".to_string()),
+        "{anonymous:?}"
+    );
+    assert!(
+        anonymous.contains(&"2 replies".to_string()),
+        "{anonymous:?}"
     );
     let state = window.column().state.borrow();
     assert!(state.cards[1].root.has_css_class("comment-card-resolved"));
+    assert!(state.cards[1].resolve.has_css_class("comment-resolve-on"));
     assert!(!state.cards[0].root.has_css_class("comment-card-resolved"));
+    assert!(!state.cards[0].resolve.has_css_class("comment-resolve-on"));
 }
 
 #[gtk::test]
@@ -493,6 +500,348 @@ fn gtk_ui_the_toolbar_names_the_column_in_spanish() {
         .contains(&"1 respuesta".to_string()));
     window.activate("next-comment");
     assert_eq!(window.column().position.text(), "Comentario 1 de 1");
+}
+
+/// A new generation may have swapped the pages: the focus goes.
+#[gtk::test]
+fn gtk_ui_a_new_generation_drops_the_focus() {
+    let window = Window::new(1, vec![plain(1, 0, 100.0, "A"), plain(2, 0, 500.0, "B")]);
+    super::focus_card(window.viewer(), key(2));
+    let mut state = window.viewer().state.borrow_mut();
+    state.generation += 1;
+    state.session.as_mut().unwrap().selected_annotation = None;
+    drop(state);
+    crate::app::annotations::update_annotation_controls(window.viewer());
+    pump();
+    assert_eq!(window.focused(), None);
+}
+
+/// A focused composer takes Ctrl+Z/Y/X/C/V: none reaches the document.
+#[gtk::test]
+fn gtk_ui_a_focused_composer_takes_the_text_editing_keys() {
+    use crate::app::shortcuts::{COPY, CUT, PASTE, REDO, UNDO};
+    let window = Window::new(1, vec![plain(1, 0, 100.0, "A")]);
+    window.click(key(1), |card| card.resolve.clone());
+    let app = window.built.window.application().expect("an application");
+    let bound = || {
+        [UNDO, REDO, CUT, COPY, PASTE]
+            .map(|s| !app.accels_for_action(&s.detailed_action()).is_empty())
+    };
+    assert_eq!(bound(), [true; 5]);
+    window.click(key(1), |card| card.edit.clone());
+    assert_eq!(bound(), [false; 5], "the editor has the cursor");
+    assert_eq!(window.undo_depth(), 1);
+}
+
+/// Copying a comment's text is extracting text: refused where `/P` forbids it.
+#[gtk::test]
+fn gtk_ui_copy_is_refused_where_text_extraction_is() {
+    let window = Window::new(1, vec![plain(1, 0, 100.0, "Secret")]);
+    let mut state = window.viewer().state.borrow_mut();
+    state.session.as_mut().unwrap().text_access = crate::app::state::TextAccess::Forbidden;
+    drop(state);
+    let said = window.click(key(1), |card| card.copy.clone());
+    let refusal = window.viewer().text_extraction_refusal().unwrap();
+    assert!(said.borrow().contains(&refusal));
+}
+
+impl Window {
+    /// Runs `f` with the card for `key`.
+    fn with_card<R>(&self, key: CardKey, f: impl FnOnce(&super::card::Card) -> R) -> R {
+        let state = self.column().state.borrow();
+        f(state
+            .cards
+            .iter()
+            .find(|card| card.model.key == key)
+            .expect("a card"))
+    }
+
+    /// Clicks the button `pick` names on the card for `key`, then lets the
+    /// column refresh.
+    ///
+    /// Answers what the shell said meanwhile: the model-only session's
+    /// page renders may speak after it, so the last word is not the click's.
+    fn click(
+        &self,
+        key: CardKey,
+        pick: impl FnOnce(&super::card::Card) -> gtk::Button,
+    ) -> crate::app::feedback::SaidLog {
+        let said = self.viewer().said_log();
+        let button = self.with_card(key, pick);
+        assert!(button.is_sensitive(), "{:?} is enabled", button.label());
+        button.emit_clicked();
+        pump();
+        said
+    }
+
+    fn undo(&self) {
+        self.viewer().undo_action.activate(None);
+        pump();
+    }
+
+    fn undo_depth(&self) -> usize {
+        let state = self.viewer().state.borrow();
+        let session = state.session.as_ref().expect("a session");
+        session
+            .document_model
+            .as_ref()
+            .expect("a model")
+            .pending_edits
+            .undo_depth()
+    }
+}
+
+#[gtk::test]
+fn gtk_ui_resolve_then_undo_reopens() {
+    let window = Window::new(1, vec![plain(1, 0, 100.0, "A")]);
+    let said = window.click(key(1), |card| card.resolve.clone());
+    window.with_card(key(1), |card| {
+        assert!(card.model.resolved);
+        assert!(card.root.has_css_class("comment-card-resolved"));
+        assert_eq!(card.resolve.tooltip_text().as_deref(), Some("Reopen"));
+    });
+    assert!(said.borrow().contains(&tr("comments-did-resolve")));
+
+    window.click(key(1), |card| card.resolve.clone());
+    assert!(
+        !window.with_card(key(1), |card| card.model.resolved),
+        "reopened"
+    );
+
+    window.undo();
+    assert!(window.with_card(key(1), |card| card.model.resolved));
+    window.undo();
+    assert!(!window.with_card(key(1), |card| card.model.resolved));
+}
+
+#[gtk::test]
+fn gtk_ui_a_reply_shows_in_the_focused_card_and_one_undo_removes_it() {
+    let window = Window::new(1, vec![plain(1, 0, 100.0, "Root")]);
+    super::focus_card(window.viewer(), key(1));
+    assert!(window.with_card(key(1), |card| card.reply.root.is_mapped()));
+
+    window.with_card(key(1), |card| card.reply.set_text("Agreed"));
+    window.click(key(1), |card| card.reply.confirm.clone());
+
+    assert_eq!(window.focused(), Some(key(1)), "the card stays focused");
+    let replies = window.with_card(key(1), |card| card.model.replies.clone());
+    assert_eq!(replies.len(), 1);
+    assert_eq!(replies[0].text, "Agreed");
+    assert_eq!((replies[0].author.clone(), replies[0].date), (None, None));
+    assert!(window.card_labels(key(1)).contains(&"Agreed".to_string()));
+    assert_eq!(window.undo_depth(), 1);
+
+    window.undo();
+    assert!(window.with_card(key(1), |card| card.model.replies.is_empty()));
+}
+
+#[gtk::test]
+fn gtk_ui_an_empty_reply_does_nothing() {
+    let window = Window::new(1, vec![plain(1, 0, 100.0, "Root")]);
+    super::focus_card(window.viewer(), key(1));
+    window.with_card(key(1), |card| card.reply.set_text("  \n "));
+    window.click(key(1), |card| card.reply.confirm.clone());
+    assert_eq!(window.undo_depth(), 0);
+}
+
+#[gtk::test]
+fn gtk_ui_ctrl_enter_posts_a_reply_and_escape_cancels_it() {
+    let window = Window::new(1, vec![plain(1, 0, 100.0, "Root")]);
+    super::focus_card(window.viewer(), key(1));
+    let view = window.with_card(key(1), |card| card.reply.view.clone());
+
+    view.buffer().set_text("Gone");
+    press(
+        &view,
+        gtk::gdk::Key::Escape,
+        gtk::gdk::ModifierType::empty(),
+    );
+    assert_eq!(window.with_card(key(1), |card| card.reply.text()), "");
+
+    view.buffer().set_text("Posted");
+    press(
+        &view,
+        gtk::gdk::Key::Return,
+        gtk::gdk::ModifierType::CONTROL_MASK,
+    );
+    pump();
+    let replies = window.with_card(key(1), |card| card.model.replies.clone());
+    assert_eq!(replies.len(), 1);
+    assert_eq!(replies[0].text, "Posted");
+}
+
+#[gtk::test]
+fn gtk_ui_editing_retypes_the_comment_keeps_its_author_and_undoes() {
+    let signed = CommentMeta {
+        author: Some("Ana García".into()),
+        ..CommentMeta::default()
+    };
+    let window = Window::new(1, vec![note(1, 0, 100.0, "Before", signed)]);
+    window.click(key(1), |card| card.edit.clone());
+    assert!(window.with_card(key(1), |card| card.is_editing()));
+    assert_eq!(window.focused(), Some(key(1)));
+    assert_eq!(
+        window.with_card(key(1), |card| card.editor.text()),
+        "Before"
+    );
+
+    window.with_card(key(1), |card| card.editor.set_text("After"));
+    window.click(key(1), |card| card.editor.confirm.clone());
+
+    assert_eq!(window.texts(), vec!["After"]);
+    assert!(!window.with_card(key(1), |card| card.is_editing()));
+    assert_eq!(
+        window.with_card(key(1), |card| card.model.author.clone()),
+        Some("Ana García".into())
+    );
+    window.undo();
+    assert_eq!(window.texts(), vec!["Before"]);
+}
+
+#[gtk::test]
+fn gtk_ui_cancelling_an_edit_keeps_the_text() {
+    let window = Window::new(1, vec![plain(1, 0, 100.0, "Before")]);
+    window.click(key(1), |card| card.edit.clone());
+    window.with_card(key(1), |card| card.editor.set_text("Discarded"));
+    window.click(key(1), |card| card.editor.cancel.clone());
+    assert!(!window.with_card(key(1), |card| card.is_editing()));
+    assert_eq!(window.texts(), vec!["Before"]);
+    assert_eq!(window.undo_depth(), 0);
+}
+
+#[gtk::test]
+fn gtk_ui_locking_disables_edit_and_delete_until_unlocked() {
+    let window = Window::new(1, vec![plain(1, 0, 100.0, "A")]);
+    let said = window.click(key(1), |card| card.lock.clone());
+    window.with_card(key(1), |card| {
+        assert!(card.model.locked);
+        assert!(!card.edit.is_sensitive());
+        assert!(!card.delete.is_sensitive());
+        assert!(card.copy.is_sensitive());
+        assert_eq!(card.lock.label().as_deref(), Some("Unlock"));
+        assert_eq!(
+            card.lock.tooltip_text().as_deref(),
+            Some(tr("comments-lock-tooltip").as_str())
+        );
+    });
+    assert!(said.borrow().contains(&tr("comments-did-lock")));
+
+    window.click(key(1), |card| card.lock.clone());
+    window.with_card(key(1), |card| {
+        assert!(!card.model.locked);
+        assert!(card.edit.is_sensitive());
+        assert!(card.delete.is_sensitive());
+        assert_eq!(card.lock.label().as_deref(), Some("Lock"));
+    });
+}
+
+#[gtk::test]
+fn gtk_ui_deleting_a_thread_removes_its_replies_and_one_undo_restores_it() {
+    let window = Window::new(
+        1,
+        vec![
+            plain(1, 0, 100.0, "Root"),
+            reply(2, 0, 1, "First"),
+            plain(3, 0, 500.0, "Other"),
+            reply(4, 0, 1, "Second"),
+        ],
+    );
+    super::focus_card(window.viewer(), key(1));
+    window.click(key(1), |card| card.delete.clone());
+    assert_eq!(window.texts(), vec!["Other"]);
+    assert_eq!(window.focused(), None);
+    assert_eq!(window.selected(), None, "the selection went with it");
+    assert_eq!(window.undo_depth(), 1);
+
+    window.undo();
+    assert_eq!(window.texts(), vec!["Root", "Other"]);
+    let replies: Vec<String> = window.with_card(key(1), |card| {
+        card.model.replies.iter().map(|r| r.text.clone()).collect()
+    });
+    assert_eq!(replies, ["First", "Second"]);
+}
+
+#[gtk::test]
+fn gtk_ui_copy_puts_the_text_on_the_clipboard() {
+    let window = Window::new(1, vec![plain(1, 0, 100.0, "Copy me")]);
+    let said = window.click(key(1), |card| card.copy.clone());
+    let copied = window
+        .viewer()
+        .scroll
+        .clipboard()
+        .content()
+        .and_then(|content| content.value(gtk::glib::Type::STRING).ok())
+        .and_then(|value| value.get::<String>().ok());
+    assert_eq!(copied.as_deref(), Some("Copy me"));
+    assert!(said.borrow().contains(&tr("comments-did-copy")));
+}
+
+#[gtk::test]
+fn gtk_ui_a_read_only_thread_offers_only_copy() {
+    let card = super::card::Card::build(
+        super::model::CardModel {
+            key: CardKey::File {
+                page: 0,
+                ordinal: 0,
+            },
+            annotation: None,
+            page: 0,
+            rect: rect_at(100.0),
+            author: None,
+            date: None,
+            text: "Imported".into(),
+            replies: Vec::new(),
+            resolved: false,
+            locked: false,
+            text_editable: false,
+        },
+        None,
+    );
+    assert!(!card.resolve.is_sensitive());
+    assert!(!card.edit.is_sensitive());
+    assert!(!card.lock.is_sensitive());
+    assert!(!card.delete.is_sensitive());
+    assert!(card.copy.is_sensitive());
+    assert!(!card.reply.root.get_visible(), "no reply field");
+}
+
+#[gtk::test]
+fn gtk_ui_the_card_actions_read_in_spanish() {
+    let _spanish = crate::app::i18n::speak(crate::app::i18n::Language::Spanish);
+    let window = Window::new(1, vec![plain(1, 0, 100.0, "A")]);
+    window.with_card(key(1), |card| {
+        let labels = [&card.edit, &card.copy, &card.lock, &card.delete]
+            .map(|button| button.label().map(|label| label.to_string()));
+        assert_eq!(
+            labels,
+            [
+                Some("Editar".into()),
+                Some("Copiar texto".into()),
+                Some("Bloquear".into()),
+                Some("Eliminar hilo".into()),
+            ]
+        );
+        assert_eq!(card.reply.confirm.label().as_deref(), Some("Responder"));
+        // The entries live in the ⋮ button's popover, in the card's header.
+        let more = card
+            .edit
+            .ancestor(gtk::MenuButton::static_type())
+            .and_downcast::<gtk::MenuButton>()
+            .expect("in the ⋮ menu");
+        assert!(more.is_ancestor(&card.root));
+        assert_eq!(more.tooltip_text().as_deref(), Some("Más acciones"));
+    });
+}
+
+/// Sends `key` to `view`'s key controller, as a key press does.
+fn press(view: &gtk::TextView, key: gtk::gdk::Key, modifiers: gtk::gdk::ModifierType) {
+    use gtk::glib::translate::IntoGlib;
+    let controller = view
+        .observe_controllers()
+        .into_iter()
+        .find_map(|controller| controller.ok()?.downcast::<gtk::EventControllerKey>().ok())
+        .expect("a key controller");
+    controller.emit_by_name::<bool>("key-pressed", &[&key.into_glib(), &0u32, &modifiers]);
 }
 
 /// Where `card`'s border box starts in the column's card area, as laid out.
