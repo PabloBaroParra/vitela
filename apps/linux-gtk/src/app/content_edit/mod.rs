@@ -316,10 +316,30 @@ const CLICK_EPSILON_PX: f64 = 4.0;
 /// parses ahead of a scroll, so outlines are already there when they arrive.
 const CONTENT_PREFETCH_PAGES: usize = 1;
 
+/// Wires the mode toggle, and turns the mode off when the user leaves the
+/// Edit page: the toggle lives on that page, so a mode that outlived it kept
+/// Annotate, Fill & Sign and the rest retyping on click with nothing on
+/// screen able to turn it off.
+///
+/// Synchronous, unlike the editor's own focus-leave commit
+/// (`editor::commit_on_focus_leave`): that one defers because GTK emits
+/// focus-out while it is still walking the old focus widget's ancestors, and
+/// removing the editor there cut the walk. A stack's `visible-child`
+/// notification is emitted after the stack has finished moving focus, from
+/// whatever click or call switched the page, so committing here removes the
+/// editor outside any focus change.
 pub(crate) fn connect_toggle(viewer: &Viewer) {
     viewer.content_edit_button.connect_toggled({
         let viewer = viewer.clone();
         move |button| set_mode(&viewer, button.is_active())
+    });
+    viewer.tools_stack.connect_visible_child_notify({
+        let viewer = viewer.clone();
+        move |stack| {
+            if stack.visible_child_name().as_deref() != Some(crate::app::tools_panel::EDIT_PAGE) {
+                set_mode(&viewer, false);
+            }
+        }
     });
 }
 
@@ -1503,5 +1523,27 @@ mod tests {
 
         built.viewer.state.borrow_mut().session = None;
         built.window.close();
+    }
+
+    /// Leaving the Edit page with a retype typed but not committed keeps the
+    /// text: the mode going off commits the box, as the toggle does. The
+    /// field holds the focus throughout, which is the shape that used to
+    /// hang GTK when a commit removed it from inside a focus handler — this
+    /// one runs from the stack's notification, and must not.
+    #[gtk::test]
+    fn gtk_ui_leaving_the_edit_page_commits_an_open_retype() {
+        use crate::app::tools_panel::{ANNOTATE_PAGE, EDIT_PAGE};
+        let retype = test_support::OpenRetype::new();
+        let viewer = retype.viewer();
+        viewer.tools_stack.set_visible_child_name(EDIT_PAGE);
+        crate::app::test_support::pump();
+        assert!(retype.box_open(), "the fixture opens the box");
+
+        viewer.tools_stack.set_visible_child_name(ANNOTATE_PAGE);
+        crate::app::test_support::pump();
+
+        assert!(!mode_is_active(viewer));
+        assert!(!retype.box_open(), "the box was resolved, not left open");
+        assert_eq!(retype.saved_texts(), [test_support::OpenRetype::TYPED]);
     }
 }

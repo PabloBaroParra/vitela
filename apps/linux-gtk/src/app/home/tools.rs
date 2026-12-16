@@ -705,6 +705,83 @@ mod tests {
         built.window.close();
     }
 
+    /// Installs a one-page document the content-edit toggle accepts, and
+    /// lets the toggle hear about it the way opening a file does. No pdfium:
+    /// turning the mode on parses nothing without saved bytes behind it.
+    fn open_editable_document(viewer: &Viewer) {
+        use pdf_document::{Document, Orientation, Page, PageId, PageSize, Rotation};
+        let document = Document::with_pages(vec![Page::base(
+            PageId(0),
+            0,
+            PageSize::A4,
+            Orientation::Portrait,
+            Rotation::None,
+        )]);
+        viewer.state.borrow_mut().session =
+            Some(crate::app::test_fixtures::model_session(document));
+        crate::app::content_edit::update_controls(viewer);
+        assert!(
+            viewer.content_edit_button.is_sensitive(),
+            "this test is meaningless unless editing is available"
+        );
+    }
+
+    /// The session goes before the close, so no unsaved-changes prompt.
+    fn close(built: &crate::app::BuiltUi) {
+        built.viewer.state.borrow_mut().session = None;
+        built.window.close();
+    }
+
+    /// **Content-edit mode belongs to the Edit page.** Its only switch lives
+    /// there, so a mode that outlived the page left Annotate and Sign showing
+    /// dashed run boxes and retyping on click, with nothing on screen able to
+    /// turn it off.
+    #[gtk::test]
+    fn gtk_ui_leaving_the_edit_page_turns_content_edit_off() {
+        let built = built_ui();
+        open_editable_document(&built.viewer);
+
+        for tool in [HomeTool::Annotate, HomeTool::Sign] {
+            apply(&built.viewer, HomeTool::Edit);
+            assert!(
+                crate::app::content_edit::mode_is_active(&built.viewer),
+                "Edit turns the mode on"
+            );
+
+            apply(&built.viewer, tool);
+
+            assert!(
+                !crate::app::content_edit::mode_is_active(&built.viewer),
+                "{tool:?} must not keep content editing on"
+            );
+            assert!(!built.viewer.content_edit_button.is_active());
+        }
+
+        close(&built);
+    }
+
+    /// Organize is another screen, not another tools page, so the panel stays
+    /// on Edit behind it. Coming back to the editor through Annotate still
+    /// has to leave the mode off.
+    #[gtk::test]
+    fn gtk_ui_annotate_after_organize_does_not_resume_content_edit() {
+        let built = built_ui();
+        open_editable_document(&built.viewer);
+        apply(&built.viewer, HomeTool::Edit);
+
+        apply(&built.viewer, HomeTool::Organize);
+        assert_eq!(
+            built.viewer.view_stack.visible_child_name().as_deref(),
+            Some(crate::app::organize::ORGANIZE_PAGE)
+        );
+        super::super::show_editor(&built.viewer);
+        apply(&built.viewer, HomeTool::Annotate);
+
+        assert!(!crate::app::content_edit::mode_is_active(&built.viewer));
+
+        close(&built);
+    }
+
     /// Filtering the grid to nothing takes the card with it, rather than
     /// leaving a heading over an empty box.
     #[gtk::test]

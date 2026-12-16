@@ -13,6 +13,10 @@ use crate::app::state::{AnnotationDrag, AnnotationDragMode, Corner, Placement, T
 /// Size given to an annotation the user placed with a click rather than a
 /// drag, in PDF points.
 pub(super) const CLICK_SIZE_PT: (f64, f64) = (144.0, 36.0);
+/// Side of the sticky-note icon the overlay paints (`selection`'s
+/// `draw_note_icon`), in PDF points — and the size a new note is made at, so
+/// the rect a click selects is the icon the user sees.
+pub(super) const NOTE_ICON_PT: f64 = 20.0;
 /// The same for a text box: wide enough for a sentence at 12pt, and tall
 /// enough for two lines before the first edit.
 pub(super) const FREE_TEXT_CLICK_SIZE_PT: (f64, f64) = (200.0, 50.0);
@@ -31,6 +35,7 @@ const MIN_TRACED_PT: f64 = 4.0;
 fn click_size(tool: Tool) -> (f64, f64) {
     match tool {
         Tool::FreeText => FREE_TEXT_CLICK_SIZE_PT,
+        Tool::TextNote => (NOTE_ICON_PT, NOTE_ICON_PT),
         _ => CLICK_SIZE_PT,
     }
 }
@@ -369,12 +374,13 @@ pub(super) fn clamped_to_page(rect: Rect, page_width: f64, page_height: f64) -> 
 
 /// The rect of a sticky note left at the end of a selected text `line`: its
 /// top-left corner on the line's top-right one, at the size a note-tool click
-/// gives, and slid back inside a page of unrotated size `page` when known.
+/// gives (the icon's), and slid back inside a page of unrotated size `page`
+/// when known.
 ///
 /// PDF space, like the click placement, so a rotated page treats it exactly
 /// as it treats a note the tool placed there.
 pub(super) fn note_after_line(line: Rect, page: Option<(f64, f64)>) -> Rect {
-    let (width, height) = CLICK_SIZE_PT;
+    let (width, height) = click_size(Tool::TextNote);
     let top = line.y + line.height;
     let rect = Rect {
         x: line.x + line.width,
@@ -385,6 +391,22 @@ pub(super) fn note_after_line(line: Rect, page: Option<(f64, f64)>) -> Rect {
     match page {
         Some((page_width, page_height)) => clamped_to_page(rect, page_width, page_height),
         None => rect,
+    }
+}
+
+/// Where a sticky note's icon goes: [`NOTE_ICON_PT`] square, in the top-left
+/// corner of the note's `rect`. PDF space, bottom-left origin, so the top is
+/// `y + height`.
+///
+/// A note made at the icon size is its own icon. One with a bigger rect — made
+/// by another viewer, or here before notes were icon-sized — keeps that rect
+/// for hit-testing and its tooltip, and shows the icon in its corner.
+pub(crate) fn note_icon_rect(rect: Rect) -> Rect {
+    Rect {
+        x: rect.x,
+        y: rect.y + rect.height - NOTE_ICON_PT,
+        width: NOTE_ICON_PT,
+        height: NOTE_ICON_PT,
     }
 }
 
@@ -426,12 +448,40 @@ mod tests {
     /// a zero-size one the user can never select again.
     #[test]
     fn a_click_places_a_default_sized_annotation_at_the_pointer() {
-        let rect = rect_of(&built(&click(Tool::TextNote, (200.0, 500.0))));
+        let rect = rect_of(&built(&click(Tool::Shape, (200.0, 500.0))));
         let (width, height) = CLICK_SIZE_PT;
 
         assert_eq!((rect.width, rect.height), (width, height));
         // Anchored by its top-left corner, which in PDF space is `y - height`.
         assert_eq!((rect.x, rect.y), (200.0, 500.0 - height));
+    }
+
+    /// A sticky note is its icon: a click leaves a rect the size of the
+    /// glyph the overlay paints, not a text-sized box the icon sits in a
+    /// corner of.
+    #[test]
+    fn a_clicked_note_is_icon_sized_with_its_top_left_at_the_pointer() {
+        let rect = rect_of(&built(&click(Tool::TextNote, (200.0, 500.0))));
+
+        assert_eq!((rect.width, rect.height), (NOTE_ICON_PT, NOTE_ICON_PT));
+        assert_eq!((rect.x, rect.y), (200.0, 500.0 - NOTE_ICON_PT));
+    }
+
+    /// A note made elsewhere, or before notes were icon-sized, keeps its own
+    /// rect; the icon goes in that rect's top-left corner (PDF space, so the
+    /// top is `y + height`).
+    #[test]
+    fn a_note_icon_sits_at_the_top_left_of_a_bigger_note() {
+        let icon = note_icon_rect(a_rect(100.0, 500.0, 144.0, 36.0));
+
+        assert_eq!(icon, a_rect(100.0, 516.0, NOTE_ICON_PT, NOTE_ICON_PT));
+    }
+
+    #[test]
+    fn an_icon_sized_note_is_its_own_icon() {
+        let note = a_rect(100.0, 500.0, NOTE_ICON_PT, NOTE_ICON_PT);
+
+        assert_eq!(note_icon_rect(note), note);
     }
 
     #[test]
@@ -785,15 +835,15 @@ mod tests {
     fn a_note_after_a_line_hangs_from_its_top_right_corner() {
         let rect = note_after_line(a_rect(100.0, 500.0, 200.0, 12.0), Some((612.0, 792.0)));
 
-        assert_eq!((rect.x, rect.y), (300.0, 476.0));
-        assert_eq!((rect.width, rect.height), CLICK_SIZE_PT);
+        assert_eq!((rect.x, rect.y), (300.0, 492.0));
+        assert_eq!((rect.width, rect.height), (NOTE_ICON_PT, NOTE_ICON_PT));
     }
 
     #[test]
     fn a_note_after_a_line_at_the_page_edge_stays_on_the_page() {
         let rect = note_after_line(a_rect(400.0, 780.0, 200.0, 12.0), Some((612.0, 792.0)));
 
-        assert_eq!((rect.x, rect.y), (468.0, 756.0));
+        assert_eq!((rect.x, rect.y), (592.0, 772.0));
     }
 
     #[test]
