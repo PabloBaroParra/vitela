@@ -595,3 +595,78 @@ fn pdfium_synthesizes_its_own_free_text_appearance_when_the_ap_is_missing() {
         "the synthesized appearance is not ours, which is the point of writing one"
     );
 }
+
+/// One A4 page whose file carries a comment on [`HIGHLIGHT`]: a `/Square`
+/// with text, drawn by its own red `/AP` — a look the model does not hold.
+fn file_with_a_drawn_comment() -> Vec<u8> {
+    use lopdf::{dictionary, Object, Stream};
+
+    let mut doc = lopdf::Document::with_version("1.7");
+    let pages_id = doc.new_object_id();
+    let appearance = doc.add_object(Stream::new(
+        dictionary! {
+            "Type" => "XObject",
+            "Subtype" => "Form",
+            "BBox" => vec![0.into(), 0.into(), 200.into(), 100.into()],
+        },
+        b"1 0 0 rg 0 0 200 100 re f".to_vec(),
+    ));
+    let comment = doc.add_object(dictionary! {
+        "Type" => "Annot",
+        "Subtype" => "Square",
+        "Rect" => vec![100.into(), 400.into(), 300.into(), 500.into()],
+        "Contents" => Object::string_literal("Look here"),
+        "F" => 4,
+        "AP" => dictionary! { "N" => appearance },
+    });
+    let page = doc.add_object(dictionary! {
+        "Type" => "Page",
+        "Parent" => pages_id,
+        "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+        "Annots" => vec![Object::Reference(comment)],
+    });
+    doc.objects.insert(
+        pages_id,
+        Object::Dictionary(dictionary! {
+            "Type" => "Pages", "Kids" => vec![Object::Reference(page)], "Count" => 1,
+        }),
+    );
+    let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+    doc.trailer.set("Root", catalog);
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).unwrap();
+    bytes
+}
+
+/// A comment lifted from the file is drawn by pdfium from its own `/AP` —
+/// no overlay draws a `FileComment` — so the preview must keep it, exactly
+/// once, and lose it once the session removes it.
+#[test]
+fn a_lifted_file_comment_stays_in_the_preview_raster_until_it_is_removed() {
+    let original = file_with_a_drawn_comment();
+    let base = pdf_manip::LopdfDocument::from_lopdf(lopdf::Document::load_mem(&original).unwrap());
+    let mut document = pdf_save::document_from_lopdf(&base, None).unwrap();
+    let lifted = document.annotations.iter().next().expect("lifted").clone();
+    assert!(matches!(lifted.kind, AnnotationKind::FileComment { .. }));
+    let preview = |document: &pdf_document::Document| {
+        save_preview(SaveInput {
+            original_bytes: Some(&original),
+            ..input(document, &base)
+        })
+        .expect("preview")
+    };
+
+    let (red, green, blue) = highlight_center_pixel(preview(&document));
+    assert!(
+        red > 200 && green < 120 && blue < 120,
+        "pdfium draws the file's comment, got ({red}, {green}, {blue})"
+    );
+
+    let removal = pdf_annotate::remove_comment_thread(&document.annotations, lifted.id).unwrap();
+    apply_command(&mut document, removal);
+    let (red, green, blue) = highlight_center_pixel(preview(&document));
+    assert!(
+        red > 240 && green > 240 && blue > 240,
+        "a removed file comment leaves the raster, got ({red}, {green}, {blue})"
+    );
+}

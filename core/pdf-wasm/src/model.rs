@@ -70,6 +70,8 @@ impl DocumentModel {
         // Read before any edit exists: at open every page sits at its own
         // base index.
         let opened_rotations = OpenedRotations::capture(&document);
+        // Past the ids of the comments lifted from the file on open.
+        let annotation_ids = pdf_annotate::AnnotationIdCursor::for_document(&document);
         Ok(DocumentModel {
             document,
             base,
@@ -78,7 +80,7 @@ impl DocumentModel {
             has_password: credentials.render_password().is_some(),
             imported: ImportedSourceRegistry::new(),
             opened_rotations,
-            annotation_ids: pdf_annotate::AnnotationIdCursor::new(),
+            annotation_ids,
             preview: preview::PreviewMarks::default(),
         })
     }

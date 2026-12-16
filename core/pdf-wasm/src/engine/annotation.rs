@@ -184,8 +184,9 @@ impl Engine {
             .map_err(js_error)
     }
 
-    /// Every comment in page order: on each page the file's own (read-only,
-    /// no `annotationId`) and then the session's notes. Read-only.
+    /// Every comment in page order: on each page the file's own (lifted on
+    /// open, with an `annotationId`; an imported PDF's read-only, without)
+    /// and then the session's notes. Read-only.
     pub fn comments(&self, doc: u32) -> Result<Vec<CommentEntry>, JsValue> {
         self.document(doc)
             .map(|open| open.model.comments().into_iter().map(Into::into).collect())

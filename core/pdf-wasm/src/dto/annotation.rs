@@ -255,8 +255,9 @@ impl CommentEntry {
         self.comment.date.clone()
     }
 
-    /// The session note's annotation id; absent for a comment the file
-    /// carries, which is read-only.
+    /// The annotation id of a session note or of a comment the opened file
+    /// carried (lifted into the model on open); absent for an imported PDF's
+    /// comments, which are read-only.
     #[wasm_bindgen(getter, js_name = annotationId)]
     pub fn annotation_id(&self) -> Option<u32> {
         self.comment

@@ -20,17 +20,23 @@ const comment = (pageIndex: number, annotationId: number | null = null): Comment
 });
 const keyOf = (index: number) => ['a', 'b', 'c'][index]!;
 const keys = (annotations: Annotation[], comments: Comment[]) =>
-  stopsOf(annotations, commentEntries(comments, keyOf)).map(({ key }) => key);
+  stopsOf(annotations, commentEntries(comments, keyOf, annotations)).map(({ key }) => key);
 
 describe('commentEntries', () => {
   it('names a session note by its id and a file comment by its page and place there', () => {
-    const entries = commentEntries([comment(0), comment(0), comment(0, 7), comment(2)], keyOf);
+    const entries = commentEntries([comment(0), comment(0), comment(0, 7), comment(2)], keyOf, [note(7, 0)]);
     expect(entries.map(({ key }) => key)).toEqual(['file:a:0', 'file:a:1', 'session:7', 'file:c:0']);
   });
 
+  it('reads a comment the file carries as the file\'s, though the core gave it an id the session does not list', () => {
+    const entries = commentEntries([comment(0, 3), comment(0, 7), comment(1, 4)], keyOf, [note(7, 0)]);
+    expect(entries.map(({ key }) => key)).toEqual(['file:a:0', 'session:7', 'file:b:0']);
+    expect(entries.map(({ comment }) => comment.annotationId)).toEqual([null, 7, null]);
+  });
+
   it('keeps the name of a file comment whose page moved', () => {
-    const before = commentEntries([comment(0)], keyOf)[0]!.key;
-    expect(commentEntries([comment(1)], (index) => ['b', 'a'][index]!)[0]!.key).toBe(before);
+    const before = commentEntries([comment(0)], keyOf, [])[0]!.key;
+    expect(commentEntries([comment(1)], (index) => ['b', 'a'][index]!, [])[0]!.key).toBe(before);
   });
 });
 
@@ -49,6 +55,14 @@ describe('stopsOf', () => {
     expect(keys([note(7, 0)], [comment(0, 7)])).toEqual(['session:7']);
   });
 
+  it('stops at a comment the file carries, with its lifted id, without selecting it', () => {
+    const stops = stopsOf([shape(1, 0)], commentEntries([comment(0, 5)], keyOf, [shape(1, 0)]));
+    expect(stops.map(({ key, annotationId }) => [key, annotationId])).toEqual([
+      ['file:a:0', null],
+      ['session:1', 1],
+    ]);
+  });
+
   it('has the session annotations while the comments are not known', () => {
     expect(keys([shape(1, 0)], [])).toEqual(['session:1']);
   });
@@ -64,7 +78,7 @@ describe('stopsOf', () => {
         { x: 8, y: 2 },
       ],
     };
-    const stops = stopsOf([ink], commentEntries([comment(0)], keyOf));
+    const stops = stopsOf([ink], commentEntries([comment(0)], keyOf, [ink]));
     expect(stops.map((stop) => stopLabel(stop, t))).toEqual(['Comment on page 1', 'Ink on page 2']);
     expect(stops[1]!.rect).toEqual({ left: 5, top: 2, width: 3, height: 7 });
     expect(stops.map(({ annotationId }) => annotationId)).toEqual([null, 3]);

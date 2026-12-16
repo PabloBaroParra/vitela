@@ -11,6 +11,11 @@ use crate::bridge::ImportedSources;
 
 /// A one-page PDF painting "Hello" and " world" in Helvetica.
 fn hello_pdf() -> Vec<u8> {
+    hello_pdf_with(false)
+}
+
+/// [`hello_pdf`], with a comment on the page when `commented`.
+fn hello_pdf_with(commented: bool) -> Vec<u8> {
     let mut doc = lopdf::Document::with_version("1.7");
     let pages_id = doc.new_object_id();
     let stream = doc.add_object(Stream::new(
@@ -38,6 +43,17 @@ fn hello_pdf() -> Vec<u8> {
     );
     let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
     doc.trailer.set("Root", catalog);
+    if commented {
+        let note = doc.add_object(dictionary! {
+            "Type" => "Annot",
+            "Subtype" => "Text",
+            "Rect" => vec![300.into(), 300.into(), 320.into(), 320.into()],
+            "Contents" => Object::string_literal("From the file"),
+        });
+        doc.get_dictionary_mut(page)
+            .unwrap()
+            .set("Annots", vec![Object::Reference(note)]);
+    }
     let mut bytes = Vec::new();
     doc.save_to(&mut bytes).expect("the fixture serializes");
     bytes
@@ -100,7 +116,10 @@ struct Snapshot {
 
 impl Session {
     fn open() -> Self {
-        let bytes = hello_pdf();
+        Self::open_bytes(hello_pdf())
+    }
+
+    fn open_bytes(bytes: Vec<u8>) -> Self {
         let (base, security) = pdf_manip::open_document_from_bytes(&bytes, None).unwrap();
         let document = crate::document_from_lopdf(&base, security).unwrap();
         Session {
@@ -347,4 +366,57 @@ fn a_redo_whose_checkpoint_does_not_parse_changes_nothing() {
 
     assert_eq!((session.snapshot(), session.stacks()), before);
     assert!(super::can_redo(&session), "the checkpoint is still ahead");
+}
+
+/// The file's comments are lifted into the model, which a checkpoint keeps:
+/// the rewrite leaves them the same objects, so they stay the same model.
+#[test]
+fn a_file_with_comments_still_checkpoints_and_keeps_them() {
+    let mut session = Session::open_bytes(hello_pdf_with(true));
+    let lifted = session.document.annotations.clone();
+    assert_eq!(lifted.len(), 1);
+
+    session.edit(0);
+    session.edit(1);
+
+    assert_eq!(session.checkpoints.behind.len(), 1);
+    assert_eq!(session.document.annotations, lifted);
+}
+
+/// A rewrite that would move a lifted comment to another object leaves the
+/// model naming objects the new base does not have — so no checkpoint.
+#[test]
+fn a_rewrite_that_would_renumber_a_lifted_comment_takes_no_checkpoint() {
+    let mut session = Session::open_bytes(hello_pdf_with(true));
+    session.edit(0);
+    let mut entry = session
+        .document
+        .file_annotations
+        .iter()
+        .next()
+        .expect("lifted")
+        .clone();
+    entry.object.number += 100;
+    session.document.file_annotations.insert(entry);
+
+    let run = session.edited_run();
+    let to = Rect {
+        x: run.bbox.x + 5.0,
+        ..run.bbox
+    };
+    let refused = super::record(
+        &mut session,
+        Command::MoveTextRun { item: run, to },
+        |session, command| {
+            crate::record_content_command(
+                &mut session.document,
+                &session.base,
+                ImportedSources::none(),
+                command,
+            )
+        },
+    );
+
+    assert!(refused.is_err());
+    assert!(session.checkpoints.behind.is_empty());
 }

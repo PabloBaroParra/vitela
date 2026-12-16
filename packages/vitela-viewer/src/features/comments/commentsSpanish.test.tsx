@@ -33,7 +33,7 @@ const comment: Comment = {
   date: null,
   annotationId: null,
 };
-const entries = commentEntries([comment], String);
+const entries = commentEntries([comment], String, []);
 
 describe('the comments in Spanish', () => {
   it('lists the comments by page, each with its note to read', () => {

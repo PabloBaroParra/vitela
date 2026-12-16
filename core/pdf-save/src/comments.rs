@@ -6,10 +6,11 @@
 //! from: the opened file (`base`), the PDFs imported into the session (the
 //! [`ImportedSourceRegistry`]) and the session's own `AnnotationSet`.
 //!
-//! The file's comments are read straight from the object graph and never
-//! added to the `AnnotationSet`: putting them there would write them a
-//! second time on save. So they come out read-only — no annotation id — and
-//! only a session note carries the id an edit can name.
+//! The opened file's comment threads were lifted into the `AnnotationSet` on
+//! open (`crate::file_comments`), so they come out of the model with the ids
+//! an edit names. What was not lifted — an imported PDF's comments, a
+//! comment written inline in `/Annots` — is read straight from its file and
+//! comes out read-only, without an id.
 //!
 //! [`comment_threads`] is the threaded view of the same sources (comments
 //! panel spec §4, §5.5): each root with its replies and its latest review
@@ -34,15 +35,24 @@ pub struct Comment {
     pub contents: String,
     /// `None` for a session note, and for a file comment without `/T`.
     pub author: Option<String>,
-    /// The file's own date string, unparsed. `None` for a session note.
+    /// The file's own date string, unparsed — or, for a lifted comment
+    /// whose dates the session changed, its new `/M` (or `/CreationDate`).
+    /// `None` for a session note.
     pub date: Option<String>,
-    /// The session note's id; `None` for a comment the file carried, which
-    /// is read-only.
+    /// The id of the note or the lifted file comment; `None` for a comment
+    /// read straight from a file, which is read-only.
     pub annotation: Option<AnnotationId>,
 }
 
 /// Every comment in page order: on each page, the ones its source file
-/// carries first, then the session's text notes in paint order.
+/// carries first (in `/Annots` order), then the session's text notes in
+/// paint order.
+///
+/// A comment the opened file carried was lifted into the model on open
+/// (`crate::file_comments`) and is listed with its id and its current text;
+/// one the session removed is not listed. An imported PDF's comments, and a
+/// comment written inline in `/Annots`, are read from their file and listed
+/// read-only, without an id.
 ///
 /// Read-only, so it answers however restricted the document is.
 pub fn comments(
@@ -56,6 +66,7 @@ pub fn comments(
         .into_iter()
         .map(|(id, source)| (id, source.comments()))
         .collect();
+    let lifted = lifted_by_object(document);
     let mut result = Vec::new();
     for (position, page) in document.pages.iter().enumerate() {
         let from_file = match page.origin {
@@ -65,20 +76,29 @@ pub fn comments(
                 .and_then(|pages| pages.get(page_index as usize)),
             _ => None,
         };
-        if let Some(comments) = from_file {
+        let is_base = matches!(page.origin, PageOrigin::Base { .. });
+        for comment in from_file.into_iter().flatten() {
+            let lifted = comment
+                .object
+                .filter(|_| is_base)
+                .and_then(|object| lifted.get(&object));
+            let listed = match lifted {
+                Some(&id) => document
+                    .annotations
+                    .get(id)
+                    .and_then(|annotation| lifted_comment(document, annotation, comment, position)),
+                None => Some(Comment {
+                    page: position,
+                    rect: comment.rect,
+                    contents: comment.contents.clone(),
+                    author: comment.author.clone(),
+                    date: comment.date.clone(),
+                    annotation: None,
+                }),
+            };
             // The file reader also returns textless thread children (review
             // states) for `comment_threads`; this list never showed those.
-            let with_text = comments
-                .iter()
-                .filter(|comment| !comment.contents.trim().is_empty());
-            result.extend(with_text.map(|comment| Comment {
-                page: position,
-                rect: comment.rect,
-                contents: comment.contents.clone(),
-                author: comment.author.clone(),
-                date: comment.date.clone(),
-                annotation: None,
-            }));
+            result.extend(listed.filter(|comment| !comment.contents.trim().is_empty()));
         }
         result.extend(document.annotations.iter().filter_map(|annotation| {
             if annotation.page != page.id {
@@ -100,6 +120,49 @@ pub fn comments(
     result
 }
 
+/// Each lifted annotation's id, by the base object it was lifted from.
+fn lifted_by_object(document: &Document) -> HashMap<lopdf::ObjectId, AnnotationId> {
+    document
+        .file_annotations
+        .iter()
+        .map(|entry| {
+            (
+                (entry.object.number, entry.object.generation),
+                entry.lifted.id,
+            )
+        })
+        .collect()
+}
+
+/// How [`comments`] lists lifted annotation `annotation`, read from the file
+/// as `comment`: its current text and author; a review state, which the
+/// model keeps no text for, with the text the file gave it.
+fn lifted_comment(
+    document: &Document,
+    annotation: &Annotation,
+    comment: &PdfComment,
+    page: usize,
+) -> Option<Comment> {
+    let contents = match &annotation.kind {
+        AnnotationKind::FileComment { contents, .. } | AnnotationKind::Reply { contents, .. } => {
+            contents.clone()
+        }
+        AnnotationKind::ReviewState { .. } => comment.contents.clone(),
+        _ => return None,
+    };
+    Some(Comment {
+        page,
+        rect: comment.rect,
+        contents,
+        author: annotation
+            .kind
+            .comment_meta()
+            .and_then(|meta| meta.author.clone()),
+        date: crate::file_comments::shown_date(&document.file_annotations, annotation),
+        annotation: Some(annotation.id),
+    })
+}
+
 /// One comment of a thread: its root or one of its replies.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ThreadComment {
@@ -112,8 +175,8 @@ pub struct ThreadComment {
     /// Author, dates, name and lock. A file date that does not parse as a
     /// PDF date is left out rather than guessed.
     pub meta: CommentMeta,
-    /// The session annotation's id; `None` for a comment the file carried,
-    /// which is read-only (until phase 2 lifts file comments).
+    /// The model annotation's id; `None` for a comment read straight from a
+    /// file (an imported PDF's, or one written inline), which is read-only.
     pub annotation: Option<AnnotationId>,
 }
 
@@ -134,9 +197,10 @@ pub struct CommentThread {
     pub state: Option<ThreadState>,
 }
 
-/// Every comment thread in page order: on each page, the threads its source
-/// file carries first (in `/Annots` order), then the session's (in paint
-/// order).
+/// Every comment thread in page order: on each page, the threads read from
+/// the file — an imported PDF's, or comments the opened file wrote inline —
+/// first (in `/Annots` order), then the model's in paint order: those lifted
+/// from the opened file, then the session's.
 ///
 /// Threading rules (spec §4): a comment with text and no `/IRT` is a root;
 /// an `/IRT` child joins the thread its chain leads to — a reply, or a
@@ -159,6 +223,7 @@ pub fn comment_threads(
         .map(|(id, source)| (id, source.comments()))
         .collect();
     let session = session_threads(document);
+    let lifted = lifted_by_object(document);
     let mut result = Vec::new();
     for (position, page) in document.pages.iter().enumerate() {
         let from_file = match page.origin {
@@ -169,7 +234,22 @@ pub fn comment_threads(
             _ => None,
         };
         if let Some(entries) = from_file {
-            result.extend(file_threads(position, entries));
+            // A base page's lifted comments are the model's now, threaded
+            // below with the session's; what is left of the file's own list
+            // (comments written inline) is read as before.
+            let unlifted: Vec<PdfComment> = match page.origin {
+                PageOrigin::Base { .. } => entries
+                    .iter()
+                    .filter(|entry| {
+                        entry
+                            .object
+                            .is_none_or(|object| !lifted.contains_key(&object))
+                    })
+                    .cloned()
+                    .collect(),
+                _ => entries.clone(),
+            };
+            result.extend(file_threads(position, &unlifted));
         }
         result.extend(
             session
@@ -188,7 +268,7 @@ pub fn comment_threads(
 ///
 /// An entry whose chain loops back on itself is treated as having no parent:
 /// a malformed cycle then costs its threading, never its comments.
-fn thread_roots(
+pub(crate) fn thread_roots(
     len: usize,
     parent: impl Fn(usize) -> Option<usize>,
     can_root: impl Fn(usize) -> bool,
@@ -241,7 +321,7 @@ fn thread_roots(
     roots.into_iter().map(Option::flatten).collect()
 }
 
-fn file_meta(entry: &PdfComment) -> CommentMeta {
+pub(crate) fn file_meta(entry: &PdfComment) -> CommentMeta {
     let date = |raw: &Option<String>| raw.as_deref().and_then(|raw| PdfDate::parse(raw).ok());
     CommentMeta {
         author: entry.author.clone(),
@@ -252,7 +332,10 @@ fn file_meta(entry: &PdfComment) -> CommentMeta {
     }
 }
 
-fn review_status(state_model: Option<&str>, state: Option<&str>) -> Option<ReviewStatus> {
+pub(crate) fn review_status(
+    state_model: Option<&str>,
+    state: Option<&str>,
+) -> Option<ReviewStatus> {
     if state_model != Some("Review") {
         return None;
     }
@@ -377,9 +460,9 @@ fn session_threads(document: &Document) -> Vec<(pdf_document::PageId, CommentThr
     // parent's anchor when there is one.
     let anchor = |at: usize| -> Rect {
         let rect_of = |annotation: &Annotation| match &annotation.kind {
-            AnnotationKind::TextNote { rect, .. } | AnnotationKind::Highlight { rect, .. } => {
-                Some(*rect)
-            }
+            AnnotationKind::TextNote { rect, .. }
+            | AnnotationKind::Highlight { rect, .. }
+            | AnnotationKind::FileComment { rect, .. } => Some(*rect),
             _ => None,
         };
         rect_of(annotations[at])
@@ -395,9 +478,9 @@ fn session_threads(document: &Document) -> Vec<(pdf_document::PageId, CommentThr
     let comment = |at: usize| {
         let annotation = annotations[at];
         let contents = match &annotation.kind {
-            AnnotationKind::TextNote { contents, .. } | AnnotationKind::Reply { contents, .. } => {
-                contents.clone()
-            }
+            AnnotationKind::TextNote { contents, .. }
+            | AnnotationKind::Reply { contents, .. }
+            | AnnotationKind::FileComment { contents, .. } => contents.clone(),
             AnnotationKind::Highlight {
                 comment: Some(comment),
                 ..
@@ -491,8 +574,9 @@ mod tests {
             .collect()
     }
 
+    /// Lifted on open (`crate::file_comments`), so it carries an id.
     #[test]
-    fn a_file_comment_is_read_only_and_keeps_its_author_and_date() {
+    fn a_file_comment_keeps_its_author_and_date_and_carries_an_id() {
         let base = with_comment(1, 0, "From the file");
 
         let comments = comments(&model(&base), &base, &ImportedSourceRegistry::new());
@@ -510,7 +594,7 @@ mod tests {
                 contents: "From the file".to_string(),
                 author: Some("Zoe".to_string()),
                 date: Some("D:20261008".to_string()),
-                annotation: None,
+                annotation: Some(AnnotationId(0)),
             }]
         );
     }
@@ -524,12 +608,12 @@ mod tests {
         let (first, second) = (document.pages[0].id, document.pages[1].id);
         document
             .annotations
-            .insert(note(0, second, "Second page note"));
+            .insert(note(10, second, "Second page note"));
         document
             .annotations
-            .insert(note(1, first, "First page note"));
+            .insert(note(11, first, "First page note"));
         document.annotations.insert(pdf_annotate::highlight(
-            AnnotationId(2),
+            AnnotationId(12),
             first,
             rect(),
             Color { r: 0, g: 0, b: 0 },
@@ -540,9 +624,9 @@ mod tests {
         assert_eq!(
             summary(&comments),
             vec![
-                (0, "First page note", Some(AnnotationId(1))),
-                (1, "From the file", None),
-                (1, "Second page note", Some(AnnotationId(0))),
+                (0, "First page note", Some(AnnotationId(11))),
+                (1, "From the file", Some(AnnotationId(0))),
+                (1, "Second page note", Some(AnnotationId(10))),
             ]
         );
         assert_eq!(
@@ -556,7 +640,9 @@ mod tests {
         let base = with_comment(2, 1, "From the file");
         let mut document = model(&base);
         let second = document.pages[1].id;
-        document.annotations.insert(note(0, second, "Session note"));
+        document
+            .annotations
+            .insert(note(10, second, "Session note"));
         document.pages.swap(0, 1);
 
         let comments = comments(&document, &base, &ImportedSourceRegistry::new());
@@ -564,8 +650,8 @@ mod tests {
         assert_eq!(
             summary(&comments),
             vec![
-                (0, "From the file", None),
-                (0, "Session note", Some(AnnotationId(0))),
+                (0, "From the file", Some(AnnotationId(0))),
+                (0, "Session note", Some(AnnotationId(10))),
             ]
         );
     }
@@ -744,19 +830,19 @@ mod tests {
         );
         let mut document = model(&base);
         let page = document.pages[0].id;
-        document.annotations.insert(note(0, page, "Root"));
-        document.annotations.insert(reply(1, page, 0, "A reply"));
+        document.annotations.insert(note(10, page, "Root"));
+        document.annotations.insert(reply(11, page, 10, "A reply"));
         document
             .annotations
-            .insert(state(2, page, 0, ReviewStatus::Completed));
+            .insert(state(12, page, 10, ReviewStatus::Completed));
 
         let comments = comments(&document, &base, &ImportedSourceRegistry::new());
 
         assert_eq!(
             summary(&comments),
             vec![
-                (0, "From the file", None),
-                (0, "Root", Some(AnnotationId(0)))
+                (0, "From the file", Some(AnnotationId(0))),
+                (0, "Root", Some(AnnotationId(10)))
             ]
         );
     }
@@ -816,9 +902,11 @@ mod tests {
             ("Root", vec!["Reply", "Reply to the reply"])
         );
         assert_eq!(
-            threads[0].root.annotation, None,
-            "file comments stay read-only"
+            threads[0].root.annotation,
+            Some(AnnotationId(1)),
+            "file comments are lifted, ids in `/Annots` order"
         );
+        assert_eq!(threads[0].replies[0].annotation, Some(AnnotationId(0)));
     }
 
     #[test]

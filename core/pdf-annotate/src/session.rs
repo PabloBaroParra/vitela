@@ -41,6 +41,15 @@ impl AnnotationIdCursor {
         Self::default()
     }
 
+    /// A cursor for a session that just opened `document`: past every id
+    /// the document already uses, the comments lifted from its file
+    /// included ([`pdf_document::Document::next_annotation_id`]).
+    pub fn for_document(document: &pdf_document::Document) -> Self {
+        Self {
+            next: document.next_annotation_id().0,
+        }
+    }
+
     /// The next id, spent from now on.
     pub fn allocate(&mut self) -> AnnotationId {
         let id = AnnotationId(self.next);
@@ -220,6 +229,24 @@ mod tests {
             )
             .expect("encodes");
         bytes
+    }
+
+    /// The file's comments arrive with ids, so a cursor for an opened
+    /// document starts past them.
+    #[test]
+    fn a_cursor_for_a_document_starts_past_the_ids_it_holds() {
+        let mut document = pdf_document::Document::blank();
+        document.annotations.insert(crate::highlight(
+            AnnotationId(4),
+            PageId(0),
+            rect(),
+            color(),
+        ));
+
+        assert_eq!(
+            AnnotationIdCursor::for_document(&document).allocate(),
+            AnnotationId(5)
+        );
     }
 
     #[test]

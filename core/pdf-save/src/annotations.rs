@@ -10,10 +10,11 @@
 //! page into its `new_document` before mutating it — see
 //! `IncrementalDocument::opt_clone_object_to_new_document`).
 //!
-//! ## Known gap (documented, not fixed in this batch)
+//! ## Existing annotations
 //!
-//! Existing `/Annots` are not yet parsed into editable `pdf_document::Annotation`
-//! values on open. They are instead carried as opaque PDF objects by
+//! The file's comment threads are lifted into the model on open and written
+//! back in place ([`attach_with_lifted`], `crate::file_comments`). Every
+//! other existing `/Annots` entry is carried as an opaque PDF object by
 //! [`crate::bridge::page_annotation_objects`] and included whenever this
 //! module appends in-session annotations, so unknown or unsupported annotation
 //! subtypes are preserved without claiming that the editor can modify them.
@@ -23,11 +24,12 @@ use std::collections::HashMap;
 use lopdf::{Dictionary, Object, ObjectId, Stream};
 use pdf_document::annotation::{DashPattern, Opacity};
 use pdf_document::{
-    Annotation, AnnotationId, AnnotationKind, AnnotationSet, Color, CommentMeta, PageId, Rect,
-    ReviewStatus,
+    Annotation, AnnotationId, AnnotationKind, AnnotationSet, Color, CommentMeta, FileAnnotations,
+    PageId, Rect, ReviewStatus,
 };
 
 use crate::error::SaveError;
+use crate::file_comments::LiftedObjects;
 
 /// Abstracts "add/replace an object, get a page dict ready to mutate, and
 /// read/mutate the trailer" over `lopdf::Document` (full-rewrite) and
@@ -329,7 +331,7 @@ fn set_comment_meta(dict: &mut Dictionary, meta: &CommentMeta) {
     }
 }
 
-fn review_state_name(status: ReviewStatus) -> &'static str {
+pub(crate) fn review_state_name(status: ReviewStatus) -> &'static str {
     match status {
         ReviewStatus::None => "None",
         ReviewStatus::Accepted => "Accepted",
@@ -519,11 +521,37 @@ fn write_annotation_object<S: ObjectSink>(
 /// Writes every annotation in `annotations` into `sink`, grouping by page and
 /// appending them after `existing_annotations` in each touched page's
 /// `/Annots` array.
+///
+/// For a set holding no annotation lifted from the file; a save goes
+/// through [`attach_with_lifted`].
 pub fn attach_annotations<S: ObjectSink>(
     sink: &mut S,
     page_object_ids: &HashMap<PageId, ObjectId>,
     existing_annotations: &HashMap<PageId, Vec<Object>>,
     annotations: &AnnotationSet,
+) -> Result<(), SaveError> {
+    attach_with_lifted(
+        sink,
+        page_object_ids,
+        existing_annotations,
+        annotations,
+        &FileAnnotations::new(),
+        &LiftedObjects::default(),
+    )
+}
+
+/// [`attach_annotations`] for a set that may hold annotations lifted from
+/// the file (`crate::file_comments`): each of those is already listed in
+/// its page's `/Annots`, so it is never appended — only rewritten in place
+/// when it differs from what was lifted. A lifted one the set no longer
+/// holds leaves its page's `/Annots` (`lifted`).
+pub(crate) fn attach_with_lifted<S: ObjectSink>(
+    sink: &mut S,
+    page_object_ids: &HashMap<PageId, ObjectId>,
+    existing_annotations: &HashMap<PageId, Vec<Object>>,
+    annotations: &AnnotationSet,
+    file: &FileAnnotations,
+    lifted: &LiftedObjects,
 ) -> Result<(), SaveError> {
     let mut by_page: HashMap<PageId, Vec<ObjectId>> = HashMap::new();
     let mut written: HashMap<AnnotationId, ObjectId> = HashMap::new();
@@ -535,6 +563,22 @@ pub fn attach_annotations<S: ObjectSink>(
             return Err(SaveError::InvalidSaveRequest(
                 "annotation references a page id not present in the saved document",
             ));
+        }
+        if let (Some(object), Some(entry)) = (lifted.object(annotation.id), file.get(annotation.id))
+        {
+            if entry.lifted != *annotation {
+                let original = sink
+                    .object(object)
+                    .and_then(|object| object.as_dict().ok())
+                    .cloned()
+                    .ok_or(SaveError::InvalidSaveRequest(
+                        "a comment the file carried is not a dictionary",
+                    ))?;
+                let dict = crate::file_comments::edited(original, &entry.lifted, annotation);
+                sink.set_object(object, Object::Dictionary(dict));
+            }
+            written.insert(annotation.id, object);
+            continue;
         }
         let annotation_ref = match annotation.kind.comment_parent() {
             Some(parent) => {
@@ -580,13 +624,33 @@ pub fn attach_annotations<S: ObjectSink>(
         }
     }
 
-    for (page_id, refs) in by_page {
+    let mut pages: Vec<PageId> = by_page.keys().copied().collect();
+    pages.extend(
+        lifted
+            .pages_with_removals()
+            .filter(|page| !by_page.contains_key(page) && page_object_ids.contains_key(page)),
+    );
+    for page_id in pages {
         let page_object_id = page_object_ids[&page_id];
-        let mut entries = existing_annotations
+        let removed = lifted.removed(page_id);
+        let mut entries: Vec<Object> = existing_annotations
             .get(&page_id)
             .cloned()
-            .unwrap_or_default();
-        entries.extend(refs.into_iter().map(Object::Reference));
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|entry| {
+                !entry
+                    .as_reference()
+                    .is_ok_and(|id| removed.is_some_and(|removed| removed.contains(&id)))
+            })
+            .collect();
+        entries.extend(
+            by_page
+                .remove(&page_id)
+                .unwrap_or_default()
+                .into_iter()
+                .map(Object::Reference),
+        );
         let dict = sink.page_dict_mut(page_object_id)?;
         dict.set("Annots", entries);
     }

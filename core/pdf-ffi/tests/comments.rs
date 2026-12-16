@@ -1,5 +1,6 @@
-//! Comment interoperability is a bytes contract: saved entries are read-only,
-//! pending notes survive save/reopen, and repeated saves never duplicate them.
+//! Comment interoperability is a bytes contract: the opened file's comments
+//! are lifted with ids (inline and imported ones stay read-only), pending
+//! notes survive save/reopen, and repeated saves never duplicate them.
 
 use lopdf::{dictionary, Object, StringFormat};
 use pdf_ffi::{
@@ -41,6 +42,23 @@ fn fixture() -> Vec<u8> {
     let mut bytes = Vec::new();
     doc.save_to(&mut bytes).unwrap();
     bytes
+}
+
+/// Each comment's annotation id.
+fn ids(comments: &[pdf_ffi::FfiComment]) -> Vec<Option<u64>> {
+    comments
+        .iter()
+        .map(|comment| comment.annotation_id)
+        .collect()
+}
+
+/// `comments` without their ids: a reopened file lifts its comments under
+/// ids of its own.
+fn without_ids(mut comments: Vec<pdf_ffi::FfiComment>) -> Vec<pdf_ffi::FfiComment> {
+    for comment in &mut comments {
+        comment.annotation_id = None;
+    }
+    comments
 }
 
 fn save(handle: &pdf_ffi::DocumentHandle) -> Vec<u8> {
@@ -104,7 +122,11 @@ fn reads_external_comments_metadata_encodings_and_indirect_arrays_without_editin
     assert_eq!(comments[0].author.as_deref(), Some("Zoë"));
     assert_eq!(comments[0].date.as_deref(), Some("D:20261008123000+02'00'"));
     assert_eq!(comments[1].date.as_deref(), Some("D:20261008"));
-    assert!(comments.iter().all(|c| c.annotation_id.is_none()));
+    assert_eq!(
+        ids(&comments),
+        vec![Some(0), None, None],
+        "the note object is lifted; comments written inline stay read-only"
+    );
     assert!(comments[1..].iter().all(|c| c.author.is_none()));
     assert!(comments[2].date.is_none());
     assert_eq!(
@@ -134,14 +156,21 @@ fn pending_note_roundtrips_through_pdf_bytes_once_and_retains_unicode() {
     .unwrap();
     let pending = handle.comments();
     assert_eq!(pending.len(), 4);
-    assert_eq!(pending[2].annotation_id, Some(0));
+    assert_eq!(
+        pending[2].annotation_id,
+        Some(1),
+        "past the id the file's note was lifted under"
+    );
     for bytes in [save(&handle), save(&handle)] {
         let reopened = open_from_bytes(bytes, None).unwrap();
         let saved = reopened.comments();
         assert_eq!(saved.len(), 4);
         assert_eq!(saved[2].contents, pending[2].contents);
-        assert!(saved.iter().all(|comment| comment.annotation_id.is_none()));
-        assert!(reopened.annotations().is_empty());
+        assert_eq!(ids(&saved), vec![Some(0), None, Some(1), None]);
+        assert!(
+            reopened.annotations().is_empty(),
+            "a lifted comment is drawn by the page render, not offered to an overlay"
+        );
         let twice = open_from_bytes(save(&reopened), None).unwrap();
         assert_eq!(twice.comments(), saved);
     }
@@ -208,5 +237,8 @@ fn comments_follow_reorder_remove_undo_and_imported_page_origins() {
         vec![0, 1, 1, 2, 2, 3]
     );
     let reopened = open_from_bytes(save(&handle), None).unwrap();
-    assert_eq!(reopened.comments(), handle.comments());
+    assert_eq!(
+        without_ids(reopened.comments()),
+        without_ids(handle.comments())
+    );
 }

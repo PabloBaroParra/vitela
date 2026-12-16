@@ -795,8 +795,9 @@ fn read_editable_model(
 
 /// The id a freshly placed form field should get (T-141).
 ///
-/// Cannot always start at 0 the way `next_annotation_id` does: an opened
-/// PDF's own AcroForm fields are read into `document.form_fields` at open
+/// Cannot always start at 0, for the reason `next_annotation_id` does not
+/// either (the file's comments are lifted with ids): an opened PDF's own
+/// AcroForm fields are read into `document.form_fields` at open
 /// time with ids assigned sequentially from 0
 /// (`pdf_form::read_form_fields`), so starting a new field at 0 as well would
 /// collide with whatever that read already claimed the moment a document

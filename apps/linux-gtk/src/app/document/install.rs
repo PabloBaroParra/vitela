@@ -186,6 +186,12 @@ fn new_session(
     fit: FitRequest,
 ) -> DocumentSession {
     let next_form_field_id = next_form_field_id(document.document_model.as_ref());
+    // Past the comments the file carried: they are lifted into the model on
+    // open, with ids of their own.
+    let next_annotation_id = document
+        .document_model
+        .as_ref()
+        .map_or(0, |model| model.next_annotation_id().0);
     // The handle installed below and the model beside it were read from the
     // same bytes, so pdfium's page order *is* this model's page order. A
     // preview refresh reopens with a model that is thrown away again a moment
@@ -223,7 +229,7 @@ fn new_session(
         unsaved_base: false,
         base_breaks_signatures: false,
         edit_revision: 0,
-        next_annotation_id: 0,
+        next_annotation_id,
         selected_annotation: None,
         next_form_field_id,
         selected_form_field: None,

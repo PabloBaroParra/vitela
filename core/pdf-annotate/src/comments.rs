@@ -43,12 +43,13 @@ pub fn highlight_comment(
     annotation
 }
 
-/// Whether `kind` roots a comment thread: a text note, or a highlight that
-/// carries a comment.
+/// Whether `kind` roots a comment thread: a text note, a highlight that
+/// carries a comment, or a thread root lifted from the opened file.
 pub fn is_thread_root(kind: &AnnotationKind) -> bool {
     matches!(
         kind,
         AnnotationKind::TextNote { .. }
+            | AnnotationKind::FileComment { .. }
             | AnnotationKind::Highlight {
                 comment: Some(_),
                 ..
@@ -101,10 +102,15 @@ pub fn set_review_state(
 }
 
 /// The `ReplaceAnnotation` command that retypes comment `id` (a note, a
-/// highlight's comment or a reply), or `None` when the text is unchanged.
+/// highlight's comment, a reply or a comment the file carried), or `None`
+/// when the text is unchanged.
 ///
 /// The author is never touched (spec §9.3); `modified` becomes `/M` when the
 /// caller passes one — the date setting is the caller's, and so is the clock.
+///
+/// A free-text box the file carried is refused: its words are drawn by its
+/// own appearance stream, which a lifted annotation keeps, so a new
+/// `/Contents` would not change what any viewer shows.
 pub fn edit_comment_text(
     annotations: &AnnotationSet,
     id: AnnotationId,
@@ -127,6 +133,12 @@ pub fn edit_comment_text(
             ..
         } => &mut comment.contents,
         AnnotationKind::Reply { contents: text, .. } => text,
+        AnnotationKind::FileComment { subtype, .. } if subtype == "FreeText" => {
+            return Err(AnnotateError::UnsupportedOperation(
+                "edit the text of a free-text box the file carried",
+            ))
+        }
+        AnnotationKind::FileComment { contents: text, .. } => text,
         _ => return Err(AnnotateError::UnsupportedOperation("edit comment text")),
     };
     if text == contents {
@@ -745,5 +757,94 @@ mod tests {
             remove_comment_threads(&document.annotations, &[AnnotationId(42)]),
             Err(AnnotateError::AnnotationNotFound(AnnotationId(42)))
         );
+    }
+
+    fn file_comment(id: u64, subtype: &str) -> Annotation {
+        Annotation {
+            id: AnnotationId(id),
+            page: PageId(0),
+            kind: AnnotationKind::FileComment {
+                subtype: subtype.to_string(),
+                rect: rect(),
+                contents: "From the file".to_string(),
+                meta: author("Acrobat user"),
+            },
+        }
+    }
+
+    /// A comment the file carried (lifted on open) is a thread root like a
+    /// session one: it is replied to, resolved, retyped, locked and removed
+    /// with its thread.
+    #[test]
+    fn a_file_comment_is_replied_to_resolved_retyped_locked_and_removed() {
+        let (mut document, mut log, mut ids) = session();
+        document.annotations.insert(file_comment(7, "Highlight"));
+        let root = AnnotationId(7);
+        assert!(is_thread_root(
+            &document.annotations.get(root).unwrap().kind
+        ));
+
+        let reply = add_reply(&mut ids, &document.annotations, root, "Ok", author("Bea"))
+            .expect("a file comment takes replies");
+        apply(&mut document, &mut log, reply);
+        let resolve = set_review_state(
+            &mut ids,
+            &document.annotations,
+            root,
+            ReviewStatus::Completed,
+            CommentMeta::default(),
+        )
+        .expect("and a state");
+        apply(&mut document, &mut log, resolve);
+
+        let edit = edit_comment_text(&document.annotations, root, "Edited", Some(date(16)))
+            .expect("retypes")
+            .expect("changes");
+        apply(&mut document, &mut log, edit);
+        let AnnotationKind::FileComment { contents, meta, .. } =
+            &document.annotations.get(root).unwrap().kind
+        else {
+            panic!("still a file comment");
+        };
+        assert_eq!(contents, "Edited");
+        assert_eq!(meta.author.as_deref(), Some("Acrobat user"));
+        assert_eq!(meta.modified, Some(date(16)));
+
+        let lock = set_comment_locked(&document.annotations, root, true)
+            .expect("a root locks")
+            .expect("changes");
+        apply(&mut document, &mut log, lock);
+        assert!(matches!(
+            remove_comment_thread(&document.annotations, root),
+            Err(AnnotateError::Locked(_))
+        ));
+        let unlock = set_comment_locked(&document.annotations, root, false)
+            .unwrap()
+            .unwrap();
+        apply(&mut document, &mut log, unlock);
+
+        let before = document.annotations.clone();
+        let removal = remove_comment_thread(&document.annotations, root).expect("removes");
+        apply(&mut document, &mut log, removal);
+        assert_eq!(ids_of(&document), vec![0, 1], "replies and states went too");
+        assert!(log.undo(&mut document));
+        assert_eq!(
+            document.annotations, before,
+            "undo puts every one back in place"
+        );
+    }
+
+    /// A free-text box shows its text in its own appearance stream, which a
+    /// lifted one keeps: retyping only `/Contents` would leave the page
+    /// showing the old words.
+    #[test]
+    fn the_text_of_a_free_text_box_the_file_carried_is_not_retyped() {
+        let mut annotations = AnnotationSet::new();
+        annotations.insert(file_comment(3, "FreeText"));
+
+        assert!(matches!(
+            edit_comment_text(&annotations, AnnotationId(3), "New", None),
+            Err(AnnotateError::UnsupportedOperation(_))
+        ));
     }
 }

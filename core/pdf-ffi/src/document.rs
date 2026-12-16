@@ -105,13 +105,15 @@ impl DocumentState {
         // Read before any edit exists: at open every page is a base page
         // sitting at its own base index, so position and base index agree.
         let opened_rotations = pdf_manip::OpenedRotations::capture(&document);
+        // Past the ids of the comments lifted from the file on open.
+        let annotation_ids = pdf_annotate::AnnotationIdCursor::for_document(&document);
         DocumentState {
             document,
             base,
             original_bytes,
             render_doc,
             render_password,
-            annotation_ids: pdf_annotate::AnnotationIdCursor::new(),
+            annotation_ids,
             opened_rotations,
             imported: pdf_save::ImportedSourceRegistry::new(),
             checkpoints: Default::default(),
@@ -1069,8 +1071,10 @@ impl DocumentHandle {
             .collect()
     }
 
-    /// Saved comments and pending notes in page order. Reading never adds base
-    /// annotations to AnnotationSet, and remains available without edit permission.
+    /// Saved comments and pending notes in page order. The opened file's
+    /// comments carry the ids they were lifted into the model under
+    /// (`pdf_save::comments`); reading remains available without edit
+    /// permission.
     pub fn comments(&self) -> Vec<crate::FfiComment> {
         let state = self.lock();
         pdf_save::comments(&state.document, &state.base, &state.imported)

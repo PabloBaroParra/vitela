@@ -221,6 +221,20 @@ pub enum AnnotationKind {
         status: ReviewStatus,
         meta: CommentMeta,
     },
+    /// A thread root the opened file carried, lifted into the model so it
+    /// can be edited like a session comment (comments panel spec §5.2). Its
+    /// look is the file's own — `subtype` (`Highlight`, `Text`, `Square`,
+    /// ...), `/AP`, colour, quads, popup — which the model does not hold and
+    /// no overlay draws: the page render shows it from its own dictionary,
+    /// and a save writes back only the comment fields that changed
+    /// (`crate::FileAnnotations`). `rect` is its `/Rect`, for placing its
+    /// card.
+    FileComment {
+        subtype: String,
+        rect: Rect,
+        contents: String,
+        meta: CommentMeta,
+    },
 }
 
 impl AnnotationKind {
@@ -234,12 +248,14 @@ impl AnnotationKind {
     }
 
     /// The comment metadata, for a kind that is a comment: a text note, a
-    /// highlight carrying a comment, a reply or a review state.
+    /// highlight carrying a comment, a reply, a review state or a comment
+    /// the file carried.
     pub fn comment_meta(&self) -> Option<&CommentMeta> {
         match self {
             Self::TextNote { meta, .. }
             | Self::Reply { meta, .. }
-            | Self::ReviewState { meta, .. } => Some(meta),
+            | Self::ReviewState { meta, .. }
+            | Self::FileComment { meta, .. } => Some(meta),
             Self::Highlight {
                 comment: Some(comment),
                 ..
@@ -253,7 +269,8 @@ impl AnnotationKind {
         match self {
             Self::TextNote { meta, .. }
             | Self::Reply { meta, .. }
-            | Self::ReviewState { meta, .. } => Some(meta),
+            | Self::ReviewState { meta, .. }
+            | Self::FileComment { meta, .. } => Some(meta),
             Self::Highlight {
                 comment: Some(comment),
                 ..

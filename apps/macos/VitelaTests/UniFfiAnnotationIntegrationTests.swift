@@ -162,7 +162,12 @@ final class UniFfiAnnotationIntegrationTests: XCTestCase {
         reopened.open(bytes: try store.saveResult(for: save).get())
 
         let saved = try XCTUnwrap(reopened.comments.first { $0.contents == "Kept" })
-        XCTAssertNil(saved.annotationId, "a saved comment is read, not edited")
         XCTAssertEqual(saved.page, 0)
+        // The core lifts the file's comment and gives it an id, but the shell
+        // does not list it among the annotations it can edit yet.
+        let id = try XCTUnwrap(saved.annotationId, "the core lifts a comment the file carries")
+        XCTAssertFalse(reopened.annotations.contains { $0.id == id }, "a saved comment is read, not edited")
+        reopened.revealComment(saved)
+        XCTAssertNil(reopened.selectedAnnotationId, "revealing a saved comment selects nothing")
     } }
 }

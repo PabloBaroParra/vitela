@@ -29,6 +29,7 @@ use crate::bridge::{self, ImportedSources};
 use crate::clock::{Clock, IdGenerator, RandomIdGenerator, SystemClock};
 use crate::content;
 use crate::error::SaveError;
+use crate::file_comments::{self, LiftedObjects};
 use crate::metadata;
 use crate::security::{self, SaveIntent};
 
@@ -171,7 +172,9 @@ pub(crate) enum AnnotationLayer {
     Materialize,
     /// Leave it alone. The base document's own annotations are carried
     /// through untouched — nothing is stripped — but nothing from the model's
-    /// own set is appended to them.
+    /// own set is appended to them. The one exception is the comments lifted
+    /// from the file (`crate::file_comments`): pdfium draws those, so one
+    /// the session removed leaves `/Annots` here too.
     Preserve,
 }
 
@@ -247,6 +250,13 @@ pub fn save_document_with_report(input: SaveInput<'_>) -> Result<SaveOutcome, Sa
 /// longer than one refresh, which is exactly the property annotations lack.
 /// Omitting them here would instead leave the canvas showing the field as the
 /// file had it, no matter what the user did to it.
+///
+/// **Comments lifted from the file are kept, as pdfium's to draw.** They are
+/// in the model's set (so they can be edited), but no overlay draws them —
+/// their look is their own `/AP`, which the model does not hold — so a
+/// preview keeps each one in `/Annots` and takes out the ones the session
+/// removed. A shell redraws after such a removal
+/// (`crate::shows_in_session_preview`), the way it does for a form field.
 ///
 /// [`save_document`] stays the only correct call for a real save — bytes on
 /// disk with no annotation layer would lose the user's work.
@@ -487,17 +497,23 @@ fn save_full_rewrite(
     content::replay_content_edits(working.as_lopdf_mut(), input.document, &page_ids)?;
 
     // Skipped for a preview, down to the `/Annots` walk that feeds it — see
-    // [`save_preview`] for why a preview must not bake this one layer.
-    if layer == AnnotationLayer::Materialize {
+    // [`save_preview`] for why a preview must not bake this one layer —
+    // except for the comments lifted from the file, which the page render
+    // draws itself (`crate::file_comments`).
+    if let Some(set) = annotation_layer(input.document, layer) {
         // Read from the materialized document, not from `base`: an imported
         // page is not in `base` at all, and its `/Annots` arrived with the
         // graft.
         let existing_annotations = bridge::page_annotation_objects(&working, &page_ids)?;
-        annotations::attach_annotations(
+        let lifted =
+            LiftedObjects::resolve(input.document, input.base, working.as_lopdf(), &page_ids)?;
+        annotations::attach_with_lifted(
             working.as_lopdf_mut(),
             &page_ids,
             &existing_annotations,
-            &input.document.annotations,
+            &set,
+            &input.document.file_annotations,
+            &lifted,
         )?;
     }
 
@@ -613,14 +629,16 @@ fn save_incremental(
     }
 
     let page_ids = bridge::page_object_ids(input.base, &input.document.pages)?;
-    // `None` for a preview: the annotation set is not written at all, so the
-    // `/Annots` walk that feeds it is not paid for either. See
-    // [`save_preview`].
-    let existing_annotations = match layer {
-        AnnotationLayer::Materialize => {
-            Some(bridge::page_annotation_objects(input.base, &page_ids)?)
-        }
-        AnnotationLayer::Preserve => None,
+    // `None` for a preview with no lifted comment to remove or rewrite: the
+    // annotation set is not written at all, so the `/Annots` walk that feeds
+    // it is not paid for either. See [`save_preview`].
+    let annotation_layer = match annotation_layer(input.document, layer) {
+        Some(set) => Some((
+            set,
+            bridge::page_annotation_objects(input.base, &page_ids)?,
+            LiftedObjects::resolve(input.document, input.base, input.base.as_lopdf(), &page_ids)?,
+        )),
+        None => None,
     };
     let catalog_id = catalog_object_id(input.base.as_lopdf())?;
     let pending_info = metadata::pending_document_info(input.document);
@@ -642,12 +660,14 @@ fn save_incremental(
             );
         }
 
-        if let Some(existing_annotations) = existing_annotations {
-            annotations::attach_annotations(
+        if let Some((set, existing_annotations, lifted)) = &annotation_layer {
+            annotations::attach_with_lifted(
                 incremental,
                 &page_ids,
-                &existing_annotations,
-                &input.document.annotations,
+                existing_annotations,
+                set,
+                &input.document.file_annotations,
+                lifted,
             )?;
         }
 
@@ -664,6 +684,24 @@ fn save_incremental(
             &crate::forms::fields_to_write(input.document),
         )
     })
+}
+
+/// The annotations a save under `layer` writes, or `None` when it writes
+/// none: all of them for a real save; for a preview, only the ones lifted
+/// from the file, and only when the session removed or changed one — the
+/// page render draws those from their own dictionaries, so a removed one
+/// must leave the preview's `/Annots` (`crate::file_comments`).
+fn annotation_layer(
+    document: &Document,
+    layer: AnnotationLayer,
+) -> Option<std::borrow::Cow<'_, pdf_document::AnnotationSet>> {
+    match layer {
+        AnnotationLayer::Materialize => Some(std::borrow::Cow::Borrowed(&document.annotations)),
+        AnnotationLayer::Preserve if file_comments::has_changes(document) => Some(
+            std::borrow::Cow::Owned(file_comments::lifted_only(document)),
+        ),
+        AnnotationLayer::Preserve => None,
+    }
 }
 
 /// Resolves the catalog's own object id from `/Root` — needed to reach
