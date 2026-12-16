@@ -1,5 +1,5 @@
 //! A comment's date as its card shows it (comments panel spec §3.3):
-//! "22:07 Today", "Yesterday", "12 Dec", "12 Dec 2025" — relative to now,
+//! "Today, 22:07", "Yesterday", "12 Dec", "12 Dec 2025" — relative to now,
 //! in local time.
 
 use gtk::glib;
@@ -246,9 +246,9 @@ mod tests {
                 hour: 22,
                 minute: 7
             }),
-            "22:07 Today"
+            "Today, 22:07"
         );
-        assert_eq!(label(Shown::Today { hour: 9, minute: 5 }), "09:05 Today");
+        assert_eq!(label(Shown::Today { hour: 9, minute: 5 }), "Today, 09:05");
         assert_eq!(label(Shown::Yesterday), "Yesterday");
         assert_eq!(label(Shown::ThisYear { day: 12, month: 12 }), "12 Dec");
         assert_eq!(

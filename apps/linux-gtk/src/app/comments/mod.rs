@@ -1,19 +1,21 @@
 //! The comments column (comments panel spec §3, §6): one card per comment
 //! thread beside the page, aligned with what it comments on.
 //!
-//! Read-only for now (phase 3a): the cards show who wrote what and when,
-//! how many replies a thread has and whether it is resolved or locked;
-//! ‹ › and Ctrl+Alt+↓/↑ step through them; a click on a card focuses it,
-//! scrolls the canvas to its anchor and selects the anchor when the canvas
-//! draws it. Replying, resolving, editing and deleting come later.
+//! The cards show who wrote what and when, how many replies a thread has
+//! and whether it is resolved or locked; ‹ › and Ctrl+Alt+↓/↑ step
+//! through them; a click on a card focuses it, scrolls the canvas to its
+//! anchor and selects the anchor when the canvas draws it. A card resolves,
+//! replies, edits, copies, locks and deletes its thread ([`actions`]).
 //!
 //! - [`layout`]: where cards go (pure).
 //! - [`navigation`]: which card a step lands on (pure).
 //! - [`date`]: how a card words its date (pure).
 //! - [`model`]: what a card shows, read off a core thread.
+//! - [`actions`]: what a card's buttons do to the document.
 //! - [`card`], [`avatar`], [`column`]: the widgets.
 //! - [`refresh`]: keeping the column in step with the document.
 
+mod actions;
 mod avatar;
 mod card;
 mod column;
@@ -29,6 +31,7 @@ mod tests;
 use gtk::prelude::*;
 use gtk::{gio, glib};
 
+pub(crate) use card::COMPOSER;
 pub(crate) use column::{Column, COMMENTS_CSS};
 pub(crate) use navigation::Direction;
 pub(crate) use refresh::{reposition, schedule_refresh};

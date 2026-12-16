@@ -1,7 +1,7 @@
 //! What one card shows, read off a core [`CommentThread`] — the one place
 //! the column decides which of a thread's facts reach the screen.
 
-use pdf_document::{AnnotationId, PdfDate, Rect};
+use pdf_document::{AnnotationId, CommentMeta, PdfDate, Rect};
 use pdf_render::{place_rect, PagePlacement, TextRect};
 use pdf_save::CommentThread;
 
@@ -31,9 +31,45 @@ pub(crate) struct CardModel {
     /// modification.
     pub(crate) date: Option<PdfDate>,
     pub(crate) text: String,
-    pub(crate) replies: usize,
+    /// In thread order.
+    pub(crate) replies: Vec<ReplyModel>,
     pub(crate) resolved: bool,
     pub(crate) locked: bool,
+    /// Whether the core lets its text be retyped (`refresh` asks it).
+    pub(crate) text_editable: bool,
+}
+
+impl CardModel {
+    /// Whether the thread can be replied to, resolved, edited, locked or
+    /// deleted: only one whose root the model holds. A thread read straight
+    /// from an imported PDF is read-only (`pdf_save::ThreadComment`).
+    pub(crate) fn editable(&self) -> bool {
+        self.annotation.is_some()
+    }
+}
+
+/// One reply as a focused card shows it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ReplyModel {
+    pub(crate) annotation: Option<AnnotationId>,
+    pub(crate) author: Option<String>,
+    pub(crate) date: Option<PdfDate>,
+    pub(crate) text: String,
+}
+
+/// The author a card shows: none for a missing or blank `/T`.
+fn author(meta: &CommentMeta) -> Option<String> {
+    meta.author
+        .as_deref()
+        .map(str::trim)
+        .filter(|author| !author.is_empty())
+        .map(str::to_string)
+}
+
+/// When a comment was written: its creation date, else its last
+/// modification.
+fn written(meta: &CommentMeta) -> Option<PdfDate> {
+    meta.created.or(meta.modified)
 }
 
 /// The cards for `threads`, in column order: page by page, and on each page
@@ -94,21 +130,25 @@ fn unsorted(threads: &[CommentThread]) -> Vec<CardModel> {
                 annotation: root.annotation,
                 page: root.page,
                 rect: root.rect,
-                author: root
-                    .meta
-                    .author
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|author| !author.is_empty())
-                    .map(str::to_string),
-                date: root.meta.created.or(root.meta.modified),
+                author: author(&root.meta),
+                date: written(&root.meta),
                 text: root.contents.clone(),
-                replies: thread.replies.len(),
+                replies: thread
+                    .replies
+                    .iter()
+                    .map(|reply| ReplyModel {
+                        annotation: reply.annotation,
+                        author: author(&reply.meta),
+                        date: written(&reply.meta),
+                        text: reply.contents.clone(),
+                    })
+                    .collect(),
                 resolved: thread
                     .state
                     .as_ref()
                     .is_some_and(|state| state.status.is_resolved()),
                 locked: root.meta.locked,
+                text_editable: root.annotation.is_some(),
             }
         })
         .collect()
@@ -117,7 +157,7 @@ fn unsorted(threads: &[CommentThread]) -> Vec<CardModel> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pdf_document::{CommentMeta, PdfDateOffset, ReviewStatus};
+    use pdf_document::{PdfDateOffset, ReviewStatus};
     use pdf_render::PageRotation;
     use pdf_save::{ThreadComment, ThreadState};
 
@@ -184,9 +224,10 @@ mod tests {
                 author: Some("Ana".into()),
                 date: Some(date(10)),
                 text: "Check this".into(),
-                replies: 0,
+                replies: Vec::new(),
                 resolved: false,
                 locked: false,
+                text_editable: true,
             }]
         );
     }
@@ -252,24 +293,73 @@ mod tests {
         let cards = cards(&[resolved, reopened]);
 
         assert_eq!(
-            (cards[0].replies, cards[0].resolved, cards[0].locked),
+            (cards[0].replies.len(), cards[0].resolved, cards[0].locked),
             (2, true, true)
         );
         assert_eq!(
-            (cards[1].replies, cards[1].resolved, cards[1].locked),
+            (cards[1].replies.len(), cards[1].resolved, cards[1].locked),
             (0, false, false)
         );
     }
 
-    /// On a `/Rotate 180` page the lowest PDF y is drawn on top.
+    #[test]
+    fn replies_carry_their_text_author_date_and_id_in_order() {
+        let mut root = thread(comment(0, Some(1), "Root", CommentMeta::default()));
+        root.replies = vec![
+            comment(
+                0,
+                Some(2),
+                "First",
+                CommentMeta {
+                    author: Some(" Ana ".into()),
+                    modified: Some(date(11)),
+                    ..CommentMeta::default()
+                },
+            ),
+            comment(0, None, "Second", CommentMeta::default()),
+        ];
+
+        let replies = &cards(&[root])[0].replies;
+
+        assert_eq!(
+            replies,
+            &vec![
+                ReplyModel {
+                    annotation: Some(AnnotationId(2)),
+                    author: Some("Ana".into()),
+                    date: Some(date(11)),
+                    text: "First".into(),
+                },
+                ReplyModel {
+                    annotation: None,
+                    author: None,
+                    date: None,
+                    text: "Second".into(),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn only_a_thread_the_model_holds_can_be_changed() {
+        let cards = cards(&[
+            thread(comment(0, Some(1), "Mine", CommentMeta::default())),
+            thread(comment(0, None, "Imported", CommentMeta::default())),
+        ]);
+        assert!(cards[0].editable());
+        assert!(!cards[1].editable());
+    }
+
+    /// On a `/Rotate 180` page the lowest PDF y is drawn on top; on a
+    /// quarter turn the PDF x decides: 90 brings the left edge to the top,
+    /// 270 the right edge.
     #[test]
     fn a_turned_page_reads_top_down_as_it_is_drawn() {
         let mut high = thread(comment(0, Some(2), "high", CommentMeta::default()));
         high.root.rect = rect(700.0);
-        let threads = [
-            high,
-            thread(comment(0, Some(1), "low", CommentMeta::default())),
-        ];
+        let mut low = thread(comment(0, Some(1), "low", CommentMeta::default()));
+        low.root.rect.x = 300.0;
+        let threads = [high, low];
         let order = |rotation| -> Vec<String> {
             let page = PagePlacement::upright(600.0, 800.0, 1.0);
             let page = PagePlacement { rotation, ..page };
@@ -278,6 +368,8 @@ mod tests {
         };
         assert_eq!(order(PageRotation::Clockwise180), ["low", "high"]);
         assert_eq!(order(PageRotation::None), ["high", "low"]);
+        assert_eq!(order(PageRotation::Clockwise90), ["high", "low"]);
+        assert_eq!(order(PageRotation::Clockwise270), ["low", "high"]);
     }
 
     #[test]

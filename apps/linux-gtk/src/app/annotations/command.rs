@@ -5,7 +5,9 @@
 //! from the other end.
 
 use gtk::prelude::*;
+use pdf_annotate::AnnotateError;
 use pdf_document::{AnnotationId, Command, Document, FormFieldId};
+use pdf_save::EditRefusal;
 
 use crate::app::i18n::tr;
 use crate::app::selection;
@@ -15,6 +17,7 @@ use crate::app::write::{refresh_preview_with, PreviewChange};
 use super::toolbar::update_annotation_controls;
 
 const NO_DOCUMENT: &str = "annotate-no-document";
+pub(crate) const COMMENT_CERTIFIED: &str = "annotate-comment-certified";
 
 /// Connects model-native history to the window actions and standard shortcuts.
 pub(crate) fn connect_history_shortcuts(
@@ -315,13 +318,23 @@ fn surviving_form_field(document: &Document, selected: Option<FormFieldId>) -> O
 /// Every button shares this shape: refuse early when the document withholds
 /// the permission, resolve the session, run the command, report. Keeping the
 /// refusal in one place is what stops a future button from forgetting it.
-pub(super) fn command(
+pub(crate) fn command(
     viewer: &Viewer,
     operation: impl FnOnce(&mut DocumentSession) -> Result<String, String>,
 ) {
+    command_if(viewer, |session| operation(session).map(Some));
+}
+
+/// [`command`] for an operation that may find nothing to change: `Ok(None)`
+/// recorded nothing, so the document is not marked unsaved and nothing is
+/// said. Answers whether the operation succeeded.
+pub(crate) fn command_if(
+    viewer: &Viewer,
+    operation: impl FnOnce(&mut DocumentSession) -> Result<Option<String>, String>,
+) -> bool {
     if let Some(refusal) = viewer.annotation_editing_refusal() {
         viewer.refuse(&refusal);
-        return;
+        return false;
     }
     // The borrow ends before the reporting below: both
     // `update_annotation_controls` and `redraw` borrow the state again.
@@ -332,8 +345,10 @@ pub(super) fn command(
             None => Err(tr(NO_DOCUMENT)),
         }
     };
+    let succeeded = result.is_ok();
     match result {
-        Ok(message) => {
+        Ok(None) => {}
+        Ok(Some(message)) => {
             if let Some(session) = viewer.state.borrow_mut().session.as_mut() {
                 session.edit_revision += 1;
                 // Annotation edits never go through `refresh_preview`'s
@@ -348,6 +363,7 @@ pub(super) fn command(
     // taken off the session, and its preview has to stop being painted.
     update_annotation_controls(viewer);
     selection::redraw(viewer);
+    succeeded
 }
 
 /// The editable model for the open document.
@@ -356,7 +372,7 @@ pub(super) fn command(
 /// `AnnotationAccess::Unavailable`, which [`command`] refuses before it gets
 /// here — but it reports the same message that refusal does, so the two can
 /// never contradict each other if that ever stops being true.
-pub(super) fn model(session: &mut DocumentSession) -> Result<&mut Document, String> {
+pub(crate) fn model(session: &mut DocumentSession) -> Result<&mut Document, String> {
     session
         .document_model
         .as_mut()
@@ -372,6 +388,33 @@ pub(super) fn apply_command(document: &mut Document, command: Command) {
     let mut log = std::mem::take(&mut document.pending_edits);
     log.apply(document, command);
     document.pending_edits = log;
+}
+
+/// Records a command the core built, once the file's certification has had
+/// its say: `pdf_save::check_file_comment_edit` refuses one that changes,
+/// removes or puts back a comment the opened file carries when the file is
+/// certified against that. Asked of the built command, as the FFI's
+/// `apply_edit` does — which comments an edit touches is only known then.
+/// Nothing is recorded when it refuses.
+pub(crate) fn record_checked(document: &mut Document, command: Command) -> Result<(), String> {
+    pdf_save::check_file_comment_edit(document, &command).map_err(|refusal| match refusal {
+        EditRefusal::CertifiedDocument => tr(COMMENT_CERTIFIED),
+        other => other.to_string(),
+    })?;
+    apply_command(document, command);
+    Ok(())
+}
+
+/// The words for a refusal the core gave while building a command: a
+/// locked comment says `locked_key`, a vanished one `gone_key`, an
+/// operation the core does not do to this annotation says so.
+pub(crate) fn annotate_refusal(error: AnnotateError, locked_key: &str, gone_key: &str) -> String {
+    match error {
+        AnnotateError::Locked(_) => tr(locked_key),
+        AnnotateError::AnnotationNotFound(_) => tr(gone_key),
+        AnnotateError::UnsupportedOperation(_) => tr("annotate-unsupported"),
+        other => other.to_string(),
+    }
 }
 
 #[cfg(test)]

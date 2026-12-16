@@ -1,15 +1,14 @@
 //! Operations on the annotation that is already selected: the toolbar's
 //! fixed-step Nudge and Grow, Delete, and stepping the selection itself.
 
-use pdf_annotate::AnnotateError;
-use pdf_document::{Annotation, AnnotationId, AnnotationKind, Command, Document, Rect};
-use pdf_save::EditRefusal;
+use pdf_annotate::AnnotationChange;
+use pdf_document::{Annotation, AnnotationId, AnnotationKind, Document, Rect};
 
 use crate::app::i18n::{tr, tr_args};
 use crate::app::selection;
 use crate::app::state::Viewer;
 
-use super::command::{apply_command, command, model};
+use super::command::{annotate_refusal, command, command_if, model, record_checked};
 use super::toolbar::update_annotation_controls;
 use super::SELECTION_GONE;
 
@@ -28,40 +27,60 @@ const RESIZE_FACTOR: f64 = 1.25;
 
 const SELECT_FIRST: &str = "annotate-select-first";
 const COMMENT_LOCKED: &str = "annotate-comment-locked";
-const COMMENT_CERTIFIED: &str = "annotate-comment-certified";
+const COMMENT_LOCKED_CHANGE: &str = "annotate-comment-locked-change";
 
-fn edit(
-    viewer: &Viewer,
-    operation: impl FnOnce(&mut Annotation) -> Result<(), pdf_annotate::AnnotateError>,
-) {
-    command(viewer, |session| {
+fn edit(viewer: &Viewer, change: impl FnOnce(&Annotation) -> AnnotationChange) {
+    command_if(viewer, |session| {
         let id = session
             .selected_annotation
             .ok_or_else(|| tr(SELECT_FIRST))?;
         let document = model(session)?;
-        let before = document
+        let depth = document.pending_edits.undo_depth();
+        edit_checked(document, id, change)?;
+        Ok((document.pending_edits.undo_depth() > depth).then(|| tr("annotate-edited")))
+    });
+}
+
+/// Changes annotation `id` the way the core says to, as one undo step:
+/// `pdf_annotate::change_annotation` refuses a locked comment (its `Locked`
+/// flag forbids moving and resizing it), then the file's certification has
+/// its say ([`record_checked`]). Nothing is recorded when either refuses.
+fn edit_checked(
+    document: &mut Document,
+    id: AnnotationId,
+    change: impl FnOnce(&Annotation) -> AnnotationChange,
+) -> Result<(), String> {
+    let change = change(
+        document
             .annotations
             .get(id)
-            .cloned()
-            .ok_or_else(|| tr(SELECTION_GONE))?;
-        let mut after = before.clone();
-        operation(&mut after).map_err(|error| error.to_string())?;
-        apply_command(document, Command::ReplaceAnnotation { before, after });
-        Ok(tr("annotate-edited"))
-    });
+            .ok_or_else(|| tr(SELECTION_GONE))?,
+    );
+    let built = pdf_annotate::change_annotation(&document.annotations, id, change)
+        .map_err(|error| annotate_refusal(error, COMMENT_LOCKED_CHANGE, SELECTION_GONE))?;
+    match built {
+        Some(built) => record_checked(document, built),
+        None => Ok(()),
+    }
+}
+
+fn nudge(_: &Annotation) -> AnnotationChange {
+    AnnotationChange::Move {
+        dx: NUDGE_PT,
+        dy: NUDGE_PT,
+    }
+}
+
+fn grow(annotation: &Annotation) -> AnnotationChange {
+    AnnotationChange::Resize(resize_rect(annotation).unwrap_or(DEFAULT_RECT))
 }
 
 pub(super) fn edit_move(viewer: &Viewer) {
-    edit(viewer, |annotation| {
-        pdf_annotate::move_annotation(annotation, NUDGE_PT, NUDGE_PT)
-    });
+    edit(viewer, nudge);
 }
 
 pub(super) fn edit_resize(viewer: &Viewer) {
-    edit(viewer, |annotation| {
-        let rect = resize_rect(annotation).unwrap_or(DEFAULT_RECT);
-        pdf_annotate::resize_annotation(annotation, rect)
-    });
+    edit(viewer, grow);
 }
 
 pub(super) fn delete(viewer: &Viewer) {
@@ -79,26 +98,14 @@ pub(super) fn delete(viewer: &Viewer) {
 /// undo step — never a `RemoveAnnotation` built here.
 ///
 /// `pdf_annotate::remove_annotation` refuses a locked comment and takes a
-/// comment's replies and review states with it; then
-/// `pdf_save::check_file_comment_edit` refuses removing a comment the file
-/// carries when its certification forbids that. The same order as the FFI's
-/// `apply_edit`: which comments a removal touches is only known once the
-/// thread is built. Nothing is recorded when either refuses.
+/// comment's replies and review states with it; then the file's
+/// certification has its say ([`record_checked`]). The same order as the
+/// FFI's `apply_edit`: which comments a removal touches is only known once
+/// the thread is built. Nothing is recorded when either refuses.
 fn delete_checked(document: &mut Document, id: AnnotationId) -> Result<(), String> {
-    let removal =
-        pdf_annotate::remove_annotation(&document.annotations, id).map_err(
-            |error| match error {
-                AnnotateError::Locked(_) => tr(COMMENT_LOCKED),
-                AnnotateError::AnnotationNotFound(_) => tr(SELECTION_GONE),
-                other => other.to_string(),
-            },
-        )?;
-    pdf_save::check_file_comment_edit(document, &removal).map_err(|refusal| match refusal {
-        EditRefusal::CertifiedDocument => tr(COMMENT_CERTIFIED),
-        other => other.to_string(),
-    })?;
-    apply_command(document, removal);
-    Ok(())
+    let removal = pdf_annotate::remove_annotation(&document.annotations, id)
+        .map_err(|error| annotate_refusal(error, COMMENT_LOCKED, SELECTION_GONE))?;
+    record_checked(document, removal)
 }
 
 /// Steps the selection one annotation backwards through the set, wrapping.
@@ -167,9 +174,51 @@ pub(super) fn supports_resize(annotation: &Annotation) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::annotations::command::COMMENT_CERTIFIED;
     use crate::app::annotations::style::supports_restyle;
     use crate::app::annotations::test_support::{built, drag};
     use crate::app::state::Tool;
+    use pdf_document::Command;
+
+    #[test]
+    fn nudging_a_locked_comment_is_refused_and_records_nothing() {
+        let mut locked = note(1);
+        locked.kind.comment_meta_mut().expect("a note").locked = true;
+        let mut document = document_with([locked.clone()]);
+
+        let refusal = edit_checked(&mut document, AnnotationId(1), nudge).expect_err("refused");
+
+        assert_eq!(refusal, tr(COMMENT_LOCKED_CHANGE));
+        assert_eq!(document.annotations.get(AnnotationId(1)), Some(&locked));
+        assert_eq!(document.pending_edits.undo_depth(), 0);
+    }
+
+    #[test]
+    fn a_certified_document_refuses_growing_a_comment_the_file_carries() {
+        let lifted = note(1);
+        let mut document = document_with([lifted.clone(), note(2)]);
+        carried(&mut document, lifted.clone());
+        document.file_annotations.set_certified_unchangeable(true);
+
+        let refusal = edit_checked(&mut document, AnnotationId(1), grow).expect_err("refused");
+
+        assert_eq!(refusal, tr(COMMENT_CERTIFIED));
+        assert_eq!(document.annotations.get(AnnotationId(1)), Some(&lifted));
+        edit_checked(&mut document, AnnotationId(2), nudge).expect("own note moved");
+        assert_eq!(document.pending_edits.undo_depth(), 1);
+    }
+
+    #[test]
+    fn a_nudge_is_one_undo_step() {
+        let mut document = document_with([note(1)]);
+        let before = document.annotations.get(AnnotationId(1)).cloned();
+
+        edit_checked(&mut document, AnnotationId(1), nudge).expect("moved");
+        assert_ne!(document.annotations.get(AnnotationId(1)).cloned(), before);
+
+        undo(&mut document);
+        assert_eq!(document.annotations.get(AnnotationId(1)).cloned(), before);
+    }
 
     #[test]
     fn an_edit_is_reversible_through_its_inverse() {
@@ -292,6 +341,21 @@ mod tests {
         document
     }
 
+    /// Marks `lifted` as a comment the opened file carried.
+    fn carried(document: &mut Document, lifted: Annotation) {
+        document
+            .file_annotations
+            .insert(pdf_document::FileAnnotation {
+                object: pdf_document::FileObjectId {
+                    number: 7,
+                    generation: 0,
+                },
+                subtype: "Text".to_string(),
+                lifted,
+                date: None,
+            });
+    }
+
     fn ids(document: &Document) -> Vec<u64> {
         document.annotations.iter().map(|a| a.id.0).collect()
     }
@@ -349,17 +413,7 @@ mod tests {
     fn a_certified_document_refuses_deleting_a_comment_the_file_carries() {
         let lifted = note(1);
         let mut document = document_with([lifted.clone(), note(2)]);
-        document
-            .file_annotations
-            .insert(pdf_document::FileAnnotation {
-                object: pdf_document::FileObjectId {
-                    number: 7,
-                    generation: 0,
-                },
-                subtype: "Text".to_string(),
-                lifted,
-                date: None,
-            });
+        carried(&mut document, lifted);
         document.file_annotations.set_certified_unchangeable(true);
 
         let refusal = delete_checked(&mut document, AnnotationId(1)).expect_err("refused");
