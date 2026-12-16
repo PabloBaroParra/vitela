@@ -68,6 +68,7 @@ pub mod edit_gate;
 pub mod error;
 pub mod export;
 pub mod extract;
+mod file_comments;
 pub mod forms;
 pub mod import;
 pub mod imported_sources;

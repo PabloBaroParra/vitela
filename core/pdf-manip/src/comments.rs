@@ -14,6 +14,8 @@ use crate::LopdfDocument;
 /// A comment anchored in unrotated PDF page coordinates.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PdfComment {
+    /// `/Subtype`, e.g. `Highlight`.
+    pub subtype: String,
     pub rect: Rect,
     pub contents: String,
     pub author: Option<String>,
@@ -23,6 +25,8 @@ pub struct PdfComment {
     /// The annotation's own object, when `/Annots` references it — what a
     /// child's `/IRT` names. `None` for a dictionary written inline.
     pub object: Option<ObjectId>,
+    /// `/Popup`: the pop-up window showing the comment, when it names one.
+    pub popup: Option<ObjectId>,
     /// `/IRT`: the annotation this one replies to or sets the state of.
     pub in_reply_to: Option<ObjectId>,
     /// `/RT /Group`: grouped with its `/IRT` target rather than a reply.
@@ -121,6 +125,11 @@ impl LopdfDocument {
                 }
                 let [x0, y0, x1, y1] = numbers;
                 Some(PdfComment {
+                    subtype: String::from_utf8_lossy(subtype).into_owned(),
+                    popup: dict
+                        .get(b"Popup")
+                        .ok()
+                        .and_then(|popup| popup.as_reference().ok()),
                     rect: Rect {
                         x: x0.min(x1),
                         y: y0.min(y1),
@@ -285,6 +294,29 @@ mod tests {
         assert_eq!(page[2].state_model.as_deref(), Some("Review"));
         assert_eq!(page[2].state.as_deref(), Some("Completed"));
         assert!(page[3].grouped);
+    }
+
+    #[test]
+    fn a_comment_reads_its_subtype_and_its_popup() {
+        let (mut doc, ids) = page_with(vec![dictionary! {
+            "Subtype" => "Square",
+            "Rect" => rect(),
+            "Contents" => Object::string_literal("Boxed"),
+        }]);
+        let popup = doc.as_lopdf_mut().add_object(dictionary! {
+            "Subtype" => "Popup",
+            "Rect" => rect(),
+            "Parent" => ids[0],
+        });
+        doc.as_lopdf_mut()
+            .get_dictionary_mut(ids[0])
+            .unwrap()
+            .set("Popup", popup);
+
+        let comment = &doc.comments()[0][0];
+
+        assert_eq!(comment.subtype, "Square");
+        assert_eq!(comment.popup, Some(popup));
     }
 
     #[test]

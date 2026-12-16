@@ -526,8 +526,13 @@ fn comments_list_the_files_own_notes_then_the_sessions() {
     assert_eq!(
         summary,
         [
-            (0, pdfs::FILE_NOTE, Some(pdfs::FILE_NOTE_AUTHOR), None),
-            (0, "Mine", None, Some(AnnotationId(0))),
+            (
+                0,
+                pdfs::FILE_NOTE,
+                Some(pdfs::FILE_NOTE_AUTHOR),
+                Some(AnnotationId(0))
+            ),
+            (0, "Mine", None, Some(AnnotationId(1))),
         ]
     );
     // The file's note keeps where the file put it.

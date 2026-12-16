@@ -104,6 +104,40 @@ notifications, comment-level permissions.
   deletes its anchor, its replies and its popup.
 - Count in the header: "Comentarios (12)".
 
+### 3.4a Navigating comments
+
+- The column header shows the focused comment's position, "Comentario 8 de
+  19", with ‹ › buttons. They step through threads in page order (the same
+  order as the column), scroll the canvas to the anchor and focus the card;
+  they wrap at the ends. With no card focused, › goes to the first comment
+  after the current viewport.
+- Shortcuts: Ctrl+Alt+↓ / Ctrl+Alt+↑ for next / previous while the canvas or
+  the column has focus.
+- Filters (3.4) apply: "de N" counts only the comments the filter shows, and
+  ‹ › skip the hidden ones.
+
+### 3.6 Mobile layout (Android, iOS, narrow web)
+
+There is no room for a column, so comments use a bottom sheet over the page:
+
+- Tapping an anchor (highlight or note icon) opens the sheet for that
+  thread. Header: "COMENTARIO 8 DE 19", a close button. Body: the comment
+  text, then a meta line "Nota · Autor · 24 nov 2026" (author and date only
+  when present, 3.5), then replies and a "Responder" field.
+- The anchored text stays highlighted and visible above the sheet; the page
+  scrolls so the anchor is not hidden under it.
+- Footer: "Todos los comentarios" and ‹ › (same order and wrap as 3.4a).
+  ‹ › move the page to the next anchor and swap the sheet's contents.
+- The sheet has a drag handle: half height by default, drag up for the full
+  thread, down to dismiss.
+- "Todos los comentarios" opens a full-height list (one row per thread: text
+  preview, author, date, resolved mark). Long-press starts multi-select;
+  the list's top bar then offers Eliminar and Seleccionar todo, and its ⋮
+  menu the bulk actions of 3.4 (Eliminar todos, Eliminar resueltos,
+  Eliminar los filtrados) and the filters.
+- The ✓ resolve button and the ⋮ menu (3.3) sit in the sheet header next to
+  close; locked comments show the padlock there.
+
 ### 3.5 Author and date (optional)
 
 Signing a comment is opt-in; an anonymous, undated comment is a first-class
@@ -188,7 +222,8 @@ state changes; orphan replies become roots.
 2. Core: file comments editable (9.1).
 3. Linux: column, cards, inline compose, author setting.
 4. Linux: selection, bulk delete, filters, undo.
-5. Windows, Android (bottom sheet instead of a column), web.
+5. Windows, Android (bottom sheet, 3.6), web (column, or the sheet when
+   narrow).
 
 ## 8. Tests
 

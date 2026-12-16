@@ -212,7 +212,8 @@ impl DocumentModel {
     }
 
     /// Every comment in page order (`pdf_save::comments`): on each page, the
-    /// ones its file carries (read-only, no id) and then the session's notes.
+    /// ones its file carries (with the ids they were lifted under; an imported
+    /// PDF's read-only, without) and then the session's notes.
     /// Read-only, so it answers however restricted the document is.
     pub fn comments(&self) -> Vec<Comment> {
         pdf_save::comments(&self.document, &self.base, &self.imported)

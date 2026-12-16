@@ -784,8 +784,8 @@ fn take_checkpoint<S: CheckpointSession>(session: &mut S) -> Option<Replaced<S::
 }
 
 /// The queue written into a new base: its parse and its bytes. `None` when
-/// the rewrite fails or does not read back as the same pages and form
-/// fields. The session is left as it was.
+/// the rewrite fails or does not read back as the same pages, form fields
+/// and lifted comments. The session is left as it was.
 fn write_queue<S: CheckpointSession>(session: &S) -> Option<(LopdfDocument, Vec<u8>)> {
     // `may_checkpoint` already ruled out imported PDFs, so there are none to
     // hand the save.
@@ -801,7 +801,13 @@ fn write_queue<S: CheckpointSession>(session: &S) -> Option<(LopdfDocument, Vec<
     let (base, _) = pdf_manip::open_document_from_bytes(&bytes, None).ok()?;
     let reread = document_from_lopdf(&base, None).ok()?;
     let document = session.document();
-    if reread.pages != document.pages || reread.form_fields != document.form_fields {
+    // The comments lifted from the file name their objects in the base: the
+    // new base must hold them as the same objects, or the model would name
+    // objects it does not have (`crate::file_comments`).
+    if reread.pages != document.pages
+        || reread.form_fields != document.form_fields
+        || reread.file_annotations != document.file_annotations
+    {
         return None;
     }
     Some((base, bytes))

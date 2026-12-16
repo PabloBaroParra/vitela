@@ -6,6 +6,7 @@
 use crate::annotation::AnnotationSet;
 use crate::audit_log::AuditLog;
 use crate::edit_log::EditLog;
+use crate::file_annotation::FileAnnotations;
 use crate::form::FormFieldSet;
 use crate::security::SecurityContext;
 
@@ -182,6 +183,9 @@ pub struct Document {
     pub pending_edits: EditLog,
     pub audit_log: AuditLog,
     pub security: Option<SecurityContext>,
+    /// The annotations lifted from the opened file, with the objects they
+    /// came from (comments panel spec §5.2). Set once, at open.
+    pub file_annotations: FileAnnotations,
     /// The next never-yet-minted page id, as a `u64` so that running out of
     /// `PageId` space is a value this can hold and report rather than an
     /// overflow.
@@ -258,6 +262,27 @@ impl Document {
             .map(|page| u64::from(page.id.0) + 1)
             .max()
             .unwrap_or(0)
+    }
+
+    /// The first annotation id nothing in the document has used: one past
+    /// every annotation it holds and every one it lifted from the file —
+    /// a lifted comment the session removed included, since a redo can put
+    /// it back under its id.
+    ///
+    /// What a session seeds its annotation-id cursor with when it opens a
+    /// document (`pdf_annotate::AnnotationIdCursor::for_document`): the
+    /// file's comments arrive with ids already, so a cursor starting at zero
+    /// would hand the first new annotation one of theirs. It does not see
+    /// ids a session spent and undid, so it seeds a cursor and never
+    /// replaces one.
+    pub fn next_annotation_id(&self) -> crate::AnnotationId {
+        let held = self
+            .annotations
+            .iter()
+            .map(|annotation| annotation.id.0.saturating_add(1))
+            .max()
+            .unwrap_or(0);
+        crate::AnnotationId(held.max(self.file_annotations.id_floor()))
     }
 
     /// Mints one fresh page id, or `None` once the `PageId` space is
@@ -370,6 +395,45 @@ mod tests {
                 .map(|id| Page::blank(PageId(*id), PageSize::A4, Orientation::Portrait))
                 .collect(),
         )
+    }
+
+    fn note(id: u64) -> crate::Annotation {
+        crate::Annotation {
+            id: crate::AnnotationId(id),
+            page: PageId(0),
+            kind: crate::AnnotationKind::Reply {
+                parent: crate::AnnotationId(0),
+                contents: String::new(),
+                meta: Default::default(),
+            },
+        }
+    }
+
+    #[test]
+    fn the_next_annotation_id_starts_at_zero() {
+        assert_eq!(
+            Document::blank().next_annotation_id(),
+            crate::AnnotationId(0)
+        );
+    }
+
+    /// A file comment the session removed still owns its id: the redo that
+    /// puts it back would otherwise meet a new annotation wearing it.
+    #[test]
+    fn the_next_annotation_id_is_past_every_held_and_every_lifted_id() {
+        let mut document = Document::blank();
+        document.annotations.insert(note(4));
+        assert_eq!(document.next_annotation_id(), crate::AnnotationId(5));
+
+        document.file_annotations.insert(crate::FileAnnotation {
+            object: crate::FileObjectId {
+                number: 9,
+                generation: 0,
+            },
+            lifted: note(7),
+            date: None,
+        });
+        assert_eq!(document.next_annotation_id(), crate::AnnotationId(8));
     }
 
     #[test]

@@ -260,10 +260,12 @@ pub fn populate_document(lopdf: &LopdfDocument) -> Result<Vec<Page>, SaveError> 
 }
 
 /// Builds a fully populated `Document` from a just-opened (or just-created)
-/// `LopdfDocument` — the population-on-open half of T-032a. `annotations`,
-/// `pending_edits`, and `audit_log` start empty. Existing `/Annots` remain
-/// opaque to the editing model but are preserved by [`page_annotation_objects`]
-/// when new annotations are saved.
+/// `LopdfDocument` — the population-on-open half of T-032a. `pending_edits`
+/// and `audit_log` start empty. `annotations` starts with the file's
+/// comment threads, lifted so they can be edited (`crate::file_comments`);
+/// every other existing `/Annots` entry stays opaque to the editing model and
+/// is preserved by [`page_annotation_objects`] when new annotations are
+/// saved.
 pub fn document_from_lopdf(
     lopdf: &LopdfDocument,
     security: Option<pdf_document::SecurityContext>,
@@ -281,6 +283,9 @@ pub fn document_from_lopdf(
     let mut document = Document::with_pages(populate_document(lopdf)?);
     document.form_fields = form_fields;
     document.security = security;
+    // The file's comment threads, editable from here on (comments panel
+    // spec §5.2); see `crate::file_comments`.
+    crate::file_comments::lift(lopdf, &mut document);
     Ok(document)
 }
 

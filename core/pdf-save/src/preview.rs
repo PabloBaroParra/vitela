@@ -23,7 +23,7 @@
 //! `/Annots` the walk meets). Switching would be a behaviour change for every
 //! FFI shell, which this crate's callers have not asked for.
 
-use pdf_document::{Command, Document};
+use pdf_document::{AnnotationKind, Command, Document};
 use pdf_manip::LopdfDocument;
 
 use crate::bridge::ImportedSources;
@@ -38,10 +38,12 @@ use crate::strategy::{save_document, SaveInput, SignatureAcknowledgement};
 /// work a real save is computed from — stay exactly as they were, and the
 /// next real save is still computed from `base` and `original_bytes`.
 ///
-/// Only the session's annotations are dropped. Annotations the file already
-/// carried are never in that set (`document_from_lopdf` starts it empty) and
-/// reach the snapshot through `base` like the rest of the page, so they keep
-/// rendering exactly once.
+/// Only the session's annotations are dropped. The comments lifted from the
+/// file stay: no overlay draws them, the page render does, from their own
+/// dictionaries (`crate::file_comments`) — so one the session removed leaves
+/// the snapshot, and the rest keep rendering exactly once. Every other
+/// annotation the file carried reaches the snapshot through `base` like the
+/// rest of the page.
 ///
 /// A signature the file carries is acknowledged silently: this produces
 /// pixels, not a file. Anything a reader could keep still goes through
@@ -54,7 +56,7 @@ pub fn session_preview(
     imported_sources: ImportedSources<'_, '_>,
 ) -> Result<Vec<u8>, SaveError> {
     let mut preview = document.clone();
-    preview.annotations = Default::default();
+    preview.annotations = crate::file_comments::lifted_only(document);
     save_document(SaveInput {
         document: &preview,
         base,
@@ -73,9 +75,37 @@ pub fn session_preview(
 /// out of the preview on purpose (every shell draws them on its own overlay),
 /// so adding, changing or removing one leaves the snapshot's bytes as they
 /// were. A form fill is *not* such an edit — pdfium paints the field itself
-/// — and neither is anything that touches pages or their content.
+/// — and neither is anything that touches pages or their content. Nor is
+/// removing a comment the file carried, or undoing that: pdfium draws those.
 pub fn shows_in_session_preview(command: &Command) -> bool {
-    !command.is_annotation_edit()
+    !command.is_annotation_edit() || removes_or_restores_drawn_comments(command)
+}
+
+/// Whether `command` takes out or puts back an annotation the page render
+/// may be drawing: a comment lifted from the file (`FileComment`), or a
+/// reply or review state, which may be one too — a reply the file carried
+/// can be visible. A retype or a lock changes no appearance, so only a
+/// removal or its undo counts. A session reply answers `true` as well: one
+/// redraw too many, never one too few.
+fn removes_or_restores_drawn_comments(command: &Command) -> bool {
+    let drawn = |annotation: &pdf_document::Annotation| {
+        matches!(
+            annotation.kind,
+            AnnotationKind::FileComment { .. }
+                | AnnotationKind::Reply { .. }
+                | AnnotationKind::ReviewState { .. }
+        )
+    };
+    match command {
+        Command::AddAnnotation(annotation) => {
+            matches!(annotation.kind, AnnotationKind::FileComment { .. })
+        }
+        Command::RemoveAnnotation(annotation) => drawn(annotation),
+        Command::RemoveAnnotations(taken) | Command::RestoreAnnotations(taken) => {
+            taken.iter().any(|(_, annotation)| drawn(annotation))
+        }
+        _ => false,
+    }
 }
 
 #[cfg(test)]

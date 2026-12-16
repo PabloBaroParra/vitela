@@ -73,8 +73,9 @@ fn rect(x: f64) -> Rect {
     }
 }
 
-/// Clears the session ids, which a file comment does not have (yet).
-fn as_read_from_file(mut threads: Vec<CommentThread>) -> Vec<CommentThread> {
+/// Clears the ids: the reopened file's comments are lifted under ids of
+/// their own (`AnnotationIdCursor` order is not `/Annots` order).
+fn without_ids(mut threads: Vec<CommentThread>) -> Vec<CommentThread> {
     for thread in &mut threads {
         thread.root.annotation = None;
         for reply in &mut thread.replies {
@@ -188,7 +189,13 @@ fn threads_built_in_a_session_read_back_the_same_after_save() {
     let (reopened_base, reopened) = open(&saved);
     let read_back = threads(&reopened_base, &reopened);
 
-    assert_eq!(read_back, as_read_from_file(pending));
+    assert!(
+        read_back
+            .iter()
+            .all(|thread| thread.root.annotation.is_some()),
+        "the file's threads are lifted with ids"
+    );
+    assert_eq!(without_ids(read_back.clone()), without_ids(pending));
     let reopened_state = read_back[1].state.as_ref().expect("a state");
     assert_eq!(
         reopened_state.status,

@@ -10,6 +10,8 @@ pub struct FfiComment {
     pub contents: String,
     pub author: Option<String>,
     pub date: Option<String>,
-    /// Only pending notes have an editable session annotation id.
+    /// The model annotation's id: a pending note's, or a comment the opened
+    /// file carried (lifted into the model on open). `None` for an imported
+    /// PDF's comments, which are read-only.
     pub annotation_id: Option<u64>,
 }

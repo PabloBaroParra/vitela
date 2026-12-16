@@ -15,6 +15,7 @@ pub mod blocks;
 pub mod content;
 pub mod document;
 pub mod edit_log;
+pub mod file_annotation;
 pub mod form;
 pub mod metadata;
 pub mod page_range;
@@ -36,6 +37,7 @@ pub use document::{
     Document, ImportedDocumentId, Orientation, Page, PageId, PageOrigin, PageSize, Rotation,
 };
 pub use edit_log::{Command, EditLog};
+pub use file_annotation::{FileAnnotation, FileAnnotations, FileObjectId};
 pub use form::{
     FieldOrigin, FieldValue, FontFamily, FormField, FormFieldId, FormFieldKind, FormFieldSet,
     RadioOption, TextStyle,
