@@ -15,10 +15,13 @@
 //!   cursor, add/change/remove, and the retype that records nothing.
 //! - [`snapshot`] (T-235): the session's annotations as a boundary shows
 //!   them — page position now, plus the free-text layout.
+//! - [`comments`]: the comment-thread edits — reply, resolve/reopen, edit
+//!   text, lock, remove whole threads (comments panel phase 1).
 //! - [`error`]: `AnnotateError`, the shared error type across this crate.
 
 pub mod appearance;
 pub mod builders;
+pub mod comments;
 pub mod error;
 pub mod freetext;
 pub mod ops;
@@ -32,6 +35,10 @@ pub use appearance::{
 };
 pub use builders::{
     free_text, highlight, ink, shape, stamp_from_image_bytes, strikeout, text_note, underline,
+};
+pub use comments::{
+    add_reply, edit_comment_text, highlight_comment, is_thread_root, remove_comment_thread,
+    remove_comment_threads, set_comment_locked, set_review_state, ThreadRemoval,
 };
 pub use error::AnnotateError;
 pub use freetext::{

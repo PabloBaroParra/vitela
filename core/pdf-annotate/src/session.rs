@@ -21,7 +21,7 @@
 //!   retyping a box to the text it already has: that edited nothing, and must
 //!   not become an undo step the user has to step over.
 
-use pdf_document::{Annotation, AnnotationId, AnnotationSet, Color, Command, PageId, Rect};
+use pdf_document::{AnnotationId, AnnotationSet, Color, Command, PageId, Rect};
 
 use crate::AnnotateError;
 
@@ -132,12 +132,15 @@ pub enum AnnotationChange {
 ///
 /// Only a retype is answered `None`. A move by zero is recorded like any
 /// other move — what boundaries have always done, so it stays that way.
+///
+/// A locked comment refuses every change ([`AnnotateError::Locked`]): the
+/// `Locked` flag forbids moving and resizing it, not just retyping.
 pub fn change_annotation(
     annotations: &AnnotationSet,
     id: AnnotationId,
     change: AnnotationChange,
 ) -> Result<Option<Command>, AnnotateError> {
-    let before = existing(annotations, id)?;
+    let before = crate::comments::unlocked(annotations, id)?;
     let mut after = before.clone();
     let is_retype = matches!(change, AnnotationChange::SetContents(_));
     match change {
@@ -156,25 +159,31 @@ pub fn change_annotation(
 
 /// The `RemoveAnnotation` command for annotation `id`, carrying the removed
 /// annotation itself so undo can put it back.
+///
+/// A comment with replies or review states is removed with them, as one
+/// step ([`crate::remove_comment_thread`]): a reply left behind would read
+/// back as a thread of its own. Every comment — a reply or review state
+/// included — is removed that way even alone, because its undo then puts it
+/// back in its own slot: appended instead, a reply would move to the end
+/// of its thread and an earlier state would become the latest. A locked
+/// comment is refused.
 pub fn remove_annotation(
     annotations: &AnnotationSet,
     id: AnnotationId,
 ) -> Result<Command, AnnotateError> {
-    Ok(Command::RemoveAnnotation(existing(annotations, id)?))
-}
-
-/// A copy of annotation `id`, or the error that names it as missing.
-fn existing(annotations: &AnnotationSet, id: AnnotationId) -> Result<Annotation, AnnotateError> {
-    annotations
-        .get(id)
-        .cloned()
-        .ok_or(AnnotateError::AnnotationNotFound(id))
+    let annotation = crate::comments::unlocked(annotations, id)?;
+    if annotation.kind.comment_meta().is_some()
+        || crate::comments::has_comment_children(annotations, id)
+    {
+        return crate::remove_comment_thread(annotations, id);
+    }
+    Ok(Command::RemoveAnnotation(annotation))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pdf_document::AnnotationKind;
+    use pdf_document::{Annotation, AnnotationKind};
 
     fn rect() -> Rect {
         Rect {

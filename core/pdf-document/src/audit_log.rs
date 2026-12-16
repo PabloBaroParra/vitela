@@ -117,6 +117,7 @@ mod tests {
             id: AnnotationId(1),
             page: PageId(0),
             kind: AnnotationKind::Highlight {
+                comment: None,
                 opacity: crate::annotation::Opacity::OPAQUE,
                 rect: Rect {
                     x: 0.0,

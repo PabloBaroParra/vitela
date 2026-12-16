@@ -15,6 +15,7 @@ pub fn highlight(id: AnnotationId, page: PageId, rect: Rect, color: Color) -> An
         id,
         page,
         kind: AnnotationKind::Highlight {
+            comment: None,
             rect,
             color,
             opacity: pdf_document::annotation::Opacity::OPAQUE,
@@ -99,6 +100,7 @@ pub fn text_note(
         id,
         page,
         kind: AnnotationKind::TextNote {
+            meta: pdf_document::CommentMeta::default(),
             rect,
             contents: contents.clone(),
             popup: Popup {
@@ -308,7 +310,9 @@ mod tests {
                 rect: r,
                 contents,
                 popup,
+                meta,
             } => {
+                assert_eq!(meta, pdf_document::CommentMeta::default());
                 assert_eq!(r, rect());
                 assert_eq!(contents, "hello");
                 assert_eq!(popup.contents, "hello");

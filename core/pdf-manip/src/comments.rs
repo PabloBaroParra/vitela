@@ -1,7 +1,12 @@
 //! Read-only comment snapshots. Existing annotations stay in the PDF object
 //! graph: adding them to the pending annotation set would write them twice.
+//!
+//! Besides the comments themselves this reads what threads them (comments
+//! panel spec §4): `/IRT` children — replies, and review-state changes that
+//! may carry no text at all — with their `/NM`, dates and lock flags. Putting
+//! the entries together into threads is `pdf_save::comment_threads`' job.
 
-use lopdf::{Dictionary, Object};
+use lopdf::{Dictionary, Object, ObjectId};
 use pdf_document::Rect;
 
 use crate::LopdfDocument;
@@ -13,8 +18,32 @@ pub struct PdfComment {
     pub contents: String,
     pub author: Option<String>,
     /// Original PDF date string, without guessing a timezone or precision.
+    /// `/M`, or `/CreationDate` when there is no `/M`.
     pub date: Option<String>,
+    /// The annotation's own object, when `/Annots` references it — what a
+    /// child's `/IRT` names. `None` for a dictionary written inline.
+    pub object: Option<ObjectId>,
+    /// `/IRT`: the annotation this one replies to or sets the state of.
+    pub in_reply_to: Option<ObjectId>,
+    /// `/RT /Group`: grouped with its `/IRT` target rather than a reply.
+    pub grouped: bool,
+    /// `/NM`.
+    pub name: Option<String>,
+    /// `/CreationDate`, unparsed.
+    pub created: Option<String>,
+    /// `/M`, unparsed.
+    pub modified: Option<String>,
+    /// `/StateModel`, e.g. `Review`.
+    pub state_model: Option<String>,
+    /// `/State`, e.g. `Completed`.
+    pub state: Option<String>,
+    /// `/F` bit 8 (`Locked`) or bit 10 (`LockedContents`): either one
+    /// protects the comment.
+    pub locked: bool,
 }
+
+/// `/F` bits 8 (`Locked`) and 10 (`LockedContents`).
+const FLAGS_LOCKED: i64 = (1 << 7) | (1 << 9);
 
 impl LopdfDocument {
     /// Reads all pages in one page-tree traversal for a document-wide panel.
@@ -40,6 +69,7 @@ impl LopdfDocument {
         annots
             .iter()
             .filter_map(|value| {
+                let object = value.as_reference().ok();
                 let dict = resolve(doc, value)?.as_dict().ok()?;
                 let subtype = resolve(doc, dict.get(b"Subtype").ok()?)?.as_name().ok()?;
                 if !matches!(
@@ -64,8 +94,14 @@ impl LopdfDocument {
                 ) {
                     return None;
                 }
-                let contents = text(doc, dict, b"Contents")?;
-                if contents.trim().is_empty() {
+                // A child is read even without text: a review state has
+                // none, and is still part of its thread.
+                let in_reply_to = dict
+                    .get(b"IRT")
+                    .ok()
+                    .and_then(|irt| irt.as_reference().ok());
+                let contents = text(doc, dict, b"Contents").unwrap_or_default();
+                if contents.trim().is_empty() && in_reply_to.is_none() {
                     return None;
                 }
                 let coords = resolve(doc, dict.get(b"Rect").ok()?)?.as_array().ok()?;
@@ -94,6 +130,19 @@ impl LopdfDocument {
                     contents,
                     author: text(doc, dict, b"T"),
                     date: text(doc, dict, b"M").or_else(|| text(doc, dict, b"CreationDate")),
+                    object,
+                    in_reply_to,
+                    grouped: name(doc, dict, b"RT").as_deref() == Some("Group"),
+                    name: text(doc, dict, b"NM"),
+                    created: text(doc, dict, b"CreationDate"),
+                    modified: text(doc, dict, b"M"),
+                    state_model: name(doc, dict, b"StateModel"),
+                    state: name(doc, dict, b"State"),
+                    locked: dict
+                        .get(b"F")
+                        .ok()
+                        .and_then(|flags| resolve(doc, flags)?.as_i64().ok())
+                        .is_some_and(|flags| flags & FLAGS_LOCKED != 0),
                 })
             })
             .collect()
@@ -110,6 +159,11 @@ fn resolve<'a>(doc: &'a lopdf::Document, mut value: &'a Object) -> Option<&'a Ob
     None
 }
 
+fn name(doc: &lopdf::Document, dict: &Dictionary, key: &[u8]) -> Option<String> {
+    let value = resolve(doc, dict.get(key).ok()?)?;
+    String::from_utf8(value.as_name().ok()?.to_vec()).ok()
+}
+
 fn text(doc: &lopdf::Document, dict: &Dictionary, key: &[u8]) -> Option<String> {
     let value = resolve(doc, dict.get(key).ok()?)?;
     // lopdf 0.45 retains the UTF-8 BOM in its decoded string.
@@ -117,4 +171,128 @@ fn text(doc: &lopdf::Document, dict: &Dictionary, key: &[u8]) -> Option<String> 
         return String::from_utf8(bytes.to_vec()).ok();
     }
     lopdf::decode_text_string(value).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lopdf::dictionary;
+    use pdf_document::{Orientation, PageSize};
+
+    /// One blank page carrying `annots`, in that order, each as its own
+    /// object; returns the document and the annotations' object ids.
+    fn page_with(annots: Vec<Dictionary>) -> (LopdfDocument, Vec<lopdf::ObjectId>) {
+        let blank = crate::create_blank_document(PageSize::A4, Orientation::Portrait);
+        let mut base = crate::insert_blank_page(&blank, 0, PageSize::A4, Orientation::Portrait)
+            .expect("one blank page");
+        let doc = base.as_lopdf_mut();
+        let ids: Vec<_> = annots
+            .into_iter()
+            .map(|annot| doc.add_object(Object::Dictionary(annot)))
+            .collect();
+        let page = doc.get_pages().into_values().next().expect("one page");
+        doc.get_dictionary_mut(page).expect("page").set(
+            "Annots",
+            ids.iter()
+                .copied()
+                .map(Object::Reference)
+                .collect::<Vec<_>>(),
+        );
+        (base, ids)
+    }
+
+    fn rect() -> Object {
+        vec![10.into(), 20.into(), 30.into(), 40.into()].into()
+    }
+
+    #[test]
+    fn a_comment_reads_its_name_both_dates_and_lock() {
+        let (doc, ids) = page_with(vec![dictionary! {
+            "Subtype" => "Highlight",
+            "Rect" => rect(),
+            "Contents" => Object::string_literal("Why?"),
+            "T" => Object::string_literal("Ana"),
+            "NM" => Object::string_literal("a-1"),
+            "CreationDate" => Object::string_literal("D:20261215"),
+            "M" => Object::string_literal("D:20261216"),
+            "F" => 4 | 512,
+        }]);
+
+        let comment = &doc.comments()[0][0];
+
+        assert_eq!(comment.object, Some(ids[0]));
+        assert_eq!(comment.name.as_deref(), Some("a-1"));
+        assert_eq!(comment.created.as_deref(), Some("D:20261215"));
+        assert_eq!(comment.modified.as_deref(), Some("D:20261216"));
+        assert_eq!(
+            comment.date.as_deref(),
+            Some("D:20261216"),
+            "/M first, as before"
+        );
+        assert!(comment.locked, "LockedContents alone protects the text");
+        assert_eq!(comment.in_reply_to, None);
+    }
+
+    #[test]
+    fn replies_and_review_states_read_their_parent_and_state() {
+        let (doc, ids) = page_with(vec![dictionary! {
+            "Subtype" => "Text",
+            "Rect" => rect(),
+            "Contents" => Object::string_literal("Root"),
+        }]);
+        let root = ids[0];
+        let (doc, ids) = {
+            let mut doc = doc;
+            let raw = doc.as_lopdf_mut();
+            let reply = raw.add_object(dictionary! {
+                "Subtype" => "Text",
+                "Rect" => rect(),
+                "Contents" => Object::string_literal("Reply"),
+                "IRT" => root,
+                "RT" => "R",
+            });
+            let state = raw.add_object(dictionary! {
+                "Subtype" => "Text",
+                "Rect" => rect(),
+                "IRT" => root,
+                "StateModel" => "Review",
+                "State" => "Completed",
+            });
+            let grouped = raw.add_object(dictionary! {
+                "Subtype" => "Square",
+                "Rect" => rect(),
+                "Contents" => Object::string_literal("Grouped"),
+                "IRT" => root,
+                "RT" => "Group",
+            });
+            let page = raw.get_pages().into_values().next().unwrap();
+            raw.get_dictionary_mut(page).unwrap().set(
+                "Annots",
+                vec![root, reply, state, grouped]
+                    .into_iter()
+                    .map(Object::Reference)
+                    .collect::<Vec<_>>(),
+            );
+            (doc, vec![root, reply, state, grouped])
+        };
+
+        let page = &doc.comments()[0];
+
+        assert_eq!(page.len(), 4, "an empty-text state is read, for its thread");
+        assert_eq!(page[1].in_reply_to, Some(ids[0]));
+        assert!(!page[1].grouped);
+        assert_eq!(page[2].contents, "");
+        assert_eq!(page[2].state_model.as_deref(), Some("Review"));
+        assert_eq!(page[2].state.as_deref(), Some("Completed"));
+        assert!(page[3].grouped);
+    }
+
+    #[test]
+    fn an_annotation_without_text_or_parent_is_still_not_a_comment() {
+        let (doc, _) = page_with(vec![dictionary! {
+            "Subtype" => "Highlight",
+            "Rect" => rect(),
+        }]);
+        assert!(doc.comments()[0].is_empty());
+    }
 }

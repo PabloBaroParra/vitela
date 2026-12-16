@@ -450,6 +450,7 @@ mod tests {
             id: pdf_document::AnnotationId(1),
             page: document.pages[0].id,
             kind: pdf_document::AnnotationKind::Highlight {
+                comment: None,
                 opacity: pdf_document::annotation::Opacity::OPAQUE,
                 rect: pdf_document::Rect {
                     x: 10.0,

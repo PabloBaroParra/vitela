@@ -49,6 +49,7 @@ fn saved_note_contents(label: &str, text: &str) -> (Vec<u8>, Vec<u8>) {
         id: AnnotationId(1),
         page: PageId(page.0),
         kind: AnnotationKind::TextNote {
+            meta: pdf_document::CommentMeta::default(),
             rect: Rect {
                 x: 10.0,
                 y: 10.0,

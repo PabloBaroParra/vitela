@@ -22,7 +22,10 @@ use std::collections::HashMap;
 
 use lopdf::{Dictionary, Object, ObjectId, Stream};
 use pdf_document::annotation::{DashPattern, Opacity};
-use pdf_document::{Annotation, AnnotationKind, AnnotationSet, Color, PageId, Rect};
+use pdf_document::{
+    Annotation, AnnotationId, AnnotationKind, AnnotationSet, Color, CommentMeta, PageId, Rect,
+    ReviewStatus,
+};
 
 use crate::error::SaveError;
 
@@ -296,6 +299,92 @@ fn stamp_annotation_dict<S: ObjectSink>(
     dict
 }
 
+/// `/F` bit 6, `NoView`: a reply or review state is part of its thread,
+/// never drawn on the page.
+const FLAG_NO_VIEW: i64 = 1 << 5;
+/// `/F` bits 8 (`Locked`) and 10 (`LockedContents`), set together.
+const FLAGS_LOCKED: i64 = (1 << 7) | (1 << 9);
+
+/// Writes a comment's metadata onto its dictionary. An unset field writes
+/// no key at all (spec §3.5): an anonymous comment carries no empty `/T`.
+fn set_comment_meta(dict: &mut Dictionary, meta: &CommentMeta) {
+    if let Some(author) = &meta.author {
+        dict.set("T", pdf_manip::pdf_text_string_object(author));
+    }
+    if let Some(created) = &meta.created {
+        dict.set(
+            "CreationDate",
+            Object::string_literal(created.to_pdf_string()),
+        );
+    }
+    if let Some(modified) = &meta.modified {
+        dict.set("M", Object::string_literal(modified.to_pdf_string()));
+    }
+    if let Some(name) = &meta.name {
+        dict.set("NM", pdf_manip::pdf_text_string_object(name));
+    }
+    if meta.locked {
+        let flags = dict.get(b"F").and_then(Object::as_i64).unwrap_or(0);
+        dict.set("F", flags | FLAGS_LOCKED);
+    }
+}
+
+fn review_state_name(status: ReviewStatus) -> &'static str {
+    match status {
+        ReviewStatus::None => "None",
+        ReviewStatus::Accepted => "Accepted",
+        ReviewStatus::Rejected => "Rejected",
+        ReviewStatus::Completed => "Completed",
+    }
+}
+
+/// The rect a comment child borrows from its parent: the anchor it
+/// belongs to. Hidden, so only viewers that list it ever read it.
+fn anchor_rect(kind: &AnnotationKind) -> Option<Rect> {
+    match kind {
+        AnnotationKind::Highlight { rect, .. }
+        | AnnotationKind::Underline { rect, .. }
+        | AnnotationKind::Strikeout { rect, .. }
+        | AnnotationKind::TextNote { rect, .. }
+        | AnnotationKind::Shape { rect, .. }
+        | AnnotationKind::Stamp { rect, .. }
+        | AnnotationKind::FreeText { rect, .. } => Some(*rect),
+        _ => None,
+    }
+}
+
+/// The dictionary of a reply or review state, still without its `/IRT`:
+/// [`attach_annotations`] adds that once every parent has an object id.
+/// `None` for any other kind.
+///
+/// A reply whose parent is not in the set (`orphan`) is written visible:
+/// with no `/IRT` it reads back as a thread of its own, and a hidden one
+/// would vanish from every other viewer.
+fn comment_child_dict(kind: &AnnotationKind, anchor: Rect, orphan: bool) -> Option<Dictionary> {
+    let mut dict = Dictionary::new();
+    dict.set("Type", "Annot");
+    dict.set("Subtype", "Text");
+    dict.set("Rect", rect_array(&anchor));
+    if !(orphan && matches!(kind, AnnotationKind::Reply { .. })) {
+        dict.set("F", FLAG_NO_VIEW);
+    }
+    let meta = match kind {
+        AnnotationKind::Reply { contents, meta, .. } => {
+            dict.set("Contents", pdf_manip::pdf_text_string_object(contents));
+            dict.set("RT", "R");
+            meta
+        }
+        AnnotationKind::ReviewState { status, meta, .. } => {
+            dict.set("StateModel", "Review");
+            dict.set("State", review_state_name(*status));
+            meta
+        }
+        _ => return None,
+    };
+    set_comment_meta(&mut dict, meta);
+    Some(dict)
+}
+
 fn write_annotation_object<S: ObjectSink>(
     sink: &mut S,
     annotation: &Annotation,
@@ -303,6 +392,9 @@ fn write_annotation_object<S: ObjectSink>(
     match &annotation.kind {
         AnnotationKind::TextNote { .. } => {
             let (mut markup, mut popup) = pdf_annotate::build_text_note_dicts(annotation)?;
+            if let Some(meta) = annotation.kind.comment_meta() {
+                set_comment_meta(&mut markup, meta);
+            }
             let markup_id = sink.add_object(Object::Dictionary(Dictionary::new()));
             let popup_id = sink.add_object(Object::Dictionary(Dictionary::new()));
             markup.set("Popup", Object::Reference(popup_id));
@@ -355,12 +447,31 @@ fn write_annotation_object<S: ObjectSink>(
             rect,
             color,
             opacity,
-        } => Ok(sink.add_object(Object::Dictionary(text_markup_dict(
-            "Highlight",
-            rect,
-            *color,
-            *opacity,
-        )))),
+            comment,
+        } => {
+            let mut dict = text_markup_dict("Highlight", rect, *color, *opacity);
+            let Some(comment) = comment else {
+                return Ok(sink.add_object(Object::Dictionary(dict)));
+            };
+            // The Acrobat shape of "comment on selected text": the text on
+            // the highlight itself, shown through a closed popup.
+            dict.set(
+                "Contents",
+                pdf_manip::pdf_text_string_object(&comment.contents),
+            );
+            set_comment_meta(&mut dict, &comment.meta);
+            let markup_id = sink.add_object(Object::Dictionary(Dictionary::new()));
+            let mut popup = Dictionary::new();
+            popup.set("Type", "Annot");
+            popup.set("Subtype", "Popup");
+            popup.set("Rect", rect_array(rect));
+            popup.set("Open", false);
+            popup.set("Parent", Object::Reference(markup_id));
+            let popup_id = sink.add_object(Object::Dictionary(popup));
+            dict.set("Popup", Object::Reference(popup_id));
+            sink.set_object(markup_id, Object::Dictionary(dict));
+            Ok(markup_id)
+        }
         AnnotationKind::Underline {
             rect,
             color,
@@ -415,6 +526,9 @@ pub fn attach_annotations<S: ObjectSink>(
     annotations: &AnnotationSet,
 ) -> Result<(), SaveError> {
     let mut by_page: HashMap<PageId, Vec<ObjectId>> = HashMap::new();
+    let mut written: HashMap<AnnotationId, ObjectId> = HashMap::new();
+    // Replies and review states, with the parent each one's `/IRT` names.
+    let mut children: Vec<(ObjectId, AnnotationId)> = Vec::new();
 
     for annotation in annotations.iter() {
         if !page_object_ids.contains_key(&annotation.page) {
@@ -422,11 +536,48 @@ pub fn attach_annotations<S: ObjectSink>(
                 "annotation references a page id not present in the saved document",
             ));
         }
-        let annotation_ref = write_annotation_object(sink, annotation)?;
+        let annotation_ref = match annotation.kind.comment_parent() {
+            Some(parent) => {
+                let anchor = annotations
+                    .get(parent)
+                    .and_then(|parent| anchor_rect(&parent.kind))
+                    .unwrap_or(Rect {
+                        x: 0.0,
+                        y: 0.0,
+                        width: 0.0,
+                        height: 0.0,
+                    });
+                let orphan = annotations.get(parent).is_none();
+                let dict = comment_child_dict(&annotation.kind, anchor, orphan).ok_or(
+                    SaveError::InvalidSaveRequest("a comment parent on a kind with no thread"),
+                )?;
+                let id = sink.add_object(Object::Dictionary(dict));
+                children.push((id, parent));
+                id
+            }
+            None => write_annotation_object(sink, annotation)?,
+        };
+        written.insert(annotation.id, annotation_ref);
         by_page
             .entry(annotation.page)
             .or_default()
             .push(annotation_ref);
+    }
+
+    // After the loop, not inside it: a parent re-added by an undo sits after
+    // its replies in the set, so it has no object yet when they are written.
+    // A child whose parent is not in the set at all keeps no `/IRT` and so
+    // reads back as a thread of its own — the spec's orphan rule — rather
+    // than failing the whole save.
+    for (child, parent) in children {
+        let Some(&parent_ref) = written.get(&parent) else {
+            continue;
+        };
+        if let Some(Object::Dictionary(dict)) = sink.object(child).cloned() {
+            let mut dict = dict;
+            dict.set("IRT", Object::Reference(parent_ref));
+            sink.set_object(child, Object::Dictionary(dict));
+        }
     }
 
     for (page_id, refs) in by_page {
@@ -446,7 +597,7 @@ pub fn attach_annotations<S: ObjectSink>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pdf_document::{AnnotationId, Popup};
+    use pdf_document::{AnnotationId, CommentMeta, MarkupComment, Popup, ReviewStatus};
 
     fn rect() -> Rect {
         Rect {
@@ -638,6 +789,7 @@ mod tests {
             id: AnnotationId(1),
             page: PageId(0),
             kind: AnnotationKind::Highlight {
+                comment: None,
                 opacity: Opacity::OPAQUE,
                 rect: rect(),
                 color: color(),
@@ -676,6 +828,7 @@ mod tests {
             id: AnnotationId(2),
             page: PageId(0),
             kind: AnnotationKind::TextNote {
+                meta: pdf_document::CommentMeta::default(),
                 rect: rect(),
                 contents: "hi".to_string(),
                 popup: Popup {
@@ -890,12 +1043,219 @@ mod tests {
             id: AnnotationId(8),
             page: PageId(0),
             kind: AnnotationKind::Highlight {
+                comment: None,
                 opacity: Opacity::OPAQUE,
                 rect: rect(),
                 color: color(),
             },
         });
         assert!(!doc.get_dictionary(annot_id).unwrap().has(b"AP"));
+    }
+
+    fn date(day: u8) -> pdf_document::PdfDate {
+        pdf_document::PdfDate {
+            year: 2026,
+            month: 12,
+            day,
+            hour: 22,
+            minute: 7,
+            second: 0,
+            offset: pdf_document::PdfDateOffset::Plus {
+                hours: 1,
+                minutes: 0,
+            },
+        }
+    }
+
+    fn signed_meta() -> CommentMeta {
+        CommentMeta {
+            author: Some("Ana Núñez".to_string()),
+            created: Some(date(15)),
+            modified: Some(date(16)),
+            name: Some("vitela-7".to_string()),
+            locked: true,
+        }
+    }
+
+    fn note_with(meta: CommentMeta) -> Annotation {
+        let mut note = pdf_annotate::text_note(AnnotationId(1), PageId(0), rect(), "hi");
+        *note.kind.comment_meta_mut().expect("a note is a comment") = meta;
+        note
+    }
+
+    fn text(dict: &Dictionary, key: &[u8]) -> String {
+        lopdf::decode_text_string(dict.get(key).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_signed_locked_note_writes_author_dates_name_and_both_lock_bits() {
+        let (doc, annot_id) = attach_one(note_with(signed_meta()));
+        let annot = doc.get_dictionary(annot_id).unwrap();
+
+        assert_eq!(text(annot, b"T"), "Ana Núñez");
+        assert_eq!(text(annot, b"CreationDate"), "D:20261215220700+01'00'");
+        assert_eq!(text(annot, b"M"), "D:20261216220700+01'00'");
+        assert_eq!(text(annot, b"NM"), "vitela-7");
+        assert_eq!(annot.get(b"F").unwrap().as_i64().unwrap(), 128 | 512);
+    }
+
+    #[test]
+    fn an_anonymous_undated_note_writes_none_of_the_metadata_keys() {
+        let (doc, annot_id) = attach_one(note_with(CommentMeta::default()));
+        let annot = doc.get_dictionary(annot_id).unwrap();
+
+        for key in [&b"T"[..], b"CreationDate", b"M", b"NM", b"F", b"IRT"] {
+            assert!(!annot.has(key), "{}", String::from_utf8_lossy(key));
+        }
+    }
+
+    #[test]
+    fn a_highlight_with_a_comment_writes_contents_metadata_and_a_popup() {
+        let mut highlight = pdf_annotate::highlight(AnnotationId(1), PageId(0), rect(), color());
+        if let AnnotationKind::Highlight { comment, .. } = &mut highlight.kind {
+            *comment = Some(MarkupComment {
+                contents: "¿Seguro?".to_string(),
+                meta: CommentMeta {
+                    author: Some("Ana".to_string()),
+                    ..CommentMeta::default()
+                },
+            });
+        }
+        let (doc, annot_id) = attach_one(highlight);
+        let annot = doc.get_dictionary(annot_id).unwrap();
+
+        assert_eq!(text(annot, b"Contents"), "¿Seguro?");
+        assert_eq!(text(annot, b"T"), "Ana");
+        assert!(!annot.has(b"CreationDate"));
+        let popup_id = annot.get(b"Popup").unwrap().as_reference().unwrap();
+        let popup = doc.get_dictionary(popup_id).unwrap();
+        assert_eq!(popup.get(b"Subtype").unwrap().as_name().unwrap(), b"Popup");
+        assert_eq!(
+            popup.get(b"Parent").unwrap().as_reference().unwrap(),
+            annot_id
+        );
+    }
+
+    #[test]
+    fn a_plain_highlight_still_writes_no_contents_or_popup() {
+        let (doc, annot_id) = attach_one(pdf_annotate::highlight(
+            AnnotationId(1),
+            PageId(0),
+            rect(),
+            color(),
+        ));
+        let annot = doc.get_dictionary(annot_id).unwrap();
+        assert!(!annot.has(b"Contents"));
+        assert!(!annot.has(b"Popup"));
+    }
+
+    /// Writes `set` onto a one-page document and returns it with the page's
+    /// `/Annots` references, in order.
+    fn attach_all(set: &AnnotationSet) -> (lopdf::Document, Vec<ObjectId>) {
+        let mut doc = one_page_doc();
+        let page_object_id = *doc.get_pages().get(&1).unwrap();
+        let page_ids = HashMap::from([(PageId(0), page_object_id)]);
+        attach_annotations(&mut doc, &page_ids, &HashMap::new(), set).expect("attach");
+        let annots = doc
+            .get_dictionary(page_object_id)
+            .unwrap()
+            .get(b"Annots")
+            .and_then(Object::as_array)
+            .unwrap()
+            .iter()
+            .map(|entry| entry.as_reference().unwrap())
+            .collect();
+        (doc, annots)
+    }
+
+    fn child(id: u64, kind: AnnotationKind) -> Annotation {
+        Annotation {
+            id: AnnotationId(id),
+            page: PageId(0),
+            kind,
+        }
+    }
+
+    /// The parent is deliberately written *after* its children (as a
+    /// re-added root would be), so `/IRT` cannot rely on write order.
+    #[test]
+    fn replies_and_review_states_point_irt_at_the_parents_written_object() {
+        let mut set = AnnotationSet::new();
+        set.insert(child(
+            2,
+            AnnotationKind::Reply {
+                parent: AnnotationId(1),
+                contents: "Agreed".to_string(),
+                meta: signed_meta(),
+            },
+        ));
+        set.insert(child(
+            3,
+            AnnotationKind::ReviewState {
+                parent: AnnotationId(1),
+                status: ReviewStatus::Completed,
+                meta: CommentMeta::default(),
+            },
+        ));
+        set.insert(note_with(CommentMeta::default()));
+
+        let (doc, annots) = attach_all(&set);
+        let [reply_id, state_id, root_id] = annots[..] else {
+            panic!("three annotations, got {annots:?}");
+        };
+        let reply = doc.get_dictionary(reply_id).unwrap();
+        let state = doc.get_dictionary(state_id).unwrap();
+
+        for dict in [reply, state] {
+            assert_eq!(dict.get(b"Subtype").unwrap().as_name().unwrap(), b"Text");
+            assert_eq!(dict.get(b"IRT").unwrap().as_reference().unwrap(), root_id);
+            assert!(!dict.has(b"AP"), "a hidden child has no appearance");
+            assert_eq!(
+                dict.get(b"Rect").unwrap().as_array().unwrap(),
+                &rect_array(&rect()),
+                "a child sits on its parent's anchor"
+            );
+        }
+        assert_eq!(reply.get(b"RT").unwrap().as_name().unwrap(), b"R");
+        assert_eq!(text(reply, b"Contents"), "Agreed");
+        assert_eq!(text(reply, b"T"), "Ana Núñez");
+        assert_eq!(
+            reply.get(b"F").unwrap().as_i64().unwrap(),
+            32 | 128 | 512,
+            "NoView plus the lock bits"
+        );
+        assert_eq!(
+            state.get(b"StateModel").unwrap().as_name().unwrap(),
+            b"Review"
+        );
+        assert_eq!(
+            state.get(b"State").unwrap().as_name().unwrap(),
+            b"Completed"
+        );
+        assert_eq!(state.get(b"F").unwrap().as_i64().unwrap(), 32);
+    }
+
+    #[test]
+    fn a_reply_whose_parent_is_gone_is_written_without_irt() {
+        let mut set = AnnotationSet::new();
+        set.insert(child(
+            2,
+            AnnotationKind::Reply {
+                parent: AnnotationId(99),
+                contents: "Orphan".to_string(),
+                meta: CommentMeta::default(),
+            },
+        ));
+
+        let (doc, annots) = attach_all(&set);
+        let reply = doc.get_dictionary(annots[0]).unwrap();
+
+        assert!(!reply.has(b"IRT"));
+        assert_eq!(text(reply, b"Contents"), "Orphan");
+        assert!(
+            !reply.has(b"F"),
+            "with no thread to show it in, an orphan must stay visible"
+        );
     }
 
     #[test]
@@ -908,6 +1268,7 @@ mod tests {
             id: AnnotationId(4),
             page: PageId(0),
             kind: AnnotationKind::Highlight {
+                comment: None,
                 opacity: Opacity::OPAQUE,
                 rect: rect(),
                 color: color(),
@@ -940,6 +1301,7 @@ mod tests {
             id: AnnotationId(5),
             page: PageId(0),
             kind: AnnotationKind::Highlight {
+                comment: None,
                 opacity: Opacity::OPAQUE,
                 rect: rect(),
                 color: color(),

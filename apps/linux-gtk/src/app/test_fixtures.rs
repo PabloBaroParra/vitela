@@ -27,6 +27,7 @@ pub(crate) fn a_highlight(id: u64, page: PageId) -> Annotation {
         id: AnnotationId(id),
         page,
         kind: AnnotationKind::Highlight {
+            comment: None,
             opacity: pdf_document::annotation::Opacity::OPAQUE,
             rect: Rect {
                 x: 0.0,

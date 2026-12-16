@@ -122,6 +122,7 @@ mod tests {
             id: AnnotationId(1),
             page: PageId(0),
             kind: AnnotationKind::Highlight {
+                comment: None,
                 opacity: pdf_document::annotation::Opacity::OPAQUE,
                 rect: Rect {
                     x: 10.0,

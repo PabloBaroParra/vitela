@@ -144,6 +144,7 @@ mod tests {
             id: AnnotationId(1),
             page: PageId(0),
             kind: AnnotationKind::Highlight {
+                comment: None,
                 opacity: pdf_document::annotation::Opacity::OPAQUE,
                 rect: rect(),
                 color: color(),
@@ -182,6 +183,7 @@ mod tests {
             id: AnnotationId(4),
             page: PageId(0),
             kind: AnnotationKind::TextNote {
+                meta: pdf_document::CommentMeta::default(),
                 rect: rect(),
                 contents: "note".to_string(),
                 popup: Popup {

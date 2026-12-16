@@ -11,7 +11,7 @@
 
 use std::collections::HashSet;
 
-use crate::annotation::{Annotation, Rect};
+use crate::annotation::{Annotation, AnnotationId, AnnotationSet, Rect};
 use crate::content::{ContentClip, ImageItem, PathItem, TextRun, TextRunLook};
 use crate::document::PageId;
 use crate::document::{Document, Orientation, Page, PageSize};
@@ -61,6 +61,19 @@ pub enum Command {
         before: Annotation,
         after: Annotation,
     },
+    /// Removes several annotations as **one** undoable step — a comment
+    /// thread with its replies and review states, or many threads at once —
+    /// each paired with the position it held, ascending, so the inverse
+    /// ([`Command::RestoreAnnotations`]) puts every one back in its own slot
+    /// rather than appending them (see [`AnnotationSet::take_page`] for why
+    /// position matters). Build it with [`Command::remove_annotations`].
+    ///
+    /// A variant of its own rather than a [`Command::Batch`] of
+    /// `RemoveAnnotation`s: a batch only holds inert page-content edits, and
+    /// a single removal's undo appends, which would reorder the set.
+    RemoveAnnotations(Vec<(usize, Annotation)>),
+    /// The inverse of [`Command::RemoveAnnotations`].
+    RestoreAnnotations(Vec<(usize, Annotation)>),
     RotatePage {
         page: PageId,
         delta_degrees: i32,
@@ -594,6 +607,28 @@ impl Command {
         })
     }
 
+    /// A removal of the annotations named by `ids` as one step, capturing
+    /// each with its position so undo restores them in place.
+    ///
+    /// `None` when `ids` is empty or names an annotation `annotations` does
+    /// not hold — a removal of nothing, or of something already gone, is a
+    /// caller that computed its group wrong.
+    pub fn remove_annotations(
+        annotations: &AnnotationSet,
+        ids: &[AnnotationId],
+    ) -> Option<Command> {
+        if ids.is_empty() || !ids.iter().all(|id| annotations.get(*id).is_some()) {
+            return None;
+        }
+        let removed = annotations
+            .iter()
+            .enumerate()
+            .filter(|(_, annotation)| ids.contains(&annotation.id))
+            .map(|(at, annotation)| (at, annotation.clone()))
+            .collect();
+        Some(Command::RemoveAnnotations(removed))
+    }
+
     pub fn is_content_edit(&self) -> bool {
         matches!(
             self,
@@ -701,7 +736,9 @@ impl Command {
         match self {
             Command::AddAnnotation(_)
             | Command::RemoveAnnotation(_)
-            | Command::ReplaceAnnotation { .. } => true,
+            | Command::ReplaceAnnotation { .. }
+            | Command::RemoveAnnotations(_)
+            | Command::RestoreAnnotations(_) => true,
             Command::RotatePage { .. }
             | Command::RotatePages { .. }
             | Command::InsertPage { .. }
@@ -814,6 +851,26 @@ impl Command {
                     document.annotations.remove(before.id);
                     document.annotations.insert(after.clone());
                 }
+            }
+            // All or nothing: a group with one member already gone (or, on
+            // restore, already back) is a log that no longer matches the
+            // set, and half-applying it would leave the thread split.
+            Command::RemoveAnnotations(removed) => {
+                let ids: Vec<AnnotationId> = removed.iter().map(|(_, a)| a.id).collect();
+                if ids.is_empty() || !ids.iter().all(|id| document.annotations.get(*id).is_some()) {
+                    return false;
+                }
+                document.annotations.take(&ids);
+            }
+            Command::RestoreAnnotations(removed) => {
+                if removed.is_empty()
+                    || removed
+                        .iter()
+                        .any(|(_, a)| document.annotations.get(a.id).is_some())
+                {
+                    return false;
+                }
+                document.annotations.restore(removed.clone());
             }
             Command::RotatePage {
                 page,
@@ -1077,6 +1134,8 @@ impl Command {
                 before: after.clone(),
                 after: before.clone(),
             },
+            Command::RemoveAnnotations(removed) => Command::RestoreAnnotations(removed.clone()),
+            Command::RestoreAnnotations(removed) => Command::RemoveAnnotations(removed.clone()),
             Command::RotatePage {
                 page,
                 delta_degrees,
@@ -1563,6 +1622,7 @@ mod tests {
             id: AnnotationId(id),
             page,
             kind: AnnotationKind::Highlight {
+                comment: None,
                 opacity: crate::annotation::Opacity::OPAQUE,
                 rect: Rect {
                     x: 0.0,
@@ -4436,5 +4496,65 @@ mod tests {
         assert!(log.undo(&mut document));
         assert!(log.entries().is_empty());
         assert!(!log.can_undo());
+    }
+
+    fn ids_of(document: &Document) -> Vec<u64> {
+        document.annotations.iter().map(|a| a.id.0).collect()
+    }
+
+    #[test]
+    fn removing_several_annotations_is_one_step_and_undo_puts_each_back_in_place() {
+        let page = PageId(0);
+        let mut document = document_with_pages(&[0]);
+        for id in 1..=5 {
+            document.annotations.insert(sample_annotation(id, page));
+        }
+        let command =
+            Command::remove_annotations(&document.annotations, &[AnnotationId(4), AnnotationId(2)])
+                .expect("both are present");
+        assert!(command.is_annotation_edit());
+        assert!(!command.is_content_edit());
+        let mut log = EditLog::new();
+
+        assert!(log.apply(&mut document, command));
+        assert_eq!(ids_of(&document), vec![1, 3, 5]);
+        assert_eq!(log.undo_depth(), 1);
+
+        assert!(log.undo(&mut document));
+        assert_eq!(ids_of(&document), vec![1, 2, 3, 4, 5]);
+        assert!(log.redo(&mut document));
+        assert_eq!(ids_of(&document), vec![1, 3, 5]);
+    }
+
+    #[test]
+    fn removing_annotations_the_set_does_not_hold_is_refused() {
+        let mut document = document_with_pages(&[0]);
+        document.annotations.insert(sample_annotation(1, PageId(0)));
+
+        assert!(Command::remove_annotations(&document.annotations, &[]).is_none());
+        assert!(Command::remove_annotations(
+            &document.annotations,
+            &[AnnotationId(1), AnnotationId(9)]
+        )
+        .is_none());
+
+        let stale = Command::remove_annotations(&document.annotations, &[AnnotationId(1)])
+            .expect("present");
+        document.annotations.remove(AnnotationId(1));
+        assert!(!stale.apply(&mut document), "nothing left to remove");
+    }
+
+    #[test]
+    fn restoring_annotations_the_set_already_holds_is_refused() {
+        let mut document = document_with_pages(&[0]);
+        document.annotations.insert(sample_annotation(1, PageId(0)));
+        let removal = Command::remove_annotations(&document.annotations, &[AnnotationId(1)])
+            .expect("present");
+
+        assert!(
+            !removal.inverse().apply(&mut document),
+            "restoring would duplicate id 1"
+        );
+        assert_eq!(ids_of(&document), vec![1]);
     }
 }

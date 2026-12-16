@@ -10,11 +10,18 @@
 //! added to the `AnnotationSet`: putting them there would write them a
 //! second time on save. So they come out read-only — no annotation id — and
 //! only a session note carries the id an edit can name.
+//!
+//! [`comment_threads`] is the threaded view of the same sources (comments
+//! panel spec §4, §5.5): each root with its replies and its latest review
+//! state. [`comments`] stays the flat list its existing callers show.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use pdf_document::{AnnotationId, AnnotationKind, Document, PageOrigin, Rect};
-use pdf_manip::LopdfDocument;
+use pdf_document::{
+    Annotation, AnnotationId, AnnotationKind, CommentMeta, Document, PageOrigin, PdfDate, Rect,
+    ReviewStatus,
+};
+use pdf_manip::{LopdfDocument, PdfComment};
 
 use crate::imported_sources::ImportedSourceRegistry;
 
@@ -59,7 +66,12 @@ pub fn comments(
             _ => None,
         };
         if let Some(comments) = from_file {
-            result.extend(comments.iter().map(|comment| Comment {
+            // The file reader also returns textless thread children (review
+            // states) for `comment_threads`; this list never showed those.
+            let with_text = comments
+                .iter()
+                .filter(|comment| !comment.contents.trim().is_empty());
+            result.extend(with_text.map(|comment| Comment {
                 page: position,
                 rect: comment.rect,
                 contents: comment.contents.clone(),
@@ -88,12 +100,342 @@ pub fn comments(
     result
 }
 
+/// One comment of a thread: its root or one of its replies.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ThreadComment {
+    /// Where the comment's page sits now.
+    pub page: usize,
+    /// The anchor's rect. A session reply has no geometry of its own and
+    /// shows its root's.
+    pub rect: Rect,
+    pub contents: String,
+    /// Author, dates, name and lock. A file date that does not parse as a
+    /// PDF date is left out rather than guessed.
+    pub meta: CommentMeta,
+    /// The session annotation's id; `None` for a comment the file carried,
+    /// which is read-only (until phase 2 lifts file comments).
+    pub annotation: Option<AnnotationId>,
+}
+
+/// A thread's current review state: its latest state change.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ThreadState {
+    pub status: ReviewStatus,
+    pub meta: CommentMeta,
+    pub annotation: Option<AnnotationId>,
+}
+
+/// A comment thread: the root, its replies in order and its review state
+/// (`None` when no state was ever set — an open thread).
+#[derive(Debug, Clone, PartialEq)]
+pub struct CommentThread {
+    pub root: ThreadComment,
+    pub replies: Vec<ThreadComment>,
+    pub state: Option<ThreadState>,
+}
+
+/// Every comment thread in page order: on each page, the threads its source
+/// file carries first (in `/Annots` order), then the session's (in paint
+/// order).
+///
+/// Threading rules (spec §4): a comment with text and no `/IRT` is a root;
+/// an `/IRT` child joins the thread its chain leads to — a reply, or a
+/// review state when it has `/StateModel /Review`, the latest one winning.
+/// A reply whose chain leads to no thread is a root of its own; a review
+/// state with no thread is dropped, as are `/RT /Group` members and other
+/// state models (`/Marked`). File threads are built per page: an `/IRT` to
+/// another page's annotation counts as an orphan.
+///
+/// Read-only, so it answers however restricted the document is.
+pub fn comment_threads(
+    document: &Document,
+    base: &LopdfDocument,
+    imported: &ImportedSourceRegistry,
+) -> Vec<CommentThread> {
+    let base = base.comments();
+    let imported: HashMap<_, _> = imported
+        .pairs()
+        .into_iter()
+        .map(|(id, source)| (id, source.comments()))
+        .collect();
+    let session = session_threads(document);
+    let mut result = Vec::new();
+    for (position, page) in document.pages.iter().enumerate() {
+        let from_file = match page.origin {
+            PageOrigin::Base { page_index } => base.get(page_index as usize),
+            PageOrigin::Imported { source, page_index } => imported
+                .get(&source)
+                .and_then(|pages| pages.get(page_index as usize)),
+            _ => None,
+        };
+        if let Some(entries) = from_file {
+            result.extend(file_threads(position, entries));
+        }
+        result.extend(
+            session
+                .iter()
+                .filter(|(page_id, _)| *page_id == page.id)
+                .map(|(_, thread)| thread.clone()),
+        );
+    }
+    result
+}
+
+/// Which thread each entry belongs to, by the index of its root: `Some(i)`
+/// on a root itself, `None` for an entry in no thread. `parent` names an
+/// entry's `/IRT` target within the same list; `can_root` says whether an
+/// entry may root a thread when its chain leads to none.
+///
+/// An entry whose chain loops back on itself is treated as having no parent:
+/// a malformed cycle then costs its threading, never its comments.
+fn thread_roots(
+    len: usize,
+    parent: impl Fn(usize) -> Option<usize>,
+    can_root: impl Fn(usize) -> bool,
+    is_member: impl Fn(usize) -> bool,
+) -> Vec<Option<usize>> {
+    // Each entry's root, once known: a chain is walked only up to the first
+    // entry already resolved, so the whole list costs one pass, whatever
+    // shape a hostile file gives its chains.
+    let mut roots: Vec<Option<Option<usize>>> = vec![None; len];
+    for start in 0..len {
+        if roots[start].is_some() {
+            continue;
+        }
+        if !is_member(start) {
+            roots[start] = Some(None);
+            continue;
+        }
+        let mut path = vec![start];
+        let mut on_path = HashSet::from([start]);
+        let mut at = start;
+        // The root the chain above `path` leads to; `None` inside a cycle.
+        let above = loop {
+            let Some(up) = parent(at).filter(|&up| is_member(up)) else {
+                break Some(None);
+            };
+            if let Some(known) = roots[up] {
+                break Some(known);
+            }
+            if !on_path.insert(up) {
+                break None;
+            }
+            path.push(up);
+            at = up;
+        };
+        match above {
+            // Top down: the highest entry on the chain that may root wins.
+            Some(mut root) => {
+                for &entry in path.iter().rev() {
+                    root = root.or(can_root(entry).then_some(entry));
+                    roots[entry] = Some(root);
+                }
+            }
+            None => {
+                for &entry in &path {
+                    roots[entry] = Some(can_root(entry).then_some(entry));
+                }
+            }
+        }
+    }
+    roots.into_iter().map(Option::flatten).collect()
+}
+
+fn file_meta(entry: &PdfComment) -> CommentMeta {
+    let date = |raw: &Option<String>| raw.as_deref().and_then(|raw| PdfDate::parse(raw).ok());
+    CommentMeta {
+        author: entry.author.clone(),
+        created: date(&entry.created),
+        modified: date(&entry.modified),
+        name: entry.name.clone(),
+        locked: entry.locked,
+    }
+}
+
+fn review_status(state_model: Option<&str>, state: Option<&str>) -> Option<ReviewStatus> {
+    if state_model != Some("Review") {
+        return None;
+    }
+    match state? {
+        "None" => Some(ReviewStatus::None),
+        "Accepted" => Some(ReviewStatus::Accepted),
+        "Rejected" => Some(ReviewStatus::Rejected),
+        "Completed" => Some(ReviewStatus::Completed),
+        _ => None,
+    }
+}
+
+/// The threads of one file page, from its entries in `/Annots` order.
+fn file_threads(page: usize, entries: &[PdfComment]) -> Vec<CommentThread> {
+    let by_object: HashMap<_, _> = entries
+        .iter()
+        .enumerate()
+        .filter_map(|(at, entry)| Some((entry.object?, at)))
+        .collect();
+    let has_text = |at: usize| !entries[at].contents.trim().is_empty();
+    let is_state = |at: usize| entries[at].state_model.is_some();
+    let roots = thread_roots(
+        entries.len(),
+        |at| by_object.get(&entries[at].in_reply_to?).copied(),
+        |at| has_text(at) && !is_state(at),
+        |at| !entries[at].grouped,
+    );
+    let comment = |at: usize| ThreadComment {
+        page,
+        rect: entries[at].rect,
+        contents: entries[at].contents.clone(),
+        meta: file_meta(&entries[at]),
+        annotation: None,
+    };
+    assemble(&roots, comment, |at| {
+        if is_state(at) {
+            let entry = &entries[at];
+            Child::State(
+                review_status(entry.state_model.as_deref(), entry.state.as_deref()).map(|status| {
+                    ThreadState {
+                        status,
+                        meta: file_meta(entry),
+                        annotation: None,
+                    }
+                }),
+            )
+        } else if has_text(at) {
+            Child::Reply
+        } else {
+            Child::Ignored
+        }
+    })
+}
+
+/// What a non-root member of a thread contributes to it.
+enum Child {
+    Reply,
+    /// A state change; `None` for a state model or value this reads past.
+    State(Option<ThreadState>),
+    Ignored,
+}
+
+/// Puts entries together into threads, in root order, given each entry's
+/// root ([`thread_roots`]).
+fn assemble(
+    roots: &[Option<usize>],
+    comment: impl Fn(usize) -> ThreadComment,
+    child: impl Fn(usize) -> Child,
+) -> Vec<CommentThread> {
+    let mut threads: Vec<(usize, CommentThread)> = Vec::new();
+    for (at, root) in roots.iter().enumerate() {
+        if *root == Some(at) {
+            threads.push((
+                at,
+                CommentThread {
+                    root: comment(at),
+                    replies: Vec::new(),
+                    state: None,
+                },
+            ));
+        }
+    }
+    for (at, root) in roots.iter().enumerate() {
+        let Some(root) = root.filter(|&root| root != at) else {
+            continue;
+        };
+        let Some((_, thread)) = threads.iter_mut().find(|(index, _)| *index == root) else {
+            continue;
+        };
+        match child(at) {
+            Child::Reply => thread.replies.push(comment(at)),
+            Child::State(Some(state)) => thread.state = Some(state),
+            Child::State(None) | Child::Ignored => {}
+        }
+    }
+    threads.into_iter().map(|(_, thread)| thread).collect()
+}
+
+/// The session's threads in paint order, each with its root's page id.
+fn session_threads(document: &Document) -> Vec<(pdf_document::PageId, CommentThread)> {
+    let annotations: Vec<&Annotation> = document.annotations.iter().collect();
+    let index_of: HashMap<AnnotationId, usize> = annotations
+        .iter()
+        .enumerate()
+        .map(|(at, annotation)| (annotation.id, at))
+        .collect();
+    let parent_of = |at: usize| {
+        index_of
+            .get(&annotations[at].kind.comment_parent()?)
+            .copied()
+    };
+    let roots = thread_roots(
+        annotations.len(),
+        parent_of,
+        |at| {
+            let kind = &annotations[at].kind;
+            pdf_annotate::is_thread_root(kind) || matches!(kind, AnnotationKind::Reply { .. })
+        },
+        |_| true,
+    );
+    // A reply has no rect: it shows its thread root's, or — orphaned — its
+    // parent's anchor when there is one.
+    let anchor = |at: usize| -> Rect {
+        let rect_of = |annotation: &Annotation| match &annotation.kind {
+            AnnotationKind::TextNote { rect, .. } | AnnotationKind::Highlight { rect, .. } => {
+                Some(*rect)
+            }
+            _ => None,
+        };
+        rect_of(annotations[at])
+            .or_else(|| roots[at].and_then(|root| rect_of(annotations[root])))
+            .or_else(|| parent_of(at).and_then(|parent| rect_of(annotations[parent])))
+            .unwrap_or(Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 0.0,
+                height: 0.0,
+            })
+    };
+    let comment = |at: usize| {
+        let annotation = annotations[at];
+        let contents = match &annotation.kind {
+            AnnotationKind::TextNote { contents, .. } | AnnotationKind::Reply { contents, .. } => {
+                contents.clone()
+            }
+            AnnotationKind::Highlight {
+                comment: Some(comment),
+                ..
+            } => comment.contents.clone(),
+            _ => String::new(),
+        };
+        ThreadComment {
+            page: document.render_index(annotation.page).unwrap_or(0),
+            rect: anchor(at),
+            contents,
+            meta: annotation.kind.comment_meta().cloned().unwrap_or_default(),
+            annotation: Some(annotation.id),
+        }
+    };
+    let threads = assemble(&roots, comment, |at| match &annotations[at].kind {
+        AnnotationKind::Reply { .. } => Child::Reply,
+        AnnotationKind::ReviewState { status, meta, .. } => Child::State(Some(ThreadState {
+            status: *status,
+            meta: meta.clone(),
+            annotation: Some(annotations[at].id),
+        })),
+        _ => Child::Ignored,
+    });
+    // `assemble` keeps root order, which is the order of `roots` entries
+    // that root themselves: pair each thread with its root's page.
+    let root_pages = (0..annotations.len())
+        .filter(|&at| roots[at] == Some(at))
+        .map(|at| annotations[at].page);
+    root_pages.zip(threads).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use lopdf::{dictionary, Object};
     use pdf_document::{
-        Annotation, Color, ImportedDocumentId, Orientation, Page, PageId, PageSize,
+        Annotation, Color, CommentMeta, ImportedDocumentId, Orientation, Page, PageId, PageSize,
+        ReviewStatus,
     };
 
     fn blank_pages(count: usize) -> LopdfDocument {
@@ -261,6 +603,293 @@ mod tests {
         assert_eq!(
             summary(&comments),
             vec![(1, "On a blank page", Some(AnnotationId(0)))]
+        );
+    }
+
+    // --- Threads ---------------------------------------------------------
+
+    fn meta(author: &str) -> CommentMeta {
+        CommentMeta {
+            author: Some(author.to_string()),
+            ..CommentMeta::default()
+        }
+    }
+
+    fn reply(id: u64, page: PageId, parent: u64, contents: &str) -> Annotation {
+        Annotation {
+            id: AnnotationId(id),
+            page,
+            kind: AnnotationKind::Reply {
+                parent: AnnotationId(parent),
+                contents: contents.to_string(),
+                meta: meta("Bea"),
+            },
+        }
+    }
+
+    fn state(id: u64, page: PageId, parent: u64, status: ReviewStatus) -> Annotation {
+        Annotation {
+            id: AnnotationId(id),
+            page,
+            kind: AnnotationKind::ReviewState {
+                parent: AnnotationId(parent),
+                status,
+                meta: CommentMeta::default(),
+            },
+        }
+    }
+
+    fn texts(thread: &CommentThread) -> (&str, Vec<&str>) {
+        (
+            thread.root.contents.as_str(),
+            thread.replies.iter().map(|r| r.contents.as_str()).collect(),
+        )
+    }
+
+    #[test]
+    fn a_session_thread_gathers_its_replies_in_order_and_its_latest_state() {
+        let base = blank_pages(1);
+        let mut document = model(&base);
+        let page = document.pages[0].id;
+        let set = &mut document.annotations;
+        set.insert(note(0, page, "Root"));
+        set.insert(reply(1, page, 0, "First"));
+        set.insert(state(2, page, 0, ReviewStatus::Completed));
+        set.insert(reply(3, page, 0, "Second"));
+        set.insert(state(4, page, 0, ReviewStatus::None));
+        set.insert(state(5, page, 0, ReviewStatus::Completed));
+
+        let threads = comment_threads(&document, &base, &ImportedSourceRegistry::new());
+
+        assert_eq!(threads.len(), 1);
+        let thread = &threads[0];
+        assert_eq!(texts(thread), ("Root", vec!["First", "Second"]));
+        assert_eq!(thread.root.annotation, Some(AnnotationId(0)));
+        assert_eq!(
+            thread
+                .replies
+                .iter()
+                .map(|r| (r.annotation, r.rect, r.meta.author.as_deref()))
+                .collect::<Vec<_>>(),
+            vec![
+                (Some(AnnotationId(1)), rect(), Some("Bea")),
+                (Some(AnnotationId(3)), rect(), Some("Bea"))
+            ],
+            "a reply has no rect of its own: it shows its root's"
+        );
+        assert_eq!(
+            thread.state,
+            Some(ThreadState {
+                status: ReviewStatus::Completed,
+                meta: CommentMeta::default(),
+                annotation: Some(AnnotationId(5)),
+            }),
+            "the latest state wins"
+        );
+    }
+
+    #[test]
+    fn a_highlight_comment_is_a_thread_and_a_plain_highlight_is_not() {
+        let base = blank_pages(1);
+        let mut document = model(&base);
+        let page = document.pages[0].id;
+        document.annotations.insert(pdf_annotate::highlight(
+            AnnotationId(0),
+            page,
+            rect(),
+            Color { r: 0, g: 0, b: 0 },
+        ));
+        document.annotations.insert(pdf_annotate::highlight_comment(
+            AnnotationId(1),
+            page,
+            rect(),
+            Color { r: 0, g: 0, b: 0 },
+            "On the text",
+            meta("Ana"),
+        ));
+
+        let threads = comment_threads(&document, &base, &ImportedSourceRegistry::new());
+
+        assert_eq!(threads.len(), 1);
+        assert_eq!(texts(&threads[0]), ("On the text", vec![]));
+        assert_eq!(threads[0].root.meta, meta("Ana"));
+        assert_eq!(threads[0].state, None);
+    }
+
+    #[test]
+    fn an_orphan_session_reply_becomes_a_root_and_an_orphan_state_is_dropped() {
+        let base = blank_pages(1);
+        let mut document = model(&base);
+        let page = document.pages[0].id;
+        document.annotations.insert(reply(1, page, 40, "Lost"));
+        document
+            .annotations
+            .insert(state(2, page, 40, ReviewStatus::Completed));
+
+        let threads = comment_threads(&document, &base, &ImportedSourceRegistry::new());
+
+        assert_eq!(threads.len(), 1);
+        assert_eq!(texts(&threads[0]), ("Lost", vec![]));
+        assert_eq!(threads[0].root.annotation, Some(AnnotationId(1)));
+    }
+
+    #[test]
+    fn the_flat_comment_list_still_shows_only_notes_and_texted_file_comments() {
+        let mut file_state = file_annot("Text", None);
+        file_state.set("StateModel", "Review");
+        file_state.set("State", "Completed");
+        let base = file_with(
+            vec![file_annot("Text", Some("From the file")), file_state],
+            &[(1, 0)],
+        );
+        let mut document = model(&base);
+        let page = document.pages[0].id;
+        document.annotations.insert(note(0, page, "Root"));
+        document.annotations.insert(reply(1, page, 0, "A reply"));
+        document
+            .annotations
+            .insert(state(2, page, 0, ReviewStatus::Completed));
+
+        let comments = comments(&document, &base, &ImportedSourceRegistry::new());
+
+        assert_eq!(
+            summary(&comments),
+            vec![
+                (0, "From the file", None),
+                (0, "Root", Some(AnnotationId(0)))
+            ]
+        );
+    }
+
+    /// One blank page carrying `annots` as objects in that order; `irt`
+    /// pairs `(child, parent)` by index are linked after the ids exist.
+    fn file_with(annots: Vec<lopdf::Dictionary>, irt: &[(usize, usize)]) -> LopdfDocument {
+        let mut base = blank_pages(1);
+        let doc = base.as_lopdf_mut();
+        let ids: Vec<_> = annots
+            .into_iter()
+            .map(|annot| doc.add_object(Object::Dictionary(annot)))
+            .collect();
+        for &(child, parent) in irt {
+            doc.get_dictionary_mut(ids[child])
+                .unwrap()
+                .set("IRT", Object::Reference(ids[parent]));
+        }
+        let page = doc.get_pages().into_values().next().unwrap();
+        doc.get_dictionary_mut(page).unwrap().set(
+            "Annots",
+            ids.iter()
+                .copied()
+                .map(Object::Reference)
+                .collect::<Vec<_>>(),
+        );
+        base
+    }
+
+    fn file_annot(subtype: &str, contents: Option<&str>) -> lopdf::Dictionary {
+        let mut dict = dictionary! {
+            "Subtype" => subtype,
+            "Rect" => vec![10.into(), 20.into(), 30.into(), 40.into()],
+        };
+        if let Some(contents) = contents {
+            dict.set("Contents", Object::string_literal(contents));
+        }
+        dict
+    }
+
+    #[test]
+    fn a_file_reply_listed_before_its_root_still_joins_its_thread() {
+        let base = file_with(
+            vec![
+                file_annot("Text", Some("Reply")),
+                file_annot("Text", Some("Root")),
+                file_annot("Text", Some("Reply to the reply")),
+            ],
+            &[(0, 1), (2, 0)],
+        );
+
+        let threads = comment_threads(&model(&base), &base, &ImportedSourceRegistry::new());
+
+        assert_eq!(threads.len(), 1);
+        assert_eq!(
+            texts(&threads[0]),
+            ("Root", vec!["Reply", "Reply to the reply"])
+        );
+        assert_eq!(
+            threads[0].root.annotation, None,
+            "file comments stay read-only"
+        );
+    }
+
+    #[test]
+    fn a_file_reply_to_a_textless_annotation_is_an_orphan_root() {
+        let base = file_with(
+            vec![
+                file_annot("Highlight", None),
+                file_annot("Text", Some("Orphan")),
+            ],
+            &[(1, 0)],
+        );
+
+        let threads = comment_threads(&model(&base), &base, &ImportedSourceRegistry::new());
+
+        assert_eq!(threads.len(), 1);
+        assert_eq!(texts(&threads[0]), ("Orphan", vec![]));
+    }
+
+    #[test]
+    fn grouped_and_other_state_model_children_are_not_part_of_the_thread() {
+        let mut grouped = file_annot("Square", Some("Grouped"));
+        grouped.set("RT", "Group");
+        let mut marked = file_annot("Text", None);
+        marked.set("StateModel", "Marked");
+        marked.set("State", "Marked");
+        let mut accepted = file_annot("Text", None);
+        accepted.set("StateModel", "Review");
+        accepted.set("State", "Accepted");
+        let base = file_with(
+            vec![file_annot("Text", Some("Root")), grouped, marked, accepted],
+            &[(1, 0), (2, 0), (3, 0)],
+        );
+
+        let threads = comment_threads(&model(&base), &base, &ImportedSourceRegistry::new());
+
+        assert_eq!(threads.len(), 1);
+        assert_eq!(texts(&threads[0]), ("Root", vec![]));
+        let state = threads[0].state.as_ref().expect("a review state");
+        assert_eq!(state.status, ReviewStatus::Accepted);
+        assert!(state.status.is_resolved());
+    }
+
+    #[test]
+    fn a_long_reply_chain_is_threaded_in_linear_time() {
+        const LEN: usize = 5000;
+        let annots = (0..LEN)
+            .map(|at| file_annot("Text", Some(&format!("c{at}"))))
+            .collect();
+        let links: Vec<_> = (1..LEN).map(|at| (at, at - 1)).collect();
+        let base = file_with(annots, &links);
+        let started = std::time::Instant::now();
+
+        let threads = comment_threads(&model(&base), &base, &ImportedSourceRegistry::new());
+
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        assert_eq!(threads.len(), 1);
+        assert_eq!(threads[0].replies.len(), LEN - 1);
+    }
+
+    #[test]
+    fn a_reply_cycle_does_not_hang() {
+        let base = file_with(
+            vec![file_annot("Text", Some("A")), file_annot("Text", Some("B"))],
+            &[(0, 1), (1, 0)],
+        );
+
+        let threads = comment_threads(&model(&base), &base, &ImportedSourceRegistry::new());
+
+        assert_eq!(
+            threads.iter().map(texts).collect::<Vec<_>>(),
+            vec![("A", vec![]), ("B", vec![])]
         );
     }
 }

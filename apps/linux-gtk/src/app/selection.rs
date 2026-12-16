@@ -1212,6 +1212,7 @@ fn draw_annotation(
             rect,
             color,
             opacity,
+            ..
         } => {
             let placed = place_annotation(*rect, page);
             set_annotation_color(context, *color, opacity.alpha());

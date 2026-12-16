@@ -121,6 +121,7 @@ fn highlight(id: u64, page: u32) -> Annotation {
         id: AnnotationId(id),
         page: PageId(page),
         kind: AnnotationKind::Highlight {
+            comment: None,
             opacity: pdf_document::annotation::Opacity::OPAQUE,
             rect: Rect {
                 x: 72.0,
