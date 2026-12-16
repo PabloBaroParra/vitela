@@ -879,6 +879,8 @@ annotate-undone-pending = Edit undone. Changes are pending save.
 annotate-redone-pending = Edit redone. Changes are pending save.
 annotate-edited = Annotation edited. Changes are pending save.
 annotate-deleted = Annotation deleted. Changes are pending save.
+annotate-comment-locked = This comment is locked. Unlock it to delete it.
+annotate-comment-certified = This document's certification does not allow changing its comments.
 annotate-duplicated = Annotation duplicated. Changes are pending save.
 # $id (Number) - the annotation's internal number.
 annotate-selected = Selected annotation { $id }.
