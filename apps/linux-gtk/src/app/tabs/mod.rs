@@ -101,6 +101,13 @@ pub(crate) struct Tabs {
     claims: Rc<RefCell<Vec<(u64, PathBuf)>>>,
 }
 
+impl Tabs {
+    /// The tab on screen, if any.
+    pub(crate) fn active_tab(&self) -> Option<TabId> {
+        self.list.active()
+    }
+}
+
 /// Hands the parked tab over `document`, when there is one, to `adopt`:
 /// its session, and the page shapes its widgets are built from when it is
 /// shown again. `false` when no parked tab holds `document`.

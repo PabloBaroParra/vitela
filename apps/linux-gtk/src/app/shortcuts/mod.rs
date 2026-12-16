@@ -186,6 +186,18 @@ pub(crate) const FIND_PREVIOUS: Shortcut = Shortcut {
     accel: "<Shift>F3",
     also: &["<Control><Shift>g"],
 };
+/// Steps to the next and previous comment thread in the comments column
+/// (`comments::step`, spec §3.4a).
+pub(crate) const NEXT_COMMENT: Shortcut = Shortcut {
+    action: "next-comment",
+    accel: "<Control><Alt>Down",
+    also: &[],
+};
+pub(crate) const PREVIOUS_COMMENT: Shortcut = Shortcut {
+    action: "previous-comment",
+    accel: "<Control><Alt>Up",
+    also: &[],
+};
 /// Puts the cursor in the toolbar's page number field (`page_field`).
 /// Ctrl+L, Evince's key for it; Ctrl+G stays Find next, as in browsers.
 pub(crate) const GO_TO_PAGE: Shortcut = Shortcut {

@@ -1211,3 +1211,37 @@ page-menu-export-images = Exportar como imágenes…
 page-menu-organize = Organizar páginas
 page-menu-add-note = Añadir nota…
 page-menu-edit-text = Editar texto
+
+# Columna de comentarios (especificación del panel de comentarios §3)
+editor-comments = Comentarios
+comments-column = Comentarios
+comments-title = Comentarios ({ $count })
+comments-position = Comentario { $index } de { $count }
+comments-previous = Comentario anterior
+comments-next = Comentario siguiente
+comments-replies =
+    { $count ->
+        [one] { $count } respuesta
+       *[other] { $count } respuestas
+    }
+comments-resolved = Resuelto
+comments-locked = Bloqueado para evitar cambios accidentales
+comments-date-today = Hoy, { $time }
+comments-date-yesterday = Ayer
+comments-date-day = { $day } { $month }
+comments-date-day-year = { $day } { $month } { $year }
+comments-month =
+    { $month ->
+        [1] ene
+        [2] feb
+        [3] mar
+        [4] abr
+        [5] may
+        [6] jun
+        [7] jul
+        [8] ago
+        [9] sept
+        [10] oct
+        [11] nov
+       *[12] dic
+    }

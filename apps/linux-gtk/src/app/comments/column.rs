@@ -1,0 +1,271 @@
+//! The comments column beside the canvas (comments panel spec §3.1): a
+//! header with the count and ‹ ›, and the cards, each beside its anchor.
+
+use std::cell::RefCell;
+use std::collections::HashSet;
+use std::rc::Rc;
+
+use gtk::prelude::*;
+use gtk::{Box as GtkBox, Button, DrawingArea, Fixed, Label, Orientation, Overlay, ToggleButton};
+
+use super::card::Card;
+use super::model::CardKey;
+use crate::app::i18n::{tr, tr_args};
+use crate::app::icons::{build_icon, Icon, NEUTRAL_TINT};
+use crate::app::tabs::TabId;
+
+/// How wide the column is, in logical pixels.
+pub(crate) const WIDTH: i32 = 300;
+/// The space between the column's edges and its cards.
+pub(crate) const MARGIN: i32 = 12;
+
+/// The column's widgets and what it shows. Cheap to clone: every clone
+/// shares the same widgets and state.
+#[derive(Clone)]
+pub(crate) struct Column {
+    pub(crate) root: GtkBox,
+    pub(crate) title: Label,
+    pub(crate) position: Label,
+    pub(crate) previous: Button,
+    pub(crate) next: Button,
+    /// Where the cards are placed, each at its own y.
+    pub(crate) area: Fixed,
+    /// Stretched over [`Self::area`] to say when its size changes: the
+    /// header above it settling its height moves where the canvas's top is
+    /// in the area's coordinates, and every card with it. A `GtkFixed` has
+    /// no signal of its own for that.
+    pub(crate) sensor: DrawingArea,
+    /// The toolbar's show/hide toggle.
+    pub(crate) toggle: ToggleButton,
+    pub(crate) state: Rc<RefCell<ColumnState>>,
+}
+
+/// What the column holds between refreshes.
+#[derive(Default)]
+pub(crate) struct ColumnState {
+    /// In column order: page order, then each page top-down as drawn.
+    pub(crate) cards: Vec<Card>,
+    pub(crate) focused: Option<CardKey>,
+    /// The tabs whose column the user hid with the toggle. `None` stands
+    /// for a window with no tab list (a test's bare session).
+    pub(crate) hidden: HashSet<Option<TabId>>,
+    /// What the cards were last built from — see `refresh::Fingerprint`.
+    pub(crate) fingerprint: Option<super::refresh::Fingerprint>,
+    /// The canvas selection the column last followed.
+    pub(crate) last_selection: Option<pdf_document::AnnotationId>,
+    /// A refresh is queued for the next idle callback.
+    pub(crate) scheduled: bool,
+    /// The toggle is being set to match the column, not by the user.
+    pub(crate) syncing_toggle: bool,
+}
+
+impl ColumnState {
+    pub(crate) fn focused_index(&self) -> Option<usize> {
+        let focused = self.focused?;
+        self.cards.iter().position(|card| card.model.key == focused)
+    }
+}
+
+impl Column {
+    /// Builds the column, hidden until a document with comments opens.
+    /// `toggle` is the toolbar button that shows and hides it.
+    pub(crate) fn build(toggle: ToggleButton) -> Self {
+        let root = GtkBox::new(Orientation::Vertical, 0);
+        root.add_css_class("comments-column");
+        root.set_width_request(WIDTH);
+        root.set_hexpand(false);
+        root.set_vexpand(true);
+        root.set_visible(false);
+        root.update_property(&[gtk::accessible::Property::Label(&tr("comments-column"))]);
+
+        let header = GtkBox::new(Orientation::Vertical, 4);
+        header.add_css_class("comments-header");
+        let title = Label::new(None);
+        title.set_xalign(0.0);
+        title.add_css_class("panel-heading");
+        header.append(&title);
+        let navigation = GtkBox::new(Orientation::Horizontal, 4);
+        let previous = nav_button(Icon::Previous, "comments-previous");
+        let next = nav_button(Icon::Next, "comments-next");
+        let position = Label::new(None);
+        position.set_hexpand(true);
+        position.set_xalign(0.0);
+        position.add_css_class("comments-position");
+        navigation.append(&position);
+        navigation.append(&previous);
+        navigation.append(&next);
+        header.append(&navigation);
+        root.append(&header);
+
+        let area = Fixed::new();
+        area.set_vexpand(true);
+        area.set_hexpand(true);
+        let sensor = DrawingArea::new();
+        sensor.set_can_target(false);
+        let stage = Overlay::new();
+        stage.set_child(Some(&area));
+        stage.add_overlay(&sensor);
+        stage.set_vexpand(true);
+        // Cards above and below the view are moved off it, not removed; the
+        // column must not draw them over its header or the status bar.
+        stage.set_overflow(gtk::Overflow::Hidden);
+        root.append(&stage);
+
+        Self {
+            root,
+            title,
+            position,
+            previous,
+            next,
+            area,
+            sensor,
+            toggle,
+            state: Default::default(),
+        }
+    }
+
+    /// The header's count and "Comment X of N".
+    pub(crate) fn update_header(&self) {
+        let state = self.state.borrow();
+        let count = state.cards.len();
+        self.title.set_text(&tr_args(
+            "comments-title",
+            &[("count", (count as i64).into())],
+        ));
+        let position = super::navigation::position(state.focused_index(), count);
+        match position {
+            Some((at, of)) => {
+                self.position.set_text(&tr_args(
+                    "comments-position",
+                    &[("index", (at as i64).into()), ("count", (of as i64).into())],
+                ));
+                self.position.set_visible(true);
+            }
+            None => self.position.set_visible(false),
+        }
+        self.previous.set_sensitive(count > 0);
+        self.next.set_sensitive(count > 0);
+    }
+
+    /// Shows the column when there is something in it and the user has not
+    /// hidden it for `tab`, and keeps the toggle saying so.
+    pub(crate) fn apply_visibility(&self, tab: Option<TabId>) {
+        let (has_cards, hidden) = {
+            let state = self.state.borrow();
+            (!state.cards.is_empty(), state.hidden.contains(&tab))
+        };
+        let shown = has_cards && !hidden;
+        self.root.set_visible(shown);
+        self.toggle.set_sensitive(has_cards);
+        if self.toggle.is_active() != shown {
+            self.state.borrow_mut().syncing_toggle = true;
+            self.toggle.set_active(shown);
+            self.state.borrow_mut().syncing_toggle = false;
+        }
+    }
+
+    /// The user pressed the toggle: remember it for `tab`.
+    pub(crate) fn toggled(&self, tab: Option<TabId>) {
+        {
+            let mut state = self.state.borrow_mut();
+            if state.syncing_toggle {
+                return;
+            }
+            if self.toggle.is_active() {
+                state.hidden.remove(&tab);
+            } else {
+                state.hidden.insert(tab);
+            }
+        }
+        self.apply_visibility(tab);
+    }
+
+    /// Moves focus to `key` (or clears it), restyling the two cards that
+    /// change.
+    pub(crate) fn set_focus(&self, key: Option<CardKey>) {
+        let mut state = self.state.borrow_mut();
+        state.focused = key;
+        for card in &state.cards {
+            let focused = Some(card.model.key) == key;
+            if card.is_focused() != focused {
+                card.set_focused(focused);
+            }
+        }
+    }
+}
+
+fn nav_button(icon: Icon, label_key: &str) -> Button {
+    let button = Button::new();
+    button.set_child(Some(&build_icon(icon, 16, NEUTRAL_TINT)));
+    button.add_css_class("flat");
+    button.set_tooltip_text(Some(&tr(label_key)));
+    button.update_property(&[gtk::accessible::Property::Label(&tr(label_key))]);
+    button.set_sensitive(false);
+    button
+}
+
+/// The column's look. Colours come from the shared palette (`theme`).
+pub(crate) const COMMENTS_CSS: &str = r#"
+.comments-column {
+  background: @vitela_recessed;
+  border-left: 1px solid @vitela_border;
+}
+
+.comments-header {
+  background: @vitela_surface;
+  border-bottom: 1px solid @vitela_border;
+  padding: 10px 12px 6px 12px;
+}
+
+.comments-position {
+  color: @vitela_text_secondary;
+  font-size: 0.9em;
+}
+
+.comment-card {
+  background: @vitela_surface;
+  border: 1px solid @vitela_border;
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+.comment-card:hover {
+  border-color: @vitela_border_strong;
+}
+
+.comment-card-focused,
+.comment-card-focused:hover {
+  border-color: @vitela_accent;
+  box-shadow: 0 1px 4px alpha(@vitela_text, 0.18);
+}
+
+.comment-card-resolved {
+  opacity: 0.6;
+}
+
+.comment-author {
+  color: @vitela_text;
+  font-weight: 700;
+}
+
+.comment-date,
+.comment-replies {
+  color: @vitela_text_muted;
+  font-size: 0.85em;
+}
+
+.comment-body {
+  color: @vitela_text;
+}
+
+.comment-resolved-mark {
+  color: @vitela_success;
+  font-weight: 700;
+}
+
+.comment-avatar-initials {
+  color: @vitela_on_accent;
+  font-weight: 700;
+  font-size: 0.8em;
+}
+"#;

@@ -128,6 +128,11 @@ impl<'s, 'd> ImportedSources<'s, 'd> {
             .map(|(_, document)| *document)
     }
 
+    /// Every source as lent, in order.
+    pub(crate) fn pairs(&self) -> &'s [(ImportedDocumentId, &'d LopdfDocument)] {
+        self.sources
+    }
+
     /// Whether any imported PDF was decrypted on load.
     pub(crate) fn any_encrypted(&self) -> bool {
         self.sources

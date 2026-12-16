@@ -1,0 +1,208 @@
+//! The comments column (comments panel spec §3, §6): one card per comment
+//! thread beside the page, aligned with what it comments on.
+//!
+//! Read-only for now (phase 3a): the cards show who wrote what and when,
+//! how many replies a thread has and whether it is resolved or locked;
+//! ‹ › and Ctrl+Alt+↓/↑ step through them; a click on a card focuses it,
+//! scrolls the canvas to its anchor and selects the anchor when the canvas
+//! draws it. Replying, resolving, editing and deleting come later.
+//!
+//! - [`layout`]: where cards go (pure).
+//! - [`navigation`]: which card a step lands on (pure).
+//! - [`date`]: how a card words its date (pure).
+//! - [`model`]: what a card shows, read off a core thread.
+//! - [`card`], [`avatar`], [`column`]: the widgets.
+//! - [`refresh`]: keeping the column in step with the document.
+
+mod avatar;
+mod card;
+mod column;
+mod date;
+mod layout;
+mod model;
+mod navigation;
+mod refresh;
+
+#[cfg(test)]
+mod tests;
+
+use gtk::prelude::*;
+use gtk::{gio, glib};
+
+pub(crate) use column::{Column, COMMENTS_CSS};
+pub(crate) use navigation::Direction;
+pub(crate) use refresh::{reposition, schedule_refresh};
+
+use crate::app::search::reveal;
+use crate::app::shortcuts;
+use crate::app::state::Viewer;
+use model::CardKey;
+
+/// Wires the column: its toggle, its ‹ ›, the two shortcuts, and the canvas
+/// scroll the cards follow.
+pub(crate) fn connect(
+    application: &gtk::Application,
+    window: &gtk::ApplicationWindow,
+    viewer: &Viewer,
+) {
+    let column = &viewer.comments;
+    column.toggle.connect_toggled({
+        let viewer = viewer.clone();
+        move |_| {
+            viewer.comments.toggled(refresh::active_tab(&viewer));
+            update_navigation_actions(&viewer);
+            reposition(&viewer);
+        }
+    });
+    column.previous.connect_clicked({
+        let viewer = viewer.clone();
+        move |_| step(&viewer, Direction::Previous)
+    });
+    column.next.connect_clicked({
+        let viewer = viewer.clone();
+        move |_| step(&viewer, Direction::Next)
+    });
+    for (shortcut, direction) in [
+        (shortcuts::NEXT_COMMENT, Direction::Next),
+        (shortcuts::PREVIOUS_COMMENT, Direction::Previous),
+    ] {
+        let action = gio::SimpleAction::new(shortcut.action, None);
+        action.set_enabled(false);
+        action.connect_activate({
+            let viewer = viewer.clone();
+            move |_, _| step(&viewer, direction)
+        });
+        window.add_action(&action);
+        shortcut.install(application);
+    }
+    let adjustment = viewer.scroll.vadjustment();
+    adjustment.connect_value_changed({
+        let viewer = viewer.clone();
+        move |_| reposition(&viewer)
+    });
+    adjustment.connect_page_size_notify({
+        let viewer = viewer.clone();
+        move |_| reposition(&viewer)
+    });
+    // Shown, or its header settled, the area's size changes and the canvas
+    // top moves in its coordinates. Placed after the allocation that told
+    // us, not during it.
+    column.sensor.connect_resize({
+        let viewer = viewer.clone();
+        move |_, _, _| {
+            let viewer = viewer.clone();
+            glib::idle_add_local_once(move || reposition(&viewer));
+        }
+    });
+}
+
+/// Ctrl+Alt+↓/↑ answer only while there are cards on screen to step
+/// through.
+pub(crate) fn update_navigation_actions(viewer: &Viewer) {
+    let Some(window) = viewer.window() else {
+        return;
+    };
+    let enabled = viewer.comments.root.is_visible();
+    for shortcut in [shortcuts::NEXT_COMMENT, shortcuts::PREVIOUS_COMMENT] {
+        if let Some(action) = window
+            .lookup_action(shortcut.action)
+            .and_then(|action| action.downcast::<gio::SimpleAction>().ok())
+        {
+            action.set_enabled(enabled);
+        }
+    }
+}
+
+/// ‹ or ›: focuses the next or previous thread in column order and scrolls
+/// the canvas to it (spec §3.4a).
+pub(crate) fn step(viewer: &Viewer, direction: Direction) {
+    let anchors = refresh::anchors(viewer);
+    let key = {
+        let state = viewer.comments.state.borrow();
+        let viewport_top = viewer.scroll.vadjustment().value();
+        navigation::step(&anchors, state.focused_index(), viewport_top, direction)
+            .and_then(|index| state.cards.get(index))
+            .map(|card| card.model.key)
+    };
+    if let Some(key) = key {
+        focus_card(viewer, key);
+    }
+}
+
+/// Focuses the card for `key`: it moves to its anchor, the canvas scrolls
+/// the anchor into view, and an anchor the canvas draws is selected there.
+pub(crate) fn focus_card(viewer: &Viewer, key: CardKey) {
+    let column = &viewer.comments;
+    let Some(model) = column
+        .state
+        .borrow()
+        .cards
+        .iter()
+        .find(|card| card.model.key == key)
+        .map(|card| card.model.clone())
+    else {
+        return;
+    };
+    column.set_focus(Some(key));
+    column.update_header();
+    reveal_anchor(viewer, &model);
+    if let Some(id) = model.annotation {
+        select_anchor(viewer, id);
+    }
+    reposition(viewer);
+}
+
+/// Scrolls the canvas so the anchor is on screen; one already on screen
+/// leaves it where it is.
+fn reveal_anchor(viewer: &Viewer, model: &model::CardModel) {
+    let span = {
+        let state = viewer.state.borrow();
+        state
+            .session
+            .as_ref()
+            .and_then(|session| refresh::anchor(session, model))
+    };
+    let Some((start, end)) = span else {
+        return;
+    };
+    let adjustment = viewer.scroll.vadjustment();
+    let axis = reveal::Axis {
+        value: adjustment.value(),
+        page_size: adjustment.page_size(),
+        upper: adjustment.upper(),
+    };
+    // Released before this: `set_value` runs the scroll handlers at once.
+    if let Some(top) = reveal::reveal(reveal::Span { start, end }, axis) {
+        adjustment.set_value(top);
+    }
+}
+
+/// Selects `id` on the canvas when the canvas draws it: a session note or
+/// markup the overlay paints. A comment pdfium draws (one the file carried)
+/// has no overlay to select (spec §5.5).
+fn select_anchor(viewer: &Viewer, id: pdf_document::AnnotationId) {
+    // Where annotations cannot be edited the canvas selects none either
+    // (`annotations::select_at`).
+    if viewer.annotation_editing_refusal().is_some() {
+        return;
+    }
+    {
+        let mut state = viewer.state.borrow_mut();
+        let Some(session) = state.session.as_mut() else {
+            return;
+        };
+        let drawn = session
+            .document_model
+            .as_ref()
+            .and_then(|document| document.annotations.get(id))
+            .and_then(crate::app::annotations::bounds)
+            .is_some();
+        if !drawn || session.selected_annotation == Some(id) {
+            return;
+        }
+        session.selected_annotation = Some(id);
+    }
+    viewer.comments.state.borrow_mut().last_selection = Some(id);
+    crate::app::annotations::update_annotation_controls(viewer);
+    crate::app::selection::redraw(viewer);
+}

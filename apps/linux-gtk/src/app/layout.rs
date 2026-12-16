@@ -324,6 +324,8 @@ pub(crate) fn refresh_layout(viewer: &Viewer) {
         session.pages.len()
     };
     update_viewport(viewer);
+    // The cards follow their anchors to the new page sizes.
+    super::comments::reposition(viewer);
     update_zoom_label(viewer);
     if started.is_some() {
         let zoom_percent = (current_zoom_factor(viewer) * 100.0).round();

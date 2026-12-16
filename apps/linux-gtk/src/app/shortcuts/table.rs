@@ -147,6 +147,12 @@ pub(crate) const TABLE: &[Row] = &[
         label_key: "shortcuts-pan",
         keys: Keys::Gesture("shortcuts-pan-keys"),
     },
+    action(Group::Navigate, "comments-next", super::NEXT_COMMENT),
+    action(
+        Group::Navigate,
+        "comments-previous",
+        super::PREVIOUS_COMMENT,
+    ),
     action(Group::Navigate, "shortcuts-next-tab", super::NEXT_TAB),
     action(
         Group::Navigate,

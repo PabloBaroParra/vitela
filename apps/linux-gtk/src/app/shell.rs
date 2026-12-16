@@ -15,6 +15,7 @@
 //! uses for the application mark. Nothing here asks the desktop for a
 //! picture.
 
+use super::comments::COMMENTS_CSS;
 use super::content_edit::panel::EDIT_CSS;
 use super::content_edit::quick_actions::QUICK_ACTIONS_CSS;
 use super::feedback::TOAST_CSS;
@@ -277,7 +278,7 @@ pub(crate) const SHELL_CSS: &str = r#"
 /// palette (see `theme`) and one provider.
 pub(crate) fn all_sheets() -> String {
     format!(
-        "{SHELL_CSS}{MODE_BAR_CSS}{HOME_CSS}{EDIT_CSS}{QUICK_ACTIONS_CSS}{ORGANIZE_CSS}{PALETTE_CSS}{TABS_CSS}{TOAST_CSS}{SHORTCUTS_CSS}"
+        "{SHELL_CSS}{MODE_BAR_CSS}{HOME_CSS}{EDIT_CSS}{QUICK_ACTIONS_CSS}{ORGANIZE_CSS}{PALETTE_CSS}{TABS_CSS}{TOAST_CSS}{SHORTCUTS_CSS}{COMMENTS_CSS}"
     )
 }
 
