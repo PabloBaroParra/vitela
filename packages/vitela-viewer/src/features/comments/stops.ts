@@ -1,7 +1,7 @@
 // The stops of Previous/Next annotation, and what names each one. The
-// session's annotations have ids; a comment the file carries has none, so it
-// is named by its page (the `pageKey`: it follows a moved page, but turning
-// the page changes it) and its place among that page's own. Pure.
+// session's annotations have ids; a comment the file carries is named by its
+// page (the `pageKey`: it follows a moved page, but turning the page changes
+// it) and its place among that page's own. Pure.
 
 import type { Annotation, Comment, PageRect, PageSize } from '@vitela/core';
 import type { ViewerT } from '../../i18n/catalog';
@@ -27,14 +27,28 @@ export function sessionKey(id: number): string {
   return `session:${id}`;
 }
 
-/** The core's comments, in its order, each with its key. */
-export function commentEntries(comments: readonly Comment[], keyOf: (pageIndex: number) => string): CommentEntry[] {
+/**
+ * The core's comments, in its order, each with its key.
+ *
+ * The core also gives an id to a comment the file carries, yet only the ids
+ * `annotations` lists can be selected and edited: any other comment is read
+ * as the file's, with its `annotationId` cleared.
+ */
+export function commentEntries(
+  comments: readonly Comment[],
+  keyOf: (pageIndex: number) => string,
+  annotations: readonly Pick<Annotation, 'id'>[],
+): CommentEntry[] {
+  const session = new Set(annotations.map(({ id }) => id));
   const seen = new Map<number, number>();
   return comments.map((comment) => {
-    if (comment.annotationId !== null) return { key: sessionKey(comment.annotationId), comment };
+    if (comment.annotationId !== null && session.has(comment.annotationId)) {
+      return { key: sessionKey(comment.annotationId), comment };
+    }
     const place = seen.get(comment.pageIndex) ?? 0;
     seen.set(comment.pageIndex, place + 1);
-    return { key: `file:${keyOf(comment.pageIndex)}:${place}`, comment };
+    const file = comment.annotationId === null ? comment : { ...comment, annotationId: null };
+    return { key: `file:${keyOf(comment.pageIndex)}:${place}`, comment: file };
   });
 }
 

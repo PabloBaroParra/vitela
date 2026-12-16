@@ -222,11 +222,13 @@ async fn comments_list_the_files_notes_then_the_sessions() {
         comments[0].author().as_deref(),
         Some(pdfs::FILE_NOTE_AUTHOR)
     );
-    assert_eq!(comments[0].annotation_id(), None);
+    // The file's note is lifted into the model on open, so it has an id
+    // too, and the session's note is minted past it.
+    assert_eq!(comments[0].annotation_id(), Some(0));
     assert_eq!(comments[0].rect(), [40.0, 600.0, 20.0, 20.0]);
     assert_eq!(comments[1].contents(), "Mine");
     assert_eq!(comments[1].author(), None);
-    assert_eq!(comments[1].annotation_id(), Some(0));
+    assert_eq!(comments[1].annotation_id(), Some(1));
 }
 
 #[wasm_bindgen_test]

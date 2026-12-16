@@ -191,7 +191,8 @@ struct Comment: Equatable {
     let contents: String
     let author: String?
     let date: String?
-    /// Only a pending note has a session annotation id to select.
+    /// The core's annotation id; a comment the file carries has one too.
+    /// Only an id `annotations` lists can be selected (`revealComment`).
     let annotationId: UInt64?
 
     /// "Author · Date", leaving out what the file does not say.

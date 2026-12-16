@@ -450,8 +450,7 @@ export type Annotation =
     });
 
 /**
- * One comment: a note the file carries (read-only, `annotationId` null) or
- * one this session added.
+ * One comment: a note the file carries (read-only) or one this session added.
  */
 export interface Comment {
   readonly pageIndex: number;
@@ -461,7 +460,10 @@ export interface Comment {
   readonly author: string | null;
   /** The file's own date string, unparsed; null for a session note. */
   readonly date: string | null;
-  /** The session note's annotation id; null for a comment the file carries. */
+  /**
+   * The core's annotation id. A comment the file carries may have one too,
+   * but only an id `annotations()` lists can be selected or edited.
+   */
   readonly annotationId: number | null;
 }
 

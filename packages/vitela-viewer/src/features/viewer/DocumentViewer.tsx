@@ -316,8 +316,8 @@ export function DocumentViewer({
   // Every edited document brings a new `info`, also when only an annotation changed.
   const comments = useComments(engine, handle, document.info, structure);
   const entries = useMemo(
-    () => commentEntries(comments.state.comments, (index) => pageKeys[index] ?? String(index)),
-    [comments.state.comments, pageKeys],
+    () => commentEntries(comments.state.comments, (index) => pageKeys[index] ?? String(index), annotations),
+    [comments.state.comments, pageKeys, annotations],
   );
   const navigation = useAnnotationNavigation(
     pages,
