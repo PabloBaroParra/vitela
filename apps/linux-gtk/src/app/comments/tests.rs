@@ -725,14 +725,25 @@ fn gtk_ui_cancelling_an_edit_keeps_the_text() {
 }
 
 #[gtk::test]
-fn gtk_ui_locking_disables_edit_and_delete_until_unlocked() {
+fn gtk_ui_locking_freezes_the_thread_until_unlocked() {
     let window = Window::new(1, vec![plain(1, 0, 100.0, "A")]);
+    super::focus_card(window.viewer(), key(1));
     let said = window.click(key(1), |card| card.lock.clone());
     window.with_card(key(1), |card| {
         assert!(card.model.locked);
         assert!(!card.edit.is_sensitive());
         assert!(!card.delete.is_sensitive());
+        assert!(!card.resolve.is_sensitive(), "no resolve while locked");
+        assert_eq!(
+            card.resolve.tooltip_text().as_deref(),
+            Some(tr("annotate-comment-locked-change").as_str())
+        );
+        assert!(
+            !card.reply.root.get_visible(),
+            "no reply field while locked"
+        );
         assert!(card.copy.is_sensitive());
+        assert!(card.lock.is_sensitive(), "unlocking stays allowed");
         assert_eq!(card.lock.label().as_deref(), Some("Unlock"));
         assert_eq!(
             card.lock.tooltip_text().as_deref(),
@@ -746,6 +757,9 @@ fn gtk_ui_locking_disables_edit_and_delete_until_unlocked() {
         assert!(!card.model.locked);
         assert!(card.edit.is_sensitive());
         assert!(card.delete.is_sensitive());
+        assert!(card.resolve.is_sensitive());
+        assert_eq!(card.resolve.tooltip_text().as_deref(), Some("Resolve"));
+        assert!(card.reply.root.is_mapped(), "the reply field is back");
         assert_eq!(card.lock.label().as_deref(), Some("Lock"));
     });
 }

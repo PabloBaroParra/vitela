@@ -12,9 +12,14 @@
 //!
 //! **Locking** (spec §9.5) is enforced here, where commands are built, not in
 //! `Command::apply`: an undo of the edit that locked a comment must still be
-//! able to put back the unlocked one. A locked comment refuses a text edit
-//! and a removal with [`AnnotateError::Locked`] until it is unlocked; so do
-//! the session's move/resize/restyle/remove (`crate::session`).
+//! able to put back the unlocked one. The lock sits on the thread root and
+//! freezes the whole thread: while it holds, the root refuses a text edit and
+//! a removal, the thread refuses a new reply and a resolve or reopen, and
+//! every reply in it — found up the parent chain, replies to replies
+//! included — refuses a text edit, all with [`AnnotateError::Locked`]
+//! naming the root. So do the session's move/resize/restyle/remove
+//! (`crate::session`), for the root and for every reply or review state in
+//! its thread. Unlocking is always allowed.
 
 use pdf_document::{
     Annotation, AnnotationId, AnnotationKind, AnnotationSet, Color, Command, CommentMeta, Document,
@@ -58,7 +63,7 @@ pub fn is_thread_root(kind: &AnnotationKind) -> bool {
 }
 
 /// The `AddAnnotation` command for a reply to the thread `parent` roots.
-/// The reply goes on the parent's page.
+/// The reply goes on the parent's page. A locked thread is refused.
 pub fn add_reply(
     ids: &mut AnnotationIdCursor,
     annotations: &AnnotationSet,
@@ -66,7 +71,9 @@ pub fn add_reply(
     contents: impl Into<String>,
     meta: CommentMeta,
 ) -> Result<Command, AnnotateError> {
-    let page = thread_root(annotations, parent)?.page;
+    let page = unlocked(annotations, parent)
+        .and_then(|_| thread_root(annotations, parent))?
+        .page;
     Ok(Command::AddAnnotation(Annotation {
         id: ids.allocate(),
         page,
@@ -81,7 +88,8 @@ pub fn add_reply(
 /// The `AddAnnotation` command that sets the review state of the thread
 /// `parent` roots: [`ReviewStatus::Completed`] resolves it,
 /// [`ReviewStatus::None`] reopens it. The latest state wins, so an earlier
-/// one stays as history and undo is a plain removal.
+/// one stays as history and undo is a plain removal. A locked thread is
+/// refused, resolved or not.
 pub fn set_review_state(
     ids: &mut AnnotationIdCursor,
     annotations: &AnnotationSet,
@@ -89,7 +97,9 @@ pub fn set_review_state(
     status: ReviewStatus,
     meta: CommentMeta,
 ) -> Result<Command, AnnotateError> {
-    let page = thread_root(annotations, parent)?.page;
+    let page = unlocked(annotations, parent)
+        .and_then(|_| thread_root(annotations, parent))?
+        .page;
     Ok(Command::AddAnnotation(Annotation {
         id: ids.allocate(),
         page,
@@ -108,6 +118,9 @@ pub fn set_review_state(
 /// The author is never touched (spec §9.3); `modified` becomes `/M` when the
 /// caller passes one — the date setting is the caller's, and so is the clock.
 ///
+/// A comment in a locked thread is refused with [`AnnotateError::Locked`]
+/// naming the root — the root itself, or any reply under it.
+///
 /// A free-text box the file carried — a thread root or a reply — is
 /// refused: its words are drawn by its own appearance stream, which a lifted
 /// annotation keeps, so a new `/Contents` would not change what any viewer
@@ -119,7 +132,7 @@ pub fn edit_comment_text(
     contents: &str,
     modified: Option<PdfDate>,
 ) -> Result<Option<Command>, AnnotateError> {
-    let before = unlocked(&document.annotations, id)?;
+    let before = existing(&document.annotations, id)?;
     if document
         .file_annotations
         .get(id)
@@ -152,6 +165,8 @@ pub fn edit_comment_text(
         AnnotationKind::FileComment { contents: text, .. } => text,
         _ => return Err(AnnotateError::UnsupportedOperation("edit comment text")),
     };
+    // After the kind checks: what can never be retyped says so, locked or not.
+    unlocked_thread(&document.annotations, id)?;
     if text == contents {
         return Ok(None);
     }
@@ -203,18 +218,20 @@ pub struct ThreadRemoval {
 }
 
 /// The removal of the thread rooted at `root` — the root, its replies and
-/// its review states — as one undoable step. A locked root is refused.
+/// its review states — as one undoable step. A locked thread is refused,
+/// whether `root` names its root or a reply in it.
 pub fn remove_comment_thread(
     annotations: &AnnotationSet,
     root: AnnotationId,
 ) -> Result<Command, AnnotateError> {
-    unlocked(annotations, root)?;
+    unlocked_thread(annotations, root)?;
     Command::remove_annotations(annotations, &with_descendants(annotations, &[root]))
         .ok_or(AnnotateError::AnnotationNotFound(root))
 }
 
 /// The removal of every thread in `roots` as **one** undoable step, skipping
-/// the locked ones. An id the set does not hold is an error: the caller's
+/// the locked ones — a reply named inside a locked thread is kept too. An
+/// id the set does not hold is an error: the caller's
 /// selection is stale.
 pub fn remove_comment_threads(
     annotations: &AnnotationSet,
@@ -223,7 +240,7 @@ pub fn remove_comment_threads(
     let mut removable = Vec::new();
     let mut kept_locked = Vec::new();
     for &root in roots {
-        match unlocked(annotations, root) {
+        match unlocked_thread(annotations, root) {
             Ok(_) => removable.push(root),
             Err(AnnotateError::Locked(_)) => kept_locked.push(root),
             Err(other) => return Err(other),
@@ -287,6 +304,41 @@ pub(crate) fn unlocked(
         return Err(AnnotateError::Locked(id));
     }
     Ok(annotation)
+}
+
+/// Refuses with [`AnnotateError::Locked`] when comment `id` carries its own
+/// lock (a reply the file carried can), or naming the root when `id`
+/// belongs to a locked thread (spec §9.5: the root's lock freezes the
+/// thread); and with [`AnnotateError::AnnotationNotFound`] when the set does
+/// not hold `id`.
+pub(crate) fn unlocked_thread(
+    annotations: &AnnotationSet,
+    id: AnnotationId,
+) -> Result<(), AnnotateError> {
+    unlocked(annotations, id)?;
+    match thread_root_of(annotations, id) {
+        Some(root) => unlocked(annotations, root.id).map(|_| ()),
+        None => Ok(()),
+    }
+}
+
+/// The annotation at the top of `id`'s parent chain — `id` itself when it
+/// has no parent. `None` when `id` is missing or the chain loops; a parent
+/// the set does not hold ends the walk at the last one it does.
+pub(crate) fn thread_root_of(annotations: &AnnotationSet, id: AnnotationId) -> Option<&Annotation> {
+    let mut current = annotations.get(id)?;
+    let mut seen = vec![current.id];
+    while let Some(parent) = current.kind.comment_parent() {
+        if seen.contains(&parent) {
+            return None;
+        }
+        let Some(next) = annotations.get(parent) else {
+            break;
+        };
+        seen.push(parent);
+        current = next;
+    }
+    Some(current)
 }
 
 fn thread_root(
@@ -588,6 +640,227 @@ mod tests {
             .is_some());
     }
 
+    /// The padlock freezes the whole thread (spec §9.5): no new reply and no
+    /// resolve or reopen while the root is locked; unlocking stays allowed
+    /// and lets both through again.
+    #[test]
+    fn a_locked_thread_refuses_replies_and_review_states_until_unlocked() {
+        let (mut document, mut log, mut ids) = session();
+        let root = AnnotationId(1);
+        let lock = set_comment_locked(&document.annotations, root, true)
+            .unwrap()
+            .unwrap();
+        apply(&mut document, &mut log, lock);
+
+        assert_eq!(
+            add_reply(&mut ids, &document.annotations, root, "r", author("Bea")),
+            Err(AnnotateError::Locked(root))
+        );
+        for status in [ReviewStatus::Completed, ReviewStatus::None] {
+            assert_eq!(
+                set_review_state(
+                    &mut ids,
+                    &document.annotations,
+                    root,
+                    status,
+                    CommentMeta::default()
+                ),
+                Err(AnnotateError::Locked(root))
+            );
+        }
+        assert!(
+            add_reply(
+                &mut ids,
+                &document.annotations,
+                AnnotationId(0),
+                "r",
+                author("Bea")
+            )
+            .is_ok(),
+            "another thread is not frozen"
+        );
+
+        let unlock = set_comment_locked(&document.annotations, root, false)
+            .expect("unlocking is always allowed")
+            .expect("was locked");
+        apply(&mut document, &mut log, unlock);
+        assert!(add_reply(&mut ids, &document.annotations, root, "r", author("Bea")).is_ok());
+        assert!(set_review_state(
+            &mut ids,
+            &document.annotations,
+            root,
+            ReviewStatus::Completed,
+            CommentMeta::default()
+        )
+        .is_ok());
+    }
+
+    fn reply(id: u64, parent: u64) -> Annotation {
+        Annotation {
+            id: AnnotationId(id),
+            page: PageId(0),
+            kind: AnnotationKind::Reply {
+                parent: AnnotationId(parent),
+                contents: "r".to_string(),
+                meta: CommentMeta::default(),
+            },
+        }
+    }
+
+    /// A reply is retyped only while its thread is unlocked, and its thread
+    /// is found up the parent chain: other viewers write replies to replies.
+    #[test]
+    fn a_reply_in_a_locked_thread_is_not_retyped_even_a_reply_to_a_reply() {
+        let (mut document, mut log, _) = threaded_session();
+        document.annotations.insert(reply(9, 2));
+        let root = AnnotationId(1);
+        let lock = set_comment_locked(&document.annotations, root, true)
+            .unwrap()
+            .unwrap();
+        apply(&mut document, &mut log, lock);
+
+        for id in [2, 9] {
+            assert_eq!(
+                edit_comment_text(&document, AnnotationId(id), "x", None),
+                Err(AnnotateError::Locked(root)),
+                "reply {id}"
+            );
+        }
+        assert!(
+            edit_comment_text(&document, AnnotationId(3), "x", None)
+                .unwrap()
+                .is_some(),
+            "a reply in the unlocked thread still retypes"
+        );
+
+        let unlock = set_comment_locked(&document.annotations, root, false)
+            .unwrap()
+            .unwrap();
+        apply(&mut document, &mut log, unlock);
+        assert!(edit_comment_text(&document, AnnotationId(9), "x", None)
+            .unwrap()
+            .is_some());
+    }
+
+    /// The session's edits obey the freeze too: a reply or a review state in
+    /// a locked thread is not removed, moved, resized or restyled on its
+    /// own; unlocking lets them through again, and undoing the lock works.
+    #[test]
+    fn a_locked_thread_refuses_session_edits_to_its_replies_and_states() {
+        let (mut document, mut log, _) = threaded_session();
+        let root = AnnotationId(1);
+        let lock = set_comment_locked(&document.annotations, root, true)
+            .unwrap()
+            .unwrap();
+        apply(&mut document, &mut log, lock);
+        let set = &document.annotations;
+
+        for id in [2, 4, 5] {
+            let id = AnnotationId(id);
+            assert_eq!(
+                crate::remove_annotation(set, id),
+                Err(AnnotateError::Locked(root))
+            );
+            for change in [
+                crate::AnnotationChange::Move { dx: 1.0, dy: 0.0 },
+                crate::AnnotationChange::Resize(rect()),
+                crate::AnnotationChange::Restyle(yellow()),
+            ] {
+                assert_eq!(
+                    crate::change_annotation(set, id, change),
+                    Err(AnnotateError::Locked(root))
+                );
+            }
+        }
+        assert!(
+            crate::remove_annotation(set, AnnotationId(3)).is_ok(),
+            "a reply in the unlocked thread is still removed"
+        );
+
+        assert!(log.undo(&mut document), "undoing the lock works");
+        assert!(crate::remove_annotation(&document.annotations, AnnotationId(2)).is_ok());
+        let relock = set_comment_locked(&document.annotations, root, true)
+            .unwrap()
+            .unwrap();
+        apply(&mut document, &mut log, relock);
+        let unlock = set_comment_locked(&document.annotations, root, false)
+            .expect("unlocking is always allowed")
+            .unwrap();
+        apply(&mut document, &mut log, unlock);
+        assert!(crate::remove_annotation(&document.annotations, AnnotationId(2)).is_ok());
+    }
+
+    /// A thread removal named by a reply's id still obeys the root's lock:
+    /// refused alone, and counted as kept in a bulk removal.
+    #[test]
+    fn a_thread_removal_of_a_reply_in_a_locked_thread_is_refused() {
+        let (mut document, mut log, _) = threaded_session();
+        let root = AnnotationId(1);
+        let lock = set_comment_locked(&document.annotations, root, true)
+            .unwrap()
+            .unwrap();
+        apply(&mut document, &mut log, lock);
+        let set = &document.annotations;
+
+        assert_eq!(
+            remove_comment_thread(set, AnnotationId(2)),
+            Err(AnnotateError::Locked(root))
+        );
+        let removal = remove_comment_threads(set, &[AnnotationId(2), AnnotationId(3)]).unwrap();
+        assert_eq!(removal.kept_locked, vec![AnnotationId(2)]);
+        apply(
+            &mut document,
+            &mut log,
+            removal.command.expect("the unlocked thread's reply"),
+        );
+        assert_eq!(ids_of(&document), vec![0, 1, 2, 4, 5]);
+    }
+
+    /// A file can name parents in a loop; the walk up to the root must end.
+    #[test]
+    fn a_parent_cycle_does_not_hang_the_thread_lookup() {
+        let mut document = Document::blank();
+        document.annotations.insert(reply(10, 11));
+        document.annotations.insert(reply(11, 10));
+        document.annotations.insert(reply(12, 12));
+
+        for id in [10, 12] {
+            assert!(edit_comment_text(&document, AnnotationId(id), "x", None)
+                .unwrap()
+                .is_some());
+        }
+    }
+
+    /// A reply the file carried keeps its own `/F Locked`: the thread check
+    /// must not replace it, under an unlocked root or inside a parent cycle.
+    #[test]
+    fn a_reply_with_its_own_lock_stays_locked_under_an_unlocked_root() {
+        let locked = |id, parent| {
+            let mut annotation = reply(id, parent);
+            annotation.kind.comment_meta_mut().unwrap().locked = true;
+            annotation
+        };
+        let (mut document, _, _) = session();
+        document.annotations.insert(locked(20, 0));
+        document.annotations.insert(locked(21, 22));
+        document.annotations.insert(reply(22, 21));
+
+        for id in [20, 21] {
+            let id = AnnotationId(id);
+            assert_eq!(
+                edit_comment_text(&document, id, "x", None),
+                Err(AnnotateError::Locked(id))
+            );
+            assert_eq!(
+                remove_comment_thread(&document.annotations, id),
+                Err(AnnotateError::Locked(id))
+            );
+        }
+        let removal = remove_comment_threads(&document.annotations, &[AnnotationId(20)]).unwrap();
+        assert_eq!(removal.kept_locked, vec![AnnotationId(20)]);
+        assert_eq!(removal.command, None);
+    }
+
     #[test]
     fn undoing_a_lock_puts_back_the_unlocked_comment() {
         let (mut document, mut log, _) = session();
@@ -886,5 +1159,20 @@ mod tests {
         assert!(edit_comment_text(&document, AnnotationId(5), "New", None)
             .unwrap()
             .is_some());
+
+        // Locked, the free-text one still says it can never be retyped (the
+        // panel keys its editability on that), and the text one is locked.
+        let lock = set_comment_locked(&document.annotations, AnnotationId(3), true)
+            .unwrap()
+            .unwrap();
+        assert!(EditLog::new().apply(&mut document, lock));
+        assert!(matches!(
+            edit_comment_text(&document, AnnotationId(4), "New", None),
+            Err(AnnotateError::UnsupportedOperation(_))
+        ));
+        assert_eq!(
+            edit_comment_text(&document, AnnotationId(5), "New", None),
+            Err(AnnotateError::Locked(AnnotationId(3)))
+        );
     }
 }

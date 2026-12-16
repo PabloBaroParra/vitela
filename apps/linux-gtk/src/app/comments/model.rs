@@ -46,6 +46,13 @@ impl CardModel {
     pub(crate) fn editable(&self) -> bool {
         self.annotation.is_some()
     }
+
+    /// Whether the thread takes changes now: editable and not locked. The
+    /// padlock freezes the whole thread — no reply, resolve, reopen, retype
+    /// or delete (spec §9.5) — and leaves only unlocking.
+    pub(crate) fn changeable(&self) -> bool {
+        self.editable() && !self.locked
+    }
 }
 
 /// One reply as a focused card shows it.
