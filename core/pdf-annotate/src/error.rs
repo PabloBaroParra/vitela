@@ -32,6 +32,9 @@ pub enum AnnotateError {
     /// No annotation in the session's set answers to this id — an edit
     /// naming one that was removed, or never existed.
     AnnotationNotFound(AnnotationId),
+    /// The comment is locked (`/F` `Locked` + `LockedContents`): it refuses
+    /// edits and removal until it is unlocked on purpose.
+    Locked(AnnotationId),
 }
 
 impl fmt::Display for AnnotateError {
@@ -43,6 +46,9 @@ impl fmt::Display for AnnotateError {
             AnnotateError::InvalidImage(msg) => write!(f, "invalid image bytes: {msg}"),
             AnnotateError::InvalidRect => write!(f, "the rectangle is not a usable size"),
             AnnotateError::AnnotationNotFound(id) => write!(f, "no annotation with id {}", id.0),
+            AnnotateError::Locked(id) => {
+                write!(f, "comment {} is locked; unlock it first", id.0)
+            }
             AnnotateError::EncodingGap { character } => {
                 write!(f, "'{character}' cannot be shown in Helvetica (WinAnsi)")
             }

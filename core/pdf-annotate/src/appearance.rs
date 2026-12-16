@@ -156,6 +156,7 @@ pub fn build_text_note_dicts(
         rect,
         contents,
         popup,
+        ..
     } = &annotation.kind
     else {
         return Err(AnnotateError::UnsupportedOperation(
@@ -278,6 +279,7 @@ mod tests {
             id: AnnotationId(1),
             page: PageId(0),
             kind: AnnotationKind::TextNote {
+                meta: pdf_document::CommentMeta::default(),
                 rect: Rect {
                     x: 1.0,
                     y: 2.0,
@@ -298,6 +300,7 @@ mod tests {
             id: AnnotationId(2),
             page: PageId(0),
             kind: AnnotationKind::Highlight {
+                comment: None,
                 opacity: pdf_document::annotation::Opacity::OPAQUE,
                 rect: Rect {
                     x: 0.0,

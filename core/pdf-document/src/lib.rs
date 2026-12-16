@@ -22,7 +22,10 @@ pub mod prune;
 pub mod security;
 pub mod watermark;
 
-pub use annotation::{Annotation, AnnotationId, AnnotationKind, AnnotationSet, Color, Popup, Rect};
+pub use annotation::{
+    Annotation, AnnotationId, AnnotationKind, AnnotationSet, Color, CommentMeta, MarkupComment,
+    Popup, Rect, ReviewStatus,
+};
 pub use audit_log::{AuditActor, AuditEntry, AuditEvent, AuditLog};
 pub use blocks::{derive_blocks, Block, BlockSource};
 pub use content::{

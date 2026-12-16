@@ -6,6 +6,7 @@
 //! is `pdf-annotate`'s job (Batch 5) — this crate only models the data.
 
 use crate::document::PageId;
+use crate::metadata::PdfDate;
 
 /// Identifies an annotation within a `Document`, independent of `PageId`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -85,6 +86,59 @@ pub struct Popup {
     pub contents: String,
 }
 
+/// Who wrote a comment, when, under which unique name, and whether it is
+/// locked — the metadata a comment carries beside its text (comments panel
+/// spec §3.5, §4).
+///
+/// Every field is optional on purpose: an anonymous, undated comment is a
+/// first-class comment, and a `None` here means the key is **not written**
+/// (`/T`, `/CreationDate`, `/M`, `/NM`), never written empty. The dates are
+/// whatever the caller passes — this crate never reads the clock (it has
+/// no I/O, and `SystemTime` panics on wasm32).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CommentMeta {
+    /// `/T`.
+    pub author: Option<String>,
+    /// `/CreationDate`.
+    pub created: Option<PdfDate>,
+    /// `/M`.
+    pub modified: Option<PdfDate>,
+    /// `/NM`: the annotation's unique name within its page.
+    pub name: Option<String>,
+    /// `/F` bits 8 (`Locked`) and 10 (`LockedContents`), always together:
+    /// protection against accidental edits and deletion, which any editor
+    /// can clear on purpose (spec §9.5) — never an authorship guarantee.
+    pub locked: bool,
+}
+
+/// The comment a text-markup annotation carries (`/Contents` on a
+/// `/Highlight`, the Acrobat convention for "comment on selected text").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MarkupComment {
+    pub contents: String,
+    pub meta: CommentMeta,
+}
+
+/// A thread's review state (`/StateModel /Review`, PDF 32000-1 §12.5.6.3).
+///
+/// Vitela writes `Completed` to resolve and `None` to reopen; `Accepted`
+/// and `Rejected` exist because other viewers write them, and read as
+/// resolved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReviewStatus {
+    None,
+    Accepted,
+    Rejected,
+    Completed,
+}
+
+impl ReviewStatus {
+    /// Whether a thread in this state shows as resolved.
+    pub fn is_resolved(self) -> bool {
+        self != Self::None
+    }
+}
+
 /// The kind-specific data for an annotation.
 ///
 /// `#[non_exhaustive]`: a signatures scope change is on the roadmap
@@ -94,10 +148,13 @@ pub struct Popup {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum AnnotationKind {
+    /// `comment` is `Some` for a comment on selected text: the highlight is
+    /// its anchor and a thread root.
     Highlight {
         rect: Rect,
         color: Color,
         opacity: Opacity,
+        comment: Option<MarkupComment>,
     },
     Underline {
         rect: Rect,
@@ -120,6 +177,7 @@ pub enum AnnotationKind {
         rect: Rect,
         contents: String,
         popup: Popup,
+        meta: CommentMeta,
     },
     Shape {
         rect: Rect,
@@ -147,6 +205,62 @@ pub enum AnnotationKind {
         contents: String,
         style: crate::form::TextStyle,
     },
+    /// A reply in a comment thread: a hidden `/Text` with `/IRT` → `parent`
+    /// and `/RT /R`. It has no geometry of its own — it is never drawn.
+    Reply {
+        parent: AnnotationId,
+        contents: String,
+        meta: CommentMeta,
+    },
+    /// A review-state change of the thread `parent` roots: a hidden `/Text`
+    /// with `/IRT`, `/StateModel /Review` and `/State`. A thread's state is
+    /// its latest one; an earlier one is history, kept so undo is a plain
+    /// removal.
+    ReviewState {
+        parent: AnnotationId,
+        status: ReviewStatus,
+        meta: CommentMeta,
+    },
+}
+
+impl AnnotationKind {
+    /// The annotation a reply or review state belongs to (its `/IRT`);
+    /// `None` for every other kind.
+    pub fn comment_parent(&self) -> Option<AnnotationId> {
+        match self {
+            Self::Reply { parent, .. } | Self::ReviewState { parent, .. } => Some(*parent),
+            _ => None,
+        }
+    }
+
+    /// The comment metadata, for a kind that is a comment: a text note, a
+    /// highlight carrying a comment, a reply or a review state.
+    pub fn comment_meta(&self) -> Option<&CommentMeta> {
+        match self {
+            Self::TextNote { meta, .. }
+            | Self::Reply { meta, .. }
+            | Self::ReviewState { meta, .. } => Some(meta),
+            Self::Highlight {
+                comment: Some(comment),
+                ..
+            } => Some(&comment.meta),
+            _ => None,
+        }
+    }
+
+    /// [`Self::comment_meta`], mutably.
+    pub fn comment_meta_mut(&mut self) -> Option<&mut CommentMeta> {
+        match self {
+            Self::TextNote { meta, .. }
+            | Self::Reply { meta, .. }
+            | Self::ReviewState { meta, .. } => Some(meta),
+            Self::Highlight {
+                comment: Some(comment),
+                ..
+            } => Some(&mut comment.meta),
+            _ => None,
+        }
+    }
 }
 
 /// A single annotation attached to a page.
@@ -218,12 +332,24 @@ impl AnnotationSet {
     /// undo that appended the annotations instead of returning them to their
     /// own slots would silently restack the page.
     pub fn take_page(&mut self, page: PageId) -> Vec<(usize, Annotation)> {
+        self.take_where(|annotation| annotation.page == page)
+    }
+
+    /// Removes every annotation whose id is in `ids`, paired with the
+    /// position it held, ascending — [`Self::take_page`] for an arbitrary
+    /// group, such as a comment thread. Ids the set does not hold are
+    /// ignored.
+    pub fn take(&mut self, ids: &[AnnotationId]) -> Vec<(usize, Annotation)> {
+        self.take_where(|annotation| ids.contains(&annotation.id))
+    }
+
+    fn take_where(&mut self, taken_if: impl Fn(&Annotation) -> bool) -> Vec<(usize, Annotation)> {
         let mut taken = Vec::new();
         let mut position = 0;
         self.annotations.retain(|annotation| {
             let index = position;
             position += 1;
-            if annotation.page == page {
+            if taken_if(annotation) {
                 taken.push((index, annotation.clone()));
                 false
             } else {
@@ -275,6 +401,7 @@ mod tests {
             id: AnnotationId(id),
             page: PageId(0),
             kind: AnnotationKind::Highlight {
+                comment: None,
                 opacity: Opacity::OPAQUE,
                 rect: Rect {
                     x: 0.0,
@@ -397,6 +524,88 @@ mod tests {
             set, before,
             "take_page followed by restore must be an identity on the set"
         );
+    }
+
+    fn reply(id: u64, parent: u64) -> Annotation {
+        Annotation {
+            id: AnnotationId(id),
+            page: PageId(0),
+            kind: AnnotationKind::Reply {
+                parent: AnnotationId(parent),
+                contents: format!("reply {id}"),
+                meta: CommentMeta::default(),
+            },
+        }
+    }
+
+    #[test]
+    fn only_replies_and_review_states_name_a_comment_parent() {
+        let state = AnnotationKind::ReviewState {
+            parent: AnnotationId(1),
+            status: ReviewStatus::Completed,
+            meta: CommentMeta::default(),
+        };
+
+        assert_eq!(reply(2, 1).kind.comment_parent(), Some(AnnotationId(1)));
+        assert_eq!(state.comment_parent(), Some(AnnotationId(1)));
+        assert_eq!(sample_annotation(1).kind.comment_parent(), None);
+    }
+
+    #[test]
+    fn a_highlight_is_a_comment_only_when_it_carries_one() {
+        let mut highlight = sample_annotation(1);
+        assert!(highlight.kind.comment_meta().is_none());
+
+        if let AnnotationKind::Highlight { comment, .. } = &mut highlight.kind {
+            *comment = Some(MarkupComment {
+                contents: "why?".to_string(),
+                meta: CommentMeta {
+                    locked: true,
+                    ..CommentMeta::default()
+                },
+            });
+        }
+
+        assert!(highlight.kind.comment_meta().expect("a comment").locked);
+    }
+
+    #[test]
+    fn only_a_non_none_review_status_is_resolved() {
+        assert!(!ReviewStatus::None.is_resolved());
+        for status in [
+            ReviewStatus::Accepted,
+            ReviewStatus::Rejected,
+            ReviewStatus::Completed,
+        ] {
+            assert!(status.is_resolved(), "{status:?}");
+        }
+    }
+
+    #[test]
+    fn take_removes_the_named_annotations_and_restore_puts_them_back_in_place() {
+        let mut set = AnnotationSet::new();
+        set.insert(sample_annotation(1));
+        set.insert(reply(2, 1));
+        set.insert(sample_annotation(3));
+        set.insert(reply(4, 1));
+        let before = set.clone();
+
+        let taken = set.take(&[AnnotationId(4), AnnotationId(1), AnnotationId(2)]);
+
+        assert_eq!(
+            taken.iter().map(|(at, a)| (*at, a.id)).collect::<Vec<_>>(),
+            vec![
+                (0, AnnotationId(1)),
+                (1, AnnotationId(2)),
+                (3, AnnotationId(4))
+            ]
+        );
+        assert_eq!(
+            set.iter().map(|a| a.id).collect::<Vec<_>>(),
+            vec![AnnotationId(3)]
+        );
+        set.restore(taken);
+        assert_eq!(set, before);
     }
 
     #[test]
