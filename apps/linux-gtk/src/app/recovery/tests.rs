@@ -829,19 +829,41 @@ fn gtk_ui_a_discard_whose_reload_is_dropped_keeps_the_work_and_its_entry() {
     window.tick_and_settle();
     let entry = files_in(dir.root());
 
+    // The suite shares one GTK thread: a prompt an earlier case left open
+    // would otherwise be the one clicked below.
+    let leaked = visible_discard_prompts();
+    assert!(
+        leaked.is_empty(),
+        "an earlier case left unsaved-changes prompts open: {leaked:?}"
+    );
+    let own: gtk::Window = window.built.window.clone().upcast();
     open_file(window.viewer(), path.clone());
-    let discard = || {
-        gtk::Window::list_toplevels()
-            .into_iter()
-            .filter_map(|widget| widget.downcast::<gtk::Window>().ok())
-            .filter(|dialog| dialog.is_visible())
-            .find_map(|dialog| find_label(dialog.upcast_ref(), &tr("open-unsaved-discard")))
-    };
-    settle_until(|| discard().is_some());
-    discard().expect("Discard").emit_clicked();
-    while discard().is_some() {
-        gtk::glib::MainContext::default().iteration(false);
+    settle_until(|| discard_button(&own).is_some());
+    discard_button(&own).expect("Discard").emit_clicked();
+    // One main-loop step at a time, and no further once the reload starts:
+    // its read only lands on a later step, so the switch below is made while
+    // it is still in flight. Draining the loop here (`settle_until`) lets a
+    // fast read land first, and then there is no dropped reload to test.
+    let context = gtk::glib::MainContext::default();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !window.viewer().tabs.borrow().is_opening() {
+        assert!(Instant::now() < deadline, "the reload never started");
+        context.iteration(false);
     }
+    assert!(
+        discard_button(&own).is_none(),
+        "the prompt is gone once its answer starts the reload"
+    );
+    assert!(
+        window
+            .viewer()
+            .state
+            .borrow()
+            .session
+            .as_ref()
+            .is_some_and(|s| s.unsaved_to_disk),
+        "the reload has not landed yet"
+    );
     crate::app::tabs::switch_to(window.viewer(), 0);
     let state = window.viewer().state.borrow();
     assert!(
@@ -864,6 +886,34 @@ fn gtk_ui_a_discard_whose_reload_is_dropped_keeps_the_work_and_its_entry() {
         "the work is still there, unsaved"
     );
     assert_eq!(files_in(dir.root()), entry, "and still protected");
+}
+
+/// The Discard button of the visible unsaved-changes prompt asked over
+/// `parent` — never one another case left over another window.
+fn discard_button(parent: &gtk::Window) -> Option<gtk::Button> {
+    gtk::Window::list_toplevels()
+        .into_iter()
+        .filter_map(|widget| widget.downcast::<gtk::Window>().ok())
+        .filter(|dialog| dialog.is_visible() && dialog.transient_for().as_ref() == Some(parent))
+        .find_map(|dialog| find_label(dialog.upcast_ref(), &tr("open-unsaved-discard")))
+}
+
+/// Every visible toplevel offering Discard, whatever it was asked over:
+/// each one's title and the title of the window it was asked over.
+fn visible_discard_prompts() -> Vec<(Option<String>, Option<String>)> {
+    gtk::Window::list_toplevels()
+        .into_iter()
+        .filter_map(|widget| widget.downcast::<gtk::Window>().ok())
+        .filter(|dialog| dialog.is_visible())
+        .filter(|dialog| find_label(dialog.upcast_ref(), &tr("open-unsaved-discard")).is_some())
+        .map(|dialog| {
+            let over = dialog
+                .transient_for()
+                .and_then(|w| w.title())
+                .map(String::from);
+            (dialog.title().map(String::from), over)
+        })
+        .collect()
 }
 
 /// The first button labelled `label` under `root`.

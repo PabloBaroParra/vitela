@@ -129,6 +129,12 @@ impl Window {
 
 impl Drop for Window {
     fn drop(&mut self) {
+        // The session goes first so the close raises no unsaved-changes
+        // prompt: a case that ran a command leaves its document dirty, and a
+        // prompt nobody answers outlives the case on the shared GTK thread
+        // (the recovery cases wait for the "Discard" prompt they raise
+        // themselves to go away).
+        self.built.viewer.state.borrow_mut().session = None;
         self.built.window.close();
     }
 }
@@ -190,6 +196,15 @@ fn resolved(id: u64, page: u32, parent: u64) -> Annotation {
             meta: CommentMeta::default(),
         },
     }
+}
+
+/// Every visible window over `owner`: a prompt still waiting for an answer.
+fn prompts_over(owner: &gtk::Window) -> usize {
+    gtk::Window::list_toplevels()
+        .into_iter()
+        .filter_map(|widget| widget.downcast::<gtk::Window>().ok())
+        .filter(|window| window.is_visible() && window.transient_for().as_ref() == Some(owner))
+        .count()
 }
 
 fn key(id: u64) -> CardKey {
@@ -868,4 +883,39 @@ fn type_into(window: &gtk::Window, text: &str) {
         .expect("the note dialog has a text field")
         .buffer()
         .set_text(text);
+}
+
+/// A case that leaves its document dirty must not leave the unsaved-changes
+/// prompt behind when its window closes: every `gtk_ui_` case shares one
+/// thread, and a later case waiting for its own prompt to go away would wait
+/// on this one forever.
+#[gtk::test]
+fn gtk_ui_closing_the_fixture_with_unsaved_work_leaves_no_prompt() {
+    let window = Window::new(1, vec![plain(1, 0, 100.0, "A")]);
+    window
+        .viewer()
+        .state
+        .borrow_mut()
+        .session
+        .as_mut()
+        .expect("a session")
+        .unsaved_to_disk = true;
+    let owner: gtk::Window = window.built.window.clone().upcast();
+    drop(window);
+    pump();
+    assert_eq!(prompts_over(&owner), 0);
+}
+
+/// With no document open, a refresh queues nothing further: the main loop
+/// drains.
+#[gtk::test]
+fn gtk_ui_a_refresh_without_a_document_lets_the_main_loop_drain() {
+    let window = Window::new(1, vec![plain(1, 0, 100.0, "A")]);
+    window.viewer().state.borrow_mut().session = None;
+    crate::app::annotations::update_annotation_controls(window.viewer());
+    pump();
+    assert!(!window.shown());
+    super::schedule_refresh(window.viewer());
+    pump();
+    assert!(!window.column().state.borrow().scheduled);
 }
