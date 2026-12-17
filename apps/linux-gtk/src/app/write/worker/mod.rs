@@ -189,14 +189,6 @@ pub(super) fn stamp_after_own_write(
     }
 }
 
-pub(super) fn session_matches(viewer: &Viewer, token: SessionToken) -> bool {
-    let state = viewer.state.borrow();
-    state
-        .session
-        .as_ref()
-        .is_some_and(|session| token.matches(state.generation, session.edit_revision))
-}
-
 pub(super) fn prepare_reopened_session(viewer: &Viewer, token: SessionToken) -> Option<u64> {
     let mut state = viewer.state.borrow_mut();
     let edit_revision = state.session.as_ref()?.edit_revision;

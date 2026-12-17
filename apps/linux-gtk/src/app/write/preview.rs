@@ -35,9 +35,7 @@ use super::super::state::{
     PrintAccess, SaveBacking, SessionToken, TextAccess, Viewer,
 };
 use super::imported_sources;
-use super::worker::{
-    prepare_reopened_session, reopened_matches_model, save_worker_result, session_matches,
-};
+use super::worker::{prepare_reopened_session, reopened_matches_model, save_worker_result};
 use crate::app::i18n::{tr, tr_args};
 
 /// Runs the save→reopen→re-render cycle every content-edit commit needs
@@ -81,8 +79,8 @@ use crate::app::i18n::{tr, tr_args};
 /// [`take_view_state`]/[`restore_view_state`]); only the pdfium handle and
 /// the page widgets it feeds are actually replaced.
 ///
-/// Reuses [`prepare_reopened_session`]/[`session_matches`]/
-/// [`close_document_in_background`]/[`save_worker_result`] exactly as
+/// Reuses [`prepare_reopened_session`]/[`close_document_in_background`]/
+/// [`save_worker_result`] exactly as
 /// `spawn_save` does, so a second content edit landing before this one's
 /// background save+reopen completes is coalesced the same way a second disk
 /// save would be: the stale result's `SessionToken` no longer matches the
@@ -245,34 +243,47 @@ pub(crate) fn refresh_preview_with(
                     perf::finish("preview.refresh", started, &fields);
                     viewer.info(&refresh_status(&viewer, token, &message, &warnings));
                 }
+                // Valid bytes, but an edit landed on this document while they
+                // were written: they no longer show it. Asked again — see
+                // `ask_again_if_overtaken`.
                 Ok((reopened, _)) => {
                     close_document_in_background(reopened.document);
                     change::keep(&viewer, change, token);
                     ask_again_if_overtaken(&viewer, token, &message);
                 }
+                // A worker error is a real failure, never a stale token —
+                // staleness is only ever decided above, on an `Ok`. Running
+                // the same refresh again would fail the same way, so it is
+                // reported at once while its document is still the one on
+                // screen, even if an overlay-only edit has bumped the
+                // revision meanwhile, and never queued to run again.
+                //
                 // The command that triggered this refresh stays recorded in
-                // `pending_edits` either way: undo can still remove it, and
-                // if the error is a real problem (not just a stale token) an
-                // eventual disk Save will hit the exact same error. Rolling
-                // the command back here would silently discard an edit the
-                // user already confirmed through validate-before-record —
-                // worse than leaving a stale preview up with an explanation.
+                // `pending_edits`: undo can still remove it, and an eventual
+                // disk Save will hit the exact same error. Rolling the
+                // command back here would silently discard an edit the user
+                // already confirmed through validate-before-record — worse
+                // than leaving a stale preview up with an explanation.
                 //
                 // `unsaved_to_disk` needs no correction on this path: every
                 // caller sets it when it *records* the command, not when the
                 // preview catches up, precisely so a failed refresh still
                 // reports the document as dirty.
-                Err(error) if session_matches(&viewer, token) => {
+                //
+                // A refresh deferred behind this one is about to run on newer
+                // bytes (the undo of the very command that broke this one,
+                // say): it reports its own outcome, so this one stays quiet
+                // rather than flag an error next to a preview that recovers.
+                Err(error) if still_on_screen(&viewer, token) && !refresh_deferred(&viewer) => {
                     change::keep(&viewer, change, token);
                     viewer.fail(&tr_args(
                         "preview-failed",
                         &[("error", error.as_str().into())],
                     ));
                 }
-                Err(_) => {
-                    change::keep(&viewer, change, token);
-                    ask_again_if_overtaken(&viewer, token, &message);
-                }
+                // The user left the document, or the deferred refresh will
+                // report: nothing to report or redo here.
+                Err(_) => change::keep(&viewer, change, token),
             }
 
             // Replay a refresh that arrived while this one was running
@@ -295,8 +306,9 @@ pub(crate) fn refresh_preview_with(
     });
 }
 
-/// Queues `message`'s refresh to run again when the one carrying it was
-/// discarded only because an edit landed meanwhile on the same document.
+/// Queues `message`'s refresh to run again when its bytes were written
+/// fine but discarded only because an edit landed meanwhile on the same
+/// document. A worker error never comes here: it would only fail again.
 ///
 /// An edit that asks for a refresh of its own is deferred behind this one
 /// and replayed anyway; an overlay-only annotation edit is not — it bumps
@@ -308,13 +320,28 @@ pub(crate) fn refresh_preview_with(
 /// A refresh of a document the user has left asks nothing of the one now on
 /// screen.
 fn ask_again_if_overtaken(viewer: &Viewer, token: SessionToken, message: &str) {
-    let mut state = viewer.state.borrow_mut();
-    if state.generation != token.generation || state.session.is_none() {
+    if !still_on_screen(viewer, token) {
         return;
     }
-    state
+    viewer
+        .state
+        .borrow_mut()
         .preview_refresh_pending
         .get_or_insert_with(|| message.to_owned());
+}
+
+/// Whether the document `token`'s refresh was taken from is still the one on
+/// screen — whatever edits have landed on it since. Unlike
+/// [`prepare_reopened_session`], a newer `edit_revision` does not count
+/// against it.
+fn still_on_screen(viewer: &Viewer, token: SessionToken) -> bool {
+    let state = viewer.state.borrow();
+    state.generation == token.generation && state.session.is_some()
+}
+
+/// Whether another refresh waits to run once this one ends.
+fn refresh_deferred(viewer: &Viewer) -> bool {
+    viewer.state.borrow().preview_refresh_pending.is_some()
 }
 
 /// The no-destination twin of `save::save_snapshot_and_reopen`: saves to an
@@ -675,6 +702,105 @@ mod stale_refresh_tests {
                 .expect("a session")
                 .preview_content_pending,
             "the content change was carried by the replay"
+        );
+    }
+
+    /// A worker error is a real failure, never a stale token: running the
+    /// same refresh again would fail the same way. Overtaken by an
+    /// overlay-only edit, it must still report at once and not queue itself
+    /// behind every later edit.
+    #[gtk::test]
+    fn gtk_ui_a_failed_refresh_overtaken_by_an_overlay_edit_reports_and_is_not_queued() {
+        let window = FileDocument::new("stale-refresh-fails");
+        window.open_file();
+        let viewer = &window.built.viewer;
+        // A base with no objects: the model's pages point into it, so the
+        // preview save cannot resolve them. `FileDocument`'s drop clears the
+        // session, and this backing with it.
+        viewer
+            .state
+            .borrow_mut()
+            .session
+            .as_mut()
+            .and_then(|session| session.save_backing.as_mut())
+            .expect("a backing")
+            .base = pdf_manip::LopdfDocument::from_lopdf(lopdf::Document::new()).into();
+
+        refresh_preview(viewer, "Comment deleted.");
+        assert!(viewer.state.borrow().preview_refresh_in_flight);
+        viewer
+            .state
+            .borrow_mut()
+            .session
+            .as_mut()
+            .expect("a session")
+            .edit_revision += 1;
+        // And says so, as a real one does — which also lets a second
+        // "Refreshing preview..." show up in the log, deduplicated otherwise.
+        viewer.info("Note moved.");
+
+        assert!(
+            wait_until(|| window.said("Could not refresh preview: ")),
+            "the failure must be reported: {}",
+            window.status()
+        );
+        assert!(wait_until(|| !viewer
+            .state
+            .borrow()
+            .preview_refresh_in_flight));
+        assert!(viewer.state.borrow().preview_refresh_pending.is_none());
+        assert_eq!(window.said_times("Note moved."), 1);
+        assert_eq!(
+            window.said_times("Refreshing preview..."),
+            1,
+            "a failed refresh must not run again"
+        );
+    }
+
+    /// A refresh deferred behind a failing one runs on newer bytes and
+    /// reports its own outcome, so the overtaken failure stays quiet: one
+    /// problem, one message.
+    #[gtk::test]
+    fn gtk_ui_a_failed_refresh_with_one_deferred_behind_it_reports_once() {
+        let window = FileDocument::new("stale-refresh-fails-deferred");
+        window.open_file();
+        let viewer = &window.built.viewer;
+        viewer
+            .state
+            .borrow_mut()
+            .session
+            .as_mut()
+            .and_then(|session| session.save_backing.as_mut())
+            .expect("a backing")
+            .base = pdf_manip::LopdfDocument::from_lopdf(lopdf::Document::new()).into();
+
+        refresh_preview(viewer, "Comment deleted.");
+        assert!(viewer.state.borrow().preview_refresh_in_flight);
+        // What an undo does while the first refresh runs: bump the revision
+        // and ask for a refresh of its own, which waits behind this one.
+        viewer
+            .state
+            .borrow_mut()
+            .session
+            .as_mut()
+            .expect("a session")
+            .edit_revision += 1;
+        refresh_preview(viewer, "Undone.");
+        assert!(viewer.state.borrow().preview_refresh_pending.is_some());
+
+        assert!(
+            wait_until(|| window.said("Could not refresh preview: ")),
+            "the deferred refresh reports its failure: {}",
+            window.status()
+        );
+        assert!(wait_until(|| !viewer
+            .state
+            .borrow()
+            .preview_refresh_in_flight));
+        assert_eq!(
+            window.said_starting("Could not refresh preview: "),
+            1,
+            "the overtaken failure must stay quiet"
         );
     }
 }
