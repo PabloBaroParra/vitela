@@ -68,6 +68,8 @@ pub fn move_selection(selection: &Selection, dx: f64, dy: f64) -> Option<Command
 
 /// Moves every member to the box `placed` holds for it, as one undo step —
 /// what aligning a selection does, where each member travels its own way.
+/// An image or a path whose box changes size is resized to it instead —
+/// what matching sizes does (#894). A text run is only ever moved.
 ///
 /// `placed` names the same members as `selection`, in the same order, at
 /// their destinations; `None` when it names any other, or nothing. Members
@@ -86,14 +88,21 @@ pub fn place_selection(selection: &Selection, placed: &Selection) -> Option<Comm
         item: run.clone(),
         to: to.bbox,
     });
-    let images =
-        (selection.images.iter().zip(&placed.images)).map(|(image, to)| Command::MoveImage {
-            item: image.clone(),
-            to: to.bbox,
-        });
-    let paths = (selection.paths.iter().zip(&placed.paths)).map(|(path, to)| Command::MovePath {
-        item: path.clone(),
-        to: to.bbox,
+    let images = (selection.images.iter().zip(&placed.images)).map(|(image, to)| {
+        let (item, to) = (image.clone(), to.bbox);
+        if resized(image.bbox, to) {
+            Command::ResizeImage { item, to }
+        } else {
+            Command::MoveImage { item, to }
+        }
+    });
+    let paths = (selection.paths.iter().zip(&placed.paths)).map(|(path, to)| {
+        let (item, to) = (path.clone(), to.bbox);
+        if resized(path.bbox, to) {
+            Command::ResizePath { item, to }
+        } else {
+            Command::MovePath { item, to }
+        }
     });
     batch(paths.chain(runs).chain(images).collect())
 }
@@ -107,6 +116,13 @@ pub fn remove_selection(selection: &Selection) -> Option<Command> {
     });
     let paths = selection.paths.iter().cloned().map(Command::RemovePath);
     batch(paths.chain(runs).chain(images).collect())
+}
+
+/// Whether going from `from` to `to` changes the box's size, not only its
+/// place: a path move reads only `to`'s origin, so a new size has to be a
+/// resize to land.
+fn resized(from: Rect, to: Rect) -> bool {
+    (from.width, from.height) != (to.width, to.height)
 }
 
 fn batch(children: Vec<Command>) -> Option<Command> {
@@ -254,6 +270,48 @@ mod tests {
                 },
             ]
         );
+    }
+
+    /// Matching sizes (#894): a member whose box changes size is resized,
+    /// one that only travels is moved — still one batch, paths first.
+    #[test]
+    fn a_placement_that_changes_a_size_resizes_that_member() {
+        let selection = Selection {
+            runs: vec![run(1, 0)],
+            images: vec![image(2), image(4)],
+            paths: vec![path(3)],
+        };
+        let mut placed = selection.clone();
+        placed.images[0].bbox.width = 80.0;
+        placed.images[1].bbox.x = 120.0;
+        placed.paths[0].bbox.height = 30.0;
+
+        let Some(Command::Batch(children)) = place_selection(&selection, &placed) else {
+            panic!("a placement is one batch");
+        };
+
+        assert_eq!(
+            children,
+            [
+                Command::ResizePath {
+                    item: path(3),
+                    to: placed.paths[0].bbox,
+                },
+                Command::MoveTextRun {
+                    item: run(1, 0),
+                    to: rect(10.0, 20.0),
+                },
+                Command::ResizeImage {
+                    item: image(2),
+                    to: placed.images[0].bbox,
+                },
+                Command::MoveImage {
+                    item: image(4),
+                    to: placed.images[1].bbox,
+                },
+            ]
+        );
+        assert!(children.iter().all(Command::is_batchable));
     }
 
     #[test]
