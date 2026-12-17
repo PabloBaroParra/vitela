@@ -151,15 +151,8 @@ pub(crate) fn aligned(
     if !can_align(selection) {
         return None;
     }
-    let blocks = pdf_edit::group_text_runs(&selection.runs);
-    let boxes: Vec<Rect> = blocks
-        .iter()
-        .map(|block| block.bbox)
-        .chain(selection.images.iter().map(|image| image.bbox))
-        .chain(selection.paths.iter().map(|path| path.bbox))
-        .collect();
     let (axis, forward) = pdf_axis(edge.horizontal(), rotation);
-    let spans: Vec<(f64, f64)> = boxes.iter().map(|&rect| span(rect, axis)).collect();
+    let spans = item_spans(selection, axis);
     let low = spans
         .iter()
         .map(|span| span.0)
@@ -180,8 +173,31 @@ pub(crate) fn aligned(
             },
         )
         .collect();
-    let (block_offsets, rest) = offsets.split_at(blocks.len());
-    let (image_offsets, path_offsets) = rest.split_at(selection.images.len());
+    shift_items(selection, axis, &offsets)
+}
+
+/// Each item's low and high edge along `axis`: every text block whole,
+/// then each image, then each shape — the order `shift_items` reads.
+pub(super) fn item_spans(selection: &Selection, axis: Axis) -> Vec<(f64, f64)> {
+    pdf_edit::group_text_runs(&selection.runs)
+        .iter()
+        .map(|block| block.bbox)
+        .chain(selection.images.iter().map(|image| image.bbox))
+        .chain(selection.paths.iter().map(|path| path.bbox))
+        .map(|rect| span(rect, axis))
+        .collect()
+}
+
+/// `selection` with each item moved along `axis` by its own offset, in
+/// `item_spans` order — the same members, in the same order. A block's
+/// runs travel together.
+pub(super) fn shift_items(selection: &Selection, axis: Axis, offsets: &[f64]) -> Option<Selection> {
+    let blocks = pdf_edit::group_text_runs(&selection.runs);
+    let (block_offsets, rest) = offsets.split_at_checked(blocks.len())?;
+    let (image_offsets, path_offsets) = rest.split_at_checked(selection.images.len())?;
+    if path_offsets.len() != selection.paths.len() {
+        return None;
+    }
 
     let mut placed = selection.clone();
     for run in &mut placed.runs {
