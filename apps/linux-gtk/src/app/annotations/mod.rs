@@ -53,9 +53,9 @@ pub(crate) use builder::{
 };
 pub(crate) use command::connect_history_shortcuts;
 pub(crate) use duplicate::duplicate;
-pub(crate) use geometry::{bounds, dragged, note_icon_rect};
+pub(crate) use geometry::{bounds, note_icon_rect};
 pub(crate) use gesture::{
-    begin_annotation_drag, begin_placement, extend_annotation_drag, extend_placement,
+    begin_annotation_drag, begin_placement, drag_preview, extend_annotation_drag, extend_placement,
     finish_annotation_drag, finish_placement, grid_placement, select_at,
 };
 pub(crate) use note::prompt_for_note_on_selection;

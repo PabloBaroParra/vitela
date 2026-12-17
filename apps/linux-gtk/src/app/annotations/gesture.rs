@@ -4,7 +4,7 @@
 //! `selection` owns the per-page gesture and calls in here first; a `false`
 //! return means the drag was not claimed and text selection may have it.
 
-use pdf_document::{AnnotationId, Command};
+use pdf_document::{Annotation, AnnotationId, AnnotationSet, Command};
 
 use crate::app::guides;
 use crate::app::i18n::{tr, tr_args};
@@ -13,11 +13,12 @@ use crate::app::selection;
 use crate::app::state::{AnnotationDrag, AnnotationDragMode, Placement, Tool, Viewer};
 
 use super::builder::annotation_at;
-use super::command::{apply_command, command, model};
+use super::command::{annotate_refusal, apply_command, command, model, record_checked};
 use super::edit::supports_resize;
+use super::edit::COMMENT_LOCKED_CHANGE;
 use super::freetext::prompt_for_free_text;
 use super::geometry::{
-    bounds, committed_rect, contains, corner_at, dragged, is_a_drag, traced_rect,
+    bounds, committed_rect, contains, corner_at, drag_change, is_a_drag, traced_rect,
 };
 use super::note::prompt_for_note;
 use super::toolbar::{disarm, update_annotation_controls};
@@ -406,13 +407,8 @@ pub(crate) fn finish_annotation_drag(viewer: &Viewer) {
     }
     command(viewer, move |session| {
         let document = model(session)?;
-        let before = document
-            .annotations
-            .get(drag.id)
-            .cloned()
-            .ok_or_else(|| tr(SELECTION_GONE))?;
-        let after = dragged(&before, &drag).ok_or_else(|| tr(DRAG_UNSUPPORTED))?;
-        apply_command(document, Command::ReplaceAnnotation { before, after });
+        let built = drag_command(&document.annotations, &drag)?;
+        record_checked(document, built)?;
         Ok(match drag.mode {
             AnnotationDragMode::Move => tr("annotate-moved"),
             AnnotationDragMode::Resize(_) => tr("annotate-resized"),
@@ -420,9 +416,36 @@ pub(crate) fn finish_annotation_drag(viewer: &Viewer) {
     });
 }
 
+/// The `ReplaceAnnotation` that commits `drag`, built by the core
+/// (`pdf_annotate::change_annotation`) so it refuses what the core refuses —
+/// a locked comment above all, whose `Locked` flag forbids moving and
+/// resizing it.
+fn drag_command(annotations: &AnnotationSet, drag: &AnnotationDrag) -> Result<Command, String> {
+    let annotation = annotations.get(drag.id).ok_or_else(|| tr(SELECTION_GONE))?;
+    let change = drag_change(annotation, drag).ok_or_else(|| tr(DRAG_UNSUPPORTED))?;
+    pdf_annotate::change_annotation(annotations, drag.id, change)
+        .map_err(|error| annotate_refusal(error, COMMENT_LOCKED_CHANGE, SELECTION_GONE))?
+        .ok_or_else(|| tr(DRAG_UNSUPPORTED))
+}
+
+/// What the canvas paints for the annotation `drag` holds: the value the
+/// release would commit, or `None` — painted where it sits — when the core
+/// would refuse it. A locked comment therefore never appears to move under
+/// the pointer only to jump back on release.
+pub(crate) fn drag_preview(
+    annotations: &AnnotationSet,
+    drag: &AnnotationDrag,
+) -> Option<Annotation> {
+    match drag_command(annotations, drag).ok()? {
+        Command::ReplaceAnnotation { after, .. } => Some(after),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::annotations::geometry::dragged;
     use crate::app::annotations::test_support::drag;
     use crate::app::content_edit::test_support::Fixture;
     use crate::app::rulers::POINTS_PER_MM;
@@ -593,10 +616,12 @@ mod tests {
             .annotations
             .get(session.selected_annotation.unwrap())
             .unwrap();
-        match &session.annotation_drag {
-            Some(drag) => bounds(&dragged(annotation, drag).unwrap()).unwrap(),
-            None => bounds(annotation).unwrap(),
-        }
+        let annotations = &session.document_model.as_ref().unwrap().annotations;
+        let painted = session
+            .annotation_drag
+            .as_ref()
+            .and_then(|drag| drag_preview(annotations, drag));
+        bounds(painted.as_ref().unwrap_or(annotation)).unwrap()
     }
 
     fn annotation_count(viewer: &Viewer) -> usize {
@@ -816,5 +841,149 @@ mod tests {
         let resized = selected_bounds(viewer);
         close(resized.x + resized.width, right + 10.);
         close(resized.y + resized.height, corner.1 + 6.);
+    }
+
+    /// A viewer over a blank page holding `annotation`, selected.
+    fn holding(annotation: pdf_document::Annotation) -> crate::app::signature::test_support::Built {
+        use crate::app::signature::test_support::{open_document, Built};
+        let built = Built::new();
+        let viewer = built.viewer();
+        open_document(viewer);
+        {
+            let mut state = viewer.state.borrow_mut();
+            let session = state.session.as_mut().unwrap();
+            session.selected_annotation = Some(annotation.id);
+            session
+                .document_model
+                .as_mut()
+                .unwrap()
+                .annotations
+                .insert(annotation);
+        }
+        built
+    }
+
+    /// `a_highlight(1)` carrying a comment, locked when `locked`.
+    fn highlight_comment(locked: bool) -> pdf_document::Annotation {
+        let mut annotation = crate::app::test_fixtures::a_highlight(1, pdf_document::PageId(0));
+        if let pdf_document::AnnotationKind::Highlight { comment, .. } = &mut annotation.kind {
+            *comment = Some(pdf_document::MarkupComment {
+                contents: "comment".to_owned(),
+                meta: pdf_document::CommentMeta {
+                    locked,
+                    ..Default::default()
+                },
+            });
+        }
+        annotation
+    }
+
+    /// What the document holds for the annotation, how deep its undo is,
+    /// and whether it is marked unsaved.
+    fn recorded_state(viewer: &Viewer) -> (Option<pdf_document::Annotation>, usize, bool) {
+        let state = viewer.state.borrow();
+        let session = state.session.as_ref().unwrap();
+        let document = session.document_model.as_ref().unwrap();
+        (
+            document
+                .annotations
+                .get(pdf_document::AnnotationId(1))
+                .cloned(),
+            document.pending_edits.undo_depth(),
+            session.unsaved_to_disk,
+        )
+    }
+
+    /// Drags from `from` to `to`, checking what the canvas paints halfway.
+    /// Answers the bounds painted while the pointer was at `to`.
+    fn drag_between(viewer: &Viewer, from: (f64, f64), to: (f64, f64)) -> pdf_document::Rect {
+        assert!(begin_annotation_drag(viewer, 0, from, 4.0));
+        assert!(extend_annotation_drag(viewer, to, false));
+        let painted = selected_bounds(viewer);
+        finish_annotation_drag(viewer);
+        assert!(viewer
+            .state
+            .borrow()
+            .session
+            .as_ref()
+            .unwrap()
+            .annotation_drag
+            .is_none());
+        painted
+    }
+
+    #[gtk::test]
+    fn gtk_ui_a_locked_comment_refuses_a_drag_move_and_never_paints_it_moved() {
+        let built = holding(highlight_comment(true));
+        let viewer = built.viewer();
+        let before = recorded_state(viewer);
+        let held = bounds(before.0.as_ref().unwrap()).unwrap();
+
+        let painted = drag_between(viewer, (10.0, 10.0), (60.0, 80.0));
+
+        assert_eq!(painted, held, "the drag never showed the comment moving");
+        assert_eq!(recorded_state(viewer), before);
+        assert_eq!(viewer.last_said(), tr("annotate-comment-locked-change"));
+    }
+
+    #[gtk::test]
+    fn gtk_ui_a_locked_comment_refuses_a_corner_resize() {
+        let built = holding(highlight_comment(true));
+        let viewer = built.viewer();
+        let before = recorded_state(viewer);
+        let held = bounds(before.0.as_ref().unwrap()).unwrap();
+
+        let painted = drag_between(viewer, (100.0, 20.0), (160.0, 70.0));
+
+        assert_eq!(painted, held, "the drag never showed the comment resized");
+        assert_eq!(recorded_state(viewer), before);
+        assert_eq!(viewer.last_said(), tr("annotate-comment-locked-change"));
+    }
+
+    #[gtk::test]
+    fn gtk_ui_a_locked_note_refuses_a_drag_move() {
+        let mut note = pdf_annotate::text_note(
+            pdf_document::AnnotationId(1),
+            pdf_document::PageId(0),
+            pdf_document::Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 24.0,
+                height: 24.0,
+            },
+            "note",
+        );
+        note.kind.comment_meta_mut().unwrap().locked = true;
+        let built = holding(note);
+        let viewer = built.viewer();
+        let before = recorded_state(viewer);
+
+        drag_between(viewer, (10.0, 10.0), (60.0, 80.0));
+
+        assert_eq!(recorded_state(viewer), before);
+        assert_eq!(viewer.last_said(), tr("annotate-comment-locked-change"));
+    }
+
+    #[gtk::test]
+    fn gtk_ui_an_unlocked_comment_still_moves_and_resizes_one_undo_step_each() {
+        let built = holding(highlight_comment(false));
+        let viewer = built.viewer();
+        let held = bounds(recorded_state(viewer).0.as_ref().unwrap()).unwrap();
+
+        let painted = drag_between(viewer, (10.0, 10.0), (60.0, 80.0));
+        let (moved, depth, unsaved) = recorded_state(viewer);
+        let moved = bounds(moved.as_ref().unwrap()).unwrap();
+        assert_eq!(moved, painted, "what was painted is what landed");
+        close(moved.x, held.x + 50.0);
+        close(moved.y, held.y + 70.0);
+        assert_eq!(depth, 1);
+        assert!(unsaved);
+
+        let corner = (moved.x + moved.width, moved.y + moved.height);
+        drag_between(viewer, corner, (corner.0 + 30.0, corner.1 + 10.0));
+        let (resized, depth, _) = recorded_state(viewer);
+        let resized = bounds(resized.as_ref().unwrap()).unwrap();
+        close(resized.width, moved.width + 30.0);
+        assert_eq!(depth, 2);
     }
 }

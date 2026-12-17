@@ -771,6 +771,12 @@ mod tests {
                     Err(AnnotateError::Locked(root))
                 );
             }
+            let mut after = set.get(id).unwrap().clone();
+            after.page = PageId(9);
+            assert_eq!(
+                crate::replace_annotation(set, after),
+                Err(AnnotateError::Locked(root))
+            );
         }
         assert!(
             crate::remove_annotation(set, AnnotationId(3)).is_ok(),

@@ -22,7 +22,7 @@ use gtk::{
     glib, Box as GtkBox, Button, Label, Orientation, ScrolledWindow, TextBuffer, TextView, Window,
     WrapMode,
 };
-use pdf_annotate::AnnotateError;
+use pdf_annotate::{AnnotateError, AnnotationChange};
 use pdf_document::{Annotation, AnnotationId, AnnotationKind, Command, PageId, Rect};
 
 use crate::app::dialog::{action_row, close_on_escape, Primary};
@@ -30,7 +30,8 @@ use crate::app::i18n::{tr, tr_args};
 use crate::app::state::{page_no_longer_present, Viewer};
 
 use super::builder::is_blank_note;
-use super::command::{apply_command, command, model};
+use super::command::{annotate_refusal, apply_command, command, model, record_checked};
+use super::edit::COMMENT_LOCKED_CHANGE;
 use super::geometry::clamped_to_page;
 use super::note::current_session_id;
 use super::SELECTION_GONE;
@@ -254,7 +255,8 @@ fn commit_new(
     Ok(())
 }
 
-/// Replaces the text of box `id`: one `ReplaceAnnotation`, so one undo step.
+/// Replaces the text of box `id`: one `ReplaceAnnotation` the core builds,
+/// so one undo step.
 fn commit_edit(
     viewer: &Viewer,
     session_id: u64,
@@ -286,13 +288,21 @@ fn commit_edit(
     }
     command(viewer, move |session| {
         let document = model(session)?;
-        let before = document
-            .annotations
-            .get(id)
-            .cloned()
-            .ok_or_else(|| tr(SELECTION_GONE))?;
-        let after = retyped(&before, &text)?.ok_or_else(|| tr(UNCHANGED))?;
-        apply_command(document, Command::ReplaceAnnotation { before, after });
+        // Built by the core like every other change, so a lock or the file's
+        // certification refuses a retype exactly as it refuses a move.
+        let built = pdf_annotate::change_annotation(
+            &document.annotations,
+            id,
+            AnnotationChange::SetContents(text),
+        )
+        .map_err(|error| match error {
+            AnnotateError::Locked(_) | AnnotateError::AnnotationNotFound(_) => {
+                annotate_refusal(error, COMMENT_LOCKED_CHANGE, SELECTION_GONE)
+            }
+            other => text_error_message(&other),
+        })?
+        .ok_or_else(|| tr(UNCHANGED))?;
+        record_checked(document, built)?;
         Ok(tr("annotate-text-box-edited"))
     });
     Ok(())
