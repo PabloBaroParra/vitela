@@ -101,7 +101,7 @@ pub use pending::{
     overlay_pending_content, pending_log_index, pending_text_bbox, PENDING_ITEM_ID_BASE,
 };
 pub use restyle::{restyle_text_run, text_run_look, RunLook};
-pub use selection::{move_selection, remove_selection, Selection};
+pub use selection::{move_selection, place_selection, remove_selection, Selection};
 pub use style::{
     text_run_font_program, text_run_style, FontProgram, FontProgramFormat, TextRunStyle,
 };
