@@ -12,7 +12,7 @@
 //! stays exactly where it was.
 
 use pdf_document::Rect;
-use pdf_render::{place_rect, PagePlacement, PageRotation, TextRect};
+use pdf_render::{place_point, place_rect, point_to_pdf, PagePlacement, PageRotation, TextRect};
 
 /// The smallest side a typed size may give a box: what a corner drag
 /// stops at (`geometry::MIN_IMAGE_PT`).
@@ -78,6 +78,18 @@ pub(crate) fn shown(rect: Rect, page: PagePlacement) -> Shown {
         width: placed.width,
         height: placed.height,
     }
+}
+
+/// Where a pointer at `pixels` on `page`'s drawn layer is in the same
+/// frame: points from the displayed top-left corner, X right and Y down.
+/// The footer's readout counts here, so it reads what the rulers and the
+/// X/Y fields read.
+pub(crate) fn shown_point(pixels: (f64, f64), page: PagePlacement) -> (f64, f64) {
+    let (x, y) = point_to_pdf(pixels.0, pixels.1, page);
+    place_point(
+        (f64::from(x), f64::from(y)),
+        PagePlacement { scale: 1.0, ..page },
+    )
 }
 
 /// `was` with `field` set to `value` points. With `locked`, a new width
@@ -258,6 +270,22 @@ mod tests {
                 height: 40.0,
             },
         );
+    }
+
+    /// A pointer on a box's drawn top-left corner reads the box's own X
+    /// and Y, at every turn and zoom.
+    #[test]
+    fn a_pointer_reads_the_frame_a_box_is_shown_in() {
+        let from = rect(100.0, 300.0, 80.0, 40.0);
+        for rotation in TURNS {
+            let page = a4(rotation);
+            let at = shown(from, page);
+            let pixels = (at.left * page.scale, at.top * page.scale);
+            let (x, y) = shown_point(pixels, page);
+            assert!((x - at.left).abs() < 1e-3, "{rotation:?}");
+            assert!((y - at.top).abs() < 1e-3, "{rotation:?}");
+            assert_eq!(shown_point((0.0, 0.0), page), (0.0, 0.0), "{rotation:?}");
+        }
     }
 
     /// Every turn: typing any field and carrying the box back lands it
