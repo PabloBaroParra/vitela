@@ -83,6 +83,9 @@ fn history(viewer: &Viewer, undo: bool) {
         // do change what a page looks like, which a structural step never
         // does.
         let is_page_structure_edit = next_command.is_some_and(Command::is_page_structure_edit);
+        // An annotation step pdfium has to redraw: taking out or putting back
+        // a comment the file carried, which is in the page bitmap.
+        let redraws_page = next_command.is_some_and(changes_page_render);
         // Which pages a rotation turns, so exactly the cards holding them can
         // be repainted — see `organize::invalidate_turned_pages`. The ids
         // rather than a `bool` because the whole point is that a turn costs
@@ -153,8 +156,11 @@ fn history(viewer: &Viewer, undo: bool) {
                 // an unsaved change whether or not the preview caught up
                 // with it.
                 session.unsaved_to_disk = true;
+                // A comment pdfium draws needs the same full refresh a
+                // content edit does, for the same reason: what changed is in
+                // the page bitmap.
                 Some((
-                    is_content_edit,
+                    is_content_edit || redraws_page,
                     is_page_structure_edit,
                     is_form_field_edit,
                     rotated_pages,
@@ -164,7 +170,7 @@ fn history(viewer: &Viewer, undo: bool) {
         }
     };
 
-    let Some((is_content_edit, is_page_structure_edit, is_form_field_edit, rotated_pages)) =
+    let Some((repaints_content, is_page_structure_edit, is_form_field_edit, rotated_pages)) =
         outcome
     else {
         return;
@@ -223,12 +229,12 @@ fn history(viewer: &Viewer, undo: bool) {
     // in the page's `/Rotate`, which nothing in this shell draws for itself.
     // Until the reopen lands, the canvas and every thumbnail show the page at
     // the angle the current bytes have it.
-    if is_content_edit || is_page_structure_edit || is_form_field_edit || !rotated_pages.is_empty()
+    if repaints_content || is_page_structure_edit || is_form_field_edit || !rotated_pages.is_empty()
     {
         // A step that only moved, added, dropped or turned pages leaves every
         // other page's pixels as they were — the turned ones were invalidated
         // above — so the Organize grid keeps its thumbnails across the reopen.
-        let change = if is_content_edit || is_form_field_edit {
+        let change = if repaints_content || is_form_field_edit {
             PreviewChange::Content
         } else {
             PreviewChange::PagesOnly
@@ -339,14 +345,23 @@ pub(crate) fn command_if(
     }
     // The borrow ends before the reporting below: both
     // `update_annotation_controls` and `redraw` borrow the state again.
-    let result = {
+    let (result, redraws_page) = {
         let mut state = viewer.state.borrow_mut();
         match state.session.as_mut() {
-            Some(session) => operation(session),
-            None => Err(tr(NO_DOCUMENT)),
+            Some(session) => {
+                let depth = undo_depth(session);
+                let result = operation(session);
+                let redraws_page = session
+                    .document_model
+                    .as_ref()
+                    .is_some_and(|document| recorded_page_render_change(document, depth));
+                (result, redraws_page)
+            }
+            None => (Err(tr(NO_DOCUMENT)), false),
         }
     };
     let succeeded = result.is_ok();
+    let mut refresh = None;
     match result {
         Ok(None) => {}
         Ok(Some(message)) => {
@@ -357,6 +372,7 @@ pub(crate) fn command_if(
                 session.unsaved_to_disk = true;
             }
             viewer.info(&message);
+            refresh = redraws_page.then_some(message);
         }
         Err(error) => viewer.refuse(&error),
     }
@@ -364,7 +380,39 @@ pub(crate) fn command_if(
     // taken off the session, and its preview has to stop being painted.
     update_annotation_controls(viewer);
     selection::redraw(viewer);
+    // The one annotation edit the overlay cannot show: a comment the file
+    // carried is in pdfium's page bitmap, so taking it out (or putting it
+    // back) leaves its icon on screen until the page is rendered again.
+    if let Some(message) = refresh {
+        refresh_preview_with(viewer, message, PreviewChange::Content);
+    }
     succeeded
+}
+
+fn undo_depth(session: &DocumentSession) -> usize {
+    session
+        .document_model
+        .as_ref()
+        .map_or(0, |document| document.pending_edits.undo_depth())
+}
+
+/// Whether `command` is an annotation edit pdfium has to redraw the page
+/// for: one that takes out or puts back a comment the file carried, which
+/// the page render draws (`pdf_save::shows_in_session_preview`). Every other
+/// annotation edit is the overlay's alone, and the other kinds of command
+/// have refreshes of their own.
+fn changes_page_render(command: &Command) -> bool {
+    command.is_annotation_edit() && pdf_save::shows_in_session_preview(command)
+}
+
+/// Whether the log of `document`, `depth` steps deep before an operation,
+/// has since recorded a command [`changes_page_render`].
+fn recorded_page_render_change(document: &Document, depth: usize) -> bool {
+    document.pending_edits.undo_depth() > depth
+        && document
+            .pending_edits
+            .peek_undo()
+            .is_some_and(changes_page_render)
 }
 
 /// The editable model for the open document.

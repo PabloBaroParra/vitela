@@ -243,9 +243,10 @@ fn reveal_anchor(viewer: &Viewer, model: &model::CardModel) {
     }
 }
 
-/// Selects `id` on the canvas when the canvas draws it: a session note or
-/// markup the overlay paints. A comment pdfium draws (one the file carried)
-/// has no overlay to select (spec §5.5).
+/// Selects `id` on the canvas when it sits somewhere on its page: a session
+/// note or markup the overlay paints, a highlight carrying a comment on
+/// selected text, or a comment the file carried — pdfium draws that one,
+/// and the overlay outlines it once selected.
 fn select_anchor(viewer: &Viewer, id: pdf_document::AnnotationId) {
     // Where annotations cannot be edited the canvas selects none either
     // (`annotations::select_at`).

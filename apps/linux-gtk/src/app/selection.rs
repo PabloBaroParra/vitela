@@ -1335,6 +1335,12 @@ fn draw_annotation(
                 draw_annotation_outline(context, place_annotation(*rect, page), alpha);
             }
         }
+        // A comment the file carried is already in pdfium's bitmap, its look
+        // the file's own: painting it again would double it. Selected, it
+        // gets the outline a click on it needs to be seen.
+        AnnotationKind::FileComment { rect, .. } if selected => {
+            draw_annotation_outline(context, place_annotation(*rect, page), alpha);
+        }
         _ => {}
     }
 }
@@ -1473,6 +1479,10 @@ fn draw_annotation_outline(context: &cairo::Context, placed: PlacedRect, alpha: 
 /// a handle that shrank with the zoom would become impossible to hit exactly
 /// when the user has zoomed out to see the whole page.
 fn draw_handles(context: &cairo::Context, annotation: &Annotation, page: PagePlacement) {
+    // A comment the file carried cannot be resized: no handles to pull.
+    if matches!(annotation.kind, AnnotationKind::FileComment { .. }) {
+        return;
+    }
     let Some(rect) = annotations::bounds(annotation) else {
         return;
     };
@@ -2417,6 +2427,47 @@ mod tests {
         // The rect's top edge, well right of the icon.
         assert!(pixel(300.0, 228.0).3 > 0, "the selection outline");
         assert!(is_note_yellow(pixel(106.0, 263.0)), "and the icon");
+    }
+
+    /// A comment the file carried is in pdfium's bitmap already: the overlay
+    /// paints nothing over it until it is selected, then only an outline
+    /// around its rect — and no corner handles, since it cannot be resized.
+    #[test]
+    fn a_file_comment_is_only_outlined_when_selected_and_has_no_handles() {
+        let page = PagePlacement::upright(300.0, 300.0, 2.0);
+        let comment = crate::app::test_fixtures::a_file_comment(
+            1,
+            PageId(0),
+            Rect {
+                x: 50.0,
+                y: 150.0,
+                width: 40.0,
+                height: 40.0,
+            },
+            "From the file",
+        );
+        // On screen: left 100 px, top (300 - 190) * 2 = 220 px, 80 px square.
+        let unselected = paint_note(&comment, page, false);
+        for (x, y) in [(100.0, 220.0), (140.0, 260.0), (179.0, 299.0)] {
+            assert_eq!(unselected(x, y).3, 0, "nothing painted at {x},{y}");
+        }
+
+        let selected = paint_note(&comment, page, true);
+        assert!(selected(140.0, 220.0).3 > 0, "the outline's top edge");
+        assert_eq!(selected(140.0, 260.0).3, 0, "the icon is pdfium's to draw");
+
+        let side = (300.0 * page.scale) as i32;
+        let mut surface =
+            cairo::ImageSurface::create(cairo::Format::ARgb32, side, side).expect("surface");
+        {
+            let context = cairo::Context::new(&surface).expect("context");
+            draw_handles(&context, &comment, page);
+        }
+        surface.flush();
+        assert!(
+            surface.data().expect("data").iter().all(|byte| *byte == 0),
+            "no resize handles"
+        );
     }
 
     /// On a turned page the icon follows the note's corner through the same

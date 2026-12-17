@@ -408,11 +408,13 @@ const ADD_NOTE: &str = "page-menu-add-note";
 /// Where [`Canvas::select_text`]'s one-line selection puts its note: the
 /// top-left corner on the line's top-right one (305, 505), at the size a
 /// note-tool click gives: the 20pt icon.
-const NOTE_AFTER_THE_SELECTION: Rect = Rect {
-    x: 305.0,
-    y: 485.0,
-    width: 20.0,
-    height: 20.0,
+/// A comment on selected text highlights the text it is about (comments
+/// panel spec §3.2): the selected glyph, exactly.
+const THE_SELECTED_TEXT: Rect = Rect {
+    x: 295.0,
+    y: 495.0,
+    width: 10.0,
+    height: 10.0,
 };
 
 fn note_dialog() -> gtk::Window {
@@ -446,10 +448,10 @@ fn add_note_strings_exist_in_both_locales() {
 }
 
 /// Issue #861: "Add note" sits with the markup items, opens the note tool's
-/// own dialog empty, and Add records one note after the selection as one
-/// undo step.
+/// own dialog empty, and Add records one comment highlighting the selection
+/// as one undo step.
 #[gtk::test]
-fn gtk_ui_add_note_on_selected_text_records_one_note_after_it() {
+fn gtk_ui_add_note_on_selected_text_records_one_comment_highlighting_it() {
     let canvas = Canvas::new(900);
     canvas.select_text();
     let menu = canvas.right_click(ON_BARE_PAGE);
@@ -485,11 +487,15 @@ fn gtk_ui_add_note_on_selected_text_records_one_note_after_it() {
     };
     assert_eq!(note.page, PageId(0));
     match note.kind {
-        AnnotationKind::TextNote { rect, contents, .. } => {
-            assert_eq!(contents, "Check this");
-            assert_eq!(rect, NOTE_AFTER_THE_SELECTION);
+        AnnotationKind::Highlight {
+            rect,
+            comment: Some(comment),
+            ..
+        } => {
+            assert_eq!(comment.contents, "Check this");
+            assert_eq!(rect, THE_SELECTED_TEXT);
         }
-        other => panic!("a sticky note, not {other:?}"),
+        other => panic!("a highlight carrying the comment, not {other:?}"),
     }
     assert_eq!(canvas.annotation_count(), 2);
     viewer.undo_action.activate(None);
@@ -959,7 +965,7 @@ mod selection_note {
     }
 
     #[gtk::test]
-    fn gtk_ui_the_note_button_adds_one_note_after_the_selection() {
+    fn gtk_ui_the_note_button_adds_one_comment_highlighting_the_selection() {
         let canvas = Canvas::new(900);
         let viewer = canvas.viewer();
         canvas.select_text();
@@ -991,11 +997,15 @@ mod selection_note {
         };
         assert_eq!(note.page, PageId(0));
         match note.kind {
-            AnnotationKind::TextNote { rect, contents, .. } => {
-                assert_eq!(contents, "Check this");
-                assert_eq!(rect, NOTE_AFTER_THE_SELECTION);
+            AnnotationKind::Highlight {
+                rect,
+                comment: Some(comment),
+                ..
+            } => {
+                assert_eq!(comment.contents, "Check this");
+                assert_eq!(rect, THE_SELECTED_TEXT);
             }
-            other => panic!("a sticky note, not {other:?}"),
+            other => panic!("a highlight carrying the comment, not {other:?}"),
         }
         assert_eq!(canvas.annotation_count(), 2);
         viewer.undo_action.activate(None);

@@ -20,17 +20,30 @@ use crate::app::dialog::{action_row, close_on_escape, Primary};
 use crate::app::i18n::{tr, tr_args};
 use crate::app::state::{page_no_longer_present, Viewer};
 
-use super::builder::{is_blank_note, note_annotation};
+use super::builder::{is_blank_note, note_annotation, text_comment_annotation};
 use super::command::{apply_command, command, model};
-use super::freetext::page_size;
-use super::geometry::note_after_line;
+use super::geometry::enclosing;
 use super::toolbar::text_rect_to_pdf;
 
 const CANCELED: &str = "annotate-note-canceled";
 
+/// What the comment the dialog asks for is anchored to.
+#[derive(Clone, Copy)]
+enum Anchor {
+    /// A point on the page: a sticky-note icon over this rect.
+    Point(Rect),
+    /// Selected text: a highlight over this rect carrying the comment
+    /// (comments panel spec §3.2, decision 2).
+    Text(Rect),
+}
+
 /// Opens the dialog for a note whose rect the user has just traced on
 /// `page_index`. Nothing is recorded until they press Add.
 pub(super) fn prompt_for_note(viewer: &Viewer, page_index: usize, rect: Rect) {
+    prompt(viewer, page_index, Anchor::Point(rect));
+}
+
+fn prompt(viewer: &Viewer, page_index: usize, anchor: Anchor) {
     if let Some(refusal) = viewer.annotation_editing_refusal() {
         viewer.refuse(&refusal);
         return;
@@ -103,7 +116,7 @@ pub(super) fn prompt_for_note(viewer: &Viewer, page_index: usize, rect: Rect) {
             }
             committed.set(true);
             dialog.close();
-            commit_note(&viewer, session_id, page_index, rect, note);
+            commit_note(&viewer, session_id, page_index, anchor, note);
         }
     });
     cancel.connect_clicked({
@@ -126,16 +139,23 @@ pub(super) fn prompt_for_note(viewer: &Viewer, page_index: usize, rect: Rect) {
     text.grab_focus();
 }
 
-/// Opens the same dialog for a note at the end of the selected text — the
-/// page menu's "Add note". Whether there was a selection to anchor it to.
+/// Opens the same dialog for a comment on the selected text — the page
+/// menu's and the selection toolbar's "Add note". The comment is recorded as
+/// a highlight over the selected lines carrying the text (`/Highlight` +
+/// `/Contents`, comments panel spec §3.2), so its card's anchor is the text
+/// it is about. Whether there was a selection to anchor it to.
 pub(crate) fn prompt_for_note_on_selection(viewer: &Viewer) -> bool {
-    let Some((page_index, line)) = crate::app::selection::selected_line_rects(viewer)
-        .and_then(|(page_index, lines)| Some((page_index, *lines.last()?)))
+    let Some((page_index, rect)) =
+        crate::app::selection::selected_line_rects(viewer).and_then(|(page_index, lines)| {
+            Some((
+                page_index,
+                enclosing(lines.into_iter().map(text_rect_to_pdf))?,
+            ))
+        })
     else {
         return false;
     };
-    let rect = note_after_line(text_rect_to_pdf(line), page_size(viewer, page_index));
-    prompt_for_note(viewer, page_index, rect);
+    prompt(viewer, page_index, Anchor::Text(rect));
     true
 }
 
@@ -146,22 +166,31 @@ pub(crate) fn prompt_for_note_on_selection(viewer: &Viewer) -> bool {
 /// somewhere meaningless. `command` repeats the permission check, so a
 /// document that stopped allowing annotation while the dialog was open refuses
 /// here too.
-fn commit_note(viewer: &Viewer, session_id: u64, page_index: usize, rect: Rect, text: String) {
+fn commit_note(viewer: &Viewer, session_id: u64, page_index: usize, anchor: Anchor, text: String) {
     if current_session_id(viewer) != Some(session_id) {
         return;
     }
+    // Every text markup is made in the current markup colour (issue #865).
+    let color = viewer.state.borrow().markup_color;
     command(viewer, move |session| {
         let id = AnnotationId(session.next_annotation_id);
         let page = session
             .backend_page_id(page_index)
             .ok_or_else(page_no_longer_present)?;
-        let annotation = note_annotation(id, page, rect, &text)?;
+        let annotation = match anchor {
+            Anchor::Point(rect) => note_annotation(id, page, rect, &text)?,
+            Anchor::Text(rect) => text_comment_annotation(id, page, rect, color, &text)?,
+        };
         {
             let document = model(session)?;
             apply_command(document, Command::AddAnnotation(annotation));
         }
         session.next_annotation_id += 1;
         session.selected_annotation = Some(id);
+        if let Anchor::Text(_) = anchor {
+            // The selection has become the highlight, as a markup's does.
+            session.selection = None;
+        }
         Ok(tr("annotate-note-added"))
     });
 }

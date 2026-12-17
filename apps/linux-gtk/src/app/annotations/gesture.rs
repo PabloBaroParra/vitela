@@ -964,6 +964,131 @@ mod tests {
         assert_eq!(viewer.last_said(), tr("annotate-comment-locked-change"));
     }
 
+    /// A sticky note the file carried, unselected, over (10, 10)-(30, 30).
+    fn holding_file_comment() -> crate::app::signature::test_support::Built {
+        let built = holding(crate::app::test_fixtures::a_file_comment(
+            1,
+            pdf_document::PageId(0),
+            pdf_document::Rect {
+                x: 10.0,
+                y: 10.0,
+                width: 20.0,
+                height: 20.0,
+            },
+            "From the file",
+        ));
+        built
+            .viewer()
+            .state
+            .borrow_mut()
+            .session
+            .as_mut()
+            .unwrap()
+            .selected_annotation = None;
+        built
+    }
+
+    fn selected(viewer: &Viewer) -> Option<AnnotationId> {
+        viewer
+            .state
+            .borrow()
+            .session
+            .as_ref()
+            .unwrap()
+            .selected_annotation
+    }
+
+    /// The comment pdfium draws has no overlay of its own, but a press on its
+    /// icon still selects it — and a right-click does too, before its menu.
+    #[gtk::test]
+    fn gtk_ui_a_press_on_a_file_comment_selects_it() {
+        let built = holding_file_comment();
+        let viewer = built.viewer();
+
+        assert!(begin_annotation_drag(viewer, 0, (20.0, 20.0), 4.0));
+        finish_annotation_drag(viewer);
+        assert_eq!(selected(viewer), Some(AnnotationId(1)));
+
+        viewer
+            .state
+            .borrow_mut()
+            .session
+            .as_mut()
+            .unwrap()
+            .selected_annotation = None;
+        assert!(select_at(viewer, 0, (15.0, 25.0)));
+        assert_eq!(selected(viewer), Some(AnnotationId(1)));
+        assert!(!select_at(viewer, 0, (200.0, 200.0)), "bare page");
+    }
+
+    /// Its look is the file's own, which the model does not hold: it cannot
+    /// be dragged anywhere, and a drag records nothing.
+    #[gtk::test]
+    fn gtk_ui_a_file_comment_refuses_a_drag_move() {
+        let built = holding_file_comment();
+        let viewer = built.viewer();
+        let before = recorded_state(viewer);
+
+        let painted = drag_between(viewer, (20.0, 20.0), (60.0, 80.0));
+
+        assert_eq!(painted, bounds(before.0.as_ref().unwrap()).unwrap());
+        assert_eq!(recorded_state(viewer), before);
+        assert_eq!(viewer.last_said(), tr("annotate-unsupported"));
+    }
+
+    /// Delete on the selected icon removes it as one undo step, and asks
+    /// pdfium for a fresh page render: the icon is in its bitmap, and an
+    /// overlay repaint alone would leave it on screen. The undo asks again.
+    #[gtk::test]
+    fn gtk_ui_deleting_a_file_comment_refreshes_the_page_render() {
+        let built = holding_file_comment();
+        let viewer = built.viewer();
+        assert!(select_at(viewer, 0, (20.0, 20.0)));
+        // Held, so the request is recorded rather than run.
+        viewer.state.borrow_mut().preview_refresh_in_flight = true;
+
+        super::super::edit::delete(viewer);
+
+        let (gone, depth, unsaved) = recorded_state(viewer);
+        assert_eq!((gone, depth, unsaved), (None, 1, true));
+        assert_eq!(selected(viewer), None);
+        assert!(
+            viewer
+                .state
+                .borrow_mut()
+                .preview_refresh_pending
+                .take()
+                .is_some(),
+            "the delete asked for a page render"
+        );
+
+        viewer.undo_action.activate(None);
+        assert!(recorded_state(viewer).0.is_some(), "undo put it back");
+        assert!(
+            viewer.state.borrow().preview_refresh_pending.is_some(),
+            "and asked for a page render again"
+        );
+    }
+
+    /// The overlay paints a session's own annotations: deleting one needs no
+    /// page render.
+    #[gtk::test]
+    fn gtk_ui_deleting_a_session_annotation_needs_no_page_render() {
+        let built = holding(crate::app::test_fixtures::a_highlight(
+            1,
+            pdf_document::PageId(0),
+        ));
+        let viewer = built.viewer();
+        viewer.state.borrow_mut().preview_refresh_in_flight = true;
+
+        super::super::edit::delete(viewer);
+
+        assert_eq!(recorded_state(viewer).1, 1);
+        assert!(viewer.state.borrow().preview_refresh_pending.is_none());
+        viewer.undo_action.activate(None);
+        assert!(viewer.state.borrow().preview_refresh_pending.is_none());
+    }
+
     #[gtk::test]
     fn gtk_ui_an_unlocked_comment_still_moves_and_resizes_one_undo_step_each() {
         let built = holding(highlight_comment(false));

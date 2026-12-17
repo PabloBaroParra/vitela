@@ -3,7 +3,7 @@
 //! Every creation path in the shell funnels through here, so the tool the user
 //! armed and the annotation kind that lands in the document cannot drift apart.
 
-use pdf_document::{Annotation, AnnotationId, Color, Command, PageId, Rect};
+use pdf_document::{Annotation, AnnotationId, Color, Command, CommentMeta, PageId, Rect};
 
 use crate::app::i18n::{tr, tr_args};
 use crate::app::selection;
@@ -140,6 +140,27 @@ pub(super) fn note_annotation(
         return Err(tr(NOTE_NEEDS_TEXT));
     }
     Ok(pdf_annotate::text_note(id, page, rect, text))
+}
+
+/// Builds a comment on selected text: a translucent highlight over `rect`,
+/// in `color`, carrying `text` (`/Highlight` + `/Contents`, comments panel
+/// spec §3.2). Refused when blank, like a sticky note.
+pub(super) fn text_comment_annotation(
+    id: AnnotationId,
+    page: PageId,
+    rect: Rect,
+    color: Color,
+    text: &str,
+) -> Result<Annotation, String> {
+    if is_blank_note(text) {
+        return Err(tr(NOTE_NEEDS_TEXT));
+    }
+    let mut comment =
+        pdf_annotate::highlight_comment(id, page, rect, color, text, CommentMeta::default());
+    if let pdf_document::AnnotationKind::Highlight { opacity, .. } = &mut comment.kind {
+        *opacity = pdf_document::annotation::Opacity::HALF;
+    }
+    Ok(comment)
 }
 
 /// Builds one text-markup annotation over `rect`.

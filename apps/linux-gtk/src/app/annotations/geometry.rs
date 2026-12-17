@@ -174,6 +174,11 @@ pub(super) fn committed_rect(placement: &Placement) -> Rect {
 /// Ink has no rect of its own, so it reports the bounding box of its stroke —
 /// enough to hit-test and to move, though not to resize (`pdf-annotate`
 /// refuses that, and squashing a polyline into a box would be a guess).
+///
+/// A comment the file carried (`FileComment`) reports its `/Rect`: pdfium
+/// draws it, not the overlay, but a click on it must still select it so it
+/// can be deleted. The core refuses moving or resizing it, so it gets an
+/// outline and no handles (`selection::draw_annotation`).
 pub(crate) fn bounds(annotation: &Annotation) -> Option<Rect> {
     match &annotation.kind {
         AnnotationKind::Highlight { rect, .. }
@@ -182,7 +187,8 @@ pub(crate) fn bounds(annotation: &Annotation) -> Option<Rect> {
         | AnnotationKind::Shape { rect, .. }
         | AnnotationKind::TextNote { rect, .. }
         | AnnotationKind::FreeText { rect, .. }
-        | AnnotationKind::Stamp { rect, .. } => Some(*rect),
+        | AnnotationKind::Stamp { rect, .. }
+        | AnnotationKind::FileComment { rect, .. } => Some(*rect),
         AnnotationKind::Ink { points, .. } => {
             let (first_x, first_y) = *points.first()?;
             let (mut min_x, mut min_y) = (first_x, first_y);
@@ -391,26 +397,23 @@ pub(super) fn clamped_to_page(rect: Rect, page_width: f64, page_height: f64) -> 
     }
 }
 
-/// The rect of a sticky note left at the end of a selected text `line`: its
-/// top-left corner on the line's top-right one, at the size a note-tool click
-/// gives (the icon's), and slid back inside a page of unrotated size `page`
-/// when known.
+/// The one rect enclosing every rect in `rects`, or `None` for none.
 ///
-/// PDF space, like the click placement, so a rotated page treats it exactly
-/// as it treats a note the tool placed there.
-pub(super) fn note_after_line(line: Rect, page: Option<(f64, f64)>) -> Rect {
-    let (width, height) = click_size(Tool::TextNote);
-    let top = line.y + line.height;
-    let rect = Rect {
-        x: line.x + line.width,
-        y: top - height,
-        width,
-        height,
-    };
-    match page {
-        Some((page_width, page_height)) => clamped_to_page(rect, page_width, page_height),
-        None => rect,
-    }
+/// What a comment on selected text highlights: the model's `Highlight` holds
+/// a single rect (no `/QuadPoints` yet), and a comment is one thread with one
+/// anchor, so a selection over several lines is marked by the box around them.
+pub(super) fn enclosing(rects: impl IntoIterator<Item = Rect>) -> Option<Rect> {
+    rects.into_iter().reduce(|a, b| {
+        let (left, bottom) = (a.x.min(b.x), a.y.min(b.y));
+        let right = (a.x + a.width).max(b.x + b.width);
+        let top = (a.y + a.height).max(b.y + b.height);
+        Rect {
+            x: left,
+            y: bottom,
+            width: right - left,
+            height: top - bottom,
+        }
+    })
 }
 
 /// Where a sticky note's icon goes: [`NOTE_ICON_PT`] square, in the top-left
@@ -770,6 +773,21 @@ mod tests {
         assert_eq!(bounds(&annotation), Some(a_rect(100.0, 450.0, 200.0, 50.0)));
     }
 
+    /// A comment the file carried is drawn by pdfium, not the overlay — but
+    /// it still sits somewhere on the page, and a click there must reach it.
+    #[test]
+    fn a_file_comment_reports_its_rect_as_its_bounds() {
+        let rect = a_rect(300.0, 700.0, 20.0, 20.0);
+        let comment = crate::app::test_fixtures::a_file_comment(
+            1,
+            pdf_document::PageId(0),
+            rect,
+            "From the file",
+        );
+
+        assert_eq!(bounds(&comment), Some(rect));
+    }
+
     fn free_text_with(rect: Rect) -> Annotation {
         pdf_annotate::free_text(
             pdf_document::AnnotationId(1),
@@ -851,18 +869,14 @@ mod tests {
     }
 
     #[test]
-    fn a_note_after_a_line_hangs_from_its_top_right_corner() {
-        let rect = note_after_line(a_rect(100.0, 500.0, 200.0, 12.0), Some((612.0, 792.0)));
+    fn the_lines_of_a_selection_are_enclosed_by_one_rect() {
+        let rect = enclosing([
+            a_rect(120.0, 500.0, 200.0, 12.0),
+            a_rect(100.0, 486.0, 150.0, 12.0),
+        ]);
 
-        assert_eq!((rect.x, rect.y), (300.0, 492.0));
-        assert_eq!((rect.width, rect.height), (NOTE_ICON_PT, NOTE_ICON_PT));
-    }
-
-    #[test]
-    fn a_note_after_a_line_at_the_page_edge_stays_on_the_page() {
-        let rect = note_after_line(a_rect(400.0, 780.0, 200.0, 12.0), Some((612.0, 792.0)));
-
-        assert_eq!((rect.x, rect.y), (592.0, 772.0));
+        assert_eq!(rect, Some(a_rect(100.0, 486.0, 220.0, 26.0)));
+        assert_eq!(enclosing([]), None);
     }
 
     #[test]
