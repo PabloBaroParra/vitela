@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"
+ role="img" aria-label="Match height">
+<title>Match height</title>
+<g fill="none" stroke="#000000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<path d="M5 4v16M2.5 6.5 5 4l2.5 2.5M2.5 17.5 5 20l2.5-2.5"/>
+<rect x="10.5" y="4" width="4.5" height="16" rx="1"/>
+<rect x="18" y="4" width="3" height="16" rx="1"/>
+</g>
+</svg>
