@@ -5,14 +5,17 @@ use std::num::NonZeroU8;
 
 use gtk::prelude::*;
 use gtk::{gdk, ColorDialog};
+use pdf_annotate::AnnotationChange;
 use pdf_document::annotation::{DashPattern, Opacity};
-use pdf_document::{Annotation, AnnotationId, AnnotationKind, Color, Command};
+use pdf_document::{Annotation, AnnotationId, AnnotationKind, Color};
 
 use crate::app::i18n::tr;
 use crate::app::state::{DrawingStyle, SessionToken, Tool, Viewer, ViewerState};
 
-use super::command::{apply_command, command, model};
+use super::command::{annotate_refusal, command, model, record_checked};
+use super::edit::COMMENT_LOCKED_CHANGE;
 use super::recent_colors::color_hex;
+use super::SELECTION_GONE;
 
 pub(super) fn stroke_width(annotation: &Annotation) -> Option<NonZeroU8> {
     match annotation.kind {
@@ -239,12 +242,16 @@ fn change_selected<T: PartialEq>(
         selected.clone()
     };
     command(viewer, move |session| {
-        let mut after = before.clone();
-        *field(&mut after).ok_or_else(|| tr(super::SELECTION_GONE))? = value;
-        apply_command(
-            model(session)?,
-            Command::ReplaceAnnotation { before, after },
-        );
+        let mut after = before;
+        *field(&mut after).ok_or_else(|| tr(SELECTION_GONE))? = value;
+        let document = model(session)?;
+        // Built by the core, which refuses a locked comment; a refusal
+        // leaves the menus showing the style it really has, because
+        // `command` re-reads them from the model either way.
+        let built = pdf_annotate::replace_annotation(&document.annotations, after)
+            .map_err(|error| annotate_refusal(error, COMMENT_LOCKED_CHANGE, SELECTION_GONE))?
+            .ok_or_else(|| tr(SELECTION_GONE))?;
+        record_checked(document, built)?;
         Ok(tr("annotate-restyled"))
     });
 }
@@ -381,10 +388,15 @@ fn apply_restyle_color(viewer: &Viewer, target: &RestyleTarget, color: Color) {
         if current != Some(&before) {
             return Ok(tr("annotate-color-stale"));
         }
-        let mut after = before.clone();
-        pdf_annotate::restyle_annotation(&mut after, color).map_err(|error| error.to_string())?;
         let document = model(session)?;
-        apply_command(document, Command::ReplaceAnnotation { before, after });
+        let built = pdf_annotate::change_annotation(
+            &document.annotations,
+            id,
+            AnnotationChange::Restyle(color),
+        )
+        .map_err(|error| annotate_refusal(error, COMMENT_LOCKED_CHANGE, SELECTION_GONE))?
+        .ok_or_else(|| tr(SELECTION_GONE))?;
+        record_checked(document, built)?;
         applied = true;
         Ok(tr("annotate-restyled"))
     });
@@ -1474,6 +1486,70 @@ mod tests {
                 g: 128,
                 b: 255
             })
+        );
+    }
+
+    /// A locked comment refuses every style control, and each refusal
+    /// leaves the controls showing the style it really has.
+    #[gtk::test]
+    fn gtk_ui_a_locked_highlight_comment_refuses_recolour_and_opacity() {
+        use crate::app::signature::test_support::{open_document, Built};
+        use pdf_document::{AnnotationId, CommentMeta, MarkupComment, PageId};
+
+        let built = Built::new();
+        let viewer = built.viewer();
+        open_document(viewer);
+        let mut locked = crate::app::test_fixtures::a_highlight(1, PageId(0));
+        if let AnnotationKind::Highlight { comment, .. } = &mut locked.kind {
+            *comment = Some(MarkupComment {
+                contents: "comment".to_owned(),
+                meta: CommentMeta {
+                    locked: true,
+                    ..Default::default()
+                },
+            });
+        }
+        {
+            let mut state = viewer.state.borrow_mut();
+            let session = state.session.as_mut().unwrap();
+            session
+                .document_model
+                .as_mut()
+                .unwrap()
+                .annotations
+                .insert(locked.clone());
+            session.selected_annotation = Some(AnnotationId(1));
+        }
+        super::super::update_annotation_controls(viewer);
+        let opacity = &viewer.annotation_buttons.opacity;
+        assert_eq!(opacity.label().as_deref(), Some("Opacity: 100%"));
+        let recorded = || {
+            let state = viewer.state.borrow();
+            let session = state.session.as_ref().unwrap();
+            let document = session.document_model.as_ref().unwrap();
+            (
+                document.annotations.get(AnnotationId(1)).cloned(),
+                document.pending_edits.undo_depth(),
+                session.unsaved_to_disk,
+            )
+        };
+        let before = recorded();
+
+        change_opacity(viewer, Opacity::from_percent(25).unwrap());
+        assert_eq!(recorded(), before);
+        assert_eq!(viewer.last_said(), tr("annotate-comment-locked-change"));
+        assert_eq!(opacity.label().as_deref(), Some("Opacity: 100%"));
+
+        // The log skips a repeat of what is showing; clear it first.
+        viewer.info("");
+        let said = viewer.said_log();
+        let blue = Color { r: 0, g: 0, b: 255 };
+        pick_recent_color(viewer, blue);
+        assert_eq!(recorded(), before);
+        assert_eq!(*said.borrow(), [tr("annotate-comment-locked-change")]);
+        assert!(
+            !viewer.state.borrow().recent_colors.colors().contains(&blue),
+            "a refused colour is not remembered"
         );
     }
 }

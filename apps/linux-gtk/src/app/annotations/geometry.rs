@@ -6,6 +6,7 @@
 //! session state, no borrowing. That is what makes the whole module testable
 //! without a display.
 
+use pdf_annotate::AnnotationChange;
 use pdf_document::{Annotation, AnnotationKind, Rect};
 
 use crate::app::state::{AnnotationDrag, AnnotationDragMode, Corner, Placement, Tool};
@@ -327,30 +328,48 @@ fn opposite(corner: Corner) -> Corner {
     }
 }
 
-/// Applies a drag in progress to a copy of the annotation, for previewing and
-/// for the value finally committed. One function, so what the user drags is
-/// what lands in the `EditLog`.
-pub(crate) fn dragged(annotation: &Annotation, drag: &AnnotationDrag) -> Option<Annotation> {
-    let mut moved = annotation.clone();
-    match drag.mode {
-        AnnotationDragMode::Move => {
-            let dx = drag.current.0 - drag.origin.0;
-            let dy = drag.current.1 - drag.origin.1;
-            pdf_annotate::move_annotation(&mut moved, dx, dy).ok()?;
-        }
+/// The change a drag in progress asks of `annotation`, in the core's terms:
+/// what `pdf_annotate::change_annotation` builds the committed command from,
+/// so the core — not this shell — decides whether the annotation may take it
+/// (a locked comment may not). `None` for a resize of an annotation with no
+/// rect to resize.
+pub(crate) fn drag_change(
+    annotation: &Annotation,
+    drag: &AnnotationDrag,
+) -> Option<AnnotationChange> {
+    Some(match drag.mode {
+        AnnotationDragMode::Move => AnnotationChange::Move {
+            dx: drag.current.0 - drag.origin.0,
+            dy: drag.current.1 - drag.origin.1,
+        },
         AnnotationDragMode::Resize(corner) => {
             let floor = match &annotation.kind {
                 AnnotationKind::FreeText { style, .. } => pdf_annotate::min_free_text_size(style),
                 _ => (MIN_TRACED_PT, MIN_TRACED_PT),
             };
             let original = bounds(annotation)?;
-            let rect = if drag.lock_aspect {
+            AnnotationChange::Resize(if drag.lock_aspect {
                 aspect_locked_rect(original, corner, drag.current, floor)
             } else {
                 resized_rect_at_least(original, corner, drag.current, floor)
-            };
-            pdf_annotate::resize_annotation(&mut moved, rect).ok()?;
+            })
         }
+    })
+}
+
+/// Applies a drag in progress to a copy of the annotation: [`drag_change`]
+/// worked out on the geometry alone, with no say from a lock. What the
+/// geometry tests pin; the canvas and the commit both go through the core
+/// (`gesture::drag_command`).
+#[cfg(test)]
+pub(crate) fn dragged(annotation: &Annotation, drag: &AnnotationDrag) -> Option<Annotation> {
+    let mut moved = annotation.clone();
+    match drag_change(annotation, drag)? {
+        AnnotationChange::Move { dx, dy } => {
+            pdf_annotate::move_annotation(&mut moved, dx, dy).ok()?
+        }
+        AnnotationChange::Resize(rect) => pdf_annotate::resize_annotation(&mut moved, rect).ok()?,
+        _ => return None,
     }
     Some(moved)
 }

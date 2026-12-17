@@ -21,7 +21,7 @@
 //!   retyping a box to the text it already has: that edited nothing, and must
 //!   not become an undo step the user has to step over.
 
-use pdf_document::{AnnotationId, AnnotationSet, Color, Command, PageId, Rect};
+use pdf_document::{Annotation, AnnotationId, AnnotationSet, Color, Command, PageId, Rect};
 
 use crate::AnnotateError;
 
@@ -164,6 +164,25 @@ pub fn change_annotation(
         AnnotationChange::Restyle(color) => crate::restyle_annotation(&mut after, color)?,
     }
     if is_retype && before == after {
+        return Ok(None);
+    }
+    Ok(Some(Command::ReplaceAnnotation { before, after }))
+}
+
+/// The `ReplaceAnnotation` command that puts `after` in place of the
+/// annotation with its id, or `None` when `after` is what is already held.
+///
+/// For a change [`AnnotationChange`] has no variant for — a shell's style
+/// controls (opacity, stroke width, dash) edit one field of a copy and hand
+/// the copy back. A locked comment refuses it ([`AnnotateError::Locked`]),
+/// exactly as it refuses [`change_annotation`].
+pub fn replace_annotation(
+    annotations: &AnnotationSet,
+    after: Annotation,
+) -> Result<Option<Command>, AnnotateError> {
+    crate::comments::unlocked_thread(annotations, after.id)?;
+    let before = crate::comments::unlocked(annotations, after.id)?;
+    if before == after {
         return Ok(None);
     }
     Ok(Some(Command::ReplaceAnnotation { before, after }))
@@ -521,6 +540,66 @@ mod tests {
         );
         assert_eq!(
             change_annotation(&set, AnnotationId(9), AnnotationChange::Restyle(color())),
+            Err(AnnotateError::AnnotationNotFound(AnnotationId(9)))
+        );
+    }
+
+    fn a_locked_highlight_comment() -> Annotation {
+        crate::comments::highlight_comment(
+            AnnotationId(3),
+            PageId(0),
+            rect(),
+            color(),
+            "comment",
+            pdf_document::CommentMeta {
+                locked: true,
+                ..Default::default()
+            },
+        )
+    }
+
+    #[test]
+    fn a_replacement_is_one_replace_command_from_the_held_value() {
+        let before = crate::highlight(AnnotationId(2), PageId(0), rect(), color());
+        let set = a_set_with(before.clone());
+        let mut after = before.clone();
+        crate::restyle_annotation(&mut after, Color { r: 0, g: 0, b: 255 }).expect("recolours");
+
+        assert_eq!(
+            replace_annotation(&set, after.clone()),
+            Ok(Some(Command::ReplaceAnnotation { before, after }))
+        );
+    }
+
+    #[test]
+    fn a_replacement_that_changes_nothing_builds_no_command() {
+        let held = crate::highlight(AnnotationId(2), PageId(0), rect(), color());
+        let set = a_set_with(held.clone());
+
+        assert_eq!(replace_annotation(&set, held), Ok(None));
+    }
+
+    #[test]
+    fn a_locked_comment_refuses_a_replacement() {
+        let locked = a_locked_highlight_comment();
+        let set = a_set_with(locked.clone());
+        let mut after = locked;
+        if let AnnotationKind::Highlight { opacity, .. } = &mut after.kind {
+            *opacity = pdf_document::annotation::Opacity::from_percent(25).expect("in range");
+        }
+
+        assert_eq!(
+            replace_annotation(&set, after),
+            Err(AnnotateError::Locked(AnnotationId(3)))
+        );
+    }
+
+    #[test]
+    fn a_replacement_of_an_absent_annotation_is_reported_by_id() {
+        let after = crate::highlight(AnnotationId(9), PageId(0), rect(), color());
+
+        assert_eq!(
+            replace_annotation(&AnnotationSet::new(), after),
             Err(AnnotateError::AnnotationNotFound(AnnotationId(9)))
         );
     }

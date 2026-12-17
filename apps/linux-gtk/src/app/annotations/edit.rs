@@ -27,7 +27,7 @@ const RESIZE_FACTOR: f64 = 1.25;
 
 const SELECT_FIRST: &str = "annotate-select-first";
 const COMMENT_LOCKED: &str = "annotate-comment-locked";
-const COMMENT_LOCKED_CHANGE: &str = "annotate-comment-locked-change";
+pub(super) const COMMENT_LOCKED_CHANGE: &str = "annotate-comment-locked-change";
 
 fn edit(viewer: &Viewer, change: impl FnOnce(&Annotation) -> AnnotationChange) {
     command_if(viewer, |session| {

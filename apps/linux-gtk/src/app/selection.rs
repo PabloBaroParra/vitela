@@ -419,12 +419,14 @@ fn draw_highlights(viewer: &Viewer, page_index: usize, context: &cairo::Context)
         let selected = session.selected_annotation == Some(annotation.id);
         // While an annotation is being dragged, paint where it is heading
         // rather than where it still sits in the model — nothing reaches the
-        // model until the pointer comes up.
+        // model until the pointer comes up. A drag the core would refuse (a
+        // locked comment) paints it where it is.
         let live = session
             .annotation_drag
             .as_ref()
             .filter(|drag| drag.id == annotation.id)
-            .and_then(|drag| annotations::dragged(annotation, drag));
+            .zip(session.document_model.as_ref())
+            .and_then(|(drag, document)| annotations::drag_preview(&document.annotations, drag));
         let painted = live.as_ref().unwrap_or(annotation);
         draw_annotation(
             context,
