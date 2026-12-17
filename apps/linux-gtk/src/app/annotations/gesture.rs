@@ -1021,6 +1021,44 @@ mod tests {
         assert!(!select_at(viewer, 0, (200.0, 200.0)), "bare page");
     }
 
+    /// A highlight the file carried covers text: a press inside it starts a
+    /// text selection, as before such comments were clickable, rather than
+    /// selecting it and claiming a drag the core then refuses.
+    #[gtk::test]
+    fn gtk_ui_a_press_inside_a_file_highlight_comment_selects_text() {
+        let mut comment = crate::app::test_fixtures::a_file_comment(
+            1,
+            pdf_document::PageId(0),
+            pdf_document::Rect {
+                x: 10.0,
+                y: 10.0,
+                width: 200.0,
+                height: 20.0,
+            },
+            "From the file",
+        );
+        if let pdf_document::AnnotationKind::FileComment { subtype, .. } = &mut comment.kind {
+            *subtype = "Highlight".to_owned();
+        }
+        let built = holding(comment);
+        let viewer = built.viewer();
+        viewer
+            .state
+            .borrow_mut()
+            .session
+            .as_mut()
+            .unwrap()
+            .selected_annotation = None;
+
+        assert!(
+            !begin_annotation_drag(viewer, 0, (50.0, 20.0), 4.0),
+            "the press goes on to select text"
+        );
+        assert_eq!(selected(viewer), None);
+        assert!(!select_at(viewer, 0, (50.0, 20.0)));
+        assert_eq!(selected(viewer), None);
+    }
+
     /// Its look is the file's own, which the model does not hold: it cannot
     /// be dragged anywhere, and a drag records nothing.
     #[gtk::test]

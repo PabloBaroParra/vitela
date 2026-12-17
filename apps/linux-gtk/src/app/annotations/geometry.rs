@@ -175,10 +175,13 @@ pub(super) fn committed_rect(placement: &Placement) -> Rect {
 /// enough to hit-test and to move, though not to resize (`pdf-annotate`
 /// refuses that, and squashing a polyline into a box would be a guess).
 ///
-/// A comment the file carried (`FileComment`) reports its `/Rect`: pdfium
-/// draws it, not the overlay, but a click on it must still select it so it
-/// can be deleted. The core refuses moving or resizing it, so it gets an
-/// outline and no handles (`selection::draw_annotation`).
+/// A comment the file carried (`FileComment`) reports its `/Rect` only when
+/// it is an icon (a note, an attachment, a sound): pdfium draws it, not the
+/// overlay, but a click on it must still select it so it can be deleted. The
+/// core refuses moving or resizing it, so it gets an outline and no handles
+/// (`selection::draw_annotation`). Any other one — a highlight, a box, a
+/// callout — covers page content, and a press there selects the text under
+/// it as before; its card still reveals it (`comments::select_anchor`).
 pub(crate) fn bounds(annotation: &Annotation) -> Option<Rect> {
     match &annotation.kind {
         AnnotationKind::Highlight { rect, .. }
@@ -187,8 +190,10 @@ pub(crate) fn bounds(annotation: &Annotation) -> Option<Rect> {
         | AnnotationKind::Shape { rect, .. }
         | AnnotationKind::TextNote { rect, .. }
         | AnnotationKind::FreeText { rect, .. }
-        | AnnotationKind::Stamp { rect, .. }
-        | AnnotationKind::FileComment { rect, .. } => Some(*rect),
+        | AnnotationKind::Stamp { rect, .. } => Some(*rect),
+        AnnotationKind::FileComment { subtype, rect, .. } if is_icon_subtype(subtype) => {
+            Some(*rect)
+        }
         AnnotationKind::Ink { points, .. } => {
             let (first_x, first_y) = *points.first()?;
             let (mut min_x, mut min_y) = (first_x, first_y);
@@ -208,6 +213,12 @@ pub(crate) fn bounds(annotation: &Annotation) -> Option<Rect> {
         }
         _ => None,
     }
+}
+
+/// Whether a file annotation of `subtype` is drawn as a fixed icon rather
+/// than over page content.
+fn is_icon_subtype(subtype: &str) -> bool {
+    matches!(subtype, "Text" | "FileAttachment" | "Sound")
 }
 
 /// Where a corner sits, in PDF page space.
@@ -786,6 +797,35 @@ mod tests {
         );
 
         assert_eq!(bounds(&comment), Some(rect));
+    }
+
+    /// Any other comment the file carried — a highlight, a box, a callout —
+    /// covers page content the user still selects text in: a press there
+    /// must fall through to the text, as it did before such comments were
+    /// clickable. Only the icon-like ones (a note, an attachment, a sound)
+    /// are hit-tested.
+    #[test]
+    fn only_an_icon_like_file_comment_reports_bounds() {
+        let rect = a_rect(100.0, 500.0, 200.0, 12.0);
+        let with_subtype = |subtype: &str| {
+            let mut comment = crate::app::test_fixtures::a_file_comment(
+                1,
+                pdf_document::PageId(0),
+                rect,
+                "From the file",
+            );
+            if let AnnotationKind::FileComment { subtype: s, .. } = &mut comment.kind {
+                *s = subtype.to_owned();
+            }
+            comment
+        };
+
+        for icon in ["Text", "FileAttachment", "Sound"] {
+            assert_eq!(bounds(&with_subtype(icon)), Some(rect), "{icon}");
+        }
+        for covering in ["Highlight", "Square", "FreeText", "Underline", "Ink"] {
+            assert_eq!(bounds(&with_subtype(covering)), None, "{covering}");
+        }
     }
 
     fn free_text_with(rect: Rect) -> Annotation {

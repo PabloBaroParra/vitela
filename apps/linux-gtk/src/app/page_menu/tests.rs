@@ -405,9 +405,6 @@ fn gtk_ui_the_menu_key_on_the_canvas_opens_the_selection_s_menu() {
 
 const ADD_NOTE: &str = "page-menu-add-note";
 
-/// Where [`Canvas::select_text`]'s one-line selection puts its note: the
-/// top-left corner on the line's top-right one (305, 505), at the size a
-/// note-tool click gives: the 20pt icon.
 /// A comment on selected text highlights the text it is about (comments
 /// panel spec §3.2): the selected glyph, exactly.
 const THE_SELECTED_TEXT: Rect = Rect {

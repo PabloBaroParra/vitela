@@ -248,6 +248,7 @@ pub(crate) fn refresh_preview_with(
                 Ok((reopened, _)) => {
                     close_document_in_background(reopened.document);
                     change::keep(&viewer, change, token);
+                    ask_again_if_overtaken(&viewer, token, &message);
                 }
                 // The command that triggered this refresh stays recorded in
                 // `pending_edits` either way: undo can still remove it, and
@@ -268,7 +269,10 @@ pub(crate) fn refresh_preview_with(
                         &[("error", error.as_str().into())],
                     ));
                 }
-                Err(_) => change::keep(&viewer, change, token),
+                Err(_) => {
+                    change::keep(&viewer, change, token);
+                    ask_again_if_overtaken(&viewer, token, &message);
+                }
             }
 
             // Replay a refresh that arrived while this one was running
@@ -289,6 +293,28 @@ pub(crate) fn refresh_preview_with(
             }
         }
     });
+}
+
+/// Queues `message`'s refresh to run again when the one carrying it was
+/// discarded only because an edit landed meanwhile on the same document.
+///
+/// An edit that asks for a refresh of its own is deferred behind this one
+/// and replayed anyway; an overlay-only annotation edit is not — it bumps
+/// `edit_revision` and asks for nothing. Without this, the page would keep
+/// showing what this refresh existed to redraw (a file comment's icon taken
+/// out of the bitmap, a retyped run) until some later refresh came along.
+/// The replay below picks it up; it carries the current revision, so it
+/// lands unless yet another edit overtakes it — no loop without new edits.
+/// A refresh of a document the user has left asks nothing of the one now on
+/// screen.
+fn ask_again_if_overtaken(viewer: &Viewer, token: SessionToken, message: &str) {
+    let mut state = viewer.state.borrow_mut();
+    if state.generation != token.generation || state.session.is_none() {
+        return;
+    }
+    state
+        .preview_refresh_pending
+        .get_or_insert_with(|| message.to_owned());
 }
 
 /// The no-destination twin of `save::save_snapshot_and_reopen`: saves to an
@@ -601,5 +627,54 @@ mod reopen_tests {
             assert!(reopened.rotations_read);
             assert_eq!(reopened.page_geometry, full.expect("every page loads"));
         }
+    }
+}
+
+#[cfg(test)]
+mod stale_refresh_tests {
+    use super::refresh_preview;
+    use crate::app::test_support::{wait_until, FileDocument};
+
+    /// An overlay-only annotation edit bumps `edit_revision` without asking
+    /// for a refresh of its own. When it lands while a refresh is running,
+    /// that refresh is discarded as stale — and nothing else would ever
+    /// re-render what it carried (a file comment's icon taken out of the
+    /// page bitmap, a retyped run). The discard asks again instead.
+    #[gtk::test]
+    fn gtk_ui_a_refresh_overtaken_by_an_overlay_edit_runs_again() {
+        let window = FileDocument::new("stale-refresh-replays");
+        window.open_file();
+        let viewer = &window.built.viewer;
+
+        refresh_preview(viewer, "Comment deleted.");
+        assert!(viewer.state.borrow().preview_refresh_in_flight);
+        // What `annotations::command_if` does for an overlay-only edit.
+        viewer
+            .state
+            .borrow_mut()
+            .session
+            .as_mut()
+            .expect("a session")
+            .edit_revision += 1;
+
+        assert!(
+            wait_until(|| window.said("Comment deleted.")),
+            "the edit's refresh must land after all: {}",
+            window.status()
+        );
+        assert!(wait_until(|| !viewer
+            .state
+            .borrow()
+            .preview_refresh_in_flight));
+        assert!(
+            !viewer
+                .state
+                .borrow()
+                .session
+                .as_ref()
+                .expect("a session")
+                .preview_content_pending,
+            "the content change was carried by the replay"
+        );
     }
 }
