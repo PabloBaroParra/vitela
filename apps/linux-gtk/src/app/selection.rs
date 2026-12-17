@@ -289,19 +289,23 @@ fn clear_pointer_coordinates(viewer: &Viewer) {
     viewer.pointer_coordinates.set_visible(false);
 }
 
+/// The footer's readout counts in the rulers' frame — from the displayed
+/// page's top-left corner, X right and Y down, the turn applied — so it
+/// reads what the rulers, guides and the inspector's X/Y fields read.
 fn show_pointer_coordinates(viewer: &Viewer, page_index: usize, x: f64, y: f64) {
-    let point = pointer_to_pdf(viewer, page_index, x, y);
-    let extent = viewer
+    let page = viewer
         .state
         .borrow()
         .session
         .as_ref()
         .and_then(|session| session.pages.get(page_index))
-        .map(|page| page.placement().unrotated());
-    let (Some((x, y)), Some((width, height))) = (point, extent) else {
+        .map(PageSlot::placement);
+    let Some(page) = page else {
         clear_pointer_coordinates(viewer);
         return;
     };
+    let (x, y) = content_edit::inspector::frame::shown_point((x, y), page);
+    let (width, height) = (f64::from(page.width_pt), f64::from(page.height_pt));
     if !(0.0..=width).contains(&x) || !(0.0..=height).contains(&y) {
         clear_pointer_coordinates(viewer);
         return;
@@ -1903,38 +1907,46 @@ mod tests {
         assert!(context.dash().0.is_empty());
     }
 
+    /// The footer's readout for `x`, `y` points in `unit`, as the rulers
+    /// would count them.
+    fn readout(unit: MeasureUnit, x: f64, y: f64) -> String {
+        tr_args(
+            "editor-pointer-coordinates",
+            &[
+                ("x", coordinate(unit, x).into()),
+                ("y", coordinate(unit, y).into()),
+                ("unit", unit.symbol().into()),
+            ],
+        )
+    }
+
+    /// Issue #890: the readout counts from the displayed page's top-left
+    /// corner, X right and Y down, with the turn applied — the rulers'
+    /// frame — not from PDF space's bottom-left corner.
     #[gtk::test]
     fn gtk_ui_pointer_coordinates_follow_rotation_and_leave_without_touching_status() {
         let fixture = crate::app::content_edit::test_support::Fixture::new(
             pdf_render::PageRotation::Clockwise90,
         );
         let viewer = fixture.viewer();
+        // PDF (100, 200) on a page turned a quarter clockwise is drawn 200 pt
+        // from the left edge and 100 pt from the top.
         let (screen_x, screen_y) = fixture.on_screen((100.0, 200.0));
         viewer.info("Saved");
         let status = viewer.status.text();
         show_pointer_coordinates(viewer, 0, screen_x, screen_y);
-        let (pdf_x, pdf_y) = pointer_to_pdf(viewer, 0, screen_x, screen_y).unwrap();
-        assert!((pdf_x - 100.0).abs() < 0.01);
-        assert!((pdf_y - 200.0).abs() < 0.01);
         assert_eq!(
             viewer.pointer_coordinates.text(),
-            tr_args(
-                "editor-pointer-coordinates",
-                &[
-                    ("x", coordinate(MeasureUnit::Mm, pdf_x).into()),
-                    ("y", coordinate(MeasureUnit::Mm, pdf_y).into()),
-                    ("unit", "mm".into())
-                ]
-            )
+            readout(MeasureUnit::Mm, 200.0, 100.0)
         );
-        assert_eq!(viewer.pointer_coordinates.text(), "X: 35.3 mm · Y: 70.6 mm");
+        assert_eq!(viewer.pointer_coordinates.text(), "X: 70.6 mm · Y: 35.3 mm");
         assert!(viewer.pointer_coordinates.is_visible());
         // Issue #853: the next readout speaks the chosen unit.
         for (unit, text) in [
-            (MeasureUnit::In, "X: 1.39 in · Y: 2.78 in"),
-            (MeasureUnit::Cm, "X: 3.53 cm · Y: 7.06 cm"),
-            (MeasureUnit::Pt, "X: 100.0 pt · Y: 200.0 pt"),
-            (MeasureUnit::Mm, "X: 35.3 mm · Y: 70.6 mm"),
+            (MeasureUnit::In, "X: 2.78 in · Y: 1.39 in"),
+            (MeasureUnit::Cm, "X: 7.06 cm · Y: 3.53 cm"),
+            (MeasureUnit::Pt, "X: 200.0 pt · Y: 100.0 pt"),
+            (MeasureUnit::Mm, "X: 70.6 mm · Y: 35.3 mm"),
         ] {
             viewer.page_grid.set_unit(unit);
             show_pointer_coordinates(viewer, 0, screen_x, screen_y);
@@ -1944,6 +1956,140 @@ mod tests {
         clear_pointer_coordinates(viewer);
         assert!(viewer.pointer_coordinates.text().is_empty());
         assert!(!viewer.pointer_coordinates.is_visible());
+    }
+
+    #[gtk::test]
+    fn gtk_ui_pointer_coordinates_read_zero_at_the_upright_top_left_corner() {
+        let fixture =
+            crate::app::content_edit::test_support::Fixture::new(pdf_render::PageRotation::None);
+        let viewer = fixture.viewer();
+        show_pointer_coordinates(viewer, 0, 0.0, 0.0);
+        assert_eq!(viewer.pointer_coordinates.text(), "X: 0.0 mm · Y: 0.0 mm");
+        // PDF (100, 200) on an upright A4 page is 642 pt below its top edge.
+        let (x, y) = fixture.on_screen((100.0, 200.0));
+        show_pointer_coordinates(viewer, 0, x, y);
+        assert_eq!(
+            viewer.pointer_coordinates.text(),
+            "X: 35.3 mm · Y: 226.5 mm"
+        );
+    }
+
+    #[gtk::test]
+    fn gtk_ui_pointer_coordinates_follow_a_270_degree_turn() {
+        let fixture = crate::app::content_edit::test_support::Fixture::new(
+            pdf_render::PageRotation::Clockwise270,
+        );
+        let viewer = fixture.viewer();
+        // Turned three quarters, the 842 x 595 pt drawing puts PDF (72, 144)
+        // 842 - 144 pt from the left and 595 - 72 pt from the top.
+        let (x, y) = fixture.on_screen((72.0, 144.0));
+        show_pointer_coordinates(viewer, 0, x, y);
+        assert_eq!(
+            viewer.pointer_coordinates.text(),
+            readout(MeasureUnit::Mm, 698.0, 523.0)
+        );
+        assert_eq!(
+            viewer.pointer_coordinates.text(),
+            "X: 246.2 mm · Y: 184.5 mm"
+        );
+        // The displayed page is 842 pt wide, wider than the unrotated one.
+        let scale = viewer.state.borrow().session.as_ref().unwrap().pages[0]
+            .placement()
+            .scale;
+        show_pointer_coordinates(viewer, 0, 700.0 * scale, 10.0 * scale);
+        assert_eq!(
+            viewer.pointer_coordinates.text(),
+            readout(MeasureUnit::Mm, 700.0, 10.0)
+        );
+        show_pointer_coordinates(viewer, 0, 10.0 * scale, 700.0 * scale);
+        assert!(viewer.pointer_coordinates.text().is_empty());
+    }
+
+    /// The pointer resting on a ruler guide reads the guide's own offset —
+    /// the number the ruler shows there.
+    #[gtk::test]
+    fn gtk_ui_pointer_coordinates_match_the_ruler_guides() {
+        use crate::app::guides::{place_for_test, Axis, Guide};
+        for rotation in [
+            pdf_render::PageRotation::None,
+            pdf_render::PageRotation::Clockwise90,
+        ] {
+            let fixture = crate::app::content_edit::test_support::Fixture::new(rotation);
+            let viewer = fixture.viewer();
+            let column = Guide {
+                page_index: 0,
+                axis: Axis::Vertical,
+                offset: 150.0,
+            };
+            let row = Guide {
+                page_index: 0,
+                axis: Axis::Horizontal,
+                offset: 400.0,
+            };
+            place_for_test(viewer, column);
+            place_for_test(viewer, row);
+            let scale = viewer.state.borrow().session.as_ref().unwrap().pages[0]
+                .placement()
+                .scale;
+            show_pointer_coordinates(viewer, 0, column.offset * scale, row.offset * scale);
+            assert_eq!(
+                viewer.pointer_coordinates.text(),
+                readout(MeasureUnit::Mm, column.offset, row.offset),
+                "{rotation:?}"
+            );
+        }
+    }
+
+    /// The pointer on a selected shape's displayed top-left corner reads
+    /// what the inspector's X and Y fields read.
+    #[gtk::test]
+    fn gtk_ui_pointer_coordinates_match_the_inspector() {
+        use crate::app::content_edit::inspector::frame::Field;
+        for rotation in [
+            pdf_render::PageRotation::None,
+            pdf_render::PageRotation::Clockwise90,
+            pdf_render::PageRotation::Clockwise270,
+        ] {
+            let fixture =
+                crate::app::content_edit::test_support::Fixture::opened_shape_page(rotation);
+            let viewer = fixture.viewer();
+            let (path, placement) = {
+                let state = viewer.state.borrow();
+                let page = &state.session.as_ref().unwrap().pages[0];
+                let path = page.content.as_ref().unwrap().paths[0].clone();
+                (path, page.placement())
+            };
+            let corner = place_rect(
+                TextRect {
+                    x_pt: path.bbox.x as f32,
+                    y_pt: path.bbox.y as f32,
+                    width_pt: path.bbox.width as f32,
+                    height_pt: path.bbox.height as f32,
+                },
+                placement,
+            );
+            {
+                let mut state = viewer.state.borrow_mut();
+                state.session.as_mut().unwrap().selected_path =
+                    Some(crate::app::state::SelectedPath {
+                        page_index: 0,
+                        item: path,
+                    });
+            }
+            crate::app::update_content_edit_controls(viewer);
+            let inspector = &viewer.edit_panel.inspector;
+            let (x, y) = (
+                inspector.field(Field::X).text(),
+                inspector.field(Field::Y).text(),
+            );
+            assert!(!x.is_empty() && !y.is_empty(), "{rotation:?}");
+            show_pointer_coordinates(viewer, 0, corner.left, corner.top);
+            assert_eq!(
+                viewer.pointer_coordinates.text(),
+                format!("X: {x} mm · Y: {y} mm"),
+                "{rotation:?}"
+            );
+        }
     }
 
     #[gtk::test]
@@ -1972,7 +2118,7 @@ mod tests {
         show_pointer_coordinates(fixture.viewer(), 0, x, y);
         assert_eq!(
             fixture.viewer().pointer_coordinates.text(),
-            "X: 35,3 mm · Y: 70,6 mm"
+            "X: 35,3 mm · Y: 226,5 mm"
         );
     }
 
