@@ -155,28 +155,33 @@ pub(crate) fn focus_card(viewer: &Viewer, key: CardKey) {
     reposition(viewer);
 }
 
-/// Scrolls the canvas so the anchor is on screen; one already on screen
-/// leaves it where it is.
+/// Scrolls the canvas so the anchor is on screen — sideways too, when the
+/// page is zoomed wider than the view; an anchor already on screen leaves
+/// it where it is (spec §3.4a, as search reveals a match).
 fn reveal_anchor(viewer: &Viewer, model: &model::CardModel) {
-    let span = {
-        let state = viewer.state.borrow();
-        state
-            .session
-            .as_ref()
-            .and_then(|session| refresh::anchor(session, model))
-    };
-    let Some((start, end)) = span else {
-        return;
-    };
-    let adjustment = viewer.scroll.vadjustment();
-    let axis = reveal::Axis {
+    let (horizontal, vertical) = (viewer.scroll.hadjustment(), viewer.scroll.vadjustment());
+    let axis = |adjustment: &gtk::Adjustment| reveal::Axis {
         value: adjustment.value(),
         page_size: adjustment.page_size(),
         upper: adjustment.upper(),
     };
+    let (across, down) = (axis(&horizontal), axis(&vertical));
+    let anchor = {
+        let state = viewer.state.borrow();
+        state
+            .session
+            .as_ref()
+            .and_then(|session| refresh::anchor_box(session, model, across.upper))
+    };
+    let Some((columns, rows)) = anchor else {
+        return;
+    };
     // Released before this: `set_value` runs the scroll handlers at once.
-    if let Some(top) = reveal::reveal(reveal::Span { start, end }, axis) {
-        adjustment.set_value(top);
+    if let Some(left) = reveal::reveal(columns, across) {
+        horizontal.set_value(left);
+    }
+    if let Some(top) = reveal::reveal(rows, down) {
+        vertical.set_value(top);
     }
 }
 

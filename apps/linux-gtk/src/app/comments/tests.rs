@@ -18,6 +18,9 @@ use crate::app::test_support::{pump, wait_until};
 use crate::app::ui_tests::built_ui;
 use crate::app::BuiltUi;
 
+/// How tall the test window asks to be, in pixels.
+const WINDOW_HEIGHT: i32 = 900;
+
 /// How tall each page is drawn, in pixels.
 const PAGE_HEIGHT: i32 = 842;
 
@@ -29,7 +32,7 @@ impl Window {
     /// `pages` A4 pages holding `annotations`, drawn 1:1.
     fn new(pages: usize, annotations: Vec<Annotation>) -> Self {
         let built = built_ui();
-        built.window.set_default_size(1400, 900);
+        built.window.set_default_size(1400, WINDOW_HEIGHT);
         built.viewer.view_stack.set_visible_child_name("editor");
         built.window.present();
         let mut document = Document::with_pages(
@@ -362,6 +365,134 @@ fn gtk_ui_next_and_previous_step_in_order_and_wrap() {
     assert_eq!(window.focused(), Some(key(3)), "and back to the last");
     assert!(window.column().state.borrow().cards[2].is_focused());
     assert!(!window.column().state.borrow().cards[0].is_focused());
+}
+
+/// Cards far down the document sit far down the column's area. The area
+/// must not ask for room to hold them: a column as tall as the document
+/// stretches the canvas beside it with it, so the canvas has nothing left
+/// to scroll and a step to a far comment shows neither it nor its card.
+#[gtk::test]
+fn gtk_ui_a_step_to_a_far_comment_scrolls_the_canvas_to_it_and_shows_its_card() {
+    let window = Window::new(
+        6,
+        vec![plain(1, 0, 100.0, "Near"), plain(2, 5, 600.0, "Far")],
+    );
+    let viewer = window.viewer();
+    let laid_out = wait_until(|| window.built.window.height() > 0 && viewer.scroll.height() > 0);
+    assert!(laid_out);
+    window.activate("next-comment");
+    window.activate("next-comment");
+    assert_eq!(window.focused(), Some(key(2)));
+    let column = window.column();
+    let seen = || {
+        let adjustment = viewer.scroll.vadjustment();
+        let anchors = super::refresh::anchors(viewer);
+        let state = column.state.borrow();
+        let card = &state.cards[1];
+        let card_y = top_in_area(column, &card.root);
+        (
+            window.built.window.height(),
+            adjustment.page_size(),
+            adjustment.value(),
+            anchors[1],
+            card.root.is_child_visible(),
+            card_y,
+            column.area.parent().map_or(0, |stage| stage.height()),
+        )
+    };
+    let shown = wait_until(|| {
+        let (window_height, page_size, value, anchor, card_shown, card_y, stage_height) = seen();
+        window_height <= WINDOW_HEIGHT
+            && page_size <= f64::from(window_height)
+            && anchor >= value
+            && anchor <= value + page_size
+            && card_shown
+            && card_y >= 0.0
+            && card_y < f64::from(stage_height)
+    });
+    assert!(
+        shown,
+        "(window height, page size, scrolled, anchor, card shown, card y, stage height) = {:?}",
+        seen()
+    );
+}
+
+/// Zoomed in until the page is wider than the view, a comment can sit off
+/// its side: a step brings it into view sideways too, as search does.
+#[gtk::test]
+fn gtk_ui_a_step_scrolls_sideways_to_a_comment_off_the_side_of_a_zoomed_page() {
+    // `rect_at` puts the note 400 points in from the page's left edge.
+    let window = Window::new(1, vec![plain(1, 0, 100.0, "Right")]);
+    let viewer = window.viewer();
+    crate::app::layout::set_zoom(viewer, crate::app::layout::Zoom::Custom(4.0));
+    // The fixture's pages are fixed-size stand-ins: size them as the zoom
+    // sizes a real page.
+    let scale = {
+        let state = viewer.state.borrow();
+        let session = state.session.as_ref().expect("a session");
+        let page = &session.pages[0];
+        let placement = page.placement();
+        let width = (f64::from(placement.width_pt) * placement.scale).round() as i32;
+        let height = (f64::from(placement.height_pt) * placement.scale).round() as i32;
+        page.overlay.set_size_request(width, height);
+        placement.scale
+    };
+    let horizontal = viewer.scroll.hadjustment();
+    let wide = wait_until(|| horizontal.upper() > horizontal.page_size() + 400.0);
+    assert!(wide, "{} vs {}", horizontal.upper(), horizontal.page_size());
+    assert_eq!(horizontal.value(), 0.0);
+    window.activate("next-comment");
+    assert_eq!(window.focused(), Some(key(1)));
+    let overlay = {
+        let state = viewer.state.borrow();
+        state.session.as_ref().expect("a session").pages[0]
+            .overlay
+            .clone()
+    };
+    let note_x = || {
+        overlay
+            .compute_point(
+                &viewer.scroll,
+                &gtk::graphene::Point::new((400.0 * scale) as f32, 0.0),
+            )
+            .map_or(f64::NAN, |point| f64::from(point.x()))
+    };
+    let shown = wait_until(|| {
+        let x = note_x();
+        x >= 0.0 && x + 20.0 * scale <= f64::from(viewer.scroll.width())
+    });
+    assert!(
+        shown,
+        "note at x {} in a view {} wide (scrolled {})",
+        note_x(),
+        viewer.scroll.width(),
+        horizontal.value()
+    );
+}
+
+/// ‹ and › stay where they are when "Comment X of N" appears: a second
+/// click where the first one landed must step again, not hit empty header.
+#[gtk::test]
+fn gtk_ui_the_step_buttons_stay_put_when_a_card_is_focused() {
+    let window = Window::new(1, vec![plain(1, 0, 100.0, "A"), plain(2, 0, 500.0, "B")]);
+    let column = window.column();
+    let at = |button: &gtk::Button| {
+        let settled = wait_until(|| button.width() > 0);
+        assert!(settled);
+        button
+            .compute_point(&column.root, &gtk::graphene::Point::new(0.0, 0.0))
+            .map(|point| (point.x(), point.y()))
+    };
+    let before = (at(&column.previous), at(&column.next));
+    column.next.emit_clicked();
+    pump();
+    assert_eq!(window.focused(), Some(key(1)));
+    let settled = wait_until(|| (at(&column.previous), at(&column.next)) == before);
+    assert!(
+        settled,
+        "{before:?} -> {:?}",
+        (at(&column.previous), at(&column.next))
+    );
 }
 
 #[gtk::test]
