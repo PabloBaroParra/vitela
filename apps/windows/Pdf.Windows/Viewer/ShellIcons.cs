@@ -17,6 +17,7 @@ public enum ShellIcon
     Select, Highlight, Underline, Strikeout, Ink, Shape, AspectLock,
     AlignLeft, AlignCenter, AlignRight, AlignTop, AlignMiddle, AlignBottom,
     CenterHorizontal, CenterVertical,
+    DistributeHorizontal, DistributeVertical,
 }
 
 /// <summary>
@@ -66,6 +67,8 @@ public static class ShellIcons
         ShellIcon.AlignBottom => "align-bottom.svg",
         ShellIcon.CenterHorizontal => "center-horizontal.svg",
         ShellIcon.CenterVertical => "center-vertical.svg",
+        ShellIcon.DistributeHorizontal => "distribute-horizontal.svg",
+        ShellIcon.DistributeVertical => "distribute-vertical.svg",
         _ => icon.ToString().ToLowerInvariant() + ".svg",
     };
 

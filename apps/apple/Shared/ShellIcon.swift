@@ -21,6 +21,7 @@ enum ShellIcon: String, CaseIterable {
     case alignLeft = "align-left", alignCenter = "align-center", alignRight = "align-right"
     case alignTop = "align-top", alignMiddle = "align-middle", alignBottom = "align-bottom"
     case centerHorizontal = "center-horizontal", centerVertical = "center-vertical"
+    case distributeHorizontal = "distribute-horizontal", distributeVertical = "distribute-vertical"
 
     /// The folder the app bundle carries `assets/icons` in.
     static let bundleFolder = "icons"

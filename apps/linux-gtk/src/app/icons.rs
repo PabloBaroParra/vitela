@@ -137,12 +137,16 @@ pub(crate) enum Icon {
     /// (#888): the page's edges, its center mark and an object between.
     CenterHorizontal,
     CenterVertical,
+    /// The Edit PDF inspector's two ways to space a selection evenly
+    /// (#892): three objects of different lengths with equal gaps.
+    DistributeHorizontal,
+    DistributeVertical,
 }
 
 /// Every icon, for the test that checks the whole set at once rather than
 /// whichever one someone remembered to add a case for.
 #[cfg(test)]
-const ALL_ICONS: [Icon; 41] = [
+const ALL_ICONS: [Icon; 43] = [
     Icon::Home,
     Icon::Files,
     Icon::Edit,
@@ -184,6 +188,8 @@ const ALL_ICONS: [Icon; 41] = [
     Icon::AlignBottom,
     Icon::CenterHorizontal,
     Icon::CenterVertical,
+    Icon::DistributeHorizontal,
+    Icon::DistributeVertical,
 ];
 
 macro_rules! icon_source {
@@ -240,6 +246,8 @@ impl Icon {
             Icon::AlignBottom => icon_source!("align-bottom.svg"),
             Icon::CenterHorizontal => icon_source!("center-horizontal.svg"),
             Icon::CenterVertical => icon_source!("center-vertical.svg"),
+            Icon::DistributeHorizontal => icon_source!("distribute-horizontal.svg"),
+            Icon::DistributeVertical => icon_source!("distribute-vertical.svg"),
         }
     }
 }
