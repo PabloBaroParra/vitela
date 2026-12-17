@@ -367,6 +367,44 @@ fn gtk_ui_next_and_previous_step_in_order_and_wrap() {
     assert!(!window.column().state.borrow().cards[0].is_focused());
 }
 
+/// Whether the canvas's size and scroll hold still across a few frames
+/// before the deadline: the window's first layout passes can still be
+/// resizing it.
+fn settled(viewer: &Viewer) -> bool {
+    // The width counts too: fit-to-width refits the pages (and so the
+    // anchors) on a width change alone, which `zoom_generation` records.
+    let read = || {
+        let adjustment = viewer.scroll.vadjustment();
+        let refits = viewer
+            .state
+            .borrow()
+            .session
+            .as_ref()
+            .map(|session| session.zoom_generation);
+        (
+            (viewer.scroll.width(), viewer.scroll.height()),
+            viewer.scroll.hadjustment().page_size(),
+            adjustment.page_size(),
+            adjustment.upper(),
+            adjustment.value(),
+            refits,
+        )
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let mut last = read();
+    let mut steady = 0;
+    while std::time::Instant::now() < deadline {
+        crate::app::test_support::pump_for(std::time::Duration::from_millis(50));
+        let now = read();
+        steady = if now == last { steady + 1 } else { 0 };
+        if steady >= 4 {
+            return true;
+        }
+        last = now;
+    }
+    false
+}
+
 /// Cards far down the document sit far down the column's area. The area
 /// must not ask for room to hold them: a column as tall as the document
 /// stretches the canvas beside it with it, so the canvas has nothing left
@@ -380,6 +418,14 @@ fn gtk_ui_a_step_to_a_far_comment_scrolls_the_canvas_to_it_and_shows_its_card() 
     let viewer = window.viewer();
     let laid_out = wait_until(|| window.built.window.height() > 0 && viewer.scroll.height() > 0);
     assert!(laid_out);
+    // Step only once the window and the canvas stop resizing: a layout pass
+    // still running after the step moves the scroll it set (seen on CI with
+    // the whole suite on one GTK thread).
+    assert!(settled(viewer), "the layout never settled");
+    // And fitted to the size it settled at, whether or not a resize notify
+    // has reached the layout yet.
+    crate::app::layout::refresh_layout(viewer);
+    assert!(settled(viewer), "the layout never settled after the refit");
     window.activate("next-comment");
     window.activate("next-comment");
     assert_eq!(window.focused(), Some(key(2)));
