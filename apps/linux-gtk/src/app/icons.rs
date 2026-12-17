@@ -125,12 +125,20 @@ pub(crate) enum Icon {
     /// Two chain links: the Edit PDF inspector's toggle that keeps width
     /// and height in proportion.
     AspectLock,
+    /// The Edit PDF inspector's six ways to line a selection up (#886): a
+    /// guide on the shared edge and two objects of different lengths.
+    AlignLeft,
+    AlignCenter,
+    AlignRight,
+    AlignTop,
+    AlignMiddle,
+    AlignBottom,
 }
 
 /// Every icon, for the test that checks the whole set at once rather than
 /// whichever one someone remembered to add a case for.
 #[cfg(test)]
-const ALL_ICONS: [Icon; 33] = [
+const ALL_ICONS: [Icon; 39] = [
     Icon::Home,
     Icon::Files,
     Icon::Edit,
@@ -164,6 +172,12 @@ const ALL_ICONS: [Icon; 33] = [
     Icon::RotateRight,
     Icon::Comments,
     Icon::AspectLock,
+    Icon::AlignLeft,
+    Icon::AlignCenter,
+    Icon::AlignRight,
+    Icon::AlignTop,
+    Icon::AlignMiddle,
+    Icon::AlignBottom,
 ];
 
 macro_rules! icon_source {
@@ -212,6 +226,12 @@ impl Icon {
             Icon::RotateRight => icon_source!("rotate-right.svg"),
             Icon::Comments => icon_source!("comments.svg"),
             Icon::AspectLock => icon_source!("aspect-lock.svg"),
+            Icon::AlignLeft => icon_source!("align-left.svg"),
+            Icon::AlignCenter => icon_source!("align-center.svg"),
+            Icon::AlignRight => icon_source!("align-right.svg"),
+            Icon::AlignTop => icon_source!("align-top.svg"),
+            Icon::AlignMiddle => icon_source!("align-middle.svg"),
+            Icon::AlignBottom => icon_source!("align-bottom.svg"),
         }
     }
 }
