@@ -850,6 +850,8 @@ fn gtk_ui_ctrl_enter_posts_a_reply_and_escape_cancels_it() {
     );
     assert_eq!(window.with_card(key(1), |card| card.reply.text()), "");
 
+    // Escape collapsed the card; open it again to reply.
+    super::focus_card(window.viewer(), key(1));
     view.buffer().set_text("Posted");
     press(
         &view,
@@ -862,6 +864,96 @@ fn gtk_ui_ctrl_enter_posts_a_reply_and_escape_cancels_it() {
     assert_eq!(replies[0].text, "Posted");
 }
 
+/// A focused card on a three-page canvas scrolled down a little, its reply
+/// field holding `text` and the keyboard focus, as a user replying leaves it.
+fn replying(text: &str) -> (Window, f64) {
+    let window = Window::new(3, vec![plain(1, 0, 100.0, "Root")]);
+    super::focus_card(window.viewer(), key(1));
+    pump();
+    let vertical = window.viewer().scroll.vadjustment();
+    vertical.set_value(40.0);
+    pump();
+    let top = vertical.value();
+    assert!(top > 0.0, "the canvas scrolls in this window");
+    let view = window.with_card(key(1), |card| card.reply.view.clone());
+    assert!(view.grab_focus(), "the test window takes focus");
+    view.buffer().set_text(text);
+    assert_eq!(window.selected(), Some(AnnotationId(1)));
+    (window, top)
+}
+
+/// What cancelling a reply leaves: the field empty, the card collapsed and
+/// unfocused, the canvas where it was and holding the keyboard focus.
+fn assert_collapsed(window: &Window, top: f64) {
+    pump();
+    assert_eq!(window.with_card(key(1), |card| card.reply.text()), "");
+    assert_eq!(window.focused(), None, "the card lets go of the focus");
+    window.with_card(key(1), |card| {
+        assert!(!card.is_focused());
+        assert!(!card.reply.root.is_mapped(), "the reply field is hidden");
+    });
+    assert!(
+        !window.column().position.is_visible(),
+        "the header names no position"
+    );
+    assert_eq!(window.viewer().scroll.vadjustment().value(), top);
+    let focus = gtk::prelude::RootExt::focus(&window.built.window).expect("something has focus");
+    assert!(
+        focus == *window.viewer().scroll.upcast_ref::<gtk::Widget>(),
+        "the canvas holds the focus, not {focus:?}"
+    );
+    // The canvas selection the card made goes with it, so nothing pulls the
+    // card open again.
+    assert_eq!(window.selected(), None);
+    pump();
+    assert_eq!(window.focused(), None, "nothing focuses the card again");
+}
+
+#[gtk::test]
+fn gtk_ui_cancelling_a_reply_collapses_the_card() {
+    let (window, top) = replying("asd");
+    window.click(key(1), |card| card.reply.cancel.clone());
+    assert_collapsed(&window, top);
+}
+
+#[gtk::test]
+fn gtk_ui_cancelling_an_empty_reply_collapses_the_card() {
+    let (window, top) = replying("");
+    window.click(key(1), |card| card.reply.cancel.clone());
+    assert_collapsed(&window, top);
+}
+
+#[gtk::test]
+fn gtk_ui_escape_in_the_reply_field_collapses_the_card() {
+    let (window, top) = replying("asd");
+    let view = window.with_card(key(1), |card| card.reply.view.clone());
+    press(
+        &view,
+        gtk::gdk::Key::Escape,
+        gtk::gdk::ModifierType::empty(),
+    );
+    assert_collapsed(&window, top);
+}
+
+#[gtk::test]
+fn gtk_ui_selecting_the_note_again_reopens_a_collapsed_card() {
+    let (window, top) = replying("asd");
+    window.click(key(1), |card| card.reply.cancel.clone());
+    assert_collapsed(&window, top);
+
+    window
+        .viewer()
+        .state
+        .borrow_mut()
+        .session
+        .as_mut()
+        .expect("a session")
+        .selected_annotation = Some(AnnotationId(1));
+    crate::app::annotations::update_annotation_controls(window.viewer());
+    pump();
+    assert_eq!(window.focused(), Some(key(1)));
+    assert!(window.with_card(key(1), |card| card.reply.root.is_mapped()));
+}
 #[gtk::test]
 fn gtk_ui_editing_retypes_the_comment_keeps_its_author_and_undoes() {
     let signed = CommentMeta {

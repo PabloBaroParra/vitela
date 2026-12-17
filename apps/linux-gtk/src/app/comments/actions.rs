@@ -78,9 +78,7 @@ pub(super) fn connect(viewer: &Viewer, card: &Card) {
     click(&card.copy, copy_clicked);
     click(&card.lock, lock_clicked);
     click(&card.delete, delete_clicked);
-    click(&card.reply.cancel, |viewer, key| {
-        with_card(viewer, key, |card| card.reply.set_text(""));
-    });
+    click(&card.reply.cancel, reply_cancelled);
     click(&card.reply.confirm, reply_confirmed);
 }
 
@@ -192,6 +190,13 @@ fn delete_clicked(viewer: &Viewer, key: CardKey) {
     run(viewer, "comments-did-delete", |document, _| {
         delete_thread(document, root)
     });
+}
+
+/// Cancel (or Escape) in the reply field: the draft goes and the card
+/// closes, its replies and the field with it.
+fn reply_cancelled(viewer: &Viewer, key: CardKey) {
+    with_card(viewer, key, |card| card.reply.set_text(""));
+    super::collapse_card(viewer, key);
 }
 
 fn reply_confirmed(viewer: &Viewer, key: CardKey) {

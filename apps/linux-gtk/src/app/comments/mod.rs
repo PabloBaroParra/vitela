@@ -155,6 +155,64 @@ pub(crate) fn focus_card(viewer: &Viewer, key: CardKey) {
     reposition(viewer);
 }
 
+/// Unfocuses the card for `key`, when it is the focused one: it shrinks
+/// back to its summary and hides its replies and reply field.
+///
+/// The keyboard focus, if it was in the card, goes to the canvas first —
+/// a widget hidden while it holds the focus leaves GTK to find another,
+/// which can scroll the canvas. The canvas selection the card made goes
+/// too: left behind, selecting the same note again would change nothing
+/// the column follows, and its card would stay closed.
+pub(crate) fn collapse_card(viewer: &Viewer, key: CardKey) {
+    let column = &viewer.comments;
+    let Some(root) = ({
+        let state = column.state.borrow();
+        if state.focused != Some(key) {
+            return;
+        }
+        state
+            .cards
+            .iter()
+            .find(|card| card.model.key == key)
+            .map(|card| card.root.clone())
+    }) else {
+        return;
+    };
+    let focus = root.root().and_then(|window| window.focus());
+    if focus.is_some_and(|focus| focus.is_ancestor(&root)) {
+        // The scroller itself, not a child of it: allocated and on screen,
+        // so taking the focus scrolls nothing. Pinned all the same.
+        let (horizontal, vertical) = (viewer.scroll.hadjustment(), viewer.scroll.vadjustment());
+        let (left, top) = (horizontal.value(), vertical.value());
+        viewer.scroll.grab_focus();
+        horizontal.set_value(left);
+        vertical.set_value(top);
+    }
+    column.set_focus(None);
+    column.update_header();
+    if let CardKey::Annotation(id) = key {
+        deselect_anchor(viewer, id);
+    }
+    reposition(viewer);
+}
+
+/// Clears the canvas selection when it is `id`.
+fn deselect_anchor(viewer: &Viewer, id: pdf_document::AnnotationId) {
+    {
+        let mut state = viewer.state.borrow_mut();
+        let Some(session) = state.session.as_mut() else {
+            return;
+        };
+        if session.selected_annotation != Some(id) {
+            return;
+        }
+        session.selected_annotation = None;
+    }
+    viewer.comments.state.borrow_mut().last_selection = None;
+    crate::app::annotations::update_annotation_controls(viewer);
+    crate::app::selection::redraw(viewer);
+}
+
 /// Scrolls the canvas so the anchor is on screen — sideways too, when the
 /// page is zoomed wider than the view; an anchor already on screen leaves
 /// it where it is (spec §3.4a, as search reveals a match).
