@@ -645,6 +645,105 @@ fn gtk_ui_adding_a_note_rebuilds_the_column() {
     assert_eq!(window.texts(), vec!["First"], "undo rebuilds it too");
 }
 
+/// Spec §3.2 / decision 2: a comment on selected text highlights that text
+/// (`/Highlight` + `/Contents`), and the highlight is the card's anchor —
+/// focusing the card selects it on the canvas, over the words it is about.
+#[gtk::test]
+fn gtk_ui_a_comment_on_selected_text_highlights_it() {
+    let window = Window::new(1, Vec::new());
+    {
+        let mut state = window.viewer().state.borrow_mut();
+        let session = state.session.as_mut().expect("a session");
+        let glyph = |x: f32, y: f32| TextRect {
+            x_pt: x,
+            y_pt: y,
+            width_pt: 10.0,
+            height_pt: 10.0,
+        };
+        session.pages[0].characters = Some(PageCharacters::from_runs(&[
+            TextRun {
+                text: "AB".into(),
+                font_name: "Test".into(),
+                font_size_pt: 10.0,
+                character_bounds: vec![glyph(100.0, 400.0), glyph(110.0, 400.0)],
+            },
+            TextRun {
+                text: "CD".into(),
+                font_name: "Test".into(),
+                font_size_pt: 10.0,
+                character_bounds: vec![glyph(100.0, 380.0), glyph(110.0, 380.0)],
+            },
+        ]));
+        session.selection = Some(Selection {
+            page_index: 0,
+            anchor: (101.0, 405.0),
+            focus: (119.0, 385.0),
+        });
+    }
+    assert!(crate::app::annotations::prompt_for_note_on_selection(
+        window.viewer()
+    ));
+    pump();
+    let dialog = dialog_titled(&tr_args("annotate-note-title", &[("page", 1.into())]));
+    type_into(&dialog, "Check these words");
+    button_labelled(&dialog, &tr("annotate-dialog-add")).emit_clicked();
+    pump();
+
+    let recorded: Vec<Annotation> = {
+        let state = window.viewer().state.borrow();
+        let session = state.session.as_ref().expect("a session");
+        let document = session.document_model.as_ref().expect("a model");
+        document.annotations.iter().cloned().collect()
+    };
+    let [highlight] = recorded.as_slice() else {
+        panic!("one annotation: {recorded:?}");
+    };
+    let AnnotationKind::Highlight {
+        rect,
+        comment: Some(comment),
+        ..
+    } = &highlight.kind
+    else {
+        panic!("a highlight carrying the comment: {highlight:?}");
+    };
+    assert_eq!(comment.contents, "Check these words");
+    // Over both selected lines, and nothing beyond them.
+    assert_eq!(
+        (rect.x, rect.y, rect.width, rect.height),
+        (100.0, 380.0, 20.0, 30.0)
+    );
+    assert!(
+        window
+            .viewer()
+            .state
+            .borrow()
+            .session
+            .as_ref()
+            .unwrap()
+            .selection
+            .is_none(),
+        "the selection has become the highlight"
+    );
+    assert_eq!(window.texts(), vec!["Check these words"]);
+    assert_eq!(window.undo_depth(), 1, "one undo step");
+
+    window
+        .viewer()
+        .state
+        .borrow_mut()
+        .session
+        .as_mut()
+        .unwrap()
+        .selected_annotation = None;
+    super::focus_card(window.viewer(), key(highlight.id.0));
+    pump();
+    assert_eq!(
+        window.selected(),
+        Some(highlight.id),
+        "the anchor is selected"
+    );
+}
+
 /// Another tab's document starts unfocused, even where its ids match.
 #[gtk::test]
 fn gtk_ui_another_session_drops_the_focus() {
@@ -1057,6 +1156,73 @@ fn gtk_ui_deleting_a_thread_removes_its_replies_and_one_undo_restores_it() {
         card.model.replies.iter().map(|r| r.text.clone()).collect()
     });
     assert_eq!(replies, ["First", "Second"]);
+}
+
+/// A sticky note the file carried, `top` points below its page's top edge.
+fn from_file(id: u64, top: f64, text: &str) -> Annotation {
+    crate::app::test_fixtures::a_file_comment(id, PageId(0), rect_at(top), text)
+}
+
+/// The icon of a comment the file carried is in pdfium's page bitmap, so
+/// deleting its thread must ask for a fresh render, and so must the undo
+/// that puts it back — an overlay repaint alone leaves the icon on screen.
+#[gtk::test]
+fn gtk_ui_deleting_a_file_thread_refreshes_the_page_render_and_so_does_undo() {
+    let window = Window::new(1, vec![from_file(1, 100.0, "Saved note")]);
+    // Held, so the request is recorded rather than run.
+    window.viewer().state.borrow_mut().preview_refresh_in_flight = true;
+
+    window.click(key(1), |card| card.delete.clone());
+    assert!(window.texts().is_empty());
+    assert!(
+        window
+            .viewer()
+            .state
+            .borrow_mut()
+            .preview_refresh_pending
+            .take()
+            .is_some(),
+        "the delete asked for a page render"
+    );
+
+    window.undo();
+    assert_eq!(window.texts(), vec!["Saved note"]);
+    assert!(
+        window
+            .viewer()
+            .state
+            .borrow()
+            .preview_refresh_pending
+            .is_some(),
+        "the undo asked for one too"
+    );
+}
+
+/// A session's own note is painted by the overlay: no page render needed.
+#[gtk::test]
+fn gtk_ui_deleting_a_session_thread_needs_no_page_render() {
+    let window = Window::new(1, vec![plain(1, 0, 100.0, "Mine")]);
+    window.viewer().state.borrow_mut().preview_refresh_in_flight = true;
+
+    window.click(key(1), |card| card.delete.clone());
+    window.undo();
+
+    assert!(window
+        .viewer()
+        .state
+        .borrow()
+        .preview_refresh_pending
+        .is_none());
+}
+
+/// Clicking the card of a comment the file carried selects its icon on the
+/// canvas, as it does a session note's.
+#[gtk::test]
+fn gtk_ui_focusing_a_file_comment_selects_its_icon() {
+    let window = Window::new(1, vec![from_file(1, 100.0, "Saved note")]);
+    super::focus_card(window.viewer(), key(1));
+    pump();
+    assert_eq!(window.selected(), Some(AnnotationId(1)));
 }
 
 #[gtk::test]

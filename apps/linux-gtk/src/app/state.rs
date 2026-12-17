@@ -304,7 +304,7 @@ impl Viewer {
     /// document they were made from is still the one open. (Jobs that write
     /// their files straight away report them whatever happened meanwhile.)
     ///
-    /// Deliberately weaker than `write::worker::session_matches`, which also
+    /// Deliberately weaker than `write::worker::prepare_reopened_session`, which also
     /// compares the edit revision. That one asks "may I install this result",
     /// and an edit landing mid-flight is exactly what must stop an install.
     /// Nothing is installed here, and an edit recorded while files were being

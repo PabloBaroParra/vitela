@@ -44,6 +44,22 @@ pub(crate) fn a_highlight(id: u64, page: PageId) -> Annotation {
     }
 }
 
+/// A `/Text` sticky note the opened file carried, lifted into the model over
+/// `rect` on `page`: the comment pdfium draws in the page bitmap and no
+/// overlay paints (`AnnotationKind::FileComment`).
+pub(crate) fn a_file_comment(id: u64, page: PageId, rect: Rect, text: &str) -> Annotation {
+    Annotation {
+        id: AnnotationId(id),
+        page,
+        kind: AnnotationKind::FileComment {
+            subtype: "Text".to_owned(),
+            rect,
+            contents: text.to_owned(),
+            meta: pdf_document::CommentMeta::default(),
+        },
+    }
+}
+
 /// An empty single-line text field named `Text_{id}` on page 0 — the
 /// form-field counterpart of [`a_highlight`], and here for the same reason:
 /// the id-counter tests in `document` and the selection-survival tests in

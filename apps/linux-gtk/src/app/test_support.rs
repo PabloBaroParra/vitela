@@ -242,6 +242,15 @@ impl FileDocument {
             .any(|line| line.starts_with(start))
     }
 
+    /// How many lines the shell has said that begin with `start`.
+    pub(crate) fn said_starting(&self, start: &str) -> usize {
+        self.said
+            .borrow()
+            .iter()
+            .filter(|line| line.starts_with(start))
+            .count()
+    }
+
     /// How many times the shell has said exactly `line`, on either channel.
     pub(crate) fn said_times(&self, line: &str) -> usize {
         self.said
