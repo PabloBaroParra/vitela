@@ -124,13 +124,17 @@ pub(crate) fn dragged_rect(drag: &PathDrag) -> Rect {
 
 /// The command a finished drag records, or `None` for a release that left
 /// the path where it was — that press only selected it.
+#[cfg(test)]
 pub(crate) fn command_for(drag: &PathDrag) -> Option<Command> {
-    let to = dragged_rect(drag);
-    if to == drag.item.bbox {
+    edit_for(drag.item.clone(), drag.mode, dragged_rect(drag))
+}
+
+/// The command that puts `item` at `to`; `None` when it is already there.
+fn edit_for(item: PathItem, mode: AnnotationDragMode, to: Rect) -> Option<Command> {
+    if to == item.bbox {
         return None;
     }
-    let item = drag.item.clone();
-    Some(match drag.mode {
+    Some(match mode {
         AnnotationDragMode::Move => Command::MovePath { item, to },
         AnnotationDragMode::Resize(_) => Command::ResizePath { item, to },
     })
@@ -287,20 +291,28 @@ pub(crate) fn finish_path_drag(viewer: &Viewer) -> bool {
     else {
         return false;
     };
-    let Some(edit) = command_for(&drag) else {
+    let to = dragged_rect(&drag);
+    commit(viewer, drag.item, drag.mode, to);
+    true
+}
+
+/// Records `item` moved or reshaped to `to`, as a drag release does — the
+/// door the inspector's fields (#884) share, so a typed box is the same
+/// edit and the same undo step. A box left where it was records nothing.
+pub(super) fn commit(viewer: &Viewer, item: PathItem, mode: AnnotationDragMode, to: Rect) {
+    let Some(edit) = edit_for(item, mode, to) else {
         selection::redraw(viewer);
-        return true;
+        return;
     };
     if let Some(refusal) = viewer.content_edit_refusal() {
         viewer.refuse(&refusal);
         selection::redraw(viewer);
-        return true;
+        return;
     }
-    let to = dragged_rect(&drag);
     let result = {
         let mut state = viewer.state.borrow_mut();
         let Some(session) = state.session.as_mut() else {
-            return true;
+            return;
         };
         let result = command::record(session, edit);
         if result.is_ok() {
@@ -314,12 +326,11 @@ pub(crate) fn finish_path_drag(viewer: &Viewer) -> bool {
         result
     };
     match result {
-        Ok(()) => refresh_preview(viewer, message_for(drag.mode)),
+        Ok(()) => refresh_preview(viewer, message_for(mode)),
         Err(error) => viewer.refuse(&error),
     }
     update_content_edit_controls(viewer);
     selection::redraw(viewer);
-    true
 }
 
 /// Deletes the selected path. Returns whether one was selected, so the

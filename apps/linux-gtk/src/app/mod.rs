@@ -662,6 +662,7 @@ fn build_ui(application: &Application) -> BuiltUi {
     annotations::connect_annotation_toolbar(&viewer);
     content_edit::connect_toggle(&viewer);
     content_edit::connect_insert_toggles(&viewer);
+    content_edit::inspector::connect(&viewer);
     content_edit::quick_actions::connect(&viewer);
     selection_toolbar::connect(&viewer);
     forms::connect_forms_toolbar(&viewer);

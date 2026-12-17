@@ -267,13 +267,20 @@ pub(crate) fn finish_image_drag(viewer: &Viewer) -> bool {
         return true;
     }
 
+    let to = committed_rect(&drag);
+    commit(viewer, drag.item, drag.mode, to);
+    true
+}
+
+/// Records `item` moved or resized to `to`, as a drag release does. The
+/// inspector's fields (#884) come through here too, so a typed box is the
+/// same edit, the same undo step and the same refusal as a dragged one.
+pub(super) fn commit(viewer: &Viewer, item: ImageItem, mode: AnnotationDragMode, to: Rect) {
     if let Some(refusal) = viewer.content_edit_refusal() {
         viewer.refuse(&refusal);
         selection::redraw(viewer);
-        return true;
+        return;
     }
-
-    let to = committed_rect(&drag);
 
     // Recorded through the core's queue policy (`command::record`): an
     // image moved or resized again before a save usually folds into its
@@ -285,19 +292,19 @@ pub(crate) fn finish_image_drag(viewer: &Viewer) -> bool {
     let result = {
         let mut state = viewer.state.borrow_mut();
         let Some(session) = state.session.as_mut() else {
-            return true;
+            return;
         };
-        let result = command::record(session, command_for(drag.item.clone(), drag.mode, to));
+        let result = command::record(session, command_for(item.clone(), mode, to));
         if result.is_ok() {
             // The pending overlay reads the image back at `to` under the
             // same id, so the selection follows it there and the next drag
             // starts from what is painted — as the image the last checkpoint
             // rebound it to, when recording took one.
-            let rebound = dealiased(session, drag.item.clone());
+            let rebound = dealiased(session, item.clone());
             if let Some(selected) = session
                 .selected_image
                 .as_mut()
-                .filter(|selected| selected.item.id == drag.item.id)
+                .filter(|selected| selected.item.id == item.id)
             {
                 selected.item = ImageItem {
                     bbox: to,
@@ -305,7 +312,7 @@ pub(crate) fn finish_image_drag(viewer: &Viewer) -> bool {
                 };
             }
         }
-        result.map(|()| message_for(drag.mode))
+        result.map(|()| message_for(mode))
     };
 
     match result {
@@ -314,7 +321,6 @@ pub(crate) fn finish_image_drag(viewer: &Viewer) -> bool {
     }
     update_content_edit_controls(viewer);
     selection::redraw(viewer);
-    true
 }
 
 /// Deletes the selected image, if any. A no-op with no selection — mirrors
@@ -576,6 +582,16 @@ pub(crate) fn reselect_after_base_swap(session: &mut DocumentSession) {
 /// The one image `page` shows at `bbox`, read from the live base with the
 /// queue applied, or `None` when there is none or several.
 fn image_at(session: &DocumentSession, page: PageId, bbox: Rect) -> Option<ImageItem> {
+    let mut hits = pending_content(session, page)?
+        .images
+        .into_iter()
+        .filter(|image| image.bbox == bbox);
+    let hit = hits.next()?;
+    hits.next().is_none().then_some(hit)
+}
+
+/// `page` as the canvas shows it: the live base with the queue applied.
+pub(super) fn pending_content(session: &DocumentSession, page: PageId) -> Option<PageContent> {
     let document = session.document_model.as_ref()?;
     let base = &session.save_backing.as_ref()?.base;
     let sources: Vec<_> = session
@@ -583,19 +599,13 @@ fn image_at(session: &DocumentSession, page: PageId, bbox: Rect) -> Option<Image
         .iter()
         .map(|source| (source.id, &source.document))
         .collect();
-    let content = pdf_save::read_pending_page_content_of(
+    pdf_save::read_pending_page_content_of(
         document,
         page,
         base,
         pdf_save::ImportedSources::new(&sources),
     )
-    .ok()?;
-    let mut hits = content
-        .images
-        .into_iter()
-        .filter(|image| image.bbox == bbox);
-    let hit = hits.next()?;
-    hits.next().is_none().then_some(hit)
+    .ok()
 }
 
 /// The PNG/JPEG filter every picture chooser in this shell opens with —

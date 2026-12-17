@@ -10,6 +10,9 @@
 //! held from before the refresh is reused, so no stale or aliased run can
 //! reach the next command.
 //!
+//! The inspector's X and Y fields (#884) remember the block they moved the
+//! same way, at the middle of its new box.
+//!
 //! The memory is spent once, and only when nothing happened in between: an
 //! edit recorded since the toggle (the session's `edit_revision` moved on),
 //! a block, editor or multi-selection the reader made meanwhile — each wins
@@ -50,6 +53,16 @@ impl Pending {
             edit_revision: session.edit_revision,
         });
         self.0.set(marker);
+    }
+
+    /// Remembers whatever block will be at `point` on `page_index` once the
+    /// refresh of the edit that made `edit_revision` lands.
+    pub(crate) fn remember_at(&self, page_index: usize, point: (f64, f64), edit_revision: u64) {
+        self.0.set(Some(Marker {
+            page_index,
+            point,
+            edit_revision,
+        }));
     }
 }
 

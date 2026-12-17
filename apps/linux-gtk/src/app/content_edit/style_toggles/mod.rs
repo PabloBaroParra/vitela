@@ -52,6 +52,21 @@ pub(crate) use follow::wire as follow_editor_selection;
 pub(crate) use model::Style;
 pub(crate) use reselect::restore as restore_selection;
 
+/// Selects the block at `point` (PDF page space) on `page_index` again once
+/// the refresh of the edit that made `edit_revision` lands — what a toggle
+/// does for its block, for a block the inspector moved (#884).
+pub(crate) fn reselect_block_at(
+    viewer: &Viewer,
+    page_index: usize,
+    point: (f64, f64),
+    edit_revision: u64,
+) {
+    viewer
+        .style_toggles
+        .reselect
+        .remember_at(page_index, point, edit_revision);
+}
+
 /// The three buttons. Held on the `Viewer`; every field is a widget handle.
 #[derive(Clone)]
 pub(crate) struct StyleToggles {

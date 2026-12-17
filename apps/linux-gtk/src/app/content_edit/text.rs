@@ -352,7 +352,62 @@ pub(crate) fn finish_text_drag(viewer: &Viewer, offset_x: f64, offset_y: f64) ->
         }
         outcome
     };
+    land(viewer, outcome);
+    true
+}
 
+/// Moves the selected block `run` (with its `block`) to `to` from somewhere
+/// other than a drag — the inspector's X and Y fields (#884). The same
+/// refusals a drag meets, the same record, one undo step; and since the
+/// move drops the selection with the parse it rewrote, the block at its new
+/// place is selected again once the refresh lands, so the fields stay on it.
+pub(super) fn commit_move(
+    viewer: &Viewer,
+    page_index: usize,
+    run: TextRun,
+    block: Vec<TextRun>,
+    to: Rect,
+) {
+    if let Some(refusal) = viewer.content_edit_refusal() {
+        viewer.refuse(&refusal);
+        return;
+    }
+    let outcome = {
+        let mut state = viewer.state.borrow_mut();
+        let Some(session) = state.session.as_mut() else {
+            return;
+        };
+        // What `claim` decides at press for a drag.
+        let refusal = if block.is_empty() {
+            session
+                .document_model
+                .as_ref()
+                .and_then(|document| text_move_refusal(document, &run))
+                .filter(|_| !super::checkpoint::may_checkpoint(session))
+        } else {
+            None
+        };
+        let outcome = match refusal {
+            Some(refusal) => Err(tr(refusal)),
+            None => record_run_move(session, &run, &block, to),
+        };
+        if outcome.is_ok() {
+            session.selected_text_block = None;
+            let middle = (to.x + to.width / 2.0, to.y + to.height / 2.0);
+            super::style_toggles::reselect_block_at(
+                viewer,
+                page_index,
+                middle,
+                session.edit_revision,
+            );
+        }
+        outcome
+    };
+    land(viewer, outcome);
+}
+
+/// What a recorded (or refused) move tells the reader and the canvas.
+fn land(viewer: &Viewer, outcome: Result<(), String>) {
     match outcome {
         Ok(()) => {
             crate::app::update_content_edit_controls(viewer);
@@ -363,7 +418,6 @@ pub(crate) fn finish_text_drag(viewer: &Viewer, offset_x: f64, offset_y: f64) ->
             selection::redraw(viewer);
         }
     }
-    true
 }
 
 /// Where the run's box has been dragged to, in PDF page space. Only the
@@ -415,17 +469,27 @@ fn bled_rect(rect: Rect) -> Rect {
 /// pending retype is refused. A block is one batch, and moved again it stays
 /// one undo step.
 fn record_move(session: &mut DocumentSession, drag: &TextDrag, to: Rect) -> Result<(), String> {
-    if drag.block.is_empty() {
+    record_run_move(session, &drag.run, &drag.block, to)
+}
+
+/// [`record_move`] for `run` and its `block` (empty when it stands alone).
+fn record_run_move(
+    session: &mut DocumentSession,
+    run: &TextRun,
+    block: &[TextRun],
+    to: Rect,
+) -> Result<(), String> {
+    if block.is_empty() {
         return command::record(
             session,
             Command::MoveTextRun {
-                item: drag.run.clone(),
+                item: run.clone(),
                 to,
             },
         );
     }
-    let (dx, dy) = (to.x - drag.run.bbox.x, to.y - drag.run.bbox.y);
-    command::record_batch(session, pdf_edit::move_block(&drag.block, dx, dy))
+    let (dx, dy) = (to.x - run.bbox.x, to.y - run.bbox.y);
+    command::record_batch(session, pdf_edit::move_block(block, dx, dy))
 }
 
 #[cfg(test)]

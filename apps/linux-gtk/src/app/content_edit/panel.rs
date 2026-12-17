@@ -182,6 +182,20 @@ pub(crate) const EDIT_CSS: &str = r#"
   color: @vitela_accent;
 }
 
+/* The inspector's aspect lock: a compact square beside the size fields,
+   marked the way an armed tile is while it holds the proportion. */
+.edit-inspector-lock {
+  padding: 4px;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid transparent;
+}
+
+.edit-inspector-lock:checked {
+  background: @vitela_accent_soft;
+  border-color: @vitela_accent;
+}
+
 .edit-tile:disabled {
   background: @vitela_tile_disabled;
   border-color: @vitela_border_disabled;

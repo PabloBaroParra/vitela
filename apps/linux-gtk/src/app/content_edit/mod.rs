@@ -830,6 +830,39 @@ pub(crate) fn reload_after_refresh(viewer: &Viewer) {
     hover::restore_soon(viewer);
 }
 
+/// Moves the selected image's or shape's box to where the page shows it
+/// now, after an undo or redo stepped an edit of it back or forth. The queue
+/// reads an edited item back under its own id, so the id finds it; an item
+/// the step removed keeps the box it had, for the caller's own rules to
+/// drop. Without this the outline, and the inspector's fields (#884), stayed
+/// where the undone edit had put the item.
+pub(crate) fn follow_selection_after_step(session: &mut crate::app::state::DocumentSession) {
+    if let Some(page) = session.selected_image.as_ref().map(|held| held.item.page) {
+        let content = image::pending_content(session, page);
+        if let (Some(held), Some(content)) = (session.selected_image.as_mut(), content) {
+            if let Some(item) = content
+                .images
+                .into_iter()
+                .find(|image| image.id == held.item.id)
+            {
+                held.item = item;
+            }
+        }
+    }
+    if let Some(page) = session.selected_path.as_ref().map(|held| held.item.page) {
+        let content = image::pending_content(session, page);
+        if let (Some(held), Some(content)) = (session.selected_path.as_mut(), content) {
+            if let Some(item) = content
+                .paths
+                .into_iter()
+                .find(|path| path.id == held.item.id)
+            {
+                held.item = item;
+            }
+        }
+    }
+}
+
 /// The content-edit half of a page's drag gesture.
 ///
 /// Tries [`image::finish_image_drag`] first (T-162): if an image drag was in
