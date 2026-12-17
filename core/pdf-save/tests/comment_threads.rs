@@ -112,7 +112,7 @@ fn session(page: PageId) -> Vec<Command> {
         created: Some(date(15, 9)),
         modified: Some(date(15, 10)),
         name: Some("vitela-note-1".to_string()),
-        locked: true,
+        locked: false,
     };
     let note_id = note.id;
     commands.push(record(&mut document, Command::AddAnnotation(note)));
@@ -161,6 +161,11 @@ fn session(page: PageId) -> Vec<Command> {
         .unwrap();
         commands.push(record(&mut document, command));
     }
+    // Locked last: a locked thread takes no reply and no state (spec §9.5).
+    let lock = pdf_annotate::set_comment_locked(&document.annotations, note_id, true)
+        .unwrap()
+        .expect("was unlocked");
+    commands.push(record(&mut document, lock));
     commands
 }
 

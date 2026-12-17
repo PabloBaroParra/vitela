@@ -553,6 +553,44 @@ mod tests {
         edit_text(&mut document, AnnotationId(1), "x").expect("edited");
     }
 
+    /// The padlock freezes the whole thread (spec §9.5): no reply, no
+    /// resolve or reopen, no retyping a reply — each refused with the
+    /// locked line, nothing recorded — until it is unlocked.
+    #[test]
+    fn a_locked_thread_refuses_replies_resolving_and_reply_edits() {
+        let mut document = document_with([note(1, "Root"), reply_to(2, 1, "r")]);
+        let mut next = 3;
+        set_locked(&mut document, AnnotationId(1), true).expect("locked");
+
+        assert_eq!(
+            reply(&mut document, &mut next, AnnotationId(1), "x", authored()),
+            Err(tr(LOCKED_CHANGE))
+        );
+        for resolved in [true, false] {
+            assert_eq!(
+                resolve(
+                    &mut document,
+                    &mut next,
+                    AnnotationId(1),
+                    resolved,
+                    authored()
+                ),
+                Err(tr(LOCKED_CHANGE))
+            );
+        }
+        assert_eq!(
+            edit_text(&mut document, AnnotationId(2), "x"),
+            Err(tr(LOCKED_CHANGE))
+        );
+        assert_eq!(document.pending_edits.undo_depth(), 1, "only the lock");
+        assert_eq!(next, 3, "no id spent");
+
+        set_locked(&mut document, AnnotationId(1), false).expect("unlocking is allowed");
+        reply(&mut document, &mut next, AnnotationId(1), "x", authored()).expect("replied");
+        resolve(&mut document, &mut next, AnnotationId(1), true, authored()).expect("resolved");
+        edit_text(&mut document, AnnotationId(2), "x").expect("edited");
+    }
+
     #[test]
     fn a_lock_is_one_undo_step() {
         let mut document = document_with([note(1, "Root")]);

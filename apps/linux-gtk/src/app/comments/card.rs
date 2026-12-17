@@ -133,6 +133,7 @@ impl Card {
             root.add_css_class("comment-card-resolved");
         }
         let editable = model.editable();
+        let changeable = model.changeable();
 
         let header = GtkBox::new(Orientation::Horizontal, 8);
         header.append(&avatar::build(model.author.as_deref()));
@@ -154,13 +155,15 @@ impl Card {
         } else {
             "comments-resolve"
         };
-        resolve.set_tooltip_text(Some(&tr(if editable {
-            resolve_key
-        } else {
+        resolve.set_tooltip_text(Some(&tr(if !editable {
             "comments-read-only"
+        } else if model.locked {
+            "annotate-comment-locked-change"
+        } else {
+            resolve_key
         })));
         resolve.update_property(&[gtk::accessible::Property::Label(&tr(resolve_key))]);
-        resolve.set_sensitive(editable);
+        resolve.set_sensitive(changeable);
         header.append(&resolve);
 
         let entries = GtkBox::new(Orientation::Vertical, 0);
@@ -182,8 +185,9 @@ impl Card {
         });
         lock.set_tooltip_text(Some(&tr("comments-lock-tooltip")));
         let delete = entry("comments-delete-thread");
-        edit.set_sensitive(model.text_editable && !model.locked);
-        delete.set_sensitive(editable && !model.locked);
+        edit.set_sensitive(model.text_editable && changeable);
+        delete.set_sensitive(changeable);
+        // Unlocking is always allowed: it is the way out of the freeze.
         lock.set_sensitive(editable);
         let popover = Popover::new();
         popover.set_child(Some(&entries));
@@ -228,7 +232,8 @@ impl Card {
             thread.append(&reply_row(reply, now));
         }
         let reply = Composer::build("comments-reply");
-        reply.root.set_visible(editable);
+        // A locked thread takes no replies (spec §9.5).
+        reply.root.set_visible(changeable);
         thread.append(&reply.root);
         root.append(&thread);
 

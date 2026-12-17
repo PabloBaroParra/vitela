@@ -79,10 +79,14 @@ notifications, comment-level permissions.
 - Body: the text. Focused card shows replies below and a "Responder" field.
 - ⋮ menu: Editar (any comment, see 9.3), Copiar texto, Bloquear /
   Desbloquear, Eliminar hilo.
-- Locked comment (9.5): a padlock in the header; Editar and Eliminar are
-  disabled until Desbloquear is chosen. The compose card has a "Bloquear
-  comentario" toggle (off by default). The tooltip calls it protection
-  against accidental changes, never a signature.
+- Locked comment (9.5): a padlock in the header. The lock sits on the
+  thread root and freezes the whole thread: Editar, Eliminar, the ✓
+  resolve/reopen button (its tooltip says the comment is locked), the
+  "Responder" field and the retyping of any reply are all unavailable until
+  Desbloquear is chosen. Desbloquear itself is always available. The
+  compose card has a "Bloquear comentario" toggle (off by default). The
+  tooltip calls it protection against accidental changes, never a
+  signature.
 - New comment: the card opens inline in the column in edit mode
   (Comentar / Cancelar) instead of the current modal dialog. Ctrl+Enter posts,
   Escape cancels; an empty comment is discarded with its anchor.
@@ -278,3 +282,11 @@ state changes; orphan replies become roots.
    `LockedContents` (bit 10, PDF 1.7: no text change), which Acrobat honours
    and any editor can clear. Real enforcement needs a digital signature over
    the document, which freezes all annotations, not one author's.
+   **Scope (decided):** the padlock goes on the thread root and freezes the
+   whole thread, not just the root's text: while it holds, the root cannot be
+   retyped, moved, resized, restyled or deleted, the thread takes no new
+   reply and no resolve or reopen, and no reply in it — found up the parent
+   chain, replies to replies included — can be retyped. Each refusal names
+   the root. Unlocking is always allowed, and undoing a lock always works:
+   the rule is enforced where edits are built (`pdf_annotate::comments`),
+   not when they are applied.

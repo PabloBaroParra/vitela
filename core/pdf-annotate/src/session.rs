@@ -143,12 +143,15 @@ pub enum AnnotationChange {
 /// other move — what boundaries have always done, so it stays that way.
 ///
 /// A locked comment refuses every change ([`AnnotateError::Locked`]): the
-/// `Locked` flag forbids moving and resizing it, not just retyping.
+/// `Locked` flag forbids moving and resizing it, not just retyping. The lock
+/// on a thread root freezes its whole thread (spec §9.5), so a reply or
+/// review state in a locked thread is refused too, naming the root.
 pub fn change_annotation(
     annotations: &AnnotationSet,
     id: AnnotationId,
     change: AnnotationChange,
 ) -> Result<Option<Command>, AnnotateError> {
+    crate::comments::unlocked_thread(annotations, id)?;
     let before = crate::comments::unlocked(annotations, id)?;
     let mut after = before.clone();
     let is_retype = matches!(change, AnnotationChange::SetContents(_));
@@ -175,11 +178,12 @@ pub fn change_annotation(
 /// included — is removed that way even alone, because its undo then puts it
 /// back in its own slot: appended instead, a reply would move to the end
 /// of its thread and an earlier state would become the latest. A locked
-/// comment is refused.
+/// comment is refused, and so is any reply or state in a locked thread.
 pub fn remove_annotation(
     annotations: &AnnotationSet,
     id: AnnotationId,
 ) -> Result<Command, AnnotateError> {
+    crate::comments::unlocked_thread(annotations, id)?;
     let annotation = crate::comments::unlocked(annotations, id)?;
     if annotation.kind.comment_meta().is_some()
         || crate::comments::has_comment_children(annotations, id)
