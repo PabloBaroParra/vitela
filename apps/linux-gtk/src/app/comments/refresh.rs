@@ -23,6 +23,7 @@ use super::card::Card;
 use super::column::Column;
 use super::layout;
 use super::model::{self, CardKey, CardModel};
+use crate::app::search::reveal;
 use crate::app::state::{DocumentSession, Viewer};
 
 /// Space between two cards that would otherwise touch.
@@ -287,9 +288,40 @@ pub(crate) fn anchors(viewer: &Viewer) -> Vec<f64> {
         .collect()
 }
 
-/// The top and bottom of `model`'s anchor on the canvas, in content pixels.
-pub(crate) fn anchor(session: &DocumentSession, model: &CardModel) -> Option<(f64, f64)> {
-    anchor_in(session, &page_slots(session), model)
+/// Where `model`'s anchor is on a canvas `content_width` wide, across and
+/// down, in content pixels: what the canvas scrolls to bring it into view.
+pub(crate) fn anchor_box(
+    session: &DocumentSession,
+    model: &CardModel,
+    content_width: f64,
+) -> Option<(reveal::Span, reveal::Span)> {
+    let slots = page_slots(session);
+    let (top, bottom) = anchor_in(session, &slots, model)?;
+    let page_id = session.document_model.as_ref()?.pages.get(model.page)?.id;
+    let placement = session.pages.get(*slots.get(&page_id)?)?.placement();
+    // Pages are centred on the canvas, as search finds them (`reveal`).
+    let page_width = (f64::from(placement.width_pt) * placement.scale).round();
+    let page_left = reveal::page_left(content_width, page_width);
+    let placed = place_rect(text_rect(model), placement);
+    Some((
+        reveal::Span {
+            start: page_left + placed.left,
+            end: page_left + placed.left + placed.width,
+        },
+        reveal::Span {
+            start: top,
+            end: bottom,
+        },
+    ))
+}
+
+fn text_rect(model: &CardModel) -> TextRect {
+    TextRect {
+        x_pt: model.rect.x as f32,
+        y_pt: model.rect.y as f32,
+        width_pt: model.rect.width as f32,
+        height_pt: model.rect.height as f32,
+    }
 }
 
 /// Each page's slot on the canvas, by id: one walk over the pages rather
@@ -308,15 +340,7 @@ fn anchor_in(
     let page_id = session.document_model.as_ref()?.pages.get(model.page)?.id;
     let slot = *slots.get(&page_id)?;
     let page = session.pages.get(slot)?;
-    let placed = place_rect(
-        TextRect {
-            x_pt: model.rect.x as f32,
-            y_pt: model.rect.y as f32,
-            width_pt: model.rect.width as f32,
-            height_pt: model.rect.height as f32,
-        },
-        page.placement(),
-    );
+    let placed = place_rect(text_rect(model), page.placement());
     let top = session.page_stack.top(slot) + placed.top;
     Some((top, top + placed.height))
 }
@@ -345,9 +369,10 @@ pub(crate) fn reposition(viewer: &Viewer) {
         .compute_point(&column.area, &graphene::Point::new(0.0, 0.0))
         .map_or(0.0, |point| f64::from(point.y()));
     let scrolled = viewer.scroll.vadjustment().value();
-    // Before its first allocation the area has no height: show every card
-    // rather than none, and let the next pass hide what is off screen.
-    let visible_height = match column.area.height() {
+    // Before its first allocation the stage has no height: show every card
+    // rather than none, and let the next pass hide what is off screen. The
+    // area itself is as tall as its lowest card, not as the stage.
+    let visible_height = match column.sensor.height() {
         0 => f64::INFINITY,
         height => f64::from(height),
     };

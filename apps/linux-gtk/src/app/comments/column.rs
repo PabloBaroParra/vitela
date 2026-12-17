@@ -30,10 +30,11 @@ pub(crate) struct Column {
     pub(crate) next: Button,
     /// Where the cards are placed, each at its own y.
     pub(crate) area: Fixed,
-    /// Stretched over [`Self::area`] to say when its size changes: the
-    /// header above it settling its height moves where the canvas's top is
-    /// in the area's coordinates, and every card with it. A `GtkFixed` has
-    /// no signal of its own for that.
+    /// The room the column has for its cards, under the header. It sizes
+    /// the stage, and says when that size changes: the header above it
+    /// settling its height moves where the canvas's top is in the area's
+    /// coordinates, and every card with it. A `GtkFixed` has no signal of
+    /// its own for that.
     pub(crate) sensor: DrawingArea,
     /// The toolbar's show/hide toggle.
     pub(crate) toggle: ToggleButton,
@@ -91,20 +92,32 @@ impl Column {
         position.set_hexpand(true);
         position.set_xalign(0.0);
         position.add_css_class("comments-position");
+        // ‹ › keep to the end whether or not "Comment X of N" shows: a
+        // second click where the first landed must find them there.
+        let buttons = GtkBox::new(Orientation::Horizontal, 4);
+        buttons.set_hexpand(true);
+        buttons.set_halign(gtk::Align::End);
+        buttons.append(&previous);
+        buttons.append(&next);
         navigation.append(&position);
-        navigation.append(&previous);
-        navigation.append(&next);
+        navigation.append(&buttons);
         header.append(&navigation);
         root.append(&header);
 
         let area = Fixed::new();
-        area.set_vexpand(true);
-        area.set_hexpand(true);
         let sensor = DrawingArea::new();
         sensor.set_can_target(false);
+        sensor.set_vexpand(true);
+        sensor.set_hexpand(true);
+        // The sensor, which asks for no room, sizes the stage; the area
+        // lies over it. A `GtkFixed` asks for room down to its lowest
+        // child, and the cards of a long document sit thousands of pixels
+        // down it: as the stage's child it would stretch the column — and
+        // the canvas beside it — to the document's length, leaving the
+        // canvas nothing to scroll.
         let stage = Overlay::new();
-        stage.set_child(Some(&area));
-        stage.add_overlay(&sensor);
+        stage.set_child(Some(&sensor));
+        stage.add_overlay(&area);
         stage.set_vexpand(true);
         // Cards above and below the view are moved off it, not removed; the
         // column must not draw them over its header or the status bar.
