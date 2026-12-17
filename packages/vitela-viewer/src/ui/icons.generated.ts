@@ -13,6 +13,8 @@ export const ICONS = {
   'align-top': [['path',{'d':'M3 4h18'}],['rect',{'x':'5.5','y':'8','width':'4','height':'12','rx':'1'}],['rect',{'x':'14.5','y':'8','width':'4','height':'7','rx':'1'}]],
   'annotate': [['path',{'d':'M3.5 3.5h17'}],['rect',{'x':'3.5','y':'8.6','width':'17','height':'6.8','rx':'1.6'}],['path',{'d':'M3.5 20.5h17'}]],
   'aspect-lock': [['rect',{'x':'2.5','y':'8.5','width':'11','height':'7','rx':'3.5','transform':'rotate(-45 12 12)'}],['rect',{'x':'10.5','y':'8.5','width':'11','height':'7','rx':'3.5','transform':'rotate(-45 12 12)'}]],
+  'center-horizontal': [['path',{'d':'M3 3v18M21 3v18M12 3v4M12 17v4'}],['rect',{'x':'7','y':'9','width':'10','height':'6','rx':'1'}]],
+  'center-vertical': [['path',{'d':'M3 3h18M3 21h18M3 12h4M17 12h4'}],['rect',{'x':'9','y':'7','width':'6','height':'10','rx':'1'}]],
   'comments': [['rect',{'x':'3.5','y':'2.5','width':'17','height':'13','rx':'2.5'}],['path',{'d':'M7 15.5 6 21.5 11 15.5'}]],
   'compress': [['path',{'d':'M3.5 12h17'}],['path',{'d':'M12 3.5v5.6'}],['path',{'d':'M8.7 5.8 12 9.1l3.3-3.3'}],['path',{'d':'M12 20.5v-5.6'}],['path',{'d':'M8.7 18.2 12 14.9l3.3 3.3'}]],
   'delete': [['path',{'d':'M4.5 7h15'}],['path',{'d':'M9.7 7V3.5h4.6V7'}],['path',{'d':'M6.7 7 7.3 20.5h9.4L17.3 7'}],['path',{'d':'M10 10.5v6M14 10.5v6'}]],
