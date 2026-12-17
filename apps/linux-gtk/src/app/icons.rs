@@ -133,12 +133,16 @@ pub(crate) enum Icon {
     AlignTop,
     AlignMiddle,
     AlignBottom,
+    /// The Edit PDF inspector's two ways to center a selection on the page
+    /// (#888): the page's edges, its center mark and an object between.
+    CenterHorizontal,
+    CenterVertical,
 }
 
 /// Every icon, for the test that checks the whole set at once rather than
 /// whichever one someone remembered to add a case for.
 #[cfg(test)]
-const ALL_ICONS: [Icon; 39] = [
+const ALL_ICONS: [Icon; 41] = [
     Icon::Home,
     Icon::Files,
     Icon::Edit,
@@ -178,6 +182,8 @@ const ALL_ICONS: [Icon; 39] = [
     Icon::AlignTop,
     Icon::AlignMiddle,
     Icon::AlignBottom,
+    Icon::CenterHorizontal,
+    Icon::CenterVertical,
 ];
 
 macro_rules! icon_source {
@@ -232,6 +238,8 @@ impl Icon {
             Icon::AlignTop => icon_source!("align-top.svg"),
             Icon::AlignMiddle => icon_source!("align-middle.svg"),
             Icon::AlignBottom => icon_source!("align-bottom.svg"),
+            Icon::CenterHorizontal => icon_source!("center-horizontal.svg"),
+            Icon::CenterVertical => icon_source!("center-vertical.svg"),
         }
     }
 }

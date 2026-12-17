@@ -16,6 +16,7 @@ public enum ShellIcon
     FirstPage, LastPage, GoToPage, ExtractPages, SplitPages,
     Select, Highlight, Underline, Strikeout, Ink, Shape, AspectLock,
     AlignLeft, AlignCenter, AlignRight, AlignTop, AlignMiddle, AlignBottom,
+    CenterHorizontal, CenterVertical,
 }
 
 /// <summary>
@@ -63,6 +64,8 @@ public static class ShellIcons
         ShellIcon.AlignTop => "align-top.svg",
         ShellIcon.AlignMiddle => "align-middle.svg",
         ShellIcon.AlignBottom => "align-bottom.svg",
+        ShellIcon.CenterHorizontal => "center-horizontal.svg",
+        ShellIcon.CenterVertical => "center-vertical.svg",
         _ => icon.ToString().ToLowerInvariant() + ".svg",
     };
 

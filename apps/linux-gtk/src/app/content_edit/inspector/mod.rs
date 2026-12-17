@@ -7,10 +7,12 @@
 //! would (`apply`); anything the page cannot take puts the field back. With
 //! nothing selected the page size stays a read-only line.
 //!
-//! Several items also get a row of align buttons (#886, `align`).
+//! Several items also get a row of align buttons (#886, `align`), and any
+//! selection two buttons that center it on the page (#888, `center`).
 
 pub(crate) mod align;
 mod apply;
+pub(crate) mod center;
 pub(crate) mod frame;
 #[cfg(test)]
 mod tests;
@@ -95,6 +97,8 @@ pub(crate) struct Inspector {
     fields: [Entry; 4],
     units: [Label; 2],
     pub(crate) lock: ToggleButton,
+    /// Shown whenever something is selected.
+    pub(crate) center: center::CenterRow,
     /// Shown in the multi-selection view only.
     pub(crate) align: align::AlignRow,
     written: Rc<Written>,
@@ -151,6 +155,8 @@ impl Inspector {
         lock.set_valign(gtk::Align::Center);
         geometry.attach(&lock, 5, 0, 1, 2);
         root.append(&geometry);
+        let center = center::CenterRow::build();
+        root.append(&center.root);
         let align = align::AlignRow::build();
         root.append(&align.root);
 
@@ -162,6 +168,7 @@ impl Inspector {
             fields,
             units,
             lock,
+            center,
             align,
             written: Rc::default(),
         }
@@ -190,9 +197,11 @@ fn name_key(field: Field) -> &'static str {
     }
 }
 
-/// Commits a field on Enter and when focus leaves it, and aligns on a press.
+/// Commits a field on Enter and when focus leaves it, and aligns or
+/// centers on a press.
 pub(crate) fn connect(viewer: &Viewer) {
     align::connect(viewer);
+    center::connect(viewer);
     for field in Field::ALL {
         let entry = viewer.edit_panel.inspector.field(field);
         entry.connect_activate({
@@ -253,6 +262,9 @@ struct Summary {
     /// For a several-item selection, whether it has anything to align;
     /// `None` for anything else.
     alignable: Option<bool>,
+    /// For any selection, whether it can travel to the page's middle;
+    /// `None` with nothing selected.
+    centerable: Option<bool>,
 }
 
 /// A selection at the cursor readout's precision, the page as the footer
@@ -281,6 +293,7 @@ fn summary(session: &DocumentSession, unit: MeasureUnit) -> Option<Summary> {
                     .as_ref()
                     .is_some_and(|held| align::can_align(&held.members))
             }),
+            centerable: Some(center::can_center(session, target)),
         });
     }
     let index = session.last_visible.map_or(0, |(first, _)| first);
@@ -296,6 +309,7 @@ fn summary(session: &DocumentSession, unit: MeasureUnit) -> Option<Summary> {
         geometry: None,
         editable: false,
         alignable: None,
+        centerable: None,
     })
 }
 
@@ -317,6 +331,11 @@ pub(crate) fn refresh(viewer: &Viewer) {
     inspector.size.set_text(&summary.size);
     inspector.size.set_visible(summary.geometry.is_none());
     inspector.root.set_visible(true);
+    inspector.center.show(
+        summary
+            .centerable
+            .map(|centerable| centerable && summary.editable),
+    );
     inspector.align.show(
         summary
             .alignable
