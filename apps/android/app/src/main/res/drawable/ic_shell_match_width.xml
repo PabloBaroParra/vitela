@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from assets/icons/match-width.svg by scripts/android-icons.py. Do not edit. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M4 5h16M6.5 2.5 4 5l2.5 2.5M17.5 2.5 20 5l-2.5 2.5"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M5,10.5h14a1,1 0 0 1 1,1v2.5a1,1 0 0 1 -1,1h-14a1,1 0 0 1 -1,-1v-2.5a1,1 0 0 1 1,-1Z"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M5,18h14a1,1 0 0 1 1,1v1a1,1 0 0 1 -1,1h-14a1,1 0 0 1 -1,-1v-1a1,1 0 0 1 1,-1Z"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

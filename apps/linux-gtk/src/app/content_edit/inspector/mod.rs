@@ -8,14 +8,16 @@
 //! nothing selected the page size stays a read-only line.
 //!
 //! Several items also get a row of align buttons (#886, `align`), three or
-//! more two that space them evenly (#892, `distribute`), and any selection
-//! two buttons that center it on the page (#888, `center`).
+//! more two that space them evenly (#892, `distribute`), two images or
+//! shapes two that give them one width or height (#894, `matching`), and
+//! any selection two buttons that center it on the page (#888, `center`).
 
 pub(crate) mod align;
 mod apply;
 pub(crate) mod center;
 pub(crate) mod distribute;
 pub(crate) mod frame;
+pub(crate) mod matching;
 #[cfg(test)]
 mod tests;
 
@@ -105,6 +107,8 @@ pub(crate) struct Inspector {
     pub(crate) align: align::AlignRow,
     /// Shown in the multi-selection view only, under the align row.
     pub(crate) distribute: distribute::DistributeRow,
+    /// Shown in the multi-selection view only, under the distribute row.
+    pub(crate) matching: matching::MatchRow,
     written: Rc<Written>,
 }
 
@@ -165,6 +169,8 @@ impl Inspector {
         root.append(&align.root);
         let distribute = distribute::DistributeRow::build();
         root.append(&distribute.root);
+        let matching = matching::MatchRow::build();
+        root.append(&matching.root);
 
         Self {
             root,
@@ -177,6 +183,7 @@ impl Inspector {
             center,
             align,
             distribute,
+            matching,
             written: Rc::default(),
         }
     }
@@ -205,10 +212,11 @@ fn name_key(field: Field) -> &'static str {
 }
 
 /// Commits a field on Enter and when focus leaves it, and aligns,
-/// distributes or centers on a press.
+/// distributes, matches sizes or centers on a press.
 pub(crate) fn connect(viewer: &Viewer) {
     align::connect(viewer);
     distribute::connect(viewer);
+    matching::connect(viewer);
     center::connect(viewer);
     for field in Field::ALL {
         let entry = viewer.edit_panel.inspector.field(field);
@@ -273,6 +281,9 @@ struct Summary {
     /// For a several-item selection, whether it has enough to space
     /// evenly; `None` for anything else.
     distributable: Option<bool>,
+    /// For a several-item selection, whether it has a width and a height
+    /// to match; `None` for anything else.
+    matchable: Option<[bool; 2]>,
     /// For any selection, whether it can travel to the page's middle;
     /// `None` with nothing selected.
     centerable: Option<bool>,
@@ -310,6 +321,13 @@ fn summary(session: &DocumentSession, unit: MeasureUnit) -> Option<Summary> {
                     .as_ref()
                     .is_some_and(|held| distribute::can_distribute(&held.members))
             }),
+            matchable: (target.kind == Kind::Group).then(|| {
+                matching::Side::ALL.map(|side| {
+                    session.content_selection.as_ref().is_some_and(|held| {
+                        matching::can_match(&held.members, side, page.rotation())
+                    })
+                })
+            }),
             centerable: Some(center::can_center(session, target)),
         });
     }
@@ -327,6 +345,7 @@ fn summary(session: &DocumentSession, unit: MeasureUnit) -> Option<Summary> {
         editable: false,
         alignable: None,
         distributable: None,
+        matchable: None,
         centerable: None,
     })
 }
@@ -363,6 +382,11 @@ pub(crate) fn refresh(viewer: &Viewer) {
         summary
             .distributable
             .map(|distributable| distributable && summary.editable),
+    );
+    inspector.matching.show(
+        summary
+            .matchable
+            .map(|sides| sides.map(|side| side && summary.editable)),
     );
     match summary.geometry {
         Some((target, shown)) => show_fields(inspector, target, shown, unit, summary.editable),

@@ -640,9 +640,10 @@ fn with_original(next: &Command, earlier: &Command) -> Option<Command> {
     })
 }
 
-/// The image and path half of [`with_original`], for a selection moved or
-/// removed again (T-208): the queued original with the new destination, a
-/// resize staying a resize, or the item removed outright.
+/// The image and path half of [`with_original`], for a selection moved,
+/// resized or removed again (T-208, #894): the queued original with the new
+/// destination — a resize once either step resized — or the item removed
+/// outright.
 fn with_original_geometry(next: &Command, earlier: &Command) -> Option<Command> {
     Some(match (next, earlier) {
         (
@@ -658,7 +659,11 @@ fn with_original_geometry(next: &Command, earlier: &Command) -> Option<Command> 
             item: item.clone(),
             to: *to,
         },
-        (Command::MoveImage { to, .. }, Command::ResizeImage { item, .. }) => {
+        (
+            Command::MoveImage { to, .. } | Command::ResizeImage { to, .. },
+            Command::ResizeImage { item, .. },
+        )
+        | (Command::ResizeImage { to, .. }, Command::MoveImage { item, .. }) => {
             Command::ResizeImage {
                 item: item.clone(),
                 to: *to,
@@ -674,7 +679,11 @@ fn with_original_geometry(next: &Command, earlier: &Command) -> Option<Command> 
             item: item.clone(),
             to: *to,
         },
-        (Command::MovePath { to, .. }, Command::ResizePath { item, .. }) => Command::ResizePath {
+        (
+            Command::MovePath { to, .. } | Command::ResizePath { to, .. },
+            Command::ResizePath { item, .. },
+        )
+        | (Command::ResizePath { to, .. }, Command::MovePath { item, .. }) => Command::ResizePath {
             item: item.clone(),
             to: *to,
         },

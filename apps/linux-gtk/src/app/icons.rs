@@ -141,12 +141,16 @@ pub(crate) enum Icon {
     /// (#892): three objects of different lengths with equal gaps.
     DistributeHorizontal,
     DistributeVertical,
+    /// The Edit PDF inspector's two ways to make a selection's images and
+    /// shapes one size (#894): a span arrow over two boxes of that span.
+    MatchWidth,
+    MatchHeight,
 }
 
 /// Every icon, for the test that checks the whole set at once rather than
 /// whichever one someone remembered to add a case for.
 #[cfg(test)]
-const ALL_ICONS: [Icon; 43] = [
+const ALL_ICONS: [Icon; 45] = [
     Icon::Home,
     Icon::Files,
     Icon::Edit,
@@ -190,6 +194,8 @@ const ALL_ICONS: [Icon; 43] = [
     Icon::CenterVertical,
     Icon::DistributeHorizontal,
     Icon::DistributeVertical,
+    Icon::MatchWidth,
+    Icon::MatchHeight,
 ];
 
 macro_rules! icon_source {
@@ -248,6 +254,8 @@ impl Icon {
             Icon::CenterVertical => icon_source!("center-vertical.svg"),
             Icon::DistributeHorizontal => icon_source!("distribute-horizontal.svg"),
             Icon::DistributeVertical => icon_source!("distribute-vertical.svg"),
+            Icon::MatchWidth => icon_source!("match-width.svg"),
+            Icon::MatchHeight => icon_source!("match-height.svg"),
         }
     }
 }

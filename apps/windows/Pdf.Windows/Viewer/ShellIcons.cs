@@ -18,6 +18,7 @@ public enum ShellIcon
     AlignLeft, AlignCenter, AlignRight, AlignTop, AlignMiddle, AlignBottom,
     CenterHorizontal, CenterVertical,
     DistributeHorizontal, DistributeVertical,
+    MatchWidth, MatchHeight,
 }
 
 /// <summary>
@@ -69,6 +70,8 @@ public static class ShellIcons
         ShellIcon.CenterVertical => "center-vertical.svg",
         ShellIcon.DistributeHorizontal => "distribute-horizontal.svg",
         ShellIcon.DistributeVertical => "distribute-vertical.svg",
+        ShellIcon.MatchWidth => "match-width.svg",
+        ShellIcon.MatchHeight => "match-height.svg",
         _ => icon.ToString().ToLowerInvariant() + ".svg",
     };
 
