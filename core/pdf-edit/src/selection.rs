@@ -53,17 +53,47 @@ pub fn move_selection(selection: &Selection, dx: f64, dy: f64) -> Option<Command
         y: bbox.y + dy,
         ..bbox
     };
-    let runs = selection.runs.iter().map(|run| Command::MoveTextRun {
+    let mut placed = selection.clone();
+    for run in &mut placed.runs {
+        run.bbox = shift(run.bbox);
+    }
+    for image in &mut placed.images {
+        image.bbox = shift(image.bbox);
+    }
+    for path in &mut placed.paths {
+        path.bbox = shift(path.bbox);
+    }
+    place_selection(selection, &placed)
+}
+
+/// Moves every member to the box `placed` holds for it, as one undo step —
+/// what aligning a selection does, where each member travels its own way.
+///
+/// `placed` names the same members as `selection`, in the same order, at
+/// their destinations; `None` when it names any other, or nothing. Members
+/// go in [`move_selection`]'s order, for its reason.
+pub fn place_selection(selection: &Selection, placed: &Selection) -> Option<Command> {
+    let same = selection.runs.len() == placed.runs.len()
+        && selection.images.len() == placed.images.len()
+        && selection.paths.len() == placed.paths.len()
+        && (selection.runs.iter().zip(&placed.runs)).all(|(a, b)| a.id == b.id)
+        && (selection.images.iter().zip(&placed.images)).all(|(a, b)| a.id == b.id)
+        && (selection.paths.iter().zip(&placed.paths)).all(|(a, b)| a.id == b.id);
+    if !same {
+        return None;
+    }
+    let runs = (selection.runs.iter().zip(&placed.runs)).map(|(run, to)| Command::MoveTextRun {
         item: run.clone(),
-        to: shift(run.bbox),
+        to: to.bbox,
     });
-    let images = selection.images.iter().map(|image| Command::MoveImage {
-        item: image.clone(),
-        to: shift(image.bbox),
-    });
-    let paths = selection.paths.iter().map(|path| Command::MovePath {
+    let images =
+        (selection.images.iter().zip(&placed.images)).map(|(image, to)| Command::MoveImage {
+            item: image.clone(),
+            to: to.bbox,
+        });
+    let paths = (selection.paths.iter().zip(&placed.paths)).map(|(path, to)| Command::MovePath {
         item: path.clone(),
-        to: shift(path.bbox),
+        to: to.bbox,
     });
     batch(paths.chain(runs).chain(images).collect())
 }
@@ -187,6 +217,67 @@ mod tests {
     fn an_empty_selection_edits_nothing() {
         assert_eq!(move_selection(&Selection::default(), 1.0, 1.0), None);
         assert_eq!(remove_selection(&Selection::default()), None);
+    }
+
+    /// Alignment (#762): each member goes to a box of its own, still one
+    /// batch, paths first.
+    #[test]
+    fn a_placement_sends_each_member_to_its_own_box() {
+        let selection = Selection {
+            runs: vec![run(1, 0)],
+            images: vec![image(2)],
+            paths: vec![path(3)],
+        };
+        let mut placed = selection.clone();
+        placed.runs[0].bbox = rect(50.0, 20.0);
+        placed.images[0].bbox = rect(50.0, 200.0);
+        placed.paths[0].bbox = rect(50.0, 15.0);
+
+        let Some(Command::Batch(children)) = place_selection(&selection, &placed) else {
+            panic!("a placement is one batch");
+        };
+
+        assert_eq!(
+            children,
+            [
+                Command::MovePath {
+                    item: path(3),
+                    to: rect(50.0, 15.0),
+                },
+                Command::MoveTextRun {
+                    item: run(1, 0),
+                    to: rect(50.0, 20.0),
+                },
+                Command::MoveImage {
+                    item: image(2),
+                    to: rect(50.0, 200.0),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_placement_naming_other_members_is_refused() {
+        let selection = Selection {
+            runs: vec![run(1, 0)],
+            paths: vec![path(3)],
+            ..Selection::default()
+        };
+        let fewer = Selection {
+            runs: vec![run(1, 0)],
+            ..Selection::default()
+        };
+        let other = Selection {
+            runs: vec![run(9, 0)],
+            paths: vec![path(3)],
+            ..Selection::default()
+        };
+        assert_eq!(place_selection(&selection, &fewer), None);
+        assert_eq!(place_selection(&selection, &other), None);
+        assert_eq!(
+            place_selection(&Selection::default(), &Selection::default()),
+            None
+        );
     }
 
     #[test]

@@ -6,7 +6,10 @@
 //! are (`frame`). Enter or leaving a field records the same command a drag
 //! would (`apply`); anything the page cannot take puts the field back. With
 //! nothing selected the page size stays a read-only line.
+//!
+//! Several items also get a row of align buttons (#886, `align`).
 
+pub(crate) mod align;
 mod apply;
 pub(crate) mod frame;
 #[cfg(test)]
@@ -92,6 +95,8 @@ pub(crate) struct Inspector {
     fields: [Entry; 4],
     units: [Label; 2],
     pub(crate) lock: ToggleButton,
+    /// Shown in the multi-selection view only.
+    pub(crate) align: align::AlignRow,
     written: Rc<Written>,
 }
 
@@ -146,6 +151,8 @@ impl Inspector {
         lock.set_valign(gtk::Align::Center);
         geometry.attach(&lock, 5, 0, 1, 2);
         root.append(&geometry);
+        let align = align::AlignRow::build();
+        root.append(&align.root);
 
         Self {
             root,
@@ -155,6 +162,7 @@ impl Inspector {
             fields,
             units,
             lock,
+            align,
             written: Rc::default(),
         }
     }
@@ -182,8 +190,9 @@ fn name_key(field: Field) -> &'static str {
     }
 }
 
-/// Commits a field on Enter and when focus leaves it.
+/// Commits a field on Enter and when focus leaves it, and aligns on a press.
 pub(crate) fn connect(viewer: &Viewer) {
+    align::connect(viewer);
     for field in Field::ALL {
         let entry = viewer.edit_panel.inspector.field(field);
         entry.connect_activate({
@@ -241,6 +250,9 @@ struct Summary {
     /// The selection and its displayed box, when there is one.
     geometry: Option<(Target, frame::Shown)>,
     editable: bool,
+    /// For a several-item selection, whether it has anything to align;
+    /// `None` for anything else.
+    alignable: Option<bool>,
 }
 
 /// A selection at the cursor readout's precision, the page as the footer
@@ -263,6 +275,12 @@ fn summary(session: &DocumentSession, unit: MeasureUnit) -> Option<Summary> {
             size: dimensions(unit, width, height, unit.coordinate_decimals()),
             geometry: Some((target, frame::shown(rect, page.placement()))),
             editable: session.content_edit_access.refusal().is_none(),
+            alignable: (target.kind == Kind::Group).then(|| {
+                session
+                    .content_selection
+                    .as_ref()
+                    .is_some_and(|held| align::can_align(&held.members))
+            }),
         });
     }
     let index = session.last_visible.map_or(0, |(first, _)| first);
@@ -277,6 +295,7 @@ fn summary(session: &DocumentSession, unit: MeasureUnit) -> Option<Summary> {
         ),
         geometry: None,
         editable: false,
+        alignable: None,
     })
 }
 
@@ -298,6 +317,11 @@ pub(crate) fn refresh(viewer: &Viewer) {
     inspector.size.set_text(&summary.size);
     inspector.size.set_visible(summary.geometry.is_none());
     inspector.root.set_visible(true);
+    inspector.align.show(
+        summary
+            .alignable
+            .map(|alignable| alignable && summary.editable),
+    );
     match summary.geometry {
         Some((target, shown)) => show_fields(inspector, target, shown, unit, summary.editable),
         None => {

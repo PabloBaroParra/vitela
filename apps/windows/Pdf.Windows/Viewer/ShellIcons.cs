@@ -15,6 +15,7 @@ public enum ShellIcon
     Search, Comments, MoveUp, MoveDown, RotateLeft, RotateRight,
     FirstPage, LastPage, GoToPage, ExtractPages, SplitPages,
     Select, Highlight, Underline, Strikeout, Ink, Shape, AspectLock,
+    AlignLeft, AlignCenter, AlignRight, AlignTop, AlignMiddle, AlignBottom,
 }
 
 /// <summary>
@@ -56,6 +57,12 @@ public static class ShellIcons
         ShellIcon.ExtractPages => "extract-pages.svg",
         ShellIcon.SplitPages => "split-pages.svg",
         ShellIcon.AspectLock => "aspect-lock.svg",
+        ShellIcon.AlignLeft => "align-left.svg",
+        ShellIcon.AlignCenter => "align-center.svg",
+        ShellIcon.AlignRight => "align-right.svg",
+        ShellIcon.AlignTop => "align-top.svg",
+        ShellIcon.AlignMiddle => "align-middle.svg",
+        ShellIcon.AlignBottom => "align-bottom.svg",
         _ => icon.ToString().ToLowerInvariant() + ".svg",
     };
 

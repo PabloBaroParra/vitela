@@ -512,6 +512,53 @@ pub(super) fn commit_move(viewer: &Viewer, page_index: usize, dx: f64, dy: f64) 
     selection_changed(viewer);
 }
 
+/// Sends every member of the selection held on `page_index` to its box in
+/// `placed` — the same members, each at its own destination, as aligning
+/// them (#886) leaves them — as one undo step, refused whole or recorded
+/// whole. `done` is what the status line says when it lands.
+pub(super) fn commit_placement(
+    viewer: &Viewer,
+    page_index: usize,
+    placed: Selection,
+    done: String,
+) {
+    if let Some(refusal) = viewer.content_edit_refusal() {
+        viewer.refuse(&refusal);
+        return;
+    }
+    let result = {
+        let mut state = viewer.state.borrow_mut();
+        let Some(session) = state.session.as_mut() else {
+            return;
+        };
+        let Some(members) = session
+            .content_selection
+            .as_ref()
+            .filter(|held| held.page_index == page_index)
+            .map(|held| held.members.clone())
+        else {
+            return;
+        };
+        let generation = session.content_checkpoints.generation();
+        let result = command::record_batch(session, pdf_edit::place_selection(&members, &placed));
+        if result.is_ok() {
+            // As after a group move: the selection follows its members,
+            // unless a checkpoint gave them ids of a new base.
+            session.content_selection = (session.content_checkpoints.generation() == generation)
+                .then_some(ContentSelection {
+                    page_index,
+                    members: placed,
+                });
+        }
+        result
+    };
+    match result {
+        Ok(()) => refresh_preview(viewer, done),
+        Err(error) => viewer.refuse(&error),
+    }
+    selection_changed(viewer);
+}
+
 /// Moves the selection held on `page_index` by `(dx, dy)` as one undo step;
 /// `None` when nothing is held there.
 ///

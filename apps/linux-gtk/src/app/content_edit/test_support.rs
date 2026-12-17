@@ -79,6 +79,16 @@ impl Fixture {
         Self::opened_over(base, rotation)
     }
 
+    /// One A4 page, opened from real bytes, painted by `content` with the
+    /// fixture's `/F1` font at hand.
+    pub(crate) fn opened_page(content: &[u8], rotation: PageRotation) -> Self {
+        let mut base = gen_fixtures::build_multi_line_page_document(&["Hello world"]);
+        let page = *base.get_pages().get(&1).expect("the fixture's page");
+        base.change_page_content(page, content.to_vec())
+            .expect("the page takes the new content");
+        Self::opened_over(base, rotation)
+    }
+
     fn opened_over(base: lopdf::Document, rotation: PageRotation) -> Self {
         let session = crate::app::test_fixtures::opened_session(base);
         let content = pdf_edit::read_page_content(
