@@ -17,6 +17,9 @@ enum ShellIcon: String, CaseIterable {
     case firstPage = "first-page", lastPage = "last-page", goToPage = "go-to-page"
     case extractPages = "extract-pages", splitPages = "split-pages"
     case select, highlight, underline, strikeout, ink, shape
+    case aspectLock = "aspect-lock"
+    case alignLeft = "align-left", alignCenter = "align-center", alignRight = "align-right"
+    case alignTop = "align-top", alignMiddle = "align-middle", alignBottom = "align-bottom"
 
     /// The folder the app bundle carries `assets/icons` in.
     static let bundleFolder = "icons"

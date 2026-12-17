@@ -5,7 +5,14 @@
 export type IconElement = readonly [tag: string, attributes: Readonly<Record<string, string>>];
 
 export const ICONS = {
+  'align-bottom': [['path',{'d':'M3 20h18'}],['rect',{'x':'5.5','y':'4','width':'4','height':'12','rx':'1'}],['rect',{'x':'14.5','y':'9','width':'4','height':'7','rx':'1'}]],
+  'align-center': [['path',{'d':'M12 3v2.5M12 9.5v5M12 18.5V21'}],['rect',{'x':'6','y':'5.5','width':'12','height':'4','rx':'1'}],['rect',{'x':'8.5','y':'14.5','width':'7','height':'4','rx':'1'}]],
+  'align-left': [['path',{'d':'M4 3v18'}],['rect',{'x':'8','y':'5.5','width':'12','height':'4','rx':'1'}],['rect',{'x':'8','y':'14.5','width':'7','height':'4','rx':'1'}]],
+  'align-middle': [['path',{'d':'M3 12h2.5M9.5 12h5M18.5 12H21'}],['rect',{'x':'5.5','y':'6','width':'4','height':'12','rx':'1'}],['rect',{'x':'14.5','y':'8.5','width':'4','height':'7','rx':'1'}]],
+  'align-right': [['path',{'d':'M20 3v18'}],['rect',{'x':'4','y':'5.5','width':'12','height':'4','rx':'1'}],['rect',{'x':'9','y':'14.5','width':'7','height':'4','rx':'1'}]],
+  'align-top': [['path',{'d':'M3 4h18'}],['rect',{'x':'5.5','y':'8','width':'4','height':'12','rx':'1'}],['rect',{'x':'14.5','y':'8','width':'4','height':'7','rx':'1'}]],
   'annotate': [['path',{'d':'M3.5 3.5h17'}],['rect',{'x':'3.5','y':'8.6','width':'17','height':'6.8','rx':'1.6'}],['path',{'d':'M3.5 20.5h17'}]],
+  'aspect-lock': [['rect',{'x':'2.5','y':'8.5','width':'11','height':'7','rx':'3.5','transform':'rotate(-45 12 12)'}],['rect',{'x':'10.5','y':'8.5','width':'11','height':'7','rx':'3.5','transform':'rotate(-45 12 12)'}]],
   'comments': [['rect',{'x':'3.5','y':'2.5','width':'17','height':'13','rx':'2.5'}],['path',{'d':'M7 15.5 6 21.5 11 15.5'}]],
   'compress': [['path',{'d':'M3.5 12h17'}],['path',{'d':'M12 3.5v5.6'}],['path',{'d':'M8.7 5.8 12 9.1l3.3-3.3'}],['path',{'d':'M12 20.5v-5.6'}],['path',{'d':'M8.7 18.2 12 14.9l3.3 3.3'}]],
   'delete': [['path',{'d':'M4.5 7h15'}],['path',{'d':'M9.7 7V3.5h4.6V7'}],['path',{'d':'M6.7 7 7.3 20.5h9.4L17.3 7'}],['path',{'d':'M10 10.5v6M14 10.5v6'}]],
