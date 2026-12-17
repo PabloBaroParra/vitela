@@ -125,6 +125,7 @@ fn history(viewer: &Viewer, undo: bool) {
             }) {
                 session.selected_image = None;
             }
+            crate::app::content_edit::follow_selection_after_step(session);
         }
         let Some(document) = session.document_model.as_ref() else {
             return;

@@ -14,7 +14,7 @@ public enum ShellIcon
     ZoomOut, ZoomIn, FitWidth, FitPage, PanelLeft, PanelRight, Previous, Next,
     Search, Comments, MoveUp, MoveDown, RotateLeft, RotateRight,
     FirstPage, LastPage, GoToPage, ExtractPages, SplitPages,
-    Select, Highlight, Underline, Strikeout, Ink, Shape,
+    Select, Highlight, Underline, Strikeout, Ink, Shape, AspectLock,
 }
 
 /// <summary>
@@ -55,6 +55,7 @@ public static class ShellIcons
         ShellIcon.GoToPage => "go-to-page.svg",
         ShellIcon.ExtractPages => "extract-pages.svg",
         ShellIcon.SplitPages => "split-pages.svg",
+        ShellIcon.AspectLock => "aspect-lock.svg",
         _ => icon.ToString().ToLowerInvariant() + ".svg",
     };
 

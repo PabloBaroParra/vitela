@@ -1,0 +1,507 @@
+//! Physical dimensions in the Edit PDF sidebar. A selection keeps its own
+//! page number even if the user scrolls to another page.
+//!
+//! A selected object also gets X, Y, W and H fields (#884), in the chosen
+//! unit and counted from the displayed page's top-left corner as the rulers
+//! are (`frame`). Enter or leaving a field records the same command a drag
+//! would (`apply`); anything the page cannot take puts the field back. With
+//! nothing selected the page size stays a read-only line.
+
+mod apply;
+pub(crate) mod frame;
+#[cfg(test)]
+mod tests;
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use gtk::prelude::*;
+use gtk::{
+    glib, Box as GtkBox, Entry, EventControllerFocus, Grid, InputPurpose, Label, Orientation,
+    ToggleButton,
+};
+use pdf_document::Rect;
+use pdf_render::PageRotation;
+
+use crate::app::i18n::{coordinate, dimensions, tr, tr_args};
+use crate::app::icons::{build_icon, Icon, NEUTRAL_TINT};
+use crate::app::measure_unit::MeasureUnit;
+use crate::app::state::{DocumentSession, Viewer};
+
+use frame::Field;
+
+/// What is selected, as far as the fields care.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    /// A text block a click selected: it moves, its size is the font's.
+    Text,
+    /// A run open in the inline editor: the editor owns it until it closes.
+    Editing,
+    Image,
+    Shape,
+    /// Several items, read and moved as their union.
+    Group,
+}
+
+impl Kind {
+    fn title(self) -> &'static str {
+        match self {
+            Self::Text | Self::Editing => "edit-inspector-text",
+            Self::Image => "edit-inspector-image",
+            Self::Shape => "edit-inspector-shape",
+            Self::Group => "edit-inspector-group",
+        }
+    }
+
+    fn moves(self) -> bool {
+        self != Self::Editing
+    }
+
+    /// What a corner drag can resize.
+    fn resizes(self) -> bool {
+        matches!(self, Self::Image | Self::Shape)
+    }
+}
+
+/// The selection the fields describe: its kind, page and PDF-space box.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Target {
+    pub(crate) kind: Kind,
+    pub(crate) page_index: usize,
+    pub(crate) rect: Rect,
+}
+
+/// What the fields were last written with, so a refresh can tell a field
+/// the reader is typing in from one that is merely stale.
+#[derive(Default)]
+struct Written {
+    target: Cell<Option<Target>>,
+    unit: Cell<MeasureUnit>,
+    texts: RefCell<[String; 4]>,
+    /// The kind the lock's default was last set for.
+    lock_kind: Cell<Option<Kind>>,
+}
+
+#[derive(Clone)]
+pub(crate) struct Inspector {
+    pub(crate) root: GtkBox,
+    title: Label,
+    size: Label,
+    /// The X/Y/W/H grid, shown while something is selected.
+    pub(crate) geometry: Grid,
+    fields: [Entry; 4],
+    units: [Label; 2],
+    pub(crate) lock: ToggleButton,
+    written: Rc<Written>,
+}
+
+impl Inspector {
+    pub(crate) fn build() -> Self {
+        let root = GtkBox::new(Orientation::Vertical, 4);
+        root.add_css_class("edit-notice");
+        root.set_visible(false);
+        let title = Label::new(None);
+        title.add_css_class("edit-card-title");
+        let size = Label::new(None);
+        for label in [&title, &size] {
+            label.set_xalign(0.0);
+            label.set_wrap(true);
+            root.append(label);
+        }
+
+        let geometry = Grid::new();
+        geometry.set_column_spacing(4);
+        geometry.set_row_spacing(4);
+        geometry.set_visible(false);
+        let fields = Field::ALL.map(|field| {
+            let entry = Entry::new();
+            // Narrow, so the grid fits the narrowest tools panel.
+            entry.set_width_chars(4);
+            entry.set_max_width_chars(8);
+            entry.set_hexpand(true);
+            entry.set_input_purpose(InputPurpose::Number);
+            let caption = Label::new(Some(&tr(caption_key(field))));
+            caption.set_mnemonic_widget(Some(&entry));
+            let (column, row) = match field {
+                Field::X => (0, 0),
+                Field::Y => (2, 0),
+                Field::Width => (0, 1),
+                Field::Height => (2, 1),
+            };
+            geometry.attach(&caption, column, row, 1, 1);
+            geometry.attach(&entry, column + 1, row, 1, 1);
+            entry
+        });
+        let units = [0, 1].map(|row| {
+            let unit = Label::new(None);
+            unit.add_css_class("edit-hint");
+            geometry.attach(&unit, 4, row, 1, 1);
+            unit
+        });
+        let lock = ToggleButton::new();
+        lock.set_child(Some(&build_icon(Icon::AspectLock, 16, NEUTRAL_TINT)));
+        lock.add_css_class("edit-inspector-lock");
+        lock.set_tooltip_text(Some(&tr("edit-inspector-lock")));
+        lock.update_property(&[gtk::accessible::Property::Label(&tr("edit-inspector-lock"))]);
+        lock.set_valign(gtk::Align::Center);
+        geometry.attach(&lock, 5, 0, 1, 2);
+        root.append(&geometry);
+
+        Self {
+            root,
+            title,
+            size,
+            geometry,
+            fields,
+            units,
+            lock,
+            written: Rc::default(),
+        }
+    }
+
+    pub(crate) fn field(&self, field: Field) -> &Entry {
+        &self.fields[field.index()]
+    }
+}
+
+fn caption_key(field: Field) -> &'static str {
+    match field {
+        Field::X => "edit-inspector-x",
+        Field::Y => "edit-inspector-y",
+        Field::Width => "edit-inspector-width",
+        Field::Height => "edit-inspector-height",
+    }
+}
+
+fn name_key(field: Field) -> &'static str {
+    match field {
+        Field::X => "edit-inspector-x-name",
+        Field::Y => "edit-inspector-y-name",
+        Field::Width => "edit-inspector-width-name",
+        Field::Height => "edit-inspector-height-name",
+    }
+}
+
+/// Commits a field on Enter and when focus leaves it.
+pub(crate) fn connect(viewer: &Viewer) {
+    for field in Field::ALL {
+        let entry = viewer.edit_panel.inspector.field(field);
+        entry.connect_activate({
+            let viewer = viewer.clone();
+            move |_| commit(&viewer, field)
+        });
+        let focus = EventControllerFocus::new();
+        focus.connect_leave({
+            let viewer = viewer.clone();
+            // Deferred: focus can leave from inside a handler that holds the
+            // session borrowed — a press on the canvas, a window switch.
+            move |_| {
+                let viewer = viewer.clone();
+                glib::idle_add_local_once(move || commit(&viewer, field));
+            }
+        });
+        entry.add_controller(focus);
+    }
+}
+
+pub(crate) fn selected(session: &DocumentSession) -> Option<Target> {
+    let target = |kind, page_index, rect| {
+        Some(Target {
+            kind,
+            page_index,
+            rect,
+        })
+    };
+    if let Some(editor) = &session.content_editor {
+        return target(Kind::Editing, editor.page_index, editor.run.bbox);
+    }
+    if let Some(group) = &session.content_selection {
+        return target(
+            Kind::Group,
+            group.page_index,
+            super::multi::union(&group.members)?,
+        );
+    }
+    if let Some(text) = &session.selected_text_block {
+        return target(Kind::Text, text.page_index, text.run.bbox);
+    }
+    if let Some(image) = &session.selected_image {
+        return target(Kind::Image, image.page_index, image.item.bbox);
+    }
+    session
+        .selected_path
+        .as_ref()
+        .and_then(|shape| target(Kind::Shape, shape.page_index, shape.item.bbox))
+}
+
+/// What the inspector shows right now.
+struct Summary {
+    title: String,
+    size: String,
+    /// The selection and its displayed box, when there is one.
+    geometry: Option<(Target, frame::Shown)>,
+    editable: bool,
+}
+
+/// A selection at the cursor readout's precision, the page as the footer
+/// shows it.
+fn summary(session: &DocumentSession, unit: MeasureUnit) -> Option<Summary> {
+    if let Some(target) = selected(session) {
+        let page = session.pages.get(target.page_index)?;
+        // Content boxes are unrotated PDF coordinates; page slots already
+        // include the turn, so only swap the axes for selected objects.
+        let rect = target.rect;
+        let (width, height) = match page.rotation() {
+            PageRotation::Clockwise90 | PageRotation::Clockwise270 => (rect.height, rect.width),
+            _ => (rect.width, rect.height),
+        };
+        return Some(Summary {
+            title: tr_args(
+                target.kind.title(),
+                &[("page", (target.page_index + 1).into())],
+            ),
+            size: dimensions(unit, width, height, unit.coordinate_decimals()),
+            geometry: Some((target, frame::shown(rect, page.placement()))),
+            editable: session.content_edit_access.refusal().is_none(),
+        });
+    }
+    let index = session.last_visible.map_or(0, |(first, _)| first);
+    let page = session.pages.get(index)?;
+    Some(Summary {
+        title: tr_args("edit-inspector-page", &[("page", (index + 1).into())]),
+        size: dimensions(
+            unit,
+            page.width_pt.into(),
+            page.height_pt.into(),
+            unit.size_decimals(),
+        ),
+        geometry: None,
+        editable: false,
+    })
+}
+
+pub(crate) fn refresh(viewer: &Viewer) {
+    let inspector = &viewer.edit_panel.inspector;
+    let unit = viewer.page_grid.unit();
+    let summary = viewer
+        .state
+        .borrow()
+        .session
+        .as_ref()
+        .and_then(|session| summary(session, unit));
+    let Some(summary) = summary else {
+        inspector.root.set_visible(false);
+        inspector.written.target.set(None);
+        return;
+    };
+    inspector.title.set_text(&summary.title);
+    inspector.size.set_text(&summary.size);
+    inspector.size.set_visible(summary.geometry.is_none());
+    inspector.root.set_visible(true);
+    match summary.geometry {
+        Some((target, shown)) => show_fields(inspector, target, shown, unit, summary.editable),
+        None => {
+            inspector.geometry.set_visible(false);
+            inspector.written.target.set(None);
+            inspector.written.lock_kind.set(None);
+        }
+    }
+}
+
+fn show_fields(
+    inspector: &Inspector,
+    target: Target,
+    shown: frame::Shown,
+    unit: MeasureUnit,
+    editable: bool,
+) {
+    let written = &inspector.written;
+    // The same box in the same unit: a field whose text differs from what
+    // was written is being typed in, and is left alone. Anything else is
+    // a new reading, and wins over a half-typed value.
+    let same = written.target.get() == Some(target) && written.unit.get() == unit;
+    let mut texts = written.texts.borrow_mut();
+    for field in Field::ALL {
+        let entry = inspector.field(field);
+        let text = coordinate(unit, field.of(shown));
+        let typing = same && entry.text() != texts[field.index()];
+        if !typing {
+            entry.set_text(&text);
+        }
+        texts[field.index()] = text;
+        let flat = field.is_size() && field.of(shown) == 0.0;
+        let open = if field.is_size() {
+            target.kind.resizes() && !flat
+        } else {
+            target.kind.moves()
+        };
+        entry.set_sensitive(editable && open);
+        entry.update_property(&[gtk::accessible::Property::Label(&tr_args(
+            name_key(field),
+            &[("unit", unit.symbol().into())],
+        ))]);
+    }
+    drop(texts);
+    for label in &inspector.units {
+        label.set_text(unit.symbol());
+    }
+    written.target.set(Some(target));
+    written.unit.set(unit);
+    if written.lock_kind.get() != Some(target.kind) {
+        written.lock_kind.set(Some(target.kind));
+        // A picture distorted by one typed side is almost never wanted; a
+        // shape or a rule often is.
+        inspector.lock.set_active(target.kind == Kind::Image);
+    }
+    inspector.lock.set_sensitive(
+        editable && target.kind.resizes() && shown.width > 0.0 && shown.height > 0.0,
+    );
+    inspector.geometry.set_visible(true);
+}
+
+/// Puts `field` back to what it last read.
+fn revert(inspector: &Inspector, field: Field) {
+    let text = inspector.written.texts.borrow()[field.index()].clone();
+    inspector.field(field).set_text(&text);
+}
+
+/// Records what was typed into `field`, or puts the field back.
+fn commit(viewer: &Viewer, field: Field) {
+    let inspector = &viewer.edit_panel.inspector;
+    let entry = inspector.field(field);
+    let typed = entry.text();
+    let shown_text = inspector.written.texts.borrow()[field.index()].clone();
+    if typed == shown_text || !entry.is_sensitive() {
+        return;
+    }
+    let Some(target) = inspector.written.target.get() else {
+        return revert(inspector, field);
+    };
+    let unit = inspector.written.unit.get();
+    let placement = {
+        let state = viewer.state.borrow();
+        let Some(session) = state.session.as_ref() else {
+            return;
+        };
+        // The fields describe a selection that is no longer there: a value
+        // typed for it must not land on whatever replaced it.
+        if selected(session) != Some(target) {
+            drop(state);
+            return revert(inspector, field);
+        }
+        match session.pages.get(target.page_index) {
+            Some(page) => page.placement(),
+            None => return,
+        }
+    };
+    let Some(value) = frame::parse_length(&typed).map(|value| unit.to_points(value)) else {
+        viewer.refuse(&tr("edit-inspector-invalid"));
+        return revert(inspector, field);
+    };
+    // Retyped as it reads: the box is already there, to the field's
+    // precision.
+    if coordinate(unit, value) == shown_text {
+        return revert(inspector, field);
+    }
+    let was = frame::shown(target.rect, placement);
+    let now = frame::edited(was, field, value, inspector.lock.is_active());
+    if !frame::accepts(was, now, placement) {
+        viewer.refuse(&tr("edit-inspector-invalid"));
+        return revert(inspector, field);
+    }
+    let to = frame::to_pdf(target.rect, was, now, placement.rotation);
+    apply::apply(viewer, target, to);
+    // Whatever the edit did, the fields read the session again: the box
+    // where it landed, or where it stayed when the edit was refused.
+    inspector.written.target.set(None);
+    refresh(viewer);
+}
+
+#[cfg(test)]
+mod display_tests {
+    use super::*;
+    use crate::app::content_edit::{block, resolve_click, test_support::Fixture};
+    use crate::app::i18n::{speak, Language};
+    use crate::app::measure_unit::MeasureUnit;
+
+    #[gtk::test]
+    fn gtk_ui_inspector_follows_the_visible_page_and_hides_without_a_document() {
+        let fixture = Fixture::image_page();
+        let viewer = fixture.viewer();
+        let inspector = &viewer.edit_panel.inspector;
+        {
+            let mut state = viewer.state.borrow_mut();
+            let session = state.session.as_mut().expect("document");
+            let mut second = crate::app::test_fixtures::page_slot(gtk::Overlay::new());
+            second.width_pt = 612.0;
+            second.height_pt = 792.0;
+            session.pages.push(second);
+            session.last_visible = Some((1, 1));
+        }
+        refresh(viewer);
+        assert_eq!(inspector.title.text(), "Page 2");
+        assert_eq!(inspector.size.text(), "216 × 279 mm");
+        viewer.state.borrow_mut().session = None;
+        refresh(viewer);
+        assert!(!inspector.root.get_visible());
+    }
+
+    #[gtk::test]
+    fn gtk_ui_inspector_returns_to_the_rotated_page_when_text_is_cleared() {
+        let _language = speak(Language::Spanish);
+        let fixture = Fixture::new(PageRotation::Clockwise90);
+        let viewer = fixture.viewer();
+        let inspector = &viewer.edit_panel.inspector;
+        resolve_click(viewer, 0, Fixture::middle(&fixture.runs[0]));
+        assert!(inspector.root.get_visible());
+        assert_eq!(inspector.title.text(), "Texto · Página 1");
+        assert!(inspector.size.text().contains(','));
+        block::clear(viewer);
+        assert_eq!(inspector.title.text(), "Página 1");
+        assert_eq!(inspector.size.text(), "297 × 210 mm");
+    }
+
+    /// Issue #855: the page and a selection read in the chosen unit, and
+    /// switching relabels the sidebar at once.
+    #[gtk::test]
+    fn gtk_ui_inspector_reads_and_relabels_in_the_chosen_unit() {
+        let fixture = Fixture::new(PageRotation::None);
+        let viewer = fixture.viewer();
+        let inspector = &viewer.edit_panel.inspector;
+        refresh(viewer);
+        for (unit, text) in [
+            (MeasureUnit::Cm, "21.0 × 29.7 cm"),
+            (MeasureUnit::In, "8.26 × 11.69 in"),
+            (MeasureUnit::Pt, "595 × 842 pt"),
+            (MeasureUnit::Mm, "210 × 297 mm"),
+        ] {
+            viewer.page_grid.set_unit(unit);
+            assert_eq!(inspector.size.text(), text, "{unit:?}");
+        }
+        resolve_click(viewer, 0, Fixture::middle(&fixture.runs[0]));
+        let bbox = {
+            let state = viewer.state.borrow();
+            let session = state.session.as_ref().expect("document");
+            session
+                .selected_text_block
+                .as_ref()
+                .expect("a block")
+                .run
+                .bbox
+        };
+        viewer.page_grid.set_unit(MeasureUnit::Pt);
+        assert_eq!(
+            inspector.size.text(),
+            format!("{:.1} × {:.1} pt", bbox.width, bbox.height)
+        );
+        viewer.page_grid.set_unit(MeasureUnit::Mm);
+        assert_eq!(
+            inspector.size.text(),
+            format!(
+                "{:.1} × {:.1} mm",
+                bbox.width * 25.4 / 72.0,
+                bbox.height * 25.4 / 72.0
+            )
+        );
+    }
+}

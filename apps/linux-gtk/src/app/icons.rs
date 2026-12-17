@@ -122,12 +122,15 @@ pub(crate) enum Icon {
     /// The comments column's toggle, and the avatar of a comment without
     /// an author.
     Comments,
+    /// Two chain links: the Edit PDF inspector's toggle that keeps width
+    /// and height in proportion.
+    AspectLock,
 }
 
 /// Every icon, for the test that checks the whole set at once rather than
 /// whichever one someone remembered to add a case for.
 #[cfg(test)]
-const ALL_ICONS: [Icon; 32] = [
+const ALL_ICONS: [Icon; 33] = [
     Icon::Home,
     Icon::Files,
     Icon::Edit,
@@ -160,6 +163,7 @@ const ALL_ICONS: [Icon; 32] = [
     Icon::RotateLeft,
     Icon::RotateRight,
     Icon::Comments,
+    Icon::AspectLock,
 ];
 
 macro_rules! icon_source {
@@ -207,6 +211,7 @@ impl Icon {
             Icon::RotateLeft => icon_source!("rotate-left.svg"),
             Icon::RotateRight => icon_source!("rotate-right.svg"),
             Icon::Comments => icon_source!("comments.svg"),
+            Icon::AspectLock => icon_source!("aspect-lock.svg"),
         }
     }
 }

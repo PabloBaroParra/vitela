@@ -14,7 +14,7 @@ use crate::app::state::{AnnotationDragMode, Corner, ImageDrag};
 /// `annotations::geometry::MIN_TRACED_PT`: without it, dragging a corner
 /// handle past its opposite could shrink an image to a zero-width or
 /// zero-height rect that paints nothing and can never be grabbed again.
-const MIN_IMAGE_PT: f64 = 4.0;
+pub(crate) const MIN_IMAGE_PT: f64 = 4.0;
 
 /// Where a corner sits, in PDF page space.
 fn corner_point(rect: Rect, corner: Corner) -> (f64, f64) {

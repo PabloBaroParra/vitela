@@ -479,12 +479,22 @@ fn finish_group_move(viewer: &Viewer, page_index: usize, origin: (f64, f64), cur
         selection::redraw(viewer);
         return;
     }
+    commit_move(
+        viewer,
+        page_index,
+        current.0 - origin.0,
+        current.1 - origin.1,
+    );
+}
+
+/// Moves the selection held on `page_index` by `(dx, dy)` as a group drag
+/// release does — the door the inspector's X and Y fields (#884) share.
+pub(super) fn commit_move(viewer: &Viewer, page_index: usize, dx: f64, dy: f64) {
     if let Some(refusal) = viewer.content_edit_refusal() {
         viewer.refuse(&refusal);
         selection::redraw(viewer);
         return;
     }
-    let (dx, dy) = (current.0 - origin.0, current.1 - origin.1);
     let result = {
         let mut state = viewer.state.borrow_mut();
         let Some(session) = state.session.as_mut() else {
