@@ -46,6 +46,7 @@ mod recovery;
 mod render;
 mod resident_pages;
 mod rulers;
+mod save_state;
 mod search;
 mod selection;
 mod selection_toolbar;
@@ -505,6 +506,10 @@ fn build_ui(application: &Application) -> BuiltUi {
         move |stack| zoom.set_visible(stack.visible_child_name().as_deref() == Some(EDITOR_PAGE))
     });
     footer.append(&footer_zoom);
+    // Beside the readouts rather than in the status line: it stays when the
+    // next message replaces the last. `tabs::sync` writes and shows it.
+    let save_state = save_state::build_label();
+    footer.append(&save_state);
     let pointer_coordinates = Label::new(None);
     pointer_coordinates.set_tooltip_text(Some(&tr("editor-pointer-tooltip")));
     pointer_coordinates.set_visible(false);
@@ -563,6 +568,7 @@ fn build_ui(application: &Application) -> BuiltUi {
         footer_page,
         page_dimensions,
         footer_zoom,
+        save_state,
         pointer_coordinates,
         rulers,
         page_grid,
@@ -640,6 +646,7 @@ fn build_ui(application: &Application) -> BuiltUi {
         tab_strip,
         blocking_prompts: Default::default(),
         jobs_in_flight: Default::default(),
+        writing: Default::default(),
         hand_shown: Default::default(),
         thumbnails: thumbnails::Thumbnails::new(),
         rail_pass_scheduled: Default::default(),

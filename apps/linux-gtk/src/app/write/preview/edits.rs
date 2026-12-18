@@ -151,7 +151,11 @@ pub(super) fn take_edit_state(viewer: &Viewer) -> Option<EditState> {
 /// Also re-asserts `unsaved_to_disk`: the bytes just shown came from an
 /// in-memory save that never touched disk, and `show_document` defaults a
 /// freshly shown session to `false` — right for an ordinary open or a real
-/// disk-save reopen, both of which do match disk, wrong here.
+/// disk-save reopen, both of which do match disk, wrong here. Wrong too
+/// after an undo that walked the history back to where the file is: the
+/// restored history then has nothing left to undo, and the document is
+/// clean again (`save_state::differs_from_file`), as the step that started
+/// this refresh already said.
 ///
 /// `update_annotation_controls` runs again afterwards because
 /// `show_document` already ran it against the reopened model's *empty*
@@ -188,8 +192,10 @@ pub(super) fn restore_edit_state(viewer: &Viewer, preserved: Option<EditState>) 
                 session.selected_form_field = selected_form_field;
                 session.stamp_surfaces = preserved.stamp_surfaces;
                 session.guides = preserved.guides;
+                session.unsaved_to_disk = crate::app::save_state::differs_from_file(session);
+            } else {
+                session.unsaved_to_disk = true;
             }
-            session.unsaved_to_disk = true;
         }
         state.content_edit_mode
     };

@@ -56,6 +56,9 @@ pub(super) fn spawn_write<W, E>(
     W: FnOnce() -> Result<OpenedDocument, E> + Send + 'static,
     E: Into<WriteFailure> + Send + 'static,
 {
+    // The footer says "Saving…" until the result is in. Set before the busy
+    // message, whose redraw (`tabs::sync`) is what reads it.
+    viewer.writing.set(true);
     viewer.info(&operation.busy());
     // Holds the tabs still (`tabs::busy_refusal`) until the result is in:
     // the reopen below must land on the document it was written from.
@@ -80,6 +83,10 @@ pub(super) fn spawn_write<W, E>(
             // this very tab, which the job would refuse.
             drop(job);
             drop(claim);
+            // Before the outcome is said: its message redraws the footer,
+            // which then reads the document the write left — saved once the
+            // reopen is installed, still unsaved after a failure.
+            viewer.writing.set(false);
             match result {
                 Ok(reopened) if let Some(generation) = prepare_reopened_session(&viewer, token) => {
                     let rebuilding = perf::now();

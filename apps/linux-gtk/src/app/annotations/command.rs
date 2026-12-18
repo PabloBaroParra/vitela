@@ -149,13 +149,15 @@ fn history(viewer: &Viewer, undo: bool) {
                 session.selected_form_field =
                     surviving_form_field(document, session.selected_form_field);
                 session.edit_revision += 1;
-                // Unconditional, content edit or not. A content command's
-                // refresh (`write::refresh_preview`) does
-                // re-assert this on the session it installs, but only when
-                // it succeeds — and a step that has already moved the log is
-                // an unsaved change whether or not the preview caught up
-                // with it.
-                session.unsaved_to_disk = true;
+                // Set here, content edit or not, rather than left to a
+                // content command's refresh (`write::refresh_preview`), which
+                // only re-asserts it when it succeeds: a step that has moved
+                // the log has changed what Save would write whether or not
+                // the preview caught up with it. Unsaved unless the step
+                // walked the history back to where the file is — nothing left
+                // to undo and no restored base — which is exactly when Save
+                // goes grey (`save_state::differs_from_file`).
+                session.unsaved_to_disk = crate::app::save_state::differs_from_file(session);
                 // A comment pdfium draws needs the same full refresh a
                 // content edit does, for the same reason: what changed is in
                 // the page bitmap.
