@@ -18,6 +18,7 @@ pub(crate) mod center;
 pub(crate) mod distribute;
 pub(crate) mod frame;
 pub(crate) mod matching;
+pub(crate) mod nudge;
 #[cfg(test)]
 mod tests;
 

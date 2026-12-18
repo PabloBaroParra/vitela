@@ -71,7 +71,10 @@ pub(crate) fn duplicate(viewer: &Viewer) {
 
 /// The page `page` as drawn: its turn and its unrotated size, from the
 /// canvas's slot when the page has one, else from the document model.
-fn page_frame(session: &DocumentSession, page: PageId) -> Option<(PageRotation, (f64, f64))> {
+pub(super) fn page_frame(
+    session: &DocumentSession,
+    page: PageId,
+) -> Option<(PageRotation, (f64, f64))> {
     // The slot first: it is what the raster, and so the user, sees.
     let slot = (0..session.pages.len())
         .find(|index| session.backend_page_id(*index) == Some(page))

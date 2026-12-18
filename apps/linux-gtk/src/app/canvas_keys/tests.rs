@@ -561,3 +561,140 @@ fn gtk_ui_turning_the_page_before_a_range_is_known_starts_at_the_current_page() 
         "page 3, after page 2"
     );
 }
+
+/// #898: puts a shape annotation on the first page of `document` and selects
+/// it, out of any edit mode, with the canvas holding the focus.
+fn select_a_shape(document: &FileDocument) -> pdf_document::Rect {
+    let viewer = &document.built.viewer;
+    let rect = pdf_document::Rect {
+        x: 100.0,
+        y: 400.0,
+        width: 80.0,
+        height: 40.0,
+    };
+    {
+        let mut state = viewer.state.borrow_mut();
+        state.content_edit_mode = false;
+        let session = state.session.as_mut().expect("a session");
+        let page = session.backend_page_id(0).expect("a first page");
+        let red = pdf_document::Color { r: 255, g: 0, b: 0 };
+        session
+            .document_model
+            .as_mut()
+            .expect("a model")
+            .annotations
+            .insert(pdf_annotate::shape(
+                pdf_document::AnnotationId(1),
+                page,
+                rect,
+                red,
+            ));
+        session.next_annotation_id = 2;
+        session.selected_annotation = Some(pdf_document::AnnotationId(1));
+    }
+    focus_canvas(viewer);
+    pump();
+    rect
+}
+
+fn shape_rect(document: &FileDocument) -> pdf_document::Rect {
+    let state = document.built.viewer.state.borrow();
+    let annotation = state
+        .session
+        .as_ref()
+        .and_then(|session| session.document_model.as_ref())
+        .and_then(|model| model.annotations.get(pdf_document::AnnotationId(1)))
+        .cloned()
+        .expect("the shape");
+    crate::app::annotations::bounds(&annotation).expect("a box")
+}
+
+fn undo_depth(document: &FileDocument) -> usize {
+    let state = document.built.viewer.state.borrow();
+    state
+        .session
+        .as_ref()
+        .and_then(|session| session.document_model.as_ref())
+        .map_or(0, |model| model.pending_edits.undo_depth())
+}
+
+/// With an annotation selected and the canvas focused, an arrow moves it one
+/// point and Shift+arrow ten, one undo step a press, and the view stays put.
+#[gtk::test]
+fn gtk_ui_the_arrows_move_a_selected_annotation_instead_of_scrolling() {
+    let document = scrollable("keys-nudge");
+    let viewer = &document.built.viewer;
+    let from = select_a_shape(&document);
+    let vertical = viewer.scroll.vadjustment();
+    let depth = undo_depth(&document);
+
+    assert_eq!(press(&document, gdk::Key::Down), glib::Propagation::Stop);
+    assert_eq!(
+        handle_key(viewer, gdk::Key::Right, gdk::ModifierType::SHIFT_MASK),
+        glib::Propagation::Stop
+    );
+
+    let to = shape_rect(&document);
+    assert!((to.x - (from.x + 10.0)).abs() < 1e-6, "{to:?}");
+    assert!(
+        (to.y - (from.y - 1.0)).abs() < 1e-6,
+        "down on screen: {to:?}"
+    );
+    assert_eq!((to.width, to.height), (from.width, from.height));
+    assert_eq!(vertical.value(), 0.0, "the view did not scroll");
+    assert_eq!(undo_depth(&document), depth + 2, "one undo step a press");
+}
+
+/// The same arrows with the focus on a control stay the control's, and with
+/// nothing selected they scroll as before.
+#[gtk::test]
+fn gtk_ui_a_focused_control_or_no_selection_leaves_the_arrows_alone() {
+    let document = scrollable("keys-nudge-control");
+    let viewer = &document.built.viewer;
+    let from = select_a_shape(&document);
+    assert!(viewer.print_button.grab_focus(), "the button takes focus");
+    pump();
+
+    assert_eq!(press(&document, gdk::Key::Down), glib::Propagation::Proceed);
+    assert_eq!(
+        handle_key(viewer, gdk::Key::Down, gdk::ModifierType::SHIFT_MASK),
+        glib::Propagation::Proceed
+    );
+    assert_eq!(shape_rect(&document), from);
+
+    viewer
+        .state
+        .borrow_mut()
+        .session
+        .as_mut()
+        .expect("a session")
+        .selected_annotation = None;
+    focus_canvas(viewer);
+    pump();
+    assert_eq!(press(&document, gdk::Key::Down), glib::Propagation::Stop);
+    assert!(viewer.scroll.vadjustment().value() > 0.0, "it scrolls");
+    assert_eq!(shape_rect(&document), from);
+}
+
+/// A document whose permissions withhold annotating refuses the move, says
+/// so, and still spends the key rather than scrolling under it.
+#[gtk::test]
+fn gtk_ui_a_refused_nudge_says_why_and_moves_nothing() {
+    let document = scrollable("keys-nudge-refused");
+    let viewer = &document.built.viewer;
+    let from = select_a_shape(&document);
+    viewer
+        .state
+        .borrow_mut()
+        .session
+        .as_mut()
+        .expect("a session")
+        .annotation_access = crate::app::state::AnnotationAccess::Forbidden;
+    let refusal = viewer.annotation_editing_refusal().expect("a refusal");
+
+    assert_eq!(press(&document, gdk::Key::Left), glib::Propagation::Stop);
+
+    assert_eq!(shape_rect(&document), from);
+    assert_eq!(viewer.last_said(), refusal);
+    assert_eq!(viewer.scroll.vadjustment().value(), 0.0);
+}

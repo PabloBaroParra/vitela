@@ -3,12 +3,17 @@
 
 use pdf_annotate::AnnotationChange;
 use pdf_document::{Annotation, AnnotationId, AnnotationKind, Document, Rect};
+use pdf_render::PageRotation;
 
+use crate::app::duplicate::step_in_pdf;
 use crate::app::i18n::{tr, tr_args};
+use crate::app::nudge::{touches_page, OFF_PAGE};
 use crate::app::selection;
 use crate::app::state::Viewer;
 
 use super::command::{annotate_refusal, command, command_if, model, record_checked};
+use super::duplicate::page_frame;
+use super::geometry::bounds;
 use super::toolbar::update_annotation_controls;
 use super::SELECTION_GONE;
 
@@ -81,6 +86,57 @@ pub(super) fn edit_move(viewer: &Viewer) {
 
 pub(super) fn edit_resize(viewer: &Viewer) {
     edit(viewer, grow);
+}
+
+/// Moves the selected annotation by `step` points, right and down **as the
+/// page is drawn** — the arrow keys (#898). Returns whether an annotation was
+/// selected, so the key is spent on it (a refusal included) rather than
+/// scrolling.
+///
+/// The move is the core's (`pdf_annotate::change_annotation`), as a drag's
+/// and the Nudge button's are, so a locked comment and a certified file
+/// refuse it the same way, and each press is one undo step. A press that
+/// would leave the annotation entirely off its page is refused instead.
+pub(crate) fn nudge_selection(viewer: &Viewer, step: (f64, f64)) -> bool {
+    let found = {
+        let Ok(state) = viewer.state.try_borrow() else {
+            return false;
+        };
+        state.session.as_ref().and_then(|session| {
+            let id = session.selected_annotation?;
+            let annotation = session.document_model.as_ref()?.annotations.get(id)?;
+            Some((bounds(annotation), page_frame(session, annotation.page)))
+        })
+    };
+    let Some((rect, frame)) = found else {
+        return false;
+    };
+    let rotation = frame.map_or(PageRotation::None, |(rotation, _)| rotation);
+    let (dx, dy) = step_in_pdf(rotation, step);
+    let leaves_page = rect
+        .zip(frame.map(|(_, size)| size))
+        .is_some_and(|(rect, size)| {
+            let moved = Rect {
+                x: rect.x + dx,
+                y: rect.y + dy,
+                ..rect
+            };
+            !touches_page(moved, size)
+        });
+    if leaves_page {
+        viewer.refuse(&tr(OFF_PAGE));
+        return true;
+    }
+    command_if(viewer, |session| {
+        let id = session
+            .selected_annotation
+            .ok_or_else(|| tr(SELECT_FIRST))?;
+        let document = model(session)?;
+        let depth = document.pending_edits.undo_depth();
+        edit_checked(document, id, |_| AnnotationChange::Move { dx, dy })?;
+        Ok((document.pending_edits.undo_depth() > depth).then(|| tr("annotate-moved")))
+    });
+    true
 }
 
 pub(super) fn delete(viewer: &Viewer) {

@@ -51,7 +51,9 @@ use crate::app::selection::redraw;
 use crate::app::state::{FieldKind, Viewer};
 
 pub(crate) use command::structural_edit_refusal;
-pub(crate) use gesture::{begin_field_drag, begin_placement, extend_field_drag, extend_placement};
+pub(crate) use gesture::{
+    begin_field_drag, begin_placement, extend_field_drag, extend_placement, nudge,
+};
 pub(crate) use toolbar::{build_forms_content, connect_forms_toolbar, update_forms_controls};
 
 /// Reported when the selected field is gone by the time an operation acting

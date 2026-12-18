@@ -31,6 +31,7 @@ mod layout;
 mod measure_unit;
 mod metadata;
 mod mode_bar;
+mod nudge;
 mod organize;
 mod page_field;
 mod page_grid;
