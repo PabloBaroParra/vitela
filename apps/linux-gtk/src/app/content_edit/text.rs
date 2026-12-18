@@ -20,7 +20,9 @@ use pdf_document::{Command, ContentItemId, PageContent, Rect, TextRun};
 
 use crate::app::i18n::tr;
 use crate::app::selection;
-use crate::app::state::{DocumentSession, DragPreview, PageSlot, TextDrag, Viewer};
+use crate::app::state::{
+    DocumentSession, DragPreview, PageSlot, SelectedTextBlock, TextDrag, Viewer,
+};
 
 use super::command::{self, text_move_refusal};
 use super::{editor, model, CLICK_EPSILON_PX};
@@ -357,10 +359,18 @@ pub(crate) fn finish_text_drag(viewer: &Viewer, offset_x: f64, offset_y: f64) ->
 }
 
 /// Moves the selected block `run` (with its `block`) to `to` from somewhere
-/// other than a drag — the inspector's X and Y fields (#884). The same
-/// refusals a drag meets, the same record, one undo step; and since the
-/// move drops the selection with the parse it rewrote, the block at its new
-/// place is selected again once the refresh lands, so the fields stay on it.
+/// other than a drag — the inspector's X and Y fields (#884) and the arrow
+/// keys (#898). The same refusals a drag meets, the same record, one undo
+/// step.
+///
+/// The move drops the selection with the parse it rewrote, and the block at
+/// its new place is selected again at once, from its page parsed afresh
+/// with the move layered on ([`select_moved`]). Waiting for the preview
+/// refresh instead left nothing selected in between: the inspector folded
+/// to the page's size and the Text controls went dim on every press of a
+/// held arrow key, and the presses in that gap scrolled the canvas. The
+/// refresh still drops the block it reselects (`write::preview::swap`), so
+/// it is remembered for that too.
 pub(super) fn commit_move(
     viewer: &Viewer,
     page_index: usize,
@@ -372,6 +382,7 @@ pub(super) fn commit_move(
         viewer.refuse(&refusal);
         return;
     }
+    let middle = (to.x + to.width / 2.0, to.y + to.height / 2.0);
     let outcome = {
         let mut state = viewer.state.borrow_mut();
         let Some(session) = state.session.as_mut() else {
@@ -393,7 +404,6 @@ pub(super) fn commit_move(
         };
         if outcome.is_ok() {
             session.selected_text_block = None;
-            let middle = (to.x + to.width / 2.0, to.y + to.height / 2.0);
             super::style_toggles::reselect_block_at(
                 viewer,
                 page_index,
@@ -403,7 +413,47 @@ pub(super) fn commit_move(
         }
         outcome
     };
+    if outcome.is_ok() {
+        select_moved(viewer, page_index, middle);
+    }
     land(viewer, outcome);
+}
+
+/// Selects the block at `point` on `page_index` again, right after a move
+/// of it was recorded, from the page parsed afresh with the queue layered
+/// on — the parse the refresh's reselect (`style_toggles::restore_selection`)
+/// reads too, so the block, its ids and its box are the ones the next move
+/// folds into. The page's old parse is dropped first: it shows the block
+/// where it was, and after a checkpoint names a base that is gone.
+///
+/// Set directly rather than through `block::select`: nothing else is
+/// selected, no editor is open, and the status line is the move's to fill.
+/// Finding no block leaves nothing selected; the refresh tries again.
+fn select_moved(viewer: &Viewer, page_index: usize, point: (f64, f64)) {
+    {
+        let mut state = viewer.state.borrow_mut();
+        let Some(session) = state.session.as_mut() else {
+            return;
+        };
+        if let Some(page) = session.pages.get_mut(page_index) {
+            page.content = None;
+        }
+        // Its ids may name other items once the page is parsed again.
+        super::hover::forget(session);
+    }
+    if let super::block::TextHit::Block(run, block) =
+        super::block::text_block_at(viewer, page_index, point)
+    {
+        let mut state = viewer.state.borrow_mut();
+        if let Some(session) = state.session.as_mut() {
+            session.selected_text_block = Some(SelectedTextBlock {
+                page_index,
+                run,
+                block,
+            });
+        }
+    }
+    selection::redraw(viewer);
 }
 
 /// What a recorded (or refused) move tells the reader and the canvas.

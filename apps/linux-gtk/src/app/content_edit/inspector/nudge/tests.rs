@@ -268,3 +268,163 @@ fn gtk_ui_the_router_sends_the_key_to_the_content_selection_in_edit_pdf() {
 
     close(shape_box(viewer, 1).y, from.y + 1.0, "one point up in PDF");
 }
+
+/// Selects the line of text the way a click does, through the controls.
+fn select_text(viewer: &Viewer) -> Rect {
+    let run = shown(viewer)
+        .text_runs
+        .into_iter()
+        .next()
+        .expect("the line");
+    let middle = (
+        run.bbox.x + run.bbox.width / 2.0,
+        run.bbox.y + run.bbox.height / 2.0,
+    );
+    crate::app::content_edit::resolve_click(viewer, 0, middle);
+    selected_text_box(viewer).expect("the click selected the line")
+}
+
+/// The selected block's box, if a block is selected.
+fn selected_text_box(viewer: &Viewer) -> Option<Rect> {
+    viewer
+        .state
+        .borrow()
+        .session
+        .as_ref()
+        .expect("a session")
+        .selected_text_block
+        .as_ref()
+        .map(|selected| selected.run.bbox)
+}
+
+/// The line's box as the canvas shows it now.
+fn text_box(viewer: &Viewer) -> Rect {
+    shown(viewer).text_runs[0].bbox
+}
+
+/// Counts every time one of `widgets` is hidden or dimmed from here on.
+fn count_collapses(widgets: &[gtk::Widget]) -> std::rc::Rc<std::cell::Cell<usize>> {
+    let collapses = std::rc::Rc::new(std::cell::Cell::new(0));
+    for widget in widgets {
+        widget.connect_visible_notify({
+            let collapses = collapses.clone();
+            move |widget| {
+                if !widget.is_visible() {
+                    collapses.set(collapses.get() + 1);
+                }
+            }
+        });
+        widget.connect_sensitive_notify({
+            let collapses = collapses.clone();
+            move |widget| {
+                if !widget.is_sensitive() {
+                    collapses.set(collapses.get() + 1);
+                }
+            }
+        });
+    }
+    collapses
+}
+
+/// Held down on a text block, the arrow repeats without the panel blinking:
+/// the block stays selected between presses, so the inspector keeps its
+/// fields and the Text controls stay lit — only the values change. Every
+/// press follows the last, and the moves are one queued edit.
+#[gtk::test]
+fn gtk_ui_a_held_arrow_moves_a_text_block_with_the_panel_steady() {
+    for rotation in TURNS {
+        let fixture = page(rotation);
+        let viewer = fixture.viewer();
+        let from = select_text(viewer);
+        let was = displayed(viewer, from);
+        let inspector = &viewer.edit_panel.inspector;
+        assert!(inspector.geometry.get_visible(), "{rotation:?}");
+        assert!(viewer.delete_text_button.is_sensitive(), "{rotation:?}");
+        let collapses = count_collapses(&[
+            inspector.root.clone().upcast(),
+            inspector.geometry.clone().upcast(),
+            inspector.center.root.clone().upcast(),
+            viewer.delete_text_button.clone().upcast(),
+            viewer.style_toggles.bold.clone().upcast(),
+        ]);
+
+        for press in 1..=3 {
+            assert!(nudge(viewer, (1.0, 0.0)), "{rotation:?} press {press}");
+
+            let what = format!("{rotation:?} press {press}");
+            let held = selected_text_box(viewer)
+                .unwrap_or_else(|| panic!("{what}: still selected ({:?})", viewer.last_said()));
+            assert_eq!(held, text_box(viewer), "{what}: the box the page shows");
+            close(
+                displayed(viewer, held).left - was.left,
+                f64::from(press),
+                &what,
+            );
+            close(displayed(viewer, held).top, was.top, &what);
+            assert!(inspector.root.get_visible(), "{what}");
+            assert!(inspector.geometry.get_visible(), "{what}");
+            assert_eq!(
+                viewer.edit_panel.text_hint.text(),
+                tr(crate::app::content_edit::panel::TEXT_SELECTED),
+                "{what}"
+            );
+        }
+
+        assert_eq!(collapses.get(), 0, "{rotation:?}: nothing blinked");
+        assert_eq!(entries(viewer).len(), 1, "{rotation:?}: one queued move");
+    }
+}
+
+/// The fields read the moved block after every press, in place.
+#[gtk::test]
+fn gtk_ui_the_fields_follow_a_nudged_text_block() {
+    use crate::app::content_edit::inspector::frame::Field;
+    use crate::app::i18n::coordinate;
+
+    let fixture = page(PageRotation::None);
+    let viewer = fixture.viewer();
+    select_text(viewer);
+    let unit = viewer.page_grid.unit();
+
+    for _ in 0..2 {
+        assert!(nudge(viewer, (0.0, 10.0)));
+        let now = displayed(viewer, text_box(viewer));
+        for field in [Field::X, Field::Y] {
+            assert_eq!(
+                viewer.edit_panel.inspector.field(field).text(),
+                coordinate(unit, field.of(now)),
+                "{field:?}"
+            );
+        }
+    }
+}
+
+/// The refresh that lands meanwhile drops the block and selects it again
+/// from its own parse; the next press still moves that block, from where
+/// it is, into the same queued edit.
+#[gtk::test]
+fn gtk_ui_a_text_nudge_after_the_refresh_lands_moves_the_same_block() {
+    let fixture = page(PageRotation::None);
+    let viewer = fixture.viewer();
+    let from = select_text(viewer);
+
+    assert!(nudge(viewer, (1.0, 0.0)));
+    {
+        let mut state = viewer.state.borrow_mut();
+        let session = state.session.as_mut().expect("a session");
+        for page in &mut session.pages {
+            page.content = None;
+        }
+        session.selected_text_block = None;
+    }
+    crate::app::content_edit::reload_after_refresh(viewer);
+    assert!(selected_text_box(viewer).is_some(), "selected again");
+    assert!(nudge(viewer, (1.0, 0.0)));
+
+    close(text_box(viewer).x, from.x + 2.0, "two points right");
+    assert_eq!(entries(viewer).len(), 1, "{:?}", viewer.last_said());
+    while !entries(viewer).is_empty() {
+        undo(viewer);
+    }
+    assert_eq!(text_box(viewer), from);
+}
