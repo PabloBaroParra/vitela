@@ -101,6 +101,8 @@ pub(crate) fn refresh(viewer: &Viewer) {
     let changed = rebuilt.is_some();
     if let Some(models) = rebuilt {
         rebuild(viewer, models);
+        // A changed thread is searched by what it says now.
+        column.apply_filter();
     }
     follow_selection(viewer, column);
     column.update_header();
@@ -394,8 +396,13 @@ pub(crate) fn reposition(viewer: &Viewer) {
     if anchors.len() != state.cards.len() {
         return;
     }
-    let heights: Vec<f64> = state.cards.iter().map(Card::height).collect();
-    let tops = layout::place(&anchors, &heights, state.focused_index(), GAP);
+    // Only the cards the search leaves are laid out: a hidden card leaves
+    // no gap for the ones below it to clear (issue #905).
+    let shown = state.shown_indices();
+    let anchors: Vec<f64> = shown.iter().map(|&index| anchors[index]).collect();
+    let cards: Vec<&Card> = shown.iter().map(|&index| &state.cards[index]).collect();
+    let heights: Vec<f64> = cards.iter().map(|card| card.height()).collect();
+    let tops = layout::place(&anchors, &heights, state.focused_shown_index(&shown), GAP);
     // The canvas's first visible content pixel, in the area's coordinates:
     // whatever sits above the scroller (a ruler) or the area (the header)
     // is taken into account by asking GTK where one is from the other.
@@ -411,7 +418,7 @@ pub(crate) fn reposition(viewer: &Viewer) {
         0 => f64::INFINITY,
         height => f64::from(height),
     };
-    for ((card, top), height) in state.cards.iter().zip(&tops).zip(&heights) {
+    for ((card, top), height) in cards.iter().zip(&tops).zip(&heights) {
         let y = top - scrolled + origin;
         let on_screen = y + height >= 0.0 && y <= visible_height;
         card.root.set_child_visible(on_screen);

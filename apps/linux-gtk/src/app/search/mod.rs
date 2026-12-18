@@ -195,7 +195,13 @@ pub(crate) fn connect(
     let find = gio::SimpleAction::new(shortcuts::FIND.action, None);
     find.connect_activate({
         let viewer = viewer.clone();
-        move |_, _| show_find(&viewer)
+        move |_, _| {
+            // With the focus in the comments column the key searches the
+            // comments instead (issue #905).
+            if !crate::app::comments::focus_search_from_column(&viewer) {
+                show_find(&viewer);
+            }
+        }
     });
     window.add_action(&find);
     shortcuts::FIND.install(application);

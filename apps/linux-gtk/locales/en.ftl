@@ -1343,6 +1343,9 @@ comments-title = Comments ({ $count })
 comments-position = Comment { $index } of { $count }
 comments-previous = Previous comment
 comments-next = Next comment
+comments-search = Search comments
+comments-search-count = { $shown } of { $count }
+comments-search-empty = No comments match your search.
 comments-replies =
     { $count ->
         [one] { $count } reply
