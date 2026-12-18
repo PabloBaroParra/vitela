@@ -435,6 +435,11 @@ fn command(
         }
         Err(error) => viewer.refuse(&error),
     }
+    // Undo, Redo and Save follow the shared history, which this may just
+    // have moved: left alone, an edit typed here kept them all grey while
+    // the footer said "Unsaved changes". Sensitivity only, so the entry
+    // being typed in keeps its focus.
+    crate::app::annotations::update_annotation_controls(viewer);
 }
 
 /// Unreachable in practice — a session without a model reports

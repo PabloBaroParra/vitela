@@ -1113,6 +1113,13 @@ editor-pointer-tooltip = Pointer position on the PDF page
 editor-pointer-coordinates = X: { $x } { $unit } · Y: { $y } { $unit }
 editor-edge-snap = Snap to content edges
 editor-effective-zoom = Effective zoom
+# Footer save state of the active document, shown at all times.
+save-state-saved = Saved
+save-state-unsaved = Unsaved changes
+save-state-saving = Saving…
+# A document with no file behind it (a new blank document, a sample) and no changes.
+save-state-not-saved-yet = Not saved yet
+save-state-tooltip = Whether the document matches its file
 editor-spacing-overlay = Show object spacing while dragging
 # $unit (String) - unit symbol such as mm or in.
 editor-grid-spacing = Spacing ({ $unit })

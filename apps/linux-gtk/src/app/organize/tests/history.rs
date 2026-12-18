@@ -245,6 +245,24 @@ fn gtk_ui_a_reopen_leaves_a_hidden_grid_alone() {
     });
 }
 
+/// Undoing the only page edit walks the document back to its file, so it is
+/// clean again — the tab marker, the title and the close prompt all read
+/// this flag — and redoing it makes it unsaved once more.
+#[gtk::test]
+fn gtk_ui_undo_back_to_the_file_clears_unsaved_and_redo_restores_it() {
+    with_organize(|viewer| {
+        delete_button(viewer, 1).emit_clicked();
+        assert!(session(viewer).unsaved_to_disk);
+        viewer.undo_action.activate(None);
+        assert!(
+            !session(viewer).unsaved_to_disk,
+            "nothing is left that the file does not hold"
+        );
+        viewer.redo_action.activate(None);
+        assert!(session(viewer).unsaved_to_disk);
+    });
+}
+
 #[gtk::test]
 fn gtk_ui_no_op_move_preserves_clean_state_and_redo() {
     with_organize(|viewer| {

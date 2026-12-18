@@ -81,6 +81,9 @@ pub(crate) struct Viewer {
     pub(crate) page_dimensions: Label,
     /// The toolbar's effective zoom readout mirrored in the editor footer.
     pub(crate) footer_zoom: Label,
+    /// Whether the active document matches its file — see `save_state`.
+    /// Written only by `tabs::sync`, beside the tab marker and the title.
+    pub(crate) save_state: Label,
     /// Live PDF page coordinates, separate from status and page dimensions.
     pub(crate) pointer_coordinates: Label,
     pub(crate) rulers: Rc<super::rulers::Rulers>,
@@ -208,6 +211,9 @@ pub(crate) struct Viewer {
     /// How many jobs started on the active document are still running — see
     /// `tabs::JobGuard`.
     pub(crate) jobs_in_flight: Rc<std::cell::Cell<u32>>,
+    /// Whether a write of the active document (`write::worker::spawn_write`)
+    /// is under way: the footer says "Saving…" until it lands.
+    pub(crate) writing: Rc<std::cell::Cell<bool>>,
     /// Whether the hand tool (`pan`) is showing its cursor. While it is, the
     /// pages show no armed-tool cursor of their own — see `arming`. A cell
     /// beside the state rather than a field in it: the hand follows key

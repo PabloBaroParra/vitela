@@ -1,5 +1,5 @@
-//! Keeping the strip, its visibility and the window title in step with the
-//! tabs and their documents.
+//! Keeping the strip, its visibility, the window title and the footer's save
+//! state in step with the tabs and their documents.
 
 use gtk::glib;
 use gtk::prelude::*;
@@ -8,6 +8,7 @@ use super::strip::{self, TabView};
 use super::{session_of, Tabs};
 use crate::app::home::HOME_PAGE;
 use crate::app::i18n::tr_args;
+use crate::app::save_state::{self, ActiveDocument, SaveState};
 use crate::app::state::{DocumentSession, Viewer};
 
 /// Wires the strip to the window: shown only on the screens that show a
@@ -28,8 +29,8 @@ pub(crate) fn connect(viewer: &Viewer) {
     });
 }
 
-/// Rebuilds the strip, the window title and the strip's visibility from the
-/// tabs and their sessions.
+/// Rebuilds the strip, the window title, the footer's save state and the
+/// strip's visibility from the tabs and their sessions.
 pub(super) fn sync(viewer: &Viewer) {
     let views = {
         let state = viewer.state.borrow();
@@ -38,8 +39,22 @@ pub(super) fn sync(viewer: &Viewer) {
     };
     strip::render(viewer, &views);
     update_title(viewer, &views);
+    save_state::show(viewer, footer_save_state(&views, viewer.writing.get()));
     update_visibility(viewer);
     super::cycle::update_actions(viewer);
+}
+
+/// The footer's save state for the tabs as drawn: the active tab's, from the
+/// same [`TabView`] its marker and the title are drawn from.
+fn footer_save_state(views: &[TabView], writing: bool) -> Option<SaveState> {
+    let active = views
+        .iter()
+        .find(|view| view.active)
+        .map(|view| ActiveDocument {
+            has_file: view.path.is_some(),
+            unsaved: view.dirty,
+        });
+    SaveState::of(active, writing)
 }
 
 /// Queues one [`sync`] on the main loop, however many times it is asked for
@@ -86,10 +101,20 @@ fn tab_views(active_session: Option<&DocumentSession>, tabs: &Tabs) -> Vec<TabVi
 
 /// The strip is shown on the screens that show the active document — the
 /// editor and Organize — and only once there is a document.
+///
+/// The footer's save state follows it: it speaks for the document on show,
+/// and has nothing to say on Home.
 fn update_visibility(viewer: &Viewer) {
+    let shown = shows_document(viewer);
+    viewer.tab_strip.root.set_visible(shown);
+    let label = &viewer.save_state;
+    label.set_visible(shown && !label.text().is_empty());
+}
+
+fn shows_document(viewer: &Viewer) -> bool {
     let has_tabs = !viewer.tabs.borrow().list.is_empty();
     let on_home = viewer.view_stack.visible_child_name().as_deref() == Some(HOME_PAGE);
-    viewer.tab_strip.root.set_visible(has_tabs && !on_home);
+    has_tabs && !on_home
 }
 
 fn update_title(viewer: &Viewer, views: &[TabView]) {
@@ -127,8 +152,9 @@ const APPLICATION_NAME: &str = "Vitela";
 mod tests {
     use std::path::PathBuf;
 
-    use super::{window_title, TabView};
+    use super::{footer_save_state, window_title, TabView};
     use crate::app::i18n::{speak, Language};
+    use crate::app::save_state::SaveState;
     use crate::app::tabs::list::TabList;
 
     /// Three tabs — `clean.pdf`, `edited.pdf` (unsaved) and `other.pdf` —
@@ -197,5 +223,45 @@ mod tests {
             window_title(&tabs_with_active(1)),
             "\u{2022} edited.pdf — Vitela"
         );
+    }
+
+    #[test]
+    fn the_footer_speaks_for_the_active_tab_only() {
+        assert_eq!(
+            footer_save_state(&tabs_with_active(0), false),
+            Some(SaveState::Saved)
+        );
+        assert_eq!(
+            footer_save_state(&tabs_with_active(1), false),
+            Some(SaveState::Unsaved)
+        );
+    }
+
+    #[test]
+    fn the_footer_says_saving_while_a_write_is_in_flight() {
+        assert_eq!(
+            footer_save_state(&tabs_with_active(1), true),
+            Some(SaveState::Saving)
+        );
+    }
+
+    #[test]
+    fn a_tab_with_no_file_is_not_saved_yet() {
+        let mut views = tabs_with_active(0);
+        views[0].path = None;
+
+        assert_eq!(
+            footer_save_state(&views, false),
+            Some(SaveState::NotSavedYet)
+        );
+    }
+
+    #[test]
+    fn no_active_tab_has_no_footer_save_state() {
+        let mut views = tabs_with_active(0);
+        views[0].active = false;
+
+        assert_eq!(footer_save_state(&views, false), None);
+        assert_eq!(footer_save_state(&[], true), None);
     }
 }

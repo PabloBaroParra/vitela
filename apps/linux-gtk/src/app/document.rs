@@ -861,10 +861,9 @@ pub(crate) fn has_unsaved_changes_after_commit(viewer: &Viewer) -> bool {
 /// right question to ask, because it stays `true` on paths where the log
 /// cannot speak for itself: a refresh that *failed* after its command was
 /// recorded, and the window between recording a command and the async
-/// reopen landing. It errs toward asking: undoing every edit back to zero
-/// leaves it `true`, so the user is prompted about a document that now
-/// matches disk. Prompting once too often is the safe direction; the
-/// alternative discards work without asking.
+/// reopen landing. Undoing every edit back to where the file is clears it
+/// (`save_state::differs_from_file`), by the same test that greys Save out:
+/// a document Save has nothing to write for is not asked about.
 fn has_unsaved_changes(viewer: &Viewer) -> bool {
     viewer
         .state
