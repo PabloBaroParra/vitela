@@ -54,6 +54,17 @@ const NOTE_ICON_INK_RGB: (f64, f64, f64) = (0.30, 0.24, 0.05);
 /// text note or a free-text box — deliberately not one of their real colours.
 /// Alpha comes from the selection state, like every other annotation.
 const PLACEHOLDER_ANNOTATION_RGB: (f64, f64, f64) = (0.20, 0.40, 0.80);
+/// How opaque the anchor of a resolved comment is drawn, against its own
+/// look (comments panel spec §3.2: "drawn faded").
+const RESOLVED_ANCHOR_ALPHA: f64 = 0.4;
+/// The tint over a focused or hovered card's anchor: the shell's accent
+/// (`vitela_accent`, #6B4EFF). Not the theme's dark-mode variant — the page
+/// under it is white either way.
+const ANCHOR_EMPHASIS_RGB: (f64, f64, f64) = (0.42, 0.31, 1.0);
+/// Its wash, light enough to keep the text under it legible.
+const ANCHOR_EMPHASIS_FILL_ALPHA: f64 = 0.18;
+/// Its edge, in device pixels.
+const ANCHOR_EMPHASIS_LINE_WIDTH: f64 = 2.0;
 /// Thickness of an underline/strikeout rule, in device pixels. Deliberately
 /// zoom-independent: a hairline that scales away is worse than one that stays
 /// visible.
@@ -139,6 +150,9 @@ pub(crate) fn build_highlight_layer(viewer: &Viewer, page_index: usize) -> Drawi
         let viewer = viewer.clone();
         move |_, x, y| {
             show_pointer_coordinates(&viewer, page_index, x, y);
+            // Hovering a comment's anchor raises its card (spec §3.2).
+            let point = pointer_to_pdf(&viewer, page_index, x, y);
+            super::comments::hover_anchor_at(&viewer, page_index, point);
             if !content_edit::mode_is_active(&viewer) {
                 return;
             }
@@ -152,7 +166,10 @@ pub(crate) fn build_highlight_layer(viewer: &Viewer, page_index: usize) -> Drawi
     });
     motion.connect_leave({
         let viewer = viewer.clone();
-        move |_| clear_pointer_coordinates(&viewer)
+        move |_| {
+            clear_pointer_coordinates(&viewer);
+            super::comments::hover_anchor_at(&viewer, page_index, None);
+        }
     });
     area.add_controller(motion);
     // The outline round the content item under the pointer.
@@ -414,6 +431,7 @@ fn draw_highlights(viewer: &Viewer, page_index: usize, context: &cairo::Context)
     // `None` (a page the handle no longer holds) draws nothing, which is what
     // an unmaterialized insert or a deleted page should look like.
     let page_id = session.backend_page_id(page_index);
+    let anchors = super::comments::anchor_look(&viewer.comments, session);
     for annotation in session
         .document_model
         .iter()
@@ -432,16 +450,25 @@ fn draw_highlights(viewer: &Viewer, page_index: usize, context: &cairo::Context)
             .zip(session.document_model.as_ref())
             .and_then(|(drag, document)| annotations::drag_preview(&document.annotations, drag));
         let painted = live.as_ref().unwrap_or(annotation);
-        draw_annotation(
+        draw_comment_anchor(
             context,
             painted,
             session.stamp_surfaces.get(&painted.id),
             page.placement(),
             selected,
+            anchors.is_resolved(annotation.id),
         );
         if selected {
             draw_handles(context, painted, page.placement());
         }
+    }
+    // Over the annotations, so a tinted anchor reads whatever its kind —
+    // and over a comment the file carried, which pdfium painted.
+    for rect in page_id
+        .into_iter()
+        .flat_map(|page_id| anchors.emphasised_on(page_id))
+    {
+        draw_anchor_emphasis(context, place_annotation(rect, page.placement()));
     }
 
     // The annotation being dragged right now, painted through the same
@@ -1343,6 +1370,47 @@ fn draw_annotation(
         }
         _ => {}
     }
+}
+
+/// [`draw_annotation`], faded when it anchors a resolved comment thread
+/// (comments panel spec §3.2). The whole mark is drawn into a group and
+/// painted at one alpha, so a mark with an opaque part (a note's icon)
+/// fades as one rather than piece by piece. A comment the file carried is
+/// pdfium's to paint, so its own look is never faded here.
+fn draw_comment_anchor(
+    context: &cairo::Context,
+    annotation: &Annotation,
+    stamp: Option<&cairo::ImageSurface>,
+    page: PagePlacement,
+    selected: bool,
+    resolved: bool,
+) {
+    if !resolved {
+        draw_annotation(context, annotation, stamp, page, selected);
+        return;
+    }
+    context.push_group();
+    draw_annotation(context, annotation, stamp, page, selected);
+    if context.pop_group_to_source().is_ok() {
+        let _ = context.paint_with_alpha(RESOLVED_ANCHOR_ALPHA);
+    }
+}
+
+/// The tint over the anchor of a focused or hovered comment card (spec
+/// §3.2): a light accent wash with an accent edge, at a fixed width in
+/// device pixels so it reads at every zoom. Drawn from the placed rect, so
+/// it follows the page's turn like every other overlay.
+fn draw_anchor_emphasis(context: &cairo::Context, placed: PlacedRect) {
+    let (red, green, blue) = ANCHOR_EMPHASIS_RGB;
+    let _ = context.save();
+    context.rectangle(placed.left, placed.top, placed.width, placed.height);
+    context.set_source_rgba(red, green, blue, ANCHOR_EMPHASIS_FILL_ALPHA);
+    let _ = context.fill_preserve();
+    context.set_source_rgba(red, green, blue, 1.0);
+    context.set_line_width(ANCHOR_EMPHASIS_LINE_WIDTH);
+    context.set_dash(&[], 0.0);
+    let _ = context.stroke();
+    let _ = context.restore();
 }
 
 /// Decodes stamp image bytes into a Cairo surface once, when the stamp is
@@ -2362,12 +2430,24 @@ mod tests {
         page: PagePlacement,
         selected: bool,
     ) -> impl Fn(f64, f64) -> (u8, u8, u8, u8) {
+        paint(page, &|context| {
+            draw_annotation(context, note, None, page, selected)
+        })
+    }
+
+    /// Runs `draw` on a blank 300 x 300 pt page at `page`'s scale, and
+    /// returns a reader for the straight `(red, green, blue, alpha)` of a
+    /// device pixel.
+    fn paint(
+        page: PagePlacement,
+        draw: &dyn Fn(&cairo::Context),
+    ) -> impl Fn(f64, f64) -> (u8, u8, u8, u8) + use<> {
         let side = (300.0 * page.scale) as i32;
         let mut surface =
             cairo::ImageSurface::create(cairo::Format::ARgb32, side, side).expect("surface");
         {
             let context = cairo::Context::new(&surface).expect("context");
-            draw_annotation(&context, note, None, page, selected);
+            draw(&context);
         }
         surface.flush();
         let stride = surface.stride() as usize;
@@ -2487,5 +2567,105 @@ mod tests {
 
         assert!((icon.width - 40.0).abs() < 1e-9 && (icon.height - 40.0).abs() < 1e-9);
         assert!(is_note_yellow(pixel(icon.left + 6.0, icon.top + 35.0)));
+    }
+
+    /// A yellow highlight carrying a comment, over PDF (50, 150)-(194, 186).
+    fn a_commented_highlight() -> Annotation {
+        pdf_annotate::highlight_comment(
+            pdf_document::AnnotationId(1),
+            PageId(0),
+            Rect {
+                x: 50.0,
+                y: 150.0,
+                width: 144.0,
+                height: 36.0,
+            },
+            Color {
+                r: 255,
+                g: 220,
+                b: 0,
+            },
+            "Check this",
+            pdf_document::CommentMeta::default(),
+        )
+    }
+
+    /// Comments panel spec §3.2: "A resolved comment's anchor is drawn
+    /// faded" — a highlight and a note icon alike, and only when resolved.
+    #[test]
+    fn a_resolved_comments_anchor_is_drawn_faded() {
+        let page = PagePlacement::upright(300.0, 300.0, 2.0);
+        for (anchor, (x, y)) in [
+            // The highlight's middle; the note icon's body.
+            (a_commented_highlight(), (240.0, 264.0)),
+            (a_wide_note(), (106.0, 263.0)),
+        ] {
+            let alpha = |resolved| {
+                paint(page, &|context| {
+                    draw_comment_anchor(context, &anchor, None, page, false, resolved)
+                })(x, y)
+                .3
+            };
+            let (open, resolved) = (alpha(false), alpha(true));
+            assert!(open > 0, "{anchor:?} is painted");
+            let expected = f64::from(open) * RESOLVED_ANCHOR_ALPHA;
+            assert!(
+                (f64::from(resolved) - expected).abs() <= 2.0,
+                "{anchor:?}: open {open}, resolved {resolved}"
+            );
+        }
+    }
+
+    /// Focusing or hovering a card tints its anchor: an accent edge round
+    /// the anchor's placed rect and a light wash inside it, nothing outside.
+    #[test]
+    fn an_emphasised_anchor_is_edged_and_washed_in_the_accent() {
+        let page = PagePlacement::upright(300.0, 300.0, 2.0);
+        let rect = Rect {
+            x: 50.0,
+            y: 150.0,
+            width: 144.0,
+            height: 36.0,
+        };
+        let placed = place_annotation(rect, page);
+        let pixel = paint(page, &|context| draw_anchor_emphasis(context, placed));
+        // On screen: left 100 px, top (300 - 186) * 2 = 228 px, 288 x 72 px.
+        let (red, green, blue, alpha) = pixel(200.0, 228.0);
+        assert_eq!(alpha, 255, "the edge is solid");
+        assert!(blue > 200 && red < 150 && green < 120, "the accent");
+        let inside = pixel(200.0, 264.0).3;
+        assert!(inside > 0 && inside < 100, "a light wash: {inside}");
+        assert_eq!(pixel(200.0, 210.0).3, 0, "nothing above it");
+        assert_eq!(pixel(80.0, 264.0).3, 0, "nothing left of it");
+    }
+
+    /// On a turned page the tint follows the anchor through the page
+    /// placement, as every overlay does.
+    #[test]
+    fn an_emphasised_anchor_follows_the_page_rotation() {
+        let page = PagePlacement {
+            rotation: pdf_render::PageRotation::Clockwise90,
+            ..PagePlacement::upright(300.0, 300.0, 2.0)
+        };
+        let rect = Rect {
+            x: 50.0,
+            y: 150.0,
+            width: 144.0,
+            height: 36.0,
+        };
+        let placed = place_annotation(rect, page);
+        // A quarter turn stands the wide rect on end.
+        assert!(placed.height > placed.width);
+        let pixel = paint(page, &|context| draw_anchor_emphasis(context, placed));
+        let (middle_x, middle_y) = (
+            placed.left + placed.width / 2.0,
+            placed.top + placed.height / 2.0,
+        );
+        assert!(pixel(middle_x, middle_y).3 > 0, "washed where it is turned");
+        assert_eq!(
+            pixel(placed.left + placed.width + 10.0, middle_y).3,
+            0,
+            "and not beside it"
+        );
     }
 }

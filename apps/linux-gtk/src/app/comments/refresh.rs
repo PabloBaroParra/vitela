@@ -96,7 +96,9 @@ pub(crate) fn schedule_refresh(viewer: &Viewer) {
 /// selection now.
 pub(crate) fn refresh(viewer: &Viewer) {
     let column = &viewer.comments;
+    let (emphasised, shown) = (column.state.borrow().emphasised(), column.root.is_visible());
     let rebuilt = read_cards(viewer, column);
+    let changed = rebuilt.is_some();
     if let Some(models) = rebuilt {
         rebuild(viewer, models);
     }
@@ -105,6 +107,14 @@ pub(crate) fn refresh(viewer: &Viewer) {
     column.apply_visibility(active_tab(viewer));
     super::update_navigation_actions(viewer);
     reposition(viewer);
+    // The canvas paints the anchors from the cards (`super::anchor_look`):
+    // a resolved thread fades, a moved focus moves the tint.
+    if changed
+        || column.state.borrow().emphasised() != emphasised
+        || column.root.is_visible() != shown
+    {
+        crate::app::selection::redraw(viewer);
+    }
 }
 
 /// The cards the document has now, or `None` when they cannot have
@@ -127,6 +137,7 @@ fn read_cards(viewer: &Viewer, column: &Column) -> Option<Vec<CardModel>> {
         };
         if !column.fingerprint.is_some_and(same) {
             column.focused = None;
+            column.hovered = None;
             column.last_selection = None;
         }
         column.fingerprint = Some(fingerprint);
@@ -206,9 +217,15 @@ fn rebuild(viewer: &Viewer, models: Vec<CardModel>) {
     let focused = state
         .focused
         .filter(|key| cards.iter().any(|card| card.model.key == *key));
+    let hovered = state
+        .hovered
+        .filter(|key| cards.iter().any(|card| card.model.key == *key));
     state.cards = cards;
+    // Restyled below: a new card for the hovered thread is built unhovered.
+    state.hovered = None;
     drop(state);
     column.set_focus(focused);
+    column.set_hovered(hovered);
 }
 
 fn connect_card(viewer: &Viewer, card: &Card) {
@@ -222,6 +239,24 @@ fn connect_card(viewer: &Viewer, card: &Card) {
         }
     });
     card.root.add_controller(click);
+    // Hovering a card tints its anchor on the canvas (spec §3.2).
+    let motion = gtk::EventControllerMotion::new();
+    motion.connect_enter({
+        let viewer = viewer.clone();
+        move |_, _, _| super::hover_card(&viewer, Some(key))
+    });
+    motion.connect_leave({
+        let viewer = viewer.clone();
+        move |_| {
+            // Reached from inside a rebuild that removes this card while
+            // the pointer rests on it: a busy column is left alone.
+            let hovered = viewer.comments.state.try_borrow().map(|s| s.hovered);
+            if hovered.is_ok_and(|hovered| hovered == Some(key)) {
+                super::hover_card(&viewer, None);
+            }
+        }
+    });
+    card.root.add_controller(motion);
     super::actions::connect(viewer, card);
 }
 

@@ -279,6 +279,16 @@ impl Card {
         }
     }
 
+    /// Styles the card as hovered: the pointer rests on it, or on its
+    /// anchor on the canvas.
+    pub(crate) fn set_hovered(&self, hovered: bool) {
+        if hovered {
+            self.root.add_css_class("comment-card-hovered");
+        } else {
+            self.root.remove_css_class("comment-card-hovered");
+        }
+    }
+
     pub(crate) fn is_focused(&self) -> bool {
         self.root.has_css_class("comment-card-focused")
     }

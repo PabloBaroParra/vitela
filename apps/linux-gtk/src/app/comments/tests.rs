@@ -1368,3 +1368,160 @@ fn gtk_ui_a_refresh_without_a_document_lets_the_main_loop_drain() {
     pump();
     assert!(!window.column().state.borrow().scheduled);
 }
+
+impl Window {
+    /// The anchors the canvas tints on page 0 now (spec §3.2).
+    fn tinted(&self) -> Vec<Rect> {
+        let state = self.viewer().state.borrow();
+        let session = state.session.as_ref().expect("a session");
+        super::anchor_look(self.column(), session)
+            .emphasised_on(PageId(0))
+            .collect()
+    }
+
+    fn anchor_faded(&self, id: u64) -> bool {
+        let state = self.viewer().state.borrow();
+        let session = state.session.as_ref().expect("a session");
+        super::anchor_look(self.column(), session).is_resolved(AnnotationId(id))
+    }
+
+    fn hovered_classes(&self) -> Vec<CardKey> {
+        let state = self.column().state.borrow();
+        state
+            .cards
+            .iter()
+            .filter(|card| card.root.has_css_class("comment-card-hovered"))
+            .map(|card| card.model.key)
+            .collect()
+    }
+
+    /// The pointer motion controller on the card for `key`.
+    fn card_motion(&self, key: CardKey) -> gtk::EventControllerMotion {
+        self.with_card(key, |card| {
+            card.root
+                .observe_controllers()
+                .into_iter()
+                .find_map(|controller| {
+                    controller
+                        .ok()?
+                        .downcast::<gtk::EventControllerMotion>()
+                        .ok()
+                })
+                .expect("a motion controller")
+        })
+    }
+}
+
+/// Spec §3.2: "Hovering a card tints its anchor … Clicking either focuses
+/// the pair." The focused card's anchor and the hovered card's anchor are
+/// tinted on the canvas, and the canvas repaints when that changes.
+#[gtk::test]
+fn gtk_ui_a_focused_or_hovered_card_tints_its_anchor() {
+    let window = Window::new(1, vec![plain(1, 0, 100.0, "A"), plain(2, 0, 500.0, "B")]);
+    assert!(window.tinted().is_empty(), "nothing focused or hovered");
+
+    let drawn = crate::app::selection::highlight_draws(0);
+    super::focus_card(window.viewer(), key(2));
+    pump();
+    assert_eq!(window.tinted(), vec![rect_at(500.0)]);
+    assert!(
+        wait_until(|| crate::app::selection::highlight_draws(0) > drawn),
+        "the canvas repaints the tint"
+    );
+
+    let motion = window.card_motion(key(1));
+    motion.emit_by_name::<()>("enter", &[&5.0f64, &5.0f64]);
+    pump();
+    assert_eq!(window.tinted(), vec![rect_at(100.0), rect_at(500.0)]);
+    assert_eq!(window.hovered_classes(), vec![key(1)]);
+
+    motion.emit_by_name::<()>("leave", &[]);
+    pump();
+    assert_eq!(window.tinted(), vec![rect_at(500.0)]);
+    assert!(window.hovered_classes().is_empty());
+
+    super::collapse_card(window.viewer(), key(2));
+    pump();
+    assert!(window.tinted().is_empty(), "unfocused, untinted");
+
+    // A hidden column tints nothing, whatever it last focused, and the
+    // canvas repaints to take the tint away.
+    super::focus_card(window.viewer(), key(1));
+    super::hover_card(window.viewer(), Some(key(2)));
+    pump();
+    let drawn = crate::app::selection::highlight_draws(0);
+    window.column().toggle.set_active(false);
+    pump();
+    assert!(!window.shown());
+    assert!(window.tinted().is_empty());
+    assert!(
+        wait_until(|| crate::app::selection::highlight_draws(0) > drawn),
+        "hiding the column repaints the canvas"
+    );
+    assert_eq!(
+        window.column().state.borrow().hovered,
+        None,
+        "hover cleared"
+    );
+
+    // Shown again, the focused card's anchor is tinted and repainted.
+    let drawn = crate::app::selection::highlight_draws(0);
+    window.column().toggle.set_active(true);
+    pump();
+    assert_eq!(window.tinted(), vec![rect_at(100.0)]);
+    assert!(
+        wait_until(|| crate::app::selection::highlight_draws(0) > drawn),
+        "showing the column repaints the canvas"
+    );
+}
+
+/// A rebuild holds the column while it unparents stale cards, and GTK sends
+/// a leave to the card under the pointer right then: hovering must not
+/// panic on a busy column.
+#[gtk::test]
+fn gtk_ui_a_hover_change_while_the_column_is_busy_is_skipped() {
+    let window = Window::new(1, vec![plain(1, 0, 100.0, "A")]);
+    super::hover_card(window.viewer(), Some(key(1)));
+    pump();
+    let busy = window.column().state.borrow_mut();
+    assert!(!window.column().set_hovered(None), "nothing changes");
+    drop(busy);
+    assert_eq!(window.column().state.borrow().hovered, Some(key(1)));
+}
+
+/// Spec §3.2: "A resolved comment's anchor is drawn faded" — and drawn
+/// plainly again once reopened.
+#[gtk::test]
+fn gtk_ui_a_resolved_comments_anchor_is_faded() {
+    let window = Window::new(1, vec![plain(1, 0, 100.0, "A"), plain(2, 0, 500.0, "B")]);
+    assert!(!window.anchor_faded(1));
+
+    window.click(key(1), |card| card.resolve.clone());
+    assert!(window.anchor_faded(1));
+    assert!(!window.anchor_faded(2), "only the resolved thread");
+
+    window.undo();
+    assert!(!window.anchor_faded(1), "reopened by the undo");
+}
+
+/// Spec §3.2: "hovering an anchor raises its card" — the pointer over a
+/// note on the canvas marks its card hovered, and tints the note.
+#[gtk::test]
+fn gtk_ui_hovering_an_anchor_raises_its_card() {
+    let window = Window::new(1, vec![plain(1, 0, 100.0, "A"), plain(2, 0, 500.0, "B")]);
+    // Inside `rect_at(100.0)`, in PDF page space.
+    super::hover_anchor_at(window.viewer(), 0, Some((410.0, 730.0)));
+    pump();
+    assert_eq!(window.hovered_classes(), vec![key(1)]);
+    assert_eq!(window.tinted(), vec![rect_at(100.0)]);
+
+    super::hover_anchor_at(window.viewer(), 0, Some((100.0, 100.0)));
+    pump();
+    assert!(window.hovered_classes().is_empty(), "off every anchor");
+    assert!(window.tinted().is_empty());
+
+    super::hover_anchor_at(window.viewer(), 0, Some((410.0, 730.0)));
+    super::hover_anchor_at(window.viewer(), 0, None);
+    pump();
+    assert!(window.hovered_classes().is_empty(), "off the page");
+}
