@@ -101,8 +101,12 @@ pub(crate) fn refresh(viewer: &Viewer) {
     let changed = rebuilt.is_some();
     if let Some(models) = rebuilt {
         rebuild(viewer, models);
-        // A changed thread is searched by what it says now.
+        // A changed thread is searched and filtered by what it is now, and
+        // a filter value no thread holds any more drops out.
         column.apply_filter();
+        if column.filter_popover.is_visible() {
+            super::fill_filter_popover(viewer);
+        }
     }
     follow_selection(viewer, column);
     column.update_header();

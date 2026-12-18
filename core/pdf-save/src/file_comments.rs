@@ -576,6 +576,7 @@ mod tests {
             state_model: None,
             state: None,
             locked: false,
+            color: None,
         }
     }
 

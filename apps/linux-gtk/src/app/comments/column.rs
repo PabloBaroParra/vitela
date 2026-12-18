@@ -7,11 +7,12 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{
-    Box as GtkBox, Button, DrawingArea, Fixed, Label, Orientation, Overlay, SearchEntry,
-    ToggleButton,
+    Box as GtkBox, Button, DrawingArea, Fixed, Label, MenuButton, Orientation, Overlay, Popover,
+    ScrolledWindow, SearchEntry, ToggleButton,
 };
 
 use super::card::Card;
+use super::filter::{Facet, Filters};
 use super::model::CardKey;
 use crate::app::i18n::{tr, tr_args};
 use crate::app::icons::{build_icon, Icon, NEUTRAL_TINT};
@@ -37,9 +38,21 @@ pub(crate) struct Column {
     pub(crate) next: Button,
     /// The comments search (issue #905): filters the cards as it is typed.
     pub(crate) search: SearchEntry,
-    /// "N of M" while a query filters the cards.
+    /// The comments filter (issue #907): opens [`Self::filter_popover`].
+    /// Reads "Filter (N)" and is highlighted while N values are picked.
+    pub(crate) filter: MenuButton,
+    pub(crate) filter_popover: Popover,
+    /// The popover's options, rebuilt from the cards each time it opens
+    /// (`super::fill_filter_popover`).
+    pub(crate) filter_list: GtkBox,
+    /// The popover's own "Clear filters".
+    pub(crate) filter_popover_clear: Button,
+    /// "Clear filters" in the header, while a filter is active.
+    pub(crate) clear_filters: Button,
+    /// "N of M" while a query or a filter hides cards.
     pub(crate) matches: Label,
-    /// Said in place of the cards when the query matches none of them.
+    /// Said in place of the cards when the query and the filter leave none
+    /// of them.
     pub(crate) empty: Label,
     /// Where the cards are placed, each at its own y.
     pub(crate) area: Fixed,
@@ -76,6 +89,10 @@ pub(crate) struct ColumnState {
     /// The comments search's words, folded (`filter::terms`); empty while
     /// nothing is typed, and every card shows.
     pub(crate) terms: Vec<String>,
+    /// The comments filter's picked values (issue #907). View-only, and
+    /// kept for the window only: never saved, never per document. A value
+    /// no card holds any more is dropped on the next rebuild.
+    pub(crate) filters: Filters,
 }
 
 impl ColumnState {
@@ -97,12 +114,19 @@ impl ColumnState {
         shown.iter().position(|&index| index == focused)
     }
 
-    /// Marks each card shown or hidden by the search's terms.
+    /// Marks each card shown or hidden by the search's terms and the
+    /// filter: a card shows only when both keep it.
     fn filter_cards(&mut self) {
         for card in &mut self.cards {
-            card.shown = super::filter::matches(&card.searchable, &self.terms);
+            card.shown = super::filter::matches(&card.searchable, &self.terms)
+                && self.filters.keeps(&card.model);
             card.root.set_visible(card.shown);
         }
+    }
+
+    /// Whether the search or the filter may hide cards now.
+    pub(crate) fn narrowed(&self) -> bool {
+        !self.terms.is_empty() || self.filters.is_active()
     }
 
     /// The cards whose anchors the canvas tints (spec §3.2).
@@ -139,15 +163,32 @@ impl Column {
         )));
         search.update_property(&[gtk::accessible::Property::Label(&tr("comments-search"))]);
         search.set_hexpand(true);
-        // Narrow enough for the column whatever the placeholder's length.
+        // Narrow enough for the column whatever the placeholder's length,
+        // and asking for little more: beside the filter button, a natural
+        // width as long as the placeholder would widen the column past
+        // `WIDTH` wherever the window has room to give.
         search.set_width_chars(1);
+        search.set_max_width_chars(8);
         search.add_css_class(SEARCH);
-        header.append(&search);
+        let (filter, filter_popover, filter_list, filter_popover_clear) = filter_button();
+        let search_row = GtkBox::new(Orientation::Horizontal, 4);
+        search_row.append(&search);
+        search_row.append(&filter);
+        header.append(&search_row);
         let matches = Label::new(None);
         matches.set_xalign(0.0);
+        matches.set_hexpand(true);
         matches.add_css_class("comments-position");
         matches.set_visible(false);
-        header.append(&matches);
+        let clear_filters = Button::with_label(&tr("comments-filter-clear"));
+        clear_filters.add_css_class("flat");
+        clear_filters.add_css_class("comments-filter-clear");
+        clear_filters.set_tooltip_text(Some(&tr("comments-filter-clear")));
+        clear_filters.set_visible(false);
+        let status = GtkBox::new(Orientation::Horizontal, 4);
+        status.append(&matches);
+        status.append(&clear_filters);
+        header.append(&status);
         let navigation = GtkBox::new(Orientation::Horizontal, 4);
         let previous = nav_button(Icon::Previous, "comments-previous");
         let next = nav_button(Icon::Next, "comments-next");
@@ -205,6 +246,11 @@ impl Column {
             previous,
             next,
             search,
+            filter,
+            filter_popover,
+            filter_list,
+            filter_popover_clear,
+            clear_filters,
             matches,
             empty,
             area,
@@ -223,10 +269,37 @@ impl Column {
         state.filter_cards();
     }
 
-    /// Hides the cards the search's current terms do not match: a rebuild
+    /// Picks `facet` in the filter when `on`, unpicks it otherwise, and
+    /// hides the cards that no longer match. View-only. Whether anything
+    /// changed; the caller lays the column out again.
+    pub(crate) fn set_facet(&self, facet: Facet, on: bool) -> bool {
+        let mut state = self.state.borrow_mut();
+        let changed = state.filters.set(facet, on);
+        if changed {
+            state.filter_cards();
+        }
+        changed
+    }
+
+    /// Unpicks every filter value. Whether any was picked.
+    pub(crate) fn clear_filters(&self) -> bool {
+        let mut state = self.state.borrow_mut();
+        if !state.filters.is_active() {
+            return false;
+        }
+        state.filters = Filters::default();
+        state.filter_cards();
+        true
+    }
+
+    /// Drops the filter values no card holds any more, then hides the
+    /// cards the search's terms and the filter do not match: a rebuild
     /// builds every card shown.
     pub(crate) fn apply_filter(&self) {
-        self.state.borrow_mut().filter_cards();
+        let mut state = self.state.borrow_mut();
+        let present = super::filter::Facets::of(state.cards.iter().map(|card| &card.model));
+        state.filters.prune(&present);
+        state.filter_cards();
     }
 
     /// The header's count and "Comment X of N"; with a query typed, how
@@ -240,8 +313,8 @@ impl Column {
         ));
         let shown = state.shown_indices();
         let count = shown.len();
-        let searching = !state.terms.is_empty();
-        if searching {
+        let narrowed = state.narrowed();
+        if narrowed {
             self.matches.set_text(&tr_args(
                 "comments-search-count",
                 &[
@@ -250,8 +323,15 @@ impl Column {
                 ],
             ));
         }
-        self.matches.set_visible(searching);
-        self.empty.set_visible(searching && count == 0);
+        self.matches.set_visible(narrowed);
+        let filtering = state.filters.is_active();
+        self.empty.set_text(&tr(if filtering {
+            "comments-filter-empty"
+        } else {
+            "comments-search-empty"
+        }));
+        self.empty.set_visible(narrowed && count == 0);
+        self.show_filter_state(state.filters.count());
         let position = super::navigation::position(state.focused_shown_index(&shown), count);
         match position {
             Some((at, of)) => {
@@ -265,6 +345,31 @@ impl Column {
         }
         self.previous.set_sensitive(count > 0);
         self.next.set_sensitive(count > 0);
+    }
+
+    /// The filter button's text, look and name, and the two "Clear
+    /// filters", for `picked` values picked.
+    fn show_filter_state(&self, picked: usize) {
+        let active = picked > 0;
+        let (text, name) = if active {
+            let count = [("count", (picked as i64).into())];
+            (
+                tr_args("comments-filter-active", &count),
+                tr_args("comments-filter-active-label", &count),
+            )
+        } else {
+            (tr("comments-filter"), tr("comments-filter-tooltip"))
+        };
+        self.filter.set_label(&text);
+        self.filter
+            .update_property(&[gtk::accessible::Property::Label(&name)]);
+        if active {
+            self.filter.add_css_class("comments-filter-active");
+        } else {
+            self.filter.remove_css_class("comments-filter-active");
+        }
+        self.clear_filters.set_visible(active);
+        self.filter_popover_clear.set_sensitive(active);
     }
 
     /// Shows the column when there is something in it and the user has not
@@ -335,6 +440,42 @@ impl Column {
     }
 }
 
+/// The filter button and its popover: a scrolled list of options (filled
+/// on opening) above a "Clear filters".
+fn filter_button() -> (MenuButton, Popover, GtkBox, Button) {
+    let list = GtkBox::new(Orientation::Vertical, 2);
+    list.add_css_class("comments-filter-list");
+    let scroller = ScrolledWindow::new();
+    scroller.set_hscrollbar_policy(gtk::PolicyType::Never);
+    scroller.set_propagate_natural_height(true);
+    scroller.set_propagate_natural_width(true);
+    scroller.set_max_content_height(FILTER_LIST_HEIGHT);
+    scroller.set_child(Some(&list));
+    let clear = Button::with_label(&tr("comments-filter-clear"));
+    clear.set_sensitive(false);
+    let content = GtkBox::new(Orientation::Vertical, 6);
+    content.append(&scroller);
+    content.append(&gtk::Separator::new(Orientation::Horizontal));
+    content.append(&clear);
+    let popover = Popover::new();
+    popover.set_child(Some(&content));
+    let button = MenuButton::new();
+    button.set_label(&tr("comments-filter"));
+    button.set_tooltip_text(Some(&tr("comments-filter-tooltip")));
+    button.update_property(&[gtk::accessible::Property::Label(&tr(
+        "comments-filter-tooltip",
+    ))]);
+    button.set_popover(Some(&popover));
+    button.add_css_class("comments-filter");
+    (button, popover, list, clear)
+}
+
+/// How tall the filter's option list grows before it scrolls.
+const FILTER_LIST_HEIGHT: i32 = 420;
+/// How wide the filter's option labels are, in characters, before they
+/// ellipsize.
+pub(crate) const FILTER_LABEL_CHARS: i32 = 26;
+
 fn nav_button(icon: Icon, label_key: &str) -> Button {
     let button = Button::new();
     button.set_child(Some(&build_icon(icon, 16, NEUTRAL_TINT)));
@@ -365,6 +506,33 @@ pub(crate) const COMMENTS_CSS: &str = r#"
 
 .comments-empty {
   color: @vitela_text_muted;
+}
+
+.comments-filter-active > button {
+  color: @vitela_accent;
+  font-weight: 700;
+}
+
+.comments-filter-clear {
+  padding: 0 6px;
+  min-height: 20px;
+  font-size: 0.9em;
+}
+
+.comments-filter-heading {
+  color: @vitela_text_secondary;
+  font-weight: 700;
+  margin-top: 6px;
+}
+
+.comments-swatch {
+  padding: 3px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.comments-swatch:checked {
+  box-shadow: inset 0 0 0 2px @vitela_accent;
 }
 
 .comment-card {

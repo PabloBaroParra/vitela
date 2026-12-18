@@ -7,7 +7,7 @@
 //! the entries together into threads is `pdf_save::comment_threads`' job.
 
 use lopdf::{Dictionary, Object, ObjectId};
-use pdf_document::Rect;
+use pdf_document::{Color, Rect};
 
 use crate::LopdfDocument;
 
@@ -44,6 +44,9 @@ pub struct PdfComment {
     /// `/F` bit 8 (`Locked`) or bit 10 (`LockedContents`): either one
     /// protects the comment.
     pub locked: bool,
+    /// `/C`: the annotation's colour, as RGB. A gray or CMYK `/C` is turned
+    /// into RGB; an empty one (transparent) or a malformed one is `None`.
+    pub color: Option<Color>,
 }
 
 /// `/F` bits 8 (`Locked`) and 10 (`LockedContents`).
@@ -152,6 +155,7 @@ impl LopdfDocument {
                         .ok()
                         .and_then(|flags| resolve(doc, flags)?.as_i64().ok())
                         .is_some_and(|flags| flags & FLAGS_LOCKED != 0),
+                    color: color(doc, dict),
                 })
             })
             .collect()
@@ -166,6 +170,42 @@ fn resolve<'a>(doc: &'a lopdf::Document, mut value: &'a Object) -> Option<&'a Ob
         }
     }
     None
+}
+
+/// `/C` as RGB (PDF 32000-1 §12.5.2): one number is gray, three are RGB,
+/// four are CMYK, each from 0 to 1. Anything else — none, an empty array
+/// (transparent), another length or a value that is not a number — is no
+/// colour.
+fn color(doc: &lopdf::Document, dict: &Dictionary) -> Option<Color> {
+    let values = resolve(doc, dict.get(b"C").ok()?)?.as_array().ok()?;
+    let mut numbers = Vec::with_capacity(values.len());
+    for value in values {
+        let number = match resolve(doc, value)? {
+            Object::Integer(n) => *n as f64,
+            Object::Real(n) => f64::from(*n),
+            _ => return None,
+        };
+        if !number.is_finite() {
+            return None;
+        }
+        numbers.push(number.clamp(0.0, 1.0));
+    }
+    let byte = |unit: f64| (unit * 255.0).round() as u8;
+    let (r, g, b) = match numbers[..] {
+        [gray] => (gray, gray, gray),
+        [r, g, b] => (r, g, b),
+        [c, m, y, k] => (
+            (1.0 - c) * (1.0 - k),
+            (1.0 - m) * (1.0 - k),
+            (1.0 - y) * (1.0 - k),
+        ),
+        _ => return None,
+    };
+    Some(Color {
+        r: byte(r),
+        g: byte(g),
+        b: byte(b),
+    })
 }
 
 fn name(doc: &lopdf::Document, dict: &Dictionary, key: &[u8]) -> Option<String> {
@@ -326,5 +366,47 @@ mod tests {
             "Rect" => rect(),
         }]);
         assert!(doc.comments()[0].is_empty());
+    }
+
+    #[test]
+    fn a_comment_reads_its_colour_as_rgb() {
+        let with = |c: Object| {
+            dictionary! {
+                "Subtype" => "Highlight",
+                "Rect" => rect(),
+                "Contents" => Object::string_literal("x"),
+                "C" => c,
+            }
+        };
+        let (doc, _) = page_with(vec![
+            with(vec![1.into(), Object::Real(0.8), 0.into()].into()),
+            with(vec![Object::Real(0.5)].into()),
+            with(vec![0.into(), 0.into(), 1.into(), 0.into()].into()),
+            with(Vec::<Object>::new().into()),
+            with(vec![1.into(), 0.into()].into()),
+            with(vec![Object::string_literal("red"), 0.into(), 0.into()].into()),
+            dictionary! {
+                "Subtype" => "Text",
+                "Rect" => rect(),
+                "Contents" => Object::string_literal("no /C"),
+            },
+        ]);
+
+        let colours: Vec<_> = doc.comments()[0].iter().map(|c| c.color).collect();
+
+        let rgb = |r, g, b| Some(Color { r, g, b });
+        assert_eq!(
+            colours,
+            vec![
+                rgb(255, 204, 0),
+                rgb(128, 128, 128),
+                rgb(255, 255, 0),
+                None,
+                None,
+                None,
+                None,
+            ],
+            "RGB, gray and CMYK turn into RGB; transparent, malformed and missing are none"
+        );
     }
 }

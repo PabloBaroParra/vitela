@@ -85,6 +85,8 @@ mod tests {
             resolved,
             locked: false,
             text_editable: true,
+            kind: super::super::filter::CommentKind::Note,
+            color: None,
         }
     }
 
