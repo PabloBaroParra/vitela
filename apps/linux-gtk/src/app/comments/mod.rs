@@ -7,6 +7,7 @@
 //! anchor and selects the anchor when the canvas draws it. A card resolves,
 //! replies, edits, copies, locks and deletes its thread ([`actions`]).
 //!
+//! - [`anchor`]: how the canvas shows a card's anchor (pure).
 //! - [`layout`]: where cards go (pure).
 //! - [`navigation`]: which card a step lands on (pure).
 //! - [`date`]: how a card words its date (pure).
@@ -16,6 +17,7 @@
 //! - [`refresh`]: keeping the column in step with the document.
 
 mod actions;
+mod anchor;
 mod avatar;
 mod card;
 mod column;
@@ -31,6 +33,7 @@ mod tests;
 use gtk::prelude::*;
 use gtk::{gio, glib};
 
+pub(crate) use anchor::AnchorLook;
 pub(crate) use card::COMPOSER;
 pub(crate) use column::{Column, COMMENTS_CSS};
 pub(crate) use navigation::Direction;
@@ -38,7 +41,7 @@ pub(crate) use refresh::{reposition, schedule_refresh};
 
 use crate::app::search::reveal;
 use crate::app::shortcuts;
-use crate::app::state::Viewer;
+use crate::app::state::{DocumentSession, Viewer};
 use model::CardKey;
 
 /// Wires the column: its toggle, its ‹ ›, the two shortcuts, and the canvas
@@ -53,8 +56,14 @@ pub(crate) fn connect(
         let viewer = viewer.clone();
         move |_| {
             viewer.comments.toggled(refresh::active_tab(&viewer));
+            if !viewer.comments.root.is_visible() {
+                // A hidden column hovers nothing; shown again, it starts clean.
+                viewer.comments.set_hovered(None);
+            }
             update_navigation_actions(&viewer);
             reposition(&viewer);
+            // Anchors are tinted only while the column is on screen.
+            crate::app::selection::redraw(&viewer);
         }
     });
     column.previous.connect_clicked({
@@ -97,6 +106,68 @@ pub(crate) fn connect(
             glib::idle_add_local_once(move || reposition(&viewer));
         }
     });
+}
+
+/// How the canvas shows the anchors of `column`'s cards on `session`'s
+/// pages: the focused and hovered cards' anchors tinted while the column is
+/// on screen, resolved threads' anchors faded (spec §3.2).
+///
+/// Read from a draw function, which may run while a handler holds the
+/// column: a busy column tints nothing this frame rather than panicking.
+pub(crate) fn anchor_look(column: &Column, session: &DocumentSession) -> AnchorLook {
+    let Ok(state) = column.state.try_borrow() else {
+        return AnchorLook::default();
+    };
+    let emphasised = if column.root.is_visible() {
+        state.emphasised()
+    } else {
+        [None, None]
+    };
+    let pages = session.document_model.as_ref().map(|model| &model.pages);
+    AnchorLook::of(
+        state.cards.iter().map(|card| &card.model),
+        &emphasised,
+        |index| Some(pages?.get(index)?.id),
+    )
+}
+
+/// Marks the card for `key` hovered (or none) and repaints the canvas when
+/// that moves the tint.
+pub(crate) fn hover_card(viewer: &Viewer, key: Option<CardKey>) {
+    if viewer.comments.set_hovered(key) {
+        crate::app::selection::redraw(viewer);
+    }
+}
+
+/// The pointer moved to `point` (PDF page space) on the page pdfium knows
+/// as `page_index`, or left the page (`None`): the card whose anchor lies
+/// under it is raised as hovered, and its anchor tinted (spec §3.2).
+pub(crate) fn hover_anchor_at(viewer: &Viewer, page_index: usize, point: Option<(f64, f64)>) {
+    if !viewer.comments.root.is_visible() {
+        return;
+    }
+    let key = point.and_then(|point| card_at(viewer, page_index, point));
+    hover_card(viewer, key);
+}
+
+/// The card whose anchor contains `(x, y)` on the page pdfium knows as
+/// `page_index`.
+fn card_at(viewer: &Viewer, page_index: usize, (x, y): (f64, f64)) -> Option<CardKey> {
+    let state = viewer.state.try_borrow().ok()?;
+    let session = state.session.as_ref()?;
+    let page = session.backend_page_id(page_index)?;
+    let pages = &session.document_model.as_ref()?.pages;
+    let column = viewer.comments.state.try_borrow().ok()?;
+    column
+        .cards
+        .iter()
+        .map(|card| &card.model)
+        .filter(|card| pages.get(card.page).map(|on| on.id) == Some(page))
+        .find(|card| {
+            let r = card.rect;
+            (r.x..=r.x + r.width).contains(&x) && (r.y..=r.y + r.height).contains(&y)
+        })
+        .map(|card| card.key)
 }
 
 /// Ctrl+Alt+↓/↑ answer only while there are cards on screen to step
@@ -152,6 +223,8 @@ pub(crate) fn focus_card(viewer: &Viewer, key: CardKey) {
     if let Some(id) = model.annotation {
         select_anchor(viewer, id);
     }
+    // The anchor the focus tints (spec §3.2).
+    crate::app::selection::redraw(viewer);
     reposition(viewer);
 }
 
@@ -193,6 +266,7 @@ pub(crate) fn collapse_card(viewer: &Viewer, key: CardKey) {
     if let CardKey::Annotation(id) = key {
         deselect_anchor(viewer, id);
     }
+    crate::app::selection::redraw(viewer);
     reposition(viewer);
 }
 

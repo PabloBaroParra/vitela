@@ -47,6 +47,8 @@ pub(crate) struct ColumnState {
     /// In column order: page order, then each page top-down as drawn.
     pub(crate) cards: Vec<Card>,
     pub(crate) focused: Option<CardKey>,
+    /// The card under the pointer, or the card of the anchor under it.
+    pub(crate) hovered: Option<CardKey>,
     /// The tabs whose column the user hid with the toggle. `None` stands
     /// for a window with no tab list (a test's bare session).
     pub(crate) hidden: HashSet<Option<TabId>>,
@@ -64,6 +66,11 @@ impl ColumnState {
     pub(crate) fn focused_index(&self) -> Option<usize> {
         let focused = self.focused?;
         self.cards.iter().position(|card| card.model.key == focused)
+    }
+
+    /// The cards whose anchors the canvas tints (spec §3.2).
+    pub(crate) fn emphasised(&self) -> [Option<CardKey>; 2] {
+        [self.focused, self.hovered]
     }
 }
 
@@ -205,6 +212,27 @@ impl Column {
             }
         }
     }
+
+    /// Marks the card for `key` as the hovered one (or none), restyling
+    /// the cards that change. Whether anything changed: the canvas then
+    /// has an anchor to tint or untint.
+    ///
+    /// Crossing events can arrive while a rebuild holds the column (GTK
+    /// sends a leave to a card it unparents from under the pointer): a busy
+    /// column changes nothing, and the rebuild keeps only live keys.
+    pub(crate) fn set_hovered(&self, key: Option<CardKey>) -> bool {
+        let Ok(mut state) = self.state.try_borrow_mut() else {
+            return false;
+        };
+        if state.hovered == key {
+            return false;
+        }
+        state.hovered = key;
+        for card in &state.cards {
+            card.set_hovered(Some(card.model.key) == key);
+        }
+        true
+    }
 }
 
 fn nav_button(icon: Icon, label_key: &str) -> Button {
@@ -242,7 +270,8 @@ pub(crate) const COMMENTS_CSS: &str = r#"
   padding: 10px 12px;
 }
 
-.comment-card:hover {
+.comment-card:hover,
+.comment-card-hovered {
   border-color: @vitela_border_strong;
 }
 
