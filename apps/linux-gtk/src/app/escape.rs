@@ -8,7 +8,8 @@
 //!
 //! 1. **Whatever already uses the key keeps it.** The command palette, the
 //!    inline content editor, an editable label being edited (a form field's
-//!    name in the fill panel), the toolbar's page field and an open popover — the Find entry lives in
+//!    name in the fill panel), the toolbar's page field, the comments search
+//!    and an open popover — the Find entry lives in
 //!    one — each close or cancel on Escape themselves. Dialogs are windows
 //!    of their own and never see this action.
 //! 2. **An armed tool** is released: an annotation tool, a waiting drawn
@@ -144,12 +145,15 @@ fn focus(viewer: &Viewer, editor: Option<&gtk::Widget>) -> Focus {
         editor.is_some_and(|editor| focused == editor || focused.is_ancestor(editor))
     });
     // The page field puts its number back on Escape, the way a label
-    // being renamed puts its name back: the key is the field's.
+    // being renamed puts its name back, and the comments search clears its
+    // query: the key is the field's.
     classify(
         super::annotations::text_input_has_focus(viewer),
         in_editor,
         focused.as_ref().is_some_and(|focused| {
-            in_editing_label(focused) || super::page_field::contains(viewer, focused)
+            in_editing_label(focused)
+                || super::page_field::contains(viewer, focused)
+                || super::comments::search_contains(viewer, focused)
         }),
     )
 }

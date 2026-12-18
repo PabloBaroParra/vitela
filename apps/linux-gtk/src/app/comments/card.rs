@@ -30,6 +30,10 @@ pub(crate) struct Card {
     pub(crate) model: CardModel,
     /// The local day its date was worded on, as (year, month, day).
     pub(crate) worded_on: Option<(i32, u8, u8)>,
+    /// What the comments search looks in, folded (`filter::haystack`).
+    pub(crate) searchable: String,
+    /// Whether the comments search leaves it on screen.
+    pub(crate) shown: bool,
     pub(crate) root: GtkBox,
     body: Label,
     /// ✓: resolves an open thread, reopens a resolved one.
@@ -242,9 +246,12 @@ impl Card {
             shown_date.as_deref(),
         ))]);
         let worded_on = now.map(|now| (now.year, now.month, now.day));
+        let searchable = super::filter::haystack(&model);
         let card = Self {
             model,
             worded_on,
+            searchable,
+            shown: true,
             root,
             body,
             resolve,

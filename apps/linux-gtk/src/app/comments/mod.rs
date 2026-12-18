@@ -4,13 +4,16 @@
 //! The cards show who wrote what and when, how many replies a thread has
 //! and whether it is resolved or locked; ‹ › and Ctrl+Alt+↓/↑ step
 //! through them; a click on a card focuses it, scrolls the canvas to its
-//! anchor and selects the anchor when the canvas draws it. A card resolves,
+//! anchor and selects the anchor when the canvas draws it. A search field
+//! over the cards filters them by text, replies and author (issue #905),
+//! and the steps skip what it hides. A card resolves,
 //! replies, edits, copies, locks and deletes its thread ([`actions`]).
 //!
 //! - [`anchor`]: how the canvas shows a card's anchor (pure).
 //! - [`layout`]: where cards go (pure).
 //! - [`navigation`]: which card a step lands on (pure).
 //! - [`date`]: how a card words its date (pure).
+//! - [`filter`]: which cards the comments search leaves on screen (pure).
 //! - [`model`]: what a card shows, read off a core thread.
 //! - [`actions`]: what a card's buttons do to the document.
 //! - [`card`], [`avatar`], [`column`]: the widgets.
@@ -22,6 +25,7 @@ mod avatar;
 mod card;
 mod column;
 mod date;
+mod filter;
 mod layout;
 mod model;
 mod navigation;
@@ -35,7 +39,7 @@ use gtk::{gio, glib};
 
 pub(crate) use anchor::AnchorLook;
 pub(crate) use card::COMPOSER;
-pub(crate) use column::{Column, COMMENTS_CSS};
+pub(crate) use column::{Column, COMMENTS_CSS, SEARCH};
 pub(crate) use navigation::Direction;
 pub(crate) use refresh::{reposition, schedule_refresh};
 
@@ -73,6 +77,25 @@ pub(crate) fn connect(
     column.next.connect_clicked({
         let viewer = viewer.clone();
         move |_| step(&viewer, Direction::Next)
+    });
+    // `changed`, not the delayed `search-changed`: every keystroke filters
+    // at once — matching is a substring test per card, cheap next to the
+    // relayout it causes either way.
+    column.search.connect_changed({
+        let viewer = viewer.clone();
+        move |entry| search_changed(&viewer, &entry.text())
+    });
+    // Escape: a query is cleared, and an empty field gives the focus back
+    // to the canvas. The field keeps the key either way (`escape`).
+    column.search.connect_stop_search({
+        let viewer = viewer.clone();
+        move |entry| {
+            if entry.text().is_empty() {
+                focus_canvas(&viewer);
+            } else {
+                entry.set_text("");
+            }
+        }
     });
     for (shortcut, direction) in [
         (shortcuts::NEXT_COMMENT, Direction::Next),
@@ -159,9 +182,11 @@ fn card_at(viewer: &Viewer, page_index: usize, (x, y): (f64, f64)) -> Option<Car
     let page = session.backend_page_id(page_index)?;
     let pages = &session.document_model.as_ref()?.pages;
     let column = viewer.comments.state.try_borrow().ok()?;
+    // A card the comments search hides is not there to raise.
     column
         .cards
         .iter()
+        .filter(|card| card.shown)
         .map(|card| &card.model)
         .filter(|card| pages.get(card.page).map(|on| on.id) == Some(page))
         .find(|card| {
@@ -189,14 +214,24 @@ pub(crate) fn update_navigation_actions(viewer: &Viewer) {
 }
 
 /// ‹ or ›: focuses the next or previous thread in column order and scrolls
-/// the canvas to it (spec §3.4a).
+/// the canvas to it (spec §3.4a). Cards the comments search hides are
+/// skipped (issue #905).
 pub(crate) fn step(viewer: &Viewer, direction: Direction) {
     let anchors = refresh::anchors(viewer);
     let key = {
         let state = viewer.comments.state.borrow();
+        let shown = state.shown_indices();
+        let anchors: Vec<f64> = shown
+            .iter()
+            .filter_map(|&index| anchors.get(index).copied())
+            .collect();
+        if anchors.len() != shown.len() {
+            return;
+        }
         let viewport_top = viewer.scroll.vadjustment().value();
-        navigation::step(&anchors, state.focused_index(), viewport_top, direction)
-            .and_then(|index| state.cards.get(index))
+        let focused = state.focused_shown_index(&shown);
+        navigation::step(&anchors, focused, viewport_top, direction)
+            .and_then(|at| state.cards.get(shown[at]))
             .map(|card| card.model.key)
     };
     if let Some(key) = key {
@@ -257,13 +292,7 @@ pub(crate) fn collapse_card(viewer: &Viewer, key: CardKey) {
     };
     let focus = root.root().and_then(|window| window.focus());
     if focus.is_some_and(|focus| focus.is_ancestor(&root)) {
-        // The scroller itself, not a child of it: allocated and on screen,
-        // so taking the focus scrolls nothing. Pinned all the same.
-        let (horizontal, vertical) = (viewer.scroll.hadjustment(), viewer.scroll.vadjustment());
-        let (left, top) = (horizontal.value(), vertical.value());
-        viewer.scroll.grab_focus();
-        horizontal.set_value(left);
-        vertical.set_value(top);
+        focus_canvas(viewer);
     }
     column.set_focus(None);
     column.update_header();
@@ -272,6 +301,65 @@ pub(crate) fn collapse_card(viewer: &Viewer, key: CardKey) {
     }
     crate::app::selection::redraw(viewer);
     reposition(viewer);
+}
+
+/// Gives the keyboard focus to the canvas — the scroller itself, not a
+/// child of it: allocated and on screen, so taking the focus scrolls
+/// nothing. Pinned all the same.
+fn focus_canvas(viewer: &Viewer) {
+    let (horizontal, vertical) = (viewer.scroll.hadjustment(), viewer.scroll.vadjustment());
+    let (left, top) = (horizontal.value(), vertical.value());
+    viewer.scroll.grab_focus();
+    horizontal.set_value(left);
+    vertical.set_value(top);
+}
+
+/// The comments search now reads `query`: the cards it does not match are
+/// hidden and the rest laid out again. View-only (issue #905).
+fn search_changed(viewer: &Viewer, query: &str) {
+    let column = &viewer.comments;
+    column.set_query(query);
+    // A hidden card is not under the pointer to hover.
+    let hovered = column.state.borrow().hovered;
+    let hidden = |key| {
+        let state = column.state.borrow();
+        state
+            .cards
+            .iter()
+            .any(|card| card.model.key == key && !card.shown)
+    };
+    if hovered.is_some_and(hidden) {
+        hover_card(viewer, None);
+    }
+    column.update_header();
+    reposition(viewer);
+}
+
+/// Ctrl+F with the keyboard focus inside the comments column, on screen:
+/// the comments search takes the focus and selects its query, and the
+/// caller does not open the document Find. Anywhere else the key is the
+/// document Find, so the two never compete for it (issue #905).
+pub(crate) fn focus_search_from_column(viewer: &Viewer) -> bool {
+    let column = &viewer.comments;
+    if !column.root.is_visible() {
+        return false;
+    }
+    let focus = viewer
+        .window()
+        .and_then(|window| gtk::prelude::GtkWindowExt::focus(&window));
+    if !focus.is_some_and(|focus| focus.is_ancestor(&column.root)) {
+        return false;
+    }
+    column.search.grab_focus();
+    column.search.select_region(0, -1);
+    true
+}
+
+/// Whether `widget` is, or is inside, the comments search: it clears its
+/// query on Escape itself (`escape`).
+pub(crate) fn search_contains(viewer: &Viewer, widget: &gtk::Widget) -> bool {
+    let search = viewer.comments.search.upcast_ref::<gtk::Widget>();
+    widget == search || widget.is_ancestor(search)
 }
 
 /// Clears the canvas selection when it is `id`.

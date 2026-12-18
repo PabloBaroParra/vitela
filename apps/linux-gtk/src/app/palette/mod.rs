@@ -6,7 +6,7 @@
 //! the keys, running an entry, and handing the cursor back on close.
 
 mod entries;
-mod matcher;
+pub(crate) mod matcher;
 mod recent;
 mod view;
 

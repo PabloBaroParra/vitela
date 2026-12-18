@@ -1274,6 +1274,9 @@ comments-title = Comentarios ({ $count })
 comments-position = Comentario { $index } de { $count }
 comments-previous = Comentario anterior
 comments-next = Comentario siguiente
+comments-search = Buscar comentarios
+comments-search-count = { $shown } de { $count }
+comments-search-empty = Ningún comentario coincide con la búsqueda.
 comments-replies =
     { $count ->
         [one] { $count } respuesta

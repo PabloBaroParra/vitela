@@ -6,13 +6,20 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use gtk::prelude::*;
-use gtk::{Box as GtkBox, Button, DrawingArea, Fixed, Label, Orientation, Overlay, ToggleButton};
+use gtk::{
+    Box as GtkBox, Button, DrawingArea, Fixed, Label, Orientation, Overlay, SearchEntry,
+    ToggleButton,
+};
 
 use super::card::Card;
 use super::model::CardKey;
 use crate::app::i18n::{tr, tr_args};
 use crate::app::icons::{build_icon, Icon, NEUTRAL_TINT};
 use crate::app::tabs::TabId;
+
+/// The comments search field's style class: it keeps the text-editing keys
+/// (`shortcuts::connect_search_field_handoff`) and Escape (`escape`).
+pub(crate) const SEARCH: &str = "comments-search";
 
 /// How wide the column is, in logical pixels.
 pub(crate) const WIDTH: i32 = 300;
@@ -28,6 +35,12 @@ pub(crate) struct Column {
     pub(crate) position: Label,
     pub(crate) previous: Button,
     pub(crate) next: Button,
+    /// The comments search (issue #905): filters the cards as it is typed.
+    pub(crate) search: SearchEntry,
+    /// "N of M" while a query filters the cards.
+    pub(crate) matches: Label,
+    /// Said in place of the cards when the query matches none of them.
+    pub(crate) empty: Label,
     /// Where the cards are placed, each at its own y.
     pub(crate) area: Fixed,
     /// The room the column has for its cards, under the header. It sizes
@@ -60,12 +73,36 @@ pub(crate) struct ColumnState {
     pub(crate) scheduled: bool,
     /// The toggle is being set to match the column, not by the user.
     pub(crate) syncing_toggle: bool,
+    /// The comments search's words, folded (`filter::terms`); empty while
+    /// nothing is typed, and every card shows.
+    pub(crate) terms: Vec<String>,
 }
 
 impl ColumnState {
     pub(crate) fn focused_index(&self) -> Option<usize> {
         let focused = self.focused?;
         self.cards.iter().position(|card| card.model.key == focused)
+    }
+
+    /// The indices of the cards the search leaves on screen, in column
+    /// order: what the layout places and a step goes through.
+    pub(crate) fn shown_indices(&self) -> Vec<usize> {
+        super::filter::shown_indices(self.cards.iter().map(|card| card.shown))
+    }
+
+    /// The focused card's position among the shown ones; `None` when
+    /// nothing is focused or the search hides the focused card.
+    pub(crate) fn focused_shown_index(&self, shown: &[usize]) -> Option<usize> {
+        let focused = self.focused_index()?;
+        shown.iter().position(|&index| index == focused)
+    }
+
+    /// Marks each card shown or hidden by the search's terms.
+    fn filter_cards(&mut self) {
+        for card in &mut self.cards {
+            card.shown = super::filter::matches(&card.searchable, &self.terms);
+            card.root.set_visible(card.shown);
+        }
     }
 
     /// The cards whose anchors the canvas tints (spec §3.2).
@@ -92,6 +129,25 @@ impl Column {
         title.set_xalign(0.0);
         title.add_css_class("panel-heading");
         header.append(&title);
+        let search = SearchEntry::new();
+        search.set_placeholder_text(Some(&tr("comments-search")));
+        // Ctrl+F reaches it while the focus is in the column (`super::
+        // focus_search_from_column`); elsewhere the key is the document Find.
+        search.set_tooltip_text(Some(&crate::app::shortcuts::tooltip_for(
+            "comments-search",
+            crate::app::shortcuts::FIND,
+        )));
+        search.update_property(&[gtk::accessible::Property::Label(&tr("comments-search"))]);
+        search.set_hexpand(true);
+        // Narrow enough for the column whatever the placeholder's length.
+        search.set_width_chars(1);
+        search.add_css_class(SEARCH);
+        header.append(&search);
+        let matches = Label::new(None);
+        matches.set_xalign(0.0);
+        matches.add_css_class("comments-position");
+        matches.set_visible(false);
+        header.append(&matches);
         let navigation = GtkBox::new(Orientation::Horizontal, 4);
         let previous = nav_button(Icon::Previous, "comments-previous");
         let next = nav_button(Icon::Next, "comments-next");
@@ -129,6 +185,17 @@ impl Column {
         // Cards above and below the view are moved off it, not removed; the
         // column must not draw them over its header or the status bar.
         stage.set_overflow(gtk::Overflow::Hidden);
+        let empty = Label::new(Some(&tr("comments-search-empty")));
+        empty.set_wrap(true);
+        empty.set_max_width_chars(1);
+        empty.set_xalign(0.0);
+        empty.set_valign(gtk::Align::Start);
+        empty.set_margin_top(MARGIN);
+        empty.set_margin_start(MARGIN);
+        empty.set_margin_end(MARGIN);
+        empty.add_css_class("comments-empty");
+        empty.set_visible(false);
+        stage.add_overlay(&empty);
         root.append(&stage);
 
         Self {
@@ -137,6 +204,9 @@ impl Column {
             position,
             previous,
             next,
+            search,
+            matches,
+            empty,
             area,
             sensor,
             toggle,
@@ -144,15 +214,45 @@ impl Column {
         }
     }
 
-    /// The header's count and "Comment X of N".
+    /// Filters the cards by the search's `query`: the cards it matches
+    /// stay, the others are hidden. View-only — the document never hears
+    /// of it. The caller lays the column out again (`refresh::reposition`).
+    pub(crate) fn set_query(&self, query: &str) {
+        let mut state = self.state.borrow_mut();
+        state.terms = super::filter::terms(query);
+        state.filter_cards();
+    }
+
+    /// Hides the cards the search's current terms do not match: a rebuild
+    /// builds every card shown.
+    pub(crate) fn apply_filter(&self) {
+        self.state.borrow_mut().filter_cards();
+    }
+
+    /// The header's count and "Comment X of N"; with a query typed, how
+    /// many cards it matches, and the empty state when that is none.
     pub(crate) fn update_header(&self) {
         let state = self.state.borrow();
-        let count = state.cards.len();
+        let total = state.cards.len();
         self.title.set_text(&tr_args(
             "comments-title",
-            &[("count", (count as i64).into())],
+            &[("count", (total as i64).into())],
         ));
-        let position = super::navigation::position(state.focused_index(), count);
+        let shown = state.shown_indices();
+        let count = shown.len();
+        let searching = !state.terms.is_empty();
+        if searching {
+            self.matches.set_text(&tr_args(
+                "comments-search-count",
+                &[
+                    ("shown", (count as i64).into()),
+                    ("count", (total as i64).into()),
+                ],
+            ));
+        }
+        self.matches.set_visible(searching);
+        self.empty.set_visible(searching && count == 0);
+        let position = super::navigation::position(state.focused_shown_index(&shown), count);
         match position {
             Some((at, of)) => {
                 self.position.set_text(&tr_args(
@@ -261,6 +361,10 @@ pub(crate) const COMMENTS_CSS: &str = r#"
 .comments-position {
   color: @vitela_text_secondary;
   font-size: 0.9em;
+}
+
+.comments-empty {
+  color: @vitela_text_muted;
 }
 
 .comment-card {
