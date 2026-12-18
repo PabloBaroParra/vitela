@@ -1328,6 +1328,41 @@ comments-did-lock = Comentario bloqueado.
 comments-did-unlock = Comentario desbloqueado.
 comments-did-delete = Hilo de comentarios eliminado.
 comments-did-copy = Texto del comentario copiado.
+comments-bulk-delete-all = Eliminar todos los comentarios
+comments-bulk-delete-shown = Eliminar los comentarios mostrados
+comments-bulk-delete = Eliminar
+comments-bulk-confirm =
+    { $count ->
+        [one] ¿Eliminar 1 comentario?
+       *[other] ¿Eliminar { $count } comentarios?
+    }
+comments-bulk-confirm-detail = También se eliminan sus respuestas. Puedes deshacerlo.
+comments-bulk-confirm-kept =
+    { $count ->
+        [one] Se conservará 1 comentario que no se puede eliminar.
+       *[other] Se conservarán { $count } comentarios que no se pueden eliminar.
+    }
+comments-bulk-did-delete =
+    { $count ->
+        [one] 1 comentario eliminado.
+       *[other] { $count } comentarios eliminados.
+    }
+comments-bulk-none = Ninguno de los comentarios mostrados se puede eliminar.
+comments-bulk-kept-locked =
+    { $count ->
+        [one] 1 comentario bloqueado no se eliminó.
+       *[other] { $count } comentarios bloqueados no se eliminaron.
+    }
+comments-bulk-kept-certified =
+    { $count ->
+        [one] Se conservó 1 comentario: la certificación del documento no permite cambiarlo.
+       *[other] Se conservaron { $count } comentarios: la certificación del documento no permite cambiarlos.
+    }
+comments-bulk-kept-read-only =
+    { $count ->
+        [one] Se conservó 1 comentario de un PDF añadido: no se puede cambiar.
+       *[other] Se conservaron { $count } comentarios de un PDF añadido: no se pueden cambiar.
+    }
 comments-date-today = Hoy, { $time }
 comments-date-yesterday = Ayer
 comments-date-day = { $day } { $month }
