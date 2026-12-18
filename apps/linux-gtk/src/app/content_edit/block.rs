@@ -9,7 +9,9 @@
 //!
 //! The selection is a snapshot of the page's parsed content, so it dies with
 //! that content: any edit recorded against the page, an undo or redo of
-//! one, a checkpoint and every preview refresh drop it.
+//! one, a checkpoint and every preview refresh drop it. A move of the block
+//! by its fields or the arrow keys selects it again where it went
+//! (`super::text::commit_move`).
 //!
 //! The keys are window actions with accelerators, for the reason
 //! `selection::connect_copy` gives, and each is enabled only while there is
