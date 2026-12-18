@@ -58,8 +58,10 @@ pub(crate) enum Keys {
     /// Keys a focused control answers itself, through its own key
     /// controller rather than a window action, in GTK accelerator syntax.
     Focused(&'static [&'static str]),
-    /// A key held with a pointer gesture, which no accelerator can spell:
-    /// the message id of how it reads, e.g. "Space + drag".
+    /// Keys no accelerator row can spell: one held with a pointer gesture,
+    /// or the arrows while something is selected (`nudge`), which are the
+    /// canvas's scroll keys otherwise. The message id of how they read,
+    /// e.g. "Space + drag".
     Gesture(&'static str),
 }
 
@@ -110,6 +112,16 @@ pub(crate) const TABLE: &[Row] = &[
     action(Group::Edit, "edit-style-italic", super::ITALIC),
     action(Group::Edit, "edit-style-underline", super::UNDERLINE),
     action(Group::Edit, "shortcuts-escape", super::ESCAPE),
+    Row {
+        group: Group::Edit,
+        label_key: "shortcuts-nudge",
+        keys: Keys::Gesture("shortcuts-nudge-keys"),
+    },
+    Row {
+        group: Group::Edit,
+        label_key: "shortcuts-nudge-far",
+        keys: Keys::Gesture("shortcuts-nudge-far-keys"),
+    },
     action(Group::Find, "editor-find", super::FIND),
     action(Group::Find, "editor-find-next", super::FIND_NEXT),
     action(Group::Find, "editor-find-previous", super::FIND_PREVIOUS),

@@ -1280,6 +1280,13 @@ shortcuts-previous-page = Go to the previous page
 shortcuts-pan = Drag the page
 # Keys as the user reads them: the Space key held while dragging with the mouse.
 shortcuts-pan-keys = Space + drag
+shortcuts-nudge = Move the selection by 1 pt
+# Keys as the user reads them: any arrow key, while an object is selected on the page.
+shortcuts-nudge-keys = Arrow keys
+shortcuts-nudge-far = Move the selection by 10 pt
+# Keys as the user reads them: Shift held with any arrow key.
+shortcuts-nudge-far-keys = Shift + arrow keys
+nudge-off-page = The selection cannot leave the page.
 shortcuts-next-tab = Next document
 shortcuts-move-page-earlier = Move the page earlier in Organize
 shortcuts-move-page-later = Move the page later in Organize

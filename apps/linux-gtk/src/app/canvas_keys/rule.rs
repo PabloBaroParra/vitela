@@ -44,6 +44,17 @@ pub(crate) fn takes(nav: Nav, context: Context) -> bool {
     }
 }
 
+/// Whether an arrow may move the selection instead of scrolling (#898): only
+/// where a bare arrow would scroll — the canvas holds the focus, or nothing
+/// does. A text field, the inline editor, a popover, the palette and every
+/// other control keep the arrows, Shift+arrows included.
+pub(crate) fn nudges(context: Context) -> bool {
+    context.document_on_screen
+        && !context.palette_open
+        && !context.popover_focused
+        && matches!(context.focus, Focus::Nowhere | Focus::Canvas)
+}
+
 /// The share of a viewport Page Up and Page Down move by: a few lines of
 /// the previous view stay on screen to read on from.
 pub(super) const PAGE_SHARE: f64 = 0.9;
@@ -185,6 +196,33 @@ mod tests {
             for nav in EVERY_NAV {
                 assert!(!takes(nav, context), "{nav:?} {context:?}");
             }
+        }
+    }
+
+    /// #898: the arrows move a selection only where they would scroll; a
+    /// focused control, a text field, a popover, the palette and another
+    /// screen keep them.
+    #[test]
+    fn only_the_canvas_or_no_focus_lets_an_arrow_move_the_selection() {
+        assert!(nudges(on_screen(Focus::Canvas)));
+        assert!(nudges(on_screen(Focus::Nowhere)));
+        for context in [
+            on_screen(Focus::Control),
+            on_screen(Focus::Keyed),
+            Context {
+                palette_open: true,
+                ..on_screen(Focus::Canvas)
+            },
+            Context {
+                popover_focused: true,
+                ..on_screen(Focus::Canvas)
+            },
+            Context {
+                document_on_screen: false,
+                ..on_screen(Focus::Canvas)
+            },
+        ] {
+            assert!(!nudges(context), "{context:?}");
         }
     }
 

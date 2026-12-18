@@ -1215,6 +1215,13 @@ shortcuts-previous-page = Ir a la página anterior
 shortcuts-pan = Arrastrar la página
 # Teclas tal como se leen: la barra espaciadora pulsada mientras se arrastra con el ratón.
 shortcuts-pan-keys = Espacio + arrastrar
+shortcuts-nudge = Mover la selección 1 pt
+# Teclas tal como se leen: cualquier flecha, con un objeto seleccionado en la página.
+shortcuts-nudge-keys = Flechas
+shortcuts-nudge-far = Mover la selección 10 pt
+# Teclas tal como se leen: Mayús pulsada con cualquier flecha.
+shortcuts-nudge-far-keys = Mayús + flechas
+nudge-off-page = La selección no puede salir de la página.
 shortcuts-next-tab = Documento siguiente
 shortcuts-move-page-earlier = Mover la página antes en Organizar
 shortcuts-move-page-later = Mover la página después en Organizar

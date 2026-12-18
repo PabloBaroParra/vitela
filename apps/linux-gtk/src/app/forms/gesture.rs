@@ -5,9 +5,12 @@
 //! `forms` owns the per-page gesture dispatch and calls in here; a `false`
 //! return means the press was not claimed.
 
-use pdf_document::{Command, FormFieldId};
+use pdf_document::{Command, FormFieldId, Rect};
+use pdf_render::PageRotation;
 
+use crate::app::duplicate::step_in_pdf;
 use crate::app::i18n::{tr, tr_args};
+use crate::app::nudge::{touches_page, OFF_PAGE};
 use crate::app::selection;
 use crate::app::state::{AnnotationDragMode, FormFieldDrag, FormPlacement, Viewer};
 
@@ -314,6 +317,66 @@ pub(crate) fn finish_field_drag(viewer: &Viewer) {
     });
 }
 
+/// Moves the selected field by `step` points, right and down **as the page
+/// is drawn** — the arrow keys (#898). Returns whether a field was selected,
+/// so the key is spent on it (a refusal included) rather than scrolling.
+///
+/// Recorded as the `MoveFormField` a body drag records, through the same
+/// [`command`], so the same structural-edit permission refuses it and each
+/// press is one undo step. A press that would leave the field entirely off
+/// its page is refused instead.
+pub(crate) fn nudge(viewer: &Viewer, step: (f64, f64)) -> bool {
+    let found = {
+        let Ok(state) = viewer.state.try_borrow() else {
+            return false;
+        };
+        state.session.as_ref().and_then(|session| {
+            let id = session.selected_form_field?;
+            let field = session.document_model.as_ref()?.form_fields.get(id)?;
+            let page = session
+                .backend_index(field.page)
+                .and_then(|index| session.pages.get(index))
+                .map(|slot| slot.placement());
+            Some((field.rect, page))
+        })
+    };
+    let Some((rect, page)) = found else {
+        return false;
+    };
+    let rotation = page.map_or(PageRotation::None, |page| page.rotation);
+    let (dx, dy) = step_in_pdf(rotation, step);
+    let moved = move |rect: Rect| Rect {
+        x: rect.x + dx,
+        y: rect.y + dy,
+        ..rect
+    };
+    if page.is_some_and(|page| !touches_page(moved(rect), page.unrotated())) {
+        viewer.refuse(&tr(OFF_PAGE));
+        return true;
+    }
+    command(viewer, move |session| {
+        let id = session
+            .selected_form_field
+            .ok_or_else(|| tr(SELECTION_GONE))?;
+        let document = model(session)?;
+        let before = document
+            .form_fields
+            .get(id)
+            .map(|field| field.rect)
+            .ok_or_else(|| tr(SELECTION_GONE))?;
+        apply_command(
+            document,
+            Command::MoveFormField {
+                id,
+                from: before,
+                to: moved(before),
+            },
+        );
+        Ok(tr("forms-moved"))
+    });
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -323,6 +386,57 @@ mod tests {
     use crate::app::state::FieldKind;
     use gtk::prelude::*;
     use pdf_render::PageRotation;
+
+    /// #898: in Edit forms the arrows move the selected field by a step on
+    /// the displayed page — on a quarter-turned page, Right is up the PDF's
+    /// y — one undo step a press; a document that withholds structural
+    /// edits refuses it.
+    #[gtk::test]
+    fn gtk_ui_the_arrows_move_the_selected_field_as_the_page_is_drawn() {
+        let fixture = Fixture::new(PageRotation::Clockwise90);
+        let viewer = fixture.viewer();
+        viewer.state.borrow_mut().preview_refresh_in_flight = true;
+        forms::set_mode(viewer, true);
+        forms::set_field_kind(viewer, Some(FieldKind::Text));
+        assert!(forms::begin_drag(viewer, 0, (37., 39.), 4.));
+        assert!(forms::extend_drag(viewer, (117., 99.), false));
+        forms::finish_drag(viewer);
+        forms::set_field_kind(viewer, None);
+        let state = || {
+            let state = viewer.state.borrow();
+            let session = state.session.as_ref().unwrap();
+            let document = session.document_model.as_ref().unwrap();
+            let rect = document
+                .form_fields
+                .get(session.selected_form_field.unwrap())
+                .unwrap()
+                .rect;
+            (rect, document.pending_edits.undo_depth())
+        };
+        let (before, depth) = state();
+
+        assert!(crate::app::nudge::nudge(viewer, (1.0, 0.0)));
+        assert!(crate::app::nudge::nudge(viewer, (0.0, 10.0)));
+
+        let (after, now) = state();
+        assert_eq!((after.x, after.y), (before.x + 10.0, before.y + 1.0));
+        assert_eq!((after.width, after.height), (before.width, before.height));
+        assert_eq!(now, depth + 2, "one undo step a press");
+
+        viewer
+            .state
+            .borrow_mut()
+            .session
+            .as_mut()
+            .unwrap()
+            .annotation_access = crate::app::state::AnnotationAccess::Forbidden;
+        assert!(crate::app::nudge::nudge(viewer, (1.0, 0.0)));
+        assert_eq!(state(), (after, now), "refused, nothing recorded");
+        assert_eq!(
+            viewer.last_said(),
+            structural_edit_refusal(viewer).expect("a refusal")
+        );
+    }
 
     #[gtk::test]
     fn gtk_ui_shift_keeps_an_off_grid_field_on_its_row_through_commit() {

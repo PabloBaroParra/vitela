@@ -33,7 +33,9 @@
 //!   for Page Up, Page Down, Home or End: with the focus on one, those
 //!   scroll the document. It does use the arrows — they move the focus to
 //!   the next control — so the arrows stay with it.
-//! * With the focus on the canvas, or nowhere, every key scrolls.
+//! * With the focus on the canvas, or nowhere, every key scrolls — except
+//!   that an arrow, or Shift with one, moves the selection when there is
+//!   one a drag could move ([`super::nudge`], #898).
 //!
 //! The paging keys are given up by default and kept by a named few, rather
 //! than the other way round: where the focus rests after a click on the
@@ -68,7 +70,7 @@ use super::home::EDITOR_PAGE;
 use super::state::Viewer;
 
 pub(crate) use bindings::{Nav, BINDINGS};
-pub(crate) use rule::{takes, Context, Focus};
+pub(crate) use rule::{nudges, takes, Context, Focus};
 
 use bindings::nav_for;
 use rule::{end_target, neighbour, step};
@@ -219,8 +221,9 @@ fn turn_page(viewer: &Viewer, nav: Nav) {
     vertical.set_value(top);
 }
 
-/// Answers one key press: scrolls and stops the key when it is the canvas's,
-/// and lets it go on otherwise.
+/// Answers one key press: moves the selection with an arrow when there is
+/// one to move ([`super::nudge`]), else scrolls and stops the key when it is
+/// the canvas's, and lets it go on otherwise.
 ///
 /// A key the canvas takes is stopped even when the view is already at the
 /// end it points to, so it never falls through to move the focus instead.
@@ -229,6 +232,12 @@ pub(crate) fn handle_key(
     key: gdk::Key,
     modifiers: gdk::ModifierType,
 ) -> glib::Propagation {
+    // An arrow moves the selection first, where there is one to move (#898).
+    if let Some(step) = super::nudge::step_for(key, modifiers) {
+        if context(viewer).is_some_and(nudges) && super::nudge::nudge(viewer, step) {
+            return glib::Propagation::Stop;
+        }
+    }
     let Some(nav) = nav_for(key, modifiers) else {
         return glib::Propagation::Proceed;
     };

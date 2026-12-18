@@ -266,6 +266,11 @@ mod tests {
         assert_eq!(find("shortcuts-page-down"), ["Page Down"]);
         assert_eq!(find("shortcuts-first-page"), ["Home", "Ctrl+Home"]);
         assert_eq!(find("shortcuts-pan"), [tr("shortcuts-pan-keys")]);
+        assert_eq!(find("shortcuts-nudge"), [tr("shortcuts-nudge-keys")]);
+        assert_eq!(
+            find("shortcuts-nudge-far"),
+            [tr("shortcuts-nudge-far-keys")]
+        );
         let moves = find("shortcuts-move-page-later");
         assert_eq!(moves.len(), 1);
         assert!(moves[0].starts_with("Alt+"), "{moves:?}");
