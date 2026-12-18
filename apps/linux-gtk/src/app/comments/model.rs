@@ -1,9 +1,11 @@
 //! What one card shows, read off a core [`CommentThread`] — the one place
 //! the column decides which of a thread's facts reach the screen.
 
-use pdf_document::{AnnotationId, CommentMeta, PdfDate, Rect};
+use pdf_document::{AnnotationId, Color, CommentMeta, PdfDate, Rect};
 use pdf_render::{place_rect, PagePlacement, TextRect};
 use pdf_save::CommentThread;
+
+use super::filter::CommentKind;
 
 /// Which thread a card stands for, stable across rebuilds so a card's
 /// widget — and the focus — can follow its thread.
@@ -37,6 +39,10 @@ pub(crate) struct CardModel {
     pub(crate) locked: bool,
     /// Whether the core lets its text be retyped (`refresh` asks it).
     pub(crate) text_editable: bool,
+    /// What kind of annotation the root is, for the filter's Type facet.
+    pub(crate) kind: CommentKind,
+    /// The root annotation's own colour, when it has one.
+    pub(crate) color: Option<Color>,
 }
 
 impl CardModel {
@@ -156,6 +162,8 @@ fn unsorted(threads: &[CommentThread]) -> Vec<CardModel> {
                     .is_some_and(|state| state.status.is_resolved()),
                 locked: root.meta.locked,
                 text_editable: root.annotation.is_some(),
+                kind: CommentKind::of_subtype(&root.subtype),
+                color: root.color,
             }
         })
         .collect()
@@ -196,6 +204,8 @@ mod tests {
             contents: text.to_string(),
             meta,
             annotation: id.map(AnnotationId),
+            subtype: "Text".to_string(),
+            color: None,
         }
     }
 
@@ -235,6 +245,8 @@ mod tests {
                 resolved: false,
                 locked: false,
                 text_editable: true,
+                kind: CommentKind::Note,
+                color: None,
             }]
         );
     }
@@ -432,6 +444,23 @@ mod tests {
                     ordinal: 0
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn a_card_carries_its_roots_kind_and_colour() {
+        let mut root = comment(0, Some(1), "x", CommentMeta::default());
+        root.subtype = "Squiggly".to_string();
+        let yellow = Color {
+            r: 255,
+            g: 230,
+            b: 0,
+        };
+        root.color = Some(yellow);
+        let card = &cards(&[thread(root)])[0];
+        assert_eq!(
+            (card.kind, card.color),
+            (CommentKind::Underline, Some(yellow))
         );
     }
 }

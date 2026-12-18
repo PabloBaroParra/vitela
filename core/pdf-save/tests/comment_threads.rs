@@ -88,6 +88,20 @@ fn without_ids(mut threads: Vec<CommentThread>) -> Vec<CommentThread> {
     threads
 }
 
+/// A thread root's subtype and colour.
+type Kind = (String, Option<(u8, u8, u8)>);
+
+/// Each thread root's subtype and colour.
+fn kinds(threads: &[CommentThread]) -> Vec<Kind> {
+    threads
+        .iter()
+        .map(|thread| {
+            let root = &thread.root;
+            (root.subtype.clone(), root.color.map(|c| (c.r, c.g, c.b)))
+        })
+        .collect()
+}
+
 /// A session with two threads on page 0:
 /// - a signed, dated, named, locked note with an anonymous reply, resolved;
 /// - a highlight comment with only a date, a signed reply, resolved then
@@ -181,6 +195,7 @@ fn threads_built_in_a_session_read_back_the_same_after_save() {
     document.pending_edits = log;
     let pending = threads(&base, &document);
     assert_eq!(pending.len(), 2);
+    let pending_kinds = kinds(&pending);
 
     let saved = save_document(SaveInput {
         document: &document,
@@ -208,6 +223,15 @@ fn threads_built_in_a_session_read_back_the_same_after_save() {
         "reopened is the latest"
     );
     assert!(read_back[0].root.meta.locked);
+    let expected = vec![
+        ("Text".to_string(), None),
+        ("Highlight".to_string(), Some((255, 230, 0))),
+    ];
+    assert_eq!(
+        pending_kinds, expected,
+        "a note has no colour; a highlight has its own"
+    );
+    assert_eq!(kinds(&read_back), expected, "and both read back the same");
     assert_eq!(
         read_back[1].root.meta,
         CommentMeta {
@@ -311,6 +335,16 @@ fn an_acrobat_shaped_highlight_reply_and_completed_state_read_as_one_resolved_th
         Some(PdfDate::parse("D:20261210093000+01'00'").unwrap())
     );
     assert!(!thread.root.meta.locked);
+    assert_eq!(thread.root.subtype, "Highlight");
+    assert_eq!(
+        thread.root.color,
+        Some(Color {
+            r: 255,
+            g: 255,
+            b: 0
+        }),
+        "a lifted comment keeps the file's colour"
+    );
     assert_eq!(
         thread
             .replies

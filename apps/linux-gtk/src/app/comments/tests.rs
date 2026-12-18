@@ -1258,6 +1258,8 @@ fn gtk_ui_a_read_only_thread_offers_only_copy() {
             resolved: false,
             locked: false,
             text_editable: false,
+            kind: super::filter::CommentKind::Note,
+            color: None,
         },
         None,
     );
@@ -1526,4 +1528,5 @@ fn gtk_ui_hovering_an_anchor_raises_its_card() {
     assert!(window.hovered_classes().is_empty(), "off the page");
 }
 
+mod filter;
 mod search;

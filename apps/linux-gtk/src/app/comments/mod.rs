@@ -6,14 +6,17 @@
 //! through them; a click on a card focuses it, scrolls the canvas to its
 //! anchor and selects the anchor when the canvas draws it. A search field
 //! over the cards filters them by text, replies and author (issue #905),
-//! and the steps skip what it hides. A card resolves,
+//! and the steps skip what it hides. A filter beside it keeps only the
+//! threads of the picked authors, pages, colours and types (issue #907),
+//! through the same hiding. A card resolves,
 //! replies, edits, copies, locks and deletes its thread ([`actions`]).
 //!
 //! - [`anchor`]: how the canvas shows a card's anchor (pure).
 //! - [`layout`]: where cards go (pure).
 //! - [`navigation`]: which card a step lands on (pure).
 //! - [`date`]: how a card words its date (pure).
-//! - [`filter`]: which cards the comments search leaves on screen (pure).
+//! - [`filter`]: which cards the comments search and filter leave on
+//!   screen (pure).
 //! - [`model`]: what a card shows, read off a core thread.
 //! - [`actions`]: what a card's buttons do to the document.
 //! - [`card`], [`avatar`], [`column`]: the widgets.
@@ -46,6 +49,7 @@ pub(crate) use refresh::{reposition, schedule_refresh};
 use crate::app::search::reveal;
 use crate::app::shortcuts;
 use crate::app::state::{DocumentSession, Viewer};
+use filter::{Facet, Facets};
 use model::CardKey;
 
 /// Wires the column: its toggle, its ‹ ›, the two shortcuts, and the canvas
@@ -94,6 +98,32 @@ pub(crate) fn connect(
                 focus_canvas(&viewer);
             } else {
                 entry.set_text("");
+            }
+        }
+    });
+    // The filter's options are read off the cards each time it opens.
+    column.filter_popover.connect_show({
+        let viewer = viewer.clone();
+        move |_| fill_filter_popover(&viewer)
+    });
+    column.filter_popover_clear.connect_clicked({
+        let viewer = viewer.clone();
+        move |_| {
+            if viewer.comments.clear_filters() {
+                fill_filter_popover(&viewer);
+                narrowing_changed(&viewer);
+            }
+        }
+    });
+    column.clear_filters.connect_clicked({
+        let viewer = viewer.clone();
+        move |_| {
+            // The button hides as the filter clears: the keyboard focus
+            // goes to the filter button first, not wherever GTK falls back
+            // to (which can scroll the canvas).
+            viewer.comments.filter.grab_focus();
+            if viewer.comments.clear_filters() {
+                narrowing_changed(&viewer);
             }
         }
     });
@@ -317,8 +347,23 @@ fn focus_canvas(viewer: &Viewer) {
 /// The comments search now reads `query`: the cards it does not match are
 /// hidden and the rest laid out again. View-only (issue #905).
 fn search_changed(viewer: &Viewer, query: &str) {
+    viewer.comments.set_query(query);
+    narrowing_changed(viewer);
+}
+
+/// The filter's `facet` was picked (`on`) or unpicked: the cards it no
+/// longer keeps are hidden and the rest laid out again. View-only (issue
+/// #907).
+pub(crate) fn set_facet(viewer: &Viewer, facet: Facet, on: bool) {
+    if viewer.comments.set_facet(facet, on) {
+        narrowing_changed(viewer);
+    }
+}
+
+/// The search or the filter hid or showed cards: unhover a hidden one,
+/// recount and lay the column out again.
+fn narrowing_changed(viewer: &Viewer) {
     let column = &viewer.comments;
-    column.set_query(query);
     // A hidden card is not under the pointer to hover.
     let hovered = column.state.borrow().hovered;
     let hidden = |key| {
@@ -333,6 +378,126 @@ fn search_changed(viewer: &Viewer, query: &str) {
     }
     column.update_header();
     reposition(viewer);
+}
+
+/// Fills the filter popover with an option for every value the cards hold
+/// now — authors, pages, colours, types — each checked when it is picked.
+/// A facet with no value (no colour on any thread) gets no section.
+pub(crate) fn fill_filter_popover(viewer: &Viewer) {
+    use crate::app::i18n::{tr, tr_args};
+    let column = &viewer.comments;
+    let list = &column.filter_list;
+    while let Some(child) = list.first_child() {
+        list.remove(&child);
+    }
+    let (facets, filters) = {
+        let state = column.state.borrow();
+        let facets = Facets::of(state.cards.iter().map(|card| &card.model));
+        (facets, state.filters.clone())
+    };
+    let heading = |key: &str| {
+        let label = gtk::Label::new(Some(&tr(key)));
+        label.set_xalign(0.0);
+        label.add_css_class("comments-filter-heading");
+        list.append(&label);
+    };
+    let option = |label: String, facet: Facet| {
+        list.append(&filter_option(
+            viewer,
+            &label,
+            filters.contains(&facet),
+            facet,
+        ));
+    };
+    if !facets.authors.is_empty() {
+        heading("comments-filter-author");
+        for author in facets.authors {
+            let label = author
+                .clone()
+                .unwrap_or_else(|| tr("comments-filter-no-author"));
+            option(label, Facet::Author(author));
+        }
+    }
+    if !facets.pages.is_empty() {
+        heading("comments-filter-page");
+        for page in facets.pages {
+            let label = tr_args(
+                "comments-filter-page-number",
+                &[("page", ((page + 1) as i64).into())],
+            );
+            option(label, Facet::Page(page));
+        }
+    }
+    if !facets.colors.is_empty() {
+        heading("comments-filter-color");
+        for row_colors in facets.colors.chunks(SWATCHES_PER_ROW) {
+            let row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+            for &color in row_colors {
+                let facet = Facet::Color(color);
+                row.append(&filter_swatch(viewer, color, filters.contains(&facet)));
+            }
+            list.append(&row);
+        }
+    }
+    if !facets.kinds.is_empty() {
+        heading("comments-filter-type");
+        for kind in facets.kinds {
+            option(tr(kind.label_key()), Facet::Kind(kind));
+        }
+    }
+}
+
+/// How many colour swatches one row of the filter holds.
+const SWATCHES_PER_ROW: usize = 6;
+
+/// One filter option: a check button named `label` (ellipsized when long,
+/// whole in its tooltip and accessible name).
+fn filter_option(viewer: &Viewer, label: &str, on: bool, facet: Facet) -> gtk::CheckButton {
+    let text = gtk::Label::new(Some(label));
+    text.set_xalign(0.0);
+    text.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    text.set_max_width_chars(column::FILTER_LABEL_CHARS);
+    let check = gtk::CheckButton::new();
+    check.set_child(Some(&text));
+    check.set_tooltip_text(Some(label));
+    check.update_property(&[gtk::accessible::Property::Label(label)]);
+    // Set before it is connected: opening the popover picks nothing.
+    check.set_active(on);
+    check.connect_toggled({
+        let viewer = viewer.clone();
+        move |check| set_facet(&viewer, facet.clone(), check.is_active())
+    });
+    check
+}
+
+/// A colour option: a toggle showing the colour, named by its hex value.
+fn filter_swatch(viewer: &Viewer, color: filter::Rgb, on: bool) -> gtk::ToggleButton {
+    let (r, g, b) = color;
+    let color_value = pdf_document::Color { r, g, b };
+    let name = crate::app::i18n::tr_args(
+        "comments-filter-color-swatch",
+        &[(
+            "color",
+            crate::app::annotations::recent_colors::color_hex(color_value).into(),
+        )],
+    );
+    let chip = gtk::DrawingArea::new();
+    chip.set_content_width(20);
+    chip.set_content_height(20);
+    chip.set_draw_func(move |_, cairo, width, height| {
+        crate::app::annotations::paint_color_chip(cairo, width, height, color_value);
+    });
+    let swatch = gtk::ToggleButton::new();
+    swatch.set_child(Some(&chip));
+    swatch.add_css_class("comments-swatch");
+    swatch.set_tooltip_text(Some(&name));
+    swatch.update_property(&[gtk::accessible::Property::Label(&name)]);
+    swatch.set_active(on);
+    swatch.connect_toggled({
+        let viewer = viewer.clone();
+        move |swatch| set_facet(&viewer, Facet::Color(color), swatch.is_active())
+    });
+    swatch
 }
 
 /// Ctrl+F with the keyboard focus inside the comments column, on screen:

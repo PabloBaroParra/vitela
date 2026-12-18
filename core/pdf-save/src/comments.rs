@@ -19,8 +19,8 @@
 use std::collections::{HashMap, HashSet};
 
 use pdf_document::{
-    Annotation, AnnotationId, AnnotationKind, CommentMeta, Document, PageOrigin, PdfDate, Rect,
-    ReviewStatus,
+    Annotation, AnnotationId, AnnotationKind, Color, CommentMeta, Document, PageOrigin, PdfDate,
+    Rect, ReviewStatus,
 };
 use pdf_manip::{LopdfDocument, PdfComment};
 
@@ -183,6 +183,14 @@ pub struct ThreadComment {
     /// The model annotation's id; `None` for a comment read straight from a
     /// file (an imported PDF's, or one written inline), which is read-only.
     pub annotation: Option<AnnotationId>,
+    /// The annotation's PDF `/Subtype` (`Text`, `Highlight`, `Square`, ...):
+    /// what kind of annotation carries the comment. A reply the session
+    /// wrote is a `Text`.
+    pub subtype: String,
+    /// The annotation's own colour (`/C`), when it has one: a highlight's,
+    /// or whatever the file gave a comment it carried. A note Vitela writes
+    /// has none.
+    pub color: Option<Color>,
 }
 
 /// A thread's current review state: its latest state change.
@@ -239,8 +247,14 @@ pub fn comment_threads_in(
         .iter()
         .map(|(id, source)| (*id, source.comments()))
         .collect();
-    let session = session_threads(document);
     let lifted = lifted_by_object(document);
+    // A lifted comment's colour is the file's: the model does not hold it.
+    let lifted_colors: HashMap<AnnotationId, Color> = base
+        .iter()
+        .flatten()
+        .filter_map(|entry| Some((*lifted.get(&entry.object?)?, entry.color?)))
+        .collect();
+    let session = session_threads(document, &lifted_colors);
     let mut result = Vec::new();
     for (position, page) in document.pages.iter().enumerate() {
         let from_file = match page.origin {
@@ -386,6 +400,8 @@ fn file_threads(page: usize, entries: &[PdfComment]) -> Vec<CommentThread> {
         contents: entries[at].contents.clone(),
         meta: file_meta(&entries[at]),
         annotation: None,
+        subtype: entries[at].subtype.clone(),
+        color: entries[at].color,
     };
     assemble(&roots, comment, |at| {
         if is_state(at) {
@@ -452,7 +468,10 @@ fn assemble(
 }
 
 /// The session's threads in paint order, each with its root's page id.
-fn session_threads(document: &Document) -> Vec<(pdf_document::PageId, CommentThread)> {
+fn session_threads(
+    document: &Document,
+    lifted_colors: &HashMap<AnnotationId, Color>,
+) -> Vec<(pdf_document::PageId, CommentThread)> {
     let annotations: Vec<&Annotation> = document.annotations.iter().collect();
     let index_of: HashMap<AnnotationId, usize> = annotations
         .iter()
@@ -504,12 +523,21 @@ fn session_threads(document: &Document) -> Vec<(pdf_document::PageId, CommentThr
             } => comment.contents.clone(),
             _ => String::new(),
         };
+        let (subtype, color) = match &annotation.kind {
+            AnnotationKind::Highlight { color, .. } => ("Highlight".to_string(), Some(*color)),
+            AnnotationKind::FileComment { subtype, .. } => {
+                (subtype.clone(), lifted_colors.get(&annotation.id).copied())
+            }
+            _ => ("Text".to_string(), None),
+        };
         ThreadComment {
             page: document.render_index(annotation.page).unwrap_or(0),
             rect: anchor(at),
             contents,
             meta: annotation.kind.comment_meta().cloned().unwrap_or_default(),
             annotation: Some(annotation.id),
+            subtype,
+            color,
         }
     };
     let threads = assemble(&roots, comment, |at| match &annotations[at].kind {
