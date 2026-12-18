@@ -82,6 +82,7 @@ pub(crate) fn render_page_bitmap(
                 .set_target_width(target_width)
                 .set_target_height(target_height)
                 .rotate(PdfPageRenderRotation::None, false)
+                .render_annotations(!options.hide_annotations)
         }
         Some(rect) => {
             let (full_width, full_height) =
@@ -95,6 +96,7 @@ pub(crate) fn render_page_bitmap(
                 .set_target_width(full_width)
                 .set_target_height(full_height)
                 .clip(clip_left, clip_top, clip_right, clip_bottom)
+                .render_annotations(!options.hide_annotations)
         }
     };
 
@@ -163,7 +165,8 @@ pub(crate) fn render_page_tiles_bitmaps(
         // offset.
         let config = PdfRenderConfig::new()
             .set_fixed_size(full_width, full_height)
-            .set_origin(-left, -top);
+            .set_origin(-left, -top)
+            .render_annotations(!options.hide_annotations);
         let mut bitmap = PdfBitmap::empty(tile_width, tile_height, PdfBitmapFormat::default())
             .map_err(|error| RenderError::RenderFailed(error.to_string()))?;
         page.render_into_bitmap_with_config(&mut bitmap, &config)

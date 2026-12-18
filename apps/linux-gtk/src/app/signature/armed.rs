@@ -35,6 +35,8 @@ pub(super) fn arm(viewer: &Viewer, session_id: u64, png: Vec<u8>) -> bool {
     content_edit::set_mode(viewer, false);
     forms::set_mode(viewer, false);
     annotations::disarm(viewer);
+    // The stamp it places is an annotation, which has to be seen.
+    crate::app::annotation_visibility::show(viewer);
     viewer.state.borrow_mut().signature.armed = Some(ArmedSignature { png, session_id });
     crate::app::arming::sync(viewer);
     viewer.info(&tr(PROMPT));

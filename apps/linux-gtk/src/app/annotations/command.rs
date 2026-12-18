@@ -363,6 +363,19 @@ pub(crate) fn command_if(
         }
     };
     let succeeded = result.is_ok();
+    // An edit that leaves an annotation selected (markup on selected text,
+    // a paste, a duplicate) made it to be seen: hidden annotations
+    // (`annotation_visibility`) come back. Read before the reporting below,
+    // which repaints.
+    let selects = viewer
+        .state
+        .borrow()
+        .session
+        .as_ref()
+        .is_some_and(|session| session.selected_annotation.is_some());
+    if succeeded && selects {
+        crate::app::annotation_visibility::show(viewer);
+    }
     let mut refresh = None;
     match result {
         Ok(None) => {}

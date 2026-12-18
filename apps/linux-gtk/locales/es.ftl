@@ -120,6 +120,9 @@ editor-fit-width = Ajustar al ancho
 editor-fit-page = Ajustar a la página
 editor-go-to-page = Ir a la página
 editor-zoom-level = Nivel de zoom
+view-show-annotations = Mostrar anotaciones
+view-annotations-hidden = Anotaciones ocultas. { $keys } las vuelve a mostrar.
+view-annotations-shown = Anotaciones visibles.
 editor-pages = Páginas
 # The scrolling area that shows the open document, as a screen reader names it.
 editor-document-pages = Páginas del documento
@@ -1208,6 +1211,7 @@ shortcuts-escape = Cancelar la herramienta o quitar la selección
 shortcuts-zoom-reset = Tamaño real
 shortcuts-toggle-pages = Mostrar u ocultar el panel de páginas
 shortcuts-toggle-tools = Mostrar u ocultar el panel de herramientas
+shortcuts-show-annotations = Mostrar u ocultar las anotaciones
 shortcuts-fullscreen = Pantalla completa
 shortcuts-page-down = Avanzar una pantalla
 shortcuts-page-up = Retroceder una pantalla
@@ -1248,6 +1252,7 @@ palette-view-full-screen-keywords = maximizar ventana
 palette-view-go-to-page-keywords = saltar ir número navegar
 palette-view-pages-panel-keywords = barra lateral navegador izquierda
 palette-view-tools-panel-keywords = barra lateral propiedades derecha
+palette-view-annotations-keywords = ocultar marcas comentarios resaltados lectura limpia
 palette-help-shortcuts-keywords = teclas ayuda
 # Menús contextuales (context_menu).
 tabs-menu-close = Cerrar

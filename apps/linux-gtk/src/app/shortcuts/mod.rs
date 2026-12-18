@@ -176,6 +176,13 @@ pub(crate) const TOGGLE_TOOLS: Shortcut = Shortcut {
     accel: "<Shift>F9",
     also: &[],
 };
+/// Shows or hides every annotation on the canvas, for reading
+/// (`annotation_visibility`).
+pub(crate) const SHOW_ANNOTATIONS: Shortcut = Shortcut {
+    action: "show-annotations",
+    accel: "<Control><Shift>h",
+    also: &[],
+};
 pub(crate) const FIND_NEXT: Shortcut = Shortcut {
     action: "find-next",
     accel: "F3",

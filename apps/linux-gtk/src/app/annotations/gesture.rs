@@ -203,7 +203,11 @@ pub(crate) fn begin_annotation_drag(
     point: (f64, f64),
     reach: f64,
 ) -> bool {
-    if viewer.annotation_editing_refusal().is_some() {
+    // Hidden annotations (`annotation_visibility`) take no press: it selects
+    // text, as it would where there is none.
+    if viewer.annotation_editing_refusal().is_some()
+        || !crate::app::annotation_visibility::shown(viewer)
+    {
         return false;
     }
     let mut state = viewer.state.borrow_mut();
@@ -299,10 +303,12 @@ fn topmost_at(
 /// moves and no drag starts. The selected one keeps the selection when the
 /// point is on it, even where another overlaps it, as a press on it does.
 ///
-/// `false`, and nothing changed, where annotations cannot be edited: the
-/// press that would select one there selects text instead.
+/// `false`, and nothing changed, where annotations cannot be edited or are
+/// hidden: the press that would select one there selects text instead.
 pub(crate) fn select_at(viewer: &Viewer, page_index: usize, point: (f64, f64)) -> bool {
-    if viewer.annotation_editing_refusal().is_some() {
+    if viewer.annotation_editing_refusal().is_some()
+        || !crate::app::annotation_visibility::shown(viewer)
+    {
         return false;
     }
     {

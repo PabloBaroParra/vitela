@@ -836,7 +836,7 @@ fn gtk_ui_a_rotate_all_that_records_nothing_is_not_reported_as_run() {
 
 // --- the commands that gained a key and an entry together ---------------------
 
-const VIEW_AND_STEP_ACTIONS: [WindowAction; 12] = [
+const VIEW_AND_STEP_ACTIONS: [WindowAction; 13] = [
     WindowAction::NextTab,
     WindowAction::PreviousTab,
     WindowAction::Quit,
@@ -848,6 +848,7 @@ const VIEW_AND_STEP_ACTIONS: [WindowAction; 12] = [
     WindowAction::FitWidth,
     WindowAction::FitPage,
     WindowAction::FullScreen,
+    WindowAction::ShowAnnotations,
     WindowAction::Shortcuts,
 ];
 
@@ -874,6 +875,7 @@ fn gtk_ui_without_a_document_zoom_find_and_the_tab_steps_say_why_they_cannot_run
         (WindowAction::ActualSize, "tabs-no-document"),
         (WindowAction::FitWidth, "tabs-no-document"),
         (WindowAction::FitPage, "tabs-no-document"),
+        (WindowAction::ShowAnnotations, "tabs-no-document"),
         (WindowAction::FindNext, "search-open-first"),
         (WindowAction::FindPrevious, "search-open-first"),
         (WindowAction::NextTab, "tabs-no-other-document"),

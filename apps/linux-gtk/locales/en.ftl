@@ -129,6 +129,9 @@ editor-fit-page = Fit page
 editor-go-to-page = Go to page
 # The menu behind the zoom percentage: Fit width, Fit page and fixed sizes.
 editor-zoom-level = Zoom level
+view-show-annotations = Show annotations
+view-annotations-hidden = Annotations hidden. { $keys } shows them again.
+view-annotations-shown = Annotations shown.
 editor-pages = Pages
 # The scrolling area that shows the open document, as a screen reader names it.
 editor-document-pages = Document pages
@@ -1273,6 +1276,7 @@ shortcuts-escape = Cancel the tool or clear the selection
 shortcuts-zoom-reset = Actual size
 shortcuts-toggle-pages = Show or hide the pages panel
 shortcuts-toggle-tools = Show or hide the tools panel
+shortcuts-show-annotations = Show or hide annotations
 shortcuts-fullscreen = Full screen
 shortcuts-page-down = Scroll down one screen
 shortcuts-page-up = Scroll up one screen
@@ -1315,6 +1319,7 @@ palette-view-full-screen-keywords = fullscreen maximize window
 palette-view-go-to-page-keywords = jump goto number navigate
 palette-view-pages-panel-keywords = sidebar navigator rail
 palette-view-tools-panel-keywords = sidebar properties
+palette-view-annotations-keywords = hide markup comments highlights clean view
 palette-help-shortcuts-keywords = keys hotkeys help accelerators
 # Right-click menus (context_menu): a tab's, a block card's in Organize and a
 # page's on the canvas. A page card's and an annotation's reuse the labels of

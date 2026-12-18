@@ -325,7 +325,18 @@ fn build_editor_toolbar_offering(samples_offered: bool) -> EditorToolbar {
         item.set_action_and_target_value(Some("zoom.preset"), Some(&id.to_variant()));
         zoom_presets.append_item(&item);
     }
-    zoom_menu.set_menu_model(Some(&zoom_presets));
+    // Below the presets, the view's own switch: whether the canvas shows
+    // annotations (`annotation_visibility`). A check item, because
+    // `win.show-annotations` carries a boolean state.
+    let view_options = gio::Menu::new();
+    view_options.append(
+        Some(&tr("view-show-annotations")),
+        Some(&format!("win.{}", shortcuts::SHOW_ANNOTATIONS.action)),
+    );
+    let zoom_sections = gio::Menu::new();
+    zoom_sections.append_section(None, &zoom_presets);
+    zoom_sections.append_section(None, &view_options);
+    zoom_menu.set_menu_model(Some(&zoom_sections));
     let zoom_actions = gio::SimpleActionGroup::new();
     zoom_menu.insert_action_group("zoom", Some(&zoom_actions));
     let zoom_in = icon_button(&tr("editor-zoom-in"), Icon::ZoomIn);
@@ -743,7 +754,28 @@ mod tests {
             toolbar.zoom_menu.tooltip_text().as_deref(),
             Some("Zoom level")
         );
-        let menu = toolbar.zoom_menu.menu_model().expect("a presets menu");
+        let sections = toolbar.zoom_menu.menu_model().expect("a zoom menu");
+        assert_eq!(sections.n_items(), 2, "the presets, then the view options");
+        let section = |index: i32| {
+            sections
+                .item_link(index, "section")
+                .expect("a menu section")
+        };
+        let view = section(1);
+        assert_eq!(view.n_items(), 1);
+        assert_eq!(
+            view.item_attribute_value(0, "action", None)
+                .and_then(|value| value.get::<String>())
+                .as_deref(),
+            Some("win.show-annotations")
+        );
+        assert_eq!(
+            view.item_attribute_value(0, "label", None)
+                .and_then(|value| value.get::<String>())
+                .as_deref(),
+            Some("Show annotations")
+        );
+        let menu = section(0);
         let attribute = |index: i32, name: &str| -> Option<String> {
             menu.item_attribute_value(index, name, None)
                 .and_then(|value| value.get::<String>())

@@ -229,6 +229,17 @@ pub(crate) fn for_each_session(
     }
 }
 
+/// Gives `edit` every parked tab's session — every tab but the active one.
+/// Must not touch `viewer.tabs`.
+pub(crate) fn for_each_parked_session_mut(
+    viewer: &Viewer,
+    mut edit: impl FnMut(&mut DocumentSession),
+) {
+    for parked in viewer.tabs.borrow_mut().parked.values_mut() {
+        edit(&mut parked.session);
+    }
+}
+
 /// Calls `visit` with every tab's session and the pair of window counters
 /// that, with its edit revision, identifies what it holds: the live
 /// `(session_id, generation)` for the active tab, the pair it was parked at

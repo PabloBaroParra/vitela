@@ -311,9 +311,7 @@ impl From<FfiRenderTile> for pdf_render::Tile {
 
 impl From<FfiRenderOptions> for pdf_render::RenderOptions {
     fn from(options: FfiRenderOptions) -> Self {
-        pdf_render::RenderOptions {
-            invert_content_colors: options.invert_content_colors,
-        }
+        pdf_render::RenderOptions::new().with_invert_content_colors(options.invert_content_colors)
     }
 }
 
