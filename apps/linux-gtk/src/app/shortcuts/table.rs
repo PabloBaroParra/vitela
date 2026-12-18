@@ -133,6 +133,11 @@ pub(crate) const TABLE: &[Row] = &[
     action(Group::View, "shortcuts-toggle-pages", super::TOGGLE_PAGES),
     action(Group::View, "shortcuts-toggle-tools", super::TOGGLE_TOOLS),
     action(Group::View, "shortcuts-fullscreen", super::FULLSCREEN),
+    action(
+        Group::View,
+        "shortcuts-show-annotations",
+        super::SHOW_ANNOTATIONS,
+    ),
     Row {
         group: Group::Edit,
         label_key: "shortcuts-move-page-earlier",

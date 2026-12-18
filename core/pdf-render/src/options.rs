@@ -10,9 +10,15 @@
 /// `invert_content_colors` requests dark-mode inversion (T-017): rendering is
 /// display-only and never mutates the underlying document bytes. See
 /// `spec.md` "Dark-Mode Render Option".
+///
+/// `hide_annotations` leaves out the annotations the page carries — pdfium's
+/// `FPDF_ANNOT` flag — for a shell's "hide annotations" reading view. Form
+/// field values are form data, not part of that flag, and are still drawn.
+/// Display-only as well: the document is not touched.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct RenderOptions {
     pub invert_content_colors: bool,
+    pub hide_annotations: bool,
 }
 
 impl RenderOptions {
@@ -22,6 +28,11 @@ impl RenderOptions {
 
     pub fn with_invert_content_colors(mut self, invert: bool) -> Self {
         self.invert_content_colors = invert;
+        self
+    }
+
+    pub fn with_hide_annotations(mut self, hide: bool) -> Self {
+        self.hide_annotations = hide;
         self
     }
 }

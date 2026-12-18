@@ -46,6 +46,10 @@ pub(super) fn note_contents_at(
 pub(crate) fn note_tooltip(viewer: &Viewer, page_index: usize, x: f64, y: f64) -> Option<String> {
     let point = selection::pointer_to_pdf(viewer, page_index, x, y)?;
     let state = viewer.state.borrow();
+    // A hidden note (`annotation_visibility`) has nothing on screen to explain.
+    if state.annotations_hidden {
+        return None;
+    }
     let session = state.session.as_ref()?;
     // pdfium's page index names a page id only through the open handle's order.
     let page = session.backend_page_id(page_index)?;

@@ -509,6 +509,10 @@ pub(crate) struct ViewerState {
     /// it goes through; `escape::update` reads it to keep Esc's own action
     /// off while it is true.
     pub(crate) palette_open: bool,
+    /// Whether the canvas hides every annotation, for reading
+    /// (`annotation_visibility`). The window's, not a document's: a tab
+    /// switch keeps it. View-only — it never reaches the document.
+    pub(crate) annotations_hidden: bool,
     /// The drawn-signature flow's shell state (T-088) — see
     /// [`SignatureState`].
     pub(crate) signature: SignatureState,

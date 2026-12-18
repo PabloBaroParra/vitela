@@ -129,6 +129,7 @@ pub(crate) enum WindowAction {
     GoToPage,
     TogglePages,
     ToggleTools,
+    ShowAnnotations,
     Shortcuts,
 }
 
@@ -159,6 +160,7 @@ impl WindowAction {
             WindowAction::GoToPage => shortcuts::GO_TO_PAGE,
             WindowAction::TogglePages => shortcuts::TOGGLE_PAGES,
             WindowAction::ToggleTools => shortcuts::TOGGLE_TOOLS,
+            WindowAction::ShowAnnotations => shortcuts::SHOW_ANNOTATIONS,
             WindowAction::Shortcuts => shortcuts::SHORTCUTS_HELP,
         }
     }
@@ -380,6 +382,12 @@ pub(crate) fn catalog() -> Vec<PaletteEntry> {
             "view.tools-panel",
             WindowAction::ToggleTools,
             "shortcuts-toggle-tools",
+            Category::View,
+        ),
+        (
+            "view.annotations",
+            WindowAction::ShowAnnotations,
+            "shortcuts-show-annotations",
             Category::View,
         ),
         (

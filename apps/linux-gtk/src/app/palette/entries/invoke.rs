@@ -64,6 +64,7 @@ pub(super) fn run(
                     | WindowAction::GoToPage
                     | WindowAction::TogglePages
                     | WindowAction::ToggleTools
+                    | WindowAction::ShowAnnotations
             );
             if editor_only && viewer.view_stack.visible_child_name().as_deref() != Some(EDITOR_PAGE)
             {
@@ -134,7 +135,8 @@ fn action_refusal(action: WindowAction, viewer: &Viewer, has_document: bool) -> 
         | WindowAction::FitPage
         | WindowAction::GoToPage
         | WindowAction::TogglePages
-        | WindowAction::ToggleTools => document_then(has_document, "tabs-no-document", || None),
+        | WindowAction::ToggleTools
+        | WindowAction::ShowAnnotations => document_then(has_document, "tabs-no-document", || None),
         WindowAction::Undo => {
             (!viewer.undo_action.is_enabled()).then(|| tr("palette-nothing-to-undo"))
         }

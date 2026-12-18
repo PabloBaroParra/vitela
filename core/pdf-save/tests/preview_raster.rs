@@ -62,29 +62,34 @@ fn document_with_one_highlight() -> (pdf_document::Document, pdf_manip::LopdfDoc
 /// PDF user space puts the origin at the bottom-left and the bitmap puts it
 /// at the top-left, so the row is measured down from the page's top edge.
 fn highlight_center_pixel(bytes: Vec<u8>) -> (u8, u8, u8) {
-    let renderer = pdf_render::PdfiumRenderer::new();
-    let doc = renderer
-        .open_document_from_bytes(bytes, None)
-        .expect("saved bytes must reopen in pdfium");
-    let bitmap = renderer
-        .render_page(
-            doc,
-            0,
-            72,
-            None,
-            pdf_render::RenderOptions::default(),
-            pdf_render::Priority::Visible,
-        )
-        .wait()
-        .expect("page one must render");
+    highlight_center_pixel_with(bytes, pdf_render::RenderOptions::default())
+}
 
-    let width = bitmap.width().unwrap() as usize;
-    let pixels = bitmap.get_pixels().unwrap();
+/// [`highlight_center_pixel`], rendered with `options`.
+fn highlight_center_pixel_with(bytes: Vec<u8>, options: pdf_render::RenderOptions) -> (u8, u8, u8) {
+    let (width, pixels) = render_first_page(bytes, options);
 
     let x = (HIGHLIGHT.x + HIGHLIGHT.width / 2.0) as usize;
     let y = (PAGE_HEIGHT_PT - (HIGHLIGHT.y + HIGHLIGHT.height / 2.0)) as usize;
     let offset = (y * width + x) * 4;
     (pixels[offset], pixels[offset + 1], pixels[offset + 2])
+}
+
+/// Page one of `bytes` at 72 DPI with `options`: its width in pixels and its
+/// RGBA bytes.
+fn render_first_page(bytes: Vec<u8>, options: pdf_render::RenderOptions) -> (usize, Vec<u8>) {
+    let renderer = pdf_render::PdfiumRenderer::new();
+    let doc = renderer
+        .open_document_from_bytes(bytes, None)
+        .expect("saved bytes must reopen in pdfium");
+    let bitmap = renderer
+        .render_page(doc, 0, 72, None, options, pdf_render::Priority::Visible)
+        .wait()
+        .expect("page one must render");
+    (
+        bitmap.width().unwrap() as usize,
+        bitmap.get_pixels().unwrap(),
+    )
 }
 
 fn input<'a>(
@@ -205,24 +210,12 @@ fn document_with_one_filled_field() -> (pdf_document::Document, pdf_manip::Lopdf
 
 /// Pixels inside [`FIELD`] that are not the blank page's white.
 fn ink_inside_the_field(bytes: Vec<u8>) -> usize {
-    let renderer = pdf_render::PdfiumRenderer::new();
-    let doc = renderer
-        .open_document_from_bytes(bytes, None)
-        .expect("saved bytes must reopen in pdfium");
-    let bitmap = renderer
-        .render_page(
-            doc,
-            0,
-            72,
-            None,
-            pdf_render::RenderOptions::default(),
-            pdf_render::Priority::Visible,
-        )
-        .wait()
-        .expect("page one must render");
+    ink_inside_the_field_with(bytes, pdf_render::RenderOptions::default())
+}
 
-    let width = bitmap.width().unwrap() as usize;
-    let pixels = bitmap.get_pixels().unwrap();
+/// [`ink_inside_the_field`], rendered with `options`.
+fn ink_inside_the_field_with(bytes: Vec<u8>, options: pdf_render::RenderOptions) -> usize {
+    let (width, pixels) = render_first_page(bytes, options);
 
     let top = (PAGE_HEIGHT_PT - (FIELD.y + FIELD.height)) as usize;
     let bottom = (PAGE_HEIGHT_PT - FIELD.y) as usize;
@@ -668,5 +661,90 @@ fn a_lifted_file_comment_stays_in_the_preview_raster_until_it_is_removed() {
     assert!(
         red > 240 && green > 240 && blue > 240,
         "a removed file comment leaves the raster, got ({red}, {green}, {blue})"
+    );
+}
+
+/// A shell's "hide annotations" view: the same saved file, rendered with
+/// `hide_annotations`, leaves out the Highlight pdfium would otherwise paint
+/// from the file — what hides the comments a file already carries.
+#[test]
+fn hidden_annotations_leave_a_saved_highlight_out_of_the_raster() {
+    let (document, base) = document_with_one_highlight();
+    let saved = save_document(input(&document, &base)).expect("save");
+
+    let hidden = highlight_center_pixel_with(
+        saved,
+        pdf_render::RenderOptions::new().with_hide_annotations(true),
+    );
+
+    assert_eq!(
+        hidden,
+        (255, 255, 255),
+        "a hidden annotation must not reach the raster"
+    );
+}
+
+/// The same option over deep-zoom tiles, which are rendered by a path of
+/// their own: a tile over the Highlight is white too.
+#[test]
+fn hidden_annotations_leave_a_saved_highlight_out_of_a_tile() {
+    let (document, base) = document_with_one_highlight();
+    let saved = save_document(input(&document, &base)).expect("save");
+    let renderer = pdf_render::PdfiumRenderer::new();
+    let doc = renderer
+        .open_document_from_bytes(saved, None)
+        .expect("saved bytes must reopen in pdfium");
+    let tile = pdf_render::Tile {
+        left: HIGHLIGHT.x as u32,
+        top: (PAGE_HEIGHT_PT - (HIGHLIGHT.y + HIGHLIGHT.height)) as u32,
+        width: HIGHLIGHT.width as u32,
+        height: HIGHLIGHT.height as u32,
+    };
+    let centre = |options| {
+        let tiles = renderer
+            .render_page_tiles(
+                doc,
+                0,
+                72,
+                vec![tile],
+                options,
+                pdf_render::Priority::Visible,
+            )
+            .wait()
+            .expect("the tile must render");
+        let bitmap = &tiles[0];
+        let width = bitmap.width().unwrap() as usize;
+        let height = bitmap.height().unwrap() as usize;
+        let pixels = bitmap.get_pixels().unwrap();
+        let offset = ((height / 2) * width + width / 2) * 4;
+        (pixels[offset], pixels[offset + 1], pixels[offset + 2])
+    };
+
+    let (red, green, blue) = centre(pdf_render::RenderOptions::default());
+    assert!(
+        red > 200 && green < 120 && blue < 120,
+        "the tile shows the Highlight by default, got ({red}, {green}, {blue})"
+    );
+    assert_eq!(
+        centre(pdf_render::RenderOptions::new().with_hide_annotations(true)),
+        (255, 255, 255),
+        "a hidden annotation must not reach a tile"
+    );
+}
+
+/// Form fields are not what "hide annotations" hides: their values are form
+/// data, which pdfium still draws with the annotation flag off.
+#[test]
+fn hidden_annotations_still_draw_a_form_field_value() {
+    let (document, base) = document_with_one_filled_field();
+
+    let ink = ink_inside_the_field_with(
+        save_document(input(&document, &base)).expect("save"),
+        pdf_render::RenderOptions::new().with_hide_annotations(true),
+    );
+
+    assert!(
+        ink > 200,
+        "a field's value must stay with annotations hidden; found only {ink} non-white pixels"
     );
 }

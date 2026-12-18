@@ -143,7 +143,8 @@ pub(crate) fn hover_card(viewer: &Viewer, key: Option<CardKey>) {
 /// as `page_index`, or left the page (`None`): the card whose anchor lies
 /// under it is raised as hovered, and its anchor tinted (spec §3.2).
 pub(crate) fn hover_anchor_at(viewer: &Viewer, page_index: usize, point: Option<(f64, f64)>) {
-    if !viewer.comments.root.is_visible() {
+    // A hidden anchor (`annotation_visibility`) is not there to point at.
+    if !viewer.comments.root.is_visible() || !crate::app::annotation_visibility::shown(viewer) {
         return;
     }
     let key = point.and_then(|point| card_at(viewer, page_index, point));
@@ -205,6 +206,8 @@ pub(crate) fn step(viewer: &Viewer, direction: Direction) {
 
 /// Focuses the card for `key`: it moves to its anchor, the canvas scrolls
 /// the anchor into view, and an anchor the canvas draws is selected there.
+/// Hidden annotations are shown again first (`annotation_visibility`): the
+/// card leads to an anchor, which must be there to find.
 pub(crate) fn focus_card(viewer: &Viewer, key: CardKey) {
     let column = &viewer.comments;
     let Some(model) = column
@@ -217,6 +220,7 @@ pub(crate) fn focus_card(viewer: &Viewer, key: CardKey) {
     else {
         return;
     };
+    crate::app::annotation_visibility::show(viewer);
     column.set_focus(Some(key));
     column.update_header();
     reveal_anchor(viewer, &model);

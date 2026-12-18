@@ -6,6 +6,7 @@
 //! reads geometry from `layout`, and `print` reuses `render`'s rasterizer.
 //! Cyclic references between sibling modules are fine — it is all one crate.
 
+mod annotation_visibility;
 mod annotations;
 mod arming;
 mod brand;
@@ -632,6 +633,7 @@ fn build_ui(application: &Application) -> BuiltUi {
             sign_picker_dialog: None,
             pending_tool: None,
             palette_open: false,
+            annotations_hidden: false,
             signature: state::SignatureState {
                 store: signature::default_store(),
                 dialog: None,
@@ -773,6 +775,7 @@ fn build_ui(application: &Application) -> BuiltUi {
     let palette = palette::install(&window, &viewer, &root);
     connect_standard_shortcuts(application, &window, &viewer, &palette);
     window_commands::connect(application, &window, &viewer, &show_pages, &show_tools);
+    annotation_visibility::connect(application, &window, &viewer);
     tabs::connect_shortcuts(application, &window, &viewer);
     comments::connect(application, &window, &viewer);
     shortcuts::help::connect(application, &window);

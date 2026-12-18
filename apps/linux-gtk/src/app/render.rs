@@ -7,7 +7,7 @@ use crate::app::i18n::tr_args;
 use crate::app::perf;
 use gtk::prelude::*;
 use gtk::{gdk_pixbuf, gio, glib};
-use pdf_render::{DocumentHandle, PdfiumRenderer, Priority, RenderError, RenderOptions, Tile};
+use pdf_render::{DocumentHandle, PdfiumRenderer, Priority, RenderError, Tile};
 
 use super::layout::{render_range, tile_placement, tile_plan, ViewportRect};
 use super::state::{ActiveRender, PageState, RenderedPage, Viewer};
@@ -286,12 +286,13 @@ fn schedule_render(
 ) {
     #[cfg(test)]
     REQUESTED_RENDERS.with(|requested| requested.borrow_mut().push(page_index));
+    let options = super::annotation_visibility::render_options(&viewer.state.borrow());
     let handle = PdfiumRenderer::new().render_page(
         document,
         page_index as u32,
         dpi,
         None,
-        RenderOptions::default(),
+        options,
         priority,
     );
     let cancellation = handle.cancellation_handle();
@@ -474,12 +475,13 @@ fn schedule_tiles(
             height: tile.height,
         })
         .collect();
+    let options = super::annotation_visibility::render_options(&viewer.state.borrow());
     let handle = PdfiumRenderer::new().render_page_tiles(
         document,
         page_index as u32,
         dpi,
         core_tiles,
-        RenderOptions::default(),
+        options,
         Priority::Visible,
     );
     let cancellation = handle.cancellation_handle();

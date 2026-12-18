@@ -426,11 +426,15 @@ fn draw_highlights(viewer: &Viewer, page_index: usize, context: &cairo::Context)
         }
     }
 
+    // Hidden for reading (`annotation_visibility`): no annotation, anchor
+    // tint or placement preview — `None` paints none of them below.
     // `page_index` is pdfium's, so it names a page id only through the open
     // handle's own order — resolved once here rather than per annotation.
     // `None` (a page the handle no longer holds) draws nothing, which is what
     // an unmaterialized insert or a deleted page should look like.
-    let page_id = session.backend_page_id(page_index);
+    let page_id = session
+        .backend_page_id(page_index)
+        .filter(|_| !state.annotations_hidden);
     let anchors = super::comments::anchor_look(&viewer.comments, session);
     for annotation in session
         .document_model
@@ -477,7 +481,7 @@ fn draw_highlights(viewer: &Viewer, page_index: usize, context: &cairo::Context)
     if let Some(preview) = session
         .placement
         .as_ref()
-        .filter(|placement| placement.page_index == page_index)
+        .filter(|placement| placement.page_index == page_index && !state.annotations_hidden)
         .and_then(|raw| {
             let snapped = super::annotations::grid_placement(viewer, page, raw);
             super::annotations::placement_preview(snapped.as_ref().unwrap_or(raw))

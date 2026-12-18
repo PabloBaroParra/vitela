@@ -250,6 +250,9 @@ fn arm_tool(viewer: &Viewer, tool: Tool, active: bool) {
         return;
     }
     if active {
+        // A tool places what it makes on the canvas, so it has to be seen
+        // (`annotation_visibility`).
+        crate::app::annotation_visibility::show(viewer);
         // Mutual exclusion with content-edit mode, the other direction from
         // `content_edit::set_mode`'s call to `disarm` — one mode claims a
         // page click at a time. Forms-edit mode (T-141) is the third.
