@@ -115,7 +115,10 @@ fn gtk_ui_the_export_menu_offers_two_formats_and_fits_the_column() {
     let popover = export.popover().expect("a menu");
     let entries = labels(popover.upcast_ref());
     assert_eq!(entries, ["Markdown (.md)…", "CSV spreadsheet (.csv)…"]);
-    let width = window.column().root.width();
+    // Laid out on a later frame: wait for it rather than read a width of 0.
+    let root = &window.column().root;
+    assert!(wait_until(|| root.width() > 0), "the column is laid out");
+    let width = root.width();
     assert!(width > WIDTH - 4 && width <= WIDTH, "{width}");
 }
 
