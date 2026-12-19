@@ -40,6 +40,9 @@
 //! - [`export`] (T-037): page export as PNG/JPEG at selectable DPI.
 //! - [`extract`] (T-249): pulling a subset of pages out into a new PDF — the
 //!   permission and rewrite gates, the prune of a clone, and its save.
+//! - [`flatten`] (#916): flattening the session's annotations into the page
+//!   content of a new PDF — what is drawn, what stays interactive, the
+//!   appearances generated for annotations that carry none.
 //! - [`protect`] (T-249): applying new AES-128 password protection to a
 //!   snapshot of a document, and writing one with its protection removed.
 //! - [`imported_sources`]: session-lifetime registry of imported PDFs,
@@ -69,6 +72,7 @@ pub mod error;
 pub mod export;
 pub mod extract;
 mod file_comments;
+pub mod flatten;
 pub mod forms;
 pub mod import;
 pub mod imported_sources;
@@ -128,6 +132,7 @@ pub use export::{
     resolve_split_cuts, split_part_file_name, split_parts, ExportFormat, PageSelectionError,
 };
 pub use extract::{extracted_pages, extraction_refusal, ExtractError};
+pub use flatten::{flatten_refusal, flattened_copy, FlattenError, FlattenReport, FlattenedCopy};
 pub use forms::{ensure_acroform, remove_form_fields, removed_existing_fields, write_form_fields};
 pub use import::{import_refusal, import_sources, ImportError, ImportOutcome, ImportRefusal};
 pub use imported_sources::ImportedSourceRegistry;

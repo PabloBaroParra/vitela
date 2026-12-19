@@ -30,6 +30,7 @@ use crate::clock::{Clock, IdGenerator, RandomIdGenerator, SystemClock};
 use crate::content;
 use crate::error::SaveError;
 use crate::file_comments::{self, LiftedObjects};
+use crate::flatten::FlattenReport;
 use crate::metadata;
 use crate::security::{self, SaveIntent};
 
@@ -215,6 +216,7 @@ pub fn save_document_with_report(input: SaveInput<'_>) -> Result<SaveOutcome, Sa
         SaveOptions::default(),
         AnnotationLayer::Materialize,
         Compression::None,
+        None,
     )
 }
 
@@ -277,6 +279,7 @@ pub fn save_preview_with_report(input: SaveInput<'_>) -> Result<SaveOutcome, Sav
         SaveOptions::default(),
         AnnotationLayer::Preserve,
         Compression::None,
+        None,
     )
 }
 
@@ -291,6 +294,7 @@ pub fn save_document_with_options(
         options,
         AnnotationLayer::Materialize,
         Compression::None,
+        None,
     )
     .map(|outcome| outcome.bytes)
 }
@@ -301,11 +305,16 @@ pub fn save_document_with_options(
 /// refused by the same graft that would refuse a real save — so they are a
 /// parameter and a return value on the same function rather than two
 /// functions that would each have to grow the other's half.
+///
+/// `flatten`, when given, turns the save into a flattened copy
+/// ([`crate::flatten`]): always a full rewrite, with the flatten pass run on
+/// the finished graph and its counts written into the report.
 pub(crate) fn save_with_layer(
     input: SaveInput<'_>,
     options: SaveOptions,
     layer: AnnotationLayer,
     compression: Compression,
+    flatten: Option<&mut FlattenReport>,
 ) -> Result<SaveOutcome, SaveError> {
     // Populated once and threaded into whichever writer runs. Both the writer
     // choice and the writer itself need the base document's *original* page
@@ -316,7 +325,7 @@ pub(crate) fn save_with_layer(
 
     let original_pages = bridge::populate_document(input.base)?;
 
-    if !requires_full_rewrite(input, &original_pages, compression) {
+    if flatten.is_none() && !requires_full_rewrite(input, &original_pages, compression) {
         return save_incremental(input, &original_pages, layer).map(|bytes| SaveOutcome {
             bytes,
             graft_warnings: Vec::new(),
@@ -332,7 +341,7 @@ pub(crate) fn save_with_layer(
         return Err(SaveError::SignaturesWouldBeInvalidated);
     }
 
-    save_full_rewrite(input, &options, &original_pages, layer)
+    save_full_rewrite(input, &options, &original_pages, layer, flatten)
 }
 
 /// Appends one incremental revision to `original_bytes` using the same
@@ -476,6 +485,7 @@ fn save_full_rewrite(
     options: &SaveOptions,
     original_pages: &[Page],
     layer: AnnotationLayer,
+    flatten: Option<&mut FlattenReport>,
 ) -> Result<SaveOutcome, SaveError> {
     // Resolved once, by the replay itself and against the *replayed*
     // document: page ops have already moved pages around, so this map is the
@@ -532,6 +542,13 @@ fn save_full_rewrite(
         &page_ids,
         &crate::forms::fields_to_write(input.document),
     )?;
+
+    // After every annotation and field is in the graph, so the copy flattens
+    // exactly what this save would have written; before the unreachable
+    // sweep, so what it takes out of `/Annots` leaves the file with it.
+    if let Some(report) = flatten {
+        *report = crate::flatten::stage::flatten_annotations(working.as_lopdf_mut())?;
+    }
 
     // Decision 6: an explicit `/ModDate` from `SetDocumentInfo` must win this
     // save over `set_mod_date`'s auto-stamp. Applying the pending
@@ -1221,6 +1238,7 @@ mod tests {
                 &fixed_options(),
                 &original_pages,
                 AnnotationLayer::Materialize,
+                None,
             )
             .expect("save should succeed")
             .bytes
@@ -1377,6 +1395,7 @@ mod tests {
             &fixed_options(),
             &original_pages,
             AnnotationLayer::Materialize,
+            None,
         )
         .expect("save should succeed")
         .bytes;
@@ -1402,6 +1421,7 @@ mod tests {
             &fixed_options(),
             &original_pages,
             AnnotationLayer::Materialize,
+            None,
         )
         .expect("save should succeed")
         .bytes;
@@ -1486,6 +1506,7 @@ mod tests {
             &fixed_options(),
             &original_pages,
             AnnotationLayer::Materialize,
+            None,
         )
         .expect("save should succeed")
         .bytes;

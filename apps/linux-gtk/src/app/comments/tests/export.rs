@@ -103,7 +103,7 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 #[gtk::test]
-fn gtk_ui_the_export_menu_offers_two_formats_and_fits_the_column() {
+fn gtk_ui_the_export_menu_offers_two_formats_then_a_flattened_copy_and_fits_the_column() {
     let window = three();
     let export = &window.column().export;
     assert!(export.is_visible() && export.is_sensitive());
@@ -114,7 +114,14 @@ fn gtk_ui_the_export_menu_offers_two_formats_and_fits_the_column() {
     );
     let popover = export.popover().expect("a menu");
     let entries = labels(popover.upcast_ref());
-    assert_eq!(entries, ["Markdown (.md)…", "CSV spreadsheet (.csv)…"]);
+    assert_eq!(
+        entries,
+        [
+            "Markdown (.md)…",
+            "CSV spreadsheet (.csv)…",
+            "Flatten annotations into a copy…"
+        ]
+    );
     // Laid out on a later frame: wait for it rather than read a width of 0.
     let root = &window.column().root;
     assert!(wait_until(|| root.width() > 0), "the column is laid out");

@@ -43,6 +43,9 @@ pub(crate) struct Column {
     pub(crate) export: MenuButton,
     pub(crate) export_markdown: Button,
     pub(crate) export_csv: Button,
+    /// The menu's third entry (issue #916): a copy of the document with its
+    /// annotations drawn into the pages (`write::begin_flatten`).
+    pub(crate) flatten: Button,
     /// The comments search (issue #905): filters the cards as it is typed.
     pub(crate) search: SearchEntry,
     /// The comments filter (issue #907): opens [`Self::filter_popover`].
@@ -271,7 +274,7 @@ impl Column {
         let previous = nav_button(Icon::Previous, "comments-previous");
         let next = nav_button(Icon::Next, "comments-next");
         let delete_shown = nav_button(Icon::Delete, "comments-bulk-delete-all");
-        let (export, export_markdown, export_csv) = export_button();
+        let (export, export_markdown, export_csv, flatten) = export_button();
         let position = Label::new(None);
         position.set_hexpand(true);
         position.set_xalign(0.0);
@@ -331,6 +334,7 @@ impl Column {
             export,
             export_markdown,
             export_csv,
+            flatten,
             search,
             filter,
             filter_popover,
@@ -578,10 +582,10 @@ const FILTER_LIST_HEIGHT: i32 = 420;
 /// ellipsize.
 pub(crate) const FILTER_LABEL_CHARS: i32 = 26;
 
-/// The "Export summary" button and its menu's two entries. A popover of
-/// plain buttons, so Tab and the arrow keys walk them and Enter/Space
-/// presses one.
-fn export_button() -> (MenuButton, Button, Button) {
+/// The "Export summary" button and its menu's entries: the two summary
+/// formats, then the flattened copy. A popover of plain buttons, so Tab and
+/// the arrow keys walk them and Enter/Space presses one.
+fn export_button() -> (MenuButton, Button, Button, Button) {
     let entry = |key: &str| {
         let button = Button::with_label(&tr(key));
         button.add_css_class("flat");
@@ -592,9 +596,12 @@ fn export_button() -> (MenuButton, Button, Button) {
     };
     let markdown = entry("comments-export-markdown");
     let csv = entry("comments-export-csv");
+    let flatten = entry("comments-flatten");
     let content = GtkBox::new(Orientation::Vertical, 2);
     content.append(&markdown);
     content.append(&csv);
+    content.append(&gtk::Separator::new(Orientation::Horizontal));
+    content.append(&flatten);
     let popover = Popover::new();
     popover.set_child(Some(&content));
     let button = MenuButton::new();
@@ -604,7 +611,7 @@ fn export_button() -> (MenuButton, Button, Button) {
     button.update_property(&[gtk::accessible::Property::Label(&tr("comments-export"))]);
     button.set_popover(Some(&popover));
     button.set_sensitive(false);
-    (button, markdown, csv)
+    (button, markdown, csv, flatten)
 }
 
 fn nav_button(icon: Icon, label_key: &str) -> Button {

@@ -12,7 +12,9 @@
 //! replies, edits, copies, locks and deletes its thread ([`actions`]); the
 //! header deletes every thread shown at once, as one undo step ([`bulk`],
 //! issue #909), and exports a review summary of them as Markdown or CSV
-//! ([`export`], issue #911). Each page's shown cards sit under a heading
+//! ([`export`], issue #911); the same menu writes a copy with the
+//! annotations flattened into the pages (`write::begin_flatten`, issue
+//! #916). Each page's shown cards sit under a heading
 //! that scrolls the canvas to the page (issue #914).
 //!
 //! - [`anchor`]: how the canvas shows a card's anchor (pure).
@@ -109,6 +111,15 @@ pub(crate) fn connect(
             }
         });
     }
+    column.flatten.connect_clicked({
+        let viewer = viewer.clone();
+        move |_| {
+            viewer.comments.export.popdown();
+            if let Some(window) = viewer.window() {
+                crate::app::write::begin_flatten(&window, &viewer);
+            }
+        }
+    });
     // `changed`, not the delayed `search-changed`: every keystroke filters
     // at once — matching is a substring test per card, cheap next to the
     // relayout it causes either way.

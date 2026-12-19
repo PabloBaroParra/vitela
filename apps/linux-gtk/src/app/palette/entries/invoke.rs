@@ -156,6 +156,10 @@ fn click_refusal(tool: ClickTool, viewer: &Viewer, has_document: bool) -> Option
         ClickTool::ExportCommentsMarkdown | ClickTool::ExportCommentsCsv => {
             crate::app::comments::export_refusal(viewer)
         }
+        // `begin_flatten`'s gate: the core's permissions and rewrite check.
+        ClickTool::FlattenAnnotations => document_then(has_document, "flatten-no-document", || {
+            crate::app::write::flatten_refusal(viewer)
+        }),
         ClickTool::Watermark => document_then(has_document, "watermark-no-document", || {
             viewer.content_edit_refusal()
         }),
@@ -243,6 +247,7 @@ fn run_click(tool: ClickTool, window: &ApplicationWindow, viewer: &Viewer) -> Re
         ClickTool::ExportCommentsCsv => {
             crate::app::comments::export_summary(viewer, SummaryFormat::Csv)
         }
+        ClickTool::FlattenAnnotations => crate::app::write::begin_flatten(window, viewer),
         ClickTool::Watermark => crate::app::content_edit::watermark::begin_watermark(viewer),
         ClickTool::Compress => open_tool(window, viewer, HomeTool::Compress),
         // Add PDFs reports its progress, and offers its cancel, in the

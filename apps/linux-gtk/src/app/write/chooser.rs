@@ -57,10 +57,45 @@ pub(super) fn choose_destination_from(
         viewer,
         operation,
         suggested,
-        Rc::new(move |window, viewer, picked| {
-            confirm_destination(window, viewer, operation, picked, proceed.clone());
-        }),
+        guarded(operation, proceed),
     );
+}
+
+/// [`choose_destination`], opened on a new file `name` — in `folder` when
+/// there is one, else wherever the chooser starts. For a chain that writes a
+/// copy beside the document rather than over it (`super::flatten`).
+pub(super) fn choose_destination_named(
+    window: &ApplicationWindow,
+    viewer: &Viewer,
+    operation: WriteOperation,
+    folder: Option<&Path>,
+    name: &str,
+    proceed: Proceed,
+) {
+    let initial = match folder {
+        Some(folder) => Initial::File(folder.join(name)),
+        None => Initial::Name(name.to_owned()),
+    };
+    pick_destination(
+        window,
+        viewer,
+        operation,
+        initial,
+        guarded(operation, proceed),
+    );
+}
+
+/// `proceed` behind the overwrite guard.
+fn guarded(operation: WriteOperation, proceed: Proceed) -> Proceed {
+    Rc::new(move |window, viewer, picked| {
+        confirm_destination(window, viewer, operation, picked, proceed.clone());
+    })
+}
+
+/// What the chooser opens on: a file to select, or only a name to type over.
+enum Initial {
+    File(PathBuf),
+    Name(String),
 }
 
 /// The chooser alone, opened on `suggested`: hands the path the user picked
@@ -75,14 +110,28 @@ pub(super) fn pick_destination_unguarded(
     suggested: Option<&Path>,
     picked: Proceed,
 ) {
+    let initial = match suggested {
+        Some(path) => Initial::File(path.to_path_buf()),
+        None => Initial::Name("document.pdf".to_owned()),
+    };
+    pick_destination(window, viewer, operation, initial, picked);
+}
+
+fn pick_destination(
+    window: &ApplicationWindow,
+    viewer: &Viewer,
+    operation: WriteOperation,
+    initial: Initial,
+    picked: Proceed,
+) {
     let filter = pdf_filter();
     let builder = FileDialog::builder()
         .title(operation.title())
         .accept_label(tr("write-accept"))
         .default_filter(&filter);
-    let chooser = match suggested {
-        Some(path) => builder.initial_file(&gio::File::for_path(path)),
-        None => builder.initial_name("document.pdf"),
+    let chooser = match initial {
+        Initial::File(path) => builder.initial_file(&gio::File::for_path(path)),
+        Initial::Name(name) => builder.initial_name(name),
     }
     .build();
     // Holds the active tab in place while the chooser is up, and binds the

@@ -1531,5 +1531,6 @@ fn gtk_ui_hovering_an_anchor_raises_its_card() {
 mod bulk;
 mod export;
 mod filter;
+mod flatten;
 mod headings;
 mod search;

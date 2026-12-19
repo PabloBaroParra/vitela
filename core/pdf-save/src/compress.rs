@@ -189,6 +189,7 @@ pub fn save_document_compressed(
         SaveOptions::default(),
         AnnotationLayer::Materialize,
         compression,
+        None,
     )?;
 
     if let Some(refusal) = blocker {

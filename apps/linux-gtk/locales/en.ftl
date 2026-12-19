@@ -709,6 +709,34 @@ extract-done = Pages extracted.
 # $error (String) - technical detail, kept verbatim.
 extract-failed = Could not extract pages: { $error }
 
+## Flatten annotations into a copy (#916)
+
+flatten-no-document = Open a PDF before flattening its annotations.
+flatten-not-editable = This document cannot be flattened as an editable PDF.
+# $stem (String) - the document's file name without its extension.
+flatten-file-name = { $stem }-flattened
+# $count (Number) - annotations flattened; $path (String) - destination path.
+flatten-summary =
+    { $count ->
+        [one] Flattened { $count } annotation into { $path }.
+       *[other] Flattened { $count } annotations into { $path }.
+    }
+# $path (String) - destination path.
+flatten-summary-none = There were no annotations to flatten. The copy was written to { $path }.
+# $count (Number) - annotations kept because nothing could draw them.
+flatten-kept-without-appearance =
+    { $count ->
+        [one] { $count } annotation without an appearance was kept.
+       *[other] { $count } annotations without an appearance were kept.
+    }
+flatten-signed-note = The original document is signed, so the flattened PDF's signature no longer verifies.
+flatten-chooser-title = Save flattened PDF
+flatten-cancelled = Flattening cancelled.
+flatten-busy = Flattening annotations...
+flatten-done = Annotations flattened.
+# $error (String) - technical detail, kept verbatim.
+flatten-failed = Could not flatten annotations: { $error }
+
 ## Opening documents: chooser, progress, results and page navigation
 
 open-chooser-title = Open PDF
@@ -1204,6 +1232,7 @@ palette-forms-dropdown-keywords = list select combo choice form field
 palette-document-export-images-keywords = png jpeg jpg picture convert
 palette-document-export-comments-markdown-keywords = review notes report list md text
 palette-document-export-comments-csv-keywords = review notes report list spreadsheet excel table
+palette-document-flatten-annotations-keywords = flat burn bake markup final
 palette-document-watermark-keywords = stamp logo overlay background
 palette-document-compress-keywords = reduce shrink size smaller optimize
 palette-pages-add-pdfs-keywords = merge combine import insert
@@ -1450,6 +1479,8 @@ comments-export-markdown = Markdown (.md)…
 comments-export-csv = CSV spreadsheet (.csv)…
 comments-export-palette-markdown = Export comment summary as Markdown
 comments-export-palette-csv = Export comment summary as CSV
+comments-flatten = Flatten annotations into a copy…
+comments-flatten-palette = Flatten annotations into a copy
 comments-export-scope-title = Export which comments?
 comments-export-scope-detail = The search and filters show { $shown } of { $count } comments.
 comments-export-scope-shown = Shown ({ $shown })

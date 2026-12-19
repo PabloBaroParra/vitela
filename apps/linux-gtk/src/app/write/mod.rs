@@ -1,6 +1,6 @@
 //! The write chains: every path that turns the open session into bytes.
 //!
-//! Seven operations live here. Three of them — [`save`], [`sign`] and
+//! Eight operations live here. Three of them — [`save`], [`sign`] and
 //! [`protect`] — write a file the user names, and they are near-identical by
 //! design: ask where to write, guard an overwrite, run a writer on a worker
 //! thread, then fold the reopened document back into the session. The fourth,
@@ -20,13 +20,17 @@
 //! surface needed the same cut) and why a split asks for a folder where an
 //! extraction asks for a name.
 //!
-//! [`compress`] is the seventh, and the only one that reverses the order:
+//! [`flatten`] is the same combination over the whole session rather than
+//! some of its pages: a copy whose annotations are drawn into the pages,
+//! named and guarded like an extraction, installing nothing.
+//!
+//! [`compress`] is the eighth, and the only one that reverses the order:
 //! it runs its writer *first* and asks for a destination afterwards, because
 //! a compression is the one operation whose worth cannot be known until it has
 //! run. See that module's header — the ordering is the feature, not a
 //! shortcut.
 //!
-//! [`snapshot`] is the eighth: the in-memory full save print and export
+//! [`snapshot`] is the ninth: the in-memory full save print and export
 //! rasterize. It writes nothing and installs nothing — the reopened handle
 //! lives only as long as one job — and it exists because the handle the
 //! canvas renders from never holds the annotations the overlay draws.
@@ -57,6 +61,7 @@
 mod chooser;
 mod compress;
 mod extract;
+mod flatten;
 mod in_place;
 mod preview;
 mod protect;
@@ -93,6 +98,7 @@ pub(crate) fn confirm_destination_for_test(
 pub(crate) use chooser::replace_dialog;
 pub(crate) use compress::begin_compress;
 pub(crate) use extract::begin_extract;
+pub(crate) use flatten::{begin_flatten, flatten_refusal};
 pub(crate) use preview::{
     connect_pending_view, refresh_preview, refresh_preview_with, restore_view_state,
     take_view_state, PendingView, PreviewChange, ViewState,
@@ -284,6 +290,16 @@ const COMPRESS: WriteOperation = WriteOperation {
     failed: "compress-failed",
 };
 
+/// Flatten's vocabulary. Like [`EXTRACT`], its `done` is never shown: the
+/// completion sentence names a count and a path (`flatten::options`).
+const FLATTEN: WriteOperation = WriteOperation {
+    title: "flatten-chooser-title",
+    cancelled: "flatten-cancelled",
+    busy: "flatten-busy",
+    done: "flatten-done",
+    failed: "flatten-failed",
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -300,7 +316,7 @@ mod tests {
     /// Every operation, in table order, with the English it spoke before its
     /// strings moved into the catalogs: `[title, cancelled, busy, done,
     /// failed(error)]`.
-    fn english() -> [(WriteOperation, [&'static str; 5]); 6] {
+    fn english() -> [(WriteOperation, [&'static str; 5]); 7] {
         [
             (
                 SAVE,
@@ -350,6 +366,16 @@ mod tests {
                     "Splitting PDF...",
                     "PDF split.",
                     "Could not split PDF: disk {full}",
+                ],
+            ),
+            (
+                FLATTEN,
+                [
+                    "Save flattened PDF",
+                    "Flattening cancelled.",
+                    "Flattening annotations...",
+                    "Annotations flattened.",
+                    "Could not flatten annotations: disk {full}",
                 ],
             ),
             (
