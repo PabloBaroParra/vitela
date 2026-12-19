@@ -137,6 +137,43 @@ pub(crate) fn begin_extract(window: &ApplicationWindow, viewer: &Viewer) {
     );
 }
 
+/// Why extracting pages is refused right now, or `None` when it may start:
+/// the gates [`begin_extract`] asks, in its order. The page's context menu
+/// greys its Extract page… with this.
+pub(crate) fn extract_refusal(viewer: &Viewer) -> Option<String> {
+    viewer
+        .text_extraction_refusal()
+        .or_else(|| viewer.full_rewrite_refusal())
+}
+
+/// Extracts the one page at model position `page` into a new PDF: the page's
+/// context menu. Extract's own chain without its page-range dialog — the
+/// page is already chosen — so the same gates, chooser and worker.
+pub(crate) fn begin_extract_page(window: &ApplicationWindow, viewer: &Viewer, page: usize) {
+    if !crate::app::content_edit::editor::commit_open_retype(viewer) {
+        return;
+    }
+    if let Some(refusal) = extract_refusal(viewer) {
+        viewer.refuse(&refusal);
+        return;
+    }
+    let Ok(page) = u32::try_from(page) else {
+        viewer.refuse(&tr("extract-document-changed"));
+        return;
+    };
+    let bound = crate::app::tabs::bind_active(viewer);
+    choose_destination(
+        window,
+        viewer,
+        EXTRACT,
+        Rc::new(move |_window, viewer, destination| {
+            if bound.ensure_active_or_report(viewer) {
+                extract_to(viewer, vec![page], destination);
+            }
+        }),
+    );
+}
+
 /// Bundles what the worker needs out of the live session and hands it over,
 /// or reports why the session can no longer answer for it.
 ///

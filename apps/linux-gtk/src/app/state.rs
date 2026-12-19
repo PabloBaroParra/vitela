@@ -1883,6 +1883,12 @@ pub(crate) struct DocumentSession {
     /// in the model. They belong to the session rather than the pure model and
     /// must survive preview refreshes so save/undo/redo can materialize them.
     pub(crate) imported_sources: Vec<ImportedSource>,
+    /// The entry of `imported_sources` that is a copy of `save_backing`'s
+    /// base, with the base it copies: what a duplicated page is grafted from
+    /// (`organize::shown_page`). Kept so a second duplicate of the same base
+    /// reuses that copy instead of cloning the whole document again; a base
+    /// replaced since (a checkpoint, a compress) is not `Arc::ptr_eq` to it.
+    pub(crate) base_copy_source: Option<(ImportedDocumentId, Arc<LopdfDocument>)>,
     /// The bases `save_backing` replaced when the core wrote this session's
     /// pending page-content edits into memory, so a second edit of an edited
     /// item needs no save and reopen, and undo can step back across one.

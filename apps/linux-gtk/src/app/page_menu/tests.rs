@@ -352,8 +352,12 @@ fn gtk_ui_a_right_click_on_bare_page_opens_the_page_menu() {
             tr("page-menu-insert-text"),
             tr("page-menu-insert-image"),
             tr(ADD_NOTE),
+            tr("page-menu-insert-blank"),
+            tr("page-menu-duplicate-page"),
+            tr("page-menu-extract-page"),
             tr("organize-page-rotate-left"),
             tr("organize-page-rotate-right"),
+            tr("page-menu-delete-page"),
             tr("page-menu-export-images"),
             tr("page-menu-organize"),
         ]
@@ -746,6 +750,8 @@ fn gtk_ui_edit_text_opens_the_retype_box_on_the_selection_start_and_escape_cance
 mod annotation_menu;
 mod blank_area;
 mod image_menu;
+mod page_refusals;
+mod page_section;
 mod selection_menu;
 
 mod markup_color {

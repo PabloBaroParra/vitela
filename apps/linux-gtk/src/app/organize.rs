@@ -59,6 +59,7 @@ mod header;
 mod import;
 mod motion;
 mod refresh;
+mod shown_page;
 mod turns;
 mod views;
 
@@ -76,6 +77,11 @@ use refresh::invalidate_thumbnails;
 pub(crate) use refresh::{
     document_changed, invalidate_turned_pages, refresh_after_reopen, refresh_if_visible, turn_mark,
     SameDocument,
+};
+pub(crate) use shown_page::{
+    delete_refusal as delete_shown_page_refusal, delete_shown_page, duplicate_refusal,
+    duplicate_shown_page, insert_blank_beside_shown_page, page_edit_refusal, shown_page_position,
+    Side,
 };
 pub(crate) use turns::Turns;
 

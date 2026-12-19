@@ -97,7 +97,7 @@ pub(crate) fn confirm_destination_for_test(
 
 pub(crate) use chooser::replace_dialog;
 pub(crate) use compress::begin_compress;
-pub(crate) use extract::begin_extract;
+pub(crate) use extract::{begin_extract, begin_extract_page, extract_refusal};
 pub(crate) use flatten::{begin_flatten, flatten_refusal};
 pub(crate) use preview::{
     connect_pending_view, refresh_preview, refresh_preview_with, restore_view_state,
