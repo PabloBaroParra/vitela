@@ -18,11 +18,12 @@ use pdf_document::{AnnotationId, Command, Rect};
 
 use crate::app::dialog::{action_row, close_on_escape, Primary};
 use crate::app::i18n::{tr, tr_args};
-use crate::app::state::{page_no_longer_present, Viewer};
+use crate::app::state::{page_no_longer_present, DrawingStyle, Placement, Tool, Viewer};
 
 use super::builder::{is_blank_note, note_annotation, text_comment_annotation};
 use super::command::{apply_command, command, model};
-use super::geometry::enclosing;
+use super::geometry::{committed_rect, enclosing};
+use super::gesture::grid_placement;
 use super::toolbar::text_rect_to_pdf;
 
 const CANCELED: &str = "annotate-note-canceled";
@@ -157,6 +158,33 @@ pub(crate) fn prompt_for_note_on_selection(viewer: &Viewer) -> bool {
     };
     prompt(viewer, page_index, Anchor::Text(rect));
     true
+}
+
+/// Opens the dialog for a sticky note at `point` (PDF page space) on
+/// `page_index` — the page menu's "Add note…" — placed exactly where a click
+/// of the Note tool there would put it, snapped to the page grid when
+/// snapping is on.
+pub(crate) fn prompt_for_note_at(viewer: &Viewer, page_index: usize, point: (f64, f64)) {
+    let rect = {
+        let state = viewer.state.borrow();
+        let click = Placement {
+            tool: Tool::TextNote,
+            style: DrawingStyle::default(),
+            markup_color: state.markup_color,
+            page_index,
+            origin: point,
+            current: point,
+            points: Vec::new(),
+            lock_aspect: false,
+        };
+        let snapped = state
+            .session
+            .as_ref()
+            .and_then(|session| session.pages.get(page_index))
+            .and_then(|page| grid_placement(viewer, page, &click));
+        committed_rect(snapped.as_ref().unwrap_or(&click))
+    };
+    prompt_for_note(viewer, page_index, rect);
 }
 
 /// Records the note, unless the dialog outlived the document it was opened on.

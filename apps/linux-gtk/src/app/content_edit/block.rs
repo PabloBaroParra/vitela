@@ -259,10 +259,7 @@ pub(crate) fn edit_text_at(viewer: &Viewer, page_index: usize, point: (f64, f64)
         viewer.refuse(&refusal);
         return;
     }
-    viewer
-        .tools_stack
-        .set_visible_child_name(crate::app::tools_panel::EDIT_PAGE);
-    super::set_mode(viewer, true);
+    super::open_edit_pdf(viewer);
     open_editor_at(viewer, page_index, point);
 }
 

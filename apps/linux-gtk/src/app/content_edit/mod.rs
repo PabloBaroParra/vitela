@@ -429,6 +429,43 @@ pub(crate) fn mode_is_active(viewer: &Viewer) -> bool {
     viewer.state.borrow().content_edit_mode
 }
 
+/// Shows Edit PDF — its tools-panel page and its mode — for an entry point
+/// outside it that acts on page content: the page menu's Edit text, Insert
+/// text and Insert image.
+pub(crate) fn open_edit_pdf(viewer: &Viewer) {
+    viewer
+        .tools_stack
+        .set_visible_child_name(crate::app::tools_panel::EDIT_PAGE);
+    set_mode(viewer, true);
+}
+
+/// The page menu's "Insert text": a new text box at `point` (PDF page
+/// space) on `page_index`, as an armed Insert text click there composes.
+pub(crate) fn insert_text_at(viewer: &Viewer, page_index: usize, point: (f64, f64)) {
+    if let Some(refusal) = viewer.content_edit_refusal() {
+        viewer.refuse(&refusal);
+        return;
+    }
+    open_edit_pdf(viewer);
+    editor::open_insert_editor(viewer, page_index, point);
+}
+
+/// The page menu's "Insert image…": the picture chooser, then the picked
+/// image at `point` (PDF page space) on `page_index`, as an armed Insert
+/// image click there inserts it.
+pub(crate) fn insert_image_at(viewer: &Viewer, page_index: usize, point: (f64, f64)) {
+    if let Some(refusal) = viewer.content_edit_refusal() {
+        viewer.refuse(&refusal);
+        return;
+    }
+    let Some(window) = viewer.window() else {
+        viewer.fail(&tr("edit-no-window"));
+        return;
+    };
+    open_edit_pdf(viewer);
+    image::insert_at(&window, viewer, page_index, point);
+}
+
 /// Turns content-edit mode on or off.
 ///
 /// Mutually exclusive with an armed annotation tool in both directions:

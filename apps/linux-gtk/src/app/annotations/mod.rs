@@ -59,7 +59,7 @@ pub(crate) use gesture::{
     begin_annotation_drag, begin_placement, drag_preview, extend_annotation_drag, extend_placement,
     finish_annotation_drag, finish_placement, grid_placement, select_at,
 };
-pub(crate) use note::prompt_for_note_on_selection;
+pub(crate) use note::{prompt_for_note_at, prompt_for_note_on_selection};
 pub(crate) use recent_colors::RecentColors;
 pub(crate) use style::{color_swatch, paint_color_chip, remember_recent_color, show_recent_colors};
 pub(crate) use toolbar::{
