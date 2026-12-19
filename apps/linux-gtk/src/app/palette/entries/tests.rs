@@ -275,6 +275,10 @@ fn gtk_ui_without_a_document_only_modes_and_document_free_commands_run() {
             Target::Click(ClickTool::ExportCommentsCsv),
             "comments-export-no-document",
         ),
+        (
+            Target::Click(ClickTool::FlattenAnnotations),
+            "flatten-no-document",
+        ),
         (Target::Click(ClickTool::AddPdfs), "organize-no-document"),
         (
             Target::Click(ClickTool::RotateAllRight),

@@ -665,6 +665,34 @@ extract-busy = Extrayendo páginas...
 extract-done = Páginas extraídas.
 extract-failed = No se pudieron extraer las páginas: { $error }
 
+## Flatten annotations into a copy (#916)
+
+flatten-no-document = Abre un PDF antes de aplanar sus anotaciones.
+flatten-not-editable = Este documento no se puede aplanar como un PDF editable.
+# $stem (String) - the document's file name without its extension.
+flatten-file-name = { $stem }-aplanado
+# $count (Number) - annotations flattened; $path (String) - destination path.
+flatten-summary =
+    { $count ->
+        [one] Se ha aplanado { $count } anotación en { $path }.
+       *[other] Se han aplanado { $count } anotaciones en { $path }.
+    }
+# $path (String) - destination path.
+flatten-summary-none = No había anotaciones que aplanar. La copia se ha guardado en { $path }.
+# $count (Number) - annotations kept because nothing could draw them.
+flatten-kept-without-appearance =
+    { $count ->
+        [one] Se ha conservado { $count } anotación sin apariencia.
+       *[other] Se han conservado { $count } anotaciones sin apariencia.
+    }
+flatten-signed-note = El documento original está firmado, así que la firma del PDF aplanado ya no es válida.
+flatten-chooser-title = Guardar el PDF aplanado
+flatten-cancelled = Aplanado cancelado.
+flatten-busy = Aplanando las anotaciones...
+flatten-done = Anotaciones aplanadas.
+# $error (String) - technical detail, kept verbatim.
+flatten-failed = No se pudieron aplanar las anotaciones: { $error }
+
 ## Opening documents: chooser, progress, results and page navigation
 
 open-chooser-title = Abrir PDF
@@ -1139,6 +1167,7 @@ palette-forms-dropdown-keywords = lista seleccionar desplegable formulario campo
 palette-document-export-images-keywords = exportar imagen imágenes png jpeg foto convertir
 palette-document-export-comments-markdown-keywords = revision notas reporte lista md texto exportar comentarios
 palette-document-export-comments-csv-keywords = revision notas reporte lista hoja calculo excel tabla exportar comentarios
+palette-document-flatten-annotations-keywords = aplanar incrustar marcas final
 palette-document-watermark-keywords = marca agua sello logo fondo
 palette-document-compress-keywords = reducir tamaño comprimir achicar optimizar
 palette-pages-add-pdfs-keywords = unir combinar fusionar importar insertar
@@ -1381,6 +1410,8 @@ comments-export-markdown = Markdown (.md)…
 comments-export-csv = Hoja de cálculo CSV (.csv)…
 comments-export-palette-markdown = Exportar resumen de comentarios como Markdown
 comments-export-palette-csv = Exportar resumen de comentarios como CSV
+comments-flatten = Aplanar anotaciones en una copia…
+comments-flatten-palette = Aplanar anotaciones en una copia
 comments-export-scope-title = ¿Qué comentarios quieres exportar?
 comments-export-scope-detail = La búsqueda y los filtros muestran { $shown } de { $count } comentarios.
 comments-export-scope-shown = Mostrados ({ $shown })

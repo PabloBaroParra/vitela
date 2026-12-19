@@ -352,7 +352,7 @@ impl Viewer {
 /// The core reason is written for a developer reading a log; this is written
 /// for the person looking at the Organize screen, and — like every refusal in
 /// this module — it names no credential.
-fn rewrite_refusal(blocker: pdf_save::RewriteBlocker) -> String {
+pub(crate) fn rewrite_refusal(blocker: pdf_save::RewriteBlocker) -> String {
     match blocker {
         pdf_save::RewriteBlocker::IncompleteCredentials => tr("refusal-rewrite-needs-passwords"),
         // Every other blocker is a property of the encryption itself rather
