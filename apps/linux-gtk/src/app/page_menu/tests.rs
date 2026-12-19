@@ -745,6 +745,7 @@ fn gtk_ui_edit_text_opens_the_retype_box_on_the_selection_start_and_escape_cance
 /// Issue #865: the reading toolbar's colour button and the marks it paints.
 mod annotation_menu;
 mod blank_area;
+mod image_menu;
 mod selection_menu;
 
 mod markup_color {

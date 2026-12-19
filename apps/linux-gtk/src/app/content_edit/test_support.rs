@@ -66,6 +66,20 @@ impl Fixture {
         )
     }
 
+    /// [`Fixture::image_page`]'s image, opened from real bytes and shown at
+    /// `rotation`.
+    pub(crate) fn opened_image_page_at(rotation: PageRotation) -> Self {
+        Self::opened_document(
+            gen_fixtures::content_edit::build_image_page_document(),
+            rotation,
+        )
+    }
+
+    /// `base`'s first page, opened from real bytes and shown at `rotation`.
+    pub(crate) fn opened_document(base: lopdf::Document, rotation: PageRotation) -> Self {
+        Self::opened_over(base, rotation)
+    }
+
     /// One A4 page, opened from real bytes, holding a line of text and one
     /// filled rectangle: a shape beside a text block.
     pub(crate) fn opened_shape_page(rotation: PageRotation) -> Self {

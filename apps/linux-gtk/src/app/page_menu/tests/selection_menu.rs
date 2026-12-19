@@ -46,7 +46,7 @@ fn page(rotation: PageRotation) -> Fixture {
 }
 
 /// The page as the canvas shows it, pending edits layered on.
-fn shown(viewer: &Viewer) -> PageContent {
+pub(super) fn shown(viewer: &Viewer) -> PageContent {
     let state = viewer.state.borrow();
     let session = state.session.as_ref().expect("a session");
     let backing = session.save_backing.as_ref().expect("a backing");
@@ -69,7 +69,7 @@ fn boxes(viewer: &Viewer) -> Vec<Rect> {
         .collect()
 }
 
-fn entries(viewer: &Viewer) -> Vec<Command> {
+pub(super) fn entries(viewer: &Viewer) -> Vec<Command> {
     let state = viewer.state.borrow();
     state
         .session
@@ -83,7 +83,7 @@ fn entries(viewer: &Viewer) -> Vec<Command> {
         .to_vec()
 }
 
-fn with_session(viewer: &Viewer, edit: impl FnOnce(&mut DocumentSession)) {
+pub(super) fn with_session(viewer: &Viewer, edit: impl FnOnce(&mut DocumentSession)) {
     {
         let mut state = viewer.state.borrow_mut();
         edit(state.session.as_mut().expect("a session"));
@@ -125,7 +125,7 @@ fn held(viewer: &Viewer) -> Option<pdf_edit::Selection> {
 }
 
 /// The menu a right-click at `point` (PDF page space) on page 0 opens.
-fn menu_at(fixture: &Fixture, point: (f64, f64)) -> Opened {
+pub(super) fn menu_at(fixture: &Fixture, point: (f64, f64)) -> Opened {
     take_opened();
     let (x, y) = fixture.on_screen(point);
     let layer = fixture
@@ -166,7 +166,7 @@ fn undo(viewer: &Viewer) {
     viewer.undo_action.activate(None);
 }
 
-fn labels(keys: &[&str]) -> Vec<String> {
+pub(super) fn labels(keys: &[&str]) -> Vec<String> {
     keys.iter().map(|key| tr(key)).collect()
 }
 
