@@ -78,6 +78,8 @@ pub(crate) mod editor;
 pub(crate) mod geometry;
 pub(crate) mod hover;
 pub(crate) mod image;
+pub(crate) mod image_extract;
+mod image_menu;
 pub(crate) mod inspector;
 pub(crate) mod menu;
 mod model;

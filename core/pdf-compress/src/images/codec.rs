@@ -55,6 +55,50 @@ const MAX_DECODED_BYTES: usize = 256 * 1024 * 1024;
 /// byte-identical.
 pub(crate) fn open(document: &Document, id: ObjectId) -> Option<Raster> {
     let stream = document.get_object(id).ok()?.as_stream().ok()?;
+    let Header {
+        width,
+        height,
+        channels,
+        family,
+    } = header(document, stream)?;
+    let expected = (width as usize) * (height as usize) * channels.count();
+
+    let mut samples = match family {
+        Family::Lossless => decoded(stream, expected)?,
+        Family::Jpeg => from_jpeg(stream, (width, height), channels)?,
+    };
+    // A producer may leave padding on the tail of a stream; it may not come
+    // up short, because the missing rows would have to be invented.
+    if samples.len() < expected {
+        return None;
+    }
+    samples.truncate(expected);
+
+    Some(Raster {
+        width,
+        height,
+        channels,
+        family,
+        samples,
+    })
+}
+
+/// What an image dictionary declares, once every refusal of this module and
+/// of [`super::format`] has been passed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Header {
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) channels: Channels,
+    pub(crate) family: Family,
+}
+
+/// The header [`open`] would decode `stream` under — or `None` when it
+/// would refuse before reading a byte of samples.
+///
+/// Reads the dictionary only, so it is cheap enough to ask before offering
+/// to decode an image at all.
+pub(crate) fn header(document: &Document, stream: &Stream) -> Option<Header> {
     let dict = &stream.dict;
 
     if dict.get(b"Decode").is_ok() || dict.get(b"Mask").is_ok() {
@@ -83,23 +127,11 @@ pub(crate) fn open(document: &Document, id: ObjectId) -> Option<Raster> {
         return None;
     }
 
-    let mut samples = match family {
-        Family::Lossless => decoded(stream, expected)?,
-        Family::Jpeg => from_jpeg(stream, (width, height), channels)?,
-    };
-    // A producer may leave padding on the tail of a stream; it may not come
-    // up short, because the missing rows would have to be invented.
-    if samples.len() < expected {
-        return None;
-    }
-    samples.truncate(expected);
-
-    Some(Raster {
+    Some(Header {
         width,
         height,
         channels,
         family,
-        samples,
     })
 }
 
@@ -197,7 +229,12 @@ fn from_jpeg(stream: &Stream, pixels: (u32, u32), channels: Channels) -> Option<
 ///
 /// `None` when the encoder refuses, which is not a failure of the
 /// compression: the caller keeps the image it already had.
-fn as_jpeg(samples: &[u8], size: (u32, u32), channels: Channels, quality: u8) -> Option<Vec<u8>> {
+pub(crate) fn as_jpeg(
+    samples: &[u8],
+    size: (u32, u32),
+    channels: Channels,
+    quality: u8,
+) -> Option<Vec<u8>> {
     let colour = match channels {
         Channels::Grey => image::ExtendedColorType::L8,
         Channels::Rgb => image::ExtendedColorType::Rgb8,

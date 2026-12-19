@@ -56,9 +56,9 @@
 //! images alone, not a reason to hand the user back a file they cannot
 //! shrink.
 
-mod codec;
+pub(crate) mod codec;
 pub(crate) mod dpi;
-mod format;
+pub(crate) mod format;
 mod resample;
 mod rewrite;
 

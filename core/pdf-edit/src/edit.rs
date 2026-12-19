@@ -1052,13 +1052,30 @@ pub fn check_image_source(
     page_object: ObjectId,
     item: &ImageItem,
 ) -> Result<(), EditError> {
+    image_xobject_id(document, page_object, item).map(|_| ())
+}
+
+/// The image XObject `item` paints on `page_object`, or `None` for an
+/// inline image, whose samples sit in the content stream and have no object
+/// of their own.
+///
+/// Resolved the way every edit of the image resolves it — the paint
+/// operation by id and identity, its name in the resources in scope there —
+/// so a reader of the picture reads the one an edit would act on.
+pub fn image_xobject_id(
+    document: &Document,
+    page_object: ObjectId,
+    item: &ImageItem,
+) -> Result<Option<ObjectId>, EditError> {
     let located = read_located_content(document, page_object)?;
     let target = resolve_image(&located, item)?;
-    if let ImageSource::Resource(name) = &item.source {
-        let resources = scope_resources(document, page_object, &target.form_path);
-        image_xobject_id_in(document, &resources, name)?;
+    match &item.source {
+        ImageSource::Resource(name) => {
+            let resources = scope_resources(document, page_object, &target.form_path);
+            image_xobject_id_in(document, &resources, name).map(Some)
+        }
+        ImageSource::Inline => Ok(None),
     }
-    Ok(())
 }
 
 /// The shared body of move and resize: leave the placement that is already

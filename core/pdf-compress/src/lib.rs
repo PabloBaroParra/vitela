@@ -47,6 +47,7 @@
 
 pub mod consent;
 pub mod error;
+pub mod extract;
 pub mod guarantee;
 mod images;
 mod pipeline;
@@ -60,6 +61,7 @@ mod test_fixtures;
 
 pub use consent::SignedDocuments;
 pub use error::CompressError;
+pub use extract::{extract_image, extractable, ExtractRefusal, ImageFormat};
 pub use guarantee::Compressed;
 pub use preset::{CompressPreset, ImagePolicy};
 pub use report::{CompressReport, Outcome, Refusal, Work};

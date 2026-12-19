@@ -16,12 +16,15 @@
 //!
 //! There is no Group: no group concept exists yet, and "Group and ungroup"
 //! is its own item of the roadmap (#762).
+//!
+//! A single selected image gets [`image_menu`]'s Replace image… and Extract
+//! image… first (issue #924).
 
 use pdf_document::Rect;
 use pdf_edit::Selection;
 
 use super::inspector::{self, align, center, distribute, matching};
-use super::{clipboard, duplicate, geometry, multi};
+use super::{clipboard, duplicate, geometry, image_menu, multi};
 use crate::app::context_menu::{Entry, Sections};
 use crate::app::i18n::tr;
 use crate::app::shortcuts;
@@ -89,10 +92,12 @@ pub(crate) fn entries(viewer: &Viewer) -> Sections {
             let target = inspector::selected(session)?;
             let rotation = session.pages.get(held.0)?.rotation();
             let several = session.content_selection.is_some();
-            Some((held, several, center::can_center(session, target), rotation))
+            let image = !several && session.selected_image.is_some();
+            let centerable = center::can_center(session, target);
+            Some((held, several, image, centerable, rotation))
         })
     };
-    let Some((held, several, centerable, rotation)) = found else {
+    let Some((held, several, image, centerable, rotation)) = found else {
         return Vec::new();
     };
     let members = held.1.clone();
@@ -214,7 +219,12 @@ pub(crate) fn entries(viewer: &Viewer) -> Sections {
     .shortcut(shortcuts::DELETE)
     .refused(refusal);
 
-    vec![arrange, vec![cut, copy, duplicate], vec![delete]]
+    let mut sections = Vec::new();
+    if image {
+        sections.push(image_menu::entries(viewer, |run| Box::new(on_it(run))));
+    }
+    sections.extend([arrange, vec![cut, copy, duplicate], vec![delete]]);
+    sections
 }
 
 /// A submenu entry reading `key` that opens `entries`, or a greyed entry
