@@ -463,6 +463,66 @@ fn gtk_ui_a_step_to_a_far_comment_scrolls_the_canvas_to_it_and_shows_its_card() 
     );
 }
 
+/// Reply on a far comment while the user has the column hidden: shown
+/// again, the column takes its width back from the canvas, whose pages
+/// re-fit narrower — and shorter — on the next layout. The anchor is
+/// revealed on the pages as they are after that, not before, so it and its
+/// card stay on screen and the reply field keeps the keyboard. Revealed
+/// before, the shrink left the anchor above the view, the column hid its
+/// card, and GTK moved the focus out of the hidden reply field.
+#[gtk::test]
+fn gtk_ui_reply_on_a_far_comment_in_the_hidden_column_keeps_the_reply_field_focused() {
+    let window = Window::new(6, vec![plain(1, 4, 600.0, "Far")]);
+    let viewer = window.viewer();
+    assert!(wait_until(|| viewer.scroll.height() > 0));
+    assert!(settled(viewer), "the layout never settled");
+    crate::app::layout::refresh_layout(viewer);
+    assert!(settled(viewer), "the layout never settled after the refit");
+    let column = window.column();
+    column.toggle.set_active(false);
+    assert!(!window.shown(), "the user hid the column");
+    assert!(settled(viewer), "the canvas never re-fit to the wider view");
+
+    assert!(super::open_card_for(
+        viewer,
+        AnnotationId(1),
+        super::CardRequest::Reply
+    ));
+
+    let seen = || {
+        let adjustment = viewer.scroll.vadjustment();
+        let anchor = super::refresh::anchors(viewer)[0];
+        let shown = column.state.borrow().cards[0].root.is_child_visible();
+        (
+            adjustment.value(),
+            adjustment.page_size(),
+            anchor,
+            shown,
+            super::card_probe(viewer, AnnotationId(1)),
+        )
+    };
+    let replying = wait_until(|| {
+        let (value, page_size, anchor, shown, probe) = seen();
+        anchor >= value
+            && anchor <= value + page_size
+            && shown
+            && probe.is_some_and(|(focused, _, replying)| focused && replying)
+    });
+    assert!(
+        replying,
+        "(scrolled, page size, anchor, card shown, (focused, editing, replying)) = {:?}",
+        seen()
+    );
+    // And it stays there once the column's own size has settled.
+    assert!(settled(viewer));
+    let (_, _, _, shown, probe) = seen();
+    assert!(
+        shown && probe.is_some_and(|(_, _, replying)| replying),
+        "{:?}",
+        seen()
+    );
+}
+
 /// Zoomed in until the page is wider than the view, a comment can sit off
 /// its side: a step brings it into view sideways too, as search does.
 #[gtk::test]
