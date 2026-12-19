@@ -28,6 +28,19 @@ fn press(document: &FileDocument, key: gdk::Key) -> glib::Propagation {
     handle_key(&document.built.viewer, key, NONE)
 }
 
+/// Where the canvas stands before the keys, to measure them from.
+///
+/// The canvas's `GtkViewport` scrolls to reveal a newly focused child, on
+/// a later frame: for a control appended below the last page that scroll
+/// may land before the keys or not, and part-way or at the bottom, as the
+/// frame clock happens to tick. It is GTK following the focus, not a key,
+/// so the keys are measured from wherever it has left the view.
+/// `handle_key` turns no main loop, so nothing else can move the view
+/// between this read and the assertion after the presses.
+fn settled_scroll(viewer: &Viewer) -> f64 {
+    viewer.scroll.vadjustment().value()
+}
+
 /// The observed defect: with the focus on a control, as after a click
 /// on the toolbar, the canvas's scroller is not on the key's path and
 /// its own bindings never saw it.
@@ -167,11 +180,16 @@ fn gtk_ui_a_slider_and_a_list_keep_every_key() {
     for widget in [scale.upcast_ref::<gtk::Widget>(), list.upcast_ref()] {
         assert!(widget.grab_focus(), "{} takes focus", widget.type_().name());
         pump();
+        let settled = settled_scroll(viewer);
         for key in [gdk::Key::Page_Down, gdk::Key::End, gdk::Key::Down] {
             assert_eq!(press(&document, key), glib::Propagation::Proceed, "{key:?}");
         }
+        assert_eq!(
+            viewer.scroll.vadjustment().value(),
+            settled,
+            "the keys left the canvas where the focus put it"
+        );
     }
-    assert_eq!(viewer.scroll.vadjustment().value(), 0.0);
 }
 
 /// A text field keeps Home, End and the arrows for its own cursor, and
@@ -186,6 +204,7 @@ fn gtk_ui_a_text_field_keeps_every_key_and_its_cursor() {
     assert!(spin.grab_focus(), "the field takes focus");
     pump();
     let before = focused(viewer);
+    let settled = settled_scroll(viewer);
 
     for key in [
         gdk::Key::Page_Down,
@@ -196,7 +215,11 @@ fn gtk_ui_a_text_field_keeps_every_key_and_its_cursor() {
     ] {
         assert_eq!(press(&document, key), glib::Propagation::Proceed, "{key:?}");
     }
-    assert_eq!(viewer.scroll.vadjustment().value(), 0.0);
+    assert_eq!(
+        viewer.scroll.vadjustment().value(),
+        settled,
+        "the keys left the canvas where the focus put it"
+    );
 
     focus_canvas(viewer);
     pump();
