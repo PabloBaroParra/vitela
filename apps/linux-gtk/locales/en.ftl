@@ -259,6 +259,26 @@ edit-inspector-match-height = Match height: make images and shapes as tall as th
 edit-inspector-matched = Sizes matched.
 edit-inspector-already-matched = The images and shapes already have that size.
 edit-inspector-match-too-small = The largest item is under the smallest size an item can take, so nothing was resized.
+# The selection's right-click menu in Edit PDF (issue #922). Submenu
+# entries under Align, Center on page, Distribute and Match size.
+edit-menu-align-left = Left
+edit-menu-align-center = Center
+edit-menu-align-right = Right
+edit-menu-align-top = Top
+edit-menu-align-middle = Middle
+edit-menu-align-bottom = Bottom
+edit-menu-center-horizontal = Horizontally
+edit-menu-center-vertical = Vertically
+edit-menu-distribute-horizontal = Horizontal spacing
+edit-menu-distribute-vertical = Vertical spacing
+edit-menu-match-width = Width
+edit-menu-match-height = Height
+edit-menu-align-needs = Aligning needs two or more items on one page.
+edit-menu-center-needs = Only a selection on one page can be centered.
+edit-menu-distribute-needs = Spacing evenly needs three or more items on one page.
+edit-menu-match-needs = Matching sizes needs two or more images or shapes.
+edit-menu-match-side-needs = Fewer than two images or shapes in the selection have that side to match.
+edit-menu-selection-gone = The selection changed before the menu entry ran, so nothing was done.
 edit-mode = Edit content
 edit-mode-tooltip = Turn on content editing, then click text on the page to select it
 edit-insert-text = Insert text

@@ -1,0 +1,300 @@
+//! The selection's right-click menu in Edit PDF mode (issue #922): what the
+//! inspector's rows and the keys do to the selected items, one press away.
+//!
+//! A secondary press inside the selection — the dashed box of a several-item
+//! selection, or the box of a single selected text block, image or shape —
+//! opens this menu instead of the page's, and keeps the selection; so does
+//! the Menu key on the canvas while something is selected
+//! (`page_menu::connect_canvas_key`). A press anywhere else, or with the
+//! retype box open, still opens the page's menu.
+//!
+//! Every entry runs what its own door already runs — the inspector's
+//! Align, Center on page, Distribute and Match size buttons, Ctrl+X, Ctrl+C,
+//! Ctrl+D and Delete — so its refusal, status line and single undo step are
+//! that door's. The enablement is read from the same predicates the
+//! inspector shows or hides its rows by, and a greyed entry says why.
+//!
+//! There is no Group: no group concept exists yet, and "Group and ungroup"
+//! is its own item of the roadmap (#762).
+
+use pdf_document::Rect;
+use pdf_edit::Selection;
+
+use super::inspector::{self, align, center, distribute, matching};
+use super::{clipboard, duplicate, geometry, multi};
+use crate::app::context_menu::{Entry, Sections};
+use crate::app::i18n::tr;
+use crate::app::shortcuts;
+use crate::app::state::{DocumentSession, Viewer};
+
+/// Said when an entry runs after the selection it was offered for changed.
+const SELECTION_GONE: &str = "edit-menu-selection-gone";
+
+/// The selection as the menu was opened over it: its page and members.
+type Held = (usize, Selection);
+
+/// What the menu acts on in `session`: the selected items and their page,
+/// unless the retype box owns the page.
+fn held(session: &DocumentSession) -> Option<Held> {
+    if session.content_editor.is_some() {
+        return None;
+    }
+    clipboard::current_selection(session)
+}
+
+/// Whether a press at `point` (PDF page space) on page `page_index` is
+/// inside the selection, within `reach` of its box — where a group drag
+/// would grab it. Only in content-edit mode.
+pub(crate) fn hits(viewer: &Viewer, page_index: usize, point: (f64, f64), reach: f64) -> bool {
+    if !super::mode_is_active(viewer) {
+        return false;
+    }
+    let state = viewer.state.borrow();
+    let Some((page, members)) = state.session.as_ref().and_then(held) else {
+        return false;
+    };
+    page == page_index
+        && multi::union(&members).is_some_and(|bbox| geometry::contains(grown(bbox, reach), point))
+}
+
+fn grown(rect: Rect, by: f64) -> Rect {
+    Rect {
+        x: rect.x - by,
+        y: rect.y - by,
+        width: rect.width + 2.0 * by,
+        height: rect.height + 2.0 * by,
+    }
+}
+
+/// Whether the Menu key should open this menu: content-edit mode with
+/// something selected and no retype box open.
+pub(crate) fn is_offered(viewer: &Viewer) -> bool {
+    super::mode_is_active(viewer)
+        && viewer
+            .state
+            .borrow()
+            .session
+            .as_ref()
+            .and_then(held)
+            .is_some()
+}
+
+/// The selection's menu, as things stand. Empty when there is nothing
+/// selected to act on.
+pub(crate) fn entries(viewer: &Viewer) -> Sections {
+    let found = {
+        let state = viewer.state.borrow();
+        state.session.as_ref().and_then(|session| {
+            let held = held(session)?;
+            let target = inspector::selected(session)?;
+            let rotation = session.pages.get(held.0)?.rotation();
+            let several = session.content_selection.is_some();
+            Some((held, several, center::can_center(session, target), rotation))
+        })
+    };
+    let Some((held, several, centerable, rotation)) = found else {
+        return Vec::new();
+    };
+    let members = held.1.clone();
+    let refusal = viewer.content_edit_refusal();
+    // Each entry acts on the selection the menu was opened over, and on
+    // nothing once that has changed.
+    let on_it = |run: Box<dyn Fn(&Viewer)>| {
+        let viewer = viewer.clone();
+        let held = held.clone();
+        move || {
+            if still_held(&viewer, &held) {
+                run(&viewer);
+            } else {
+                viewer.refuse(&tr(SELECTION_GONE));
+            }
+        }
+    };
+
+    let mut arrange = Vec::new();
+    if several {
+        arrange.push(submenu(
+            "edit-inspector-align",
+            refusal
+                .clone()
+                .or_else(|| (!align::can_align(&members)).then(|| tr("edit-menu-align-needs"))),
+            align::Edge::ALL
+                .into_iter()
+                .map(|edge| {
+                    Entry::new(
+                        tr(align_label(edge)),
+                        on_it(Box::new(move |viewer| align::align(viewer, edge))),
+                    )
+                })
+                .collect(),
+        ));
+    }
+    arrange.push(submenu(
+        "edit-inspector-center",
+        refusal
+            .clone()
+            .or_else(|| (!centerable).then(|| tr("edit-menu-center-needs"))),
+        center::Direction::ALL
+            .into_iter()
+            .map(|direction| {
+                Entry::new(
+                    tr(center_label(direction)),
+                    on_it(Box::new(move |viewer| center::center(viewer, direction))),
+                )
+            })
+            .collect(),
+    ));
+    if several {
+        arrange.push(submenu(
+            "edit-inspector-distribute",
+            refusal.clone().or_else(|| {
+                (!distribute::can_distribute(&members)).then(|| tr("edit-menu-distribute-needs"))
+            }),
+            distribute::Direction::ALL
+                .into_iter()
+                .map(|direction| {
+                    Entry::new(
+                        tr(distribute_label(direction)),
+                        on_it(Box::new(move |viewer| {
+                            distribute::distribute(viewer, direction)
+                        })),
+                    )
+                })
+                .collect(),
+        ));
+        let sides = matching::Side::ALL.map(|side| matching::can_match(&members, side, rotation));
+        arrange.push(submenu(
+            "edit-inspector-match",
+            refusal
+                .clone()
+                .or_else(|| (!sides.contains(&true)).then(|| tr("edit-menu-match-needs"))),
+            matching::Side::ALL
+                .into_iter()
+                .zip(sides)
+                .map(|(side, offered)| {
+                    Entry::new(
+                        tr(match_label(side)),
+                        on_it(Box::new(move |viewer| matching::match_side(viewer, side))),
+                    )
+                    .refused((!offered).then(|| tr("edit-menu-match-side-needs")))
+                })
+                .collect(),
+        ));
+    }
+
+    let copy_refusal = viewer.text_extraction_refusal();
+    let cut = Entry::new(
+        tr("shortcuts-cut"),
+        on_it(Box::new(|viewer| {
+            clipboard::try_cut(viewer);
+        })),
+    )
+    .shortcut(shortcuts::CUT)
+    .refused(copy_refusal.clone().or_else(|| refusal.clone()));
+    let copy = Entry::new(
+        tr("shortcuts-copy"),
+        on_it(Box::new(|viewer| {
+            clipboard::try_copy(viewer);
+        })),
+    )
+    .shortcut(shortcuts::COPY)
+    .refused(copy_refusal);
+    let duplicate = Entry::new(
+        tr("annotate-menu-duplicate"),
+        on_it(Box::new(duplicate::duplicate)),
+    )
+    .shortcut(shortcuts::DUPLICATE)
+    .refused(refusal.clone());
+    let delete = Entry::new(
+        tr("annotate-delete"),
+        on_it(Box::new(|viewer| {
+            super::delete_selection(viewer);
+        })),
+    )
+    .shortcut(shortcuts::DELETE)
+    .refused(refusal);
+
+    vec![arrange, vec![cut, copy, duplicate], vec![delete]]
+}
+
+/// A submenu entry reading `key` that opens `entries`, or a greyed entry
+/// saying `refusal` when there is one.
+fn submenu(key: &str, refusal: Option<String>, entries: Vec<Entry>) -> Entry {
+    match refusal {
+        None => Entry::submenu(tr(key), vec![entries]),
+        refused => Entry::new(tr(key), || {}).refused(refused),
+    }
+}
+
+/// Whether the selection is still the one in `held`.
+fn still_held(viewer: &Viewer, held: &Held) -> bool {
+    super::mode_is_active(viewer)
+        && viewer
+            .state
+            .borrow()
+            .session
+            .as_ref()
+            .and_then(self::held)
+            .is_some_and(|now| now == *held)
+}
+
+fn align_label(edge: align::Edge) -> &'static str {
+    match edge {
+        align::Edge::Left => "edit-menu-align-left",
+        align::Edge::Center => "edit-menu-align-center",
+        align::Edge::Right => "edit-menu-align-right",
+        align::Edge::Top => "edit-menu-align-top",
+        align::Edge::Middle => "edit-menu-align-middle",
+        align::Edge::Bottom => "edit-menu-align-bottom",
+    }
+}
+
+fn center_label(direction: center::Direction) -> &'static str {
+    match direction {
+        center::Direction::Horizontal => "edit-menu-center-horizontal",
+        center::Direction::Vertical => "edit-menu-center-vertical",
+    }
+}
+
+fn distribute_label(direction: distribute::Direction) -> &'static str {
+    match direction {
+        distribute::Direction::Horizontal => "edit-menu-distribute-horizontal",
+        distribute::Direction::Vertical => "edit-menu-distribute-vertical",
+    }
+}
+
+fn match_label(side: matching::Side) -> &'static str {
+    match side {
+        matching::Side::Width => "edit-menu-match-width",
+        matching::Side::Height => "edit-menu-match-height",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::i18n::{has_message, Language};
+
+    #[test]
+    fn every_menu_label_and_reason_exists_in_both_languages() {
+        let keys = align::Edge::ALL
+            .map(align_label)
+            .into_iter()
+            .chain(center::Direction::ALL.map(center_label))
+            .chain(distribute::Direction::ALL.map(distribute_label))
+            .chain(matching::Side::ALL.map(match_label))
+            .chain([
+                SELECTION_GONE,
+                "edit-menu-align-needs",
+                "edit-menu-center-needs",
+                "edit-menu-distribute-needs",
+                "edit-menu-match-needs",
+                "edit-menu-match-side-needs",
+            ]);
+        for key in keys {
+            for language in [Language::English, Language::Spanish] {
+                assert!(has_message(language, key), "{key} in {language:?}");
+            }
+        }
+    }
+}

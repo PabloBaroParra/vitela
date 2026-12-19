@@ -29,7 +29,7 @@ use super::{command, mode_is_active, model, multi};
 
 /// What a copy or a cut would take: the several-item selection, or a single
 /// selected text block, image or shape — with the page they are on.
-pub(super) fn current_selection(session: &DocumentSession) -> Option<(usize, Selection)> {
+pub(crate) fn current_selection(session: &DocumentSession) -> Option<(usize, Selection)> {
     if let Some(held) = session.content_selection.as_ref() {
         return Some((held.page_index, held.members.clone()));
     }
