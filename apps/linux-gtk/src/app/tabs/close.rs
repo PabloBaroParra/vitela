@@ -84,45 +84,83 @@ pub(crate) fn close_active(window: &ApplicationWindow, viewer: &Viewer) {
 }
 
 /// Closes every tab but `keep` — a tab menu's Close other tabs — and shows
-/// `keep` once they are gone.
+/// `keep` once they are gone. See [`close_tabs`].
+pub(super) fn close_others(window: &ApplicationWindow, viewer: &Viewer, keep: TabId) {
+    let targets: Vec<TabId> = viewer
+        .tabs
+        .borrow()
+        .list
+        .ids()
+        .into_iter()
+        .filter(|id| *id != keep)
+        .collect();
+    close_tabs(window, viewer, keep, targets);
+}
+
+/// Closes every tab after `of` on the strip — a tab menu's Close tabs to the
+/// right. See [`close_tabs`].
+pub(super) fn close_to_the_right(window: &ApplicationWindow, viewer: &Viewer, of: TabId) {
+    let targets: Vec<TabId> = viewer
+        .tabs
+        .borrow()
+        .list
+        .ids()
+        .into_iter()
+        .skip_while(|id| *id != of)
+        .skip(1)
+        .collect();
+    close_tabs(window, viewer, of, targets);
+}
+
+/// Closes the tabs in `targets`, then shows the tab that was on screen when
+/// it survives, `keep` — the tab the menu was opened on — when it does not.
 ///
 /// The clean background tabs go at once, as their close buttons would close
 /// them. The rest go one at a time through the close Ctrl+W runs: each is
 /// brought on screen and asked about, and the next waits for the answer.
 /// Cancel on any of them stops there with that tab on screen, and a refused
 /// switch is said on the status line; either way nothing else is closed.
-pub(super) fn close_others(window: &ApplicationWindow, viewer: &Viewer, keep: TabId) {
+fn close_tabs(window: &ApplicationWindow, viewer: &Viewer, keep: TabId, targets: Vec<TabId>) {
+    let home = active_tab(viewer)
+        .filter(|id| !targets.contains(id))
+        .unwrap_or(keep);
     let clean: Vec<TabId> = {
         let tabs = viewer.tabs.borrow();
-        tabs.parked
+        targets
             .iter()
-            .filter(|(id, parked)| **id != keep && !parked.session.unsaved_to_disk)
-            .map(|(id, _)| *id)
+            .copied()
+            .filter(|id| {
+                tabs.parked
+                    .get(id)
+                    .is_some_and(|parked| !parked.session.unsaved_to_disk)
+            })
             .collect()
     };
     for id in clean {
         drop_parked(viewer, id);
     }
-    close_next_other(window, viewer, keep);
+    close_next(window, viewer, Rc::new(targets), home);
 }
 
-/// One step of [`close_others`]: closes the active tab when it is not `keep`,
-/// otherwise brings the next other tab forward to be closed, and once there
-/// is none left shows `keep`.
-fn close_next_other(window: &ApplicationWindow, viewer: &Viewer, keep: TabId) {
+/// One step of [`close_tabs`]: closes the active tab when it is one of
+/// `targets`, otherwise brings the next of them forward to be closed, and
+/// once there is none left shows `home`.
+fn close_next(window: &ApplicationWindow, viewer: &Viewer, targets: Rc<Vec<TabId>>, home: TabId) {
     let next_step = {
         let window = window.clone();
         let viewer = viewer.clone();
+        let targets = Rc::clone(&targets);
         move || {
             // The answer arrives from inside the dialog's own callback, while
             // that dialog still counts as open and would refuse the switch to
             // the next tab — the same wait `resolve_next` makes.
             let window = window.clone();
             let viewer = viewer.clone();
-            glib::idle_add_local_once(move || close_next_other(&window, &viewer, keep));
+            let targets = Rc::clone(&targets);
+            glib::idle_add_local_once(move || close_next(&window, &viewer, targets, home));
         }
     };
-    if let Some(id) = active_tab(viewer).filter(|id| *id != keep) {
+    if let Some(id) = active_tab(viewer).filter(|id| targets.contains(id)) {
         if let Some(reason) = busy_refusal(viewer) {
             viewer.refuse(&reason);
             return;
@@ -143,14 +181,21 @@ fn close_next_other(window: &ApplicationWindow, viewer: &Viewer, keep: TabId) {
         });
         return;
     }
-    let other = {
+    let (next, home_open) = {
         let tabs = viewer.tabs.borrow();
-        tabs.list
-            .ids()
-            .into_iter()
-            .find(|id| *id != keep && tabs.parked.contains_key(id))
+        let ids = tabs.list.ids();
+        let next = ids
+            .iter()
+            .copied()
+            .find(|id| targets.contains(id) && tabs.parked.contains_key(id));
+        (next, ids.contains(&home))
     };
-    let target = other.unwrap_or(keep);
+    let target = match next {
+        Some(next) => next,
+        // Closed some other way while a question was up: nothing to show.
+        None if !home_open => return,
+        None => home,
+    };
     if active_tab(viewer) == Some(target) {
         return;
     }
@@ -160,8 +205,8 @@ fn close_next_other(window: &ApplicationWindow, viewer: &Viewer, keep: TabId) {
         target,
         Arrival::Strip,
         Box::new(move |viewer: &Viewer| {
-            if target != keep {
-                close_next_other(&window, viewer, keep);
+            if target != home {
+                close_next(&window, viewer, targets, home);
             }
         }),
     );

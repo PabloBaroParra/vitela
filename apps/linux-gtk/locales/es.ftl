@@ -1337,6 +1337,17 @@ palette-help-shortcuts-keywords = teclas ayuda
 # Menús contextuales (context_menu).
 tabs-menu-close = Cerrar
 tabs-menu-close-others = Cerrar las demás pestañas
+tabs-menu-close-right = Cerrar las pestañas de la derecha
+tabs-menu-reveal = Mostrar en el gestor de archivos
+tabs-menu-copy-path = Copiar la ruta del archivo
+tabs-menu-no-other-tabs = No hay más pestañas abiertas.
+tabs-menu-no-tabs-right = No hay pestañas abiertas a la derecha de esta.
+tabs-menu-no-file = Este documento aún no se ha guardado en un archivo.
+tabs-menu-file-missing = El archivo ya no está en el disco.
+tabs-path-copied = Se copió la ruta de { $name }.
+tabs-revealed = Se mostró { $name } en el gestor de archivos.
+tabs-folder-opened = Se abrió la carpeta que contiene { $name }.
+tabs-reveal-failed = No se pudo mostrar { $name }: { $reason }
 organize-menu-move-up = Subir
 organize-menu-move-down = Bajar
 organize-menu-rotate-left = Girar a la izquierda

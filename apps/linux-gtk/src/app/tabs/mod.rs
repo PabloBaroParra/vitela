@@ -42,6 +42,7 @@ mod list;
 mod menu;
 mod open;
 mod park;
+mod reveal;
 mod strip;
 mod sync;
 

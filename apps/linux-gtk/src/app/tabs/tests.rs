@@ -1698,11 +1698,20 @@ fn gtk_ui_a_background_tab_s_menu_closes_that_tab() {
         [
             tr("editor-save"),
             tr("tabs-menu-close"),
-            tr("tabs-menu-close-others")
+            tr("tabs-menu-close-others"),
+            tr("tabs-menu-close-right"),
+            tr("tabs-menu-reveal"),
+            tr("tabs-menu-copy-path"),
         ]
     );
     assert!(!menu.is_enabled(&tr("editor-save")), "nothing to save");
     assert!(menu.is_enabled(&tr("tabs-menu-close-others")));
+    assert!(menu.is_enabled(&tr("tabs-menu-close-right")));
+    for label in [tr("tabs-menu-reveal"), tr("tabs-menu-copy-path")] {
+        assert!(!menu.is_enabled(&label), "{label}: the sample has no file");
+        assert_eq!(menu.reason(&label), Some(tr("tabs-menu-no-file")));
+        assert_eq!(menu.tooltip(&label), Some(tr("tabs-menu-no-file")));
+    }
     assert_eq!(menu.accel(&tr("tabs-menu-close")), None);
     menu.choose(&tr("tabs-menu-close"));
     settle();
@@ -1730,6 +1739,15 @@ fn gtk_ui_the_active_tab_s_menu_shows_its_keys() {
     );
     assert!(menu.is_enabled(&tr("editor-save")));
     assert!(!menu.is_enabled(&tr("tabs-menu-close-others")));
+    assert_eq!(
+        menu.tooltip(&tr("tabs-menu-close-others")),
+        Some(tr("tabs-menu-no-other-tabs"))
+    );
+    assert!(!menu.is_enabled(&tr("tabs-menu-close-right")));
+    assert_eq!(
+        menu.tooltip(&tr("tabs-menu-close-right")),
+        Some(tr("tabs-menu-no-tabs-right"))
+    );
 
     let tab = tabbed.strip()[0].select.parent().expect("the tab");
     drop(menu);
@@ -1768,5 +1786,216 @@ fn gtk_ui_close_other_tabs_asks_about_unsaved_ones_and_keeps_the_tab_asked_about
         "only the kept tab is left, on screen: {:?} {}",
         tabbed.ids(),
         tabbed.viewer().last_said()
+    );
+}
+
+/// Four tabs [A, B, C unsaved, D] with A on screen: B's Close tabs to the
+/// right closes D at once, brings C forward and asks about it, and once it
+/// is discarded A — the tab that was on screen — is shown again.
+#[gtk::test]
+fn gtk_ui_close_tabs_to_the_right_asks_about_unsaved_ones_and_returns_to_the_tab_on_screen() {
+    let tabbed = Tabbed::new();
+    let ids = four_tabs_with_the_third_unsaved(&tabbed);
+    assert!(
+        !tab_menu(&tabbed, 3).is_enabled(&tr("tabs-menu-close-right")),
+        "the last tab has none to its right"
+    );
+
+    tab_menu(&tabbed, 1).choose(&tr("tabs-menu-close-right"));
+    settle();
+
+    assert_eq!(tabbed.active(), Some(ids[2]), "the unsaved one is shown");
+    assert_eq!(tabbed.dialogs().len(), 1, "and asked about");
+    assert!(
+        !tabbed.ids().contains(&ids[3]),
+        "the clean one went at once"
+    );
+    dialog_button(&tabbed, &tr("open-unsaved-discard")).emit_clicked();
+    assert!(
+        wait_until(|| tabbed.ids() == ids[..2] && tabbed.active() == Some(ids[0])),
+        "the tabs to the left are left, the one on screen shown again: {:?} {:?} {}",
+        tabbed.ids(),
+        tabbed.active(),
+        tabbed.viewer().last_said()
+    );
+}
+
+/// Cancel on an unsaved tab stops Close tabs to the right there: that tab
+/// stays open, on screen, with its changes.
+#[gtk::test]
+fn gtk_ui_cancelling_close_tabs_to_the_right_keeps_the_unsaved_tab() {
+    let tabbed = Tabbed::new();
+    let ids = four_tabs_with_the_third_unsaved(&tabbed);
+
+    tab_menu(&tabbed, 1).choose(&tr("tabs-menu-close-right"));
+    settle();
+    assert_eq!(tabbed.dialogs().len(), 1, "the unsaved tab is asked about");
+    dialog_button(&tabbed, &tr("open-unsaved-cancel")).emit_clicked();
+    settle();
+
+    assert_eq!(tabbed.ids(), ids[..3], "only the clean tab went");
+    assert_eq!(
+        tabbed.active(),
+        Some(ids[2]),
+        "the asked-about tab stays shown"
+    );
+    assert!(tabbed.dialogs().is_empty());
+    assert!(
+        tabbed
+            .viewer()
+            .state
+            .borrow()
+            .session
+            .as_ref()
+            .is_some_and(|session| session.unsaved_to_disk),
+        "with its changes"
+    );
+}
+
+/// Opens [A, B, C, D], marks C unsaved and puts A on screen.
+fn four_tabs_with_the_third_unsaved(tabbed: &Tabbed) -> Vec<TabId> {
+    tabbed.open_sample();
+    tabbed.open_blank();
+    tabbed.open_blank();
+    tabbed.mark_active_dirty();
+    tabbed.open_blank();
+    let ids = tabbed.ids();
+    assert_eq!(ids.len(), 4);
+    super::switch_to(tabbed.viewer(), 0);
+    assert!(
+        wait_until(|| tabbed.active() == Some(ids[0])),
+        "A is shown: {}",
+        tabbed.viewer().last_said()
+    );
+    ids
+}
+
+/// What the tests' launcher was asked, in order.
+#[derive(Debug, PartialEq, Eq)]
+enum Launched {
+    ShowItems(super::reveal::ShowItems),
+    OpenFolder(String),
+}
+
+/// A launcher that records its calls and answers ShowItems as told; opening
+/// a folder always works.
+struct FakeLauncher {
+    calls: std::rc::Rc<std::cell::RefCell<Vec<Launched>>>,
+    file_manager_answers: bool,
+}
+
+impl super::reveal::Launcher for FakeLauncher {
+    fn show_items(&self, call: super::reveal::ShowItems, done: super::reveal::Done) {
+        self.calls.borrow_mut().push(Launched::ShowItems(call));
+        done(if self.file_manager_answers {
+            Ok(())
+        } else {
+            Err("The name is not activatable".to_owned())
+        });
+    }
+
+    fn open_folder(&self, uri: &str, done: super::reveal::Done) {
+        self.calls
+            .borrow_mut()
+            .push(Launched::OpenFolder(uri.to_owned()));
+        done(Ok(()));
+    }
+}
+
+/// Reveal on a tab with a file asks the file manager to show exactly that
+/// file; when nothing answers, it opens the folder holding it instead. The
+/// tab is not brought forward for either.
+#[gtk::test]
+fn gtk_ui_reveal_asks_the_file_manager_then_falls_back_to_the_folder() {
+    let tabbed = Tabbed::new();
+    let (path, _remove) = sample_file("reveal");
+    tabbed.open(DocumentSource::File(path.clone()));
+    tabbed.open_blank();
+    let active = tabbed.active();
+    let name = path.file_name().unwrap().to_string_lossy().into_owned();
+    let file_uri = gtk::gio::File::for_path(&path).uri().to_string();
+    let folder_uri = gtk::gio::File::for_path(path.parent().unwrap())
+        .uri()
+        .to_string();
+
+    for answers in [true, false] {
+        let calls = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let _launcher = super::reveal::replace_launcher(std::rc::Rc::new(FakeLauncher {
+            calls: calls.clone(),
+            file_manager_answers: answers,
+        }));
+        let said = said(&tabbed);
+
+        let menu = tab_menu(&tabbed, 0);
+        assert!(menu.is_enabled(&tr("tabs-menu-reveal")));
+        menu.choose(&tr("tabs-menu-reveal"));
+        assert!(
+            wait_until(|| !calls.borrow().is_empty() && !said.borrow().is_empty()),
+            "the reveal ran"
+        );
+
+        let show = Launched::ShowItems(super::reveal::ShowItems {
+            uris: vec![file_uri.clone()],
+            startup_id: String::new(),
+        });
+        if answers {
+            assert_eq!(*calls.borrow(), [show]);
+            assert!(
+                said.borrow()
+                    .contains(&tr_args("tabs-revealed", &[("name", name.clone().into())])),
+                "{:?}",
+                said.borrow()
+            );
+        } else {
+            assert_eq!(
+                *calls.borrow(),
+                [show, Launched::OpenFolder(folder_uri.clone())]
+            );
+            assert!(
+                said.borrow().contains(&tr_args(
+                    "tabs-folder-opened",
+                    &[("name", name.clone().into())]
+                )),
+                "{:?}",
+                said.borrow()
+            );
+        }
+        assert_eq!(tabbed.active(), active, "the tab on screen stays");
+    }
+}
+
+/// Copy file path puts the tab's path on the clipboard. A file gone from
+/// disk can still have its path copied, but not be revealed.
+#[gtk::test]
+fn gtk_ui_copy_file_path_puts_the_path_on_the_clipboard() {
+    let tabbed = Tabbed::new();
+    let (path, remove) = sample_file("copy-path");
+    tabbed.open(DocumentSource::File(path.clone()));
+    let said = said(&tabbed);
+
+    tab_menu(&tabbed, 0).choose(&tr("tabs-menu-copy-path"));
+    settle();
+
+    let clipboard = tabbed.viewer().scroll.clipboard();
+    let copied = clipboard
+        .content()
+        .and_then(|content| content.value(glib::Type::STRING).ok())
+        .and_then(|value| value.get::<String>().ok());
+    assert_eq!(copied.as_deref(), path.to_str());
+    let name = path.file_name().unwrap().to_string_lossy().into_owned();
+    assert!(
+        said.borrow()
+            .contains(&tr_args("tabs-path-copied", &[("name", name.into())])),
+        "{:?}",
+        said.borrow()
+    );
+
+    drop(remove);
+    let menu = tab_menu(&tabbed, 0);
+    assert!(menu.is_enabled(&tr("tabs-menu-copy-path")));
+    assert!(!menu.is_enabled(&tr("tabs-menu-reveal")));
+    assert_eq!(
+        menu.tooltip(&tr("tabs-menu-reveal")),
+        Some(tr("tabs-menu-file-missing"))
     );
 }
