@@ -1383,6 +1383,9 @@ page-menu-export-images = Export as images…
 page-menu-organize = Organize pages
 page-menu-add-note = Add note…
 page-menu-edit-text = Edit text
+page-menu-insert-text = Insert text
+page-menu-insert-image = Insert image…
+page-menu-paste-empty = The clipboard holds no picture to paste.
 
 # Comments column (comments panel spec §3)
 editor-comments = Comments

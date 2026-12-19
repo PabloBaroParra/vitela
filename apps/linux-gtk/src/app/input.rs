@@ -124,7 +124,58 @@ fn accept_files(viewer: &Viewer, files: Vec<gio::File>, image_refusal: &'static 
 }
 
 fn paste_image(viewer: &Viewer) {
-    let Some(target) = paste_target(viewer) else {
+    paste_image_to(viewer, paste_target(viewer));
+}
+
+/// Ctrl+V's paste, landing at `point` (PDF page space) on page
+/// `page_index` rather than where Ctrl+V would put it: the content clip in
+/// content-edit mode, otherwise the clipboard's picture as a stamp. The page
+/// menu's Paste.
+pub(crate) fn paste_at(viewer: &Viewer, page_index: usize, point: (f64, f64)) {
+    let session_id = {
+        let mut state = viewer.state.borrow_mut();
+        let session_id = state.session_id;
+        let in_content_edit = state.content_edit_mode;
+        let Some(session) = state.session.as_mut() else {
+            drop(state);
+            viewer.refuse(&tr("paste-open-first"));
+            return;
+        };
+        // Where `try_paste` lands the clip. Only kept by content-edit mode,
+        // which keeps it at the pointer, and the pointer is there anyway.
+        if in_content_edit {
+            session.content_pointer = Some((page_index, point));
+        }
+        session_id
+    };
+    if crate::app::content_edit::clipboard::try_paste(viewer) {
+        return;
+    }
+    paste_image_to(
+        viewer,
+        Some(PasteTarget {
+            session_id,
+            page_index,
+            point,
+        }),
+    );
+}
+
+/// Whether the clipboard offers a picture, as `paste_image` reads it: a
+/// texture copied in this app, or an image type from another. Only the
+/// formats are asked for: nothing is read, so one GDK cannot decode still
+/// ends in `paste-no-image`.
+pub(crate) fn clipboard_has_picture(viewer: &Viewer) -> bool {
+    let formats = viewer.scroll.clipboard().formats();
+    formats.contains_type(gdk::Texture::static_type())
+        || formats
+            .mime_types()
+            .iter()
+            .any(|mime| mime.starts_with("image/"))
+}
+
+fn paste_image_to(viewer: &Viewer, target: Option<PasteTarget>) {
+    let Some(target) = target else {
         viewer.refuse(&tr("paste-open-first"));
         return;
     };

@@ -1314,6 +1314,9 @@ page-menu-export-images = Exportar como imágenes…
 page-menu-organize = Organizar páginas
 page-menu-add-note = Añadir nota…
 page-menu-edit-text = Editar texto
+page-menu-insert-text = Insertar texto
+page-menu-insert-image = Insertar imagen…
+page-menu-paste-empty = El portapapeles no contiene ninguna imagen que pegar.
 
 # Columna de comentarios (especificación del panel de comentarios §3)
 editor-comments = Comentarios

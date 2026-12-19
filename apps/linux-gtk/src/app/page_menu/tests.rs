@@ -335,7 +335,8 @@ fn gtk_ui_reading_toolbar_waits_for_text_and_escape_keeps_it_closed() {
 }
 
 /// Anywhere else on the page, the page's own menu: Copy greyed out with no
-/// text selected, the turns and Organize offered.
+/// text selected, what can be put at the point (issue #920), the turns and
+/// Organize offered.
 #[gtk::test]
 fn gtk_ui_a_right_click_on_bare_page_opens_the_page_menu() {
     let canvas = Canvas::new(900);
@@ -347,6 +348,10 @@ fn gtk_ui_a_right_click_on_bare_page_opens_the_page_menu() {
         menu.labels(),
         [
             tr("shortcuts-copy"),
+            tr("shortcuts-paste"),
+            tr("page-menu-insert-text"),
+            tr("page-menu-insert-image"),
+            tr(ADD_NOTE),
             tr("organize-page-rotate-left"),
             tr("organize-page-rotate-right"),
             tr("page-menu-export-images"),
@@ -739,6 +744,7 @@ fn gtk_ui_edit_text_opens_the_retype_box_on_the_selection_start_and_escape_cance
 }
 /// Issue #865: the reading toolbar's colour button and the marks it paints.
 mod annotation_menu;
+mod blank_area;
 
 mod markup_color {
     use super::*;

@@ -3,8 +3,10 @@
 //!
 //! A secondary press on an annotation selects it first — the selection the
 //! toolbar's buttons act on — and opens [`annotations::menu`]; anywhere else
-//! on a page it opens the page's: Copy, text markup, Add note and Edit text,
-//! the two quarter-turns, Export images and Organize. In content-edit and forms-edit mode the page
+//! on a page it opens the page's: Copy; Paste, Insert text, Insert image and
+//! Add note at the point that was pressed (issue #920); the selection's text
+//! markup, Add note and Edit text; the two quarter-turns, Export images and
+//! Organize. In content-edit and forms-edit mode the page
 //! belongs to the mode, so annotations are not picked there and the page's
 //! menu opens instead; the mode itself is left as it was.
 //!
@@ -37,7 +39,8 @@ pub(crate) fn connect_layer(layer: &gtk::DrawingArea, viewer: &Viewer, page_inde
 
 /// Wires the Menu key and Shift+F10 on the canvas: the selected annotation's
 /// menu when there is one, otherwise the menu of the first page on screen,
-/// pointing at the middle of the canvas.
+/// pointing at the middle of the canvas. With no pointer to go by, the
+/// page's Paste and Insert entries act at that page's centre.
 pub(crate) fn connect_canvas_key(viewer: &Viewer) {
     context_menu::on_menu_key(&viewer.scroll, {
         let viewer = viewer.clone();
@@ -58,7 +61,8 @@ pub(crate) fn connect_canvas_key(viewer: &Viewer) {
             let sections = if selected && annotations_are_picked(&viewer) {
                 annotations::menu::entries(&viewer)
             } else {
-                page_entries(&viewer, first_page, selected_page(&viewer))
+                let point = page_centre(&viewer, first_page);
+                page_entries(&viewer, first_page, point, selected_page(&viewer))
             };
             context_menu::popup(canvas, context_menu::middle_of(canvas), sections).is_some()
         }
@@ -74,15 +78,18 @@ pub(crate) fn open_at(
     x: f64,
     y: f64,
 ) -> bool {
+    // In the page's displayed frame, so a turned page lands what the menu
+    // places where it was pressed.
+    let point = pointer_to_pdf(viewer, page_index, x, y);
     let on_annotation = annotations_are_picked(viewer)
-        && pointer_to_pdf(viewer, page_index, x, y)
-            .is_some_and(|point| annotations::select_at(viewer, page_index, point));
+        && point.is_some_and(|point| annotations::select_at(viewer, page_index, point));
     let sections = if on_annotation {
         annotations::menu::entries(viewer)
     } else {
         page_entries(
             viewer,
             page_index,
+            point,
             selected_page(viewer).filter(|page| *page == page_index),
         )
     };
@@ -95,8 +102,32 @@ fn annotations_are_picked(viewer: &Viewer) -> bool {
     !content_edit::mode_is_active(viewer) && !forms::mode_is_active(viewer)
 }
 
-/// The menu of page `page_index`, as things stand when it opens.
-fn page_entries(viewer: &Viewer, page_index: usize, text_page: Option<usize>) -> Sections {
+/// The centre of page `page_index` as drawn, in PDF page space.
+fn page_centre(viewer: &Viewer, page_index: usize) -> Option<(f64, f64)> {
+    let page = viewer
+        .state
+        .borrow()
+        .session
+        .as_ref()?
+        .pages
+        .get(page_index)?
+        .placement();
+    pointer_to_pdf(
+        viewer,
+        page_index,
+        f64::from(page.width_pt) * page.scale / 2.0,
+        f64::from(page.height_pt) * page.scale / 2.0,
+    )
+}
+
+/// The menu of page `page_index`, as things stand when it opens. `point`,
+/// in PDF page space, is where its Paste and Insert entries act.
+fn page_entries(
+    viewer: &Viewer,
+    page_index: usize,
+    point: Option<(f64, f64)>,
+    text_page: Option<usize>,
+) -> Sections {
     let copy = Entry::new(tr("shortcuts-copy"), {
         let viewer = viewer.clone();
         move || {
@@ -134,8 +165,16 @@ fn page_entries(viewer: &Viewer, page_index: usize, text_page: Option<usize>) ->
     })
     .enabled(crate::app::organize::open_refusal(viewer).is_none());
 
+    let text_page = text_page.filter(|_| annotations_are_picked(viewer));
     let mut sections = vec![vec![copy]];
-    if let Some(page) = text_page.filter(|_| annotations_are_picked(viewer)) {
+    if let Some(point) = point {
+        // The selection's own Add note is in its section below: one entry
+        // of that name per menu.
+        let (paste, inserts) = place_entries(viewer, page_index, point, text_page.is_none());
+        sections[0].push(paste);
+        sections.push(inserts);
+    }
+    if let Some(page) = text_page {
         let mut text = markup_entries(viewer, page);
         text.push(edit_text_entry(viewer, page));
         sections.push(text);
@@ -146,6 +185,57 @@ fn page_entries(viewer: &Viewer, page_index: usize, text_page: Option<usize>) ->
     ]);
     sections.push(vec![export, organize]);
     sections
+}
+
+/// Paste, and Insert text, Insert image and, with `with_note`, Add note, each
+/// acting at `point` (PDF page space) on page `page_index` exactly as its
+/// own door does there: Ctrl+V, an armed Insert text or Insert image click,
+/// a Note tool click.
+fn place_entries(
+    viewer: &Viewer,
+    page_index: usize,
+    point: (f64, f64),
+    with_note: bool,
+) -> (Entry, Vec<Entry>) {
+    let paste = Entry::new(tr("shortcuts-paste"), {
+        let viewer = viewer.clone();
+        move || crate::app::input::paste_at(&viewer, page_index, point)
+    })
+    .shortcut(shortcuts::PASTE)
+    .refused(paste_refusal(viewer));
+    let insert_text = Entry::new(tr("page-menu-insert-text"), {
+        let viewer = viewer.clone();
+        move || content_edit::insert_text_at(&viewer, page_index, point)
+    })
+    .refused(viewer.content_edit_refusal());
+    let insert_image = Entry::new(tr("page-menu-insert-image"), {
+        let viewer = viewer.clone();
+        move || content_edit::insert_image_at(&viewer, page_index, point)
+    })
+    .refused(viewer.content_edit_refusal());
+    let mut inserts = vec![insert_text, insert_image];
+    if with_note {
+        inserts.push(
+            Entry::new(tr("page-menu-add-note"), {
+                let viewer = viewer.clone();
+                move || annotations::prompt_for_note_at(&viewer, page_index, point)
+            })
+            .refused(viewer.annotation_editing_refusal()),
+        );
+    }
+    (paste, inserts)
+}
+
+/// Why Paste is greyed, judged as Ctrl+V would paste: the content clip in
+/// content-edit mode, else the clipboard's picture as a stamp.
+fn paste_refusal(viewer: &Viewer) -> Option<String> {
+    let has_clip = viewer.state.borrow().content_clip.is_some();
+    if has_clip && content_edit::mode_is_active(viewer) {
+        return viewer.content_edit_refusal();
+    }
+    viewer.annotation_editing_refusal().or_else(|| {
+        (!crate::app::input::clipboard_has_picture(viewer)).then(|| tr("page-menu-paste-empty"))
+    })
 }
 
 fn selected_page(viewer: &Viewer) -> Option<usize> {
