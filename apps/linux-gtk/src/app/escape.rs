@@ -12,10 +12,13 @@
 //!    and an open popover — the Find entry lives in
 //!    one — each close or cancel on Escape themselves. Dialogs are windows
 //!    of their own and never see this action.
-//! 2. **An armed tool** is released: an annotation tool, a waiting drawn
+//! 2. **A drag in flight** — an object being moved or resized, a copy being
+//!    carried by Ctrl+drag, a marquee — is cancelled, recording nothing
+//!    (`drag_copy`).
+//! 3. **An armed tool** is released: an annotation tool, a waiting drawn
 //!    signature, a form-field kind, a content insert kind (`arming`).
-//! 3. **The reading toolbar** is dismissed or a content selection is cleared.
-//! 4. **A toast** on screen is dismissed.
+//! 4. **The reading toolbar** is dismissed or a content selection is cleared.
+//! 5. **A toast** on screen is dismissed.
 //!
 //! One press does one thing; a second press reaches the next.
 //!
@@ -27,8 +30,8 @@
 //! a marquee or arming a tool moves no focus. Leaving Escape with such a
 //! field made the key dead exactly when there was something to let go of.
 //!
-//! So with the cursor in an idle field ([`Focus::IdleField`]) rules 2 and 3
-//! still apply. Rule 4 does not: a toast is not something the user is in
+//! So with the cursor in an idle field ([`Focus::IdleField`]) rules 2 to 4
+//! still apply. Rule 5 does not: a toast is not something the user is in
 //! the middle of, and a key pressed while typing in a field — to give up an
 //! input-method composition, say — must not be spent on dismissing one.
 //!
@@ -53,6 +56,7 @@ pub(crate) const ACTION: &str = "escape";
 /// What Escape acts on.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Target {
+    Drag,
     Measurement,
     Armed(Armed),
     Selection,
@@ -103,6 +107,8 @@ pub(crate) struct Context {
     /// The focus is inside a popover.
     pub(crate) popover_focused: bool,
     pub(crate) measurement: bool,
+    /// An object drag or a marquee is in flight on the canvas.
+    pub(crate) drag: bool,
     pub(crate) armed: Option<Armed>,
     /// A content-edit selection, or a selected text block.
     pub(crate) selection: bool,
@@ -115,6 +121,9 @@ pub(crate) fn target(context: Context) -> Option<Target> {
     let field_cancels = matches!(context.focus, Focus::Editor | Focus::Renaming);
     if context.palette_open || context.popover_focused || field_cancels {
         return None;
+    }
+    if context.drag {
+        return Some(Target::Drag);
     }
     if context.measurement {
         return Some(Target::Measurement);
@@ -170,14 +179,18 @@ fn in_editing_label(widget: &gtk::Widget) -> bool {
 
 /// Reads the context, or `None` while the state is mutably borrowed.
 fn context(viewer: &Viewer) -> Option<Context> {
-    let (palette_open, armed, editor) = {
+    let (palette_open, armed, editor, drag) = {
         let state = viewer.state.try_borrow().ok()?;
         let editor = state
             .session
             .as_ref()
             .and_then(|session| session.content_editor.as_ref())
             .map(|editor| editor.frame.clone().upcast::<gtk::Widget>());
-        (state.palette_open, arming::armed(&state), editor)
+        let drag = state
+            .session
+            .as_ref()
+            .is_some_and(super::drag_copy::in_flight);
+        (state.palette_open, arming::armed(&state), editor, drag)
     };
     Some(Context {
         palette_open,
@@ -185,6 +198,7 @@ fn context(viewer: &Viewer) -> Option<Context> {
         popover_focused: focus_in_popover(viewer),
         measurement: viewer.page_grid.vertex_tool_active()
             || viewer.page_grid.calibrate.is_active(),
+        drag,
         armed,
         selection: viewer.selection_toolbar.pending.get().is_some()
             || super::content_edit::multi::has_selection(viewer)
@@ -224,6 +238,7 @@ fn run(viewer: &Viewer) {
         return;
     };
     match target {
+        Target::Drag => super::drag_copy::cancel(viewer),
         Target::Measurement => {
             viewer.page_grid.clear_vertex_tool();
             viewer.page_grid.calibrate.set_active(false);
@@ -295,6 +310,30 @@ mod tests {
     #[test]
     fn with_nothing_to_let_go_of_the_key_is_not_taken() {
         assert_eq!(target(Context::default()), None);
+    }
+
+    #[test]
+    fn a_drag_in_flight_is_cancelled_first_unless_a_field_keeps_the_key() {
+        let dragging = Context {
+            drag: true,
+            measurement: true,
+            ..everything()
+        };
+        assert_eq!(target(dragging), Some(Target::Drag));
+        assert_eq!(
+            target(Context {
+                focus: Focus::IdleField,
+                ..dragging
+            }),
+            Some(Target::Drag)
+        );
+        assert_eq!(
+            target(Context {
+                palette_open: true,
+                ..dragging
+            }),
+            None
+        );
     }
 
     #[test]

@@ -239,6 +239,7 @@ fn new_session(
         stamp_surfaces: HashMap::new(),
         placement: None,
         annotation_drag: None,
+        drag_copy: Default::default(),
         content_editor: None,
         selected_image: None,
         image_drag: None,

@@ -1976,6 +1976,9 @@ pub(crate) struct DocumentSession {
     pub(crate) placement: Option<Placement>,
     /// The selected annotation being moved or resized right now, if any.
     pub(crate) annotation_drag: Option<AnnotationDrag>,
+    /// Whether the move drag in flight is a Ctrl+drag copy, and whether
+    /// Escape cancelled it (`drag_copy`).
+    pub(crate) drag_copy: crate::app::drag_copy::DragCopy,
     /// The inline content editor open right now, if any. Lives on the session
     /// so replacing the document drops it with the run it addressed — same
     /// reasoning as `annotation_drag`.
@@ -2111,6 +2114,7 @@ impl DocumentSession {
     pub(crate) fn forget_gestures(&mut self) {
         self.placement = None;
         self.annotation_drag = None;
+        self.drag_copy = Default::default();
         self.form_placement = None;
         self.form_field_drag = None;
         self.image_drag = None;

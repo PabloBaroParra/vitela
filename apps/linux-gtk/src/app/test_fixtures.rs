@@ -142,6 +142,7 @@ pub(crate) fn model_session(document: Document) -> DocumentSession {
         stamp_surfaces: Default::default(),
         placement: None,
         annotation_drag: None,
+        drag_copy: Default::default(),
         content_editor: None,
         selected_image: None,
         image_drag: None,

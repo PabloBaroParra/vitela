@@ -69,6 +69,41 @@ pub(crate) fn duplicate(viewer: &Viewer) {
     });
 }
 
+/// Records a copy of annotation `id` moved by `(dx, dy)` in PDF space —
+/// where a Ctrl+drag of it was released (`crate::app::drag_copy`) — and
+/// selects it. One `AddAnnotation` through [`command`], so it is one undo
+/// step and meets Ctrl+D's refusals. Not kept on the page: the copy lands
+/// where a move by the same drag would have, and a move is not kept either.
+pub(crate) fn duplicate_by(viewer: &Viewer, id: AnnotationId, (dx, dy): (f64, f64)) {
+    command(viewer, |session| {
+        let original = model(session)?
+            .annotations
+            .get(id)
+            .cloned()
+            .ok_or_else(|| tr(SELECTION_GONE))?;
+        let copy_id = AnnotationId(session.next_annotation_id);
+        let copy = shifted(&original, copy_id, (dx, dy))?;
+        apply_command(model(session)?, Command::AddAnnotation(copy));
+        session.next_annotation_id += 1;
+        session.selected_annotation = Some(copy_id);
+        Ok(tr("annotate-duplicated"))
+    });
+}
+
+/// `original` copied under `id` and moved by `(dx, dy)` in PDF space, with
+/// the move a drag or a Nudge makes, so every point of an ink stroke goes
+/// with it.
+pub(crate) fn shifted(
+    original: &Annotation,
+    id: AnnotationId,
+    (dx, dy): (f64, f64),
+) -> Result<Annotation, String> {
+    let mut copy = original.clone();
+    copy.id = id;
+    pdf_annotate::move_annotation(&mut copy, dx, dy).map_err(|error| error.to_string())?;
+    Ok(copy)
+}
+
 /// The page `page` as drawn: its turn and its unrotated size, from the
 /// canvas's slot when the page has one, else from the document model.
 pub(super) fn page_frame(
@@ -107,10 +142,8 @@ pub(super) fn duplicated(
     rotation: PageRotation,
     page: Option<(f64, f64)>,
 ) -> Result<Annotation, String> {
-    let mut copy = original.clone();
-    copy.id = id;
-    let (dx, dy) = step_in_pdf(rotation, (DUPLICATE_STEP_PT, DUPLICATE_STEP_PT));
-    pdf_annotate::move_annotation(&mut copy, dx, dy).map_err(|error| error.to_string())?;
+    let step = step_in_pdf(rotation, (DUPLICATE_STEP_PT, DUPLICATE_STEP_PT));
+    let mut copy = shifted(original, id, step)?;
     if let (Some((width, height)), Some(rect)) = (page, bounds(&copy)) {
         let inside = clamped_to_page(rect, width, height);
         let (dx, dy) = (inside.x - rect.x, inside.y - rect.y);

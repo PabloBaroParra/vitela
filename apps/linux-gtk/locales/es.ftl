@@ -1312,6 +1312,10 @@ shortcuts-nudge-keys = Flechas
 shortcuts-nudge-far = Mover la selección 10 pt
 # Teclas tal como se leen: Mayús pulsada con cualquier flecha.
 shortcuts-nudge-far-keys = Mayús + flechas
+shortcuts-drag-duplicate = Soltar una copia de la selección donde acaba el arrastre
+# Teclas tal como se leen: la tecla Control pulsada mientras se arrastra con el ratón un objeto seleccionado.
+shortcuts-drag-duplicate-keys = Ctrl + arrastrar
+drag-cancelled = Arrastre cancelado.
 nudge-off-page = La selección no puede salir de la página.
 shortcuts-next-tab = Documento siguiente
 shortcuts-move-page-earlier = Mover la página antes en Organizar

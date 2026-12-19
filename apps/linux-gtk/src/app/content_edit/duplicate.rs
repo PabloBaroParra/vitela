@@ -17,6 +17,7 @@
 //! box is open or nothing is selected.
 
 use pdf_document::Rect;
+use pdf_edit::Selection;
 use pdf_render::{PagePlacement, PageRotation};
 
 use crate::app::duplicate::{step_in_pdf, DUPLICATE_STEP_PT};
@@ -60,6 +61,11 @@ pub(crate) fn duplicate(viewer: &Viewer) {
         };
         record_duplicate(session)
     };
+    report(viewer, result);
+}
+
+/// Says how a duplicate went and shows its outcome.
+fn report(viewer: &Viewer, result: Result<Option<usize>, String>) {
     match result {
         Ok(None) => return,
         Ok(Some(count)) => refresh_preview(
@@ -72,6 +78,45 @@ pub(crate) fn duplicate(viewer: &Viewer) {
     selection::redraw(viewer);
 }
 
+/// Records a copy of `members`, on page `page_index`, moved by `(dx, dy)`
+/// in PDF space — where a Ctrl+drag of them was released
+/// (`crate::app::drag_copy`) — and selects it. The same clip and paste as
+/// Ctrl+D, so the same refusals and one undo step; not kept on the page,
+/// because the move the same drag would have made is not either.
+pub(crate) fn duplicate_by(
+    viewer: &Viewer,
+    page_index: usize,
+    members: &Selection,
+    (dx, dy): (f64, f64),
+) {
+    let ready = {
+        let state = viewer.state.borrow();
+        state.content_edit_mode
+            && state
+                .session
+                .as_ref()
+                .is_some_and(|session| session.content_editor.is_none())
+    };
+    if !ready {
+        return;
+    }
+    if let Some(refusal) = viewer.content_edit_refusal() {
+        viewer.refuse(&refusal);
+        selection::redraw(viewer);
+        return;
+    }
+    let result = {
+        let mut state = viewer.state.borrow_mut();
+        let Some(session) = state.session.as_mut() else {
+            return;
+        };
+        record_copy(session, page_index, members, |bbox, _| {
+            (bbox.x + dx, bbox.y + dy + bbox.height)
+        })
+    };
+    report(viewer, result);
+}
+
 /// Copies the selection into a local clip, pastes it one step away and
 /// selects the paste. `Ok(None)` when nothing is selected; the count of
 /// items copied otherwise.
@@ -79,14 +124,26 @@ fn record_duplicate(session: &mut DocumentSession) -> Result<Option<usize>, Stri
     let Some((page_index, members)) = clipboard::current_selection(session) else {
         return Ok(None);
     };
+    record_copy(session, page_index, &members, landing)
+}
+
+/// Copies `members` of page `page_index` into a local clip, pastes it at
+/// the `(left, top)` `place` gives for the clip's box and the page's frame,
+/// and selects the paste. The count of items copied.
+fn record_copy(
+    session: &mut DocumentSession,
+    page_index: usize,
+    members: &Selection,
+    place: impl FnOnce(Rect, Option<PagePlacement>) -> (f64, f64),
+) -> Result<Option<usize>, String> {
     let page = super::content_page(session, page_index)
         .ok_or_else(|| tr("edit-clipboard-paste-off-page"))?;
     let frame = session.pages.get(page_index).map(|slot| slot.placement());
-    let clip = command::copy(session, &members)?;
-    let (left, top) = landing(clip.bbox, frame);
+    let clip = command::copy(session, members)?;
+    let (left, top) = place(clip.bbox, frame);
     command::paste(session, page, clip, left, top)?;
     clipboard::select_pasted(session, page_index);
-    Ok(Some(multi::item_count(&members)))
+    Ok(Some(multi::item_count(members)))
 }
 
 /// Where a copy of content boxed by `bbox` lands — the `(left, top)` a paste

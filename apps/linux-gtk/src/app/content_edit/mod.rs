@@ -98,7 +98,7 @@ pub(crate) mod text;
 pub(crate) mod watermark;
 
 use gtk::prelude::*;
-use gtk::{GestureDrag, ToggleButton};
+use gtk::ToggleButton;
 
 use crate::app::annotations;
 use crate::app::i18n::tr;
@@ -313,7 +313,7 @@ pub(crate) fn image_controls(
 /// mirrors the annotation placement gesture's own click collapse
 /// (`annotations::builder`'s "arrastre < 8pt"), in screen space rather than
 /// PDF space because `GestureDrag` reports its offset in the former.
-const CLICK_EPSILON_PX: f64 = 4.0;
+pub(crate) const CLICK_EPSILON_PX: f64 = 4.0;
 
 /// Pages either side of the viewport whose content `load_visible_page_content`
 /// parses ahead of a scroll, so outlines are already there when they arrive.
@@ -913,7 +913,7 @@ pub(crate) fn follow_selection_after_step(session: &mut crate::app::state::Docum
 pub(crate) fn handle_drag_end(
     viewer: &Viewer,
     page_index: usize,
-    gesture: &GestureDrag,
+    start: Option<(f64, f64)>,
     offset_x: f64,
     offset_y: f64,
 ) {
@@ -936,7 +936,7 @@ pub(crate) fn handle_drag_end(
         block::clear(viewer);
         return;
     }
-    let Some((start_x, start_y)) = gesture.start_point() else {
+    let Some((start_x, start_y)) = start else {
         return;
     };
     let Some(point) = pointer_to_pdf(viewer, page_index, start_x + offset_x, start_y + offset_y)

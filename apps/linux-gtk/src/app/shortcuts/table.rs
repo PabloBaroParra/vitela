@@ -122,6 +122,11 @@ pub(crate) const TABLE: &[Row] = &[
         label_key: "shortcuts-nudge-far",
         keys: Keys::Gesture("shortcuts-nudge-far-keys"),
     },
+    Row {
+        group: Group::Edit,
+        label_key: "shortcuts-drag-duplicate",
+        keys: Keys::Gesture("shortcuts-drag-duplicate-keys"),
+    },
     action(Group::Find, "editor-find", super::FIND),
     action(Group::Find, "editor-find-next", super::FIND_NEXT),
     action(Group::Find, "editor-find-previous", super::FIND_PREVIOUS),
