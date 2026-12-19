@@ -180,6 +180,19 @@ pub(crate) const TABLE: &[Row] = &[
     action(Group::Window, "home-shortcuts-title", super::SHORTCUTS_HELP),
 ];
 
+/// The one key of each row a hint may show, in GTK accelerator syntax: an
+/// action's printed accelerator, or the first key a focused control answers
+/// to. What a menu or a tooltip names is one of these, so it is a key the
+/// window binds and the shortcuts window prints.
+#[cfg(test)]
+pub(crate) fn printed_accels() -> impl Iterator<Item = &'static str> {
+    TABLE.iter().filter_map(|row| match row.keys {
+        Keys::Action(shortcut) => Some(shortcut.accel),
+        Keys::Focused(keys) => keys.first().copied(),
+        Keys::Canvas(_) | Keys::Gesture(_) => None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use gtk::prelude::*;

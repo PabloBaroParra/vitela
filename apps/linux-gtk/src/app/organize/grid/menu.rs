@@ -88,8 +88,8 @@ pub(in crate::app::organize) fn entries(viewer: &Viewer, id: PageId, card: &GtkB
         })
         .enabled(turns)
     };
-    let step = |label: &str, step: Step, keys: &[&'static str]| {
-        let entry = Entry::new(tr(label), {
+    let step = |label: &str, step: Step, keys: &'static [&'static str]| {
+        Entry::new(tr(label), {
             let viewer = viewer.clone();
             let card = card.downgrade();
             move || {
@@ -98,11 +98,8 @@ pub(in crate::app::organize) fn entries(viewer: &Viewer, id: PageId, card: &GtkB
                 }
             }
         })
-        .enabled(can_step(viewer, id, step));
-        match keys.first() {
-            Some(accel) => entry.accel(accel),
-            None => entry,
-        }
+        .enabled(can_step(viewer, id, step))
+        .focused_keys(keys)
     };
     let delete = Entry::new(tr("organize-page-delete"), {
         let viewer = viewer.clone();

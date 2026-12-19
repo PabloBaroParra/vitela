@@ -1622,6 +1622,60 @@ fn gtk_ui_a_tab_s_close_button_names_its_shortcut() {
     );
 }
 
+/// Ctrl+W closes the tab on screen, so a background tab's close button does
+/// not claim it — the tab menu offers the key on the same terms.
+#[gtk::test]
+fn gtk_ui_only_the_active_tab_s_close_button_names_ctrl_w() {
+    let tabbed = Tabbed::new();
+    tabbed.open_sample();
+    tabbed.open_blank();
+
+    let strip = tabbed.strip();
+    assert_eq!(strip.len(), 2);
+    for tab in &strip {
+        let tooltip = tab.close.tooltip_text().map(String::from);
+        let expected = if tab.active {
+            crate::app::shortcuts::tooltip_for(
+                "tabs-close-tooltip",
+                crate::app::shortcuts::CLOSE_TAB,
+            )
+        } else {
+            tr("tabs-close-tooltip")
+        };
+        assert_eq!(tooltip, Some(expected), "{}", tab.name);
+    }
+    assert_eq!(
+        strip.iter().filter(|tab| tab.active).count(),
+        1,
+        "one tab is on screen"
+    );
+
+    // Bringing the other tab forward moves the key with it.
+    let background = strip
+        .iter()
+        .find(|tab| !tab.active)
+        .expect("a background tab");
+    let name = background.name.clone();
+    background.select.emit_clicked();
+    assert!(
+        wait_until(|| tabbed
+            .strip()
+            .iter()
+            .any(|tab| tab.active && tab.name == name)),
+        "the background tab comes forward"
+    );
+    for tab in tabbed.strip() {
+        assert_eq!(
+            tab.close
+                .tooltip_text()
+                .is_some_and(|text| text.ends_with("(Ctrl+W)")),
+            tab.active,
+            "{}",
+            tab.name
+        );
+    }
+}
+
 fn tab_action_enabled(tabbed: &Tabbed, name: &str) -> bool {
     gtk::prelude::ActionMapExt::lookup_action(tabbed.window(), name)
         .expect("the tab actions are installed")

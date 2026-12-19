@@ -65,7 +65,7 @@ fn gtk_ui_every_tooltip_that_names_a_key_reads_it_from_the_table() {
         widget.is::<gtk::MenuButton>() && widget.has_css_class("toolbar-save-as")
     })
     .expect("the toolbar has a Save as arrow");
-    let cases: Vec<(gtk::Widget, &str, Shortcut, &str)> = vec![
+    let mut cases: Vec<(gtk::Widget, &str, Shortcut, &str)> = vec![
         (toolbar_open, "editor-open", OPEN, "Open PDF… (Ctrl+O)"),
         (
             toolbar_save_as,
@@ -139,7 +139,73 @@ fn gtk_ui_every_tooltip_that_names_a_key_reads_it_from_the_table() {
             DELETE,
             "Remove the selection from the page (Delete)",
         ),
+        (
+            viewer.find_previous.clone().upcast(),
+            "editor-find-previous",
+            FIND_PREVIOUS,
+            "Previous match (Shift+F3)",
+        ),
+        (
+            viewer.find_next.clone().upcast(),
+            "editor-find-next",
+            FIND_NEXT,
+            "Next match (F3)",
+        ),
+        (
+            viewer.selection_toolbar.copy.clone().upcast(),
+            "shortcuts-copy",
+            COPY,
+            "Copy (Ctrl+C)",
+        ),
+        (
+            viewer.annotation_buttons.delete_selection.clone().upcast(),
+            "annotate-delete",
+            DELETE,
+            "Delete (Delete)",
+        ),
+        (
+            viewer.delete_text_button.clone().upcast(),
+            "edit-delete-text-tooltip",
+            DELETE,
+            "Remove the selected text, or the text being retyped, from the page (Delete)",
+        ),
+        (
+            viewer.delete_image_button.clone().upcast(),
+            "edit-delete-image-tooltip",
+            DELETE,
+            "Remove the selected image from the page (Delete)",
+        ),
+        (
+            viewer.delete_path_button.clone().upcast(),
+            "edit-delete-shape-tooltip",
+            DELETE,
+            "Remove the selected line, border or box from the page (Delete)",
+        ),
     ];
+    // How GTK names an arrow key is its own business: these two are held
+    // to the table's key, whatever it reads as.
+    let previous_comment = format!(
+        "Previous comment ({})",
+        accel_label(PREVIOUS_COMMENT.accel).expect("it parses")
+    );
+    let next_comment = format!(
+        "Next comment ({})",
+        accel_label(NEXT_COMMENT.accel).expect("it parses")
+    );
+    cases.extend([
+        (
+            viewer.comments.previous.clone().upcast(),
+            "comments-previous",
+            PREVIOUS_COMMENT,
+            previous_comment.as_str(),
+        ),
+        (
+            viewer.comments.next.clone().upcast(),
+            "comments-next",
+            NEXT_COMMENT,
+            next_comment.as_str(),
+        ),
+    ]);
     for (widget, label_key, shortcut, english) in cases {
         assert!(
             !tr(label_key).contains('('),
@@ -154,6 +220,70 @@ fn gtk_ui_every_tooltip_that_names_a_key_reads_it_from_the_table() {
         assert_eq!(tooltip_of(&widget).as_deref(), Some(english), "{label_key}");
     }
     built.window.close();
+}
+
+/// No tooltip in the window names a key in parentheses that is not one the
+/// table binds and prints: a key typed into a translation, or one that has
+/// since moved, is caught wherever it sits.
+#[gtk::test]
+fn gtk_ui_no_tooltip_names_a_key_the_table_does_not_print() {
+    let built = crate::app::ui_tests::built_ui();
+    let printed: Vec<String> = table::printed_accels().filter_map(accel_label).collect();
+    let mut tooltips = Vec::new();
+    collect_tooltips(built.window.upcast_ref(), &mut tooltips);
+    let mut keyed = 0;
+    for tooltip in &tooltips {
+        let Some(keys) = tooltip
+            .strip_suffix(')')
+            .and_then(|rest| rest.rsplit_once(" ("))
+            .map(|(_, keys)| keys)
+        else {
+            continue;
+        };
+        if printed.iter().any(|printed| printed == keys) {
+            keyed += 1;
+            continue;
+        }
+        assert!(!reads_as_a_key(keys), "{tooltip:?} names {keys:?}");
+    }
+    assert!(keyed >= 20, "the sweep reached the keyed tooltips: {keyed}");
+    built.window.close();
+}
+
+/// Whether `text` is spelled like a key: a modifier and a key, or a key
+/// alone that a binding here uses.
+fn reads_as_a_key(text: &str) -> bool {
+    let modifiers = [
+        "shortcut-modifier-ctrl",
+        "shortcut-modifier-alt",
+        "shortcut-modifier-shift",
+    ]
+    .map(tr);
+    modifiers
+        .iter()
+        .any(|modifier| text.starts_with(&format!("{modifier}+")))
+        || ["Delete", "Escape", "Esc", "Supr"].contains(&text)
+        || text
+            .strip_prefix('F')
+            .is_some_and(|number| !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()))
+}
+
+fn collect_tooltips(root: &gtk::Widget, found: &mut Vec<String>) {
+    found.extend(root.tooltip_text().map(String::from));
+    let mut child = root.first_child();
+    while let Some(widget) = child {
+        collect_tooltips(&widget, found);
+        child = widget.next_sibling();
+    }
+}
+
+#[test]
+fn a_key_is_told_from_other_words_in_parentheses() {
+    assert!(reads_as_a_key("F3"));
+    assert!(reads_as_a_key("Delete"));
+    assert!(!reads_as_a_key("Fit"));
+    assert!(!reads_as_a_key("F"));
+    assert!(!reads_as_a_key("100%"));
 }
 
 /// The first widget under `root`, `root` included, that `matches`.

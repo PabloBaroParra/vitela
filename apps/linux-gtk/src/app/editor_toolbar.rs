@@ -78,6 +78,15 @@ pub(crate) fn zoom_preset(id: &str) -> Option<Zoom> {
         .map(|(_, zoom)| zoom)
 }
 
+/// The key that sets the same zoom as preset `id`, for the menu to show.
+fn zoom_preset_shortcut(id: &str) -> Option<shortcuts::Shortcut> {
+    let zoom = zoom_preset(id)?;
+    super::window_commands::ZOOM_KEYS
+        .into_iter()
+        .find(|(_, keyed)| *keyed == zoom)
+        .map(|(shortcut, _)| shortcut)
+}
+
 /// The Open sample menu, its items naming `sample.*` in `actions`.
 ///
 /// A `gio::Menu` bound through `menu-model` (rather than a hand-built
@@ -323,6 +332,10 @@ fn build_editor_toolbar_offering(samples_offered: bool) -> EditorToolbar {
     for (id, _) in ZOOM_PRESETS {
         let item = gio::MenuItem::new(Some(&zoom_preset_label(id)), None);
         item.set_action_and_target_value(Some("zoom.preset"), Some(&id.to_variant()));
+        if let Some(shortcut) = zoom_preset_shortcut(id) {
+            // GTK draws it beside the label, as for every menu's keys.
+            item.set_attribute_value("accel", Some(&shortcut.accel.to_variant()));
+        }
         zoom_presets.append_item(&item);
     }
     // Below the presets, the view's own switch: whether the canvas shows
@@ -428,6 +441,14 @@ fn build_editor_toolbar_offering(samples_offered: bool) -> EditorToolbar {
     ))]);
     let find_previous = icon_button(&tr("editor-find-previous"), Icon::Previous);
     let find_next = icon_button(&tr("editor-find-next"), Icon::Next);
+    find_previous.set_tooltip_text(Some(&shortcuts::tooltip_for(
+        "editor-find-previous",
+        shortcuts::FIND_PREVIOUS,
+    )));
+    find_next.set_tooltip_text(Some(&shortcuts::tooltip_for(
+        "editor-find-next",
+        shortcuts::FIND_NEXT,
+    )));
     find_previous.set_sensitive(false);
     find_next.set_sensitive(false);
     search_row.append(&search_entry);
@@ -823,6 +844,44 @@ mod tests {
             ]
         );
         assert_eq!(zoom_preset("300"), None);
+    }
+
+    /// A preset that sets what a key sets shows that key, read from the
+    /// bindings: Fit width Ctrl+1, Fit page Ctrl+2, 100% Ctrl+0. The rest
+    /// have none.
+    #[gtk::test]
+    fn gtk_ui_the_zoom_presets_show_the_key_that_sets_them() {
+        let toolbar = build_editor_toolbar();
+        let sections = toolbar.zoom_menu.menu_model().expect("a zoom menu");
+        let menu = sections.item_link(0, "section").expect("the presets");
+        let shown: Vec<(String, Option<String>)> = (0..menu.n_items())
+            .map(|index| {
+                let read = |name: &str| {
+                    menu.item_attribute_value(index, name, None)
+                        .and_then(|value| value.get::<String>())
+                };
+                (read("target").expect("a target"), read("accel"))
+            })
+            .collect();
+        for (target, accel) in &shown {
+            let expected = crate::app::window_commands::ZOOM_KEYS
+                .iter()
+                .find(|(_, zoom)| Some(*zoom) == zoom_preset(target))
+                .map(|(shortcut, _)| shortcut.accel.to_owned());
+            assert_eq!(accel, &expected, "{target}");
+        }
+        let keyed: Vec<(&str, &str)> = shown
+            .iter()
+            .filter_map(|(target, accel)| Some((target.as_str(), accel.as_deref()?)))
+            .collect();
+        assert_eq!(
+            keyed,
+            [
+                ("fit-width", shortcuts::FIT_WIDTH.accel),
+                ("fit-page", shortcuts::FIT_PAGE.accel),
+                ("100", shortcuts::ZOOM_RESET.accel),
+            ]
+        );
     }
 
     /// The page field says what it does and which key reaches it.

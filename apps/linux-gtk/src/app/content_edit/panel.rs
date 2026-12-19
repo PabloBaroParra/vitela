@@ -58,6 +58,7 @@ use gtk::{Align, Box as GtkBox, Button, FlowBox, Label, Orientation, SelectionMo
 
 use crate::app::i18n::tr;
 use crate::app::icons::{build_icon, Icon, ACCENT_TINT, MUTED_TINT};
+use crate::app::shortcuts;
 use crate::app::state::EditPanel;
 use crate::app::tools_panel::panel_heading;
 
@@ -264,7 +265,7 @@ pub(crate) fn build_edit_content() -> (EditContent, GtkBox) {
         &delete_text,
         &tr("edit-delete-text"),
         Icon::Delete,
-        &tr("edit-delete-text-tooltip"),
+        &shortcuts::tooltip_for("edit-delete-text-tooltip", shortcuts::DELETE),
     );
     delete_text.set_sensitive(false);
     // The one control on this page that must not take the keyboard focus when
@@ -316,7 +317,7 @@ pub(crate) fn build_edit_content() -> (EditContent, GtkBox) {
         &delete_image,
         &tr("edit-delete-image"),
         Icon::Delete,
-        &tr("edit-delete-image-tooltip"),
+        &shortcuts::tooltip_for("edit-delete-image-tooltip", shortcuts::DELETE),
     );
     delete_image.set_sensitive(false);
     image_row.append(&insert_image);
@@ -333,7 +334,7 @@ pub(crate) fn build_edit_content() -> (EditContent, GtkBox) {
         &delete_path,
         &tr("edit-delete-shape"),
         Icon::Delete,
-        &tr("edit-delete-shape-tooltip"),
+        &shortcuts::tooltip_for("edit-delete-shape-tooltip", shortcuts::DELETE),
     );
     delete_path.set_sensitive(false);
     path_row.append(&delete_path);
@@ -544,10 +545,14 @@ mod tests {
                     .downcast::<Label>()
                     .unwrap();
                 assert_eq!(label.text(), expected);
-                assert_eq!(
-                    button.tooltip_text().as_deref(),
-                    Some(tr(&format!("{key}-tooltip")).as_str())
-                );
+                // A delete tile does what Delete does on the selection, and
+                // names the key the way every other tooltip does.
+                let tooltip = if key.starts_with("edit-delete-") {
+                    shortcuts::tooltip_for(&format!("{key}-tooltip"), shortcuts::DELETE)
+                } else {
+                    tr(&format!("{key}-tooltip"))
+                };
+                assert_eq!(button.tooltip_text().as_deref(), Some(tooltip.as_str()));
                 let accessible: &gtk::Accessible = button.as_ref();
                 let expected =
                     <str as ToGlibPtr<'_, *const std::ffi::c_char>>::to_glib_none(expected);

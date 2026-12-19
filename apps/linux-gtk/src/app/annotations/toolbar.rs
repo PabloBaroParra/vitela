@@ -102,7 +102,14 @@ pub(crate) fn add_annotation_toolbar() -> (AnnotationToolbar, ScrolledWindow) {
             toggle
         },
         edit_text_selection: button(&tr("annotate-edit-text")),
-        delete_selection: button(&tr("annotate-delete")),
+        delete_selection: {
+            let delete = button(&tr("annotate-delete"));
+            delete.set_tooltip_text(Some(&crate::app::shortcuts::tooltip_for(
+                "annotate-delete",
+                crate::app::shortcuts::DELETE,
+            )));
+            delete
+        },
         delete_action: gio::SimpleAction::new("delete-annotation", None),
         duplicate_action: gio::SimpleAction::new(crate::app::shortcuts::DUPLICATE.action, None),
     };
