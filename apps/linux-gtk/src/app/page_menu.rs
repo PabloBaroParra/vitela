@@ -8,7 +8,9 @@
 //! markup, Add note and Edit text; the two quarter-turns, Export images and
 //! Organize. In content-edit and forms-edit mode the page
 //! belongs to the mode, so annotations are not picked there and the page's
-//! menu opens instead; the mode itself is left as it was.
+//! menu opens instead; the mode itself is left as it was. In content-edit
+//! mode a press inside the selection opens the selection's own menu
+//! ([`content_edit::menu`], issue #922) and keeps the selection.
 //!
 //! Only the secondary button is listened for. The page's own gestures — an
 //! armed tool's placement, a selection drag, a drag of an annotation — answer
@@ -19,7 +21,7 @@ use gtk::prelude::*;
 use crate::app::context_menu::{self, Entry, Sections};
 use crate::app::i18n::tr;
 use crate::app::mode_bar::Mode;
-use crate::app::selection::{pointer_to_pdf, selected_line_rects, selection_start};
+use crate::app::selection::{handle_reach, pointer_to_pdf, selected_line_rects, selection_start};
 use crate::app::shortcuts;
 use crate::app::state::{Tool, Viewer};
 use crate::app::{annotations, content_edit, forms};
@@ -37,8 +39,9 @@ pub(crate) fn connect_layer(layer: &gtk::DrawingArea, viewer: &Viewer, page_inde
     });
 }
 
-/// Wires the Menu key and Shift+F10 on the canvas: the selected annotation's
-/// menu when there is one, otherwise the menu of the first page on screen,
+/// Wires the Menu key and Shift+F10 on the canvas: the Edit PDF selection's
+/// menu when content-edit mode has one, the selected annotation's menu when
+/// there is one, otherwise the menu of the first page on screen,
 /// pointing at the middle of the canvas. With no pointer to go by, the
 /// page's Paste and Insert entries act at that page's centre.
 pub(crate) fn connect_canvas_key(viewer: &Viewer) {
@@ -58,7 +61,9 @@ pub(crate) fn connect_canvas_key(viewer: &Viewer) {
                     session.last_visible.map_or(0, |(first, _)| first),
                 )
             };
-            let sections = if selected && annotations_are_picked(&viewer) {
+            let sections = if content_edit::menu::is_offered(&viewer) {
+                content_edit::menu::entries(&viewer)
+            } else if selected && annotations_are_picked(&viewer) {
                 annotations::menu::entries(&viewer)
             } else {
                 let point = page_centre(&viewer, first_page);
@@ -81,6 +86,10 @@ pub(crate) fn open_at(
     // In the page's displayed frame, so a turned page lands what the menu
     // places where it was pressed.
     let point = pointer_to_pdf(viewer, page_index, x, y);
+    let reach = handle_reach(viewer, page_index);
+    if point.is_some_and(|point| content_edit::menu::hits(viewer, page_index, point, reach)) {
+        return context_menu::popup(layer, (x, y), content_edit::menu::entries(viewer)).is_some();
+    }
     let on_annotation = annotations_are_picked(viewer)
         && point.is_some_and(|point| annotations::select_at(viewer, page_index, point));
     let sections = if on_annotation {
