@@ -20,7 +20,7 @@ use pdf_document::PageId;
 use pdf_render::{place_rect, TextRect};
 
 use super::card::Card;
-use super::column::Column;
+use super::column::{Column, Heading};
 use super::layout;
 use super::model::{self, CardKey, CardModel};
 use crate::app::search::reveal;
@@ -386,8 +386,18 @@ fn anchor_in(
     Some((top, top + placed.height))
 }
 
+/// Where `page` (a document page index) starts on the canvas, in content
+/// pixels; `None` when the canvas does not show it.
+pub(crate) fn page_top(session: &DocumentSession, page: usize) -> Option<f64> {
+    let page_id = session.document_model.as_ref()?.pages.get(page)?.id;
+    let slot = *page_slots(session).get(&page_id)?;
+    (slot < session.page_stack.len()).then(|| session.page_stack.top(slot))
+}
+
 /// Moves every card beside its anchor for the canvas as it is scrolled and
-/// zoomed now. Moves widgets only; never rebuilds a card.
+/// zoomed now, each page's cards under their heading. Moves widgets only;
+/// never rebuilds a card. A heading is made or dropped as the shown cards
+/// gain or lose a page.
 pub(crate) fn reposition(viewer: &Viewer) {
     let column = &viewer.comments;
     if !column.root.is_visible() {
@@ -401,12 +411,27 @@ pub(crate) fn reposition(viewer: &Viewer) {
         return;
     }
     // Only the cards the search leaves are laid out: a hidden card leaves
-    // no gap for the ones below it to clear (issue #905).
+    // no gap for the ones below it to clear (issue #905), and a page with
+    // none shown has no heading (issue #914).
     let shown = state.shown_indices();
     let anchors: Vec<f64> = shown.iter().map(|&index| anchors[index]).collect();
     let cards: Vec<&Card> = shown.iter().map(|&index| &state.cards[index]).collect();
     let heights: Vec<f64> = cards.iter().map(|card| card.height()).collect();
-    let tops = layout::place(&anchors, &heights, state.focused_shown_index(&shown), GAP);
+    let pages: Vec<usize> = cards.iter().map(|card| card.model.page).collect();
+    let items = layout::items(&pages);
+    let Ok(mut headings) = column.headings.try_borrow_mut() else {
+        return;
+    };
+    sync_headings(viewer, &mut headings, &items, &cards);
+    let heading_height = headings.first().map_or(0.0, |heading| heading.height());
+    let tops = layout::place_items(
+        &items,
+        &anchors,
+        &heights,
+        heading_height,
+        state.focused_shown_index(&shown),
+        GAP,
+    );
     // The canvas's first visible content pixel, in the area's coordinates:
     // whatever sits above the scroller (a ruler) or the area (the header)
     // is taken into account by asking GTK where one is from the other.
@@ -422,12 +447,80 @@ pub(crate) fn reposition(viewer: &Viewer) {
         0 => f64::INFINITY,
         height => f64::from(height),
     };
-    for ((card, top), height) in cards.iter().zip(&tops).zip(&heights) {
+    let mut next_heading = headings.iter();
+    for (item, &top) in items.iter().zip(&tops) {
+        let (widget, height) = match *item {
+            layout::Item::Card(at) => (cards[at].root.upcast_ref::<gtk::Widget>(), heights[at]),
+            layout::Item::Heading { .. } => {
+                let Some(heading) = next_heading.next() else {
+                    continue;
+                };
+                heading.top.set(top);
+                (heading.button.upcast_ref(), heading_height)
+            }
+        };
         let y = top - scrolled + origin;
         let on_screen = y + height >= 0.0 && y <= visible_height;
-        card.root.set_child_visible(on_screen);
+        widget.set_child_visible(on_screen);
         column
             .area
-            .move_(&card.root, f64::from(super::column::MARGIN), y);
+            .move_(widget, f64::from(super::column::MARGIN), y);
+    }
+}
+
+/// Makes `headings` the headings `items` lists, in order: a page that
+/// keeps a heading keeps its widget, recounted; a new one is built and a
+/// gone one removed. Each heading is put just before its page's first card
+/// among the area's children, so the accessibility tree reads it before
+/// that card (Tab goes by where things are, and it is above it there).
+fn sync_headings(
+    viewer: &Viewer,
+    headings: &mut Vec<Heading>,
+    items: &[layout::Item],
+    cards: &[&Card],
+) {
+    let column = &viewer.comments;
+    let mut old: HashMap<usize, Heading> = std::mem::take(headings)
+        .into_iter()
+        .map(|heading| (heading.page, heading))
+        .collect();
+    for (at, item) in items.iter().enumerate() {
+        let layout::Item::Heading { page, count } = *item else {
+            continue;
+        };
+        let heading = match old.remove(&page) {
+            Some(mut heading) => {
+                heading.set_count(count);
+                heading
+            }
+            None => {
+                let heading = Heading::build(page, count);
+                heading.button.connect_clicked({
+                    let viewer = viewer.clone();
+                    move |_| super::go_to_page(&viewer, page)
+                });
+                column
+                    .area
+                    .put(&heading.button, f64::from(super::column::MARGIN), 0.0);
+                heading
+            }
+        };
+        if let Some(layout::Item::Card(first)) = items.get(at + 1) {
+            let first = &cards[*first].root;
+            if heading.button.next_sibling().as_ref() != Some(first.upcast_ref()) {
+                heading.button.insert_before(&column.area, Some(first));
+            }
+        }
+        headings.push(heading);
+    }
+    for heading in old.into_values() {
+        // A widget removed while it holds the keyboard focus leaves GTK to
+        // find another, which can scroll the canvas.
+        let focus = heading.button.root().and_then(|window| window.focus());
+        if focus.is_some_and(|focus| focus.is_ancestor(&heading.button) || focus == heading.button)
+        {
+            super::focus_canvas(viewer);
+        }
+        column.area.remove(&heading.button);
     }
 }

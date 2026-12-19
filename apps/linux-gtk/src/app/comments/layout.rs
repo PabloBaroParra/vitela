@@ -1,6 +1,7 @@
 //! Where each card goes in the column: beside its anchor, never on top of
-//! another card (comments panel spec §3.1). Kept free of widgets so the
-//! rules can be tested on their own.
+//! another card (comments panel spec §3.1), each page's cards under a
+//! heading of their own (issue #914). Kept free of widgets so the rules
+//! can be tested on their own.
 
 /// The top of every card, in the same coordinates as `anchors`.
 ///
@@ -42,6 +43,70 @@ pub(crate) fn place(
         }
     }
     tops
+}
+
+/// One thing the column places: a page's heading, or a shown card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Item {
+    /// The heading over `count` shown cards of `page` (issue #914).
+    Heading { page: usize, count: usize },
+    /// The shown card at this position among the shown cards.
+    Card(usize),
+}
+
+/// The column's items for shown cards on `pages` (each card's page, in
+/// column order): a heading before the first card of each page, counting
+/// that page's cards. A page with no shown card has no heading.
+pub(crate) fn items(pages: &[usize]) -> Vec<Item> {
+    let mut items = Vec::with_capacity(pages.len() * 2);
+    let mut index = 0;
+    while index < pages.len() {
+        let page = pages[index];
+        let count = pages[index..].iter().take_while(|&&p| p == page).count();
+        items.push(Item::Heading { page, count });
+        items.extend((index..index + count).map(Item::Card));
+        index += count;
+    }
+    items
+}
+
+/// The top of every item in `items`, as [`place`] puts them.
+///
+/// A card wants its anchor (`anchors[i]`, `heights[i]` for shown card `i`);
+/// a heading `heading_height` tall wants the room just above the card it
+/// heads, so that card is not pushed off its anchor by it. Where that room
+/// is taken (a crowded stretch), the heading is pushed down as a card
+/// would be. `focused` is the focused card's position among the shown
+/// ones: that card sits exactly at its anchor, and the items above it —
+/// its heading too — are pushed up to clear it.
+pub(crate) fn place_items(
+    items: &[Item],
+    anchors: &[f64],
+    heights: &[f64],
+    heading_height: f64,
+    focused: Option<usize>,
+    gap: f64,
+) -> Vec<f64> {
+    let mut wanted = Vec::with_capacity(items.len());
+    let mut tall = Vec::with_capacity(items.len());
+    for (at, item) in items.iter().enumerate() {
+        match *item {
+            Item::Card(card) => {
+                wanted.push(anchors.get(card).copied().unwrap_or(0.0));
+                tall.push(heights.get(card).copied().unwrap_or(0.0));
+            }
+            Item::Heading { .. } => {
+                let below = items[at + 1..].iter().find_map(|item| match item {
+                    Item::Card(card) => anchors.get(*card).copied(),
+                    Item::Heading { .. } => None,
+                });
+                wanted.push(below.unwrap_or(0.0) - heading_height - gap);
+                tall.push(heading_height);
+            }
+        }
+    }
+    let focused = focused.and_then(|card| items.iter().position(|item| *item == Item::Card(card)));
+    place(&wanted, &tall, focused, gap)
 }
 
 #[cfg(test)]
@@ -137,6 +202,74 @@ mod tests {
     #[test]
     fn nothing_to_place_places_nothing() {
         assert!(place(&[], &[], Some(0), GAP).is_empty());
+    }
+
+    const HEADING: f64 = 24.0;
+
+    #[test]
+    fn each_page_gets_one_heading_counting_its_cards() {
+        use Item::{Card, Heading};
+        assert_eq!(
+            items(&[0, 0, 2, 5, 5, 5]),
+            vec![
+                Heading { page: 0, count: 2 },
+                Card(0),
+                Card(1),
+                Heading { page: 2, count: 1 },
+                Card(2),
+                Heading { page: 5, count: 3 },
+                Card(3),
+                Card(4),
+                Card(5),
+            ]
+        );
+    }
+
+    #[test]
+    fn no_shown_card_no_heading() {
+        assert!(items(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_heading_takes_the_room_above_its_card_and_leaves_the_card_at_its_anchor() {
+        let items = items(&[0, 1]);
+        let tops = place_items(&items, &[100.0, 900.0], &[50.0, 50.0], HEADING, None, GAP);
+        // Heading, card, heading, card.
+        assert_eq!(tops, vec![68.0, 100.0, 868.0, 900.0]);
+    }
+
+    #[test]
+    fn cards_with_room_to_spare_sit_where_they_would_without_headings() {
+        let pages = [0, 0, 1, 2];
+        let anchors = [100.0, 300.0, 900.0, 1700.0];
+        let heights = [60.0, 60.0, 60.0, 60.0];
+        let items = items(&pages);
+        let tops = place_items(&items, &anchors, &heights, HEADING, None, GAP);
+        let cards: Vec<f64> = items
+            .iter()
+            .zip(&tops)
+            .filter(|(item, _)| matches!(item, Item::Card(_)))
+            .map(|(_, &top)| top)
+            .collect();
+        assert_eq!(cards, place(&anchors, &heights, None, GAP));
+    }
+
+    #[test]
+    fn a_crowded_heading_is_pushed_down_and_the_cards_below_with_it() {
+        // Page 0's card ends at 150 + GAP; page 1's heading wants 112.
+        let items = items(&[0, 1]);
+        let tops = place_items(&items, &[100.0, 144.0], &[50.0, 50.0], HEADING, None, GAP);
+        assert_eq!(tops, vec![68.0, 100.0, 158.0, 190.0]);
+    }
+
+    #[test]
+    fn the_focused_card_keeps_its_anchor_and_pushes_its_heading_up() {
+        let items = items(&[0, 1]);
+        let heights = [50.0, 50.0];
+        let tops = place_items(&items, &[100.0, 144.0], &heights, HEADING, Some(1), GAP);
+        assert_eq!(tops[3], 144.0, "the focused card is at its anchor");
+        assert_eq!(tops[2], 144.0 - GAP - HEADING, "its heading right above");
+        assert_eq!(tops[1], tops[2] - GAP - 50.0, "and the card above that");
     }
 
     /// A deterministic sweep of crowded layouts: whatever the anchors,
