@@ -54,7 +54,8 @@ pub(crate) enum Category {
     Annotate,
     /// Form-field placement kinds.
     Forms,
-    /// Whole-document tools: export images, watermark, compress.
+    /// Whole-document tools: export images, export a comment summary,
+    /// watermark, compress.
     Document,
     /// Organize's page tools: add PDFs, extract, split, rotate all pages.
     Pages,
@@ -71,6 +72,8 @@ pub(crate) enum Category {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ClickTool {
     ExportImages,
+    ExportCommentsMarkdown,
+    ExportCommentsCsv,
     Watermark,
     Compress,
     AddPdfs,
@@ -85,8 +88,10 @@ pub(crate) enum ClickTool {
 }
 
 impl ClickTool {
-    const ALL: [ClickTool; 12] = [
+    const ALL: [ClickTool; 14] = [
         ClickTool::ExportImages,
+        ClickTool::ExportCommentsMarkdown,
+        ClickTool::ExportCommentsCsv,
         ClickTool::Watermark,
         ClickTool::Compress,
         ClickTool::AddPdfs,
@@ -491,6 +496,16 @@ fn click_meta(tool: ClickTool) -> (&'static str, &'static str, Category) {
         ClickTool::ExportImages => (
             "document.export-images",
             "editor-export",
+            Category::Document,
+        ),
+        ClickTool::ExportCommentsMarkdown => (
+            "document.export-comments-markdown",
+            "comments-export-palette-markdown",
+            Category::Document,
+        ),
+        ClickTool::ExportCommentsCsv => (
+            "document.export-comments-csv",
+            "comments-export-palette-csv",
             Category::Document,
         ),
         ClickTool::Watermark => ("document.watermark", "edit-watermark", Category::Document),

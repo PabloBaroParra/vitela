@@ -90,6 +90,7 @@ pub(crate) fn confirm_destination_for_test(
     chooser::confirm_destination(window, viewer, SAVE, destination, proceed);
 }
 
+pub(crate) use chooser::replace_dialog;
 pub(crate) use compress::begin_compress;
 pub(crate) use extract::begin_extract;
 pub(crate) use preview::{

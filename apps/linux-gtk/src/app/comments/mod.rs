@@ -11,7 +11,8 @@
 //! through the same hiding. A card resolves,
 //! replies, edits, copies, locks and deletes its thread ([`actions`]); the
 //! header deletes every thread shown at once, as one undo step ([`bulk`],
-//! issue #909).
+//! issue #909), and exports a review summary of them as Markdown or CSV
+//! ([`export`], issue #911).
 //!
 //! - [`anchor`]: how the canvas shows a card's anchor (pure).
 //! - [`layout`]: where cards go (pure).
@@ -22,6 +23,8 @@
 //! - [`model`]: what a card shows, read off a core thread.
 //! - [`actions`]: what a card's buttons do to the document.
 //! - [`bulk`]: deleting every shown thread at once.
+//! - [`summary`]: a review summary as Markdown or CSV text (pure).
+//! - [`export`]: writing that summary to a file.
 //! - [`card`], [`avatar`], [`column`]: the widgets.
 //! - [`refresh`]: keeping the column in step with the document.
 
@@ -32,11 +35,13 @@ mod bulk;
 mod card;
 mod column;
 mod date;
+mod export;
 mod filter;
 mod layout;
 mod model;
 mod navigation;
 mod refresh;
+mod summary;
 
 #[cfg(test)]
 mod tests;
@@ -47,6 +52,7 @@ use gtk::{gio, glib};
 pub(crate) use anchor::AnchorLook;
 pub(crate) use card::COMPOSER;
 pub(crate) use column::{Column, COMMENTS_CSS, SEARCH};
+pub(crate) use export::{export_summary, refusal as export_refusal, Format as SummaryFormat};
 pub(crate) use navigation::Direction;
 pub(crate) use refresh::{reposition, schedule_refresh};
 
@@ -90,6 +96,18 @@ pub(crate) fn connect(
         let viewer = viewer.clone();
         move |_| bulk::delete_shown_clicked(&viewer)
     });
+    for (button, format) in [
+        (&column.export_markdown, SummaryFormat::Markdown),
+        (&column.export_csv, SummaryFormat::Csv),
+    ] {
+        button.connect_clicked({
+            let viewer = viewer.clone();
+            move |_| {
+                viewer.comments.export.popdown();
+                export_summary(&viewer, format);
+            }
+        });
+    }
     // `changed`, not the delayed `search-changed`: every keystroke filters
     // at once — matching is a substring test per card, cheap next to the
     // relayout it causes either way.

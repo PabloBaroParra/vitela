@@ -1137,6 +1137,8 @@ palette-forms-checkbox-keywords = marcar tilde formulario campo
 palette-forms-radio-group-keywords = opción botón elegir formulario campo
 palette-forms-dropdown-keywords = lista seleccionar desplegable formulario campo opciones
 palette-document-export-images-keywords = exportar imagen imágenes png jpeg foto convertir
+palette-document-export-comments-markdown-keywords = revision notas reporte lista md texto exportar comentarios
+palette-document-export-comments-csv-keywords = revision notas reporte lista hoja calculo excel tabla exportar comentarios
 palette-document-watermark-keywords = marca agua sello logo fondo
 palette-document-compress-keywords = reducir tamaño comprimir achicar optimizar
 palette-pages-add-pdfs-keywords = unir combinar fusionar importar insertar
@@ -1363,6 +1365,51 @@ comments-bulk-kept-read-only =
         [one] Se conservó 1 comentario de un PDF añadido: no se puede cambiar.
        *[other] Se conservaron { $count } comentarios de un PDF añadido: no se pueden cambiar.
     }
+comments-export = Exportar resumen
+comments-export-markdown = Markdown (.md)…
+comments-export-csv = Hoja de cálculo CSV (.csv)…
+comments-export-palette-markdown = Exportar resumen de comentarios como Markdown
+comments-export-palette-csv = Exportar resumen de comentarios como CSV
+comments-export-scope-title = ¿Qué comentarios quieres exportar?
+comments-export-scope-detail = La búsqueda y los filtros muestran { $shown } de { $count } comentarios.
+comments-export-scope-shown = Mostrados ({ $shown })
+comments-export-scope-all = Todos ({ $count })
+comments-export-chooser-title = Exportar resumen de comentarios
+comments-export-accept = Exportar
+comments-export-filter-markdown = Markdown
+comments-export-filter-csv = CSV
+comments-export-file-name = { $stem }-comentarios
+comments-export-cancelled = No se exportó el resumen de comentarios.
+comments-export-replace-title = ¿Reemplazar el archivo existente?
+comments-export-did =
+    { $count ->
+        [one] Resumen de 1 comentario guardado en { $file }.
+       *[other] Resumen de { $count } comentarios guardado en { $file }.
+    }
+comments-export-failed = No se pudo escribir { $file }: { $error }
+comments-export-none = No hay comentarios que exportar.
+comments-export-no-document = Abre un documento para exportar sus comentarios.
+comments-export-heading = Comentarios de { $document }
+comments-export-count-all =
+    { $count ->
+        [one] 1 comentario.
+       *[other] { $count } comentarios.
+    }
+comments-export-count-shown = { $shown } de { $count } comentarios: los que muestran la búsqueda y los filtros.
+comments-export-open = Abierto
+comments-export-no-text = (sin texto)
+comments-export-color = Color: { $color }
+comments-export-thread = Hilo
+comments-export-page = Página
+comments-export-type = Tipo
+comments-export-entry = Entrada
+comments-export-entry-comment = Comentario
+comments-export-entry-reply = Respuesta
+comments-export-author = Autor
+comments-export-date = Fecha
+comments-export-color-column = Color
+comments-export-status = Estado
+comments-export-text = Texto
 comments-date-today = Hoy, { $time }
 comments-date-yesterday = Ayer
 comments-date-day = { $day } { $month }

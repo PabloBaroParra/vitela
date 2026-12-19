@@ -267,6 +267,14 @@ fn gtk_ui_without_a_document_only_modes_and_document_free_commands_run() {
         (Target::Annotation(Tool::Highlight), "annotate-no-document"),
         (Target::FormField(FieldKind::Text), "forms-no-document"),
         (Target::Click(ClickTool::ExportImages), "export-no-document"),
+        (
+            Target::Click(ClickTool::ExportCommentsMarkdown),
+            "comments-export-no-document",
+        ),
+        (
+            Target::Click(ClickTool::ExportCommentsCsv),
+            "comments-export-no-document",
+        ),
         (Target::Click(ClickTool::AddPdfs), "organize-no-document"),
         (
             Target::Click(ClickTool::RotateAllRight),

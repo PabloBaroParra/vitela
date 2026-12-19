@@ -13,6 +13,7 @@ use gtk::prelude::*;
 use gtk::ApplicationWindow;
 
 use super::{Availability, ClickTool, Target, WindowAction};
+use crate::app::comments::SummaryFormat;
 use crate::app::home::{self, tools::open_tool, EDITOR_PAGE};
 use crate::app::i18n::tr;
 use crate::app::mode_bar::Mode;
@@ -151,6 +152,10 @@ fn click_refusal(tool: ClickTool, viewer: &Viewer, has_document: bool) -> Option
         ClickTool::ExportImages => document_then(has_document, "export-no-document", || {
             viewer.text_extraction_refusal()
         }),
+        // The header menu's own gate: extraction, then comments to export.
+        ClickTool::ExportCommentsMarkdown | ClickTool::ExportCommentsCsv => {
+            crate::app::comments::export_refusal(viewer)
+        }
         ClickTool::Watermark => document_then(has_document, "watermark-no-document", || {
             viewer.content_edit_refusal()
         }),
@@ -232,6 +237,12 @@ fn arm_form_field(viewer: &Viewer, kind: FieldKind) {
 fn run_click(tool: ClickTool, window: &ApplicationWindow, viewer: &Viewer) -> Result<(), String> {
     match tool {
         ClickTool::ExportImages => crate::app::export::begin_export(viewer),
+        ClickTool::ExportCommentsMarkdown => {
+            crate::app::comments::export_summary(viewer, SummaryFormat::Markdown)
+        }
+        ClickTool::ExportCommentsCsv => {
+            crate::app::comments::export_summary(viewer, SummaryFormat::Csv)
+        }
         ClickTool::Watermark => crate::app::content_edit::watermark::begin_watermark(viewer),
         ClickTool::Compress => open_tool(window, viewer, HomeTool::Compress),
         // Add PDFs reports its progress, and offers its cancel, in the
