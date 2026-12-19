@@ -15,7 +15,9 @@
 //! ([`export`], issue #911); the same menu writes a copy with the
 //! annotations flattened into the pages (`write::begin_flatten`, issue
 //! #916). Each page's shown cards sit under a heading
-//! that scrolls the canvas to the page (issue #914).
+//! that scrolls the canvas to the page (issue #914). The canvas's
+//! annotation menu reaches a comment's card from outside the column
+//! ([`open_card_for`], [`set_locked`], issue #918).
 //!
 //! - [`anchor`]: how the canvas shows a card's anchor (pure).
 //! - [`layout`]: where cards go (pure).
@@ -64,6 +66,7 @@ use crate::app::shortcuts;
 use crate::app::state::{DocumentSession, Viewer};
 use filter::{Facet, Facets};
 use model::CardKey;
+use pdf_document::AnnotationId;
 
 /// Wires the column: its toggle, its ‹ ›, the two shortcuts, and the canvas
 /// scroll the cards follow.
@@ -593,6 +596,84 @@ pub(crate) fn focus_search_from_column(viewer: &Viewer) -> bool {
 pub(crate) fn search_contains(viewer: &Viewer, widget: &gtk::Widget) -> bool {
     let search = viewer.comments.search.upcast_ref::<gtk::Widget>();
     widget == search || widget.is_ancestor(search)
+}
+
+/// What the canvas's annotation menu asks of a comment's card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CardRequest {
+    /// Its text, swapped for the editor ("Edit").
+    Edit,
+    /// Its reply field ("Reply").
+    Reply,
+}
+
+/// Opens the card of the comment thread `root` roots for `request`, from
+/// the canvas's annotation menu: the column is shown if it was hidden, the
+/// card focused, and its editor or reply field takes the keyboard focus.
+/// Whether there was a card that takes it — one whose thread is not locked.
+pub(crate) fn open_card_for(viewer: &Viewer, root: AnnotationId, request: CardRequest) -> bool {
+    refresh::refresh(viewer);
+    let key = CardKey::Annotation(root);
+    let takes_it = {
+        let state = viewer.comments.state.borrow();
+        state.cards.iter().any(|card| {
+            card.model.key == key
+                && card.model.changeable()
+                && (request == CardRequest::Reply || card.model.text_editable)
+        })
+    };
+    if !takes_it {
+        return false;
+    }
+    if !viewer.comments.toggle.is_active() {
+        // Its handler shows the column, and forgets this tab hid it.
+        viewer.comments.toggle.set_active(true);
+    }
+    focus_card(viewer, key);
+    let state = viewer.comments.state.borrow();
+    let Some(card) = state.cards.iter().find(|card| card.model.key == key) else {
+        return false;
+    };
+    match request {
+        CardRequest::Edit => card.start_editing(),
+        CardRequest::Reply => {
+            card.reply.view.grab_focus();
+        }
+    }
+    true
+}
+
+/// Locks (`true`) or unlocks the comment thread `root` roots, from the
+/// canvas's annotation menu: the card's own lock, one undo step.
+pub(crate) fn set_locked(viewer: &Viewer, root: AnnotationId, locked: bool) -> bool {
+    let done = if locked {
+        "comments-did-lock"
+    } else {
+        "comments-did-unlock"
+    };
+    actions::run(viewer, done, |document, _| {
+        actions::set_locked(document, root, locked)
+    })
+}
+
+/// How the card of the thread `root` roots stands, for a test outside the
+/// column: whether it is focused, whether its editor is open, and whether
+/// its reply field holds the window's focus. `None` without such a card.
+#[cfg(test)]
+pub(crate) fn card_probe(viewer: &Viewer, root: AnnotationId) -> Option<(bool, bool, bool)> {
+    let state = viewer.comments.state.borrow();
+    let card = state
+        .cards
+        .iter()
+        .find(|card| card.model.key == CardKey::Annotation(root))?;
+    let reply: &gtk::Widget = card.reply.view.upcast_ref();
+    let focused = card
+        .reply
+        .view
+        .root()
+        .and_then(|window| window.focus())
+        .is_some_and(|focus| focus == *reply || focus.is_ancestor(reply));
+    Some((card.is_focused(), card.is_editing(), focused))
 }
 
 /// Clears the canvas selection when it is `id`.

@@ -7,7 +7,12 @@
 //! refusal, an undo step and a status message come out the same whichever
 //! door was used. Nothing here decides a permission either; each caller
 //! says whether an entry is [`Entry::enabled`], and a disabled entry is
-//! shown greyed rather than left out, in every menu alike.
+//! shown greyed rather than left out, in every menu alike. A caller that
+//! knows why an entry is greyed says so with [`Entry::reason`]: the reason
+//! becomes the entry's tooltip and its accessible description.
+//!
+//! An entry can also open a submenu ([`Entry::submenu`]) of further
+//! entries, which slides in over the menu the way GTK's own menus do.
 //!
 //! ## Opening
 //!
@@ -49,6 +54,10 @@ pub(crate) struct Entry {
     label: String,
     accel: Option<&'static str>,
     enabled: bool,
+    /// Why the entry is greyed, shown while it is.
+    reason: Option<String>,
+    /// The entries the entry opens instead of running anything.
+    submenu: Option<Sections>,
     run: Rc<dyn Fn()>,
 }
 
@@ -60,7 +69,19 @@ impl Entry {
             label: label.into(),
             accel: None,
             enabled: true,
+            reason: None,
+            submenu: None,
             run: Rc::new(run),
+        }
+    }
+
+    /// An entry reading `label` that opens `sections` as a submenu. An
+    /// [`Entry::enabled`]`(false)` one opens nothing: it is drawn as a plain
+    /// greyed entry, with its [`Entry::reason`].
+    pub(crate) fn submenu(label: impl Into<String>, sections: Sections) -> Self {
+        Self {
+            submenu: Some(sections),
+            ..Self::new(label, || {})
         }
     }
 
@@ -80,6 +101,16 @@ impl Entry {
     /// Greys the entry out when `enabled` is false. It stays in the menu.
     pub(crate) fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
+        self
+    }
+
+    /// Greys the entry out when `refusal` holds a reason, and shows that
+    /// reason as its tooltip; leaves it as it was otherwise.
+    pub(crate) fn refused(mut self, refusal: Option<String>) -> Self {
+        if let Some(reason) = refusal {
+            self.enabled = false;
+            self.reason = Some(reason);
+        }
         self
     }
 }
@@ -214,41 +245,12 @@ pub(crate) fn popup(
 
     let model = gio::Menu::new();
     let group = gio::SimpleActionGroup::new();
-    let mut index = 0usize;
-    #[cfg(test)]
-    let mut items = Vec::new();
-    for section in sections {
-        if section.is_empty() {
-            continue;
-        }
-        let part = gio::Menu::new();
-        for entry in section {
-            let name = format!("item-{index}");
-            index += 1;
-            let item = gio::MenuItem::new(Some(&entry.label), Some(&format!("{GROUP}.{name}")));
-            if let Some(accel) = entry.accel {
-                item.set_attribute_value("accel", Some(&accel.to_variant()));
-            }
-            part.append_item(&item);
-            let action = gio::SimpleAction::new(&name, None);
-            action.set_enabled(entry.enabled);
-            group.add_action(&action);
-            #[cfg(test)]
-            items.push((entry.label.clone(), entry.accel, name.clone()));
-            let run = entry.run;
-            action.connect_activate(move |_, _| {
-                // After the menu has gone: an entry may close the tab or
-                // delete the card the menu was opened on, and the click that
-                // chose it is still being delivered.
-                let run = run.clone();
-                glib::idle_add_local_once(move || run());
-            });
-        }
-        model.append_section(None, &part);
-    }
+    let mut built = Built::default();
+    append_sections(&model, &group, sections, None, &mut built);
 
     let popover = PopoverMenu::from_model(Some(&model));
     popover.insert_action_group(GROUP, Some(&group));
+    explain_greyed(&popover, &built.reasons);
     popover.set_has_arrow(false);
     popover.set_halign(gtk::Align::Start);
     popover.set_parent(&host);
@@ -272,10 +274,121 @@ pub(crate) fn popup(
         *opened = Some(Opened {
             popover: popover.clone(),
             group,
-            items,
+            items: built.items,
         });
     });
     Some(popover)
+}
+
+/// What [`append_sections`] collected on its way through the entries.
+#[derive(Default)]
+struct Built {
+    /// How many actions have been named so far.
+    index: usize,
+    /// Each greyed entry's label and why it is greyed.
+    reasons: Vec<(String, String)>,
+    #[cfg(test)]
+    items: Vec<Item>,
+}
+
+/// Appends `sections` to `menu`, one section each, registering an action in
+/// `group` for every entry that runs something. `parent` names the submenu
+/// they are in, for the tests.
+fn append_sections(
+    menu: &gio::Menu,
+    group: &gio::SimpleActionGroup,
+    sections: Sections,
+    #[cfg_attr(not(test), allow(unused_variables))] parent: Option<&str>,
+    built: &mut Built,
+) {
+    for section in sections {
+        if section.is_empty() {
+            continue;
+        }
+        let part = gio::Menu::new();
+        for entry in section {
+            if let Some(reason) = entry.reason.as_ref().filter(|_| !entry.enabled) {
+                built.reasons.push((entry.label.clone(), reason.clone()));
+            }
+            if let Some(children) = entry.submenu.filter(|_| entry.enabled) {
+                let submenu = gio::Menu::new();
+                append_sections(&submenu, group, children, Some(&entry.label), built);
+                part.append_submenu(Some(&entry.label), &submenu);
+                #[cfg(test)]
+                built.items.push(Item {
+                    label: entry.label.clone(),
+                    accel: None,
+                    action: None,
+                    parent: parent.map(str::to_owned),
+                    reason: None,
+                });
+                continue;
+            }
+            let name = format!("item-{}", built.index);
+            built.index += 1;
+            let item = gio::MenuItem::new(Some(&entry.label), Some(&format!("{GROUP}.{name}")));
+            if let Some(accel) = entry.accel {
+                item.set_attribute_value("accel", Some(&accel.to_variant()));
+            }
+            part.append_item(&item);
+            let action = gio::SimpleAction::new(&name, None);
+            action.set_enabled(entry.enabled);
+            group.add_action(&action);
+            #[cfg(test)]
+            built.items.push(Item {
+                label: entry.label.clone(),
+                accel: entry.accel,
+                action: Some(name.clone()),
+                parent: parent.map(str::to_owned),
+                reason: entry.reason.clone().filter(|_| !entry.enabled),
+            });
+            let run = entry.run;
+            action.connect_activate(move |_, _| {
+                // After the menu has gone: an entry may close the tab or
+                // delete the card the menu was opened on, and the click that
+                // chose it is still being delivered.
+                let run = run.clone();
+                glib::idle_add_local_once(move || run());
+            });
+        }
+        menu.append_section(None, &part);
+    }
+}
+
+/// Gives each greyed entry of `popover` named in `reasons` its reason, as
+/// the tooltip of the row GTK built for it and as that row's accessible
+/// description. A menu model has no tooltip of its own, so the row is found
+/// by its text.
+fn explain_greyed(popover: &PopoverMenu, reasons: &[(String, String)]) {
+    if reasons.is_empty() {
+        return;
+    }
+    for (row, text) in rows(popover) {
+        if let Some((_, reason)) = reasons.iter().find(|(label, _)| *label == text) {
+            row.set_tooltip_text(Some(reason));
+            row.update_property(&[gtk::accessible::Property::Description(reason)]);
+        }
+    }
+}
+
+/// The rows GTK built for `popover`'s entries, submenus' included, each with
+/// the text it shows.
+fn rows(popover: &PopoverMenu) -> Vec<(Widget, String)> {
+    let mut rows = Vec::new();
+    let mut pending = vec![popover.clone().upcast::<Widget>()];
+    while let Some(widget) = pending.pop() {
+        if widget.type_().name() == "GtkModelButton" {
+            if let Some(text) = widget.property::<Option<String>>("text") {
+                rows.push((widget.clone(), text));
+            }
+        }
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            child = current.next_sibling();
+            pending.push(current);
+        }
+    }
+    rows
 }
 
 /// Puts the focus back where it was before the menu opened, when closing the
@@ -306,37 +419,88 @@ thread_local! {
 pub(crate) struct Opened {
     pub(crate) popover: PopoverMenu,
     group: gio::SimpleActionGroup,
-    items: Vec<(String, Option<&'static str>, String)>,
+    items: Vec<Item>,
+}
+
+/// One entry of an [`Opened`] menu.
+#[cfg(test)]
+struct Item {
+    label: String,
+    accel: Option<&'static str>,
+    /// `None` for an entry that opens a submenu.
+    action: Option<String>,
+    /// The submenu entry it is in, by label.
+    parent: Option<String>,
+    reason: Option<String>,
 }
 
 #[cfg(test)]
 impl Opened {
+    /// The top-level entries' labels, in order.
     pub(crate) fn labels(&self) -> Vec<String> {
+        self.labels_in(None)
+    }
+
+    /// The labels of the entries in the submenu `parent` opens, in order.
+    pub(crate) fn submenu_labels(&self, parent: &str) -> Vec<String> {
+        self.labels_in(Some(parent))
+    }
+
+    fn labels_in(&self, parent: Option<&str>) -> Vec<String> {
         self.items
             .iter()
-            .map(|(label, _, _)| label.clone())
+            .filter(|item| item.parent.as_deref() == parent)
+            .map(|item| item.label.clone())
             .collect()
     }
 
-    fn item(&self, label: &str) -> &(String, Option<&'static str>, String) {
+    fn item(&self, label: &str) -> &Item {
         self.items
             .iter()
-            .find(|(candidate, _, _)| candidate == label)
+            .find(|item| item.label == label)
             .unwrap_or_else(|| panic!("no {label:?} entry in {:?}", self.labels()))
     }
 
+    /// Whether `label` can be chosen. An entry that opens a submenu is
+    /// enabled: a greyed one is drawn as a plain entry instead.
     pub(crate) fn is_enabled(&self, label: &str) -> bool {
-        self.group.is_action_enabled(&self.item(label).2)
+        self.item(label)
+            .action
+            .as_ref()
+            .is_none_or(|action| self.group.is_action_enabled(action))
+    }
+
+    /// Whether `label` opens a submenu.
+    pub(crate) fn opens_submenu(&self, label: &str) -> bool {
+        self.item(label).action.is_none()
     }
 
     pub(crate) fn accel(&self, label: &str) -> Option<&'static str> {
-        self.item(label).1
+        self.item(label).accel
+    }
+
+    /// Why `label` is greyed, as its caller said.
+    pub(crate) fn reason(&self, label: &str) -> Option<String> {
+        self.item(label).reason.clone()
+    }
+
+    /// The tooltip of the row GTK drew for `label`, found by its text.
+    pub(crate) fn tooltip(&self, label: &str) -> Option<String> {
+        rows(&self.popover)
+            .into_iter()
+            .find(|(_, text)| text == label)
+            .and_then(|(row, _)| row.tooltip_text())
+            .map(String::from)
     }
 
     /// Chooses the entry `label`, as a click on it would, and closes the
     /// menu. The entry runs on the next main-loop turn.
     pub(crate) fn choose(&self, label: &str) {
-        let name = self.item(label).2.clone();
+        let name = self
+            .item(label)
+            .action
+            .clone()
+            .unwrap_or_else(|| panic!("{label:?} opens a submenu"));
         assert!(self.group.is_action_enabled(&name), "{label:?} is disabled");
         self.group.activate_action(&name, None);
         self.popover.popdown();

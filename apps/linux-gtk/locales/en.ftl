@@ -927,6 +927,23 @@ annotate-keep-tool = Keep tool selected
 annotate-keep-tool-tooltip = Keep the annotation tool armed after each placement, until you pick another tool, click it again, or press Escape
 annotate-color-title = Choose annotation color
 
+## Annotate: the annotation's right-click menu
+
+annotate-menu-edit = Edit
+annotate-menu-recolor = Recolor
+annotate-menu-other-color = Other color…
+annotate-menu-duplicate = Duplicate
+annotate-color-yellow = Yellow
+annotate-color-green = Green
+annotate-color-blue = Blue
+annotate-color-pink = Pink
+annotate-color-red = Red
+annotate-menu-no-text = This annotation has no text to edit.
+annotate-menu-file-text = This comment came with the file, and its text can't be changed here.
+annotate-menu-no-color = This annotation's color can't be changed.
+annotate-menu-no-thread = Only notes and commented highlights take replies.
+annotate-menu-lock-comments-only = Only comments can be locked.
+
 ## Annotate: status messages and refusals
 
 # $tool (String) - the localized tool name (annotate-tool-*).
