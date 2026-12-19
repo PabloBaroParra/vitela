@@ -168,7 +168,7 @@ pub(super) fn confirm_destination(
 /// default), or Replace (answer `1`). Replacing destroys the file already
 /// there, so Enter must not be the key that does it — it cancels, like the
 /// split folder's overwrite question.
-pub(super) fn replace_dialog(message: &str) -> AlertDialog {
+pub(crate) fn replace_dialog(message: &str) -> AlertDialog {
     AlertDialog::builder()
         .message(message)
         .buttons([tr("write-replace-cancel"), tr("write-replace")])

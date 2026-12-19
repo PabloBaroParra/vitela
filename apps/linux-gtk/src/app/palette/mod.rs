@@ -5,7 +5,7 @@
 //! This module owns the behaviour in between: opening over the window,
 //! the keys, running an entry, and handing the cursor back on close.
 
-mod entries;
+pub(crate) mod entries;
 pub(crate) mod matcher;
 mod recent;
 mod view;

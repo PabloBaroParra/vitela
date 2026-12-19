@@ -1202,6 +1202,8 @@ palette-forms-checkbox-keywords = tick check box form field
 palette-forms-radio-group-keywords = option button choice form field
 palette-forms-dropdown-keywords = list select combo choice form field
 palette-document-export-images-keywords = png jpeg jpg picture convert
+palette-document-export-comments-markdown-keywords = review notes report list md text
+palette-document-export-comments-csv-keywords = review notes report list spreadsheet excel table
 palette-document-watermark-keywords = stamp logo overlay background
 palette-document-compress-keywords = reduce shrink size smaller optimize
 palette-pages-add-pdfs-keywords = merge combine import insert
@@ -1432,6 +1434,51 @@ comments-bulk-kept-read-only =
         [one] 1 comment from an added PDF was kept: it cannot be changed.
        *[other] { $count } comments from an added PDF were kept: they cannot be changed.
     }
+comments-export = Export summary
+comments-export-markdown = Markdown (.md)…
+comments-export-csv = CSV spreadsheet (.csv)…
+comments-export-palette-markdown = Export comment summary as Markdown
+comments-export-palette-csv = Export comment summary as CSV
+comments-export-scope-title = Export which comments?
+comments-export-scope-detail = The search and filters show { $shown } of { $count } comments.
+comments-export-scope-shown = Shown ({ $shown })
+comments-export-scope-all = All ({ $count })
+comments-export-chooser-title = Export comment summary
+comments-export-accept = Export
+comments-export-filter-markdown = Markdown
+comments-export-filter-csv = CSV
+comments-export-file-name = { $stem }-comments
+comments-export-cancelled = Comment summary not exported.
+comments-export-replace-title = Replace existing file?
+comments-export-did =
+    { $count ->
+        [one] Summary of 1 comment saved to { $file }.
+       *[other] Summary of { $count } comments saved to { $file }.
+    }
+comments-export-failed = Could not write { $file }: { $error }
+comments-export-none = There are no comments to export.
+comments-export-no-document = Open a document to export its comments.
+comments-export-heading = Comments on { $document }
+comments-export-count-all =
+    { $count ->
+        [one] 1 comment.
+       *[other] { $count } comments.
+    }
+comments-export-count-shown = { $shown } of { $count } comments: the ones the search and filters show.
+comments-export-open = Open
+comments-export-no-text = (no text)
+comments-export-color = Color: { $color }
+comments-export-thread = Thread
+comments-export-page = Page
+comments-export-type = Type
+comments-export-entry = Entry
+comments-export-entry-comment = Comment
+comments-export-entry-reply = Reply
+comments-export-author = Author
+comments-export-date = Date
+comments-export-color-column = Color
+comments-export-status = Status
+comments-export-text = Text
 comments-date-today = Today, { $time }
 comments-date-yesterday = Yesterday
 comments-date-day = { $day } { $month }

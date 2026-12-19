@@ -39,6 +39,10 @@ pub(crate) struct Column {
     /// Deletes every thread the column shows (issue #909): all of them, or
     /// what the search and the filter leave. Named for which it is.
     pub(crate) delete_shown: Button,
+    /// "Export summary" (issue #911): opens a menu of the two formats.
+    pub(crate) export: MenuButton,
+    pub(crate) export_markdown: Button,
+    pub(crate) export_csv: Button,
     /// The comments search (issue #905): filters the cards as it is typed.
     pub(crate) search: SearchEntry,
     /// The comments filter (issue #907): opens [`Self::filter_popover`].
@@ -196,6 +200,7 @@ impl Column {
         let previous = nav_button(Icon::Previous, "comments-previous");
         let next = nav_button(Icon::Next, "comments-next");
         let delete_shown = nav_button(Icon::Delete, "comments-bulk-delete-all");
+        let (export, export_markdown, export_csv) = export_button();
         let position = Label::new(None);
         position.set_hexpand(true);
         position.set_xalign(0.0);
@@ -205,6 +210,7 @@ impl Column {
         let buttons = GtkBox::new(Orientation::Horizontal, 4);
         buttons.set_hexpand(true);
         buttons.set_halign(gtk::Align::End);
+        buttons.append(&export);
         buttons.append(&delete_shown);
         buttons.append(&previous);
         buttons.append(&next);
@@ -251,6 +257,9 @@ impl Column {
             previous,
             next,
             delete_shown,
+            export,
+            export_markdown,
+            export_csv,
             search,
             filter,
             filter_popover,
@@ -357,6 +366,7 @@ impl Column {
             .iter()
             .any(|&index| state.cards[index].model.changeable());
         self.delete_shown.set_sensitive(deletable);
+        self.export.set_sensitive(total > 0);
         let name = tr(if narrowed {
             "comments-bulk-delete-shown"
         } else {
@@ -495,6 +505,35 @@ const FILTER_LIST_HEIGHT: i32 = 420;
 /// How wide the filter's option labels are, in characters, before they
 /// ellipsize.
 pub(crate) const FILTER_LABEL_CHARS: i32 = 26;
+
+/// The "Export summary" button and its menu's two entries. A popover of
+/// plain buttons, so Tab and the arrow keys walk them and Enter/Space
+/// presses one.
+fn export_button() -> (MenuButton, Button, Button) {
+    let entry = |key: &str| {
+        let button = Button::with_label(&tr(key));
+        button.add_css_class("flat");
+        if let Some(label) = button.child().and_downcast::<Label>() {
+            label.set_xalign(0.0);
+        }
+        button
+    };
+    let markdown = entry("comments-export-markdown");
+    let csv = entry("comments-export-csv");
+    let content = GtkBox::new(Orientation::Vertical, 2);
+    content.append(&markdown);
+    content.append(&csv);
+    let popover = Popover::new();
+    popover.set_child(Some(&content));
+    let button = MenuButton::new();
+    button.set_child(Some(&build_icon(Icon::Save, 16, NEUTRAL_TINT)));
+    button.add_css_class("flat");
+    button.set_tooltip_text(Some(&tr("comments-export")));
+    button.update_property(&[gtk::accessible::Property::Label(&tr("comments-export"))]);
+    button.set_popover(Some(&popover));
+    button.set_sensitive(false);
+    (button, markdown, csv)
+}
 
 fn nav_button(icon: Icon, label_key: &str) -> Button {
     let button = Button::new();
