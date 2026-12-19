@@ -272,7 +272,15 @@ impl Column {
         header.append(&status);
         let navigation = GtkBox::new(Orientation::Horizontal, 4);
         let previous = nav_button(Icon::Previous, "comments-previous");
+        previous.set_tooltip_text(Some(&crate::app::shortcuts::tooltip_for(
+            "comments-previous",
+            crate::app::shortcuts::PREVIOUS_COMMENT,
+        )));
         let next = nav_button(Icon::Next, "comments-next");
+        next.set_tooltip_text(Some(&crate::app::shortcuts::tooltip_for(
+            "comments-next",
+            crate::app::shortcuts::NEXT_COMMENT,
+        )));
         let delete_shown = nav_button(Icon::Delete, "comments-bulk-delete-all");
         let (export, export_markdown, export_csv, flatten) = export_button();
         let position = Label::new(None);

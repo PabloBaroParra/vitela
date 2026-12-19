@@ -23,6 +23,15 @@ use super::state::Viewer;
 /// the size a print-out has.
 pub(crate) const ACTUAL_SIZE: Zoom = Zoom::Custom(1.0);
 
+/// The keys that set a zoom outright, and the zoom each sets. Read by the
+/// key bindings and by the zoom menu, whose presets show the key that sets
+/// the same zoom.
+pub(crate) const ZOOM_KEYS: [(Shortcut, Zoom); 3] = [
+    (shortcuts::ZOOM_RESET, ACTUAL_SIZE),
+    (shortcuts::FIT_WIDTH, Zoom::FitWidth),
+    (shortcuts::FIT_PAGE, Zoom::FitPage),
+];
+
 fn add(
     application: &gtk::Application,
     window: &gtk::ApplicationWindow,
@@ -68,11 +77,7 @@ pub(super) fn connect(
             move || super::step_zoom(&viewer, increase)
         });
     }
-    for (shortcut, zoom) in [
-        (shortcuts::ZOOM_RESET, ACTUAL_SIZE),
-        (shortcuts::FIT_WIDTH, Zoom::FitWidth),
-        (shortcuts::FIT_PAGE, Zoom::FitPage),
-    ] {
+    for (shortcut, zoom) in ZOOM_KEYS {
         add(application, window, shortcut, {
             let viewer = viewer.clone();
             move || set_zoom(&viewer, zoom)

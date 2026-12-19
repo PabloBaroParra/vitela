@@ -145,10 +145,13 @@ fn build_tab(viewer: &Viewer, view: &TabView) -> GtkBox {
     });
 
     let close = Button::with_label(CLOSE_MARKER);
-    close.set_tooltip_text(Some(&crate::app::shortcuts::tooltip_for(
-        "tabs-close-tooltip",
-        crate::app::shortcuts::CLOSE_TAB,
-    )));
+    // Ctrl+W closes the tab on screen, so only its button names the key;
+    // the tab's menu shows it on the same terms.
+    close.set_tooltip_text(Some(&if view.active {
+        crate::app::shortcuts::tooltip_for("tabs-close-tooltip", crate::app::shortcuts::CLOSE_TAB)
+    } else {
+        tr("tabs-close-tooltip")
+    }));
     close.update_property(&[gtk::accessible::Property::Label(&tr_args(
         "tabs-close-named",
         &[("name", view.name.clone().into())],

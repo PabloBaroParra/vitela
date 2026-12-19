@@ -87,14 +87,18 @@ impl Entry {
 
     /// Shows `shortcut`'s key beside the label. Only for an entry that runs
     /// exactly what the key does.
-    pub(crate) fn shortcut(self, shortcut: Shortcut) -> Self {
-        self.accel(shortcut.accel)
+    pub(crate) fn shortcut(mut self, shortcut: Shortcut) -> Self {
+        self.accel = Some(shortcut.accel);
+        self
     }
 
-    /// Shows `accel`, in GTK accelerator syntax, beside the label: for an
-    /// entry that runs what a key the focused widget handles itself does.
-    pub(crate) fn accel(mut self, accel: &'static str) -> Self {
-        self.accel = Some(accel);
+    /// Shows the first of `keys` beside the label: for an entry that runs
+    /// what a key the focused widget handles itself does. `keys` is the
+    /// list the shortcut table prints for that control
+    /// ([`Keys::Focused`](crate::app::shortcuts::table::Keys::Focused)), so
+    /// the menu, the key handler and the shortcuts window read one list.
+    pub(crate) fn focused_keys(mut self, keys: &'static [&'static str]) -> Self {
+        self.accel = keys.first().copied();
         self
     }
 
@@ -327,6 +331,8 @@ fn append_sections(
             let name = format!("item-{}", built.index);
             built.index += 1;
             let item = gio::MenuItem::new(Some(&entry.label), Some(&format!("{GROUP}.{name}")));
+            #[cfg(test)]
+            assert_hint_is_bound(&entry.label, entry.accel);
             if let Some(accel) = entry.accel {
                 item.set_attribute_value("accel", Some(&accel.to_variant()));
             }
@@ -352,6 +358,19 @@ fn append_sections(
             });
         }
         menu.append_section(None, &part);
+    }
+}
+
+/// Fails a test that opens a menu showing a key the window does not answer
+/// to, or one the shortcuts window spells another way: every hint is a key
+/// the shortcut table binds and prints. Run on every menu any test opens.
+#[cfg(test)]
+fn assert_hint_is_bound(label: &str, accel: Option<&str>) {
+    if let Some(accel) = accel {
+        assert!(
+            crate::app::shortcuts::table::printed_accels().any(|printed| printed == accel),
+            "{label:?} shows {accel:?}, which the shortcut table does not print"
+        );
     }
 }
 
@@ -599,6 +618,59 @@ mod tests {
         assert_eq!(runs.get(), 0, "not from inside the menu's own click");
         pump();
         assert_eq!(runs.get(), 1);
+        drop(opened);
+        built.window.close();
+    }
+
+    /// Every key the table prints may be shown; the shown one of each
+    /// action, and the first of a focused control's keys.
+    #[test]
+    fn every_key_the_table_prints_may_be_hinted() {
+        use crate::app::shortcuts::table::{Keys, TABLE};
+        for row in TABLE {
+            match row.keys {
+                Keys::Action(shortcut) => assert_hint_is_bound(row.label_key, Some(shortcut.accel)),
+                Keys::Focused(keys) => assert_hint_is_bound(row.label_key, keys.first().copied()),
+                Keys::Canvas(_) | Keys::Gesture(_) => {}
+            }
+        }
+        assert_hint_is_bound("no key", None);
+    }
+
+    /// A hint the table does not print — a key nothing binds — fails the
+    /// test that opens the menu.
+    #[test]
+    #[should_panic(expected = "which the shortcut table does not print")]
+    fn a_hint_nothing_binds_is_refused() {
+        assert_hint_is_bound("Made up", Some("<Control><Alt>F12"));
+    }
+
+    /// An alternate key is bound, but it is not the one the table prints:
+    /// a menu showing it would spell the command unlike the shortcuts
+    /// window.
+    #[test]
+    #[should_panic(expected = "which the shortcut table does not print")]
+    fn a_hint_that_is_not_the_printed_key_is_refused() {
+        assert_hint_is_bound("Redo", crate::app::shortcuts::REDO.also.first().copied());
+    }
+
+    /// A focused control's keys are hinted from the table's own list.
+    #[gtk::test]
+    fn gtk_ui_a_focused_control_s_key_is_hinted_from_its_list() {
+        let built = built_ui();
+        take_opened();
+        popup(
+            &built.viewer.scroll,
+            (1.0, 1.0),
+            vec![vec![
+                Entry::new("Later", || {}).focused_keys(crate::app::organize::MOVE_PAGE_LATER_KEYS)
+            ]],
+        );
+        let opened = take_opened().expect("a menu");
+        assert_eq!(
+            opened.accel("Later"),
+            crate::app::organize::MOVE_PAGE_LATER_KEYS.first().copied()
+        );
         drop(opened);
         built.window.close();
     }

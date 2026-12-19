@@ -63,6 +63,10 @@ impl Toolbar {
             button
         };
         let copy = add(&tr("shortcuts-copy"));
+        copy.set_tooltip_text(Some(&crate::app::shortcuts::tooltip_for(
+            "shortcuts-copy",
+            crate::app::shortcuts::COPY,
+        )));
         let markup = Tool::ALL
             .into_iter()
             .filter(|tool| tool.marks_up_text())
