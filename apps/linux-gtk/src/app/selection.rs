@@ -183,12 +183,7 @@ pub(crate) fn build_highlight_layer(viewer: &Viewer, page_index: usize) -> Drawi
             if measurement.begin(&viewer, page_index, x, y) {
                 return;
             }
-            // Read at the press itself: SHIFT turns a content-edit press into
-            // a toggle of the item under it (B25 T-208).
-            let shift = gesture
-                .current_event_state()
-                .contains(gtk::gdk::ModifierType::SHIFT_MASK);
-            begin_selection(&viewer, page_index, x, y, shift)
+            press(&viewer, page_index, (x, y), gesture.current_event_state());
         }
     });
     drag.connect_drag_update({
@@ -203,11 +198,16 @@ pub(crate) fn build_highlight_layer(viewer: &Viewer, page_index: usize) -> Drawi
             let (x, y) = (start_x + offset_x, start_y + offset_y);
             // Shift at press toggles selection; during a move it locks an axis,
             // and while drawing a shape or pulling a corner it locks proportions.
-            let shift = gesture
-                .current_event_state()
-                .contains(gtk::gdk::ModifierType::SHIFT_MASK);
+            let modifiers = gesture.current_event_state();
+            let shift = modifiers.contains(gtk::gdk::ModifierType::SHIFT_MASK);
             if !measurement.update(&viewer, page_index, x, y, shift) {
-                extend_selection(&viewer, page_index, x, y, shift);
+                drag_to(
+                    &viewer,
+                    page_index,
+                    gesture.widget().as_ref(),
+                    (x, y),
+                    modifiers,
+                );
             }
         }
     });
@@ -227,17 +227,14 @@ pub(crate) fn build_highlight_layer(viewer: &Viewer, page_index: usize) -> Drawi
             ) {
                 return;
             }
-            if content_edit::mode_is_active(&viewer) {
-                content_edit::handle_drag_end(&viewer, page_index, gesture, offset_x, offset_y);
-                return;
-            }
-            if forms::mode_is_active(&viewer) {
-                forms::finish_drag(&viewer);
-                return;
-            }
-            annotations::finish_placement(&viewer);
-            annotations::finish_annotation_drag(&viewer);
-            super::selection_toolbar::finish(&viewer, page_index);
+            release(
+                &viewer,
+                page_index,
+                gesture.widget().as_ref(),
+                gesture.start_point(),
+                (offset_x, offset_y),
+                gesture.current_event_state(),
+            );
         }
     });
     drag.connect_cancel({
@@ -261,6 +258,89 @@ pub(crate) fn build_highlight_layer(viewer: &Viewer, page_index: usize) -> Drawi
     super::input::connect_file_drop(&area, viewer, page_index);
     super::page_menu::connect_layer(&area, viewer, page_index);
     area
+}
+
+/// A press on page `page_index`'s layer at `(x, y)` in its coordinates,
+/// with `modifiers` held — what the page's drag gesture does at
+/// drag-begin once the measurement tools have passed on it.
+pub(crate) fn press(
+    viewer: &Viewer,
+    page_index: usize,
+    (x, y): (f64, f64),
+    modifiers: gtk::gdk::ModifierType,
+) {
+    // Read at the press itself: SHIFT turns a content-edit press into a
+    // toggle of the item under it (B25 T-208).
+    let shift = modifiers.contains(gtk::gdk::ModifierType::SHIFT_MASK);
+    super::drag_copy::begin(viewer);
+    begin_selection(viewer, page_index, x, y, shift);
+    // A drag may now be in flight, which Escape cancels.
+    super::escape::update(viewer);
+}
+
+/// The pointer of the drag on `area`, page `page_index`'s layer, is at
+/// `(x, y)` with `modifiers` held — the drag-update half of [`press`].
+///
+/// Shift locks a move to an axis and keeps proportions while drawing a
+/// shape or pulling a corner; Ctrl makes a move a copy (`drag_copy`).
+pub(crate) fn drag_to(
+    viewer: &Viewer,
+    page_index: usize,
+    area: Option<&gtk::Widget>,
+    (x, y): (f64, f64),
+    modifiers: gtk::gdk::ModifierType,
+) {
+    // Escape let go of this drag: the rest of it is ignored.
+    if super::drag_copy::cancelled(viewer) {
+        return;
+    }
+    let shift = modifiers.contains(gtk::gdk::ModifierType::SHIFT_MASK);
+    extend_selection(viewer, page_index, x, y, shift);
+    // Re-read on every update, after the drag has its new place, so a copy
+    // is painted where the pointer is.
+    super::drag_copy::update(viewer, area, super::drag_copy::wants_copy(modifiers));
+}
+
+/// The drag on `area` that began at `start` is released `offset` away with
+/// `modifiers` held — the drag-end half of [`press`].
+pub(crate) fn release(
+    viewer: &Viewer,
+    page_index: usize,
+    area: Option<&gtk::Widget>,
+    start: Option<(f64, f64)>,
+    (offset_x, offset_y): (f64, f64),
+    modifiers: gtk::gdk::ModifierType,
+) {
+    if !super::drag_copy::cancelled(viewer) {
+        // Ctrl at the release decides: a copy lands where the pointer is
+        // and the move is never recorded.
+        super::drag_copy::update(viewer, area, super::drag_copy::wants_copy(modifiers));
+        if !super::drag_copy::finish(viewer, (offset_x, offset_y)) {
+            finish_drag(viewer, page_index, start, offset_x, offset_y);
+        }
+    }
+    super::drag_copy::end(viewer);
+}
+
+/// Resolves a page drag's release that was neither a measurement nor a copy.
+fn finish_drag(
+    viewer: &Viewer,
+    page_index: usize,
+    start: Option<(f64, f64)>,
+    offset_x: f64,
+    offset_y: f64,
+) {
+    if content_edit::mode_is_active(viewer) {
+        content_edit::handle_drag_end(viewer, page_index, start, offset_x, offset_y);
+        return;
+    }
+    if forms::mode_is_active(viewer) {
+        forms::finish_drag(viewer);
+        return;
+    }
+    annotations::finish_placement(viewer);
+    annotations::finish_annotation_drag(viewer);
+    super::selection_toolbar::finish(viewer, page_index);
 }
 
 /// What the highlight layer's tooltip says at `(x, y)`, if anything.
@@ -436,12 +516,44 @@ fn draw_highlights(viewer: &Viewer, page_index: usize, context: &cairo::Context)
         .backend_page_id(page_index)
         .filter(|_| !state.annotations_hidden);
     let anchors = super::comments::anchor_look(&viewer.comments, session);
+    // A Ctrl+drag (`drag_copy`) leaves the original where it is and
+    // carries a copy: both are painted, the copy as the selection.
+    let carried_copy = session
+        .annotation_drag
+        .as_ref()
+        .filter(|_| session.drag_copy.copying)
+        .map(|drag| {
+            (
+                drag.id,
+                (
+                    drag.current.0 - drag.origin.0,
+                    drag.current.1 - drag.origin.1,
+                ),
+            )
+        });
     for annotation in session
         .document_model
         .iter()
         .flat_map(|document| document.annotations.iter())
         .filter(|annotation| Some(annotation.page) == page_id)
     {
+        if let Some(copy) = carried_copy
+            .filter(|(id, _)| *id == annotation.id)
+            .and_then(|(_, offset)| annotations::shifted(annotation, annotation.id, offset).ok())
+        {
+            for (painted, selected) in [(annotation, false), (&copy, true)] {
+                draw_comment_anchor(
+                    context,
+                    painted,
+                    session.stamp_surfaces.get(&annotation.id),
+                    page.placement(),
+                    selected,
+                    anchors.is_resolved(annotation.id),
+                );
+            }
+            draw_handles(context, &copy, page.placement());
+            continue;
+        }
         let selected = session.selected_annotation == Some(annotation.id);
         // While an annotation is being dragged, paint where it is heading
         // rather than where it still sits in the model — nothing reaches the
@@ -533,10 +645,11 @@ fn draw_content_run_outlines(
     // get" posture `draw_content_image_outlines` and `annotation_drag`
     // already use. A run refused a move deliberately gets no live rect: the
     // outline stays put, so nothing promises a move that will not happen.
-    let dragged = session
-        .text_drag
-        .as_ref()
-        .filter(|drag| drag.page_index == page_index && drag.refusal.is_none());
+    let dragged = session.text_drag.as_ref().filter(|drag| {
+        // A copy leaves the run alone, so a run refused a move can
+        // still be copied — and is painted carried (`drag_copy`).
+        drag.page_index == page_index && (drag.refusal.is_none() || session.drag_copy.copying)
+    });
     // The block a click selected. Its stand-in carries the first run's id,
     // as a dragged block's does.
     let selected_id = session
@@ -550,7 +663,7 @@ fn draw_content_run_outlines(
     // The carried pixels go down before any outline, so no box is buried
     // under the patch that is meant to sit inside it.
     if let Some(drag) = dragged {
-        draw_dragged_run(context, page, drag);
+        draw_dragged_run(context, page, drag, session.drag_copy.copying);
     }
 
     // One outline per text block (B25 T-207), the unit a press grabs: a
@@ -625,7 +738,15 @@ fn draw_content_run_outlines(
 /// Silently does nothing without a captured page (`DragPreview` is `None`
 /// when the pixels could not be read). The outline still tracks the pointer
 /// in that case, so the drag remains usable, just less vivid.
-fn draw_dragged_run(context: &cairo::Context, page: &PageSlot, drag: &crate::app::state::TextDrag) {
+///
+/// A Ctrl+drag copy (`copying`) leaves the run where it is: the place it is
+/// carried from is not painted over.
+fn draw_dragged_run(
+    context: &cairo::Context,
+    page: &PageSlot,
+    drag: &crate::app::state::TextDrag,
+    copying: bool,
+) {
     let Some(preview) = drag.preview.as_ref() else {
         return;
     };
@@ -645,10 +766,12 @@ fn draw_dragged_run(context: &cairo::Context, page: &PageSlot, drag: &crate::app
     let (source, destination) = content_edit::text::preview_rects(drag);
     let (source, destination) = (placed(source), placed(destination));
 
-    let (red, green, blue) = preview.background;
-    context.set_source_rgb(red, green, blue);
-    context.rectangle(source.left, source.top, source.width, source.height);
-    let _ = context.fill();
+    if !copying {
+        let (red, green, blue) = preview.background;
+        context.set_source_rgb(red, green, blue);
+        context.rectangle(source.left, source.top, source.width, source.height);
+        let _ = context.fill();
+    }
 
     context.save().ok();
     context.rectangle(
@@ -699,6 +822,7 @@ fn draw_content_image_outlines(
         .filter(|drag| drag.page_index == page_index)
         .and_then(|drag| content_edit::geometry::dragged_rect(drag.item.bbox, drag));
     let grouped = content_edit::multi::held_on(session, page_index);
+    let copying = session.drag_copy.copying;
 
     for image in &content.images {
         if grouped.is_some_and(|held| held.images.iter().any(|item| item.id == image.id)) {
@@ -722,6 +846,9 @@ fn draw_content_image_outlines(
         if !selected {
             content_edit::outline::stroke_resting(context, placed);
             continue;
+        }
+        if copying && live_rect.is_some() {
+            content_edit::outline::stroke_resting(context, resting(image.bbox, page));
         }
         let (red, green, blue, alpha) = SELECTED_CONTENT_IMAGE_RGBA;
         context.set_source_rgba(red, green, blue, alpha);
@@ -756,6 +883,7 @@ fn draw_content_path_outlines(
         .filter(|drag| drag.page_index == page_index)
         .map(content_edit::path::dragged_rect);
     let grouped = content_edit::multi::held_on(session, page_index);
+    let copying = session.drag_copy.copying;
 
     for path in &content.paths {
         if grouped.is_some_and(|held| held.paths.iter().any(|item| item.id == path.id)) {
@@ -780,6 +908,9 @@ fn draw_content_path_outlines(
             content_edit::outline::stroke_resting(context, placed);
             continue;
         }
+        if copying && live_rect.is_some() {
+            content_edit::outline::stroke_resting(context, resting(path.bbox, page));
+        }
         let (red, green, blue, alpha) = SELECTED_CONTENT_PATH_RGBA;
         context.set_source_rgba(red, green, blue, alpha);
         context.set_dash(&[], 0.0);
@@ -787,6 +918,19 @@ fn draw_content_path_outlines(
         let _ = context.stroke();
         draw_corner_handles(context, rect, page.placement());
     }
+}
+
+/// Where `rect`, in PDF page space, sits on `page` as drawn.
+fn resting(rect: Rect, page: &PageSlot) -> PlacedRect {
+    place_rect(
+        TextRect {
+            x_pt: rect.x as f32,
+            y_pt: rect.y as f32,
+            width_pt: rect.width as f32,
+            height_pt: rect.height as f32,
+        },
+        page.placement(),
+    )
 }
 
 /// Paints several selected items (B25 T-208): the dashed box around all of
@@ -840,6 +984,27 @@ fn draw_content_selection(
         context.set_dash(&[], 0.0);
         return;
     };
+    let framed = |members: &pdf_edit::Selection| {
+        if let Some(union) = content_edit::multi::union(members) {
+            let rect = placed(Rect {
+                x: union.x - SELECTION_MARGIN_PT,
+                y: union.y - SELECTION_MARGIN_PT,
+                width: union.width + 2.0 * SELECTION_MARGIN_PT,
+                height: union.height + 2.0 * SELECTION_MARGIN_PT,
+            });
+            context.set_dash(&SELECTION_DASH, 0.0);
+            context.rectangle(rect.left, rect.top, rect.width, rect.height);
+            let _ = context.stroke();
+        }
+    };
+    let moving = matches!(
+        session.selection_gesture.as_ref(),
+        Some(SelectionGesture::Move { page_index: on, .. }) if *on == page_index
+    );
+    // A Ctrl+drag copy leaves the selection where it is.
+    if moving && session.drag_copy.copying {
+        framed(&held.members);
+    }
     let members = match session.selection_gesture.as_ref() {
         Some(SelectionGesture::Move {
             page_index: on,
@@ -852,17 +1017,7 @@ fn draw_content_selection(
         ),
         _ => held.members.clone(),
     };
-    if let Some(union) = content_edit::multi::union(&members) {
-        let rect = placed(Rect {
-            x: union.x - SELECTION_MARGIN_PT,
-            y: union.y - SELECTION_MARGIN_PT,
-            width: union.width + 2.0 * SELECTION_MARGIN_PT,
-            height: union.height + 2.0 * SELECTION_MARGIN_PT,
-        });
-        context.set_dash(&SELECTION_DASH, 0.0);
-        context.rectangle(rect.left, rect.top, rect.width, rect.height);
-        let _ = context.stroke();
-    }
+    framed(&members);
     context.set_dash(&[], 0.0);
 }
 

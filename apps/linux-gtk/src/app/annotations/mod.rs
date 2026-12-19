@@ -52,7 +52,7 @@ pub(crate) use builder::{
     placement_preview, stamp_from_image_bytes, DEFAULT_MARKUP_COLOR, MARKUP_PRESETS,
 };
 pub(crate) use command::connect_history_shortcuts;
-pub(crate) use duplicate::duplicate;
+pub(crate) use duplicate::{duplicate, duplicate_by as duplicate_moved, shifted};
 pub(crate) use edit::nudge_selection as nudge;
 pub(crate) use geometry::{bounds, note_icon_rect};
 pub(crate) use gesture::{

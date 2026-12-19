@@ -16,6 +16,7 @@ mod content_edit;
 mod context_menu;
 mod dialog;
 mod document;
+mod drag_copy;
 mod duplicate;
 mod editor_toolbar;
 mod escape;

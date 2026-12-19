@@ -1378,6 +1378,10 @@ shortcuts-nudge-keys = Arrow keys
 shortcuts-nudge-far = Move the selection by 10 pt
 # Keys as the user reads them: Shift held with any arrow key.
 shortcuts-nudge-far-keys = Shift + arrow keys
+shortcuts-drag-duplicate = Drop a copy of the selection where the drag ends
+# Keys as the user reads them: the Control key held while dragging a selected object with the mouse.
+shortcuts-drag-duplicate-keys = Ctrl + drag
+drag-cancelled = Drag cancelled.
 nudge-off-page = The selection cannot leave the page.
 shortcuts-next-tab = Next document
 shortcuts-move-page-earlier = Move the page earlier in Organize

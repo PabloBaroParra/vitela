@@ -376,7 +376,15 @@ fn zone_cursor(zone: Option<Zone>) -> Option<gdk::Cursor> {
 /// Shows `zone`'s cursor on `area`, or — when the zone has none — whatever
 /// the layer shows without a hover: an armed tool's cursor (`arming`), or
 /// the plain pointer.
+///
+/// A Ctrl+drag carrying a copy keeps the copy cursor (`drag_copy`): the
+/// hover stands down while the pointer is down, and that is no reason to
+/// take it away.
 fn set_cursor(viewer: &Viewer, area: &impl IsA<gtk::Widget>, zone: Option<Zone>) {
+    if crate::app::drag_copy::copying(viewer) {
+        area.set_cursor_from_name(Some(crate::app::drag_copy::COPY_CURSOR));
+        return;
+    }
     let cursor = zone_cursor(zone).or_else(|| crate::app::arming::cursor(viewer));
     area.set_cursor(cursor.as_ref());
 }
