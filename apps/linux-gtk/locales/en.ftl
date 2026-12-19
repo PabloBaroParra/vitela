@@ -1407,6 +1407,17 @@ palette-help-shortcuts-keywords = keys hotkeys help accelerators
 # the buttons they stand for.
 tabs-menu-close = Close
 tabs-menu-close-others = Close other tabs
+tabs-menu-close-right = Close tabs to the right
+tabs-menu-reveal = Reveal in file manager
+tabs-menu-copy-path = Copy file path
+tabs-menu-no-other-tabs = No other tabs are open.
+tabs-menu-no-tabs-right = No tabs are open to the right of this one.
+tabs-menu-no-file = This document has not been saved to a file yet.
+tabs-menu-file-missing = The file is no longer on disk.
+tabs-path-copied = Copied the path of { $name }.
+tabs-revealed = Showed { $name } in the file manager.
+tabs-folder-opened = Opened the folder holding { $name }.
+tabs-reveal-failed = Could not show { $name }: { $reason }
 organize-menu-move-up = Move up
 organize-menu-move-down = Move down
 organize-menu-rotate-left = Rotate left
