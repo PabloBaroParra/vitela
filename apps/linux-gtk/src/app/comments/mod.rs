@@ -53,6 +53,8 @@ mod tests;
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
+use std::cell::Cell;
+use std::rc::Rc;
 
 pub(crate) use anchor::AnchorLook;
 pub(crate) use card::COMPOSER;
@@ -625,14 +627,27 @@ pub(crate) fn open_card_for(viewer: &Viewer, root: AnnotationId, request: CardRe
     if !takes_it {
         return false;
     }
-    if !viewer.comments.toggle.is_active() {
-        // Its handler shows the column, and forgets this tab hid it.
-        viewer.comments.toggle.set_active(true);
+    if viewer.comments.toggle.is_active() {
+        take_card(viewer, key, request);
+        return true;
     }
+    // Its handler shows the column, and forgets this tab hid it.
+    viewer.comments.toggle.set_active(true);
+    // Shown, the column takes its width from the canvas, whose pages re-fit
+    // to it on the next layout — narrower, and shorter, at fit to width. An
+    // anchor revealed before then is revealed on the pages as they were:
+    // once they shrink it sits above the view, the column hides its card as
+    // off screen, and GTK moves the keyboard focus out of the hidden field.
+    after_next_frame(viewer, move |viewer| take_card(viewer, key, request));
+    true
+}
+
+/// Focuses the card for `key` and opens its editor or reply field.
+fn take_card(viewer: &Viewer, key: CardKey, request: CardRequest) {
     focus_card(viewer, key);
     let state = viewer.comments.state.borrow();
     let Some(card) = state.cards.iter().find(|card| card.model.key == key) else {
-        return false;
+        return;
     };
     match request {
         CardRequest::Edit => card.start_editing(),
@@ -640,7 +655,32 @@ pub(crate) fn open_card_for(viewer: &Viewer, root: AnnotationId, request: CardRe
             card.reply.view.grab_focus();
         }
     }
-    true
+}
+
+/// Runs `run` once the canvas's next frame is painted, by when every
+/// layout pass of it — and the re-fit any of them caused — is done. At
+/// once when the canvas has no frame clock, being off screen.
+fn after_next_frame(viewer: &Viewer, run: impl FnOnce(&Viewer) + 'static) {
+    let Some(clock) = viewer.scroll.frame_clock() else {
+        run(viewer);
+        return;
+    };
+    let handler = Rc::new(Cell::new(None::<glib::SignalHandlerId>));
+    let pending = Cell::new(Some(run));
+    let id = clock.connect_after_paint({
+        let viewer = viewer.clone();
+        let handler = handler.clone();
+        move |clock| {
+            if let Some(id) = handler.take() {
+                clock.disconnect(id);
+            }
+            if let Some(run) = pending.take() {
+                run(&viewer);
+            }
+        }
+    });
+    handler.set(Some(id));
+    clock.request_phase(gtk::gdk::FrameClockPhase::AFTER_PAINT);
 }
 
 /// Locks (`true`) or unlocks the comment thread `root` roots, from the
