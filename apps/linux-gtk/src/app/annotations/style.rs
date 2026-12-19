@@ -420,7 +420,7 @@ pub(crate) fn remember_recent_color(viewer: &Viewer, color: Color) {
 
 /// A recent swatch was picked: the selection now, recoloured exactly as the
 /// dialog would.
-fn pick_recent_color(viewer: &Viewer, color: Color) {
+pub(super) fn pick_recent_color(viewer: &Viewer, color: Color) {
     if let Some(target) = restyle_target(viewer) {
         apply_restyle_color(viewer, &target, color);
     }

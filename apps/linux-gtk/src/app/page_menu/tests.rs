@@ -177,8 +177,9 @@ impl Drop for Canvas {
     }
 }
 
-/// A right-click on an annotation selects it first, then offers what the
-/// toolbar offers for it: here a highlight, which has no text to edit.
+/// A right-click on an annotation selects it first, then offers its edits:
+/// here a plain highlight, which has no text to edit, no thread to reply
+/// to and no lock, each greyed with its reason (issue #918).
 #[gtk::test]
 fn gtk_ui_a_right_click_on_an_annotation_selects_it_and_offers_its_edits() {
     let canvas = Canvas::new(900);
@@ -190,20 +191,38 @@ fn gtk_ui_a_right_click_on_an_annotation_selects_it_and_offers_its_edits() {
     assert_eq!(
         menu.labels(),
         [
-            tr("annotate-edit-text"),
-            tr("annotate-restyle"),
+            tr("annotate-menu-edit"),
+            tr("annotate-menu-recolor"),
+            tr("comments-reply"),
+            tr("annotate-menu-duplicate"),
+            tr("comments-lock"),
             tr("annotate-delete"),
         ]
     );
-    assert!(
-        !menu.is_enabled(&tr("annotate-edit-text")),
-        "not a text box"
+    for (label, reason) in [
+        ("annotate-menu-edit", "annotate-menu-no-text"),
+        ("comments-reply", "annotate-menu-no-thread"),
+        ("comments-lock", "annotate-menu-lock-comments-only"),
+    ] {
+        assert!(!menu.is_enabled(&tr(label)), "{label}");
+        assert_eq!(menu.reason(&tr(label)), Some(tr(reason)), "{label}");
+        assert_eq!(
+            menu.tooltip(&tr(label)),
+            Some(tr(reason)),
+            "{label}: the reason is the row's tooltip"
+        );
+    }
+    assert!(menu.opens_submenu(&tr("annotate-menu-recolor")));
+    assert!(menu.is_enabled(&tr("annotate-menu-duplicate")));
+    assert_eq!(
+        menu.accel(&tr("annotate-menu-duplicate")),
+        Some(crate::app::shortcuts::DUPLICATE.accel)
     );
-    assert!(menu.is_enabled(&tr("annotate-restyle")));
     assert_eq!(
         menu.accel(&tr("annotate-delete")),
         Some(crate::app::shortcuts::DELETE.accel)
     );
+    assert_eq!(menu.tooltip(&tr("annotate-delete")), None, "enabled");
     menu.choose(&tr("annotate-delete"));
     pump();
     assert_eq!(
@@ -719,6 +738,8 @@ fn gtk_ui_edit_text_opens_the_retype_box_on_the_selection_start_and_escape_cance
     assert!(!viewer.undo_action.is_enabled(), "no undo entry");
 }
 /// Issue #865: the reading toolbar's colour button and the marks it paints.
+mod annotation_menu;
+
 mod markup_color {
     use super::*;
     use crate::app::annotations::recent_colors::color_hex;
