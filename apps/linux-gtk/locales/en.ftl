@@ -1419,6 +1419,22 @@ page-menu-edit-text = Edit text
 page-menu-insert-text = Insert text
 page-menu-insert-image = Insert image…
 page-menu-paste-empty = The clipboard holds no picture to paste.
+page-menu-insert-blank = Insert blank page
+page-menu-insert-blank-before = Before this page
+page-menu-insert-blank-after = After this page
+page-menu-duplicate-page = Duplicate page
+page-menu-extract-page = Extract page…
+page-menu-delete-page = Delete page
+page-menu-delete-last-page = A document needs at least one page.
+page-menu-duplicate-unsaved = Save first: the copy is made from the saved page, without unsaved edits.
+page-menu-duplicate-no-source = The document this page came from is no longer open.
+page-menu-duplicate-refused = This page cannot be copied: { $reason }
+page-menu-duplicate-failed = Could not duplicate the page.
+page-menu-insert-blank-failed = Could not insert a blank page.
+page-menu-page-ids-exhausted = This document cannot hold any more pages.
+page-menu-inserted-blank-before = Inserted a blank page before page { $page }.
+page-menu-inserted-blank-after = Inserted a blank page after page { $page }.
+page-menu-duplicated-page = Duplicated page { $page }.
 
 # Comments column (comments panel spec §3)
 editor-comments = Comments

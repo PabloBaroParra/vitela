@@ -217,6 +217,7 @@ fn new_session(
         rendered_field_values,
         save_backing: document.save_backing,
         imported_sources: Vec::new(),
+        base_copy_source: None,
         content_checkpoints: Default::default(),
         preview_content_pending: false,
         import_warning_revision: None,

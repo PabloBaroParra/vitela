@@ -5,9 +5,11 @@
 //! toolbar's buttons act on — and opens [`annotations::menu`]; anywhere else
 //! on a page it opens the page's: Copy; Paste, Insert text, Insert image and
 //! Add note at the point that was pressed (issue #920); the selection's text
-//! markup, Add note and Edit text; the two quarter-turns, Export images and
-//! Organize. In content-edit and forms-edit mode the page
-//! belongs to the mode, so annotations are not picked there and the page's
+//! markup, Add note and Edit text; the page's own section — Insert blank
+//! page, Duplicate, Extract, the two quarter-turns and Delete (issue #926,
+//! [`page_section`]); Export images and Organize. In content-edit and
+//! forms-edit mode the page belongs to the mode, so annotations are not
+//! picked there and the page's
 //! menu opens instead; the mode itself is left as it was. In content-edit
 //! mode a press inside the selection opens the selection's own menu
 //! ([`content_edit::menu`], issue #922) and keeps the selection.
@@ -25,9 +27,6 @@ use crate::app::selection::{handle_reach, pointer_to_pdf, selected_line_rects, s
 use crate::app::shortcuts;
 use crate::app::state::{Tool, Viewer};
 use crate::app::{annotations, content_edit, forms};
-
-/// A quarter-turn, in the sign `organize::rotate_shown_page` reads.
-const QUARTER_TURN_DEGREES: i32 = 90;
 
 /// Wires the menu on page `page_index`'s highlight layer.
 pub(crate) fn connect_layer(layer: &gtk::DrawingArea, viewer: &Viewer, page_index: usize) {
@@ -148,17 +147,6 @@ fn page_entries(
     .shortcut(shortcuts::COPY)
     .enabled(text_page.is_some() || can_copy_content(viewer));
 
-    let turns = crate::app::organize::page_turn_refusal(viewer).is_none();
-    let turn = |label: &str, delta_degrees: i32| {
-        Entry::new(tr(label), {
-            let viewer = viewer.clone();
-            move || {
-                crate::app::organize::rotate_shown_page(&viewer, page_index, delta_degrees);
-            }
-        })
-        .enabled(turns)
-    };
-
     let export = Entry::new(tr("page-menu-export-images"), {
         let viewer = viewer.clone();
         move || crate::app::export::begin_export(&viewer)
@@ -188,10 +176,7 @@ fn page_entries(
         text.push(edit_text_entry(viewer, page));
         sections.push(text);
     }
-    sections.push(vec![
-        turn("organize-page-rotate-left", -QUARTER_TURN_DEGREES),
-        turn("organize-page-rotate-right", QUARTER_TURN_DEGREES),
-    ]);
+    sections.push(page_section::entries(viewer, page_index));
     sections.push(vec![export, organize]);
     sections
 }
@@ -328,6 +313,8 @@ pub(crate) fn edit_selected_text(viewer: &Viewer, page_index: usize) {
         content_edit::block::edit_text_at(viewer, page_index, point);
     }
 }
+
+mod page_section;
 
 #[cfg(test)]
 mod tests;

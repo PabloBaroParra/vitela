@@ -1349,6 +1349,22 @@ page-menu-edit-text = Editar texto
 page-menu-insert-text = Insertar texto
 page-menu-insert-image = Insertar imagen…
 page-menu-paste-empty = El portapapeles no contiene ninguna imagen que pegar.
+page-menu-insert-blank = Insertar página en blanco
+page-menu-insert-blank-before = Antes de esta página
+page-menu-insert-blank-after = Después de esta página
+page-menu-duplicate-page = Duplicar página
+page-menu-extract-page = Extraer página…
+page-menu-delete-page = Eliminar página
+page-menu-delete-last-page = Un documento necesita al menos una página.
+page-menu-duplicate-unsaved = Guarda primero: la copia se hace de la página guardada, sin los cambios sin guardar.
+page-menu-duplicate-no-source = El documento del que procede esta página ya no está abierto.
+page-menu-duplicate-refused = Esta página no se puede copiar: { $reason }
+page-menu-duplicate-failed = No se pudo duplicar la página.
+page-menu-insert-blank-failed = No se pudo insertar una página en blanco.
+page-menu-page-ids-exhausted = Este documento no admite más páginas.
+page-menu-inserted-blank-before = Página en blanco insertada antes de la página { $page }.
+page-menu-inserted-blank-after = Página en blanco insertada después de la página { $page }.
+page-menu-duplicated-page = Página { $page } duplicada.
 
 # Columna de comentarios (especificación del panel de comentarios §3)
 editor-comments = Comentarios

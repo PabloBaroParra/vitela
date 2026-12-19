@@ -125,6 +125,7 @@ pub(crate) fn model_session(document: Document) -> DocumentSession {
         backend_pages,
         save_backing: None,
         imported_sources: Vec::new(),
+        base_copy_source: None,
         content_checkpoints: Default::default(),
         preview_content_pending: false,
         import_warning_revision: None,
