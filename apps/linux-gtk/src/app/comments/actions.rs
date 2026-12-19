@@ -50,16 +50,20 @@ pub(super) fn run(
         let depth = document.pending_edits.undo_depth();
         operation(document, &mut next)?;
         let recorded = document.pending_edits.undo_depth() > depth;
-        // A canvas selection on a thread just deleted would aim the next
-        // edit at an id the document no longer holds.
-        let document = session.document_model.as_ref();
-        session.selected_annotation = session
-            .selected_annotation
-            .filter(|id| document.is_some_and(|document| document.annotations.get(*id).is_some()));
+        forget_vanished_selection(session);
         // Ids are spent only by what was recorded.
         session.next_annotation_id = next;
         Ok(recorded.then(|| tr(done)))
     })
+}
+
+/// Drops a canvas selection on a thread just deleted: kept, it would aim
+/// the next edit at an id the document no longer holds.
+pub(super) fn forget_vanished_selection(session: &mut crate::app::state::DocumentSession) {
+    let document = session.document_model.as_ref();
+    session.selected_annotation = session
+        .selected_annotation
+        .filter(|id| document.is_some_and(|document| document.annotations.get(*id).is_some()));
 }
 
 /// Wires `card`'s buttons. Each looks its card up again when pressed and

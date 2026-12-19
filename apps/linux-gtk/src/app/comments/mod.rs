@@ -9,7 +9,9 @@
 //! and the steps skip what it hides. A filter beside it keeps only the
 //! threads of the picked authors, pages, colours and types (issue #907),
 //! through the same hiding. A card resolves,
-//! replies, edits, copies, locks and deletes its thread ([`actions`]).
+//! replies, edits, copies, locks and deletes its thread ([`actions`]); the
+//! header deletes every thread shown at once, as one undo step ([`bulk`],
+//! issue #909).
 //!
 //! - [`anchor`]: how the canvas shows a card's anchor (pure).
 //! - [`layout`]: where cards go (pure).
@@ -19,12 +21,14 @@
 //!   screen (pure).
 //! - [`model`]: what a card shows, read off a core thread.
 //! - [`actions`]: what a card's buttons do to the document.
+//! - [`bulk`]: deleting every shown thread at once.
 //! - [`card`], [`avatar`], [`column`]: the widgets.
 //! - [`refresh`]: keeping the column in step with the document.
 
 mod actions;
 mod anchor;
 mod avatar;
+mod bulk;
 mod card;
 mod column;
 mod date;
@@ -81,6 +85,10 @@ pub(crate) fn connect(
     column.next.connect_clicked({
         let viewer = viewer.clone();
         move |_| step(&viewer, Direction::Next)
+    });
+    column.delete_shown.connect_clicked({
+        let viewer = viewer.clone();
+        move |_| bulk::delete_shown_clicked(&viewer)
     });
     // `changed`, not the delayed `search-changed`: every keystroke filters
     // at once — matching is a substring test per card, cheap next to the

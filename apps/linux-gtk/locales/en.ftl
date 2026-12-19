@@ -1397,6 +1397,41 @@ comments-did-lock = Comment locked.
 comments-did-unlock = Comment unlocked.
 comments-did-delete = Comment thread deleted.
 comments-did-copy = Comment text copied.
+comments-bulk-delete-all = Delete all comments
+comments-bulk-delete-shown = Delete shown comments
+comments-bulk-delete = Delete
+comments-bulk-confirm =
+    { $count ->
+        [one] Delete 1 comment?
+       *[other] Delete { $count } comments?
+    }
+comments-bulk-confirm-detail = Their replies are deleted too. You can undo this.
+comments-bulk-confirm-kept =
+    { $count ->
+        [one] 1 comment that cannot be deleted will be kept.
+       *[other] { $count } comments that cannot be deleted will be kept.
+    }
+comments-bulk-did-delete =
+    { $count ->
+        [one] 1 comment deleted.
+       *[other] { $count } comments deleted.
+    }
+comments-bulk-none = None of the shown comments can be deleted.
+comments-bulk-kept-locked =
+    { $count ->
+        [one] 1 locked comment was not deleted.
+       *[other] { $count } locked comments were not deleted.
+    }
+comments-bulk-kept-certified =
+    { $count ->
+        [one] 1 comment was kept: the document's certification does not allow changing it.
+       *[other] { $count } comments were kept: the document's certification does not allow changing them.
+    }
+comments-bulk-kept-read-only =
+    { $count ->
+        [one] 1 comment from an added PDF was kept: it cannot be changed.
+       *[other] { $count } comments from an added PDF were kept: they cannot be changed.
+    }
 comments-date-today = Today, { $time }
 comments-date-yesterday = Yesterday
 comments-date-day = { $day } { $month }

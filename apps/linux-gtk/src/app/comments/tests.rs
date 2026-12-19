@@ -1528,5 +1528,6 @@ fn gtk_ui_hovering_an_anchor_raises_its_card() {
     assert!(window.hovered_classes().is_empty(), "off the page");
 }
 
+mod bulk;
 mod filter;
 mod search;

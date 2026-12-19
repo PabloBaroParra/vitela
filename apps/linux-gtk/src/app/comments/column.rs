@@ -36,6 +36,9 @@ pub(crate) struct Column {
     pub(crate) position: Label,
     pub(crate) previous: Button,
     pub(crate) next: Button,
+    /// Deletes every thread the column shows (issue #909): all of them, or
+    /// what the search and the filter leave. Named for which it is.
+    pub(crate) delete_shown: Button,
     /// The comments search (issue #905): filters the cards as it is typed.
     pub(crate) search: SearchEntry,
     /// The comments filter (issue #907): opens [`Self::filter_popover`].
@@ -192,6 +195,7 @@ impl Column {
         let navigation = GtkBox::new(Orientation::Horizontal, 4);
         let previous = nav_button(Icon::Previous, "comments-previous");
         let next = nav_button(Icon::Next, "comments-next");
+        let delete_shown = nav_button(Icon::Delete, "comments-bulk-delete-all");
         let position = Label::new(None);
         position.set_hexpand(true);
         position.set_xalign(0.0);
@@ -201,6 +205,7 @@ impl Column {
         let buttons = GtkBox::new(Orientation::Horizontal, 4);
         buttons.set_hexpand(true);
         buttons.set_halign(gtk::Align::End);
+        buttons.append(&delete_shown);
         buttons.append(&previous);
         buttons.append(&next);
         navigation.append(&position);
@@ -245,6 +250,7 @@ impl Column {
             position,
             previous,
             next,
+            delete_shown,
             search,
             filter,
             filter_popover,
@@ -345,6 +351,20 @@ impl Column {
         }
         self.previous.set_sensitive(count > 0);
         self.next.set_sensitive(count > 0);
+        // Greyed out while no shown thread can go; a certified file comment
+        // is only found out on pressing it (`bulk::plan`).
+        let deletable = shown
+            .iter()
+            .any(|&index| state.cards[index].model.changeable());
+        self.delete_shown.set_sensitive(deletable);
+        let name = tr(if narrowed {
+            "comments-bulk-delete-shown"
+        } else {
+            "comments-bulk-delete-all"
+        });
+        self.delete_shown.set_tooltip_text(Some(&name));
+        self.delete_shown
+            .update_property(&[gtk::accessible::Property::Label(&name)]);
     }
 
     /// The filter button's text, look and name, and the two "Clear
