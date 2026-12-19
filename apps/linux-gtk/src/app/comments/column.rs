@@ -1,7 +1,7 @@
 //! The comments column beside the canvas (comments panel spec §3.1): a
 //! header with the count and ‹ ›, and the cards, each beside its anchor.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -72,6 +72,77 @@ pub(crate) struct Column {
     /// The toolbar's show/hide toggle.
     pub(crate) toggle: ToggleButton,
     pub(crate) state: Rc<RefCell<ColumnState>>,
+    /// The page headings over the shown cards (issue #914), in column
+    /// order. Kept apart from [`ColumnState`]: they follow the cards the
+    /// layout places (`refresh::reposition`), which reads that state.
+    pub(crate) headings: Rc<RefCell<Vec<Heading>>>,
+}
+
+/// The heading over one page's shown cards: "Page 3 · 2 comments". A
+/// button: pressing it scrolls the canvas to the page (issue #914).
+pub(crate) struct Heading {
+    pub(crate) page: usize,
+    pub(crate) count: usize,
+    pub(crate) button: Button,
+    /// Where the layout last put it, in canvas content pixels: a press
+    /// scrolls far enough up to keep it on screen.
+    pub(crate) top: Cell<f64>,
+}
+
+impl Heading {
+    /// A heading for `count` shown cards of `page` (an index).
+    pub(crate) fn build(page: usize, count: usize) -> Self {
+        let label = Label::new(None);
+        label.set_xalign(0.0);
+        label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        let button = Button::new();
+        button.set_child(Some(&label));
+        button.add_css_class("flat");
+        button.add_css_class("comments-page-heading");
+        button.set_width_request(super::card::WIDTH);
+        let heading = Self {
+            page,
+            count,
+            button,
+            top: Cell::new(0.0),
+        };
+        heading.word();
+        heading
+    }
+
+    /// Shows `count` as the number of shown cards it heads.
+    pub(crate) fn set_count(&mut self, count: usize) {
+        if self.count != count {
+            self.count = count;
+            self.word();
+        }
+    }
+
+    fn word(&self) {
+        let args = [
+            ("page", ((self.page + 1) as i64).into()),
+            ("count", (self.count as i64).into()),
+        ];
+        if let Some(label) = self.button.child().and_downcast::<Label>() {
+            label.set_text(&tr_args("comments-page-heading", &args));
+        }
+        self.button
+            .set_tooltip_text(Some(&tr_args("comments-page-heading-tooltip", &args[..1])));
+        self.button
+            .update_property(&[gtk::accessible::Property::Label(&tr_args(
+                "comments-page-heading-label",
+                &args,
+            ))]);
+    }
+
+    /// Its height at a card's width, as the column lays it out.
+    pub(crate) fn height(&self) -> f64 {
+        f64::from(
+            self.button
+                .measure(Orientation::Vertical, super::card::WIDTH)
+                .1,
+        )
+    }
 }
 
 /// What the column holds between refreshes.
@@ -272,6 +343,7 @@ impl Column {
             sensor,
             toggle,
             state: Default::default(),
+            headings: Default::default(),
         }
     }
 
@@ -565,6 +637,14 @@ pub(crate) const COMMENTS_CSS: &str = r#"
 
 .comments-empty {
   color: @vitela_text_muted;
+}
+
+.comments-page-heading {
+  color: @vitela_text_secondary;
+  font-weight: 700;
+  font-size: 0.9em;
+  min-height: 24px;
+  padding: 2px 4px;
 }
 
 .comments-filter-active > button {

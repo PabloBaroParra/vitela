@@ -12,7 +12,8 @@
 //! replies, edits, copies, locks and deletes its thread ([`actions`]); the
 //! header deletes every thread shown at once, as one undo step ([`bulk`],
 //! issue #909), and exports a review summary of them as Markdown or CSV
-//! ([`export`], issue #911).
+//! ([`export`], issue #911). Each page's shown cards sit under a heading
+//! that scrolls the canvas to the page (issue #914).
 //!
 //! - [`anchor`]: how the canvas shows a card's anchor (pure).
 //! - [`layout`]: where cards go (pure).
@@ -321,6 +322,36 @@ pub(crate) fn focus_card(viewer: &Viewer, key: CardKey) {
     // The anchor the focus tints (spec §3.2).
     crate::app::selection::redraw(viewer);
     reposition(viewer);
+}
+
+/// A page heading was pressed: the canvas scrolls to `page` (a document
+/// page index), far enough up that the heading itself stays on screen.
+/// No card is focused and nothing selected (issue #914).
+pub(crate) fn go_to_page(viewer: &Viewer, page: usize) {
+    let Some(page_top) = viewer
+        .state
+        .try_borrow()
+        .ok()
+        .and_then(|state| refresh::page_top(state.session.as_ref()?, page))
+    else {
+        return;
+    };
+    let heading_top = viewer
+        .comments
+        .headings
+        .try_borrow()
+        .ok()
+        .and_then(|headings| {
+            headings
+                .iter()
+                .find(|heading| heading.page == page)
+                .map(|heading| heading.top.get())
+        });
+    let target = heading_top
+        .map_or(page_top, |top| top.min(page_top))
+        .max(0.0);
+    // Released before this: `set_value` runs the scroll handlers at once.
+    viewer.scroll.vadjustment().set_value(target);
 }
 
 /// Unfocuses the card for `key`, when it is the focused one: it shrinks

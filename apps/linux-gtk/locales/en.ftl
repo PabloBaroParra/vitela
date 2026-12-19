@@ -1358,6 +1358,17 @@ comments-filter-author = Author
 comments-filter-no-author = No author
 comments-filter-page = Page
 comments-filter-page-number = Page { $page }
+comments-page-heading =
+    { $count ->
+        [one] Page { $page } · 1 comment
+       *[other] Page { $page } · { $count } comments
+    }
+comments-page-heading-label =
+    { $count ->
+        [one] Page { $page }, 1 comment. Go to page { $page }
+       *[other] Page { $page }, { $count } comments. Go to page { $page }
+    }
+comments-page-heading-tooltip = Go to page { $page }
 comments-filter-color = Color
 comments-filter-color-swatch = Color { $color }
 comments-filter-type = Type
