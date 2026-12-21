@@ -152,7 +152,9 @@ fn gtk_ui_the_button_names_all_or_shown_and_fits_the_column() {
         button.is_focusable() || button.can_focus(),
         "reachable by Tab"
     );
-    let width = window.column().root.width();
+    let root = &window.column().root;
+    assert!(wait_until(|| root.width() > 0), "the column is laid out");
+    let width = root.width();
     assert!(width > WIDTH - 4 && width <= WIDTH, "{width}");
 }
 
