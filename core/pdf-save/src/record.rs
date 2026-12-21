@@ -15,8 +15,8 @@ use pdf_manip::LopdfDocument;
 
 use crate::bridge::ImportedSources;
 use crate::content::{
-    validate_content_command, validate_content_command_after_pending,
-    validate_pending_content_edits,
+    content_page, page_after_pending, validate_content_command,
+    validate_content_command_after_pending, validate_pending_content_edits,
 };
 use crate::error::SaveError;
 
@@ -62,8 +62,42 @@ pub fn record_content_command(
     command: Command,
 ) -> Result<(), RecordError> {
     blank_page::record(document, command, |document, command| {
-        record_single(document, base, sources, command)
+        after_restack(document, base, sources, command, |document, command| {
+            record_single(document, base, sources, command)
+        })
     })
+}
+
+/// Records `command` through `record`, replaying its page's queue first when
+/// a restack is pending there. The restack names its members at the
+/// boxes the queue had put them in, so an edit folded into an earlier entry
+/// can leave it nothing to find, and every save after would fail. "Save
+/// first" lets the checkpoint write the queue and retry the edit.
+fn after_restack(
+    document: &mut Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    command: Command,
+    record: impl FnOnce(&mut Document, Command) -> Result<(), RecordError>,
+) -> Result<(), RecordError> {
+    let page = children(&command).first().and_then(content_page);
+    if !restacked_from(document, 0, page) {
+        return record(document, command);
+    }
+    let mut probe = document.clone();
+    record(&mut probe, command)?;
+    if let Some(page) = page {
+        page_after_pending(&probe, base, sources, page).map_err(|_| save_first())?;
+    }
+    *document = probe;
+    Ok(())
+}
+
+/// Whether an entry at or after `index` restacks content of `page`.
+pub(crate) fn restacked_from(document: &Document, index: usize, page: Option<PageId>) -> bool {
+    document.pending_edits.entries()[index..]
+        .iter()
+        .any(|entry| matches!(entry, Command::RestackContent { .. }) && content_page(entry) == page)
 }
 
 /// [`record_content_command`] against the queue as it stands.
@@ -141,6 +175,87 @@ fn record_single(
     }
 }
 
+/// Records a restack ([`Command::RestackContent`]) as one undo step, after
+/// checking it against its page as the save will find it: every pending
+/// page-content edit replayed first, then this. A restack names its members
+/// as the reader sees them, which is where a pending edit may have put them.
+///
+/// One the page cannot take comes back [`RecordError::Invalid`] — a member
+/// the replay does not find (which a checkpoint may still find), or one
+/// `pdf_edit::RestackRefusal` names, which [`restack_refusal`] reads back.
+/// A restack on a blank page the session inserted is held to the save's own
+/// replay of that page.
+pub fn record_restack(
+    document: &mut Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    command: Command,
+) -> Result<(), RecordError> {
+    if !matches!(command, Command::RestackContent { .. }) {
+        return Err(unsupported("only a restack is recorded here"));
+    }
+    blank_page::record(document, command, |document, command| {
+        validate_content_command_after_pending(document, base, sources, &command)?;
+        append(document, command)
+    })
+}
+
+/// What a refused restack was refused for, when `pdf-edit` refused it: a
+/// member it cannot repaint elsewhere, or a restack that would change
+/// nothing. `None` for any other failure.
+pub fn restack_refusal(error: &RecordError) -> Option<pdf_edit::RestackRefusal> {
+    match error {
+        RecordError::Invalid(SaveError::Edit(pdf_edit::EditError::NotRestackable(refusal))) => {
+            Some(*refusal)
+        }
+        _ => None,
+    }
+}
+
+/// What each of [`pdf_document::Restack::ALL`] would do to `selection` as
+/// the reader sees its page — every pending page-content edit on it written
+/// first, on a copy, when there is one — or `None` when that cannot be told:
+/// a blank page the session inserted, or a member the page does not hold as
+/// named (a box a pending edit only estimates). A caller offers every
+/// restack then, and lets [`record_restack`] decide.
+pub fn restack_offer_of(
+    document: &Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    selection: &pdf_edit::Selection,
+) -> Option<pdf_edit::RestackOffer> {
+    if selection.is_empty() || !selection.is_on_one_page() {
+        return None;
+    }
+    let page = selection
+        .runs
+        .first()
+        .map(|run| run.page)
+        .or_else(|| selection.images.first().map(|image| image.page))
+        .or_else(|| selection.paths.first().map(|path| path.page))?;
+    let pending_on_page = document
+        .pending_edits
+        .entries()
+        .iter()
+        .any(|entry| match entry {
+            Command::Batch(children) => children
+                .iter()
+                .any(|child| crate::content::content_page(child) == Some(page)),
+            single => crate::content::content_page(single) == Some(page),
+        });
+    if pending_on_page {
+        let (probe, object) =
+            crate::content::page_after_pending(document, base, sources, page).ok()??;
+        return pdf_edit::restack_offer(&probe, object, selection).ok();
+    }
+    match crate::origin::page_backing(document, page, base, sources).ok()? {
+        crate::origin::PageBacking::Object { document, object } => {
+            pdf_edit::restack_offer(document.as_lopdf(), object, selection).ok()
+        }
+        crate::origin::PageBacking::Empty => None,
+    }
+}
+
 /// An edit of an image's or a shape's place or presence: what
 /// [`record_single`] folds into a queued edit as an undo step of its own.
 fn is_geometry_edit(command: &Command) -> bool {
@@ -176,7 +291,9 @@ pub fn record_content_batch(
     command: Command,
 ) -> Result<(), RecordError> {
     blank_page::record(document, command, |document, command| {
-        record_batch(document, base, sources, command)
+        after_restack(document, base, sources, command, |document, command| {
+            record_batch(document, base, sources, command)
+        })
     })
 }
 
@@ -776,7 +893,7 @@ fn strands_inserted_line(document: &Document, command: &Command) -> bool {
     })
 }
 
-fn save_first() -> RecordError {
+pub(crate) fn save_first() -> RecordError {
     unsupported("This text has an unsaved edit — save the document before editing it again.")
 }
 

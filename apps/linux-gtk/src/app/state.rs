@@ -1214,6 +1214,9 @@ pub(crate) struct AnnotationToolbar {
     /// state is kept beside Delete's, by
     /// `annotations::update_annotation_controls`.
     pub(crate) duplicate_action: gio::SimpleAction,
+    /// Bring forward, Send backward, Bring to front and Send to back, in
+    /// `Restack::ALL`'s order (`crate::app::z_order`), kept beside Ctrl+D.
+    pub(crate) restack_actions: [gio::SimpleAction; 4],
 }
 
 /// Which corner of a selected annotation a resize drag has hold of.

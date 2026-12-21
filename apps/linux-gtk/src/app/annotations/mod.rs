@@ -38,6 +38,7 @@ mod gesture;
 pub(crate) mod menu;
 mod note;
 pub(crate) mod recent_colors;
+mod restack;
 mod smoothing;
 mod style;
 mod toolbar;
@@ -61,6 +62,9 @@ pub(crate) use gesture::{
 };
 pub(crate) use note::{prompt_for_note_at, prompt_for_note_on_selection};
 pub(crate) use recent_colors::RecentColors;
+#[cfg(test)]
+pub(crate) use restack::refusal_keys as restack_refusal_keys;
+pub(crate) use restack::restack;
 pub(crate) use style::{color_swatch, paint_color_chip, remember_recent_color, show_recent_colors};
 pub(crate) use toolbar::{
     add_annotation_toolbar, connect_annotation_toolbar, connect_delete_shortcut, disarm,

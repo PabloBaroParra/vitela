@@ -599,7 +599,7 @@ fn remove_run(
 /// That is the advance, as a `TJ` number — and for `'`, the new line it
 /// started first. `'` is `T*` then a show, so a deletion that kept only the
 /// advance would pull every following line on it up by one leading.
-fn removal(target: &crate::parse::interpreter::LocatedTextRun) -> Vec<u8> {
+pub(crate) fn removal(target: &crate::parse::interpreter::LocatedTextRun) -> Vec<u8> {
     let mut out = if target.operator == "'" {
         b"T* ".to_vec()
     } else {

@@ -19,6 +19,10 @@ use crate::app::test_support::{status_log, wait_until};
 const REPLACE: &str = "edit-menu-replace-image";
 const EXTRACT: &str = "edit-menu-extract-image";
 const CENTER: &str = "edit-inspector-center";
+const FORWARD: &str = "restack-forward";
+const BACKWARD: &str = "restack-backward";
+const TO_FRONT: &str = "restack-to-front";
+const TO_BACK: &str = "restack-to-back";
 const CUT: &str = "shortcuts-cut";
 const COPY: &str = "shortcuts-copy";
 const DUPLICATE: &str = "annotate-menu-duplicate";
@@ -68,7 +72,10 @@ fn gtk_ui_a_single_image_gets_replace_and_extract_first() {
         let menu = menu_at(&fixture, IMAGE_MIDDLE);
         assert_eq!(
             menu.labels(),
-            labels(&[REPLACE, EXTRACT, CENTER, CUT, COPY, DUPLICATE, DELETE]),
+            labels(&[
+                REPLACE, EXTRACT, CENTER, FORWARD, BACKWARD, TO_FRONT, TO_BACK, CUT, COPY,
+                DUPLICATE, DELETE
+            ]),
             "{rotation:?}"
         );
         for label in [REPLACE, EXTRACT] {

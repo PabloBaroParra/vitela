@@ -1084,6 +1084,17 @@ fn map_targets(command: Command, map: &mut dyn FnMut(Item) -> Item) -> Command {
             to,
         },
         Command::RemovePath(item) => Command::RemovePath(path(item, map)),
+        Command::RestackContent {
+            runs,
+            images,
+            paths,
+            to,
+        } => Command::RestackContent {
+            runs: runs.into_iter().map(|item| run(item, map)).collect(),
+            images: images.into_iter().map(|item| image(item, map)).collect(),
+            paths: paths.into_iter().map(|item| path(item, map)).collect(),
+            to,
+        },
         Command::Batch(children) => Command::Batch(
             children
                 .into_iter()
@@ -1149,6 +1160,17 @@ fn targets(command: &Command) -> Vec<Target<'_>> {
         Command::MovePath { item, .. }
         | Command::ResizePath { item, .. }
         | Command::RemovePath(item) => vec![Target::Path(item)],
+        Command::RestackContent {
+            runs,
+            images,
+            paths,
+            ..
+        } => runs
+            .iter()
+            .map(Target::Run)
+            .chain(images.iter().map(Target::Image))
+            .chain(paths.iter().map(Target::Path))
+            .collect(),
         Command::Batch(children) => children.iter().flat_map(targets).collect(),
         _ => Vec::new(),
     }

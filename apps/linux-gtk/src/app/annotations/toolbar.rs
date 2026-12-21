@@ -112,6 +112,7 @@ pub(crate) fn add_annotation_toolbar() -> (AnnotationToolbar, ScrolledWindow) {
         },
         delete_action: gio::SimpleAction::new("delete-annotation", None),
         duplicate_action: gio::SimpleAction::new(crate::app::shortcuts::DUPLICATE.action, None),
+        restack_actions: crate::app::z_order::new_actions(),
     };
 
     let row = ScrolledWindow::builder()
@@ -491,6 +492,14 @@ pub(crate) fn update_annotation_controls(viewer: &Viewer) {
             crate::app::content_edit::duplicate::can_duplicate(session),
         ) && !text_input_has_focus(viewer),
     );
+    let restackable = crate::app::z_order::enabled(
+        state.content_edit_mode,
+        selected.is_some(),
+        crate::app::content_edit::restack::can_restack(session),
+    ) && !text_input_has_focus(viewer);
+    for action in &buttons.restack_actions {
+        action.set_enabled(restackable);
+    }
     // Through the checkpoints too: once the core has written the queue into
     // an in-memory base (`content_edit::checkpoint`), the live log can be
     // empty while there is still an edit to undo and to save.
@@ -530,6 +539,9 @@ fn disable_annotation_controls(buttons: &AnnotationToolbar) {
     }
     buttons.delete_action.set_enabled(false);
     buttons.duplicate_action.set_enabled(false);
+    for action in &buttons.restack_actions {
+        action.set_enabled(false);
+    }
 }
 
 #[cfg(test)]

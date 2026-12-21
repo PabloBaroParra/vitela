@@ -196,6 +196,10 @@ fn gtk_ui_a_right_click_on_an_annotation_selects_it_and_offers_its_edits() {
             tr("comments-reply"),
             tr("annotate-menu-duplicate"),
             tr("comments-lock"),
+            tr("restack-forward"),
+            tr("restack-backward"),
+            tr("restack-to-front"),
+            tr("restack-to-back"),
             tr("annotate-delete"),
         ]
     );

@@ -399,11 +399,14 @@ pub(super) fn record_selection_move(
             .document_model
             .as_mut()
             .ok_or_else(|| tr("edit-open-to-edit"))?;
-        pdf_save::move_pending_paste(document, index, dx, dy).map_err(|error| error.to_string())?;
-        super::hover::forget(session);
-        session.edit_revision += 1;
-        session.unsaved_to_disk = true;
-        return Ok(());
+        if pdf_save::move_pending_paste(document, index, dx, dy).is_ok() {
+            super::hover::forget(session);
+            session.edit_revision += 1;
+            session.unsaved_to_disk = true;
+            return Ok(());
+        }
+        // Refused once a restack names the paste where it is: moved as any
+        // selection instead, through a checkpoint that writes the paste.
     }
     record_batch(session, pdf_edit::move_selection(selection, dx, dy))
 }
@@ -464,6 +467,24 @@ pub(super) fn paste(
     record_with(session, |document, base, sources| {
         pdf_save::record_paste(document, base, sources, page, clip, left, top)
     })
+}
+
+/// Records a `Command::RestackContent` as one undo step through
+/// `pdf_save::record_restack`, checkpointing once when the pending queue
+/// hides a member. A refusal `pdf-edit` gave the restack itself comes back
+/// as that refusal, for the caller to word.
+pub(super) fn record_restack(
+    session: &mut DocumentSession,
+    command: Command,
+) -> Result<(), Result<pdf_edit::RestackRefusal, String>> {
+    let mut refused = None;
+    record_checkpointed(session, command, false, |live, command| {
+        live.record(|document, base, sources| {
+            pdf_save::record_restack(document, base, sources, command)
+        })
+        .inspect_err(|error| refused = pdf_save::restack_refusal(error).or(refused))
+    })
+    .map_err(|message| refused.ok_or(message))
 }
 
 /// Records `command` through `apply` by way of `pdf_save::checkpoint::record`:

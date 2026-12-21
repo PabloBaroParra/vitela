@@ -23,6 +23,9 @@
 //!   sees, and the one-undo-step batches that move, remove or retype it.
 //! - [`clipboard`] (B25 T-209): a selection copied out as a self-contained
 //!   one-page PDF, and pasted onto any page with its resources renamed.
+//! - [`restack`]: Bring forward / Send backward / to front / to back —
+//!   items taken out of the stream and repainted, with the state they were
+//!   painted under, at another place in the page's paint order.
 //! - [`restyle`]: bold, italic, underline and strikethrough toggled on an
 //!   existing run — a sibling face when the page has one, synthesized
 //!   otherwise.
@@ -67,6 +70,7 @@ pub mod insert_like;
 pub mod parse;
 pub mod path;
 pub mod pending;
+pub mod restack;
 pub mod restyle;
 pub mod selection;
 pub mod style;
@@ -100,6 +104,7 @@ pub use path::{move_path, remove_path, resize_path};
 pub use pending::{
     overlay_pending_content, pending_log_index, pending_text_bbox, PENDING_ITEM_ID_BASE,
 };
+pub use restack::{restack_offer, restack_selection, RestackOffer, RestackRefusal};
 pub use restyle::{restyle_text_run, text_run_look, RunLook};
 pub use selection::{move_selection, place_selection, remove_selection, Selection};
 pub use style::{

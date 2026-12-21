@@ -136,6 +136,10 @@ pub struct LocatedImage {
     /// The CTM in effect when it was painted — the transform a move or
     /// resize has to correct.
     pub ctm_at_paint: Matrix,
+    /// Operators that put back the state it was painted under — `gs`
+    /// dictionaries (an alpha), and the fill colour an image mask paints in —
+    /// for repainting it elsewhere in the stream (a restack).
+    pub paint_state: Vec<u8>,
 }
 
 /// One Form XObject invocation on the path to located content.
@@ -643,6 +647,7 @@ fn located_image(
         form_path: context.form_path.to_vec(),
         operation_span: operation.span.clone(),
         ctm_at_paint: state.ctm,
+        paint_state: path_paint_state(state),
     }
 }
 
