@@ -209,7 +209,9 @@ pub fn remove_annotation(
     {
         return crate::remove_comment_thread(annotations, id);
     }
-    Ok(Command::RemoveAnnotation(annotation))
+    // Whatever its kind, undo puts it back in its own slot: appended, it
+    // would change the paint order a restack recorded.
+    Command::remove_annotations(annotations, &[id]).ok_or(AnnotateError::AnnotationNotFound(id))
 }
 
 #[cfg(test)]
@@ -526,7 +528,7 @@ mod tests {
 
         assert_eq!(
             remove_annotation(&set, AnnotationId(7)),
-            Ok(Command::RemoveAnnotation(annotation))
+            Ok(Command::RemoveAnnotations(vec![(0, annotation)]))
         );
     }
 

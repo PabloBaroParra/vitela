@@ -12,7 +12,7 @@
 use std::collections::HashSet;
 
 use crate::annotation::{Annotation, AnnotationId, AnnotationSet, Rect};
-use crate::content::{ContentClip, ImageItem, PathItem, TextRun, TextRunLook};
+use crate::content::{ContentClip, ImageItem, PathItem, Restack, TextRun, TextRunLook};
 use crate::document::PageId;
 use crate::document::{Document, Orientation, Page, PageSize};
 use crate::form::{FieldValue, FormField, FormFieldId, FormFieldKind, TextStyle};
@@ -74,6 +74,19 @@ pub enum Command {
     RemoveAnnotations(Vec<(usize, Annotation)>),
     /// The inverse of [`Command::RemoveAnnotations`].
     RestoreAnnotations(Vec<(usize, Annotation)>),
+    /// Restacks one annotation: takes it from position `from` in the
+    /// document's [`AnnotationSet`] — whose order is paint order, and which
+    /// `pdf-save` writes as each page's `/Annots` — and puts it at `to`.
+    /// Build it with `pdf_annotate::restack_annotation`, which picks `to`.
+    ///
+    /// `id` is the annotation expected at `from`; apply refuses a command
+    /// whose `from` holds another one, so a stale restack can never move a
+    /// neighbour. The inverse is the same move with the two swapped.
+    RestackAnnotation {
+        id: AnnotationId,
+        from: usize,
+        to: usize,
+    },
     RotatePage {
         page: PageId,
         delta_degrees: i32,
@@ -384,6 +397,27 @@ pub enum Command {
         clip: ContentClip,
         to: Rect,
     },
+    /// Changes where items of one page stack (Bring forward / Send backward
+    /// / Bring to front / Send to back): their operators are taken out of the
+    /// page's content and painted again, each with the state it was painted
+    /// under, at the place in the page's paint order `to` names. Nothing
+    /// moves on the page and nothing else is repainted.
+    ///
+    /// One command however many items it names, so a multi-selection
+    /// restacks as one undo step and keeps its own order. Every member names
+    /// one page. Inert on the model like its neighbours; `pdf-edit` decides at
+    /// write time where the items go (`pdf_edit::restack_selection`), against
+    /// the page as the replay finds it, and refuses what it cannot move
+    /// without changing how the page looks.
+    ///
+    /// Its own inverse, never written as one: undo pops it out of the queue,
+    /// the [`Command::ReplaceImageSource`] standing.
+    RestackContent {
+        runs: Vec<TextRun>,
+        images: Vec<ImageItem>,
+        paths: Vec<PathItem>,
+        to: Restack,
+    },
     /// Stamps the same text on every page the watermark names, as one undo
     /// step. Inert on the model like its neighbours — `pdf-edit` writes it
     /// into each page's content during the save rewrite — but unlike them it
@@ -650,6 +684,7 @@ impl Command {
                 | Command::RestorePath(_)
                 | Command::PasteContent { .. }
                 | Command::RemovePastedContent { .. }
+                | Command::RestackContent { .. }
                 | Command::AddWatermark(_)
                 | Command::RemoveWatermark(_)
                 | Command::Batch(_)
@@ -672,6 +707,7 @@ impl Command {
                     | Command::RemoveWatermark(_)
                     | Command::PasteContent { .. }
                     | Command::RemovePastedContent { .. }
+                    | Command::RestackContent { .. }
                     | Command::Batch(_)
             )
     }
@@ -738,7 +774,8 @@ impl Command {
             | Command::RemoveAnnotation(_)
             | Command::ReplaceAnnotation { .. }
             | Command::RemoveAnnotations(_)
-            | Command::RestoreAnnotations(_) => true,
+            | Command::RestoreAnnotations(_)
+            | Command::RestackAnnotation { .. } => true,
             Command::RotatePage { .. }
             | Command::RotatePages { .. }
             | Command::InsertPage { .. }
@@ -767,6 +804,7 @@ impl Command {
             | Command::RestorePath { .. }
             | Command::PasteContent { .. }
             | Command::RemovePastedContent { .. }
+            | Command::RestackContent { .. }
             | Command::AddWatermark { .. }
             | Command::RemoveWatermark { .. }
             | Command::Batch { .. }
@@ -871,6 +909,13 @@ impl Command {
                     return false;
                 }
                 document.annotations.restore(removed.clone());
+            }
+            Command::RestackAnnotation { id, from, to } => {
+                if document.annotations.iter().nth(*from).map(|a| a.id) != Some(*id)
+                    || !document.annotations.move_to(*from, *to)
+                {
+                    return false;
+                }
             }
             Command::RotatePage {
                 page,
@@ -1054,6 +1099,26 @@ impl Command {
             | Command::ResizePath { .. }
             | Command::RemovePath(_)
             | Command::RestorePath(_) => {}
+            // Inert too; one that names nothing, or items of two pages, is
+            // refused before the log can record it.
+            Command::RestackContent {
+                runs,
+                images,
+                paths,
+                ..
+            } => {
+                let mut pages = runs
+                    .iter()
+                    .map(|run| run.page)
+                    .chain(images.iter().map(|image| image.page))
+                    .chain(paths.iter().map(|path| path.page));
+                let Some(first) = pages.next() else {
+                    return false;
+                };
+                if !pages.all(|page| page == first) {
+                    return false;
+                }
+            }
             // Inert like its children; refusing a malformed batch is the
             // whole forward action, so an empty or mixed one is never logged.
             Command::Batch(children) => {
@@ -1136,6 +1201,11 @@ impl Command {
             },
             Command::RemoveAnnotations(removed) => Command::RestoreAnnotations(removed.clone()),
             Command::RestoreAnnotations(removed) => Command::RemoveAnnotations(removed.clone()),
+            Command::RestackAnnotation { id, from, to } => Command::RestackAnnotation {
+                id: *id,
+                from: *to,
+                to: *from,
+            },
             Command::RotatePage {
                 page,
                 delta_degrees,
@@ -1285,6 +1355,8 @@ impl Command {
             // replacement out of the queue instead, which leaves the file's
             // original image in place. See the variant's doc.
             Command::ReplaceImageSource { .. } => self.clone(),
+            // The same standing: inert, and popped out of the queue on undo.
+            Command::RestackContent { .. } => self.clone(),
             // Only the origin of `to` is read, so the untouched size rides
             // along — the same swap `MoveTextRun` makes.
             Command::MovePath { item, to } => {
@@ -4556,5 +4628,76 @@ mod tests {
             "restoring would duplicate id 1"
         );
         assert_eq!(ids_of(&document), vec![1]);
+    }
+
+    fn path_on(page: u32) -> crate::content::PathItem {
+        crate::content::PathItem {
+            id: crate::content::ContentItemId(0),
+            page: PageId(page),
+            bbox: Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 10.0,
+                height: 10.0,
+            },
+            paint: crate::content::PathPaint::Fill,
+        }
+    }
+
+    /// A restack of content is one inert step, refused when it names nothing
+    /// or two pages, and undone by popping it.
+    #[test]
+    fn a_content_restack_names_one_page_and_undoes_by_popping() {
+        let mut document = Document::blank();
+        let restack = |paths: Vec<crate::content::PathItem>| Command::RestackContent {
+            runs: Vec::new(),
+            images: Vec::new(),
+            paths,
+            to: Restack::ToFront,
+        };
+        let mut log = EditLog::new();
+        assert!(!log.apply(&mut document, restack(Vec::new())));
+        assert!(!log.apply(&mut document, restack(vec![path_on(0), path_on(1)])));
+        let one = restack(vec![path_on(0), path_on(0)]);
+        assert!(one.is_content_edit() && !one.is_batchable() && !one.is_annotation_edit());
+        assert!(log.apply(&mut document, one.clone()));
+        assert!(log.undo(&mut document));
+        assert!(log.entries().is_empty());
+        assert!(log.redo(&mut document));
+        assert_eq!(log.entries(), [one]);
+    }
+
+    /// An annotation restack moves it in the set, its inverse moves it
+    /// back, and one whose `from` holds another annotation is refused.
+    #[test]
+    fn an_annotation_restack_moves_it_in_paint_order_and_back() {
+        let mut document = Document::blank();
+        for id in 1..=3 {
+            document
+                .annotations
+                .insert(sample_annotation(id, PageId(0)));
+        }
+        let ids = |document: &Document| -> Vec<u64> {
+            document.annotations.iter().map(|a| a.id.0).collect()
+        };
+        let command = Command::RestackAnnotation {
+            id: AnnotationId(1),
+            from: 0,
+            to: 2,
+        };
+        assert!(command.is_annotation_edit() && !command.is_content_edit());
+        let mut log = EditLog::new();
+        assert!(log.apply(&mut document, command));
+        assert_eq!(ids(&document), [2, 3, 1]);
+        assert!(log.undo(&mut document));
+        assert_eq!(ids(&document), [1, 2, 3]);
+        let stale = Command::RestackAnnotation {
+            id: AnnotationId(3),
+            from: 0,
+            to: 2,
+        };
+        assert!(!log.apply(&mut document, stale));
+        assert_eq!(ids(&document), [1, 2, 3]);
+        assert!(!document.annotations.move_to(0, 3));
     }
 }

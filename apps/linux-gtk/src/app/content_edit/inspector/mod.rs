@@ -10,7 +10,9 @@
 //! Several items also get a row of align buttons (#886, `align`), three or
 //! more two that space them evenly (#892, `distribute`), two images or
 //! shapes two that give them one width or height (#894, `matching`), and
-//! any selection two buttons that center it on the page (#888, `center`).
+//! any selection two buttons that center it on the page (#888, `center`)
+//! and four that change its place in the page's paint order (#935,
+//! `order`).
 
 pub(crate) mod align;
 mod apply;
@@ -19,6 +21,7 @@ pub(crate) mod distribute;
 pub(crate) mod frame;
 pub(crate) mod matching;
 pub(crate) mod nudge;
+pub(crate) mod order;
 #[cfg(test)]
 mod tests;
 
@@ -110,6 +113,8 @@ pub(crate) struct Inspector {
     pub(crate) distribute: distribute::DistributeRow,
     /// Shown in the multi-selection view only, under the distribute row.
     pub(crate) matching: matching::MatchRow,
+    /// Shown whenever something is selected and no retype box is open.
+    pub(crate) order: order::OrderRow,
     written: Rc<Written>,
 }
 
@@ -172,6 +177,8 @@ impl Inspector {
         root.append(&distribute.root);
         let matching = matching::MatchRow::build();
         root.append(&matching.root);
+        let order = order::OrderRow::build();
+        root.append(&order.root);
 
         Self {
             root,
@@ -185,6 +192,7 @@ impl Inspector {
             align,
             distribute,
             matching,
+            order,
             written: Rc::default(),
         }
     }
@@ -219,6 +227,7 @@ pub(crate) fn connect(viewer: &Viewer) {
     distribute::connect(viewer);
     matching::connect(viewer);
     center::connect(viewer);
+    order::connect(viewer);
     for field in Field::ALL {
         let entry = viewer.edit_panel.inspector.field(field);
         entry.connect_activate({
@@ -360,6 +369,22 @@ pub(crate) fn refresh(viewer: &Viewer) {
         .session
         .as_ref()
         .and_then(|session| summary(session, unit));
+    let order = match viewer.content_edit_refusal() {
+        Some(refusal) => viewer
+            .state
+            .borrow()
+            .session
+            .as_ref()
+            .is_some_and(crate::app::content_edit::restack::can_restack)
+            .then(|| [(); 4].map(|_| Some(refusal.clone()))),
+        None => viewer
+            .state
+            .borrow()
+            .session
+            .as_ref()
+            .and_then(|session| inspector.order.refusals(session)),
+    };
+    inspector.order.show(order);
     let Some(summary) = summary else {
         inspector.root.set_visible(false);
         inspector.written.target.set(None);

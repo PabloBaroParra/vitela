@@ -89,6 +89,7 @@ pub(crate) mod panel;
 mod paragraph_editor;
 pub(crate) mod path;
 pub(crate) mod quick_actions;
+pub(crate) mod restack;
 mod snap;
 pub(crate) mod spacing;
 pub(crate) mod style_toggles;

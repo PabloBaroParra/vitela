@@ -252,6 +252,30 @@ pub(crate) const DUPLICATE: Shortcut = Shortcut {
     accel: "<Control>d",
     also: &[],
 };
+/// Restacks the selection on its page (`z_order`): the selected content in
+/// content-edit mode, the selected annotation otherwise. With Shift held,
+/// `]` and `[` arrive as `braceright` and `braceleft` on most keymaps, so
+/// those are bound too.
+pub(crate) const BRING_FORWARD: Shortcut = Shortcut {
+    action: "bring-forward",
+    accel: "<Control>bracketright",
+    also: &[],
+};
+pub(crate) const SEND_BACKWARD: Shortcut = Shortcut {
+    action: "send-backward",
+    accel: "<Control>bracketleft",
+    also: &[],
+};
+pub(crate) const BRING_TO_FRONT: Shortcut = Shortcut {
+    action: "bring-to-front",
+    accel: "<Control><Shift>bracketright",
+    also: &["<Control>braceright"],
+};
+pub(crate) const SEND_TO_BACK: Shortcut = Shortcut {
+    action: "send-to-back",
+    accel: "<Control><Shift>bracketleft",
+    also: &["<Control>braceleft"],
+};
 /// Retypes the selected text block (`content_edit::block`).
 pub(crate) const RETYPE: Shortcut = Shortcut {
     action: "retype-text",

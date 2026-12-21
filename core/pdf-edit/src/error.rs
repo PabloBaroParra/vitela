@@ -126,6 +126,9 @@ pub enum EditError {
     /// bold for a run whose render mode is neither fill nor fill-and-stroke
     /// (invisible OCR text would become visible).
     TextRunNotRestylable { reason: String },
+    /// A restack cannot be written: a member cannot be repainted elsewhere
+    /// without changing the page, or the restack would change nothing.
+    NotRestackable(crate::restack::RestackRefusal),
     /// A structural problem reported by lopdf while reading the document.
     Lopdf(String),
 }
@@ -216,6 +219,9 @@ impl fmt::Display for EditError {
             ),
             EditError::TextRunNotRestylable { reason } => {
                 write!(f, "this text cannot be restyled: {reason}")
+            }
+            EditError::NotRestackable(refusal) => {
+                write!(f, "this cannot be restacked: {refusal}")
             }
             EditError::Lopdf(msg) => write!(f, "pdf structure error: {msg}"),
         }

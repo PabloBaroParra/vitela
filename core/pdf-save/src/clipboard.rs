@@ -181,6 +181,10 @@ pub fn move_pending_paste(
     else {
         return Err(part_of_paste());
     };
+    // A restack recorded since names the paste where it is now.
+    if crate::record::restacked_from(document, index, Some(page)) {
+        return Err(crate::record::save_first());
+    }
     let moved = Command::PasteContent {
         page,
         clip,

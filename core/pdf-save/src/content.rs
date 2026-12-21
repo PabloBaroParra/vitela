@@ -61,6 +61,7 @@ fn is_content_edit(command: &Command) -> bool {
             | Command::RestorePath(_)
             | Command::PasteContent { .. }
             | Command::RemovePastedContent { .. }
+            | Command::RestackContent { .. }
             | Command::AddWatermark(_)
             | Command::RemoveWatermark(_)
             | Command::Batch(_)
@@ -288,7 +289,12 @@ pub fn validate_content_command_after_pending(
         Command::Batch(children) => children.as_slice(),
         single => std::slice::from_ref(single),
     };
-    if commands.is_empty() || !commands.iter().all(Command::is_batchable) {
+    // A restack is checked here too: it names items as the reader sees them,
+    // which may be where a pending edit put them.
+    let checkable = |command: &Command| {
+        command.is_batchable() || matches!(command, Command::RestackContent { .. })
+    };
+    if commands.is_empty() || !commands.iter().all(checkable) {
         return Err(SaveError::InvalidSaveRequest(
             "only edits of page content can be checked against pending edits",
         ));
@@ -326,6 +332,38 @@ pub fn validate_pending_content_edits(
         })
         .collect();
     probe_in_sequence(document, base, sources, &[], &pending)
+}
+
+/// `page` as the save will find it before any further edit: a copy of its
+/// backing document with every pending page-content edit on it replayed, in
+/// log order, and the page's object there. `None` for a blank page the
+/// session inserted, which has no bytes to copy.
+pub(crate) fn page_after_pending(
+    document: &Document,
+    base: &pdf_manip::LopdfDocument,
+    sources: crate::bridge::ImportedSources<'_, '_>,
+    page: PageId,
+) -> Result<Option<(LopdfDoc, ObjectId)>, SaveError> {
+    let crate::origin::PageBacking::Object {
+        document: backing,
+        object,
+    } = crate::origin::page_backing(document, page, base, sources)?
+    else {
+        return Ok(None);
+    };
+    let mut probe = backing.as_lopdf().clone();
+    for entry in document.pending_edits.entries() {
+        let commands = match entry {
+            Command::Batch(children) => children.as_slice(),
+            single => std::slice::from_ref(single),
+        };
+        for command in commands {
+            if content_page(command) == Some(page) {
+                apply(&mut probe, command, object)?;
+            }
+        }
+    }
+    Ok(Some((probe, object)))
 }
 
 /// Applies `prelude` and then `commands` to one probe per page `commands`
@@ -389,6 +427,16 @@ pub(crate) fn content_page(command: &Command) -> Option<PageId> {
         Command::PasteContent { page, .. } | Command::RemovePastedContent { page, .. } => {
             Some(*page)
         }
+        Command::RestackContent {
+            runs,
+            images,
+            paths,
+            ..
+        } => runs
+            .first()
+            .map(|run| run.page)
+            .or_else(|| images.first().map(|image| image.page))
+            .or_else(|| paths.first().map(|path| path.page)),
         _ => None,
     }
 }
@@ -441,6 +489,21 @@ pub(crate) fn apply(
         Command::ReplaceImageSource { item, after, .. } => {
             pdf_edit::replace_image_source(working, page_object, item, after)?
         }
+        Command::RestackContent {
+            runs,
+            images,
+            paths,
+            to,
+        } => pdf_edit::restack_selection(
+            working,
+            page_object,
+            &pdf_edit::Selection {
+                runs: runs.clone(),
+                images: images.clone(),
+                paths: paths.clone(),
+            },
+            *to,
+        )?,
         _ => {}
     }
     Ok(())

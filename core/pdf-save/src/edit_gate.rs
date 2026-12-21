@@ -199,6 +199,7 @@ fn touches_file_annotations(document: &Document, command: &Command) -> bool {
         Command::RemoveAnnotations(taken) | Command::RestoreAnnotations(taken) => {
             taken.iter().any(|(_, annotation)| lifted(annotation))
         }
+        Command::RestackAnnotation { id, .. } => document.file_annotations.contains(*id),
         Command::Batch(commands) => commands
             .iter()
             .any(|command| touches_file_annotations(document, command)),

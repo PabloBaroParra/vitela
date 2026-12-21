@@ -17,18 +17,22 @@
 //! There is no Group: no group concept exists yet, and "Group and ungroup"
 //! is its own item of the roadmap (#762).
 //!
+//! Bring forward, Send backward, Bring to front and Send to back (#935)
+//! are offered as the core answers for the page, greyed with its reason.
+//!
 //! A single selected image gets [`image_menu`]'s Replace image… and Extract
 //! image… first (issue #924).
 
-use pdf_document::Rect;
+use pdf_document::{Rect, Restack};
 use pdf_edit::Selection;
 
 use super::inspector::{self, align, center, distribute, matching};
-use super::{clipboard, duplicate, geometry, image_menu, multi};
+use super::{clipboard, duplicate, geometry, image_menu, multi, restack};
 use crate::app::context_menu::{Entry, Sections};
 use crate::app::i18n::tr;
 use crate::app::shortcuts;
 use crate::app::state::{DocumentSession, Viewer};
+use crate::app::z_order;
 
 /// Said when an entry runs after the selection it was offered for changed.
 const SELECTION_GONE: &str = "edit-menu-selection-gone";
@@ -219,11 +223,27 @@ pub(crate) fn entries(viewer: &Viewer) -> Sections {
     .shortcut(shortcuts::DELETE)
     .refused(refusal);
 
+    // Asked of the page once, as the menu opens: every direction offered
+    // when the core cannot tell without recording.
+    let order_refusals = restack::refusals(viewer).unwrap_or_default();
+    let order = Restack::ALL
+        .into_iter()
+        .zip(order_refusals)
+        .map(|(to, refused)| {
+            Entry::new(
+                tr(z_order::label_key(to)),
+                on_it(Box::new(move |viewer| restack::restack(viewer, to))),
+            )
+            .shortcut(z_order::shortcut(to))
+            .refused(refused)
+        })
+        .collect();
+
     let mut sections = Vec::new();
     if image {
         sections.push(image_menu::entries(viewer, |run| Box::new(on_it(run))));
     }
-    sections.extend([arrange, vec![cut, copy, duplicate], vec![delete]]);
+    sections.extend([arrange, order, vec![cut, copy, duplicate], vec![delete]]);
     sections
 }
 

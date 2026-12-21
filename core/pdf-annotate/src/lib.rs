@@ -15,6 +15,8 @@
 //!   cursor, add/change/remove, and the retype that records nothing.
 //! - [`snapshot`] (T-235): the session's annotations as a boundary shows
 //!   them — page position now, plus the free-text layout.
+//! - [`restack`]: Bring forward / Send backward / to front / to back for
+//!   the annotations a session drew.
 //! - [`comments`]: the comment-thread edits — reply, resolve/reopen, edit
 //!   text, lock, remove whole threads (comments panel phase 1).
 //! - [`error`]: `AnnotateError`, the shared error type across this crate.
@@ -26,6 +28,7 @@ pub mod error;
 pub mod freetext;
 pub mod ops;
 pub mod placement;
+pub mod restack;
 pub mod session;
 pub mod snapshot;
 
@@ -50,6 +53,7 @@ pub use ops::{
     set_annotation_contents,
 };
 pub use placement::{stamp_placement, DEFAULT_STAMP_MAX_SIDE_PT};
+pub use restack::{annotation_restack_offer, restack_annotation, RestackRefusal};
 pub use session::{
     add_annotation, change_annotation, remove_annotation, replace_annotation, AnnotationChange,
     AnnotationIdCursor, NewAnnotation,

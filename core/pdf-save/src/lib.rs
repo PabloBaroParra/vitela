@@ -152,7 +152,10 @@ pub use protect::{
     unprotection_will_invalidate_signatures, ProtectError, UnprotectError, UnprotectRefusal,
     GRANTED_PROTECTION_PERMISSIONS,
 };
-pub use record::{record_content_batch, record_content_command, target, RecordError, Target};
+pub use record::{
+    record_content_batch, record_content_command, record_restack, restack_offer_of,
+    restack_refusal, target, RecordError, Target,
+};
 pub use rewrite::{full_rewrite_blocker, RewriteBlocker};
 pub use run_look::pending_text_run_look_of;
 pub use security::{apply_encryption_for_full_rewrite, build_encryption_state, SaveIntent};

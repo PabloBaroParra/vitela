@@ -3,7 +3,7 @@
 use super::*;
 use crate::app::i18n::tr;
 
-const ALL: [Shortcut; 15] = [
+const ALL: [Shortcut; 19] = [
     OPEN,
     SAVE,
     SAVE_AS,
@@ -19,6 +19,10 @@ const ALL: [Shortcut; 15] = [
     BOLD,
     ITALIC,
     UNDERLINE,
+    BRING_FORWARD,
+    SEND_BACKWARD,
+    BRING_TO_FRONT,
+    SEND_TO_BACK,
 ];
 
 #[test]

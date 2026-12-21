@@ -66,6 +66,7 @@ mod tools_panel;
 mod wheel_zoom;
 mod window_commands;
 mod write;
+mod z_order;
 
 #[cfg(test)]
 mod test_fixtures;
@@ -717,6 +718,7 @@ fn build_ui(application: &Application) -> BuiltUi {
     page_menu::connect_canvas_key(&viewer);
     annotations::connect_delete_shortcut(application, &window, &viewer);
     duplicate::connect_shortcut(application, &window, &viewer);
+    z_order::connect_shortcuts(application, &window, &viewer);
     escape::connect(application, &window, &viewer);
     content_edit::block::connect_retype_shortcut(application, &window, &viewer);
     content_edit::style_toggles::connect(application, &window, &viewer);

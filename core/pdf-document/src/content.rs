@@ -210,6 +210,39 @@ pub struct ContentClip {
     pub from_encrypted: bool,
 }
 
+/// Where a restack sends items in their page's paint order: the order a
+/// page paints things in is the order they stack in, later on top.
+///
+/// For page content (`Command::RestackContent`) it is the order of the
+/// operators in the page's content streams; for annotations
+/// (`Command::RestackAnnotation`) the order of the page's `/Annots`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Restack {
+    /// One step up: past the next item above that overlaps the selection.
+    Forward,
+    /// One step down: under the next item below that overlaps it.
+    Backward,
+    /// Above everything else on the page.
+    ToFront,
+    /// Under everything else on the page.
+    ToBack,
+}
+
+impl Restack {
+    /// In the order the menus list them.
+    pub const ALL: [Restack; 4] = [
+        Restack::Forward,
+        Restack::Backward,
+        Restack::ToFront,
+        Restack::ToBack,
+    ];
+
+    /// Whether it sends items up the stack rather than down.
+    pub fn is_up(self) -> bool {
+        matches!(self, Restack::Forward | Restack::ToFront)
+    }
+}
+
 /// The parsed content of a single page: what a shell needs to hit-test and
 /// edit, and nothing more.
 ///
