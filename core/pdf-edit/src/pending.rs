@@ -15,6 +15,7 @@
 mod geometry;
 
 use crate::clipboard::PastedClips;
+use crate::image_crop::ImageFrame;
 use crate::image_turn::ImageTurn;
 use geometry::{Geometry, Kind};
 use lopdf::{Document, ObjectId};
@@ -122,8 +123,13 @@ impl<'a> PendingPage<'a> {
     /// How the image `id` lies on the page, or `None` when the page has no
     /// such image or it cannot be read.
     pub fn image_turn(&mut self, id: ContentItemId) -> Option<ImageTurn> {
+        Some(self.image_frame(id)?.turn())
+    }
+
+    /// [`Self::image_turn`], and what of the picture is hidden.
+    pub fn image_frame(&mut self, id: ContentItemId) -> Option<ImageFrame> {
         self.content.image(id)?;
-        self.geometry.image_turn(id)
+        self.geometry.image_frame(id)
     }
 
     /// Whether the box `item` covers after any matrix can be told. Where it
@@ -303,6 +309,19 @@ fn overlay_command(
                 geometry.reboxed(Kind::Image, item.id, existing.bbox, *to);
                 existing.bbox = *to;
             }
+        }
+        // Its box is what is left to see, measured from the whole picture as
+        // it lies now.
+        Command::CropImage { item, crop } if item.page == page => {
+            let mut images = content.images.iter_mut();
+            if let Some(existing) = images.find(|existing| existing.id == item.id) {
+                if let Some(bbox) = geometry.cropped(item.id, *crop) {
+                    existing.bbox = bbox;
+                }
+            }
+        }
+        Command::ReplaceImageSource { item, .. } if item.page == page => {
+            geometry.replaced(item.id);
         }
         // Not one box to another: each item's is measured from its own
         // points (`geometry`). It can be the box it had, and the picture in

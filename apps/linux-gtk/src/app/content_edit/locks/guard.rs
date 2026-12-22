@@ -86,6 +86,7 @@ fn targets(command: &Command, changed: &mut Selection) {
         Command::RemoveImage { item, .. }
         | Command::MoveImage { item, .. }
         | Command::ResizeImage { item, .. }
+        | Command::CropImage { item, .. }
         | Command::ReplaceImageSource { item, .. } => changed.images.push(item.clone()),
         Command::MovePath { item, .. }
         | Command::ResizePath { item, .. }

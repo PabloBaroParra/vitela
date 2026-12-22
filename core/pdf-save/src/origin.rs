@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use lopdf::ObjectId;
 use pdf_document::{Command, ContentItemId, Document, PageContent, PageId, PageOrigin};
-use pdf_edit::{ImageTurn, PastedClips, PendingPage};
+use pdf_edit::{ImageFrame, ImageTurn, PastedClips, PendingPage};
 use pdf_manip::LopdfDocument;
 
 use crate::as_written::AsWritten;
@@ -266,21 +266,36 @@ pub fn has_pending_content(document: &Document, page: PageId) -> bool {
     })
 }
 
-/// How each image of `page` lies on it as the reader sees it, by the ids
-/// [`read_pending_page_content_of`] gives them. Read from the matrix that
-/// paints the image with every pending edit taken in, so it is the same
-/// before a save, after it, and for a picture that came turned in the file.
-/// An image whose matrix cannot be read is left out.
+/// [`image_frames_of`], for how each image is turned alone.
 pub fn image_turns_of(
     document: &Document,
     page: PageId,
     base: &LopdfDocument,
     sources: ImportedSources<'_, '_>,
 ) -> Result<HashMap<ContentItemId, ImageTurn>, SaveError> {
+    let frames = image_frames_of(document, page, base, sources)?;
+    Ok(frames
+        .into_iter()
+        .map(|(id, frame)| (id, frame.turn()))
+        .collect())
+}
+
+/// How the whole of each image of `page` lies on it as the reader sees it and
+/// what of it is hidden, by the ids [`read_pending_page_content_of`] gives
+/// them. Read from the matrix that paints the image with every pending edit
+/// taken in, so it is the same before a save, after it, and for a picture
+/// that came turned in the file. An image whose matrix cannot be read is left
+/// out.
+pub fn image_frames_of(
+    document: &Document,
+    page: PageId,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+) -> Result<HashMap<ContentItemId, ImageFrame>, SaveError> {
     on_pending_page(document, page, base, sources, |mut page| {
         let ids: Vec<_> = page.content.images.iter().map(|image| image.id).collect();
         ids.into_iter()
-            .filter_map(|id| Some((id, page.image_turn(id)?)))
+            .filter_map(|id| Some((id, page.image_frame(id)?)))
             .collect()
     })
 }

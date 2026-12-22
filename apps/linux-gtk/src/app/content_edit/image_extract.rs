@@ -226,22 +226,28 @@ pub(crate) fn write_extracted(
     path: &Path,
     format: ImageFormat,
 ) {
-    let bytes = {
+    let (bytes, is_cropped) = {
         let state = viewer.state.borrow();
         let Some(session) = state.session.as_ref() else {
             return;
         };
-        match of_session(session) {
+        let bytes = match of_session(session) {
             Ok(now) if now.item == target.item => extracted(session, &now.item, format),
             Ok(_) => Err(tr("edit-menu-selection-gone")),
             Err(refusal) => Err(refusal),
-        }
+        };
+        (bytes, viewer.edit_panel.inspector.is_cropped(session))
+    };
+    // More than the reader sees of it, who may be about to pass it on.
+    let did = if is_cropped {
+        "edit-extract-image-did-whole"
+    } else {
+        "edit-extract-image-did"
     };
     match bytes.map(|bytes| std::fs::write(path, bytes)) {
-        Ok(Ok(())) => viewer.success(&tr_args(
-            "edit-extract-image-did",
-            &[("file", display_name(path).into())],
-        )),
+        Ok(Ok(())) => {
+            viewer.success(&tr_args(did, &[("file", display_name(path).into())]));
+        }
         Ok(Err(error)) => viewer.fail(&failed(path, &error.to_string())),
         Err(refusal) => viewer.refuse(&refusal),
     }

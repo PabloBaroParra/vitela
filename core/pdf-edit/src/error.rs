@@ -131,6 +131,8 @@ pub enum EditError {
     NotRestackable(crate::restack::RestackRefusal),
     /// Images or shapes cannot be taken through a matrix (#946).
     NotTransformable(crate::transform::TransformRefusal),
+    /// An image cannot be cropped, or not that much (#963).
+    NotCroppable(crate::image_crop::CropRefusal),
     /// A text cannot be given the size or the colour asked for (#958).
     TextStyleRefused(crate::text_style::TextStyleRefusal),
     /// A structural problem reported by lopdf while reading the document.
@@ -232,6 +234,9 @@ impl fmt::Display for EditError {
             }
             EditError::NotTransformable(refusal) => {
                 write!(f, "this cannot be transformed: {refusal}")
+            }
+            EditError::NotCroppable(refusal) => {
+                write!(f, "this image cannot be cropped that way: {refusal}")
             }
             EditError::Lopdf(msg) => write!(f, "pdf structure error: {msg}"),
         }

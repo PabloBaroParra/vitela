@@ -13,7 +13,7 @@ use std::collections::HashSet;
 
 use crate::annotation::{Annotation, AnnotationId, AnnotationSet, Rect};
 use crate::content::{
-    Affine, ContentClip, ImageItem, PathItem, Restack, StyledText, TextRun, TextRunLook,
+    Affine, ContentClip, ImageCrop, ImageItem, PathItem, Restack, StyledText, TextRun, TextRunLook,
     TransformItem,
 };
 use crate::document::PageId;
@@ -334,6 +334,17 @@ pub enum Command {
     ResizeImage {
         item: ImageItem,
         to: Rect,
+    },
+    /// Hides what `crop` says of an image, and shows the rest of it where it
+    /// is. Nothing of the picture leaves the file: cropping is not redaction.
+    ///
+    /// `crop` is of the whole picture and not of what an earlier crop left,
+    /// so one takes the place of another and [`ImageCrop::NONE`] shows it all
+    /// again. Still, it is never folded into a queued edit: each is a step of
+    /// its own, and `item` is named where the ones before it left it.
+    CropImage {
+        item: ImageItem,
+        crop: ImageCrop,
     },
     /// Swaps the bytes behind an existing image for `after`, an encoded
     /// PNG or JPEG file, keeping its place on the page.
@@ -741,6 +752,7 @@ impl Command {
                 | Command::RemoveImage { .. }
                 | Command::MoveImage { .. }
                 | Command::ResizeImage { .. }
+                | Command::CropImage { .. }
                 | Command::ReplaceImageSource { .. }
                 | Command::MovePath { .. }
                 | Command::ResizePath { .. }
@@ -776,6 +788,7 @@ impl Command {
             | Command::RemoveImage { .. }
             | Command::MoveImage { .. }
             | Command::ResizeImage { .. }
+            | Command::CropImage { .. }
             | Command::ReplaceImageSource { .. }
             | Command::MovePath { .. }
             | Command::ResizePath { .. }
@@ -828,7 +841,8 @@ impl Command {
     /// refuse themselves on apply; a nested batch because nothing needs one.
     /// A paste, on one page or repeated on many, likewise names pages and
     /// refuses itself, and is already one step however much it writes. A
-    /// restack and a text style name several items in one step already.
+    /// restack and a text style name several items in one step already. A crop
+    /// is of one image, and nothing crops several at once.
     pub fn is_batchable(&self) -> bool {
         self.is_content_edit()
             && !matches!(
@@ -841,6 +855,7 @@ impl Command {
                     | Command::RemoveRepeatedContent { .. }
                     | Command::RestackContent { .. }
                     | Command::SetTextStyle { .. }
+                    | Command::CropImage { .. }
                     | Command::Batch(_)
             )
     }
@@ -949,6 +964,7 @@ impl Command {
             | Command::RemoveImage { .. }
             | Command::MoveImage { .. }
             | Command::ResizeImage { .. }
+            | Command::CropImage { .. }
             | Command::ReplaceImageSource { .. }
             | Command::MovePath { .. }
             | Command::ResizePath { .. }
@@ -1255,6 +1271,12 @@ impl Command {
             | Command::ResizePath { .. }
             | Command::RemovePath(_)
             | Command::RestorePath(_) => {}
+            // Inert too; refused when no page could be painted with it.
+            Command::CropImage { crop, .. } => {
+                if !crop.is_valid() {
+                    return false;
+                }
+            }
             // Inert too; one that names nothing, or items of two pages, is
             // refused before the log can record it.
             Command::RestackContent {
@@ -1559,6 +1581,8 @@ impl Command {
             // replacement out of the queue instead, which leaves the file's
             // original image in place. See the variant's doc.
             Command::ReplaceImageSource { .. } => self.clone(),
+            // Nor does it say what was hidden before.
+            Command::CropImage { .. } => self.clone(),
             // The same standing: inert, and popped out of the queue on undo.
             Command::RestackContent { .. } => self.clone(),
             // The same standing. Its items' boxes after it are not known
@@ -3239,6 +3263,10 @@ mod tests {
                 item: sample_image(),
                 to: sample_rect(72.0, 400.0),
             },
+            Command::CropImage {
+                item: sample_image(),
+                crop: ImageCrop::NONE,
+            },
             Command::ReplaceImageSource {
                 item: sample_image(),
                 after: vec![0xff, 0xd8],
@@ -4155,7 +4183,13 @@ mod tests {
                     | Command::RepeatContent { .. }
                     | Command::RemoveRepeatedContent { .. }
             );
-            assert_eq!(command.is_batchable(), !names_pages, "{command:?}");
+            // One image at a time, so nothing puts it in a batch.
+            let is_alone = matches!(command, Command::CropImage { .. });
+            assert_eq!(
+                command.is_batchable(),
+                !names_pages && !is_alone,
+                "{command:?}"
+            );
         }
     }
 
@@ -4902,6 +4936,41 @@ mod tests {
         assert!(log.entries().is_empty());
         assert!(log.redo(&mut document));
         assert_eq!(log.entries(), [one]);
+    }
+
+    /// A crop is one inert step no batch holds, refused when it hides less
+    /// than nothing, or leaves nothing to see, and undone by popping it.
+    #[test]
+    fn a_crop_is_a_step_of_its_own_and_undoes_by_popping() {
+        let mut document = Document::blank();
+        let crop = |left: f64, right: f64| Command::CropImage {
+            item: sample_image(),
+            crop: ImageCrop {
+                left,
+                right,
+                ..ImageCrop::NONE
+            },
+        };
+        let mut log = EditLog::new();
+        for refused in [
+            crop(-0.1, 0.0),
+            crop(0.5, 0.5),
+            crop(0.995, 0.0),
+            crop(f64::NAN, 0.0),
+            crop(0.0, f64::INFINITY),
+        ] {
+            assert!(!log.apply(&mut document, refused));
+        }
+        for taken in [crop(0.1, 0.89), crop(0.0, 0.0)] {
+            assert!(taken.is_content_edit() && taken.names_items());
+            assert!(!taken.is_batchable() && !taken.is_annotation_edit());
+            assert!(log.apply(&mut document, taken.clone()));
+            assert!(log.undo(&mut document));
+            assert!(log.entries().is_empty());
+            assert!(log.redo(&mut document));
+            assert_eq!(log.entries(), [taken]);
+            assert!(log.undo(&mut document));
+        }
     }
 
     /// A transform is one inert step a batch may hold, refused when it names

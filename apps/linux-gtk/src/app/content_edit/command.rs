@@ -77,6 +77,7 @@ pub(super) fn image_already_edited(document: &Document, target: &ImageItem) -> b
         let recorded = match command {
             Command::MoveImage { item, .. }
             | Command::ResizeImage { item, .. }
+            | Command::CropImage { item, .. }
             | Command::RemoveImage { item, .. }
             | Command::ReplaceImageSource { item, .. } => Some(item),
             Command::TransformContent { items, .. } => return images_of(items).any(is_it),
@@ -283,8 +284,8 @@ pub(super) fn record(session: &mut DocumentSession, command: Command) -> Result<
     record_content(session, command, checkpoint_first)
 }
 
-/// Whether `command` moves, resizes, mirrors, turns, removes or replaces an
-/// inline (`BI … EI`) image that a queued replacement already names.
+/// Whether `command` moves, resizes, crops, mirrors, turns, removes or
+/// replaces an inline (`BI … EI`) image that a queued replacement already names.
 ///
 /// The file still holds such an image as it was, so it accepts the edit —
 /// but the queued replacement writes it as an XObject (`pdf-edit`'s
@@ -302,6 +303,7 @@ fn edits_a_replaced_inline_image(session: &DocumentSession, command: &Command) -
     match command {
         Command::MoveImage { item, .. }
         | Command::ResizeImage { item, .. }
+        | Command::CropImage { item, .. }
         | Command::RemoveImage { item, .. }
         | Command::ReplaceImageSource { item, .. } => is_a_replaced_inline_image(session, item),
         Command::TransformContent { items, .. } => {
@@ -554,6 +556,23 @@ pub(super) fn record_transform(
             pdf_save::record_content_command(document, base, sources, command)
         })
         .inspect_err(|error| refused = pdf_save::transform_refusal(error).or(refused))
+    })
+    .map_err(|message| refused.ok_or(message))
+}
+
+/// [`record`]'s twin for a crop. A refusal `pdf-edit` gave the image or the
+/// crop comes back as that refusal, for the caller to word.
+pub(super) fn record_crop(
+    session: &mut DocumentSession,
+    command: Command,
+) -> Result<(), Result<pdf_edit::CropRefusal, String>> {
+    let checkpoint_first = edits_a_replaced_inline_image(session, &command);
+    let mut refused = None;
+    record_checkpointed(session, command, checkpoint_first, |live, command| {
+        live.record(|document, base, sources| {
+            pdf_save::record_content_command(document, base, sources, command)
+        })
+        .inspect_err(|error| refused = pdf_save::crop_refusal(error).or(refused))
     })
     .map_err(|message| refused.ok_or(message))
 }

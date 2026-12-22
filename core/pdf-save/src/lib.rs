@@ -142,9 +142,9 @@ pub use import::{import_refusal, import_sources, ImportError, ImportOutcome, Imp
 pub use imported_sources::ImportedSourceRegistry;
 pub use metadata::{apply_document_info, pending_document_info};
 pub use origin::{
-    has_pending_content, image_turns_of, page_backing, page_font_families_of, read_page_content_of,
-    read_pending_page_content_of, retype_text_block_of, text_run_font_program_of, text_run_look_of,
-    text_run_style_of, PageBacking, PendingReader,
+    has_pending_content, image_frames_of, image_turns_of, page_backing, page_font_families_of,
+    read_page_content_of, read_pending_page_content_of, retype_text_block_of,
+    text_run_font_program_of, text_run_look_of, text_run_style_of, PageBacking, PendingReader,
 };
 pub use prepared_source::{prepare_source, PrepareError, PreparedSource};
 pub use preview::{session_preview, shows_in_session_preview};
@@ -157,7 +157,7 @@ pub use protect::{
     GRANTED_PROTECTION_PERMISSIONS,
 };
 pub use record::{
-    lines_redrawn_by, record_content_batch, record_content_command, record_restack,
+    crop_refusal, lines_redrawn_by, record_content_batch, record_content_command, record_restack,
     restack_offer_of, restack_refusal, selection_offer_of, target, text_style_refusal,
     transform_refusal, RecordError, SelectionOffer, Target,
 };

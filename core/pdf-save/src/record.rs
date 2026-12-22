@@ -153,8 +153,8 @@ fn keeping_the_queue(
     Ok(())
 }
 
-/// Whether an entry at or after `index` restacks, transforms or resizes
-/// content of `page`, and so names it at the boxes the entries before it left it in.
+/// Whether an entry at or after `index` restacks, transforms, crops or
+/// resizes content of `page`, and so names it at the boxes the entries before it left it in.
 pub(crate) fn names_shown_boxes_from(
     document: &Document,
     index: usize,
@@ -168,6 +168,7 @@ pub(crate) fn names_shown_boxes_from(
                 entry,
                 Command::RestackContent { .. }
                     | Command::TransformContent { .. }
+                    | Command::CropImage { .. }
                     | Command::SetTextStyle { .. }
             ) && content_page(entry) == page
         })
@@ -306,6 +307,17 @@ pub fn restack_refusal(error: &RecordError) -> Option<pdf_edit::RestackRefusal> 
 pub fn transform_refusal(error: &RecordError) -> Option<pdf_edit::TransformRefusal> {
     match error {
         RecordError::Invalid(SaveError::Edit(pdf_edit::EditError::NotTransformable(refusal))) => {
+            Some(*refusal)
+        }
+        _ => None,
+    }
+}
+
+/// What a refused crop was refused for, when `pdf-edit` refused the image or
+/// the crop themselves. `None` for any other failure.
+pub fn crop_refusal(error: &RecordError) -> Option<pdf_edit::CropRefusal> {
+    match error {
+        RecordError::Invalid(SaveError::Edit(pdf_edit::EditError::NotCroppable(refusal))) => {
             Some(*refusal)
         }
         _ => None,
@@ -1049,6 +1061,7 @@ pub fn target(command: &Command) -> Option<Target> {
         | Command::RemoveImage { item, .. }
         | Command::MoveImage { item, .. }
         | Command::ResizeImage { item, .. }
+        | Command::CropImage { item, .. }
         | Command::ReplaceImageSource { item, .. } => Target::Image(item.id, item.page),
         Command::MovePath { item, .. }
         | Command::ResizePath { item, .. }

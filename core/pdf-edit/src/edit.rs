@@ -1006,6 +1006,7 @@ fn replace_inline_image_source(
     let replacement = crate::insert::image_xobject(bytes)?;
     let resources = scope_resources(document, page_object, &form_path);
     let name = free_xobject_name(document, &resources);
+    let painted = crate::image_crop::in_place_of_inline(&stream.bytes, &span, &name)?;
 
     // Copying the path is the last thing that can fail before anything is
     // added, so the refusals above still leave the document as it was.
@@ -1030,7 +1031,7 @@ fn replace_inline_image_source(
         scope.stream_object,
         &stream,
         span,
-        format!("/{name} Do").as_bytes(),
+        painted.as_bytes(),
     )
 }
 
@@ -1106,11 +1107,11 @@ pub fn image_xobject_id(
 /// is skewed when its box changes proportions, as a path is.
 ///
 /// Both kinds of image move the same way, because both paint the same unit
-/// square: what goes back inside the `q`/`Q` is a `Do` for an XObject, and
-/// the image's **own bytes, verbatim** for an inline one. Re-encoding those
-/// bytes is not on the table — they are raw samples whose length the
-/// dictionary declares, and a writer that reformatted them would be writing
-/// a different image.
+/// square: what goes back inside the `q`/`Q` is the image's **own bytes,
+/// verbatim**, with the crop this crate put around them if there is one.
+/// Re-encoding an inline one is not on the table — its bytes are raw samples
+/// whose length the dictionary declares, and a writer that reformatted them
+/// would be writing a different image.
 fn place_image(
     document: &mut Document,
     page_object: ObjectId,
@@ -1119,8 +1120,8 @@ fn place_image(
 ) -> Result<(), EditError> {
     let located = read_located_content(document, page_object)?;
     let target = resolve_image(&located, item)?;
-    let box_now = target.ctm_at_paint.bounding_box(0.0, 0.0, 1.0, 1.0);
-    let by = path::page_mapping(box_now, to);
+    // The box that is seen: a crop of ours comes along and is kept.
+    let by = path::page_mapping(target.item.bbox, to);
     let stream = scope_stream(document, &located, &target.form_path, target.stream_index)?;
     let (span, replacement) = image_through(target, &stream, by)?;
 
@@ -1148,14 +1149,10 @@ pub(crate) fn image_through(
             reason: "image is placed by a matrix that collapses to zero area".to_string(),
             offset: span.start,
         })?;
-    let painted = match &target.item.source {
-        ImageSource::Resource(name) => format!("/{name} Do").into_bytes(),
-        ImageSource::Inline => stream.bytes[span.clone()].to_vec(),
-    };
     Ok(corrected(
         target.wrapper.as_ref(),
         span,
-        &painted,
+        &stream.bytes[span.clone()],
         correction,
     ))
 }
@@ -1695,13 +1692,13 @@ const DECIMALS: usize = 9;
 /// each edit; three digits more keep that under what finds the image again.
 /// Not every digit there is: the last ones are rounding noise, and writing
 /// them would leave a picture moved to 490 at 490.00000000000006.
-const CORRECTION_DECIMALS: usize = 12;
+pub(crate) const CORRECTION_DECIMALS: usize = 12;
 
 pub(crate) fn format_number(value: f64) -> String {
     format_decimals(value, DECIMALS)
 }
 
-fn format_decimals(value: f64, decimals: usize) -> String {
+pub(crate) fn format_decimals(value: f64, decimals: usize) -> String {
     if !value.is_finite() {
         return "0".to_string();
     }

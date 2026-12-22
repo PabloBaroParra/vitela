@@ -12,7 +12,7 @@
 //! shapes two that give them one width or height (#894, `matching`), and
 //! any selection two buttons that center it on the page (#888, `center`),
 //! two that mirror its images and shapes (#946, `mirror`), a field that
-//! turns them (#948, `angle`),
+//! turns them (#948, `angle`), one image four that crop it (#963, `crop`),
 //! four that change its place in the page's paint order (#935, `order`),
 //! Group and Ungroup (#940, `grouping`), and Lock or Unlock (#942,
 //! `locking`). A group moves and restacks as one item; only `matching`
@@ -26,6 +26,7 @@ pub(crate) mod angle;
 mod apply;
 mod asked;
 pub(crate) mod center;
+pub(crate) mod crop;
 pub(crate) mod distribute;
 pub(crate) mod frame;
 pub(crate) mod grouping;
@@ -46,11 +47,11 @@ use gtk::{
     ToggleButton,
 };
 use pdf_document::Rect;
-use pdf_edit::{is_flat, ImageTurn, Selection};
+use pdf_edit::{is_flat, ImageFrame, ImageTurn, Selection};
 use pdf_render::PageRotation;
 
 use crate::app::content_edit::offers::Refusals;
-use crate::app::content_edit::{groups, locks, transform};
+use crate::app::content_edit::{groups, locks};
 use crate::app::i18n::{coordinate, dimensions, tr, tr_args};
 use crate::app::icons::{build_icon, Icon, NEUTRAL_TINT};
 use crate::app::measure_unit::MeasureUnit;
@@ -139,6 +140,8 @@ pub(crate) struct Inspector {
     pub(crate) angle: angle::AngleRow,
     /// Shown with the order row, above it.
     pub(crate) mirror: mirror::MirrorRow,
+    /// Shown for one image, under the mirror row.
+    pub(crate) crop: crop::CropCard,
     /// Shown whenever something is selected and no retype box is open.
     pub(crate) order: order::OrderRow,
     /// Shown with the order row.
@@ -146,8 +149,8 @@ pub(crate) struct Inspector {
     /// Shown with the order row.
     pub(crate) locking: locking::LockingRow,
     written: Rc<Written>,
-    /// How the selected image lies on its page.
-    turn: asked::Asked<Option<ImageTurn>>,
+    /// How the selected image lies on its page, and what is hidden of it.
+    frame: asked::Asked<Option<ImageFrame>>,
 }
 
 impl Inspector {
@@ -220,6 +223,8 @@ impl Inspector {
         root.append(&matching.root);
         let mirror = mirror::MirrorRow::build();
         root.append(&mirror.root);
+        let crop = crop::CropCard::build();
+        root.append(&crop.root);
         let order = order::OrderRow::build();
         root.append(&order.root);
         let grouping = grouping::GroupingRow::build();
@@ -242,11 +247,12 @@ impl Inspector {
             matching,
             angle,
             mirror,
+            crop,
             order,
             grouping,
             locking,
             written: Rc::default(),
-            turn: asked::Asked::default(),
+            frame: asked::Asked::default(),
         }
     }
 
@@ -264,9 +270,9 @@ impl Inspector {
         self.order.text_look(session, members)
     }
 
-    /// How the selected image lies on its page. `None` for any other
-    /// selection, and for an image that cannot be read.
-    fn image_turn(&self, session: &DocumentSession, target: Target) -> Option<ImageTurn> {
+    /// How the selected image lies on its page, and what is hidden of it.
+    /// `None` for any other selection, and for an image that cannot be read.
+    fn image_frame(&self, session: &DocumentSession, target: Target) -> Option<ImageFrame> {
         let selected = session.selected_image.as_ref();
         let image = selected
             .filter(|_| target.kind == Kind::Image)?
@@ -276,19 +282,47 @@ impl Inspector {
             images: vec![image],
             ..Selection::default()
         };
-        self.turn.get(session, members, |members| {
-            transform::image_turn(session, &members.images[0])
+        self.frame.get(session, members, |members| {
+            super::crop::image_frame(session, &members.images[0])
         })
     }
 
-    /// [`Self::image_turn`], and the angle the reader sees the image at.
+    /// Whether some of the selected image is hidden, which the panel knows
+    /// once it has shown that image.
+    pub(crate) fn is_cropped(&self, session: &DocumentSession) -> bool {
+        selected(session)
+            .and_then(|target| self.image_frame(session, target))
+            .is_some_and(|frame| !frame.crop().is_none())
+    }
+
+    /// How it is turned, by [`Self::image_frame`], and the angle the reader
+    /// sees the image at.
     ///
     /// The page's own turn is asked for with an image to read it for, and
     /// not before: on a page not read yet the asking is a read of the file.
     fn seen_turn(&self, session: &DocumentSession, target: Target) -> Option<(ImageTurn, f64)> {
-        let turn = self.image_turn(session, target)?;
+        let turn = self.image_frame(session, target)?.turn();
         let page = session.pages.get(target.page_index)?.rotation();
         Some((turn, turn.clockwise(page.degrees())))
+    }
+
+    /// What the crop card shows. `None` for anything but one image.
+    fn crop_reading(
+        &self,
+        (session_id, session): (u64, &DocumentSession),
+        target: Target,
+        unit: MeasureUnit,
+    ) -> Option<crop::Reading> {
+        if target.kind != Kind::Image {
+            return None;
+        }
+        Some(crop::Reading {
+            session_id,
+            target,
+            unit,
+            frame: self.image_frame(session, target),
+            page: (session.pages.get(target.page_index)?.rotation()).degrees(),
+        })
     }
 
     /// The angle the reader sees the selected image at, as the angle field
@@ -326,6 +360,7 @@ pub(crate) fn connect(viewer: &Viewer) {
     center::connect(viewer);
     angle::connect(viewer);
     mirror::connect(viewer);
+    crop::connect(viewer);
     order::connect(viewer);
     grouping::connect(viewer);
     locking::connect(viewer);
@@ -482,7 +517,7 @@ pub(crate) fn after_edit(viewer: &Viewer, before: Option<BeforeEdit>) {
     if let Some((session, before)) = viewer.state.borrow().session.as_ref().zip(before) {
         let inspector = &viewer.edit_panel.inspector;
         inspector.order.asked.carry_over(session, before);
-        inspector.turn.carry_over(session, before);
+        inspector.frame.carry_over(session, before);
     }
     crate::app::update_content_edit_controls(viewer);
 }
@@ -496,7 +531,8 @@ pub(crate) fn refresh(viewer: &Viewer) {
         .session
         .as_ref()
         .and_then(|session| summary(session, unit));
-    let refusals = match viewer.content_edit_refusal() {
+    let document_refusal = viewer.content_edit_refusal();
+    let refusals = match document_refusal.clone() {
         Some(refusal) => viewer
             .state
             .borrow()
@@ -524,6 +560,16 @@ pub(crate) fn refresh(viewer: &Viewer) {
     inspector
         .mirror
         .show(refusals.as_ref().map(|refusals| refusals.mirror.clone()));
+    let cropping = target.and_then(|target| {
+        let state = viewer.state.borrow();
+        inspector.crop_reading((state.session_id, state.session.as_ref()?), target, unit)
+    });
+    let locked = summary
+        .as_ref()
+        .and_then(|summary| summary.locked.as_deref());
+    inspector
+        .crop
+        .show(cropping, document_refusal.as_deref().or(locked));
     inspector
         .angle
         .show(refusals.map(|refusals| refusals.rotate), target, reading);
