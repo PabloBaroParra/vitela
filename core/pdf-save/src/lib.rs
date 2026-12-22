@@ -154,7 +154,8 @@ pub use protect::{
 };
 pub use record::{
     record_content_batch, record_content_command, record_restack, restack_offer_of,
-    restack_refusal, target, RecordError, Target,
+    restack_refusal, selection_offer_of, target, transform_refusal, RecordError, SelectionOffer,
+    Target,
 };
 pub use rewrite::{full_rewrite_blocker, RewriteBlocker};
 pub use run_look::pending_text_run_look_of;

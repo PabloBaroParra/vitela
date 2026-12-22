@@ -14,6 +14,7 @@
 
 use crate::edit::{own_scope, resolve, same_rect, scope_stream, splice};
 use crate::error::EditError;
+use crate::parse::matrix::Matrix;
 use crate::parse::{path, read_located_content, LocatedContent, LocatedPath};
 use lopdf::{Document, ObjectId};
 use pdf_document::{PathItem, Rect};
@@ -61,7 +62,13 @@ pub fn remove_path(
     let stream = scope_stream(document, &located, &target.form_path, target.stream_index)?;
 
     let span = target.operation_span.clone();
-    let scope = own_scope(document, page_object, &target.form_path, &stream)?;
+    let scope = own_scope(
+        document,
+        page_object,
+        &target.form_path,
+        target.stream_index,
+        &stream,
+    )?;
     splice(document, scope.stream_object, &stream, span, &[])
 }
 
@@ -73,8 +80,24 @@ fn reshape_path(
 ) -> Result<(), EditError> {
     let located = read_located_content(document, page_object)?;
     let target = resolve_path(&located, item)?;
+    let by = path::page_mapping(target.item.bbox, to);
     let stream = scope_stream(document, &located, &target.form_path, target.stream_index)?;
+    let replacement = path_through(target, by)?;
 
+    let span = target.operation_span.clone();
+    let scope = own_scope(
+        document,
+        page_object,
+        &target.form_path,
+        target.stream_index,
+        &stream,
+    )?;
+    splice(document, scope.stream_object, &stream, span, &replacement)
+}
+
+/// `target`'s operators with its coordinates rewritten so it is painted
+/// through `by`, a map of page space. The pen is left as it was.
+pub(crate) fn path_through(target: &LocatedPath, by: Matrix) -> Result<Vec<u8>, EditError> {
     let inverse = target
         .ctm
         .invert()
@@ -83,16 +106,13 @@ fn reshape_path(
             offset: target.operation_span.start,
         })?;
     // Page space is where the user dragged; the segments are in user space.
-    // So: up through the CTM, across by the page-space mapping, back down.
-    let user_map = target
-        .ctm
-        .then(path::page_mapping(target.item.bbox, to))
-        .then(inverse);
-    let replacement = path::rewrite(&target.segments, user_map, &target.paint_operator);
-
-    let span = target.operation_span.clone();
-    let scope = own_scope(document, page_object, &target.form_path, &stream)?;
-    splice(document, scope.stream_object, &stream, span, &replacement)
+    // So: up through the CTM, across by the page-space map, back down.
+    let user_map = target.ctm.then(by).then(inverse);
+    Ok(path::rewrite(
+        &target.segments,
+        user_map,
+        &target.paint_operator,
+    ))
 }
 
 /// A path's identity is how it is painted and where. Two identical rules at

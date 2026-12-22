@@ -243,6 +243,77 @@ impl Restack {
     }
 }
 
+/// A transform of page space, written `[a b c d e f]` as PDF writes one: it
+/// takes `(x, y)` to `(a·x + c·y + e, b·x + d·y + f)`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Affine {
+    pub a: f64,
+    pub b: f64,
+    pub c: f64,
+    pub d: f64,
+    pub e: f64,
+    pub f: f64,
+}
+
+impl Affine {
+    /// The reflection that swaps left and right about the line `x = center`.
+    pub fn mirror_x(center: f64) -> Self {
+        Self {
+            a: -1.0,
+            b: 0.0,
+            c: 0.0,
+            d: 1.0,
+            e: 2.0 * center,
+            f: 0.0,
+        }
+    }
+
+    /// The reflection that swaps top and bottom about the line `y = center`.
+    pub fn mirror_y(center: f64) -> Self {
+        Self {
+            a: 1.0,
+            b: 0.0,
+            c: 0.0,
+            d: -1.0,
+            e: 0.0,
+            f: 2.0 * center,
+        }
+    }
+
+    /// Whether every number is finite and the plane is not collapsed onto a
+    /// line or a point: what an item can be drawn through, and taken back
+    /// from.
+    pub fn is_invertible(self) -> bool {
+        let Self { a, b, c, d, e, f } = self;
+        let determinant = a * d - b * c;
+        [a, b, c, d, e, f, determinant]
+            .iter()
+            .all(|value| value.is_finite())
+            && determinant.abs() >= 1e-12
+    }
+}
+
+/// An item [`crate::Command::TransformContent`] can take through a matrix.
+///
+/// Text is not one yet: a run's font size, spacing and line are part of how
+/// it is edited again, and none of them survives an arbitrary matrix. Not
+/// `#[non_exhaustive]`, for [`ImageSource`]'s reason: whoever adds a kind
+/// needs the compiler to name every place that has to handle it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TransformItem {
+    Image(ImageItem),
+    Path(PathItem),
+}
+
+impl TransformItem {
+    pub fn page(&self) -> PageId {
+        match self {
+            TransformItem::Image(item) => item.page,
+            TransformItem::Path(item) => item.page,
+        }
+    }
+}
+
 /// The parsed content of a single page: what a shell needs to hit-test and
 /// edit, and nothing more.
 ///
@@ -288,6 +359,18 @@ mod tests {
             y,
             width: 100.0,
             height: 12.0,
+        }
+    }
+
+    #[test]
+    fn a_mirror_is_invertible_and_a_collapsed_or_unbounded_matrix_is_not() {
+        let mirror = Affine::mirror_x(50.0);
+        assert!(mirror.is_invertible());
+        assert!(Affine::mirror_y(50.0).is_invertible());
+        assert!(!Affine { a: 0.0, ..mirror }.is_invertible());
+        for bad in [f64::NAN, f64::INFINITY] {
+            assert!(!Affine { a: bad, ..mirror }.is_invertible());
+            assert!(!Affine { e: bad, ..mirror }.is_invertible());
         }
     }
 

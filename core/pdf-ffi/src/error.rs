@@ -217,6 +217,9 @@ impl From<pdf_save::RecordError> for FfiError {
     fn from(err: pdf_save::RecordError) -> Self {
         match err {
             pdf_save::RecordError::Refused(detail) => FfiError::UnsupportedOperation { detail },
+            error @ pdf_save::RecordError::SaveFirst => FfiError::UnsupportedOperation {
+                detail: error.to_string(),
+            },
             pdf_save::RecordError::Invalid(err) => err.into(),
         }
     }

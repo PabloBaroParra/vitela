@@ -1,0 +1,154 @@
+//! What box an image or shape covers after going through a matrix (#946).
+//!
+//! Every other edit says where its item ends up. A transform says only what
+//! it does to the page, and the box that comes out cannot be had from the box
+//! that went in: a slanted line turned upright covers less than its old box
+//! turned the same way. It has to be the box the saved page is parsed with,
+//! too, since that is how the next edit finds the item. So it is measured as
+//! the parser measures it, from the item's own points, under everything the
+//! queue has done to it so far.
+
+use crate::parse::matrix::Matrix;
+use crate::parse::path::{bounding_box, page_mapping, PathSegment};
+use crate::parse::{read_located_content, LocatedContent};
+use lopdf::{Document, ObjectId};
+use pdf_document::{Command, ContentItemId, EditLog, Rect};
+use std::collections::HashMap;
+
+use super::{pending_log_index, PENDING_ITEM_ID_BASE, PENDING_PART_SHIFT};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Kind {
+    Image,
+    Path,
+}
+
+/// What an item is drawn from, before the queue moved it.
+enum Shape {
+    /// An image: the unit square under its matrix.
+    Square(Matrix),
+    Path(Vec<PathSegment>, Matrix),
+}
+
+impl Shape {
+    fn covers(&self, moved: Matrix) -> Rect {
+        match self {
+            Shape::Square(ctm) => ctm.then(moved).bounding_box(0.0, 0.0, 1.0, 1.0),
+            Shape::Path(segments, ctm) => bounding_box(segments, ctm.then(moved)),
+        }
+    }
+}
+
+/// The page's items as they are drawn, and what the queue did to each.
+pub(super) struct Geometry<'a> {
+    pending: &'a EditLog,
+    document: &'a Document,
+    page_object: ObjectId,
+    /// What page space went through for each item touched so far.
+    moved: HashMap<(Kind, ContentItemId), Matrix>,
+    /// The page as the file draws it. Read when the first transform asks:
+    /// most queues hold none.
+    page: Option<Option<LocatedContent>>,
+    /// What each paste in the queue draws, by its place in it, with the shift
+    /// that puts it on the page.
+    pastes: HashMap<usize, Option<(LocatedContent, Matrix)>>,
+}
+
+impl<'a> Geometry<'a> {
+    pub(super) fn new(pending: &'a EditLog, document: &'a Document, page_object: ObjectId) -> Self {
+        Self {
+            pending,
+            document,
+            page_object,
+            moved: HashMap::new(),
+            page: None,
+            pastes: HashMap::new(),
+        }
+    }
+
+    /// An edit took the item from the box `from` to the box `to`.
+    pub(super) fn reboxed(&mut self, kind: Kind, id: ContentItemId, from: Rect, to: Rect) {
+        self.then(kind, id, page_mapping(from, to));
+    }
+
+    /// The box the item at `now` covers once it went through `by`.
+    pub(super) fn transformed(
+        &mut self,
+        kind: Kind,
+        id: ContentItemId,
+        now: Rect,
+        by: Matrix,
+    ) -> Rect {
+        let moved = self.then(kind, id, by);
+        match self.shape(kind, id) {
+            Some(shape) => shape.covers(moved),
+            // Not to be read, which the save will say. A mirror is exact
+            // from the box alone.
+            None => by.bounding_box(now.x, now.y, now.width, now.height),
+        }
+    }
+
+    fn then(&mut self, kind: Kind, id: ContentItemId, by: Matrix) -> Matrix {
+        let moved = self.moved.entry((kind, id)).or_insert(Matrix::IDENTITY);
+        *moved = moved.then(by);
+        *moved
+    }
+
+    fn shape(&mut self, kind: Kind, id: ContentItemId) -> Option<Shape> {
+        let Some(index) = pending_log_index(id) else {
+            let (document, page_object) = (self.document, self.page_object);
+            let page = self
+                .page
+                .get_or_insert_with(|| read_located_content(document, page_object).ok());
+            return shape_in(page.as_ref()?, kind, Matrix::IDENTITY, |at, _| at == id);
+        };
+        let part = ((id.0 - PENDING_ITEM_ID_BASE) >> PENDING_PART_SHIFT) as usize;
+        let command = match self.pending.entries().get(index)? {
+            Command::Batch(children) => children.get(part)?,
+            command => command,
+        };
+        match command {
+            Command::InsertImage { item, .. } => {
+                Some(Shape::Square(Matrix::placing_unit_square(item.bbox)))
+            }
+            Command::PasteContent { clip, to, .. } => {
+                let paste = self
+                    .pastes
+                    .entry(index)
+                    .or_insert_with(|| crate::clipboard::pasted_shapes(clip, *to).ok());
+                let (content, shift) = paste.as_ref()?;
+                // A paste's items are numbered runs first, then images, then
+                // paths (`super::pending_item_id`).
+                let before = match kind {
+                    Kind::Image => content.text_runs.len(),
+                    Kind::Path => content.text_runs.len() + content.images.len(),
+                };
+                let nth = part.checked_sub(before)?;
+                shape_in(content, kind, *shift, |_, at| at == nth)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// The item of `content` that `is` picks by its id and place, drawn under
+/// `shift`.
+fn shape_in(
+    content: &LocatedContent,
+    kind: Kind,
+    shift: Matrix,
+    is: impl Fn(ContentItemId, usize) -> bool,
+) -> Option<Shape> {
+    match kind {
+        Kind::Image => {
+            let mut images = content.images.iter().enumerate();
+            let (_, image) = images.find(|(at, image)| is(image.item.id, *at))?;
+            Some(Shape::Square(image.ctm_at_paint.then(shift)))
+        }
+        Kind::Path => {
+            let mut paths = content.paths.iter().enumerate();
+            let (_, path) = paths.find(|(at, path)| is(path.item.id, *at))?;
+            Some(Shape::Path(path.segments.clone(), path.ctm.then(shift)))
+        }
+    }
+}

@@ -12,8 +12,13 @@
 //! shell gets the same answer: Windows re-reads a page through the FFI after
 //! Organize or an undo wipes its own caches, and before this it got the file.
 
+mod geometry;
+
+use geometry::{Geometry, Kind};
 use lopdf::{Document, ObjectId};
-use pdf_document::{Command, ContentItemId, EditLog, PageContent, PageId, Rect, TextRun};
+use pdf_document::{
+    Command, ContentItemId, EditLog, PageContent, PageId, Rect, TextRun, TransformItem,
+};
 
 /// The base [`overlay_pending_content`] adds a command's own position in the
 /// `EditLog` to when it hands an id to an item that exists only because of
@@ -86,6 +91,7 @@ pub fn overlay_pending_content(
     document: &Document,
     page_object: ObjectId,
 ) {
+    let mut geometry = Geometry::new(pending, document, page_object);
     for (index, command) in pending.entries().iter().enumerate() {
         let synthetic_id = ContentItemId(PENDING_ITEM_ID_BASE + index as u64);
         match command {
@@ -96,7 +102,15 @@ pub fn overlay_pending_content(
             Command::Batch(children) => {
                 for (part, child) in children.iter().enumerate() {
                     let id = pending_item_id(index, part);
-                    overlay_command(content, child, id, page, document, page_object);
+                    overlay_command(
+                        content,
+                        child,
+                        id,
+                        page,
+                        document,
+                        page_object,
+                        &mut geometry,
+                    );
                 }
             }
             // Every item the clip paints, where the paste puts it, each
@@ -122,7 +136,15 @@ pub fn overlay_pending_content(
                     content.paths.push(path);
                 }
             }
-            command => overlay_command(content, command, synthetic_id, page, document, page_object),
+            command => overlay_command(
+                content,
+                command,
+                synthetic_id,
+                page,
+                document,
+                page_object,
+                &mut geometry,
+            ),
         }
     }
 }
@@ -135,6 +157,7 @@ fn overlay_command(
     page: PageId,
     document: &Document,
     page_object: ObjectId,
+    geometry: &mut Geometry,
 ) {
     let measured = |run: &TextRun, text: &str| pending_text_bbox(document, page_object, run, text);
     match command {
@@ -218,7 +241,34 @@ fn overlay_command(
                 .iter_mut()
                 .find(|existing| existing.id == item.id)
             {
+                geometry.reboxed(Kind::Image, item.id, existing.bbox, *to);
                 existing.bbox = *to;
+            }
+        }
+        // Not one box to another: each item's is measured from its own
+        // points (`geometry`). It can be the box it had, and the picture in
+        // it is still the other way round.
+        Command::TransformContent { items, by } => {
+            for item in items.iter().filter(|item| item.page() == page) {
+                let (kind, id, bbox) = match item {
+                    TransformItem::Image(item) => (
+                        Kind::Image,
+                        item.id,
+                        (content.images.iter_mut())
+                            .find(|existing| existing.id == item.id)
+                            .map(|existing| &mut existing.bbox),
+                    ),
+                    TransformItem::Path(item) => (
+                        Kind::Path,
+                        item.id,
+                        (content.paths.iter_mut())
+                            .find(|existing| existing.id == item.id)
+                            .map(|existing| &mut existing.bbox),
+                    ),
+                };
+                if let Some(bbox) = bbox {
+                    *bbox = geometry.transformed(kind, id, *bbox, (*by).into());
+                }
             }
         }
         Command::RemovePath(item) if item.page == page => {
@@ -230,11 +280,13 @@ fn overlay_command(
                 .iter_mut()
                 .find(|existing| existing.id == item.id)
             {
-                existing.bbox = Rect {
+                let to = Rect {
                     x: to.x,
                     y: to.y,
                     ..existing.bbox
                 };
+                geometry.reboxed(Kind::Path, item.id, existing.bbox, to);
+                existing.bbox = to;
             }
         }
         // Mirrors `path::page_mapping`: an axis the path is flat along is
@@ -245,6 +297,7 @@ fn overlay_command(
                 .iter_mut()
                 .find(|existing| existing.id == item.id)
             {
+                geometry.reboxed(Kind::Path, item.id, existing.bbox, *to);
                 existing.bbox = crate::parse::path::reshaped_bbox(existing.bbox, *to);
             }
         }
@@ -331,6 +384,94 @@ mod tests {
         assert_ne!(added[0].id, added[1].id);
         assert!(added.iter().all(|run| pending_log_index(run.id) == Some(1)));
         assert!((added[1].bbox.y - (runs[0].bbox.y - 42.0)).abs() < 1e-9);
+    }
+
+    /// `content` with `commands` queued on it, as the overlay reads it.
+    fn queued(content: &[u8], commands: impl Fn(&PageContent) -> Vec<Command>) -> PageContent {
+        let resources = crate::fixture::image_resources();
+        let (document, page) = crate::fixture::document_with_content(content, resources);
+        let mut read = crate::read_page_object_content(&document, page, PageId(0)).unwrap();
+        let mut model = pdf_document::Document::blank();
+        let mut log = EditLog::new();
+        for command in commands(&read) {
+            assert!(log.apply(&mut model, command));
+        }
+        overlay_pending_content(&mut read, &log, PageId(0), &document, page);
+        read
+    }
+
+    fn close(actual: Rect, [x, y, width, height]: [f64; 4]) -> bool {
+        (actual.x - x).abs() < 1e-9
+            && (actual.y - y).abs() < 1e-9
+            && (actual.width - width).abs() < 1e-9
+            && (actual.height - height).abs() < 1e-9
+    }
+
+    /// A diagonal covers a square; turned by 45 degrees it lies flat. The
+    /// square turned with it would cover twice the width and all of the
+    /// height, and no save would find the line by that box.
+    #[test]
+    fn a_transformed_item_covers_what_its_points_do_and_not_its_turned_box() {
+        let half = std::f64::consts::FRAC_1_SQRT_2;
+        let by = pdf_document::Affine {
+            a: half,
+            b: -half,
+            c: half,
+            d: half,
+            e: 0.0,
+            f: 0.0,
+        };
+        let content = b"0 0 m 10 10 l S q 10 10 -10 10 0 0 cm /Im1 Do Q";
+        let read = queued(content, |page| {
+            let line = page.paths[0].clone();
+            let mut stretched = line.clone();
+            stretched.bbox.width = 20.0;
+            stretched.bbox.height = 20.0;
+            // After a queued resize: the points are the stretched ones.
+            vec![
+                Command::ResizePath {
+                    item: line.clone(),
+                    to: stretched.bbox,
+                },
+                Command::TransformContent {
+                    items: vec![
+                        TransformItem::Path(line),
+                        TransformItem::Image(page.images[0].clone()),
+                    ],
+                    by,
+                },
+            ]
+        });
+        let line = read.paths[0].bbox;
+        assert!(close(line, [0.0, 0.0, 800f64.sqrt(), 0.0]), "{line:?}");
+        let image = read.images[0].bbox;
+        let side = 200f64.sqrt();
+        assert!(close(image, [0.0, 0.0, side, side]), "{image:?}");
+    }
+
+    /// An image inserted this session is measured from where it was put.
+    #[test]
+    fn a_pending_insertion_is_transformed_from_where_it_was_put() {
+        let read = queued(b"q 1 0 0 1 0 0 cm /Im1 Do Q", |page| {
+            let mut item = page.images[0].clone();
+            item.bbox = Rect {
+                x: 10.0,
+                y: 20.0,
+                width: 30.0,
+                height: 40.0,
+            };
+            let mut shown = item.clone();
+            shown.id = pending_item_id(0, 0);
+            vec![
+                Command::InsertImage { item, source: None },
+                Command::TransformContent {
+                    items: vec![TransformItem::Image(shown)],
+                    by: pdf_document::Affine::mirror_x(50.0),
+                },
+            ]
+        });
+        let image = read.images[1].bbox;
+        assert!(close(image, [60.0, 20.0, 30.0, 40.0]), "{image:?}");
     }
 
     #[test]

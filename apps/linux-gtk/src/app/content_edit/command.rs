@@ -4,7 +4,7 @@
 //! macOS and Android share; what is left here are the image replace and
 //! insert probes and the open-time checks that turn a press away early.
 
-use pdf_document::{Command, Document, ImageItem, TextRun};
+use pdf_document::{Command, Document, ImageItem, TextRun, TransformItem};
 use pdf_edit::EditError;
 
 use super::checkpoint::{forget_page_content, Live};
@@ -72,15 +72,25 @@ pub(super) fn image_already_edited(document: &Document, target: &ImageItem) -> b
     if target.id.0 >= super::model::PENDING_ITEM_ID_BASE {
         return true;
     }
+    let is_it = |item: &ImageItem| item.id == target.id && item.page == target.page;
     document.pending_edits.entries().iter().any(|command| {
         let recorded = match command {
             Command::MoveImage { item, .. }
             | Command::ResizeImage { item, .. }
             | Command::RemoveImage { item, .. }
             | Command::ReplaceImageSource { item, .. } => Some(item),
+            Command::TransformContent { items, .. } => return images_of(items).any(is_it),
             _ => None,
         };
-        recorded.is_some_and(|recorded| recorded.id == target.id && recorded.page == target.page)
+        recorded.is_some_and(is_it)
+    })
+}
+
+/// The images among what a transform takes along.
+fn images_of(items: &[TransformItem]) -> impl Iterator<Item = &ImageItem> {
+    items.iter().filter_map(|item| match item {
+        TransformItem::Image(item) => Some(item),
+        TransformItem::Path(_) => None,
     })
 }
 
@@ -275,7 +285,7 @@ pub(super) fn record(session: &mut DocumentSession, command: Command) -> Result<
     record_content(session, command, checkpoint_first)
 }
 
-/// Whether `command` moves, resizes, removes or replaces an inline
+/// Whether `command` moves, resizes, mirrors, removes or replaces an inline
 /// (`BI … EI`) image that a queued replacement already names.
 ///
 /// The file still holds such an image as it was, so it accepts the edit —
@@ -291,13 +301,19 @@ pub(super) fn record(session: &mut DocumentSession, command: Command) -> Result<
 /// dealiased: the queued replacement names the image the last checkpoint
 /// rebound, and a caller may still hold the one from before it.
 fn edits_a_replaced_inline_image(session: &DocumentSession, command: &Command) -> bool {
-    let target = match command {
+    match command {
         Command::MoveImage { item, .. }
         | Command::ResizeImage { item, .. }
         | Command::RemoveImage { item, .. }
-        | Command::ReplaceImageSource { item, .. } => item,
-        _ => return false,
-    };
+        | Command::ReplaceImageSource { item, .. } => is_a_replaced_inline_image(session, item),
+        Command::TransformContent { items, .. } => {
+            images_of(items).any(|item| is_a_replaced_inline_image(session, item))
+        }
+        _ => false,
+    }
+}
+
+fn is_a_replaced_inline_image(session: &DocumentSession, target: &ImageItem) -> bool {
     let Some(document) = session.document_model.as_ref() else {
         return false;
     };
@@ -497,6 +513,32 @@ pub(super) fn record_restack(
     .map_err(|message| refused.ok_or(message))
 }
 
+/// [`record`]'s twin for a mirror. A refusal `pdf-edit` gave the mirror
+/// itself comes back as that refusal, for the caller to word.
+pub(super) fn record_mirror(
+    session: &mut DocumentSession,
+    command: Command,
+) -> Result<(), Result<pdf_edit::TransformRefusal, String>> {
+    let checkpoint_first = edits_a_replaced_inline_image(session, &command);
+    let mut refused = None;
+    record_checkpointed(session, command, checkpoint_first, |live, command| {
+        live.record(|document, base, sources| {
+            pdf_save::record_content_command(document, base, sources, command)
+        })
+        .inspect_err(|error| refused = pdf_save::transform_refusal(error).or(refused))
+    })
+    .map_err(|message| refused.ok_or(message))
+}
+
+/// Why an edit was not recorded, in the reader's words where the shell has
+/// them: the core's own are English.
+fn worded(error: &pdf_save::RecordError) -> String {
+    match error {
+        pdf_save::RecordError::SaveFirst => tr("edit-save-first"),
+        other => other.to_string(),
+    }
+}
+
 /// Records `command` through `apply` by way of `pdf_save::checkpoint::record`:
 /// dealiased, tried as it stands, and retried once after a checkpoint when
 /// `apply` refuses it and the session may take one.
@@ -528,16 +570,15 @@ fn record_checkpointed(
             &mut live,
             command,
             refusal,
-            |live, command| {
-                apply(live, command).inspect_err(|error| failure = Some(error.to_string()))
-            },
+            |live, command| apply(live, command).inspect_err(|error| failure = Some(worded(error))),
         )
         .map_err(|refusal| failure.take().unwrap_or_else(|| refusal.to_string()))
     } else {
         pdf_save::checkpoint::record(&mut live, command, apply).map_err(|error| match error {
             // A refusal the checkpoint would have taken care of, had the
             // session allowed one: say why it did not.
-            pdf_save::RecordError::Refused(refusal) => {
+            pdf_save::RecordError::Refused(_) | pdf_save::RecordError::SaveFirst => {
+                let refusal = worded(&error);
                 match super::checkpoint::no_checkpoint_reason(session) {
                     Some(reason) => format!("{refusal} {}", tr(reason)),
                     None => refusal,
@@ -757,6 +798,31 @@ mod tests {
         );
 
         assert!(image_already_edited(&document, &item));
+    }
+
+    /// A mirror names several items at once: each picture among them counts.
+    #[test]
+    fn an_image_with_a_recorded_mirror_is_already_edited() {
+        let mut document = Document::default();
+        let item = sample_image_item();
+        let mut other = sample_image_item();
+        other.id = ContentItemId(item.id.0 + 1);
+        let mut third = sample_image_item();
+        third.id = ContentItemId(item.id.0 + 2);
+        apply_command(
+            &mut document,
+            Command::TransformContent {
+                items: vec![
+                    TransformItem::Image(other.clone()),
+                    TransformItem::Image(item.clone()),
+                ],
+                by: pdf_document::Affine::mirror_x(10.0),
+            },
+        );
+
+        assert!(image_already_edited(&document, &item));
+        assert!(image_already_edited(&document, &other));
+        assert!(!image_already_edited(&document, &third));
     }
 
     #[test]

@@ -12,7 +12,9 @@
 use std::collections::HashSet;
 
 use crate::annotation::{Annotation, AnnotationId, AnnotationSet, Rect};
-use crate::content::{ContentClip, ImageItem, PathItem, Restack, TextRun, TextRunLook};
+use crate::content::{
+    Affine, ContentClip, ImageItem, PathItem, Restack, TextRun, TextRunLook, TransformItem,
+};
 use crate::document::PageId;
 use crate::document::{Document, Orientation, Page, PageSize};
 use crate::form::{FieldValue, FormField, FormFieldId, FormFieldKind, TextStyle};
@@ -418,6 +420,23 @@ pub enum Command {
         paths: Vec<PathItem>,
         to: Restack,
     },
+    /// Takes images and shapes of one page through the matrix `by`, a
+    /// transform of **page space**: mirrored about a line now, turned about a
+    /// point later. A line keeps its width and a picture its bytes.
+    ///
+    /// One command for all of them, as [`Command::RestackContent`] is, and not
+    /// one per item in a [`Command::Batch`]: every item is found where it
+    /// stood before any of them moved. Two equal shapes mirrored about their
+    /// middle change places, so found one after the other the second would be
+    /// looked for where there are now two of it.
+    ///
+    /// The items keep the snapshots they were read with; what box each ends
+    /// up in is worked out from its geometry (`pdf_edit::pending`), and can be
+    /// the one it had. That is still an edit.
+    TransformContent {
+        items: Vec<TransformItem>,
+        by: Affine,
+    },
     /// Stamps the same text on every page the watermark names, as one undo
     /// step. Inert on the model like its neighbours — `pdf-edit` writes it
     /// into each page's content during the save rewrite — but unlike them it
@@ -685,6 +704,7 @@ impl Command {
                 | Command::PasteContent { .. }
                 | Command::RemovePastedContent { .. }
                 | Command::RestackContent { .. }
+                | Command::TransformContent { .. }
                 | Command::AddWatermark(_)
                 | Command::RemoveWatermark(_)
                 | Command::Batch(_)
@@ -805,6 +825,7 @@ impl Command {
             | Command::PasteContent { .. }
             | Command::RemovePastedContent { .. }
             | Command::RestackContent { .. }
+            | Command::TransformContent { .. }
             | Command::AddWatermark { .. }
             | Command::RemoveWatermark { .. }
             | Command::Batch { .. }
@@ -1119,6 +1140,16 @@ impl Command {
                     return false;
                 }
             }
+            // Inert too; refused when it names nothing or items of two pages,
+            // or when its matrix could not be drawn through.
+            Command::TransformContent { items, by } => {
+                let Some(first) = items.first() else {
+                    return false;
+                };
+                if !by.is_invertible() || !items.iter().all(|item| item.page() == first.page()) {
+                    return false;
+                }
+            }
             // Inert like its children; refusing a malformed batch is the
             // whole forward action, so an empty or mixed one is never logged.
             Command::Batch(children) => {
@@ -1357,6 +1388,9 @@ impl Command {
             Command::ReplaceImageSource { .. } => self.clone(),
             // The same standing: inert, and popped out of the queue on undo.
             Command::RestackContent { .. } => self.clone(),
+            // The same standing. Its items' boxes after it are not known
+            // here, so the matrix that would take them back names nothing.
+            Command::TransformContent { .. } => self.clone(),
             // Only the origin of `to` is read, so the untouched size rides
             // along — the same swap `MoveTextRun` makes.
             Command::MovePath { item, to } => {
@@ -3020,6 +3054,10 @@ mod tests {
                 item: sample_image(),
                 after: vec![0xff, 0xd8],
             },
+            Command::TransformContent {
+                items: vec![TransformItem::Image(sample_image())],
+                by: Affine::mirror_x(50.0),
+            },
             Command::AddWatermark(sample_watermark()),
             Command::RemoveWatermark(sample_watermark()),
             Command::PasteContent {
@@ -4660,6 +4698,43 @@ mod tests {
         assert!(!log.apply(&mut document, restack(vec![path_on(0), path_on(1)])));
         let one = restack(vec![path_on(0), path_on(0)]);
         assert!(one.is_content_edit() && !one.is_batchable() && !one.is_annotation_edit());
+        assert!(log.apply(&mut document, one.clone()));
+        assert!(log.undo(&mut document));
+        assert!(log.entries().is_empty());
+        assert!(log.redo(&mut document));
+        assert_eq!(log.entries(), [one]);
+    }
+
+    /// A transform is one inert step a batch may hold, refused when it names
+    /// nothing, two pages or a matrix that cannot be undone, and undone by
+    /// popping it.
+    #[test]
+    fn a_content_transform_names_one_page_and_undoes_by_popping() {
+        let mut document = Document::blank();
+        let transform = |pages: &[u32], by: Affine| Command::TransformContent {
+            items: (pages.iter())
+                .map(|page| TransformItem::Path(path_on(*page)))
+                .collect(),
+            by,
+        };
+        let mirror = Affine::mirror_x(5.0);
+        let mut log = EditLog::new();
+        for refused in [
+            transform(&[], mirror),
+            transform(&[0, 1], mirror),
+            transform(&[0], Affine { a: 0.0, ..mirror }),
+            transform(
+                &[0],
+                Affine {
+                    e: f64::NAN,
+                    ..mirror
+                },
+            ),
+        ] {
+            assert!(!log.apply(&mut document, refused));
+        }
+        let one = transform(&[0, 0], mirror);
+        assert!(one.is_content_edit() && one.is_batchable() && !one.is_annotation_edit());
         assert!(log.apply(&mut document, one.clone()));
         assert!(log.undo(&mut document));
         assert!(log.entries().is_empty());

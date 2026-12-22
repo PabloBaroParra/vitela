@@ -133,7 +133,13 @@ pub fn restyle_text_run(
     let advance = plan.advance(target, &current.paint);
     if plan.rewrites() {
         let replacement = rewrite(target, &stream, &current, &plan)?;
-        let scope = own_scope(&mut working, page_object, &target.form_path, &stream)?;
+        let scope = own_scope(
+            &mut working,
+            page_object,
+            &target.form_path,
+            target.stream_index,
+            &stream,
+        )?;
         splice(
             &mut working,
             scope.stream_object,

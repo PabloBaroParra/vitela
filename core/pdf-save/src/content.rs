@@ -29,7 +29,7 @@
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 
-use lopdf::{Document as LopdfDoc, ObjectId};
+use lopdf::{Document as LopdfDoc, Object, ObjectId};
 use pdf_document::{Command, Document, PageId};
 
 use crate::error::SaveError;
@@ -62,6 +62,7 @@ fn is_content_edit(command: &Command) -> bool {
             | Command::PasteContent { .. }
             | Command::RemovePastedContent { .. }
             | Command::RestackContent { .. }
+            | Command::TransformContent { .. }
             | Command::AddWatermark(_)
             | Command::RemoveWatermark(_)
             | Command::Batch(_)
@@ -117,6 +118,7 @@ pub fn replay_content_edits(
     document: &Document,
     page_objects: &HashMap<PageId, ObjectId>,
 ) -> Result<(), SaveError> {
+    let replay = Replay::over(working);
     for command in document.pending_edits.entries() {
         match command {
             // A batch is one undo step, not one write: its children reach
@@ -124,7 +126,7 @@ pub fn replay_content_edits(
             // recorded on its own.
             Command::Batch(children) => {
                 for child in children {
-                    replay_item_edit(working, child, page_objects)?;
+                    replay_item_edit(&replay, working, child, page_objects)?;
                 }
                 continue;
             }
@@ -146,7 +148,7 @@ pub fn replay_content_edits(
             }
             _ => {}
         }
-        replay_item_edit(working, command, page_objects)?;
+        replay_item_edit(&replay, working, command, page_objects)?;
     }
     Ok(())
 }
@@ -166,6 +168,7 @@ pub(crate) fn replay_page_content_edits(
 /// Writes one command that edits a single page's content, skipping anything
 /// else and any page deleted since.
 fn replay_item_edit(
+    replay: &Replay,
     working: &mut LopdfDoc,
     command: &Command,
     page_objects: &HashMap<PageId, ObjectId>,
@@ -178,7 +181,7 @@ fn replay_item_edit(
     let Some(&page_object) = page_objects.get(&page) else {
         return Ok(()); // the page this edit targeted was deleted in the same batch
     };
-    apply(working, command, page_object)
+    replay.apply(working, command, page_object)
 }
 
 /// Dry-runs one page-content command against a throwaway clone of `base`,
@@ -352,6 +355,7 @@ pub(crate) fn page_after_pending(
         return Ok(None);
     };
     let mut probe = backing.as_lopdf().clone();
+    let replay = Replay::over(&probe);
     for entry in document.pending_edits.entries() {
         let commands = match entry {
             Command::Batch(children) => children.as_slice(),
@@ -359,7 +363,7 @@ pub(crate) fn page_after_pending(
         };
         for command in commands {
             if content_page(command) == Some(page) {
-                apply(&mut probe, command, object)?;
+                replay.apply(&mut probe, command, object)?;
             }
         }
     }
@@ -378,7 +382,7 @@ fn probe_in_sequence(
     prelude: &[Command],
     commands: &[Command],
 ) -> Result<(), SaveError> {
-    let mut probes: HashMap<PageId, (LopdfDoc, ObjectId)> = HashMap::new();
+    let mut probes: HashMap<PageId, (LopdfDoc, ObjectId, Replay)> = HashMap::new();
     for page in commands.iter().filter_map(content_page) {
         if let Entry::Vacant(slot) = probes.entry(page) {
             match crate::origin::page_backing(document, page, base, sources)? {
@@ -389,7 +393,9 @@ fn probe_in_sequence(
                     document: backing,
                     object,
                 } => {
-                    slot.insert((backing.as_lopdf().clone(), object));
+                    let probe = backing.as_lopdf().clone();
+                    let replay = Replay::over(&probe);
+                    slot.insert((probe, object, replay));
                 }
             }
         }
@@ -398,8 +404,8 @@ fn probe_in_sequence(
         let Some(page) = content_page(command) else {
             continue;
         };
-        if let Some((probe, object)) = probes.get_mut(&page) {
-            apply(probe, command, *object)?;
+        if let Some((probe, object, replay)) = probes.get_mut(&page) {
+            replay.apply(probe, command, *object)?;
         }
     }
     Ok(())
@@ -437,13 +443,78 @@ pub(crate) fn content_page(command: &Command) -> Option<PageId> {
             .map(|run| run.page)
             .or_else(|| images.first().map(|image| image.page))
             .or_else(|| paths.first().map(|path| path.page)),
+        Command::TransformContent { items, .. } => items.first().map(|item| item.page()),
         _ => None,
+    }
+}
+
+/// Commands written one after another into one document.
+///
+/// `pdf-edit` writes a page's stream into a copy of its own at every edit,
+/// since it cannot tell a stream only this page paints from one another page
+/// shares. The copy before it is then painted by nothing, and a batch of 500
+/// moves would hold 500 of them until the save sweeps the file. So each is
+/// dropped as soon as the next takes its place.
+///
+/// Only a stream made since the replay began is dropped, which its number
+/// tells: `lopdf` numbers a new object past every one it holds. The file was
+/// not written to name such a stream (a broken reference that happens to hit
+/// its number goes back to being broken), and an edit only ever names one in
+/// the `/Contents` of the page it writes. Out of there, it is out of the
+/// document. An edit that put one new stream on two pages would break this.
+///
+/// The file's own streams are left alone, shared or not, so a page costs one
+/// copy of each stream edited and no search for who else uses it.
+struct Replay {
+    /// The highest object number before the first command.
+    held: u32,
+}
+
+impl Replay {
+    fn over(working: &LopdfDoc) -> Self {
+        Self {
+            held: working.max_id,
+        }
+    }
+
+    fn apply(
+        &self,
+        working: &mut LopdfDoc,
+        command: &Command,
+        page_object: ObjectId,
+    ) -> Result<(), SaveError> {
+        let before = content_streams(working, page_object);
+        apply(working, command, page_object)?;
+        let after = content_streams(working, page_object);
+        for stream in before {
+            if stream.0 > self.held && !after.contains(&stream) {
+                // Not `delete_object`, which looks through the whole document
+                // for references: there are none.
+                working.objects.remove(&stream);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The streams `page_object`'s `/Contents` names.
+fn content_streams(working: &LopdfDoc, page_object: ObjectId) -> Vec<ObjectId> {
+    let contents = working
+        .get_dictionary(page_object)
+        .and_then(|page| page.get(b"Contents"));
+    match contents {
+        Ok(Object::Reference(stream)) => vec![*stream],
+        Ok(Object::Array(streams)) => streams
+            .iter()
+            .filter_map(|stream| stream.as_reference().ok())
+            .collect(),
+        _ => Vec::new(),
     }
 }
 
 /// Writes `command` into `page_object` of `working`, as the save's replay
 /// writes it.
-pub(crate) fn apply(
+fn apply(
     working: &mut LopdfDoc,
     command: &Command,
     page_object: ObjectId,
@@ -504,6 +575,9 @@ pub(crate) fn apply(
             },
             *to,
         )?,
+        Command::TransformContent { items, by } => {
+            pdf_edit::transform_content(working, page_object, items, *by)?
+        }
         _ => {}
     }
     Ok(())
@@ -512,7 +586,7 @@ pub(crate) fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lopdf::{dictionary, Object, Stream};
+    use lopdf::{dictionary, Stream};
     use pdf_document::{
         Annotation, AnnotationId, AnnotationKind, Color, ContentItemId, EditLog, FontKind,
         ImageItem, PageId, Rect, TextRun, Watermark,

@@ -11,6 +11,7 @@
 //! more two that space them evenly (#892, `distribute`), two images or
 //! shapes two that give them one width or height (#894, `matching`), and
 //! any selection two buttons that center it on the page (#888, `center`),
+//! two that mirror its images and shapes (#946, `mirror`),
 //! four that change its place in the page's paint order (#935, `order`),
 //! Group and Ungroup (#940, `grouping`), and Lock or Unlock (#942,
 //! `locking`). A group moves and restacks as one item; only `matching`
@@ -27,6 +28,7 @@ pub(crate) mod frame;
 pub(crate) mod grouping;
 pub(crate) mod locking;
 pub(crate) mod matching;
+pub(crate) mod mirror;
 pub(crate) mod nudge;
 pub(crate) mod order;
 #[cfg(test)]
@@ -43,6 +45,7 @@ use gtk::{
 use pdf_document::Rect;
 use pdf_render::PageRotation;
 
+use crate::app::content_edit::offers::Refusals;
 use crate::app::content_edit::{groups, locks};
 use crate::app::i18n::{coordinate, dimensions, tr, tr_args};
 use crate::app::icons::{build_icon, Icon, NEUTRAL_TINT};
@@ -125,6 +128,8 @@ pub(crate) struct Inspector {
     pub(crate) distribute: distribute::DistributeRow,
     /// Shown in the multi-selection view only, under the distribute row.
     pub(crate) matching: matching::MatchRow,
+    /// Shown with the order row, above it.
+    pub(crate) mirror: mirror::MirrorRow,
     /// Shown whenever something is selected and no retype box is open.
     pub(crate) order: order::OrderRow,
     /// Shown with the order row.
@@ -200,6 +205,8 @@ impl Inspector {
         root.append(&distribute.root);
         let matching = matching::MatchRow::build();
         root.append(&matching.root);
+        let mirror = mirror::MirrorRow::build();
+        root.append(&mirror.root);
         let order = order::OrderRow::build();
         root.append(&order.root);
         let grouping = grouping::GroupingRow::build();
@@ -220,6 +227,7 @@ impl Inspector {
             align,
             distribute,
             matching,
+            mirror,
             order,
             grouping,
             locking,
@@ -250,13 +258,14 @@ fn name_key(field: Field) -> &'static str {
     }
 }
 
-/// Commits a field on Enter and when focus leaves it, and aligns,
-/// distributes, matches sizes or centers on a press.
+/// Commits a field on Enter and when focus leaves it, and wires the rows'
+/// buttons.
 pub(crate) fn connect(viewer: &Viewer) {
     align::connect(viewer);
     distribute::connect(viewer);
     matching::connect(viewer);
     center::connect(viewer);
+    mirror::connect(viewer);
     order::connect(viewer);
     grouping::connect(viewer);
     locking::connect(viewer);
@@ -403,14 +412,14 @@ pub(crate) fn refresh(viewer: &Viewer) {
         .session
         .as_ref()
         .and_then(|session| summary(session, unit));
-    let order = match viewer.content_edit_refusal() {
+    let refusals = match viewer.content_edit_refusal() {
         Some(refusal) => viewer
             .state
             .borrow()
             .session
             .as_ref()
             .is_some_and(crate::app::content_edit::restack::can_restack)
-            .then(|| [(); 4].map(|_| Some(refusal.clone()))),
+            .then(|| Refusals::all(refusal)),
         None => viewer
             .state
             .borrow()
@@ -418,7 +427,11 @@ pub(crate) fn refresh(viewer: &Viewer) {
             .as_ref()
             .and_then(|session| inspector.order.refusals(session)),
     };
+    let (order, mirror) = refusals
+        .map(|refusals| (refusals.order, refusals.mirror))
+        .unzip();
     inspector.order.show(order);
+    inspector.mirror.show(mirror);
     inspector.grouping.show(
         viewer
             .state
