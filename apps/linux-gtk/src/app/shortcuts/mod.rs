@@ -276,6 +276,18 @@ pub(crate) const SEND_TO_BACK: Shortcut = Shortcut {
     accel: "<Control><Shift>bracketleft",
     also: &["<Control>braceleft"],
 };
+/// Groups the selected page content, or releases it
+/// (`content_edit::groups::act`). Not Ctrl+G: that is Find next.
+pub(crate) const GROUP: Shortcut = Shortcut {
+    action: "group",
+    accel: "<Control><Alt>g",
+    also: &[],
+};
+pub(crate) const UNGROUP: Shortcut = Shortcut {
+    action: "ungroup",
+    accel: "<Control><Alt><Shift>g",
+    also: &[],
+};
 /// Retypes the selected text block (`content_edit::block`).
 pub(crate) const RETYPE: Shortcut = Shortcut {
     action: "retype-text",

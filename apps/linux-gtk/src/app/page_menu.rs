@@ -86,7 +86,7 @@ pub(crate) fn open_at(
     // places where it was pressed.
     let point = pointer_to_pdf(viewer, page_index, x, y);
     let reach = handle_reach(viewer, page_index);
-    if point.is_some_and(|point| content_edit::menu::hits(viewer, page_index, point, reach)) {
+    if point.is_some_and(|point| content_edit::menu::takes(viewer, page_index, point, reach)) {
         return context_menu::popup(layer, (x, y), content_edit::menu::entries(viewer)).is_some();
     }
     let on_annotation = annotations_are_picked(viewer)

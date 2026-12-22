@@ -359,7 +359,7 @@ fn gtk_ui_paste_puts_copied_content_where_the_page_was_pressed() {
             ..pdf_edit::Selection::default()
         };
         let clip = copy(session, &members).expect("the lines copy");
-        state.content_clip = Some(clip);
+        state.content_clip = Some(clip.into());
     }
     let point = (300.0, 200.0);
 

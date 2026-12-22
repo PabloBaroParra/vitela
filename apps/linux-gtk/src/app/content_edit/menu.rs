@@ -14,8 +14,9 @@
 //! that door's. The enablement is read from the same predicates the
 //! inspector shows or hides its rows by, and a greyed entry says why.
 //!
-//! There is no Group: no group concept exists yet, and "Group and ungroup"
-//! is its own item of the roadmap (#762).
+//! Group and Ungroup (#940) are always there, greyed with the reason when
+//! the selection gives them nothing to do. A group is one item to Align and
+//! Distribute, and none to Match size (`groups`).
 //!
 //! Bring forward, Send backward, Bring to front and Send to back (#935)
 //! are offered as the core answers for the page, greyed with its reason.
@@ -25,9 +26,10 @@
 
 use pdf_document::{Rect, Restack};
 use pdf_edit::Selection;
+use pdf_render::PageRotation;
 
 use super::inspector::{self, align, center, distribute, matching};
-use super::{clipboard, duplicate, geometry, image_menu, multi, restack};
+use super::{clipboard, duplicate, geometry, groups, image_menu, multi, restack};
 use crate::app::context_menu::{Entry, Sections};
 use crate::app::i18n::tr;
 use crate::app::shortcuts;
@@ -73,6 +75,13 @@ fn grown(rect: Rect, by: f64) -> Rect {
     }
 }
 
+/// Whether a secondary press at `point` opens this menu: one inside the
+/// selection, or on an item of a group, which selects the group first as a
+/// click on it does.
+pub(crate) fn takes(viewer: &Viewer, page_index: usize, point: (f64, f64), reach: f64) -> bool {
+    hits(viewer, page_index, point, reach) || groups::select_at(viewer, page_index, point, reach)
+}
+
 /// Whether the Menu key should open this menu: content-edit mode with
 /// something selected and no retype box open.
 pub(crate) fn is_offered(viewer: &Viewer) -> bool {
@@ -84,6 +93,19 @@ pub(crate) fn is_offered(viewer: &Viewer) -> bool {
             .as_ref()
             .and_then(held)
             .is_some()
+}
+
+/// What the menu needs to know of the selection.
+struct Found {
+    held: Held,
+    several: bool,
+    image: bool,
+    centerable: bool,
+    rotation: PageRotation,
+    /// The groups in the selection.
+    groups: Vec<Selection>,
+    /// Why Group and Ungroup are greyed.
+    grouping: [Option<&'static str>; 2],
 }
 
 /// The selection's menu, as things stand. Empty when there is nothing
@@ -98,10 +120,29 @@ pub(crate) fn entries(viewer: &Viewer) -> Sections {
             let several = session.content_selection.is_some();
             let image = !several && session.selected_image.is_some();
             let centerable = center::can_center(session, target);
-            Some((held, several, image, centerable, rotation))
+            let groups = groups::partition(session, &held.1);
+            let grouping = groups::act::refusals(session).unwrap_or_default();
+            Some(Found {
+                held,
+                several,
+                image,
+                centerable,
+                rotation,
+                groups,
+                grouping,
+            })
         })
     };
-    let Some((held, several, image, centerable, rotation)) = found else {
+    let Some(Found {
+        held,
+        several,
+        image,
+        centerable,
+        rotation,
+        groups,
+        grouping,
+    }) = found
+    else {
         return Vec::new();
     };
     let members = held.1.clone();
@@ -124,9 +165,9 @@ pub(crate) fn entries(viewer: &Viewer) -> Sections {
     if several {
         arrange.push(submenu(
             "edit-inspector-align",
-            refusal
-                .clone()
-                .or_else(|| (!align::can_align(&members)).then(|| tr("edit-menu-align-needs"))),
+            refusal.clone().or_else(|| {
+                (!align::can_align(&members, &groups)).then(|| tr("edit-menu-align-needs"))
+            }),
             align::Edge::ALL
                 .into_iter()
                 .map(|edge| {
@@ -157,7 +198,8 @@ pub(crate) fn entries(viewer: &Viewer) -> Sections {
         arrange.push(submenu(
             "edit-inspector-distribute",
             refusal.clone().or_else(|| {
-                (!distribute::can_distribute(&members)).then(|| tr("edit-menu-distribute-needs"))
+                (!distribute::can_distribute(&members, &groups))
+                    .then(|| tr("edit-menu-distribute-needs"))
             }),
             distribute::Direction::ALL
                 .into_iter()
@@ -171,12 +213,24 @@ pub(crate) fn entries(viewer: &Viewer) -> Sections {
                 })
                 .collect(),
         ));
-        let sides = matching::Side::ALL.map(|side| matching::can_match(&members, side, rotation));
+        let sides =
+            matching::Side::ALL.map(|side| matching::can_match(&members, &groups, side, rotation));
+        // Grouped items keep their size: where they are what is missing, the
+        // reason is the group.
+        let match_reason = |sides: &[matching::Side], needs: &'static str| {
+            let ungrouped = |side: &_| matching::can_match(&members, &[], *side, rotation);
+            tr(if sides.iter().any(ungrouped) {
+                "edit-menu-match-grouped"
+            } else {
+                needs
+            })
+        };
         arrange.push(submenu(
             "edit-inspector-match",
-            refusal
-                .clone()
-                .or_else(|| (!sides.contains(&true)).then(|| tr("edit-menu-match-needs"))),
+            refusal.clone().or_else(|| {
+                (!sides.contains(&true))
+                    .then(|| match_reason(&matching::Side::ALL, "edit-menu-match-needs"))
+            }),
             matching::Side::ALL
                 .into_iter()
                 .zip(sides)
@@ -185,7 +239,9 @@ pub(crate) fn entries(viewer: &Viewer) -> Sections {
                         tr(match_label(side)),
                         on_it(Box::new(move |viewer| matching::match_side(viewer, side))),
                     )
-                    .refused((!offered).then(|| tr("edit-menu-match-side-needs")))
+                    .refused(
+                        (!offered).then(|| match_reason(&[side], "edit-menu-match-side-needs")),
+                    )
                 })
                 .collect(),
         ));
@@ -239,11 +295,19 @@ pub(crate) fn entries(viewer: &Viewer) -> Sections {
         })
         .collect();
 
+    let grouping = groups::act::entries(grouping, |run| Box::new(on_it(run)));
+
     let mut sections = Vec::new();
     if image {
         sections.push(image_menu::entries(viewer, |run| Box::new(on_it(run))));
     }
-    sections.extend([arrange, order, vec![cut, copy, duplicate], vec![delete]]);
+    sections.extend([
+        arrange,
+        order,
+        grouping,
+        vec![cut, copy, duplicate],
+        vec![delete],
+    ]);
     sections
 }
 
@@ -318,9 +382,11 @@ mod tests {
                 "edit-menu-align-needs",
                 "edit-menu-center-needs",
                 "edit-menu-distribute-needs",
+                "edit-menu-match-grouped",
                 "edit-menu-match-needs",
                 "edit-menu-match-side-needs",
-            ]);
+            ])
+            .chain(groups::act::MESSAGE_KEYS);
         for key in keys {
             for language in [Language::English, Language::Spanish] {
                 assert!(has_message(language, key), "{key} in {language:?}");

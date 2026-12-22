@@ -10,15 +10,17 @@
 //! Several items also get a row of align buttons (#886, `align`), three or
 //! more two that space them evenly (#892, `distribute`), two images or
 //! shapes two that give them one width or height (#894, `matching`), and
-//! any selection two buttons that center it on the page (#888, `center`)
-//! and four that change its place in the page's paint order (#935,
-//! `order`).
+//! any selection two buttons that center it on the page (#888, `center`),
+//! four that change its place in the page's paint order (#935, `order`)
+//! and Group and Ungroup (#940, `grouping`). A group moves and restacks as
+//! one item; only `matching` leaves its items out.
 
 pub(crate) mod align;
 mod apply;
 pub(crate) mod center;
 pub(crate) mod distribute;
 pub(crate) mod frame;
+pub(crate) mod grouping;
 pub(crate) mod matching;
 pub(crate) mod nudge;
 pub(crate) mod order;
@@ -36,6 +38,7 @@ use gtk::{
 use pdf_document::Rect;
 use pdf_render::PageRotation;
 
+use crate::app::content_edit::groups;
 use crate::app::i18n::{coordinate, dimensions, tr, tr_args};
 use crate::app::icons::{build_icon, Icon, NEUTRAL_TINT};
 use crate::app::measure_unit::MeasureUnit;
@@ -52,7 +55,8 @@ pub(crate) enum Kind {
     Editing,
     Image,
     Shape,
-    /// Several items, read and moved as their union.
+    /// Several items, read and moved as their union — grouped (#940) or
+    /// not.
     Group,
 }
 
@@ -115,6 +119,8 @@ pub(crate) struct Inspector {
     pub(crate) matching: matching::MatchRow,
     /// Shown whenever something is selected and no retype box is open.
     pub(crate) order: order::OrderRow,
+    /// Shown with the order row.
+    pub(crate) grouping: grouping::GroupingRow,
     written: Rc<Written>,
 }
 
@@ -179,6 +185,8 @@ impl Inspector {
         root.append(&matching.root);
         let order = order::OrderRow::build();
         root.append(&order.root);
+        let grouping = grouping::GroupingRow::build();
+        root.append(&grouping.root);
 
         Self {
             root,
@@ -193,6 +201,7 @@ impl Inspector {
             distribute,
             matching,
             order,
+            grouping,
             written: Rc::default(),
         }
     }
@@ -228,6 +237,7 @@ pub(crate) fn connect(viewer: &Viewer) {
     matching::connect(viewer);
     center::connect(viewer);
     order::connect(viewer);
+    grouping::connect(viewer);
     for field in Field::ALL {
         let entry = viewer.edit_panel.inspector.field(field);
         entry.connect_activate({
@@ -311,6 +321,12 @@ fn summary(session: &DocumentSession, unit: MeasureUnit) -> Option<Summary> {
             PageRotation::Clockwise90 | PageRotation::Clockwise270 => (rect.height, rect.width),
             _ => (rect.width, rect.height),
         };
+        // The rows for several items, with each group counted as one.
+        let several = session
+            .content_selection
+            .as_ref()
+            .filter(|_| target.kind == Kind::Group)
+            .map(|held| (&held.members, groups::partition(session, &held.members)));
         return Some(Summary {
             title: tr_args(
                 target.kind.title(),
@@ -319,24 +335,15 @@ fn summary(session: &DocumentSession, unit: MeasureUnit) -> Option<Summary> {
             size: dimensions(unit, width, height, unit.coordinate_decimals()),
             geometry: Some((target, frame::shown(rect, page.placement()))),
             editable: session.content_edit_access.refusal().is_none(),
-            alignable: (target.kind == Kind::Group).then(|| {
-                session
-                    .content_selection
-                    .as_ref()
-                    .is_some_and(|held| align::can_align(&held.members))
-            }),
-            distributable: (target.kind == Kind::Group).then(|| {
-                session
-                    .content_selection
-                    .as_ref()
-                    .is_some_and(|held| distribute::can_distribute(&held.members))
-            }),
-            matchable: (target.kind == Kind::Group).then(|| {
-                matching::Side::ALL.map(|side| {
-                    session.content_selection.as_ref().is_some_and(|held| {
-                        matching::can_match(&held.members, side, page.rotation())
-                    })
-                })
+            alignable: several
+                .as_ref()
+                .map(|(members, groups)| align::can_align(members, groups)),
+            distributable: several
+                .as_ref()
+                .map(|(members, groups)| distribute::can_distribute(members, groups)),
+            matchable: several.as_ref().map(|(members, groups)| {
+                matching::Side::ALL
+                    .map(|side| matching::can_match(members, groups, side, page.rotation()))
             }),
             centerable: Some(center::can_center(session, target)),
         });
@@ -385,6 +392,14 @@ pub(crate) fn refresh(viewer: &Viewer) {
             .and_then(|session| inspector.order.refusals(session)),
     };
     inspector.order.show(order);
+    inspector.grouping.show(
+        viewer
+            .state
+            .borrow()
+            .session
+            .as_ref()
+            .and_then(groups::act::refusals),
+    );
     let Some(summary) = summary else {
         inspector.root.set_visible(false);
         inspector.written.target.set(None);

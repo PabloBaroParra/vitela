@@ -262,6 +262,7 @@ edit-menu-match-height = Alto
 edit-menu-align-needs = Para alinear hacen falta dos o más elementos en una misma página.
 edit-menu-center-needs = Solo se puede centrar una selección que esté en una sola página.
 edit-menu-distribute-needs = Para repartir hacen falta tres o más elementos en una misma página.
+edit-menu-match-grouped = Los elementos de un grupo conservan su tamaño. Desagrúpalos para igualar tamaños.
 edit-menu-match-needs = Para igualar tamaños hacen falta dos o más imágenes o formas.
 edit-menu-match-side-needs = Menos de dos imágenes o formas de la selección tienen ese lado que igualar.
 edit-menu-selection-gone = La selección cambió antes de ejecutar la opción del menú, así que no se ha hecho nada.
@@ -271,6 +272,18 @@ edit-menu-extract-image-unsaved = Esta imagen tiene cambios sin guardar. Guarda 
 edit-menu-extract-image-inline = Esta imagen está guardada dentro del contenido de la página y todavía no se puede extraer.
 edit-menu-extract-image-unsupported = Esta imagen está guardada en una codificación que todavía no se puede extraer.
 edit-menu-extract-image-not-found = No se pudo leer la imagen de la página: { $reason }
+group-title = Grupo
+group-group = Agrupar
+group-ungroup = Desagrupar
+group-grouped =
+    { $count ->
+        [one] Se agrupó { $count } elemento. Los grupos duran mientras el documento está abierto.
+       *[other] Se agruparon { $count } elementos. Los grupos duran mientras el documento está abierto.
+    }
+group-ungrouped = Se deshizo el grupo.
+group-needs-items = Para agrupar hacen falta dos o más elementos en una misma página.
+group-already = Estos elementos ya forman un solo grupo.
+group-nothing-grouped = No hay nada agrupado en la selección.
 restack-one-page = Solo una selección en una sola página puede cambiar de orden.
 restack-order = Orden
 restack-forward = Traer adelante

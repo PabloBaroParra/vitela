@@ -3,7 +3,7 @@
 //! between consecutive items are equal — "distribute spacing".
 //!
 //! An item is what the selection counts as one — a whole text block, an
-//! image or a shape — and moves only along the chosen axis. "Outermost" and
+//! image, a shape or a group (`groups::units`) — and moves only along the chosen axis. "Outermost" and
 //! "between" are read the way the reader sees the page: items are ordered by
 //! their displayed left (or top) edge, on a turned page too (`pdf_axis`),
 //! never by the order they were selected in.
@@ -24,7 +24,8 @@ use gtk::{Box as GtkBox, Button, Label, Orientation};
 use pdf_edit::Selection;
 use pdf_render::PageRotation;
 
-use super::align::{item_spans, pdf_axis, shift_items, Axis};
+use super::align::{pdf_axis, shift_units, unit_spans, Axis};
+use crate::app::content_edit::groups::{self, units};
 use crate::app::content_edit::multi;
 use crate::app::i18n::tr;
 use crate::app::icons::{build_icon, Icon, NEUTRAL_TINT};
@@ -66,9 +67,9 @@ impl Direction {
 }
 
 /// Whether `selection` holds something to distribute: three items or
-/// more, on one page.
-pub(crate) fn can_distribute(selection: &Selection) -> bool {
-    multi::item_count(selection) >= 3 && selection.is_on_one_page()
+/// more, on one page, each of `groups` counting as one.
+pub(crate) fn can_distribute(selection: &Selection, groups: &[Selection]) -> bool {
+    units(selection, groups).len() >= 3 && selection.is_on_one_page()
 }
 
 /// What `distributed` makes of a selection.
@@ -81,15 +82,18 @@ pub(crate) enum Spread {
 }
 
 /// `selection` spread evenly along `direction` on a page turned by
-/// `rotation`; `None` when there is nothing to distribute.
+/// `rotation`, each of `groups` as one item; `None` when there is nothing
+/// to distribute.
 pub(crate) fn distributed(
     selection: &Selection,
+    groups: &[Selection],
     direction: Direction,
     rotation: PageRotation,
 ) -> Option<Spread> {
-    if !can_distribute(selection) {
+    if !can_distribute(selection, groups) {
         return None;
     }
+    let units = units(selection, groups);
     let horizontal = direction == Direction::Horizontal;
     let (axis, forward) = pdf_axis(horizontal, rotation);
     let across = match axis {
@@ -99,11 +103,11 @@ pub(crate) fn distributed(
     // Displayed spans: along a PDF axis the turn runs backwards, the
     // displayed start is the PDF high edge.
     let sign = if forward { 1.0 } else { -1.0 };
-    let spans: Vec<(f64, f64)> = item_spans(selection, axis)
+    let spans: Vec<(f64, f64)> = unit_spans(&units, axis)
         .into_iter()
         .map(|(low, high)| if forward { (low, high) } else { (-high, -low) })
         .collect();
-    let others = item_spans(selection, across);
+    let others = unit_spans(&units, across);
     if spans
         .iter()
         .any(|&(start, end)| !start.is_finite() || !end.is_finite())
@@ -142,7 +146,7 @@ pub(crate) fn distributed(
     if offsets.iter().all(|by| by.abs() < SPACED_PT) {
         return Some(Spread::Already);
     }
-    shift_items(selection, axis, &offsets).map(Spread::Moved)
+    shift_units(selection, &units, axis, &offsets).map(Spread::Moved)
 }
 
 /// The two buttons, shown in the inspector's multi-selection view under
@@ -225,13 +229,14 @@ pub(crate) fn distribute(viewer: &Viewer, direction: Direction) {
             }
             let held = session.content_selection.as_ref()?;
             let rotation = session.pages.get(held.page_index)?.rotation();
-            Some((held.page_index, held.members.clone(), rotation))
+            let groups = groups::partition(session, &held.members);
+            Some((held.page_index, held.members.clone(), groups, rotation))
         })
     };
-    let Some((page_index, members, rotation)) = held else {
+    let Some((page_index, members, groups, rotation)) = held else {
         return;
     };
-    match distributed(&members, direction, rotation) {
+    match distributed(&members, &groups, direction, rotation) {
         Some(Spread::Moved(placed)) => {
             multi::commit_placement(viewer, page_index, placed, tr("edit-inspector-distributed"))
         }

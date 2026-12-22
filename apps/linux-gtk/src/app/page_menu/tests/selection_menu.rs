@@ -1,5 +1,5 @@
 //! The Edit PDF selection's right-click menu (issue #922): Align, Center
-//! on page, Distribute and Match size, Cut, Copy, Duplicate and Delete on
+//! on page, Distribute and Match size, Group and Ungroup, Cut, Copy, Duplicate and Delete on
 //! what is selected, each through the inspector's or the key's own door.
 
 use gtk::prelude::*;
@@ -28,6 +28,8 @@ const FORWARD: &str = "restack-forward";
 const BACKWARD: &str = "restack-backward";
 const TO_FRONT: &str = "restack-to-front";
 const TO_BACK: &str = "restack-to-back";
+const GROUP: &str = "group-group";
+const UNGROUP: &str = "group-ungroup";
 const CUT: &str = "shortcuts-cut";
 const COPY: &str = "shortcuts-copy";
 const DUPLICATE: &str = "annotate-menu-duplicate";
@@ -189,8 +191,8 @@ fn gtk_ui_a_right_click_inside_a_multi_selection_opens_its_menu_and_keeps_it() {
     assert_eq!(
         menu.labels(),
         labels(&[
-            ALIGN, CENTER, DISTRIBUTE, MATCH, FORWARD, BACKWARD, TO_FRONT, TO_BACK, CUT, COPY,
-            DUPLICATE, DELETE
+            ALIGN, CENTER, DISTRIBUTE, MATCH, FORWARD, BACKWARD, TO_FRONT, TO_BACK, GROUP, UNGROUP,
+            CUT, COPY, DUPLICATE, DELETE
         ])
     );
     for submenu in [ALIGN, CENTER, DISTRIBUTE, MATCH] {
@@ -494,7 +496,10 @@ fn gtk_ui_a_single_selected_shape_gets_center_duplicate_and_delete() {
     let menu = menu_at(&fixture, (290.0, 320.0));
     assert_eq!(
         menu.labels(),
-        labels(&[CENTER, FORWARD, BACKWARD, TO_FRONT, TO_BACK, CUT, COPY, DUPLICATE, DELETE])
+        labels(&[
+            CENTER, FORWARD, BACKWARD, TO_FRONT, TO_BACK, GROUP, UNGROUP, CUT, COPY, DUPLICATE,
+            DELETE
+        ])
     );
     menu.choose(&tr("edit-menu-center-vertical"));
     drop(menu);

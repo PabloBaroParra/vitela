@@ -49,8 +49,11 @@ pub fn pending_log_index(id: ContentItemId) -> Option<usize> {
         .map(|offset| (offset & ((1 << PENDING_PART_SHIFT) - 1)) as usize)
 }
 
-/// The synthetic id of the `part`-th item a pending command at `index` adds.
-fn synthetic_part(index: usize, part: usize) -> ContentItemId {
+/// The synthetic id of the `part`-th item the pending command at `index`
+/// adds: a paste's items in the order [`crate::pasted_content`] lists them —
+/// runs, images, then paths — and a batch's insertions by the position of the
+/// child that makes them. [`pending_log_index`] reads `index` back.
+pub fn pending_item_id(index: usize, part: usize) -> ContentItemId {
     ContentItemId(PENDING_ITEM_ID_BASE + index as u64 + ((part as u64) << PENDING_PART_SHIFT))
 }
 
@@ -92,7 +95,7 @@ pub fn overlay_pending_content(
             // do; every part still leads back to this entry.
             Command::Batch(children) => {
                 for (part, child) in children.iter().enumerate() {
-                    let id = synthetic_part(index, part);
+                    let id = pending_item_id(index, part);
                     overlay_command(content, child, id, page, document, page_object);
                 }
             }
@@ -105,7 +108,7 @@ pub fn overlay_pending_content(
             } if *target == page => {
                 let pasted = crate::pasted_content(clip, *to, page).unwrap_or_default();
                 let mut parts = 0..;
-                let mut next = || synthetic_part(index, parts.next().unwrap_or_default());
+                let mut next = || pending_item_id(index, parts.next().unwrap_or_default());
                 for mut run in pasted.text_runs {
                     run.id = next();
                     content.text_runs.push(run);
@@ -286,11 +289,11 @@ mod tests {
     #[test]
     fn every_item_of_a_paste_leads_back_to_the_same_entry() {
         assert_eq!(
-            synthetic_part(3, 0),
+            pending_item_id(3, 0),
             ContentItemId(PENDING_ITEM_ID_BASE + 3)
         );
-        assert_eq!(pending_log_index(synthetic_part(3, 5)), Some(3));
-        assert_ne!(synthetic_part(3, 1), synthetic_part(4, 0));
+        assert_eq!(pending_log_index(pending_item_id(3, 5)), Some(3));
+        assert_ne!(pending_item_id(3, 1), pending_item_id(4, 0));
     }
 
     /// A grown paragraph (one batch) adds several lines; each is clickable
