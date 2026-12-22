@@ -24,7 +24,7 @@ mod tests;
 
 use gtk::prelude::*;
 
-pub(crate) use labels::{accel_label, key_label, tooltip_for};
+pub(crate) use labels::{accel_label, key_label, tooltip_for, tooltip_with};
 pub(crate) use search_handoff::connect_search_field_handoff;
 
 /// One window action and the accelerator that triggers it.
@@ -286,6 +286,13 @@ pub(crate) const GROUP: Shortcut = Shortcut {
 pub(crate) const UNGROUP: Shortcut = Shortcut {
     action: "ungroup",
     accel: "<Control><Alt><Shift>g",
+    also: &[],
+};
+/// Locks the selected page content, or unlocks it
+/// (`content_edit::locks::act`).
+pub(crate) const LOCK: Shortcut = Shortcut {
+    action: "lock",
+    accel: "<Control><Shift>l",
     also: &[],
 };
 /// Retypes the selected text block (`content_edit::block`).

@@ -30,6 +30,7 @@ const TO_FRONT: &str = "restack-to-front";
 const TO_BACK: &str = "restack-to-back";
 const GROUP: &str = "group-group";
 const UNGROUP: &str = "group-ungroup";
+const LOCK: &str = "lock-lock";
 const CUT: &str = "shortcuts-cut";
 const COPY: &str = "shortcuts-copy";
 const DUPLICATE: &str = "annotate-menu-duplicate";
@@ -192,7 +193,7 @@ fn gtk_ui_a_right_click_inside_a_multi_selection_opens_its_menu_and_keeps_it() {
         menu.labels(),
         labels(&[
             ALIGN, CENTER, DISTRIBUTE, MATCH, FORWARD, BACKWARD, TO_FRONT, TO_BACK, GROUP, UNGROUP,
-            CUT, COPY, DUPLICATE, DELETE
+            LOCK, CUT, COPY, DUPLICATE, DELETE
         ])
     );
     for submenu in [ALIGN, CENTER, DISTRIBUTE, MATCH] {
@@ -497,8 +498,8 @@ fn gtk_ui_a_single_selected_shape_gets_center_duplicate_and_delete() {
     assert_eq!(
         menu.labels(),
         labels(&[
-            CENTER, FORWARD, BACKWARD, TO_FRONT, TO_BACK, GROUP, UNGROUP, CUT, COPY, DUPLICATE,
-            DELETE
+            CENTER, FORWARD, BACKWARD, TO_FRONT, TO_BACK, GROUP, UNGROUP, LOCK, CUT, COPY,
+            DUPLICATE, DELETE
         ])
     );
     menu.choose(&tr("edit-menu-center-vertical"));

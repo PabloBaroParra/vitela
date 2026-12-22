@@ -219,7 +219,7 @@ fn new_session(
         imported_sources: Vec::new(),
         base_copy_source: None,
         content_checkpoints: Default::default(),
-        content_groups: Default::default(),
+        content_tracked: Default::default(),
         preview_content_pending: false,
         import_warning_revision: None,
         // Freshly shown: whatever is on screen right now is exactly what

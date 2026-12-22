@@ -26,7 +26,7 @@ use pdf_render::PageRotation;
 
 use super::align::{pdf_axis, shift_units, unit_spans, Axis};
 use crate::app::content_edit::groups::{self, units};
-use crate::app::content_edit::multi;
+use crate::app::content_edit::{locks, multi};
 use crate::app::i18n::tr;
 use crate::app::icons::{build_icon, Icon, NEUTRAL_TINT};
 use crate::app::state::Viewer;
@@ -191,10 +191,11 @@ impl DistributeRow {
     }
 
     /// `None` hides the row; otherwise it shows, taking input as given.
-    pub(super) fn show(&self, offered: Option<bool>) {
+    pub(super) fn show(&self, offered: Option<bool>, locked: Option<&str>) {
         self.root.set_visible(offered.is_some());
-        for button in &self.buttons {
-            button.set_sensitive(offered == Some(true));
+        for (button, direction) in self.buttons.iter().zip(Direction::ALL) {
+            button.set_sensitive(offered == Some(true) && locked.is_none());
+            button.set_tooltip_text(Some(&super::tooltip_with(tr(direction.name_key()), locked)));
         }
     }
 }
@@ -218,6 +219,9 @@ pub(super) fn connect(viewer: &Viewer) {
 pub(crate) fn distribute(viewer: &Viewer, direction: Direction) {
     if let Some(refusal) = viewer.content_edit_refusal() {
         viewer.refuse(&refusal);
+        return;
+    }
+    if locks::refuse_selected(viewer) {
         return;
     }
     let held = {

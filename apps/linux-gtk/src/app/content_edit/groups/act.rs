@@ -7,9 +7,9 @@
 use gtk::gio;
 use gtk::prelude::*;
 
-use super::view::{keys, page_of};
-use super::{note_edits, partition, units};
-use crate::app::content_edit::{clipboard, mode_is_active, multi};
+use super::{partition, units};
+use crate::app::content_edit::tracked::{keys, note_edits, page_of};
+use crate::app::content_edit::{clipboard, locks, mode_is_active, multi};
 use crate::app::context_menu::Entry;
 use crate::app::i18n::{tr, tr_args};
 use crate::app::shortcuts::{self, Shortcut};
@@ -24,6 +24,8 @@ pub(crate) enum Act {
 const NEEDS_ITEMS: &str = "group-needs-items";
 const ALREADY: &str = "group-already";
 const NOTHING_GROUPED: &str = "group-nothing-grouped";
+/// Groups are left as they are while anything in them is locked.
+const LOCKED: &str = "group-locked";
 
 impl Act {
     pub(crate) const ALL: [Self; 2] = [Self::Group, Self::Ungroup];
@@ -47,10 +49,7 @@ impl Act {
     /// Its button's tooltip: name and key, and why it is greyed when it is.
     pub(crate) fn tooltip(self, refusal: Option<&str>) -> String {
         let named = shortcuts::tooltip_for(self.label_key(), self.shortcut());
-        match refusal {
-            Some(key) => format!("{named}\n{}", tr(key)),
-            None => named,
-        }
+        shortcuts::tooltip_with(named, refusal.map(tr).as_deref())
     }
 }
 
@@ -70,7 +69,9 @@ pub(crate) fn refusals(session: &DocumentSession) -> Option<[Option<&'static str
     } else {
         None
     };
-    Some([group, groups.is_empty().then_some(NOTHING_GROUPED)])
+    let ungroup = groups.is_empty().then_some(NOTHING_GROUPED);
+    let locked = locks::is_locked(session, &members).then_some(LOCKED);
+    Some([group.or(locked), ungroup.or(locked)])
 }
 
 /// Groups or ungroups the selection, which stays as it is, or says why not.
@@ -102,12 +103,12 @@ pub(crate) fn run(viewer: &Viewer, act: Act) {
         match (refusal, act) {
             (Some(key), _) => Err(tr(key)),
             (None, Act::Group) => {
-                session.content_groups.group(page, &keys(&members));
+                session.content_tracked.group(page, &keys(&members));
                 let count = multi::item_count(&members);
                 Ok(tr_args("group-grouped", &[("count", count.into())]))
             }
             (None, Act::Ungroup) => {
-                session.content_groups.ungroup(page, &keys(&members));
+                session.content_tracked.ungroup(page, &keys(&members));
                 Ok(tr("group-ungrouped"))
             }
         }
@@ -164,7 +165,7 @@ pub(crate) fn connect_shortcuts(
 
 /// Every message this module may say.
 #[cfg(test)]
-pub(crate) const MESSAGE_KEYS: [&str; 8] = [
+pub(crate) const MESSAGE_KEYS: [&str; 9] = [
     "group-title",
     "group-group",
     "group-ungroup",
@@ -173,4 +174,5 @@ pub(crate) const MESSAGE_KEYS: [&str; 8] = [
     NEEDS_ITEMS,
     ALREADY,
     NOTHING_GROUPED,
+    LOCKED,
 ];

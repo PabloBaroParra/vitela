@@ -284,6 +284,24 @@ group-ungrouped = Se deshizo el grupo.
 group-needs-items = Para agrupar hacen falta dos o más elementos en una misma página.
 group-already = Estos elementos ya forman un solo grupo.
 group-nothing-grouped = No hay nada agrupado en la selección.
+group-locked = La selección incluye un objeto bloqueado. Desbloquéala primero.
+lock-title = Bloqueo
+lock-toggle = Bloquear o desbloquear
+lock-lock = Bloquear
+lock-unlock = Desbloquear
+lock-locked =
+    { $count ->
+        [one] Se bloqueó { $count } elemento. Los bloqueos duran mientras el documento está abierto.
+       *[other] Se bloquearon { $count } elementos. Los bloqueos duran mientras el documento está abierto.
+    }
+lock-unlocked =
+    { $count ->
+        [one] Se desbloqueó { $count } elemento.
+       *[other] Se desbloquearon { $count } elementos.
+    }
+lock-refused = Este objeto está bloqueado. Desbloquéalo para cambiarlo.
+lock-refused-several = La selección incluye un objeto bloqueado. Desbloquéala para cambiarla.
+lock-selection-changed = La selección ha cambiado. Vuelve a seleccionar los objetos.
 restack-one-page = Solo una selección en una sola página puede cambiar de orden.
 restack-order = Orden
 restack-forward = Traer adelante

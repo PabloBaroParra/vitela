@@ -38,6 +38,10 @@
 //!   group move and delete, each one batch.
 //! - [`groups`] is Group and Ungroup (issue #940): items a press takes
 //!   together, for as long as the tab is open.
+//! - [`locks`] is Lock and Unlock (issue #942): items that can be picked and
+//!   copied but not changed, for as long as the tab is open.
+//! - [`tracked`] keeps the groups and the locks on their items while edits,
+//!   undo and saves give those new ids.
 //! - [`path`] is the select/move/reshape/delete lifecycle for a vector path —
 //!   a table border, a rule, a shaded box (B25 T-206) — recorded through the
 //!   core's queue policy (`pdf_save::record`).
@@ -84,6 +88,7 @@ pub(crate) mod image;
 pub(crate) mod image_extract;
 mod image_menu;
 pub(crate) mod inspector;
+pub(crate) mod locks;
 pub(crate) mod menu;
 mod model;
 pub(crate) mod multi;
@@ -99,6 +104,7 @@ pub(crate) mod style_toggles;
 #[cfg(test)]
 pub(crate) mod test_support;
 pub(crate) mod text;
+pub(crate) mod tracked;
 pub(crate) mod watermark;
 
 use gtk::prelude::*;
@@ -250,6 +256,9 @@ pub(crate) enum ImageControls {
     /// this reads, and a remembered `true` would outlive the condition and
     /// leave the card refusing an image that is free again.
     PendingEdit,
+    /// Selected, but locked, or in a group with a locked item (#942): it is
+    /// not changed until it is unlocked.
+    Locked,
 }
 
 impl ImageControls {
@@ -277,6 +286,7 @@ impl ImageControls {
             Self::Nothing => panel::NO_IMAGE_SELECTED,
             Self::Ready => panel::IMAGE_SELECTED,
             Self::PendingEdit => panel::IMAGE_PENDING_EDIT,
+            Self::Locked => locks::LOCKED,
         })
     }
 }
@@ -305,6 +315,9 @@ pub(crate) fn image_controls(
     let Some(document) = session.document_model.as_ref() else {
         return ImageControls::Nothing;
     };
+    if locks::selected_refusal(session).is_some() {
+        return ImageControls::Locked;
+    }
     if command::image_already_edited(document, &selected.item)
         && !checkpoint::may_checkpoint(session)
     {
@@ -630,6 +643,9 @@ fn clear_selected_image(viewer: &Viewer) {
 /// press nothing claimed starts a marquee. A press on an item of a group
 /// (`groups`) takes hold of the whole group before any item gesture is asked.
 ///
+/// A page with locked items on it answers before all of these (`locks`): a
+/// press on one of them moves nothing, and one beside them goes on here.
+///
 /// A press on the border band round the hovered item (`hover`) comes after
 /// the image ask, so a selected image's handles keep their reach, and before
 /// every other: it moves the whole item, even off the item's own box, where
@@ -654,6 +670,9 @@ pub(crate) fn begin_drag(
         if let Some(session) = viewer.state.borrow_mut().session.as_mut() {
             session.selection_gesture = claimed.then_some(SelectionGesture::Toggle);
         }
+        return claimed;
+    }
+    if let Some(claimed) = locks::press(viewer, page_index, point, reach) {
         return claimed;
     }
     if multi::begin_group_move(viewer, page_index, point, reach) {
@@ -699,7 +718,8 @@ pub(crate) fn begin_drag(
 /// block, shape or image — Windows' order. At most one of them is selected
 /// at a time. Returns whether any was there to delete.
 pub(crate) fn delete_selection(viewer: &Viewer) -> bool {
-    multi::delete_selected(viewer)
+    locks::refuse_selected(viewer)
+        || multi::delete_selected(viewer)
         || block::delete_selected(viewer)
         || path::delete_selected(viewer)
         || delete_selected_image(viewer)

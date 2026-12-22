@@ -241,20 +241,21 @@ pub(crate) fn reselect_after_step(session: &mut DocumentSession, undo: bool) {
     super::path::reread_selected(session);
 }
 
-/// Finds the selected shape again after recording an edit took a
+/// Finds the selected image or shape again after recording an edit took a
 /// checkpoint, as [`reselect_after_step`] does: the new base showed the same
-/// page before that edit was queued on it. A selected image is the business
-/// of whatever edited it, which has the core's own word for what it became
-/// (`image::dealiased`).
+/// page before that edit was queued on it. One that cannot be told is let go
+/// of: under the id it had, the next command would name another item.
 pub(super) fn reselect_after_checkpoint(session: &mut DocumentSession) {
     let Some(document) = session.document_model.as_mut() else {
         return;
     };
     let log = std::mem::take(&mut document.pending_edits);
+    super::image::reselect_after_checkpoint(session);
     super::path::reselect_after_base_swap(session);
     if let Some(document) = session.document_model.as_mut() {
         document.pending_edits = log;
     }
+    super::image::reread_selected(session);
     super::path::reread_selected(session);
 }
 

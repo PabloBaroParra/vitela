@@ -298,6 +298,24 @@ group-ungrouped = Ungrouped.
 group-needs-items = Grouping needs two or more items on one page.
 group-already = These items are already one group.
 group-nothing-grouped = Nothing in the selection is grouped.
+group-locked = The selection includes a locked object. Unlock it first.
+lock-title = Lock
+lock-toggle = Lock or unlock
+lock-lock = Lock
+lock-unlock = Unlock
+lock-locked =
+    { $count ->
+        [one] Locked { $count } item. Locks last while the document is open.
+       *[other] Locked { $count } items. Locks last while the document is open.
+    }
+lock-unlocked =
+    { $count ->
+        [one] Unlocked { $count } item.
+       *[other] Unlocked { $count } items.
+    }
+lock-refused = This object is locked. Unlock it to change it.
+lock-refused-several = The selection includes a locked object. Unlock it to change it.
+lock-selection-changed = The selection has changed. Select it again.
 restack-one-page = Only a selection on one page can change order.
 restack-order = Order
 restack-forward = Bring forward

@@ -1221,6 +1221,9 @@ pub(crate) struct AnnotationToolbar {
     /// Group and Ungroup, in `Act::ALL`'s order
     /// (`crate::app::content_edit::groups::act`), kept beside Ctrl+D.
     pub(crate) group_actions: [gio::SimpleAction; 2],
+    /// Lock and Unlock, one toggle (`crate::app::content_edit::locks::act`),
+    /// kept beside Ctrl+D.
+    pub(crate) lock_action: gio::SimpleAction,
 }
 
 /// Which corner of a selected annotation a resize drag has hold of.
@@ -1529,6 +1532,14 @@ pub(crate) enum SelectionGesture {
     },
     Move {
         page_index: usize,
+        origin: (f64, f64),
+        current: (f64, f64),
+    },
+    /// A press on locked items (`content_edit::locks`): they stay where they
+    /// are, so it is a click on them, a marquee, or with Ctrl a copy.
+    Locked {
+        page_index: usize,
+        members: pdf_edit::Selection,
         origin: (f64, f64),
         current: (f64, f64),
     },
@@ -1908,9 +1919,10 @@ pub(crate) struct DocumentSession {
     /// (an open, a disk-save reopen) starts this empty, and the preview
     /// refresh, which keeps the backing, keeps this with it.
     pub(crate) content_checkpoints: pdf_save::Checkpoints<SaveBacking>,
-    /// The groups made of this document's page content (issue #940). Kept in
-    /// this window only, never written to the file.
-    pub(crate) content_groups: crate::app::content_edit::groups::Groups,
+    /// The groups made of this document's page content (issue #940) and the
+    /// items locked in it (#942). Kept in this window only, never written to
+    /// the file.
+    pub(crate) content_tracked: crate::app::content_edit::tracked::Tracked,
     /// Form-field renames already surfaced for the current edit state. A
     /// preview refresh replays every imported page from the original backing,
     /// so the core reports the same collision again until a real save resets

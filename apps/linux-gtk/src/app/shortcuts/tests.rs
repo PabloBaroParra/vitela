@@ -3,7 +3,7 @@
 use super::*;
 use crate::app::i18n::tr;
 
-const ALL: [Shortcut; 21] = [
+const ALL: [Shortcut; 22] = [
     OPEN,
     SAVE,
     SAVE_AS,
@@ -25,6 +25,7 @@ const ALL: [Shortcut; 21] = [
     SEND_TO_BACK,
     GROUP,
     UNGROUP,
+    LOCK,
 ];
 
 #[test]

@@ -11,6 +11,7 @@
 use super::center::can_center;
 use super::frame::{self, Shown};
 use super::{apply, selected};
+use crate::app::content_edit::locks;
 use crate::app::i18n::tr;
 use crate::app::nudge::OFF_PAGE;
 use crate::app::state::Viewer;
@@ -33,6 +34,9 @@ pub(crate) fn nudge(viewer: &Viewer, (right, down): (f64, f64)) -> bool {
     };
     if let Some(refusal) = viewer.content_edit_refusal() {
         viewer.refuse(&refusal);
+        return true;
+    }
+    if locks::refuse_selected(viewer) {
         return true;
     }
     let was = frame::shown(target.rect, page);

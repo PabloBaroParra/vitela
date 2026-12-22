@@ -113,7 +113,7 @@ fn every_item_is_in_exactly_one_unit() {
     let units = units(&all, &groups);
     assert_eq!(units.len(), 2);
     for path in &all.paths {
-        let item = (super::super::Kind::Path, path.id);
+        let item = (crate::app::content_edit::tracked::Kind::Path, path.id);
         assert_eq!(
             units
                 .iter()

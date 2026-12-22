@@ -109,9 +109,19 @@ pub(crate) fn path_at<'a>(
             }
         }
     }
+    path_among(paths, point, reach, |_| true)
+}
+
+/// The smallest path hit at `point` of those `among` lets in.
+pub(crate) fn path_among(
+    paths: &[PathItem],
+    point: (f64, f64),
+    reach: f64,
+    among: impl Fn(ContentItemId) -> bool,
+) -> Option<&PathItem> {
     paths
         .iter()
-        .filter(|path| path_hit(path, point, reach))
+        .filter(|path| path_hit(path, point, reach) && among(path.id))
         .min_by(|a, b| area(&a.bbox).total_cmp(&area(&b.bbox)))
 }
 

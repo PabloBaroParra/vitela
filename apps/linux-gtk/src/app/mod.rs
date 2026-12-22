@@ -720,6 +720,7 @@ fn build_ui(application: &Application) -> BuiltUi {
     duplicate::connect_shortcut(application, &window, &viewer);
     z_order::connect_shortcuts(application, &window, &viewer);
     content_edit::groups::act::connect_shortcuts(application, &window, &viewer);
+    content_edit::locks::act::connect_shortcut(application, &window, &viewer);
     escape::connect(application, &window, &viewer);
     content_edit::block::connect_retype_shortcut(application, &window, &viewer);
     content_edit::style_toggles::connect(application, &window, &viewer);
@@ -991,6 +992,8 @@ pub(crate) fn update_content_edit_controls(viewer: &Viewer) {
             });
         target.is_some_and(|(run, block)| content_edit::editor::removable(session, run, block))
     });
+    let locked = (state.session.as_ref())
+        .is_some_and(|session| content_edit::locks::selected_refusal(session).is_some());
     let paths_enabled = state.session.as_ref().is_some_and(|session| {
         session.content_edit_access.refusal().is_none() && session.selected_path.is_some()
     });
@@ -1002,15 +1005,22 @@ pub(crate) fn update_content_edit_controls(viewer: &Viewer) {
         .replace_image_button
         .set_sensitive(images.replace_enabled());
     viewer.edit_panel.image_hint.set_text(&images.hint());
-    viewer.delete_path_button.set_sensitive(paths_enabled);
-    viewer.edit_panel.path_hint.set_text(&tr(if paths_enabled {
-        content_edit::path::PATH_SELECTED
-    } else {
-        content_edit::panel::NO_SHAPE_SELECTED
-    }));
+    viewer
+        .delete_path_button
+        .set_sensitive(paths_enabled && !locked);
+    viewer
+        .edit_panel
+        .path_hint
+        .set_text(&tr(if paths_enabled && locked {
+            content_edit::locks::LOCKED
+        } else if paths_enabled {
+            content_edit::path::PATH_SELECTED
+        } else {
+            content_edit::panel::NO_SHAPE_SELECTED
+        }));
     viewer
         .delete_text_button
-        .set_sensitive(text_enabled && text_removable);
+        .set_sensitive(text_enabled && text_removable && !locked);
     // The Delete key's action is enabled off the path, image and text block
     // selections too; Esc and F2 off the selections they act on.
     annotations::update_annotation_controls(viewer);
@@ -1031,6 +1041,8 @@ pub(crate) fn update_content_edit_controls(viewer: &Viewer) {
             content_edit::panel::PARAGRAPH_EDITING
         } else if text_editing {
             content_edit::panel::TEXT_EDITING
+        } else if text_selected && locked {
+            content_edit::locks::LOCKED
         } else if text_selected {
             content_edit::panel::TEXT_SELECTED
         } else {

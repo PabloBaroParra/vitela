@@ -8,9 +8,7 @@
 use pdf_document::{Command, ContentClip};
 use pdf_edit::Selection;
 
-use super::follow::{found_keys, note_edits};
-use super::model::Kind;
-use super::view::{all_of, page_of};
+use crate::app::content_edit::tracked::{all_of, found_keys, note_edits, page_of, Kind};
 use crate::app::state::DocumentSession;
 
 /// Which items of a clip are grouped: each group as positions in the order
@@ -88,6 +86,6 @@ pub(crate) fn group_pasted(session: &mut DocumentSession, groups: &ClipGroups) {
             .iter()
             .map(|&(kind, part)| (kind, pdf_edit::pending_item_id(index, part)))
             .collect();
-        session.content_groups.group(page, &items);
+        session.content_tracked.group(page, &items);
     }
 }

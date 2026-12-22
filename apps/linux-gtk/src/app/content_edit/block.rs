@@ -30,7 +30,7 @@ use crate::app::state::{SelectedTextBlock, Viewer};
 use crate::app::update_content_edit_controls;
 use crate::app::write::refresh_preview;
 
-use super::{editor, model, panel};
+use super::{editor, locks, model, panel};
 
 /// The window action F2 is bound to while a block is selected.
 const RETYPE_ACTION: &str = "retype-text";
@@ -73,11 +73,13 @@ pub(super) fn text_block_at(viewer: &Viewer, page_index: usize, point: (f64, f64
     let Some(probe) = super::page_probe(document, base, &session.imported_sources, page_id) else {
         return TextHit::Unavailable;
     };
+    let locked = locks::keys_on(session, page_id);
+    let at = (point.0 as f32, point.1 as f32);
     let Some(page) = session.pages.get_mut(page_index) else {
         return TextHit::Unavailable;
     };
     match model::ensure_page_content(&mut page.content, probe, page_id, pending) {
-        Ok(content) => match model::text_hit_at(content, (point.0 as f32, point.1 as f32)) {
+        Ok(content) => match locks::hit::text_at(content, &locked, at) {
             Some(run) => {
                 let block = model::block_runs(content, run);
                 TextHit::Block(model::block_stand_in(run.clone(), &block), block)
@@ -127,7 +129,7 @@ pub(crate) fn select(viewer: &Viewer, page_index: usize, run: TextRun, block: Ve
 /// move the focus, so it can still sit in the search box or a form field,
 /// where Delete means "remove a character" and the action stands down.
 /// Selecting something says the next key is for the page.
-fn claim_page_focus(viewer: &Viewer) {
+pub(super) fn claim_page_focus(viewer: &Viewer) {
     if !annotations::text_input_has_focus(viewer) {
         return;
     }
@@ -238,11 +240,48 @@ pub(crate) fn open_editor_at(viewer: &Viewer, page_index: usize, point: (f64, f6
     if !super::mode_is_active(viewer) || viewer.state.borrow().content_insert_mode.is_some() {
         return;
     }
+    // A double click on a locked item says why, whatever text is under it.
+    let reach = selection::handle_reach(viewer, page_index);
+    let item = locks::hit::at(viewer, page_index, point, reach).flatten();
+    let locked = item.and_then(|item| {
+        let state = viewer.state.borrow();
+        locks::refusal(state.session.as_ref()?, &item.into())
+    });
+    match locked {
+        Some(reason) => viewer.refuse(&reason),
+        None => open_text_at(viewer, page_index, point),
+    }
+}
+
+fn open_text_at(viewer: &Viewer, page_index: usize, point: (f64, f64)) {
     match text_block_at(viewer, page_index, point) {
         TextHit::Block(run, block) => editor::open_editor(viewer, page_index, run, block),
         TextHit::Unreadable(error) => viewer.refuse(&error),
         TextHit::Unavailable | TextHit::Miss => {}
     }
+}
+
+/// Why the text at `point` cannot be retyped, when it is locked.
+pub(crate) fn text_lock_at(
+    viewer: &Viewer,
+    page_index: usize,
+    point: (f64, f64),
+) -> Option<String> {
+    // The page is not read for a question most documents answer without.
+    let locks = |viewer: &Viewer| {
+        let state = viewer.state.borrow();
+        (state.session.as_ref()).is_some_and(|session| session.content_tracked.has_locks())
+    };
+    if !locks(viewer) || viewer.content_edit_refusal().is_some() {
+        return None;
+    }
+    let TextHit::Block(run, mut block) = text_block_at(viewer, page_index, point) else {
+        return None;
+    };
+    if block.is_empty() {
+        block.push(run);
+    }
+    locks::text_refusal(viewer.state.borrow().session.as_ref()?, &block)
 }
 
 /// Whether [`open_editor_at`] has text to open on at `point`: the same
@@ -259,8 +298,12 @@ pub(crate) fn edit_text_at(viewer: &Viewer, page_index: usize, point: (f64, f64)
         viewer.refuse(&refusal);
         return;
     }
+    if let Some(reason) = text_lock_at(viewer, page_index, point) {
+        viewer.refuse(&reason);
+        return;
+    }
     super::open_edit_pdf(viewer);
-    open_editor_at(viewer, page_index, point);
+    open_text_at(viewer, page_index, point);
 }
 
 /// Wires a double click on a page to [`open_editor_at`].

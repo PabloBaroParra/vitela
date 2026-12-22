@@ -31,7 +31,7 @@ use crate::app::icons::Icon;
 use crate::app::shortcuts;
 use crate::app::state::{DocumentSession, Viewer, ViewerState};
 
-use super::{block, clipboard, hover, image, image_controls, multi, panel};
+use super::{block, clipboard, hover, image, image_controls, locks, multi, panel};
 
 /// The gap between the selection's box and the bar, in device pixels.
 const GAP_PX: f64 = 6.0;
@@ -70,6 +70,23 @@ pub(crate) struct QuickActions {
     scheduled: Rc<Cell<bool>>,
 }
 
+impl QuickActions {
+    /// The buttons that change what is selected.
+    fn changing(&self) -> [&Button; 4] {
+        [&self.retype, &self.replace, &self.cut, &self.delete]
+    }
+}
+
+/// The tooltips of [`QuickActions::changing`], in its order.
+fn changing_tooltips() -> [String; 4] {
+    [
+        shortcuts::tooltip_for("edit-quick-retype-tooltip", shortcuts::RETYPE),
+        tr("edit-replace-image-tooltip"),
+        shortcuts::tooltip_for("edit-quick-cut-tooltip", shortcuts::CUT),
+        shortcuts::tooltip_for("edit-quick-delete-tooltip", shortcuts::DELETE),
+    ]
+}
+
 /// Builds the bar, hidden. `build_ui` puts it on the canvas overlay and
 /// [`connect`] wires it once the `Viewer` exists.
 pub(crate) fn build() -> QuickActions {
@@ -80,37 +97,25 @@ pub(crate) fn build() -> QuickActions {
     root.set_visible(false);
     root.update_property(&[gtk::accessible::Property::Label(&tr("edit-quick-actions"))]);
 
+    let [retype_tip, replace_tip, cut_tip, delete_tip] = changing_tooltips();
     let retype = Button::new();
-    panel::tile(
-        &retype,
-        &tr("edit-quick-retype"),
-        Icon::Text,
-        &shortcuts::tooltip_for("edit-quick-retype-tooltip", shortcuts::RETYPE),
-    );
+    panel::tile(&retype, &tr("edit-quick-retype"), Icon::Text, &retype_tip);
     let replace = Button::new();
     panel::tile(
         &replace,
         &tr("edit-quick-replace"),
         Icon::Image,
-        &tr("edit-replace-image-tooltip"),
+        &replace_tip,
     );
     // No icon of the shell's own says "cut" or "copy", and the icon theme
     // is off limits (`shell`'s module doc), so these two are words alone.
-    let cut = text_tile(
-        &tr("edit-quick-cut"),
-        &shortcuts::tooltip_for("edit-quick-cut-tooltip", shortcuts::CUT),
-    );
+    let cut = text_tile(&tr("edit-quick-cut"), &cut_tip);
     let copy = text_tile(
         &tr("edit-quick-copy"),
         &shortcuts::tooltip_for("edit-quick-copy-tooltip", shortcuts::COPY),
     );
     let delete = Button::new();
-    panel::tile(
-        &delete,
-        &tr("edit-quick-delete"),
-        Icon::Delete,
-        &shortcuts::tooltip_for("edit-quick-delete-tooltip", shortcuts::DELETE),
-    );
+    panel::tile(&delete, &tr("edit-quick-delete"), Icon::Delete, &delete_tip);
     for button in [&retype, &replace, &cut, &copy, &delete] {
         // A click on the bar must leave the keyboard where it was: Delete,
         // F2 and the clipboard keys stand down while a text field has it.
@@ -196,6 +201,9 @@ pub(crate) struct Target {
     pub(crate) replace: Option<bool>,
     pub(crate) cut: bool,
     pub(crate) copy: bool,
+    /// Why it cannot change, when it is locked: everything but the copy is
+    /// off, with this on its tooltip.
+    pub(crate) locked: Option<String>,
     pub(crate) delete: bool,
 }
 
@@ -211,7 +219,8 @@ pub(crate) fn target(state: &ViewerState) -> Option<Target> {
     if hover::dragging(session) || session.content_editor.is_some() {
         return None;
     }
-    let editable = session.content_edit_access.refusal().is_none();
+    let locked = locks::selected_refusal(session);
+    let editable = session.content_edit_access.refusal().is_none() && locked.is_none();
     let copy = session.text_access.refusal().is_none();
     let (page_index, bbox, retype, replace, delete) = selected(session, editable)?;
     Some(Target {
@@ -221,6 +230,7 @@ pub(crate) fn target(state: &ViewerState) -> Option<Target> {
         replace,
         cut: copy && editable,
         copy,
+        locked,
         delete,
     })
 }
@@ -368,6 +378,10 @@ pub(crate) fn apply(actions: &QuickActions, target: &Target) {
     actions.cut.set_sensitive(target.cut);
     actions.copy.set_sensitive(target.copy);
     actions.delete.set_sensitive(target.delete);
+    let locked = target.locked.as_deref();
+    for (button, tooltip) in actions.changing().into_iter().zip(changing_tooltips()) {
+        button.set_tooltip_text(Some(&shortcuts::tooltip_with(tooltip, locked)));
+    }
 }
 
 /// The bar's origin on the canvas for `rect`, measured off the page's

@@ -9,7 +9,7 @@ use pdf_annotate::AnnotateError;
 use pdf_document::{AnnotationId, Command, Document, FormFieldId};
 use pdf_save::EditRefusal;
 
-use crate::app::content_edit::groups;
+use crate::app::content_edit::{groups, tracked};
 use crate::app::i18n::tr;
 use crate::app::selection;
 use crate::app::state::{annotation_model_unavailable, DocumentSession, Viewer};
@@ -274,7 +274,7 @@ pub(crate) fn step_session(
     if session.save_backing.is_none() {
         return step_history(session.document_model.as_mut()?, selected, undo);
     }
-    let watch = groups::watch(session);
+    let watch = tracked::watch(session);
     let mut live = crate::app::content_edit::checkpoint::Live::of(session)?;
     let changed = if undo {
         pdf_save::checkpoint::undo(&mut live)

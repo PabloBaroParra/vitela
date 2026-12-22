@@ -22,8 +22,9 @@ use pdf_document::Rect;
 use pdf_edit::Selection;
 use pdf_render::PageRotation;
 
-use crate::app::content_edit::groups::{self, units, Kind, Unit};
-use crate::app::content_edit::multi;
+use crate::app::content_edit::groups::{self, units, Unit};
+use crate::app::content_edit::tracked::Kind;
+use crate::app::content_edit::{locks, multi};
 use crate::app::i18n::tr;
 use crate::app::icons::{build_icon, Icon, NEUTRAL_TINT};
 use crate::app::state::Viewer;
@@ -255,10 +256,11 @@ impl AlignRow {
     }
 
     /// `None` hides the row; otherwise it shows, taking input as given.
-    pub(super) fn show(&self, offered: Option<bool>) {
+    pub(super) fn show(&self, offered: Option<bool>, locked: Option<&str>) {
         self.root.set_visible(offered.is_some());
-        for button in &self.buttons {
-            button.set_sensitive(offered == Some(true));
+        for (button, edge) in self.buttons.iter().zip(Edge::ALL) {
+            button.set_sensitive(offered == Some(true) && locked.is_none());
+            button.set_tooltip_text(Some(&super::tooltip_with(tr(edge.name_key()), locked)));
         }
     }
 }
@@ -281,6 +283,9 @@ pub(super) fn connect(viewer: &Viewer) {
 pub(crate) fn align(viewer: &Viewer, edge: Edge) {
     if let Some(refusal) = viewer.content_edit_refusal() {
         viewer.refuse(&refusal);
+        return;
+    }
+    if locks::refuse_selected(viewer) {
         return;
     }
     let held = {

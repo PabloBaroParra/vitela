@@ -71,7 +71,7 @@ pub(super) struct EditState {
     save_backing: Option<SaveBacking>,
     imported_sources: Vec<ImportedSource>,
     content_checkpoints: pdf_save::Checkpoints<SaveBacking>,
-    content_groups: crate::app::content_edit::groups::Groups,
+    content_tracked: crate::app::content_edit::tracked::Tracked,
     import_warning_revision: Option<u64>,
     preview_content_pending: bool,
     next_annotation_id: u64,
@@ -134,7 +134,7 @@ pub(super) fn take_edit_state(viewer: &Viewer) -> Option<EditState> {
         // back across the bases it replaced.
         content_checkpoints: std::mem::take(&mut session.content_checkpoints),
         // They name items of that same backing and its queue.
-        content_groups: std::mem::take(&mut session.content_groups),
+        content_tracked: std::mem::take(&mut session.content_tracked),
         import_warning_revision: session.import_warning_revision,
         preview_content_pending: session.preview_content_pending,
         next_annotation_id: session.next_annotation_id,
@@ -187,7 +187,7 @@ pub(super) fn restore_edit_state(viewer: &Viewer, preserved: Option<EditState>) 
                 session.save_backing = preserved.save_backing;
                 session.imported_sources = preserved.imported_sources;
                 session.content_checkpoints = preserved.content_checkpoints;
-                session.content_groups = preserved.content_groups;
+                session.content_tracked = preserved.content_tracked;
                 session.import_warning_revision = preserved.import_warning_revision;
                 session.preview_content_pending = preserved.preview_content_pending;
                 session.next_annotation_id = preserved.next_annotation_id;

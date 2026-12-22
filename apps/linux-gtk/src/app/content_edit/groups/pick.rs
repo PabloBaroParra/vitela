@@ -2,9 +2,10 @@
 
 use pdf_edit::Selection;
 
-use super::view::{keys, page_of, View};
+use super::view::View;
 use crate::app::content_edit::multi::{self, Member};
-use crate::app::content_edit::{clear_selected_image, editor, geometry, hover, image, path};
+use crate::app::content_edit::tracked::{keys, page_of};
+use crate::app::content_edit::{clear_selected_image, editor, geometry, hover, image, locks, path};
 use crate::app::state::{ContentSelection, DocumentSession, SelectionGesture, Viewer};
 
 /// `selection`, on page `page_index`, with the rest of every group it
@@ -54,7 +55,8 @@ pub(crate) fn press(viewer: &Viewer, page_index: usize, point: (f64, f64), reach
     if inserting && !is_image {
         return false;
     }
-    let taken = match selected_claim(viewer, page_index, point, reach, &member) {
+    let over_shape = matches!(member, Member::Path(_));
+    let taken = match selected_claim(viewer, page_index, point, reach, over_shape) {
         Some(Claim::Image) => image::begin_image_drag(viewer, page_index, point, reach),
         Some(Claim::Shape) => path::begin_selected_drag(viewer, page_index, point, reach),
         None => false,
@@ -62,6 +64,22 @@ pub(crate) fn press(viewer: &Viewer, page_index: usize, point: (f64, f64), reach
     if taken {
         return true;
     }
+    hold(viewer, page_index, whole, point);
+    true
+}
+
+/// Takes hold of the group `member` is in for a press at `point`, as
+/// [`press`] does. Returns whether it is in one.
+pub(crate) fn take(viewer: &Viewer, page_index: usize, member: &Member, point: (f64, f64)) -> bool {
+    let whole = group_of(viewer, page_index, member);
+    let taken = whole.is_some();
+    if let Some(whole) = whole {
+        hold(viewer, page_index, whole, point);
+    }
+    taken
+}
+
+fn hold(viewer: &Viewer, page_index: usize, whole: Selection, point: (f64, f64)) {
     select(viewer, page_index, whole);
     if let Some(session) = viewer.state.borrow_mut().session.as_mut() {
         session.selection_gesture = Some(SelectionGesture::Move {
@@ -70,7 +88,6 @@ pub(crate) fn press(viewer: &Viewer, page_index: usize, point: (f64, f64), reach
             current: point,
         });
     }
-    true
 }
 
 /// Selects the group with an item at `point`, for a right click that opens
@@ -93,7 +110,7 @@ pub(crate) fn select_at(viewer: &Viewer, page_index: usize, point: (f64, f64), r
 /// An undo that brought back the rest of a group whose one item left was
 /// selected on its own: the whole group is the selection again.
 pub(crate) fn promote(session: &mut DocumentSession) {
-    if session.content_groups.is_empty() || session.content_selection.is_some() {
+    if !session.content_tracked.has_groups() || session.content_selection.is_some() {
         return;
     }
     let single = crate::app::content_edit::clipboard::current_selection(session);
@@ -131,7 +148,7 @@ fn has_groups(viewer: &Viewer) -> bool {
         .borrow()
         .session
         .as_ref()
-        .is_some_and(|session| !session.content_groups.is_empty())
+        .is_some_and(|session| session.content_tracked.has_groups())
 }
 
 /// The item at `point` and the group it is in, if it is in one.
@@ -141,19 +158,23 @@ fn grouped_at(
     point: (f64, f64),
     reach: f64,
 ) -> Option<(Member, Selection)> {
-    let at = |content: &_| multi::member_at(content, point, reach);
-    let hit = multi::with_content(viewer, page_index, at)?;
+    let hit = locks::hit::at(viewer, page_index, point, reach)?;
     // The order the item gestures ask in: an image, the border band of the
     // hovered item, then text and shapes.
     let member = match hit {
         Some(image @ Member::Image(_)) => image,
         hit => hover::border_member(viewer, page_index, point, reach).or(hit)?,
     };
+    let whole = group_of(viewer, page_index, &member)?;
+    Some((member, whole))
+}
+
+/// The group `member` is in, if it is in one.
+fn group_of(viewer: &Viewer, page_index: usize, member: &Member) -> Option<Selection> {
     let state = viewer.state.borrow();
     let session = state.session.as_ref()?;
     let content = session.pages.get(page_index)?.content.as_ref()?;
-    let whole = whole_group(&super::view(session)?, content, &member.clone().into())?;
-    Some((member, whole))
+    whole_group(&super::view(session)?, content, &member.clone().into())
 }
 
 /// The group `items` are in, or `None` when they are in none.
@@ -167,19 +188,20 @@ fn whole_group(
 }
 
 /// An item selected on its own that a press belongs to.
-enum Claim {
+pub(crate) enum Claim {
     Image,
     Shape,
 }
 
 /// The image or shape already selected on its own, when the press belongs
-/// to it rather than to `member` under the pointer.
-fn selected_claim(
+/// to it rather than to the item under the pointer. A shape's does only when
+/// that item is one too (`over_shape`).
+pub(crate) fn selected_claim(
     viewer: &Viewer,
     page_index: usize,
     point: (f64, f64),
     reach: f64,
-    member: &Member,
+    over_shape: bool,
 ) -> Option<Claim> {
     let state = viewer.state.borrow();
     let session = state.session.as_ref()?;
@@ -198,7 +220,7 @@ fn selected_claim(
             on_it && !is_grouped(session, page_index, single)
         });
     // Text and images outrank a shape, a selected one too.
-    let shape = matches!(member, Member::Path(_))
+    let shape = over_shape
         && session
             .selected_path
             .as_ref()

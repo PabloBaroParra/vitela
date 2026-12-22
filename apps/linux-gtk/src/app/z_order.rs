@@ -112,10 +112,7 @@ pub(crate) fn restack(viewer: &Viewer, to: Restack) {
 /// greyed when it is.
 pub(crate) fn tooltip(to: Restack, refusal: Option<&str>) -> String {
     let named = shortcuts::tooltip_for(label_key(to), shortcut(to));
-    match refusal {
-        Some(reason) => format!("{named}\n{reason}"),
-        None => named,
-    }
+    shortcuts::tooltip_with(named, refusal)
 }
 
 /// The message keys this module and its two halves say.

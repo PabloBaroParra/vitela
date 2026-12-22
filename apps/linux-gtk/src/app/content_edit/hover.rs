@@ -30,6 +30,9 @@
 //! The corners of a selected image or shape keep their resize handles: a
 //! corner there is [`Zone::Handle`], not border.
 
+use std::collections::HashSet;
+use std::rc::Rc;
+
 use gtk::prelude::*;
 use gtk::{cairo, gdk, glib, DrawingArea, EventControllerMotion};
 use pdf_document::{ContentItemId, Rect, TextRun};
@@ -38,7 +41,9 @@ use pdf_render::{place_rect, TextRect};
 use crate::app::selection::{handle_reach, pointer_to_pdf};
 use crate::app::state::{DocumentSession, PageSlot, Viewer};
 
+use super::locks::{self, hit};
 use super::multi::{self, Member};
+use super::tracked::Key;
 use super::{geometry, image, model, path, text};
 
 /// How far the outline sits outside the item's box, in device pixels — so
@@ -77,10 +82,13 @@ pub(crate) struct Hover {
 
 /// The items that carry resize handles right now: the selected image and
 /// the selected shape, on the page being hovered.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct Handles {
     pub(crate) image: Option<ContentItemId>,
     pub(crate) path: Option<ContentItemId>,
+    /// The locked items there: what lies on one is found before it, and it
+    /// has no handles.
+    pub(crate) locked: Rc<HashSet<Key>>,
 }
 
 impl Handles {
@@ -96,10 +104,14 @@ impl Handles {
                 .as_ref()
                 .filter(|selected| selected.page_index == page_index)
                 .map(|selected| selected.item.id),
+            locked: locks::keys_at(session, page_index),
         }
     }
 
-    fn carries(self, member: &Member) -> bool {
+    fn carries(&self, member: &Member) -> bool {
+        if hit::holds(&self.locked, member) {
+            return false;
+        }
         match member {
             Member::Image(image) => self.image == Some(image.id),
             Member::Path(path) => self.path == Some(path.id),
@@ -197,7 +209,7 @@ fn zone_of(
     point: (f64, f64),
     scale: f64,
     reach: f64,
-    handles: Handles,
+    handles: &Handles,
 ) -> Option<Zone> {
     let bbox = member_bbox(member)?;
     if handles.carries(member) && geometry::corner_at(bbox, point, reach).is_some() {
@@ -222,15 +234,15 @@ pub(crate) fn resolve(
     reach: f64,
     handles: Handles,
 ) -> Option<Hover> {
-    if let Some(member) = multi::member_at(content, point, reach) {
-        let zone = zone_of(&member, point, scale, reach, handles).unwrap_or(Zone::Border);
+    if let Some(member) = hit::item_at(content, &handles.locked, point, reach) {
+        let zone = zone_of(&member, point, scale, reach, &handles).unwrap_or(Zone::Border);
         return Some(Hover {
             page_index,
             member,
             zone,
         });
     }
-    held_on_band(current, page_index, point, scale, reach, handles)
+    held_on_band(current, page_index, point, scale, reach, &handles)
 }
 
 /// `current`, still hovered while `point` is on its border band.
@@ -240,7 +252,7 @@ fn held_on_band(
     point: (f64, f64),
     scale: f64,
     reach: f64,
-    handles: Handles,
+    handles: &Handles,
 ) -> Option<Hover> {
     let held = current.filter(|hover| hover.page_index == page_index)?;
     let zone =
@@ -270,13 +282,14 @@ fn band_owner(
     point: (f64, f64),
     scale: f64,
     reach: f64,
-    handles: Handles,
+    handles: &Handles,
 ) -> Option<Hover> {
     let step = (OUTLINE_PAD_PX + BORDER_BAND_PX + 1.0) / usable_scale(scale);
     [(step, 0.0), (-step, 0.0), (0.0, step), (0.0, -step)]
         .into_iter()
         .find_map(|(dx, dy)| {
-            let member = multi::member_at(content, (point.0 + dx, point.1 + dy), reach)?;
+            let beside = (point.0 + dx, point.1 + dy);
+            let member = hit::item_at(content, &handles.locked, beside, reach)?;
             let candidate = Hover {
                 page_index,
                 member,
@@ -425,11 +438,21 @@ fn track(viewer: &Viewer, page_index: usize, x: f64, y: f64, refind: bool) -> bo
         let hover = session.pages.get(page_index).and_then(|page| {
             let (content, scale) = (page.content.as_ref()?, page.budget.factor);
             let current = session.content_hover.as_ref();
-            resolve(content, current, page_index, point, scale, reach, handles).or_else(|| {
+            let near = handles.clone();
+            resolve(content, current, page_index, point, scale, reach, near).or_else(|| {
                 (refind && current.is_none())
-                    .then(|| band_owner(content, page_index, point, scale, reach, handles))
+                    .then(|| band_owner(content, page_index, point, scale, reach, &handles))
                     .flatten()
             })
+        });
+        // A locked item is outlined as ever, but its border moves nothing.
+        let hover = hover.map(|hover| Hover {
+            zone: if hit::holds(&handles.locked, &hover.member) {
+                Zone::Inside
+            } else {
+                hover.zone
+            },
+            ..hover
         });
         if session.content_hover == hover {
             return false;
@@ -606,7 +629,7 @@ pub(super) fn border_member(
     }
     let scale = page.budget.factor;
     let handles = Handles::of(session, page_index);
-    (zone_of(&hover.member, point, scale, reach, handles) == Some(Zone::Border))
+    (zone_of(&hover.member, point, scale, reach, &handles) == Some(Zone::Border))
         .then(|| hover.member.clone())
 }
 
@@ -840,19 +863,19 @@ mod tests {
         let corner = (99.0, 99.0);
         let selected = Handles {
             image: Some(ContentItemId(7)),
-            path: None,
+            ..Handles::default()
         };
 
         assert_eq!(
-            zone_of(&member, corner, 1.0, 8.0, selected),
+            zone_of(&member, corner, 1.0, 8.0, &selected),
             Some(Zone::Handle)
         );
         assert_eq!(
-            zone_of(&member, corner, 1.0, 8.0, Handles::default()),
+            zone_of(&member, corner, 1.0, 8.0, &Handles::default()),
             Some(Zone::Border)
         );
         assert_eq!(
-            zone_of(&member, (99.0, 130.0), 1.0, 8.0, selected),
+            zone_of(&member, (99.0, 130.0), 1.0, 8.0, &selected),
             Some(Zone::Border)
         );
     }

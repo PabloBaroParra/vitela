@@ -11,9 +11,13 @@
 //! more two that space them evenly (#892, `distribute`), two images or
 //! shapes two that give them one width or height (#894, `matching`), and
 //! any selection two buttons that center it on the page (#888, `center`),
-//! four that change its place in the page's paint order (#935, `order`)
-//! and Group and Ungroup (#940, `grouping`). A group moves and restacks as
-//! one item; only `matching` leaves its items out.
+//! four that change its place in the page's paint order (#935, `order`),
+//! Group and Ungroup (#940, `grouping`), and Lock or Unlock (#942,
+//! `locking`). A group moves and restacks as one item; only `matching`
+//! leaves its items out. With anything selected locked, every control but
+//! Unlock is greyed and a note under the title says why. The buttons repeat
+//! it on their tooltips; Group and Ungroup have wording of their own, and
+//! give any other reason they have first.
 
 pub(crate) mod align;
 mod apply;
@@ -21,6 +25,7 @@ pub(crate) mod center;
 pub(crate) mod distribute;
 pub(crate) mod frame;
 pub(crate) mod grouping;
+pub(crate) mod locking;
 pub(crate) mod matching;
 pub(crate) mod nudge;
 pub(crate) mod order;
@@ -38,10 +43,11 @@ use gtk::{
 use pdf_document::Rect;
 use pdf_render::PageRotation;
 
-use crate::app::content_edit::groups;
+use crate::app::content_edit::{groups, locks};
 use crate::app::i18n::{coordinate, dimensions, tr, tr_args};
 use crate::app::icons::{build_icon, Icon, NEUTRAL_TINT};
 use crate::app::measure_unit::MeasureUnit;
+use crate::app::shortcuts::tooltip_with;
 use crate::app::state::{DocumentSession, Viewer};
 
 use frame::Field;
@@ -104,6 +110,8 @@ pub(crate) struct Inspector {
     pub(crate) root: GtkBox,
     title: Label,
     size: Label,
+    /// Why every control below is greyed, shown while the selection is locked.
+    pub(crate) locked_note: Label,
     /// The X/Y/W/H grid, shown while something is selected.
     pub(crate) geometry: Grid,
     fields: [Entry; 4],
@@ -121,6 +129,8 @@ pub(crate) struct Inspector {
     pub(crate) order: order::OrderRow,
     /// Shown with the order row.
     pub(crate) grouping: grouping::GroupingRow,
+    /// Shown with the order row.
+    pub(crate) locking: locking::LockingRow,
     written: Rc<Written>,
 }
 
@@ -137,6 +147,13 @@ impl Inspector {
             label.set_wrap(true);
             root.append(label);
         }
+
+        let locked_note = Label::new(None);
+        locked_note.set_xalign(0.0);
+        locked_note.set_wrap(true);
+        locked_note.add_css_class("edit-hint");
+        locked_note.set_visible(false);
+        root.append(&locked_note);
 
         let geometry = Grid::new();
         geometry.set_column_spacing(4);
@@ -187,11 +204,14 @@ impl Inspector {
         root.append(&order.root);
         let grouping = grouping::GroupingRow::build();
         root.append(&grouping.root);
+        let locking = locking::LockingRow::build();
+        root.append(&locking.root);
 
         Self {
             root,
             title,
             size,
+            locked_note,
             geometry,
             fields,
             units,
@@ -202,6 +222,7 @@ impl Inspector {
             matching,
             order,
             grouping,
+            locking,
             written: Rc::default(),
         }
     }
@@ -238,6 +259,7 @@ pub(crate) fn connect(viewer: &Viewer) {
     center::connect(viewer);
     order::connect(viewer);
     grouping::connect(viewer);
+    locking::connect(viewer);
     for field in Field::ALL {
         let entry = viewer.edit_panel.inspector.field(field);
         entry.connect_activate({
@@ -295,6 +317,9 @@ struct Summary {
     /// The selection and its displayed box, when there is one.
     geometry: Option<(Target, frame::Shown)>,
     editable: bool,
+    /// Why the selection cannot change though the document can: it is
+    /// locked.
+    locked: Option<String>,
     /// For a several-item selection, whether it has anything to align;
     /// `None` for anything else.
     alignable: Option<bool>,
@@ -335,6 +360,7 @@ fn summary(session: &DocumentSession, unit: MeasureUnit) -> Option<Summary> {
             size: dimensions(unit, width, height, unit.coordinate_decimals()),
             geometry: Some((target, frame::shown(rect, page.placement()))),
             editable: session.content_edit_access.refusal().is_none(),
+            locked: locks::selected_refusal(session),
             alignable: several
                 .as_ref()
                 .map(|(members, groups)| align::can_align(members, groups)),
@@ -360,6 +386,7 @@ fn summary(session: &DocumentSession, unit: MeasureUnit) -> Option<Summary> {
         ),
         geometry: None,
         editable: false,
+        locked: None,
         alignable: None,
         distributable: None,
         matchable: None,
@@ -400,6 +427,14 @@ pub(crate) fn refresh(viewer: &Viewer) {
             .as_ref()
             .and_then(groups::act::refusals),
     );
+    inspector.locking.show(
+        viewer
+            .state
+            .borrow()
+            .session
+            .as_ref()
+            .and_then(locks::act::offered),
+    );
     let Some(summary) = summary else {
         inspector.root.set_visible(false);
         inspector.written.target.set(None);
@@ -409,28 +444,37 @@ pub(crate) fn refresh(viewer: &Viewer) {
     inspector.size.set_text(&summary.size);
     inspector.size.set_visible(summary.geometry.is_none());
     inspector.root.set_visible(true);
+    let locked = summary.locked.as_deref();
+    inspector.locked_note.set_visible(locked.is_some());
+    inspector.locked_note.set_text(locked.unwrap_or_default());
     inspector.center.show(
         summary
             .centerable
             .map(|centerable| centerable && summary.editable),
+        locked,
     );
     inspector.align.show(
         summary
             .alignable
             .map(|alignable| alignable && summary.editable),
+        locked,
     );
     inspector.distribute.show(
         summary
             .distributable
             .map(|distributable| distributable && summary.editable),
+        locked,
     );
     inspector.matching.show(
         summary
             .matchable
             .map(|sides| sides.map(|side| side && summary.editable)),
+        locked,
     );
     match summary.geometry {
-        Some((target, shown)) => show_fields(inspector, target, shown, unit, summary.editable),
+        Some((target, shown)) => {
+            show_fields(inspector, target, shown, unit, summary.editable, locked);
+        }
         None => {
             inspector.geometry.set_visible(false);
             inspector.written.target.set(None);
@@ -445,7 +489,9 @@ fn show_fields(
     shown: frame::Shown,
     unit: MeasureUnit,
     editable: bool,
+    locked: Option<&str>,
 ) {
+    let editable = editable && locked.is_none();
     let written = &inspector.written;
     // The same box in the same unit: a field whose text differs from what
     // was written is being typed in, and is left alone. Anything else is
@@ -455,7 +501,8 @@ fn show_fields(
     for field in Field::ALL {
         let entry = inspector.field(field);
         let text = coordinate(unit, field.of(shown));
-        let typing = same && entry.text() != texts[field.index()];
+        // What was half typed into a field that is now greyed is dropped.
+        let typing = same && editable && entry.text() != texts[field.index()];
         if !typing {
             entry.set_text(&text);
         }
@@ -467,6 +514,7 @@ fn show_fields(
             target.kind.moves()
         };
         entry.set_sensitive(editable && open);
+        entry.set_tooltip_text(locked);
         entry.update_property(&[gtk::accessible::Property::Label(&tr_args(
             name_key(field),
             &[("unit", unit.symbol().into())],
@@ -487,6 +535,9 @@ fn show_fields(
     inspector.lock.set_sensitive(
         editable && target.kind.resizes() && shown.width > 0.0 && shown.height > 0.0,
     );
+    inspector
+        .lock
+        .set_tooltip_text(Some(&tooltip_with(tr("edit-inspector-lock"), locked)));
     inspector.geometry.set_visible(true);
 }
 

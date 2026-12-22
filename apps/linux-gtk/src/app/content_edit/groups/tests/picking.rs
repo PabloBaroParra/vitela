@@ -95,7 +95,7 @@ fn gtk_ui_a_right_click_on_a_member_opens_the_menu_of_the_whole_group() {
     menu.choose(&tr("group-ungroup"));
     drop(menu);
     assert!(wait_until(|| with_session(viewer, |session| session
-        .content_groups
+        .content_tracked
         .is_empty())));
     assert_eq!(picked(viewer), ["250,300", "Alpha"], "still selected");
 }
@@ -226,20 +226,6 @@ fn gtk_ui_a_press_on_a_grouped_image_takes_the_group_with_an_insert_armed_too() 
     assert_eq!(copy.images.len(), 2);
     let groups = with_session(viewer, |session| super::super::partition(session, &copy));
     assert_eq!(groups, [copy]);
-}
-
-/// The pointer comes to rest on `at`, by way of `inside` the item there.
-fn hover(fixture: &Fixture, inside: (f64, f64), at: (f64, f64)) {
-    let viewer = fixture.viewer();
-    let area = with_session(viewer, |session| session.pages[0].highlights.clone());
-    for point in [inside, at] {
-        let (x, y) = fixture.on_screen(point);
-        crate::app::content_edit::hover::pointer_moved(viewer, &area, 0, x, y);
-    }
-    let zone = with_session(viewer, |session| {
-        session.content_hover.as_ref().map(|hover| hover.zone)
-    });
-    assert_eq!(zone, Some(crate::app::content_edit::hover::Zone::Border));
 }
 
 /// A selected loose shape has the press over a group that lies on it, the

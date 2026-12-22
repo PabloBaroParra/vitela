@@ -8,7 +8,9 @@
 //! `pdf-document`/`pdf-edit` values only, no GTK — same posture as
 //! `annotations::geometry`.
 
-use pdf_document::{Command, EditLog, ImageItem, PageContent, PageId, Rect, TextRun};
+use pdf_document::{
+    Command, ContentItemId, EditLog, ImageItem, PageContent, PageId, Rect, TextRun,
+};
 use pdf_edit::EditError;
 
 use super::PageProbe;
@@ -86,17 +88,21 @@ pub(crate) fn block_stand_in(run: TextRun, block: &[TextRun]) -> TextRun {
     }
 }
 
-/// The text run whose bounding box contains `point` (in PDF page space),
-/// or `None` if it lands outside every run on the page.
+/// The text run whose bounding box contains `point` (in PDF page space), of
+/// those `among` lets in, or `None` if it lands outside every one.
 ///
 /// Ties broken by smallest bounding-box area: content-edit mode is about
 /// picking out one run to retype, and the smaller of two overlapping runs is
 /// the more specific — and therefore more likely intended — target.
-pub(crate) fn text_run_at(content: &PageContent, point: (f32, f32)) -> Option<&TextRun> {
+fn text_run_among(
+    content: &PageContent,
+    point: (f32, f32),
+    among: impl Fn(ContentItemId) -> bool,
+) -> Option<&TextRun> {
     content
         .text_runs
         .iter()
-        .filter(|run| rect_contains(&run.bbox, point))
+        .filter(|run| rect_contains(&run.bbox, point) && among(run.id))
         .min_by(|a, b| bbox_area(&a.bbox).partial_cmp(&bbox_area(&b.bbox)).unwrap())
 }
 
@@ -108,12 +114,23 @@ pub(crate) fn text_run_at(content: &PageContent, point: (f32, f32)) -> Option<&T
 /// paragraph rather than a miss. Only blocks of several lines answer: a
 /// one-line block's box is its runs' boxes and the gaps between them.
 pub(crate) fn text_hit_at(content: &PageContent, point: (f32, f32)) -> Option<&TextRun> {
-    if let Some(run) = text_run_at(content, point) {
+    text_hit_among(content, point, |_| true)
+}
+
+/// [`text_hit_at`] with only the runs `among` lets in: a paragraph counts
+/// when all of its runs do.
+pub(crate) fn text_hit_among(
+    content: &PageContent,
+    point: (f32, f32),
+    among: impl Fn(ContentItemId) -> bool,
+) -> Option<&TextRun> {
+    if let Some(run) = text_run_among(content, point, &among) {
         return Some(run);
     }
     pdf_edit::group_text_runs(&content.text_runs)
         .into_iter()
         .filter(|block| block.lines.len() > 1 && rect_contains(&block.bbox, point))
+        .filter(|block| block.runs.iter().all(|run| among(*run)))
         .min_by(|a, b| bbox_area(&a.bbox).total_cmp(&bbox_area(&b.bbox)))
         .and_then(|block| block.runs.first().copied())
         .and_then(|id| content.text_run(id))
@@ -130,14 +147,23 @@ pub(crate) fn is_paragraph(block: &[TextRun]) -> bool {
 
 /// The image whose bounding box contains `point` (in PDF page space), or
 /// `None` if it lands outside every image on the page. Sibling of
-/// [`text_run_at`], same smallest-bbox tie-break: content-edit mode is about
+/// [`text_run_among`], same smallest-bbox tie-break: content-edit mode is about
 /// picking out one item to act on, and the smaller of two overlapping items
 /// is the more specific — and therefore more likely intended — target.
 pub(crate) fn image_at(content: &PageContent, point: (f32, f32)) -> Option<&ImageItem> {
+    image_among(content, point, |_| true)
+}
+
+/// [`image_at`] with only the images `among` lets in.
+pub(crate) fn image_among(
+    content: &PageContent,
+    point: (f32, f32),
+    among: impl Fn(ContentItemId) -> bool,
+) -> Option<&ImageItem> {
     content
         .images
         .iter()
-        .filter(|image| rect_contains(&image.bbox, point))
+        .filter(|image| rect_contains(&image.bbox, point) && among(image.id))
         .min_by(|a, b| bbox_area(&a.bbox).partial_cmp(&bbox_area(&b.bbox)).unwrap())
 }
 
@@ -264,6 +290,10 @@ fn bbox_area(rect: &Rect) -> f64 {
 mod tests {
     use super::*;
 
+    fn text_run_at(content: &PageContent, point: (f32, f32)) -> Option<&TextRun> {
+        text_run_among(content, point, |_| true)
+    }
+
     /// The probe these tests run against: every fixture here is a plain
     /// single-origin document, so page 0 resolves positionally — which is
     /// exactly what `super::page_probe` would hand back for a base page.
@@ -273,7 +303,7 @@ mod tests {
             object: pdf_edit::page_object_id(base, PageId(0)).expect("page 0 exists"),
         }
     }
-    use pdf_document::{annotation::Rect, ContentItemId, FontKind, ImageSource};
+    use pdf_document::{annotation::Rect, FontKind, ImageSource};
 
     fn image(id: u64, x: f64, y: f64, width: f64, height: f64) -> ImageItem {
         ImageItem {

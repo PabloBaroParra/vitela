@@ -12,6 +12,7 @@ use pdf_render::PagePlacement;
 
 use super::align::{pdf_axis, Axis};
 use super::{apply, Kind, Target};
+use crate::app::content_edit::locks;
 use crate::app::i18n::tr;
 use crate::app::icons::{build_icon, Icon, NEUTRAL_TINT};
 use crate::app::state::{DocumentSession, Viewer};
@@ -136,10 +137,11 @@ impl CenterRow {
     }
 
     /// `None` hides the row; otherwise it shows, taking input as given.
-    pub(super) fn show(&self, offered: Option<bool>) {
+    pub(super) fn show(&self, offered: Option<bool>, locked: Option<&str>) {
         self.root.set_visible(offered.is_some());
-        for button in &self.buttons {
-            button.set_sensitive(offered == Some(true));
+        for (button, direction) in self.buttons.iter().zip(Direction::ALL) {
+            button.set_sensitive(offered == Some(true) && locked.is_none());
+            button.set_tooltip_text(Some(&super::tooltip_with(tr(direction.name_key()), locked)));
         }
     }
 }
@@ -166,6 +168,9 @@ pub(super) fn connect(viewer: &Viewer) {
 pub(crate) fn center(viewer: &Viewer, direction: Direction) {
     if let Some(refusal) = viewer.content_edit_refusal() {
         viewer.refuse(&refusal);
+        return;
+    }
+    if locks::refuse_selected(viewer) {
         return;
     }
     let found = {

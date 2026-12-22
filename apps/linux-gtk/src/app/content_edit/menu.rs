@@ -18,6 +18,9 @@
 //! the selection gives them nothing to do. A group is one item to Align and
 //! Distribute, and none to Match size (`groups`).
 //!
+//! Lock (#942) follows them, or Unlock when anything selected is locked.
+//! What would change the selection is greyed then, and copying it is not.
+//!
 //! Bring forward, Send backward, Bring to front and Send to back (#935)
 //! are offered as the core answers for the page, greyed with its reason.
 //!
@@ -29,7 +32,7 @@ use pdf_edit::Selection;
 use pdf_render::PageRotation;
 
 use super::inspector::{self, align, center, distribute, matching};
-use super::{clipboard, duplicate, geometry, groups, image_menu, multi, restack};
+use super::{clipboard, duplicate, geometry, groups, image_menu, locks, multi, restack};
 use crate::app::context_menu::{Entry, Sections};
 use crate::app::i18n::tr;
 use crate::app::shortcuts;
@@ -106,6 +109,9 @@ struct Found {
     groups: Vec<Selection>,
     /// Why Group and Ungroup are greyed.
     grouping: [Option<&'static str>; 2],
+    /// Why the selection cannot change, when it is locked.
+    locked: Option<String>,
+    locking: Option<locks::act::Act>,
 }
 
 /// The selection's menu, as things stand. Empty when there is nothing
@@ -130,6 +136,8 @@ pub(crate) fn entries(viewer: &Viewer) -> Sections {
                 rotation,
                 groups,
                 grouping,
+                locked: locks::selected_refusal(session),
+                locking: locks::act::offered(session),
             })
         })
     };
@@ -141,12 +149,16 @@ pub(crate) fn entries(viewer: &Viewer) -> Sections {
         rotation,
         groups,
         grouping,
+        locked,
+        locking,
     }) = found
     else {
         return Vec::new();
     };
     let members = held.1.clone();
-    let refusal = viewer.content_edit_refusal();
+    let copying = viewer.content_edit_refusal();
+    // What changes the selection asks for one thing more than what copies it.
+    let refusal = copying.clone().or(locked);
     // Each entry acts on the selection the menu was opened over, and on
     // nothing once that has changed.
     let on_it = |run: Box<dyn Fn(&Viewer)>| {
@@ -269,7 +281,7 @@ pub(crate) fn entries(viewer: &Viewer) -> Sections {
         on_it(Box::new(duplicate::duplicate)),
     )
     .shortcut(shortcuts::DUPLICATE)
-    .refused(refusal.clone());
+    .refused(copying);
     let delete = Entry::new(
         tr("annotate-delete"),
         on_it(Box::new(|viewer| {
@@ -295,7 +307,8 @@ pub(crate) fn entries(viewer: &Viewer) -> Sections {
         })
         .collect();
 
-    let grouping = groups::act::entries(grouping, |run| Box::new(on_it(run)));
+    let mut grouping = groups::act::entries(grouping, |run| Box::new(on_it(run)));
+    grouping.extend(locking.map(|act| locks::act::entry(act, |run| Box::new(on_it(run)))));
 
     let mut sections = Vec::new();
     if image {
