@@ -54,6 +54,7 @@
 
 mod follow;
 mod split;
+mod twins;
 
 use std::collections::HashMap;
 
@@ -73,8 +74,12 @@ use crate::record::RecordError;
 use crate::security::SaveIntent;
 use crate::strategy::{save_document, SaveInput, SignatureAcknowledgement};
 
+pub use twins::PaintOrder;
+pub(crate) use twins::{last_painted_first, names_a_twin, turns_later_edits_to_a_twin};
+use twins::{Told, Twins};
+
 pub use follow::{
-    follow_items, follow_selection, trace_items, trace_selection, Followed, FollowedItems,
+    follow_items, follow_selection, trace_items, trace_selection, Followed, FollowedItems, Ranks,
 };
 
 /// What the core needs of a shell's editing session to checkpoint it.
@@ -246,14 +251,18 @@ impl<B> Checkpoints<B> {
 
     /// `command` with every item the last checkpoint rebound replaced by
     /// what it was rebound to. See [`Checkpoints::aliases`].
-    pub fn dealias(&self, command: Command) -> Command {
+    ///
+    /// An item `live`, the session's queue, adds itself is left alone: laid
+    /// where one was before the checkpoint, it goes by the same description,
+    /// synthetic id and all, and is another.
+    pub fn dealias(&self, live: &EditLog, command: Command) -> Command {
         if self.aliases.is_empty() {
             return command;
         }
         map_targets(command, &mut |item| {
             self.aliases
                 .iter()
-                .find(|(held, _)| *held == item)
+                .find(|(held, _)| *held == item && !twins::adds(live, held))
                 .map_or(item, |(_, rebound)| rebound.clone())
         })
     }
@@ -273,6 +282,22 @@ impl Item {
             Item::Run(item) => item.id,
             Item::Image(item) => item.id,
             Item::Path(item) => item.id,
+        }
+    }
+
+    fn page(&self) -> PageId {
+        match self {
+            Item::Run(item) => item.page,
+            Item::Image(item) => item.page,
+            Item::Path(item) => item.page,
+        }
+    }
+
+    fn bbox(&self) -> Rect {
+        match self {
+            Item::Run(item) => item.bbox,
+            Item::Image(item) => item.bbox,
+            Item::Path(item) => item.bbox,
         }
     }
 
@@ -311,7 +336,8 @@ pub fn record<S: CheckpointSession, E>(
     command: Command,
     mut apply: impl FnMut(&mut S, Command) -> Result<(), E>,
 ) -> Result<(), E> {
-    let command = session.checkpoints().dealias(command);
+    let live = &session.document().pending_edits;
+    let command = session.checkpoints().dealias(live, command);
     match apply(session, command.clone()) {
         Ok(()) => Ok(()),
         Err(refusal) => retry_after_checkpoint(session, command, refusal, apply),
@@ -333,12 +359,14 @@ pub fn retry_after_checkpoint<S: CheckpointSession, E>(
     if !may_checkpoint(session) || !targets_are_current(session, &command) {
         return Err(refusal);
     }
+    let twins = shown_twins(session, &command);
     let Some(replaced) = take_checkpoint(session) else {
         return Err(refusal);
     };
-    let (rebound, aliases) = rebind(session, command);
-    match apply(session, rebound) {
-        Ok(()) => {
+    let applied = rebind_against(session.document(), session.base(), &twins, command)
+        .and_then(|(rebound, aliases)| apply(session, rebound).ok().map(|()| aliases));
+    match applied {
+        Some(aliases) => {
             let Replaced {
                 base,
                 bytes,
@@ -360,7 +388,7 @@ pub fn retry_after_checkpoint<S: CheckpointSession, E>(
             checkpoints.generation += 1;
             Ok(())
         }
-        Err(_) => {
+        None => {
             // The replaced base is still whole: put it back as it was, with
             // no parse to redo.
             swap_in(session, replaced.base, replaced.log);
@@ -384,7 +412,8 @@ pub fn record_after_checkpoint<S: CheckpointSession, E>(
     refusal: E,
     mut apply: impl FnMut(&mut S, Command) -> Result<(), E>,
 ) -> Result<(), E> {
-    let command = session.checkpoints().dealias(command);
+    let live = &session.document().pending_edits;
+    let command = session.checkpoints().dealias(live, command);
     // `retry_after_checkpoint` hands back `refusal` whatever went wrong;
     // `apply` only runs once the checkpoint is taken, so its own error is the
     // one worth reporting.
@@ -425,10 +454,12 @@ pub fn edits_a_replaced_inline_image<S: CheckpointSession>(session: &S, command:
 }
 
 fn is_a_replaced_inline_image<S: CheckpointSession>(session: &S, target: &ImageItem) -> bool {
-    let target = match session.checkpoints().dealias(Command::RemoveImage {
+    let live = &session.document().pending_edits;
+    let named = Command::RemoveImage {
         item: target.clone(),
         source: None,
-    }) {
+    };
+    let target = match session.checkpoints().dealias(live, named) {
         Command::RemoveImage { item, .. } => item,
         _ => unreachable!("dealiasing keeps the command's kind"),
     };
@@ -528,8 +559,9 @@ fn copy_from_written_queue<S: CheckpointSession>(
     if !may_checkpoint(session) || !targets_are_current(session, &held) {
         return None;
     }
+    let twins = shown_twins(session, &held);
     let (base, _) = write_queue(session)?;
-    let (rebound, _) = rebind_against(session.document(), &base, held);
+    let (rebound, _) = rebind_against(session.document(), &base, &twins, held)?;
     let members = written_members(&rebound, page_reader(session.document(), &base))?;
     // `may_checkpoint` ruled out imported PDFs.
     Some(copy_from(
@@ -580,7 +612,8 @@ pub(crate) fn rebind_on_written_page(
     object: lopdf::ObjectId,
     command: Command,
 ) -> Option<Command> {
-    let (rebound, _) = rebind_with(command, written_page_reader(page, written, object));
+    let twins = Twins::default();
+    let (rebound, _) = rebind_with(command, &twins, written_page_reader(page, written, object))?;
     written_members(&rebound, written_page_reader(page, written, object))?;
     Some(rebound)
 }
@@ -648,7 +681,7 @@ fn page_reader<'a>(
 }
 
 /// The selection `removal` names, when every item it names is one `content`
-/// reads as it is. A target [`rebind`] could not tell apart is still the
+/// reads as it is. A target [`rebind_against`] could not tell apart is still the
 /// held one, which the page does not hold.
 fn written_members(
     removal: &Command,
@@ -943,39 +976,55 @@ fn targets_are_current<S: CheckpointSession>(session: &S, command: &Command) -> 
     })
 }
 
-/// `command` with every target replaced by the item the live base holds for
-/// it, and what was rebound as `(held, rebound)`. A run the checkpoint wrote
-/// as several runs is edited as all of them (see [`split`]). A target that
-/// cannot be told apart is left as it was, and the edit then fails
-/// validation instead of landing on the wrong item.
-fn rebind<S: CheckpointSession>(session: &S, command: Command) -> (Command, Vec<(Item, Item)>) {
-    rebind_against(session.document(), session.base(), command)
+/// The twins of what `command` names, on the page as it is shown now.
+fn shown_twins<S: CheckpointSession>(session: &S, command: &Command) -> Twins {
+    Twins::of(command, session.document(), |page| {
+        let sources = ImportedSources::none();
+        read_pending_page_content_of(session.document(), page, session.base(), sources).ok()
+    })
 }
 
-/// [`rebind`] against `base`, whichever base that is.
+/// `command` with every target replaced by the item `base` holds for it, and
+/// what was rebound as `(held, rebound)`. A run the checkpoint wrote as
+/// several runs is edited as all of them (see [`split`]). A target that
+/// cannot be told apart is left as it was, and the edit then fails
+/// validation instead of landing on the wrong item. `None` where it might
+/// not fail: a pending item left as it was goes by the name of its twin.
 fn rebind_against(
     document: &Document,
     base: &LopdfDocument,
+    twins: &Twins,
     command: Command,
-) -> (Command, Vec<(Item, Item)>) {
-    rebind_with(command, page_reader(document, base))
+) -> Option<(Command, Vec<(Item, Item)>)> {
+    rebind_with(command, twins, page_reader(document, base))
 }
 
-/// [`rebind`] against the pages `content` reads.
+/// [`rebind_against`] the pages `content` reads.
 fn rebind_with(
     command: Command,
+    twins: &Twins,
     mut content: impl FnMut(PageId) -> Option<PageContent>,
-) -> (Command, Vec<(Item, Item)>) {
+) -> Option<(Command, Vec<(Item, Item)>)> {
     let mut aliases = Vec::new();
+    let mut lost = false;
     let command = map_targets(command, &mut |held| {
-        let rebound = rebind_item(held.clone(), &mut content);
+        let rebound = match twins.tell(&held, content(held.page()).as_ref()) {
+            Told::As(item) => item,
+            Told::Alone => rebind_item(held.clone(), &mut content),
+            Told::Unknown => {
+                // One of the file keeps its name, which may still tell it.
+                lost |= pdf_edit::pending_log_index(held.id()).is_some()
+                    || content(held.page()).is_some_and(|page| twins::is_ambiguous(&held, &page));
+                rebind_item(held.clone(), &mut content)
+            }
+        };
         if rebound != held {
             aliases.push((held, rebound.clone()));
         }
         rebound
     });
     let command = split::spread_split_runs(command, &mut content, &mut aliases);
-    (command, aliases)
+    (!lost).then_some((command, aliases))
 }
 
 /// The item the live base holds for `held`, found by what it shows and
@@ -1300,7 +1349,13 @@ mod tests {
         let (written, _) = pdf_manip::open_document_from_bytes(&written, None).expect("reopens");
         let reread = document_from_lopdf(&written, None).expect("it reads");
 
-        let (rebound, aliases) = rebind_against(&reread, &written, replace(inline.clone()));
+        let (rebound, aliases) = rebind_against(
+            &reread,
+            &written,
+            &Twins::default(),
+            replace(inline.clone()),
+        )
+        .expect("told apart");
 
         let Command::ReplaceImageSource { item, .. } = rebound else {
             unreachable!("rebinding keeps the command's kind");
@@ -1386,11 +1441,13 @@ mod tests {
         let (rebound, aliases) = rebind_against(
             &document,
             &base,
+            &Twins::default(),
             Command::MoveImage {
                 item: held.clone(),
                 to: held.bbox,
             },
-        );
+        )
+        .expect("told apart");
 
         let Command::MoveImage { item, .. } = rebound else {
             unreachable!("rebinding keeps the command's kind");
@@ -1422,11 +1479,13 @@ mod tests {
         let (rebound, _) = rebind_against(
             &document,
             &base,
+            &Twins::default(),
             Command::MoveImage {
                 item: held.clone(),
                 to: held.bbox,
             },
-        );
+        )
+        .expect("told apart");
 
         let Command::MoveImage { item, .. } = rebound else {
             unreachable!("rebinding keeps the command's kind");

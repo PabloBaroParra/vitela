@@ -165,41 +165,129 @@ pub fn paste_clip(
     clip: &ContentClip,
     to: Rect,
 ) -> Result<(), EditError> {
-    let (source, page, content) = open_clip(clip)?;
-    let source_resources = clip_resources(&source, page);
+    repeat_clip(document, clip, &[(page_object, to)])
+}
 
-    let mut renames: HashMap<(&'static str, String), String> = HashMap::new();
-    let mut copied = HashMap::new();
-    for category in CATEGORIES {
-        let Some(entries) = source_resources
-            .get(category.as_bytes())
-            .ok()
-            .and_then(|object| dereferenced_dict(&source, object))
-        else {
-            continue;
-        };
-        for (name, object) in entries.iter() {
-            let fresh = free_name(document, page_object, category);
-            let value = import_object(&source, document, object, &mut copied);
-            add_resource(document, page_object, category.as_bytes(), &fresh, value)?;
-            renames.insert(
-                (category, String::from_utf8_lossy(name).into_owned()),
-                fresh,
-            );
+/// [`paste_clip`] on every page of `places`, each at its own box (#951).
+///
+/// The clip is opened once and its fonts and pictures are imported once:
+/// every page names the same objects. The operators are a stream of each
+/// page's own, so a later edit of one copy leaves the others alone.
+///
+/// Nothing is written until every page is known to take it.
+pub fn repeat_clip(
+    document: &mut Document,
+    clip: &ContentClip,
+    places: &[(ObjectId, Rect)],
+) -> Result<(), EditError> {
+    let opened = OpenClip::new(clip)?;
+    let corrections = places
+        .iter()
+        .map(|(page_object, _)| correction_matrix(document, *page_object))
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let imported = opened.import(document);
+    for ((page_object, to), correction) in places.iter().zip(corrections) {
+        let mut renames = HashMap::new();
+        for (category, name, value) in &imported {
+            let fresh = free_name(document, *page_object, category);
+            add_resource(
+                document,
+                *page_object,
+                category.as_bytes(),
+                &fresh,
+                value.clone(),
+            )?;
+            renames.insert((*category, name.clone()), fresh);
         }
+        let shift = Matrix::translate(to.x - clip.bbox.x, to.y - clip.bbox.y);
+        let mut operators = format!(
+            "\nq {} {}\n",
+            matrix_operator(correction),
+            matrix_operator(shift),
+        )
+        .into_bytes();
+        operators.extend_from_slice(&rename_resources(&opened.content, &renames)?);
+        operators.extend_from_slice(b"\nQ\n");
+        append_to_content(document, *page_object, &operators)?;
+    }
+    Ok(())
+}
+
+/// Whether `clip` can be written at all, whatever the page: with
+/// [`check_page_takes_content`], what [`repeat_clip`] checks before it writes.
+/// Both only read, so asking them costs no copy of the document.
+pub fn check_clip(clip: &ContentClip) -> Result<(), EditError> {
+    OpenClip::new(clip).map(drop)
+}
+
+/// Whether content can be added on top of `page_object`: its own can be read
+/// to the end, and the transform it leaves behind undone.
+pub fn check_page_takes_content(
+    document: &Document,
+    page_object: ObjectId,
+) -> Result<(), EditError> {
+    correction_matrix(document, page_object).map(drop)
+}
+
+/// A clip read once, for however many pages it goes on.
+struct OpenClip {
+    source: Document,
+    resources: Dictionary,
+    content: Vec<u8>,
+}
+
+impl OpenClip {
+    /// Refuses a clip that paints a resource it does not carry, so that no
+    /// page is written before that is known.
+    fn new(clip: &ContentClip) -> Result<Self, EditError> {
+        let (source, page, content) = open_clip(clip)?;
+        let opened = Self {
+            resources: clip_resources(&source, page),
+            source,
+            content,
+        };
+        let own_names = opened
+            .entries()
+            .map(|(category, name, _)| ((category, name.clone()), name))
+            .collect();
+        rename_resources(&opened.content, &own_names)?;
+        Ok(opened)
     }
 
-    let renamed = rename_resources(&content, &renames)?;
-    let shift = Matrix::translate(to.x - clip.bbox.x, to.y - clip.bbox.y);
-    let mut operators = format!(
-        "\nq {} {}\n",
-        matrix_operator(correction_matrix(document, page_object)?),
-        matrix_operator(shift),
-    )
-    .into_bytes();
-    operators.extend_from_slice(&renamed);
-    operators.extend_from_slice(b"\nQ\n");
-    append_to_content(document, page_object, &operators)
+    /// Every resource the clip carries: its category, its name and itself.
+    fn entries(&self) -> impl Iterator<Item = (&'static str, String, Object)> + '_ {
+        CATEGORIES.into_iter().flat_map(|category| {
+            self.resources
+                .get(category.as_bytes())
+                .ok()
+                .and_then(|object| dereferenced_dict(&self.source, object))
+                .unwrap_or_default()
+                .iter()
+                .map(|(name, object)| {
+                    let name = String::from_utf8_lossy(name).into_owned();
+                    (category, name, object.clone())
+                })
+                .collect::<Vec<_>>()
+        })
+    }
+
+    /// Copies the resources into `document`. A font written out in the clip's
+    /// own dictionary becomes an object, or every page would hold it again.
+    fn import(&self, document: &mut Document) -> Vec<(&'static str, String, Object)> {
+        let mut copied = HashMap::new();
+        self.entries()
+            .map(|(category, name, object)| {
+                let value = match import_object(&self.source, document, &object, &mut copied) {
+                    value @ (Object::Dictionary(_) | Object::Array(_)) => {
+                        Object::Reference(document.add_object(value))
+                    }
+                    value => value,
+                };
+                (category, name, value)
+            })
+            .collect()
+    }
 }
 
 /// What a pending paste paints, as `page` reads it once written: the clip's
@@ -210,23 +298,60 @@ pub fn pasted_content(
     to: Rect,
     page: PageId,
 ) -> Result<PageContent, EditError> {
+    Ok(laid_at(clip, clip_content(clip, page)?, to, page))
+}
+
+/// What a clip paints, where it was copied from.
+fn clip_content(clip: &ContentClip, page: PageId) -> Result<PageContent, EditError> {
     let (source, clip_page, _) = open_clip(clip)?;
-    let mut content = read_page_object_content(&source, clip_page, page)?;
+    read_page_object_content(&source, clip_page, page)
+}
+
+/// The clips of one queue, each opened the first time a page asks for it and
+/// kept: a repeat puts one clip on hundreds of pages. Good only for the
+/// queue it was first used with, and while that does not change.
+#[derive(Default)]
+pub struct PastedClips(HashMap<usize, Option<PageContent>>);
+
+impl PastedClips {
+    /// [`pasted_content`] of the clip the entry at `index` lays on `page`;
+    /// nothing where the clip cannot be read.
+    pub(crate) fn at(
+        &mut self,
+        index: usize,
+        clip: &ContentClip,
+        to: Rect,
+        page: PageId,
+    ) -> PageContent {
+        let content = self
+            .0
+            .entry(index)
+            .or_insert_with(|| clip_content(clip, page).ok());
+        let content = content.clone().unwrap_or_default();
+        laid_at(clip, content, to, page)
+    }
+}
+
+/// `content`, what `clip` paints, moved to where `to` puts it on `page`.
+fn laid_at(clip: &ContentClip, mut content: PageContent, to: Rect, page: PageId) -> PageContent {
     let shift = |bbox: Rect| Rect {
         x: bbox.x + to.x - clip.bbox.x,
         y: bbox.y + to.y - clip.bbox.y,
         ..bbox
     };
     for run in &mut content.text_runs {
+        run.page = page;
         run.bbox = shift(run.bbox);
     }
     for image in &mut content.images {
+        image.page = page;
         image.bbox = shift(image.bbox);
     }
     for path in &mut content.paths {
+        path.page = page;
         path.bbox = shift(path.bbox);
     }
-    Ok(content)
+    content
 }
 
 /// What a pending paste draws, as [`pasted_content`] but with every item's own
@@ -526,6 +651,10 @@ fn not_copyable(reason: &str) -> EditError {
         reason: reason.to_string(),
     }
 }
+
+#[cfg(test)]
+#[path = "clipboard_repeat_tests.rs"]
+mod repeat_tests;
 
 #[cfg(test)]
 mod tests {

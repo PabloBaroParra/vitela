@@ -1126,6 +1126,51 @@ edit-clipboard-duplicated =
        *[other] { $count } elementos duplicados. Los cambios están pendientes de guardar.
     }
 
+## Edit PDF: the selection repeated on other pages
+
+edit-menu-repeat = Repetir en otras páginas…
+edit-menu-repeat-needs = Este documento no tiene otra página en la que repetir.
+edit-repeat-title = Repetir en otras páginas
+edit-repeat-pages = Páginas que reciben una copia
+edit-repeat-all = Todas las demás páginas
+edit-repeat-odd = Páginas impares
+edit-repeat-even = Páginas pares
+edit-repeat-range = Páginas
+edit-repeat-cancel = Cancelar
+edit-repeat-accept = Repetir
+edit-repeat-cancelled = No se repitió nada.
+# $count (Number) - pages that get a copy with the choice made so far.
+edit-repeat-count =
+    { $count ->
+        [one] { $count } página recibirá una copia.
+       *[other] { $count } páginas recibirán una copia.
+    }
+edit-repeat-no-other = Así no queda ninguna página aparte de la que tiene la selección.
+edit-repeat-range-empty = Escribe qué páginas reciben una copia, por ejemplo 1-3,7.
+edit-repeat-range-open = Un intervalo necesita un número de página a cada lado, por ejemplo 1-3.
+# $text (String) - what was typed where a page number belongs.
+edit-repeat-range-number = «{ $text }» no es un número de página.
+# $from (Number), $to (Number) - the two ends as typed.
+edit-repeat-range-order = El intervalo { $from }-{ $to } va hacia atrás.
+# $page (Number) - the page typed. $count (Number) - pages in the document.
+edit-repeat-range-past =
+    { $count ->
+        [one] Este documento tiene { $count } página, así que la página { $page } no existe.
+       *[other] Este documento tiene { $count } páginas, así que la página { $page } no existe.
+    }
+# $page (Number) - the first page that cannot take a copy, in these four.
+edit-repeat-outside = La copia no cabría en la página { $page }, así que no se repitió nada. Excluye esa página o mueve la selección.
+edit-repeat-turned = La página { $page } está girada de otra forma que esta, así que no se repitió nada. Excluye esa página o gírala igual.
+edit-repeat-unsaved = La página { $page } se agregó y aún no está guardada, así que no se repitió nada. Guarda primero el documento o excluye esa página.
+edit-repeat-unreadable = No se pudo leer el contenido de la página { $page }, así que no se repitió nada. Excluye esa página.
+edit-repeat-changed = El documento cambió mientras esto estaba abierto, así que no se repitió nada. Ciérralo e inténtalo de nuevo.
+# $count (Number) - pages that got a copy.
+edit-repeat-did =
+    { $count ->
+        [one] Repetido en { $count } página. Los cambios están pendientes de guardar.
+       *[other] Repetido en { $count } páginas. Los cambios están pendientes de guardar.
+    }
+
 ## Forms: toolbar, field kinds and fill panel
 
 forms-kind-text = Campo de texto

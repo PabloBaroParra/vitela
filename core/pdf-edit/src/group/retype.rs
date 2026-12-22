@@ -164,7 +164,7 @@ fn styled_insert(template: &TextRun, text: &str, bbox: Rect) -> Command {
 
 /// Removals of `runs`, last paint first: removing a run renumbers every run
 /// painted after it, so going backwards keeps the ids still to come valid.
-fn removals<'a>(runs: impl IntoIterator<Item = &'a TextRun>) -> Vec<Command> {
+pub(super) fn removals<'a>(runs: impl IntoIterator<Item = &'a TextRun>) -> Vec<Command> {
     let mut runs: Vec<&TextRun> = runs.into_iter().collect();
     runs.sort_by_key(|run| std::cmp::Reverse(run.id));
     runs.into_iter()

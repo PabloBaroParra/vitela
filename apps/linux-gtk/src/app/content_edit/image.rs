@@ -550,10 +550,11 @@ fn record_replacement(session: &mut DocumentSession, after: Vec<u8>) -> Option<R
 
 /// `item` as the session's last checkpoint rebound it, or `item` itself.
 pub(super) fn dealiased(session: &DocumentSession, item: ImageItem) -> ImageItem {
-    match session
-        .content_checkpoints
-        .dealias(Command::RemoveImage { item, source: None })
-    {
+    let Some(document) = session.document_model.as_ref() else {
+        return item;
+    };
+    let named = Command::RemoveImage { item, source: None };
+    match (session.content_checkpoints).dealias(&document.pending_edits, named) {
         Command::RemoveImage { item, .. } => item,
         _ => unreachable!("dealiasing keeps the command's kind"),
     }
@@ -641,6 +642,15 @@ fn image_at(session: &DocumentSession, page: PageId, bbox: Rect) -> Option<Image
 
 /// `page` as the canvas shows it: the live base with the queue applied.
 pub(super) fn pending_content(session: &DocumentSession, page: PageId) -> Option<PageContent> {
+    reading_pending(session, |pages| pages.read(page).ok())?
+}
+
+/// `read`s pages as [`pending_content`] does, many for the price of what
+/// they share.
+pub(super) fn reading_pending<T>(
+    session: &DocumentSession,
+    read: impl FnOnce(&mut pdf_save::PendingReader<'_, '_>) -> T,
+) -> Option<T> {
     let document = session.document_model.as_ref()?;
     let base = &session.save_backing.as_ref()?.base;
     let sources: Vec<_> = session
@@ -648,13 +658,10 @@ pub(super) fn pending_content(session: &DocumentSession, page: PageId) -> Option
         .iter()
         .map(|source| (source.id, &source.document))
         .collect();
-    pdf_save::read_pending_page_content_of(
-        document,
-        page,
-        base,
-        pdf_save::ImportedSources::new(&sources),
-    )
-    .ok()
+    let sources = pdf_save::ImportedSources::new(&sources);
+    Some(read(&mut pdf_save::PendingReader::new(
+        document, base, sources,
+    )))
 }
 
 /// The PNG/JPEG filter every picture chooser in this shell opens with —

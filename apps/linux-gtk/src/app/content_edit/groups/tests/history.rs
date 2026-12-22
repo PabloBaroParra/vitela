@@ -176,8 +176,9 @@ fn gtk_ui_a_group_of_written_copies_is_traced_back_to_the_pending_ones() {
     assert_grouped(&fixture, blue_copy, &["400,180", "Beta"]);
 }
 
-/// Two shapes with one box, one of them grouped: the new base cannot say
-/// which is which, so the group is let go of.
+/// Two shapes with one box, one of them grouped: a new base that paints the
+/// page in another order cannot say which is which, so the group is let go
+/// of.
 #[gtk::test]
 fn gtk_ui_a_group_whose_item_cannot_be_told_apart_is_dissolved() {
     let fixture = page_of(
@@ -190,6 +191,10 @@ fn gtk_ui_a_group_whose_item_cannot_be_told_apart_is_dissolved() {
     group(&fixture, &[ALPHA, RED]);
     assert_grouped(&fixture, ALPHA, &["100,300", "Alpha"]);
 
+    force_checkpoint(&fixture);
+    assert_grouped(&fixture, ALPHA, &["100,300", "Alpha"]);
+
+    crate::app::content_edit::tracked::testing::restack_beta(viewer);
     force_checkpoint(&fixture);
 
     deselect(&fixture);

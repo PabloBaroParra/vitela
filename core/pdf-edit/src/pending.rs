@@ -14,6 +14,7 @@
 
 mod geometry;
 
+use crate::clipboard::PastedClips;
 use crate::image_turn::ImageTurn;
 use geometry::{Geometry, Kind};
 use lopdf::{Document, ObjectId};
@@ -92,7 +93,8 @@ pub fn overlay_pending_content(
     document: &Document,
     page_object: ObjectId,
 ) {
-    layer(content, pending, page, document, page_object);
+    let clips = &mut PastedClips::default();
+    layer(content, pending, page, document, page_object, clips);
 }
 
 /// A page as the reader sees it, with what [`overlay_pending_content`] worked
@@ -104,14 +106,16 @@ pub struct PendingPage<'a> {
 
 impl<'a> PendingPage<'a> {
     /// [`overlay_pending_content`] on `content`, for the same arguments.
+    /// `clips` are those of `pending`, to be handed to every page read of it.
     pub fn read(
         mut content: PageContent,
         pending: &'a EditLog,
         page: PageId,
         document: &'a Document,
         page_object: ObjectId,
+        clips: &mut PastedClips,
     ) -> Self {
-        let geometry = layer(&mut content, pending, page, document, page_object);
+        let geometry = layer(&mut content, pending, page, document, page_object, clips);
         Self { content, geometry }
     }
 
@@ -144,8 +148,9 @@ fn layer<'a>(
     page: PageId,
     document: &'a Document,
     page_object: ObjectId,
+    clips: &mut PastedClips,
 ) -> Geometry<'a> {
-    let mut geometry = Geometry::new(pending, document, page_object);
+    let mut geometry = Geometry::new(pending, page, document, page_object);
     for (index, command) in pending.entries().iter().enumerate() {
         let synthetic_id = ContentItemId(PENDING_ITEM_ID_BASE + index as u64);
         match command {
@@ -169,12 +174,11 @@ fn layer<'a>(
             }
             // Every item the clip paints, where the paste puts it, each
             // with an id of its own that still leads back to this entry.
-            Command::PasteContent {
-                page: target,
-                clip,
-                to,
-            } if *target == page => {
-                let pasted = crate::pasted_content(clip, *to, page).unwrap_or_default();
+            Command::PasteContent { .. } | Command::RepeatContent { .. } => {
+                let Some((clip, to)) = command.pasted_on(page) else {
+                    continue;
+                };
+                let pasted = clips.at(index, clip, to, page);
                 let mut parts = 0..;
                 let mut next = || pending_item_id(index, parts.next().unwrap_or_default());
                 for mut run in pasted.text_runs {
@@ -516,7 +520,14 @@ mod tests {
         let [leaning, upright] = [0, 1].map(|nth: usize| content.images[nth].clone());
         let mut model = pdf_document::Document::blank();
         let mut log = EditLog::new();
-        let mut read = PendingPage::read(content.clone(), &log, PageId(0), &document, page);
+        let mut read = PendingPage::read(
+            content.clone(),
+            &log,
+            PageId(0),
+            &document,
+            page,
+            &mut PastedClips::default(),
+        );
         let before = read.image_turn(leaning.id).expect("a turn");
         assert!((before.clockwise(0.0) + 36.86989764584402).abs() < 1e-9);
         assert!(before.is_oblique());
@@ -535,7 +546,14 @@ mod tests {
         ] {
             assert!(log.apply(&mut model, command));
         }
-        let mut now = PendingPage::read(content, &log, PageId(0), &document, page);
+        let mut now = PendingPage::read(
+            content,
+            &log,
+            PageId(0),
+            &document,
+            page,
+            &mut PastedClips::default(),
+        );
         let turned = now.image_turn(upright.id).unwrap();
         assert!((turned.clockwise(0.0) - 20.0).abs() < 1e-9 && turned.is_oblique());
         let named = |id| pdf_document::ImageItem {

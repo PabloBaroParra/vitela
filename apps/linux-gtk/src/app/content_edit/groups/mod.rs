@@ -35,7 +35,7 @@ use pdf_edit::Selection;
 
 use crate::app::state::DocumentSession;
 
-pub(crate) use clip::{group_pasted, in_clip, HeldClip};
+pub(crate) use clip::{group_pasted, in_clip, ClipGroups, HeldClip};
 pub(crate) use pick::{expand, press, promote, select_at, selected_claim, take, Claim};
 pub(crate) use units::{loose, units, Unit};
 

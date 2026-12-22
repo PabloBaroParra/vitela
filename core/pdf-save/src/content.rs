@@ -30,7 +30,7 @@ use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 
 use lopdf::{Document as LopdfDoc, Object, ObjectId};
-use pdf_document::{Command, Document, PageId};
+use pdf_document::{Command, ContentClip, Document, PageId, Rect};
 
 use crate::error::SaveError;
 
@@ -61,6 +61,8 @@ fn is_content_edit(command: &Command) -> bool {
             | Command::RestorePath(_)
             | Command::PasteContent { .. }
             | Command::RemovePastedContent { .. }
+            | Command::RepeatContent { .. }
+            | Command::RemoveRepeatedContent { .. }
             | Command::RestackContent { .. }
             | Command::TransformContent { .. }
             | Command::AddWatermark(_)
@@ -81,8 +83,9 @@ const WATERMARK_REMOVAL_UNSUPPORTED: &str =
 /// A `PathItem` does not carry the operators that drew it.
 const PATH_RESTORE_UNSUPPORTED: &str = "restoring a removed path is not supported";
 
-/// Why a [`Command::RemovePastedContent`] cannot be written: it is only ever
-/// `PasteContent`'s inverse, and undo pops the paste from the log instead.
+/// Why a [`Command::RemovePastedContent`] or a
+/// [`Command::RemoveRepeatedContent`] cannot be written: each is only ever
+/// the inverse of what pasted it, which undo pops from the log instead.
 const PASTE_REMOVAL_UNSUPPORTED: &str =
     "removing pasted content already in the file is not supported";
 
@@ -145,6 +148,22 @@ pub fn replay_content_edits(
             }
             Command::RemoveWatermark(_) => {
                 return Err(SaveError::InvalidSaveRequest(WATERMARK_REMOVAL_UNSUPPORTED));
+            }
+            // In one call too, so its fonts and pictures are written once.
+            // Each page still gets a stream of its own, which is what
+            // [`Replay`] relies on.
+            Command::RepeatContent { clip, places } => {
+                let places: Vec<(ObjectId, Rect)> = places
+                    .iter()
+                    .filter_map(|(page, to)| Some((*page_objects.get(page)?, *to)))
+                    .collect();
+                if !places.is_empty() {
+                    pdf_edit::repeat_clip(working, clip, &places)?;
+                }
+                continue;
+            }
+            Command::RemoveRepeatedContent { .. } => {
+                return Err(SaveError::InvalidSaveRequest(PASTE_REMOVAL_UNSUPPORTED));
             }
             _ => {}
         }
@@ -230,6 +249,12 @@ pub fn validate_content_command(
         Command::Batch(children) => {
             return validate_batch(document, base, sources, children);
         }
+        Command::RepeatContent { clip, places } => {
+            return validate_repeat(document, base, sources, clip, places);
+        }
+        Command::RemoveRepeatedContent { .. } => {
+            return Err(SaveError::InvalidSaveRequest(PASTE_REMOVAL_UNSUPPORTED))
+        }
         _ => {}
     }
     let Some(page) = content_page(command) else {
@@ -250,6 +275,27 @@ pub fn validate_content_command(
             apply(&mut probe, command, object)
         }
     }
+}
+
+/// Checks a repeat without writing it anywhere: with the clip sound, only a
+/// page that cannot be read to its end can refuse it, and reading takes no
+/// copy of the document for each of what may be hundreds of pages.
+fn validate_repeat(
+    document: &Document,
+    base: &pdf_manip::LopdfDocument,
+    sources: crate::bridge::ImportedSources<'_, '_>,
+    clip: &ContentClip,
+    places: &[(PageId, Rect)],
+) -> Result<(), SaveError> {
+    pdf_edit::check_clip(clip)?;
+    let mut backings = crate::origin::PageBackings::new(document, base, sources);
+    for (page, _) in places {
+        // See `validate_content_command` for a blank page.
+        if let crate::origin::PageBacking::Object { document, object } = backings.of(*page)? {
+            pdf_edit::check_page_takes_content(document.as_lopdf(), object)?;
+        }
+    }
+    Ok(())
 }
 
 /// Dry-runs a batch's children **in sequence**, each page against one probe
@@ -362,9 +408,7 @@ pub(crate) fn page_after_pending(
             single => std::slice::from_ref(single),
         };
         for command in commands {
-            if content_page(command) == Some(page) {
-                replay.apply(&mut probe, command, object)?;
-            }
+            replay.apply_on(&mut probe, command, page, object)?;
         }
     }
     Ok(Some((probe, object)))
@@ -374,7 +418,10 @@ pub(crate) fn page_after_pending(
 /// touches, in order. A prelude command on a page `commands` does not touch
 /// is skipped: pages do not share content streams once edited, so it cannot
 /// change what `commands` resolve against. Watermarks are skipped too — a
-/// stamp is appended after everything and names no item.
+/// stamp is appended after everything and names no item. A repeat gets no
+/// probe of its own either, for the same reason and because it may name
+/// hundreds of pages, but its copy is written on every page that has one:
+/// a later command may name it, or be stacked against it.
 fn probe_in_sequence(
     document: &Document,
     base: &pdf_manip::LopdfDocument,
@@ -401,6 +448,14 @@ fn probe_in_sequence(
         }
     }
     for command in prelude.iter().chain(commands) {
+        if let Command::RepeatContent { places, .. } = command {
+            for (page, _) in places {
+                if let Some((probe, object, replay)) = probes.get_mut(page) {
+                    replay.apply_on(probe, command, *page, *object)?;
+                }
+            }
+            continue;
+        }
         let Some(page) = content_page(command) else {
             continue;
         };
@@ -411,8 +466,15 @@ fn probe_in_sequence(
     Ok(())
 }
 
-/// The page a content command targets, or `None` if it is not a content
-/// command at all.
+/// Whether `command` changes what `page` paints: it targets the page, or
+/// repeats content onto it among others.
+pub(crate) fn writes_on(command: &Command, page: PageId) -> bool {
+    content_page(command) == Some(page) || command.pasted_on(page).is_some()
+}
+
+/// The one page a content command targets, or `None` if it is not a content
+/// command at all, or one that names pages rather than a page
+/// ([`writes_on`]).
 pub(crate) fn content_page(command: &Command) -> Option<PageId> {
     match command {
         Command::ReplaceTextRunContent { item, .. } => Some(item.page),
@@ -474,6 +536,27 @@ impl Replay {
     fn over(working: &LopdfDoc) -> Self {
         Self {
             held: working.max_id,
+        }
+    }
+
+    /// What `command` does to `page`, whose object is `page_object`, and
+    /// nothing it does to any other page.
+    fn apply_on(
+        &self,
+        working: &mut LopdfDoc,
+        command: &Command,
+        page: PageId,
+        page_object: ObjectId,
+    ) -> Result<(), SaveError> {
+        match command {
+            Command::RepeatContent { .. } => match command.pasted_on(page) {
+                Some((clip, to)) => Ok(pdf_edit::paste_clip(working, page_object, clip, to)?),
+                None => Ok(()),
+            },
+            command if content_page(command) == Some(page) => {
+                self.apply(working, command, page_object)
+            }
+            _ => Ok(()),
         }
     }
 

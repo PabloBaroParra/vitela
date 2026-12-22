@@ -345,7 +345,7 @@ fn items_are_followed_each_on_its_own() {
             path(5, 300.0, 200.0),
         ],
     );
-    let found = follow_items(&held, &now);
+    let found = follow_items(&held, &Ranks::default(), &now);
     let ids = |runs: &Option<Vec<TextRun>>| {
         runs.as_ref()
             .map(|runs| runs.iter().map(|run| run.id.0).collect::<Vec<_>>())
@@ -376,7 +376,7 @@ fn an_item_claimed_twice_is_nobody_s() {
         Vec::new(),
         vec![path(5, 10.5, 200.0), path(6, 300.0, 200.0)],
     );
-    let found = follow_items(&held, &now).paths;
+    let found = follow_items(&held, &Ranks::default(), &now).paths;
     assert_eq!((found[0].as_ref(), found[1].as_ref()), (None, None));
     assert_eq!(found[2].as_ref().map(|path| path.id.0), Some(6));
 }
@@ -403,8 +403,91 @@ fn items_are_traced_each_on_its_own() {
         paths: new.paths.clone(),
         ..Selection::default()
     };
-    let found = trace_items(&held, &old, &new);
+    let found = trace_items(&held, &old, &new, &PaintOrder::default());
     assert_eq!(found.runs[0].as_ref().map(|runs| runs[0].id.0), Some(1));
     let paths = found.paths.iter().map(|path| path.as_ref().map(|p| p.id.0));
     assert_eq!(paths.collect::<Vec<_>>(), [None, Some(3)]);
+}
+
+/// The order of a page no edit in the queue changes.
+fn unchanged() -> PaintOrder {
+    PaintOrder::of(&pdf_document::Document::default(), PageId(0))
+}
+
+/// Exact twins are told by the order they are painted in, both ways, while
+/// there are as many as there were.
+#[test]
+fn twins_are_told_by_their_order_where_it_is_kept() {
+    let copy = |index| pdf_edit::pending_item_id(index, 0).0;
+    let old = page(
+        vec![run(1, "cell", 10.0, 20.0), run(copy(0), "cell", 10.0, 20.0)],
+        vec![
+            image(1, "Im1", 100.0, 20.0),
+            image(2, "Im1", 100.0, 20.0),
+            image(copy(0), "Im1", 100.0, 20.0),
+        ],
+        vec![path(1, 10.0, 200.0), path(copy(0), 10.0, 200.0)],
+    );
+    // Written a hair to the left, which is not the order that counts.
+    let new = page(
+        vec![run(1, "cell", 10.0, 20.0), run(2, "cell", 9.9, 20.0)],
+        vec![
+            image(1, "Im1", 100.0, 20.0),
+            image(2, "Im1", 100.0, 20.0),
+            image(3, "VClip1", 99.9, 20.0),
+        ],
+        vec![path(4, 10.0, 200.0), path(5, 9.9, 200.0)],
+    );
+    let all = |page: &PageContent| Selection {
+        runs: page.text_runs.clone(),
+        images: page.images.clone(),
+        paths: page.paths.clone(),
+    };
+    let (held, written) = (all(&old), all(&new));
+
+    let ranks = Ranks::of(&held, &old, true, &unchanged());
+    let found = follow_items(&held, &ranks, &new).all().expect("all told");
+    assert_eq!(found.runs.concat(), written.runs);
+    assert_eq!(
+        (found.images, found.paths),
+        (new.images.clone(), new.paths.clone())
+    );
+
+    let traced = trace_items(&written, &old, &new, &unchanged())
+        .all()
+        .expect("all told");
+    assert_eq!(traced.runs.concat(), held.runs);
+    assert_eq!(
+        (traced.images, traced.paths),
+        (held.images.clone(), held.paths.clone())
+    );
+
+    // One more than there was: nothing says which is new.
+    let mut more = new.clone();
+    more.paths.push(path(6, 10.0, 200.0));
+    let found = follow_items(&held, &ranks, &more);
+    assert_eq!(found.paths, [None, None]);
+}
+
+/// What the queue adds is found from the last painted, the file's own under
+/// it not having been read.
+#[test]
+fn a_copy_is_told_from_what_is_under_it_without_reading_that() {
+    let copy = |index| path(pdf_edit::pending_item_id(index, 0).0, 10.0, 200.0);
+    let added = page(vec![], vec![], vec![copy(0), copy(1)]);
+    let new = page(
+        vec![],
+        vec![],
+        (4..7).map(|id| path(id, 10.0, 200.0)).collect(),
+    );
+    let held = paths(&added.paths);
+    let ranks = Ranks::of(&held, &added, false, &unchanged());
+    let found = follow_items(&held, &ranks, &new).paths;
+    assert_eq!(
+        found,
+        [Some(new.paths[1].clone()), Some(new.paths[2].clone())]
+    );
+    // Fewer than were added: one of them is gone.
+    let fewer = page(vec![], vec![], vec![]);
+    assert_eq!(follow_items(&held, &ranks, &fewer).paths, [None, None]);
 }

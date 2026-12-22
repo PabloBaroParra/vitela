@@ -29,6 +29,9 @@
 //! in more than one place. So are Rotate 90° left and Rotate 90° right
 //! (#948), which turn the selection; the page's menu turns the page.
 //!
+//! Repeat on other pages… (#951) follows Duplicate, greyed as copying is, and
+//! in a document of one page.
+//!
 //! A single selected image gets [`image_menu`]'s Replace image… and Extract
 //! image… first (issue #924).
 
@@ -39,7 +42,8 @@ use pdf_render::PageRotation;
 use super::inspector::{self, align, center, distribute, matching};
 use super::transform::{Change, Direction, Quarter};
 use super::{
-    clipboard, duplicate, geometry, groups, image_menu, locks, multi, offers, restack, transform,
+    clipboard, duplicate, geometry, groups, image_menu, locks, multi, offers, repeat, restack,
+    transform,
 };
 use crate::app::context_menu::{Entry, Sections};
 use crate::app::i18n::tr;
@@ -298,13 +302,15 @@ pub(crate) fn entries(viewer: &Viewer) -> Sections {
         })),
     )
     .shortcut(shortcuts::COPY)
-    .refused(copy_refusal);
+    .refused(copy_refusal.clone());
     let duplicate = Entry::new(
         tr("annotate-menu-duplicate"),
         on_it(Box::new(duplicate::duplicate)),
     )
     .shortcut(shortcuts::DUPLICATE)
-    .refused(copying);
+    .refused(copying.clone());
+    let repeat = Entry::new(tr("edit-menu-repeat"), on_it(Box::new(repeat::begin)))
+        .refused(copy_refusal.or(copying).or_else(|| repeat::refusal(viewer)));
     let delete = Entry::new(
         tr("annotate-delete"),
         on_it(Box::new(|viewer| {
@@ -338,7 +344,7 @@ pub(crate) fn entries(viewer: &Viewer) -> Sections {
         arrange,
         order,
         grouping,
-        vec![cut, copy, duplicate],
+        vec![cut, copy, duplicate, repeat],
         vec![delete],
     ]);
     sections
