@@ -7,6 +7,7 @@ use gtk::{gio, Button, FlowBox, PolicyType, ScrolledWindow, SelectionMode, Toggl
 use pdf_document::{AnnotationId, Command, Rect};
 use pdf_render::TextRect;
 
+use crate::app::content_edit::groups;
 use crate::app::i18n::{tr, tr_args};
 use crate::app::selection;
 use crate::app::state::{AnnotationToolbar, Tool, Viewer};
@@ -113,6 +114,7 @@ pub(crate) fn add_annotation_toolbar() -> (AnnotationToolbar, ScrolledWindow) {
         delete_action: gio::SimpleAction::new("delete-annotation", None),
         duplicate_action: gio::SimpleAction::new(crate::app::shortcuts::DUPLICATE.action, None),
         restack_actions: crate::app::z_order::new_actions(),
+        group_actions: groups::act::new_actions(),
     };
 
     let row = ScrolledWindow::builder()
@@ -500,6 +502,12 @@ pub(crate) fn update_annotation_controls(viewer: &Viewer) {
     for action in &buttons.restack_actions {
         action.set_enabled(restackable);
     }
+    let groupable = state.content_edit_mode
+        && groups::act::refusals(session).is_some()
+        && !text_input_has_focus(viewer);
+    for action in &buttons.group_actions {
+        action.set_enabled(groupable);
+    }
     // Through the checkpoints too: once the core has written the queue into
     // an in-memory base (`content_edit::checkpoint`), the live log can be
     // empty while there is still an edit to undo and to save.
@@ -539,7 +547,7 @@ fn disable_annotation_controls(buttons: &AnnotationToolbar) {
     }
     buttons.delete_action.set_enabled(false);
     buttons.duplicate_action.set_enabled(false);
-    for action in &buttons.restack_actions {
+    for action in buttons.restack_actions.iter().chain(&buttons.group_actions) {
         action.set_enabled(false);
     }
 }

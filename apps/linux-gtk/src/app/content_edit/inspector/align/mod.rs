@@ -2,10 +2,10 @@
 //! right, top, middle or bottom of the selection's bounding box.
 //!
 //! An item is what the selection counts as one — a whole text block, an
-//! image or a shape — and moves only along the aligned axis. Edges are the
-//! ones the reader sees: on a turned page "left" is the displayed page's
-//! left, which is some PDF edge or other (`pdf_axis`), the way the X and Y
-//! fields and the rulers count (`frame`).
+//! image, a shape or a group (`groups::units`) — and moves only along the
+//! aligned axis. Edges are the ones the reader sees: on a turned page "left"
+//! is the displayed page's left, which is some PDF edge or other
+//! (`pdf_axis`), the way the X and Y fields and the rulers count (`frame`).
 //!
 //! Every item's move goes into one `Command::Batch` through the door a
 //! group drag uses (`multi::commit_placement`), so an align is one undo
@@ -14,12 +14,15 @@
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashMap;
+
 use gtk::prelude::*;
 use gtk::{Box as GtkBox, Button, Label, Orientation};
 use pdf_document::Rect;
 use pdf_edit::Selection;
 use pdf_render::PageRotation;
 
+use crate::app::content_edit::groups::{self, units, Kind, Unit};
 use crate::app::content_edit::multi;
 use crate::app::i18n::tr;
 use crate::app::icons::{build_icon, Icon, NEUTRAL_TINT};
@@ -135,24 +138,27 @@ fn shifted(rect: Rect, axis: Axis, by: f64) -> Rect {
 }
 
 /// Whether `selection` holds something to align: two items or more, on one
-/// page.
-pub(crate) fn can_align(selection: &Selection) -> bool {
-    multi::item_count(selection) >= 2 && selection.is_on_one_page()
+/// page, each of `groups` counting as one.
+pub(crate) fn can_align(selection: &Selection, groups: &[Selection]) -> bool {
+    units(selection, groups).len() >= 2 && selection.is_on_one_page()
 }
 
 /// `selection` with every item moved so its `edge` lies on the selection's,
 /// on a page turned by `rotation` — the same members, in the same order,
-/// at their destinations. `None` when there is nothing to align.
+/// at their destinations. Each of `groups` moves as one item. `None` when
+/// there is nothing to align.
 pub(crate) fn aligned(
     selection: &Selection,
+    groups: &[Selection],
     edge: Edge,
     rotation: PageRotation,
 ) -> Option<Selection> {
-    if !can_align(selection) {
+    if !can_align(selection, groups) {
         return None;
     }
     let (axis, forward) = pdf_axis(edge.horizontal(), rotation);
-    let spans = item_spans(selection, axis);
+    let units = units(selection, groups);
+    let spans = unit_spans(&units, axis);
     let low = spans
         .iter()
         .map(|span| span.0)
@@ -173,44 +179,38 @@ pub(crate) fn aligned(
             },
         )
         .collect();
-    shift_items(selection, axis, &offsets)
+    shift_units(selection, &units, axis, &offsets)
 }
 
-/// Each item's low and high edge along `axis`: every text block whole,
-/// then each image, then each shape — the order `shift_items` reads.
-pub(super) fn item_spans(selection: &Selection, axis: Axis) -> Vec<(f64, f64)> {
-    pdf_edit::group_text_runs(&selection.runs)
+/// Each unit's low and high edge along `axis`.
+pub(super) fn unit_spans(units: &[Unit], axis: Axis) -> Vec<(f64, f64)> {
+    units.iter().map(|unit| span(unit.bbox, axis)).collect()
+}
+
+/// `selection` with each of its `units` moved along `axis` by its own
+/// offset — the same members, in the same order. A block's runs travel
+/// together, and so does a group.
+pub(super) fn shift_units(
+    selection: &Selection,
+    units: &[Unit],
+    axis: Axis,
+    offsets: &[f64],
+) -> Option<Selection> {
+    let offsets: HashMap<_, f64> = units
         .iter()
-        .map(|block| block.bbox)
-        .chain(selection.images.iter().map(|image| image.bbox))
-        .chain(selection.paths.iter().map(|path| path.bbox))
-        .map(|rect| span(rect, axis))
-        .collect()
-}
-
-/// `selection` with each item moved along `axis` by its own offset, in
-/// `item_spans` order — the same members, in the same order. A block's
-/// runs travel together.
-pub(super) fn shift_items(selection: &Selection, axis: Axis, offsets: &[f64]) -> Option<Selection> {
-    let blocks = pdf_edit::group_text_runs(&selection.runs);
-    let (block_offsets, rest) = offsets.split_at_checked(blocks.len())?;
-    let (image_offsets, path_offsets) = rest.split_at_checked(selection.images.len())?;
-    if path_offsets.len() != selection.paths.len() {
-        return None;
-    }
-
+        .zip(offsets)
+        .flat_map(|(unit, offset)| unit.items().map(|item| (item, *offset)))
+        .collect();
+    let offset_of = |item| offsets.get(&item).copied();
     let mut placed = selection.clone();
     for run in &mut placed.runs {
-        let block = blocks
-            .iter()
-            .position(|block| block.runs.contains(&run.id))?;
-        run.bbox = shifted(run.bbox, axis, block_offsets[block]);
+        run.bbox = shifted(run.bbox, axis, offset_of((Kind::Run, run.id))?);
     }
-    for (image, &by) in placed.images.iter_mut().zip(image_offsets) {
-        image.bbox = shifted(image.bbox, axis, by);
+    for image in &mut placed.images {
+        image.bbox = shifted(image.bbox, axis, offset_of((Kind::Image, image.id))?);
     }
-    for (path, &by) in placed.paths.iter_mut().zip(path_offsets) {
-        path.bbox = shifted(path.bbox, axis, by);
+    for path in &mut placed.paths {
+        path.bbox = shifted(path.bbox, axis, offset_of((Kind::Path, path.id))?);
     }
     Some(placed)
 }
@@ -288,13 +288,14 @@ pub(crate) fn align(viewer: &Viewer, edge: Edge) {
         state.session.as_ref().and_then(|session| {
             let held = session.content_selection.as_ref()?;
             let rotation = session.pages.get(held.page_index)?.rotation();
-            Some((held.page_index, held.members.clone(), rotation))
+            let groups = groups::partition(session, &held.members);
+            Some((held.page_index, held.members.clone(), groups, rotation))
         })
     };
-    let Some((page_index, members, rotation)) = held else {
+    let Some((page_index, members, groups, rotation)) = held else {
         return;
     };
-    let Some(placed) = aligned(&members, edge, rotation) else {
+    let Some(placed) = aligned(&members, &groups, edge, rotation) else {
         return;
     };
     if placed == members {

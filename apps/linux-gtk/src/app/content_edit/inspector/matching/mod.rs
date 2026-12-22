@@ -7,7 +7,8 @@
 //! left exactly where and as it is. A side with no extent (a rule's height)
 //! has nothing to stretch, as in the fields, so it neither counts nor
 //! changes. Two items that can take the side are needed: the reference and
-//! one more.
+//! one more. A group (#940) keeps its proportions: what is in one is left
+//! alone too.
 //!
 //! **The reference is the largest.** A selection keeps no order to read a
 //! "first selected" item from — a marquee gathers by page, and text, images
@@ -35,6 +36,7 @@ use pdf_render::PageRotation;
 
 use super::align::{pdf_axis, Axis};
 use super::frame::MIN_SIDE_PT;
+use crate::app::content_edit::groups::{self, loose};
 use crate::app::content_edit::multi;
 use crate::app::i18n::tr;
 use crate::app::icons::{build_icon, Icon, NEUTRAL_TINT};
@@ -118,9 +120,17 @@ fn resizable(selection: &Selection, axis: Axis) -> impl Iterator<Item = Rect> + 
 }
 
 /// Whether `selection` has something to match on `side`: two images or
-/// shapes that can take it, on one page turned by `rotation`.
-pub(crate) fn can_match(selection: &Selection, side: Side, rotation: PageRotation) -> bool {
-    selection.is_on_one_page() && resizable(selection, side.axis(rotation).0).count() >= 2
+/// shapes that can take it and are in none of `groups`, on one page turned
+/// by `rotation`.
+pub(crate) fn can_match(
+    selection: &Selection,
+    groups: &[Selection],
+    side: Side,
+    rotation: PageRotation,
+) -> bool {
+    let loose = loose(selection, groups);
+    let count = resizable(&loose, side.axis(rotation).0).count();
+    count >= 2 && selection.is_on_one_page()
 }
 
 /// What `matched` makes of a selection.
@@ -135,44 +145,53 @@ pub(crate) enum Matched {
 }
 
 /// `selection` with every image and shape given the largest one's `side`
-/// on a page turned by `rotation`; `None` when there is nothing to match.
+/// on a page turned by `rotation`, what is in one of `groups` left alone;
+/// `None` when there is nothing to match.
 pub(crate) fn matched(
     selection: &Selection,
+    groups: &[Selection],
     side: Side,
     rotation: PageRotation,
 ) -> Option<Matched> {
-    if !can_match(selection, side, rotation) {
+    if !can_match(selection, groups, side, rotation) {
         return None;
     }
+    let loose = loose(selection, groups);
     let (axis, low_stays) = side.axis(rotation);
     // The first of equals: only a strictly larger side takes over.
-    let reference = resizable(selection, axis)
-        .map(|rect| extent(rect, axis))
-        .fold(f64::NEG_INFINITY, |largest, length| {
+    let reference = resizable(&loose, axis).map(|rect| extent(rect, axis)).fold(
+        f64::NEG_INFINITY,
+        |largest, length| {
             if length > largest {
                 length
             } else {
                 largest
             }
-        });
+        },
+    );
     if !reference.is_finite() {
         return None;
     }
     let differs = |rect: Rect| {
         extent(rect, axis) > 0.0 && (extent(rect, axis) - reference).abs() >= MATCHED_PT
     };
-    if !resizable(selection, axis).any(differs) {
+    if !resizable(&loose, axis).any(differs) {
         return Some(Matched::Already);
     }
     if reference < MIN_SIDE_PT {
         return Some(Matched::TooSmall);
     }
     let mut placed = selection.clone();
-    let boxes = placed
-        .images
-        .iter_mut()
+    let images = placed.images.iter_mut();
+    let paths = placed.paths.iter_mut();
+    let boxes = images
+        .filter(|image| loose.images.iter().any(|held| held.id == image.id))
         .map(|image| &mut image.bbox)
-        .chain(placed.paths.iter_mut().map(|path| &mut path.bbox));
+        .chain(
+            paths
+                .filter(|path| loose.paths.iter().any(|held| held.id == path.id))
+                .map(|path| &mut path.bbox),
+        );
     for bbox in boxes {
         if differs(*bbox) {
             *bbox = sized(*bbox, axis, reference, low_stays);
@@ -262,13 +281,14 @@ pub(crate) fn match_side(viewer: &Viewer, side: Side) {
             }
             let held = session.content_selection.as_ref()?;
             let rotation = session.pages.get(held.page_index)?.rotation();
-            Some((held.page_index, held.members.clone(), rotation))
+            let groups = groups::partition(session, &held.members);
+            Some((held.page_index, held.members.clone(), groups, rotation))
         })
     };
-    let Some((page_index, members, rotation)) = held else {
+    let Some((page_index, members, groups, rotation)) = held else {
         return;
     };
-    match matched(&members, side, rotation) {
+    match matched(&members, &groups, side, rotation) {
         Some(Matched::Resized(placed)) => {
             multi::commit_placement(viewer, page_index, placed, tr("edit-inspector-matched"))
         }

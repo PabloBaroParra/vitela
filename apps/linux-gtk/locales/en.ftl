@@ -276,6 +276,7 @@ edit-menu-match-height = Height
 edit-menu-align-needs = Aligning needs two or more items on one page.
 edit-menu-center-needs = Only a selection on one page can be centered.
 edit-menu-distribute-needs = Spacing evenly needs three or more items on one page.
+edit-menu-match-grouped = Items in a group keep their size. Ungroup them to match sizes.
 edit-menu-match-needs = Matching sizes needs two or more images or shapes.
 edit-menu-match-side-needs = Fewer than two images or shapes in the selection have that side to match.
 edit-menu-selection-gone = The selection changed before the menu entry ran, so nothing was done.
@@ -285,6 +286,18 @@ edit-menu-extract-image-unsaved = This image has unsaved edits. Save the documen
 edit-menu-extract-image-inline = This image is stored inside the page's content and cannot be extracted yet.
 edit-menu-extract-image-unsupported = This image is stored in an encoding that cannot be extracted yet.
 edit-menu-extract-image-not-found = The image could not be read from the page: { $reason }
+group-title = Group
+group-group = Group
+group-ungroup = Ungroup
+group-grouped =
+    { $count ->
+        [one] Grouped { $count } item. Groups last while the document is open.
+       *[other] Grouped { $count } items. Groups last while the document is open.
+    }
+group-ungrouped = Ungrouped.
+group-needs-items = Grouping needs two or more items on one page.
+group-already = These items are already one group.
+group-nothing-grouped = Nothing in the selection is grouped.
 restack-one-page = Only a selection on one page can change order.
 restack-order = Order
 restack-forward = Bring forward

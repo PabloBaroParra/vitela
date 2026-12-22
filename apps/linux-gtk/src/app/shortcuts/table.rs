@@ -111,6 +111,8 @@ pub(crate) const TABLE: &[Row] = &[
     action(Group::Edit, "restack-backward", super::SEND_BACKWARD),
     action(Group::Edit, "restack-to-front", super::BRING_TO_FRONT),
     action(Group::Edit, "restack-to-back", super::SEND_TO_BACK),
+    action(Group::Edit, "group-group", super::GROUP),
+    action(Group::Edit, "group-ungroup", super::UNGROUP),
     action(Group::Edit, "shortcuts-retype", super::RETYPE),
     action(Group::Edit, "edit-style-bold", super::BOLD),
     action(Group::Edit, "edit-style-italic", super::ITALIC),

@@ -563,12 +563,13 @@ pub(super) fn dealiased(session: &DocumentSession, item: ImageItem) -> ImageItem
 
 /// Moves the selected image onto the item the live page content holds at
 /// the same place, after an undo or redo stepped across a checkpoint and
-/// swapped the base under it. The selection named the image as the base it
+/// swapped the base under it. The page must show what it showed when the
+/// image was selected (`super::checkpoint`). The selection named the image as the base it
 /// left held it — an XObject a checkpoint rebound an inline image to, or
 /// the reverse — so the next edit of it would name an image this base does
 /// not hold. Exactly one image at the same page and box is reselected;
 /// anything else drops the selection.
-pub(crate) fn reselect_after_base_swap(session: &mut DocumentSession) {
+pub(super) fn reselect_after_base_swap(session: &mut DocumentSession) {
     let Some(selected) = session.selected_image.take() else {
         return;
     };
@@ -577,6 +578,19 @@ pub(crate) fn reselect_after_base_swap(session: &mut DocumentSession) {
             page_index: selected.page_index,
             item,
         });
+}
+
+/// Reads the selected image again by its id, after a step within one base,
+/// and lets go of one no longer on the page.
+pub(super) fn reread_selected(session: &mut DocumentSession) {
+    let Some(selected) = session.selected_image.take() else {
+        return;
+    };
+    let now = pending_content(session, selected.item.page).and_then(|content| {
+        let mut images = content.images.into_iter();
+        images.find(|image| image.id == selected.item.id)
+    });
+    session.selected_image = now.map(|item| SelectedImage { item, ..selected });
 }
 
 /// The one image `page` shows at `bbox`, read from the live base with the

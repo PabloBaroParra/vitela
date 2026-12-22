@@ -26,7 +26,7 @@ use crate::app::state::{ContentSelection, DocumentSession, SelectionGesture, Vie
 use crate::app::update_content_edit_controls;
 use crate::app::write::refresh_preview;
 
-use super::{block, command, editor, geometry, model, path};
+use super::{block, command, editor, geometry, groups, model, path};
 
 /// A marquee or a group drag shorter than this, in PDF points on both axes,
 /// is a click.
@@ -108,39 +108,44 @@ pub(crate) fn member_at(content: &PageContent, point: (f64, f64), reach: f64) ->
         .map(Member::Path)
 }
 
+impl From<Member> for Selection {
+    fn from(member: Member) -> Self {
+        let mut selection = Self::default();
+        match member {
+            Member::Runs(runs) => selection.runs = runs,
+            Member::Image(image) => selection.images.push(image),
+            Member::Path(path) => selection.paths.push(path),
+        }
+        selection
+    }
+}
+
 /// `selection` with `member` added, or taken out if it was already in.
-pub(crate) fn toggled(mut selection: Selection, member: Member) -> Selection {
-    match member {
-        Member::Runs(runs) => {
-            let already = runs
-                .iter()
-                .all(|run| selection.runs.iter().any(|held| held.id == run.id));
-            if already {
-                selection
-                    .runs
-                    .retain(|held| !runs.iter().any(|run| run.id == held.id));
-            } else {
-                for run in runs {
-                    if !selection.runs.iter().any(|held| held.id == run.id) {
-                        selection.runs.push(run);
-                    }
-                }
-            }
-        }
-        Member::Image(image) => {
-            if let Some(at) = selection.images.iter().position(|held| held.id == image.id) {
-                selection.images.remove(at);
-            } else {
-                selection.images.push(image);
-            }
-        }
-        Member::Path(path) => {
-            if let Some(at) = selection.paths.iter().position(|held| held.id == path.id) {
-                selection.paths.remove(at);
-            } else {
-                selection.paths.push(path);
-            }
-        }
+pub(crate) fn toggled(selection: Selection, member: Member) -> Selection {
+    all_toggled(selection, member.into())
+}
+
+/// `selection` with every item of `items` added, or all of them taken out
+/// if every one was already in.
+fn all_toggled(mut selection: Selection, items: Selection) -> Selection {
+    let has_run = |held: &[TextRun], run: &TextRun| held.iter().any(|item| item.id == run.id);
+    let has_image =
+        |held: &[ImageItem], image: &ImageItem| held.iter().any(|item| item.id == image.id);
+    let has_path = |held: &[PathItem], path: &PathItem| held.iter().any(|item| item.id == path.id);
+    let already = items.runs.iter().all(|run| has_run(&selection.runs, run))
+        && (items.images.iter()).all(|image| has_image(&selection.images, image))
+        && items
+            .paths
+            .iter()
+            .all(|path| has_path(&selection.paths, path));
+    if already {
+        selection.runs.retain(|run| !has_run(&items.runs, run));
+        selection
+            .images
+            .retain(|image| !has_image(&items.images, image));
+        selection.paths.retain(|path| !has_path(&items.paths, path));
+    } else {
+        groups::add_missing(&mut selection, items);
     }
     selection
 }
@@ -221,14 +226,14 @@ pub(crate) fn item_count(selection: &Selection) -> usize {
         + selection.paths.len()
 }
 
-fn selected_message(selection: &Selection) -> String {
+pub(super) fn selected_message(selection: &Selection) -> String {
     let count = item_count(selection);
     tr_args("edit-multi-selected", &[("count", count.into())])
 }
 
 /// The page content a press on `page_index` is hit-tested against, parsed
 /// on first need — the same door every gesture in this module uses.
-fn with_content<R>(
+pub(super) fn with_content<R>(
     viewer: &Viewer,
     page_index: usize,
     read: impl FnOnce(&PageContent) -> R,
@@ -306,8 +311,11 @@ pub(crate) fn toggle_at(viewer: &Viewer, page_index: usize, point: (f64, f64), r
         }
         session.image_drag = None;
         session.path_drag = None;
+        // A group goes in and comes out whole.
+        current = groups::expand(session, page_index, current);
         if let Some(member) = member {
-            current = toggled(current, member);
+            let whole = groups::expand(session, page_index, member.into());
+            current = all_toggled(current, whole);
         }
         if current.is_empty() {
             None
@@ -400,6 +408,7 @@ pub(crate) fn extend(viewer: &Viewer, point: (f64, f64)) -> bool {
             SelectionGesture::Marquee { current, .. } | SelectionGesture::Move { current, .. } => {
                 *current = point;
             }
+            SelectionGesture::Toggle => {}
         }
     }
     selection::redraw(viewer);
@@ -433,6 +442,7 @@ pub(crate) fn finish(viewer: &Viewer) -> bool {
             finish_group_move(viewer, page_index, origin, current);
             true
         }
+        SelectionGesture::Toggle => true,
     }
 }
 
@@ -453,6 +463,10 @@ fn finish_marquee(
     let area = marquee_rect(origin, current);
     let members =
         with_content(viewer, page_index, |content| members_in(content, area)).unwrap_or_default();
+    let members = match viewer.state.borrow().session.as_ref() {
+        Some(session) => groups::expand(session, page_index, members),
+        None => members,
+    };
     {
         let mut state = viewer.state.borrow_mut();
         if let Some(session) = state.session.as_mut() {
@@ -657,7 +671,7 @@ pub(crate) fn has_selection(viewer: &Viewer) -> bool {
         .is_some_and(|session| session.content_selection.is_some())
 }
 
-fn selection_changed(viewer: &Viewer) {
+pub(super) fn selection_changed(viewer: &Viewer) {
     update_content_edit_controls(viewer);
     selection::redraw(viewer);
 }

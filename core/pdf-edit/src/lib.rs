@@ -102,7 +102,8 @@ pub use parse::{
 };
 pub use path::{move_path, remove_path, resize_path};
 pub use pending::{
-    overlay_pending_content, pending_log_index, pending_text_bbox, PENDING_ITEM_ID_BASE,
+    overlay_pending_content, pending_item_id, pending_log_index, pending_text_bbox,
+    PENDING_ITEM_ID_BASE,
 };
 pub use restack::{restack_offer, restack_selection, RestackOffer, RestackRefusal};
 pub use restyle::{restyle_text_run, text_run_look, RunLook};

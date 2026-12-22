@@ -719,6 +719,7 @@ fn build_ui(application: &Application) -> BuiltUi {
     annotations::connect_delete_shortcut(application, &window, &viewer);
     duplicate::connect_shortcut(application, &window, &viewer);
     z_order::connect_shortcuts(application, &window, &viewer);
+    content_edit::groups::act::connect_shortcuts(application, &window, &viewer);
     escape::connect(application, &window, &viewer);
     content_edit::block::connect_retype_shortcut(application, &window, &viewer);
     content_edit::style_toggles::connect(application, &window, &viewer);

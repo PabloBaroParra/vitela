@@ -100,7 +100,7 @@ fn spread(
 /// paint order, on its line, each in its font or that font's fallback,
 /// starting at its origin and spelling its text. `None` when `held` is in
 /// `runs` whole, or unless exactly one such line exists.
-fn split_line(runs: &[TextRun], held: &TextRun) -> Option<Vec<TextRun>> {
+pub(super) fn split_line(runs: &[TextRun], held: &TextRun) -> Option<Vec<TextRun>> {
     if runs.contains(held) {
         return None;
     }

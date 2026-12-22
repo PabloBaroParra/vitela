@@ -421,9 +421,10 @@ pub(crate) struct ViewerState {
     /// only about what a click inside it does.
     pub(crate) content_insert_mode: Option<ContentInsertKind>,
     /// What CTRL+C or CTRL+X last copied out of a page in content-edit mode
-    /// (B25 T-209): a self-contained one-page PDF and its box. Shell state,
+    /// (B25 T-209): a self-contained one-page PDF and its box, with which of
+    /// its items were grouped. Shell state,
     /// so it outlives the page — and the document — it came from.
-    pub(crate) content_clip: Option<pdf_document::ContentClip>,
+    pub(crate) content_clip: Option<crate::app::content_edit::groups::HeldClip>,
     /// Whether a `write::refresh_preview` preview refresh
     /// (save-to-buffer, reopen, rebuild every page widget) is currently
     /// running.
@@ -1217,6 +1218,9 @@ pub(crate) struct AnnotationToolbar {
     /// Bring forward, Send backward, Bring to front and Send to back, in
     /// `Restack::ALL`'s order (`crate::app::z_order`), kept beside Ctrl+D.
     pub(crate) restack_actions: [gio::SimpleAction; 4],
+    /// Group and Ungroup, in `Act::ALL`'s order
+    /// (`crate::app::content_edit::groups::act`), kept beside Ctrl+D.
+    pub(crate) group_actions: [gio::SimpleAction; 2],
 }
 
 /// Which corner of a selected annotation a resize drag has hold of.
@@ -1515,8 +1519,8 @@ pub(crate) struct ContentSelection {
     pub(crate) members: pdf_edit::Selection,
 }
 
-/// A marquee being drawn, or a selection being dragged, right now — in PDF
-/// page space.
+/// A marquee being drawn, a selection being dragged or a SHIFT press being
+/// held right now — in PDF page space.
 pub(crate) enum SelectionGesture {
     Marquee {
         page_index: usize,
@@ -1528,6 +1532,9 @@ pub(crate) enum SelectionGesture {
         origin: (f64, f64),
         current: (f64, f64),
     },
+    /// A SHIFT press, which already took an item in or out: its release is
+    /// not a click on that item.
+    Toggle,
 }
 
 /// A form field being moved or resized right now, in forms-edit mode
@@ -1901,6 +1908,9 @@ pub(crate) struct DocumentSession {
     /// (an open, a disk-save reopen) starts this empty, and the preview
     /// refresh, which keeps the backing, keeps this with it.
     pub(crate) content_checkpoints: pdf_save::Checkpoints<SaveBacking>,
+    /// The groups made of this document's page content (issue #940). Kept in
+    /// this window only, never written to the file.
+    pub(crate) content_groups: crate::app::content_edit::groups::Groups,
     /// Form-field renames already surfaced for the current edit state. A
     /// preview refresh replays every imported page from the original backing,
     /// so the core reports the same collision again until a real save resets

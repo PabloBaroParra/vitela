@@ -19,10 +19,12 @@
 //! [`path_at`], [`dragged_rect`], [`command_for`]) and carries the tests.
 
 use pdf_document::{Command, ContentItemId, PathItem, PathPaint, Rect};
+use pdf_edit::Selection;
+use pdf_save::checkpoint::follow_selection;
 
 use crate::app::i18n::tr;
 use crate::app::selection;
-use crate::app::state::{AnnotationDragMode, PathDrag, SelectedPath, Viewer};
+use crate::app::state::{AnnotationDragMode, DocumentSession, PathDrag, SelectedPath, Viewer};
 use crate::app::update_content_edit_controls;
 use crate::app::write::refresh_preview;
 
@@ -30,6 +32,37 @@ use super::{command, editor, geometry, model};
 
 /// Fluent key shared by the selection status and the Edit panel hint.
 pub(crate) const PATH_SELECTED: &str = "edit-shape-selected";
+
+/// Moves the selected shape onto the item the live page holds for it, after
+/// the base was swapped under it: its id names another item there, or none.
+/// The page must show what it showed when the shape was selected
+/// (`super::checkpoint`): the shape is told by its box. One that cannot be
+/// told for certain is let go of.
+pub(super) fn reselect_after_base_swap(session: &mut DocumentSession) {
+    let Some(selected) = session.selected_path.take() else {
+        return;
+    };
+    let page_index = selected.page_index;
+    let content = super::image::pending_content(session, selected.item.page);
+    let held = Selection {
+        paths: vec![selected.item],
+        ..Selection::default()
+    };
+    session.selected_path = content
+        .and_then(|content| follow_selection(&held, &content)?.paths.pop())
+        .map(|item| SelectedPath { page_index, item });
+}
+
+/// Reads the selected shape again by its id, after an edit or step within
+/// one base, and lets go of one no longer on the page.
+pub(super) fn reread_selected(session: &mut DocumentSession) {
+    let Some(selected) = session.selected_path.take() else {
+        return;
+    };
+    let now = super::image::pending_content(session, selected.item.page)
+        .and_then(|content| content.path(selected.item.id).cloned());
+    session.selected_path = now.map(|item| SelectedPath { item, ..selected });
+}
 
 /// Whether a press at `point` means `path`: anywhere on a filled shape, but
 /// only within `reach` of an outline's edges — further inside a frame is its
@@ -158,6 +191,21 @@ pub(crate) fn begin_path_drag(
 ) -> bool {
     claim(viewer, page_index, point, Some(reach), |paths, selected| {
         path_at(paths, point, selected, reach).cloned()
+    })
+}
+
+/// Claims a press on the shape already selected, whatever lies over it. The
+/// drag starts from the box the selection holds: after an edit, the page's
+/// parsed content has the old one until the preview is refreshed.
+pub(super) fn begin_selected_drag(
+    viewer: &Viewer,
+    page_index: usize,
+    point: (f64, f64),
+    reach: f64,
+) -> bool {
+    claim(viewer, page_index, point, Some(reach), |paths, selected| {
+        let selected = selected?;
+        (paths.iter().any(|path| path.id == selected.id)).then(|| selected.clone())
     })
 }
 

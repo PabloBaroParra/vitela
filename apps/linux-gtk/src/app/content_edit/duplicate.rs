@@ -27,7 +27,7 @@ use crate::app::state::{DocumentSession, Viewer};
 use crate::app::update_content_edit_controls;
 use crate::app::write::refresh_preview;
 
-use super::{clipboard, command, multi};
+use super::{clipboard, command, groups, multi};
 
 /// Whether Ctrl+D has content to duplicate in `session`: something is
 /// selected and no retype box is open. Permission is not part of it — a
@@ -129,7 +129,8 @@ fn record_duplicate(session: &mut DocumentSession) -> Result<Option<usize>, Stri
 
 /// Copies `members` of page `page_index` into a local clip, pastes it at
 /// the `(left, top)` `place` gives for the clip's box and the page's frame,
-/// and selects the paste. The count of items copied.
+/// and selects the paste. A group among them is copied as a group of its
+/// own. The count of items copied.
 fn record_copy(
     session: &mut DocumentSession,
     page_index: usize,
@@ -140,8 +141,10 @@ fn record_copy(
         .ok_or_else(|| tr("edit-clipboard-paste-off-page"))?;
     let frame = session.pages.get(page_index).map(|slot| slot.placement());
     let clip = command::copy(session, members)?;
+    let grouped = groups::in_clip(session, members, &clip);
     let (left, top) = place(clip.bbox, frame);
     command::paste(session, page, clip, left, top)?;
+    groups::group_pasted(session, &grouped);
     clipboard::select_pasted(session, page_index);
     Ok(Some(multi::item_count(members)))
 }
@@ -456,8 +459,9 @@ mod gtk_tests {
                 ..Selection::default()
             };
             let clip = command::copy(session, &members).expect("the line copies");
-            state.content_clip = Some(clip.clone());
-            clip
+            let held = groups::HeldClip::from(clip);
+            state.content_clip = Some(held.clone());
+            held
         };
         select_shape(viewer);
 

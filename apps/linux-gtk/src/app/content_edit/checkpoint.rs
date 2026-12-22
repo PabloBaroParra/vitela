@@ -220,6 +220,59 @@ pub(crate) fn forget_page_content(session: &mut DocumentSession) {
     super::hover::forget(session);
 }
 
+/// Finds the selected image or shape again after an undo or redo swapped
+/// the base under it.
+///
+/// Its id is no use across the two bases, and its box only at the moment
+/// both show the same page. The session is one step past that: the step may
+/// have moved the item, and put a lookalike where it was. So the step is
+/// taken back while the item is looked for, and the item then followed
+/// through it by its id.
+pub(crate) fn reselect_after_step(session: &mut DocumentSession, undo: bool) {
+    if !step_log(session, !undo) {
+        session.selected_image = None;
+        session.selected_path = None;
+        return;
+    }
+    super::image::reselect_after_base_swap(session);
+    super::path::reselect_after_base_swap(session);
+    step_log(session, undo);
+    super::image::reread_selected(session);
+    super::path::reread_selected(session);
+}
+
+/// Finds the selected shape again after recording an edit took a
+/// checkpoint, as [`reselect_after_step`] does: the new base showed the same
+/// page before that edit was queued on it. A selected image is the business
+/// of whatever edited it, which has the core's own word for what it became
+/// (`image::dealiased`).
+pub(super) fn reselect_after_checkpoint(session: &mut DocumentSession) {
+    let Some(document) = session.document_model.as_mut() else {
+        return;
+    };
+    let log = std::mem::take(&mut document.pending_edits);
+    super::path::reselect_after_base_swap(session);
+    if let Some(document) = session.document_model.as_mut() {
+        document.pending_edits = log;
+    }
+    super::path::reread_selected(session);
+}
+
+/// One step of the live queue, back when `undo`. `false` when there is none.
+fn step_log(session: &mut DocumentSession, undo: bool) -> bool {
+    let Some(document) = session.document_model.as_mut() else {
+        return false;
+    };
+    let mut log = std::mem::take(&mut document.pending_edits);
+    let stepped = if undo {
+        log.undo(document)
+    } else {
+        log.redo(document)
+    };
+    document.pending_edits = log;
+    stepped
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

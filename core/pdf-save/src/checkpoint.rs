@@ -52,6 +52,7 @@
 //! with a password beside them — so the core works on it through
 //! [`CheckpointSession`] and stores whatever the shell calls a base.
 
+mod follow;
 mod split;
 
 use std::collections::HashMap;
@@ -71,6 +72,8 @@ use crate::origin::{
 use crate::record::RecordError;
 use crate::security::SaveIntent;
 use crate::strategy::{save_document, SaveInput, SignatureAcknowledgement};
+
+pub use follow::{follow_selection, trace_selection, Followed};
 
 /// What the core needs of a shell's editing session to checkpoint it.
 ///
@@ -196,6 +199,19 @@ impl<B> Checkpoints<B> {
                 .iter()
                 .chain(&self.ahead)
                 .any(|checkpoint| checkpoint.log.holds_encrypted_paste())
+    }
+
+    /// The queue as the last checkpoint wrote it into the live base: what
+    /// was pending on the base behind. After a checkpoint, or a redo across
+    /// one, this is the queue the session just left.
+    pub fn log_behind(&self) -> Option<&EditLog> {
+        self.behind.last().map(|behind| &behind.log)
+    }
+
+    /// The queue on the base ahead, the one an undo across a checkpoint
+    /// just left.
+    pub fn log_ahead(&self) -> Option<&EditLog> {
+        self.ahead.last().map(|ahead| &ahead.log)
     }
 
     /// The command [`undo`] would undo, read without stepping — in the queue

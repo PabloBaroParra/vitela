@@ -8,6 +8,7 @@ use pdf_document::{Command, Document, ImageItem, TextRun};
 use pdf_edit::EditError;
 
 use super::checkpoint::{forget_page_content, Live};
+use super::groups;
 use super::PageProbe;
 use crate::app::i18n::tr;
 use crate::app::state::DocumentSession;
@@ -502,6 +503,7 @@ fn record_checkpointed(
     mut apply: impl FnMut(&mut Live<'_>, Command) -> Result<(), pdf_save::RecordError>,
 ) -> Result<(), String> {
     let generation = session.content_checkpoints.generation();
+    let watch = groups::watch(session);
     let mut live = Live::of(session).ok_or_else(|| tr("edit-open-to-edit"))?;
     if checkpoint_first {
         let command = pdf_save::CheckpointSession::checkpoints(&live).dealias(command);
@@ -532,8 +534,10 @@ fn record_checkpointed(
             invalid => invalid.to_string(),
         })
     }?;
+    watch.edited(session);
     if session.content_checkpoints.generation() != generation {
         forget_page_content(session);
+        super::checkpoint::reselect_after_checkpoint(session);
     }
     // The page under the pointer changed: the hover is a snapshot of it.
     super::hover::forget(session);
@@ -569,6 +573,7 @@ fn record_with(
         pdf_save::ImportedSources::new(&sources),
     )
     .map_err(|error| error.to_string())?;
+    groups::note_edits(session);
     super::hover::forget(session);
     session.edit_revision += 1;
     // Dirty when the command joins the log, not when the refresh lands — a

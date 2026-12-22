@@ -36,6 +36,8 @@
 //!   (B25 T-209); the clip is held by the shell, not the core.
 //! - [`multi`] is several items at once (B25 T-208): marquee, SHIFT+click,
 //!   group move and delete, each one batch.
+//! - [`groups`] is Group and Ungroup (issue #940): items a press takes
+//!   together, for as long as the tab is open.
 //! - [`path`] is the select/move/reshape/delete lifecycle for a vector path —
 //!   a table border, a rule, a shaded box (B25 T-206) — recorded through the
 //!   core's queue policy (`pdf_save::record`).
@@ -76,6 +78,7 @@ pub(crate) mod clipboard;
 pub(crate) mod duplicate;
 pub(crate) mod editor;
 pub(crate) mod geometry;
+pub(crate) mod groups;
 pub(crate) mod hover;
 pub(crate) mod image;
 pub(crate) mod image_extract;
@@ -104,7 +107,7 @@ use gtk::ToggleButton;
 use crate::app::annotations;
 use crate::app::i18n::tr;
 use crate::app::selection::{pointer_to_pdf, redraw};
-use crate::app::state::{ContentInsertKind, Viewer};
+use crate::app::state::{ContentInsertKind, SelectionGesture, Viewer};
 
 use panel::NO_DOCUMENT_NOTICE;
 
@@ -624,7 +627,8 @@ fn clear_selected_image(viewer: &Viewer) {
 ///
 /// Several items at once (B25 T-208) come around all of that: SHIFT makes a
 /// press a toggle, a press inside the selection's box drags all of it, and a
-/// press nothing claimed starts a marquee.
+/// press nothing claimed starts a marquee. A press on an item of a group
+/// (`groups`) takes hold of the whole group before any item gesture is asked.
 ///
 /// A press on the border band round the hovered item (`hover`) comes after
 /// the image ask, so a selected image's handles keep their reach, and before
@@ -646,12 +650,19 @@ pub(crate) fn begin_drag(
     shift: bool,
 ) -> bool {
     if shift {
-        return multi::toggle_at(viewer, page_index, point, reach);
+        let claimed = multi::toggle_at(viewer, page_index, point, reach);
+        if let Some(session) = viewer.state.borrow_mut().session.as_mut() {
+            session.selection_gesture = claimed.then_some(SelectionGesture::Toggle);
+        }
+        return claimed;
     }
     if multi::begin_group_move(viewer, page_index, point, reach) {
         return true;
     }
     multi::clear(viewer);
+    if groups::press(viewer, page_index, point, reach) {
+        return true;
+    }
     if image::begin_image_drag(viewer, page_index, point, reach) {
         clear_selected_path(viewer);
         block::clear(viewer);
