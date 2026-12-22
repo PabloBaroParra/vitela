@@ -14,7 +14,7 @@ const PAGES: usize = 6;
 const LETTER: PageShape = PageShape {
     width_pt: 612.0,
     height_pt: 792.0,
-    turn: PageTurn::Known(PageRotation::None),
+    turn: PageTurn::at_zero(PageRotation::None),
 };
 
 #[test]

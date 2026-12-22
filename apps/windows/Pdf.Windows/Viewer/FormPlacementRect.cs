@@ -12,23 +12,25 @@ internal static class FormPlacementRect
             ? (page.HeightPt, page.WidthPt) : (page.WidthPt, page.HeightPt);
         if (width <= 0 || height <= 0) return new PdfCoreRect(0, 0, 0, 0);
 
-        var startX = Math.Clamp(origin.X, 0, width);
-        var startY = Math.Clamp(origin.Y, 0, height);
-        var endX = Math.Clamp(end.X, 0, width);
-        var endY = Math.Clamp(end.Y, 0, height);
+        var (left, bottom) = (page.OriginXPt, page.OriginYPt);
+        var (right, top) = (left + width, bottom + height);
+        var startX = Math.Clamp(origin.X, left, right);
+        var startY = Math.Clamp(origin.Y, bottom, top);
+        var endX = Math.Clamp(end.X, left, right);
+        var endY = Math.Clamp(end.Y, bottom, top);
         var dx = endX - startX;
         var dy = endY - startY;
         if (dx * dx + dy * dy < 64)
         {
             var boxWidth = Math.Min(clickWidth, width);
             var boxHeight = Math.Min(clickHeight, height);
-            return new PdfCoreRect(Math.Clamp(startX, 0, width - boxWidth),
-                Math.Clamp(startY - boxHeight, 0, height - boxHeight), boxWidth, boxHeight);
+            return new PdfCoreRect(Math.Min(startX, right - boxWidth),
+                Math.Max(startY - boxHeight, bottom), boxWidth, boxHeight);
         }
 
         var x = Math.Min(startX, endX);
         var y = Math.Min(startY, endY);
-        return new PdfCoreRect(x, y, Math.Min(Math.Max(4, Math.Abs(dx)), width - x),
-            Math.Min(Math.Max(4, Math.Abs(dy)), height - y));
+        return new PdfCoreRect(x, y, Math.Min(Math.Max(4, Math.Abs(dx)), right - x),
+            Math.Min(Math.Max(4, Math.Abs(dy)), top - y));
     }
 }

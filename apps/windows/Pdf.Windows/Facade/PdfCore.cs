@@ -19,7 +19,7 @@ internal interface IPdfCoreDocument : IDisposable
     IReadOnlyList<uint> PageIds { get; }
 }
 
-internal sealed record PdfCorePageDimensions(double WidthPt, double HeightPt, PageRotation Rotation);
+internal sealed record PdfCorePageDimensions(double WidthPt, double HeightPt, PageRotation Rotation, double OriginXPt = 0, double OriginYPt = 0);
 
 internal interface IPdfCore
 {

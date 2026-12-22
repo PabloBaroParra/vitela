@@ -131,7 +131,7 @@ mod tests {
         PageShape {
             width_pt,
             height_pt,
-            turn: PageTurn::Known(PageRotation::None),
+            turn: PageTurn::at_zero(PageRotation::None),
         }
     }
 

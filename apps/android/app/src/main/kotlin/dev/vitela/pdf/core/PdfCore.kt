@@ -12,16 +12,38 @@ data class SearchHit(val pageIndex: Int, val text: String, val characterBounds: 
 enum class PageRotation { None, Clockwise90, Clockwise180, Clockwise270 }
 
 /**
- * A page's media box, in PDF points, **as drawn**: a quarter [rotation] has
+ * A page's visible box, in PDF points, **as drawn**: a quarter [rotation] has
  * already swapped its two sides. Everything *on* the page — text runs, images,
  * fields, annotations, taps — lives in the [unrotated] space instead, so the
  * two travel together; [dev.vitela.pdf.viewer.PagePlacement] maps between them.
+ *
+ * ([originXPt], [originYPt]) is the box's lower-left corner in that unrotated
+ * space: not always 0,0, and in the same place whatever the turn.
  */
-data class PageSize(val widthPt: Double, val heightPt: Double, val rotation: PageRotation = PageRotation.None) {
+data class PageSize(
+    val widthPt: Double,
+    val heightPt: Double,
+    val rotation: PageRotation = PageRotation.None,
+    val originXPt: Double = 0.0,
+    val originYPt: Double = 0.0,
+) {
     val isQuarterTurned get() = rotation == PageRotation.Clockwise90 || rotation == PageRotation.Clockwise270
 
-    /** The size content rects are measured against: the drawn size with a quarter turn's swap undone. */
-    val unrotated get() = if (isQuarterTurned) PageSize(heightPt, widthPt) else PageSize(widthPt, heightPt)
+    /** The box content rects are measured against: the drawn one with a quarter turn's swap undone. */
+    val unrotated get() = PageSize(
+        if (isQuarterTurned) heightPt else widthPt,
+        if (isQuarterTurned) widthPt else heightPt,
+        originXPt = originXPt,
+        originYPt = originYPt,
+    )
+
+    /** [x] moved the least that keeps a box [width] wide on the page, in the unrotated space. */
+    fun insideX(x: Double, width: Double = 0.0) =
+        x.coerceIn(originXPt, originXPt + (unrotated.widthPt - width).coerceAtLeast(0.0))
+
+    /** [insideX] for the bottom edge of a box [height] tall. */
+    fun insideY(y: Double, height: Double = 0.0) =
+        y.coerceIn(originYPt, originYPt + (unrotated.heightPt - height).coerceAtLeast(0.0))
 }
 
 /** One file a split creates: zero-based pages [first] to [last], inclusive, written as [fileName]. */

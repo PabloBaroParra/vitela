@@ -34,9 +34,21 @@ describe('PageText', () => {
     const { geometry, calls } = recordingGeometry();
     new PageText(text, geometry).selectText(1, 0, LETTER, { x: 0, y: 0 }, { x: 2, y: 0 });
     expect(calls).toEqual([
-      ['pointToPdf', 0, 0, 612, 792, 90],
-      ['pointToPdf', 2, 0, 612, 792, 90],
-      ['placeRects', 612, 792, 90],
+      ['pointToPdf', 0, 0, 612, 792, 90, 0, 0],
+      ['pointToPdf', 2, 0, 612, 792, 90, 0, 0],
+      ['placeRects', 612, 792, 90, 0, 0],
+    ]);
+  });
+
+  it('tells the placement where a page that does not start at 0,0 starts', () => {
+    const { text } = fakeCore();
+    const { geometry, calls } = recordingGeometry();
+    const page = { ...LETTER, originXPt: -20, originYPt: 7.83 };
+    new PageText(text, geometry).selectText(1, 0, page, { x: 0, y: 0 }, { x: 2, y: 0 });
+    expect(calls).toEqual([
+      ['pointToPdf', 0, 0, 612, 792, 90, -20, 7.83],
+      ['pointToPdf', 2, 0, 612, 792, 90, -20, 7.83],
+      ['placeRects', 612, 792, 90, -20, 7.83],
     ]);
   });
 

@@ -119,7 +119,10 @@ struct AnnotationOverlay: View {
     }
 
     private func placementDimensions(_ placement: PagePlacement) -> PageDimensions {
-        PageDimensions(width: placement.width, height: placement.height, rotation: placement.rotation)
+        PageDimensions(
+            width: placement.width, height: placement.height, rotation: placement.rotation,
+            originX: placement.originX, originY: placement.originY
+        )
     }
 
     /// A context whose origin is `rect`'s upright top-left on the drawn page,

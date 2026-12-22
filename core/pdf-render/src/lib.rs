@@ -52,7 +52,7 @@ pub use options::{Priority, Rect, RenderOptions, Tile};
 pub use renderer::{PdfiumActor, PdfiumRenderer, RenderHandle};
 pub use selection::{
     caret_range, line_rects, place_point, place_rect, point_to_pdf, Caret, PageCharacters,
-    PageGeometry, PagePlacement, PageRotation, PlacedRect,
+    PageGeometry, PagePlacement, PageRotation, PlacedRect, VisibleBounds,
 };
 pub use state::DocHandle as DocumentHandle;
 #[cfg(target_arch = "wasm32")]

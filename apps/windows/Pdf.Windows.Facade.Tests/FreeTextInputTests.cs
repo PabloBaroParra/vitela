@@ -54,6 +54,12 @@ internal static class FreeTextInputTests
         var tiny = FreeTextInput.PlacementRect(new AnnotationPoint(5, 40), new AnnotationPoint(5, 40), 120, 40);
         Check(tiny == new AnnotationRect(0, 0, 120, 40), $"box never exceeds the page, got {tiny}");
 
+        // The edges are the page's own, wherever in page space it starts.
+        var movedLow = FreeTextInput.PlacementRect(new AnnotationPoint(-50, 10), new AnnotationPoint(-50, 10), 595, 842, -20, 8);
+        Check(movedLow == new AnnotationRect(-20, 8, 200, 50), $"box is clamped to a moved page's lower left, got {movedLow}");
+        var movedHigh = FreeTextInput.PlacementRect(new AnnotationPoint(570, 900), new AnnotationPoint(570, 900), 595, 842, -20, 8);
+        Check(movedHigh == new AnnotationRect(375, 800, 200, 50), $"box is clamped to a moved page's upper right, got {movedHigh}");
+
         // A real drag places the dragged rectangle, whichever way it was dragged.
         var drag = FreeTextInput.PlacementRect(new AnnotationPoint(100, 700), new AnnotationPoint(300, 600), 595, 842);
         Check(drag == new AnnotationRect(100, 600, 200, 100), $"a drag places its own rect, got {drag}");

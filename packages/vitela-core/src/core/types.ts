@@ -44,11 +44,18 @@ export type {
  * by its rotation, so a `/Rotate 90` portrait page reports landscape — plus
  * that clockwise turn (0, 90, 180 or 270). Straight from the core's
  * `pageDimensions`.
+ *
+ * `originXPt`/`originYPt` are where the page starts in PDF space: its
+ * lower-left corner before the turn, 0,0 when left out. Only the worker needs
+ * them, to go between PDF space and the page as drawn; every rect and point
+ * the engine takes or gives is already on the page as drawn.
  */
 export interface PageSize {
   readonly widthPt: number;
   readonly heightPt: number;
   readonly rotationDegrees: number;
+  readonly originXPt?: number;
+  readonly originYPt?: number;
 }
 
 /** What the engine reports about a freshly opened document. */

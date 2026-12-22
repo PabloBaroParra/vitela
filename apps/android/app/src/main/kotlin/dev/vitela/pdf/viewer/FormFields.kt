@@ -181,7 +181,7 @@ internal fun fittedFieldRect(rect: AnnotationRect, page: PageSize): AnnotationRe
     val unrotated = page.unrotated
     val width = minOf(rect.width, unrotated.widthPt)
     val height = minOf(rect.height, unrotated.heightPt)
-    return AnnotationRect(rect.x.coerceIn(0.0, unrotated.widthPt - width), rect.y.coerceIn(0.0, unrotated.heightPt - height), width, height)
+    return AnnotationRect(page.insideX(rect.x, width), page.insideY(rect.y, height), width, height)
 }
 
 /** A size in points as the row shows it: at most two decimals, none when whole. */
@@ -192,14 +192,8 @@ internal fun pointsText(points: Double): String =
 internal fun typedPoints(text: String): Double = text.trim().replace(',', '.').toDoubleOrNull() ?: Double.NaN
 
 /** Kept whole on the page in the unrotated space the field's rect lives in, not the turned size it is drawn at. */
-private fun cornerAt(tap: AnnotationPoint, width: Double, height: Double, page: PageSize) = page.unrotated.let { unrotated ->
-    AnnotationRect(
-        tap.x.coerceIn(0.0, (unrotated.widthPt - width).coerceAtLeast(0.0)),
-        (tap.y - height).coerceIn(0.0, (unrotated.heightPt - height).coerceAtLeast(0.0)),
-        width,
-        height,
-    )
-}
+private fun cornerAt(tap: AnnotationPoint, width: Double, height: Double, page: PageSize) =
+    AnnotationRect(page.insideX(tap.x, width), page.insideY(tap.y - height, height), width, height)
 
 /**
  * What a dropdown shows for [choice]. A value outside [options] — possible in

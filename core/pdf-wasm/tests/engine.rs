@@ -75,14 +75,16 @@ async fn text_on_a_turned_page_is_placed_where_it_is_drawn() {
     let mut engine = engine().await;
     let doc = engine.open(pdfs::rotated_document(90), None).unwrap();
     let size = engine.page_dimensions(doc).unwrap()[0];
-    let (width, height, turn) = (
+    let (width, height, turn, x, y) = (
         size.width_pt as f32,
         size.height_pt as f32,
         size.rotation_degrees,
+        size.origin_x_pt as f32,
+        size.origin_y_pt as f32,
     );
 
     let found = engine.search(doc, "rotated".into()).unwrap();
-    let placed = pdf_wasm::place_rects(found[0].lines(), width, height, turn);
+    let placed = pdf_wasm::place_rects(found[0].lines(), width, height, turn, x, y);
     let (left, top, line_width, line_height) = (placed[0], placed[1], placed[2], placed[3]);
     // Drawn at PDF (72, 700) on an upright page; a clockwise quarter turn
     // takes PDF y to the drawn left and PDF x to the drawn top, and the
@@ -98,6 +100,8 @@ async fn text_on_a_turned_page_is_placed_where_it_is_drawn() {
         width,
         height,
         turn,
+        x,
+        y,
     );
     let characters = engine.page_characters(doc, 0).unwrap();
     assert_eq!(characters.word_at(middle[0], middle[1]), Some(vec![0, 7]));

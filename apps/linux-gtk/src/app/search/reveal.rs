@@ -202,6 +202,8 @@ mod tests {
             height_pt: 600.0,
             rotation: PageRotation::Clockwise90,
             scale: 1.0,
+            origin_x_pt: 0.0,
+            origin_y_pt: 0.0,
         };
         let bounds = [rect(10.0, 20.0, 30.0, 5.0)];
 

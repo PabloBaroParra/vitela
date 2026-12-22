@@ -18,6 +18,11 @@
 //! where those could differ is loaded and read from pdfium, exactly as
 //! before, so the result is always what `PdfiumRenderer::page_geometry`
 //! would have returned.
+//!
+//! Where a page's box starts in page space is the third thing pdfium reports
+//! only for a loaded page, and it is settled the same way: read from the
+//! file's own `/MediaBox` and `/CropBox` where those are plain enough that
+//! pdfium cannot read them differently ([`plain_origin`]).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
@@ -88,7 +93,9 @@ pub fn preview_page_turns(
 /// [`preview_page_turns`]).
 ///
 /// The sizes come from `page_sizes`, which reports them already turned, the
-/// way `page_geometry` does. The pages left to pdfium are read in one job per
+/// way `page_geometry` does. A page's turn comes from the model and the start
+/// of its box from the file; a page missing either is one the model cannot
+/// vouch for. The pages left to pdfium are read in one job per
 /// contiguous run, all queued before the first is waited on. When the model
 /// can vouch for no page, or pdfium does not hold the model's page count,
 /// this is `page_geometry` itself.
@@ -106,7 +113,11 @@ pub fn preview_page_geometry(
     priority: Priority,
 ) -> Result<Vec<PageGeometry>, RenderError> {
     let read_every_page = || renderer.page_geometry(handle, priority).wait();
-    let turns = preview_page_turns(document, base, imported_sources);
+    let turns: Vec<_> = preview_page_turns(document, base, imported_sources)
+        .into_iter()
+        .zip(preview_page_origins(document, base, imported_sources))
+        .map(|(turn, origin)| turn.zip(origin))
+        .collect();
     if turns.iter().all(Option::is_none) {
         return read_every_page();
     }
@@ -120,10 +131,12 @@ pub fn preview_page_geometry(
         .into_iter()
         .zip(&turns)
         .map(|((width_pt, height_pt), turn)| {
-            turn.map(|rotation| PageGeometry {
+            turn.map(|(rotation, (origin_x_pt, origin_y_pt))| PageGeometry {
                 width_pt,
                 height_pt,
                 rotation,
+                origin_x_pt,
+                origin_y_pt,
             })
         })
         .collect();
@@ -159,8 +172,142 @@ pub fn preview_page_geometry(
     }
 }
 
+/// Where each page's drawn box starts in page space, in model order, for the
+/// bytes [`crate::save_preview`] writes for `document` — `None` for a page
+/// whose box must be read from pdfium.
+///
+/// A page the save puts under the base's page tree (blank or imported) would
+/// inherit a box standing there that it lacks, so any `/MediaBox` or
+/// `/CropBox` above the base's pages leaves those to pdfium. A save writes a
+/// blank page's own box from 0,0 and copies an imported page's, inherited or
+/// not, onto the page.
+fn preview_page_origins(
+    document: &Document,
+    base: &LopdfDocument,
+    imported_sources: ImportedSources<'_, '_>,
+) -> Vec<Option<(f32, f32)>> {
+    let base = base.as_lopdf();
+    let base_pages: Vec<ObjectId> = base.get_pages().into_values().collect();
+    let tree_boxes = base_pages.iter().any(|&page| {
+        base.get_dictionary(page)
+            .is_ok_and(|page| has_box_above(base, page))
+    });
+    let mut sources: HashMap<ImportedDocumentId, Vec<ObjectId>> = HashMap::new();
+    document
+        .pages
+        .iter()
+        .map(|page| match page.origin {
+            PageOrigin::Base { page_index } => {
+                plain_origin(base, *base_pages.get(page_index as usize)?)
+            }
+            PageOrigin::Imported { .. } | PageOrigin::Blank if tree_boxes => None,
+            PageOrigin::Imported { source, page_index } => {
+                let file = imported_sources.get(source)?.as_lopdf();
+                let pages = sources
+                    .entry(source)
+                    .or_insert_with(|| file.get_pages().into_values().collect());
+                plain_origin(file, *pages.get(page_index as usize)?)
+            }
+            PageOrigin::Blank => Some((0.0, 0.0)),
+        })
+        .collect()
+}
+
+/// How far up a `/Parent` chain a box is looked for.
+const MAX_TREE_DEPTH: usize = 32;
+
+fn parent<'a>(
+    document: &'a lopdf::Document,
+    node: &lopdf::Dictionary,
+) -> Option<&'a lopdf::Dictionary> {
+    let parent = node.get(b"Parent").and_then(Object::as_reference).ok()?;
+    document.get_dictionary(parent).ok()
+}
+
+/// Whether any page-tree node above `page` carries a box, giving up (`true`)
+/// on a chain too deep to be real.
+fn has_box_above(document: &lopdf::Document, page: &lopdf::Dictionary) -> bool {
+    let mut node = parent(document, page);
+    for _ in 0..MAX_TREE_DEPTH {
+        let Some(current) = node else {
+            return false;
+        };
+        if current.has(b"MediaBox") || current.has(b"CropBox") {
+            return true;
+        }
+        node = parent(document, current);
+    }
+    true
+}
+
+/// The lower-left corner pdfium will report for `page_id`'s drawn box, when
+/// the file says it plainly: every box in play is four direct numbers with an
+/// area, in any corner order, and the two meet. The box itself may be an
+/// object of its own. `None` for anything pdfium has its own way with — a
+/// malformed box, an empty one, a crop box off the page, no media box at all.
+///
+/// The same intersection as `pdf_manip`'s page sizes and
+/// `pdf_edit::visible_page_box`, but those two always answer; this one has to
+/// know when not to.
+fn plain_origin(document: &lopdf::Document, page_id: ObjectId) -> Option<(f32, f32)> {
+    let page = document.get_dictionary(page_id).ok()?;
+    let media = plain_box(document, nearest(document, page, b"MediaBox")??)?;
+    let Some(crop) = nearest(document, page, b"CropBox")? else {
+        return Some((media[0], media[1]));
+    };
+    let crop = plain_box(document, crop)?;
+    let drawn = [
+        crop[0].max(media[0]),
+        crop[1].max(media[1]),
+        crop[2].min(media[2]),
+        crop[3].min(media[3]),
+    ];
+    has_area(&drawn).then_some((drawn[0], drawn[1]))
+}
+
+/// `key` on `page` or on the nearest node above it: `Some(None)` when nothing
+/// carries it, `None` when the chain is too deep to say.
+fn nearest<'a>(
+    document: &'a lopdf::Document,
+    page: &'a lopdf::Dictionary,
+    key: &[u8],
+) -> Option<Option<&'a Object>> {
+    let mut node = Some(page);
+    for _ in 0..MAX_TREE_DEPTH {
+        let Some(current) = node else {
+            return Some(None);
+        };
+        if let Ok(value) = current.get(key) {
+            return Some(Some(value));
+        }
+        node = parent(document, current);
+    }
+    None
+}
+
+/// `value` as `[left, bottom, right, top]` when it is, or refers to, an array
+/// of four direct numbers with an area.
+fn plain_box(document: &lopdf::Document, value: &Object) -> Option<[f32; 4]> {
+    let (_, value) = document.dereference(value).ok()?;
+    let numbers = value
+        .as_array()
+        .ok()?
+        .iter()
+        .map(|entry| entry.as_float().ok())
+        .collect::<Option<Vec<f32>>>()?;
+    let [x1, y1, x2, y2] = numbers.as_slice() else {
+        return None;
+    };
+    let edges = [x1.min(*x2), y1.min(*y2), x1.max(*x2), y1.max(*y2)];
+    has_area(&edges).then_some(edges)
+}
+
+fn has_area(edges: &[f32; 4]) -> bool {
+    edges[0] < edges[2] && edges[1] < edges[3]
+}
+
 /// The contiguous runs of page indices in `turns` that hold `None`.
-fn unvouched_runs(turns: &[Option<PageRotation>]) -> Vec<Range<u32>> {
+fn unvouched_runs<T>(turns: &[Option<T>]) -> Vec<Range<u32>> {
     let mut runs: Vec<Range<u32>> = Vec::new();
     for (page_index, turn) in (0u32..).zip(turns) {
         if turn.is_some() {
@@ -289,8 +436,23 @@ fn page_rotation(rotation: Rotation) -> PageRotation {
 
 #[cfg(test)]
 mod tests {
-    use super::unvouched_runs;
+    use super::{plain_origin, unvouched_runs};
+    use lopdf::{dictionary, Document};
     use pdf_render::PageRotation;
+
+    /// A box written as an object of its own is still said plainly, so a file
+    /// that writes them all that way does not load every page to refresh.
+    #[test]
+    fn a_box_the_page_only_refers_to_is_read_from_the_file() {
+        let mut document = Document::with_version("1.7");
+        let media = document.add_object(vec![5.into(), 6.into(), 605.into(), 806.into()]);
+        let page = document.add_object(dictionary! { "Type" => "Page", "MediaBox" => media });
+        assert_eq!(plain_origin(&document, page), Some((5.0, 6.0)));
+
+        let missing = document.new_object_id();
+        let lost = document.add_object(dictionary! { "Type" => "Page", "MediaBox" => missing });
+        assert_eq!(plain_origin(&document, lost), None);
+    }
 
     #[test]
     fn the_pages_left_to_pdfium_are_read_in_contiguous_runs() {

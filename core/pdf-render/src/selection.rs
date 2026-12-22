@@ -301,11 +301,15 @@ impl PageRotation {
 /// The two travel together because neither is usable alone — a shell that
 /// knows only the size cannot tell an upright landscape page from a portrait
 /// one turned on its side, and those two need different overlay transforms.
+/// The origin travels with them for the same reason: see [`PagePlacement`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PageGeometry {
     pub width_pt: f32,
     pub height_pt: f32,
     pub rotation: PageRotation,
+    /// Where the drawn box's lower-left corner sits in page space.
+    pub origin_x_pt: f32,
+    pub origin_y_pt: f32,
 }
 
 impl PageGeometry {
@@ -316,6 +320,8 @@ impl PageGeometry {
             height_pt: self.height_pt,
             rotation: self.rotation,
             scale,
+            origin_x_pt: self.origin_x_pt,
+            origin_y_pt: self.origin_y_pt,
         }
     }
 }
@@ -328,6 +334,12 @@ impl PageGeometry {
 /// canvas lays the page out at. Content rects, by contrast, are always in the
 /// page's *unrotated* space: a `/Rotate` is a viewing instruction and moves
 /// nothing in the file. Reconciling those two is this type's whole job.
+///
+/// Page space does not have to start at the page's corner either: the drawn
+/// box is the `/CropBox` on the `/MediaBox`, and a file may put its lower-left
+/// corner anywhere. `origin_x_pt`/`origin_y_pt` are that corner, in the same
+/// unrotated space as the content. A page starting at 0,0 is only the common
+/// case, and assuming it shifts every overlay by exactly that corner.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PagePlacement {
     pub width_pt: f32,
@@ -335,17 +347,69 @@ pub struct PagePlacement {
     pub rotation: PageRotation,
     /// Display units per point.
     pub scale: f64,
+    /// Where the drawn box's lower-left corner sits in page space.
+    pub origin_x_pt: f32,
+    pub origin_y_pt: f32,
+}
+
+/// The part of page space a reader sees, in points: what "inside the page"
+/// and "the middle of the page" mean for anything placed in page space.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct VisibleBounds {
+    pub left: f64,
+    pub bottom: f64,
+    pub right: f64,
+    pub top: f64,
+}
+
+impl VisibleBounds {
+    pub fn width(self) -> f64 {
+        self.right - self.left
+    }
+
+    pub fn height(self) -> f64 {
+        self.top - self.bottom
+    }
+
+    pub fn center(self) -> (f64, f64) {
+        (
+            (self.left + self.right) / 2.0,
+            (self.bottom + self.top) / 2.0,
+        )
+    }
 }
 
 impl PagePlacement {
-    /// An unrotated page at `scale` — the placement every caller wanted
-    /// before `/Rotate` was a thing this shell could produce.
+    /// An unrotated page at `scale` whose box starts at 0,0 — the placement
+    /// every caller wanted before `/Rotate` was a thing this shell could
+    /// produce.
     pub fn upright(width_pt: f32, height_pt: f32, scale: f64) -> Self {
         PagePlacement {
             width_pt,
             height_pt,
             rotation: PageRotation::None,
             scale,
+            origin_x_pt: 0.0,
+            origin_y_pt: 0.0,
+        }
+    }
+
+    /// The drawn box's lower-left corner in page space.
+    pub fn origin(self) -> (f64, f64) {
+        (f64::from(self.origin_x_pt), f64::from(self.origin_y_pt))
+    }
+
+    /// The part of page space this page shows. Clamping to the page or
+    /// centring on it goes through this, never through [`Self::unrotated`]
+    /// alone, which says how big the page is but not where it starts.
+    pub fn visible(self) -> VisibleBounds {
+        let (left, bottom) = self.origin();
+        let (width, height) = self.unrotated();
+        VisibleBounds {
+            left,
+            bottom,
+            right: left + width,
+            top: bottom + height,
         }
     }
 
@@ -374,19 +438,25 @@ impl PagePlacement {
 
 /// Places a PDF-space rect on the page as it is drawn.
 ///
-/// Two things happen here, and they happen here rather than in each shell's
+/// Three things happen here, and they happen here rather than in each shell's
 /// paint code because getting either slightly wrong just looks like a
 /// highlight sitting somewhere odd:
 ///
-/// 1. **The flip.** PDF space has a bottom-left origin and every toolkit
+/// 1. **The origin.** The drawn box may start anywhere in page space, so its
+///    lower-left corner is taken off first.
+/// 2. **The flip.** PDF space has a bottom-left origin and every toolkit
 ///    draws from the top left.
-/// 2. **The turn.** A page carrying `/Rotate` is rendered turned, but nothing
+/// 3. **The turn.** A page carrying `/Rotate` is rendered turned, but nothing
 ///    in the file moved: its text runs, images, form fields and annotations
 ///    are all still in the unrotated space. Painting them without the turn
 ///    puts every overlay on a rotated page in the wrong place — which is
 ///    exactly what it did before this argument existed.
 pub fn place_rect(rect: TextRect, page: PagePlacement) -> PlacedRect {
-    let (x, y) = (f64::from(rect.x_pt), f64::from(rect.y_pt));
+    let (origin_x, origin_y) = page.origin();
+    let (x, y) = (
+        f64::from(rect.x_pt) - origin_x,
+        f64::from(rect.y_pt) - origin_y,
+    );
     let (width, height) = (f64::from(rect.width_pt), f64::from(rect.height_pt));
     let (drawn_width, drawn_height) = (f64::from(page.width_pt), f64::from(page.height_pt));
     // Each arm places the rect's *near* corner under the turn — the PDF-space
@@ -415,7 +485,8 @@ pub fn place_rect(rect: TextRect, page: PagePlacement) -> PlacedRect {
 /// [`place_rect`] for a bare point — an ink polyline's vertex, which has no
 /// height to subtract and no width to mirror.
 pub fn place_point(point: (f64, f64), page: PagePlacement) -> (f64, f64) {
-    let (x, y) = point;
+    let (origin_x, origin_y) = page.origin();
+    let (x, y) = (point.0 - origin_x, point.1 - origin_y);
     let (drawn_width, drawn_height) = (f64::from(page.width_pt), f64::from(page.height_pt));
     let (left, top) = match page.rotation {
         PageRotation::None => (x, drawn_height - y),
@@ -439,7 +510,8 @@ pub fn point_to_pdf(x: f64, y: f64, page: PagePlacement) -> (f32, f32) {
         PageRotation::Clockwise180 => (unrotated_width - x, y),
         PageRotation::Clockwise270 => (unrotated_width - y, unrotated_height - x),
     };
-    (pdf_x as f32, pdf_y as f32)
+    let (origin_x, origin_y) = page.origin();
+    ((pdf_x + origin_x) as f32, (pdf_y + origin_y) as f32)
 }
 
 fn is_degenerate(rect: &TextRect) -> bool {
@@ -749,6 +821,8 @@ mod tests {
             height_pt,
             rotation,
             scale: 1.0,
+            origin_x_pt: 0.0,
+            origin_y_pt: 0.0,
         }
     }
 
@@ -889,6 +963,102 @@ mod tests {
 
             assert!((f64::from(x_pt) - point.0).abs() < 1e-3, "{rotation:?} x");
             assert!((f64::from(y_pt) - point.1).abs() < 1e-3, "{rotation:?} y");
+        }
+    }
+
+    const EVERY_TURN: [PageRotation; 4] = [
+        PageRotation::None,
+        PageRotation::Clockwise90,
+        PageRotation::Clockwise180,
+        PageRotation::Clockwise270,
+    ];
+
+    /// The same letter page with its lower-left corner somewhere other than
+    /// 0,0 — below it on one axis and past it on the other.
+    fn moved(rotation: PageRotation) -> PagePlacement {
+        PagePlacement {
+            origin_x_pt: -20.0,
+            origin_y_pt: 7.75,
+            scale: 1.5,
+            ..turned(rotation)
+        }
+    }
+
+    /// Where a page starts in page space is no reader's business: content the
+    /// same distance from the page's corner is drawn in the same place.
+    #[test]
+    fn where_the_page_starts_does_not_move_what_is_drawn_on_it() {
+        for rotation in EVERY_TURN {
+            let page = moved(rotation);
+            let at_zero = PagePlacement {
+                origin_x_pt: 0.0,
+                origin_y_pt: 0.0,
+                ..page
+            };
+            let rect = TextRect {
+                x_pt: 100.0,
+                y_pt: 200.0,
+                width_pt: 10.0,
+                height_pt: 20.0,
+            };
+            let shifted = TextRect {
+                x_pt: rect.x_pt + page.origin_x_pt,
+                y_pt: rect.y_pt + page.origin_y_pt,
+                ..rect
+            };
+
+            assert_eq!(
+                place_rect(shifted, page),
+                place_rect(rect, at_zero),
+                "{rotation:?}"
+            );
+            assert_eq!(
+                place_point((100.0 - 20.0, 200.0 + 7.75), page),
+                place_point((100.0, 200.0), at_zero),
+                "{rotation:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn point_to_pdf_inverts_place_point_wherever_the_page_starts() {
+        let point = (137.0, 431.0);
+        for rotation in EVERY_TURN {
+            let page = moved(rotation);
+            let (drawn_x, drawn_y) = place_point(point, page);
+            let (x_pt, y_pt) = point_to_pdf(drawn_x, drawn_y, page);
+
+            assert!((f64::from(x_pt) - point.0).abs() < 1e-3, "{rotation:?} x");
+            assert!((f64::from(y_pt) - point.1).abs() < 1e-3, "{rotation:?} y");
+        }
+    }
+
+    /// The visible bounds are in the content's unturned space, so no turn
+    /// changes them, and their centre is the drawn page's centre.
+    #[test]
+    fn the_visible_bounds_are_the_drawn_page_in_page_space() {
+        for rotation in EVERY_TURN {
+            let page = moved(rotation);
+            let visible = page.visible();
+
+            assert_eq!(
+                visible,
+                VisibleBounds {
+                    left: -20.0,
+                    bottom: 7.75,
+                    right: 592.0,
+                    top: 799.75,
+                },
+                "{rotation:?}"
+            );
+            assert_eq!(
+                place_point(visible.center(), page),
+                (
+                    f64::from(page.width_pt) * page.scale / 2.0,
+                    f64::from(page.height_pt) * page.scale / 2.0,
+                ),
+                "{rotation:?}"
+            );
         }
     }
 

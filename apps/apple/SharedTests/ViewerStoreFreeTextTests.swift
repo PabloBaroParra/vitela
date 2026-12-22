@@ -26,6 +26,11 @@ final class ViewerStoreFreeTextTests: XCTestCase {
         XCTAssertEqual(tap, PdfRect(x: 100, y: 650, width: 200, height: 50), "a tap hangs the default box from the click")
         let rightEdge = ViewerStore.freeTextPlacementRect(origin: PdfPoint(x: 550, y: 700), release: PdfPoint(x: 550, y: 700), pageWidth: 595, pageHeight: 842)
         XCTAssertEqual(rightEdge, PdfRect(x: 395, y: 650, width: 200, height: 50), "the box slides left to stay on the page")
+        let corner = PdfPoint(x: -50, y: 10)
+        let moved = ViewerStore.freeTextPlacementRect(
+            origin: corner, release: corner, pageWidth: 595, pageHeight: 842, pageLeft: -20, pageBottom: 8
+        )
+        XCTAssertEqual(moved, PdfRect(x: -20, y: 8, width: 200, height: 50), "a page that starts elsewhere has its edges there")
         let drag = ViewerStore.freeTextPlacementRect(origin: PdfPoint(x: 100, y: 700), release: PdfPoint(x: 300, y: 600), pageWidth: 595, pageHeight: 842)
         XCTAssertEqual(drag, PdfRect(x: 100, y: 600, width: 200, height: 100))
         let thin = ViewerStore.freeTextPlacementRect(origin: PdfPoint(x: 100, y: 700), release: PdfPoint(x: 110, y: 690), pageWidth: 595, pageHeight: 842)

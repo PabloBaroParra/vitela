@@ -26,7 +26,7 @@ use crate::app::document::{
 use crate::app::layout::{refit_page, Zoom};
 use crate::app::page_stack::PageStack;
 use crate::app::state::{
-    FitRequest, OpenedDocument, PageSlot, PageState, PageTurn, Viewer, Viewport,
+    FitRequest, OpenedDocument, PageFrame, PageSlot, PageState, PageTurn, Viewer, Viewport,
 };
 
 /// Installs `reopened`'s handle into the session on screen, keeping its page
@@ -196,13 +196,14 @@ fn compare_layout(pages: &[PageSlot], geometry: &[PageGeometry], same_order: boo
 }
 
 /// Whether `page`'s slot no longer fits `geometry`: another size, or a turn
-/// that differs or, unread, may differ under a bitmap on screen.
+/// or start in page space that differs or, unread, may differ under a bitmap
+/// on screen.
 fn changed_shape(page: &PageSlot, geometry: &PageGeometry) -> bool {
     if page.width_pt != geometry.width_pt || page.height_pt != geometry.height_pt {
         return true;
     }
     match page.turn.get() {
-        PageTurn::Known(rotation) => rotation != geometry.rotation,
+        PageTurn::Known(frame) => frame != PageFrame::from(*geometry),
         PageTurn::Unread { .. } => page.picture.paintable().is_some(),
     }
 }
@@ -235,8 +236,9 @@ fn reshape(
             if page.picture.paintable().is_some() {
                 page.picture.set_paintable(gtk::gdk::Paintable::NONE);
             }
-            // Every outline on the page is placed by its turn — a half turn
-            // changes no size, so nothing else would ask for this.
+            // Every outline on the page is placed by its turn and by where the
+            // page starts — a half turn or a moved box changes no size, so
+            // nothing else would ask for this.
             page.highlights.queue_draw();
             page.overlay.queue_draw();
             (index, refit_page(page, zoom, viewport))
@@ -290,7 +292,7 @@ mod tests {
             content: None,
             width_pt,
             height_pt,
-            turn: std::cell::Cell::new(PageTurn::Known(PageRotation::None)),
+            turn: std::cell::Cell::new(PageTurn::at_zero(PageRotation::None)),
             state: PageState::Idle,
             target_dpi: 72,
             budget: crate::app::layout::TileBudget {
@@ -309,6 +311,8 @@ mod tests {
             width_pt,
             height_pt,
             rotation: PageRotation::None,
+            origin_x_pt: 0.0,
+            origin_y_pt: 0.0,
         }
     }
 
@@ -317,6 +321,22 @@ mod tests {
             rotation,
             ..geometry
         }
+    }
+
+    /// A page box moved without a change of size: the same page drawn from
+    /// another place, so neither its bitmap nor its outlines stand.
+    #[gtk::test]
+    fn gtk_ui_a_page_that_starts_elsewhere_is_laid_out_again() {
+        let pages = [slot(595.0, 842.0), slot(595.0, 842.0)];
+        let moved = PageGeometry {
+            origin_y_pt: 7.83,
+            ..geometry(595.0, 842.0)
+        };
+
+        assert_eq!(
+            compare_layout(&pages, &[geometry(595.0, 842.0), moved], true),
+            Layout::Reshaped(vec![1])
+        );
     }
 
     #[gtk::test]

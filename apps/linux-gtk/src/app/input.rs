@@ -207,10 +207,7 @@ fn paste_target(viewer: &Viewer) -> Option<PasteTarget> {
     Some(PasteTarget {
         session_id: state.session_id,
         page_index,
-        point: (
-            f64::from(page.width_pt) / 2.0,
-            f64::from(page.height_pt) / 2.0,
-        ),
+        point: page.placement().visible().center(),
     })
 }
 

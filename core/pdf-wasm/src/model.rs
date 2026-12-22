@@ -13,13 +13,15 @@ use pdf_save::ImportedSourceRegistry;
 
 use crate::error::{EngineError, ErrorKind};
 
-/// One page's layout size in PDF points and the clockwise turn it is drawn
-/// at.
+/// One page's layout size in PDF points, the clockwise turn it is drawn at,
+/// and the drawn box's lower-left corner in page space.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PageSize {
     pub width_pt: f64,
     pub height_pt: f64,
     pub rotation_degrees: u32,
+    pub origin_x_pt: f64,
+    pub origin_y_pt: f64,
 }
 
 /// The model side of one open document, and its edit session (see
@@ -91,14 +93,23 @@ impl DocumentModel {
 
     /// Every page's size, in the order the document has them now.
     pub fn page_sizes(&self) -> Vec<PageSize> {
-        pdf_manip::current_page_dimensions(&self.document, &self.base, &self.opened_rotations)
-            .into_iter()
-            .map(|page| PageSize {
-                width_pt: page.width_pt,
-                height_pt: page.height_pt,
-                rotation_degrees: degrees(page.rotation),
-            })
-            .collect()
+        let sources = self.imported.pairs();
+        let sources = pdf_save::ImportedSources::new(&sources);
+        pdf_manip::current_page_dimensions(
+            &self.document,
+            &self.base,
+            &self.opened_rotations,
+            |id| sources.get(id),
+        )
+        .into_iter()
+        .map(|page| PageSize {
+            width_pt: page.width_pt,
+            height_pt: page.height_pt,
+            rotation_degrees: degrees(page.rotation),
+            origin_x_pt: page.origin_x_pt,
+            origin_y_pt: page.origin_y_pt,
+        })
+        .collect()
     }
 
     /// Every page's `PageId`, in the order the document has them now. The
@@ -262,6 +273,8 @@ mod tests {
                 width_pt: 612.0,
                 height_pt: 792.0,
                 rotation_degrees: 0,
+                origin_x_pt: 0.0,
+                origin_y_pt: 0.0,
             }]
         );
     }
@@ -275,6 +288,8 @@ mod tests {
                 width_pt: 792.0,
                 height_pt: 612.0,
                 rotation_degrees: 90,
+                origin_x_pt: 0.0,
+                origin_y_pt: 0.0,
             }]
         );
     }

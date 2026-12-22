@@ -40,9 +40,11 @@ public static class FreeTextInput
     /// The rect a placement gesture produces, in PDF space (y grows upward).
     /// A click hangs the default box from the click point — its top-left is
     /// where the reader pointed — and a drag places the dragged rectangle,
-    /// raised to the minimum. Either way the box stays on the page.
+    /// raised to the minimum. Either way the box stays on the page, whose
+    /// lower-left corner is at <paramref name="pageLeftPt"/>, <paramref name="pageBottomPt"/>.
     /// </summary>
-    public static AnnotationRect PlacementRect(AnnotationPoint origin, AnnotationPoint release, double pageWidthPt, double pageHeightPt)
+    public static AnnotationRect PlacementRect(AnnotationPoint origin, AnnotationPoint release, double pageWidthPt, double pageHeightPt,
+        double pageLeftPt = 0, double pageBottomPt = 0)
     {
         var tap = Math.Abs(release.X - origin.X) < TapSlopPt && Math.Abs(release.Y - origin.Y) < TapSlopPt;
         double width, height, left, top;
@@ -60,8 +62,8 @@ public static class FreeTextInput
 
         width = Math.Min(width, pageWidthPt);
         height = Math.Min(height, pageHeightPt);
-        left = Math.Clamp(left, 0, pageWidthPt - width);
-        top = Math.Clamp(top, height, pageHeightPt);
+        left = Math.Max(Math.Min(left, pageLeftPt + pageWidthPt - width), pageLeftPt);
+        top = Math.Min(Math.Max(top, pageBottomPt + height), pageBottomPt + pageHeightPt);
         return new AnnotationRect(left, top - height, width, height);
     }
 

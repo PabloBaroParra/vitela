@@ -582,7 +582,7 @@ mod tests {
         PageShape {
             width_pt: 612.0,
             height_pt: 792.0,
-            turn: PageTurn::Known(PageRotation::None),
+            turn: PageTurn::at_zero(PageRotation::None),
         }
     }
 
@@ -590,7 +590,7 @@ mod tests {
         PageShape {
             width_pt: 792.0,
             height_pt: 612.0,
-            turn: PageTurn::Known(PageRotation::Clockwise90),
+            turn: PageTurn::at_zero(PageRotation::Clockwise90),
         }
     }
 

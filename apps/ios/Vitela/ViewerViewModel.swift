@@ -220,9 +220,12 @@ final class ViewerViewModel: ObservableObject {
 
     /// View space (top-left origin, in points already — SwiftUI coordinates
     /// aren't scaled by the screen's backing factor) to PDF space
-    /// (bottom-left origin, unzoomed).
+    /// (y up, unzoomed, counted from wherever the page's corner is in it).
     private static func pdfPoint(from location: CGPoint, dimensions: PageDimensions, zoom: Double) -> (x: Double, y: Double) {
-        (Double(location.x) / zoom, dimensions.height - Double(location.y) / zoom)
+        (
+            Double(location.x) / zoom + dimensions.originX,
+            dimensions.height - Double(location.y) / zoom + dimensions.originY
+        )
     }
 
     /// Reopens the document last selected, this time with a password the

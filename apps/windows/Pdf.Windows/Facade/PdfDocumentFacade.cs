@@ -1766,7 +1766,7 @@ public sealed partial class PdfDocumentFacade : IDisposable
             Document.PageCount,
             PageIndex,
             Document.PageCount == 0 ? DocumentSessionState.Empty : DocumentSessionState.Ready,
-            [.. Document.PageDimensions.Select(page => new PageDimensions(page.WidthPt, page.HeightPt, page.Rotation))],
+            [.. Document.PageDimensions.Select(page => new PageDimensions(page.WidthPt, page.HeightPt, page.Rotation, page.OriginXPt, page.OriginYPt))],
             ContentEditingAllowed,
             PrintingAllowed,
             SourceByteCount,

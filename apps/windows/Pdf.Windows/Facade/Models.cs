@@ -36,7 +36,12 @@ public sealed record DocumentSession(string SessionId, string DisplayName, uint 
 /// search hits, annotations — stays in the page's unrotated space, so an
 /// overlay needs the turn as well as the size to land where the page drew it.
 /// </param>
-public sealed record PageDimensions(double WidthPt, double HeightPt, PageRotation Rotation);
+/// <param name="OriginXPt">
+/// Where the page's lower-left corner is in that unrotated space — not always
+/// 0,0, and in the same place whatever the turn.
+/// </param>
+/// <param name="OriginYPt">See <paramref name="OriginXPt"/>.</param>
+public sealed record PageDimensions(double WidthPt, double HeightPt, PageRotation Rotation, double OriginXPt = 0, double OriginYPt = 0);
 
 /// <summary>The clockwise quarter-turn a page is drawn with.</summary>
 public enum PageRotation
@@ -49,12 +54,12 @@ public enum PageRotation
 
 /// <summary>
 /// One page as it is drawn on screen: its size with the turn applied (what
-/// <see cref="PageDimensions"/> reports), the turn, and the display units per
-/// point it is shown at. Everything the PDF-to-screen transform needs.
+/// <see cref="PageDimensions"/> reports), the turn, the display units per
+/// point it is shown at, and where it starts in page space. Everything the PDF-to-screen transform needs.
 /// </summary>
-public sealed record PagePlacement(double WidthPt, double HeightPt, PageRotation Rotation, double Scale)
+public sealed record PagePlacement(double WidthPt, double HeightPt, PageRotation Rotation, double Scale, double OriginXPt = 0, double OriginYPt = 0)
 {
-    public static PagePlacement Of(PageDimensions page, double scale) => new(page.WidthPt, page.HeightPt, page.Rotation, scale);
+    public static PagePlacement Of(PageDimensions page, double scale) => new(page.WidthPt, page.HeightPt, page.Rotation, scale, page.OriginXPt, page.OriginYPt);
 
     /// <summary>The turn in degrees clockwise — what a <c>RotateTransform</c> takes.</summary>
     public double Degrees => Rotation switch

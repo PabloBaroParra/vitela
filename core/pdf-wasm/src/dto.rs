@@ -42,8 +42,9 @@ pub use signatures::{CertificateDescription, SignatureEntry, SignaturesRead};
 pub use text_run::{FontProgramEntry, TextRunLookEntry};
 pub use watermark::WatermarkLook;
 
-/// One page's layout size in PDF points and the clockwise turn (0, 90, 180
-/// or 270) it is drawn at.
+/// One page's layout size in PDF points, the clockwise turn (0, 90, 180 or
+/// 270) it is drawn at, and the drawn box's lower-left corner in page space —
+/// the space content, annotations and fields are measured in.
 #[wasm_bindgen]
 #[derive(Debug, Clone, Copy)]
 pub struct PageDimensions {
@@ -53,6 +54,10 @@ pub struct PageDimensions {
     pub height_pt: f64,
     #[wasm_bindgen(readonly, js_name = rotationDegrees)]
     pub rotation_degrees: u32,
+    #[wasm_bindgen(readonly, js_name = originXPt)]
+    pub origin_x_pt: f64,
+    #[wasm_bindgen(readonly, js_name = originYPt)]
+    pub origin_y_pt: f64,
 }
 
 impl From<PageSize> for PageDimensions {
@@ -61,6 +66,8 @@ impl From<PageSize> for PageDimensions {
             width_pt: size.width_pt,
             height_pt: size.height_pt,
             rotation_degrees: size.rotation_degrees,
+            origin_x_pt: size.origin_x_pt,
+            origin_y_pt: size.origin_y_pt,
         }
     }
 }

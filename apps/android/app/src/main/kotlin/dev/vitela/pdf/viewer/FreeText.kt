@@ -57,9 +57,7 @@ internal fun freeTextPlacementRect(tap: AnnotationPoint, page: PageSize): Annota
     val space = page.unrotated
     val width = minOf(FREE_TEXT_WIDTH_PT, space.widthPt)
     val height = minOf(FREE_TEXT_HEIGHT_PT, space.heightPt)
-    val x = tap.x.coerceIn(0.0, space.widthPt - width)
-    val y = (tap.y - height).coerceIn(0.0, space.heightPt - height)
-    return AnnotationRect(x, y, width, height)
+    return AnnotationRect(space.insideX(tap.x, width), space.insideY(tap.y - height, height), width, height)
 }
 
 /**

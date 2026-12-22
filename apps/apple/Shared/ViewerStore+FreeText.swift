@@ -45,8 +45,11 @@ extension ViewerStore {
     /// Where a placement gesture puts the box, in page space: a click hangs
     /// the default box from the click point, a drag places what it drew
     /// raised to the minimum, and either way the box stays on the page —
-    /// Windows' `FreeTextInput.PlacementRect`.
-    static func freeTextPlacementRect(origin: PdfPoint, release: PdfPoint, pageWidth: Double, pageHeight: Double) -> PdfRect {
+    /// Windows' `FreeTextInput.PlacementRect`. The page's lower-left corner is
+    /// at `pageLeft`, `pageBottom`.
+    static func freeTextPlacementRect(
+        origin: PdfPoint, release: PdfPoint, pageWidth: Double, pageHeight: Double, pageLeft: Double = 0, pageBottom: Double = 0
+    ) -> PdfRect {
         let tap = abs(release.x - origin.x) < freeTextTapSlop && abs(release.y - origin.y) < freeTextTapSlop
         var width: Double, height: Double, left: Double, top: Double
         if tap {
@@ -59,8 +62,8 @@ extension ViewerStore {
         }
         width = min(width, pageWidth)
         height = min(height, pageHeight)
-        left = min(max(left, 0), pageWidth - width)
-        top = min(max(top, height), pageHeight)
+        left = min(max(left, pageLeft), pageLeft + pageWidth - width)
+        top = min(max(top, pageBottom + height), pageBottom + pageHeight)
         return PdfRect(x: left, y: top - height, width: width, height: height)
     }
 
@@ -88,8 +91,12 @@ extension ViewerStore {
 
     func beginFreeTextPlacement(page: Int, origin: PdfPoint, release: PdfPoint) {
         guard pageSlots.indices.contains(page) else { return }
-        let size = Self.unrotatedSize(pageSlots[page].dimensions)
-        let rect = Self.freeTextPlacementRect(origin: origin, release: release, pageWidth: size.width, pageHeight: size.height)
+        let dimensions = pageSlots[page].dimensions
+        let size = Self.unrotatedSize(dimensions)
+        let rect = Self.freeTextPlacementRect(
+            origin: origin, release: release, pageWidth: size.width, pageHeight: size.height,
+            pageLeft: dimensions.originX, pageBottom: dimensions.originY
+        )
         pendingFreeText = PendingFreeText(page: page, rect: rect, editing: nil, initialText: "")
     }
 

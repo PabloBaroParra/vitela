@@ -83,6 +83,46 @@ class PagePlacementTest {
         assertEquals(AnnotationPoint(20.0, 10.0), turned(PageRotation.Clockwise90).pointToPdf(10.0, 20.0))
     }
 
+    /** A page box that does not start at 0,0: its own corner is what lands on the drawn page's corner, whatever the turn. */
+    @Test
+    fun aPageThatStartsElsewhereIsPlacedFromItsOwnCorner() {
+        PageRotation.entries.forEach { rotation ->
+            val plain = turned(rotation, scale = 1.5)
+            val moved = plain.copy(page = plain.page.copy(originXPt = -20.0, originYPt = 8.0))
+            val rect = AnnotationRect(100.0, 200.0, 40.0, 10.0)
+            val shifted = AnnotationRect(80.0, 208.0, 40.0, 10.0)
+
+            assertEquals("$rotation rect", plain.placeRect(rect), moved.placeRect(shifted))
+            assertEquals("$rotation point", plain.placePoint(AnnotationPoint(100.0, 200.0)), moved.placePoint(AnnotationPoint(80.0, 208.0)))
+            val drawn = moved.placePoint(AnnotationPoint(80.0, 208.0))
+            val back = moved.pointToPdf(drawn.x, drawn.y)
+            assertEquals("$rotation x", 80.0, back.x, 1e-9)
+            assertEquals("$rotation y", 208.0, back.y, 1e-9)
+        }
+    }
+
+    /** New boxes and dragged corners stop at the page's real edges, not at 0,0 and its size. */
+    @Test
+    fun boxesAreKeptOnAPageThatStartsElsewhere() {
+        // Drawn 792 by 612, so it spans -20..592 by 8..800 in the unrotated space.
+        val page = PageSize(792.0, 612.0, PageRotation.Clockwise90, originXPt = -20.0, originYPt = 8.0)
+
+        val lowest = freeTextPlacementRect(AnnotationPoint(-500.0, -500.0), page)
+        assertEquals(-20.0, lowest.x, 1e-9)
+        assertEquals(8.0, lowest.y, 1e-9)
+        val highest = freeTextPlacementRect(AnnotationPoint(5_000.0, 5_000.0), page)
+        assertEquals(592.0, highest.x + highest.width, 1e-9)
+        assertEquals(800.0, highest.y + highest.height, 1e-9)
+
+        assertEquals(AnnotationRect(-20.0, 8.0, 50.0, 20.0), fittedFieldRect(AnnotationRect(-90.0, -90.0, 50.0, 20.0), page))
+        assertEquals(AnnotationRect(542.0, 780.0, 50.0, 20.0), resizedFieldRect(AnnotationRect(900.0, 900.0, 10.0, 10.0), 50.0, 20.0, page))
+
+        val box = AnnotationRect(100.0, 100.0, 50.0, 50.0)
+        val dragged = HandleCorner.entries.map { cornerResizedRect(box, it, AnnotationPoint(-500.0, -500.0), page) }
+        assertEquals(-20.0, dragged.minOf { it.x }, 1e-9)
+        assertEquals(8.0, dragged.minOf { it.y }, 1e-9)
+    }
+
     @Test
     fun theUnrotatedSizeUndoesAQuarterTurnsSwap() {
         assertEquals(PageSize(612.0, 792.0), PageSize(792.0, 612.0, PageRotation.Clockwise90).unrotated)

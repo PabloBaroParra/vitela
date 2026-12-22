@@ -9,9 +9,12 @@
 //! pages from `pdf_document`. This crate is the lowest one that sees both,
 //! so the rule lives here rather than in each facade.
 
-use pdf_document::{Document, Orientation, PageOrigin, Rotation};
+use std::collections::HashMap;
 
-use crate::document::LopdfDocument;
+use lopdf::ObjectId;
+use pdf_document::{Document, ImportedDocumentId, Orientation, PageOrigin, Rotation};
+
+use crate::document::{visible_box, LopdfDocument};
 
 /// Each base page's rotation as the file was opened, indexed like the base
 /// document's pages.
@@ -38,13 +41,16 @@ impl OpenedRotations {
     }
 }
 
-/// One page's size in PDF points as a viewer should lay it out, plus the
-/// turn it is drawn at.
+/// One page's size in PDF points as a viewer should lay it out, the turn it
+/// is drawn at, and where the drawn box's lower-left corner sits in page
+/// space (see [`crate::PageDimensions`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CurrentPageDimensions {
     pub width_pt: f64,
     pub height_pt: f64,
     pub rotation: Rotation,
+    pub origin_x_pt: f64,
+    pub origin_y_pt: f64,
 }
 
 /// Every page's size in points, in the order `document` has them **now**.
@@ -52,36 +58,56 @@ pub struct CurrentPageDimensions {
 /// Built from the model rather than asked of a renderer so that an untouched
 /// document reports exactly what `base` does: a base page keeps the size
 /// `base` gives it, and only swaps width and height when a pending rotation
-/// has turned it a quarter from how it opened. A page with no base
-/// counterpart (blank, imported, or a base index `base` does not have) is
-/// sized from its own recorded paper size and orientation.
-pub fn current_page_dimensions(
+/// has turned it a quarter from how it opened. An imported page takes its box
+/// from the file it came from, which `imported` finds. A page with neither (blank, or a source or index
+/// that is not there) is sized from its own recorded paper size and
+/// orientation, and starts at 0,0 as a blank page is written.
+///
+/// Not covered: a `/CropBox` on the base's page tree, which a blank page, or
+/// an imported one with none of its own, inherits once it is written.
+pub fn current_page_dimensions<'a>(
     document: &Document,
     base: &LopdfDocument,
     opened: &OpenedRotations,
+    imported: impl Fn(ImportedDocumentId) -> Option<&'a LopdfDocument>,
 ) -> Vec<CurrentPageDimensions> {
     let base_dimensions = base.page_dimensions();
+    let mut sources: HashMap<ImportedDocumentId, Option<SourcePages<'a>>> = HashMap::new();
     document
         .pages
         .iter()
         .map(|page| {
-            let from_base = match page.origin {
+            let known = match page.origin {
                 PageOrigin::Base { page_index } => base_dimensions
                     .get(page_index as usize)
-                    .zip(opened.get(page_index)),
-                _ => None,
+                    .zip(opened.get(page_index))
+                    .map(|(page, rotation)| {
+                        (
+                            (page.width_pt, page.height_pt),
+                            (page.origin_x_pt, page.origin_y_pt),
+                            rotation,
+                        )
+                    }),
+                PageOrigin::Imported { source, page_index } => sources
+                    .entry(source)
+                    .or_insert_with(|| imported(source).map(SourcePages::of))
+                    .as_ref()
+                    .and_then(|pages| pages.visible_box(page_index))
+                    .map(|[left, bottom, right, top]| {
+                        // Unturned: the page's whole turn is the model's.
+                        ((right - left, top - bottom), (left, bottom), Rotation::None)
+                    }),
+                PageOrigin::Blank => None,
             };
-            let ((width_pt, height_pt), opened_rotation) = match from_base {
-                Some((dimensions, rotation)) => {
-                    ((dimensions.width_pt, dimensions.height_pt), rotation)
-                }
+            let ((width_pt, height_pt), (origin_x_pt, origin_y_pt), opened_rotation) = match known {
+                Some(known) => known,
                 None => {
                     let (width, height) = page.size.dimensions_pt();
                     let upright = match page.orientation {
                         Orientation::Portrait => (width, height),
                         Orientation::Landscape => (height, width),
                     };
-                    (upright, Rotation::None)
+                    (upright, (0.0, 0.0), Rotation::None)
                 }
             };
             let rotation = page.rotation;
@@ -90,16 +116,41 @@ pub fn current_page_dimensions(
                     width_pt,
                     height_pt,
                     rotation,
+                    origin_x_pt,
+                    origin_y_pt,
                 }
             } else {
                 CurrentPageDimensions {
                     width_pt: height_pt,
                     height_pt: width_pt,
                     rotation,
+                    origin_x_pt,
+                    origin_y_pt,
                 }
             }
         })
         .collect()
+}
+
+/// An imported file and its page list, read once however many of its pages
+/// the session holds.
+struct SourcePages<'a> {
+    file: &'a LopdfDocument,
+    pages: Vec<ObjectId>,
+}
+
+impl<'a> SourcePages<'a> {
+    fn of(file: &'a LopdfDocument) -> Self {
+        SourcePages {
+            file,
+            pages: file.as_lopdf().get_pages().into_values().collect(),
+        }
+    }
+
+    fn visible_box(&self, page_index: u32) -> Option<[f64; 4]> {
+        let &page = self.pages.get(page_index as usize)?;
+        Some(visible_box(self.file.as_lopdf(), page))
+    }
 }
 
 fn is_sideways(rotation: Rotation) -> bool {
@@ -160,7 +211,73 @@ mod tests {
             width_pt,
             height_pt,
             rotation,
+            origin_x_pt: 0.0,
+            origin_y_pt: 0.0,
         }
+    }
+
+    fn no_sources<'a>(_: ImportedDocumentId) -> Option<&'a LopdfDocument> {
+        None
+    }
+
+    fn set_media_box(file: &mut LopdfDocument, page: usize, edges: [i64; 4]) {
+        let id = file
+            .as_lopdf()
+            .get_pages()
+            .into_values()
+            .nth(page)
+            .expect("the page");
+        file.as_lopdf_mut()
+            .get_dictionary_mut(id)
+            .expect("page dictionary")
+            .set("MediaBox", edges.map(lopdf::Object::Integer).to_vec());
+    }
+
+    #[test]
+    fn a_pending_turn_swaps_the_size_and_leaves_the_corner() {
+        let mut base = base(0);
+        set_media_box(&mut base, 0, [-20, 8, 380, 608]);
+        let mut document = model(Rotation::None);
+        let opened = OpenedRotations::capture(&document);
+        document.pages[0].rotation = Rotation::Clockwise90;
+
+        assert_eq!(
+            current_page_dimensions(&document, &base, &opened, no_sources)[0],
+            CurrentPageDimensions {
+                origin_x_pt: -20.0,
+                origin_y_pt: 8.0,
+                ..dims(600.0, 400.0, Rotation::Clockwise90)
+            }
+        );
+    }
+
+    #[test]
+    fn an_imported_page_takes_its_box_from_its_own_file() {
+        let base = base(0);
+        let mut source = self::base(0);
+        set_media_box(&mut source, 1, [0, 8, 400, 608]);
+        let mut document = model(Rotation::None);
+        let opened = OpenedRotations::capture(&document);
+        document.pages.push(Page::imported(
+            PageId(2),
+            ImportedDocumentId(7),
+            1,
+            PageSize::A4,
+            Orientation::Portrait,
+            Rotation::Clockwise270,
+        ));
+
+        let dimensions = current_page_dimensions(&document, &base, &opened, |id| {
+            (id == ImportedDocumentId(7)).then_some(&source)
+        });
+
+        assert_eq!(
+            dimensions[2],
+            CurrentPageDimensions {
+                origin_y_pt: 8.0,
+                ..dims(600.0, 400.0, Rotation::Clockwise270)
+            }
+        );
     }
 
     #[test]
@@ -170,7 +287,7 @@ mod tests {
         let opened = OpenedRotations::capture(&document);
 
         assert_eq!(
-            current_page_dimensions(&document, &base, &opened),
+            current_page_dimensions(&document, &base, &opened, no_sources),
             vec![dims(A4.0, A4.1, Rotation::None); 2]
         );
     }
@@ -182,7 +299,7 @@ mod tests {
         let opened = OpenedRotations::capture(&document);
 
         assert_eq!(
-            current_page_dimensions(&document, &base, &opened)[0],
+            current_page_dimensions(&document, &base, &opened, no_sources)[0],
             dims(A4.1, A4.0, Rotation::Clockwise90)
         );
     }
@@ -195,7 +312,7 @@ mod tests {
         document.pages[0].rotation = Rotation::Clockwise270;
 
         assert_eq!(
-            current_page_dimensions(&document, &base, &opened),
+            current_page_dimensions(&document, &base, &opened, no_sources),
             vec![
                 dims(A4.1, A4.0, Rotation::Clockwise270),
                 dims(A4.0, A4.1, Rotation::None),
@@ -211,7 +328,7 @@ mod tests {
         document.pages[0].rotation = Rotation::Clockwise180;
 
         assert_eq!(
-            current_page_dimensions(&document, &base, &opened)[0],
+            current_page_dimensions(&document, &base, &opened, no_sources)[0],
             dims(A4.0, A4.1, Rotation::Clockwise180)
         );
     }
@@ -224,7 +341,7 @@ mod tests {
         document.pages[0].rotation = Rotation::Clockwise180;
 
         assert_eq!(
-            current_page_dimensions(&document, &base, &opened)[0],
+            current_page_dimensions(&document, &base, &opened, no_sources)[0],
             dims(A4.0, A4.1, Rotation::Clockwise180)
         );
     }
@@ -237,7 +354,7 @@ mod tests {
         document.pages.reverse();
 
         assert_eq!(
-            current_page_dimensions(&document, &base, &opened),
+            current_page_dimensions(&document, &base, &opened, no_sources),
             vec![
                 dims(A4.0, A4.1, Rotation::None),
                 dims(A4.1, A4.0, Rotation::Clockwise90),
@@ -259,7 +376,7 @@ mod tests {
         turned.rotation = Rotation::Clockwise90;
         document.pages.push(turned);
 
-        let dimensions = current_page_dimensions(&document, &base, &opened);
+        let dimensions = current_page_dimensions(&document, &base, &opened, no_sources);
         assert_eq!(dimensions[2], dims(LETTER.1, LETTER.0, Rotation::None));
         assert_eq!(
             dimensions[3],
@@ -281,7 +398,7 @@ mod tests {
         ));
 
         assert_eq!(
-            current_page_dimensions(&document, &base, &opened)[2],
+            current_page_dimensions(&document, &base, &opened, no_sources)[2],
             dims(LETTER.0, LETTER.1, Rotation::None)
         );
     }

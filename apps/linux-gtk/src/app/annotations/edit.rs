@@ -114,14 +114,14 @@ pub(crate) fn nudge_selection(viewer: &Viewer, step: (f64, f64)) -> bool {
     let rotation = frame.map_or(PageRotation::None, |(rotation, _)| rotation);
     let (dx, dy) = step_in_pdf(rotation, step);
     let leaves_page = rect
-        .zip(frame.map(|(_, size)| size))
-        .is_some_and(|(rect, size)| {
+        .zip(frame.map(|(_, visible)| visible))
+        .is_some_and(|(rect, visible)| {
             let moved = Rect {
                 x: rect.x + dx,
                 y: rect.y + dy,
                 ..rect
             };
-            !touches_page(moved, size)
+            !touches_page(moved, visible)
         });
     if leaves_page {
         viewer.refuse(&tr(OFF_PAGE));

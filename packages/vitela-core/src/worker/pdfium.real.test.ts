@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { documentEngine } from './documentEngine.js';
 import { coreEdits, coreFunctions } from './engine.js';
+import { pageArguments } from './pageText.js';
 import { instantiatePdfium, type PdfiumModule } from './pdfium.js';
 import { FORM_FIELD_NOT_FOUND } from '../core/errors.js';
 import type { FormField } from '../core/types.js';
@@ -101,6 +102,31 @@ describe('real pdfium chromium/7763 + core/pdf-wasm', () => {
     expect((await engine.selectWord(handle, 0, middle)).text).toBe('AcroForm');
     const across = await engine.selectText(handle, 0, { x: left! - 1, y: middle.y }, { x: left! + width!, y: middle.y });
     expect(across.text).toBe('AcroForm');
+    await engine.close(handle);
+  });
+
+  it('places what is on a page that does not start at 0,0 where it is drawn', async () => {
+    expect(core.initialize_pdfium_render(pdfium, coreExports, false)).toBe(true);
+    const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);
+    // The same page with its box moved and the same size: `[-9 8 603 800 ]`
+    // written over `[ 0 0 612 792 ]`, byte for byte, so no offset changes.
+    const bytes = readFileSync(fixture);
+    const at = bytes.indexOf('/MediaBox [ 0 0 612 792 ]');
+    expect(at).toBeGreaterThan(0);
+    const { handle: whole } = await engine.open(readFileSync(fixture));
+    const [upright] = await engine.search(whole, 'AcroForm');
+    bytes.write('/MediaBox [-9 8 603 800 ]', at, 'latin1');
+    const { handle, info } = await engine.open(bytes);
+    expect(info.pages[0]).toMatchObject({ widthPt: 612, heightPt: 792, originXPt: -9, originYPt: 8 });
+
+    // The box is 9 to the left and 8 up, so what is on the page is drawn 9
+    // further right and 8 lower.
+    const [hit] = await engine.search(handle, 'AcroForm');
+    expect(hit!.rects[0]! - upright!.rects[0]!).toBeCloseTo(9, 2);
+    expect(hit!.rects[1]! - upright!.rects[1]!).toBeCloseTo(8, 2);
+    const middle = { x: hit!.rects[0]! + hit!.rects[2]! / 2, y: hit!.rects[1]! + hit!.rects[3]! / 2 };
+    expect((await engine.selectWord(handle, 0, middle)).text).toBe('AcroForm');
+    await engine.close(whole);
     await engine.close(handle);
   });
 
@@ -418,9 +444,9 @@ describe('real pdfium chromium/7763 + core/pdf-wasm', () => {
 
     // pdf-ffi's path: the drop point in PDF space, `stamp_placement` there,
     // the box it returns drawn on the page.
-    const [ax, ay] = core.pointToPdf(drop.x, drop.y, page.widthPt, page.heightPt, page.rotationDegrees);
+    const [ax, ay] = core.pointToPdf(drop.x, drop.y, ...pageArguments(page));
     const native = core.stampPlacement(WIDE_PNG, ax!, ay!);
-    const [left, top, width, height] = core.placeRects(Float32Array.from(native), page.widthPt, page.heightPt, page.rotationDegrees);
+    const [left, top, width, height] = core.placeRects(Float32Array.from(native), ...pageArguments(page));
     expectBox(placed, { left: left!, top: top!, width: width!, height: height! });
     // The 2:1 image shows turned, and the drop point is its drawn top-right
     // corner: the image's own top-left, turned with the page.

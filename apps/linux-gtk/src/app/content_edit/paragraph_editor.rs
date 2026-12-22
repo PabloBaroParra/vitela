@@ -606,6 +606,8 @@ GARANTÍA: Instalación incluida",
             height_pt: 792.0,
             rotation: pdf_render::PageRotation::None,
             scale: 1.0,
+            origin_x_pt: 0.0,
+            origin_y_pt: 0.0,
         };
 
         let (_, (_, height)) = super::field_size(view, scroller, bbox, page, None);

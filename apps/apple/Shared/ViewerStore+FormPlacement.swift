@@ -67,20 +67,22 @@ extension ViewerStore {
     static func fieldPlacementRect(origin: PdfPoint, end: PdfPoint, page: PageDimensions, clickSize: (width: Double, height: Double)) -> PdfRect {
         let (width, height) = unrotatedSize(page)
         guard width > 0, height > 0 else { return PdfRect(x: 0, y: 0, width: 0, height: 0) }
-        func clamp(_ value: Double, _ upper: Double) -> Double { min(max(value, 0), upper) }
-        let startX = clamp(origin.x, width), startY = clamp(origin.y, height)
-        let endX = clamp(end.x, width), endY = clamp(end.y, height)
+        let left = page.originX, bottom = page.originY
+        let right = left + width, top = bottom + height
+        func clamp(_ value: Double, _ lower: Double, _ upper: Double) -> Double { min(max(value, lower), upper) }
+        let startX = clamp(origin.x, left, right), startY = clamp(origin.y, bottom, top)
+        let endX = clamp(end.x, left, right), endY = clamp(end.y, bottom, top)
         let dx = endX - startX, dy = endY - startY
         if dx * dx + dy * dy < 64 {
             let boxWidth = min(clickSize.width, width), boxHeight = min(clickSize.height, height)
             return PdfRect(
-                x: clamp(startX, width - boxWidth),
-                y: clamp(startY - boxHeight, height - boxHeight),
+                x: clamp(startX, left, right - boxWidth),
+                y: clamp(startY - boxHeight, bottom, top - boxHeight),
                 width: boxWidth,
                 height: boxHeight
             )
         }
         let x = min(startX, endX), y = min(startY, endY)
-        return PdfRect(x: x, y: y, width: min(max(4, abs(dx)), width - x), height: min(max(4, abs(dy)), height - y))
+        return PdfRect(x: x, y: y, width: min(max(4, abs(dx)), right - x), height: min(max(4, abs(dy)), top - y))
     }
 }

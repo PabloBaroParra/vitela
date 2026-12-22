@@ -222,13 +222,7 @@ fn paste_point(session: &DocumentSession) -> Option<(usize, (f64, f64))> {
     }
     let page_index = session.last_visible.map_or(0, |(first, _)| first);
     let page = session.pages.get(page_index)?;
-    Some((
-        page_index,
-        (
-            f64::from(page.width_pt) / 2.0,
-            f64::from(page.height_pt) / 2.0,
-        ),
-    ))
+    Some((page_index, page.placement().visible().center()))
 }
 
 /// Selects every item the paste just recorded added: the page is read again

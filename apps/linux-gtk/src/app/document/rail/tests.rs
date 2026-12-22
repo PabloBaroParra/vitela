@@ -125,7 +125,7 @@ fn with_rail(pages: u32, test: impl FnOnce(&BuiltUi)) {
     let shape = crate::app::document::PageShape {
         width_pt: 612.0,
         height_pt: 792.0,
-        turn: crate::app::state::PageTurn::Known(pdf_render::PageRotation::None),
+        turn: crate::app::state::PageTurn::at_zero(pdf_render::PageRotation::None),
     };
     let laid_out = build_pages(viewer, &vec![shape; pages as usize]);
     let mut session = model_session(document_of(pages));
@@ -498,12 +498,12 @@ fn gtk_ui_rows_are_page_shaped_before_anything_renders() {
     let portrait = crate::app::document::PageShape {
         width_pt: 612.0,
         height_pt: 792.0,
-        turn: crate::app::state::PageTurn::Known(pdf_render::PageRotation::None),
+        turn: crate::app::state::PageTurn::at_zero(pdf_render::PageRotation::None),
     };
     let landscape = crate::app::document::PageShape {
         width_pt: 792.0,
         height_pt: 612.0,
-        turn: crate::app::state::PageTurn::Known(pdf_render::PageRotation::Clockwise90),
+        turn: crate::app::state::PageTurn::at_zero(pdf_render::PageRotation::Clockwise90),
     };
     let first = build_pages(viewer, &[portrait, portrait]);
     let size = |rail: &Rail, row: usize| rail.rows()[row].picture.size_request();

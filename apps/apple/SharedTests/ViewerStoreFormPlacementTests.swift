@@ -31,6 +31,37 @@ final class ViewerStoreFormPlacementTests: XCTestCase {
         XCTAssertEqual(rect, PdfRect(x: 451, y: 764, width: 144, height: 36))
     }
 
+    func testPlacementKeepsToAPageThatDoesNotStartAtZero() {
+        let moved = PageDimensions(width: 595, height: 842, originX: -20, originY: 8)
+        let click = PdfPoint(x: -90, y: 10)
+        XCTAssertEqual(
+            ViewerStore.fieldPlacementRect(origin: click, end: click, page: moved, clickSize: FieldToPlace.text.clickSize),
+            PdfRect(x: -20, y: 8, width: 144, height: 36)
+        )
+        XCTAssertEqual(
+            ViewerStore.fieldPlacementRect(origin: PdfPoint(x: 100, y: 700), end: PdfPoint(x: 900, y: 900), page: moved, clickSize: FieldToPlace.text.clickSize),
+            PdfRect(x: 100, y: 700, width: 475, height: 150),
+            "a drag off the page stops at its edges"
+        )
+    }
+
+    /// The placement every overlay and pointer goes through carries where the
+    /// page starts, and the two directions undo each other.
+    func testAPageIsPlacedFromWhereItStarts() throws {
+        let client = FakePdfCoreClient(pages: [PageDimensions(width: 595, height: 842, originX: -20, originY: 8)])
+        let store = ViewerStore(client: client)
+        store.open(bytes: Data([1]))
+
+        let placement = try XCTUnwrap(store.placement(ofPage: 0, zoom: 2))
+
+        XCTAssertEqual(client.placePoint(PdfPoint(x: -20, y: 8), on: placement), PlacedPoint(left: 0, top: 1684))
+        XCTAssertEqual(client.pointToPdf(x: 0, y: 1684, on: placement), PdfPoint(x: -20, y: 8))
+        XCTAssertEqual(
+            client.placeRect(PdfRect(x: 80, y: 108, width: 50, height: 20), on: placement),
+            PlacedRect(left: 200, top: 1444, width: 100, height: 40)
+        )
+    }
+
     func testPlacingAFieldIsPageWorkThatListsTheNewField() throws {
         let client = FakePdfCoreClient(pages: [a4])
         let store = ViewerStore(client: client)

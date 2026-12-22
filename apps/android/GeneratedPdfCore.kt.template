@@ -213,7 +213,7 @@ private class GeneratedPdfDocument(private val handle: DocumentHandle) : PdfDocu
     // sides, and the core answers from the live page model. The viewer reads
     // them once per open and once per page edit, not per layout pass.
     override val pageSizes: List<PageSize>
-        get() = handle.pageDimensions().map { PageSize(it.widthPt, it.heightPt, it.rotation.toRotation()) }
+        get() = handle.pageDimensions().map { PageSize(it.widthPt, it.heightPt, it.rotation.toRotation(), it.originXPt, it.originYPt) }
 
     override fun close() = handle.close()
 

@@ -729,10 +729,13 @@ fn dragged_box(origin: Rect, page: PagePlacement, offset_x: f64, offset_y: f64) 
     // Kept on the page, the way the old margin clamp kept the widget off the
     // overlay's top-left corner — but in PDF space, where "the page" means the
     // same thing at every turn, and against all four edges rather than two.
-    let (page_width, page_height) = page.unrotated();
+    let visible = page.visible();
+    let (left, bottom) = (visible.left, visible.bottom);
     Rect {
-        x: moved.x.clamp(0.0, (page_width - moved.width).max(0.0)),
-        y: moved.y.clamp(0.0, (page_height - moved.height).max(0.0)),
+        x: moved.x.clamp(left, (visible.right - moved.width).max(left)),
+        y: moved
+            .y
+            .clamp(bottom, (visible.top - moved.height).max(bottom)),
         ..moved
     }
 }
@@ -1203,6 +1206,8 @@ mod tests {
             height_pt,
             rotation,
             scale: 1.0,
+            origin_x_pt: 0.0,
+            origin_y_pt: 0.0,
         }
     }
 
@@ -1283,6 +1288,20 @@ mod tests {
             (off_the_top_right.x, off_the_top_right.y),
             (page_width - a_box().width, page_height - a_box().height)
         );
+    }
+
+    #[test]
+    fn a_drag_stops_at_the_edges_of_a_page_that_starts_elsewhere() {
+        let page = PagePlacement {
+            origin_x_pt: -20.0,
+            origin_y_pt: 8.0,
+            ..turned(PageRotation::None)
+        };
+
+        let low = dragged_box(a_box(), page, -9_000.0, 9_000.0);
+        assert_eq!((low.x, low.y), (-20.0, 8.0));
+        let high = dragged_box(a_box(), page, 9_000.0, -9_000.0);
+        assert_eq!((high.x, high.y), (592.0 - 150.0, 800.0 - 14.0));
     }
 
     /// A box wider than the page it is on would otherwise hand `f64::clamp` a

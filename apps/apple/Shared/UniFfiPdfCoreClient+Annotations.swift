@@ -62,7 +62,10 @@ extension UniFfiPdfCoreClient {
 
 extension PageDimensions {
     init(_ page: FfiPageDimensions) {
-        self.init(width: page.widthPt, height: page.heightPt, rotation: PageRotation(page.rotation))
+        self.init(
+            width: page.widthPt, height: page.heightPt, rotation: PageRotation(page.rotation),
+            originX: page.originXPt, originY: page.originYPt
+        )
     }
 }
 
@@ -90,7 +93,10 @@ private extension FfiPageRotation {
 
 private extension FfiPagePlacement {
     init(_ page: PagePlacement) {
-        self.init(widthPt: page.width, heightPt: page.height, rotation: FfiPageRotation(page.rotation), scale: page.scale)
+        self.init(
+            widthPt: page.width, heightPt: page.height, rotation: FfiPageRotation(page.rotation), scale: page.scale,
+            originXPt: page.originX, originYPt: page.originY
+        )
     }
 }
 
