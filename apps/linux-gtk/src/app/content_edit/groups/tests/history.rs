@@ -1,50 +1,7 @@
 //! Groups across undo, redo and the bases a checkpoint swaps.
 
-use pdf_document::TextRun;
-
 use super::*;
 use crate::app::content_edit::duplicate::duplicate_by;
-use crate::app::content_edit::test_support;
-
-/// Two edits, the second one the queue cannot take, so that the core writes
-/// the first into a new base: a line is copied, and the copy retyped.
-fn force_checkpoint(fixture: &Fixture) {
-    let viewer = fixture.viewer();
-    let line = Selection {
-        runs: vec![run(viewer, "Beta")],
-        ..Selection::default()
-    };
-    duplicate_by(viewer, 0, &line, (200.0, -100.0));
-    settle(viewer);
-    retype_the_copy(viewer);
-}
-
-fn run(viewer: &Viewer, text: &str) -> TextRun {
-    let mut runs = shown(viewer).text_runs.into_iter();
-    runs.find(|run| run.text == text).expect("the line")
-}
-
-/// Retypes the line pasted last, which takes a checkpoint.
-fn retype_the_copy(viewer: &Viewer) {
-    let before = generation(viewer);
-    let pasted = |run: &TextRun| pdf_edit::pending_log_index(run.id).is_some();
-    let item = shown(viewer).text_runs.into_iter().rfind(pasted);
-    record(
-        viewer,
-        Command::ReplaceTextRunContent {
-            item: item.expect("a pasted line"),
-            after: "Gamma".to_string(),
-        },
-    );
-    assert_eq!(generation(viewer), before + 1, "a checkpoint was taken");
-}
-
-fn record(viewer: &Viewer, command: Command) {
-    with_session(viewer, |session| {
-        test_support::record(session, command).expect("the edit records");
-    });
-    settle(viewer);
-}
 
 fn assert_grouped(fixture: &Fixture, member: (f64, f64), whole: &[&str]) {
     deselect(fixture);
@@ -239,7 +196,7 @@ fn gtk_ui_a_group_whose_item_cannot_be_told_apart_is_dissolved() {
     click(&fixture, ALPHA);
     assert!(picked(viewer).is_empty());
     assert!(with_session(viewer, |session| session
-        .content_groups
+        .content_tracked
         .is_empty()));
 }
 

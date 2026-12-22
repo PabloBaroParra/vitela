@@ -127,6 +127,20 @@ pub(crate) fn carried(session: &DocumentSession, content_edit_mode: bool) -> Opt
             offset: offset(drag.origin, drag.current),
         });
     }
+    // Locked items are not moved, but a copy of them can be dragged out.
+    if let Some(SelectionGesture::Locked {
+        page_index,
+        members,
+        origin,
+        current,
+    }) = session.selection_gesture.as_ref()
+    {
+        return Some(Carried::Content {
+            page_index: *page_index,
+            members: members.clone(),
+            offset: offset(*origin, *current),
+        });
+    }
     if let Some(SelectionGesture::Move {
         page_index,
         origin,
@@ -274,9 +288,14 @@ fn stand_still(session: &mut DocumentSession) {
     if let Some(drag) = session.text_drag.as_mut() {
         drag.current = drag.origin;
     }
-    if let Some(SelectionGesture::Move {
-        origin, current, ..
-    }) = session.selection_gesture.as_mut()
+    if let Some(
+        SelectionGesture::Move {
+            origin, current, ..
+        }
+        | SelectionGesture::Locked {
+            origin, current, ..
+        },
+    ) = session.selection_gesture.as_mut()
     {
         *current = *origin;
     }

@@ -73,7 +73,9 @@ use crate::record::RecordError;
 use crate::security::SaveIntent;
 use crate::strategy::{save_document, SaveInput, SignatureAcknowledgement};
 
-pub use follow::{follow_selection, trace_selection, Followed};
+pub use follow::{
+    follow_items, follow_selection, trace_items, trace_selection, Followed, FollowedItems,
+};
 
 /// What the core needs of a shell's editing session to checkpoint it.
 ///

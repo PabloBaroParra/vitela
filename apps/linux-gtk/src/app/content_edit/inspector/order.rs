@@ -15,7 +15,7 @@ use gtk::{Box as GtkBox, Button, Grid, Label, Orientation};
 use pdf_document::Restack;
 use pdf_edit::Selection;
 
-use crate::app::content_edit::{clipboard, restack};
+use crate::app::content_edit::{clipboard, locks, restack};
 use crate::app::i18n::tr;
 use crate::app::state::{DocumentSession, Viewer};
 use crate::app::z_order;
@@ -93,6 +93,10 @@ impl OrderRow {
             return None;
         }
         let (_, members) = clipboard::current_selection(session)?;
+        // Before the cached answer, which knows nothing of locks.
+        if let Some(locked) = locks::refusal(session, &members) {
+            return Some([(); 4].map(|_| Some(locked.clone())));
+        }
         let key = (
             session
                 .save_backing

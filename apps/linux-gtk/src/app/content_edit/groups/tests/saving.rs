@@ -2,44 +2,10 @@
 
 use super::*;
 use crate::app::state::DocumentSource;
-use crate::app::test_support::{pump_for, wait_until, FileDocument};
-use crate::app::write::save;
-
-/// `base`, written to a file opened in content-edit mode.
-fn open(name: &str, base: &mut lopdf::Document) -> FileDocument {
-    let file = FileDocument::new(name);
-    let path = file.folder.join("groups.pdf");
-    base.save(&path).expect("write the test file");
-    file.open(DocumentSource::File(path));
-    file.built.viewer.state.borrow_mut().content_edit_mode = true;
-    file
-}
+use crate::app::test_support::wait_until;
 
 /// Two rectangles alone.
 const SHAPES: &[u8] = b"1 0 0 rg 100 300 50 50 re f\n0 0 1 rg 250 300 60 40 re f";
-
-/// [`PAGE`], as a document.
-fn painted() -> lopdf::Document {
-    document_of(PAGE)
-}
-
-fn document_of(content: &[u8]) -> lopdf::Document {
-    let mut base = gen_fixtures::build_multi_line_page_document(&["Hello world"]);
-    let page = *base.get_pages().get(&1).expect("the fixture's page");
-    base.change_page_content(page, content.to_vec())
-        .expect("the page takes the new content");
-    base
-}
-
-/// Every item of page `index` as it is shown.
-fn items(viewer: &Viewer, index: usize) -> Selection {
-    with_session(viewer, |session| {
-        let page = session.document_model.as_ref().expect("a model").pages[index].id;
-        let content = crate::app::content_edit::image::pending_content(session, page)
-            .expect("the page reads");
-        super::super::view::all_of(&content)
-    })
-}
 
 /// The groups on page `index`: how many texts and shapes each holds.
 fn groups_on(viewer: &Viewer, index: usize) -> Vec<(usize, usize)> {
@@ -54,18 +20,11 @@ fn groups_on(viewer: &Viewer, index: usize) -> Vec<(usize, usize)> {
 
 fn group_items(viewer: &Viewer, items: &Selection) {
     with_session(viewer, |session| {
-        super::super::note_edits(session);
-        let page = super::super::view::page_of(items).expect("a page");
-        let items = super::super::view::keys(items);
-        session.content_groups.group(page, &items);
+        crate::app::content_edit::tracked::note_edits(session);
+        let page = crate::app::content_edit::tracked::page_of(items).expect("a page");
+        let items = crate::app::content_edit::tracked::keys(items);
+        session.content_tracked.group(page, &items);
     });
-}
-
-fn save_and_wait(file: &FileDocument) {
-    file.mark_dirty();
-    save(&file.built.window, &file.built.viewer);
-    file.wait_for_the_save();
-    pump_for(std::time::Duration::from_millis(50));
 }
 
 /// The moved group and the pasted one are both written, and both are groups
@@ -209,7 +168,7 @@ fn gtk_ui_a_group_is_pasted_into_another_document_as_a_group() {
     let there = items(viewer, 0);
     assert_eq!((there.runs.len(), there.paths.len()), (0, 2), "the other");
     assert!(with_session(viewer, |session| session
-        .content_groups
+        .content_tracked
         .is_empty()));
     with_session(viewer, |session| {
         session.content_pointer = Some((0, (200.0, 600.0)));

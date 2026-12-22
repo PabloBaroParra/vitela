@@ -7,7 +7,8 @@ use crate::app::page_grid::{
 use gtk::prelude::*;
 use pdf_document::{PageContent, Rect};
 
-use crate::app::state::{AnnotationDragMode, DocumentSession, SelectionGesture, Viewer};
+use super::multi;
+use crate::app::state::{AnnotationDragMode, DocumentSession, Viewer};
 
 type Point = (f64, f64);
 
@@ -34,15 +35,15 @@ pub(super) fn target(
     if let Some(drag) = &session.path_drag {
         return handle(drag.page_index, drag.origin, drag.item.bbox, drag.mode);
     }
-    if let Some(gesture) = &session.selection_gesture {
-        let SelectionGesture::Move {
-            page_index, origin, ..
-        } = gesture
-        else {
-            return None;
-        };
-        let bounds = super::multi::union(&session.content_selection.as_ref()?.members)?;
-        return Some((*page_index, *origin, bounds, AnnotationDragMode::Move));
+    if session.selection_gesture.is_some() {
+        let moving = multi::moving(session)?;
+        let bounds = multi::union(moving.members)?;
+        return Some((
+            moving.page_index,
+            moving.origin,
+            bounds,
+            AnnotationDragMode::Move,
+        ));
     }
     let drag = session.text_drag.as_ref()?;
     Some((
@@ -156,12 +157,7 @@ pub(super) fn for_each_other_box(
     content: &PageContent,
     visit: &mut impl FnMut(Rect),
 ) {
-    let selection = matches!(
-        session.selection_gesture,
-        Some(SelectionGesture::Move { .. })
-    )
-    .then(|| session.content_selection.as_ref().map(|s| &s.members))
-    .flatten();
+    let selection = multi::moving(session).map(|moving| moving.members);
     let excluded_run = session.text_drag.as_ref();
     let excluded_image = session.image_drag.as_ref();
     let excluded_path = session.path_drag.as_ref();
@@ -620,7 +616,7 @@ mod tests {
                 paths: vec![],
             },
         });
-        session.selection_gesture = Some(SelectionGesture::Move {
+        session.selection_gesture = Some(crate::app::state::SelectionGesture::Move {
             page_index: 0,
             origin: (bounds.x, bounds.y),
             current: (bounds.x, bounds.y),

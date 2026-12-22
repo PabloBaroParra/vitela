@@ -26,7 +26,7 @@ use crate::app::update_content_edit_controls;
 use crate::app::write::refresh_preview;
 use crate::app::z_order;
 
-use super::{clipboard, command};
+use super::{clipboard, command, locks};
 
 /// Said for a several-item selection spread over pages.
 const ONE_PAGE: &str = "restack-one-page";
@@ -50,6 +50,9 @@ pub(crate) fn can_restack(session: &DocumentSession) -> bool {
 pub(crate) fn offer(session: &DocumentSession, members: &Selection) -> Option<[Option<String>; 4]> {
     if !members.is_on_one_page() {
         return Some([(); 4].map(|_| Some(tr(ONE_PAGE))));
+    }
+    if let Some(locked) = locks::refusal(session, members) {
+        return Some([(); 4].map(|_| Some(locked.clone())));
     }
     let document = session.document_model.as_ref()?;
     let backing = session.save_backing.as_ref()?;

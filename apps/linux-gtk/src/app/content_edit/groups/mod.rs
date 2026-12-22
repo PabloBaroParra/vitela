@@ -14,9 +14,9 @@
 //! Distribute, which count a group as one item ([`units`]), and Match size,
 //! which leaves grouped items as they are.
 //!
-//! - [`model`] is which items a group holds, however their ids change.
+//! - `super::tracked` is which items a group holds, however their ids change
+//!   across edits, undo and redo, and saves.
 //! - [`view`] reads the groups off a page.
-//! - [`follow`] keeps that true across edits, undo and redo, and saves.
 //! - [`pick`] makes a press, a Shift press, a marquee and a right click
 //!   take whole groups.
 //! - [`clip`] gives a copy of a group a group of its own.
@@ -24,8 +24,6 @@
 
 pub(crate) mod act;
 mod clip;
-mod follow;
-mod model;
 mod pick;
 mod units;
 mod view;
@@ -38,15 +36,12 @@ use pdf_edit::Selection;
 use crate::app::state::DocumentSession;
 
 pub(crate) use clip::{group_pasted, in_clip, HeldClip};
-pub(crate) use follow::{note_edits, restore_saved, take_saved, watch};
-pub(crate) use model::{Groups, Kind};
-pub(crate) use pick::{expand, press, promote, select_at};
+pub(crate) use pick::{expand, press, promote, select_at, selected_claim, take, Claim};
 pub(crate) use units::{loose, units, Unit};
-pub(crate) use view::add_missing;
 
 fn view(session: &DocumentSession) -> Option<view::View<'_>> {
     Some(view::View {
-        groups: &session.content_groups,
+        tracked: &session.content_tracked,
         log: &session.document_model.as_ref()?.pending_edits,
     })
 }

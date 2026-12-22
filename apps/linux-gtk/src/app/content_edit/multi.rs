@@ -26,7 +26,8 @@ use crate::app::state::{ContentSelection, DocumentSession, SelectionGesture, Vie
 use crate::app::update_content_edit_controls;
 use crate::app::write::refresh_preview;
 
-use super::{block, command, editor, geometry, groups, model, path};
+use super::tracked::{Key, Kind};
+use super::{block, command, editor, geometry, groups, locks, model, path, tracked};
 
 /// A marquee or a group drag shorter than this, in PDF points on both axes,
 /// is a click.
@@ -91,21 +92,44 @@ pub(crate) fn members_in(content: &PageContent, area: Rect) -> Selection {
 /// The item a SHIFT+click at `point` means, in the order a plain press asks:
 /// an image, then text (as its whole block), then a path.
 pub(crate) fn member_at(content: &PageContent, point: (f64, f64), reach: f64) -> Option<Member> {
+    members_among(content, point, reach, |_| true).next()
+}
+
+/// The image, the text and the path at `point`, in that order, of the items
+/// `among` lets in.
+pub(crate) fn members_among<'a>(
+    content: &'a PageContent,
+    point: (f64, f64),
+    reach: f64,
+    among: impl Fn(Key) -> bool + Copy + 'a,
+) -> impl Iterator<Item = Member> + 'a {
     let at = (point.0 as f32, point.1 as f32);
-    if let Some(image) = model::image_at(content, at) {
-        return Some(Member::Image(image.clone()));
-    }
-    if let Some(run) = model::text_hit_at(content, at) {
-        let block = model::block_runs(content, run);
-        return Some(Member::Runs(if block.is_empty() {
-            vec![run.clone()]
-        } else {
-            block
-        }));
-    }
-    path::path_at(&content.paths, point, None, reach)
-        .cloned()
-        .map(Member::Path)
+    let image = move || {
+        let image = model::image_among(content, at, |id| among((Kind::Image, id)));
+        image.cloned().map(Member::Image)
+    };
+    let text = move || {
+        let run = model::text_hit_among(content, at, |id| among((Kind::Run, id)))?;
+        Some(text_member(content, run))
+    };
+    let path = move || {
+        let path = path::path_among(&content.paths, point, reach, |id| among((Kind::Path, id)));
+        path.cloned().map(Member::Path)
+    };
+    let text = std::iter::once_with(text);
+    (std::iter::once_with(image).chain(text))
+        .chain(std::iter::once_with(path))
+        .flatten()
+}
+
+/// The text block `run` is part of, or `run` alone.
+pub(crate) fn text_member(content: &PageContent, run: &TextRun) -> Member {
+    let block = model::block_runs(content, run);
+    Member::Runs(if block.is_empty() {
+        vec![run.clone()]
+    } else {
+        block
+    })
 }
 
 impl From<Member> for Selection {
@@ -145,7 +169,7 @@ fn all_toggled(mut selection: Selection, items: Selection) -> Selection {
             .retain(|image| !has_image(&items.images, image));
         selection.paths.retain(|path| !has_path(&items.paths, path));
     } else {
-        groups::add_missing(&mut selection, items);
+        tracked::add_missing(&mut selection, items);
     }
     selection
 }
@@ -266,9 +290,7 @@ pub(crate) fn toggle_at(viewer: &Viewer, page_index: usize, point: (f64, f64), r
     if editor::keep_refused_editor(viewer) {
         return true;
     }
-    let Some(member) = with_content(viewer, page_index, |content| {
-        member_at(content, point, reach)
-    }) else {
+    let Some(member) = locks::hit::at(viewer, page_index, point, reach) else {
         return true;
     };
     // The outer half of the hovered item's border band lies off its box,
@@ -335,6 +357,62 @@ pub(crate) fn toggle_at(viewer: &Viewer, page_index: usize, point: (f64, f64), r
     true
 }
 
+/// What is held on `page_index`, when `point` is inside the dashed box
+/// around it.
+pub(crate) fn grabbed(
+    session: &DocumentSession,
+    page_index: usize,
+    point: (f64, f64),
+    reach: f64,
+) -> Option<&Selection> {
+    let held = held_on(session, page_index)?;
+    let bbox = union(held)?;
+    let grab = Rect {
+        x: bbox.x - reach,
+        y: bbox.y - reach,
+        width: bbox.width + 2.0 * reach,
+        height: bbox.height + 2.0 * reach,
+    };
+    geometry::contains(grab, point).then_some(held)
+}
+
+/// Several items, or locked ones, being dragged: from where, to where.
+pub(crate) struct Moving<'a> {
+    pub(crate) page_index: usize,
+    pub(crate) origin: (f64, f64),
+    pub(crate) current: (f64, f64),
+    pub(crate) members: &'a Selection,
+}
+
+/// What the gesture in flight carries: the selection, or the locked items a
+/// Ctrl+drag is copying. Without Ctrl those stay, and the drag is a marquee.
+pub(crate) fn moving(session: &DocumentSession) -> Option<Moving<'_>> {
+    match session.selection_gesture.as_ref()? {
+        SelectionGesture::Move {
+            page_index,
+            origin,
+            current,
+        } => Some(Moving {
+            page_index: *page_index,
+            origin: *origin,
+            current: *current,
+            members: held_on(session, *page_index)?,
+        }),
+        SelectionGesture::Locked {
+            page_index,
+            members,
+            origin,
+            current,
+        } if session.drag_copy.copying => Some(Moving {
+            page_index: *page_index,
+            origin: *origin,
+            current: *current,
+            members,
+        }),
+        _ => None,
+    }
+}
+
 /// A press inside the dashed box around the selection on `page_index`
 /// grabs all of it. Returns whether it did.
 pub(crate) fn begin_group_move(
@@ -347,21 +425,7 @@ pub(crate) fn begin_group_move(
     let Some(session) = state.session.as_mut() else {
         return false;
     };
-    let Some(bbox) = session
-        .content_selection
-        .as_ref()
-        .filter(|held| held.page_index == page_index)
-        .and_then(|held| union(&held.members))
-    else {
-        return false;
-    };
-    let grab = Rect {
-        x: bbox.x - reach,
-        y: bbox.y - reach,
-        width: bbox.width + 2.0 * reach,
-        height: bbox.height + 2.0 * reach,
-    };
-    if !geometry::contains(grab, point) {
+    if grabbed(session, page_index, point, reach).is_none() {
         return false;
     }
     session.selection_gesture = Some(SelectionGesture::Move {
@@ -405,7 +469,9 @@ pub(crate) fn extend(viewer: &Viewer, point: (f64, f64)) -> bool {
             return false;
         };
         match gesture {
-            SelectionGesture::Marquee { current, .. } | SelectionGesture::Move { current, .. } => {
+            SelectionGesture::Marquee { current, .. }
+            | SelectionGesture::Move { current, .. }
+            | SelectionGesture::Locked { current, .. } => {
                 *current = point;
             }
             SelectionGesture::Toggle => {}
@@ -442,6 +508,15 @@ pub(crate) fn finish(viewer: &Viewer) -> bool {
             finish_group_move(viewer, page_index, origin, current);
             true
         }
+        SelectionGesture::Locked {
+            page_index,
+            members,
+            origin,
+            current,
+        } => {
+            locks::finish(viewer, page_index, members, origin, current)
+                || finish_marquee(viewer, page_index, origin, current)
+        }
         SelectionGesture::Toggle => true,
     }
 }
@@ -464,7 +539,7 @@ fn finish_marquee(
     let members =
         with_content(viewer, page_index, |content| members_in(content, area)).unwrap_or_default();
     let members = match viewer.state.borrow().session.as_ref() {
-        Some(session) => groups::expand(session, page_index, members),
+        Some(session) => locks::marquee(session, page_index, members),
         None => members,
     };
     {
@@ -554,7 +629,12 @@ pub(super) fn commit_placement(
             return;
         };
         let generation = session.content_checkpoints.generation();
-        let result = command::record_batch(session, pdf_edit::place_selection(&members, &placed));
+        // Asked of all of them: one that is already in place is not in the
+        // batch, but holds the others back all the same.
+        let result = match locks::refusal(session, &members) {
+            Some(locked) => Err(locked),
+            None => command::record_batch(session, pdf_edit::place_selection(&members, &placed)),
+        };
         if result.is_ok() {
             // As after a group move: the selection follows its members,
             // unless a checkpoint gave them ids of a new base.

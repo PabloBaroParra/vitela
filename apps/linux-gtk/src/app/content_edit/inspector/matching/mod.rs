@@ -37,7 +37,7 @@ use pdf_render::PageRotation;
 use super::align::{pdf_axis, Axis};
 use super::frame::MIN_SIDE_PT;
 use crate::app::content_edit::groups::{self, loose};
-use crate::app::content_edit::multi;
+use crate::app::content_edit::{locks, multi};
 use crate::app::i18n::tr;
 use crate::app::icons::{build_icon, Icon, NEUTRAL_TINT};
 use crate::app::state::Viewer;
@@ -243,10 +243,12 @@ impl MatchRow {
 
     /// `None` hides the row; otherwise it shows, each button taking input
     /// as given.
-    pub(super) fn show(&self, offered: Option<[bool; 2]>) {
+    pub(super) fn show(&self, offered: Option<[bool; 2]>, locked: Option<&str>) {
         self.root.set_visible(offered.is_some());
-        for (button, offered) in self.buttons.iter().zip(offered.unwrap_or_default()) {
-            button.set_sensitive(offered);
+        let offered = offered.unwrap_or_default();
+        for ((button, offered), side) in self.buttons.iter().zip(offered).zip(Side::ALL) {
+            button.set_sensitive(offered && locked.is_none());
+            button.set_tooltip_text(Some(&super::tooltip_with(tr(side.name_key()), locked)));
         }
     }
 }
@@ -270,6 +272,9 @@ pub(super) fn connect(viewer: &Viewer) {
 pub(crate) fn match_side(viewer: &Viewer, side: Side) {
     if let Some(refusal) = viewer.content_edit_refusal() {
         viewer.refuse(&refusal);
+        return;
+    }
+    if locks::refuse_selected(viewer) {
         return;
     }
     let held = {

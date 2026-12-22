@@ -7,7 +7,7 @@ use gtk::{gio, Button, FlowBox, PolicyType, ScrolledWindow, SelectionMode, Toggl
 use pdf_document::{AnnotationId, Command, Rect};
 use pdf_render::TextRect;
 
-use crate::app::content_edit::groups;
+use crate::app::content_edit::{groups, locks};
 use crate::app::i18n::{tr, tr_args};
 use crate::app::selection;
 use crate::app::state::{AnnotationToolbar, Tool, Viewer};
@@ -115,6 +115,7 @@ pub(crate) fn add_annotation_toolbar() -> (AnnotationToolbar, ScrolledWindow) {
         duplicate_action: gio::SimpleAction::new(crate::app::shortcuts::DUPLICATE.action, None),
         restack_actions: crate::app::z_order::new_actions(),
         group_actions: groups::act::new_actions(),
+        lock_action: locks::act::new_action(),
     };
 
     let row = ScrolledWindow::builder()
@@ -481,6 +482,8 @@ pub(crate) fn update_annotation_controls(viewer: &Viewer) {
         || session.selected_text_block.is_some()
         || session.selected_path.is_some()
         || session.content_selection.is_some()
+        // A locked image too: the key is what says why it stays.
+        || locks::selected_refusal(session).is_some()
         || crate::app::content_edit::image_controls(Some(session)).delete_enabled();
     buttons
         .delete_action
@@ -508,6 +511,11 @@ pub(crate) fn update_annotation_controls(viewer: &Viewer) {
     for action in &buttons.group_actions {
         action.set_enabled(groupable);
     }
+    buttons.lock_action.set_enabled(
+        state.content_edit_mode
+            && locks::act::offered(session).is_some()
+            && !text_input_has_focus(viewer),
+    );
     // Through the checkpoints too: once the core has written the queue into
     // an in-memory base (`content_edit::checkpoint`), the live log can be
     // empty while there is still an edit to undo and to save.
@@ -547,6 +555,7 @@ fn disable_annotation_controls(buttons: &AnnotationToolbar) {
     }
     buttons.delete_action.set_enabled(false);
     buttons.duplicate_action.set_enabled(false);
+    buttons.lock_action.set_enabled(false);
     for action in buttons.restack_actions.iter().chain(&buttons.group_actions) {
         action.set_enabled(false);
     }

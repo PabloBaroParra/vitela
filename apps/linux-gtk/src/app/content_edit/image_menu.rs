@@ -13,7 +13,7 @@ use crate::app::context_menu::Entry;
 use crate::app::i18n::tr;
 use crate::app::state::Viewer;
 
-use super::{image, image_controls, image_extract, panel, ImageControls};
+use super::{image, image_controls, image_extract, locks, panel, ImageControls};
 
 pub(super) const REPLACE: &str = "edit-menu-replace-image";
 pub(super) const EXTRACT: &str = "edit-menu-extract-image";
@@ -28,6 +28,7 @@ pub(super) fn entries(
         match image_controls(viewer.state.borrow().session.as_ref()) {
             ImageControls::Ready => None,
             ImageControls::PendingEdit => Some(tr(panel::IMAGE_PENDING_EDIT)),
+            ImageControls::Locked => Some(tr(locks::LOCKED)),
             ImageControls::Nothing => Some(tr(panel::NO_IMAGE_SELECTED)),
         }
     });

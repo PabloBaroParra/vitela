@@ -26,7 +26,7 @@ use crate::app::update_content_edit_controls;
 use crate::app::write::refresh_preview;
 
 use super::groups::{group_pasted, in_clip, HeldClip};
-use super::{command, mode_is_active, model, multi};
+use super::{command, locks, mode_is_active, model, multi};
 
 /// What a copy or a cut would take: the several-item selection, or a single
 /// selected text block, image or shape — with the page they are on.
@@ -74,8 +74,15 @@ pub(crate) fn has_selection(viewer: &Viewer) -> bool {
         .borrow()
         .session
         .as_ref()
-        .and_then(current_selection)
-        .is_some()
+        .is_some_and(anything_selected)
+}
+
+/// Whether [`current_selection`] has an answer, without making one.
+pub(crate) fn anything_selected(session: &DocumentSession) -> bool {
+    session.content_selection.is_some()
+        || session.selected_text_block.is_some()
+        || session.selected_image.is_some()
+        || session.selected_path.is_some()
 }
 
 /// A clip of `members` and of the groups among them.
@@ -126,6 +133,9 @@ pub(crate) fn try_cut(viewer: &Viewer) -> bool {
         .or_else(|| viewer.content_edit_refusal())
     {
         viewer.refuse(&refusal);
+        return true;
+    }
+    if locks::refuse_selected(viewer) {
         return true;
     }
     let result = {

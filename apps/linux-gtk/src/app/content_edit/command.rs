@@ -8,8 +8,8 @@ use pdf_document::{Command, Document, ImageItem, TextRun};
 use pdf_edit::EditError;
 
 use super::checkpoint::{forget_page_content, Live};
-use super::groups;
 use super::PageProbe;
+use super::{locks, tracked};
 use crate::app::i18n::tr;
 use crate::app::state::DocumentSession;
 
@@ -360,6 +360,9 @@ pub(super) fn record_block_retype(
     block: &[TextRun],
     text: &str,
 ) -> Result<(), String> {
+    if let Some(locked) = locks::text_refusal(session, block) {
+        return Err(locked);
+    }
     let batch = {
         let (Some(document), Some(backing)) = (
             session.document_model.as_ref(),
@@ -395,6 +398,9 @@ pub(super) fn record_selection_move(
     dx: f64,
     dy: f64,
 ) -> Result<(), String> {
+    if let Some(locked) = locks::refusal(session, selection) {
+        return Err(locked);
+    }
     if let Some(index) = whole_paste(session, selection)? {
         let document = session
             .document_model
@@ -420,6 +426,9 @@ pub(super) fn record_selection_removal(
     session: &mut DocumentSession,
     selection: &pdf_edit::Selection,
 ) -> Result<(), String> {
+    if let Some(locked) = locks::refusal(session, selection) {
+        return Err(locked);
+    }
     if whole_paste(session, selection)?.is_some() && !super::checkpoint::may_checkpoint(session) {
         return Err(pdf_save::paste_not_deletable().to_string());
     }
@@ -502,8 +511,11 @@ fn record_checkpointed(
     checkpoint_first: bool,
     mut apply: impl FnMut(&mut Live<'_>, Command) -> Result<(), pdf_save::RecordError>,
 ) -> Result<(), String> {
+    if let Some(locked) = locks::command_refusal(session, &command) {
+        return Err(locked);
+    }
     let generation = session.content_checkpoints.generation();
-    let watch = groups::watch(session);
+    let watch = tracked::watch(session);
     let mut live = Live::of(session).ok_or_else(|| tr("edit-open-to-edit"))?;
     if checkpoint_first {
         let command = pdf_save::CheckpointSession::checkpoints(&live).dealias(command);
@@ -573,7 +585,7 @@ fn record_with(
         pdf_save::ImportedSources::new(&sources),
     )
     .map_err(|error| error.to_string())?;
-    groups::note_edits(session);
+    tracked::note_edits(session);
     super::hover::forget(session);
     session.edit_revision += 1;
     // Dirty when the command joins the log, not when the refresh lands — a

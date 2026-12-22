@@ -77,6 +77,20 @@ pub(crate) fn open_editor(viewer: &Viewer, page_index: usize, run: TextRun, bloc
         return;
     }
 
+    let locked = {
+        let runs = if block.is_empty() {
+            std::slice::from_ref(&run)
+        } else {
+            &block
+        };
+        let state = viewer.state.borrow();
+        (state.session.as_ref()).and_then(|session| super::locks::text_refusal(session, runs))
+    };
+    if let Some(reason) = locked {
+        viewer.refuse(&reason);
+        return;
+    }
+
     // `run` stands in for `block` when there is one (B25 T-207): its box and
     // text are the block's, and every member must be retypeable.
     if let Some(run) = std::iter::once(&run)

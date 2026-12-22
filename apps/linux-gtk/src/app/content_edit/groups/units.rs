@@ -7,9 +7,8 @@ use std::collections::HashSet;
 use pdf_document::Rect;
 use pdf_edit::Selection;
 
-use super::model::{Key, Kind};
-use super::view::{keys, subset};
 use crate::app::content_edit::multi;
+use crate::app::content_edit::tracked::{keys, subset, Key, Kind};
 
 pub(crate) struct Unit {
     items: HashSet<Key>,

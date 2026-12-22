@@ -286,6 +286,14 @@ fn edit_text_entry(viewer: &Viewer, page_index: usize) -> Entry {
         move || edit_selected_text(&viewer, page_index)
     })
     .enabled(can_edit_selected_text(viewer, page_index))
+    .refused(selected_text_lock(viewer, page_index))
+}
+
+/// Why the text "Edit text" would open cannot be retyped, when it is locked
+/// in Edit PDF.
+pub(crate) fn selected_text_lock(viewer: &Viewer, page_index: usize) -> Option<String> {
+    let point = edit_text_start(viewer, page_index)?;
+    content_edit::block::text_lock_at(viewer, page_index, point)
 }
 
 /// Where the selection on page `page_index` starts, in PDF page space.

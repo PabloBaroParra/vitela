@@ -15,7 +15,7 @@ use pdf_render::{place_point, point_to_pdf, PagePlacement};
 use super::i18n::{fixed, tr, tr_args};
 use super::measure_unit::MeasureUnit;
 use super::rulers::POINTS_PER_MM;
-use super::state::{AnnotationDragMode, DocumentSession, SelectionGesture, Viewer};
+use super::state::{AnnotationDragMode, DocumentSession, Viewer};
 
 type Point = (f64, f64);
 
@@ -466,13 +466,10 @@ impl PageGrid {
                     .filter(|drag| drag.page_index == index)
                     .map(|drag| drag.current)
             })
-            .or(match session.selection_gesture.as_ref() {
-                Some(SelectionGesture::Move {
-                    page_index,
-                    current,
-                    ..
-                }) if *page_index == index => Some(*current),
-                _ => None,
+            .or_else(|| {
+                crate::app::content_edit::multi::moving(session)
+                    .filter(|moving| moving.page_index == index)
+                    .map(|moving| moving.current)
             })
             .or_else(|| {
                 session

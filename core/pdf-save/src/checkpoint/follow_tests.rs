@@ -326,3 +326,85 @@ fn a_pasted_image_is_not_taken_for_one_already_there_under_its_name() {
     let followed = follow_selection(&images(&[original]), &new).expect("its name is its own");
     assert_eq!(followed.images, new.images[..1]);
 }
+
+/// Asked one by one, an item that cannot be told takes no other with it.
+#[test]
+fn items_are_followed_each_on_its_own() {
+    let held = Selection {
+        runs: vec![run(1, "cell", 10.0, 20.0), run(2, "gone", 10.0, 60.0)],
+        images: vec![image(1, "Im1", 100.0, 20.0)],
+        paths: vec![path(1, 10.0, 200.0), path(2, 300.0, 200.0)],
+    };
+    let now = page(
+        vec![run(7, "cell", 10.1, 20.0)],
+        vec![image(8, "Im1", 100.0, 20.1)],
+        // Two alike where the first shape was.
+        vec![
+            path(3, 10.0, 200.0),
+            path(4, 10.0, 200.0),
+            path(5, 300.0, 200.0),
+        ],
+    );
+    let found = follow_items(&held, &now);
+    let ids = |runs: &Option<Vec<TextRun>>| {
+        runs.as_ref()
+            .map(|runs| runs.iter().map(|run| run.id.0).collect::<Vec<_>>())
+    };
+    assert_eq!(
+        found.runs.iter().map(ids).collect::<Vec<_>>(),
+        [Some(vec![7]), None]
+    );
+    assert_eq!(found.images[0].as_ref().map(|image| image.id.0), Some(8));
+    let paths = found.paths.iter().map(|path| path.as_ref().map(|p| p.id.0));
+    assert_eq!(paths.collect::<Vec<_>>(), [None, Some(5)]);
+    assert_eq!(follow_selection(&held, &now), None);
+}
+
+/// Two items that would both be the one left are neither.
+#[test]
+fn an_item_claimed_twice_is_nobody_s() {
+    let held = Selection {
+        paths: vec![
+            path(1, 10.0, 200.0),
+            path(2, 11.0, 200.0),
+            path(3, 300.0, 200.0),
+        ],
+        ..Selection::default()
+    };
+    let now = page(
+        Vec::new(),
+        Vec::new(),
+        vec![path(5, 10.5, 200.0), path(6, 300.0, 200.0)],
+    );
+    let found = follow_items(&held, &now).paths;
+    assert_eq!((found[0].as_ref(), found[1].as_ref()), (None, None));
+    assert_eq!(found[2].as_ref().map(|path| path.id.0), Some(6));
+}
+
+/// The way back, one by one too.
+#[test]
+fn items_are_traced_each_on_its_own() {
+    let old = page(
+        vec![run(1, "cell", 10.0, 20.0)],
+        Vec::new(),
+        vec![
+            path(1, 10.0, 200.0),
+            path(2, 10.0, 200.0),
+            path(3, 300.0, 200.0),
+        ],
+    );
+    let new = page(
+        vec![run(4, "cell", 10.0, 20.0)],
+        Vec::new(),
+        vec![path(8, 10.0, 200.0), path(9, 300.0, 200.0)],
+    );
+    let held = Selection {
+        runs: new.text_runs.clone(),
+        paths: new.paths.clone(),
+        ..Selection::default()
+    };
+    let found = trace_items(&held, &old, &new);
+    assert_eq!(found.runs[0].as_ref().map(|runs| runs[0].id.0), Some(1));
+    let paths = found.paths.iter().map(|path| path.as_ref().map(|p| p.id.0));
+    assert_eq!(paths.collect::<Vec<_>>(), [None, Some(3)]);
+}

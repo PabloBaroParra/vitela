@@ -1,0 +1,72 @@
+//! The check at the queue: an edit that names a locked item is not recorded.
+//!
+//! `content_edit::command` asks here before it records anything, and so does
+//! `content_edit::image` for the one edit it queues itself, a first
+//! replacement of a picture. The controls are greyed and the commands say no
+//! on their own; this is what holds if one of them does not.
+
+use pdf_document::{Command, Restack};
+use pdf_edit::Selection;
+
+use super::refusal;
+use crate::app::state::DocumentSession;
+
+/// Why `command` may not be recorded, when an item it changes is locked.
+pub(crate) fn command_refusal(session: &DocumentSession, command: &Command) -> Option<String> {
+    if !session.content_tracked.has_locks() {
+        return None;
+    }
+    let mut changed = Selection::default();
+    targets(command, &mut changed);
+    // An item held from before a checkpoint is named as the live base has
+    // it. Asked of the items alone: a command may carry a picture's bytes.
+    let named = Command::RestackContent {
+        runs: changed.runs,
+        images: changed.images,
+        paths: changed.paths,
+        to: Restack::ToFront,
+    };
+    let mut changed = Selection::default();
+    targets(&session.content_checkpoints.dealias(named), &mut changed);
+    refusal(session, &changed)
+}
+
+/// Adds the items on a page that `command` changes: every command the core
+/// has that names one.
+fn targets(command: &Command, changed: &mut Selection) {
+    match command {
+        Command::ReplaceTextRunContent { item, .. }
+        | Command::ReplaceTextRunWithInsertedFont { item, .. }
+        | Command::RemoveTextRun(item)
+        | Command::MoveTextRun { item, .. }
+        | Command::RestyleTextRun { item, .. } => changed.runs.push(item.clone()),
+        // A line added to a paragraph changes the paragraph.
+        Command::InsertTextRunLike { template, .. } => changed.runs.push(template.clone()),
+        Command::RemoveImage { item, .. }
+        | Command::MoveImage { item, .. }
+        | Command::ResizeImage { item, .. }
+        | Command::ReplaceImageSource { item, .. } => changed.images.push(item.clone()),
+        Command::MovePath { item, .. }
+        | Command::ResizePath { item, .. }
+        | Command::RemovePath(item)
+        | Command::RestorePath(item) => changed.paths.push(item.clone()),
+        Command::RestackContent {
+            runs,
+            images,
+            paths,
+            ..
+        } => {
+            changed.runs.extend_from_slice(runs);
+            changed.images.extend_from_slice(images);
+            changed.paths.extend_from_slice(paths);
+        }
+        Command::Batch(commands) => {
+            for command in commands {
+                targets(command, changed);
+            }
+        }
+        // New content, annotations, and what is done to a page or a document
+        // as a whole.
+        _ => {}
+    }
+}

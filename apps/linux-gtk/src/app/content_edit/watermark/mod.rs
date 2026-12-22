@@ -36,7 +36,8 @@ mod options;
 use pdf_document::{Command, Watermark, WatermarkMark};
 use pdf_edit::EditError;
 
-use options::{summary, MarkOptions, WatermarkOptions};
+use options::summary;
+pub(crate) use options::{MarkOptions, WatermarkOptions};
 
 use crate::app::i18n::{tr, tr_args};
 use crate::app::state::{DocumentSession, Viewer};

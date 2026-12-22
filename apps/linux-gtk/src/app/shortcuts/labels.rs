@@ -79,6 +79,15 @@ pub(crate) fn tooltip_for(label_key: &str, shortcut: Shortcut) -> String {
     }
 }
 
+/// A greyed control's tooltip: what it says when it is live, then why it is
+/// not. Just the first while it is.
+pub(crate) fn tooltip_with(named: String, refusal: Option<&str>) -> String {
+    match refusal {
+        Some(reason) => format!("{named}\n{reason}"),
+        None => named,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
