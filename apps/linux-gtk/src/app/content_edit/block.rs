@@ -30,7 +30,7 @@ use crate::app::state::{SelectedTextBlock, Viewer};
 use crate::app::update_content_edit_controls;
 use crate::app::write::refresh_preview;
 
-use super::{editor, locks, model, panel};
+use super::{editor, locks, model, panel, turning};
 
 /// The window action F2 is bound to while a block is selected.
 const RETYPE_ACTION: &str = "retype-text";
@@ -112,6 +112,7 @@ pub(crate) fn select(viewer: &Viewer, page_index: usize, run: TextRun, block: Ve
         session.path_drag = None;
         session.content_selection = None;
         session.selection_gesture = None;
+        session.rotation_drag = None;
         session.selected_text_block = Some(SelectedTextBlock {
             page_index,
             run,
@@ -240,8 +241,12 @@ pub(crate) fn open_editor_at(viewer: &Viewer, page_index: usize, point: (f64, f6
     if !super::mode_is_active(viewer) || viewer.state.borrow().content_insert_mode.is_some() {
         return;
     }
-    // A double click on a locked item says why, whatever text is under it.
     let reach = selection::handle_reach(viewer, page_index);
+    // Two clicks on the rotation handle are not on the text under it.
+    if turning::is_at(viewer, page_index, point, reach) {
+        return;
+    }
+    // A double click on a locked item says why, whatever text is under it.
     let item = locks::hit::at(viewer, page_index, point, reach).flatten();
     let locked = item.and_then(|item| {
         let state = viewer.state.borrow();

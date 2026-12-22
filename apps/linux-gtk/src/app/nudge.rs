@@ -74,6 +74,7 @@ fn dragging(viewer: &Viewer) -> bool {
             || session.form_field_drag.is_some()
             || session.image_drag.is_some()
             || session.path_drag.is_some()
+            || session.rotation_drag.is_some()
             || session.text_drag.is_some()
     })
 }

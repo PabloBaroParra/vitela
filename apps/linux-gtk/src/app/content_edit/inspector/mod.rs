@@ -57,6 +57,7 @@ use crate::app::measure_unit::MeasureUnit;
 use crate::app::shortcuts::tooltip_with;
 use crate::app::state::{DocumentSession, Viewer};
 
+pub(crate) use asked::{stamp, BeforeEdit, Stamp};
 use frame::Field;
 
 /// What is selected, as far as the fields care.
@@ -269,6 +270,23 @@ impl Inspector {
             transform::image_turn(session, &members.images[0])
         })
     }
+
+    /// [`Self::image_turn`], and the angle the reader sees the image at.
+    ///
+    /// The page's own turn is asked for with an image to read it for, and
+    /// not before: on a page not read yet the asking is a read of the file.
+    fn seen_turn(&self, session: &DocumentSession, target: Target) -> Option<(ImageTurn, f64)> {
+        let turn = self.image_turn(session, target)?;
+        let page = session.pages.get(target.page_index)?.rotation();
+        Some((turn, turn.clockwise(page.degrees())))
+    }
+
+    /// The angle the reader sees the selected image at, as the angle field
+    /// has it. `None` for what has none.
+    pub(crate) fn seen_angle(&self, session: &DocumentSession) -> Option<f64> {
+        let (_, seen) = self.seen_turn(session, selected(session)?)?;
+        Some(seen)
+    }
 }
 
 fn caption_key(field: Field) -> &'static str {
@@ -440,6 +458,25 @@ fn summary(session: &DocumentSession, unit: MeasureUnit) -> Option<Summary> {
     })
 }
 
+/// The document as it is before an edit about to be recorded, for
+/// [`after_edit`].
+pub(crate) fn before_edit(viewer: &Viewer) -> Option<BeforeEdit> {
+    let state = viewer.state.borrow();
+    state.session.as_ref().map(BeforeEdit::of)
+}
+
+/// An edit was recorded and counted in `edit_revision`, and the content
+/// selection may have outlived it: what is known of that stays known where
+/// the edit left the pages' content alone, and is asked for again where not.
+pub(crate) fn after_edit(viewer: &Viewer, before: Option<BeforeEdit>) {
+    if let Some((session, before)) = viewer.state.borrow().session.as_ref().zip(before) {
+        let inspector = &viewer.edit_panel.inspector;
+        inspector.order.asked.carry_over(session, before);
+        inspector.turn.carry_over(session, before);
+    }
+    crate::app::update_content_edit_controls(viewer);
+}
+
 pub(crate) fn refresh(viewer: &Viewer) {
     let inspector = &viewer.edit_panel.inspector;
     let unit = viewer.page_grid.unit();
@@ -466,14 +503,9 @@ pub(crate) fn refresh(viewer: &Viewer) {
     };
     let target = summary.as_ref().and_then(|summary| summary.geometry);
     let target = target.map(|(target, _)| target);
-    // The page's own turn is asked for with an image to read it for, and not
-    // before: on a page not read yet the asking is a read of the file.
     let turn = target.and_then(|target| {
         let state = viewer.state.borrow();
-        let session = state.session.as_ref()?;
-        let turn = inspector.image_turn(session, target)?;
-        let page = session.pages.get(target.page_index)?.rotation();
-        Some((turn, turn.clockwise(page.degrees())))
+        inspector.seen_turn(state.session.as_ref()?, target)
     });
     let reading = turn.map_or(angle::Reading::By, |(_, seen)| angle::Reading::At(seen));
     inspector

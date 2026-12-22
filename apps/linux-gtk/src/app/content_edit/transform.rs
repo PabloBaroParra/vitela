@@ -344,7 +344,7 @@ pub(crate) fn message_keys() -> Vec<&'static str> {
 
 #[cfg(test)]
 #[path = "transform_tests/mirror.rs"]
-mod mirror_tests;
+pub(super) mod mirror_tests;
 #[cfg(test)]
 #[path = "transform_tests/rotate.rs"]
 mod rotate_tests;

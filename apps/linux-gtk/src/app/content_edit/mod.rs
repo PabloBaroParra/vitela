@@ -50,6 +50,8 @@
 //!   through, whichever gesture asked for it.
 //! - [`hover`] is what the pointer rests on: the outline round the item a
 //!   press would grab, and the move cursor and whole-item move on its edge.
+//! - [`turning`] is the round handle outside a selection that turns it
+//!   (issue #950).
 //! - [`quick_actions`] is the floating bar beside a selection: retype,
 //!   replace, cut, copy and delete, each the same handler its key or Edit
 //!   card button already calls.
@@ -107,6 +109,7 @@ pub(crate) mod test_support;
 pub(crate) mod text;
 pub(crate) mod tracked;
 pub(crate) mod transform;
+pub(crate) mod turning;
 pub(crate) mod watermark;
 
 use gtk::prelude::*;
@@ -623,6 +626,7 @@ fn clear_selected_image(viewer: &Viewer) {
         session.content_selection = None;
         session.selection_gesture = None;
         session.selected_text_block = None;
+        session.rotation_drag = None;
     }
 }
 
@@ -644,6 +648,9 @@ fn clear_selected_image(viewer: &Viewer) {
 /// press a toggle, a press inside the selection's box drags all of it, and a
 /// press nothing claimed starts a marquee. A press on an item of a group
 /// (`groups`) takes hold of the whole group before any item gesture is asked.
+///
+/// The rotation handle (`turning`) is asked before any of them, Shift held or
+/// not: it stands outside the selection, over whatever else lies there.
 ///
 /// A page with locked items on it answers before all of these (`locks`): a
 /// press on one of them moves nothing, and one beside them goes on here.
@@ -667,6 +674,9 @@ pub(crate) fn begin_drag(
     reach: f64,
     shift: bool,
 ) -> bool {
+    if turning::press(viewer, page_index, point, reach) {
+        return true;
+    }
     if shift {
         let claimed = multi::toggle_at(viewer, page_index, point, reach);
         if let Some(session) = viewer.state.borrow_mut().session.as_mut() {
@@ -755,6 +765,10 @@ fn clear_selected_path(viewer: &Viewer) {
 /// Delegates a page's drag-update to whichever item gesture is in flight.
 /// Returns whether one was.
 pub(crate) fn extend_drag(viewer: &Viewer, point: (f64, f64), shift: bool) -> bool {
+    // Before the snapping: an angle is not taken to a grid or a guide.
+    if turning::extend(viewer, point, shift) {
+        return true;
+    }
     let point = snap::drag_pointer(viewer, point, shift).unwrap_or(point);
     image::extend_image_drag(viewer, point)
         || path::extend_path_drag(viewer, point)
@@ -952,6 +966,9 @@ pub(crate) fn handle_drag_end(
     offset_y: f64,
 ) {
     viewer.page_grid.guide.replace(None);
+    if turning::finish(viewer) {
+        return;
+    }
     if image::finish_image_drag(viewer) || path::finish_path_drag(viewer) || multi::finish(viewer) {
         return;
     }

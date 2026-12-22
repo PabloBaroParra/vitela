@@ -9,7 +9,7 @@ use pdf_annotate::AnnotateError;
 use pdf_document::{AnnotationId, Command, Document, FormFieldId};
 use pdf_save::EditRefusal;
 
-use crate::app::content_edit::{groups, tracked};
+use crate::app::content_edit::{groups, inspector, tracked};
 use crate::app::i18n::tr;
 use crate::app::selection;
 use crate::app::state::{annotation_model_unavailable, DocumentSession, Viewer};
@@ -350,6 +350,7 @@ pub(crate) fn command_if(
         viewer.refuse(&refusal);
         return false;
     }
+    let before = inspector::before_edit(viewer);
     // The borrow ends before the reporting below: both
     // `update_annotation_controls` and `redraw` borrow the state again.
     let (result, redraws_page) = {
@@ -391,6 +392,10 @@ pub(crate) fn command_if(
                 // reopen, so this is the only place that marks them unsaved.
                 session.unsaved_to_disk = true;
             }
+            // The selected image or shape is still selected, and what the
+            // Edit page and the rotation handle know of it was asked of the
+            // document before this edit.
+            inspector::after_edit(viewer, before);
             viewer.info(&message);
             refresh = redraws_page.then_some(message);
         }

@@ -74,20 +74,26 @@ pub(crate) fn begin_watermark(viewer: &Viewer) {
         },
         {
             let viewer = viewer.clone();
-            move |options| {
-                let recorded = {
-                    let mut state = viewer.state.borrow_mut();
-                    match state.session.as_mut() {
-                        Some(session) => record(session, options),
-                        None => Err(tr("watermark-no-document")),
-                    }
-                };
-                let count = recorded?;
-                crate::app::write::refresh_preview(&viewer, summary(count));
-                Ok(())
-            }
+            move |options| add(&viewer, options)
         },
     );
+}
+
+/// What the dialog's OK does: [`record`]s and shows the watermark.
+pub(crate) fn add(viewer: &Viewer, options: WatermarkOptions) -> Result<(), String> {
+    let recorded = {
+        let mut state = viewer.state.borrow_mut();
+        match state.session.as_mut() {
+            Some(session) => record(session, options),
+            None => Err(tr("watermark-no-document")),
+        }
+    };
+    let count = recorded?;
+    // Not left to the refresh, which may fail: a content selection outlives
+    // this.
+    crate::app::update_content_edit_controls(viewer);
+    crate::app::write::refresh_preview(viewer, summary(count));
+    Ok(())
 }
 
 /// Records one `Command::AddWatermark` over `options.pages` and reports how

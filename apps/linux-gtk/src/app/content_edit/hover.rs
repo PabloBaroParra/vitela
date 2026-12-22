@@ -44,7 +44,7 @@ use crate::app::state::{DocumentSession, PageSlot, Viewer};
 use super::locks::{self, hit};
 use super::multi::{self, Member};
 use super::tracked::Key;
-use super::{geometry, image, model, path, text};
+use super::{geometry, image, model, path, text, turning};
 
 /// How far the outline sits outside the item's box, in device pixels — so
 /// it does not run through the glyphs or the picture's own edge.
@@ -57,6 +57,9 @@ pub(crate) const BORDER_BAND_PX: f64 = 4.0;
 /// The move cursor, by the names a cursor theme may know it under: the CSS
 /// name first, then the older ones.
 const MOVE_CURSOR_NAMES: [&str; 3] = ["move", "all-scroll", "fleur"];
+/// The rotation handle's (`turning`): no theme has one for a turn, so it is
+/// the one for something to take hold of.
+const TURN_CURSOR_NAMES: [&str; 3] = ["grab", "openhand", "pointer"];
 
 /// Which part of the hovered item the pointer is on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -272,6 +275,7 @@ pub(crate) fn dragging(session: &DocumentSession) -> bool {
         || session.image_drag.is_some()
         || session.path_drag.is_some()
         || session.selection_gesture.is_some()
+        || session.rotation_drag.is_some()
 }
 
 /// The item whose outer band holds `point` with nothing hovered: whatever
@@ -352,7 +356,11 @@ fn follow_pointer(
     y: f64,
     refind: bool,
 ) {
-    if track(viewer, page_index, x, y, refind) {
+    let on_handle = follow_turn_handle(viewer, area, page_index, x, y);
+    if on_handle == Some(true) {
+        return;
+    }
+    if track(viewer, page_index, x, y, refind) || on_handle == Some(false) {
         let zone = viewer
             .state
             .borrow()
@@ -365,6 +373,41 @@ fn follow_pointer(
     }
 }
 
+/// Takes the pointer at `(x, y)` onto the rotation handle or off it. On it
+/// nothing else is hovered, whatever lies there: a press takes the handle.
+/// `Some` tells which it now is, and `None` that it was on none before
+/// either, or that something is being dragged, which changes neither.
+fn follow_turn_handle(
+    viewer: &Viewer,
+    area: &impl IsA<gtk::Widget>,
+    page_index: usize,
+    x: f64,
+    y: f64,
+) -> Option<bool> {
+    let (was_on, is_dragging) = {
+        let state = viewer.state.borrow();
+        let session = state.session.as_ref()?;
+        (session.content_hover_turn, dragging(session))
+    };
+    if is_dragging {
+        return None;
+    }
+    let reach = handle_reach(viewer, page_index);
+    let is_on = pointer_to_pdf(viewer, page_index, x, y)
+        .is_some_and(|point| turning::is_at(viewer, page_index, point, reach));
+    if is_on && was_on != Some(page_index) {
+        clear(viewer);
+        area.set_cursor(named_cursor(&TURN_CURSOR_NAMES).as_ref());
+    }
+    let mut state = viewer.state.borrow_mut();
+    let session = state.session.as_mut()?;
+    session.content_hover_turn = is_on.then_some(page_index);
+    if is_on {
+        session.content_hover_pointer = Some((page_index, x, y));
+    }
+    (is_on || was_on.is_some()).then_some(is_on)
+}
+
 /// The cursor names for `zone`, best first; none means the default arrow.
 /// Only the border moves an item as a whole, so only it changes the cursor.
 pub(crate) fn cursor_names(zone: Option<Zone>) -> &'static [&'static str] {
@@ -374,16 +417,14 @@ pub(crate) fn cursor_names(zone: Option<Zone>) -> &'static [&'static str] {
     }
 }
 
-/// The cursor for `zone`, or `None` when the zone has none of its own.
-fn zone_cursor(zone: Option<Zone>) -> Option<gdk::Cursor> {
+/// The cursor known by the first of `names` the theme has, or `None` for no
+/// names.
+fn named_cursor(names: &[&str]) -> Option<gdk::Cursor> {
     // `from_name` never fails, so the later names ride as fallbacks of the
     // first rather than being tried in turn.
-    cursor_names(zone)
-        .iter()
-        .rev()
-        .fold(None, |fallback, name| {
-            gdk::Cursor::from_name(name, fallback.as_ref())
-        })
+    names.iter().rev().fold(None, |fallback, name| {
+        gdk::Cursor::from_name(name, fallback.as_ref())
+    })
 }
 
 /// Shows `zone`'s cursor on `area`, or — when the zone has none — whatever
@@ -398,7 +439,7 @@ fn set_cursor(viewer: &Viewer, area: &impl IsA<gtk::Widget>, zone: Option<Zone>)
         area.set_cursor_from_name(Some(crate::app::drag_copy::COPY_CURSOR));
         return;
     }
-    let cursor = zone_cursor(zone).or_else(|| crate::app::arming::cursor(viewer));
+    let cursor = named_cursor(cursor_names(zone)).or_else(|| crate::app::arming::cursor(viewer));
     area.set_cursor(cursor.as_ref());
 }
 
@@ -484,6 +525,9 @@ fn leave(viewer: &Viewer, page_index: usize) {
         {
             session.content_hover_pointer = None;
         }
+        if session.content_hover_turn == Some(page_index) {
+            session.content_hover_turn = None;
+        }
         if session
             .content_hover
             .as_ref()
@@ -511,12 +555,12 @@ pub(crate) fn clear(viewer: &Viewer) -> bool {
         let Some(session) = state.session.as_mut() else {
             return false;
         };
-        let Some(previous) = session.content_hover.take() else {
+        let Some(page_index) = take_hovered(session) else {
             return false;
         };
         session
             .pages
-            .get(previous.page_index)
+            .get(page_index)
             .map(|page| page.highlights.clone())
     };
     if let Some(area) = area {
@@ -524,6 +568,14 @@ pub(crate) fn clear(viewer: &Viewer) -> bool {
         area.queue_draw();
     }
     true
+}
+
+/// Takes the hovered item, or the rotation handle, off `session`: the page
+/// it was on, if there was either.
+fn take_hovered(session: &mut DocumentSession) -> Option<usize> {
+    let handle = session.content_hover_turn.take();
+    let item = session.content_hover.take();
+    item.map(|hover| hover.page_index).or(handle)
 }
 
 /// Drops the hover, its outline and its move cursor because the page
@@ -535,10 +587,10 @@ pub(crate) fn clear(viewer: &Viewer) -> bool {
 /// Takes the session rather than the viewer: every caller already holds it
 /// borrowed. A cursor change and a queued draw call nothing back into it.
 pub(crate) fn forget(session: &mut DocumentSession) {
-    let Some(previous) = session.content_hover.take() else {
+    let Some(page_index) = take_hovered(session) else {
         return;
     };
-    if let Some(page) = session.pages.get(previous.page_index) {
+    if let Some(page) = session.pages.get(page_index) {
         // A hover exists only while nothing is armed (`track`), so there is
         // no armed cursor to fall back to — and no state to read it from
         // here, where the caller holds it.
