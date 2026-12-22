@@ -335,7 +335,7 @@ fn on_backing<T>(
 /// Pending content on a blank page is measured against it: it has no
 /// resources, so an inserted run is measured in the inserted font — exactly
 /// what the save will write it in.
-fn blank_page_stand_in(
+pub(crate) fn blank_page_stand_in(
     document: &Document,
     page: PageId,
 ) -> Result<(LopdfDocument, ObjectId), SaveError> {

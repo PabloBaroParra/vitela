@@ -613,13 +613,13 @@ pub(crate) fn content_page(command: &Command) -> Option<PageId> {
 ///
 /// The file's own streams are left alone, shared or not, so a page costs one
 /// copy of each stream edited and no search for who else uses it.
-struct Replay {
+pub(crate) struct Replay {
     /// The highest object number before the first command.
     held: u32,
 }
 
 impl Replay {
-    fn over(working: &LopdfDoc) -> Self {
+    pub(crate) fn over(working: &LopdfDoc) -> Self {
         Self {
             held: working.max_id,
         }
@@ -627,7 +627,7 @@ impl Replay {
 
     /// What `command` does to `page`, whose object is `page_object`, and
     /// nothing it does to any other page.
-    fn apply_on(
+    pub(crate) fn apply_on(
         &self,
         working: &mut LopdfDoc,
         command: &Command,

@@ -74,12 +74,7 @@ impl Trace {
         let at = at.filter(|_| {
             PaintOrder::of(document, held.page).is_kept() && !follows_a_watermark(document, held)
         });
-        let mut pushers = pushers(document, held.page).filter(|run| run.id != held.id);
-        let pushed = pushers.find(|run| {
-            let across = runs_across(run);
-            share_a_line(run.bbox, held.bbox, across) && (!across || run.bbox.x < held.bbox.x)
-        });
-        let pushed = pushed.map(runs_across);
+        let pushed = single_edits(document).find_map(|edit| pushes(edit, held));
         Self {
             before: at.map(|at| shown[..at].iter().map(|run| run.text.as_str()).collect()),
             pushed,
@@ -135,9 +130,10 @@ fn follows_a_watermark(document: &Document, run: &TextRun) -> bool {
     })
 }
 
-/// Whether `run` goes across the page, as far as its box tells.
-fn runs_across(run: &TextRun) -> bool {
-    run.bbox.width >= run.bbox.height || run.text.chars().count() < 2
+/// Whether `run` may go up or down the page, as far as its box tells: that of
+/// a short word across it, "it", is higher than it is wide too.
+fn may_run_down(run: &TextRun) -> bool {
+    run.bbox.width < run.bbox.height && run.text.chars().count() > 1
 }
 
 fn share_a_line(a: Rect, b: Rect, across: bool) -> bool {
@@ -335,28 +331,42 @@ fn retypes(document: &Document, id: PageId) -> impl Iterator<Item = (&TextRun, &
         .filter(move |(item, ..)| item.page == id)
 }
 
-/// The runs on the page `id` that the queue makes longer or shorter, and so
-/// pushes what comes after them on their line. One made bold or italic is
-/// written in a face of its own where the page has one.
-fn pushers(document: &Document, id: PageId) -> impl Iterator<Item = &TextRun> {
-    single_edits(document)
-        .filter_map(|entry| match entry {
-            Command::ReplaceTextRunContent { item, .. }
-            | Command::ReplaceTextRunWithInsertedFont { item, .. } => Some(item),
-            Command::RestyleTextRun { item, from, to }
-                if (from.bold, from.italic) != (to.bold, to.italic) =>
-            {
-                Some(item)
-            }
-            _ => None,
-        })
-        .filter(move |item| item.page == id)
+/// The run `edit` makes longer or shorter, if any, which pushes what comes
+/// after it on its line. One made bold or italic is written in a face of its
+/// own where the page has one.
+fn pusher(edit: &Command) -> Option<&TextRun> {
+    match edit {
+        Command::ReplaceTextRunContent { item, .. }
+        | Command::ReplaceTextRunWithInsertedFont { item, .. } => Some(item),
+        Command::RestyleTextRun { item, from, to }
+            if (from.bold, from.italic) != (to.bold, to.italic) =>
+        {
+            Some(item)
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn is_pusher(edit: &Command) -> bool {
+    pusher(edit).is_some()
+}
+
+/// Whether `edit` may push `held` along its line, and whether that line runs
+/// across the page.
+pub(crate) fn pushes(edit: &Command, held: &TextRun) -> Option<bool> {
+    let run = pusher(edit).filter(|run| run.page == held.page && run.id != held.id)?;
+    if run.bbox.x < held.bbox.x && share_a_line(run.bbox, held.bbox, true) {
+        return Some(true);
+    }
+    (may_run_down(run) && share_a_line(run.bbox, held.bbox, false)).then_some(false)
 }
 
 /// Whether the queue pushes anything on the page `id`: without that every run
 /// of the file is where it is shown.
 pub(crate) fn has_pushes(document: &Document, id: PageId) -> bool {
-    pushers(document, id).next().is_some()
+    single_edits(document)
+        .filter_map(pusher)
+        .any(|run| run.page == id)
 }
 
 /// How many of `wanted`, each with the places it could take, can have one of

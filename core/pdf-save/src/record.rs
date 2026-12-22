@@ -23,6 +23,7 @@ use crate::content::{
 use crate::error::SaveError;
 
 mod blank_page;
+mod pushed;
 mod restyle;
 mod transform;
 
@@ -76,13 +77,16 @@ pub fn record_content_command(
         return Err(save_first());
     }
     blank_page::record(document, command, |document, command| {
-        // A mirror, and any edit of an item with one queued, is never folded,
-        // and is held to the whole queue already (see `transform`).
-        if let Some(recorded) = transform::record(document, base, sources, &command) {
-            return recorded;
-        }
-        keeping_the_queue(document, base, sources, command, |document, command| {
-            record_single(document, base, sources, command)
+        pushed::checked(document, base, sources, command, |document, command| {
+            // A mirror, and any edit of an item with one queued, is never
+            // folded, and is held to the whole queue already (see
+            // `transform`).
+            if let Some(recorded) = transform::record(document, base, sources, &command) {
+                return recorded;
+            }
+            keeping_the_queue(document, base, sources, command, |document, command| {
+                record_single(document, base, sources, command)
+            })
         })
     })
 }
@@ -278,8 +282,10 @@ pub fn record_restack(
         return Err(save_first());
     }
     blank_page::record(document, command, |document, command| {
-        validate_content_command_after_pending(document, base, sources, &command)?;
-        append(document, command)
+        pushed::checked(document, base, sources, command, |document, command| {
+            validate_content_command_after_pending(document, base, sources, &command)?;
+            append(document, command)
+        })
     })
 }
 
@@ -671,8 +677,10 @@ pub fn record_content_batch(
         return Err(save_first());
     }
     blank_page::record(document, command, |document, command| {
-        keeping_the_queue(document, base, sources, command, |document, command| {
-            record_batch(document, base, sources, command)
+        pushed::checked(document, base, sources, command, |document, command| {
+            keeping_the_queue(document, base, sources, command, |document, command| {
+                record_batch(document, base, sources, command)
+            })
         })
     })
 }
