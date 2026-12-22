@@ -29,7 +29,7 @@ use crate::insert::{
 use crate::parse::interpreter::FormStep;
 use crate::parse::lexer::{tokenize, Operand, SpannedOperation};
 use crate::parse::matrix::Matrix;
-use crate::parse::{page_streams, read_located_content, read_page_object_content};
+use crate::parse::{page_streams, read_located_content, read_page_object_content, LocatedContent};
 use crate::path::resolve_path;
 use crate::selection::Selection;
 
@@ -227,6 +227,17 @@ pub fn pasted_content(
         path.bbox = shift(path.bbox);
     }
     Ok(content)
+}
+
+/// What a pending paste draws, as [`pasted_content`] but with every item's own
+/// points, and the shift that puts them where `to` does.
+pub(crate) fn pasted_shapes(
+    clip: &ContentClip,
+    to: Rect,
+) -> Result<(LocatedContent, Matrix), EditError> {
+    let (source, clip_page, _) = open_clip(clip)?;
+    let shift = Matrix::translate(to.x - clip.bbox.x, to.y - clip.bbox.y);
+    Ok((read_located_content(&source, clip_page)?, shift))
 }
 
 /// Loads a clip and checks it is one: a single page whose content keeps its

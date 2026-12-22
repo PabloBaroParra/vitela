@@ -524,8 +524,8 @@ block already retyped, retyping one already moved) is no longer refused where th
 core can **checkpoint**: it writes the queued edits into a new in-memory base,
 retries the edit there and the reader notices nothing (see *Checkpoints* below).
 Where it cannot — a session with imported pages, signatures, encryption or
-reordered pages — the refusal "This text has an unsaved edit — save the document
-before editing it again." stands, and the dialog warns of it only then (it asks
+reordered pages — the refusal "There is already an unsaved edit here — save the
+document before changing it again." stands, and the dialog warns of it only then (it asks
 `content_edits_can_checkpoint` each time it opens). Retyping puts all the new text in the first run and removes
 the others, so a line painted in pieces becomes one run. Verified by the JVM unit tests only, not yet on a device or emulator.
 

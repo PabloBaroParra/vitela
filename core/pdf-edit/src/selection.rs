@@ -8,7 +8,7 @@
 //! A "table" the user drags is exactly this: its border paths plus the text
 //! inside them, gathered by the marquee.
 
-use pdf_document::{Command, ImageItem, PathItem, Rect, TextRun};
+use pdf_document::{Affine, Command, ImageItem, PathItem, Rect, TextRun, TransformItem};
 
 /// The members of a selection, each as `read_page_content` (and
 /// `read_page_paths`) reads it now.
@@ -107,6 +107,49 @@ pub fn place_selection(selection: &Selection, placed: &Selection) -> Option<Comm
     batch(paths.chain(runs).chain(images).collect())
 }
 
+/// Which way a selection is mirrored, in **page space**: a shell showing a
+/// turned page maps what its reader calls horizontal onto one of these.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MirrorAxis {
+    /// Left and right change places.
+    X,
+    /// Bottom and top change places.
+    Y,
+}
+
+/// Mirrors every member about the middle of the box they cover together, as
+/// one undo step. `None` when there is nothing to mirror, or text among it:
+/// a run has no mirrored form this crate can write.
+///
+/// One command and not a batch of one per member, for the reason
+/// [`Command::TransformContent`] gives.
+pub fn mirror_selection(selection: &Selection, axis: MirrorAxis) -> Option<Command> {
+    let items = transform_items(selection)?;
+    let boxes = || {
+        let images = selection.images.iter().map(|image| image.bbox);
+        images.chain(selection.paths.iter().map(|path| path.bbox))
+    };
+    let middle = |low: fn(Rect) -> f64, size: fn(Rect) -> f64| {
+        let from = boxes().map(low).fold(f64::INFINITY, f64::min);
+        let to = (boxes().map(|bbox| low(bbox) + size(bbox))).fold(f64::NEG_INFINITY, f64::max);
+        (from + to) / 2.0
+    };
+    let by = match axis {
+        MirrorAxis::X => Affine::mirror_x(middle(|b| b.x, |b| b.width)),
+        MirrorAxis::Y => Affine::mirror_y(middle(|b| b.y, |b| b.height)),
+    };
+    Some(Command::TransformContent { items, by })
+}
+
+/// `selection` as what a matrix takes along. `None` when it is empty or has
+/// text in it.
+pub fn transform_items(selection: &Selection) -> Option<Vec<TransformItem>> {
+    let images = selection.images.iter().cloned().map(TransformItem::Image);
+    let paths = selection.paths.iter().cloned().map(TransformItem::Path);
+    let items: Vec<TransformItem> = images.chain(paths).collect();
+    (selection.runs.is_empty() && !items.is_empty()).then_some(items)
+}
+
 /// Removes every member, as one undo step.
 pub fn remove_selection(selection: &Selection) -> Option<Command> {
     let runs = selection.runs.iter().cloned().map(Command::RemoveTextRun);
@@ -201,6 +244,40 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn a_mirror_turns_every_member_about_the_middle_of_them_all() {
+        // Boxes from 5 to 140 across and 15 to 212 up.
+        let selection = Selection {
+            images: vec![image(2)],
+            paths: vec![path(3)],
+            ..Selection::default()
+        };
+        let items = vec![TransformItem::Image(image(2)), TransformItem::Path(path(3))];
+        assert_eq!(
+            mirror_selection(&selection, MirrorAxis::X),
+            Some(Command::TransformContent {
+                items: items.clone(),
+                by: Affine::mirror_x(72.5),
+            })
+        );
+        assert_eq!(
+            mirror_selection(&selection, MirrorAxis::Y),
+            Some(Command::TransformContent {
+                items,
+                by: Affine::mirror_y(113.5),
+            })
+        );
+    }
+
+    #[test]
+    fn nothing_or_text_has_no_mirror() {
+        let mut selection = Selection::default();
+        assert_eq!(mirror_selection(&selection, MirrorAxis::X), None);
+        selection.images.push(image(2));
+        selection.runs.push(run(1, 0));
+        assert_eq!(mirror_selection(&selection, MirrorAxis::X), None);
     }
 
     #[test]

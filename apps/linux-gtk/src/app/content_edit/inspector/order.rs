@@ -15,6 +15,7 @@ use gtk::{Box as GtkBox, Button, Grid, Label, Orientation};
 use pdf_document::Restack;
 use pdf_edit::Selection;
 
+use crate::app::content_edit::offers::{self, Refusals};
 use crate::app::content_edit::{clipboard, locks, restack};
 use crate::app::i18n::tr;
 use crate::app::state::{DocumentSession, Viewer};
@@ -25,14 +26,11 @@ use crate::app::z_order;
 /// history step and the selection.
 type Key = (usize, u64, u64, usize, Selection);
 
-/// Why each of `Restack::ALL` is greyed, if it is.
-type Reasons = [Option<String>; 4];
-
 #[derive(Clone)]
 pub(crate) struct OrderRow {
     pub(crate) root: GtkBox,
     buttons: [Button; 4],
-    cached: Rc<RefCell<Option<(Key, Reasons)>>>,
+    cached: Rc<RefCell<Option<(Key, Refusals)>>>,
 }
 
 impl OrderRow {
@@ -86,16 +84,17 @@ impl OrderRow {
         }
     }
 
-    /// The reasons for `session`'s selection, asked of the page only when
-    /// the selection or the document changed since they were last asked.
-    pub(super) fn refusals(&self, session: &DocumentSession) -> Option<[Option<String>; 4]> {
+    /// The reasons for `session`'s selection, the Mirror row's with this
+    /// one's, asked of the page only when the selection or the document
+    /// changed since they were last asked.
+    pub(super) fn refusals(&self, session: &DocumentSession) -> Option<Refusals> {
         if session.content_editor.is_some() {
             return None;
         }
         let (_, members) = clipboard::current_selection(session)?;
         // Before the cached answer, which knows nothing of locks.
         if let Some(locked) = locks::refusal(session, &members) {
-            return Some([(); 4].map(|_| Some(locked.clone())));
+            return Some(Refusals::all(locked));
         }
         let key = (
             session
@@ -115,7 +114,7 @@ impl OrderRow {
                 return Some(reasons.clone());
             }
         }
-        let reasons = restack::offer(session, &key.4).unwrap_or_default();
+        let reasons = offers::of(session, &key.4);
         *self.cached.borrow_mut() = Some((key, reasons.clone()));
         Some(reasons)
     }

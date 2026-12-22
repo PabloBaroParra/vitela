@@ -353,7 +353,7 @@ fn an_edit_after_a_restack_never_strands_the_queue() {
     let again = shift(&session, 60.0, 70.0);
     for edit in [again, Command::RemovePath(held.paths[0].clone())] {
         let refused = record_edit(&mut session, edit);
-        assert!(matches!(refused, Err(pdf_save::RecordError::Refused(_))));
+        assert!(matches!(refused, Err(pdf_save::RecordError::SaveFirst)));
     }
     assert_eq!(session.document.pending_edits.entries().len(), 2);
     assert!(is_red(pixel(save(&session), OVERLAP)));

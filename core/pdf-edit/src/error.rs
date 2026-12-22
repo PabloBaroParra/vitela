@@ -129,6 +129,8 @@ pub enum EditError {
     /// A restack cannot be written: a member cannot be repainted elsewhere
     /// without changing the page, or the restack would change nothing.
     NotRestackable(crate::restack::RestackRefusal),
+    /// Images or shapes cannot be taken through a matrix (#946).
+    NotTransformable(crate::transform::TransformRefusal),
     /// A structural problem reported by lopdf while reading the document.
     Lopdf(String),
 }
@@ -222,6 +224,9 @@ impl fmt::Display for EditError {
             }
             EditError::NotRestackable(refusal) => {
                 write!(f, "this cannot be restacked: {refusal}")
+            }
+            EditError::NotTransformable(refusal) => {
+                write!(f, "this cannot be transformed: {refusal}")
             }
             EditError::Lopdf(msg) => write!(f, "pdf structure error: {msg}"),
         }

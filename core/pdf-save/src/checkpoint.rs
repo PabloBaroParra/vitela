@@ -59,7 +59,7 @@ use std::collections::HashMap;
 
 use pdf_document::{
     Command, ContentClip, Document, EditLog, ImageItem, PageContent, PageId, PathItem, Rect,
-    TextRun,
+    TextRun, TransformItem,
 };
 use pdf_edit::Selection;
 use pdf_manip::LopdfDocument;
@@ -395,7 +395,7 @@ pub fn record_after_checkpoint<S: CheckpointSession, E>(
     .map_err(|()| failure.take().unwrap_or(refusal))
 }
 
-/// Whether `command` moves, resizes, removes or replaces an inline
+/// Whether `command` moves, resizes, mirrors, removes or replaces an inline
 /// (`BI … EI`) image that a queued replacement already names.
 ///
 /// The base still holds such an image as it was, so it accepts the edit —
@@ -411,13 +411,20 @@ pub fn record_after_checkpoint<S: CheckpointSession, E>(
 /// replacement names the image the last checkpoint rebound, and a caller may
 /// still hold the one from before it.
 pub fn edits_a_replaced_inline_image<S: CheckpointSession>(session: &S, command: &Command) -> bool {
-    let target = match command {
+    match command {
         Command::MoveImage { item, .. }
         | Command::ResizeImage { item, .. }
         | Command::RemoveImage { item, .. }
-        | Command::ReplaceImageSource { item, .. } => item,
-        _ => return false,
-    };
+        | Command::ReplaceImageSource { item, .. } => is_a_replaced_inline_image(session, item),
+        Command::TransformContent { items, .. } => items.iter().any(|item| match item {
+            TransformItem::Image(item) => is_a_replaced_inline_image(session, item),
+            TransformItem::Path(_) => false,
+        }),
+        _ => false,
+    }
+}
+
+fn is_a_replaced_inline_image<S: CheckpointSession>(session: &S, target: &ImageItem) -> bool {
     let target = match session.checkpoints().dealias(Command::RemoveImage {
         item: target.clone(),
         source: None,
@@ -1018,13 +1025,13 @@ fn rebind_item(held: Item, content: &mut impl FnMut(PageId) -> Option<PageConten
             .map(Item::Image)
         }),
         Item::Path(item) => content(item.page).and_then(|page| {
-            nearest(
-                &page.paths,
-                item,
-                |path| path.paint == item.paint,
-                |path| path.bbox,
-            )
-            .map(Item::Path)
+            let same = |path: &PathItem| path.paint == item.paint;
+            // The rules of a table meet at its corners, so several of one
+            // paint can start at one point: then the size tells them apart.
+            let same_box = |path: &PathItem| same(path) && same_size(path.bbox, item.bbox);
+            nearest(&page.paths, item, same, |path| path.bbox)
+                .or_else(|| nearest(&page.paths, item, same_box, |path| path.bbox))
+                .map(Item::Path)
         }),
     };
     found.unwrap_or(held)
@@ -1113,6 +1120,17 @@ fn map_targets(command: Command, map: &mut dyn FnMut(Item) -> Item) -> Command {
             paths: paths.into_iter().map(|item| path(item, map)).collect(),
             to,
         },
+        // The matrix is of the page, which a checkpoint leaves where it was.
+        Command::TransformContent { items, by } => Command::TransformContent {
+            items: items
+                .into_iter()
+                .map(|item| match item {
+                    TransformItem::Image(item) => TransformItem::Image(image(item, map)),
+                    TransformItem::Path(item) => TransformItem::Path(path(item, map)),
+                })
+                .collect(),
+            by,
+        },
         Command::Batch(children) => Command::Batch(
             children
                 .into_iter()
@@ -1188,6 +1206,13 @@ fn targets(command: &Command) -> Vec<Target<'_>> {
             .map(Target::Run)
             .chain(images.iter().map(Target::Image))
             .chain(paths.iter().map(Target::Path))
+            .collect(),
+        Command::TransformContent { items, .. } => items
+            .iter()
+            .map(|item| match item {
+                TransformItem::Image(item) => Target::Image(item),
+                TransformItem::Path(item) => Target::Path(item),
+            })
             .collect(),
         Command::Batch(children) => children.iter().flat_map(targets).collect(),
         _ => Vec::new(),

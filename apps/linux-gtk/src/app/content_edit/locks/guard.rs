@@ -5,7 +5,7 @@
 //! replacement of a picture. The controls are greyed and the commands say no
 //! on their own; this is what holds if one of them does not.
 
-use pdf_document::{Command, Restack};
+use pdf_document::{Command, Restack, TransformItem};
 use pdf_edit::Selection;
 
 use super::refusal;
@@ -59,6 +59,14 @@ fn targets(command: &Command, changed: &mut Selection) {
             changed.runs.extend_from_slice(runs);
             changed.images.extend_from_slice(images);
             changed.paths.extend_from_slice(paths);
+        }
+        Command::TransformContent { items, .. } => {
+            for item in items {
+                match item {
+                    TransformItem::Image(item) => changed.images.push(item.clone()),
+                    TransformItem::Path(item) => changed.paths.push(item.clone()),
+                }
+            }
         }
         Command::Batch(commands) => {
             for command in commands {

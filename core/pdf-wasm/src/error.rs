@@ -255,6 +255,9 @@ impl From<pdf_save::RecordError> for EngineError {
             pdf_save::RecordError::Refused(detail) => {
                 Self::new(ErrorKind::UnsupportedOperation, detail)
             }
+            error @ pdf_save::RecordError::SaveFirst => {
+                Self::new(ErrorKind::UnsupportedOperation, error.to_string())
+            }
             pdf_save::RecordError::Invalid(pdf_save::SaveError::Edit(edit)) => {
                 let kind = match edit {
                     pdf_edit::EditError::EncodingGap { .. } => ErrorKind::EncodingGap,

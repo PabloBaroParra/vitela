@@ -10,7 +10,7 @@
 //! Each entry point leaves the document untouched when it refuses, so a
 //! caller can retry after rewriting the base (`pdf-ffi`'s checkpoint).
 
-use pdf_document::{Command, ContentItemId, Document, PageId, TextRun};
+use pdf_document::{Command, ContentItemId, Document, PageId, TextRun, TransformItem};
 use pdf_manip::LopdfDocument;
 
 use crate::bridge::ImportedSources;
@@ -22,6 +22,7 @@ use crate::error::SaveError;
 
 mod blank_page;
 mod restyle;
+mod transform;
 
 /// Why an edit was not recorded.
 #[derive(Debug)]
@@ -29,6 +30,10 @@ pub enum RecordError {
     /// The queue cannot take this edit as it stands; the reason is worded
     /// for the reader.
     Refused(String),
+    /// The edit names something an edit still in the queue changed, and only
+    /// once that is written can it be recorded: by a checkpoint, or where the
+    /// session may take none, by a save.
+    SaveFirst,
     /// The edit itself does not apply to the page it names.
     Invalid(SaveError),
 }
@@ -43,6 +48,10 @@ impl std::fmt::Display for RecordError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Refused(detail) => f.write_str(detail),
+            Self::SaveFirst => f.write_str(
+                "There is already an unsaved edit here — save the document before changing \
+                 it again.",
+            ),
             Self::Invalid(error) => error.fmt(f),
         }
     }
@@ -62,42 +71,70 @@ pub fn record_content_command(
     command: Command,
 ) -> Result<(), RecordError> {
     blank_page::record(document, command, |document, command| {
-        after_restack(document, base, sources, command, |document, command| {
+        // A mirror, and any edit of an item with one queued, is never folded,
+        // and is held to the whole queue already (see `transform`).
+        if let Some(recorded) = transform::record(document, base, sources, &command) {
+            return recorded;
+        }
+        keeping_the_queue(document, base, sources, command, |document, command| {
             record_single(document, base, sources, command)
         })
     })
 }
 
-/// Records `command` through `record`, replaying its page's queue first when
-/// a restack is pending there. The restack names its members at the
-/// boxes the queue had put them in, so an edit folded into an earlier entry
-/// can leave it nothing to find, and every save after would fail. "Save
-/// first" lets the checkpoint write the queue and retry the edit.
-fn after_restack(
+/// How far an edit that was just recorded has been checked.
+#[derive(PartialEq)]
+enum Checked {
+    /// Against its page with every pending edit replayed first.
+    WithTheQueue,
+    /// Against the page as the file has it.
+    Alone,
+}
+
+/// Records `command` through `record`, making sure the queue still replays
+/// when a restack or a transform is pending on its page. Either names its
+/// members at the boxes the queue had put them in, so an edit folded into an
+/// earlier entry can leave it nothing to find, and every save after would
+/// fail. "Save first" lets the checkpoint write the queue and retry the edit.
+///
+/// A replay reads the page again for each edit in the queue, so one `record`
+/// has done is not done again.
+fn keeping_the_queue(
     document: &mut Document,
     base: &LopdfDocument,
     sources: ImportedSources<'_, '_>,
     command: Command,
-    record: impl FnOnce(&mut Document, Command) -> Result<(), RecordError>,
+    record: impl FnOnce(&mut Document, Command) -> Result<Checked, RecordError>,
 ) -> Result<(), RecordError> {
     let page = children(&command).first().and_then(content_page);
-    if !restacked_from(document, 0, page) {
-        return record(document, command);
+    if !names_shown_boxes_from(document, 0, page) {
+        return record(document, command).map(drop);
     }
     let mut probe = document.clone();
-    record(&mut probe, command)?;
-    if let Some(page) = page {
+    let checked = record(&mut probe, command)?;
+    if let (Checked::Alone, Some(page)) = (checked, page) {
         page_after_pending(&probe, base, sources, page).map_err(|_| save_first())?;
     }
     *document = probe;
     Ok(())
 }
 
-/// Whether an entry at or after `index` restacks content of `page`.
-pub(crate) fn restacked_from(document: &Document, index: usize, page: Option<PageId>) -> bool {
+/// Whether an entry at or after `index` restacks or transforms content of
+/// `page`, and so names it at the boxes the entries before it left it in.
+pub(crate) fn names_shown_boxes_from(
+    document: &Document,
+    index: usize,
+    page: Option<PageId>,
+) -> bool {
     document.pending_edits.entries()[index..]
         .iter()
-        .any(|entry| matches!(entry, Command::RestackContent { .. }) && content_page(entry) == page)
+        .flat_map(children)
+        .any(|entry| {
+            matches!(
+                entry,
+                Command::RestackContent { .. } | Command::TransformContent { .. }
+            ) && content_page(entry) == page
+        })
 }
 
 /// [`record_content_command`] against the queue as it stands.
@@ -106,7 +143,7 @@ fn record_single(
     base: &LopdfDocument,
     sources: ImportedSources<'_, '_>,
     mut core_command: Command,
-) -> Result<(), RecordError> {
+) -> Result<Checked, RecordError> {
     // An item inside a queued batch (a block edit, B25 T-207) is edited
     // again through that batch, which keeps the snapshot the file holds.
     let folded = match fold_into_queued_batch(document, &core_command) {
@@ -117,7 +154,8 @@ fn record_single(
         Err(refusal) => {
             validate_content_command_after_pending(document, base, sources, &core_command)
                 .map_err(|_| refusal)?;
-            return append(document, core_command);
+            append(document, core_command)?;
+            return Ok(Checked::WithTheQueue);
         }
     };
     if let Some((index, batch)) = folded {
@@ -136,12 +174,13 @@ fn record_single(
                 return Err(save_first());
             }
         }
-        return amend(document, index, batch);
+        amend(document, index, batch)?;
+        return Ok(Checked::Alone);
     }
     // Bold / italic / underline toggles, and edits of a run that has one
     // queued, follow their own fold rules (see `restyle`).
     if let Some(recorded) = restyle::record(document, base, sources, &core_command) {
-        return recorded;
+        return recorded.map(|()| Checked::Alone);
     }
     let queued = pending_text_amendment_index(document, &core_command)?;
     if let Some(index) = queued {
@@ -172,7 +211,8 @@ fn record_single(
         Some(index) if is_geometry_edit(&core_command) => amend_step(document, index, core_command),
         Some(index) => amend(document, index, core_command),
         None => append(document, core_command),
-    }
+    }?;
+    Ok(Checked::Alone)
 }
 
 /// Records a restack ([`Command::RestackContent`]) as one undo step, after
@@ -212,6 +252,47 @@ pub fn restack_refusal(error: &RecordError) -> Option<pdf_edit::RestackRefusal> 
     }
 }
 
+/// What a refused mirror was refused for, when `pdf-edit` refused the items
+/// or the matrix themselves. `None` for any other failure.
+pub fn transform_refusal(error: &RecordError) -> Option<pdf_edit::TransformRefusal> {
+    match error {
+        RecordError::Invalid(SaveError::Edit(pdf_edit::EditError::NotTransformable(refusal))) => {
+            Some(*refusal)
+        }
+        _ => None,
+    }
+}
+
+/// What a selection's page says of rearranging it, each `None` where that
+/// cannot be told.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SelectionOffer {
+    /// See [`restack_offer_of`].
+    pub restack: Option<pdf_edit::RestackOffer>,
+    /// Whether its images and shapes can be mirrored; not asked of a
+    /// selection with text in it.
+    pub transform: Option<Result<(), pdf_edit::TransformRefusal>>,
+}
+
+/// Everything a menu asks of `selection`'s page before it opens. The page as
+/// the reader sees it is the pending queue written on a copy, so it is made
+/// once for all the questions.
+pub fn selection_offer_of(
+    document: &Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    selection: &pdf_edit::Selection,
+) -> SelectionOffer {
+    let offer = on_shown_page(document, base, sources, selection, |page, object| {
+        let items = pdf_edit::transform_items(selection);
+        SelectionOffer {
+            restack: pdf_edit::restack_offer(page, object, selection).ok(),
+            transform: items.and_then(|items| pdf_edit::transform_offer(page, object, &items).ok()),
+        }
+    });
+    offer.unwrap_or_default()
+}
+
 /// What each of [`pdf_document::Restack::ALL`] would do to `selection` as
 /// the reader sees its page — every pending page-content edit on it written
 /// first, on a copy, when there is one — or `None` when that cannot be told:
@@ -224,6 +305,20 @@ pub fn restack_offer_of(
     sources: ImportedSources<'_, '_>,
     selection: &pdf_edit::Selection,
 ) -> Option<pdf_edit::RestackOffer> {
+    on_shown_page(document, base, sources, selection, |page, object| {
+        pdf_edit::restack_offer(page, object, selection).ok()
+    })?
+}
+
+/// `ask`ed of `selection`'s page as the reader sees it, or `None` where there
+/// is no such page to ask: see [`restack_offer_of`].
+fn on_shown_page<T>(
+    document: &Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    selection: &pdf_edit::Selection,
+    ask: impl FnOnce(&lopdf::Document, lopdf::ObjectId) -> T,
+) -> Option<T> {
     if selection.is_empty() || !selection.is_on_one_page() {
         return None;
     }
@@ -246,11 +341,11 @@ pub fn restack_offer_of(
     if pending_on_page {
         let (probe, object) =
             crate::content::page_after_pending(document, base, sources, page).ok()??;
-        return pdf_edit::restack_offer(&probe, object, selection).ok();
+        return Some(ask(&probe, object));
     }
     match crate::origin::page_backing(document, page, base, sources).ok()? {
         crate::origin::PageBacking::Object { document, object } => {
-            pdf_edit::restack_offer(document.as_lopdf(), object, selection).ok()
+            Some(ask(document.as_lopdf(), object))
         }
         crate::origin::PageBacking::Empty => None,
     }
@@ -291,7 +386,7 @@ pub fn record_content_batch(
     command: Command,
 ) -> Result<(), RecordError> {
     blank_page::record(document, command, |document, command| {
-        after_restack(document, base, sources, command, |document, command| {
+        keeping_the_queue(document, base, sources, command, |document, command| {
             record_batch(document, base, sources, command)
         })
     })
@@ -303,7 +398,7 @@ fn record_batch(
     base: &LopdfDocument,
     sources: ImportedSources<'_, '_>,
     command: Command,
-) -> Result<(), RecordError> {
+) -> Result<Checked, RecordError> {
     let command = restyle::in_paint_order(command);
     if strands_inserted_line(document, &command) {
         return Err(save_first());
@@ -313,7 +408,8 @@ fn record_batch(
         // holds, so the untouched page is what it is checked against.
         Ok(Some((index, folded))) => {
             validate_content_command(document, base, sources, &folded)?;
-            amend(document, index, folded)
+            amend(document, index, folded)?;
+            Ok(Checked::Alone)
         }
         // A step of its own. Its runs are named as the reader sees them now —
         // where a pending edit moved them, as one retyped them, or as one
@@ -327,7 +423,8 @@ fn record_batch(
                 (_, Err(error)) => return Err(error.into()),
                 _ => {}
             }
-            append(document, command)
+            append(document, command)?;
+            Ok(Checked::WithTheQueue)
         }
     }
 }
@@ -648,6 +745,21 @@ pub fn target(command: &Command) -> Option<Target> {
     })
 }
 
+/// [`target`] for a command that may name several items: every image and
+/// shape a transform takes along, and otherwise the one item or none.
+pub fn targets(command: &Command) -> Vec<Target> {
+    match command {
+        Command::TransformContent { items, .. } => items
+            .iter()
+            .map(|item| match item {
+                TransformItem::Image(item) => Target::Image(item.id, item.page),
+                TransformItem::Path(item) => Target::Path(item.id, item.page),
+            })
+            .collect(),
+        single => target(single).into_iter().collect(),
+    }
+}
+
 fn children(command: &Command) -> &[Command] {
     match command {
         Command::Batch(children) => children,
@@ -669,7 +781,7 @@ fn queued_batch(
     document: &Document,
     command: &Command,
 ) -> Result<Option<(usize, Command)>, RecordError> {
-    let wanted: Vec<Target> = children(command).iter().filter_map(target).collect();
+    let wanted: Vec<Target> = children(command).iter().flat_map(targets).collect();
     let entries = document.pending_edits.entries();
     let touched: Vec<usize> = entries
         .iter()
@@ -677,7 +789,7 @@ fn queued_batch(
         .filter(|(_, entry)| {
             children(entry)
                 .iter()
-                .filter_map(target)
+                .flat_map(targets)
                 .any(|queued| wanted.contains(&queued))
         })
         .map(|(index, _)| index)
@@ -689,6 +801,11 @@ fn queued_batch(
             Err(save_first())
         };
     };
+    // Neither a transform nor an edit after one folds (see `transform`).
+    let transformed = |entry| transform::transforms(entry, &wanted);
+    if transformed(command) || transformed(&entries[index]) {
+        return Err(save_first());
+    }
     let (Command::Batch(queued), Command::Batch(next)) = (&entries[index], command) else {
         return Err(save_first());
     };
@@ -847,13 +964,13 @@ fn fold_into_queued_batch(
 fn edited_again_later(document: &Document, index: usize, batch: &Command) -> bool {
     let pages: Vec<PageId> = children(batch)
         .iter()
-        .filter_map(target)
+        .flat_map(targets)
         .map(|target| target_page(&target))
         .collect();
     document.pending_edits.entries()[index + 1..]
         .iter()
         .flat_map(children)
-        .filter_map(target)
+        .flat_map(targets)
         .any(|target| pages.contains(&target_page(&target)))
 }
 
@@ -863,17 +980,19 @@ fn target_page(target: &Target) -> PageId {
     }
 }
 
+fn target_id(target: &Target) -> ContentItemId {
+    match target {
+        Target::Text(id, _) | Target::Image(id, _) | Target::Path(id, _) => *id,
+    }
+}
+
 /// Whether `command` edits items of a queued batch that inserted a line, yet
 /// names none of that entry's pending items: it was built from the runs the
 /// file held, so — folded or appended — the inserted line would be kept
 /// beside the new text, ghost text on save.
 fn strands_inserted_line(document: &Document, command: &Command) -> bool {
     let wanted: Vec<Target> = children(command).iter().filter_map(target).collect();
-    let entry_of = |target: &Target| match target {
-        Target::Text(id, _) | Target::Image(id, _) | Target::Path(id, _) => {
-            pdf_edit::pending_log_index(*id)
-        }
-    };
+    let entry_of = |target: &Target| pdf_edit::pending_log_index(target_id(target));
     let inserts = |child: &Command| {
         matches!(
             child,
@@ -894,7 +1013,7 @@ fn strands_inserted_line(document: &Document, command: &Command) -> bool {
 }
 
 pub(crate) fn save_first() -> RecordError {
-    unsupported("This text has an unsaved edit — save the document before editing it again.")
+    RecordError::SaveFirst
 }
 
 fn unsupported(detail: &str) -> RecordError {

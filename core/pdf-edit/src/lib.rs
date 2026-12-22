@@ -26,6 +26,8 @@
 //! - [`restack`]: Bring forward / Send backward / to front / to back —
 //!   items taken out of the stream and repainted, with the state they were
 //!   painted under, at another place in the page's paint order.
+//! - [`transform`]: images and shapes taken through a matrix of page space —
+//!   mirrored, each from where it stood before any of them moved.
 //! - [`restyle`]: bold, italic, underline and strikethrough toggled on an
 //!   existing run — a sibling face when the page has one, synthesized
 //!   otherwise.
@@ -73,7 +75,10 @@ pub mod pending;
 pub mod restack;
 pub mod restyle;
 pub mod selection;
+#[cfg(test)]
+mod shared_stream_tests;
 pub mod style;
+pub mod transform;
 pub mod watermark;
 
 #[cfg(test)]
@@ -107,8 +112,12 @@ pub use pending::{
 };
 pub use restack::{restack_offer, restack_selection, RestackOffer, RestackRefusal};
 pub use restyle::{restyle_text_run, text_run_look, RunLook};
-pub use selection::{move_selection, place_selection, remove_selection, Selection};
+pub use selection::{
+    mirror_selection, move_selection, place_selection, remove_selection, transform_items,
+    MirrorAxis, Selection,
+};
 pub use style::{
     text_run_font_program, text_run_style, FontProgram, FontProgramFormat, TextRunStyle,
 };
+pub use transform::{transform_content, transform_offer, TransformRefusal};
 pub use watermark::{check_watermark, stamp_watermark};

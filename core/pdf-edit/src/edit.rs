@@ -130,7 +130,13 @@ pub fn replace_text_run(
     };
 
     let span = target.operand_span.clone();
-    let scope = own_scope(document, page_object, &target.form_path, &stream)?;
+    let scope = own_scope(
+        document,
+        page_object,
+        &target.form_path,
+        target.stream_index,
+        &stream,
+    )?;
     splice(document, scope.stream_object, &stream, span, &replacement)
 }
 
@@ -367,7 +373,13 @@ fn rewrite_in_pieces(
     let replacement = parts.join(&b' ');
 
     let mut working = document.clone();
-    let scope = own_scope(&mut working, page_object, &target.form_path, stream)?;
+    let scope = own_scope(
+        &mut working,
+        page_object,
+        &target.form_path,
+        target.stream_index,
+        stream,
+    )?;
     // The name is the one already written into `replacement`, so the font is
     // registered under it rather than under whatever a second choice made
     // against the copy would have picked.
@@ -585,11 +597,14 @@ fn remove_run(
     let replacement = removal(target);
 
     let span = target.operation_span.clone();
-    let destination = if target.form_path.is_empty() {
-        own_page_stream(document, page_object, target.stream_index, stream.object_id)?
-    } else {
-        own_scope(document, page_object, &target.form_path, &stream)?.stream_object
-    };
+    let destination = own_scope(
+        document,
+        page_object,
+        &target.form_path,
+        target.stream_index,
+        &stream,
+    )?
+    .stream_object;
     splice(document, destination, &stream, span, &replacement)
 }
 
@@ -768,11 +783,14 @@ fn move_run(
     }
 
     let span = target.operation_span.clone();
-    let destination = if target.form_path.is_empty() {
-        own_page_stream(document, page_object, target.stream_index, stream.object_id)?
-    } else {
-        own_scope(document, page_object, &target.form_path, &stream)?.stream_object
-    };
+    let destination = own_scope(
+        document,
+        page_object,
+        &target.form_path,
+        target.stream_index,
+        &stream,
+    )?
+    .stream_object;
     splice(document, destination, &stream, span, &replacement)
 }
 
@@ -886,7 +904,13 @@ pub fn remove_image(
     let stream = scope_stream(document, &located, &target.form_path, target.stream_index)?;
 
     let span = target.operation_span.clone();
-    let scope = own_scope(document, page_object, &target.form_path, &stream)?;
+    let scope = own_scope(
+        document,
+        page_object,
+        &target.form_path,
+        target.stream_index,
+        &stream,
+    )?;
     splice(document, scope.stream_object, &stream, span, &[])
 }
 
@@ -972,7 +996,8 @@ fn replace_inline_image_source(
     let target = resolve_image(&located, item)?;
     let form_path = target.form_path.clone();
     let span = target.operation_span.clone();
-    let stream = scope_stream(document, &located, &form_path, target.stream_index)?;
+    let stream_index = target.stream_index;
+    let stream = scope_stream(document, &located, &form_path, stream_index)?;
 
     // Decode before registering any objects: bad bytes must not leave a
     // half-updated page behind.
@@ -982,19 +1007,7 @@ fn replace_inline_image_source(
 
     // Copying the path is the last thing that can fail before anything is
     // added, so the refusals above still leave the document as it was.
-    let scope = if form_path.is_empty() {
-        Scope {
-            owner: page_object,
-            stream_object: own_page_stream(
-                document,
-                page_object,
-                target.stream_index,
-                stream.object_id,
-            )?,
-        }
-    } else {
-        own_scope(document, page_object, &form_path, &stream)?
-    };
+    let scope = own_scope(document, page_object, &form_path, stream_index, &stream)?;
 
     let mut image = replacement.image;
     if let Some(smask) = replacement.smask {
@@ -1103,30 +1116,39 @@ fn place_image(
 ) -> Result<(), EditError> {
     let located = read_located_content(document, page_object)?;
     let target = resolve_image(&located, item)?;
+    let box_now = target.ctm_at_paint.bounding_box(0.0, 0.0, 1.0, 1.0);
+    let by = path::page_mapping(box_now, to);
     let stream = scope_stream(document, &located, &target.form_path, target.stream_index)?;
+    let replacement = image_through(target, &stream, by)?;
 
-    let inverse = target
-        .ctm_at_paint
-        .invert()
-        .ok_or_else(|| EditError::MalformedContent {
-            reason: "image is placed by a matrix that collapses to zero area".to_string(),
-            offset: target.operation_span.start,
-        })?;
+    let span = target.operation_span.clone();
+    let scope = own_scope(
+        document,
+        page_object,
+        &target.form_path,
+        target.stream_index,
+        &stream,
+    )?;
+    splice(document, scope.stream_object, &stream, span, &replacement)
+}
+
+/// The operators that paint `target` through `by`, a map of page space, on
+/// top of however it is painted now: what it is painted by in `stream`, under
+/// a correction in a `q`/`Q` of its own.
+pub(crate) fn image_through(
+    target: &LocatedImage,
+    stream: &PageStream,
+    by: Matrix,
+) -> Result<Vec<u8>, EditError> {
     let placed = target.ctm_at_paint;
-    let box_now = placed.bounding_box(0.0, 0.0, 1.0, 1.0);
-    let correction = placed.then(path::page_mapping(box_now, to)).then(inverse);
-
-    let mut replacement = format!(
-        "q {} {} {} {} {} {} cm ",
-        format_number(correction.a),
-        format_number(correction.b),
-        format_number(correction.c),
-        format_number(correction.d),
-        format_number(correction.e),
-        format_number(correction.f),
-    )
-    .into_bytes();
-    match &item.source {
+    let inverse = placed.invert().ok_or_else(|| EditError::MalformedContent {
+        reason: "image is placed by a matrix that collapses to zero area".to_string(),
+        offset: target.operation_span.start,
+    })?;
+    let Matrix { a, b, c, d, e, f } = placed.then(by).then(inverse);
+    let numbers = [a, b, c, d, e, f].map(|value| format_decimals(value, CORRECTION_DECIMALS));
+    let mut replacement = format!("q {} cm ", numbers.join(" ")).into_bytes();
+    match &target.item.source {
         ImageSource::Resource(name) => {
             replacement.extend_from_slice(format!("/{name} Do").as_bytes())
         }
@@ -1135,10 +1157,7 @@ fn place_image(
         }
     }
     replacement.extend_from_slice(b" Q");
-
-    let span = target.operation_span.clone();
-    let scope = own_scope(document, page_object, &target.form_path, &stream)?;
-    splice(document, scope.stream_object, &stream, span, &replacement)
+    Ok(replacement)
 }
 
 /// Finds the run a command targets.
@@ -1333,16 +1352,19 @@ fn own_form_path(
     Ok(owner)
 }
 
-/// [`own_form_path`], plus the stream object the rewrite is stored into.
+/// [`own_form_path`], plus the stream object the rewrite is stored into:
+/// the page's own copy of it, whether the item is painted by a form or by
+/// the page itself ([`own_page_stream`]).
 pub(crate) fn own_scope(
     document: &mut Document,
     page_object: ObjectId,
     form_path: &[FormStep],
+    stream_index: usize,
     stream: &PageStream,
 ) -> Result<Scope, EditError> {
     let owner = own_form_path(document, page_object, form_path)?;
     let stream_object = if form_path.is_empty() {
-        stream.object_id
+        own_page_stream(document, page_object, stream_index, stream.object_id)?
     } else {
         owner
     };
@@ -1430,6 +1452,30 @@ fn run_scope_resources(document: &Document, page_object: ObjectId, run: &TextRun
         Some(path) => scope_resources(document, page_object, &path),
         None => resources_of(document, page_object),
     }
+}
+
+/// `bytes` with every `(range, replacement)` applied. Insertions sort before
+/// a removal starting at the same byte; overlapping edits are a bug here.
+pub(crate) fn apply_edits(
+    bytes: &[u8],
+    mut edits: Vec<(std::ops::Range<usize>, Vec<u8>)>,
+) -> Result<Vec<u8>, EditError> {
+    edits.sort_by_key(|(range, _)| (range.start, range.end));
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    for (range, replacement) in edits {
+        if range.start < at || range.end > bytes.len() {
+            return Err(EditError::MalformedContent {
+                reason: "two edits of the page overlap".to_string(),
+                offset: range.start,
+            });
+        }
+        out.extend_from_slice(&bytes[at..range.start]);
+        out.extend_from_slice(&replacement);
+        at = range.end;
+    }
+    out.extend_from_slice(&bytes[at..]);
+    Ok(out)
 }
 
 /// Writes `replacement` over `span` in `stream`'s bytes and stores the
@@ -1605,16 +1651,27 @@ pub(crate) fn literal_string(codes: &[u8]) -> Vec<u8> {
 /// multiplication into a visible offset.
 const DECIMALS: usize = 9;
 
+/// What an image's correction is written with. It works on the unit square,
+/// so what it is off by is multiplied by the picture's size, once more for
+/// each edit; three digits more keep that under what finds the image again.
+/// Not every digit there is: the last ones are rounding noise, and writing
+/// them would leave a picture moved to 490 at 490.00000000000006.
+const CORRECTION_DECIMALS: usize = 12;
+
 pub(crate) fn format_number(value: f64) -> String {
+    format_decimals(value, DECIMALS)
+}
+
+fn format_decimals(value: f64, decimals: usize) -> String {
     if !value.is_finite() {
         return "0".to_string();
     }
-    let scale = 10f64.powi(DECIMALS as i32);
+    let scale = 10f64.powi(decimals as i32);
     let rounded = (value * scale).round() / scale;
     if rounded == 0.0 {
         return "0".to_string();
     }
-    let mut text = format!("{rounded:.DECIMALS$}");
+    let mut text = format!("{rounded:.decimals$}");
     while text.ends_with('0') {
         text.pop();
     }

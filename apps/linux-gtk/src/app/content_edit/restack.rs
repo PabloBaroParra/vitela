@@ -17,7 +17,7 @@
 //! when its key is pressed.
 
 use pdf_document::{Command, Restack};
-use pdf_edit::{RestackRefusal, Selection};
+use pdf_edit::{RestackOffer, RestackRefusal, Selection};
 
 use crate::app::i18n::tr;
 use crate::app::selection;
@@ -26,13 +26,13 @@ use crate::app::update_content_edit_controls;
 use crate::app::write::refresh_preview;
 use crate::app::z_order;
 
-use super::{clipboard, command, locks};
+use super::{clipboard, command, locks, offers};
 
 /// Said for a several-item selection spread over pages.
 const ONE_PAGE: &str = "restack-one-page";
 
 /// The selection the keys restack, unless the retype box owns the page.
-fn held(session: &DocumentSession) -> Option<Selection> {
+pub(super) fn held(session: &DocumentSession) -> Option<Selection> {
     if session.content_editor.is_some() {
         return None;
     }
@@ -47,45 +47,30 @@ pub(crate) fn can_restack(session: &DocumentSession) -> bool {
 
 /// What each of [`Restack::ALL`] would do to `members` on their page as the
 /// reader sees it, or `None` when the core cannot tell without recording.
-pub(crate) fn offer(session: &DocumentSession, members: &Selection) -> Option<[Option<String>; 4]> {
-    if !members.is_on_one_page() {
-        return Some([(); 4].map(|_| Some(tr(ONE_PAGE))));
-    }
+fn offer(session: &DocumentSession, members: &Selection) -> Option<[Option<String>; 4]> {
     if let Some(locked) = locks::refusal(session, members) {
         return Some([(); 4].map(|_| Some(locked.clone())));
     }
-    let document = session.document_model.as_ref()?;
-    let backing = session.save_backing.as_ref()?;
-    let sources: Vec<_> = session
-        .imported_sources
-        .iter()
-        .map(|source| (source.id, &source.document))
-        .collect();
-    let offer = pdf_save::restack_offer_of(
-        document,
-        &backing.base,
-        pdf_save::ImportedSources::new(&sources),
-        members,
-    )?;
+    let offer = offers::with_page_sources(session, |document, base, sources| {
+        pdf_save::restack_offer_of(document, base, sources, members)
+    });
+    reasons(members, offer.flatten())
+}
+
+/// `offer`, the core's answer for `members`, in the reader's words. `None`
+/// when there is none.
+pub(super) fn reasons(
+    members: &Selection,
+    offer: Option<RestackOffer>,
+) -> Option<[Option<String>; 4]> {
+    if !members.is_on_one_page() {
+        return Some([(); 4].map(|_| Some(tr(ONE_PAGE))));
+    }
     let mut reasons = [None, None, None, None];
-    for ((reason, result), to) in reasons.iter_mut().zip(offer).zip(Restack::ALL) {
+    for ((reason, result), to) in reasons.iter_mut().zip(offer?).zip(Restack::ALL) {
         *reason = result.err().map(|refusal| tr(refusal_key(refusal, to)));
     }
     Some(reasons)
-}
-
-/// The reason each direction is greyed for the current selection, with the
-/// document's own refusal of content edits first; every direction offered
-/// when the core cannot tell. `None` without a selection.
-pub(crate) fn refusals(viewer: &Viewer) -> Option<[Option<String>; 4]> {
-    let refusal = viewer.content_edit_refusal();
-    let state = viewer.state.borrow();
-    let session = state.session.as_ref()?;
-    let members = held(session)?;
-    if let Some(refusal) = refusal {
-        return Some([(); 4].map(|_| Some(refusal.clone())));
-    }
-    Some(offer(session, &members).unwrap_or_default())
 }
 
 /// The message for `refusal` of `to`.

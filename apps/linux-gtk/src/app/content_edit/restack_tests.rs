@@ -253,7 +253,9 @@ fn gtk_ui_marked_content_is_refused_with_its_reason() {
     let said = viewer.said_log();
     select_square(viewer, 100.0);
 
-    let reasons = refusals(viewer).expect("a selection");
+    let reasons = super::super::offers::refusals(viewer)
+        .expect("a selection")
+        .order;
     assert!(
         reasons
             .iter()

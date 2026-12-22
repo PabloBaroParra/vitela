@@ -24,6 +24,10 @@
 //! Bring forward, Send backward, Bring to front and Send to back (#935)
 //! are offered as the core answers for the page, greyed with its reason.
 //!
+//! Mirror horizontally and Mirror vertically (#946) are greyed with the
+//! reason for a selection with text in it, or with something the page draws
+//! in more than one place.
+//!
 //! A single selected image gets [`image_menu`]'s Replace image… and Extract
 //! image… first (issue #924).
 
@@ -32,7 +36,9 @@ use pdf_edit::Selection;
 use pdf_render::PageRotation;
 
 use super::inspector::{self, align, center, distribute, matching};
-use super::{clipboard, duplicate, geometry, groups, image_menu, locks, multi, restack};
+use super::{
+    clipboard, duplicate, geometry, groups, image_menu, locks, mirror, multi, offers, restack,
+};
 use crate::app::context_menu::{Entry, Sections};
 use crate::app::i18n::tr;
 use crate::app::shortcuts;
@@ -259,6 +265,17 @@ pub(crate) fn entries(viewer: &Viewer) -> Sections {
         ));
     }
 
+    // Asked of the page once, as the menu opens: everything offered when the
+    // core cannot tell without recording.
+    let refusals = offers::refusals(viewer).unwrap_or_default();
+    arrange.extend(mirror::Direction::ALL.into_iter().map(|direction| {
+        Entry::new(
+            tr(direction.name_key()),
+            on_it(Box::new(move |viewer| mirror::mirror(viewer, direction))),
+        )
+        .refused(refusals.mirror.clone())
+    }));
+
     let copy_refusal = viewer.text_extraction_refusal();
     let cut = Entry::new(
         tr("shortcuts-cut"),
@@ -291,12 +308,9 @@ pub(crate) fn entries(viewer: &Viewer) -> Sections {
     .shortcut(shortcuts::DELETE)
     .refused(refusal);
 
-    // Asked of the page once, as the menu opens: every direction offered
-    // when the core cannot tell without recording.
-    let order_refusals = restack::refusals(viewer).unwrap_or_default();
     let order = Restack::ALL
         .into_iter()
-        .zip(order_refusals)
+        .zip(refusals.order)
         .map(|(to, refused)| {
             Entry::new(
                 tr(z_order::label_key(to)),

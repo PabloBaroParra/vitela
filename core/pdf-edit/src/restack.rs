@@ -42,8 +42,8 @@ use lopdf::{Document, ObjectId};
 use pdf_document::{Rect, Restack};
 
 use crate::edit::{
-    format_number, own_page_stream, removal, resolve_image, resolve_text_run, scope_resources,
-    splice,
+    apply_edits, format_number, own_page_stream, removal, resolve_image, resolve_text_run,
+    scope_resources, splice,
 };
 use crate::error::EditError;
 use crate::insert::{append_to_content, prepend_to_content};
@@ -226,30 +226,6 @@ enum Place {
     /// The same, after the page's content was closed into a `q … Q` of its
     /// own: it leaves a clip or a `gs` open that a piece could not undo.
     Wrapped,
-}
-
-/// `bytes` with every `(range, replacement)` applied. Insertions sort before
-/// a removal starting at the same byte; overlapping edits are a bug here.
-fn apply_edits(
-    bytes: &[u8],
-    mut edits: Vec<(Range<usize>, Vec<u8>)>,
-) -> Result<Vec<u8>, EditError> {
-    edits.sort_by_key(|(range, _)| (range.start, range.end));
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut at = 0;
-    for (range, replacement) in edits {
-        if range.start < at || range.end > bytes.len() {
-            return Err(EditError::MalformedContent {
-                reason: "two restack edits overlap".to_string(),
-                offset: range.start,
-            });
-        }
-        out.extend_from_slice(&bytes[at..range.start]);
-        out.extend_from_slice(&replacement);
-        at = range.end;
-    }
-    out.extend_from_slice(&bytes[at..]);
-    Ok(out)
 }
 
 /// The members' pieces, in paint order, for a place whose CTM is `ctm`.

@@ -1,0 +1,75 @@
+//! Why the selection cannot be put elsewhere in the paint order or mirrored,
+//! for the menu and the inspector to grey what would refuse.
+//!
+//! Both are asked of the page as the reader sees it, which means the pending
+//! edits written on a copy. That copy is the cost, so it is made once for
+//! the two (`pdf_save::selection_offer_of`).
+
+use pdf_document::Document;
+use pdf_edit::Selection;
+use pdf_manip::LopdfDocument;
+use pdf_save::ImportedSources;
+
+use crate::app::state::{DocumentSession, Viewer};
+
+use super::{locks, mirror, restack};
+
+/// Why each is greyed, if it is.
+#[derive(Clone, Default)]
+pub(crate) struct Refusals {
+    /// One for each of `Restack::ALL`.
+    pub(crate) order: [Option<String>; 4],
+    pub(crate) mirror: Option<String>,
+}
+
+impl Refusals {
+    /// Everything refused for `reason`.
+    pub(crate) fn all(reason: String) -> Self {
+        Self {
+            order: [(); 4].map(|_| Some(reason.clone())),
+            mirror: Some(reason),
+        }
+    }
+}
+
+/// The refusals for `members`; what the core cannot tell without recording
+/// is offered.
+pub(crate) fn of(session: &DocumentSession, members: &Selection) -> Refusals {
+    if let Some(locked) = locks::refusal(session, members) {
+        return Refusals::all(locked);
+    }
+    let page = with_page_sources(session, |document, base, sources| {
+        pdf_save::selection_offer_of(document, base, sources, members)
+    })
+    .unwrap_or_default();
+    Refusals {
+        order: restack::reasons(members, page.restack).unwrap_or_default(),
+        mirror: mirror::refusal(session, members).or_else(|| mirror::reason(page.transform)),
+    }
+}
+
+/// `ask`s the core about `session`'s document with everything its pages may
+/// come from. `None` where there is no document to ask about.
+pub(super) fn with_page_sources<T>(
+    session: &DocumentSession,
+    ask: impl FnOnce(&Document, &LopdfDocument, ImportedSources<'_, '_>) -> T,
+) -> Option<T> {
+    let document = session.document_model.as_ref()?;
+    let backing = session.save_backing.as_ref()?;
+    let sources: Vec<_> = session
+        .imported_sources
+        .iter()
+        .map(|source| (source.id, &source.document))
+        .collect();
+    Some(ask(document, &backing.base, ImportedSources::new(&sources)))
+}
+
+/// [`of`] the current selection, with the document's own refusal of content
+/// edits first. `None` without a selection.
+pub(crate) fn refusals(viewer: &Viewer) -> Option<Refusals> {
+    let refusal = viewer.content_edit_refusal();
+    let state = viewer.state.borrow();
+    let session = state.session.as_ref()?;
+    let members = restack::held(session)?;
+    Some(refusal.map_or_else(|| of(session, &members), Refusals::all))
+}

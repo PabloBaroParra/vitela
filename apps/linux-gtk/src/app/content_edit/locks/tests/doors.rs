@@ -1,6 +1,6 @@
 //! Every way to change an item, tried on a locked one.
 
-use pdf_document::{Rect, Restack, TextRunLook};
+use pdf_document::{Affine, Rect, Restack, TextRunLook, TransformItem};
 use pdf_edit::Selection;
 
 use super::*;
@@ -9,6 +9,7 @@ use crate::app::content_edit::inspector::center::{center, Direction as Center};
 use crate::app::content_edit::inspector::distribute::{distribute, Direction};
 use crate::app::content_edit::inspector::matching::{match_side, Side};
 use crate::app::content_edit::inspector::nudge::nudge;
+use crate::app::content_edit::mirror::{self, Direction as Mirror};
 use crate::app::content_edit::style_toggles::{self, Style};
 use crate::app::content_edit::{
     block, command, delete_selection, editor, image, multi, path, restack, text,
@@ -104,6 +105,14 @@ fn gtk_ui_the_queue_takes_no_command_that_names_a_locked_item() {
             paths: vec![path.clone()],
             to: Restack::ToBack,
         },
+        Command::TransformContent {
+            items: vec![TransformItem::Image(image.clone())],
+            by: Affine::mirror_x(200.0),
+        },
+        Command::TransformContent {
+            items: vec![TransformItem::Path(path.clone())],
+            by: Affine::mirror_x(200.0),
+        },
     ];
     let before = untouched(viewer);
     for command in commands {
@@ -151,6 +160,11 @@ fn common_doors(viewer: &Viewer, kind: &str) {
     }
     for to in Restack::ALL {
         refused(viewer, &named("Order"), || restack::restack(viewer, to));
+    }
+    for direction in Mirror::ALL {
+        refused(viewer, &named("Mirror"), || {
+            mirror::mirror(viewer, direction)
+        });
     }
 }
 

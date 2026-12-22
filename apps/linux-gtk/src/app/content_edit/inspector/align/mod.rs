@@ -95,7 +95,7 @@ impl Edge {
 
 /// A PDF page axis.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Axis {
+pub(crate) enum Axis {
     X,
     Y,
 }
@@ -104,7 +104,7 @@ pub(super) enum Axis {
 /// (downwards) runs along on a page turned by `rotation`, and whether it
 /// runs the way that axis grows — `frame::to_pdf`'s mapping, one axis at a
 /// time.
-pub(super) fn pdf_axis(horizontal: bool, rotation: PageRotation) -> (Axis, bool) {
+pub(crate) fn pdf_axis(horizontal: bool, rotation: PageRotation) -> (Axis, bool) {
     match (rotation, horizontal) {
         (PageRotation::None, true) => (Axis::X, true),
         (PageRotation::None, false) => (Axis::Y, false),

@@ -20,7 +20,7 @@ use pdf_manip::LopdfDocument;
 use crate::bridge::ImportedSources;
 use crate::content::validate_content_command;
 use crate::origin::{page_backing, PageBacking};
-use crate::record::{target, RecordError, Target};
+use crate::record::{targets, RecordError, Target};
 
 /// Copies every member of `selection` into a clip, leaving the page as it
 /// is. Members with an unsaved edit are refused: the clip is copied from the
@@ -181,8 +181,8 @@ pub fn move_pending_paste(
     else {
         return Err(part_of_paste());
     };
-    // A restack recorded since names the paste where it is now.
-    if crate::record::restacked_from(document, index, Some(page)) {
+    // A restack or a mirror recorded since names the paste where it is now.
+    if crate::record::names_shown_boxes_from(document, index, Some(page)) {
         return Err(crate::record::save_first());
     }
     let moved = Command::PasteContent {
@@ -246,7 +246,7 @@ fn is_edited(document: &Document, member: Target) -> bool {
         };
         children
             .iter()
-            .filter_map(target)
+            .flat_map(targets)
             .any(|queued| queued == member)
     })
 }
