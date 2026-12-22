@@ -71,6 +71,57 @@ pub(super) fn resized_rect(rect: Rect, corner: Corner, point: (f64, f64)) -> Rec
     }
 }
 
+/// Whether the width is the side of `rect` pulled further, for its length,
+/// by its `corner` going to `point`: the one that sets the size of what is
+/// [`resized_in_proportion`].
+pub(super) fn width_leads(rect: Rect, corner: Corner, point: (f64, f64)) -> bool {
+    let (anchor_x, anchor_y) = corner_point(rect, opposite(corner));
+    let (across, up) = (point.0 - anchor_x, point.1 - anchor_y);
+    across.abs() / rect.width >= up.abs() / rect.height
+}
+
+/// `point` with the coordinate that does not lead put where the other one
+/// takes the corner, so that the leading one alone sets the size.
+pub(super) fn led_by(rect: Rect, corner: Corner, point: (f64, f64), width: bool) -> (f64, f64) {
+    let (anchor_x, anchor_y) = corner_point(rect, opposite(corner));
+    let (across, up) = (point.0 - anchor_x, point.1 - anchor_y);
+    if width {
+        let up = (rect.height * across.abs() / rect.width).copysign(up);
+        (point.0, anchor_y + up)
+    } else {
+        let across = (rect.width * up.abs() / rect.height).copysign(across);
+        (anchor_x + across, point.1)
+    }
+}
+
+/// [`resized_rect`] in `rect`'s own proportions, for an image any others
+/// would skew. The side pulled further, for its length, sets the size, and
+/// the shorter one stops at the same floor.
+fn resized_in_proportion(rect: Rect, corner: Corner, point: (f64, f64)) -> Rect {
+    let (anchor_x, anchor_y) = corner_point(rect, opposite(corner));
+    let (across, up) = (point.0 - anchor_x, point.1 - anchor_y);
+    let floor = MIN_IMAGE_PT / rect.width.min(rect.height);
+    // One already under the floor is not made larger by a pull inwards.
+    let scale = (across.abs() / rect.width)
+        .max(up.abs() / rect.height)
+        .max(floor.min(1.0));
+    let (width, height) = (rect.width * scale, rect.height * scale);
+    Rect {
+        x: if across < 0.0 {
+            anchor_x - width
+        } else {
+            anchor_x
+        },
+        y: if up < 0.0 {
+            anchor_y - height
+        } else {
+            anchor_y
+        },
+        width,
+        height,
+    }
+}
+
 /// Applies a drag in progress to `bbox`, producing the rect that would be
 /// committed if the drag ended now — the image twin of
 /// `annotations::geometry::dragged`, but over a plain [`Rect`] rather than an
@@ -93,6 +144,9 @@ pub(crate) fn dragged_rect(bbox: Rect, drag: &ImageDrag) -> Option<Rect> {
                 width: bbox.width,
                 height: bbox.height,
             })
+        }
+        AnnotationDragMode::Resize(corner) if drag.oblique => {
+            Some(resized_in_proportion(bbox, corner, drag.current))
         }
         AnnotationDragMode::Resize(corner) => Some(resized_rect(bbox, corner, drag.current)),
     }
@@ -169,6 +223,7 @@ mod tests {
             mode: AnnotationDragMode::Move,
             origin: (150.0, 520.0),
             current: (170.0, 495.0),
+            oblique: false,
         };
 
         let moved = dragged_rect(bbox, &drag).expect("a move always applies");
@@ -188,6 +243,7 @@ mod tests {
             mode: AnnotationDragMode::Resize(Corner::TopRight),
             origin: (300.0, 540.0),
             current: (400.0, 600.0),
+            oblique: false,
         };
 
         let resized = dragged_rect(bbox, &drag).expect("a resize always applies");
@@ -200,6 +256,46 @@ mod tests {
         assert_eq!((resized.width, resized.height), (300.0, 100.0));
     }
 
+    /// Every corner: the opposite one stays, the further pull sets the size,
+    /// and pushed onto it or past it the box keeps its proportions.
+    #[test]
+    fn an_oblique_image_is_resized_in_proportion_from_every_corner() {
+        let bbox = a_rect(100.0, 500.0, 200.0, 40.0);
+        for corner in Corner::ALL {
+            let anchor = corner_point(bbox, opposite(corner));
+            let held = corner_point(bbox, corner);
+            let pull = |times: (f64, f64)| {
+                let drag = ImageDrag {
+                    page_index: 0,
+                    item: sample_item(),
+                    mode: AnnotationDragMode::Resize(corner),
+                    origin: held,
+                    current: (
+                        anchor.0 + (held.0 - anchor.0) * times.0,
+                        anchor.1 + (held.1 - anchor.1) * times.1,
+                    ),
+                    oblique: true,
+                };
+                dragged_rect(bbox, &drag).expect("a resize always applies")
+            };
+            for (times, scale) in [
+                ((2.0, 1.1), 2.0),
+                ((0.2, 0.5), 0.5),
+                ((-1.5, 0.3), 1.5),
+                ((0.001, 0.0), 0.1),
+            ] {
+                let to = pull(times);
+                assert!((to.width - 200.0 * scale).abs() < 1e-9, "{corner:?} {to:?}");
+                assert!((to.height - 40.0 * scale).abs() < 1e-9, "{corner:?} {to:?}");
+                let stays = Corner::ALL.into_iter().any(|at| {
+                    let (x, y) = corner_point(to, at);
+                    (x - anchor.0).abs() < 1e-9 && (y - anchor.1).abs() < 1e-9
+                });
+                assert!(stays, "{corner:?} {to:?}");
+            }
+        }
+    }
+
     #[test]
     fn dragging_a_corner_past_its_opposite_flips_rather_than_inverts() {
         let bbox = a_rect(100.0, 500.0, 200.0, 40.0);
@@ -209,6 +305,7 @@ mod tests {
             mode: AnnotationDragMode::Resize(Corner::TopRight),
             origin: (300.0, 540.0),
             current: (40.0, 460.0),
+            oblique: false,
         };
 
         let flipped = dragged_rect(bbox, &drag).expect("a resize always applies");

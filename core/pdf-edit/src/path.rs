@@ -10,14 +10,15 @@
 //! resize can leave the **line width alone** (decided by the user
 //! 2026-10-28): a scaling `cm` would scale the stroke with the shape, and a
 //! table frame stretched to twice its width would come out with borders
-//! twice as thick.
+//! twice as thick. Turning is the exception ([`path_turned`]).
 
-use crate::edit::{own_scope, resolve, same_rect, scope_stream, splice};
+use crate::edit::{corrected, correction, own_scope, resolve, same_rect, scope_stream, splice};
 use crate::error::EditError;
 use crate::parse::matrix::Matrix;
-use crate::parse::{path, read_located_content, LocatedContent, LocatedPath};
+use crate::parse::{path, read_located_content, LocatedContent, LocatedPath, PageStream};
 use lopdf::{Document, ObjectId};
-use pdf_document::{PathItem, Rect};
+use pdf_document::{PathItem, PathPaint, Rect};
+use std::ops::Range;
 
 /// Moves a path so its box sits at `to`'s origin. Only the origin is read;
 /// the path keeps its size.
@@ -95,19 +96,66 @@ fn reshape_path(
     splice(document, scope.stream_object, &stream, span, &replacement)
 }
 
+/// What to write, and in place of which bytes of `stream`, so that `target`
+/// is turned or mirrored by `by`, a map of page space, its line with it.
+///
+/// Rewriting the coordinates leaves the pen as it was, which is what is
+/// wanted of a round one. Under a CTM that stretches one way more than the
+/// other the pen is an ellipse on the page, and a line turned without it is
+/// drawn with another of its widths. That one goes through a `cm`, as an
+/// image does, and takes pen and dashes along.
+pub(crate) fn path_turned(
+    target: &LocatedPath,
+    stream: &PageStream,
+    by: Matrix,
+) -> Result<(Range<usize>, Vec<u8>), EditError> {
+    let span = &target.operation_span;
+    if target.item.paint != PathPaint::Fill && turns_the_pen(target.ctm, by) {
+        let correction = correction(target.ctm, by).ok_or_else(|| collapsed(target))?;
+        let painted = &stream.bytes[span.clone()];
+        return Ok(corrected(
+            target.wrapper.as_ref(),
+            span,
+            painted,
+            correction,
+        ));
+    }
+    Ok((span.clone(), path_through(target, by)?))
+}
+
+/// Whether the pen a line is drawn with under `ctm` has another shape on the
+/// page once turned or mirrored by `by`.
+fn turns_the_pen(ctm: Matrix, by: Matrix) -> bool {
+    // What a matrix makes of a circle is its rows' lengths and the angle
+    // between them: how far those are from a circle's.
+    let off_round = |m: Matrix| {
+        let (first, second) = (m.a * m.a + m.b * m.b, m.c * m.c + m.d * m.d);
+        let across = m.a * m.c + m.b * m.d;
+        (first - second).abs().max(2.0 * across.abs()) / (first + second)
+    };
+    // Under a thousandth no width could be seen to change.
+    if off_round(ctm) < 1e-3 || off_round(by) > 1e-6 {
+        return false;
+    }
+    // The pen is left as it is when, for the coordinates it is given in,
+    // the map is a turn or a mirror too: half a turn, or a mirror along the
+    // stretch.
+    correction(ctm, by).is_some_and(|map| off_round(map) > 1e-6)
+}
+
+fn collapsed(target: &LocatedPath) -> EditError {
+    EditError::MalformedContent {
+        reason: "path is drawn under a matrix that collapses to zero area".to_string(),
+        offset: target.operation_span.start,
+    }
+}
+
 /// `target`'s operators with its coordinates rewritten so it is painted
 /// through `by`, a map of page space. The pen is left as it was.
 pub(crate) fn path_through(target: &LocatedPath, by: Matrix) -> Result<Vec<u8>, EditError> {
-    let inverse = target
-        .ctm
-        .invert()
-        .ok_or_else(|| EditError::MalformedContent {
-            reason: "path is drawn under a matrix that collapses to zero area".to_string(),
-            offset: target.operation_span.start,
-        })?;
     // Page space is where the user dragged; the segments are in user space.
     // So: up through the CTM, across by the page-space map, back down.
-    let user_map = target.ctm.then(by).then(inverse);
+    let user_map = correction(target.ctm, by).ok_or_else(|| collapsed(target))?;
     Ok(path::rewrite(
         &target.segments,
         user_map,
@@ -134,7 +182,7 @@ mod tests {
     use super::*;
     use crate::fixture;
     use crate::parse::read_page_object_content;
-    use pdf_document::{PageId, PathPaint};
+    use pdf_document::PageId;
 
     fn page(content: &[u8]) -> (Document, ObjectId) {
         fixture::document_with_content(content, fixture::helvetica_resources())
@@ -313,5 +361,28 @@ mod tests {
             remove_path(&mut document, page_object, &item),
             Err(EditError::ItemNotFound(_))
         ));
+    }
+
+    /// What writing leaves of a rule turned and turned back is no height: it
+    /// moves and does not stretch.
+    #[test]
+    fn a_rule_flat_to_the_writing_precision_stays_flat() {
+        let (mut document, page_object) = page(b"100 300 m 511.3 300.000000002 l S");
+        let item = paths(&document, page_object).remove(0);
+
+        resize_path(
+            &mut document,
+            page_object,
+            &item,
+            rect(100.0, 300.0, 500.0, 20.0),
+        )
+        .unwrap();
+
+        let after = paths(&document, page_object).remove(0);
+        assert!(
+            close(after.bbox, rect(100.0, 300.0, 500.0, 0.0)),
+            "{:?}",
+            after.bbox
+        );
     }
 }

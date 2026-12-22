@@ -1,10 +1,11 @@
-//! Images and shapes taken through a matrix of page space: mirrored now,
-//! turned later (#946).
+//! Images and shapes taken through a matrix of page space: mirrored (#946)
+//! or turned (#948).
 //!
-//! An image is placed by a matrix, so it goes through as one more `cm` in a
-//! `q`/`Q` of its own; its samples are never read. A path has its coordinates
+//! An image is placed by a matrix, so it goes through as a `cm` in a `q`/`Q`
+//! of its own; its samples are never read. A path has its coordinates
 //! rewritten, for the reason [`crate::path`] gives: a `cm` would take the pen
-//! along, and the line has to stay as wide as it was.
+//! along, and the line has to stay as wide as it was. Only where the pen is
+//! not round does it have to go along for that ([`path_turned`]).
 //!
 //! Every item is found before the first is written. Mirroring two equal
 //! shapes about their middle swaps their boxes, so after the first the page
@@ -20,7 +21,7 @@ use crate::edit::{apply_edits, image_through, own_scope, resolve_image, scope_st
 use crate::error::EditError;
 use crate::parse::matrix::Matrix;
 use crate::parse::{read_located_content, FormStep, LocatedContent};
-use crate::path::{path_through, resolve_path};
+use crate::path::{path_turned, resolve_path};
 use lopdf::{Document, ObjectId};
 use pdf_document::{Affine, TransformItem};
 use std::ops::Range;
@@ -34,6 +35,9 @@ pub enum TransformRefusal {
     /// An item is part of a form the page draws more than once under one
     /// name: the form has one stream, so every drawing of it would change.
     DrawnAgain,
+    /// The box an item covers after the matrix cannot be told, so the next
+    /// edit would look for it in the wrong place.
+    Unmeasured,
 }
 
 impl std::fmt::Display for TransformRefusal {
@@ -41,6 +45,7 @@ impl std::fmt::Display for TransformRefusal {
         f.write_str(match self {
             Self::Collapses => "the matrix flattens the page or is not made of finite numbers",
             Self::DrawnAgain => "part of it belongs to a form the page draws more than once",
+            Self::Unmeasured => "the place it would take on the page cannot be told",
         })
     }
 }
@@ -135,11 +140,10 @@ fn write_stream(
     let stream = scope_stream(document, located, form_path, stream_index)?;
     let mut edits = Vec::with_capacity(places.len());
     for place in places {
-        let written = match place {
+        edits.push(match place {
             Place::Image(index) => image_through(&located.images[*index], &stream, by)?,
-            Place::Path(index) => path_through(&located.paths[*index], by)?,
-        };
-        edits.push((place.operators(located).2.clone(), written));
+            Place::Path(index) => path_turned(&located.paths[*index], &stream, by)?,
+        });
     }
     let bytes = apply_edits(&stream.bytes, edits)?;
     let scope = own_scope(document, page_object, form_path, stream_index, &stream)?;

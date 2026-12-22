@@ -4,33 +4,24 @@
 //!
 //! Text buttons, two by two, so the narrowest tools panel still fits them
 //! and no new icon is needed. The reasons are asked of the page once per
-//! selection and edit (`Cached`), not on every refresh the panel makes.
-
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::sync::Arc;
+//! selection and edit (`asked`), not on every refresh the panel makes.
 
 use gtk::prelude::*;
 use gtk::{Box as GtkBox, Button, Grid, Label, Orientation};
 use pdf_document::Restack;
-use pdf_edit::Selection;
 
+use super::asked::Asked;
 use crate::app::content_edit::offers::{self, Refusals};
 use crate::app::content_edit::{clipboard, locks, restack};
 use crate::app::i18n::tr;
 use crate::app::state::{DocumentSession, Viewer};
 use crate::app::z_order;
 
-/// What the reasons were last asked for: the open file (by the address of
-/// its bytes, so a tab switch asks again), the edit, the checkpoint, the
-/// history step and the selection.
-type Key = (usize, u64, u64, usize, Selection);
-
 #[derive(Clone)]
 pub(crate) struct OrderRow {
     pub(crate) root: GtkBox,
     buttons: [Button; 4],
-    cached: Rc<RefCell<Option<(Key, Refusals)>>>,
+    asked: Asked<Refusals>,
 }
 
 impl OrderRow {
@@ -65,7 +56,7 @@ impl OrderRow {
         Self {
             root,
             buttons,
-            cached: Rc::default(),
+            asked: Asked::default(),
         }
     }
 
@@ -84,8 +75,8 @@ impl OrderRow {
         }
     }
 
-    /// The reasons for `session`'s selection, the Mirror row's with this
-    /// one's, asked of the page only when the selection or the document
+    /// The reasons for `session`'s selection, the Mirror and angle rows' with
+    /// this one's, asked of the page only when the selection or the document
     /// changed since they were last asked.
     pub(super) fn refusals(&self, session: &DocumentSession) -> Option<Refusals> {
         if session.content_editor.is_some() {
@@ -96,27 +87,10 @@ impl OrderRow {
         if let Some(locked) = locks::refusal(session, &members) {
             return Some(Refusals::all(locked));
         }
-        let key = (
-            session
-                .save_backing
-                .as_ref()
-                .map_or(0, |backing| Arc::as_ptr(&backing.original_bytes) as usize),
-            session.edit_revision,
-            session.content_checkpoints.generation(),
-            session
-                .document_model
-                .as_ref()
-                .map_or(0, |document| document.pending_edits.undo_depth()),
-            members,
-        );
-        if let Some((cached, reasons)) = self.cached.borrow().as_ref() {
-            if *cached == key {
-                return Some(reasons.clone());
-            }
-        }
-        let reasons = offers::of(session, &key.4);
-        *self.cached.borrow_mut() = Some((key, reasons.clone()));
-        Some(reasons)
+        let asked = self
+            .asked
+            .get(session, members, |members| offers::of(session, members));
+        Some(asked)
     }
 }
 

@@ -66,6 +66,7 @@ pub mod edit;
 pub mod encoding;
 pub mod error;
 pub mod group;
+pub mod image_turn;
 pub mod images_to_pdf;
 pub mod insert;
 pub mod insert_like;
@@ -96,25 +97,27 @@ pub use group::{
     group_text_lines, group_text_paragraphs, group_text_runs, move_block, remove_block,
     retype_block, retype_paragraph, Alignment, TextBlock, TextLine,
 };
+pub use image_turn::ImageTurn;
 pub use images_to_pdf::{
     images_to_pdf, ImageMargin, ImagePageSize, ImagesToPdfError, ImagesToPdfOptions,
 };
 pub use insert::{insert_image, insert_text_run, inserted_text_run_bbox};
 pub use insert_like::insert_text_run_like;
+pub use parse::path::is_flat;
 pub use parse::{
     page_font_families, page_image_placements, page_object_font_families, page_object_id,
     read_page_content, read_page_object_content, ImagePlacement,
 };
 pub use path::{move_path, remove_path, resize_path};
 pub use pending::{
-    overlay_pending_content, pending_item_id, pending_log_index, pending_text_bbox,
+    overlay_pending_content, pending_item_id, pending_log_index, pending_text_bbox, PendingPage,
     PENDING_ITEM_ID_BASE,
 };
 pub use restack::{restack_offer, restack_selection, RestackOffer, RestackRefusal};
 pub use restyle::{restyle_text_run, text_run_look, RunLook};
 pub use selection::{
-    mirror_selection, move_selection, place_selection, remove_selection, transform_items,
-    MirrorAxis, Selection,
+    mirror_selection, move_selection, place_selection, remove_selection, rotate_selection,
+    transform_items, MirrorAxis, Selection,
 };
 pub use style::{
     text_run_font_program, text_run_style, FontProgram, FontProgramFormat, TextRunStyle,

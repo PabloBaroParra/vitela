@@ -19,7 +19,7 @@
 //! [`path_at`], [`dragged_rect`], [`command_for`]) and carries the tests.
 
 use pdf_document::{Command, ContentItemId, PathItem, PathPaint, Rect};
-use pdf_edit::Selection;
+use pdf_edit::{is_flat, Selection};
 use pdf_save::checkpoint::follow_selection;
 
 use crate::app::i18n::tr;
@@ -145,12 +145,12 @@ pub(crate) fn dragged_rect(drag: &PathDrag) -> Rect {
         },
         AnnotationDragMode::Resize(corner) => {
             let resized = geometry::resized_rect(bbox, corner, drag.current);
-            let (x, width) = if bbox.width == 0.0 {
+            let (x, width) = if is_flat(bbox.width) {
                 (bbox.x, 0.0)
             } else {
                 (resized.x, resized.width)
             };
-            let (y, height) = if bbox.height == 0.0 {
+            let (y, height) = if is_flat(bbox.height) {
                 (bbox.y, 0.0)
             } else {
                 (resized.y, resized.height)
@@ -712,5 +712,32 @@ mod tests {
             command_for(&resized),
             Some(Command::ResizePath { .. })
         ));
+    }
+
+    /// What writing leaves of a rule turned and turned back is no height, as
+    /// it is for the core.
+    #[test]
+    fn a_rule_with_a_trace_of_height_is_not_stretched() {
+        let bbox = Rect {
+            x: 100.0,
+            y: 300.0,
+            width: 411.3,
+            height: 2e-9,
+        };
+        let drag = PathDrag {
+            page_index: 0,
+            item: PathItem {
+                id: pdf_document::ContentItemId(0),
+                page: PageId(0),
+                bbox,
+                paint: pdf_document::PathPaint::Stroke,
+            },
+            mode: AnnotationDragMode::Resize(crate::app::state::Corner::TopRight),
+            origin: (511.3, 300.0),
+            current: (520.0, 320.0),
+        };
+        let to = dragged_rect(&drag);
+        assert_eq!((to.y, to.height), (300.0, 0.0));
+        assert!((to.width - 420.0).abs() < 1e-9);
     }
 }

@@ -1,9 +1,9 @@
-//! Why the selection cannot be put elsewhere in the paint order or mirrored,
-//! for the menu and the inspector to grey what would refuse.
+//! Why the selection cannot be put elsewhere in the paint order, mirrored or
+//! turned, for the menu and the inspector to grey what would refuse.
 //!
-//! Both are asked of the page as the reader sees it, which means the pending
+//! All are asked of the page as the reader sees it, which means the pending
 //! edits written on a copy. That copy is the cost, so it is made once for
-//! the two (`pdf_save::selection_offer_of`).
+//! them (`pdf_save::selection_offer_of`).
 
 use pdf_document::Document;
 use pdf_edit::Selection;
@@ -12,7 +12,8 @@ use pdf_save::ImportedSources;
 
 use crate::app::state::{DocumentSession, Viewer};
 
-use super::{locks, mirror, restack};
+use super::transform::{self, Kind};
+use super::{locks, restack};
 
 /// Why each is greyed, if it is.
 #[derive(Clone, Default)]
@@ -20,6 +21,7 @@ pub(crate) struct Refusals {
     /// One for each of `Restack::ALL`.
     pub(crate) order: [Option<String>; 4],
     pub(crate) mirror: Option<String>,
+    pub(crate) rotate: Option<String>,
 }
 
 impl Refusals {
@@ -27,7 +29,8 @@ impl Refusals {
     pub(crate) fn all(reason: String) -> Self {
         Self {
             order: [(); 4].map(|_| Some(reason.clone())),
-            mirror: Some(reason),
+            mirror: Some(reason.clone()),
+            rotate: Some(reason),
         }
     }
 }
@@ -42,9 +45,14 @@ pub(crate) fn of(session: &DocumentSession, members: &Selection) -> Refusals {
         pdf_save::selection_offer_of(document, base, sources, members)
     })
     .unwrap_or_default();
+    let change = |kind| {
+        transform::refusal(session, members, kind)
+            .or_else(|| transform::reason(page.transform, kind))
+    };
     Refusals {
         order: restack::reasons(members, page.restack).unwrap_or_default(),
-        mirror: mirror::refusal(session, members).or_else(|| mirror::reason(page.transform)),
+        mirror: change(Kind::Mirror),
+        rotate: change(Kind::Rotate),
     }
 }
 

@@ -125,6 +125,29 @@ pub enum MirrorAxis {
 /// [`Command::TransformContent`] gives.
 pub fn mirror_selection(selection: &Selection, axis: MirrorAxis) -> Option<Command> {
     let items = transform_items(selection)?;
+    let (x, y) = middle(selection);
+    let by = match axis {
+        MirrorAxis::X => Affine::mirror_x(x),
+        MirrorAxis::Y => Affine::mirror_y(y),
+    };
+    Some(Command::TransformContent { items, by })
+}
+
+/// Turns every member by `degrees` about the middle of the box they cover
+/// together, as one undo step and one command, as [`mirror_selection`] does;
+/// `None` for the same selections.
+///
+/// Clockwise as the reader sees it, whatever way the page itself is turned:
+/// that turn takes the selection and everything round it along. In page
+/// space, whose y axis points up, it is a negative turn.
+pub fn rotate_selection(selection: &Selection, degrees: f64) -> Option<Command> {
+    let items = transform_items(selection)?;
+    let by = Affine::rotation(-degrees, middle(selection));
+    Some(Command::TransformContent { items, by })
+}
+
+/// The middle of the box the images and shapes of `selection` cover together.
+fn middle(selection: &Selection) -> (f64, f64) {
     let boxes = || {
         let images = selection.images.iter().map(|image| image.bbox);
         images.chain(selection.paths.iter().map(|path| path.bbox))
@@ -134,11 +157,7 @@ pub fn mirror_selection(selection: &Selection, axis: MirrorAxis) -> Option<Comma
         let to = (boxes().map(|bbox| low(bbox) + size(bbox))).fold(f64::NEG_INFINITY, f64::max);
         (from + to) / 2.0
     };
-    let by = match axis {
-        MirrorAxis::X => Affine::mirror_x(middle(|b| b.x, |b| b.width)),
-        MirrorAxis::Y => Affine::mirror_y(middle(|b| b.y, |b| b.height)),
-    };
-    Some(Command::TransformContent { items, by })
+    (middle(|b| b.x, |b| b.width), middle(|b| b.y, |b| b.height))
 }
 
 /// `selection` as what a matrix takes along. `None` when it is empty or has
@@ -269,6 +288,28 @@ mod tests {
                 by: Affine::mirror_y(113.5),
             })
         );
+    }
+
+    /// Clockwise as seen is a negative turn of page space, about the middle
+    /// of the box the members cover together.
+    #[test]
+    fn a_rotation_turns_every_member_about_the_middle_of_them_all() {
+        let selection = Selection {
+            images: vec![image(2)],
+            paths: vec![path(3)],
+            ..Selection::default()
+        };
+        assert_eq!(
+            rotate_selection(&selection, 30.0),
+            Some(Command::TransformContent {
+                items: vec![TransformItem::Image(image(2)), TransformItem::Path(path(3))],
+                by: Affine::rotation(-30.0, (72.5, 113.5)),
+            })
+        );
+        let mut with_text = selection;
+        with_text.runs.push(run(1, 0));
+        assert_eq!(rotate_selection(&with_text, 30.0), None);
+        assert_eq!(rotate_selection(&Selection::default(), 30.0), None);
     }
 
     #[test]

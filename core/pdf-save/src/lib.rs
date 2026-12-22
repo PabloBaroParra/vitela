@@ -138,9 +138,9 @@ pub use import::{import_refusal, import_sources, ImportError, ImportOutcome, Imp
 pub use imported_sources::ImportedSourceRegistry;
 pub use metadata::{apply_document_info, pending_document_info};
 pub use origin::{
-    page_backing, page_font_families_of, read_page_content_of, read_pending_page_content_of,
-    retype_text_block_of, text_run_font_program_of, text_run_look_of, text_run_style_of,
-    PageBacking,
+    image_turns_of, page_backing, page_font_families_of, read_page_content_of,
+    read_pending_page_content_of, retype_text_block_of, text_run_font_program_of, text_run_look_of,
+    text_run_style_of, PageBacking,
 };
 pub use prepared_source::{prepare_source, PrepareError, PreparedSource};
 pub use preview::{session_preview, shows_in_session_preview};

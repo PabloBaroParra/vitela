@@ -136,10 +136,43 @@ pub struct LocatedImage {
     /// The CTM in effect when it was painted — the transform a move or
     /// resize has to correct.
     pub ctm_at_paint: Matrix,
+    /// The `q … cm` and `Q` put around what paints it and nothing else.
+    pub wrapper: Option<Wrapper>,
     /// Operators that put back the state it was painted under — `gs`
     /// dictionaries (an alpha), and the fill colour an image mask paints in —
     /// for repainting it elsewhere in the stream (a restack).
     pub paint_state: Vec<u8>,
+}
+
+/// A `cm` that places one item and nothing else: the operators are exactly
+/// `q a b c d e f cm`, the item's own, and `Q`. Its numbers can be changed
+/// without anything else on the page moving.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Wrapper {
+    /// The numbers and the `cm` after them.
+    pub span: Range<usize>,
+    pub matrix: Matrix,
+}
+
+/// The wrapper around `operations[first..=last]`, if they have one.
+fn wrapper_of(operations: &[SpannedOperation], first: usize, last: usize) -> Option<Wrapper> {
+    let [save, place] = operations.get(first.checked_sub(2)?..first)? else {
+        return None;
+    };
+    let restore = operations.get(last + 1)?;
+    let bare = |operation: &SpannedOperation, operator: &str| {
+        operation.operator == operator && operation.operands.is_empty()
+    };
+    if !bare(save, "q") || !bare(restore, "Q") {
+        return None;
+    }
+    if place.operator != "cm" || place.operands.len() != 6 {
+        return None;
+    }
+    Some(Wrapper {
+        span: place.span.clone(),
+        matrix: matrix_from(&place.operands)?,
+    })
 }
 
 /// One Form XObject invocation on the path to located content.
@@ -341,21 +374,26 @@ fn interpret_streams(
     let mut building: Option<PathBuilder> = None;
 
     for (stream_index, stream) in streams.iter().enumerate() {
-        for operation in super::lexer::tokenize(&stream.bytes)? {
-            match path::step(&mut building, &operation, stream_index) {
+        let operations = super::lexer::tokenize(&stream.bytes)?;
+        for (at, operation) in operations.iter().enumerate() {
+            match path::step(&mut building, operation, stream_index) {
                 path::PathStep::Other => {}
                 step => {
                     if let Some(mut located) =
                         path::located_path(step, state.ctm, stream_index, form_path, paths.len())
                     {
                         located.paint_state = path_paint_state(state);
+                        let start = located.operation_span.start;
+                        let first = operations[..at].partition_point(|op| op.span.start < start);
+                        located.wrapper = wrapper_of(&operations, first, at);
                         paths.push(located);
                     }
                     continue;
                 }
             }
+            let images_before = images.len();
             let form = apply_operation(
-                &operation,
+                operation,
                 state,
                 &mut stack,
                 &Context {
@@ -368,6 +406,9 @@ fn interpret_streams(
                 text_runs,
                 images,
             );
+            if let Some(image) = images.get_mut(images_before) {
+                image.wrapper = wrapper_of(&operations, at, at);
+            }
             if let Some((name, object_id)) = form {
                 interpret_form(
                     document,
@@ -647,6 +688,7 @@ fn located_image(
         form_path: context.form_path.to_vec(),
         operation_span: operation.span.clone(),
         ctm_at_paint: state.ctm,
+        wrapper: None,
         paint_state: path_paint_state(state),
     }
 }

@@ -26,6 +26,8 @@ const DISTRIBUTE: &str = "edit-inspector-distribute";
 const MATCH: &str = "edit-inspector-match";
 const MIRROR_H: &str = "mirror-horizontal";
 const MIRROR_V: &str = "mirror-vertical";
+const ROTATE_L: &str = "rotate-left";
+const ROTATE_R: &str = "rotate-right";
 const FORWARD: &str = "restack-forward";
 const BACKWARD: &str = "restack-backward";
 const TO_FRONT: &str = "restack-to-front";
@@ -194,8 +196,8 @@ fn gtk_ui_a_right_click_inside_a_multi_selection_opens_its_menu_and_keeps_it() {
     assert_eq!(
         menu.labels(),
         labels(&[
-            ALIGN, CENTER, DISTRIBUTE, MATCH, MIRROR_H, MIRROR_V, FORWARD, BACKWARD, TO_FRONT,
-            TO_BACK, GROUP, UNGROUP, LOCK, CUT, COPY, DUPLICATE, DELETE
+            ALIGN, CENTER, DISTRIBUTE, MATCH, MIRROR_H, MIRROR_V, ROTATE_L, ROTATE_R, FORWARD,
+            BACKWARD, TO_FRONT, TO_BACK, GROUP, UNGROUP, LOCK, CUT, COPY, DUPLICATE, DELETE
         ])
     );
     for submenu in [ALIGN, CENTER, DISTRIBUTE, MATCH] {
@@ -500,8 +502,8 @@ fn gtk_ui_a_single_selected_shape_gets_center_duplicate_and_delete() {
     assert_eq!(
         menu.labels(),
         labels(&[
-            CENTER, MIRROR_H, MIRROR_V, FORWARD, BACKWARD, TO_FRONT, TO_BACK, GROUP, UNGROUP, LOCK,
-            CUT, COPY, DUPLICATE, DELETE
+            CENTER, MIRROR_H, MIRROR_V, ROTATE_L, ROTATE_R, FORWARD, BACKWARD, TO_FRONT, TO_BACK,
+            GROUP, UNGROUP, LOCK, CUT, COPY, DUPLICATE, DELETE
         ])
     );
     menu.choose(&tr("edit-menu-center-vertical"));

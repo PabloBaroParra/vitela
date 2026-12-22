@@ -11,7 +11,8 @@
 //! more two that space them evenly (#892, `distribute`), two images or
 //! shapes two that give them one width or height (#894, `matching`), and
 //! any selection two buttons that center it on the page (#888, `center`),
-//! two that mirror its images and shapes (#946, `mirror`),
+//! two that mirror its images and shapes (#946, `mirror`), a field that
+//! turns them (#948, `angle`),
 //! four that change its place in the page's paint order (#935, `order`),
 //! Group and Ungroup (#940, `grouping`), and Lock or Unlock (#942,
 //! `locking`). A group moves and restacks as one item; only `matching`
@@ -21,7 +22,9 @@
 //! give any other reason they have first.
 
 pub(crate) mod align;
+pub(crate) mod angle;
 mod apply;
+mod asked;
 pub(crate) mod center;
 pub(crate) mod distribute;
 pub(crate) mod frame;
@@ -43,10 +46,11 @@ use gtk::{
     ToggleButton,
 };
 use pdf_document::Rect;
+use pdf_edit::{is_flat, ImageTurn, Selection};
 use pdf_render::PageRotation;
 
 use crate::app::content_edit::offers::Refusals;
-use crate::app::content_edit::{groups, locks};
+use crate::app::content_edit::{groups, locks, transform};
 use crate::app::i18n::{coordinate, dimensions, tr, tr_args};
 use crate::app::icons::{build_icon, Icon, NEUTRAL_TINT};
 use crate::app::measure_unit::MeasureUnit;
@@ -106,6 +110,8 @@ struct Written {
     texts: RefCell<[String; 4]>,
     /// The kind the lock's default was last set for.
     lock_kind: Cell<Option<Kind>>,
+    /// What the lock was set to before an oblique image forced it on.
+    lock_chosen: Cell<Option<bool>>,
 }
 
 #[derive(Clone)]
@@ -128,6 +134,8 @@ pub(crate) struct Inspector {
     pub(crate) distribute: distribute::DistributeRow,
     /// Shown in the multi-selection view only, under the distribute row.
     pub(crate) matching: matching::MatchRow,
+    /// Shown with the order row, under the fields.
+    pub(crate) angle: angle::AngleRow,
     /// Shown with the order row, above it.
     pub(crate) mirror: mirror::MirrorRow,
     /// Shown whenever something is selected and no retype box is open.
@@ -137,6 +145,8 @@ pub(crate) struct Inspector {
     /// Shown with the order row.
     pub(crate) locking: locking::LockingRow,
     written: Rc<Written>,
+    /// How the selected image lies on its page.
+    turn: asked::Asked<Option<ImageTurn>>,
 }
 
 impl Inspector {
@@ -197,6 +207,8 @@ impl Inspector {
         lock.set_valign(gtk::Align::Center);
         geometry.attach(&lock, 5, 0, 1, 2);
         root.append(&geometry);
+        let angle = angle::AngleRow::build();
+        root.append(&angle.root);
         let center = center::CenterRow::build();
         root.append(&center.root);
         let align = align::AlignRow::build();
@@ -227,16 +239,35 @@ impl Inspector {
             align,
             distribute,
             matching,
+            angle,
             mirror,
             order,
             grouping,
             locking,
             written: Rc::default(),
+            turn: asked::Asked::default(),
         }
     }
 
     pub(crate) fn field(&self, field: Field) -> &Entry {
         &self.fields[field.index()]
+    }
+
+    /// How the selected image lies on its page. `None` for any other
+    /// selection, and for an image that cannot be read.
+    fn image_turn(&self, session: &DocumentSession, target: Target) -> Option<ImageTurn> {
+        let selected = session.selected_image.as_ref();
+        let image = selected
+            .filter(|_| target.kind == Kind::Image)?
+            .item
+            .clone();
+        let members = Selection {
+            images: vec![image],
+            ..Selection::default()
+        };
+        self.turn.get(session, members, |members| {
+            transform::image_turn(session, &members.images[0])
+        })
     }
 }
 
@@ -265,28 +296,34 @@ pub(crate) fn connect(viewer: &Viewer) {
     distribute::connect(viewer);
     matching::connect(viewer);
     center::connect(viewer);
+    angle::connect(viewer);
     mirror::connect(viewer);
     order::connect(viewer);
     grouping::connect(viewer);
     locking::connect(viewer);
     for field in Field::ALL {
         let entry = viewer.edit_panel.inspector.field(field);
-        entry.connect_activate({
-            let viewer = viewer.clone();
-            move |_| commit(&viewer, field)
-        });
-        let focus = EventControllerFocus::new();
-        focus.connect_leave({
-            let viewer = viewer.clone();
-            // Deferred: focus can leave from inside a handler that holds the
-            // session borrowed — a press on the canvas, a window switch.
-            move |_| {
-                let viewer = viewer.clone();
-                glib::idle_add_local_once(move || commit(&viewer, field));
-            }
-        });
-        entry.add_controller(focus);
+        on_commit(viewer, entry, move |viewer| commit(viewer, field));
     }
+}
+
+/// Runs `commit` on Enter in `entry` and when the focus leaves it.
+fn on_commit(viewer: &Viewer, entry: &Entry, commit: impl Fn(&Viewer) + Copy + 'static) {
+    entry.connect_activate({
+        let viewer = viewer.clone();
+        move |_| commit(&viewer)
+    });
+    let focus = EventControllerFocus::new();
+    focus.connect_leave({
+        let viewer = viewer.clone();
+        // Deferred: focus can leave from inside a handler that holds the
+        // session borrowed — a press on the canvas, a window switch.
+        move |_| {
+            let viewer = viewer.clone();
+            glib::idle_add_local_once(move || commit(&viewer));
+        }
+    });
+    entry.add_controller(focus);
 }
 
 pub(crate) fn selected(session: &DocumentSession) -> Option<Target> {
@@ -427,11 +464,27 @@ pub(crate) fn refresh(viewer: &Viewer) {
             .as_ref()
             .and_then(|session| inspector.order.refusals(session)),
     };
-    let (order, mirror) = refusals
-        .map(|refusals| (refusals.order, refusals.mirror))
-        .unzip();
-    inspector.order.show(order);
-    inspector.mirror.show(mirror);
+    let target = summary.as_ref().and_then(|summary| summary.geometry);
+    let target = target.map(|(target, _)| target);
+    // The page's own turn is asked for with an image to read it for, and not
+    // before: on a page not read yet the asking is a read of the file.
+    let turn = target.and_then(|target| {
+        let state = viewer.state.borrow();
+        let session = state.session.as_ref()?;
+        let turn = inspector.image_turn(session, target)?;
+        let page = session.pages.get(target.page_index)?.rotation();
+        Some((turn, turn.clockwise(page.degrees())))
+    });
+    let reading = turn.map_or(angle::Reading::By, |(_, seen)| angle::Reading::At(seen));
+    inspector
+        .order
+        .show(refusals.as_ref().map(|refusals| refusals.order.clone()));
+    inspector
+        .mirror
+        .show(refusals.as_ref().map(|refusals| refusals.mirror.clone()));
+    inspector
+        .angle
+        .show(refusals.map(|refusals| refusals.rotate), target, reading);
     inspector.grouping.show(
         viewer
             .state
@@ -487,6 +540,14 @@ pub(crate) fn refresh(viewer: &Viewer) {
     match summary.geometry {
         Some((target, shown)) => {
             show_fields(inspector, target, shown, unit, summary.editable, locked);
+            show_lock(
+                inspector,
+                target,
+                shown,
+                summary.editable && locked.is_none(),
+                turn.is_some_and(|(turn, _)| turn.is_oblique()),
+                locked,
+            );
         }
         None => {
             inspector.geometry.set_visible(false);
@@ -520,7 +581,7 @@ fn show_fields(
             entry.set_text(&text);
         }
         texts[field.index()] = text;
-        let flat = field.is_size() && field.of(shown) == 0.0;
+        let flat = field.is_size() && is_flat(field.of(shown));
         let open = if field.is_size() {
             target.kind.resizes() && !flat
         } else {
@@ -539,19 +600,50 @@ fn show_fields(
     }
     written.target.set(Some(target));
     written.unit.set(unit);
-    if written.lock_kind.get() != Some(target.kind) {
-        written.lock_kind.set(Some(target.kind));
+    inspector.geometry.set_visible(true);
+}
+
+/// The proportions toggle: the reader's to set, but for an image whose sides
+/// do not run along the page's, which any other proportions would slant. For
+/// that one it is on and says why, and the next one gets back what the
+/// reader had set.
+fn show_lock(
+    inspector: &Inspector,
+    target: Target,
+    shown: frame::Shown,
+    editable: bool,
+    oblique: bool,
+    locked: Option<&str>,
+) {
+    let kind = &inspector.written.lock_kind;
+    let chosen = &inspector.written.lock_chosen;
+    if kind.get() != Some(target.kind) {
+        kind.set(Some(target.kind));
         // A picture distorted by one typed side is almost never wanted; a
         // shape or a rule often is.
         inspector.lock.set_active(target.kind == Kind::Image);
+        chosen.set(None);
+    }
+    if oblique {
+        if chosen.get().is_none() {
+            chosen.set(Some(inspector.lock.is_active()));
+        }
+        inspector.lock.set_active(true);
+    } else if let Some(chosen) = chosen.take() {
+        inspector.lock.set_active(chosen);
     }
     inspector.lock.set_sensitive(
-        editable && target.kind.resizes() && shown.width > 0.0 && shown.height > 0.0,
+        editable
+            && !oblique
+            && target.kind.resizes()
+            && !is_flat(shown.width)
+            && !is_flat(shown.height),
     );
+    let oblique = oblique.then(|| tr("edit-inspector-lock-oblique"));
+    let reason = locked.or(oblique.as_deref());
     inspector
         .lock
-        .set_tooltip_text(Some(&tooltip_with(tr("edit-inspector-lock"), locked)));
-    inspector.geometry.set_visible(true);
+        .set_tooltip_text(Some(&tooltip_with(tr("edit-inspector-lock"), reason)));
 }
 
 /// Puts `field` back to what it last read.

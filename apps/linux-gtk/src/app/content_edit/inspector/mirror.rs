@@ -8,7 +8,7 @@
 use gtk::prelude::*;
 use gtk::{Box as GtkBox, Button, Label, Orientation};
 
-use crate::app::content_edit::mirror::{self, Direction};
+use crate::app::content_edit::transform::{self, Change, Direction};
 use crate::app::i18n::tr;
 use crate::app::shortcuts::tooltip_with;
 use crate::app::state::Viewer;
@@ -75,7 +75,7 @@ pub(super) fn connect(viewer: &Viewer) {
         let button = viewer.edit_panel.inspector.mirror.button(direction);
         button.connect_clicked({
             let viewer = viewer.clone();
-            move |_| mirror::mirror(&viewer, direction)
+            move |_| transform::transform(&viewer, Change::Mirror(direction))
         });
     }
 }
@@ -90,7 +90,7 @@ mod tests {
         let row = ["mirror-title"].into_iter();
         let keys = row
             .chain(Direction::ALL.map(label_key))
-            .chain(mirror::MESSAGE_KEYS);
+            .chain(transform::message_keys());
         for key in keys {
             for language in [Language::English, Language::Spanish] {
                 assert!(has_message(language, key), "{key} in {language:?}");
