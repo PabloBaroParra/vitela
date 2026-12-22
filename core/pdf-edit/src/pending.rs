@@ -14,6 +14,7 @@
 
 mod geometry;
 
+use crate::image_turn::ImageTurn;
 use geometry::{Geometry, Kind};
 use lopdf::{Document, ObjectId};
 use pdf_document::{
@@ -91,6 +92,59 @@ pub fn overlay_pending_content(
     document: &Document,
     page_object: ObjectId,
 ) {
+    layer(content, pending, page, document, page_object);
+}
+
+/// A page as the reader sees it, with what [`overlay_pending_content`] worked
+/// out about its images and shapes on the way.
+pub struct PendingPage<'a> {
+    pub content: PageContent,
+    geometry: Geometry<'a>,
+}
+
+impl<'a> PendingPage<'a> {
+    /// [`overlay_pending_content`] on `content`, for the same arguments.
+    pub fn read(
+        mut content: PageContent,
+        pending: &'a EditLog,
+        page: PageId,
+        document: &'a Document,
+        page_object: ObjectId,
+    ) -> Self {
+        let geometry = layer(&mut content, pending, page, document, page_object);
+        Self { content, geometry }
+    }
+
+    /// How the image `id` lies on the page, or `None` when the page has no
+    /// such image or it cannot be read.
+    pub fn image_turn(&mut self, id: ContentItemId) -> Option<ImageTurn> {
+        self.content.image(id)?;
+        self.geometry.image_turn(id)
+    }
+
+    /// Whether the box `item` covers after any matrix can be told. Where it
+    /// cannot, only one that keeps boxes ([`pdf_document::Affine::keeps_boxes`])
+    /// may be queued on it.
+    pub fn measures(&mut self, item: &TransformItem) -> bool {
+        match item {
+            TransformItem::Image(item) => {
+                self.content.image(item.id).is_some()
+                    && self.geometry.measures(Kind::Image, item.id)
+            }
+            TransformItem::Path(item) => {
+                self.content.path(item.id).is_some() && self.geometry.measures(Kind::Path, item.id)
+            }
+        }
+    }
+}
+
+fn layer<'a>(
+    content: &mut PageContent,
+    pending: &'a EditLog,
+    page: PageId,
+    document: &'a Document,
+    page_object: ObjectId,
+) -> Geometry<'a> {
     let mut geometry = Geometry::new(pending, document, page_object);
     for (index, command) in pending.entries().iter().enumerate() {
         let synthetic_id = ContentItemId(PENDING_ITEM_ID_BASE + index as u64);
@@ -147,6 +201,7 @@ pub fn overlay_pending_content(
             ),
         }
     }
+    geometry
 }
 
 /// Layers one command's effect on `page` onto `content`.
@@ -289,7 +344,7 @@ fn overlay_command(
                 existing.bbox = to;
             }
         }
-        // Mirrors `path::page_mapping`: an axis the path is flat along is
+        // Goes through `path::page_mapping`: an axis the path is flat along is
         // moved, never stretched, so its box keeps a zero extent there.
         Command::ResizePath { item, to } if item.page == page => {
             if let Some(existing) = content
@@ -447,6 +502,52 @@ mod tests {
         let image = read.images[0].bbox;
         let side = 200f64.sqrt();
         assert!(close(image, [0.0, 0.0, side, side]), "{image:?}");
+    }
+
+    /// How an image lies follows the queue, an inserted one's too, and an
+    /// item the page does not have by that name cannot be measured.
+    #[test]
+    fn how_an_image_lies_is_read_through_the_queue() {
+        let (document, page) = crate::fixture::document_with_content(
+            b"q 80 60 -30 40 30 20 cm /Im1 Do Q q 10 0 0 10 0 0 cm /Im1 Do Q",
+            crate::fixture::image_resources(),
+        );
+        let content = crate::read_page_object_content(&document, page, PageId(0)).unwrap();
+        let [leaning, upright] = [0, 1].map(|nth: usize| content.images[nth].clone());
+        let mut model = pdf_document::Document::blank();
+        let mut log = EditLog::new();
+        let mut read = PendingPage::read(content.clone(), &log, PageId(0), &document, page);
+        let before = read.image_turn(leaning.id).expect("a turn");
+        assert!((before.clockwise(0.0) + 36.86989764584402).abs() < 1e-9);
+        assert!(before.is_oblique());
+        assert!(!read.image_turn(upright.id).unwrap().is_oblique());
+
+        let center = |rect: Rect| (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
+        for command in [
+            Command::TransformContent {
+                items: vec![TransformItem::Image(upright.clone())],
+                by: pdf_document::Affine::rotation(-20.0, center(upright.bbox)),
+            },
+            Command::InsertImage {
+                item: upright.clone(),
+                source: None,
+            },
+        ] {
+            assert!(log.apply(&mut model, command));
+        }
+        let mut now = PendingPage::read(content, &log, PageId(0), &document, page);
+        let turned = now.image_turn(upright.id).unwrap();
+        assert!((turned.clockwise(0.0) - 20.0).abs() < 1e-9 && turned.is_oblique());
+        let named = |id| pdf_document::ImageItem {
+            id,
+            ..upright.clone()
+        };
+        let inserted = named(pending_item_id(1, 0));
+        assert_eq!(now.image_turn(inserted.id).unwrap().clockwise(90.0), 90.0);
+        assert!(now.measures(&TransformItem::Image(inserted)));
+        let stranger = named(ContentItemId(77));
+        assert!(!now.measures(&TransformItem::Image(stranger.clone())));
+        assert_eq!(now.image_turn(stranger.id), None);
     }
 
     /// An image inserted this session is measured from where it was put.

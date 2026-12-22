@@ -9,8 +9,8 @@ use crate::app::content_edit::inspector::center::{center, Direction as Center};
 use crate::app::content_edit::inspector::distribute::{distribute, Direction};
 use crate::app::content_edit::inspector::matching::{match_side, Side};
 use crate::app::content_edit::inspector::nudge::nudge;
-use crate::app::content_edit::mirror::{self, Direction as Mirror};
 use crate::app::content_edit::style_toggles::{self, Style};
+use crate::app::content_edit::transform::{self, Change, Direction as Mirror, Quarter};
 use crate::app::content_edit::{
     block, command, delete_selection, editor, image, multi, path, restack, text,
 };
@@ -163,7 +163,12 @@ fn common_doors(viewer: &Viewer, kind: &str) {
     }
     for direction in Mirror::ALL {
         refused(viewer, &named("Mirror"), || {
-            mirror::mirror(viewer, direction)
+            transform::transform(viewer, Change::Mirror(direction))
+        });
+    }
+    for quarter in Quarter::ALL {
+        refused(viewer, &named("Rotate"), || {
+            transform::transform(viewer, quarter.change())
         });
     }
 }

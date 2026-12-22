@@ -17,16 +17,16 @@ use crate::app::test_support::wait_until;
 
 /// A line of text, a picture 100 wide at (300, 100), and three shapes of
 /// one paint: a triangle and two squares of one size.
-const MIXED: &[u8] = b"BT /F1 24 Tf 100 700 Td (Alpha) Tj ET\n\
+pub(super) const MIXED: &[u8] = b"BT /F1 24 Tf 100 700 Td (Alpha) Tj ET\n\
 q 100 0 0 50 300 100 cm BI /W 1 /H 1 /CS /G /BPC 8 ID \x80 EI Q\n\
 1 0 0 rg 100 300 m 160 300 l 100 340 l f\n\
 0 0 1 rg 100 500 30 30 re f\n0 1 0 rg 200 500 30 30 re f";
-const PICTURE: (f64, f64) = (350.0, 125.0);
-const TRIANGLE: (f64, f64) = (120.0, 315.0);
-const BLUE_SQUARE: (f64, f64) = (115.0, 515.0);
-const GREEN_SQUARE: (f64, f64) = (215.0, 515.0);
+pub(super) const PICTURE: (f64, f64) = (350.0, 125.0);
+pub(super) const TRIANGLE: (f64, f64) = (120.0, 315.0);
+pub(super) const BLUE_SQUARE: (f64, f64) = (115.0, 515.0);
+pub(super) const GREEN_SQUARE: (f64, f64) = (215.0, 515.0);
 
-fn press_button(viewer: &Viewer, direction: Direction) {
+pub(super) fn press_button(viewer: &Viewer, direction: Direction) {
     update_content_edit_controls(viewer);
     let button = viewer.edit_panel.inspector.mirror.button(direction);
     assert!(button.is_sensitive(), "{:?}", button.tooltip_text());
@@ -34,7 +34,7 @@ fn press_button(viewer: &Viewer, direction: Direction) {
     settle(viewer);
 }
 
-fn gather(fixture: &Fixture, points: &[(f64, f64)]) {
+pub(super) fn gather(fixture: &Fixture, points: &[(f64, f64)]) {
     deselect(fixture);
     for point in points {
         shift_click(fixture, *point);
@@ -42,7 +42,7 @@ fn gather(fixture: &Fixture, points: &[(f64, f64)]) {
 }
 
 /// What the page's items are painted by in the file a save writes now.
-fn saved(viewer: &Viewer) -> PageContent {
+pub(super) fn saved(viewer: &Viewer) -> PageContent {
     let bytes = with_session(viewer, |session| {
         let backing = session.save_backing.as_ref().expect("a backing");
         pdf_save::save_document(pdf_save::SaveInput {
@@ -59,7 +59,7 @@ fn saved(viewer: &Viewer) -> PageContent {
     pdf_edit::read_page_content(&saved, PageId(0)).expect("the saved page parses")
 }
 
-fn matrices(viewer: &Viewer) -> Vec<Affine> {
+pub(super) fn matrices(viewer: &Viewer) -> Vec<Affine> {
     let by = |command| match command {
         Command::TransformContent { by, .. } => by,
         other => panic!("not a mirror: {other:?}"),
@@ -67,7 +67,7 @@ fn matrices(viewer: &Viewer) -> Vec<Affine> {
     entries(viewer).into_iter().map(by).collect()
 }
 
-fn selected_box(viewer: &Viewer) -> Rect {
+pub(super) fn selected_box(viewer: &Viewer) -> Rect {
     with_session(viewer, |session| {
         super::super::inspector::selected(session)
             .expect("a selection")
@@ -75,7 +75,7 @@ fn selected_box(viewer: &Viewer) -> Rect {
     })
 }
 
-fn menu_at(fixture: &Fixture, at: (f64, f64)) -> Opened {
+pub(super) fn menu_at(fixture: &Fixture, at: (f64, f64)) -> Opened {
     let viewer = fixture.viewer();
     take_opened();
     let layer = with_session(viewer, |session| session.pages[0].highlights.clone());
@@ -284,7 +284,7 @@ fn gtk_ui_what_cannot_be_mirrored_says_why_through_every_door() {
             assert_eq!(tooltip, format!("{name}\n{reason}"));
             assert_eq!(menu.reason(&name).as_deref(), Some(reason));
             viewer.info("-");
-            mirror(viewer, direction);
+            transform(viewer, Change::Mirror(direction));
             assert_eq!(viewer.last_said(), reason);
         }
         assert!(entries(viewer).is_empty());
@@ -293,9 +293,9 @@ fn gtk_ui_what_cannot_be_mirrored_says_why_through_every_door() {
     let fixture = page_of(MIXED);
     let viewer = fixture.viewer();
     click(&fixture, ALPHA);
-    refused(&fixture, ALPHA, &tr(TEXT));
+    refused(&fixture, ALPHA, &tr("mirror-text"));
     gather(&fixture, &[ALPHA, TRIANGLE]);
-    refused(&fixture, TRIANGLE, &tr(TEXT));
+    refused(&fixture, TRIANGLE, &tr("mirror-text"));
 
     click(&fixture, (550.0, 60.0));
     click(&fixture, TRIANGLE);
@@ -304,6 +304,33 @@ fn gtk_ui_what_cannot_be_mirrored_says_why_through_every_door() {
     });
     let reason = viewer.content_edit_refusal().expect("a refusal");
     refused(&fixture, TRIANGLE, &reason);
+}
+
+/// A form the page draws twice, at (125, 325) and 200 to the right, and a
+/// square of its own.
+pub(super) fn stamped() -> Fixture {
+    let mut base =
+        document_of(b"/Stamp Do q 1 0 0 1 200 0 cm /Stamp Do Q 0 0 1 rg 100 500 30 30 re f");
+    let form = base.add_object(lopdf::Stream::new(
+        dictionary! {
+            "Type" => "XObject", "Subtype" => "Form",
+            "BBox" => vec![0.into(), 0.into(), 600.into(), 800.into()],
+        },
+        b"1 0 0 rg 100 300 50 50 re f".to_vec(),
+    ));
+    let page = base.get_pages()[&1];
+    let page = base.get_dictionary_mut(page).expect("the page");
+    page.set(
+        "Resources",
+        dictionary! { "XObject" => dictionary! { "Stamp" => form } },
+    );
+    let fixture = Fixture::opened_document(base, PageRotation::None);
+    fixture
+        .viewer()
+        .state
+        .borrow_mut()
+        .preview_refresh_in_flight = true;
+    fixture
 }
 
 /// A form drawn twice has one stream for both: greyed before the press, with
@@ -323,24 +350,8 @@ fn gtk_ui_what_the_page_draws_twice_is_greyed_with_the_reason() {
         ),
     ] {
         let _language = speak(language);
-        let mut base =
-            document_of(b"/Stamp Do q 1 0 0 1 200 0 cm /Stamp Do Q 0 0 1 rg 100 500 30 30 re f");
-        let form = base.add_object(lopdf::Stream::new(
-            dictionary! {
-                "Type" => "XObject", "Subtype" => "Form",
-                "BBox" => vec![0.into(), 0.into(), 600.into(), 800.into()],
-            },
-            b"1 0 0 rg 100 300 50 50 re f".to_vec(),
-        ));
-        let page = base.get_pages()[&1];
-        let page = base.get_dictionary_mut(page).expect("the page");
-        page.set(
-            "Resources",
-            dictionary! { "XObject" => dictionary! { "Stamp" => form } },
-        );
-        let fixture = Fixture::opened_document(base, PageRotation::None);
+        let fixture = stamped();
         let viewer = fixture.viewer();
-        viewer.state.borrow_mut().preview_refresh_in_flight = true;
         let stamp = (125.0, 325.0);
         for points in [&[stamp][..], &[BLUE_SQUARE, stamp]] {
             gather(&fixture, points);
@@ -354,7 +365,7 @@ fn gtk_ui_what_the_page_draws_twice_is_greyed_with_the_reason() {
                 let tooltip = button.tooltip_text().unwrap_or_default();
                 assert_eq!(tooltip, format!("{name}\n{reason}"));
                 viewer.info("-");
-                mirror(viewer, direction);
+                transform(viewer, Change::Mirror(direction));
                 assert_eq!(viewer.last_said(), reason);
             }
         }
@@ -402,7 +413,7 @@ fn gtk_ui_a_mirror_that_needs_a_save_says_so_of_what_it_is() {
         forbid(viewer);
         let queued = entries(viewer).len();
         update_content_edit_controls(viewer);
-        mirror(viewer, Direction::Horizontal);
+        transform(viewer, Change::Mirror(Direction::Horizontal));
         let said = viewer.last_said();
         assert!(said.starts_with(first), "{said}");
         assert_eq!(entries(viewer).len(), queued);
@@ -414,13 +425,13 @@ fn gtk_ui_a_mirror_that_needs_a_save_says_so_of_what_it_is() {
         let item = held(viewer).images[0].clone();
         let after = a_png();
         record(viewer, Command::ReplaceImageSource { item, after });
-        mirror(viewer, Direction::Horizontal);
+        transform(viewer, Change::Mirror(Direction::Horizontal));
         assert_eq!(viewer.last_said(), replaced);
         assert_eq!(entries(viewer).len(), 1);
     }
 }
 
-fn a_png() -> Vec<u8> {
+pub(super) fn a_png() -> Vec<u8> {
     let mut png = std::io::Cursor::new(Vec::new());
     ::image::DynamicImage::ImageRgb8(::image::RgbImage::new(2, 3))
         .write_to(&mut png, ::image::ImageFormat::Png)
@@ -434,7 +445,7 @@ fn gtk_ui_with_nothing_selected_there_is_nothing_to_mirror() {
     let viewer = fixture.viewer();
     update_content_edit_controls(viewer);
     assert!(!viewer.edit_panel.inspector.mirror.root.get_visible());
-    mirror(viewer, Direction::Horizontal);
+    transform(viewer, Change::Mirror(Direction::Horizontal));
     assert!(entries(viewer).is_empty());
 }
 

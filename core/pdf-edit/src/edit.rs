@@ -32,9 +32,11 @@ use crate::error::EditError;
 use crate::parse::matrix::Matrix;
 use crate::parse::{
     path, read_located_content, FormStep, LocatedContent, LocatedImage, LocatedTextRun, PageStream,
+    Wrapper,
 };
 use lopdf::{Dictionary, Document, Object, ObjectId};
 use pdf_document::{ContentItemId, ImageItem, ImageSource, Rect, TextRun};
+use std::ops::Range;
 
 /// Replaces the text a run shows, keeping its font, size and position.
 ///
@@ -1091,12 +1093,13 @@ pub fn image_xobject_id(
     }
 }
 
-/// The shared body of move and resize: leave the placement that is already
-/// in the stream alone and correct it locally at the paint operation.
+/// The shared body of move and resize: correct the placement locally at the
+/// paint operation.
 ///
-/// Rewriting the preceding `cm` instead would be shorter, and wrong whenever
-/// that `cm` is composed from several transforms or shared with another
-/// operator — a `q`/`Q` pair around the correction is unconditionally safe.
+/// The preceding `cm` is rewritten only where it places this image and
+/// nothing else ([`crate::parse::Wrapper`]). One shared with another
+/// operator is left alone, and the correction gets a `q`/`Q` pair of its
+/// own, which is unconditionally safe.
 ///
 /// The box the image covers is taken onto `to` and the image goes with it, so
 /// one that is turned or mirrored stays so. One turned by less than a quarter
@@ -1119,9 +1122,8 @@ fn place_image(
     let box_now = target.ctm_at_paint.bounding_box(0.0, 0.0, 1.0, 1.0);
     let by = path::page_mapping(box_now, to);
     let stream = scope_stream(document, &located, &target.form_path, target.stream_index)?;
-    let replacement = image_through(target, &stream, by)?;
+    let (span, replacement) = image_through(target, &stream, by)?;
 
-    let span = target.operation_span.clone();
     let scope = own_scope(
         document,
         page_object,
@@ -1132,32 +1134,62 @@ fn place_image(
     splice(document, scope.stream_object, &stream, span, &replacement)
 }
 
-/// The operators that paint `target` through `by`, a map of page space, on
-/// top of however it is painted now: what it is painted by in `stream`, under
-/// a correction in a `q`/`Q` of its own.
+/// What to write, and in place of which bytes of `stream`, so that `target`
+/// is painted through `by`, a map of page space, on top of however it is
+/// painted now.
 pub(crate) fn image_through(
     target: &LocatedImage,
     stream: &PageStream,
     by: Matrix,
-) -> Result<Vec<u8>, EditError> {
-    let placed = target.ctm_at_paint;
-    let inverse = placed.invert().ok_or_else(|| EditError::MalformedContent {
-        reason: "image is placed by a matrix that collapses to zero area".to_string(),
-        offset: target.operation_span.start,
-    })?;
-    let Matrix { a, b, c, d, e, f } = placed.then(by).then(inverse);
-    let numbers = [a, b, c, d, e, f].map(|value| format_decimals(value, CORRECTION_DECIMALS));
-    let mut replacement = format!("q {} cm ", numbers.join(" ")).into_bytes();
-    match &target.item.source {
-        ImageSource::Resource(name) => {
-            replacement.extend_from_slice(format!("/{name} Do").as_bytes())
-        }
-        ImageSource::Inline => {
-            replacement.extend_from_slice(&stream.bytes[target.operation_span.clone()])
-        }
+) -> Result<(Range<usize>, Vec<u8>), EditError> {
+    let span = &target.operation_span;
+    let correction =
+        correction(target.ctm_at_paint, by).ok_or_else(|| EditError::MalformedContent {
+            reason: "image is placed by a matrix that collapses to zero area".to_string(),
+            offset: span.start,
+        })?;
+    let painted = match &target.item.source {
+        ImageSource::Resource(name) => format!("/{name} Do").into_bytes(),
+        ImageSource::Inline => stream.bytes[span.clone()].to_vec(),
+    };
+    Ok(corrected(
+        target.wrapper.as_ref(),
+        span,
+        &painted,
+        correction,
+    ))
+}
+
+/// The `cm` that, run where the CTM is `placed`, takes what is painted there
+/// through `by`, a map of page space. `None` where `placed` has no inverse.
+pub(crate) fn correction(placed: Matrix, by: Matrix) -> Option<Matrix> {
+    Some(placed.then(by).then(placed.invert()?))
+}
+
+/// What to write, and in place of what, to run `correction` before the
+/// operators at `span`, which are written as `painted`.
+///
+/// Operators with a `cm` of their own around them have that one changed. A
+/// `q`/`Q` more for every edit would soon be past the 28 a reader has to
+/// follow (ISO 32000-1 Annex C). Any others get a `q`/`Q` and a `cm` here.
+pub(crate) fn corrected(
+    wrapper: Option<&Wrapper>,
+    span: &Range<usize>,
+    painted: &[u8],
+    correction: Matrix,
+) -> (Range<usize>, Vec<u8>) {
+    let operator = |Matrix { a, b, c, d, e, f }: Matrix| {
+        let numbers = [a, b, c, d, e, f].map(|value| format_decimals(value, CORRECTION_DECIMALS));
+        format!("{} cm", numbers.join(" "))
+    };
+    if let Some(wrapper) = wrapper {
+        let matrix = correction.then(wrapper.matrix);
+        return (wrapper.span.clone(), operator(matrix).into_bytes());
     }
-    replacement.extend_from_slice(b" Q");
-    Ok(replacement)
+    let mut out = format!("q {} ", operator(correction)).into_bytes();
+    out.extend_from_slice(painted);
+    out.extend_from_slice(b" Q");
+    (span.clone(), out)
 }
 
 /// Finds the run a command targets.

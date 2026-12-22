@@ -329,3 +329,210 @@ fn items_of_several_streams_and_nested_forms_are_each_mirrored() {
         );
     }
 }
+
+/// A picture and a rectangle turned a quarter and by a third of one, as seen
+/// clockwise. The rectangle is written as its four sides and is still one
+/// item, under the pen it had.
+#[test]
+fn what_is_rotated_stays_one_item_each() {
+    let content = b"2 w 10 20 40 20 re S q 40 0 0 20 100 20 cm /Im1 Do Q";
+    for (degrees, width, height) in [(90.0, 20.0, 40.0), (30.0, 44.641016151378, 37.320508075689)] {
+        let (mut document, page_object) = page(content);
+        for item in everything(&document, page_object) {
+            let mut selection = crate::Selection::default();
+            match item {
+                TransformItem::Image(item) => selection.images.push(item),
+                TransformItem::Path(item) => selection.paths.push(item),
+            }
+            let Some(pdf_document::Command::TransformContent { items, by }) =
+                crate::rotate_selection(&selection, degrees)
+            else {
+                panic!("an image or a shape turns");
+            };
+            transform_content(&mut document, page_object, &items, by).unwrap();
+        }
+        let read = read(&document, page_object);
+        assert_eq!((read.images.len(), read.paths.len()), (1, 1));
+        let around = |x: f64, y: f64| [x - width / 2.0, y - height / 2.0, width, height];
+        assert_box(read.paths[0].bbox, around(30.0, 30.0));
+        assert_box(read.images[0].bbox, around(120.0, 30.0));
+        assert!(text(&document, page_object).starts_with("2 w "));
+        let image = read_located_content(&document, page_object).unwrap().images[0].ctm_at_paint;
+        // Its bottom edge points down: clockwise.
+        assert!(image.b < 0.0);
+    }
+}
+
+/// Turns everything on the page by `degrees` clockwise, about `about`.
+fn turned(document: &mut Document, page_object: ObjectId, degrees: f64, about: (f64, f64)) {
+    let items = everything(document, page_object);
+    let by = Affine::rotation(-degrees, about);
+    transform_content(document, page_object, &items, by).unwrap();
+}
+
+/// How deep the page's `q` nest.
+fn depth(document: &Document, page_object: ObjectId) -> usize {
+    let (mut now, mut most) = (0usize, 0);
+    for operation in crate::parse::lexer::tokenize(&bytes(document, page_object)).unwrap() {
+        match operation.operator.as_str() {
+            "q" => now += 1,
+            "Q" => now -= 1,
+            _ => {}
+        }
+        most = most.max(now);
+    }
+    assert_eq!(now, 0);
+    most
+}
+
+/// How wide the line of the one path is across and up the page: the pen, a
+/// circle one unit across, under the CTM it is drawn with.
+fn pen(document: &Document, page_object: ObjectId) -> (f64, f64) {
+    let m = read_located_content(document, page_object).unwrap().paths[0].ctm;
+    (m.a.hypot(m.c), m.b.hypot(m.d))
+}
+
+/// Forty turns of a picture, and of a line whose pen has to turn with it,
+/// nest no deeper than the first.
+#[test]
+fn many_turns_nest_no_deeper_than_one() {
+    let inline: &[u8] = b"q 40 0 0 20 100 20 cm BI /W 1 /H 1 /CS /G /BPC 8 ID \x80 EI Q";
+    for (content, first, deep) in [
+        (&b"q 40 0 0 20 100 20 cm /Im1 Do Q"[..], 1, 1),
+        (inline, 1, 1),
+        // A matrix something else is painted under is left alone.
+        (b"q 40 0 0 20 100 20 cm /Im1 Do 0 0 1 1 re f Q", 2, 2),
+        (b"q 40 0 0 20 100 20 cm /Gs0 gs /Im1 Do Q", 2, 2),
+        (b"40 0 0 20 100 20 cm /Im1 Do", 1, 1),
+        (b"10 0 0 1 0 0 cm 1 20 m 8 20 l S", 1, 1),
+        (b"q 10 0 0 1 0 0 cm 1 20 m 8 20 l S Q", 1, 1),
+    ] {
+        let name = String::from_utf8_lossy(content).into_owned();
+        let (mut document, page_object) = page(content);
+        let before = read_located_content(&document, page_object).unwrap();
+        turned(&mut document, page_object, 9.0, (120.0, 30.0));
+        assert_eq!(depth(&document, page_object), first, "{name}");
+        for _ in 1..40 {
+            turned(&mut document, page_object, 9.0, (120.0, 30.0));
+        }
+        assert_eq!(depth(&document, page_object), deep, "{name}");
+        // Once round: painted as it was.
+        let after = read_located_content(&document, page_object).unwrap();
+        let matrices = |content: &LocatedContent| -> Vec<Matrix> {
+            let images = content.images.iter().map(|image| image.ctm_at_paint);
+            images
+                .chain(content.paths.iter().map(|path| path.ctm))
+                .collect()
+        };
+        let boxes = |content: &LocatedContent| -> Vec<Rect> {
+            let images = content.images.iter().map(|image| image.item.bbox);
+            images
+                .chain(content.paths.iter().map(|path| path.item.bbox))
+                .collect()
+        };
+        for (was, is) in matrices(&before).iter().zip(matrices(&after)) {
+            for (was, is) in [(was.a, is.a), (was.b, is.b), (was.c, is.c), (was.d, is.d)] {
+                assert!((was - is).abs() < 1e-8, "{name}");
+            }
+        }
+        for (was, is) in boxes(&before).iter().zip(boxes(&after)) {
+            assert_box(is, [was.x, was.y, was.width, was.height]);
+        }
+    }
+}
+
+/// A move or a resize takes over the picture's own `cm` as well.
+#[test]
+fn moving_a_picture_nests_no_deeper() {
+    let (mut document, page_object) = page(b"q 40 0 0 20 100 20 cm /Im1 Do Q");
+    for step in 1..10 {
+        let item = read(&document, page_object).images.remove(0);
+        let to = Rect {
+            x: 10.0 * f64::from(step),
+            y: 5.0,
+            width: 30.0,
+            height: 60.0,
+        };
+        crate::resize_image(&mut document, page_object, &item, to).unwrap();
+        assert_box(
+            read(&document, page_object).images[0].bbox,
+            [to.x, 5.0, 30.0, 60.0],
+        );
+    }
+    assert_eq!(depth(&document, page_object), 1);
+}
+
+/// A line a point thick drawn under a matrix that stretches one way. Turned
+/// upright it is a point thick still, and so after what is done to it next:
+/// the pen went with it.
+#[test]
+fn a_line_under_a_stretched_matrix_keeps_its_width_when_turned() {
+    let (mut document, page_object) = page(b"10 0 0 1 0 0 cm 1 20 m 8 20 l S");
+    // The line lies across, so it is as thick as the pen is tall.
+    assert_eq!(pen(&document, page_object), (10.0, 1.0));
+    turned(&mut document, page_object, 90.0, (45.0, 20.0));
+    let thin = |document: &Document| {
+        let (across, up) = pen(document, page_object);
+        assert!(
+            (across - 1.0).abs() < 1e-9 && (up - 10.0).abs() < 1e-9,
+            "{across} {up}"
+        );
+        let content = read(document, page_object);
+        assert_eq!(content.paths.len(), 1);
+        content.paths[0].clone()
+    };
+    let item = thin(&document);
+    assert_box(item.bbox, [45.0, -15.0, 0.0, 70.0]);
+
+    // Moved, stretched and mirrored.
+    let to = Rect {
+        x: 60.0,
+        y: 10.0,
+        ..item.bbox
+    };
+    crate::move_path(&mut document, page_object, &item, to).unwrap();
+    let item = thin(&document);
+    assert_box(item.bbox, [60.0, 10.0, 0.0, 70.0]);
+    let to = Rect {
+        height: 140.0,
+        ..item.bbox
+    };
+    crate::resize_path(&mut document, page_object, &item, to).unwrap();
+    let item = thin(&document);
+    assert_box(item.bbox, [60.0, 10.0, 0.0, 140.0]);
+    let mirror = Affine::mirror_x(50.0);
+    transform_content(
+        &mut document,
+        page_object,
+        &[TransformItem::Path(item)],
+        mirror,
+    )
+    .unwrap();
+    assert_box(thin(&document).bbox, [40.0, 10.0, 0.0, 140.0]);
+    // A pen at an angle is mirrored with its line.
+    turned(&mut document, page_object, 30.0, (40.0, 80.0));
+    let tilt = |document: &Document| {
+        let m = read_located_content(document, page_object).unwrap().paths[0].ctm;
+        m.a * m.b + m.c * m.d
+    };
+    let before = tilt(&document);
+    assert!(before.abs() > 1.0);
+    let items = everything(&document, page_object);
+    transform_content(&mut document, page_object, &items, mirror).unwrap();
+    assert!((tilt(&document) + before).abs() < 1e-6);
+}
+
+/// Where the matrix stretches both ways alike, and where nothing is
+/// stroked, the points are rewritten and nothing is wrapped.
+#[test]
+fn a_shape_with_a_round_pen_or_none_is_not_wrapped() {
+    for content in [
+        &b"2 0 0 2 0 0 cm 1 20 m 8 20 l S"[..],
+        b"0 -0.24 0.24 0 0 0 cm 1 20 m 8 20 l S",
+        b"10 0 0 1 0 0 cm 1 20 5 5 re f",
+    ] {
+        let (mut document, page_object) = page(content);
+        turned(&mut document, page_object, 30.0, (45.0, 20.0));
+        assert_eq!(depth(&document, page_object), 0);
+    }
+}

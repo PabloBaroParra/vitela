@@ -21,6 +21,8 @@ const EXTRACT: &str = "edit-menu-extract-image";
 const CENTER: &str = "edit-inspector-center";
 const MIRROR_H: &str = "mirror-horizontal";
 const MIRROR_V: &str = "mirror-vertical";
+const ROTATE_L: &str = "rotate-left";
+const ROTATE_R: &str = "rotate-right";
 const FORWARD: &str = "restack-forward";
 const BACKWARD: &str = "restack-backward";
 const TO_FRONT: &str = "restack-to-front";
@@ -78,8 +80,8 @@ fn gtk_ui_a_single_image_gets_replace_and_extract_first() {
         assert_eq!(
             menu.labels(),
             labels(&[
-                REPLACE, EXTRACT, CENTER, MIRROR_H, MIRROR_V, FORWARD, BACKWARD, TO_FRONT, TO_BACK,
-                GROUP, UNGROUP, LOCK, CUT, COPY, DUPLICATE, DELETE
+                REPLACE, EXTRACT, CENTER, MIRROR_H, MIRROR_V, ROTATE_L, ROTATE_R, FORWARD,
+                BACKWARD, TO_FRONT, TO_BACK, GROUP, UNGROUP, LOCK, CUT, COPY, DUPLICATE, DELETE
             ]),
             "{rotation:?}"
         );

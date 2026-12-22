@@ -1411,6 +1411,10 @@ pub(crate) struct ImageDrag {
     pub(crate) origin: (f64, f64),
     /// Where the pointer is now, in PDF page space.
     pub(crate) current: (f64, f64),
+    /// Whether the image is at an odd angle to the page, so that a resize
+    /// has to keep its proportions. Read as the press lands, off the matrix
+    /// that paints it; a move does not ask.
+    pub(crate) oblique: bool,
 }
 
 /// A text run being dragged across the page right now, in content-edit

@@ -99,7 +99,7 @@ fn match_size_leaves_what_is_grouped_alone() {
     ];
     let groups = [of(&all[..2])];
     let all = of(&all);
-    let Some(Matched::Resized(placed)) = matched(&all, &groups, Side::Width, NONE) else {
+    let Some(Matched::Resized(placed)) = matched(&all, &groups, Side::Width, NONE, &[]) else {
         panic!("two loose shapes match");
     };
     let widths: Vec<f64> = placed.paths.iter().map(|path| path.bbox.width).collect();

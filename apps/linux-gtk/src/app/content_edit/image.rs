@@ -17,6 +17,7 @@
 use gtk::prelude::*;
 use gtk::{gio, ApplicationWindow, FileDialog, FileFilter};
 use pdf_document::{Command, ContentItemId, ImageItem, ImageSource, PageContent, PageId, Rect};
+use pdf_edit::ImageTurn;
 
 use crate::app::i18n::{tr, tr_args};
 use crate::app::selection;
@@ -150,12 +151,16 @@ fn claim(
         .zip(reach)
     {
         if let Some(mode) = press_mode(selected.item.bbox, point, reach) {
+            let item = selected.item.clone();
+            let oblique = matches!(mode, AnnotationDragMode::Resize(_))
+                && super::transform::image_turn(session, &item).is_some_and(ImageTurn::is_oblique);
             session.image_drag = Some(ImageDrag {
                 page_index,
-                item: selected.item.clone(),
+                item,
                 mode,
                 origin: point,
                 current: point,
+                oblique,
             });
             return true;
         }
@@ -203,6 +208,7 @@ fn claim(
                 mode: AnnotationDragMode::Move,
                 origin: point,
                 current: point,
+                oblique: false,
             });
             drop(state);
             update_content_edit_controls(viewer);
@@ -612,12 +618,23 @@ pub(super) fn reread_selected(session: &mut DocumentSession) {
 }
 
 /// The one image `page` shows at `bbox`, read from the live base with the
-/// queue applied, or `None` when there is none or several.
+/// queue applied, or `None` when there is none or several. To the last
+/// millionth of a point: a box measured from the queue and the one read back
+/// from what a checkpoint wrote are not the same number once it is turned.
 fn image_at(session: &DocumentSession, page: PageId, bbox: Rect) -> Option<ImageItem> {
     let mut hits = pending_content(session, page)?
         .images
         .into_iter()
-        .filter(|image| image.bbox == bbox);
+        .filter(|image| {
+            let now = image.bbox;
+            let apart = [
+                now.x - bbox.x,
+                now.y - bbox.y,
+                now.width - bbox.width,
+                now.height - bbox.height,
+            ];
+            apart.iter().all(|by| by.abs() < 1e-6)
+        });
     let hit = hits.next()?;
     hits.next().is_none().then_some(hit)
 }
@@ -845,6 +862,7 @@ mod tests {
             mode,
             origin,
             current,
+            oblique: false,
         }
     }
 
@@ -1178,6 +1196,7 @@ mod tests {
                 mode,
                 origin,
                 current,
+                oblique: false,
             });
         }
         assert!(finish_image_drag(&built.viewer));

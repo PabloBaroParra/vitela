@@ -26,7 +26,8 @@
 //!
 //! Mirror horizontally and Mirror vertically (#946) are greyed with the
 //! reason for a selection with text in it, or with something the page draws
-//! in more than one place.
+//! in more than one place. So are Rotate 90° left and Rotate 90° right
+//! (#948), which turn the selection; the page's menu turns the page.
 //!
 //! A single selected image gets [`image_menu`]'s Replace image… and Extract
 //! image… first (issue #924).
@@ -36,8 +37,9 @@ use pdf_edit::Selection;
 use pdf_render::PageRotation;
 
 use super::inspector::{self, align, center, distribute, matching};
+use super::transform::{Change, Direction, Quarter};
 use super::{
-    clipboard, duplicate, geometry, groups, image_menu, locks, mirror, multi, offers, restack,
+    clipboard, duplicate, geometry, groups, image_menu, locks, multi, offers, restack, transform,
 };
 use crate::app::context_menu::{Entry, Sections};
 use crate::app::i18n::tr;
@@ -268,13 +270,17 @@ pub(crate) fn entries(viewer: &Viewer) -> Sections {
     // Asked of the page once, as the menu opens: everything offered when the
     // core cannot tell without recording.
     let refusals = offers::refusals(viewer).unwrap_or_default();
-    arrange.extend(mirror::Direction::ALL.into_iter().map(|direction| {
-        Entry::new(
-            tr(direction.name_key()),
-            on_it(Box::new(move |viewer| mirror::mirror(viewer, direction))),
-        )
-        .refused(refusals.mirror.clone())
+    let change = |name: &str, change: Change, refused: &Option<String>| {
+        let run = on_it(Box::new(move |viewer| transform::transform(viewer, change)));
+        Entry::new(tr(name), run).refused(refused.clone())
+    };
+    arrange.extend(Direction::ALL.map(|direction| {
+        let (name, by) = (direction.name_key(), Change::Mirror(direction));
+        change(name, by, &refusals.mirror)
     }));
+    arrange.extend(
+        Quarter::ALL.map(|quarter| change(quarter.name_key(), quarter.change(), &refusals.rotate)),
+    );
 
     let copy_refusal = viewer.text_extraction_refusal();
     let cut = Entry::new(

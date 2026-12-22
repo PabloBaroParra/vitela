@@ -21,7 +21,7 @@
 
 use super::lexer::{Operand, SpannedOperation};
 use super::matrix::Matrix;
-use super::FormStep;
+use super::{FormStep, Wrapper};
 use pdf_document::{ContentItemId, PathItem, PathPaint, Rect};
 use std::ops::Range;
 
@@ -51,6 +51,8 @@ pub struct LocatedPath {
     /// From the first construction operator through the painting operator.
     pub operation_span: Range<usize>,
     pub segments: Vec<PathSegment>,
+    /// The `q … cm` and `Q` put around these operators and nothing else.
+    pub wrapper: Option<Wrapper>,
     /// The painting operator exactly as written (`S`, `f*`, `b`, …), so a
     /// rewrite keeps the fill rule and the implicit close it already had.
     pub paint_operator: String,
@@ -264,10 +266,22 @@ pub(crate) fn located_path(
         form_path: form_path.to_vec(),
         operation_span: span,
         segments,
+        wrapper: None,
         paint_operator,
         ctm,
         paint_state: Vec::new(),
     })
+}
+
+/// Whether a side `extent` points long is none at all: a rule's height.
+///
+/// Coordinates are written to nine decimals, so what is left of a rule after
+/// a turn there and back is some billionths of a point, and not the same
+/// ones in the page shown as in the page saved. The line drawn for this is
+/// where two boxes are told apart ([`crate::edit::same_rect`]). Everything
+/// that asks has to ask here, or one side stretches what the other moves.
+pub fn is_flat(extent: f64) -> bool {
+    extent.abs() <= 1e-6
 }
 
 /// The page-space map taking `from` onto `to`: scale about `from`'s corner,
@@ -277,16 +291,15 @@ pub(crate) fn located_path(
 /// be scaled, only moved, so it keeps a factor of one rather than dividing by
 /// zero.
 pub(crate) fn page_mapping(from: Rect, to: Rect) -> Matrix {
-    const FLAT: f64 = 1e-9;
-    let scale_x = if from.width.abs() > FLAT {
+    let scale_x = if is_flat(from.width) {
+        1.0
+    } else {
         to.width / from.width
-    } else {
-        1.0
     };
-    let scale_y = if from.height.abs() > FLAT {
-        to.height / from.height
-    } else {
+    let scale_y = if is_flat(from.height) {
         1.0
+    } else {
+        to.height / from.height
     };
     Matrix::translate(-from.x, -from.y)
         .then(Matrix::new(scale_x, 0.0, 0.0, scale_y, 0.0, 0.0))

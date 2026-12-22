@@ -280,6 +280,37 @@ impl Affine {
         }
     }
 
+    /// The turn by `degrees` about `center`, counter-clockwise as page space
+    /// is drawn, with its y axis up.
+    ///
+    /// Quarter turns are exact: the cosine of 90 degrees comes out of the
+    /// library as 6e-17, which would leave an upright picture leaning by it.
+    pub fn rotation(degrees: f64, center: (f64, f64)) -> Self {
+        let turn = degrees.rem_euclid(360.0);
+        let quarters = turn / 90.0;
+        let (sin, cos) = if quarters.fract() == 0.0 {
+            [(0.0, 1.0), (1.0, 0.0), (0.0, -1.0), (-1.0, 0.0)][quarters as usize % 4]
+        } else {
+            turn.to_radians().sin_cos()
+        };
+        let (x, y) = center;
+        Self {
+            a: cos,
+            b: sin,
+            c: -sin,
+            d: cos,
+            e: x - cos * x + sin * y,
+            f: y - sin * x - cos * y,
+        }
+    }
+
+    /// Whether every box comes out as a box: what goes through covers exactly
+    /// what its box covers after it. So it is for a mirror or a quarter turn,
+    /// and not for any other turn.
+    pub fn keeps_boxes(self) -> bool {
+        (self.b == 0.0 && self.c == 0.0) || (self.a == 0.0 && self.d == 0.0)
+    }
+
     /// Whether every number is finite and the plane is not collapsed onto a
     /// line or a point: what an item can be drawn through, and taken back
     /// from.
@@ -372,6 +403,33 @@ mod tests {
             assert!(!Affine { a: bad, ..mirror }.is_invertible());
             assert!(!Affine { e: bad, ..mirror }.is_invertible());
         }
+    }
+
+    #[test]
+    fn a_rotation_turns_about_its_center_and_quarters_are_exact() {
+        let about = (50.0, 20.0);
+        let at =
+            |by: Affine, x: f64, y: f64| (by.a * x + by.c * y + by.e, by.b * x + by.d * y + by.f);
+        // Counter-clockwise: what is right of the center goes above it.
+        for (degrees, lands) in [
+            (0.0, (60.0, 20.0)),
+            (90.0, (50.0, 30.0)),
+            (180.0, (40.0, 20.0)),
+            (-90.0, (50.0, 10.0)),
+            (270.0, (50.0, 10.0)),
+            (450.0, (50.0, 30.0)),
+            (-360.0, (60.0, 20.0)),
+        ] {
+            let by = Affine::rotation(degrees, about);
+            assert_eq!(at(by, 60.0, 20.0), lands, "{degrees}");
+            assert!(by.keeps_boxes() && by.is_invertible(), "{degrees}");
+        }
+        let by = Affine::rotation(30.0, about);
+        let (x, y) = at(by, 60.0, 20.0);
+        assert!((x - (50.0 + 75f64.sqrt())).abs() < 1e-12 && (y - 25.0).abs() < 1e-12);
+        assert!(!by.keeps_boxes());
+        assert!(Affine::mirror_x(3.0).keeps_boxes());
+        assert!(!Affine::rotation(f64::NAN, about).is_invertible());
     }
 
     fn sample_text_run(id: u64) -> TextRun {

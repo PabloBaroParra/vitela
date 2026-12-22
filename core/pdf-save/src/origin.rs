@@ -14,8 +14,11 @@
 //!
 //! Batch PDF assembly §6.
 
+use std::collections::HashMap;
+
 use lopdf::ObjectId;
-use pdf_document::{Document, PageContent, PageId, PageOrigin};
+use pdf_document::{ContentItemId, Document, PageContent, PageId, PageOrigin};
+use pdf_edit::{ImageTurn, PendingPage};
 use pdf_manip::LopdfDocument;
 
 use crate::bridge::ImportedSources;
@@ -143,35 +146,58 @@ pub fn read_pending_page_content_of(
     base: &LopdfDocument,
     sources: ImportedSources<'_, '_>,
 ) -> Result<PageContent, SaveError> {
+    if document.pending_edits.entries().is_empty() {
+        return read_page_content_of(document, page, base, sources);
+    }
+    on_pending_page(document, page, base, sources, |page| page.content)
+}
+
+/// How each image of `page` lies on it as the reader sees it, by the ids
+/// [`read_pending_page_content_of`] gives them. Read from the matrix that
+/// paints the image with every pending edit taken in, so it is the same
+/// before a save, after it, and for a picture that came turned in the file.
+/// An image whose matrix cannot be read is left out.
+pub fn image_turns_of(
+    document: &Document,
+    page: PageId,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+) -> Result<HashMap<ContentItemId, ImageTurn>, SaveError> {
+    on_pending_page(document, page, base, sources, |mut page| {
+        let ids: Vec<_> = page.content.images.iter().map(|image| image.id).collect();
+        ids.into_iter()
+            .filter_map(|id| Some((id, page.image_turn(id)?)))
+            .collect()
+    })
+}
+
+/// `ask`s about `page` as the reader sees it: see
+/// [`read_pending_page_content_of`].
+pub(crate) fn on_pending_page<T>(
+    document: &Document,
+    page: PageId,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    ask: impl FnOnce(PendingPage<'_>) -> T,
+) -> Result<T, SaveError> {
+    let pending = &document.pending_edits;
     match page_backing(document, page, base, sources)? {
         PageBacking::Empty => {
-            let mut content = PageContent::default();
-            if document.pending_edits.entries().is_empty() {
-                return Ok(content);
-            }
             let (stand_in, object) = blank_page_stand_in(document, page)?;
-            pdf_edit::overlay_pending_content(
-                &mut content,
-                &document.pending_edits,
-                page,
-                stand_in.as_lopdf(),
-                object,
-            );
-            Ok(content)
+            let (content, stand_in) = (PageContent::default(), stand_in.as_lopdf());
+            Ok(ask(PendingPage::read(
+                content, pending, page, stand_in, object,
+            )))
         }
         PageBacking::Object {
             document: backing,
             object,
         } => {
-            let mut content = pdf_edit::read_page_object_content(backing.as_lopdf(), object, page)?;
-            pdf_edit::overlay_pending_content(
-                &mut content,
-                &document.pending_edits,
-                page,
-                backing.as_lopdf(),
-                object,
-            );
-            Ok(content)
+            let backing = backing.as_lopdf();
+            let content = pdf_edit::read_page_object_content(backing, object, page)?;
+            Ok(ask(PendingPage::read(
+                content, pending, page, backing, object,
+            )))
         }
     }
 }

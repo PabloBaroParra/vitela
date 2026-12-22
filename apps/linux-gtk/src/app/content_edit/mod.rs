@@ -90,7 +90,6 @@ mod image_menu;
 pub(crate) mod inspector;
 pub(crate) mod locks;
 pub(crate) mod menu;
-pub(crate) mod mirror;
 mod model;
 pub(crate) mod multi;
 pub(crate) mod offers;
@@ -107,6 +106,7 @@ pub(crate) mod style_toggles;
 pub(crate) mod test_support;
 pub(crate) mod text;
 pub(crate) mod tracked;
+pub(crate) mod transform;
 pub(crate) mod watermark;
 
 use gtk::prelude::*;

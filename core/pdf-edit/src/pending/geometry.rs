@@ -8,6 +8,7 @@
 //! the parser measures it, from the item's own points, under everything the
 //! queue has done to it so far.
 
+use crate::image_turn::ImageTurn;
 use crate::parse::matrix::Matrix;
 use crate::parse::path::{bounding_box, page_mapping, PathSegment};
 use crate::parse::{read_located_content, LocatedContent};
@@ -82,10 +83,27 @@ impl<'a> Geometry<'a> {
         let moved = self.then(kind, id, by);
         match self.shape(kind, id) {
             Some(shape) => shape.covers(moved),
-            // Not to be read, which the save will say. A mirror is exact
-            // from the box alone.
+            // Not to be read. Exact all the same for a mirror or a quarter
+            // turn; any other is refused before it is queued, by
+            // `measures`, rather than shown a box it does not cover.
             None => by.bounding_box(now.x, now.y, now.width, now.height),
         }
+    }
+
+    /// Whether the box the item covers after any matrix can be told.
+    pub(super) fn measures(&mut self, kind: Kind, id: ContentItemId) -> bool {
+        self.shape(kind, id).is_some()
+    }
+
+    /// How the image is painted, with everything the queue did to it.
+    pub(super) fn image_turn(&mut self, id: ContentItemId) -> Option<ImageTurn> {
+        let Shape::Square(ctm) = self.shape(Kind::Image, id)? else {
+            return None;
+        };
+        let moved = self.moved.get(&(Kind::Image, id));
+        Some(ImageTurn::of(
+            ctm.then(moved.copied().unwrap_or(Matrix::IDENTITY)),
+        ))
     }
 
     fn then(&mut self, kind: Kind, id: ContentItemId, by: Matrix) -> Matrix {

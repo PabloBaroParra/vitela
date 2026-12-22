@@ -285,8 +285,8 @@ pub(super) fn record(session: &mut DocumentSession, command: Command) -> Result<
     record_content(session, command, checkpoint_first)
 }
 
-/// Whether `command` moves, resizes, mirrors, removes or replaces an inline
-/// (`BI … EI`) image that a queued replacement already names.
+/// Whether `command` moves, resizes, mirrors, turns, removes or replaces an
+/// inline (`BI … EI`) image that a queued replacement already names.
 ///
 /// The file still holds such an image as it was, so it accepts the edit —
 /// but the queued replacement writes it as an XObject (`pdf-edit`'s
@@ -513,9 +513,9 @@ pub(super) fn record_restack(
     .map_err(|message| refused.ok_or(message))
 }
 
-/// [`record`]'s twin for a mirror. A refusal `pdf-edit` gave the mirror
-/// itself comes back as that refusal, for the caller to word.
-pub(super) fn record_mirror(
+/// [`record`]'s twin for a mirror or a turn. A refusal `pdf-edit` gave the
+/// edit itself comes back as that refusal, for the caller to word.
+pub(super) fn record_transform(
     session: &mut DocumentSession,
     command: Command,
 ) -> Result<(), Result<pdf_edit::TransformRefusal, String>> {

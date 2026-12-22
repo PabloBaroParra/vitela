@@ -3,7 +3,7 @@
 use super::*;
 use crate::app::content_edit::groups::act::Act as Grouping;
 use crate::app::content_edit::inspector::{align, center, distribute, frame::Field, matching};
-use crate::app::content_edit::mirror::Direction as Mirror;
+use crate::app::content_edit::transform::Direction as Mirror;
 use crate::app::content_edit::{menu, quick_actions, ImageControls};
 use crate::app::context_menu::{take_opened, Opened};
 use crate::app::i18n::{has_message, speak, Language};
@@ -19,10 +19,12 @@ pub(super) fn menu_at(fixture: &Fixture, at: (f64, f64)) -> Opened {
     take_opened().expect("a menu opens")
 }
 
-const CHANGES: [&str; 10] = [
+const CHANGES: [&str; 12] = [
     "edit-inspector-center",
     "mirror-horizontal",
     "mirror-vertical",
+    "rotate-left",
+    "rotate-right",
     "restack-forward",
     "restack-backward",
     "restack-to-front",
@@ -193,6 +195,7 @@ fn gtk_ui_the_inspector_greys_every_control_with_the_reason() {
         );
         all.extend(center::Direction::ALL.map(|way| inspector.center.button(way).clone().upcast()));
         all.extend(Mirror::ALL.map(|way| inspector.mirror.button(way).clone().upcast()));
+        all.push(inspector.angle.entry.clone().upcast());
         all.extend(Restack::ALL.map(|to| inspector.order.button(to).clone().upcast()));
         all
     };

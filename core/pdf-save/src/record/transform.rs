@@ -1,5 +1,5 @@
-//! How a mirror ([`Command::TransformContent`]) joins the queue, and how the
-//! other edits of an item that has one queued do (#946).
+//! How a mirror or a turn ([`Command::TransformContent`]) joins the queue,
+//! and how the other edits of an item that has one queued do (#946, #948).
 //!
 //! Neither is ever folded. A move and a resize fold because each says where
 //! the item ends up, so the last one stands for them all. A transform says
@@ -20,6 +20,7 @@ use super::{append, children, save_first, target_id, targets, RecordError, Targe
 use crate::bridge::ImportedSources;
 use crate::content::validate_content_command_after_pending;
 use crate::error::SaveError;
+use crate::origin::on_pending_page;
 
 /// Records `command` when it is a transform, or an edit of an item with one
 /// queued; `None` leaves it to the ordinary rules.
@@ -52,6 +53,10 @@ fn append_checked(
     wanted: &[Target],
 ) -> Result<(), RecordError> {
     match validate_content_command_after_pending(document, base, sources, command) {
+        Ok(()) if !shows_its_box(document, base, sources, command) => {
+            let refusal = pdf_edit::TransformRefusal::Unmeasured;
+            Err(SaveError::Edit(EditError::NotTransformable(refusal)).into())
+        }
         Ok(()) => append(document, command.clone()),
         // The matrix is no good, or the page draws an item more than once.
         // Writing the queue changes neither, so a save would not help.
@@ -62,6 +67,33 @@ fn append_checked(
         Err(_) if wanted.iter().any(|target| is_pending(document, *target)) => Err(save_first()),
         Err(error) => Err(error.into()),
     }
+}
+
+/// Whether the page can be shown after `command` as it will be saved.
+///
+/// The box of an item that is mirrored or turned a quarter follows from the
+/// one it has. After any other matrix it is measured from the item's own
+/// points, and where those cannot be read under the name the command gives
+/// it, the reader would see it where it is not and the next edit look there.
+fn shows_its_box(
+    document: &Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    command: &Command,
+) -> bool {
+    children(command).iter().all(|child| {
+        let Command::TransformContent { items, by } = child else {
+            return true;
+        };
+        let Some(page) = items.first().map(|item| item.page()) else {
+            return true;
+        };
+        by.keeps_boxes()
+            || on_pending_page(document, page, base, sources, |mut page| {
+                items.iter().all(|item| page.measures(item))
+            })
+            .unwrap_or(false)
+    })
 }
 
 fn is_pending(document: &Document, wanted: Target) -> bool {

@@ -252,7 +252,7 @@ pub fn restack_refusal(error: &RecordError) -> Option<pdf_edit::RestackRefusal> 
     }
 }
 
-/// What a refused mirror was refused for, when `pdf-edit` refused the items
+/// What a refused mirror or turn was refused for, when `pdf-edit` refused the items
 /// or the matrix themselves. `None` for any other failure.
 pub fn transform_refusal(error: &RecordError) -> Option<pdf_edit::TransformRefusal> {
     match error {
@@ -269,8 +269,8 @@ pub fn transform_refusal(error: &RecordError) -> Option<pdf_edit::TransformRefus
 pub struct SelectionOffer {
     /// See [`restack_offer_of`].
     pub restack: Option<pdf_edit::RestackOffer>,
-    /// Whether its images and shapes can be mirrored; not asked of a
-    /// selection with text in it.
+    /// Whether its images and shapes can be mirrored and turned; not asked of
+    /// a selection with text in it.
     pub transform: Option<Result<(), pdf_edit::TransformRefusal>>,
 }
 

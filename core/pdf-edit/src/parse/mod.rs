@@ -18,7 +18,7 @@ pub mod path;
 pub mod placement;
 
 pub use interpreter::{
-    FormStep, LocatedContent, LocatedImage, LocatedTextRun, PageStream, TextPlacement,
+    FormStep, LocatedContent, LocatedImage, LocatedTextRun, PageStream, TextPlacement, Wrapper,
 };
 pub use lexer::{tokenize, Operand, SpannedOperation};
 pub use matrix::Matrix;
