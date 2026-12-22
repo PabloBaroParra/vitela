@@ -1209,6 +1209,13 @@ pub(crate) fn resolve_text_run<'a>(
     )
 }
 
+/// Which of `runs`, all that a page paints, an edit of `item` goes to; `None`
+/// where it would be refused for naming none of them, or several.
+pub fn run_named<'a>(runs: &'a [TextRun], item: &TextRun) -> Option<&'a TextRun> {
+    let same = |candidate: &TextRun| same_run(candidate, item);
+    resolve(runs, item.id, |candidate| candidate.id, same).ok()
+}
+
 /// The located run `run` names, for reading how it looks rather than for
 /// editing it: [`resolve_text_run`] first, and failing that the run with the
 /// same id painted in the same font — the case of a run whose retype is still

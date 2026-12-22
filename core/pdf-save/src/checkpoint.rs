@@ -1304,6 +1304,17 @@ fn targets(command: &Command) -> Vec<Target<'_>> {
     }
 }
 
+/// The runs among what `command` names.
+pub(crate) fn runs_named(command: &Command) -> Vec<&TextRun> {
+    let runs = targets(command)
+        .into_iter()
+        .filter_map(|target| match target {
+            Target::Run(run) => Some(run),
+            Target::Image(_) | Target::Path(_) => None,
+        });
+    runs.collect()
+}
+
 /// The one candidate `same` accepts whose origin is within
 /// [`REBIND_TOLERANCE`] of `held`'s. `None` when there is none, or more than
 /// one: two lookalikes at one spot are a guess this refuses to make.

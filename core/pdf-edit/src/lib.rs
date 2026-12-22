@@ -97,7 +97,7 @@ pub use decode::{decode_image, probe_image, ImageHeader, MAX_IMAGE_PIXELS, MAX_I
 pub use edit::{
     check_image_source, image_xobject_id, inserted_font_text_bbox, move_image, move_text_run,
     remove_image, remove_text_run, replace_image_source, replace_text_run,
-    replace_text_run_with_inserted_font, resize_image, text_run_bbox,
+    replace_text_run_with_inserted_font, resize_image, run_named, text_run_bbox,
 };
 pub use error::EditError;
 pub use group::{
