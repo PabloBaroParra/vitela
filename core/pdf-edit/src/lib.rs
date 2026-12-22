@@ -25,6 +25,8 @@
 //!   one-page PDF, and pasted onto any page with its resources renamed.
 //!   The same clip goes on many pages with its resources stored once.
 //! - [`page_box`]: the box of a page the reader sees, and its turn.
+//! - [`image_crop`] (#963): part of an image hidden behind a clip of its own,
+//!   which every other edit of the image carries along.
 //! - [`restack`]: Bring forward / Send backward / to front / to back —
 //!   items taken out of the stream and repainted, with the state they were
 //!   painted under, at another place in the page's paint order.
@@ -68,6 +70,7 @@ pub mod edit;
 pub mod encoding;
 pub mod error;
 pub mod group;
+pub mod image_crop;
 pub mod image_turn;
 pub mod images_to_pdf;
 pub mod insert;
@@ -104,6 +107,7 @@ pub use group::{
     group_text_lines, group_text_paragraphs, group_text_runs, move_block, remove_block,
     retype_block, retype_paragraph, Alignment, TextBlock, TextLine,
 };
+pub use image_crop::{crop_image, CropRefusal, ImageFrame, SeenSide};
 pub use image_turn::ImageTurn;
 pub use images_to_pdf::{
     images_to_pdf, ImageMargin, ImagePageSize, ImagesToPdfError, ImagesToPdfOptions,

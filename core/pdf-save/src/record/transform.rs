@@ -11,12 +11,14 @@
 //! replayed first — which is also where the reader sees the item.
 //!
 //! A size or a colour given to text ([`Command::SetTextStyle`], #958) says
-//! what to do from where the text is just the same, and goes the same way.
+//! what to do from where the text is just the same, and goes the same way. So
+//! does a crop ([`Command::CropImage`], #963): what it leaves to see is
+//! measured from where the picture is.
 //!
 //! A mirror can leave the item's box as it was. Nothing here looks at that:
 //! what makes an item "edited" is that a queued entry names it.
 
-use pdf_document::{Command, Document};
+use pdf_document::{Command, Document, TransformItem};
 use pdf_edit::EditError;
 use pdf_manip::LopdfDocument;
 
@@ -26,7 +28,7 @@ use crate::content::{validate_content_command_after_pending, with_measured_boxes
 use crate::error::SaveError;
 use crate::origin::on_pending_page;
 
-/// Records `command` when it is a transform or a text style, or an edit of an
+/// Records `command` when it is a transform, a crop or a text style, or an edit of an
 /// item with one queued; `None` leaves it to the ordinary rules.
 pub(super) fn record(
     document: &mut Document,
@@ -45,12 +47,12 @@ pub(super) fn record(
 fn is_from_where_it_is(command: &Command) -> bool {
     matches!(
         command,
-        Command::TransformContent { .. } | Command::SetTextStyle { .. }
+        Command::TransformContent { .. } | Command::SetTextStyle { .. } | Command::CropImage { .. }
     )
 }
 
-/// Whether `entry` takes one of `wanted` through a matrix, or gives it a size
-/// or a colour.
+/// Whether `entry` takes one of `wanted` through a matrix, crops it, or gives
+/// it a size or a colour.
 pub(super) fn transforms(entry: &Command, wanted: &[Target]) -> bool {
     children(entry)
         .iter()
@@ -74,16 +76,25 @@ fn append_checked(
     };
     match checked {
         Ok(_) if !shows_its_box(document, base, sources, command) => {
-            let refusal = pdf_edit::TransformRefusal::Unmeasured;
-            Err(SaveError::Edit(EditError::NotTransformable(refusal)).into())
+            let refused = match command {
+                Command::CropImage { .. } => {
+                    EditError::NotCroppable(pdf_edit::CropRefusal::Unmeasured)
+                }
+                _ => EditError::NotTransformable(pdf_edit::TransformRefusal::Unmeasured),
+            };
+            Err(SaveError::Edit(refused).into())
         }
         Ok(command) => append(document, command),
-        // The matrix is no good, the page draws an item more than once, or
-        // the text is of a kind that takes no size. Writing the queue changes
+        // The matrix is no good, the page draws an item more than once, the
+        // image is not one that can be cropped, or the text is of a kind that
+        // takes no size. Writing the queue changes
         // none of it, so a save would not help.
         Err(
-            error
-            @ SaveError::Edit(EditError::NotTransformable(_) | EditError::TextStyleRefused(_)),
+            error @ SaveError::Edit(
+                EditError::NotTransformable(_)
+                | EditError::NotCroppable(_)
+                | EditError::TextStyleRefused(_),
+            ),
         ) => Err(error.into()),
         // An item the queue changed or added may only go by another name
         // once it is written; the checkpoint can tell. One it never touched
@@ -104,7 +115,7 @@ fn append_checked(
 ///
 /// The box of an item that is mirrored or turned a quarter follows from the
 /// one it has. After any other matrix it is measured from the item's own
-/// points, and where those cannot be read under the name the command gives
+/// points, as is what a crop leaves of an image, and where those cannot be read under the name the command gives
 /// it, the reader would see it where it is not and the next edit look there.
 fn shows_its_box(
     document: &Document,
@@ -113,13 +124,15 @@ fn shows_its_box(
     command: &Command,
 ) -> bool {
     children(command).iter().all(|child| {
-        let Command::TransformContent { items, by } = child else {
-            return true;
+        let (items, keeps_boxes) = match child {
+            Command::TransformContent { items, by } => (items.clone(), by.keeps_boxes()),
+            Command::CropImage { item, .. } => (vec![TransformItem::Image(item.clone())], false),
+            _ => return true,
         };
         let Some(page) = items.first().map(|item| item.page()) else {
             return true;
         };
-        by.keeps_boxes()
+        keeps_boxes
             || on_pending_page(document, page, base, sources, |mut page| {
                 items.iter().all(|item| page.measures(item))
             })

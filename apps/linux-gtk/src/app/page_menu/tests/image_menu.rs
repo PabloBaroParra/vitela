@@ -11,8 +11,9 @@ use pdf_render::PageRotation;
 
 use super::selection_menu::{entries, labels, menu_at, shown, with_session};
 use crate::app::content_edit::image_extract::{extractable, write_extracted};
+use crate::app::content_edit::offers::queries_of;
 use crate::app::content_edit::test_support::{self, Fixture};
-use crate::app::i18n::tr;
+use crate::app::i18n::{speak, tr, Language};
 use crate::app::state::{ContentEditAccess, ContentSelection, SelectedImage, TextAccess, Viewer};
 use crate::app::test_support::{status_log, wait_until};
 
@@ -140,6 +141,50 @@ fn gtk_ui_extract_writes_the_image_s_own_pixels() {
         image::guess_format(&written).ok(),
         Some(image::ImageFormat::Jpeg)
     );
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+/// What is extracted of a cropped image is all of it, and that is said: the
+/// reader sees less. The panel knows of the crop, so no page is read for it.
+#[gtk::test]
+fn gtk_ui_extracting_a_cropped_image_says_that_all_of_it_was_written() {
+    let _language = speak(Language::English);
+    let folder = folder("cropped");
+    for (is_cropped, said) in [
+        (
+            true,
+            "Whole image extracted to picture.png, including the part hidden by the crop.",
+        ),
+        (false, "Image extracted to picture.png."),
+    ] {
+        let mut base = gen_fixtures::content_edit::build_image_page_document();
+        if is_cropped {
+            let page = base.get_pages()[&1];
+            let content = String::from_utf8(base.get_page_content(page)).expect("plain operators");
+            let paint = content.find(" Do").expect("the image is painted");
+            let start = content[..paint].rfind('/').expect("by its name");
+            let (before, after) = (&content[..start], &content[paint + 3..]);
+            let name = &content[start..paint];
+            let crop = format!("/VCrop BMC q 0.5 0 0.5 1 re W n {name} Do Q EMC");
+            base.change_page_content(page, format!("{before}{crop}{after}").into_bytes())
+                .expect("the page takes it");
+        }
+        let fixture = Fixture::opened_document(base, PageRotation::None);
+        let viewer = fixture.viewer();
+        let width = select_the_image(viewer).bbox.width;
+        assert!((width - if is_cropped { 40.0 } else { 80.0 }).abs() < 1e-6);
+        crate::app::update_content_edit_controls(viewer);
+        let target = extractable(viewer).expect("the image extracts");
+        let path = folder.join("picture.png");
+        let asked = queries_of(|| write_extracted(viewer, &target, &path, ImageFormat::Png));
+        assert_eq!(asked, 0);
+        let written = image::open(&path).expect("a PNG was written").into_rgb8();
+        assert_eq!(
+            written.into_raw(),
+            gen_fixtures::content_edit::target_image_pixels()
+        );
+        assert_eq!(viewer.last_said(), said);
+    }
     let _ = std::fs::remove_dir_all(folder);
 }
 

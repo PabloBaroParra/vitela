@@ -324,6 +324,60 @@ impl Affine {
     }
 }
 
+/// How much of a picture is hidden on each of its own sides, as fractions of
+/// its whole width and height ([`crate::Command::CropImage`]).
+///
+/// The sides are the picture's, not the page's: `top` is the top row of its
+/// samples, wherever a turn or a mirror has put that on the page.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ImageCrop {
+    pub left: f64,
+    pub top: f64,
+    pub right: f64,
+    pub bottom: f64,
+}
+
+impl ImageCrop {
+    /// The whole picture shows.
+    pub const NONE: Self = Self {
+        left: 0.0,
+        top: 0.0,
+        right: 0.0,
+        bottom: 0.0,
+    };
+
+    /// The least of a side that has to stay in sight: one hundredth. Less
+    /// could hardly be found again to give the rest back. A fraction and not
+    /// a length, so that what is good stays good at any size.
+    pub const MIN_VISIBLE: f64 = 0.01;
+
+    pub fn is_none(self) -> bool {
+        self == Self::NONE
+    }
+
+    /// Whether every side hides a finite part of the picture, none of them
+    /// less than nothing, and enough is left to see.
+    pub fn is_valid(self) -> bool {
+        let sides = [self.left, self.top, self.right, self.bottom];
+        // Room for the last bit of a sum such as 0.1 + 0.89.
+        let least = Self::MIN_VISIBLE - 1e-9;
+        sides.iter().all(|side| side.is_finite() && *side >= 0.0)
+            && 1.0 - self.left - self.right >= least
+            && 1.0 - self.top - self.bottom >= least
+    }
+
+    /// What is left of the picture, in the unit square PDF paints it into,
+    /// whose y axis points up.
+    pub fn visible(self) -> Rect {
+        Rect {
+            x: self.left,
+            y: self.bottom,
+            width: 1.0 - self.left - self.right,
+            height: 1.0 - self.top - self.bottom,
+        }
+    }
+}
+
 /// An item [`crate::Command::TransformContent`] can take through a matrix.
 ///
 /// Text is not one yet: a run's font size, spacing and line are part of how

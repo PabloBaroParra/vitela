@@ -10,7 +10,7 @@ mod editing_session;
 use editing_session::{Session, FIRST};
 use lopdf::{dictionary, Object, Stream};
 use pdf_document::{Command, PageId, Rect, TextRun, TextRunLook};
-use pdf_save::{ImportedSources, RecordError};
+use pdf_save::RecordError;
 
 const RED: [f64; 3] = [1.0, 0.0, 0.0];
 const BLUE: [f64; 3] = [0.0, 0.0, 1.0];
@@ -68,15 +68,7 @@ fn open(bytes: Vec<u8>, protected: bool) -> Session {
     if !protected {
         return Session::open(bytes);
     }
-    let (user, owner) = PASSWORDS;
-    let (base, security) =
-        pdf_manip::open_document_with_passwords_from_bytes(&bytes, user, owner).unwrap();
-    Session {
-        document: pdf_save::document_from_lopdf(&base, security).unwrap(),
-        base,
-        bytes,
-        checkpoints: pdf_save::Checkpoints::default(),
-    }
+    Session::unlocked(bytes, PASSWORDS)
 }
 
 fn session(content: &str, protected: bool) -> Session {
@@ -84,16 +76,7 @@ fn session(content: &str, protected: bool) -> Session {
     if !protected {
         return plain;
     }
-    let source = pdf_save::SaveSource {
-        document: &plain.document,
-        base: &plain.base,
-        original_bytes: Some(&plain.bytes),
-        imported_sources: ImportedSources::none(),
-    };
-    let signatures = pdf_save::SignatureAcknowledgement::Unacknowledged;
-    let (user, owner) = PASSWORDS;
-    let bytes = pdf_save::protected_bytes(source, user, owner, signatures).expect("protects");
-    open(bytes, true)
+    plain.protected(PASSWORDS)
 }
 
 /// The words shown that say `text`, from left to right.

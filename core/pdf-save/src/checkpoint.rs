@@ -424,7 +424,7 @@ pub fn record_after_checkpoint<S: CheckpointSession, E>(
     .map_err(|()| failure.take().unwrap_or(refusal))
 }
 
-/// Whether `command` moves, resizes, mirrors, removes or replaces an inline
+/// Whether `command` moves, resizes, crops, mirrors, removes or replaces an inline
 /// (`BI … EI`) image that a queued replacement already names.
 ///
 /// The base still holds such an image as it was, so it accepts the edit —
@@ -443,6 +443,7 @@ pub fn edits_a_replaced_inline_image<S: CheckpointSession>(session: &S, command:
     match command {
         Command::MoveImage { item, .. }
         | Command::ResizeImage { item, .. }
+        | Command::CropImage { item, .. }
         | Command::RemoveImage { item, .. }
         | Command::ReplaceImageSource { item, .. } => is_a_replaced_inline_image(session, item),
         Command::TransformContent { items, .. } => items.iter().any(|item| match item {
@@ -1150,6 +1151,10 @@ fn map_targets(command: Command, map: &mut dyn FnMut(Item) -> Item) -> Command {
             item: image(item, map),
             to,
         },
+        Command::CropImage { item, crop } => Command::CropImage {
+            item: image(item, map),
+            crop,
+        },
         Command::ReplaceImageSource { item, after } => Command::ReplaceImageSource {
             item: image(item, map),
             after,
@@ -1270,6 +1275,7 @@ fn targets(command: &Command) -> Vec<Target<'_>> {
         Command::RemoveImage { item, .. }
         | Command::MoveImage { item, .. }
         | Command::ResizeImage { item, .. }
+        | Command::CropImage { item, .. }
         | Command::ReplaceImageSource { item, .. } => vec![Target::Image(item)],
         Command::MovePath { item, .. }
         | Command::ResizePath { item, .. }

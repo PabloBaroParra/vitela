@@ -15,8 +15,8 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use pdf_document::{
-    Command, ContentItemId, Document, EditLog, ImageSource, PageContent, PageId, Rect, TextRun,
-    WatermarkLayer, WatermarkMark,
+    Command, ContentItemId, Document, EditLog, ImageItem, ImageSource, PageContent, PageId, Rect,
+    Restack, TextRun, WatermarkLayer, WatermarkMark,
 };
 use pdf_manip::LopdfDocument;
 
@@ -144,9 +144,11 @@ fn alike(held: &Item, content: &PageContent) -> Vec<Item> {
 /// Either a copy a paste or a repeat still in the queue put there, when
 /// something on the page answers to its description — as the page is shown,
 /// or as the file has it, which is what an edit is checked against. Or an
-/// item of the file with a twin, when both are nameless (a shape, a picture
-/// written in the page): its number tells them apart, and an edit in the
-/// queue gave the items new ones.
+/// item of the file with a twin, when nothing but their numbers tells them
+/// apart, and an edit in the queue gave the items new ones. A name tells
+/// no picture from its twin: each may be cropped, faint or clipped its own way,
+/// have something between it and the other, or be in a form that means another
+/// picture by it.
 pub(crate) fn names_a_twin(
     document: &Document,
     base: &LopdfDocument,
@@ -439,8 +441,7 @@ fn is_nameless(item: &Item) -> bool {
 /// away it says so for every shape: see [`Lines::go_with`].
 fn renumbers(entry: &Command, item: &Item) -> bool {
     let page = item.page();
-    let named_image = matches!(item, Item::Image(_)) && !is_nameless(item);
-    if named_image || pdf_edit::pending_log_index(item.id()).is_some() {
+    if pdf_edit::pending_log_index(item.id()).is_some() {
         return false;
     }
     match (entry, item) {
@@ -467,7 +468,7 @@ fn renumbers(entry: &Command, item: &Item) -> bool {
             },
             Item::Path(_),
         ) => run.page == page && (from.underline && !to.underline || from.strike && !to.strike),
-        // A replaced one is no longer nameless, and keeps its place.
+        // A replaced one keeps its place.
         (Command::RemoveImage { item: gone, .. }, Item::Image(item)) => {
             gone.page == page && gone.id.0 < item.id.0
         }
@@ -475,6 +476,15 @@ fn renumbers(entry: &Command, item: &Item) -> bool {
             watermark.layer == WatermarkLayer::UnderContent
                 && matches!(watermark.mark, WatermarkMark::Image { .. })
                 && watermark.pages.contains(&page)
+        }
+        // Pictures are numbered among pictures, so only one that goes past
+        // this one, or this one itself, changes its number.
+        (Command::RestackContent { images, to, .. }, Item::Image(item)) => {
+            let passes = |moved: &ImageItem| match to {
+                Restack::Forward | Restack::ToFront => moved.id.0 <= item.id.0,
+                Restack::Backward | Restack::ToBack => moved.id.0 >= item.id.0,
+            };
+            restacks(entry, page) && images.iter().any(passes)
         }
         _ => restacks(entry, page),
     }
@@ -492,7 +502,7 @@ fn renumbers(entry: &Command, item: &Item) -> bool {
 ///   `pdf-edit`), so none is told where one was moved to.
 ///
 /// The rest rewrite an item where it is: moves and resizes of images and
-/// shapes, `TransformContent`, `SetTextStyle` with the lines of its runs,
+/// shapes, `CropImage`, `TransformContent`, `SetTextStyle` with the lines of its runs,
 /// retypes, restyles, a replaced image. What
 /// inserts, pastes, repeats, watermarks and new underlines add with
 /// `append_to_content` is new to the page, not moved. **An edit that comes to

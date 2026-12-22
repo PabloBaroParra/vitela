@@ -28,8 +28,11 @@ use super::path::{self, LocatedPath, PathBuilder};
 use crate::edit::format_number;
 use crate::encoding::{resolve_font, FontInfo};
 use crate::error::EditError;
+use crate::image_crop;
 use lopdf::{Dictionary, Document, Object, ObjectId};
-use pdf_document::{ContentItemId, ImageItem, ImageSource, PageContent, PageId, TextRun};
+use pdf_document::{
+    ContentItemId, ImageCrop, ImageItem, ImageSource, PageContent, PageId, TextRun,
+};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
@@ -140,12 +143,19 @@ pub struct LocatedImage {
     /// The Form invocations traversed from the page to this stream.
     pub form_path: Vec<FormStep>,
     /// What paints it: the `/Name Do`, or — for an inline image — every byte
-    /// from the `BI` to the `EI`, samples included.
+    /// from the `BI` to the `EI`, samples included. Where this crate cropped
+    /// the image, the crop's own operators around it count too
+    /// ([`crate::image_crop`]): moved, copied or taken off without them, the
+    /// image would show what they hide.
     pub operation_span: Range<usize>,
+    /// The `/Name Do` or `BI … EI` alone.
+    pub paint_span: Range<usize>,
+    /// What this crate hid of it. A clip of anybody else's is not looked at.
+    pub crop: ImageCrop,
     /// The CTM in effect when it was painted — the transform a move or
     /// resize has to correct.
     pub ctm_at_paint: Matrix,
-    /// The `q … cm` and `Q` put around what paints it and nothing else.
+    /// The `q … cm` and `Q` put around `operation_span` and nothing else.
     pub wrapper: Option<Wrapper>,
     /// Operators that put back the state it was painted under — `gs`
     /// dictionaries (an alpha), and the fill colour an image mask paints in —
@@ -421,7 +431,14 @@ fn interpret_streams(
                 images,
             );
             if let Some(image) = images.get_mut(images_before) {
-                image.wrapper = wrapper_of(&operations, at, at);
+                let (mut first, mut last) = (at, at);
+                if let Some(unit) = image_crop::unit_around(&operations, at) {
+                    (first, last) = (unit.first, unit.last);
+                    image.operation_span = operations[first].span.start..operations[last].span.end;
+                    image.crop = unit.crop;
+                    image.item.bbox = image_crop::shown_box(image.ctm_at_paint, unit.crop);
+                }
+                image.wrapper = wrapper_of(&operations, first, last);
             }
             if let Some((name, object_id)) = form {
                 interpret_form(
@@ -725,6 +742,8 @@ fn located_image(
         stream_index: context.stream_index,
         form_path: context.form_path.to_vec(),
         operation_span: operation.span.clone(),
+        paint_span: operation.span.clone(),
+        crop: ImageCrop::NONE,
         ctm_at_paint: state.ctm,
         wrapper: None,
         paint_state: path_paint_state(state),

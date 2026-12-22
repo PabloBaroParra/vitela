@@ -5,9 +5,8 @@
 //! enablement (`ImageControls`), same refusals before the picker, same one
 //! undo step. Extract image… is [`super::image_extract`].
 //!
-//! Not here yet, each waiting on its own item of the roadmap (#762) rather
-//! than shown dead: Rotate (Images › Free rotation — no core command turns
-//! an image placement) and Crop (Images › Non-destructive crop).
+//! Cropping is not in the menu: it takes lengths, which are typed in the
+//! inspector's Crop card ([`super::inspector`]).
 
 use crate::app::context_menu::Entry;
 use crate::app::i18n::tr;
@@ -73,6 +72,7 @@ mod tests {
             "edit-extract-image-filter-jpeg",
             "edit-extract-image-file-name",
             "edit-extract-image-did",
+            "edit-extract-image-did-whole",
             "edit-extract-image-failed",
         ] {
             for language in [Language::English, Language::Spanish] {

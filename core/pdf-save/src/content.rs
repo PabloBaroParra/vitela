@@ -56,6 +56,7 @@ fn is_content_edit(command: &Command) -> bool {
             | Command::RemoveImage { .. }
             | Command::MoveImage { .. }
             | Command::ResizeImage { .. }
+            | Command::CropImage { .. }
             | Command::ReplaceImageSource { .. }
             | Command::MovePath { .. }
             | Command::ResizePath { .. }
@@ -342,12 +343,15 @@ pub fn validate_content_command_after_pending(
         single => std::slice::from_ref(single),
     };
     // A restack is checked here too: it names items as the reader sees them,
-    // which may be where a pending edit put them. So does a text style.
+    // which may be where a pending edit put them. So do a text style and a
+    // crop.
     let checkable = |command: &Command| {
         command.is_batchable()
             || matches!(
                 command,
-                Command::RestackContent { .. } | Command::SetTextStyle { .. }
+                Command::RestackContent { .. }
+                    | Command::SetTextStyle { .. }
+                    | Command::CropImage { .. }
             )
     };
     if commands.is_empty() || !commands.iter().all(checkable) {
@@ -569,6 +573,7 @@ pub(crate) fn content_page(command: &Command) -> Option<PageId> {
         | Command::RemoveImage { item, .. }
         | Command::MoveImage { item, .. }
         | Command::ResizeImage { item, .. }
+        | Command::CropImage { item, .. }
         | Command::ReplaceImageSource { item, .. } => Some(item.page),
         Command::MovePath { item, .. }
         | Command::ResizePath { item, .. }
@@ -713,6 +718,9 @@ fn apply(
         Command::MoveImage { item, to } => pdf_edit::move_image(working, page_object, item, *to)?,
         Command::ResizeImage { item, to } => {
             pdf_edit::resize_image(working, page_object, item, *to)?
+        }
+        Command::CropImage { item, crop } => {
+            pdf_edit::crop_image(working, page_object, item, *crop)?
         }
         Command::MovePath { item, to } => pdf_edit::move_path(working, page_object, item, *to)?,
         Command::ResizePath { item, to } => pdf_edit::resize_path(working, page_object, item, *to)?,
