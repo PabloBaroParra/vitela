@@ -31,7 +31,7 @@ use crate::encoding::resolve_font;
 use crate::error::EditError;
 use crate::parse::matrix::Matrix;
 use crate::parse::{
-    read_located_content, FormStep, LocatedContent, LocatedImage, LocatedTextRun, PageStream,
+    path, read_located_content, FormStep, LocatedContent, LocatedImage, LocatedTextRun, PageStream,
 };
 use lopdf::{Dictionary, Document, Object, ObjectId};
 use pdf_document::{ContentItemId, ImageItem, ImageSource, Rect, TextRun};
@@ -1085,6 +1085,10 @@ pub fn image_xobject_id(
 /// that `cm` is composed from several transforms or shared with another
 /// operator — a `q`/`Q` pair around the correction is unconditionally safe.
 ///
+/// The box the image covers is taken onto `to` and the image goes with it, so
+/// one that is turned or mirrored stays so. One turned by less than a quarter
+/// is skewed when its box changes proportions, as a path is.
+///
 /// Both kinds of image move the same way, because both paint the same unit
 /// square: what goes back inside the `q`/`Q` is a `Do` for an XObject, and
 /// the image's **own bytes, verbatim** for an inline one. Re-encoding those
@@ -1108,7 +1112,9 @@ fn place_image(
             reason: "image is placed by a matrix that collapses to zero area".to_string(),
             offset: target.operation_span.start,
         })?;
-    let correction = Matrix::placing_unit_square(to).then(inverse);
+    let placed = target.ctm_at_paint;
+    let box_now = placed.bounding_box(0.0, 0.0, 1.0, 1.0);
+    let correction = placed.then(path::page_mapping(box_now, to)).then(inverse);
 
     let mut replacement = format!(
         "q {} {} {} {} {} {} cm ",
@@ -3219,6 +3225,98 @@ q ",
             second_before, second_after,
             "the second image shares the cm and must not have moved"
         );
+    }
+
+    /// The matrix the first image of the page is painted with.
+    fn placement_of_first_image(document: &Document, page: ObjectId) -> [f64; 6] {
+        let located = read_located_content(document, page).expect("readable");
+        let m = located.images[0].ctm_at_paint;
+        [m.a, m.b, m.c, m.d, m.e, m.f]
+    }
+
+    fn assert_placement(document: &Document, page: ObjectId, expected: [f64; 6]) {
+        let actual = placement_of_first_image(document, page);
+        let close = actual
+            .iter()
+            .zip(expected)
+            .all(|(actual, expected)| (actual - expected).abs() < 1e-6);
+        assert!(close, "painted by {actual:?}, not {expected:?}");
+    }
+
+    /// Turned a quarter, mirrored each way, and turned by 3-4-5: each is moved
+    /// as it stands, not straightened into the box it covers (#944).
+    #[test]
+    fn moving_a_turned_or_mirrored_image_keeps_its_orientation() {
+        let cases: [(&[u8], [f64; 4]); 4] = [
+            (
+                b"q 0 200 -100 0 110 20 cm /Im1 Do Q",
+                [0.0, 200.0, -100.0, 0.0],
+            ),
+            (
+                b"q 100 0 0 -50 10 70 cm /Im1 Do Q",
+                [100.0, 0.0, 0.0, -50.0],
+            ),
+            (
+                b"q -100 0 0 50 110 20 cm /Im1 Do Q",
+                [-100.0, 0.0, 0.0, 50.0],
+            ),
+            (
+                b"q 80 60 -30 40 40 20 cm /Im1 Do Q",
+                [80.0, 60.0, -30.0, 40.0],
+            ),
+        ];
+        for (content, [a, b, c, d]) in cases {
+            let (mut document, page) = image_document(content);
+            let [.., e, f] = placement_of_first_image(&document, page);
+            let target = image_of(&document, 0);
+            assert!((target.bbox.x - 10.0).abs() < 1e-6 && (target.bbox.y - 20.0).abs() < 1e-6);
+            let destination = Rect {
+                x: 310.0,
+                y: 420.0,
+                ..target.bbox
+            };
+
+            move_image(&mut document, page, &target, destination).expect("movable");
+
+            assert_placement(&document, page, [a, b, c, d, e + 300.0, f + 400.0]);
+        }
+    }
+
+    #[test]
+    fn resizing_a_turned_image_scales_it_as_it_stands() {
+        let (mut document, page) = image_document(b"q 0 200 -100 0 110 20 cm /Im1 Do Q");
+        let target = image_of(&document, 0);
+        let resized = Rect {
+            x: 10.0,
+            y: 20.0,
+            width: 50.0,
+            height: 400.0,
+        };
+
+        resize_image(&mut document, page, &target, resized).expect("resizable");
+
+        assert_placement(&document, page, [0.0, 400.0, -50.0, 0.0, 60.0, 20.0]);
+        assert!(same_rect(image_of(&document, 0).bbox, resized));
+    }
+
+    /// The orientation may come from around the image's own `cm`, and an
+    /// inline image is placed the same way.
+    #[test]
+    fn moving_an_inline_image_under_a_mirrored_page_keeps_it_mirrored() {
+        let (mut document, page) = image_document(
+            b"1 0 0 -1 0 800 cm q 100 0 0 50 10 20 cm \
+            BI /W 1 /H 1 /CS /G /BPC 8 ID \x80 EI Q",
+        );
+        let target = image_of(&document, 0);
+        let destination = Rect {
+            x: 200.0,
+            y: 300.0,
+            ..target.bbox
+        };
+
+        move_image(&mut document, page, &target, destination).expect("movable");
+
+        assert_placement(&document, page, [100.0, 0.0, 0.0, -50.0, 200.0, 350.0]);
     }
 
     #[test]
