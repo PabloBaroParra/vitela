@@ -23,11 +23,13 @@
 //! - [`freetext`] asks for a text box's text (and retypes one later), and
 //!   refuses what Helvetica cannot show.
 //! - [`duplicate`] is Ctrl+D: an offset copy of the selection, one undo step.
+//! - [`appearance`] is the card with the selected annotation's look.
 //! - [`edit`] and [`style`] implement the operations on an existing selection.
 //! - [`recent_colors`] is the pure list behind the "Recent colours" menu.
 //! - [`smoothing`] is the pure "Smooth strokes" maths for a freehand ink
 //!   stroke, applied by [`builder`].
 
+mod appearance;
 mod builder;
 pub(crate) mod command;
 mod duplicate;
@@ -49,6 +51,7 @@ mod keep_tool_tests;
 #[cfg(test)]
 mod test_support;
 
+pub(crate) use appearance::AppearanceCard;
 pub(crate) use builder::{
     placement_preview, stamp_from_image_bytes, DEFAULT_MARKUP_COLOR, MARKUP_PRESETS,
 };

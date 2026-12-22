@@ -31,11 +31,7 @@ fn default_style() -> TextStyle {
 /// Adobe's own conventional abbreviations, also what `pdf-form::forms`
 /// (T-138) writes into `/DR` when it ensures the AcroForm resource dict.
 pub fn resource_name(font: FontFamily) -> &'static str {
-    match font {
-        FontFamily::Helvetica => "Helv",
-        FontFamily::TimesRoman => "TiRo",
-        FontFamily::Courier => "Cour",
-    }
+    font.resource_name()
 }
 
 /// The `/BaseFont` name for each family — also the key
@@ -43,11 +39,7 @@ pub fn resource_name(font: FontFamily) -> &'static str {
 /// how `appearance.rs` (T-136) measures text for word-wrap without a second,
 /// independently-maintained copy of the AFM metrics.
 pub fn base_font_name(font: FontFamily) -> &'static str {
-    match font {
-        FontFamily::Helvetica => "Helvetica",
-        FontFamily::TimesRoman => "Times-Roman",
-        FontFamily::Courier => "Courier",
-    }
+    font.base_font_name()
 }
 
 fn family_from_resource_name(name: &str) -> Option<FontFamily> {

@@ -551,6 +551,44 @@ fn accents_reach_the_raster_above_the_x_height() {
     assert_eq!(probe("nnn"), 0, "plain n has nothing above x-height");
 }
 
+/// A placed box given another family and size is painted by pdfium in it, and
+/// its one line ends where the core measured it: that is what keeps the wrap
+/// honest for Times and Courier.
+#[test]
+fn a_restyled_free_text_is_painted_in_its_family_at_the_measured_width() {
+    use pdf_document::FontFamily;
+    for font in FontFamily::ALL {
+        let (mut document, base, mut annotation) = document_with_free_text("Añil niño");
+        let style = pdf_document::TextStyle {
+            font,
+            size_pt: 30.0,
+            ..pdf_annotate::default_free_text_style()
+        };
+        pdf_annotate::restyle_free_text(&mut annotation, style, 0.0)
+            .expect("one line of 30pt fits the box");
+        document.annotations.replace(annotation);
+
+        let (width, pixels) = rasterize(saved(&document, &base));
+        let inked = |x: usize| {
+            (row_of(BOX.y + BOX.height)..row_of(BOX.y)).any(|y| is_ink(&pixels, width, x, y))
+        };
+        let last = box_columns().filter(|x| inked(*x)).max().expect("ink") as f64;
+        let measured: f64 = "Añil niño"
+            .chars()
+            .map(|c| {
+                let base_font = font.base_font_name();
+                let width = pdf_edit::encoding::winansi::standard_14_char_width(base_font, c);
+                f64::from(width.expect("a width")) * 0.03
+            })
+            .sum();
+        let end = BOX.x + pdf_annotate::FREE_TEXT_PADDING_PT + measured;
+        assert!(
+            (end - last).abs() < 5.0,
+            "{font:?}: ink to {last}, measured {end}"
+        );
+    }
+}
+
 /// Measured, not assumed: given a FreeText with no `/AP`, pdfium paints a
 /// default appearance of its own (a box and the text, not ours). That is
 /// why the save always writes an `/AP` it controls, and why a preview must

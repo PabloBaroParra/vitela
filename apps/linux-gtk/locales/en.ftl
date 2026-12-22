@@ -1019,7 +1019,6 @@ annotate-tool-stamp = Stamp
 annotate-previous = Previous annotation
 annotate-nudge = Nudge
 annotate-grow = Grow
-annotate-restyle = Restyle
 annotate-recent-colors = Recent colors
 annotate-recent-colors-tooltip = Apply a color you used recently to the selected annotation
 annotate-stroke-width = Stroke width
@@ -1028,6 +1027,7 @@ annotate-dash = Line style
 annotate-dash-solid = Solid
 annotate-dash-dashed = Dashed
 annotate-dash-dotted = Dotted
+annotate-drawing-style-tooltip = For the next ink or shape you draw
 annotate-smooth = Smooth strokes
 annotate-smooth-tooltip = Smooth and simplify each ink stroke when you finish drawing it, keeping it within about 1.5 pt of what you drew
 annotate-edit-text = Edit text
@@ -1035,6 +1035,23 @@ annotate-delete = Delete
 annotate-keep-tool = Keep tool selected
 annotate-keep-tool-tooltip = Keep the annotation tool armed after each placement, until you pick another tool, click it again, or press Escape
 annotate-color-title = Choose annotation color
+
+## Annotate: the selected annotation's Appearance card
+
+annotate-appearance-title = Appearance
+annotate-appearance-color = Color
+annotate-appearance-text-color = Text color
+# $caption (String) - annotate-appearance-color or annotate-appearance-text-color; $color (String) - its #RRGGBB value.
+annotate-appearance-color-name = { $caption }: { $color }
+annotate-appearance-font = Font
+annotate-appearance-size = Size
+annotate-appearance-opacity-name = Opacity, in percent
+annotate-appearance-width-name = Stroke width, in points
+annotate-appearance-size-name = Text size, in points
+annotate-appearance-opacity-invalid = Opacity is a whole number from 1 to 100. The field was put back.
+annotate-appearance-width-invalid = Stroke width is a whole number of points from 1 to 255. The field was put back.
+annotate-appearance-size-invalid = Text size is a number of points from 4 to 400. The field was put back.
+annotate-appearance-text-no-room = The text would not fit in its box, and the box cannot grow enough where it is. Make it larger or move it first. Nothing was changed.
 
 ## Annotate: the annotation's right-click menu
 
