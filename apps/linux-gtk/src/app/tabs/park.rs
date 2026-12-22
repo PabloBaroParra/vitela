@@ -30,6 +30,7 @@ pub(super) fn park_active(viewer: &Viewer) -> Option<TabId> {
     // remembered for the next run too.
     crate::app::session_state::remember_active(viewer);
     let view = take_view_state(viewer);
+    crate::app::page_field::tab_left(viewer);
     let mut session = viewer.state.borrow_mut().session.take()?;
     cancel_renders(&session);
     session.active.clear();

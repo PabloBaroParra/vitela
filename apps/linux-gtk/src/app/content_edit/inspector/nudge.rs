@@ -55,7 +55,7 @@ pub(crate) fn nudge(viewer: &Viewer, (right, down): (f64, f64)) -> bool {
         frame::to_pdf(target.rect, was, now, page.rotation),
     );
     // As after a typed value: the fields read the session again.
-    viewer.edit_panel.inspector.written.target.set(None);
+    viewer.edit_panel.inspector.written.of.set(None);
     super::refresh(viewer);
     true
 }

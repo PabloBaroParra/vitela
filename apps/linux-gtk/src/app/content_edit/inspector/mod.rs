@@ -36,6 +36,8 @@ pub(crate) mod mirror;
 pub(crate) mod nudge;
 pub(crate) mod order;
 #[cfg(test)]
+mod tab_tests;
+#[cfg(test)]
 mod tests;
 
 use std::cell::{Cell, RefCell};
@@ -56,7 +58,7 @@ use crate::app::i18n::{coordinate, dimensions, tr, tr_args};
 use crate::app::icons::{build_icon, Icon, NEUTRAL_TINT};
 use crate::app::measure_unit::MeasureUnit;
 use crate::app::shortcuts::tooltip_with;
-use crate::app::state::{DocumentSession, Viewer};
+use crate::app::state::{DocumentSession, Viewer, ViewerState};
 
 pub(crate) use asked::{stamp, BeforeEdit, Stamp};
 use frame::Field;
@@ -103,11 +105,29 @@ pub(crate) struct Target {
     pub(crate) rect: Rect,
 }
 
+/// What a field's text is about: a selection, and the document it is in.
+/// Another tab may have an object just like it in the same place, and what is
+/// typed for one is not for the other.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Subject {
+    session_id: u64,
+    target: Target,
+}
+
+impl Subject {
+    /// Whether it is still what is selected in the document in front: only
+    /// then may what was typed for it be done.
+    fn is_in_front(self, state: &ViewerState) -> bool {
+        self.session_id == state.session_id
+            && state.session.as_ref().and_then(selected) == Some(self.target)
+    }
+}
+
 /// What the fields were last written with, so a refresh can tell a field
 /// the reader is typing in from one that is merely stale.
 #[derive(Default)]
 struct Written {
-    target: Cell<Option<Target>>,
+    of: Cell<Option<Subject>>,
     unit: Cell<MeasureUnit>,
     texts: RefCell<[String; 4]>,
     /// The kind the lock's default was last set for.
@@ -309,16 +329,16 @@ impl Inspector {
     /// What the crop card shows. `None` for anything but one image.
     fn crop_reading(
         &self,
-        (session_id, session): (u64, &DocumentSession),
-        target: Target,
+        session: &DocumentSession,
+        subject: Subject,
         unit: MeasureUnit,
     ) -> Option<crop::Reading> {
+        let target = subject.target;
         if target.kind != Kind::Image {
             return None;
         }
         Some(crop::Reading {
-            session_id,
-            target,
+            subject,
             unit,
             frame: self.image_frame(session, target),
             page: (session.pages.get(target.page_index)?.rotation()).degrees(),
@@ -549,6 +569,8 @@ pub(crate) fn refresh(viewer: &Viewer) {
     };
     let target = summary.as_ref().and_then(|summary| summary.geometry);
     let target = target.map(|(target, _)| target);
+    let session_id = viewer.state.borrow().session_id;
+    let about = |target| Subject { session_id, target };
     let turn = target.and_then(|target| {
         let state = viewer.state.borrow();
         inspector.seen_turn(state.session.as_ref()?, target)
@@ -562,7 +584,7 @@ pub(crate) fn refresh(viewer: &Viewer) {
         .show(refusals.as_ref().map(|refusals| refusals.mirror.clone()));
     let cropping = target.and_then(|target| {
         let state = viewer.state.borrow();
-        inspector.crop_reading((state.session_id, state.session.as_ref()?), target, unit)
+        inspector.crop_reading(state.session.as_ref()?, about(target), unit)
     });
     let locked = summary
         .as_ref()
@@ -570,9 +592,11 @@ pub(crate) fn refresh(viewer: &Viewer) {
     inspector
         .crop
         .show(cropping, document_refusal.as_deref().or(locked));
-    inspector
-        .angle
-        .show(refusals.map(|refusals| refusals.rotate), target, reading);
+    inspector.angle.show(
+        refusals.map(|refusals| refusals.rotate),
+        target.map(about),
+        reading,
+    );
     inspector.grouping.show(
         viewer
             .state
@@ -591,7 +615,7 @@ pub(crate) fn refresh(viewer: &Viewer) {
     );
     let Some(summary) = summary else {
         inspector.root.set_visible(false);
-        inspector.written.target.set(None);
+        inspector.written.of.set(None);
         return;
     };
     inspector.title.set_text(&summary.title);
@@ -627,7 +651,14 @@ pub(crate) fn refresh(viewer: &Viewer) {
     );
     match summary.geometry {
         Some((target, shown)) => {
-            show_fields(inspector, target, shown, unit, summary.editable, locked);
+            show_fields(
+                inspector,
+                about(target),
+                shown,
+                unit,
+                summary.editable,
+                locked,
+            );
             show_lock(
                 inspector,
                 target,
@@ -639,7 +670,7 @@ pub(crate) fn refresh(viewer: &Viewer) {
         }
         None => {
             inspector.geometry.set_visible(false);
-            inspector.written.target.set(None);
+            inspector.written.of.set(None);
             inspector.written.lock_kind.set(None);
         }
     }
@@ -647,18 +678,19 @@ pub(crate) fn refresh(viewer: &Viewer) {
 
 fn show_fields(
     inspector: &Inspector,
-    target: Target,
+    subject: Subject,
     shown: frame::Shown,
     unit: MeasureUnit,
     editable: bool,
     locked: Option<&str>,
 ) {
+    let target = subject.target;
     let editable = editable && locked.is_none();
     let written = &inspector.written;
-    // The same box in the same unit: a field whose text differs from what
+    // The same box of the same document in the same unit: a field whose text differs from what
     // was written is being typed in, and is left alone. Anything else is
     // a new reading, and wins over a half-typed value.
-    let same = written.target.get() == Some(target) && written.unit.get() == unit;
+    let same = written.of.get() == Some(subject) && written.unit.get() == unit;
     let mut texts = written.texts.borrow_mut();
     for field in Field::ALL {
         let entry = inspector.field(field);
@@ -686,7 +718,7 @@ fn show_fields(
     for label in &inspector.units {
         label.set_text(unit.symbol());
     }
-    written.target.set(Some(target));
+    written.of.set(Some(subject));
     written.unit.set(unit);
     inspector.geometry.set_visible(true);
 }
@@ -749,18 +781,20 @@ fn commit(viewer: &Viewer, field: Field) {
     if typed == shown_text || !entry.is_sensitive() {
         return;
     }
-    let Some(target) = inspector.written.target.get() else {
+    let Some(subject) = inspector.written.of.get() else {
         return revert(inspector, field);
     };
+    let target = subject.target;
     let unit = inspector.written.unit.get();
     let placement = {
         let state = viewer.state.borrow();
         let Some(session) = state.session.as_ref() else {
             return;
         };
-        // The fields describe a selection that is no longer there: a value
-        // typed for it must not land on whatever replaced it.
-        if selected(session) != Some(target) {
+        // The fields describe a selection that is no longer there, or one in
+        // another document: a value typed for it must not land on whatever
+        // replaced it.
+        if !subject.is_in_front(&state) {
             drop(state);
             return revert(inspector, field);
         }
@@ -788,7 +822,7 @@ fn commit(viewer: &Viewer, field: Field) {
     apply::apply(viewer, target, to);
     // Whatever the edit did, the fields read the session again: the box
     // where it landed, or where it stayed when the edit was refused.
-    inspector.written.target.set(None);
+    inspector.written.of.set(None);
     refresh(viewer);
 }
 

@@ -97,6 +97,7 @@ pub(crate) fn schedule_refresh(viewer: &Viewer) {
 pub(crate) fn refresh(viewer: &Viewer) {
     let column = &viewer.comments;
     let (emphasised, shown) = (column.state.borrow().emphasised(), column.root.is_visible());
+    drop_cards_of_another_tab(viewer, column);
     let rebuilt = read_cards(viewer, column);
     let changed = rebuilt.is_some();
     if let Some(models) = rebuilt {
@@ -185,6 +186,97 @@ fn read_cards(viewer: &Viewer, column: &Column) -> Option<Vec<CardModel>> {
     Some(cards)
 }
 
+/// The document on screen was just opened again in its own place, by a save or
+/// a change of pages. Its cards are still its own: the open one stays open
+/// while they are read again. Closed, even to be opened again at once, it could
+/// lose the cursor from the reply being typed there.
+pub(crate) fn same_document_again(viewer: &Viewer) {
+    let (generation, session_id) = {
+        let state = viewer.state.borrow();
+        (state.generation, state.session_id)
+    };
+    if let Some(shown) = &mut viewer.comments.state.borrow_mut().fingerprint {
+        shown.generation = generation;
+        shown.session_id = session_id;
+    }
+}
+
+/// A save just opened the file it wrote in place of the document on screen
+/// ([`same_document_again`]), which numbers its comments from 0 again: a card's
+/// key may name another comment now.
+///
+/// The cards are read again here, not from the idle a refresh usually waits
+/// for: a key or a click handled before it would act on that other comment.
+/// Nothing may hold the window's state, and the view must be back where it
+/// was, or a card in use would be hidden as off screen.
+pub(crate) fn saved(viewer: &Viewer) {
+    same_document_again(viewer);
+    viewer.comments.state.borrow_mut().renumbered = true;
+    refresh(viewer);
+}
+
+/// Gives each card in use the number its comment has among `models`, told by
+/// what the comment is, and takes off the ones whose comment is not there or
+/// could be one of several: what is typed must not land on another. The key of
+/// the open card, if it is still there.
+fn carry_over(column: &Column, cards: &mut Vec<Card>, models: &[CardModel]) -> Option<CardKey> {
+    let found = |card: &Card| {
+        let mut same = models.iter().filter(|m| m.is_same_comment(&card.model));
+        let only = same.next().filter(|_| same.next().is_none())?;
+        card.model.shows(only).then(|| only.clone())
+    };
+    let (used, mut kept): (Vec<_>, Vec<_>) = cards.drain(..).partition(Card::is_in_use);
+    let numbers: Vec<_> = used.iter().map(found).collect();
+    // The number may be the one an idle card has: that one is built again.
+    kept.retain(|card| {
+        let taken = numbers.iter().flatten().any(|m| m.key == card.model.key);
+        if taken {
+            column.area.remove(&card.root);
+        }
+        !taken
+    });
+    let mut open = None;
+    for (mut card, model) in used.into_iter().zip(numbers) {
+        let Some(model) = model else {
+            column.area.remove(&card.root);
+            continue;
+        };
+        card.renumber(model);
+        if card.is_focused() {
+            open = Some(card.model.key);
+        }
+        kept.push(card);
+    }
+    *cards = kept;
+    open
+}
+
+/// Takes the cards off when another tab has come to the front. A file's copy
+/// there has cards equal to these, and [`rebuild`] would keep them, with the
+/// reply or the edit being typed in them for a comment of the other document.
+///
+/// The tab, not the session: a save or a change of pages opens the same
+/// document again, and what is being typed is still for it.
+///
+/// Before the window's state is borrowed: a card taken off with the cursor in
+/// it moves the focus, and whoever hears of that may need the state.
+fn drop_cards_of_another_tab(viewer: &Viewer, column: &Column) {
+    let Some(tab) = active_tab(viewer) else {
+        return;
+    };
+    let cards = {
+        let mut state = column.state.borrow_mut();
+        let shown = state.tab.replace(tab);
+        if shown.is_none_or(|shown| shown == tab) {
+            return;
+        }
+        std::mem::take(&mut state.cards)
+    };
+    for card in cards {
+        column.area.remove(&card.root);
+    }
+}
+
 /// Replaces the cards with `models`, keeping the widget of every card whose
 /// content is unchanged.
 fn rebuild(viewer: &Viewer, models: Vec<CardModel>) {
@@ -192,6 +284,12 @@ fn rebuild(viewer: &Viewer, models: Vec<CardModel>) {
     let now = super::date::now();
     let mut state = column.state.borrow_mut();
     let today = now.map(|now| (now.year, now.month, now.day));
+    if std::mem::take(&mut state.renumbered) {
+        let mut cards = std::mem::take(&mut state.cards);
+        state.focused = carry_over(column, &mut cards, &models);
+        state.hovered = None;
+        state.cards = cards;
+    }
     // Keyed by thread: a rebuild of thousands of cards stays linear.
     let mut old: HashMap<CardKey, Card> = std::mem::take(&mut state.cards)
         .into_iter()
@@ -236,12 +334,12 @@ fn rebuild(viewer: &Viewer, models: Vec<CardModel>) {
 
 fn connect_card(viewer: &Viewer, card: &Card) {
     let click = gtk::GestureClick::new();
-    let key = card.model.key;
     click.connect_released({
         let viewer = viewer.clone();
+        let key = card.key.clone();
         move |gesture, _, _, _| {
             gesture.set_state(gtk::EventSequenceState::Claimed);
-            super::focus_card(&viewer, key);
+            super::focus_card(&viewer, key.get());
         }
     });
     card.root.add_controller(click);
@@ -249,15 +347,17 @@ fn connect_card(viewer: &Viewer, card: &Card) {
     let motion = gtk::EventControllerMotion::new();
     motion.connect_enter({
         let viewer = viewer.clone();
-        move |_, _, _| super::hover_card(&viewer, Some(key))
+        let key = card.key.clone();
+        move |_, _, _| super::hover_card(&viewer, Some(key.get()))
     });
     motion.connect_leave({
         let viewer = viewer.clone();
+        let key = card.key.clone();
         move |_| {
             // Reached from inside a rebuild that removes this card while
             // the pointer rests on it: a busy column is left alone.
             let hovered = viewer.comments.state.try_borrow().map(|s| s.hovered);
-            if hovered.is_ok_and(|hovered| hovered == Some(key)) {
+            if hovered.is_ok_and(|hovered| hovered == Some(key.get())) {
                 super::hover_card(&viewer, None);
             }
         }

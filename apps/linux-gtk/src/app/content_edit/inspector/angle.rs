@@ -16,7 +16,7 @@ use gtk::prelude::*;
 use gtk::{Box as GtkBox, Entry, InputPurpose, Label, Orientation};
 
 use super::frame::parse_length;
-use super::Target;
+use super::Subject;
 use crate::app::content_edit::geometry::half_turn;
 use crate::app::content_edit::transform::{self, Change};
 use crate::app::i18n::{fixed, tr};
@@ -88,7 +88,7 @@ pub(crate) struct AngleRow {
 
 #[derive(Default)]
 struct Written {
-    of: Cell<Option<(Target, Reading)>>,
+    of: Cell<Option<(Subject, Reading)>>,
     text: RefCell<String>,
 }
 
@@ -121,15 +121,15 @@ impl AngleRow {
     pub(super) fn show(
         &self,
         offered: Option<Option<String>>,
-        target: Option<Target>,
+        subject: Option<Subject>,
         reading: Reading,
     ) {
-        let Some((refusal, target)) = offered.zip(target) else {
+        let Some((refusal, subject)) = offered.zip(subject) else {
             self.root.set_visible(false);
             self.written.of.set(None);
             return;
         };
-        let of = Some((target, reading));
+        let of = Some((subject, reading));
         let mut text = self.written.text.borrow_mut();
         // As in the fields above: what is being typed stays while it is
         // about what is still there.
@@ -166,15 +166,12 @@ pub(crate) fn commit(viewer: &Viewer) {
     if typed == *row.written.text.borrow() || !row.entry.is_sensitive() {
         return;
     }
-    let Some((target, reading)) = row.written.of.get() else {
+    let Some((subject, reading)) = row.written.of.get() else {
         return row.revert();
     };
-    let selected = {
-        let state = viewer.state.borrow();
-        state.session.as_ref().and_then(super::selected)
-    };
-    // Typed for a selection that is no longer there.
-    if selected != Some(target) {
+    let in_front = subject.is_in_front(&viewer.state.borrow());
+    // Typed for a selection that is no longer there, or in another document.
+    if !in_front {
         return row.revert();
     }
     let Some(value) = parsed(&typed) else {

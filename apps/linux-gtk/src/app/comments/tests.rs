@@ -1594,3 +1594,4 @@ mod filter;
 mod flatten;
 mod headings;
 mod search;
+mod tabs;

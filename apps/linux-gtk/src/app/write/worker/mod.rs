@@ -103,6 +103,7 @@ pub(super) fn spawn_write<W, E>(
                     crate::app::guides::restore(&viewer, guides);
                     crate::app::content_edit::tracked::restore_saved(&viewer, tracked);
                     restore_view_state(&viewer, generation, view);
+                    crate::app::comments::saved(&viewer);
                     perf::finish("save.rebuild", rebuilding, &[("pages", page_count.into())]);
                     perf::finish("save.total", started, &[("pages", page_count.into())]);
                     // The work the recovery entry protected is on disk now.
