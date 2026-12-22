@@ -9,6 +9,7 @@
 use gtk::prelude::*;
 use gtk::{Box as GtkBox, Button, Grid, Label, Orientation};
 use pdf_document::Restack;
+use pdf_edit::Selection;
 
 use super::asked::Asked;
 use crate::app::content_edit::offers::{self, Refusals};
@@ -21,7 +22,7 @@ use crate::app::z_order;
 pub(crate) struct OrderRow {
     pub(crate) root: GtkBox,
     buttons: [Button; 4],
-    asked: Asked<Refusals>,
+    pub(super) asked: Asked<Refusals>,
 }
 
 impl OrderRow {
@@ -91,6 +92,15 @@ impl OrderRow {
             .asked
             .get(session, members, |members| offers::of(session, members));
         Some(asked)
+    }
+
+    /// Whether the page was asked about `members` and is not known to refuse
+    /// a turn of them: where the core cannot tell without recording it, it
+    /// is offered. For what is painted, and must not ask.
+    pub(crate) fn known_to_turn(&self, session: &DocumentSession, members: &Selection) -> bool {
+        self.asked
+            .known(session, members, |refusals| refusals.rotate.is_none())
+            .unwrap_or(false)
     }
 }
 

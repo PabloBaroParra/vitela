@@ -369,7 +369,7 @@ pub(crate) fn refresh(viewer: &Viewer) {
         root.set_visible(false);
         return;
     }
-    if let Some((x, y)) = quick_actions::origin(viewer, root, page, bounds) {
+    if let Some((x, y)) = quick_actions::origin(viewer, root, page, bounds, (0.0, 0.0)) {
         root.set_margin_start(x.round() as i32);
         root.set_margin_top(y.round() as i32);
     } else {

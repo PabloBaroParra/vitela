@@ -114,6 +114,9 @@ fn commit(
                 session.edit_revision += 1;
                 session.unsaved_to_disk = true;
             }
+            // Not left to the refresh below, which may fail: a content
+            // selection outlives this.
+            crate::app::update_content_edit_controls(viewer);
             viewer.info(&message);
             crate::app::annotations::update_annotation_controls(viewer);
             // A page op moves `Document.pages` out from under the open pdfium

@@ -73,7 +73,7 @@ const RULE_THICKNESS: f64 = 2.0;
 const HANDLE_PX: f64 = 8.0;
 /// Handle fill. Solid, unlike the annotations, so a handle reads as chrome the
 /// user can grab rather than as part of the mark.
-const HANDLE_RGB: (f64, f64, f64) = (0.10, 0.35, 0.85);
+pub(crate) const HANDLE_RGB: (f64, f64, f64) = (0.10, 0.35, 0.85);
 /// The run being dragged or selected right now, solid and coloured so it
 /// stands out above the grey dashes every resting item wears
 /// (`content_edit::outline`).
@@ -97,10 +97,10 @@ const SELECTED_CONTENT_IMAGE_RGBA: (f64, f64, f64, f64) = (0.55, 0.35, 0.85, 0.8
 const SELECTED_CONTENT_PATH_RGBA: (f64, f64, f64, f64) = (0.10, 0.55, 0.65, 0.90);
 /// Several selected items and the box around them (B25 T-208): the handle
 /// blue, so the selection reads as chrome the user can grab.
-const SELECTED_CONTENT_SELECTION_RGBA: (f64, f64, f64, f64) = (0.10, 0.35, 0.85, 0.90);
-const SELECTION_DASH: [f64; 2] = [5.0, 3.0];
+pub(crate) const SELECTED_CONTENT_SELECTION_RGBA: (f64, f64, f64, f64) = (0.10, 0.35, 0.85, 0.90);
+pub(crate) const SELECTION_DASH: [f64; 2] = [5.0, 3.0];
 /// How far the dashed box sits outside the members, in PDF points.
-const SELECTION_MARGIN_PT: f64 = 2.0;
+pub(crate) const SELECTION_MARGIN_PT: f64 = 2.0;
 /// Outline for a form field in forms-edit mode (T-141) — an amber distinct
 /// from every other overlay colour, so a field never reads as an annotation,
 /// an image, or a content-run outline.
@@ -239,7 +239,10 @@ pub(crate) fn build_highlight_layer(viewer: &Viewer, page_index: usize) -> Drawi
     });
     drag.connect_cancel({
         let viewer = viewer.clone();
-        move |_, _| measurement.cancel(&viewer)
+        move |_, _| {
+            measurement.cancel(&viewer);
+            grab_lost(&viewer);
+        }
     });
     area.connect_unmap({
         let grid = std::rc::Rc::downgrade(&viewer.page_grid);
@@ -320,6 +323,16 @@ pub(crate) fn release(
         }
     }
     super::drag_copy::end(viewer);
+}
+
+/// The page's drag was taken away from the pointer: something else has the
+/// grab. GTK ends such a gesture too, as if it had been let go of there.
+pub(crate) fn grab_lost(viewer: &Viewer) {
+    // Only the rotation handle's drag is given up for it: every other goes
+    // on to be recorded where it was.
+    if content_edit::turning::in_flight(viewer) {
+        super::drag_copy::cancel(viewer);
+    }
 }
 
 /// Resolves a page drag's release that was neither a measurement nor a copy.
@@ -476,6 +489,7 @@ pub(crate) fn draw_highlights(viewer: &Viewer, page_index: usize, context: &cair
             .page_grid
             .draw_guide(context, session, page_index, page.placement());
         content_edit::spacing::draw(viewer, context, session, page_index, page);
+        content_edit::turning::draw(viewer, context, &state, page_index);
     }
 
     if forms::mode_is_active(viewer) {
@@ -849,6 +863,11 @@ fn draw_content_image_outlines(
             content_edit::outline::stroke_resting(context, placed);
             continue;
         }
+        // Turned, it is outlined with the rotation handle.
+        if content_edit::turning::is_turning(session, page_index) {
+            content_edit::outline::stroke_resting(context, placed);
+            continue;
+        }
         if copying && live_rect.is_some() {
             content_edit::outline::stroke_resting(context, resting(image.bbox, page));
         }
@@ -910,6 +929,10 @@ fn draw_content_path_outlines(
             page.placement(),
         );
         if !selected {
+            content_edit::outline::stroke_resting(context, placed);
+            continue;
+        }
+        if content_edit::turning::is_turning(session, page_index) {
             content_edit::outline::stroke_resting(context, placed);
             continue;
         }
@@ -1024,6 +1047,9 @@ fn draw_content_selection(
         context.set_dash(&[], 0.0);
         return;
     };
+    if content_edit::turning::is_turning(session, page_index) {
+        return;
+    }
     let moving = matches!(
         session.selection_gesture.as_ref(),
         Some(SelectionGesture::Move { page_index: on, .. }) if *on == page_index

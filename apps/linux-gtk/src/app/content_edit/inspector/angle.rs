@@ -17,6 +17,7 @@ use gtk::{Box as GtkBox, Entry, InputPurpose, Label, Orientation};
 
 use super::frame::parse_length;
 use super::Target;
+use crate::app::content_edit::geometry::half_turn;
 use crate::app::content_edit::transform::{self, Change};
 use crate::app::i18n::{fixed, tr};
 use crate::app::shortcuts::tooltip_with;
@@ -60,10 +61,9 @@ impl Reading {
 
 /// `degrees` over -180 and up to 180, with no zeros at the end and one way
 /// of writing a half turn and none.
-fn shown(degrees: f64) -> String {
+pub(crate) fn shown(degrees: f64) -> String {
     let scale = 10f64.powi(DECIMALS as i32);
-    let turn = ((degrees * scale).round() / scale).rem_euclid(360.0);
-    let turn = if turn > 180.0 { turn - 360.0 } else { turn };
+    let turn = half_turn((degrees * scale).round() / scale);
     // Adding it leaves no minus on a zero.
     let text = fixed(turn + 0.0, DECIMALS);
     let text = text.trim_end_matches('0').trim_end_matches(['.', ',']);

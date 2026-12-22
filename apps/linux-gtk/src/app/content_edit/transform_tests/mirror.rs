@@ -308,7 +308,7 @@ fn gtk_ui_what_cannot_be_mirrored_says_why_through_every_door() {
 
 /// A form the page draws twice, at (125, 325) and 200 to the right, and a
 /// square of its own.
-pub(super) fn stamped() -> Fixture {
+pub(in crate::app::content_edit) fn stamped() -> Fixture {
     let mut base =
         document_of(b"/Stamp Do q 1 0 0 1 200 0 cm /Stamp Do Q 0 0 1 rg 100 500 30 30 re f");
     let form = base.add_object(lopdf::Stream::new(

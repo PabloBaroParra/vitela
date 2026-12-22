@@ -7,6 +7,7 @@
 //! session state — same posture as `content_edit::model`.
 
 use pdf_document::Rect;
+use pdf_render::{place_rect, PagePlacement, TextRect};
 
 use crate::app::state::{AnnotationDragMode, Corner, ImageDrag};
 
@@ -152,11 +153,139 @@ pub(crate) fn dragged_rect(bbox: Rect, drag: &ImageDrag) -> Option<Rect> {
     }
 }
 
+fn text_rect(rect: Rect) -> TextRect {
+    TextRect {
+        x_pt: rect.x as f32,
+        y_pt: rect.y as f32,
+        width_pt: rect.width as f32,
+        height_pt: rect.height as f32,
+    }
+}
+
+/// Where `rect` begins and ends down `page` as it is drawn.
+pub(super) fn top_and_bottom(rect: Rect, page: PagePlacement) -> (f64, f64) {
+    let placed = place_rect(text_rect(rect), page);
+    (placed.top, placed.top + placed.height)
+}
+
+/// Where the rotation handle is, in the pixels of its page's layer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct TurnHandle {
+    /// The middle of the handle.
+    pub(crate) at: (f64, f64),
+    /// Where the line from it meets the box.
+    pub(crate) foot: (f64, f64),
+}
+
+/// How far the middle of the handle is from the box, at any zoom.
+pub(crate) const TURN_HANDLE_GAP_PX: f64 = 24.0;
+/// To the outside of the handle's ring.
+pub(crate) const TURN_HANDLE_RADIUS_PX: f64 = 6.0;
+/// What the angle keeps to with Shift held, and without it only this near
+/// to a whole quarter.
+const TURN_STEP: f64 = 15.0;
+const QUARTER_CLING: f64 = 2.0;
+
+/// The size `page` is drawn at.
+pub(crate) fn drawn_size(page: PagePlacement) -> (f64, f64) {
+    let (width, height) = (f64::from(page.width_pt), f64::from(page.height_pt));
+    (width * page.scale, height * page.scale)
+}
+
+/// The rotation handle of what is outlined at `rect` on `page`: outside the
+/// middle of the top edge as the reader sees it. The page's layer ends where
+/// the page does, so where there is no room for it there it is under the
+/// bottom edge, and where there is none either, inside the top one. A box
+/// that runs off the page has it at the page's edge.
+pub(crate) fn turn_handle(rect: Rect, page: PagePlacement) -> TurnHandle {
+    let placed = place_rect(text_rect(rect), page);
+    let (width, height) = drawn_size(page);
+    let (top, bottom) = (placed.top, placed.top + placed.height);
+    let fits = |y: f64| y >= TURN_HANDLE_RADIUS_PX && y <= height - TURN_HANDLE_RADIUS_PX;
+    let (over, under) = (top - TURN_HANDLE_GAP_PX, bottom + TURN_HANDLE_GAP_PX);
+    let (y, edge) = if fits(over) {
+        (over, top)
+    } else if fits(under) {
+        (under, bottom)
+    } else {
+        (top + TURN_HANDLE_GAP_PX, top)
+    };
+    // Not `clamp`, which will not have a page smaller than the handle.
+    let on_page = |at: f64, end: f64| {
+        at.min(end - TURN_HANDLE_RADIUS_PX)
+            .max(TURN_HANDLE_RADIUS_PX)
+    };
+    let x = placed.left + placed.width / 2.0;
+    TurnHandle {
+        at: (on_page(x, width), on_page(y, height)),
+        foot: (x, edge),
+    }
+}
+
+/// How far a pointer gone from `from` to `to` has turned round `centre`, all
+/// in PDF page space: in degrees over -180 and up to 180, clockwise as the
+/// reader sees it, whichever way the page is turned. `None` with either of
+/// them on the centre.
+pub(super) fn turned(centre: (f64, f64), from: (f64, f64), to: (f64, f64)) -> Option<f64> {
+    if from == centre || to == centre {
+        return None;
+    }
+    // Counterclockwise in the file's frame, where up is more. A turn of the
+    // page takes both alike.
+    let angle = |(x, y): (f64, f64)| (y - centre.1).atan2(x - centre.0);
+    Some(half_turn((angle(from) - angle(to)).to_degrees()))
+}
+
+/// `degrees` over -180 and up to 180.
+pub(super) fn half_turn(degrees: f64) -> f64 {
+    let turn = degrees.rem_euclid(360.0);
+    if turn > 180.0 {
+        turn - 360.0
+    } else {
+        turn
+    }
+}
+
+/// The turn to make of `turn`, for something at the angle `from`: to a whole
+/// step of the angle it comes to with `steps`, and without, to a whole
+/// quarter if it is about there.
+pub(super) fn settled_turn(from: f64, turn: f64, steps: bool) -> f64 {
+    let angle = from + turn;
+    let nearest = |step: f64| (angle / step).round() * step;
+    if steps {
+        half_turn(nearest(TURN_STEP) - from)
+    } else if (angle - nearest(90.0)).abs() <= QUARTER_CLING {
+        half_turn(nearest(90.0) - from)
+    } else {
+        turn
+    }
+}
+
+/// `point` turned round `centre` by `degrees`, clockwise as seen: both are
+/// in pixels, where down is more.
+pub(crate) fn turned_about(centre: (f64, f64), point: (f64, f64), degrees: f64) -> (f64, f64) {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let (x, y) = (point.0 - centre.0, point.1 - centre.1);
+    (centre.0 + x * cos - y * sin, centre.1 + x * sin + y * cos)
+}
+
+/// The corners of `rect`, each next to the one before it.
+pub(crate) fn corners(rect: Rect) -> [(f64, f64); 4] {
+    [
+        Corner::BottomLeft,
+        Corner::BottomRight,
+        Corner::TopRight,
+        Corner::TopLeft,
+    ]
+    .map(|corner| corner_point(rect, corner))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::app::state::{AnnotationDragMode, Corner, ImageDrag};
     use pdf_document::{ContentItemId, ImageItem, ImageSource, PageId};
+    use pdf_render::PageRotation;
 
     fn a_rect(x: f64, y: f64, width: f64, height: f64) -> Rect {
         Rect {
@@ -312,5 +441,130 @@ mod tests {
 
         assert!(flipped.width > 0.0 && flipped.height > 0.0);
         assert_eq!((flipped.x, flipped.y), (40.0, 460.0));
+    }
+
+    const ROTATIONS: [PageRotation; 4] = [
+        PageRotation::None,
+        PageRotation::Clockwise90,
+        PageRotation::Clockwise180,
+        PageRotation::Clockwise270,
+    ];
+
+    /// A page 600 by 800, turned.
+    fn page(rotation: PageRotation, scale: f64) -> PagePlacement {
+        let (width_pt, height_pt) = match rotation {
+            PageRotation::Clockwise90 | PageRotation::Clockwise270 => (800.0, 600.0),
+            _ => (600.0, 800.0),
+        };
+        PagePlacement {
+            width_pt,
+            height_pt,
+            rotation,
+            scale,
+        }
+    }
+
+    #[test]
+    fn the_handle_is_as_far_over_the_box_as_seen_at_any_turn_and_zoom() {
+        let rect = a_rect(250.0, 300.0, 60.0, 200.0);
+        for rotation in ROTATIONS {
+            for scale in [0.5, 1.0, 4.0] {
+                let page = page(rotation, scale);
+                let placed = place_rect(text_rect(rect), page);
+                let middle = placed.left + placed.width / 2.0;
+                assert_eq!(
+                    turn_handle(rect, page),
+                    TurnHandle {
+                        at: (middle, placed.top - TURN_HANDLE_GAP_PX),
+                        foot: (middle, placed.top),
+                    },
+                    "{rotation:?} at {scale}"
+                );
+            }
+        }
+    }
+
+    /// What is at the top, as seen, is at another edge of the file's page on
+    /// each turn of it.
+    #[test]
+    fn where_the_page_ends_the_handle_is_below_and_then_inside() {
+        for (rotation, highest) in ROTATIONS.into_iter().zip([
+            a_rect(200.0, 770.0, 100.0, 20.0),
+            a_rect(10.0, 300.0, 20.0, 100.0),
+            a_rect(200.0, 10.0, 100.0, 20.0),
+            a_rect(570.0, 300.0, 20.0, 100.0),
+        ]) {
+            let page = page(rotation, 1.0);
+            let placed = place_rect(text_rect(highest), page);
+            assert_eq!(placed.top, 10.0, "{rotation:?}");
+            let handle = turn_handle(highest, page);
+            assert_eq!(handle.foot.1, 30.0, "{rotation:?}");
+            assert_eq!(handle.at.1, 30.0 + TURN_HANDLE_GAP_PX, "{rotation:?}");
+
+            let handle = turn_handle(a_rect(0.0, 0.0, 600.0, 800.0), page);
+            assert_eq!((handle.foot.1, handle.at.1), (0.0, TURN_HANDLE_GAP_PX));
+        }
+        // Zoomed out, the same gap no longer fits over it.
+        let near = a_rect(200.0, 700.0, 100.0, 40.0);
+        let upright = |scale| turn_handle(near, page(PageRotation::None, scale));
+        assert!(upright(1.0).at.1 < upright(1.0).foot.1);
+        assert!(upright(0.4).at.1 > upright(0.4).foot.1);
+        // Running off the page to the left and at its top: at the edge.
+        let off = a_rect(-300.0, 700.0, 320.0, 200.0);
+        let handle = turn_handle(off, page(PageRotation::None, 1.0));
+        assert_eq!(
+            handle.at,
+            (TURN_HANDLE_RADIUS_PX, 100.0 + TURN_HANDLE_GAP_PX)
+        );
+    }
+
+    /// The turn read off the pointer is the one that takes what is painted
+    /// from the press to the pointer.
+    #[test]
+    fn a_turn_is_clockwise_as_seen_on_any_page() {
+        let (centre, from) = ((300.0, 400.0), (300.0, 500.0));
+        for rotation in ROTATIONS {
+            let page = page(rotation, 1.5);
+            let seen = |point| pdf_render::place_point(point, page);
+            for degrees in [10.0, 90.0, 179.0, -45.0, -170.0] {
+                let to = turned_about(seen(centre), seen(from), degrees);
+                let (x, y) = pdf_render::point_to_pdf(to.0, to.1, page);
+                let turn = turned(centre, from, (f64::from(x), f64::from(y)));
+                let turn = turn.expect("a turn");
+                assert!((turn - degrees).abs() < 1e-3, "{turn} on {rotation:?}");
+            }
+        }
+        // On screen down is more: from the top, clockwise is to the right.
+        let (x, y) = turned_about((0.0, 0.0), (0.0, -10.0), 90.0);
+        assert!((x - 10.0).abs() < 1e-9 && y.abs() < 1e-9);
+        assert_eq!(turned(centre, from, centre), None);
+        assert_eq!(turned(centre, centre, from), None);
+    }
+
+    #[test]
+    fn a_turn_keeps_to_steps_of_the_angle_or_clings_to_a_quarter() {
+        for (from, turn, steps, settled) in [
+            // Nothing near: as it is.
+            (0.0, 44.3, false, 44.3),
+            (20.0, 40.0, false, 40.0),
+            // About at a quarter, of the angle and not of the turn.
+            (0.0, 88.2, false, 90.0),
+            (0.0, 87.9, false, 87.9),
+            (0.0, -1.9, false, 0.0),
+            (20.0, 71.0, false, 70.0),
+            (20.0, 90.0, false, 90.0),
+            // Half a turn either way is one.
+            (0.0, -179.0, false, 180.0),
+            (170.0, 9.0, false, 10.0),
+            // Steps of the angle.
+            (0.0, 37.0, true, 30.0),
+            (0.0, 38.0, true, 45.0),
+            (20.0, 2.0, true, -5.0),
+            (20.0, 29.0, true, 25.0),
+            (-170.0, -20.0, true, -25.0),
+        ] {
+            let is = settled_turn(from, turn, steps);
+            assert!((is - settled).abs() < 1e-9, "{from} {turn} {steps}: {is}");
+        }
     }
 }

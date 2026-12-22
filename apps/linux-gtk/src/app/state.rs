@@ -2034,6 +2034,8 @@ pub(crate) struct DocumentSession {
     pub(crate) content_selection: Option<ContentSelection>,
     /// The marquee or group drag in flight, if any.
     pub(crate) selection_gesture: Option<SelectionGesture>,
+    /// The rotation handle being dragged, if it is.
+    pub(crate) rotation_drag: Option<crate::app::content_edit::turning::RotationDrag>,
     /// Where the pointer last was over a page in content-edit mode, in PDF
     /// page space — where CTRL+V pastes (B25 T-209).
     pub(crate) content_pointer: Option<(usize, (f64, f64))>,
@@ -2045,6 +2047,9 @@ pub(crate) struct DocumentSession {
     /// until it leaves: where the hover is found again once an edit has
     /// re-parsed the page under a pointer that has not moved.
     pub(crate) content_hover_pointer: Option<(usize, f64, f64)>,
+    /// The page the pointer rests on the rotation handle of, which is
+    /// hovered instead of what lies under it.
+    pub(crate) content_hover_turn: Option<usize>,
     /// The text run being dragged across the page right now, if any. Same
     /// reasoning as `image_drag`, and mutually exclusive with it in
     /// practice: a press is claimed by at most one item.
@@ -2150,6 +2155,7 @@ impl DocumentSession {
         self.path_drag = None;
         self.text_drag = None;
         self.selection_gesture = None;
+        self.rotation_drag = None;
         self.content_pointer = None;
         self.content_hover_pointer = None;
         self.selection = None;

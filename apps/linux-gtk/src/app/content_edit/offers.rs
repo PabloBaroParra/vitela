@@ -56,12 +56,28 @@ pub(crate) fn of(session: &DocumentSession, members: &Selection) -> Refusals {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How often the core was asked: each time copies the document.
+    static QUERIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How often `act` asks the core about a page.
+#[cfg(test)]
+pub(crate) fn queries_of(act: impl FnOnce()) -> usize {
+    let before = QUERIES.get();
+    act();
+    QUERIES.get() - before
+}
+
 /// `ask`s the core about `session`'s document with everything its pages may
 /// come from. `None` where there is no document to ask about.
 pub(super) fn with_page_sources<T>(
     session: &DocumentSession,
     ask: impl FnOnce(&Document, &LopdfDocument, ImportedSources<'_, '_>) -> T,
 ) -> Option<T> {
+    #[cfg(test)]
+    QUERIES.set(QUERIES.get() + 1);
     let document = session.document_model.as_ref()?;
     let backing = session.save_backing.as_ref()?;
     let sources: Vec<_> = session

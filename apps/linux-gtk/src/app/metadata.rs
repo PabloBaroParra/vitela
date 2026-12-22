@@ -68,6 +68,7 @@ use gtk::prelude::*;
 use gtk::{Box as GtkBox, Entry, Orientation};
 use pdf_document::{Command, Document, DocumentInfo, PdfDate, PdfDateOffset};
 
+use crate::app::content_edit::inspector;
 use crate::app::state::{
     content_model_unavailable, DocumentSession, MetadataPanel, SaveBacking, Viewer,
 };
@@ -418,6 +419,7 @@ fn command(
         viewer.refuse(&refusal);
         return;
     }
+    let before = inspector::before_edit(viewer);
     let result = {
         let mut state = viewer.state.borrow_mut();
         match state.session.as_mut() {
@@ -431,6 +433,8 @@ fn command(
                 session.edit_revision += 1;
                 session.unsaved_to_disk = true;
             }
+            // As after an annotation's edit: a content selection outlives it.
+            inspector::after_edit(viewer, before);
             viewer.info(&message);
         }
         Err(error) => viewer.refuse(&error),
