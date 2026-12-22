@@ -63,8 +63,9 @@ pub fn build_free_text_appearance(
         channel(style.color.b)
     );
     let size = number(style.size_pt);
+    let resource = style.font.resource_name();
     let mut content = format!(
-        "q\n0 0 {} {} re W n\nBT\n{colour}\n/Helv {size} Tf\n",
+        "q\n0 0 {} {} re W n\nBT\n{colour}\n/{resource} {size} Tf\n",
         number(rect.width),
         number(rect.height)
     );
@@ -80,13 +81,13 @@ pub fn build_free_text_appearance(
     }
     content.push_str("ET\nQ\n");
 
-    let mut helvetica = Dictionary::new();
-    helvetica.set("Type", "Font");
-    helvetica.set("Subtype", "Type1");
-    helvetica.set("BaseFont", "Helvetica");
-    helvetica.set("Encoding", "WinAnsiEncoding");
+    let mut font = Dictionary::new();
+    font.set("Type", "Font");
+    font.set("Subtype", "Type1");
+    font.set("BaseFont", style.font.base_font_name());
+    font.set("Encoding", "WinAnsiEncoding");
     let mut fonts = Dictionary::new();
-    fonts.set("Helv", Object::Dictionary(helvetica));
+    fonts.set(resource, Object::Dictionary(font));
     let mut resources = Dictionary::new();
     resources.set("Font", Object::Dictionary(fonts));
 
@@ -106,7 +107,7 @@ pub fn build_free_text_appearance(
 
     Ok(FreeTextAppearance {
         form: Stream::new(dict, content.into_bytes()),
-        da: format!("{colour} /Helv {size} Tf"),
+        da: format!("{colour} /{resource} {size} Tf"),
     })
 }
 
@@ -766,5 +767,36 @@ mod tests {
             build_free_text_appearance(&highlight_annotation()),
             Err(AnnotateError::UnsupportedOperation(_))
         ));
+    }
+
+    #[test]
+    fn free_text_is_written_in_the_family_it_has() {
+        for (font, resource, base) in [
+            (pdf_document::FontFamily::TimesRoman, "TiRo", "Times-Roman"),
+            (pdf_document::FontFamily::Courier, "Cour", "Courier"),
+        ] {
+            let mut annotation = free_text("Canción", 200.0, 50.0);
+            if let AnnotationKind::FreeText { style, .. } = &mut annotation.kind {
+                style.font = font;
+                style.size_pt = 18.0;
+            }
+            let appearance = build_free_text_appearance(&annotation).unwrap();
+            assert_eq!(appearance.da, format!("0 0 0 rg /{resource} 18 Tf"));
+            let content = content_text(&appearance);
+            assert!(content.contains(&format!("/{resource} 18 Tf")), "{content}");
+            assert!(content.contains(r"(Canci\363n)"), "{content}");
+            let resources = appearance.form.dict.get(b"Resources").unwrap();
+            let fonts = resources.as_dict().unwrap().get(b"Font").unwrap();
+            let entry = fonts.as_dict().unwrap().get(resource.as_bytes()).unwrap();
+            let entry = entry.as_dict().unwrap();
+            assert_eq!(
+                entry.get(b"BaseFont").unwrap().as_name().unwrap(),
+                base.as_bytes()
+            );
+            assert_eq!(
+                entry.get(b"Encoding").unwrap().as_name().unwrap(),
+                b"WinAnsiEncoding"
+            );
+        }
     }
 }

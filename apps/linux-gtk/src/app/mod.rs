@@ -353,6 +353,7 @@ fn build_ui(application: &Application) -> BuiltUi {
     let (metadata_panel, metadata_content) = metadata::build_metadata_panel();
     let (tools_content, tools_stack) = tools_panel::build_tools_panel(
         &annotation_row,
+        &annotation_toolbar.appearance.root,
         &edit_content,
         &forms_content,
         &sign_content,

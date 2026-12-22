@@ -1190,15 +1190,19 @@ pub(crate) struct AnnotationToolbar {
     pub(crate) select_previous: Button,
     pub(crate) move_selection: Button,
     pub(crate) resize_selection: Button,
+    /// What the selected annotation looks like, under the toolbar.
+    pub(crate) appearance: crate::app::annotations::AppearanceCard,
+    /// The card's colour button: opens the colour dialog.
     pub(crate) restyle_selection: Button,
     /// One swatch per recently applied colour (issue #845): picking one
-    /// recolours the selection the way Restyle's dialog does. Sensitive
-    /// exactly when Restyle is and there is a colour to offer.
+    /// recolours the selection the way the colour dialog does. On the
+    /// Appearance card, and sensitive exactly when the colour button is and
+    /// there is a colour to offer.
     pub(crate) recent_colors: gtk::MenuButton,
+    /// The next ink or shape's width, opacity and line style, each while its
+    /// tool is armed. Away while the Appearance card has the selection's.
     pub(crate) stroke_width: gtk::MenuButton,
     pub(crate) opacity: gtk::MenuButton,
-    /// Solid, dashed or dotted line for the selected ink or shape, or for the
-    /// next one while the ink or shape tool is armed.
     pub(crate) dash: gtk::MenuButton,
     /// "Smooth strokes" for the next ink stroke (issue #843): mirrors
     /// `DrawingStyles::ink.smooth`, and is sensitive only while ink is armed.

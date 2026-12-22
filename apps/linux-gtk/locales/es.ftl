@@ -958,7 +958,6 @@ annotate-tool-stamp = Sello
 annotate-previous = Anotación anterior
 annotate-nudge = Desplazar
 annotate-grow = Agrandar
-annotate-restyle = Cambiar estilo
 annotate-recent-colors = Colores recientes
 annotate-recent-colors-tooltip = Aplica a la anotación seleccionada un color que usaste hace poco
 annotate-stroke-width = Grosor de trazo
@@ -967,6 +966,7 @@ annotate-dash = Estilo de línea
 annotate-dash-solid = Continua
 annotate-dash-dashed = Discontinua
 annotate-dash-dotted = Punteada
+annotate-drawing-style-tooltip = Para el próximo trazo o forma que dibujes
 annotate-smooth = Suavizar trazos
 annotate-smooth-tooltip = Suaviza y simplifica cada trazo de tinta al terminar de dibujarlo, sin alejarlo más de unos 1,5 pt de lo que dibujaste
 annotate-edit-text = Editar texto
@@ -974,6 +974,23 @@ annotate-delete = Eliminar
 annotate-keep-tool = Mantener herramienta seleccionada
 annotate-keep-tool-tooltip = Mantén activa la herramienta de anotación después de colocar cada anotación, hasta que elijas otra herramienta, vuelvas a pulsarla o pulses Escape
 annotate-color-title = Elegir el color de la anotación
+
+## Annotate: the selected annotation's Appearance card
+
+annotate-appearance-title = Apariencia
+annotate-appearance-color = Color
+annotate-appearance-text-color = Color del texto
+# $caption (String) - annotate-appearance-color or annotate-appearance-text-color; $color (String) - its #RRGGBB value.
+annotate-appearance-color-name = { $caption }: { $color }
+annotate-appearance-font = Fuente
+annotate-appearance-size = Tamaño
+annotate-appearance-opacity-name = Opacidad, en porcentaje
+annotate-appearance-width-name = Grosor de trazo, en puntos
+annotate-appearance-size-name = Tamaño del texto, en puntos
+annotate-appearance-opacity-invalid = La opacidad es un número entero del 1 al 100. Se ha restaurado el campo.
+annotate-appearance-width-invalid = El grosor de trazo es un número entero de puntos del 1 al 255. Se ha restaurado el campo.
+annotate-appearance-size-invalid = El tamaño del texto es un número de puntos del 4 al 400. Se ha restaurado el campo.
+annotate-appearance-text-no-room = El texto no cabría en su cuadro, y el cuadro no puede crecer lo suficiente donde está. Agrándalo o muévelo antes. No se ha cambiado nada.
 
 ## Annotate: the annotation's right-click menu
 

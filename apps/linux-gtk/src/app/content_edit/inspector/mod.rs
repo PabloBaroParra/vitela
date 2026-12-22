@@ -326,7 +326,7 @@ pub(crate) fn connect(viewer: &Viewer) {
 }
 
 /// Runs `commit` on Enter in `entry` and when the focus leaves it.
-fn on_commit(viewer: &Viewer, entry: &Entry, commit: impl Fn(&Viewer) + Copy + 'static) {
+pub(crate) fn on_commit(viewer: &Viewer, entry: &Entry, commit: impl Fn(&Viewer) + Copy + 'static) {
     entry.connect_activate({
         let viewer = viewer.clone();
         move |_| commit(&viewer)
