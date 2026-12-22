@@ -295,9 +295,9 @@ pub fn move_block(runs: &[TextRun], dx: f64, dy: f64) -> Option<Command> {
     )
 }
 
-/// Removes every run of a block, as one undo step.
+/// Removes every run of a block, as one undo step, last painted first.
 pub fn remove_block(runs: &[TextRun]) -> Option<Command> {
-    batch(runs.iter().cloned().map(Command::RemoveTextRun).collect())
+    batch(retype::removals(runs))
 }
 
 /// Retypes a block: the first run (left to right) shows all of `text`, and
@@ -669,8 +669,8 @@ mod tests {
         assert_eq!(
             remove_block(&runs),
             Some(Command::Batch(vec![
-                Command::RemoveTextRun(runs[0].clone()),
                 Command::RemoveTextRun(runs[1].clone()),
+                Command::RemoveTextRun(runs[0].clone()),
             ]))
         );
     }

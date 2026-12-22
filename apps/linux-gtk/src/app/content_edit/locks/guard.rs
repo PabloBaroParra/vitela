@@ -27,7 +27,11 @@ pub(crate) fn command_refusal(session: &DocumentSession, command: &Command) -> O
         to: Restack::ToFront,
     };
     let mut changed = Selection::default();
-    targets(&session.content_checkpoints.dealias(named), &mut changed);
+    let named = match session.document_model.as_ref() {
+        Some(document) => (session.content_checkpoints).dealias(&document.pending_edits, named),
+        None => named,
+    };
+    targets(&named, &mut changed);
     refusal(session, &changed)
 }
 

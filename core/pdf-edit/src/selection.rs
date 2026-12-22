@@ -8,6 +8,8 @@
 //! A "table" the user drags is exactly this: its border paths plus the text
 //! inside them, gathered by the marquee.
 
+use std::cmp::Reverse;
+
 use pdf_document::{Affine, Command, ImageItem, PathItem, Rect, TextRun, TransformItem};
 
 /// The members of a selection, each as `read_page_content` (and
@@ -170,13 +172,23 @@ pub fn transform_items(selection: &Selection) -> Option<Vec<TransformItem>> {
 }
 
 /// Removes every member, as one undo step.
+///
+/// Shapes first, for [`move_selection`]'s reason, and each kind last painted
+/// first: two equal words, shapes or inline pictures in one place are told
+/// apart by their number alone, and a removal numbers those after it
+/// anew.
 pub fn remove_selection(selection: &Selection) -> Option<Command> {
-    let runs = selection.runs.iter().cloned().map(Command::RemoveTextRun);
-    let images = selection.images.iter().map(|image| Command::RemoveImage {
-        item: image.clone(),
-        source: None,
-    });
-    let paths = selection.paths.iter().cloned().map(Command::RemovePath);
+    let Selection {
+        mut runs,
+        mut images,
+        mut paths,
+    } = selection.clone();
+    runs.sort_by_key(|run| Reverse(run.id.0));
+    images.sort_by_key(|image| Reverse(image.id.0));
+    paths.sort_by_key(|path| Reverse(path.id.0));
+    let runs = runs.into_iter().map(Command::RemoveTextRun);
+    let images = (images.into_iter()).map(|item| Command::RemoveImage { item, source: None });
+    let paths = paths.into_iter().map(Command::RemovePath);
     batch(paths.chain(runs).chain(images).collect())
 }
 

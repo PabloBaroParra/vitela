@@ -257,6 +257,34 @@ pub(crate) fn record(viewer: &Viewer, command: Command) {
     settle(viewer);
 }
 
+/// Queues a restack of `selection`. Until it is written the page is shown in
+/// the order it had, so the order no longer tells twins apart.
+pub(crate) fn restack(viewer: &Viewer, selection: Selection, to: pdf_document::Restack) {
+    let Selection {
+        runs,
+        images,
+        paths,
+    } = selection;
+    let command = Command::RestackContent {
+        runs,
+        images,
+        paths,
+        to,
+    };
+    with_session(viewer, |session| {
+        test_support::record(session, command).expect("the restack records");
+    });
+}
+
+/// [`restack`]s "Beta" over everything else.
+pub(crate) fn restack_beta(viewer: &Viewer) {
+    let beta = Selection {
+        runs: vec![run(viewer, "Beta")],
+        ..Selection::default()
+    };
+    restack(viewer, beta, pdf_document::Restack::ToFront);
+}
+
 /// The pointer comes to rest on `at`, by way of `inside` the item there.
 /// Returns which part of an item it is on.
 pub(crate) fn rest_on(

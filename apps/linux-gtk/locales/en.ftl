@@ -1187,6 +1187,51 @@ edit-clipboard-duplicated =
        *[other] Duplicated { $count } items. Changes are pending save.
     }
 
+## Edit PDF: the selection repeated on other pages
+
+edit-menu-repeat = Repeat on other pages…
+edit-menu-repeat-needs = This document has no other page to repeat on.
+edit-repeat-title = Repeat on other pages
+edit-repeat-pages = Pages that get a copy
+edit-repeat-all = All other pages
+edit-repeat-odd = Odd pages
+edit-repeat-even = Even pages
+edit-repeat-range = Pages
+edit-repeat-cancel = Cancel
+edit-repeat-accept = Repeat
+edit-repeat-cancelled = Nothing was repeated.
+# $count (Number) - pages that get a copy with the choice made so far.
+edit-repeat-count =
+    { $count ->
+        [one] { $count } page will get a copy.
+       *[other] { $count } pages will get a copy.
+    }
+edit-repeat-no-other = That leaves no page other than the one the selection is on.
+edit-repeat-range-empty = Type which pages get a copy, for example 1-3,7.
+edit-repeat-range-open = A range needs a page number on both sides, for example 1-3.
+# $text (String) - what was typed where a page number belongs.
+edit-repeat-range-number = “{ $text }” is not a page number.
+# $from (Number), $to (Number) - the two ends as typed.
+edit-repeat-range-order = The range { $from }-{ $to } goes backwards.
+# $page (Number) - the page typed. $count (Number) - pages in the document.
+edit-repeat-range-past =
+    { $count ->
+        [one] This document has { $count } page, so page { $page } does not exist.
+       *[other] This document has { $count } pages, so page { $page } does not exist.
+    }
+# $page (Number) - the first page that cannot take a copy, in these four.
+edit-repeat-outside = The copy would not fit on page { $page }, so nothing was repeated. Leave that page out or move the selection.
+edit-repeat-turned = Page { $page } is turned differently from this one, so nothing was repeated. Leave that page out or turn it to match.
+edit-repeat-unsaved = Page { $page } was added and is not saved yet, so nothing was repeated. Save the document first or leave that page out.
+edit-repeat-unreadable = The content of page { $page } could not be read, so nothing was repeated. Leave that page out.
+edit-repeat-changed = The document changed while this was open, so nothing was repeated. Close this and try again.
+# $count (Number) - pages that got a copy.
+edit-repeat-did =
+    { $count ->
+        [one] Repeated on { $count } page. Changes are pending save.
+       *[other] Repeated on { $count } pages. Changes are pending save.
+    }
+
 ## Forms: toolbar, field kinds and fill panel
 
 forms-kind-text = Text field

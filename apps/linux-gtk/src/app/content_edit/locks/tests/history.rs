@@ -87,7 +87,8 @@ fn gtk_ui_a_lock_is_not_handed_to_the_next_paste() {
 }
 
 /// Two shapes painted alike in one place cannot be told apart in a new
-/// base. The locks on them go; the others stay.
+/// base that paints the page in another order. The locks on them go; the
+/// others stay.
 #[gtk::test]
 fn gtk_ui_an_item_that_cannot_be_told_loses_its_lock_alone() {
     let fixture = page_of(
@@ -110,6 +111,10 @@ fn gtk_ui_an_item_that_cannot_be_told_loses_its_lock_alone() {
     });
     assert_eq!(locked_count(viewer), 4);
 
+    force_checkpoint(&fixture);
+    assert_eq!(locked_count(viewer), 4, "told by their order");
+
+    crate::app::content_edit::tracked::testing::restack_beta(viewer);
     force_checkpoint(&fixture);
 
     assert_eq!(locked_count(viewer), 2);

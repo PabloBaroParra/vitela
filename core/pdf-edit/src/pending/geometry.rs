@@ -13,7 +13,7 @@ use crate::parse::matrix::Matrix;
 use crate::parse::path::{bounding_box, page_mapping, PathSegment};
 use crate::parse::{read_located_content, LocatedContent};
 use lopdf::{Document, ObjectId};
-use pdf_document::{Command, ContentItemId, EditLog, Rect};
+use pdf_document::{Command, ContentItemId, EditLog, PageId, Rect};
 use std::collections::HashMap;
 
 use super::{pending_log_index, PENDING_ITEM_ID_BASE, PENDING_PART_SHIFT};
@@ -43,6 +43,7 @@ impl Shape {
 /// The page's items as they are drawn, and what the queue did to each.
 pub(super) struct Geometry<'a> {
     pending: &'a EditLog,
+    page_id: PageId,
     document: &'a Document,
     page_object: ObjectId,
     /// What page space went through for each item touched so far.
@@ -56,9 +57,15 @@ pub(super) struct Geometry<'a> {
 }
 
 impl<'a> Geometry<'a> {
-    pub(super) fn new(pending: &'a EditLog, document: &'a Document, page_object: ObjectId) -> Self {
+    pub(super) fn new(
+        pending: &'a EditLog,
+        page_id: PageId,
+        document: &'a Document,
+        page_object: ObjectId,
+    ) -> Self {
         Self {
             pending,
+            page_id,
             document,
             page_object,
             moved: HashMap::new(),
@@ -129,11 +136,12 @@ impl<'a> Geometry<'a> {
             Command::InsertImage { item, .. } => {
                 Some(Shape::Square(Matrix::placing_unit_square(item.bbox)))
             }
-            Command::PasteContent { clip, to, .. } => {
+            Command::PasteContent { .. } | Command::RepeatContent { .. } => {
+                let (clip, to) = command.pasted_on(self.page_id)?;
                 let paste = self
                     .pastes
                     .entry(index)
-                    .or_insert_with(|| crate::clipboard::pasted_shapes(clip, *to).ok());
+                    .or_insert_with(|| crate::clipboard::pasted_shapes(clip, to).ok());
                 let (content, shift) = paste.as_ref()?;
                 // A paste's items are numbered runs first, then images, then
                 // paths (`super::pending_item_id`).

@@ -34,7 +34,7 @@ mod decoration_tests;
 mod tests;
 
 use lopdf::{Dictionary, Document, ObjectId};
-use pdf_document::{TextRun, TextRunLook};
+use pdf_document::{ContentItemId, TextRun, TextRunLook};
 
 use crate::edit::{
     format_number, literal_string, matrix_operator, own_scope, resolve_text_run, scope_resources,
@@ -104,6 +104,20 @@ pub fn text_run_look(
                 ..look
             }),
     })
+}
+
+/// The runs of the page `page_object` that have an underline or a
+/// strikethrough of this crate's, which a removal takes along: what
+/// [`text_run_look`] says of each, in one reading of the page.
+pub fn runs_with_lines(
+    document: &Document,
+    page_object: ObjectId,
+) -> Result<Vec<ContentItemId>, EditError> {
+    let content = read_located_content(document, page_object)?;
+    let found = decoration::find(&content);
+    let runs = content.text_runs.iter();
+    let lined = runs.filter(|run| !decoration::of_run(&found, run).is_empty());
+    Ok(lined.map(|located| located.run.id).collect())
 }
 
 /// Restyles `item` on `page_object` from `from` to `to`.

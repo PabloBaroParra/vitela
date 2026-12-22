@@ -27,6 +27,7 @@ use pdf_manip::LopdfDocument;
 
 use super::{amend, append, children, save_first, target, RecordError, Target};
 use crate::bridge::ImportedSources;
+use crate::checkpoint::turns_later_edits_to_a_twin;
 use crate::content::{validate_content_command_after_pending, validate_pending_content_edits};
 
 /// Records `command` when it is a restyle, or an edit of a run with a
@@ -80,6 +81,9 @@ fn fold(
         return Err(save_first());
     }
     validate_pending_content_edits(&probe, base, sources).map_err(|_| save_first())?;
+    if turns_later_edits_to_a_twin(document, base, sources, index, &folded) {
+        return Err(save_first());
+    }
     amend(document, index, folded)
 }
 

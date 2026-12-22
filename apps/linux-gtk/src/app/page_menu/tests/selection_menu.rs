@@ -38,6 +38,7 @@ const LOCK: &str = "lock-lock";
 const CUT: &str = "shortcuts-cut";
 const COPY: &str = "shortcuts-copy";
 const DUPLICATE: &str = "annotate-menu-duplicate";
+const REPEAT: &str = "edit-menu-repeat";
 const DELETE: &str = "annotate-delete";
 /// Inside the dashed box round the whole page's content, on no item.
 const INSIDE_THE_GROUP: (f64, f64) = (200.0, 420.0);
@@ -197,7 +198,8 @@ fn gtk_ui_a_right_click_inside_a_multi_selection_opens_its_menu_and_keeps_it() {
         menu.labels(),
         labels(&[
             ALIGN, CENTER, DISTRIBUTE, MATCH, MIRROR_H, MIRROR_V, ROTATE_L, ROTATE_R, FORWARD,
-            BACKWARD, TO_FRONT, TO_BACK, GROUP, UNGROUP, LOCK, CUT, COPY, DUPLICATE, DELETE
+            BACKWARD, TO_FRONT, TO_BACK, GROUP, UNGROUP, LOCK, CUT, COPY, DUPLICATE, REPEAT,
+            DELETE
         ])
     );
     for submenu in [ALIGN, CENTER, DISTRIBUTE, MATCH] {
@@ -503,7 +505,7 @@ fn gtk_ui_a_single_selected_shape_gets_center_duplicate_and_delete() {
         menu.labels(),
         labels(&[
             CENTER, MIRROR_H, MIRROR_V, ROTATE_L, ROTATE_R, FORWARD, BACKWARD, TO_FRONT, TO_BACK,
-            GROUP, UNGROUP, LOCK, CUT, COPY, DUPLICATE, DELETE
+            GROUP, UNGROUP, LOCK, CUT, COPY, DUPLICATE, REPEAT, DELETE
         ])
     );
     menu.choose(&tr("edit-menu-center-vertical"));

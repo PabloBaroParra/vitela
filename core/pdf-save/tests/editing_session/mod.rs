@@ -141,6 +141,17 @@ impl Session {
         .map_err(|refusal| refusal.0)
     }
 
+    /// Records `command` as a session that may take no checkpoint does.
+    pub fn record_in_the_queue(&mut self, command: Command) -> Result<(), pdf_save::RecordError> {
+        let record = if matches!(command, Command::Batch(_)) {
+            pdf_save::record_content_batch
+        } else {
+            pdf_save::record_content_command
+        };
+        let sources = ImportedSources::none();
+        record(&mut self.document, &self.base, sources, command)
+    }
+
     /// Records `command` and holds the page shown to the page saved.
     pub fn record(&mut self, command: Command) {
         self.try_record(command).expect("the edit records");

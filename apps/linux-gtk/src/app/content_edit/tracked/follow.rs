@@ -13,11 +13,12 @@ use std::sync::Arc;
 use pdf_document::{Document, EditLog, PageContent, PageId};
 use pdf_edit::Selection;
 use pdf_manip::LopdfDocument;
-use pdf_save::checkpoint::{follow_items, trace_items, Followed, FollowedItems};
+use pdf_save::checkpoint::{follow_items, trace_items, Followed, FollowedItems, PaintOrder, Ranks};
+use pdf_save::PendingReader;
 
 use super::items::{keys, shown_of};
 use super::model::{Key, Kind, Rebound, Swap};
-use crate::app::content_edit::image::pending_content;
+use crate::app::content_edit::image::reading_pending;
 use crate::app::content_edit::multi;
 use crate::app::state::{DocumentSession, Viewer};
 
@@ -69,15 +70,21 @@ impl Moment {
         self.document.pages.iter().any(|held| held.id == page)
     }
 
-    fn page(&self, page: PageId) -> Option<PageContent> {
-        // Only a session with no imported PDF ever checkpoints.
-        pdf_save::read_pending_page_content_of(
-            &self.document,
-            page,
-            &self.base,
-            pdf_save::ImportedSources::none(),
-        )
-        .ok()
+    /// Reads its pages, which may be hundreds: a repeated group is one on
+    /// each. Only a session with no imported PDF ever checkpoints.
+    fn reader(&self) -> PendingReader<'_, '_> {
+        let sources = pdf_save::ImportedSources::none();
+        PendingReader::new(&self.document, &self.base, sources)
+    }
+
+    /// Whether its queue leaves `page` as its base has it.
+    fn leaves_alone(&self, page: PageId) -> bool {
+        !pdf_save::has_pending_content(&self.document, page)
+    }
+
+    /// What writing its queue leaves of the order `page` is painted in.
+    fn order(&self, page: PageId) -> PaintOrder {
+        PaintOrder::of(&self.document, page)
     }
 }
 
@@ -139,6 +146,7 @@ impl Watch {
                 .swap_base(swap, &none, &none, |_, items| lost(items));
             return;
         };
+        let (mut before, mut after) = (left.reader(), entered.reader());
         session.content_tracked.swap_base(
             swap,
             &left.document.pending_edits,
@@ -149,8 +157,31 @@ impl Watch {
                 if !left.has(page) {
                     return Rebound::new();
                 }
-                match left.page(page).zip(entered.page(page)) {
-                    Some((was, now)) => rebound(&was, &now, items, swap),
+                // The same bytes on both sides, so the same names. One an
+                // edit since undone gave out names nothing on either.
+                if left.leaves_alone(page) && entered.leaves_alone(page) {
+                    let named = |item: &&Key| pdf_edit::pending_log_index(item.1).is_none();
+                    let named = items.iter().filter(named);
+                    return named.map(|item| (*item, vec![item.1])).collect();
+                }
+                // Going back, every item of the page left is a candidate.
+                let was = if swap == Swap::Undo {
+                    before.read(page).ok().map(|content| (content, true))
+                } else {
+                    read_items(&mut before, page, items)
+                };
+                match was.zip(after.read(page).ok()) {
+                    Some(((was, whole), now)) => {
+                        let held = shown_of(&was, std::slice::from_ref(items)).remove(0);
+                        let found = match swap {
+                            Swap::Checkpoint | Swap::Redo => {
+                                let ranks = Ranks::of(&held, &was, whole, &left.order(page));
+                                follow_items(&held, &ranks, &now)
+                            }
+                            Swap::Undo => trace_items(&held, &now, &was, &entered.order(page)),
+                        };
+                        rebound(&held, found)
+                    }
                     None => lost(items),
                 }
             },
@@ -158,22 +189,36 @@ impl Watch {
     }
 }
 
+/// `page` with at least `items` on it, and whether that is all of it. Only
+/// the queue's own are read when it added them all, as it did the copies of a
+/// repeated group.
+fn read_items<'i>(
+    pages: &mut PendingReader<'_, '_>,
+    page: PageId,
+    items: impl IntoIterator<Item = &'i Key>,
+) -> Option<(PageContent, bool)> {
+    let added = |item: &Key| pdf_edit::pending_log_index(item.1).is_some();
+    let whole = !items.into_iter().all(added);
+    let content = if whole {
+        pages.read(page)
+    } else {
+        pages.read_added(page)
+    };
+    Some((content.ok()?, whole))
+}
+
 /// The answer when neither page can be compared: none of `items` is told.
 fn lost(items: &HashSet<Key>) -> Rebound {
     items.iter().map(|item| (*item, Vec::new())).collect()
 }
 
-/// What the `items` that `was` shows are in `now`.
-fn rebound(was: &PageContent, now: &PageContent, items: &HashSet<Key>, swap: Swap) -> Rebound {
-    let held = shown_of(was, std::slice::from_ref(items)).remove(0);
+/// What each of `held` was `found` to be.
+fn rebound(held: &Selection, found: FollowedItems) -> Rebound {
     let FollowedItems {
         runs,
         images,
         paths,
-    } = match swap {
-        Swap::Checkpoint | Swap::Redo => follow_items(&held, now),
-        Swap::Undo => trace_items(&held, now, was),
-    };
+    } = found;
     let runs = held.runs.iter().zip(runs).map(|(run, now)| {
         let now = now.into_iter().flatten().map(|run| run.id).collect();
         ((Kind::Run, run.id), now)
@@ -208,8 +253,14 @@ pub(crate) struct Saved(Vec<SavedPage>);
 /// Each group's and each locked item's content as it was written.
 struct SavedPage {
     position: usize,
-    groups: Vec<Selection>,
-    locks: Vec<Selection>,
+    groups: SavedSets,
+    locks: SavedSets,
+}
+
+/// Sets of items, and what tells all of those from their twins.
+struct SavedSets {
+    sets: Vec<Selection>,
+    ranks: Ranks,
 }
 
 /// Lifts the groups and locks off the document on screen, whose content is
@@ -222,29 +273,35 @@ pub(crate) fn take_saved(viewer: &Viewer) -> Saved {
     };
     note_edits(session);
     let session = &*session;
-    let mut saved = Saved::default();
     let Some(document) = session.document_model.as_ref() else {
-        return saved;
+        return Saved::default();
     };
     let (tracked, log) = (&session.content_tracked, &document.pending_edits);
-    for page in tracked.pages() {
-        let mut pages = document.pages.iter();
-        let position = pages.position(|candidate| candidate.id == page);
-        let Some((position, content)) = position.zip(pending_content(session, page)) else {
-            continue;
+    let lift = |pages: &mut PendingReader<'_, '_>| {
+        let save_page = |page: PageId| {
+            let position = document.pages.iter().position(|held| held.id == page)?;
+            let (groups, locks) = (tracked.groups_on(page, log), tracked.locks_on(page));
+            let items = groups.iter().chain(&locks).flatten();
+            let (content, whole) = read_items(pages, page, items)?;
+            let order = PaintOrder::of(document, page);
+            let ranked = |sets: Vec<Selection>| SavedSets {
+                ranks: Ranks::of(&joined(&sets), &content, whole, &order),
+                sets,
+            };
+            // One item left of a group is no group.
+            let mut groups = shown_of(&content, &groups);
+            groups.retain(|items| multi::item_count(items) >= 2);
+            let mut locks = shown_of(&content, &locks);
+            locks.retain(|items| !items.is_empty());
+            Some(SavedPage {
+                position,
+                groups: ranked(groups),
+                locks: ranked(locks),
+            })
         };
-        // One item left of a group is no group.
-        let mut groups = shown_of(&content, &tracked.groups_on(page, log));
-        groups.retain(|items| multi::item_count(items) >= 2);
-        let mut locks = shown_of(&content, &tracked.locks_on(page));
-        locks.retain(|items| !items.is_empty());
-        saved.0.push(SavedPage {
-            position,
-            groups,
-            locks,
-        });
-    }
-    saved
+        tracked.pages().into_iter().filter_map(save_page).collect()
+    };
+    Saved(reading_pending(session, lift).unwrap_or_default())
 }
 
 /// Puts what [`take_saved`] lifted on the session the reopen installed.
@@ -253,13 +310,18 @@ pub(crate) fn restore_saved(viewer: &Viewer, saved: Saved) {
     let Some(session) = state.session.as_mut() else {
         return;
     };
-    for page in saved.0 {
-        let document = session.document_model.as_ref();
-        let id = document.and_then(|document| Some(document.pages.get(page.position)?.id));
-        let Some((id, content)) = id.and_then(|id| Some((id, pending_content(session, id)?)))
-        else {
-            continue;
-        };
+    let Some(document) = session.document_model.as_ref() else {
+        return;
+    };
+    let (ids, pages): (Vec<PageId>, Vec<SavedPage>) = (saved.0.into_iter())
+        .filter_map(|page| Some((document.pages.get(page.position)?.id, page)))
+        .unzip();
+    let read = |pages: &mut PendingReader<'_, '_>| -> Vec<_> {
+        ids.iter().map(|page| pages.read(*page).ok()).collect()
+    };
+    let contents = reading_pending(session, read).unwrap_or_default();
+    for ((id, page), content) in ids.into_iter().zip(pages).zip(contents) {
+        let Some(content) = content else { continue };
         for group in follow_each(&page.groups, &content) {
             session.content_tracked.group(id, &group);
         }
@@ -268,15 +330,11 @@ pub(crate) fn restore_saved(viewer: &Viewer, saved: Saved) {
     }
 }
 
-/// What each of `sets` is in `content`, without those of which an item
+/// What each set of `saved` is in `content`, without those of which an item
 /// cannot be told. One pass over the page, however many there are.
-fn follow_each(sets: &[Selection], content: &PageContent) -> Vec<HashSet<Key>> {
-    let all = Selection {
-        runs: sets.iter().flat_map(|set| set.runs.clone()).collect(),
-        images: sets.iter().flat_map(|set| set.images.clone()).collect(),
-        paths: sets.iter().flat_map(|set| set.paths.clone()).collect(),
-    };
-    let found = follow_items(&all, content);
+fn follow_each(saved: &SavedSets, content: &PageContent) -> Vec<HashSet<Key>> {
+    let SavedSets { sets, ranks } = saved;
+    let found = follow_items(&joined(sets), ranks, content);
     let mut runs = found.runs.into_iter();
     let mut images = found.images.into_iter();
     let mut paths = found.paths.into_iter();
@@ -292,4 +350,13 @@ fn follow_each(sets: &[Selection], content: &PageContent) -> Vec<HashSet<Key>> {
         }))
     });
     shares.flatten().collect()
+}
+
+/// The items of `sets`, one set after another.
+fn joined(sets: &[Selection]) -> Selection {
+    Selection {
+        runs: sets.iter().flat_map(|set| set.runs.clone()).collect(),
+        images: sets.iter().flat_map(|set| set.images.clone()).collect(),
+        paths: sets.iter().flat_map(|set| set.paths.clone()).collect(),
+    }
 }

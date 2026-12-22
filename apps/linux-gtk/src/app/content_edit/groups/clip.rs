@@ -5,7 +5,7 @@
 //! positions in the clip: a paste numbers its items by those positions, so
 //! every paste of the clip, in any document, gets groups of its own.
 
-use pdf_document::{Command, ContentClip};
+use pdf_document::{Command, ContentClip, PageId};
 use pdf_edit::Selection;
 
 use crate::app::content_edit::tracked::{all_of, found_keys, note_edits, page_of, Kind};
@@ -70,22 +70,30 @@ pub(crate) fn in_clip(
     )
 }
 
-/// Groups what the paste just recorded added, as `groups` has it.
+/// Groups what the paste just recorded added, as `groups` has it: on every
+/// page, when it was a repeat on many.
 pub(crate) fn group_pasted(session: &mut DocumentSession, groups: &ClipGroups) {
     note_edits(session);
     let entries = session
         .document_model
         .as_ref()
         .map_or(&[][..], |document| document.pending_edits.entries());
-    let Some((Command::PasteContent { page, .. }, before)) = entries.split_last() else {
+    let Some((recorded, before)) = entries.split_last() else {
         return;
     };
-    let (page, index) = (*page, before.len());
+    let pages: Vec<PageId> = match recorded {
+        Command::PasteContent { page, .. } => vec![*page],
+        Command::RepeatContent { places, .. } => places.iter().map(|(page, _)| *page).collect(),
+        _ => return,
+    };
+    let index = before.len();
     for group in &groups.0 {
         let items = group
             .iter()
             .map(|&(kind, part)| (kind, pdf_edit::pending_item_id(index, part)))
             .collect();
-        session.content_tracked.group(page, &items);
+        for page in &pages {
+            session.content_tracked.group(*page, &items);
+        }
     }
 }

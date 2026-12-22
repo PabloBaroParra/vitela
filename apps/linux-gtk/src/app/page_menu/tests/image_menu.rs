@@ -33,6 +33,7 @@ const LOCK: &str = "lock-lock";
 const CUT: &str = "shortcuts-cut";
 const COPY: &str = "shortcuts-copy";
 const DUPLICATE: &str = "annotate-menu-duplicate";
+const REPEAT: &str = "edit-menu-repeat";
 const DELETE: &str = "annotate-delete";
 const ALIGN: &str = "edit-inspector-align";
 
@@ -81,7 +82,8 @@ fn gtk_ui_a_single_image_gets_replace_and_extract_first() {
             menu.labels(),
             labels(&[
                 REPLACE, EXTRACT, CENTER, MIRROR_H, MIRROR_V, ROTATE_L, ROTATE_R, FORWARD,
-                BACKWARD, TO_FRONT, TO_BACK, GROUP, UNGROUP, LOCK, CUT, COPY, DUPLICATE, DELETE
+                BACKWARD, TO_FRONT, TO_BACK, GROUP, UNGROUP, LOCK, CUT, COPY, DUPLICATE, REPEAT,
+                DELETE
             ]),
             "{rotation:?}"
         );

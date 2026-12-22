@@ -399,6 +399,24 @@ pub enum Command {
         clip: ContentClip,
         to: Rect,
     },
+    /// Writes the same clip on every page `places` names, each at its own
+    /// box, as one undo step (#951). `clip` is stored once here and its fonts
+    /// and pictures once in the file, however many pages it goes on.
+    ///
+    /// The boxes are per page because pages do not share an origin: the same
+    /// spot of two pages can be different numbers. Refuses itself on apply,
+    /// the [`Command::PasteContent`] standing, unless every page is in the
+    /// document and named once.
+    RepeatContent {
+        clip: ContentClip,
+        places: Vec<(PageId, Rect)>,
+    },
+    /// The inverse of [`Command::RepeatContent`], and nothing else — the
+    /// standing of [`Command::RemovePastedContent`].
+    RemoveRepeatedContent {
+        clip: ContentClip,
+        places: Vec<(PageId, Rect)>,
+    },
     /// Changes where items of one page stack (Bring forward / Send backward
     /// / Bring to front / Send to back): their operators are taken out of the
     /// page's content and painted again, each with the state it was painted
@@ -703,6 +721,8 @@ impl Command {
                 | Command::RestorePath(_)
                 | Command::PasteContent { .. }
                 | Command::RemovePastedContent { .. }
+                | Command::RepeatContent { .. }
+                | Command::RemoveRepeatedContent { .. }
                 | Command::RestackContent { .. }
                 | Command::TransformContent { .. }
                 | Command::AddWatermark(_)
@@ -717,8 +737,8 @@ impl Command {
     ///
     /// Watermarks are left out because they name pages, not an item, and
     /// refuse themselves on apply; a nested batch because nothing needs one.
-    /// A paste likewise names a page and refuses itself, and is already one
-    /// step however much it writes.
+    /// A paste, on one page or repeated on many, likewise names pages and
+    /// refuses itself, and is already one step however much it writes.
     pub fn is_batchable(&self) -> bool {
         self.is_content_edit()
             && !matches!(
@@ -727,16 +747,37 @@ impl Command {
                     | Command::RemoveWatermark(_)
                     | Command::PasteContent { .. }
                     | Command::RemovePastedContent { .. }
+                    | Command::RepeatContent { .. }
+                    | Command::RemoveRepeatedContent { .. }
                     | Command::RestackContent { .. }
                     | Command::Batch(_)
             )
+    }
+
+    /// The clip this command writes on `page` and the box it goes to: a
+    /// paste there, or a repeat that names the page.
+    pub fn pasted_on(&self, page: PageId) -> Option<(&ContentClip, Rect)> {
+        match self {
+            Command::PasteContent {
+                page: target,
+                clip,
+                to,
+            } => (*target == page).then_some((clip, *to)),
+            Command::RepeatContent { clip, places } => places
+                .iter()
+                .find(|(target, _)| *target == page)
+                .map(|(_, to)| (clip, *to)),
+            _ => None,
+        }
     }
 
     /// Whether this command pastes content copied from an encrypted PDF. See
     /// [`ContentClip::from_encrypted`].
     fn holds_encrypted_paste(&self) -> bool {
         match self {
-            Command::PasteContent { clip, .. } => clip.from_encrypted,
+            Command::PasteContent { clip, .. } | Command::RepeatContent { clip, .. } => {
+                clip.from_encrypted
+            }
             Command::Batch(commands) => commands.iter().any(Command::holds_encrypted_paste),
             _ => false,
         }
@@ -824,6 +865,8 @@ impl Command {
             | Command::RestorePath { .. }
             | Command::PasteContent { .. }
             | Command::RemovePastedContent { .. }
+            | Command::RepeatContent { .. }
+            | Command::RemoveRepeatedContent { .. }
             | Command::RestackContent { .. }
             | Command::TransformContent { .. }
             | Command::AddWatermark { .. }
@@ -1168,6 +1211,22 @@ impl Command {
                     return false;
                 }
             }
+            // As a paste, for every page at once. The known pages are put in
+            // a set: "all other pages" of a long document names hundreds.
+            Command::RepeatContent { clip, places }
+            | Command::RemoveRepeatedContent { clip, places } => {
+                let finite = |rect: &Rect| rect.x.is_finite() && rect.y.is_finite();
+                if places.is_empty() || clip.pdf.is_empty() || !finite(&clip.bbox) {
+                    return false;
+                }
+                let mut free: HashSet<PageId> = document.pages.iter().map(|page| page.id).collect();
+                if !places
+                    .iter()
+                    .all(|(page, to)| finite(to) && free.remove(page))
+                {
+                    return false;
+                }
+            }
             // Still inert — the check is the whole of the forward action.
             Command::AddWatermark(watermark) | Command::RemoveWatermark(watermark) => {
                 if !watermark.can_apply_to(document) {
@@ -1427,6 +1486,14 @@ impl Command {
                 page: *page,
                 clip: clip.clone(),
                 to: *to,
+            },
+            Command::RepeatContent { clip, places } => Command::RemoveRepeatedContent {
+                clip: clip.clone(),
+                places: places.clone(),
+            },
+            Command::RemoveRepeatedContent { clip, places } => Command::RepeatContent {
+                clip: clip.clone(),
+                places: places.clone(),
             },
             Command::AddWatermark(watermark) => Command::RemoveWatermark(watermark.clone()),
             Command::RemoveWatermark(watermark) => Command::AddWatermark(watermark.clone()),
@@ -1710,6 +1777,9 @@ impl EditLog {
         }
     }
 }
+
+#[cfg(test)]
+mod repeat_tests;
 
 #[cfg(test)]
 mod restyle_tests;
@@ -3070,6 +3140,14 @@ mod tests {
                 clip: sample_clip(),
                 to: sample_rect(10.0, 20.0),
             },
+            Command::RepeatContent {
+                clip: sample_clip(),
+                places: vec![(PageId(0), sample_rect(10.0, 20.0))],
+            },
+            Command::RemoveRepeatedContent {
+                clip: sample_clip(),
+                places: vec![(PageId(0), sample_rect(10.0, 20.0))],
+            },
         ]
     }
 
@@ -3955,6 +4033,8 @@ mod tests {
                     | Command::RemoveWatermark(_)
                     | Command::PasteContent { .. }
                     | Command::RemovePastedContent { .. }
+                    | Command::RepeatContent { .. }
+                    | Command::RemoveRepeatedContent { .. }
             );
             assert_eq!(command.is_batchable(), !names_pages, "{command:?}");
         }

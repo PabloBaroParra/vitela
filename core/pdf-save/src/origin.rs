@@ -14,14 +14,15 @@
 //!
 //! Batch PDF assembly §6.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use lopdf::ObjectId;
-use pdf_document::{ContentItemId, Document, PageContent, PageId, PageOrigin};
-use pdf_edit::{ImageTurn, PendingPage};
+use pdf_document::{Command, ContentItemId, Document, PageContent, PageId, PageOrigin};
+use pdf_edit::{ImageTurn, PastedClips, PendingPage};
 use pdf_manip::LopdfDocument;
 
 use crate::bridge::ImportedSources;
+use crate::content::writes_on;
 use crate::error::SaveError;
 
 /// Where a model page's content lives.
@@ -60,12 +61,68 @@ pub fn page_backing<'a>(
         .ok_or(SaveError::InvalidSaveRequest(
             "page id is not present in the document",
         ))?;
+    origin_backing(origin, base, sources, object_at)
+}
 
+/// [`page_backing`] for a caller asking about many pages. Finding a page
+/// walks its document's page tree, so each document is walked once and its
+/// pages kept.
+pub(crate) struct PageBackings<'s, 'a> {
+    base: &'a LopdfDocument,
+    sources: ImportedSources<'s, 'a>,
+    origins: HashMap<PageId, PageOrigin>,
+    /// The pages of each document asked about, by its address.
+    trees: HashMap<*const LopdfDocument, BTreeMap<u32, ObjectId>>,
+}
+
+impl<'s, 'a> PageBackings<'s, 'a> {
+    pub(crate) fn new(
+        document: &Document,
+        base: &'a LopdfDocument,
+        sources: ImportedSources<'s, 'a>,
+    ) -> Self {
+        Self {
+            base,
+            sources,
+            origins: document
+                .pages
+                .iter()
+                .map(|page| (page.id, page.origin))
+                .collect(),
+            trees: HashMap::new(),
+        }
+    }
+
+    pub(crate) fn of(&mut self, page: PageId) -> Result<PageBacking<'a>, SaveError> {
+        let origin = *self
+            .origins
+            .get(&page)
+            .ok_or(SaveError::InvalidSaveRequest(
+                "page id is not present in the document",
+            ))?;
+        let trees = &mut self.trees;
+        origin_backing(origin, self.base, self.sources, |document, index| {
+            trees
+                .entry(std::ptr::from_ref(document))
+                .or_insert_with(|| document.as_lopdf().get_pages())
+                .get(&(index + 1))
+                .copied()
+        })
+    }
+}
+
+/// The document and object `origin` names, the object looked up by `find`.
+fn origin_backing<'a>(
+    origin: PageOrigin,
+    base: &'a LopdfDocument,
+    sources: ImportedSources<'_, 'a>,
+    mut find: impl FnMut(&LopdfDocument, u32) -> Option<ObjectId>,
+) -> Result<PageBacking<'a>, SaveError> {
     match origin {
         PageOrigin::Blank => Ok(PageBacking::Empty),
         PageOrigin::Base { page_index } => Ok(PageBacking::Object {
             document: base,
-            object: object_at(base, page_index).ok_or(SaveError::InvalidSaveRequest(
+            object: find(base, page_index).ok_or(SaveError::InvalidSaveRequest(
                 "base page index is past the end of the opened document",
             ))?,
         }),
@@ -75,7 +132,7 @@ pub fn page_backing<'a>(
             ))?;
             Ok(PageBacking::Object {
                 document: imported,
-                object: object_at(imported, page_index).ok_or(SaveError::InvalidSaveRequest(
+                object: find(imported, page_index).ok_or(SaveError::InvalidSaveRequest(
                     "imported page index is past the end of its source document",
                 ))?,
             })
@@ -146,10 +203,66 @@ pub fn read_pending_page_content_of(
     base: &LopdfDocument,
     sources: ImportedSources<'_, '_>,
 ) -> Result<PageContent, SaveError> {
-    if document.pending_edits.entries().is_empty() {
-        return read_page_content_of(document, page, base, sources);
+    PendingReader::new(document, base, sources).read(page)
+}
+
+/// [`read_pending_page_content_of`] for a caller reading many pages: each
+/// document's page tree is walked once, and each clip in the queue opened
+/// once however many pages it was repeated on.
+pub struct PendingReader<'s, 'a> {
+    document: &'s Document,
+    backings: PageBackings<'s, 'a>,
+    clips: PastedClips,
+}
+
+impl<'s, 'a> PendingReader<'s, 'a> {
+    pub fn new(
+        document: &'s Document,
+        base: &'a LopdfDocument,
+        sources: ImportedSources<'s, 'a>,
+    ) -> Self {
+        Self {
+            document,
+            backings: PageBackings::new(document, base, sources),
+            clips: PastedClips::default(),
+        }
     }
-    on_pending_page(document, page, base, sources, |page| page.content)
+
+    pub fn read(&mut self, page: PageId) -> Result<PageContent, SaveError> {
+        let backing = self.backings.of(page)?;
+        on_backing(self.document, page, backing, &mut self.clips, |page| {
+            page.content
+        })
+    }
+
+    /// What of [`Self::read`] the queue adds to the page — the items with a
+    /// synthetic id (`pdf_edit::PENDING_ITEM_ID_BASE`) — without parsing
+    /// what the page holds in the file, which is most of the work.
+    pub fn read_added(&mut self, page: PageId) -> Result<PageContent, SaveError> {
+        let PageBacking::Object { document, object } = self.backings.of(page)? else {
+            return self.read(page);
+        };
+        let (none, pending) = (PageContent::default(), &self.document.pending_edits);
+        let (document, clips) = (document.as_lopdf(), &mut self.clips);
+        Ok(PendingPage::read(none, pending, page, document, object, clips).content)
+    }
+}
+
+/// Whether an edit in `document`'s queue may change what `page` paints. Where
+/// none does, the page is the same before and after the queue is written, and
+/// its items keep their ids.
+pub fn has_pending_content(document: &Document, page: PageId) -> bool {
+    let entries = document.pending_edits.entries().iter();
+    let mut entries = entries.flat_map(|entry| match entry {
+        Command::Batch(children) => children.as_slice(),
+        single => std::slice::from_ref(single),
+    });
+    entries.any(|entry| match entry {
+        Command::AddWatermark(watermark) | Command::RemoveWatermark(watermark) => {
+            watermark.pages.contains(&page)
+        }
+        entry => writes_on(entry, page),
+    })
 }
 
 /// How each image of `page` lies on it as the reader sees it, by the ids
@@ -180,13 +293,25 @@ pub(crate) fn on_pending_page<T>(
     sources: ImportedSources<'_, '_>,
     ask: impl FnOnce(PendingPage<'_>) -> T,
 ) -> Result<T, SaveError> {
+    let backing = page_backing(document, page, base, sources)?;
+    on_backing(document, page, backing, &mut PastedClips::default(), ask)
+}
+
+/// [`on_pending_page`] of a page whose bytes are at `backing`.
+fn on_backing<T>(
+    document: &Document,
+    page: PageId,
+    backing: PageBacking<'_>,
+    clips: &mut PastedClips,
+    ask: impl FnOnce(PendingPage<'_>) -> T,
+) -> Result<T, SaveError> {
     let pending = &document.pending_edits;
-    match page_backing(document, page, base, sources)? {
+    match backing {
         PageBacking::Empty => {
             let (stand_in, object) = blank_page_stand_in(document, page)?;
             let (content, stand_in) = (PageContent::default(), stand_in.as_lopdf());
             Ok(ask(PendingPage::read(
-                content, pending, page, stand_in, object,
+                content, pending, page, stand_in, object, clips,
             )))
         }
         PageBacking::Object {
@@ -196,7 +321,7 @@ pub(crate) fn on_pending_page<T>(
             let backing = backing.as_lopdf();
             let content = pdf_edit::read_page_object_content(backing, object, page)?;
             Ok(ask(PendingPage::read(
-                content, pending, page, backing, object,
+                content, pending, page, backing, object, clips,
             )))
         }
     }
@@ -347,6 +472,23 @@ pub fn text_run_look_of(
         } => pdf_edit::text_run_look(backing.as_lopdf(), object, run)
             .map(Some)
             .map_err(Into::into),
+    }
+}
+
+/// The runs of `page` as the file has it that a line of theirs goes with
+/// ([`pdf_edit::runs_with_lines`]), read through the page's origin.
+pub(crate) fn runs_with_lines_of(
+    document: &Document,
+    page: PageId,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+) -> Result<Vec<pdf_document::ContentItemId>, SaveError> {
+    match page_backing(document, page, base, sources)? {
+        PageBacking::Empty => Ok(Vec::new()),
+        PageBacking::Object {
+            document: backing,
+            object,
+        } => Ok(pdf_edit::runs_with_lines(backing.as_lopdf(), object)?),
     }
 }
 

@@ -51,6 +51,8 @@
 //!   the destination's gates, the id cursors, and registering the sources.
 //! - [`prepared_source`] (B26 T-227): opening one PDF as an import source,
 //!   the phase before [`import`].
+//! - [`repeat`] (#951): the same content on many pages as one undo step —
+//!   where each copy goes and which page cannot take one.
 //! - [`origin`]: which document and object hold a model page's bytes — the
 //!   read path's answer to a `PageId` that is no longer a position (batch PDF
 //!   assembly §6).
@@ -85,6 +87,7 @@ pub mod preview;
 pub mod preview_geometry;
 pub mod protect;
 pub mod record;
+pub mod repeat;
 pub mod rewrite;
 pub mod run_look;
 pub mod security;
@@ -138,9 +141,9 @@ pub use import::{import_refusal, import_sources, ImportError, ImportOutcome, Imp
 pub use imported_sources::ImportedSourceRegistry;
 pub use metadata::{apply_document_info, pending_document_info};
 pub use origin::{
-    image_turns_of, page_backing, page_font_families_of, read_page_content_of,
+    has_pending_content, image_turns_of, page_backing, page_font_families_of, read_page_content_of,
     read_pending_page_content_of, retype_text_block_of, text_run_font_program_of, text_run_look_of,
-    text_run_style_of, PageBacking,
+    text_run_style_of, PageBacking, PendingReader,
 };
 pub use prepared_source::{prepare_source, PrepareError, PreparedSource};
 pub use preview::{session_preview, shows_in_session_preview};
@@ -157,6 +160,7 @@ pub use record::{
     restack_refusal, selection_offer_of, target, transform_refusal, RecordError, SelectionOffer,
     Target,
 };
+pub use repeat::{record_repeat, RepeatError, RepeatRefusal};
 pub use rewrite::{full_rewrite_blocker, RewriteBlocker};
 pub use run_look::pending_text_run_look_of;
 pub use security::{apply_encryption_for_full_rewrite, build_encryption_state, SaveIntent};

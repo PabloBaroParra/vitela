@@ -14,6 +14,7 @@ use pdf_document::{Command, ContentItemId, Document, PageId, TextRun, TransformI
 use pdf_manip::LopdfDocument;
 
 use crate::bridge::ImportedSources;
+use crate::checkpoint::{last_painted_first, names_a_twin, turns_later_edits_to_a_twin};
 use crate::content::{
     content_page, page_after_pending, validate_content_command,
     validate_content_command_after_pending, validate_pending_content_edits,
@@ -70,6 +71,9 @@ pub fn record_content_command(
     sources: ImportedSources<'_, '_>,
     command: Command,
 ) -> Result<(), RecordError> {
+    if must_be_written_first(document, base, sources, &command) {
+        return Err(save_first());
+    }
     blank_page::record(document, command, |document, command| {
         // A mirror, and any edit of an item with one queued, is never folded,
         // and is held to the whole queue already (see `transform`).
@@ -79,6 +83,31 @@ pub fn record_content_command(
         keeping_the_queue(document, base, sources, command, |document, command| {
             record_single(document, base, sources, command)
         })
+    })
+}
+
+/// Whether `command` names an item no save could find in the queue as it
+/// stands, or could take another for: then it is not tried at all, since the
+/// checks may well pass it and every save after would fail.
+fn must_be_written_first(
+    document: &Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    command: &Command,
+) -> bool {
+    edits_a_repeated_copy(document, command) || names_a_twin(document, base, sources, command)
+}
+
+/// Whether `command` names a copy a queued repeat put on a page
+/// ([`Command::RepeatContent`]), which its id says: the page's own item under
+/// it is edited like any other. The file holds the copy only once the queue
+/// is written, and under another name.
+fn edits_a_repeated_copy(document: &Document, command: &Command) -> bool {
+    let entries = document.pending_edits.entries();
+    children(command).iter().flat_map(targets).any(|target| {
+        pdf_edit::pending_log_index(target_id(&target))
+            .and_then(|index| entries.get(index))
+            .is_some_and(|entry| matches!(entry, Command::RepeatContent { .. }))
     })
 }
 
@@ -160,6 +189,9 @@ fn record_single(
     };
     if let Some((index, batch)) = folded {
         validate_content_command(document, base, sources, &batch)?;
+        if turns_later_edits_to_a_twin(document, base, sources, index, &batch) {
+            return Err(save_first());
+        }
         if edited_again_later(document, index, &batch) {
             // An edit queued after the batch was checked against what the
             // batch used to write — a retype of a moved block names its
@@ -195,6 +227,11 @@ fn record_single(
     // unchecked can only fail later, and take every other queued edit down
     // with it.
     validate_content_command(document, base, sources, &core_command)?;
+    if queued.is_some_and(|index| {
+        turns_later_edits_to_a_twin(document, base, sources, index, &core_command)
+    }) {
+        return Err(save_first());
+    }
 
     match queued {
         // Retyping, deleting a retyped run or moving again amends its queued
@@ -233,6 +270,9 @@ pub fn record_restack(
 ) -> Result<(), RecordError> {
     if !matches!(command, Command::RestackContent { .. }) {
         return Err(unsupported("only a restack is recorded here"));
+    }
+    if names_a_twin(document, base, sources, &command) {
+        return Err(save_first());
     }
     blank_page::record(document, command, |document, command| {
         validate_content_command_after_pending(document, base, sources, &command)?;
@@ -322,6 +362,11 @@ fn on_shown_page<T>(
     if selection.is_empty() || !selection.is_on_one_page() {
         return None;
     }
+    // The page would answer for the other of the two.
+    let named = pdf_edit::remove_selection(selection)?;
+    if names_a_twin(document, base, sources, &named) {
+        return None;
+    }
     let page = selection
         .runs
         .first()
@@ -332,12 +377,8 @@ fn on_shown_page<T>(
         .pending_edits
         .entries()
         .iter()
-        .any(|entry| match entry {
-            Command::Batch(children) => children
-                .iter()
-                .any(|child| crate::content::content_page(child) == Some(page)),
-            single => crate::content::content_page(single) == Some(page),
-        });
+        .flat_map(children)
+        .any(|entry| crate::content::writes_on(entry, page));
     if pending_on_page {
         let (probe, object) =
             crate::content::page_after_pending(document, base, sources, page).ok()??;
@@ -385,6 +426,9 @@ pub fn record_content_batch(
     sources: ImportedSources<'_, '_>,
     command: Command,
 ) -> Result<(), RecordError> {
+    if must_be_written_first(document, base, sources, &command) {
+        return Err(save_first());
+    }
     blank_page::record(document, command, |document, command| {
         keeping_the_queue(document, base, sources, command, |document, command| {
             record_batch(document, base, sources, command)
@@ -408,6 +452,9 @@ fn record_batch(
         // holds, so the untouched page is what it is checked against.
         Ok(Some((index, folded))) => {
             validate_content_command(document, base, sources, &folded)?;
+            if turns_later_edits_to_a_twin(document, base, sources, index, &folded) {
+                return Err(save_first());
+            }
             amend(document, index, folded)?;
             Ok(Checked::Alone)
         }
@@ -423,13 +470,30 @@ fn record_batch(
                 (_, Err(error)) => return Err(error.into()),
                 _ => {}
             }
+            let last = document.pending_edits.entries().len();
+            let misled = |command: &Command| {
+                turns_later_edits_to_a_twin(document, base, sources, last, command)
+            };
+            // The order it came in is kept where it does no harm: runs moved
+            // are painted in it.
+            let command = if misled(&command) {
+                let ordered = last_painted_first(command);
+                if misled(&ordered) {
+                    return Err(save_first());
+                }
+                validate_content_command_after_pending(document, base, sources, &ordered)
+                    .map_err(|_| save_first())?;
+                ordered
+            } else {
+                command
+            };
             append(document, command)?;
             Ok(Checked::WithTheQueue)
         }
     }
 }
 
-fn append(document: &mut Document, command: Command) -> Result<(), RecordError> {
+pub(crate) fn append(document: &mut Document, command: Command) -> Result<(), RecordError> {
     // `EditLog::apply` needs `&mut EditLog` and `&mut Document` at once.
     let mut log = std::mem::take(&mut document.pending_edits);
     let applied = log.apply(document, command);

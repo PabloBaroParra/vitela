@@ -177,9 +177,7 @@ pub(super) fn pending_text_command(document: &Document, target: &TextRun) -> Pen
             Some(Command::InsertTextRun(run)) if run.page == target.page => {
                 PendingText::Amend(index)
             }
-            Some(Command::PasteContent { page, .. }) if *page == target.page => {
-                PendingText::NeedsCheckpoint
-            }
+            Some(paste) if paste.pasted_on(target.page).is_some() => PendingText::NeedsCheckpoint,
             Some(Command::InsertTextRunLike { item, .. }) if item.page == target.page => {
                 PendingText::NeedsCheckpoint
             }
@@ -495,6 +493,36 @@ pub(super) fn paste(
     })
 }
 
+/// Puts `clip`, copied off page `from`, on every one of `pages` at the same
+/// spot, as one undo step, and answers how many pages got a copy. A page
+/// that cannot take one comes back as that refusal, for the caller to word.
+pub(super) fn repeat(
+    session: &mut DocumentSession,
+    from: pdf_document::PageId,
+    clip: pdf_document::ContentClip,
+    pages: &[pdf_document::PageId],
+) -> Result<usize, Result<pdf_save::RepeatRefusal, String>> {
+    let (mut count, mut refused) = (0, None);
+    record_with(
+        session,
+        |document, base, sources| match pdf_save::record_repeat(
+            document, base, sources, from, clip, pages,
+        ) {
+            Ok(recorded) => {
+                count = recorded;
+                Ok(())
+            }
+            Err(pdf_save::RepeatError::Record(error)) => Err(error),
+            Err(pdf_save::RepeatError::Refused(refusal)) => {
+                refused = Some(refusal);
+                Err(pdf_save::RecordError::Refused(refusal.to_string()))
+            }
+        },
+    )
+    .map_err(|message| refused.ok_or(message))?;
+    Ok(count)
+}
+
 /// Records a `Command::RestackContent` as one undo step through
 /// `pdf_save::record_restack`, checkpointing once when the pending queue
 /// hides a member. A refusal `pdf-edit` gave the restack itself comes back
@@ -560,7 +588,8 @@ fn record_checkpointed(
     let watch = tracked::watch(session);
     let mut live = Live::of(session).ok_or_else(|| tr("edit-open-to-edit"))?;
     if checkpoint_first {
-        let command = pdf_save::CheckpointSession::checkpoints(&live).dealias(command);
+        let queue = &pdf_save::CheckpointSession::document(&live).pending_edits;
+        let command = pdf_save::CheckpointSession::checkpoints(&live).dealias(queue, command);
         let refusal = pdf_save::RecordError::Refused(tr(no_checkpoint_refusal(&command)));
         // `retry_after_checkpoint` hands back `refusal` whatever went wrong;
         // `apply` only runs once the checkpoint is taken, so its own error is

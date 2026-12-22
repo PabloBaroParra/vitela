@@ -23,6 +23,8 @@
 //!   sees, and the one-undo-step batches that move, remove or retype it.
 //! - [`clipboard`] (B25 T-209): a selection copied out as a self-contained
 //!   one-page PDF, and pasted onto any page with its resources renamed.
+//!   The same clip goes on many pages with its resources stored once.
+//! - [`page_box`]: the box of a page the reader sees, and its turn.
 //! - [`restack`]: Bring forward / Send backward / to front / to back —
 //!   items taken out of the stream and repainted, with the state they were
 //!   painted under, at another place in the page's paint order.
@@ -70,6 +72,7 @@ pub mod image_turn;
 pub mod images_to_pdf;
 pub mod insert;
 pub mod insert_like;
+pub mod page_box;
 pub mod parse;
 pub mod path;
 pub mod pending;
@@ -85,7 +88,10 @@ pub mod watermark;
 #[cfg(test)]
 mod fixture;
 
-pub use clipboard::{copy_selection, paste_clip, pasted_content};
+pub use clipboard::{
+    check_clip, check_page_takes_content, copy_selection, paste_clip, pasted_content, repeat_clip,
+    PastedClips,
+};
 pub use decode::{decode_image, probe_image, ImageHeader, MAX_IMAGE_PIXELS, MAX_IMAGE_SIDE};
 pub use edit::{
     check_image_source, image_xobject_id, inserted_font_text_bbox, move_image, move_text_run,
@@ -103,6 +109,7 @@ pub use images_to_pdf::{
 };
 pub use insert::{insert_image, insert_text_run, inserted_text_run_bbox};
 pub use insert_like::insert_text_run_like;
+pub use page_box::{page_rotation, visible_page_box};
 pub use parse::path::is_flat;
 pub use parse::{
     page_font_families, page_image_placements, page_object_font_families, page_object_id,
@@ -114,7 +121,7 @@ pub use pending::{
     PENDING_ITEM_ID_BASE,
 };
 pub use restack::{restack_offer, restack_selection, RestackOffer, RestackRefusal};
-pub use restyle::{restyle_text_run, text_run_look, RunLook};
+pub use restyle::{restyle_text_run, runs_with_lines, text_run_look, RunLook};
 pub use selection::{
     mirror_selection, move_selection, place_selection, remove_selection, rotate_selection,
     transform_items, MirrorAxis, Selection,

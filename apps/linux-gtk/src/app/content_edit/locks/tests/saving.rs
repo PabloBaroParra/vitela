@@ -69,8 +69,8 @@ fn gtk_ui_a_refresh_and_a_save_keep_the_locks_and_write_nothing_of_them() {
     assert!(!text.contains("lock"), "the file says nothing of it");
 }
 
-/// Twins the reopened file cannot tell apart lose their locks alone, and a
-/// lock stays on its own page.
+/// Twins in a file that paints the page in another order cannot be told
+/// apart and lose their locks alone, and a lock stays on its own page.
 #[gtk::test]
 fn gtk_ui_a_save_drops_only_the_locks_it_cannot_place() {
     let mut base = gen_fixtures::build_multi_page_document(2, "Page");
@@ -86,6 +86,8 @@ fn gtk_ui_a_save_drops_only_the_locks_it_cannot_place() {
     let first = items(viewer, 0);
     lock_items(viewer, 0, &[shape(&first, 2)]);
     let second = items(viewer, 1);
+    let to = pdf_document::Restack::ToBack;
+    crate::app::content_edit::tracked::testing::restack(viewer, shape(&second, 2), to);
     lock_items(viewer, 1, &[shape(&second, 0), shape(&second, 2)]);
 
     save_and_wait(&file);
