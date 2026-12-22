@@ -218,6 +218,18 @@ impl FileDocument {
         );
     }
 
+    /// `document` in one tab and a copy of its file in the next, the copy in
+    /// front: two documents alike in everything but which one they are.
+    pub(crate) fn with_a_copy(name: &str, document: &mut lopdf::Document) -> Self {
+        let files = Self::new(name);
+        for file in ["original.pdf", "copy.pdf"] {
+            let path = files.folder.join(file);
+            document.save(&path).expect("write the test file");
+            files.open(DocumentSource::File(path));
+        }
+        files
+    }
+
     pub(crate) fn mark_dirty(&self) {
         if let Some(session) = self.built.viewer.state.borrow_mut().session.as_mut() {
             session.unsaved_to_disk = true;

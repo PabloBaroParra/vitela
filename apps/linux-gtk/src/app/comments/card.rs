@@ -6,6 +6,9 @@
 //! The widgets only. What the buttons do to the document is wired by
 //! `actions` (through `refresh::connect_card`), which has the viewer.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gtk::prelude::*;
 use gtk::{
     gdk, glib, Box as GtkBox, Button, EventControllerKey, Label, MenuButton, Orientation, Popover,
@@ -14,7 +17,7 @@ use gtk::{
 
 use super::avatar;
 use super::date;
-use super::model::{CardModel, ReplyModel};
+use super::model::{CardKey, CardModel, ReplyModel};
 use crate::app::i18n::{tr, tr_args};
 use crate::app::icons::{build_icon, Icon, MUTED_TINT};
 
@@ -28,6 +31,9 @@ pub(crate) const COMPOSER: &str = "comment-field";
 /// A card on screen and the content it was built from.
 pub(crate) struct Card {
     pub(crate) model: CardModel,
+    /// The model's key, for the card's own handlers: a save may change it
+    /// under them (`refresh::carry_over`).
+    pub(crate) key: Rc<Cell<CardKey>>,
     /// The local day its date was worded on, as (year, month, day).
     pub(crate) worded_on: Option<(i32, u8, u8)>,
     /// What the comments search looks in, folded (`filter::haystack`).
@@ -248,6 +254,7 @@ impl Card {
         let worded_on = now.map(|now| (now.year, now.month, now.day));
         let searchable = super::filter::haystack(&model);
         let card = Self {
+            key: Rc::new(Cell::new(model.key)),
             model,
             worded_on,
             searchable,
@@ -314,9 +321,21 @@ impl Card {
         self.body.set_visible(true);
     }
 
-    #[cfg(test)]
     pub(crate) fn is_editing(&self) -> bool {
         self.editor.root.is_visible()
+    }
+
+    /// Whether a rebuild would lose something: it is open, being edited, or
+    /// holds a reply not sent.
+    pub(crate) fn is_in_use(&self) -> bool {
+        self.is_focused() || self.is_editing() || !self.reply.text().is_empty()
+    }
+
+    /// Makes it the card of `model`, which it shows already
+    /// ([`CardModel::shows`]).
+    pub(crate) fn renumber(&mut self, model: CardModel) {
+        self.key.set(model.key);
+        self.model = model;
     }
 
     /// The card's height at its width, as the column lays it out.

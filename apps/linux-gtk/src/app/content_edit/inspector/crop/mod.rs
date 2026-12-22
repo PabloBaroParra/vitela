@@ -23,7 +23,7 @@ use pdf_document::ImageCrop;
 use pdf_edit::{CropRefusal, ImageFrame, SeenSide};
 
 use super::frame::parse_length;
-use super::Target;
+use super::Subject;
 use crate::app::content_edit::crop;
 use crate::app::i18n::{coordinate, tr, tr_args};
 use crate::app::measure_unit::MeasureUnit;
@@ -57,10 +57,7 @@ fn name_key(side: SeenSide) -> &'static str {
 /// What the fields are read from.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Reading {
-    /// The document's: another tab may have an image just like it in the same
-    /// place.
-    pub(super) session_id: u64,
-    pub(super) target: Target,
+    pub(super) subject: Subject,
     pub(super) unit: MeasureUnit,
     /// The page's turn, in degrees clockwise.
     pub(super) page: f64,
@@ -247,13 +244,9 @@ pub(crate) fn commit(viewer: &Viewer, side: SeenSide) {
     else {
         return card.revert(side);
     };
-    let (session_id, selected) = {
-        let state = viewer.state.borrow();
-        let selected = state.session.as_ref().and_then(super::selected);
-        (state.session_id, selected)
-    };
+    let in_front = reading.subject.is_in_front(&viewer.state.borrow());
     // Typed for a selection that is no longer there, or in another document.
-    if session_id != reading.session_id || selected != Some(reading.target) {
+    if !in_front {
         return card.revert(side);
     }
     let length = parse_length(&typed).map(|value| reading.unit.to_points(value));

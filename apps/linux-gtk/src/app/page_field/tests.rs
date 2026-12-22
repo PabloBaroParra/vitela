@@ -1,12 +1,13 @@
 use pdf_render::PageRotation;
 
 use super::*;
+use crate::app::content_edit::tracked::testing::save_and_wait;
 use crate::app::document::{build_pages, clear_page_widgets, PageShape};
 use crate::app::home::{show_editor, show_home};
 use crate::app::measure_unit::MeasureUnit;
 use crate::app::state::{PageTurn, Tool};
 use crate::app::test_fixtures::model_session;
-use crate::app::test_support::{pump, wait_until};
+use crate::app::test_support::{pump, wait_until, FileDocument};
 use crate::app::ui_tests::built_ui;
 use crate::app::BuiltUi;
 
@@ -723,4 +724,70 @@ fn gtk_ui_a_guide_under_a_floating_bar_leaves_the_press_to_the_bar() {
         "on the page itself"
     );
     guides::cancel(viewer);
+}
+
+/// A number typed for one document goes nowhere in another tab's: the field
+/// reads the page that document is on, wherever its tab was left.
+#[gtk::test]
+fn gtk_ui_a_number_typed_in_one_tab_does_not_move_another() {
+    let mut document = gen_fixtures::build_multi_page_document(PAGES as u32, "Page");
+    let files = FileDocument::with_a_copy("page-field-tabs", &mut document);
+    let viewer = &files.built.viewer;
+    let current = || {
+        let state = viewer.state.borrow();
+        let session = state.session.as_ref().expect("a session");
+        session.last_visible.map(|(first, _)| first)
+    };
+    crate::app::tabs::switch_to(viewer, 0);
+    crate::app::navigate_to_page(viewer, 2);
+    assert!(wait_until(|| current() == Some(2)), "{:?}", current());
+    crate::app::tabs::switch_to(viewer, 1);
+    assert!(wait_until(|| current() == Some(0)), "{:?}", current());
+    focus_field(viewer);
+    viewer.page_entry.set_text("5");
+
+    crate::app::tabs::switch_to(viewer, 0);
+    assert!(
+        wait_until(|| current() == Some(2) && viewer.page_entry.text() == "3"),
+        "{:?} {}",
+        current(),
+        viewer.page_entry.text()
+    );
+    viewer.page_entry.emit_activate();
+    pump();
+    assert_eq!(current(), Some(2));
+}
+
+/// A save opens the file it wrote in place of the document on screen: the
+/// number being typed is still for it, and the keys still go to the field.
+#[gtk::test]
+fn gtk_ui_a_number_being_typed_survives_a_save() {
+    let mut document = gen_fixtures::build_multi_page_document(PAGES as u32, "Page");
+    let files = FileDocument::with_a_copy("page-field-save", &mut document);
+    let viewer = &files.built.viewer;
+    focus_field(viewer);
+    viewer.page_entry.set_text("5");
+    let before = viewer.state.borrow().session_id;
+    save_and_wait(&files);
+    assert_ne!(viewer.state.borrow().session_id, before);
+    assert_eq!(viewer.page_entry.text(), "5");
+    assert!(is_typing(viewer));
+}
+
+/// Closing a tab brings the one beside it on screen, as a switch does.
+#[gtk::test]
+fn gtk_ui_a_number_typed_in_a_tab_goes_when_the_tab_is_closed() {
+    let mut document = gen_fixtures::build_multi_page_document(PAGES as u32, "Page");
+    let files = FileDocument::with_a_copy("page-field-close", &mut document);
+    let viewer = &files.built.viewer;
+    focus_field(viewer);
+    viewer.page_entry.set_text("5");
+    crate::app::tabs::close::close_active(&files.built.window, viewer);
+    assert!(viewer.state.borrow().session.is_some(), "the other tab's");
+    assert!(
+        wait_until(|| viewer.page_entry.text() == "1"),
+        "{}",
+        viewer.page_entry.text()
+    );
+    assert!(!is_typing(viewer));
 }

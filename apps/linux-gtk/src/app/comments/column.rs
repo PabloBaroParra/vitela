@@ -159,6 +159,11 @@ pub(crate) struct ColumnState {
     /// The tabs whose column the user hid with the toggle. `None` stands
     /// for a window with no tab list (a test's bare session).
     pub(crate) hidden: HashSet<Option<TabId>>,
+    /// The tab the cards are of.
+    pub(crate) tab: Option<TabId>,
+    /// A save numbered the comments again since the cards were built — see
+    /// `refresh::saved`.
+    pub(crate) renumbered: bool,
     /// What the cards were last built from — see `refresh::Fingerprint`.
     pub(crate) fingerprint: Option<super::refresh::Fingerprint>,
     /// The canvas selection the column last followed.
