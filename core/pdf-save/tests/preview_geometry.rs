@@ -547,7 +547,7 @@ fn a_placed_box_covers_the_ink_it_was_read_from() {
             .unwrap();
         let (width, pixels) = (bitmap.width().unwrap(), bitmap.get_pixels().unwrap());
         let mut ink = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
-        for (at, pixel) in pixels.chunks_exact(4).enumerate() {
+        for (at, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
             if pixel[0] < 64 {
                 let (x, y) = (at as u32 % width, at as u32 / width);
                 ink[0] = ink[0].min(f64::from(x));
