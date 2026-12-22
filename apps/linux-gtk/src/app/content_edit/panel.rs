@@ -290,6 +290,8 @@ pub(crate) fn build_edit_content() -> (EditContent, GtkBox) {
     text_row.append(&delete_text);
     let (style_toggles, style_row) = super::style_toggles::build();
     text_row.append(&style_row);
+    let text_look = super::text_look::TextLookRows::build();
+    text_card.append(&text_look.root);
     let text_hint = hint(&tr(NO_TEXT_SELECTED));
     text_card.append(&text_hint);
     root.append(&text_card);
@@ -373,6 +375,7 @@ pub(crate) fn build_edit_content() -> (EditContent, GtkBox) {
                 image_hint,
                 path_hint,
                 text_hint,
+                text_look,
             },
         },
         root,

@@ -82,6 +82,7 @@ pub mod selection;
 #[cfg(test)]
 mod shared_stream_tests;
 pub mod style;
+pub mod text_style;
 pub mod transform;
 pub mod watermark;
 
@@ -128,6 +129,10 @@ pub use selection::{
 };
 pub use style::{
     text_run_font_program, text_run_style, FontProgram, FontProgramFormat, TextRunStyle,
+};
+pub use text_style::{
+    set_text_style, styled_texts, text_run_places, text_style_offer, TextPlaces, TextStyleOffer,
+    TextStyleRefusal, TEXT_SIZES_PT,
 };
 pub use transform::{transform_content, transform_offer, TransformRefusal};
 pub use watermark::{check_watermark, stamp_watermark};

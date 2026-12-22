@@ -318,19 +318,34 @@ pub(super) fn choose_restyle_color(viewer: &Viewer) {
     let Some(target) = restyle_target(viewer) else {
         return;
     };
+    let title = tr("annotate-color-title");
+    choose_color(viewer, &title, target.color, move |viewer, color| {
+        apply_restyle_color(viewer, &target, color);
+    });
+}
+
+/// Asks for a colour in a dialog called `title`, starting from `initial`; `chosen` is not run when the
+/// dialog is dismissed. The dialog of everything whose colour is changed:
+/// annotations here, and page text (`content_edit::text_look`).
+pub(crate) fn choose_color(
+    viewer: &Viewer,
+    title: &str,
+    initial: Color,
+    chosen: impl FnOnce(&Viewer, Color) + 'static,
+) {
     let parent = viewer
         .status
         .root()
         .and_then(|root| root.downcast::<gtk::Window>().ok());
     let dialog = ColorDialog::builder()
-        .title(tr("annotate-color-title"))
+        .title(title)
         .modal(true)
         .with_alpha(false)
         .build();
     let initial = gdk::RGBA::new(
-        f32::from(target.color.r) / 255.0,
-        f32::from(target.color.g) / 255.0,
-        f32::from(target.color.b) / 255.0,
+        f32::from(initial.r) / 255.0,
+        f32::from(initial.g) / 255.0,
+        f32::from(initial.b) / 255.0,
         1.0,
     );
     dialog.choose_rgba(
@@ -340,18 +355,18 @@ pub(super) fn choose_restyle_color(viewer: &Viewer) {
         {
             let viewer = viewer.clone();
             move |result| {
-                let Ok(chosen) = result else {
+                let Ok(rgba) = result else {
                     return;
                 };
                 let Some(color) = color_from_rgba(
-                    f64::from(chosen.red()),
-                    f64::from(chosen.green()),
-                    f64::from(chosen.blue()),
-                    f64::from(chosen.alpha()),
+                    f64::from(rgba.red()),
+                    f64::from(rgba.green()),
+                    f64::from(rgba.blue()),
+                    f64::from(rgba.alpha()),
                 ) else {
                     return;
                 };
-                apply_restyle_color(&viewer, &target, color);
+                chosen(&viewer, color);
             }
         },
     );

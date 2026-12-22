@@ -30,8 +30,8 @@ pub use annotation::{
 pub use audit_log::{AuditActor, AuditEntry, AuditEvent, AuditLog};
 pub use blocks::{derive_blocks, Block, BlockSource};
 pub use content::{
-    Affine, ContentClip, ContentItemId, FontKind, ImageItem, ImageSource, PageContent, PathItem,
-    PathPaint, Restack, TextRun, TextRunLook, TransformItem,
+    Affine, ContentClip, ContentItemId, FontKind, ImageItem, ImageSource, LineAnchor, PageContent,
+    PathItem, PathPaint, Restack, StyledText, TextRun, TextRunLook, TransformItem,
 };
 pub use document::{
     Document, ImportedDocumentId, Orientation, Page, PageId, PageOrigin, PageSize, Rotation,

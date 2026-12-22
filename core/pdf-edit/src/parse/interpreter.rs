@@ -80,6 +80,9 @@ pub struct TextPlacement {
     /// or horizontal scale is degenerate, which is exactly when no `TJ`
     /// number can reproduce a displacement at all.
     pub advance_scale: f64,
+    /// The part of `advance` that is `Tc` and `Tw`, which another font size
+    /// leaves as it is.
+    pub spacing: f64,
 }
 
 /// A text run plus where its bytes are, which is what [`crate::edit`] needs
@@ -110,6 +113,12 @@ pub struct LocatedTextRun {
     /// effect (B25: a moved run is brought to the front). The font and the
     /// matrices are not included; they are what the caller changes.
     pub paint_state: Vec<u8>,
+    /// Whether the run is filled in a colour its form was drawn under and
+    /// never set, in a space only the caller's resources name: `paint_state`
+    /// then says black, and no operator the form can write brings it back.
+    pub foreign_fill: bool,
+    /// The same of the colour it is stroked in.
+    pub foreign_stroke: bool,
 }
 
 /// An image plus where the bytes that paint it are, and what transform
@@ -281,6 +290,9 @@ struct State {
     /// The operator that set the fill colour, verbatim, or `None` for the
     /// initial colour of the current space.
     fill_color: Option<Vec<u8>>,
+    /// See [`LocatedTextRun::foreign_fill`].
+    foreign_fill: bool,
+    foreign_stroke: bool,
     /// Every `gs` applied, verbatim and in order: each one only overrides the
     /// entries its dictionary names, so replaying the last alone could lose
     /// an alpha an earlier one set.
@@ -311,6 +323,8 @@ impl Default for State {
             render_mode: 0.0,
             fill_space: None,
             fill_color: None,
+            foreign_fill: false,
+            foreign_stroke: false,
             ext_gstates: Vec::new(),
             stroke_space: None,
             stroke_color: None,
@@ -413,7 +427,7 @@ fn interpret_streams(
                 interpret_form(
                     document,
                     resources,
-                    state.ctm,
+                    state,
                     FormStep {
                         object_id,
                         resource_name: name,
@@ -446,7 +460,7 @@ pub(crate) const MAX_FORM_DEPTH: usize = 32;
 fn interpret_form(
     document: &Document,
     parent_resources: &Dictionary,
-    caller_ctm: Matrix,
+    caller: &State,
     step: FormStep,
     parent_path: &[FormStep],
     active_forms: &mut HashSet<ObjectId>,
@@ -484,10 +498,7 @@ fn interpret_form(
             .ok()
             .and_then(object_matrix)
             .unwrap_or(Matrix::IDENTITY);
-        let mut state = State {
-            ctm: matrix.then(caller_ctm),
-            ..State::default()
-        };
+        let mut state = entering_form(caller, matrix);
         let mut path = parent_path.to_vec();
         path.push(step);
         interpret_streams(
@@ -510,6 +521,29 @@ fn interpret_form(
 
     active_forms.remove(&object_id);
     result
+}
+
+/// The state a form with `/Matrix` `matrix` starts in when `caller` draws it.
+///
+/// A form inherits all of it; taken over here is the colour and the pen, for
+/// a run that is given another and then has to leave the one it had. Only
+/// what is spelled out in numbers can be: a colour space goes by a name in
+/// the caller's resources, which means nothing in the form's.
+fn entering_form(caller: &State, matrix: Matrix) -> State {
+    let mut state = State {
+        ctm: matrix.then(caller.ctm),
+        foreign_fill: caller.foreign_fill || caller.fill_space.is_some(),
+        foreign_stroke: caller.foreign_stroke || caller.stroke_space.is_some(),
+        line_params: caller.line_params.clone(),
+        ..State::default()
+    };
+    if caller.fill_space.is_none() {
+        state.fill_color.clone_from(&caller.fill_color);
+    }
+    if caller.stroke_space.is_none() {
+        state.stroke_color.clone_from(&caller.stroke_color);
+    }
+    state
 }
 
 struct Context<'a> {
@@ -572,19 +606,23 @@ fn apply_operation(
         "Ts" => state.rise = operands.first().and_then(Operand::as_f64).unwrap_or(0.0),
         "Tr" => state.render_mode = operands.first().and_then(Operand::as_f64).unwrap_or(0.0),
         "g" | "rg" | "k" => {
+            state.foreign_fill = false;
             state.fill_space = None;
             state.fill_color = Some(verbatim(operation, context));
         }
         "cs" => {
+            state.foreign_fill = false;
             state.fill_space = Some(verbatim(operation, context));
             state.fill_color = None;
         }
         "sc" | "scn" => state.fill_color = Some(verbatim(operation, context)),
         "G" | "RG" | "K" => {
+            state.foreign_stroke = false;
             state.stroke_space = None;
             state.stroke_color = Some(verbatim(operation, context));
         }
         "CS" => {
+            state.foreign_stroke = false;
             state.stroke_space = Some(verbatim(operation, context));
             state.stroke_color = None;
         }
@@ -775,6 +813,8 @@ fn show_text(
         operator: operation.operator.clone(),
         advance_adjustment: advance_adjustment(state, advance),
         paint_state: paint_state(state),
+        foreign_fill: state.foreign_fill,
+        foreign_stroke: state.foreign_stroke,
         placement: TextPlacement {
             text_matrix: state.text_matrix,
             line_matrix: state.line_matrix,
@@ -782,6 +822,7 @@ fn show_text(
             font_size: state.font_size,
             advance,
             advance_scale: state.font_size * state.horizontal_scale,
+            spacing: spacing(state, font, &codes),
         },
     });
 
@@ -883,11 +924,16 @@ fn collect_codes(operand: &Operand) -> (Vec<u8>, f64) {
 /// Horizontal advance of the run in text space, per PDF 32000-1 9.4.4.
 fn run_advance(state: &State, font: &FontInfo, codes: &[u8], kern_adjustment: f64) -> f64 {
     let glyph_width = font.width_of(codes) * state.font_size;
-    let spacing = state.char_spacing * font.glyph_count(codes) as f64;
-    let word_spacing = state.word_spacing * font.word_space_count(codes) as f64;
     let kerning = kern_adjustment / 1000.0 * state.font_size;
 
-    (glyph_width + spacing + word_spacing - kerning) * state.horizontal_scale
+    (glyph_width - kerning) * state.horizontal_scale + spacing(state, font, codes)
+}
+
+/// What `Tc` and `Tw` add to the run's advance.
+fn spacing(state: &State, font: &FontInfo, codes: &[u8]) -> f64 {
+    let characters = state.char_spacing * font.glyph_count(codes) as f64;
+    let words = state.word_spacing * font.word_space_count(codes) as f64;
+    (characters + words) * state.horizontal_scale
 }
 
 /// Inverts the `TJ` displacement rule (PDF 32000-1 9.4.3): an adjustment

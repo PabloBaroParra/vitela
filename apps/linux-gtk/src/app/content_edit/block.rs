@@ -9,9 +9,11 @@
 //!
 //! The selection is a snapshot of the page's parsed content, so it dies with
 //! that content: any edit recorded against the page, an undo or redo of
-//! one, a checkpoint and every preview refresh drop it. A move of the block
-//! by its fields or the arrow keys selects it again where it went
-//! (`super::text::commit_move`).
+//! one, a checkpoint and every preview refresh drop it. Three edits of the
+//! block select it again: a move by its fields or the arrow keys, where it
+//! went (`super::text::commit_move`), and a style toggle and a new size or
+//! colour, the very runs it was made of (`super::style_toggles::reselect`,
+//! `super::text_look`).
 //!
 //! The keys are window actions with accelerators, for the reason
 //! `selection::connect_copy` gives, and each is enabled only while there is
@@ -97,32 +99,54 @@ pub(super) fn text_block_at(viewer: &Viewer, page_index: usize, point: (f64, f64
 /// (`editor::keep_refused_editor`). Anything else selected on its own goes,
 /// so at most one thing on the page answers Delete.
 pub(crate) fn select(viewer: &Viewer, page_index: usize, run: TextRun, block: Vec<TextRun>) {
-    editor::commit(viewer);
-    if editor::keep_refused_editor(viewer) {
-        return;
+    if hold(viewer, page_index, run, block) {
+        claim_page_focus(viewer);
+        say_selected(viewer);
     }
-    {
-        let mut state = viewer.state.borrow_mut();
-        let Some(session) = state.session.as_mut() else {
-            return;
-        };
-        session.selected_image = None;
-        session.image_drag = None;
-        session.selected_path = None;
-        session.path_drag = None;
-        session.content_selection = None;
-        session.selection_gesture = None;
-        session.rotation_drag = None;
-        session.selected_text_block = Some(SelectedTextBlock {
-            page_index,
-            run,
-            block,
-        });
+}
+
+/// [`select`] for a block an edit let go of. Whoever is typing its next size
+/// keeps the cursor: nothing was pressed on the page.
+pub(super) fn select_again(viewer: &Viewer, page_index: usize, run: TextRun, block: Vec<TextRun>) {
+    if viewer.edit_panel.text_look.has_cursor() {
+        if hold(viewer, page_index, run, block) {
+            say_selected(viewer);
+        }
+    } else {
+        select(viewer, page_index, run, block);
     }
-    claim_page_focus(viewer);
+}
+
+fn say_selected(viewer: &Viewer) {
     viewer.info(&tr(panel::TEXT_SELECTED));
     update_content_edit_controls(viewer);
     selection::redraw(viewer);
+}
+
+/// Makes the block the one thing selected; `false` where an open editor's
+/// text was refused and it stays.
+fn hold(viewer: &Viewer, page_index: usize, run: TextRun, block: Vec<TextRun>) -> bool {
+    editor::commit(viewer);
+    if editor::keep_refused_editor(viewer) {
+        return false;
+    }
+    let mut state = viewer.state.borrow_mut();
+    let Some(session) = state.session.as_mut() else {
+        return false;
+    };
+    session.selected_image = None;
+    session.image_drag = None;
+    session.selected_path = None;
+    session.path_drag = None;
+    session.content_selection = None;
+    session.selection_gesture = None;
+    session.rotation_drag = None;
+    session.selected_text_block = Some(SelectedTextBlock {
+        page_index,
+        run,
+        block,
+    });
+    true
 }
 
 /// Takes the keyboard off a text field once something on the page is

@@ -189,6 +189,11 @@ pub(super) fn refusal(
     if let Some(locked) = locks::refusal(session, members) {
         return Some(locked);
     }
+    kind_refusal(members, kind)
+}
+
+/// [`refusal`] for what `members` are, locked or not.
+pub(super) fn kind_refusal(members: &Selection, kind: Kind) -> Option<String> {
     let reason = if !members.is_on_one_page() {
         Reason::OnePage
     } else if !members.runs.is_empty() {

@@ -725,6 +725,7 @@ fn build_ui(application: &Application) -> BuiltUi {
     escape::connect(application, &window, &viewer);
     content_edit::block::connect_retype_shortcut(application, &window, &viewer);
     content_edit::style_toggles::connect(application, &window, &viewer);
+    content_edit::text_look::connect(&viewer);
     content_edit::clipboard::connect_cut_shortcut(application, &window, &viewer);
     annotations::connect_history_shortcuts(application, &window, &viewer);
     zoom_out.connect_clicked({
@@ -1032,6 +1033,7 @@ pub(crate) fn update_content_edit_controls(viewer: &Viewer) {
     arming::sync(viewer);
     content_edit::block::update_retype_action(viewer);
     content_edit::style_toggles::update(viewer);
+    content_edit::text_look::refresh(viewer);
     // The floating bar offers the same doors, so it follows the same
     // refresh — an inline editor opening or closing reaches only this.
     content_edit::quick_actions::sync(viewer);

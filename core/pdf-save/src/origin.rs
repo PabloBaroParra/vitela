@@ -21,6 +21,7 @@ use pdf_document::{Command, ContentItemId, Document, PageContent, PageId, PageOr
 use pdf_edit::{ImageTurn, PastedClips, PendingPage};
 use pdf_manip::LopdfDocument;
 
+use crate::as_written::AsWritten;
 use crate::bridge::ImportedSources;
 use crate::content::writes_on;
 use crate::error::SaveError;
@@ -406,6 +407,10 @@ pub fn retype_text_block_of(
     let Some(first) = runs.first() else {
         return Ok(None);
     };
+    if let Some((page, object, runs)) = resized_page(document, base, sources, runs)? {
+        return pdf_edit::retype_paragraph(&page, object, &runs, text, with_inserted_font)
+            .map_err(Into::into);
+    }
     match page_backing(document, first.page, base, sources)? {
         PageBacking::Empty => Ok(pdf_edit::retype_block(runs, text, with_inserted_font)),
         PageBacking::Object {
@@ -434,15 +439,69 @@ pub fn page_font_families_of(
     }
 }
 
+/// The page of `runs` with the queue written, and the runs as it names them,
+/// when an edit in the queue gave one of them a size or a colour: the file
+/// has the ones it had before. `None` when it does not, or the page is blank.
+///
+/// It takes a copy of the document, so it is for when text is opened or
+/// recorded, and not for every refresh.
+#[allow(clippy::type_complexity)]
+fn resized_page(
+    document: &Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    runs: &[pdf_document::TextRun],
+) -> Result<Option<(lopdf::Document, ObjectId, Vec<pdf_document::TextRun>)>, SaveError> {
+    use pdf_document::Command;
+    let is_one = |held: &pdf_document::TextRun| {
+        (runs.iter()).any(|run| run.id == held.id && run.page == held.page)
+    };
+    let resized = (document.pending_edits.entries().iter()).any(|entry| match entry {
+        Command::SetTextStyle { texts, .. } => {
+            texts.iter().flat_map(|text| text.runs()).any(is_one)
+        }
+        _ => false,
+    });
+    let Some(first) = runs.first().filter(|_| resized) else {
+        return Ok(None);
+    };
+    let page = crate::content::page_after_pending(document, base, sources, first.page)?;
+    let Some((page, object)) = page else {
+        return Ok(None);
+    };
+    let written = pdf_edit::read_page_object_content(&page, object, first.page)?;
+    let backing = (&page, object);
+    let as_written = AsWritten::new(
+        document,
+        base,
+        sources,
+        first.page,
+        backing,
+        written.text_runs,
+    );
+    // One that is not to be told is looked for as it is held, and not found.
+    let runs = (runs.iter())
+        .map(|run| as_written.find(run).unwrap_or_else(|| run.clone()))
+        .collect();
+    Ok(Some((page, object, runs)))
+}
+
 /// How `run` looks on its page, read through the page's origin — what a
 /// shell's editor needs to draw typed text in the run's own font, size and
-/// colour ([`pdf_edit::text_run_style`]). `None` for a page with no content.
+/// colour ([`pdf_edit::text_run_style`]), with a size or colour still in the
+/// queue. `None` for a page with no content.
 pub fn text_run_style_of(
     document: &Document,
     base: &LopdfDocument,
     sources: ImportedSources<'_, '_>,
     run: &pdf_document::TextRun,
 ) -> Result<Option<pdf_edit::TextRunStyle>, SaveError> {
+    let runs = std::slice::from_ref(run);
+    if let Some((page, object, runs)) = resized_page(document, base, sources, runs)? {
+        return pdf_edit::text_run_style(&page, object, &runs[0])
+            .map(Some)
+            .map_err(Into::into);
+    }
     match page_backing(document, run.page, base, sources)? {
         PageBacking::Empty => Ok(None),
         PageBacking::Object {

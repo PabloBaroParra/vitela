@@ -345,6 +345,40 @@ impl TransformItem {
     }
 }
 
+/// Which edge of a line of text stays where it is when its size changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LineAnchor {
+    #[default]
+    Left,
+    Center,
+    Right,
+}
+
+/// A text as [`crate::Command::SetTextStyle`] takes it: its lines from the
+/// top, each with its runs left to right. A run on its own is one line of one.
+///
+/// The lines are there for the size: the runs of a line follow one another,
+/// so one that grows pushes the rest, and the space between lines grows with
+/// the letters. The colour needs none of it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StyledText {
+    pub lines: Vec<Vec<TextRun>>,
+    pub anchor: LineAnchor,
+}
+
+impl StyledText {
+    pub fn single(run: TextRun) -> Self {
+        Self {
+            lines: vec![vec![run]],
+            anchor: LineAnchor::Left,
+        }
+    }
+
+    pub fn runs(&self) -> impl Iterator<Item = &TextRun> {
+        self.lines.iter().flatten()
+    }
+}
+
 /// The parsed content of a single page: what a shell needs to hit-test and
 /// edit, and nothing more.
 ///

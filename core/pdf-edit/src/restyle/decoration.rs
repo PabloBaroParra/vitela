@@ -106,19 +106,62 @@ fn upright(text_matrix: Matrix) -> Matrix {
 
 /// `/VUnderline BMC q … re f Q EMC`: one tagged line under / through the run.
 pub(crate) fn operators(line: Line, at: &Placement) -> Vec<u8> {
-    let mut out = format!("\n/{} BMC q ", line.tag()).into_bytes();
-    for matrix in [at.correction, at.ctm, upright(at.text_matrix)] {
+    let mut out = format!(
+        "\n/{} BMC q {}",
+        line.tag(),
+        crate::insert::matrix_operator(at.correction)
+    )
+    .into_bytes();
+    out.extend_from_slice(&drawn(line, at, &fill_operator(at.fill_rgb)));
+    out.push(b'\n');
+    out
+}
+
+/// `r g b rg`.
+pub(crate) fn fill_operator([r, g, b]: [f64; 3]) -> Vec<u8> {
+    format!(
+        "{} {} {} rg",
+        format_number(r),
+        format_number(g),
+        format_number(b)
+    )
+    .into_bytes()
+}
+
+/// The line `found` in `stream` as `at` has its run now, in the colour of
+/// `fill` or else the one it has: the bytes it takes up and what goes there.
+/// Its place among the page's shapes stays.
+pub(crate) fn redrawn(
+    found: &Found,
+    stream: &[u8],
+    at: &Placement,
+    fill: Option<[f64; 3]>,
+) -> (Range<usize>, Vec<u8>) {
+    let span = found.translate_at..found.span.end;
+    let had = || {
+        let bytes = &stream[span.clone()];
+        let operations = tokenize(bytes).unwrap_or_default();
+        let colour = operations.iter().find(|op| op.operator == "rg");
+        colour.map(|op| bytes[op.span.clone()].to_vec())
+    };
+    let colour = fill.map(fill_operator).or_else(had);
+    let colour = colour.unwrap_or_else(|| fill_operator(at.fill_rgb));
+    let drawn = drawn(found.line, at, &colour);
+    (span, drawn)
+}
+
+/// A tagged line from past its correction to its `EMC`.
+fn drawn(line: Line, at: &Placement, colour: &[u8]) -> Vec<u8> {
+    let mut out = b" ".to_vec();
+    for matrix in [at.ctm, upright(at.text_matrix)] {
         out.extend_from_slice(crate::insert::matrix_operator(matrix).as_bytes());
         out.push(b' ');
     }
-    let [r, g, b] = at.fill_rgb;
+    out.extend_from_slice(colour);
     let rect = text_space_box(line, at.font_size, at.advance);
     out.extend_from_slice(
         format!(
-            "{} {} {} rg {} {} {} {} re f Q EMC\n",
-            format_number(r),
-            format_number(g),
-            format_number(b),
+            " {} {} {} {} re f Q EMC",
             format_number(rect.x),
             format_number(rect.y),
             format_number(rect.width),

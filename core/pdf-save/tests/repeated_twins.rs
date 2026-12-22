@@ -879,3 +879,68 @@ fn a_block_with_equal_lines_is_moved_in_the_queue() {
         assert_eq!(saved_words(&session), expected.map(|up| (up + 20, true)));
     }
 }
+
+/// The size of each word of the saved second page, and whether it is the
+/// first page's.
+fn saved_sizes(session: &Session) -> Vec<(bool, i64)> {
+    let saved = Session::open(session.save());
+    let object = saved.base.as_lopdf().get_pages()[&2];
+    let fonts = pdf_edit::page_object_font_families(saved.base.as_lopdf(), object).unwrap();
+    let runs = saved.read_page(SECOND).text_runs;
+    let offers = pdf_edit::text_style_offer(saved.base.as_lopdf(), object, &runs).unwrap();
+    let mut all: Vec<_> = (runs.iter().zip(offers))
+        .map(|(run, offer)| {
+            let copied = fonts[&run.resource_font_name] == "Courier";
+            (copied, offer.style.font_size.round() as i64)
+        })
+        .collect();
+    all.sort();
+    all
+}
+
+/// Doubles the `nth` word of the second page.
+fn doubled(session: &Session, nth: usize) -> Command {
+    let run = session.read_page(SECOND).text_runs[nth].clone();
+    Command::SetTextStyle {
+        texts: vec![pdf_document::StyledText::single(run)],
+        size: Some(24.0),
+        fill: None,
+        boxes: Vec::new(),
+        lines: Vec::new(),
+    }
+}
+
+#[test]
+fn of_two_words_in_one_place_the_one_named_takes_the_size() {
+    for laid in LAID {
+        let case = format!("{laid:?}");
+        let mut session = laid_over(laid);
+        session.try_record(doubled(&session, 1)).expect(&case);
+        assert_eq!(saved_sizes(&session), [(false, 12), (true, 24)], "{case}");
+
+        let mut session = laid_over(laid);
+        session
+            .record_in_the_queue(doubled(&session, 0))
+            .expect(&case);
+        assert_eq!(saved_sizes(&session), [(false, 24), (true, 12)], "{case}");
+
+        // Where the page's own was, it is the copy that is there now.
+        let mut session = laid_over(laid);
+        let own = edit_of(&session, What::Text, 0, Edit::Move, 100.0);
+        session.try_record(own).expect(&case);
+        session.try_record(doubled(&session, 1)).expect(&case);
+        assert_eq!(saved_sizes(&session), [(false, 12), (true, 24)], "{case}");
+    }
+}
+
+#[test]
+fn without_a_checkpoint_the_copy_takes_no_size() {
+    for laid in LAID {
+        let mut session = laid_over(laid);
+        let before = session.document.clone();
+        session
+            .record_in_the_queue(doubled(&session, 1))
+            .expect_err("which one cannot be told");
+        assert_eq!(session.document, before, "{laid:?}");
+    }
+}

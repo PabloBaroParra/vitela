@@ -30,8 +30,10 @@ use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 
 use lopdf::{Document as LopdfDoc, Object, ObjectId};
-use pdf_document::{Command, ContentClip, Document, PageId, Rect};
+use pdf_document::{Command, ContentClip, Document, PageId, Rect, TextRun};
+use pdf_edit::EditError;
 
+use crate::as_written::AsWritten;
 use crate::error::SaveError;
 
 /// Whether `document` carries any page-content edit — the question
@@ -65,6 +67,7 @@ fn is_content_edit(command: &Command) -> bool {
             | Command::RemoveRepeatedContent { .. }
             | Command::RestackContent { .. }
             | Command::TransformContent { .. }
+            | Command::SetTextStyle { .. }
             | Command::AddWatermark(_)
             | Command::RemoveWatermark(_)
             | Command::Batch(_)
@@ -339,9 +342,13 @@ pub fn validate_content_command_after_pending(
         single => std::slice::from_ref(single),
     };
     // A restack is checked here too: it names items as the reader sees them,
-    // which may be where a pending edit put them.
+    // which may be where a pending edit put them. So does a text style.
     let checkable = |command: &Command| {
-        command.is_batchable() || matches!(command, Command::RestackContent { .. })
+        command.is_batchable()
+            || matches!(
+                command,
+                Command::RestackContent { .. } | Command::SetTextStyle { .. }
+            )
     };
     if commands.is_empty() || !commands.iter().all(checkable) {
         return Err(SaveError::InvalidSaveRequest(
@@ -412,6 +419,81 @@ pub(crate) fn page_after_pending(
         }
     }
     Ok(Some((probe, object)))
+}
+
+/// `command`, a [`Command::SetTextStyle`], with the boxes its runs end up in:
+/// it is written on its page as the save will find it, every pending edit
+/// replayed first, and the page read again. An error is one the save would
+/// hit, so this is its check too.
+///
+/// Which runs are a text together is told on that page too, whatever the
+/// command says: the page shown leaves the text after a retyped run where it
+/// was, inside it.
+pub(crate) fn with_measured_boxes(
+    document: &Document,
+    base: &pdf_manip::LopdfDocument,
+    sources: crate::bridge::ImportedSources<'_, '_>,
+    command: Command,
+) -> Result<Command, SaveError> {
+    let Some(page) = content_page(&command) else {
+        return Ok(command);
+    };
+    let (mut probe, object) = match page_after_pending(document, base, sources, page)? {
+        Some(shown) => shown,
+        None => {
+            let (written, object) = crate::origin::written_blank_page(document, page)?;
+            (written.as_lopdf().clone(), object)
+        }
+    };
+    let Command::SetTextStyle {
+        texts, size, fill, ..
+    } = command
+    else {
+        return Ok(command);
+    };
+    let before = pdf_edit::read_page_object_content(&probe, object, page)?;
+    let as_written = AsWritten::new(
+        document,
+        base,
+        sources,
+        page,
+        (&probe, object),
+        before.text_runs.clone(),
+    );
+    let held = (texts.iter().flat_map(|text| text.runs()))
+        .map(|run| as_written.find(run).ok_or(EditError::ItemNotFound(run.id)))
+        .collect::<Result<Vec<TextRun>, _>>()?;
+    let places = pdf_edit::text_run_places(&probe, object, &held)?;
+    let written: Vec<TextRun> = (places.runs.iter())
+        .filter_map(|place| before.text_runs.get(*place).cloned())
+        .collect();
+    let mut texts = pdf_edit::styled_texts(&before.text_runs, &written);
+    let mut order = Vec::new();
+    for run in (texts.iter_mut()).flat_map(|text| text.lines.iter_mut().flatten()) {
+        let Some(at) = written.iter().position(|other| other.id == run.id) else {
+            continue;
+        };
+        *run = held[at].clone();
+        order.push(places.runs[at]);
+    }
+    let runs = texts.iter().flat_map(|text| text.runs());
+    pdf_edit::set_text_style(&mut probe, object, &texts, size, fill)?;
+    let after = pdf_edit::read_page_object_content(&probe, object, page)?;
+    let boxes = (order.iter().zip(runs))
+        .map(|(place, run)| after.text_runs.get(*place).map_or(run.bbox, |run| run.bbox))
+        .collect();
+    Ok(Command::SetTextStyle {
+        texts,
+        size,
+        fill,
+        boxes,
+        lines: (places.lines.iter())
+            .filter_map(|place| {
+                let line = before.paths.get(*place)?.clone();
+                Some((line, after.paths.get(*place)?.bbox))
+            })
+            .collect(),
+    })
 }
 
 /// Applies `prelude` and then `commands` to one probe per page `commands`
@@ -506,6 +588,10 @@ pub(crate) fn content_page(command: &Command) -> Option<PageId> {
             .or_else(|| images.first().map(|image| image.page))
             .or_else(|| paths.first().map(|path| path.page)),
         Command::TransformContent { items, .. } => items.first().map(|item| item.page()),
+        Command::SetTextStyle { texts, .. } => {
+            let mut runs = texts.iter().flat_map(|text| text.runs());
+            runs.next().map(|run| run.page)
+        }
         _ => None,
     }
 }
@@ -661,6 +747,9 @@ fn apply(
         Command::TransformContent { items, by } => {
             pdf_edit::transform_content(working, page_object, items, *by)?
         }
+        Command::SetTextStyle {
+            texts, size, fill, ..
+        } => pdf_edit::set_text_style(working, page_object, texts, *size, *fill)?,
         _ => {}
     }
     Ok(())

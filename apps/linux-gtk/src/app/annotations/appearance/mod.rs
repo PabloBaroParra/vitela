@@ -348,7 +348,7 @@ fn show_choice<T: PartialEq>(
 }
 
 /// Names `control` and lights it, or greys it with the reason.
-fn name_control(control: &gtk::Widget, name: String, refusal: Option<&str>) {
+pub(crate) fn name_control(control: &gtk::Widget, name: String, refusal: Option<&str>) {
     control.update_property(&[gtk::accessible::Property::Label(&name)]);
     control.set_tooltip_text(Some(&tooltip_with(name, refusal)));
     set_open(control, refusal.is_none());
@@ -364,7 +364,7 @@ fn set_open(control: &gtk::Widget, open: bool) {
 /// Takes the cursor out of `widget` before it hides or greys. Left to itself
 /// GTK would hand the focus to whatever comes next, and the canvas scrolls to
 /// what is focused in it.
-fn release_focus(widget: &gtk::Widget) {
+pub(crate) fn release_focus(widget: &gtk::Widget) {
     let Some(root) = widget.root() else {
         return;
     };

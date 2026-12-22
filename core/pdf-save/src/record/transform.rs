@@ -1,5 +1,6 @@
-//! How a mirror or a turn ([`Command::TransformContent`]) joins the queue,
-//! and how the other edits of an item that has one queued do (#946, #948).
+//! How a mirror or a turn ([`Command::TransformContent`]) and a change of
+//! text size or colour ([`Command::SetTextStyle`]) join the queue, and how the
+//! other edits of an item that has one queued do (#946, #948, #958).
 //!
 //! Neither is ever folded. A move and a resize fold because each says where
 //! the item ends up, so the last one stands for them all. A transform says
@@ -8,6 +9,9 @@
 //! transform would take the item out from under it. So each is appended, and
 //! checked against the page as the save will find it — every pending edit
 //! replayed first — which is also where the reader sees the item.
+//!
+//! A size or a colour given to text ([`Command::SetTextStyle`], #958) says
+//! what to do from where the text is just the same, and goes the same way.
 //!
 //! A mirror can leave the item's box as it was. Nothing here looks at that:
 //! what makes an item "edited" is that a queued entry names it.
@@ -18,12 +22,12 @@ use pdf_manip::LopdfDocument;
 
 use super::{append, children, save_first, target_id, targets, RecordError, Target};
 use crate::bridge::ImportedSources;
-use crate::content::validate_content_command_after_pending;
+use crate::content::{validate_content_command_after_pending, with_measured_boxes};
 use crate::error::SaveError;
 use crate::origin::on_pending_page;
 
-/// Records `command` when it is a transform, or an edit of an item with one
-/// queued; `None` leaves it to the ordinary rules.
+/// Records `command` when it is a transform or a text style, or an edit of an
+/// item with one queued; `None` leaves it to the ordinary rules.
 pub(super) fn record(
     document: &mut Document,
     base: &LopdfDocument,
@@ -31,16 +35,26 @@ pub(super) fn record(
     command: &Command,
 ) -> Option<Result<(), RecordError>> {
     let wanted = targets(command);
-    let concerned = matches!(command, Command::TransformContent { .. })
+    let concerned = is_from_where_it_is(command)
         || (document.pending_edits.entries().iter()).any(|entry| transforms(entry, &wanted));
     concerned.then(|| append_checked(document, base, sources, command, &wanted))
 }
 
-/// Whether `entry` takes one of `wanted` through a matrix.
+/// Whether `command` says what to do to its items from where they are, and
+/// not where they end up.
+fn is_from_where_it_is(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::TransformContent { .. } | Command::SetTextStyle { .. }
+    )
+}
+
+/// Whether `entry` takes one of `wanted` through a matrix, or gives it a size
+/// or a colour.
 pub(super) fn transforms(entry: &Command, wanted: &[Target]) -> bool {
     children(entry)
         .iter()
-        .filter(|child| matches!(child, Command::TransformContent { .. }))
+        .filter(|child| is_from_where_it_is(child))
         .flat_map(targets)
         .any(|target| wanted.contains(&target))
 }
@@ -52,19 +66,36 @@ fn append_checked(
     command: &Command,
     wanted: &[Target],
 ) -> Result<(), RecordError> {
-    match validate_content_command_after_pending(document, base, sources, command) {
-        Ok(()) if !shows_its_box(document, base, sources, command) => {
+    let checked = if let Command::SetTextStyle { .. } = command {
+        with_measured_boxes(document, base, sources, command.clone())
+    } else {
+        validate_content_command_after_pending(document, base, sources, command)
+            .map(|()| command.clone())
+    };
+    match checked {
+        Ok(_) if !shows_its_box(document, base, sources, command) => {
             let refusal = pdf_edit::TransformRefusal::Unmeasured;
             Err(SaveError::Edit(EditError::NotTransformable(refusal)).into())
         }
-        Ok(()) => append(document, command.clone()),
-        // The matrix is no good, or the page draws an item more than once.
-        // Writing the queue changes neither, so a save would not help.
-        Err(error @ SaveError::Edit(EditError::NotTransformable(_))) => Err(error.into()),
+        Ok(command) => append(document, command),
+        // The matrix is no good, the page draws an item more than once, or
+        // the text is of a kind that takes no size. Writing the queue changes
+        // none of it, so a save would not help.
+        Err(
+            error
+            @ SaveError::Edit(EditError::NotTransformable(_) | EditError::TextStyleRefused(_)),
+        ) => Err(error.into()),
         // An item the queue changed or added may only go by another name
         // once it is written; the checkpoint can tell. One it never touched
         // is simply impossible.
         Err(_) if wanted.iter().any(|target| is_pending(document, *target)) => Err(save_first()),
+        // Nor can a run a retype pushed along always be told from its equals.
+        Err(SaveError::Edit(EditError::ItemNotFound(_)))
+            if matches!(command, Command::SetTextStyle { .. })
+                && !document.pending_edits.entries().is_empty() =>
+        {
+            Err(save_first())
+        }
         Err(error) => Err(error.into()),
     }
 }

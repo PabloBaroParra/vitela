@@ -82,7 +82,7 @@ fn rebound(document: &Document, pages: &BTreeSet<PageId>, command: &Command) -> 
         return None;
     };
     let (written, object) = written_blank_page(document, page).ok()?;
-    crate::checkpoint::rebind_for_replay(page, &written, object, command.clone())
+    crate::checkpoint::rebind_for_replay(page, written.as_lopdf(), object, command.clone())
 }
 
 /// The blank pages `command` edits.
