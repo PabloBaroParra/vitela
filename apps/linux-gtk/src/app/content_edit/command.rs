@@ -558,6 +558,23 @@ pub(super) fn record_transform(
     .map_err(|message| refused.ok_or(message))
 }
 
+/// [`record`]'s twin for a size or a colour given to text. A refusal
+/// `pdf-edit` gave the text itself comes back as that refusal, for the caller
+/// to word.
+pub(super) fn record_text_style(
+    session: &mut DocumentSession,
+    command: Command,
+) -> Result<(), Result<pdf_edit::TextStyleRefusal, String>> {
+    let mut refused = None;
+    record_checkpointed(session, command, false, |live, command| {
+        live.record(|document, base, sources| {
+            pdf_save::record_content_command(document, base, sources, command)
+        })
+        .inspect_err(|error| refused = pdf_save::text_style_refusal(error).or(refused))
+    })
+    .map_err(|message| refused.ok_or(message))
+}
+
 /// Why an edit was not recorded, in the reader's words where the shell has
 /// them: the core's own are English.
 fn worded(error: &pdf_save::RecordError) -> String {

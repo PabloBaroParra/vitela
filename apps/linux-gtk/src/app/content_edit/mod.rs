@@ -108,6 +108,7 @@ pub(crate) mod style_toggles;
 #[cfg(test)]
 pub(crate) mod test_support;
 pub(crate) mod text;
+pub(crate) mod text_look;
 pub(crate) mod tracked;
 pub(crate) mod transform;
 pub(crate) mod turning;

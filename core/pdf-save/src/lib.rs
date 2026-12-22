@@ -61,6 +61,7 @@
 //! - [`error`]: [`SaveError`], the shared error type across this crate.
 
 pub mod annotations;
+mod as_written;
 pub mod bridge;
 pub mod checkpoint;
 pub mod clipboard;
@@ -156,9 +157,9 @@ pub use protect::{
     GRANTED_PROTECTION_PERMISSIONS,
 };
 pub use record::{
-    record_content_batch, record_content_command, record_restack, restack_offer_of,
-    restack_refusal, selection_offer_of, target, transform_refusal, RecordError, SelectionOffer,
-    Target,
+    lines_redrawn_by, record_content_batch, record_content_command, record_restack,
+    restack_offer_of, restack_refusal, selection_offer_of, target, text_style_refusal,
+    transform_refusal, RecordError, SelectionOffer, Target,
 };
 pub use repeat::{record_repeat, RepeatError, RepeatRefusal};
 pub use rewrite::{full_rewrite_blocker, RewriteBlocker};

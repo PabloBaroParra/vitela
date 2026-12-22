@@ -1,0 +1,382 @@
+//! The bytes of [`set_text_style`].
+
+use std::ops::Range;
+
+use lopdf::{Document, ObjectId};
+use pdf_document::StyledText;
+
+use super::layout::{shifts, Placed};
+use super::{allowed, place_of, TextStyleRefusal, TEXT_SIZES_PT};
+use crate::edit::{
+    apply_edits, format_number, matrix_operator, own_scope, scope_resources, scope_stream, splice,
+};
+use crate::error::EditError;
+use crate::parse::{read_located_content, LocatedContent, LocatedTextRun, Matrix};
+use crate::restyle::decoration::{self, fill_operator, Found, Placement};
+use crate::restyle::restore_text_matrix;
+use crate::restyle::synthetic::{
+    colour_operations, is_stroke_colour, stroke_twin, FILL_AND_STROKE,
+};
+use crate::style::{colour, visible_size, PaintState};
+use crate::transform::same_forms;
+
+/// What happens to one run, by its place in the page's parse.
+#[derive(Debug, Clone, Copy)]
+struct Change {
+    place: usize,
+    /// Its new size over the one it has.
+    factor: f64,
+    /// Its advance at that size, in text space.
+    grown: f64,
+    /// How far it moves on the page, where a run before it or a line above
+    /// it pushes it along.
+    shift: (f64, f64),
+    /// Whether the stroke that thickens it is in the colour of its letters,
+    /// and so takes the new one.
+    stroke_follows: bool,
+}
+
+/// Gives every run of `texts` the size `size`, in points of the page, and
+/// the colour `fill`, where given. See [`super`] for what stays.
+///
+/// All or nothing up to the first write: a run that is not there or cannot
+/// take what is asked ([`TextStyleRefusal`]) is refused before anything
+/// changes.
+pub fn set_text_style(
+    document: &mut Document,
+    page_object: ObjectId,
+    texts: &[StyledText],
+    size: Option<f64>,
+    fill: Option<[f64; 3]>,
+) -> Result<(), EditError> {
+    if size.is_some_and(|size| !TEXT_SIZES_PT.contains(&size)) {
+        return Err(refused(TextStyleRefusal::SizeOutOfRange));
+    }
+    let mut located = read_located_content(document, page_object)?;
+    let mut changes: Vec<Change> = Vec::new();
+    for text in texts {
+        for change in changes_of(document, page_object, &located, text, size, fill)? {
+            if changes.iter().all(|other| other.place != change.place) {
+                changes.push(change);
+            }
+        }
+    }
+    // The lines are on the page itself, whatever form their run is in.
+    let found = decoration::find(&located);
+    let lines = lines_of(&located, &found, &changes, fill);
+
+    let mut form_written = false;
+    for (path_of, stream_index) in streams(&located, &changes, &lines) {
+        let in_form = path_of.is_some_and(|place| !located.text_runs[place].form_path.is_empty());
+        if in_form && form_written {
+            // Writing a form can copy the one the next is in.
+            located = read_located_content(document, page_object)?;
+        }
+        form_written |= in_form;
+        let form_path = path_of
+            .map(|place| located.text_runs[place].form_path.clone())
+            .unwrap_or_default();
+        let stream = scope_stream(document, &located, &form_path, stream_index)?;
+        let mut edits = Vec::new();
+        for change in &changes {
+            let run = &located.text_runs[change.place];
+            if run.stream_index == stream_index && same_forms(&run.form_path, &form_path) {
+                edits.push(rewritten(run, &stream.bytes, change, fill)?);
+            }
+        }
+        if !in_form {
+            for (line, at) in &lines {
+                if line.stream_index == stream_index {
+                    edits.push(decoration::redrawn(line, &stream.bytes, at, fill));
+                }
+            }
+        }
+        let bytes = apply_edits(&stream.bytes, edits)?;
+        let scope = own_scope(document, page_object, &form_path, stream_index, &stream)?;
+        let whole = 0..stream.bytes.len();
+        splice(document, scope.stream_object, &stream, whole, &bytes)?;
+    }
+    Ok(())
+}
+
+fn refused(refusal: TextStyleRefusal) -> EditError {
+    EditError::TextStyleRefused(refusal)
+}
+
+/// What `size` and `fill` change about each run of `text`.
+fn changes_of(
+    document: &Document,
+    page_object: ObjectId,
+    located: &LocatedContent,
+    text: &StyledText,
+    size: Option<f64>,
+    fill: Option<[f64; 3]>,
+) -> Result<Vec<Change>, EditError> {
+    let mut changes = Vec::new();
+    let mut lines = Vec::new();
+    for line in text.lines.iter().filter(|line| !line.is_empty()) {
+        let mut placed = Vec::new();
+        for item in line {
+            let place = place_of(located, item)?;
+            let run = &located.text_runs[place];
+            let resources = scope_resources(document, page_object, &run.form_path);
+            let (sizes, fills) = allowed(document, &resources, located, run);
+            if size.is_some() {
+                sizes.map_err(refused)?;
+            }
+            if fill.is_some() {
+                fills.map_err(refused)?;
+            }
+            let has = visible_size(&run.placement);
+            let factor = match size {
+                Some(size) if (size - has).abs() > 1e-9 => size / has,
+                _ => 1.0,
+            };
+            let placement = &run.placement;
+            let grown = (placement.advance - placement.spacing) * factor + placement.spacing;
+            placed.push(Placed {
+                transform: placement.text_matrix.then(placement.ctm),
+                advance: placement.advance,
+                grown,
+                size: has,
+                factor,
+            });
+            let stroked = PaintState::read(&run.paint_state).render_mode == FILL_AND_STROKE;
+            let stroke_follows = stroked && {
+                let stroke = colour::stroke_of(document, &resources, run);
+                stroke == colour::fill_of(document, &resources, run)
+                    && (stroke.is_some() || twins(&run.paint_state))
+            };
+            changes.push(Change {
+                place,
+                factor,
+                grown,
+                shift: (0.0, 0.0),
+                stroke_follows,
+            });
+        }
+        lines.push(placed);
+    }
+    if lines.iter().flatten().any(|run| run.factor != 1.0) {
+        let shifts = shifts(&lines, text.anchor);
+        for (change, shift) in changes.iter_mut().zip(shifts.into_iter().flatten()) {
+            change.shift = shift;
+        }
+    }
+    Ok(changes)
+}
+
+/// Whether the stroke colour is set by the operators that set the fill, two
+/// colours of a space nothing here can read being the same only then.
+fn twins(paint_state: &[u8]) -> bool {
+    let of = |stroke: bool| -> Vec<Vec<u8>> {
+        colour_operations(paint_state)
+            .into_iter()
+            .filter_map(|(operator, bytes)| {
+                let operands = bytes[..bytes.len() - operator.len()].to_vec();
+                let twin = if stroke {
+                    is_stroke_colour(&operator).then_some(operator.as_str())
+                } else {
+                    stroke_twin(&operator)
+                }?;
+                Some([operands, twin.as_bytes().to_vec()].concat())
+            })
+            .collect()
+    };
+    of(true) == of(false)
+}
+
+/// The lines under and through the runs that change, each with what it is
+/// drawn from after. One that two runs could claim goes with the first.
+fn lines_of<'a>(
+    located: &LocatedContent,
+    found: &'a [Found],
+    changes: &[Change],
+    fill: Option<[f64; 3]>,
+) -> Vec<(&'a Found, Placement)> {
+    let mut lines: Vec<(&Found, Placement)> = Vec::new();
+    for change in changes {
+        let run = &located.text_runs[change.place];
+        for line in decoration::of_run(found, run) {
+            let taken = |(other, _): &(&Found, Placement)| {
+                other.stream_index == line.stream_index && other.span == line.span
+            };
+            if lines.iter().any(taken) {
+                continue;
+            }
+            let placement = Placement {
+                // It is drawn after the correction it has.
+                correction: Matrix::IDENTITY,
+                ctm: run.placement.ctm,
+                text_matrix: moved(run, change.shift).unwrap_or(run.placement.text_matrix),
+                font_size: run.placement.font_size * change.factor,
+                advance: change.grown,
+                fill_rgb: fill.unwrap_or_default(),
+            };
+            lines.push((line, placement));
+        }
+    }
+    lines
+}
+
+/// Every stream something is written in, by the run that is in it (`None`
+/// where only a line is) and its index.
+fn streams(
+    located: &LocatedContent,
+    changes: &[Change],
+    lines: &[(&Found, Placement)],
+) -> Vec<(Option<usize>, usize)> {
+    let mut streams: Vec<(Option<usize>, usize)> = Vec::new();
+    for change in changes {
+        let run = &located.text_runs[change.place];
+        let known = streams.iter().any(|(place, index)| {
+            place.is_some_and(|place| {
+                *index == run.stream_index
+                    && same_forms(&located.text_runs[place].form_path, &run.form_path)
+            })
+        });
+        if !known {
+            streams.push((Some(change.place), run.stream_index));
+        }
+    }
+    for (line, _) in lines {
+        let known = streams.iter().any(|(place, index)| {
+            *index == line.stream_index
+                && place.is_none_or(|place| located.text_runs[place].form_path.is_empty())
+        });
+        if !known {
+            streams.push((None, line.stream_index));
+        }
+    }
+    streams
+}
+
+/// The text matrix of `run` moved by `shift` on the page; `None` when it
+/// stays, or its page cannot be mapped back.
+fn moved(run: &LocatedTextRun, shift: (f64, f64)) -> Option<Matrix> {
+    if shift.0.abs() < 1e-9 && shift.1.abs() < 1e-9 {
+        return None;
+    }
+    let placement = &run.placement;
+    let back = placement.ctm.invert()?;
+    let shifted = Matrix::translate(shift.0, shift.1);
+    let moved = (placement.text_matrix.then(placement.ctm))
+        .then(shifted)
+        .then(back);
+    // Only where it is changes: rounding must not lean it.
+    Some(Matrix {
+        e: moved.e,
+        f: moved.f,
+        ..placement.text_matrix
+    })
+}
+
+/// The span of `run`'s show operation in `stream` and what goes there.
+fn rewritten(
+    run: &LocatedTextRun,
+    stream: &[u8],
+    change: &Change,
+    fill: Option<[f64; 3]>,
+) -> Result<(Range<usize>, Vec<u8>), EditError> {
+    let span = run.operation_span.clone();
+    let resized = change.factor != 1.0;
+    let moved = moved(run, change.shift);
+    let (mut before, mut after) = (Vec::new(), Vec::new());
+    if let Some(fill) = fill {
+        let operator = fill_operator(fill);
+        push(&mut before, &operator);
+        restore(&mut after, run, |operator| stroke_twin(operator).is_some());
+        if change.stroke_follows {
+            let numbers = &operator[..operator.len() - 2];
+            push(&mut before, &[numbers, b"RG"].concat());
+            restore(&mut after, run, is_stroke_colour);
+        }
+    }
+    let placement = &run.placement;
+    if resized {
+        let font = name_operand(&run.run.resource_font_name);
+        let select =
+            |size: f64| [&font, format!(" {} Tf", format_number(size)).as_bytes()].concat();
+        push(&mut before, &select(placement.font_size * change.factor));
+        push(&mut after, &select(placement.font_size));
+        if let Some(width) = pen_width(run) {
+            let scaled = format!("{} w", format_number(width * change.factor));
+            push(&mut before, scaled.as_bytes());
+            push(&mut after, format!("{} w", format_number(width)).as_bytes());
+        }
+    }
+    let shown = match moved {
+        None => stream[span.clone()].to_vec(),
+        // Placed outright: a `'` or `"` must not feed a line first, and what
+        // `"` sets for the text after it is set by name.
+        Some(matrix) => {
+            if run.operator == "\"" {
+                let state = PaintState::read(&run.paint_state);
+                let (words, characters) = (state.word_spacing, state.char_spacing);
+                let spacing = format!(
+                    "{} Tw {} Tc",
+                    format_number(words),
+                    format_number(characters)
+                );
+                push(&mut before, spacing.as_bytes());
+            }
+            let mut shown = matrix_operator(matrix);
+            shown.extend_from_slice(&stream[run.operand_span.clone()]);
+            shown.extend_from_slice(if run.operator == "TJ" { b" TJ" } else { b" Tj" });
+            shown
+        }
+    };
+    push(&mut before, &shown);
+    if resized || moved.is_some() {
+        after.extend_from_slice(&restore_text_matrix(run, placement.advance)?);
+    }
+    before.extend_from_slice(&after);
+    while before.last() == Some(&b' ') {
+        before.pop();
+    }
+    Ok((span, before))
+}
+
+fn push(out: &mut Vec<u8>, operation: &[u8]) {
+    out.extend_from_slice(operation);
+    out.push(b' ');
+}
+
+/// The operators of `run`'s own paint state that `wanted` picks, verbatim.
+fn restore(out: &mut Vec<u8>, run: &LocatedTextRun, wanted: impl Fn(&str) -> bool) {
+    for (operator, bytes) in colour_operations(&run.paint_state) {
+        if wanted(&operator) {
+            push(out, &bytes);
+        }
+    }
+}
+
+/// How wide the pen is that thickens `run`'s letters; `None` when none does,
+/// or a graphics state set it, which is not read here: that stays as wide.
+fn pen_width(run: &LocatedTextRun) -> Option<f64> {
+    if PaintState::read(&run.paint_state).render_mode != FILL_AND_STROKE {
+        return None;
+    }
+    let operations = colour_operations(&run.paint_state);
+    let set = operations.iter().rfind(|(operator, _)| operator == "w");
+    match set {
+        Some((_, bytes)) => {
+            let width = String::from_utf8_lossy(&bytes[..bytes.len() - 1]).into_owned();
+            width.trim().parse().ok()
+        }
+        None if operations.iter().any(|(operator, _)| operator == "gs") => None,
+        None => Some(1.0),
+    }
+}
+
+/// `/Name`, with what a name cannot hold as it is escaped.
+fn name_operand(name: &str) -> Vec<u8> {
+    let mut out = vec![b'/'];
+    for byte in name.bytes() {
+        match byte {
+            b'!'..=b'~' if !b"#()<>[]{}/%".contains(&byte) => out.push(byte),
+            other => out.extend_from_slice(format!("#{other:02X}").as_bytes()),
+        }
+    }
+    out
+}

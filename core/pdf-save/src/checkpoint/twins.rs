@@ -15,12 +15,13 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use pdf_document::{
-    Command, ContentItemId, Document, EditLog, ImageSource, PageContent, PageId, Rect,
+    Command, ContentItemId, Document, EditLog, ImageSource, PageContent, PageId, Rect, TextRun,
     WatermarkLayer, WatermarkMark,
 };
 use pdf_manip::LopdfDocument;
 
 use super::{near, same_size, targets, Item, Target};
+use crate::as_written::{Trace, Traced};
 use crate::bridge::ImportedSources;
 use crate::content::content_page;
 use crate::origin::{
@@ -33,7 +34,12 @@ const SAME_PLACE: f64 = 1e-3;
 
 /// Which of the items alike in one place each target of a command is.
 #[derive(Default)]
-pub(super) struct Twins(Vec<(Item, Rank)>);
+pub(super) struct Twins {
+    ranks: Vec<(Item, Rank)>,
+    /// What tells each run named, which an edit in the queue may have pushed
+    /// onto the place of one like it.
+    runs: Vec<(TextRun, Trace)>,
+}
 
 /// The place of an item among those it could be taken for, in paint order.
 #[derive(Clone, Copy)]
@@ -52,6 +58,8 @@ pub(super) enum Told {
     As(Item),
     /// There is no saying which it is.
     Unknown,
+    /// Nor is it to be looked for where it was: that may be another run.
+    Pushed,
 }
 
 impl Twins {
@@ -62,24 +70,40 @@ impl Twins {
         document: &Document,
         mut shown: impl FnMut(PageId) -> Option<PageContent>,
     ) -> Self {
-        let mut twins = Vec::new();
+        let mut twins = Self::default();
         for target in targets(command) {
             let (item, page) = (target.item(), target.page());
             let Some(content) = shown(page) else { continue };
+            // One held from before it was moved is out of date, and is not to
+            // be found by its number.
+            let is_there = |shown: &TextRun| shown.id == item.id() && near(shown.bbox, item.bbox());
+            let there = content.text_runs.iter().any(is_there);
+            if let (Item::Run(run), true) = (&item, there) {
+                let trace = Trace::of(document, &content.text_runs, run);
+                twins.runs.push((run.clone(), trace));
+            }
             let alike = alike(&item, &content);
             let nth = alike.iter().position(|other| other.id() == item.id());
             if let Some(nth) = nth.filter(|_| alike.len() > 1) {
                 let of = alike.len();
                 let kept = PaintOrder::of(document, page).tells(&item);
-                twins.push((item, Rank { nth, of, kept }));
+                twins.ranks.push((item, Rank { nth, of, kept }));
             }
         }
-        Self(twins)
+        twins
     }
 
     /// Which item of `written` `held` is, if it had twins before.
     pub(super) fn tell(&self, held: &Item, written: Option<&PageContent>) -> Told {
-        let Some((_, rank)) = self.0.iter().find(|(item, _)| item == held) else {
+        if let (Item::Run(held), Some(written)) = (held, written) {
+            let trace = self.runs.iter().find(|(run, _)| run == held);
+            match trace.map(|(_, trace)| trace.find(held, &written.text_runs)) {
+                Some(Traced::At(run)) => return Told::As(Item::Run(run)),
+                Some(Traced::Unsure) => return Told::Pushed,
+                Some(Traced::WhereShown) | None => {}
+            }
+        }
+        let Some((_, rank)) = self.ranks.iter().find(|(item, _)| item == held) else {
             return Told::Alone;
         };
         let mut alike = written.map_or_else(Vec::new, |written| alike(held, written));
@@ -368,7 +392,7 @@ pub(super) fn adds(live: &EditLog, held: &Item) -> bool {
 }
 
 /// Whether `id` is that of an item a paste or a repeat in the queue adds.
-fn is_a_copy(document: &Document, id: ContentItemId) -> bool {
+pub(crate) fn is_a_copy(document: &Document, id: ContentItemId) -> bool {
     pdf_edit::pending_log_index(id)
         .and_then(|index| document.pending_edits.entries().get(index))
         .is_some_and(|entry| {
@@ -468,7 +492,8 @@ fn renumbers(entry: &Command, item: &Item) -> bool {
 ///   `pdf-edit`), so none is told where one was moved to.
 ///
 /// The rest rewrite an item where it is: moves and resizes of images and
-/// shapes, `TransformContent`, retypes, restyles, a replaced image. What
+/// shapes, `TransformContent`, `SetTextStyle` with the lines of its runs,
+/// retypes, restyles, a replaced image. What
 /// inserts, pastes, repeats, watermarks and new underlines add with
 /// `append_to_content` is new to the page, not moved. **An edit that comes to
 /// repaint what is there with `append_to_content` or `prepend_to_content`
@@ -504,6 +529,11 @@ impl PaintOrder {
     pub(super) fn tells_run(&self, bbox: Rect) -> bool {
         let moved_onto = self.moved_onto.as_ref();
         moved_onto.is_some_and(|onto| !onto.iter().any(|to| near(*to, bbox)))
+    }
+
+    /// Whether all the text is painted in the order it is shown in.
+    pub(crate) fn is_kept(&self) -> bool {
+        self.moved_onto.as_ref().is_some_and(Vec::is_empty)
     }
 
     fn tells(&self, item: &Item) -> bool {

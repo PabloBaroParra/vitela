@@ -7,7 +7,7 @@ use pdf_document::annotation::{DashPattern, Opacity};
 use pdf_document::{Annotation, AnnotationKind, Color, FontFamily};
 
 use crate::app::content_edit::inspector::frame::parse_length;
-use crate::app::i18n::fixed;
+use crate::app::i18n::shortest;
 
 use super::super::style::{annotation_opacity, selected_color, stroke_dash, stroke_width};
 
@@ -133,11 +133,7 @@ impl Typed {
         match self {
             Self::Opacity(opacity) => opacity.percent().to_string(),
             Self::Width(width) => width.to_string(),
-            Self::Size(size) => {
-                let text = fixed(size, SIZE_DECIMALS);
-                let text = text.trim_end_matches('0').trim_end_matches(['.', ',']);
-                text.to_string()
-            }
+            Self::Size(size) => shortest(size, SIZE_DECIMALS),
         }
     }
 }

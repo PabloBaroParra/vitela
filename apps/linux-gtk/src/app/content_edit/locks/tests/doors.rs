@@ -74,6 +74,13 @@ fn gtk_ui_the_queue_takes_no_command_that_names_a_locked_item() {
                 ..plain
             },
         },
+        Command::SetTextStyle {
+            texts: vec![pdf_document::StyledText::single(run.clone())],
+            size: Some(9.0),
+            fill: None,
+            boxes: Vec::new(),
+            lines: Vec::new(),
+        },
         Command::RemoveImage {
             item: image.clone(),
             source: None,
@@ -214,6 +221,84 @@ fn gtk_ui_a_locked_text_block_refuses_every_door_and_opens_no_editor() {
     for style in [Style::Bold, Style::Italic, Style::Underline] {
         refused(viewer, "a style", || style_toggles::toggle(viewer, style));
     }
+}
+
+/// The line under a word is a shape of its own to the reader, and goes with
+/// the word whatever is done to that: locked, it holds the word too.
+#[gtk::test]
+fn gtk_ui_a_locked_underline_holds_the_edits_that_would_draw_it_again() {
+    let fixture = page();
+    let viewer = fixture.viewer();
+    let plain = TextRunLook::default();
+    let under = TextRunLook {
+        underline: true,
+        ..plain
+    };
+    let restyle = |run: TextRun, from, to| Command::RestyleTextRun {
+        item: run,
+        from,
+        to,
+    };
+    record(viewer, restyle(line(viewer, "Alpha"), plain, under));
+    // Written, the line is a shape of the page.
+    let bytes = with_session(viewer, |session| {
+        crate::app::test_fixtures::saved_bytes(session)
+    });
+    let mut base = lopdf::Document::load_mem(&bytes).expect("the file loads");
+    let files = open("locked-underline", &mut base);
+    let viewer = &files.built.viewer;
+    let content = shown(viewer);
+    let run = line(viewer, "Alpha");
+    let under_it = |path: &&pdf_document::PathItem| {
+        path.bbox.height < 5.0 && (path.bbox.x - run.bbox.x).abs() < 1.0
+    };
+    let underline = content
+        .paths
+        .iter()
+        .find(under_it)
+        .expect("the line")
+        .clone();
+    let item = Selection {
+        paths: vec![underline],
+        ..Selection::default()
+    };
+    with_session(viewer, |session| lock_item(session, run.page, &item));
+    let style = Command::SetTextStyle {
+        texts: vec![pdf_document::StyledText::single(run.clone())],
+        size: Some(40.0),
+        fill: None,
+        boxes: Vec::new(),
+        lines: Vec::new(),
+    };
+    let to = moved(run.bbox);
+    let before = untouched(viewer);
+    for command in [
+        style.clone(),
+        Command::Batch(vec![Command::RemoveTextRun(run.clone())]),
+        Command::MoveTextRun {
+            item: run.clone(),
+            to,
+        },
+        restyle(run.clone(), under, plain),
+    ] {
+        let name = format!("{command:?}");
+        let refusal = with_session(viewer, |session| command::record(session, command));
+        assert_eq!(refusal, Err(tr(LINE_LOCKED)), "{name}");
+    }
+    assert_eq!(untouched(viewer), before);
+    // What leaves the line alone is free, and so is the rest once unlocked.
+    let bold = TextRunLook {
+        bold: true,
+        ..under
+    };
+    let bolder = restyle(run.clone(), under, bold);
+    with_session(viewer, |session| command::record(session, bolder)).expect("the line stays");
+    undo(viewer);
+    with_session(viewer, |session| {
+        let item = crate::app::content_edit::tracked::keys(&item);
+        assert_eq!(session.content_tracked.unlock(run.page, &item), 1);
+        command::record(session, style).expect("unlocked");
+    });
 }
 
 #[gtk::test]

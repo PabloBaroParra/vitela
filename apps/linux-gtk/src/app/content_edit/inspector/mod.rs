@@ -254,6 +254,16 @@ impl Inspector {
         &self.fields[field.index()]
     }
 
+    /// How the text of `members` looks, asked of the page once for as long as
+    /// neither changes.
+    pub(crate) fn text_look(
+        &self,
+        session: &DocumentSession,
+        members: &Selection,
+    ) -> Option<crate::app::content_edit::text_look::Look> {
+        self.order.text_look(session, members)
+    }
+
     /// How the selected image lies on its page. `None` for any other
     /// selection, and for an image that cannot be read.
     fn image_turn(&self, session: &DocumentSession, target: Target) -> Option<ImageTurn> {

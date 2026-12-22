@@ -90,7 +90,7 @@ pub(crate) fn bold_restore(paint_state: &[u8], render_mode: u8) -> Vec<u8> {
 /// Every operation of `paint_state` with its own bytes. The paint state is
 /// this crate's own output, so a tokenizer failure can only mean an empty
 /// one.
-fn colour_operations(paint_state: &[u8]) -> Vec<(String, Vec<u8>)> {
+pub(crate) fn colour_operations(paint_state: &[u8]) -> Vec<(String, Vec<u8>)> {
     tokenize(paint_state)
         .unwrap_or_default()
         .into_iter()
@@ -101,7 +101,7 @@ fn colour_operations(paint_state: &[u8]) -> Vec<(String, Vec<u8>)> {
         .collect()
 }
 
-fn stroke_twin(fill: &str) -> Option<&'static str> {
+pub(crate) fn stroke_twin(fill: &str) -> Option<&'static str> {
     Some(match fill {
         "cs" => "CS",
         "sc" => "SC",
@@ -113,7 +113,7 @@ fn stroke_twin(fill: &str) -> Option<&'static str> {
     })
 }
 
-fn is_stroke_colour(operator: &str) -> bool {
+pub(crate) fn is_stroke_colour(operator: &str) -> bool {
     matches!(operator, "CS" | "SC" | "SCN" | "G" | "RG" | "K")
 }
 

@@ -196,7 +196,7 @@ pub(crate) fn page_streams(
     Ok(streams)
 }
 
-pub(super) fn dereference<'a>(document: &'a Document, object: &'a Object) -> Option<&'a Object> {
+pub(crate) fn dereference<'a>(document: &'a Document, object: &'a Object) -> Option<&'a Object> {
     match object {
         Object::Reference(id) => document.get_object(*id).ok(),
         direct => Some(direct),

@@ -204,7 +204,7 @@ where
         item: item.clone(),
         source: None,
     };
-    match checkpoint::rebind_on_written_page(item.page, &written, object, held) {
+    match checkpoint::rebind_on_written_page(item.page, written.as_lopdf(), object, held) {
         Some(Command::RemoveImage { item, .. }) => {
             pdf_edit::check_image_source(written.as_lopdf(), object, &item).map_err(E::from)
         }

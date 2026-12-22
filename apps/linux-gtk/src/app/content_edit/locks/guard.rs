@@ -5,10 +5,12 @@
 //! replacement of a picture. The controls are greyed and the commands say no
 //! on their own; this is what holds if one of them does not.
 
-use pdf_document::{Command, Restack, TransformItem};
+use pdf_document::{Command, PageId, Restack, TransformItem};
 use pdf_edit::Selection;
 
-use super::refusal;
+use super::{is_locked, keys_on, refusal, LINE_LOCKED};
+use crate::app::content_edit::tracked::{Key, Kind};
+use crate::app::i18n::tr;
 use crate::app::state::DocumentSession;
 
 /// Why `command` may not be recorded, when an item it changes is locked.
@@ -32,7 +34,42 @@ pub(crate) fn command_refusal(session: &DocumentSession, command: &Command) -> O
         None => named,
     };
     targets(&named, &mut changed);
-    refusal(session, &changed)
+    refusal(session, &changed).or_else(|| line_refusal(session, command))
+}
+
+/// Why `command` may not be recorded, when it would draw a locked underline
+/// or strikethrough again, or take it off, because that goes with a run it
+/// names. Only a page with a locked shape is asked which: that reads it.
+fn line_refusal(session: &DocumentSession, command: &Command) -> Option<String> {
+    let page = content_page_of(command)?;
+    let is_shape = |(kind, _): &Key| *kind == Kind::Path;
+    if !keys_on(session, page).iter().any(is_shape) {
+        return None;
+    }
+    let document = session.document_model.as_ref()?;
+    let base = &session.save_backing.as_ref()?.base;
+    let sources: Vec<_> = (session.imported_sources.iter())
+        .map(|source| (source.id, &source.document))
+        .collect();
+    let sources = pdf_save::ImportedSources::new(&sources);
+    let live = &document.pending_edits;
+    let command = session.content_checkpoints.dealias(live, command.clone());
+    let lines = pdf_save::lines_redrawn_by(document, base, sources, &command);
+    let locked = lines.into_iter().any(|line| {
+        let line = Selection {
+            paths: vec![line],
+            ..Selection::default()
+        };
+        is_locked(session, &line)
+    });
+    locked.then(|| tr(LINE_LOCKED))
+}
+
+/// The page of the first run `command` names, which is that of them all.
+fn content_page_of(command: &Command) -> Option<PageId> {
+    let mut changed = Selection::default();
+    targets(command, &mut changed);
+    changed.runs.first().map(|run| run.page)
 }
 
 /// Adds the items on a page that `command` changes: every command the core
@@ -72,6 +109,10 @@ fn targets(command: &Command, changed: &mut Selection) {
                 }
             }
         }
+        Command::SetTextStyle { texts, .. } => {
+            let runs = texts.iter().flat_map(|text| text.runs());
+            changed.runs.extend(runs.cloned());
+        }
         Command::Batch(commands) => {
             for command in commands {
                 targets(command, changed);
@@ -79,6 +120,6 @@ fn targets(command: &Command, changed: &mut Selection) {
         }
         // New content, annotations, and what is done to a page or a document
         // as a whole.
-        _ => {}
+        other => debug_assert!(!other.names_items(), "no targets for {other:?}"),
     }
 }

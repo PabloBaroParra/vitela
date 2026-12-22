@@ -13,7 +13,8 @@ use std::collections::HashSet;
 
 use crate::annotation::{Annotation, AnnotationId, AnnotationSet, Rect};
 use crate::content::{
-    Affine, ContentClip, ImageItem, PathItem, Restack, TextRun, TextRunLook, TransformItem,
+    Affine, ContentClip, ImageItem, PathItem, Restack, StyledText, TextRun, TextRunLook,
+    TransformItem,
 };
 use crate::document::PageId;
 use crate::document::{Document, Orientation, Page, PageSize};
@@ -455,6 +456,32 @@ pub enum Command {
         items: Vec<TransformItem>,
         by: Affine,
     },
+    /// Gives texts of one page a size, a colour, or both. Everything else
+    /// about them stays: font, bytes, spacing, bold, italic, lines.
+    ///
+    /// `size` is in points as the reader sees it, whatever matrices the text
+    /// is drawn under. The first baseline of each text stays, and so does the
+    /// edge [`StyledText::anchor`] names; `fill` is RGB in `0.0..=1.0`.
+    ///
+    /// One command for all of them for [`Command::TransformContent`]'s
+    /// reason: every run is found where it stood before any of them changed.
+    /// It says what to do from where the runs are, so it is never folded into
+    /// another edit either.
+    SetTextStyle {
+        /// Grouped by `pdf_save` when it records the command; until then
+        /// each run may stand alone.
+        texts: Vec<StyledText>,
+        size: Option<f64>,
+        fill: Option<[f64; 3]>,
+        /// The box each run ends up in, in the order of [`StyledText::runs`]:
+        /// it follows from the font's widths, which only the page has.
+        /// `pdf_save` measures it when it records the command, whatever was
+        /// put here; writing the page does not read it.
+        boxes: Vec<Rect>,
+        /// The underlines and strikes that go along, each as the page has it
+        /// and the box it ends up in. Measured with `boxes`.
+        lines: Vec<(PathItem, Rect)>,
+    },
     /// Stamps the same text on every page the watermark names, as one undo
     /// step. Inert on the model like its neighbours — `pdf-edit` writes it
     /// into each page's content during the save rewrite — but unlike them it
@@ -725,10 +752,72 @@ impl Command {
                 | Command::RemoveRepeatedContent { .. }
                 | Command::RestackContent { .. }
                 | Command::TransformContent { .. }
+                | Command::SetTextStyle { .. }
                 | Command::AddWatermark(_)
                 | Command::RemoveWatermark(_)
                 | Command::Batch(_)
         )
+    }
+
+    /// Whether this command changes items that are on a page already, which it
+    /// names by a snapshot. `RestorePath`, which only undoes, does not count.
+    ///
+    /// Every command is listed, with no arm for the rest: whoever adds one has
+    /// to say here, and the walks over the items of a command in other crates,
+    /// which cannot be made to list them all, hold themselves to it.
+    pub fn names_items(&self) -> bool {
+        match self {
+            Command::ReplaceTextRunContent { .. }
+            | Command::ReplaceTextRunWithInsertedFont { .. }
+            | Command::InsertTextRunLike { .. }
+            | Command::RemoveTextRun(_)
+            | Command::MoveTextRun { .. }
+            | Command::RestyleTextRun { .. }
+            | Command::RemoveImage { .. }
+            | Command::MoveImage { .. }
+            | Command::ResizeImage { .. }
+            | Command::ReplaceImageSource { .. }
+            | Command::MovePath { .. }
+            | Command::ResizePath { .. }
+            | Command::RemovePath(_)
+            | Command::RestackContent { .. }
+            | Command::TransformContent { .. }
+            | Command::SetTextStyle { .. } => true,
+            Command::Batch(children) => children.iter().any(Command::names_items),
+            Command::AddAnnotation(_)
+            | Command::RemoveAnnotation(_)
+            | Command::ReplaceAnnotation { .. }
+            | Command::RemoveAnnotations(_)
+            | Command::RestoreAnnotations(_)
+            | Command::RestackAnnotation { .. }
+            | Command::RotatePage { .. }
+            | Command::RotatePages { .. }
+            | Command::InsertPage { .. }
+            | Command::ImportPages { .. }
+            | Command::RemovePage { .. }
+            | Command::RemoveImportedPages { .. }
+            | Command::RemovePages { .. }
+            | Command::InsertPages { .. }
+            | Command::MovePage { .. }
+            | Command::MovePages { .. }
+            | Command::InsertTextRun(_)
+            | Command::InsertImage { .. }
+            | Command::RestorePath(_)
+            | Command::PasteContent { .. }
+            | Command::RemovePastedContent { .. }
+            | Command::RepeatContent { .. }
+            | Command::RemoveRepeatedContent { .. }
+            | Command::AddWatermark(_)
+            | Command::RemoveWatermark(_)
+            | Command::AddFormField(_)
+            | Command::RemoveFormField(_)
+            | Command::MoveFormField { .. }
+            | Command::ResizeFormField { .. }
+            | Command::RestyleFormField { .. }
+            | Command::SetFieldValue { .. }
+            | Command::RenameFormField { .. }
+            | Command::SetDocumentInfo { .. } => false,
+        }
     }
 
     /// Whether `self` may be a child of a [`Command::Batch`]: an edit of one
@@ -738,7 +827,8 @@ impl Command {
     /// Watermarks are left out because they name pages, not an item, and
     /// refuse themselves on apply; a nested batch because nothing needs one.
     /// A paste, on one page or repeated on many, likewise names pages and
-    /// refuses itself, and is already one step however much it writes.
+    /// refuses itself, and is already one step however much it writes. A
+    /// restack and a text style name several items in one step already.
     pub fn is_batchable(&self) -> bool {
         self.is_content_edit()
             && !matches!(
@@ -750,6 +840,7 @@ impl Command {
                     | Command::RepeatContent { .. }
                     | Command::RemoveRepeatedContent { .. }
                     | Command::RestackContent { .. }
+                    | Command::SetTextStyle { .. }
                     | Command::Batch(_)
             )
     }
@@ -869,6 +960,7 @@ impl Command {
             | Command::RemoveRepeatedContent { .. }
             | Command::RestackContent { .. }
             | Command::TransformContent { .. }
+            | Command::SetTextStyle { .. }
             | Command::AddWatermark { .. }
             | Command::RemoveWatermark { .. }
             | Command::Batch { .. }
@@ -1193,6 +1285,28 @@ impl Command {
                     return false;
                 }
             }
+            // Inert too; refused when it names nothing, runs of two pages, or
+            // no change that could be written.
+            Command::SetTextStyle {
+                texts, size, fill, ..
+            } => {
+                let mut runs = texts.iter().flat_map(StyledText::runs);
+                let Some(first) = runs.next() else {
+                    return false;
+                };
+                let sized = size.is_none_or(|size| size.is_finite() && size > 0.0);
+                let filled = fill
+                    .iter()
+                    .flatten()
+                    .all(|channel| (0.0..=1.0).contains(channel));
+                if size.is_none() && fill.is_none()
+                    || !sized
+                    || !filled
+                    || !runs.all(|run| run.page == first.page)
+                {
+                    return false;
+                }
+            }
             // Inert like its children; refusing a malformed batch is the
             // whole forward action, so an empty or mixed one is never logged.
             Command::Batch(children) => {
@@ -1450,6 +1564,8 @@ impl Command {
             // The same standing. Its items' boxes after it are not known
             // here, so the matrix that would take them back names nothing.
             Command::TransformContent { .. } => self.clone(),
+            // Nor are the sizes and colours the runs had.
+            Command::SetTextStyle { .. } => self.clone(),
             // Only the origin of `to` is read, so the untouched size rides
             // along — the same swap `MoveTextRun` makes.
             Command::MovePath { item, to } => {
@@ -1780,6 +1896,9 @@ impl EditLog {
 
 #[cfg(test)]
 mod repeat_tests;
+#[cfg(test)]
+#[path = "edit_log/text_style_tests.rs"]
+mod text_style_tests;
 
 #[cfg(test)]
 mod restyle_tests;

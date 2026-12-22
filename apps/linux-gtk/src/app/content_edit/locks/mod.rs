@@ -47,6 +47,9 @@ pub(crate) use press::{finish, press};
 pub(crate) const LOCKED: &str = "lock-refused";
 /// The same of a selection of several, some or all of them locked.
 pub(crate) const SEVERAL_LOCKED: &str = "lock-refused-several";
+/// The same of text with a locked line under or through it: the line is a
+/// shape of its own, and not in the selection.
+pub(crate) const LINE_LOCKED: &str = "lock-refused-line";
 
 /// The locked items on `page`. A group with one of them in it is locked
 /// whole: it is picked, and changed, as one.

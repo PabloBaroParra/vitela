@@ -330,6 +330,33 @@ fn overlay_command(
                 }
             }
         }
+        // Measured when it was recorded: what the font makes of the size is
+        // only in the page.
+        Command::SetTextStyle {
+            texts,
+            boxes,
+            lines,
+            ..
+        } => {
+            // By where it is: a line the queue drew is not listed here, and
+            // can have the name of another shape on the page it was read on.
+            for (line, bbox) in lines.iter().filter(|(line, _)| line.page == page) {
+                let mut shown = content.paths.iter_mut();
+                if let Some(existing) =
+                    shown.find(|path| crate::edit::same_rect(path.bbox, line.bbox))
+                {
+                    geometry.reboxed(Kind::Path, existing.id, existing.bbox, *bbox);
+                    existing.bbox = *bbox;
+                }
+            }
+            let runs = texts.iter().flat_map(|text| text.runs());
+            for (run, bbox) in runs.zip(boxes).filter(|(run, _)| run.page == page) {
+                let mut shown = content.text_runs.iter_mut();
+                if let Some(existing) = shown.find(|existing| existing.id == run.id) {
+                    existing.bbox = *bbox;
+                }
+            }
+        }
         Command::RemovePath(item) if item.page == page => {
             content.paths.retain(|existing| existing.id != item.id);
         }

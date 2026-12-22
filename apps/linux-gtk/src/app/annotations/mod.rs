@@ -51,7 +51,7 @@ mod keep_tool_tests;
 #[cfg(test)]
 mod test_support;
 
-pub(crate) use appearance::AppearanceCard;
+pub(crate) use appearance::{name_control, release_focus, AppearanceCard};
 pub(crate) use builder::{
     placement_preview, stamp_from_image_bytes, DEFAULT_MARKUP_COLOR, MARKUP_PRESETS,
 };
@@ -64,11 +64,13 @@ pub(crate) use gesture::{
     finish_annotation_drag, finish_placement, grid_placement, select_at,
 };
 pub(crate) use note::{prompt_for_note_at, prompt_for_note_on_selection};
-pub(crate) use recent_colors::RecentColors;
+pub(crate) use recent_colors::{color_hex, RecentColors};
 #[cfg(test)]
 pub(crate) use restack::refusal_keys as restack_refusal_keys;
 pub(crate) use restack::restack;
-pub(crate) use style::{color_swatch, paint_color_chip, remember_recent_color, show_recent_colors};
+pub(crate) use style::{
+    choose_color, color_swatch, paint_color_chip, remember_recent_color, show_recent_colors,
+};
 pub(crate) use toolbar::{
     add_annotation_toolbar, connect_annotation_toolbar, connect_delete_shortcut, disarm,
     markup_text_selection, release_tool, text_input_has_focus, update_annotation_controls,

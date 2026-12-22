@@ -1172,6 +1172,8 @@ pub(crate) struct EditPanel {
     /// both, so the card that has a target and the card that does not always
     /// say so in the same breath.
     pub(crate) text_hint: Label,
+    /// Font, size and colour of the selected text, under the style toggles.
+    pub(crate) text_look: crate::app::content_edit::text_look::TextLookRows,
 }
 
 /// The annotation toolbar's buttons, held by name rather than by position.

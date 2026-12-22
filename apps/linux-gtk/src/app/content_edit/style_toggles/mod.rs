@@ -67,6 +67,12 @@ pub(crate) fn reselect_block_at(
         .remember_at(page_index, point, edit_revision);
 }
 
+/// Selects the very runs `session` has as its block again once the refresh of
+/// the edit just recorded lands: for text given another size (#958).
+pub(crate) fn keep_block(viewer: &Viewer, session: &DocumentSession) {
+    viewer.style_toggles.reselect.remember_only(session);
+}
+
 /// The three buttons. Held on the `Viewer`; every field is a widget handle.
 #[derive(Clone)]
 pub(crate) struct StyleToggles {
@@ -81,6 +87,13 @@ pub(crate) struct StyleToggles {
 }
 
 impl StyleToggles {
+    /// Whether a block an edit let go of is about to be selected again.
+    pub(crate) fn is_reselecting(&self, viewer: &Viewer) -> bool {
+        let state = viewer.state.borrow();
+        let session = state.session.as_ref();
+        session.is_some_and(|session| self.reselect.is_due(session))
+    }
+
     fn button(&self, style: Style) -> &ToggleButton {
         match style {
             Style::Bold => &self.bold,

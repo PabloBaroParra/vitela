@@ -14,7 +14,7 @@ use gtk::prelude::*;
 use pdf_document::{Command, PageId, TextRun};
 use pdf_edit::Selection;
 
-use super::{LOCKED, SEVERAL_LOCKED};
+use super::{LINE_LOCKED, LOCKED, SEVERAL_LOCKED};
 use crate::app::content_edit::clipboard;
 use crate::app::content_edit::test_support::Fixture;
 use crate::app::content_edit::tracked::testing::{press as press_group, *};
