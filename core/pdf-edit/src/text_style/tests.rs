@@ -51,7 +51,7 @@ impl Sheet {
         self.offer(text).style.font_size
     }
 
-    fn fill(&self, text: &str) -> Option<[f64; 3]> {
+    pub(super) fn fill_of(&self, text: &str) -> Option<[f64; 3]> {
         let style = self.offer(text).style;
         style.fill_known.then_some(style.fill_rgb)
     }
@@ -66,7 +66,12 @@ impl Sheet {
         size: Option<f64>,
         fill: Option<[f64; 3]>,
     ) -> Result<(), EditError> {
-        set_text_style(&mut self.document, self.page, texts, size, fill, None)
+        let change = TextChange {
+            size,
+            fill,
+            ..TextChange::default()
+        };
+        set_text_style(&mut self.document, self.page, texts, change)
     }
 
     fn style(&mut self, text: &str, size: Option<f64>, fill: Option<[f64; 3]>) {
@@ -179,11 +184,11 @@ fn a_run_takes_a_colour_and_the_next_keeps_its_own() {
     for way in ways {
         let mut sheet = Sheet::new(way);
         let before = sheet.runs();
-        let next = sheet.fill(" world").expect("a colour");
-        assert!(close(sheet.fill("Hello").unwrap(), next));
+        let next = sheet.fill_of(" world").expect("a colour");
+        assert!(close(sheet.fill_of("Hello").unwrap(), next));
         sheet.style("Hello", None, Some([1.0, 0.5, 0.25]));
-        assert!(close(sheet.fill("Hello").unwrap(), [1.0, 0.5, 0.25]));
-        assert!(close(sheet.fill(" world").unwrap(), next));
+        assert!(close(sheet.fill_of("Hello").unwrap(), [1.0, 0.5, 0.25]));
+        assert!(close(sheet.fill_of(" world").unwrap(), next));
         let boxes = |runs: &[TextRun]| runs.iter().map(|run| run.bbox).collect::<Vec<_>>();
         assert_eq!(
             boxes(&sheet.runs()),
@@ -207,11 +212,11 @@ fn an_unreadable_colour_can_be_painted_over_and_comes_back() {
         b"/Cs1 cs 0.8 scn BT /F1 12 Tf 100 700 Td (Hello) Tj ( world) Tj ET",
         resources,
     );
-    assert_eq!(sheet.fill("Hello"), None);
+    assert_eq!(sheet.fill_of("Hello"), None);
     assert_eq!(sheet.offer("Hello").fill, Ok(()));
     sheet.style("Hello", None, Some(RED));
-    assert_eq!(sheet.fill("Hello"), Some(RED));
-    assert_eq!(sheet.fill(" world"), None);
+    assert_eq!(sheet.fill_of("Hello"), Some(RED));
+    assert_eq!(sheet.fill_of(" world"), None);
     assert!(sheet.content().contains("/Cs1 cs 0.8 scn"));
 }
 
@@ -231,7 +236,7 @@ fn a_colour_in_a_profile_is_read_by_its_numbers() {
         .unwrap()
         .set("Resources", resources);
     let sheet = Sheet { document, page };
-    assert_eq!(sheet.fill("Hello"), Some([0.0, 0.5, 1.0]));
+    assert_eq!(sheet.fill_of("Hello"), Some([0.0, 0.5, 1.0]));
 }
 
 /// A faked bold is thickened in the letters' colour, by a part of their size.
@@ -372,7 +377,7 @@ fn a_paragraph_keeps_its_first_line_and_its_edge() {
                     near(run.bbox.x + part * run.bbox.width, 300.0),
                     "{anchor:?}"
                 );
-                assert_eq!(sheet.fill(line), Some(RED));
+                assert_eq!(sheet.fill_of(line), Some(RED));
             }
         }
     }
@@ -511,10 +516,10 @@ fn text_in_a_form_is_changed_there() {
     sheet.set(&texts, Some(20.0), Some(RED));
     for text in ["in", "page"] {
         assert!(near(sheet.size(text), 20.0));
-        assert_eq!(sheet.fill(text), Some(RED));
+        assert_eq!(sheet.fill_of(text), Some(RED));
     }
     assert!(same(sheet.run(" it").bbox, next.bbox));
-    assert_eq!(sheet.fill(" it"), Some([0.0; 3]));
+    assert_eq!(sheet.fill_of(" it"), Some([0.0; 3]));
 }
 
 /// A form is drawn in the colour it is entered with, and what comes after a
@@ -523,13 +528,13 @@ fn text_in_a_form_is_changed_there() {
 fn a_form_goes_on_in_the_colour_it_was_drawn_in() {
     let form = b"BT /F1 12 Tf 100 300 Td (in) Tj ( it) Tj ET";
     let mut sheet = form_page(b"0 0 1 rg /Fx Do", form);
-    assert_eq!(sheet.fill("in"), Some([0.0, 0.0, 1.0]));
+    assert_eq!(sheet.fill_of("in"), Some([0.0, 0.0, 1.0]));
     sheet.style("in", None, Some(RED));
-    assert_eq!(sheet.fill(" it"), Some([0.0, 0.0, 1.0]));
+    assert_eq!(sheet.fill_of(" it"), Some([0.0, 0.0, 1.0]));
 
     // One that only the page has a name for cannot be put back.
     let mut sheet = form_page(b"/DeviceRGB cs 0 0 1 sc /Fx Do", form);
-    assert_eq!(sheet.fill("in"), None);
+    assert_eq!(sheet.fill_of("in"), None);
     let refusal = TextStyleRefusal::BorrowedColour;
     assert_eq!(sheet.offer("in").fill, Err(refusal));
     let text = StyledText::single(sheet.run("in"));
@@ -594,7 +599,7 @@ fn a_text_over_two_streams_is_changed_in_both() {
     sheet.set(&texts, Some(9.0), Some(RED));
     assert!(near(sheet.size("Hello"), 9.0) && near(sheet.size(" world"), 9.0));
     assert!(same(sheet.run("!").bbox, mark.bbox));
-    assert_eq!(sheet.fill("!"), Some([0.0; 3]));
+    assert_eq!(sheet.fill_of("!"), Some([0.0; 3]));
 }
 
 /// A font key that takes an escape to write is still the font it was.

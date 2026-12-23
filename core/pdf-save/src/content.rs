@@ -463,6 +463,7 @@ pub(crate) fn with_measured_boxes(
         texts,
         size,
         fill,
+        letter_spacing,
         arrange,
         ..
     } = command
@@ -485,15 +486,27 @@ pub(crate) fn with_measured_boxes(
     let written: Vec<TextRun> = (places.runs.iter())
         .filter_map(|place| before.text_runs.get(*place).cloned())
         .collect();
+    let change = pdf_edit::TextChange {
+        size,
+        fill,
+        letter_spacing,
+        arrange,
+    };
+    // A justified paragraph is filled again in the same step, where it can be.
+    // On a turned page nothing is arranged.
+    let change = if is_turned(document, page) {
+        change
+    } else {
+        pdf_edit::kept_justified(&probe, object, &written, change)?
+    };
+    let arrange = change.arrange;
     let mut texts = match arrange {
         Some(_) if is_turned(document, page) => {
             let refusal = pdf_edit::TextStyleRefusal::NotLevel;
             return Err(EditError::TextStyleRefused(refusal).into());
         }
-        Some(arrange) => vec![pdf_edit::arranged_text(
-            &probe, object, &written, size, arrange,
-        )?],
-        None if size.is_some() => {
+        Some(_) => vec![pdf_edit::arranged_text(&probe, object, &written, change)?],
+        None if size.is_some() || letter_spacing.is_some() => {
             pdf_edit::sized_texts(&probe, object, &before.text_runs, &written)?
         }
         None => pdf_edit::styled_texts(&before.text_runs, &written),
@@ -507,17 +520,29 @@ pub(crate) fn with_measured_boxes(
         order.push(places.runs[at]);
     }
     let runs = texts.iter().flat_map(|text| text.runs());
-    pdf_edit::set_text_style(&mut probe, object, &texts, size, fill, arrange)?;
+    pdf_edit::set_text_style(&mut probe, object, &texts, change)?;
     let after = pdf_edit::read_page_object_content(&probe, object, page)?;
     let boxes = (order.iter().zip(runs))
         .map(|(place, run)| after.text_runs.get(*place).map_or(run.bbox, |run| run.bbox))
         .collect();
+    // Only what reshapes text can take `Tw` from it.
+    let reshapes = size.is_some() || letter_spacing.is_some() || arrange.is_some();
+    let word_spacings = if reshapes {
+        let of_page = pdf_edit::word_spacings(&probe, object)?;
+        (order.iter())
+            .map(|place| of_page.get(*place).copied().unwrap_or_default())
+            .collect()
+    } else {
+        Vec::new()
+    };
     Ok(Command::SetTextStyle {
         texts,
         size,
         fill,
+        letter_spacing,
         arrange,
         boxes,
+        word_spacings,
         lines: (places.lines.iter())
             .filter_map(|place| {
                 let line = before.paths.get(*place)?.clone();
@@ -786,9 +811,20 @@ fn apply(
             texts,
             size,
             fill,
+            letter_spacing,
             arrange,
             ..
-        } => pdf_edit::set_text_style(working, page_object, texts, *size, *fill, *arrange)?,
+        } => pdf_edit::set_text_style(
+            working,
+            page_object,
+            texts,
+            pdf_edit::TextChange {
+                size: *size,
+                fill: *fill,
+                letter_spacing: *letter_spacing,
+                arrange: *arrange,
+            },
+        )?,
         _ => {}
     }
     Ok(())

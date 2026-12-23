@@ -21,14 +21,18 @@
 //! ruled between them. And lines set askew, however
 //! little, are not level and are refused.
 //!
-//! Justified text reads as aligned left, which all but its last line is by
-//! any edge. Arranged, it keeps the spaces between its words.
+//! Justified text is aligned left as well, which all but its last line is by
+//! any edge. That it is more is told by the spaces between its words
+//! ([`super::stretch`]), which another edge takes back.
 
 use lopdf::{Document, ObjectId};
-use pdf_document::{Arrange, ContentItemId, Rect, StyledText, TextRun};
+use pdf_document::{Arrange, ContentItemId, LineAlign, Rect, StyledText, TextRun};
 
+use super::stretch::{Lines, Reading};
 use super::write::{changes_of, refused, Change};
-use super::{allowed, offers, place_of, styled_texts, TextStyleOffer, TextStyleRefusal};
+use super::{
+    allowed, offers, place_of, styled_texts, TextChange, TextStyleOffer, TextStyleRefusal,
+};
 use crate::edit::scope_resources;
 use crate::error::EditError;
 use crate::group::{
@@ -38,6 +42,16 @@ use crate::group::{
 use crate::page_box::visible_page_box;
 use crate::parse::{read_located_content, LocatedContent, LocatedTextRun};
 use crate::restack::PageClips;
+
+const JUSTIFIED: TextChange = TextChange {
+    size: None,
+    fill: None,
+    letter_spacing: None,
+    arrange: Some(Arrange {
+        align: Some(LineAlign::Justified),
+        leading: None,
+    }),
+};
 
 /// What a shell shows of selected text, and what of it can be changed.
 #[derive(Debug, Clone, PartialEq)]
@@ -51,22 +65,36 @@ pub struct TextOffer {
 /// How the lines of a paragraph are arranged.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParagraphOffer {
+    /// The edge its lines have in common, which of a justified paragraph is
+    /// the left one.
     pub alignment: Alignment,
+    /// Whether its lines go from edge to edge, all but the last.
+    pub justified: bool,
     /// From one baseline to the next, in points.
     pub leading: f64,
     /// Why they cannot be arranged otherwise.
     pub refusal: Option<TextStyleRefusal>,
     /// Why they cannot be put closer or further apart, where that is all.
     pub spacing_refusal: Option<TextStyleRefusal>,
+    /// Why they cannot be justified, where that is all.
+    pub justify_refusal: Option<TextStyleRefusal>,
+    /// Why they cannot be taken from both edges to one, where that is all.
+    pub edge_refusal: Option<TextStyleRefusal>,
     lined_up: [bool; 3],
+    /// Whether some of its spaces are wider for the sake of the width.
+    stretched: bool,
     evenly_spaced: bool,
 }
 
 impl ParagraphOffer {
-    /// Whether its lines already are where `alignment` puts them: also true
-    /// of an edge that is not [`Self::alignment`], in lines of one width.
-    pub fn is_lined_up(&self, alignment: Alignment) -> bool {
-        self.lined_up[alignment as usize]
+    /// Whether its lines already are as `align` has them: also true of an
+    /// edge that is not [`Self::alignment`], in lines of one width, but not
+    /// where that would still take back what justified them.
+    pub fn is_at(&self, align: LineAlign) -> bool {
+        match align {
+            LineAlign::To(edge) => self.lined_up[edge as usize] && !self.stretched,
+            LineAlign::Justified => self.justified,
+        }
     }
 
     /// Whether every line is as far below the one above as the next.
@@ -85,9 +113,11 @@ pub fn text_offer(
     let places = places_of(&located, runs)?;
     let offers = offers(document, page_object, &located, runs)?;
     let paragraph = paragraph_of(&located, &places).map(|block| {
-        let letters = letters_of(&located, &places, &block);
+        let lines = lines_of(&located, &places, &block);
+        let (letters, em) = letters_of(&located, &lines);
+        let parts = Lines::of(document, page_object, &located, &lines);
+        let reading = parts.map(|parts| parts.read(&letters, em));
         let letters: Vec<Rect> = letters.into_iter().flatten().collect();
-        let em = block.lines[0].bbox.height;
         let leading = block.leading.unwrap_or_default();
         let clipped = || {
             let clips = PageClips::of(document, page_object, &located.streams)?;
@@ -102,8 +132,15 @@ pub fn text_offer(
         let refusal = arrangeable(document, page_object, &located, &places)
             .map_err(refused)
             .and_then(|_| clipped());
+        let text = text_of(&located, &places, runs, &block);
+        let justified = changes_of(document, page_object, &located, &text, JUSTIFIED);
+        let justify_refusal = justified.err().and_then(|error| match error {
+            EditError::TextStyleRefused(refusal) => Some(refusal),
+            _ => None,
+        });
         ParagraphOffer {
             alignment: block.alignment,
+            justified: reading.as_ref().is_some_and(|reading| reading.justified),
             leading,
             refusal: refusal.err().map(|error| match error {
                 EditError::TextStyleRefused(refusal) => refusal,
@@ -111,6 +148,9 @@ pub fn text_offer(
                 _ => TextStyleRefusal::Clipped,
             }),
             spacing_refusal: spacing_of(&located, &block).err(),
+            justify_refusal,
+            edge_refusal: reading.as_ref().and_then(Reading::edge_refusal),
+            stretched: reading.is_some_and(|reading| reading.stretched),
             lined_up: lined_up(&letters, em),
             evenly_spaced: (block.lines.windows(2)).all(|pair| {
                 let step = pair[0].baseline - pair[1].baseline;
@@ -124,26 +164,57 @@ pub fn text_offer(
     })
 }
 
+/// What to ask of `selected` so that a paragraph that is justified still is
+/// after `asked`, a size or a letter spacing: to be filled again. `asked`
+/// itself where it is none or cannot be.
+pub fn kept_justified(
+    document: &Document,
+    page_object: ObjectId,
+    selected: &[TextRun],
+    asked: TextChange,
+) -> Result<TextChange, EditError> {
+    let is_aligned = asked.arrange.is_some_and(|arrange| arrange.align.is_some());
+    if is_aligned || asked.size.is_none() && asked.letter_spacing.is_none() {
+        return Ok(asked);
+    }
+    let located = read_located_content(document, page_object)?;
+    let places = places_of(&located, selected)?;
+    let is_justified = || {
+        let lines = lines_of(&located, &places, &paragraph_of(&located, &places)?);
+        let (letters, em) = letters_of(&located, &lines);
+        let parts = Lines::of(document, page_object, &located, &lines)?;
+        Some(parts.read(&letters, em).justified)
+    };
+    let filled = TextChange {
+        arrange: Some(Arrange {
+            align: Some(LineAlign::Justified),
+            leading: asked.arrange.and_then(|arrange| arrange.leading),
+        }),
+        ..asked
+    };
+    let keeps = is_justified() == Some(true)
+        && arranged_text(document, page_object, selected, filled).is_ok();
+    Ok(if keeps { filled } else { asked })
+}
+
 /// `selected`, runs of the page, as the paragraph [`super::set_text_style`]
-/// arranges, at the size `size` where given. Refused with the reason when it
-/// is no such paragraph or `arrange` is nothing it can take.
+/// arranges as `asked`. Refused with the reason when it is no such paragraph
+/// or that is nothing it can take.
 pub fn arranged_text(
     document: &Document,
     page_object: ObjectId,
     selected: &[TextRun],
-    size: Option<f64>,
-    arrange: Arrange,
+    asked: TextChange,
 ) -> Result<StyledText, EditError> {
     let located = read_located_content(document, page_object)?;
     let places = places_of(&located, selected)?;
     let block = arrangeable(document, page_object, &located, &places).map_err(refused)?;
     let text = text_of(&located, &places, selected, &block);
-    let asked = (size, None, Some(arrange));
     let changes = changes_of(document, page_object, &located, &text, asked)?;
-    if let Some(leading) = arrange.leading {
+    if let Some(leading) = asked.arrange.and_then(|arrange| arrange.leading) {
         spacing_of(&located, &block).map_err(refused)?;
         let holds = |em: f64| {
-            let ems = leading / size.unwrap_or(em);
+            let ems = leading / asked.size.unwrap_or(em);
             (MIN_LEADING - 1e-9..=MAX_LEADING + 1e-9).contains(&ems)
         };
         if !block.lines.iter().all(|line| holds(line.bbox.height)) {
@@ -165,7 +236,7 @@ pub fn arranged_text(
         let changed = changes.iter().filter(of_line);
         let boxes = changed.filter_map(|change| {
             let run = &located.text_runs[change.place];
-            seen(run, change.factor, change.shift)
+            seen_after(run, change)
         });
         boxes.reduce(union).unwrap_or(line.bbox)
     });
@@ -200,9 +271,8 @@ pub fn sized_texts(
     let block = arrangeable(document, page_object, &located, &places)
         .and_then(|block| spacing_of(&located, &block).map(|_| block));
     let put_there = |block: &TextBlock| {
-        let letters = letters_of(&located, &places, block);
+        let (letters, em) = letters_of(&located, &lines_of(&located, &places, block));
         let letters: Vec<Rect> = letters.into_iter().flatten().collect();
-        let em = block.lines[0].bbox.height;
         let first_two = &letters[..letters.len().min(2)];
         lined_up(&letters, em)[block.alignment as usize]
             && !lined_up(first_two, em)[Alignment::Left as usize]
@@ -247,19 +317,37 @@ fn paragraph_of(located: &LocatedContent, places: &[usize]) -> Option<TextBlock>
         let [block] = <[TextBlock; 1]>::try_from(blocks).ok()?;
         (block.lines.len() > 1).then_some(block)
     };
-    one(runs().map(|run| seen(run, 1.0, (0.0, 0.0))).collect())
+    one(runs().map(seen).collect())
         .or_else(|| one(picked.iter().map(|run| Some(run.bbox)).collect()))
 }
 
-/// The letters of each line of `block`, the runs at `places`.
-fn letters_of(located: &LocatedContent, places: &[usize], block: &TextBlock) -> Vec<Option<Rect>> {
-    let of_line = |line: &TextLine| {
-        let runs = places.iter().map(|place| &located.text_runs[*place]);
-        runs.filter(|run| line.runs.contains(&run.run.id))
-            .filter_map(|run| seen(run, 1.0, (0.0, 0.0)))
-            .reduce(union)
+/// The places among `places` of the runs of each line of `block`.
+fn lines_of(located: &LocatedContent, places: &[usize], block: &TextBlock) -> Vec<Vec<usize>> {
+    let at = |id: &ContentItemId| {
+        let mut places = places.iter().copied();
+        places.find(|place| located.text_runs[*place].run.id == *id)
     };
+    let of_line = |line: &TextLine| line.runs.iter().filter_map(at).collect();
     block.lines.iter().map(of_line).collect()
+}
+
+/// The letters of each of `lines`, the places of their runs, and how tall the
+/// first of them is.
+pub(super) fn letters_of(
+    located: &LocatedContent,
+    lines: &[Vec<usize>],
+) -> (Vec<Option<Rect>>, f64) {
+    let runs = |line: &[usize]| {
+        line.iter()
+            .map(|place| &located.text_runs[*place])
+            .collect()
+    };
+    let runs: Vec<Vec<&LocatedTextRun>> = lines.iter().map(|line| runs(line)).collect();
+    let letters =
+        |line: &Vec<&LocatedTextRun>| line.iter().filter_map(|run| seen(run)).reduce(union);
+    let tall = runs.first().into_iter().flatten();
+    let em = tall.map(|run| run.run.bbox.height).fold(0.0, f64::max);
+    (runs.iter().map(letters).collect(), em)
 }
 
 /// The text of the page that is not in `block` and can be read, by where its
@@ -267,29 +355,48 @@ fn letters_of(located: &LocatedContent, places: &[usize], block: &TextBlock) -> 
 fn others(located: &LocatedContent, block: &TextBlock) -> Vec<Rect> {
     (located.text_runs.iter())
         .filter(|run| !block.runs.contains(&run.run.id))
-        .filter_map(|run| seen(run, 1.0, (0.0, 0.0)))
+        .filter_map(seen)
         .collect()
 }
 
-/// Where the letters of `run` are on the page once it is `factor` times its
-/// size and has moved by `shift`; `None` when it has none.
-fn seen(run: &LocatedTextRun, factor: f64, shift: (f64, f64)) -> Option<Rect> {
-    let had = run.run.bbox;
+/// Where the letters of `run` are on the page; `None` when it has none.
+fn seen(run: &LocatedTextRun) -> Option<Rect> {
     let placement = &run.placement;
     let [before, after] = placement.blanks?;
     if !is_level(run) || placement.advance == 0.0 {
-        return Some(had);
+        return Some(run.run.bbox);
     }
-    // Of the page for one of its text space, whichever way that counts.
-    let scale = had.width / placement.advance;
-    let grown = (placement.advance - placement.spacing) * factor + placement.spacing;
-    // It grows about its baseline, a quarter of its height up.
+    let blanks = [before.advance, after.advance];
+    Some(letters_in(run, 1.0, placement.advance, blanks))
+}
+
+/// [`seen`] once `change` is made to `run`.
+fn seen_after(run: &LocatedTextRun, change: &Change) -> Option<Rect> {
+    if !is_level(run) || run.placement.advance == 0.0 {
+        return run.placement.blanks.map(|_| run.run.bbox);
+    }
+    let there = letters_in(run, change.factor, change.grown, change.blanks?);
     Some(Rect {
-        x: had.x + shift.0 + before.at(factor) * scale,
-        y: had.y + shift.1 + 0.25 * had.height * (1.0 - factor),
-        width: (grown - before.at(factor) - after.at(factor)) * scale,
-        height: had.height * factor,
+        x: there.x + change.shift.0,
+        y: there.y + change.shift.1,
+        ..there
     })
+}
+
+/// The box of the letters of `run` at `factor` times its size, `advance` long
+/// with `before` and `after` of that blank, in its text space.
+fn letters_in(run: &LocatedTextRun, factor: f64, advance: f64, blanks: [f64; 2]) -> Rect {
+    let [before, after] = blanks;
+    let had = run.run.bbox;
+    // Of the page for one of its text space, whichever way that counts.
+    let scale = had.width / run.placement.advance;
+    // It grows about its baseline, a quarter of its height up.
+    Rect {
+        x: had.x + before * scale,
+        y: had.y + 0.25 * had.height * (1.0 - factor),
+        width: (advance - before - after) * scale,
+        height: had.height * factor,
+    }
 }
 
 /// The runs at `places` as a paragraph whose lines can be moved, whatever to.
@@ -464,7 +571,7 @@ fn across(a: Rect, b: Rect) -> f64 {
 }
 
 /// Whether `run` reads from left to right along the page, letters up.
-fn is_level(run: &LocatedTextRun) -> bool {
+pub(crate) fn is_level(run: &LocatedTextRun) -> bool {
     let placed = run.placement.text_matrix.then(run.placement.ctm);
     let forward = placed.a * run.placement.advance.signum();
     forward > 0.0 && placed.b.abs() <= 1e-6 * placed.a.abs() && placed.d > 0.0
@@ -486,17 +593,15 @@ fn beside(line: Rect, other: Rect) -> Option<(f64, f64)> {
 fn stays_in(clips: &PageClips, page_box: Rect, located: &LocatedContent, change: &Change) -> bool {
     let run = &located.text_runs[change.place];
     let still = change.shift.0.abs() < 1e-9 && change.shift.1.abs() < 1e-9;
-    if still && change.factor == 1.0 {
+    let as_long = (change.grown - run.placement.advance).abs() < 1e-9;
+    if still && as_long && change.factor == 1.0 {
         return true;
     }
     let Some(mut areas) = clips.rectangles(run.stream_index, run.operation_span.start) else {
         return false;
     };
     areas.push(page_box);
-    let (Some(had), Some(has)) = (
-        seen(run, 1.0, (0.0, 0.0)),
-        seen(run, change.factor, change.shift),
-    ) else {
+    let (Some(had), Some(has)) = (seen(run), seen_after(run, change)) else {
         return true;
     };
     let out = |bbox: Rect, area: Rect| {

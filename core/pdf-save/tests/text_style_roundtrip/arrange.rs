@@ -14,7 +14,7 @@ const UNEVEN: &[u8] = b"BT /F1 10 Tf 14 TL 40 200 Td (a first line that is long)
 
 fn to(edge: LineAnchor) -> Arrange {
     Arrange {
-        align: Some(edge),
+        align: Some(edge.into()),
         leading: None,
     }
 }
@@ -34,8 +34,10 @@ fn arranged(runs: Vec<TextRun>, arrange: Arrange) -> Command {
         texts,
         size: None,
         fill: None,
+        letter_spacing: None,
         arrange: Some(arrange),
         boxes: Vec::new(),
+        word_spacings: Vec::new(),
         lines: Vec::new(),
     }
 }

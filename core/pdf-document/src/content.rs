@@ -408,12 +408,29 @@ pub enum LineAnchor {
     Right,
 }
 
+/// Where the lines of a paragraph go in the box they share.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineAlign {
+    /// To this edge of it, with the spaces between words as they are but for
+    /// what justifying the lines made of them.
+    To(LineAnchor),
+    /// From the left edge to the right one, all but the last line, by wider
+    /// spaces between the words. The last stays at the left.
+    Justified,
+}
+
+impl From<LineAnchor> for LineAlign {
+    fn from(edge: LineAnchor) -> Self {
+        Self::To(edge)
+    }
+}
+
 /// Where [`crate::Command::SetTextStyle`] puts the lines of a paragraph. What
 /// is `None` stays as it is.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Arrange {
-    /// The edge of the paragraph's own box that every line goes to.
-    pub align: Option<LineAnchor>,
+    /// Where in the paragraph's own box every line goes.
+    pub align: Option<LineAlign>,
     /// From one baseline to the next, in points of the page. The first line
     /// stays where it is.
     pub leading: Option<f64>,
@@ -422,8 +439,8 @@ pub struct Arrange {
 /// A text as [`crate::Command::SetTextStyle`] takes it: its lines from the
 /// top, each with its runs left to right. A run on its own is one line of one.
 ///
-/// The lines are there for the size: the runs of a line follow one another,
-/// so one that grows pushes the rest, and the space between lines grows with
+/// The lines are there for the size and the letter spacing: the runs of a
+/// line follow one another, so one that grows pushes the rest, and the space between lines grows with
 /// the letters. The colour needs none of it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StyledText {

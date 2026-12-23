@@ -1,8 +1,8 @@
 //! What selected text looks like, and how its size is written and read. Pure:
 //! no widgets, no session.
 
-use pdf_document::Color;
-use pdf_edit::{Alignment, ParagraphOffer, TextStyleOffer, TextStyleRefusal, TEXT_SIZES_PT};
+use pdf_document::{Color, LineAlign, LineAnchor};
+use pdf_edit::{ParagraphOffer, TextStyleOffer, TextStyleRefusal, TEXT_SIZES_PT};
 
 use crate::app::content_edit::inspector::frame::parse_length;
 use crate::app::i18n::shortest;
@@ -36,6 +36,8 @@ pub(crate) struct Look {
     pub(super) font: Shared<String>,
     /// In points, to the field's decimals.
     pub(super) size: Shared<f64>,
+    /// What is added between its letters, the same way.
+    pub(super) letters: Shared<f64>,
     /// `None` for a colour that cannot be told, which is not black.
     pub(super) color: Shared<Option<Color>>,
     /// Where the text is one paragraph of several lines.
@@ -53,6 +55,7 @@ impl Look {
         Some(Self {
             font: Shared::of(styles().map(|style| font_name(&style.base_font)))?,
             size: Shared::of(styles().map(|style| rounded(style.font_size)))?,
+            letters: Shared::of(offers.iter().map(|offer| rounded(offer.letter_spacing)))?,
             color: Shared::of(
                 styles().map(|style| style.fill_known.then(|| color_of(style.fill_rgb))),
             )?,
@@ -64,10 +67,22 @@ impl Look {
 
     /// The size as its field shows it: nothing where there are several.
     pub(super) fn size_text(&self) -> String {
-        match self.size {
-            Shared::One(size) => shortest(size, SIZE_DECIMALS),
-            Shared::Mixed => String::new(),
-        }
+        points_text(&self.size)
+    }
+
+    /// The letter spacing, the same way.
+    pub(super) fn letters_text(&self) -> String {
+        points_text(&self.letters)
+    }
+
+    /// Which of the buttons its lines have down.
+    pub(super) fn align(&self) -> Option<LineAlign> {
+        let lines = self.paragraph.as_ref()?;
+        Some(if lines.justified {
+            LineAlign::Justified
+        } else {
+            lines.alignment.into()
+        })
     }
 
     /// The line spacing, to the field's decimals.
@@ -79,6 +94,13 @@ impl Look {
     pub(super) fn spacing_text(&self) -> String {
         let shown = |spacing| shortest(spacing, SIZE_DECIMALS);
         self.spacing().map(shown).unwrap_or_default()
+    }
+}
+
+fn points_text(points: &Shared<f64>) -> String {
+    match points {
+        Shared::One(points) => shortest(*points, SIZE_DECIMALS),
+        Shared::Mixed => String::new(),
     }
 }
 
@@ -94,7 +116,8 @@ fn font_name(base_font: &str) -> String {
 
 fn rounded(size: f64) -> f64 {
     let scale = 10f64.powi(SIZE_DECIMALS as i32);
-    (size * scale).round() / scale
+    // What is next to nothing is not less than nothing: there is no "-0".
+    (size * scale).round() / scale + 0.0
 }
 
 /// A size as it was typed, with its unit or without. `None` for what is no
@@ -111,6 +134,12 @@ pub(super) fn parse_spacing(text: &str) -> Option<f64> {
     Some(rounded(value)).filter(|spacing| *spacing > 0.0)
 }
 
+/// A letter spacing as it was typed: none and less than that are some too.
+/// Whether it is one the text can have is told by its size.
+pub(super) fn parse_letters(text: &str) -> Option<f64> {
+    parse_length(text.trim().trim_end_matches(UNIT)).map(rounded)
+}
+
 pub(super) fn color_of(rgb: [f64; 3]) -> Color {
     let [r, g, b] = rgb.map(|channel| (channel.clamp(0.0, 1.0) * 255.0).round() as u8);
     Color { r, g, b }
@@ -120,20 +149,22 @@ pub(super) fn rgb_of(color: Color) -> [f64; 3] {
     [color.r, color.g, color.b].map(|channel| f64::from(channel) / 255.0)
 }
 
-pub(super) fn alignment_key(alignment: Alignment) -> &'static str {
-    match alignment {
-        Alignment::Left => "edit-text-look-left",
-        Alignment::Center => "edit-text-look-center",
-        Alignment::Right => "edit-text-look-right",
+pub(super) fn alignment_key(align: LineAlign) -> &'static str {
+    match align {
+        LineAlign::To(LineAnchor::Left) => "edit-text-look-left",
+        LineAlign::To(LineAnchor::Center) => "edit-text-look-center",
+        LineAlign::To(LineAnchor::Right) => "edit-text-look-right",
+        LineAlign::Justified => "edit-text-look-justified",
     }
 }
 
-/// What pressing the button of `alignment` does.
-pub(super) fn align_key(alignment: Alignment) -> &'static str {
-    match alignment {
-        Alignment::Left => "edit-text-look-align-left",
-        Alignment::Center => "edit-text-look-align-center",
-        Alignment::Right => "edit-text-look-align-right",
+/// What pressing the button of `align` does.
+pub(super) fn align_key(align: LineAlign) -> &'static str {
+    match align {
+        LineAlign::To(LineAnchor::Left) => "edit-text-look-align-left",
+        LineAlign::To(LineAnchor::Center) => "edit-text-look-align-center",
+        LineAlign::To(LineAnchor::Right) => "edit-text-look-align-right",
+        LineAlign::Justified => "edit-text-look-align-justified",
     }
 }
 
@@ -157,6 +188,10 @@ pub(super) fn refusal_key(refusal: TextStyleRefusal) -> &'static str {
         TextStyleRefusal::InForm => "edit-text-look-in-form",
         TextStyleRefusal::Clipped => "edit-text-look-clipped",
         TextStyleRefusal::SpacingOutOfRange => "edit-text-look-spacing-invalid",
+        TextStyleRefusal::LetterSpacingOutOfRange => "edit-text-look-letters-invalid",
+        TextStyleRefusal::NoSpaces => "edit-text-look-no-spaces",
+        TextStyleRefusal::GapsTooWide => "edit-text-look-gaps-too-wide",
+        TextStyleRefusal::WordsPutApart => "edit-text-look-words-put-apart",
     }
 }
 
@@ -196,6 +231,23 @@ mod tests {
         ] {
             assert_eq!(parse_spacing(typed), spacing, "{typed:?}");
         }
+    }
+
+    #[test]
+    fn a_letter_spacing_can_be_none_or_less() {
+        for (typed, spacing) in [
+            ("1,5 pt", Some(1.5)),
+            ("0", Some(0.0)),
+            ("-0.5", Some(-0.5)),
+            ("0.126", Some(0.13)),
+            ("", None),
+            ("inf", None),
+            ("wide", None),
+        ] {
+            assert_eq!(parse_letters(typed), spacing, "{typed:?}");
+        }
+        let none = parse_letters("-0.001").expect("a number");
+        assert_eq!(points_text(&Shared::One(none)), "0", "and not -0");
     }
 
     #[test]

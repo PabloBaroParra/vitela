@@ -467,9 +467,9 @@ pub enum Command {
         items: Vec<TransformItem>,
         by: Affine,
     },
-    /// Gives texts of one page a size, a colour, or another arrangement of
-    /// their lines. Everything else about them stays: font, bytes, spacing,
-    /// bold, italic, and which word is on which line.
+    /// Gives texts of one page a size, a colour, a letter spacing, or another
+    /// arrangement of their lines. Everything else about them stays: font,
+    /// letters, bold, italic, and which word is on which line.
     ///
     /// `size` is in points as the reader sees it, whatever matrices the text
     /// is drawn under. The first baseline of each text stays, and so does the
@@ -486,6 +486,10 @@ pub enum Command {
         texts: Vec<StyledText>,
         size: Option<f64>,
         fill: Option<[f64; 3]>,
+        /// What is added after every letter, in points as the reader sees
+        /// them (#970): less than nothing draws them together, and zero is
+        /// the font's own spacing.
+        letter_spacing: Option<f64>,
         /// Which edge the lines go to and how far apart they are (#967). For
         /// one whole paragraph, which `pdf_save` sees to when it records it.
         arrange: Option<Arrange>,
@@ -494,6 +498,10 @@ pub enum Command {
         /// `pdf_save` measures it when it records the command, whatever was
         /// put here; writing the page does not read it.
         boxes: Vec<Rect>,
+        /// What `Tw` adds to each space of those runs after it, in points of
+        /// the page: a line that was justified by it can lose it. Measured
+        /// with `boxes`.
+        word_spacings: Vec<f64>,
         /// The underlines and strikes that go along, each as the page has it
         /// and the box it ends up in. Measured with `boxes`.
         lines: Vec<(PathItem, Rect)>,
@@ -1318,6 +1326,7 @@ impl Command {
                 texts,
                 size,
                 fill,
+                letter_spacing,
                 arrange,
                 ..
             } => {
@@ -1334,8 +1343,11 @@ impl Command {
                     let apart = |leading: f64| leading.is_finite() && leading > 0.0;
                     arrange != Arrange::default() && arrange.leading.is_none_or(apart)
                 });
-                if size.is_none() && fill.is_none() && arrange.is_none()
+                let spaced = letter_spacing.is_none_or(f64::is_finite);
+                let nothing = size.is_none() && fill.is_none() && letter_spacing.is_none();
+                if nothing && arrange.is_none()
                     || !arranged
+                    || !spaced
                     || !sized
                     || !filled
                     || !runs.all(|run| run.page == first.page)

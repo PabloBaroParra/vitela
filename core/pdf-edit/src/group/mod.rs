@@ -18,12 +18,12 @@
 mod paragraph;
 mod retype;
 
-pub(crate) use paragraph::{lined_up, MAX_LEADING, MIN_LEADING};
+pub(crate) use paragraph::{lined_up, EXACT_EDGE, MAX_LEADING, MIN_LEADING};
 pub use retype::retype_paragraph;
 
 use std::collections::{HashMap, HashSet};
 
-use pdf_document::{Command, ContentItemId, FontKind, LineAnchor, Rect, TextRun};
+use pdf_document::{Command, ContentItemId, FontKind, LineAlign, LineAnchor, Rect, TextRun};
 
 use paragraph::Edges;
 
@@ -103,6 +103,12 @@ impl From<Alignment> for LineAnchor {
             Alignment::Center => Self::Center,
             Alignment::Right => Self::Right,
         }
+    }
+}
+
+impl From<Alignment> for LineAlign {
+    fn from(alignment: Alignment) -> Self {
+        Self::To(alignment.into())
     }
 }
 

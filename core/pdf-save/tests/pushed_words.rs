@@ -554,8 +554,10 @@ fn arranged(session: &Session, arrange: Arrange) -> Command {
         texts: runs.into_iter().map(StyledText::single).collect(),
         size: None,
         fill: None,
+        letter_spacing: None,
         arrange: Some(arrange),
         boxes: Vec::new(),
+        word_spacings: Vec::new(),
         lines: Vec::new(),
     }
 }
@@ -568,7 +570,7 @@ fn a_paragraph_with_pushed_words_is_arranged_as_it_will_be_saved() {
     let content = "BT /F1 12 Tf 15 TL 40 200 Td (fa) Tj 1 0 0 rg ( x) Tj 0 0 1 rg ( x) Tj 0 g \
          T* (the second line) Tj T* (end) Tj ET BT /F1 12 Tf 40 40 Td (far) Tj ET";
     let to_the_right = Arrange {
-        align: Some(LineAnchor::Right),
+        align: Some(LineAnchor::Right.into()),
         leading: None,
     };
     let further_apart = Arrange {

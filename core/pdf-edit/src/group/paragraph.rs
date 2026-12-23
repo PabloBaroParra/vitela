@@ -47,7 +47,7 @@ const EDGE_TOLERANCE: f64 = 0.5;
 
 /// How far apart the edges of lines that were put there may be, in ems: what
 /// a file's few decimals make of it.
-const EXACT_EDGE: f64 = 0.01;
+pub(crate) const EXACT_EDGE: f64 = 0.01;
 
 /// The same for a leading at one of its limits, for [`Edges::OfAll`].
 const LIMIT_SLACK: f64 = 0.001;

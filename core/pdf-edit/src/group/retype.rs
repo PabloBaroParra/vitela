@@ -88,8 +88,11 @@ pub fn retype_paragraph(
         });
     }
 
-    let width_of =
-        |line: &str| crate::text_run_bbox(document, page_object, template, line).map(|b| b.width);
+    let measures = crate::RunMeasures::new(document, page_object);
+    let width_of = |line: &str| {
+        let bbox = measures.bbox(template, line, crate::QueuedSpacing::default());
+        bbox.map(|bbox| bbox.width)
+    };
     let widest = block
         .lines
         .iter()

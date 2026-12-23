@@ -473,13 +473,7 @@ pub fn text_run_bbox(
         Err(error) => return Err(error),
     };
 
-    // Measured the way `replace_text_run` will write it: a fallback stretch
-    // in the line font it belongs to, and a text the run's own encoding
-    // cannot show in the WinAnsi copy of the same font.
-    let after = match restored_scope_font(document, page_object, run, &resources) {
-        Some(line_font) => line_font.width_with_fallback(text)?,
-        None => encoded_width(document, &resources, run, &font, text)?,
-    };
+    let after = shown_ems(document, page_object, run, &resources, &font, text)?;
     // A queued retype's text may already hold letters written in a fallback.
     let before = font.width_with_fallback(&run.text)?;
     // A run that advances nothing gives no scale to work from — its box is
@@ -492,6 +486,42 @@ pub fn text_run_bbox(
     };
 
     Ok(Rect { width, ..run.bbox })
+}
+
+/// How wide `text` is in the font of `run`, in ems, whatever else there is to
+/// its length.
+pub(crate) fn text_ems(
+    document: &Document,
+    page_object: ObjectId,
+    run: &TextRun,
+    text: &str,
+) -> Result<f64, EditError> {
+    let resources = run_scope_resources(document, page_object, run);
+    match scope_font(document, &resources, &run.resource_font_name) {
+        Ok(font) => shown_ems(document, page_object, run, &resources, &font, text),
+        Err(EditError::FontResourceMissing { .. }) => {
+            let bbox = inserted_font_text_bbox(document, run, text)?;
+            Ok(bbox.width / bbox.height)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn shown_ems(
+    document: &Document,
+    page_object: ObjectId,
+    run: &TextRun,
+    resources: &Dictionary,
+    font: &crate::encoding::FontInfo,
+    text: &str,
+) -> Result<f64, EditError> {
+    // Measured the way `replace_text_run` will write it: a fallback stretch
+    // in the line font it belongs to, and a text the run's own encoding
+    // cannot show in the WinAnsi copy of the same font.
+    match restored_scope_font(document, page_object, run, resources) {
+        Some(line_font) => line_font.width_with_fallback(text),
+        None => encoded_width(document, resources, run, font, text),
+    }
 }
 
 /// The line font a fallback-stretch `run` is retyped in (see

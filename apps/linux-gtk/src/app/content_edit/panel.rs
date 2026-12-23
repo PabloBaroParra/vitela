@@ -183,7 +183,7 @@ pub(crate) const EDIT_CSS: &str = r#"
   color: @vitela_accent;
 }
 
-/* Three words in one row of the narrowest panel. */
+/* Four words, two by two, in the narrowest panel. */
 .edit-align-buttons .edit-tile {
   padding: 4px;
   min-width: 0;

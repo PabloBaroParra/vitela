@@ -78,8 +78,10 @@ fn gtk_ui_the_queue_takes_no_command_that_names_a_locked_item() {
             texts: vec![pdf_document::StyledText::single(run.clone())],
             size: Some(9.0),
             fill: None,
+            letter_spacing: None,
             arrange: None,
             boxes: Vec::new(),
+            word_spacings: Vec::new(),
             lines: Vec::new(),
         },
         Command::RemoveImage {
@@ -268,8 +270,10 @@ fn gtk_ui_a_locked_underline_holds_the_edits_that_would_draw_it_again() {
         texts: vec![pdf_document::StyledText::single(run.clone())],
         size: Some(40.0),
         fill: None,
+        letter_spacing: None,
         arrange: None,
         boxes: Vec::new(),
+        word_spacings: Vec::new(),
         lines: Vec::new(),
     };
     let to = moved(run.bbox);
