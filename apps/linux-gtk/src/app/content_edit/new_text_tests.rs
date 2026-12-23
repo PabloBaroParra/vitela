@@ -3,6 +3,7 @@
 
 use gtk::prelude::*;
 use gtk::{gdk, glib, pango, Entry};
+use lopdf::{dictionary, Stream};
 use pdf_document::{Command, PageId, Rotation, StyledText, TextRun, TextRunLook};
 use pdf_edit::TextRunStyle;
 use pdf_render::{place_point, point_to_pdf, PagePlacement, PageRotation};
@@ -606,4 +607,55 @@ fn gtk_ui_a_bold_text_not_saved_yet_is_looked_like() {
     commit(viewer);
     settle(viewer);
     assert!(assert_saved_as_shown(viewer, "Newer").bold);
+}
+
+/// Text in a composite font, whose own program is a serif. The box is in the
+/// font that is written, and not in that one (#976).
+#[gtk::test]
+fn gtk_ui_next_to_a_composite_font_the_box_shows_the_font_it_writes() {
+    let mut base = gen_fixtures::build_multi_line_page_document(&["Hello world"]);
+    let object = *base.get_pages().get(&1).expect("a page");
+    // Upside down and scaled, bold faked with an outline, as browsers write it.
+    let content = b"q 1 0 0 -1 0 792 cm 1 0 0 rg 1 0 0 RG 2 Tr \
+        BT /F0 1 Tf 24 0 0 -24 100 92 Tm <00010002> Tj ET Q";
+    base.change_page_content(object, content.to_vec())
+        .expect("the page takes it");
+    let program = base.add_object(Stream::new(dictionary! {}, b"not a font".to_vec()));
+    let descriptor = dictionary! {
+        "Type" => "FontDescriptor", "FontName" => "AAAAAA+Georgia-Italic", "Flags" => 70,
+        "ItalicAngle" => -13, "FontFile2" => program,
+    };
+    let part = dictionary! {
+        "Type" => "Font", "Subtype" => "CIDFontType2", "BaseFont" => "AAAAAA+Georgia-Italic",
+        "DW" => 500, "FontDescriptor" => descriptor,
+    };
+    let font = dictionary! {
+        "Type" => "Font", "Subtype" => "Type0", "BaseFont" => "AAAAAA+Georgia-Italic",
+        "Encoding" => "Identity-H", "DescendantFonts" => vec![part.into()],
+    };
+    let page = base.get_dictionary_mut(object).expect("a page");
+    let resources = dictionary! { "Font" => dictionary! { "F0" => font } };
+    page.set("Resources", resources);
+    let fixture = Fixture::opened_document(base, PageRotation::None);
+    let viewer = fixture.viewer();
+    viewer.state.borrow_mut().preview_refresh_in_flight = true;
+
+    armed_click(viewer, (105.0, 670.0));
+    let look = look(viewer).expect("a look");
+    assert_eq!(look.colour, RED);
+    assert_near(look.size_pt, 24.0, 1e-9);
+    assert!(look.font.bold && look.font.italic);
+    assert_eq!(look.font.families[0], "Times");
+
+    the_box(viewer).set_text("Newer");
+    commit(viewer);
+    settle(viewer);
+    let style = assert_saved_as_shown(viewer, "Newer");
+    assert_eq!(style.base_font, "Times-BoldItalic");
+    assert_eq!((style.fill_rgb, style.render_mode), (RED, 0));
+    assert_near(style.font_size, 24.0, 1e-9);
+    assert!(style.bold && style.italic);
+
+    undo(viewer);
+    assert!(steps(viewer).is_empty());
 }

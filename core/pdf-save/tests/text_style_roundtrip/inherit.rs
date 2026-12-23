@@ -7,16 +7,16 @@ use pdf_document::{FontKind, Orientation, PageSize};
 use pdf_edit::TextModel;
 use pdf_save::RecordError;
 
-const PASSWORDS: (&str, &str) = ("user", "owner");
+pub(super) const PASSWORDS: (&str, &str) = ("user", "owner");
 /// A red word at 20 with its letters apart, and a plain one far from it.
 const RED_WORD: &[u8] = b"BT 1 0 0 rg 1.5 Tc /F1 20 Tf 40 200 Td (Hello) Tj ET \
     0 g BT 0 Tc /F1 12 Tf 40 40 Td (far) Tj ET";
 /// Under it, within its lines.
-const BELOW: (f64, f64) = (45.0, 170.0);
+pub(super) const BELOW: (f64, f64) = (45.0, 170.0);
 const NOWHERE: (f64, f64) = (250.0, 290.0);
 
 /// What a shell composes with nothing to go by.
-fn plain(page: PageId, point: (f64, f64), text: &str) -> TextRun {
+pub(super) fn plain(page: PageId, point: (f64, f64), text: &str) -> TextRun {
     TextRun {
         id: pdf_document::ContentItemId(0),
         page,
@@ -32,7 +32,7 @@ fn plain(page: PageId, point: (f64, f64), text: &str) -> TextRun {
     }
 }
 
-fn model(session: &Session, page: PageId, point: (f64, f64)) -> Option<TextModel> {
+pub(super) fn model(session: &Session, page: PageId, point: (f64, f64)) -> Option<TextModel> {
     let sources = ImportedSources::none();
     pdf_save::text_model_of(
         &session.document,
@@ -45,7 +45,7 @@ fn model(session: &Session, page: PageId, point: (f64, f64)) -> Option<TextModel
     .unwrap()
 }
 
-fn try_type(
+pub(super) fn try_type(
     session: &mut Session,
     page: PageId,
     point: (f64, f64),
@@ -62,14 +62,14 @@ fn try_type(
 }
 
 /// Types `text` at `point`, as the shell does, in the look of `like`.
-fn type_like(session: &mut Session, point: (f64, f64), text: &str, like: &str) {
+pub(super) fn type_like(session: &mut Session, point: (f64, f64), text: &str, like: &str) {
     let found = model(session, FIRST, point).expect("a text to look like");
     assert_eq!(found.run.text, like);
     try_type(session, FIRST, point, text).expect("typed");
 }
 
 /// Size, colour, letter spacing, bold and italic of `text`, as written.
-fn written(session: &Session, text: &str) -> (f64, [f64; 3], f64, bool, bool) {
+pub(super) fn written(session: &Session, text: &str) -> (f64, [f64; 3], f64, bool, bool) {
     let saved = Session::open(session.save());
     let run = run(&saved, text);
     let sources = ImportedSources::none();
@@ -87,7 +87,7 @@ fn written(session: &Session, text: &str) -> (f64, [f64; 3], f64, bool, bool) {
 }
 
 /// The page shown and the page of a protected file saved, run for run.
-fn agrees_protected(session: &Session) {
+pub(super) fn agrees_protected(session: &Session) {
     let saved = Session::unlocked(session.save(), PASSWORDS);
     let (shown, saved) = (session.read().text_runs, saved.read().text_runs);
     assert_eq!(shown.len(), saved.len(), "{shown:?} {saved:?}");
@@ -98,7 +98,7 @@ fn agrees_protected(session: &Session) {
     }
 }
 
-fn apply(session: &mut Session, command: Command) {
+pub(super) fn apply(session: &mut Session, command: Command) {
     let mut log = std::mem::take(&mut session.document.pending_edits);
     assert!(log.apply(&mut session.document, command));
     session.document.pending_edits = log;

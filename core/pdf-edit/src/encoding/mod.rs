@@ -19,6 +19,7 @@
 mod afm_widths;
 mod cid_widths;
 pub mod fallback;
+pub(crate) mod font_name;
 pub mod tables;
 pub mod to_unicode;
 pub mod winansi;

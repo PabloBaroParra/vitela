@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use lopdf::{Document, ObjectId};
+use lopdf::{Dictionary, Document, ObjectId};
 use pdf_document::StyledText;
 
 use super::fill::{keep_what_fills, restretched};
@@ -195,11 +195,7 @@ pub(super) fn changes_of(
                 factor,
             });
             let stroked = PaintState::read(&run.paint_state).render_mode == FILL_AND_STROKE;
-            let stroke_follows = stroked && {
-                let stroke = colour::stroke_of(document, &resources, run);
-                stroke == colour::fill_of(document, &resources, run)
-                    && (stroke.is_some() || twins(&run.paint_state))
-            };
+            let stroke_follows = stroked && strokes_in_its_fill(document, &resources, run);
             changes.push(Change {
                 place,
                 factor,
@@ -239,6 +235,17 @@ pub(super) fn changes_of(
         }
     }
     Ok(changes)
+}
+
+/// Whether the outline of `run` is in the colour it is filled with.
+pub(crate) fn strokes_in_its_fill(
+    document: &Document,
+    resources: &Dictionary,
+    run: &LocatedTextRun,
+) -> bool {
+    let stroke = colour::stroke_of(document, resources, run);
+    stroke == colour::fill_of(document, resources, run)
+        && (stroke.is_some() || twins(&run.paint_state))
 }
 
 /// Whether the stroke colour is set by the operators that set the fill, two
