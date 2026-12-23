@@ -3,9 +3,9 @@
 use std::ops::Range;
 
 use lopdf::{Document, ObjectId};
-use pdf_document::StyledText;
+use pdf_document::{Arrange, StyledText};
 
-use super::layout::{shifts, Placed};
+use super::layout::{arranged, shifts, Placed};
 use super::{allowed, place_of, TextStyleRefusal, TEXT_SIZES_PT};
 use crate::edit::{
     apply_edits, format_number, matrix_operator, own_scope, scope_resources, scope_stream, splice,
@@ -22,22 +22,27 @@ use crate::transform::same_forms;
 
 /// What happens to one run, by its place in the page's parse.
 #[derive(Debug, Clone, Copy)]
-struct Change {
-    place: usize,
+pub(super) struct Change {
+    pub(super) place: usize,
     /// Its new size over the one it has.
-    factor: f64,
+    pub(super) factor: f64,
     /// Its advance at that size, in text space.
-    grown: f64,
+    pub(super) grown: f64,
     /// How far it moves on the page, where a run before it or a line above
-    /// it pushes it along.
-    shift: (f64, f64),
+    /// it pushes it along, or its line is put elsewhere.
+    pub(super) shift: (f64, f64),
     /// Whether the stroke that thickens it is in the colour of its letters,
     /// and so takes the new one.
     stroke_follows: bool,
 }
 
 /// Gives every run of `texts` the size `size`, in points of the page, and
-/// the colour `fill`, where given. See [`super`] for what stays.
+/// the colour `fill`, and puts the lines of each as `arrange` says, where
+/// given. See [`super`] for what stays.
+///
+/// Whether a text is one that should be arranged is for
+/// [`super::arranged_text`] to say when the edit is made, and not asked again
+/// here: a stamp the save puts on the page first is not part of the answer.
 ///
 /// All or nothing up to the first write: a run that is not there or cannot
 /// take what is asked ([`TextStyleRefusal`]) is refused before anything
@@ -48,6 +53,7 @@ pub fn set_text_style(
     texts: &[StyledText],
     size: Option<f64>,
     fill: Option<[f64; 3]>,
+    arrange: Option<Arrange>,
 ) -> Result<(), EditError> {
     if size.is_some_and(|size| !TEXT_SIZES_PT.contains(&size)) {
         return Err(refused(TextStyleRefusal::SizeOutOfRange));
@@ -55,7 +61,7 @@ pub fn set_text_style(
     let mut located = read_located_content(document, page_object)?;
     let mut changes: Vec<Change> = Vec::new();
     for text in texts {
-        for change in changes_of(document, page_object, &located, text, size, fill)? {
+        for change in changes_of(document, page_object, &located, text, (size, fill, arrange))? {
             if changes.iter().all(|other| other.place != change.place) {
                 changes.push(change);
             }
@@ -99,18 +105,17 @@ pub fn set_text_style(
     Ok(())
 }
 
-fn refused(refusal: TextStyleRefusal) -> EditError {
+pub(super) fn refused(refusal: TextStyleRefusal) -> EditError {
     EditError::TextStyleRefused(refusal)
 }
 
-/// What `size` and `fill` change about each run of `text`.
-fn changes_of(
+/// What a size, a colour and an arrangement change about each run of `text`.
+pub(super) fn changes_of(
     document: &Document,
     page_object: ObjectId,
     located: &LocatedContent,
     text: &StyledText,
-    size: Option<f64>,
-    fill: Option<[f64; 3]>,
+    (size, fill, arrange): (Option<f64>, Option<[f64; 3]>, Option<Arrange>),
 ) -> Result<Vec<Change>, EditError> {
     let mut changes = Vec::new();
     let mut lines = Vec::new();
@@ -121,7 +126,7 @@ fn changes_of(
             let run = &located.text_runs[place];
             let resources = scope_resources(document, page_object, &run.form_path);
             let (sizes, fills) = allowed(document, &resources, located, run);
-            if size.is_some() {
+            if size.is_some() || arrange.is_some() {
                 sizes.map_err(refused)?;
             }
             if fill.is_some() {
@@ -138,6 +143,7 @@ fn changes_of(
                 transform: placement.text_matrix.then(placement.ctm),
                 advance: placement.advance,
                 grown,
+                blanks: placement.blanks,
                 size: has,
                 factor,
             });
@@ -157,8 +163,15 @@ fn changes_of(
         }
         lines.push(placed);
     }
-    if lines.iter().flatten().any(|run| run.factor != 1.0) {
-        let shifts = shifts(&lines, text.anchor);
+    let resized = lines.iter().flatten().any(|run| run.factor != 1.0);
+    let shifts = match arrange {
+        Some(arrange) => Some(
+            arranged(&lines, text.anchor, arrange)
+                .ok_or(refused(TextStyleRefusal::NotOneParagraph))?,
+        ),
+        None => resized.then(|| shifts(&lines, text.anchor)),
+    };
+    if let Some(shifts) = shifts {
         for (change, shift) in changes.iter_mut().zip(shifts.into_iter().flatten()) {
             change.shift = shift;
         }

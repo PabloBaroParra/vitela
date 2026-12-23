@@ -65,7 +65,7 @@ pub(super) fn of_page(session: &DocumentSession, members: &Selection) -> Refusal
         rotate: change(Kind::Rotate),
         text: page
             .text
-            .and_then(|offers| Look::of(&members.runs, &offers)),
+            .and_then(|offers| Look::of(&offers, page.paragraph)),
     }
 }
 

@@ -396,6 +396,11 @@ pub(crate) fn on_commit(viewer: &Viewer, entry: &Entry, commit: impl Fn(&Viewer)
         let viewer = viewer.clone();
         move |_| commit(&viewer)
     });
+    on_leave(viewer, entry, commit);
+}
+
+/// Runs `commit` when the focus leaves `entry`.
+pub(crate) fn on_leave(viewer: &Viewer, entry: &Entry, commit: impl Fn(&Viewer) + Copy + 'static) {
     let focus = EventControllerFocus::new();
     focus.connect_leave({
         let viewer = viewer.clone();

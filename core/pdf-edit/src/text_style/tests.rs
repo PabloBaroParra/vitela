@@ -1,41 +1,41 @@
 use super::*;
 use crate::fixture::{document_with_content, document_with_streams, helvetica_resources};
 use lopdf::{dictionary, Object, Stream};
-use pdf_document::{PageId, Rect, TextRunLook};
+use pdf_document::{LineAnchor, PageId, Rect, TextRunLook};
 
 const RED: [f64; 3] = [1.0, 0.0, 0.0];
 
 /// A page being styled.
-struct Sheet {
-    document: Document,
-    page: ObjectId,
+pub(super) struct Sheet {
+    pub(super) document: Document,
+    pub(super) page: ObjectId,
 }
 
 impl Sheet {
-    fn new(content: &[u8]) -> Self {
+    pub(super) fn new(content: &[u8]) -> Self {
         Self::with(content, helvetica_resources())
     }
 
-    fn with(content: &[u8], resources: Dictionary) -> Self {
+    pub(super) fn with(content: &[u8], resources: Dictionary) -> Self {
         let (document, page) = document_with_content(content, resources);
         Self { document, page }
     }
 
-    fn located(&self) -> LocatedContent {
+    pub(super) fn located(&self) -> LocatedContent {
         read_located_content(&self.document, self.page).expect("the page parses")
     }
 
-    fn runs(&self) -> Vec<TextRun> {
+    pub(super) fn runs(&self) -> Vec<TextRun> {
         self.located().page_content(PageId(0)).text_runs
     }
 
-    fn run(&self, text: &str) -> TextRun {
+    pub(super) fn run(&self, text: &str) -> TextRun {
         let mut runs = self.runs().into_iter();
         runs.find(|run| run.text == text)
             .unwrap_or_else(|| panic!("no {text:?}"))
     }
 
-    fn located_run(&self, text: &str) -> LocatedTextRun {
+    pub(super) fn located_run(&self, text: &str) -> LocatedTextRun {
         let mut runs = self.located().text_runs.into_iter();
         runs.find(|run| run.run.text == text).unwrap()
     }
@@ -66,7 +66,7 @@ impl Sheet {
         size: Option<f64>,
         fill: Option<[f64; 3]>,
     ) -> Result<(), EditError> {
-        set_text_style(&mut self.document, self.page, texts, size, fill)
+        set_text_style(&mut self.document, self.page, texts, size, fill, None)
     }
 
     fn style(&mut self, text: &str, size: Option<f64>, fill: Option<[f64; 3]>) {
@@ -79,34 +79,34 @@ impl Sheet {
         styled_texts(&self.runs(), &self.runs())
     }
 
-    fn look(&self, text: &str) -> TextRunLook {
+    pub(super) fn look(&self, text: &str) -> TextRunLook {
         crate::text_run_look(&self.document, self.page, &self.run(text))
             .unwrap()
             .look
     }
 
-    fn restyle(&mut self, text: &str, to: TextRunLook) {
+    pub(super) fn restyle(&mut self, text: &str, to: TextRunLook) {
         let run = self.run(text);
         let from = TextRunLook::default();
         crate::restyle_text_run(&mut self.document, self.page, &run, from, to).unwrap();
     }
 
-    fn content(&self) -> String {
+    pub(super) fn content(&self) -> String {
         let streams = self.located().streams;
         let bytes: Vec<u8> = streams.into_iter().flat_map(|s| s.bytes).collect();
         String::from_utf8_lossy(&bytes).into_owned()
     }
 }
 
-fn near(a: f64, b: f64) -> bool {
+pub(super) fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-6
 }
 
-fn same(a: Rect, b: Rect) -> bool {
+pub(super) fn same(a: Rect, b: Rect) -> bool {
     near(a.x, b.x) && near(a.y, b.y) && near(a.width, b.width) && near(a.height, b.height)
 }
 
-fn baseline(run: &TextRun) -> f64 {
+pub(super) fn baseline(run: &TextRun) -> f64 {
     run.bbox.y + run.bbox.height / 4.0
 }
 

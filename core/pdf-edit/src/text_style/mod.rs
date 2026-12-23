@@ -1,4 +1,5 @@
-//! The size and the colour of text (#958), and what a shell shows of both.
+//! The size and the colour of text (#958), where the lines of a paragraph go
+//! ([`arrange`], #967), and what a shell shows of them.
 //!
 //! A run keeps its operands, its font, its spacing and its place in the
 //! stream. What changes goes around it: another `Tf` size or fill colour
@@ -17,20 +18,23 @@
 //! again where they are in the page's order, to the run's new size, place
 //! and colour.
 
+mod arrange;
 mod layout;
 mod write;
 
+#[cfg(test)]
+mod arrange_tests;
 #[cfg(test)]
 mod tests;
 
 use std::ops::RangeInclusive;
 
 use lopdf::{Dictionary, Document, ObjectId};
-use pdf_document::{ContentItemId, LineAnchor, StyledText, TextRun};
+use pdf_document::{ContentItemId, StyledText, TextRun};
 
 use crate::edit::{resolve_text_run, scope_resources};
 use crate::error::EditError;
-use crate::group::{group_text_paragraphs, Alignment};
+use crate::group::group_text_paragraphs;
 use crate::parse::{read_located_content, LocatedContent, LocatedTextRun};
 use crate::restyle::decoration;
 use crate::restyle::synthetic::FILL_AND_STROKE;
@@ -38,12 +42,13 @@ use crate::style::{font_dictionary, located_style, name_of, visible_size, PaintS
 use crate::transform::same_forms;
 use crate::TextRunStyle;
 
+pub use arrange::{arranged_text, sized_texts, text_offer, ParagraphOffer, TextOffer};
 pub use write::set_text_style;
 
 /// The sizes text can be given, in points.
 pub const TEXT_SIZES_PT: RangeInclusive<f64> = 1.0..=1000.0;
 
-/// Why a text cannot be given a size or a colour.
+/// Why a text cannot be given a size, a colour or another arrangement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextStyleRefusal {
     /// It is not painted at all (`3 Tr`): the text of a scan, laid over the
@@ -67,6 +72,30 @@ pub enum TextStyleRefusal {
     BorrowedColour,
     /// Not one of [`TEXT_SIZES_PT`].
     SizeOutOfRange,
+    /// It is not one paragraph of several lines, with all of its text.
+    NotOneParagraph,
+    /// One of its lines goes on in text that is not part of it, in another
+    /// font say: moved without that, it would slide over it.
+    SharedLine,
+    /// The page paints it twice, nearly in one place, to thicken it or give it
+    /// a shadow: moved, the other copy would be left behind.
+    PaintedTwice,
+    /// Text that is not part of it is between its lines, or is where one of
+    /// them would go.
+    InTheWay,
+    /// Each of its lines has text beside it that keeps the same rows, as in a
+    /// table or in columns: further apart, they would leave them.
+    TextBeside,
+    /// It does not run level across the page as the reader sees it, so no
+    /// edge of it is its left.
+    NotLevel,
+    /// It is in a form, whose place on the page is the form's to say.
+    InForm,
+    /// It would leave the area its page lets it be seen in, or that area is
+    /// no upright rectangle.
+    Clipped,
+    /// Its lines would be too close or too far apart to be a paragraph.
+    SpacingOutOfRange,
 }
 
 impl std::fmt::Display for TextStyleRefusal {
@@ -80,6 +109,15 @@ impl std::fmt::Display for TextStyleRefusal {
             Self::NoSize => "it is drawn with no size at all",
             Self::BorrowedColour => "its colour is set outside the form it is in",
             Self::SizeOutOfRange => "the size is out of range",
+            Self::NotOneParagraph => "it is not one whole paragraph of several lines",
+            Self::SharedLine => "one of its lines has other text next to it",
+            Self::PaintedTwice => "it is painted twice",
+            Self::InTheWay => "other text is in the way of its lines",
+            Self::TextBeside => "there is text beside each of its lines",
+            Self::NotLevel => "it is not level on the page",
+            Self::InForm => "it is inside a form",
+            Self::Clipped => "part of it would be cut off",
+            Self::SpacingOutOfRange => "the line spacing is out of range",
         })
     }
 }
@@ -98,12 +136,20 @@ pub fn text_style_offer(
     page_object: ObjectId,
     runs: &[TextRun],
 ) -> Result<Vec<TextStyleOffer>, EditError> {
-    let located = read_located_content(document, page_object)?;
+    text_offer(document, page_object, runs).map(|offer| offer.runs)
+}
+
+fn offers(
+    document: &Document,
+    page_object: ObjectId,
+    located: &LocatedContent,
+    runs: &[TextRun],
+) -> Result<Vec<TextStyleOffer>, EditError> {
     runs.iter()
         .map(|run| {
-            let run = resolve_text_run(&located, run)?;
+            let run = resolve_text_run(located, run)?;
             let resources = scope_resources(document, page_object, &run.form_path);
-            let (size, fill) = allowed(document, &resources, &located, run);
+            let (size, fill) = allowed(document, &resources, located, run);
             Ok(TextStyleOffer {
                 style: located_style(document, &resources, run),
                 size,
@@ -165,11 +211,7 @@ pub fn styled_texts(all: &[TextRun], selected: &[TextRun]) -> Vec<StyledText> {
                 .map(|line| line.runs.iter().filter_map(run_of).collect::<Vec<_>>())
                 .filter(|line| !line.is_empty())
                 .collect(),
-            anchor: match block.alignment {
-                Alignment::Left => LineAnchor::Left,
-                Alignment::Center => LineAnchor::Center,
-                Alignment::Right => LineAnchor::Right,
-            },
+            anchor: block.alignment.into(),
         })
         .filter(|text| !text.lines.is_empty())
         .collect();

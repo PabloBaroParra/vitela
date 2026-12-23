@@ -17,7 +17,7 @@ use crate::as_written::{AsWritten, Traced};
 use crate::bridge::ImportedSources;
 use crate::checkpoint::{last_painted_first, names_a_twin, turns_later_edits_to_a_twin};
 use crate::content::{
-    content_page, page_after_pending, validate_content_command,
+    content_page, is_turned, page_after_pending, validate_content_command,
     validate_content_command_after_pending, validate_pending_content_edits,
 };
 use crate::error::SaveError;
@@ -348,12 +348,48 @@ pub struct SelectionOffer {
     /// the page paints it with: one written in two fonts for want of a letter
     /// is two. Not asked of a selection with no text in it.
     pub text: Option<Vec<pdf_edit::TextStyleOffer>>,
+    /// How its text is arranged, when that is the lines of one paragraph.
+    pub paragraph: Option<pdf_edit::ParagraphOffer>,
+}
+
+impl SelectionOffer {
+    /// With what the page says of the text in it.
+    fn with_text(self, text: Option<pdf_edit::TextOffer>) -> Self {
+        let (text, paragraph) = text.map(|text| (text.runs, text.paragraph)).unzip();
+        Self {
+            text,
+            paragraph: paragraph.flatten(),
+            ..self
+        }
+    }
+
+    /// With the text of a page the reader sees turned as it is, and its lines
+    /// not to be arranged.
+    fn on_page(mut self, document: &Document, selection: &pdf_edit::Selection) -> Self {
+        let page = selection.runs.first().map(|run| run.page);
+        if let Some(paragraph) = self.paragraph.as_mut() {
+            if page.is_some_and(|page| is_turned(document, page)) {
+                let turned = pdf_edit::TextStyleRefusal::NotLevel;
+                paragraph.refusal.get_or_insert(turned);
+            }
+        }
+        self
+    }
 }
 
 /// Everything a menu asks of `selection`'s page before it opens. The page as
 /// the reader sees it is the pending queue written on a copy, so it is made
 /// once for all the questions.
 pub fn selection_offer_of(
+    document: &Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    selection: &pdf_edit::Selection,
+) -> SelectionOffer {
+    offer_as_written(document, base, sources, selection).on_page(document, selection)
+}
+
+fn offer_as_written(
     document: &Document,
     base: &LopdfDocument,
     sources: ImportedSources<'_, '_>,
@@ -366,22 +402,27 @@ pub fn selection_offer_of(
         let text = |page: &lopdf::Document, object| {
             twin_text_offer(document, base, sources, (page, object), &selection.runs)
         };
-        return SelectionOffer {
-            text: on_written_page(document, base, sources, selection, text).flatten(),
-            ..SelectionOffer::default()
-        };
+        let text = on_written_page(document, base, sources, selection, text).flatten();
+        return SelectionOffer::default().with_text(text);
     }
     let offer = on_written_page(document, base, sources, selection, |page, object| {
         let items = pdf_edit::transform_items(selection);
         SelectionOffer {
             restack: pdf_edit::restack_offer(page, object, selection).ok(),
             transform: items.and_then(|items| pdf_edit::transform_offer(page, object, &items).ok()),
-            text: text_offer(document, base, sources, (page, object), &selection.runs),
+            ..SelectionOffer::default()
         }
+        .with_text(text_offer(
+            document,
+            base,
+            sources,
+            (page, object),
+            &selection.runs,
+        ))
     });
-    offer.unwrap_or_else(|| SelectionOffer {
-        text: blank_page_text_offer(document, base, sources, selection),
-        ..SelectionOffer::default()
+    offer.unwrap_or_else(|| {
+        let text = blank_page_text_offer(document, base, sources, selection);
+        SelectionOffer::default().with_text(text)
     })
 }
 
@@ -394,18 +435,18 @@ fn text_offer(
     sources: ImportedSources<'_, '_>,
     (page, object): (&lopdf::Document, lopdf::ObjectId),
     runs: &[TextRun],
-) -> Option<Vec<pdf_edit::TextStyleOffer>> {
+) -> Option<pdf_edit::TextOffer> {
     let id = runs.first()?.page;
     // A copy still in the queue goes by the name its font has in the clip,
     // which here may be that of the word it was laid over.
     let is_a_copy = |run: &TextRun| crate::checkpoint::is_a_copy(document, run.id);
     if !crate::as_written::has_pushes(document, id) && !runs.iter().any(is_a_copy) {
-        if let Ok(offer) = pdf_edit::text_style_offer(page, object, runs) {
+        if let Ok(offer) = pdf_edit::text_offer(page, object, runs) {
             return Some(offer);
         }
     }
     let runs = runs_as_written(document, base, sources, (page, object), runs)?;
-    pdf_edit::text_style_offer(page, object, &runs).ok()
+    pdf_edit::text_offer(page, object, &runs).ok()
 }
 
 /// [`text_offer`] of runs one of which has another just like it in its place:
@@ -416,7 +457,7 @@ fn twin_text_offer(
     sources: ImportedSources<'_, '_>,
     (page, object): (&lopdf::Document, lopdf::ObjectId),
     runs: &[TextRun],
-) -> Option<Vec<pdf_edit::TextStyleOffer>> {
+) -> Option<pdf_edit::TextOffer> {
     let id = runs.first()?.page;
     let written = pdf_edit::read_page_object_content(page, object, id).ok()?;
     let backing = (page, object);
@@ -427,7 +468,7 @@ fn twin_text_offer(
             Traced::WhereShown | Traced::Unsure => None,
         })
         .collect();
-    pdf_edit::text_style_offer(page, object, &runs?).ok()
+    pdf_edit::text_offer(page, object, &runs?).ok()
 }
 
 /// `runs`, all on one page, as `object` of `page` paints them, the page with
@@ -566,7 +607,7 @@ fn blank_page_text_offer(
     base: &LopdfDocument,
     sources: ImportedSources<'_, '_>,
     selection: &pdf_edit::Selection,
-) -> Option<Vec<pdf_edit::TextStyleOffer>> {
+) -> Option<pdf_edit::TextOffer> {
     let page = selection.runs.first()?.page;
     if !selection.is_on_one_page() || !crate::origin::is_blank_page(document, page) {
         return None;

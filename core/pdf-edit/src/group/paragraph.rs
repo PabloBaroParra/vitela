@@ -9,11 +9,13 @@
 //!   [`MAX_LEADING`] ems, and every step after the first stays within
 //!   [`LEADING_TOLERANCE`] of it — a bigger gap is a paragraph break;
 //! - the lines share an edge (left, centre or right, within
-//!   [`EDGE_TOLERANCE`]), judged on the first pair and then required of
-//!   every line, and overlap horizontally;
+//!   [`EDGE_TOLERANCE`]) and overlap horizontally;
 //! - no other line sits between them, and they are not two rows of a grid —
 //!   a table, or columns of prose — where each has a neighbour on its own
 //!   baseline and those neighbours stack too.
+//!
+//! Which edge that is goes by the first two lines, except where all the lines
+//! are asked about: see [`Edges`].
 //!
 //! Everything is measured in the paragraph's em: the height of its lines.
 
@@ -26,7 +28,7 @@ const SIZE_TOLERANCE: f64 = 0.1;
 
 /// The tightest baseline step that is still two lines, in ems: set solid
 /// with a little negative leading.
-const MIN_LEADING: f64 = 0.9;
+pub(crate) const MIN_LEADING: f64 = 0.9;
 
 /// The widest baseline step that is still one paragraph, in ems.
 ///
@@ -34,7 +36,7 @@ const MIN_LEADING: f64 = 0.9;
 /// which the shipped sample uses (14 pt type on a 32 pt step, 2.29 em) for
 /// a sentence that runs on over three lines. A blank line in such a layout
 /// doubles the step, which the steady-leading rule then refuses.
-const MAX_LEADING: f64 = 2.4;
+pub(crate) const MAX_LEADING: f64 = 2.4;
 
 /// How far a later step may drift from the first, in ems, and still be the
 /// same leading.
@@ -43,17 +45,81 @@ const LEADING_TOLERANCE: f64 = 0.15;
 /// How far two lines' shared edge may be out of line, in ems.
 const EDGE_TOLERANCE: f64 = 0.5;
 
+/// How far apart the edges of lines that were put there may be, in ems: what
+/// a file's few decimals make of it.
+const EXACT_EDGE: f64 = 0.01;
+
+/// The same for a leading at one of its limits, for [`Edges::OfAll`].
+const LIMIT_SLACK: f64 = 0.001;
+
+/// How the edge a paragraph is aligned by is told from its lines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Edges {
+    /// The first that its first two lines share, left before centre before
+    /// right; a line below that is off it starts another paragraph. How a
+    /// page is read, and what a paragraph is laid out again by.
+    OfFirstTwo,
+    /// Any that all of its lines share: two lines nearly as wide as each
+    /// other share all three, and the third tells which it is. For lines
+    /// already picked out as one text, that may have been put there by it.
+    OfAll,
+}
+
+const EDGES: [Alignment; 3] = [Alignment::Left, Alignment::Center, Alignment::Right];
+
 /// A paragraph being built: its lines (indices into the pass's lines) top to
-/// bottom, the edge they share, and the first baseline step.
+/// bottom, which of [`EDGES`] it can still be aligned by, and the first baseline step.
 pub(super) struct Paragraph {
     pub(super) lines: Vec<usize>,
-    pub(super) alignment: Alignment,
+    edges: [bool; 3],
     step: Option<f64>,
+}
+
+impl Paragraph {
+    /// The edge its lines read as aligned by: the first they share, left
+    /// before centre before right. For [`Edges::OfAll`] one they line up on
+    /// exactly goes before one they are only near: text put to the right
+    /// whose lines are nearly as wide as each other is not left-aligned.
+    pub(super) fn alignment(&self, lines: &[Line], by: Edges) -> Alignment {
+        let first = |wanted: [bool; 3]| {
+            let mut edges = EDGES.into_iter().zip(wanted);
+            edges.find_map(|(edge, wanted)| wanted.then_some(edge))
+        };
+        let exact = (by == Edges::OfAll).then(|| {
+            let boxes: Vec<Rect> = self.lines.iter().map(|&at| lines[at].line.bbox).collect();
+            let exact = lined_up(&boxes, lines[self.lines[0]].height);
+            [0, 1, 2].map(|at| self.edges[at] && exact[at])
+        });
+        exact
+            .and_then(first)
+            .or_else(|| first(self.edges))
+            .unwrap_or_default()
+    }
+}
+
+/// On which of [`EDGES`] the lines in `boxes`, `em` tall, line up exactly.
+pub(crate) fn lined_up(boxes: &[Rect], em: f64) -> [bool; 3] {
+    EDGES.map(|alignment| {
+        let at = boxes.iter().map(|bbox| edge(alignment, *bbox));
+        let (low, high) = at.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), at| {
+            (low.min(at), high.max(at))
+        });
+        high - low <= EXACT_EDGE * em
+    })
+}
+
+/// Whether lines `em` tall and `leading` apart still read as one paragraph.
+fn is_leading(leading: f64, em: f64, by: Edges) -> bool {
+    let slack = match by {
+        Edges::OfFirstTwo => 0.0,
+        Edges::OfAll => LIMIT_SLACK,
+    };
+    ((MIN_LEADING - slack) * em..=(MAX_LEADING + slack) * em).contains(&leading)
 }
 
 /// Stacks `lines` into paragraphs. Every line lands in exactly one; a line
 /// that joins nothing is a paragraph of one.
-pub(super) fn stack(lines: &[Line]) -> Vec<Paragraph> {
+pub(super) fn stack(lines: &[Line], by: Edges) -> Vec<Paragraph> {
     let mut order: Vec<usize> = (0..lines.len()).collect();
     order.sort_by(|&a, &b| {
         let (a, b) = (&lines[a], &lines[b]);
@@ -69,19 +135,19 @@ pub(super) fn stack(lines: &[Line]) -> Vec<Paragraph> {
             .iter()
             .enumerate()
             .filter_map(|(at, paragraph)| {
-                joins(lines, paragraph, index).map(|(step, alignment)| (at, step, alignment))
+                joins(lines, paragraph, index, by).map(|(step, edges)| (at, step, edges))
             })
             .min_by(|a, b| a.1.total_cmp(&b.1));
         match best {
-            Some((at, step, alignment)) => {
+            Some((at, step, edges)) => {
                 let paragraph = &mut paragraphs[at];
                 paragraph.lines.push(index);
                 paragraph.step.get_or_insert(step);
-                paragraph.alignment = alignment;
+                paragraph.edges = edges;
             }
             None => paragraphs.push(Paragraph {
                 lines: vec![index],
-                alignment: Alignment::Left,
+                edges: [true; 3],
                 step: None,
             }),
         }
@@ -89,9 +155,14 @@ pub(super) fn stack(lines: &[Line]) -> Vec<Paragraph> {
     paragraphs
 }
 
-/// The baseline step and shared edge when line `next` continues
+/// The baseline step and the edges still shared when line `next` continues
 /// `paragraph`; `None` when it does not.
-fn joins(lines: &[Line], paragraph: &Paragraph, next: usize) -> Option<(f64, Alignment)> {
+fn joins(
+    lines: &[Line],
+    paragraph: &Paragraph,
+    next: usize,
+    by: Edges,
+) -> Option<(f64, [bool; 3])> {
     let last_index = *paragraph.lines.last()?;
     let (first, last, below) = (&lines[paragraph.lines[0]], &lines[last_index], &lines[next]);
     let em = last.height;
@@ -104,7 +175,7 @@ fn joins(lines: &[Line], paragraph: &Paragraph, next: usize) -> Option<(f64, Ali
     }
 
     let step = last.line.baseline - below.line.baseline;
-    if !(MIN_LEADING * em..=MAX_LEADING * em).contains(&step) {
+    if !is_leading(step, em, by) {
         return None;
     }
     if paragraph
@@ -117,35 +188,32 @@ fn joins(lines: &[Line], paragraph: &Paragraph, next: usize) -> Option<(f64, Ali
         return None;
     }
 
-    let alignment = match paragraph.step {
-        None => shared_edge(first.line.bbox, below.line.bbox, em)?,
-        Some(_) => {
-            let kept = paragraph.alignment;
-            aligned(kept, first.line.bbox, below.line.bbox, em).then_some(kept)?
-        }
-    };
+    let mut edges = paragraph.edges;
+    for (shared, alignment) in edges.iter_mut().zip(EDGES) {
+        *shared &= aligned(alignment, first.line.bbox, below.line.bbox, em);
+    }
+    let shared = edges.iter().position(|shared| *shared)?;
+    if by == Edges::OfFirstTwo {
+        edges = [0, 1, 2].map(|edge| edge == shared);
+    }
 
     if line_between(lines, last_index, next) || rows_of_a_grid(lines, last_index, next) {
         return None;
     }
-    Some((step, alignment))
-}
-
-/// The edge two lines share, preferring left, then centre, then right — a
-/// pair of equally wide lines shares all three and reads as left-aligned.
-fn shared_edge(first: Rect, other: Rect, em: f64) -> Option<Alignment> {
-    [Alignment::Left, Alignment::Center, Alignment::Right]
-        .into_iter()
-        .find(|&alignment| aligned(alignment, first, other, em))
+    Some((step, edges))
 }
 
 fn aligned(alignment: Alignment, first: Rect, other: Rect, em: f64) -> bool {
-    let edge = |rect: Rect| match alignment {
+    (edge(alignment, first) - edge(alignment, other)).abs() <= EDGE_TOLERANCE * em
+}
+
+/// Where the edge of `rect` that `alignment` names is.
+fn edge(alignment: Alignment, rect: Rect) -> f64 {
+    match alignment {
         Alignment::Left => rect.x,
         Alignment::Center => rect.x + rect.width / 2.0,
         Alignment::Right => rect.x + rect.width,
-    };
-    (edge(first) - edge(other)).abs() <= EDGE_TOLERANCE * em
+    }
 }
 
 /// How much two boxes overlap horizontally; zero or less when they do not.
@@ -178,7 +246,7 @@ fn line_between(lines: &[Line], upper: usize, lower: usize) -> bool {
 /// two columns of prose, which this keeps line by line: conservative, since
 /// a line a reader edits on its own is today's behaviour. A cell that wraps
 /// beside a one-line row still joins: its second line has no neighbour.
-fn rows_of_a_grid(lines: &[Line], upper: usize, lower: usize) -> bool {
+pub(super) fn rows_of_a_grid(lines: &[Line], upper: usize, lower: usize) -> bool {
     let neighbours = |of: usize| {
         let line = &lines[of];
         let margin = LINE_TOLERANCE * line.height;
@@ -197,7 +265,7 @@ fn rows_of_a_grid(lines: &[Line], upper: usize, lower: usize) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{group_text_runs, TextBlock};
+    use super::super::{group_picked_runs, group_text_runs, TextBlock};
     use super::*;
     use pdf_document::{ContentItemId, FontKind, PageId, Rect, TextRun};
 
@@ -325,6 +393,99 @@ mod tests {
         let blocks = group_text_runs(&runs);
         assert_eq!(blocks.len(), 1);
         assert_eq!(blocks[0].alignment, Alignment::Right);
+    }
+
+    /// The page's own grouping goes by the first edge the first two lines
+    /// share, and retype lays a paragraph out by it: neither a third line nor
+    /// an edge they share more exactly changes which it is.
+    #[test]
+    fn the_first_edge_two_lines_share_is_the_edge_of_the_paragraph() {
+        let read = |lines: &[(f64, f64)]| {
+            let runs: Vec<TextRun> = (lines.iter().enumerate())
+                .map(|(at, (x, width))| {
+                    let baseline = 700.0 - 14.0 * at as f64;
+                    run(at as u64, *x, baseline, *width, 10.0, "line")
+                })
+                .collect();
+            let blocks = group_text_runs(&runs);
+            let read = blocks.iter().map(|it| (it.lines.len(), it.alignment));
+            read.collect::<Vec<_>>()
+        };
+        let (left, center) = (Alignment::Left, Alignment::Center);
+        assert_eq!(
+            read(&[(100.0, 300.0), (100.0, 300.0), (220.0, 60.0)]),
+            [(2, left), (1, left)]
+        );
+        assert_eq!(read(&[(104.0, 296.0), (100.0, 300.0)]), [(2, left)]);
+        assert_eq!(read(&[(103.0, 294.0), (100.0, 300.0)]), [(2, left)]);
+        assert_eq!(
+            read(&[(120.0, 260.0), (100.0, 300.0), (106.0, 288.0)]),
+            [(3, center)]
+        );
+    }
+
+    #[test]
+    fn a_leading_past_the_limit_is_no_paragraph_by_however_little() {
+        for (step, blocks) in [(8.999, 2), (9.001, 1), (23.999, 1), (24.001, 2)] {
+            let runs = [
+                run(1, 100.0, 700.0, 200.0, 10.0, "a"),
+                run(2, 100.0, 700.0 - step, 200.0, 10.0, "b"),
+            ];
+            assert_eq!(group_text_runs(&runs).len(), blocks, "{step}");
+        }
+    }
+
+    /// Lines picked out as one text, each a run with nothing but letters.
+    fn picked(runs: &[TextRun]) -> Vec<TextBlock> {
+        let seen: Vec<_> = runs.iter().map(|run| Some(run.bbox)).collect();
+        group_picked_runs(runs, &seen)
+    }
+
+    /// Among picked lines the edge is told by all of them: the first two can
+    /// be nearly as wide as each other, and share all three.
+    #[test]
+    fn picked_lines_are_aligned_by_the_edge_all_of_them_share() {
+        for (part, alignment) in [(0.5, Alignment::Center), (1.0, Alignment::Right)] {
+            let line = |id: u64, width: f64| {
+                let baseline = 714.0 - 14.0 * id as f64;
+                run(id, 300.0 - part * width, baseline, width, 10.0, "line")
+            };
+            let blocks = picked(&[line(1, 200.0), line(2, 197.0), line(3, 60.0)]);
+            assert_eq!(blocks.len(), 1, "{alignment:?}");
+            assert_eq!(blocks[0].alignment, alignment);
+        }
+    }
+
+    /// Left is what they read as within half an em of it, unless they line up
+    /// exactly on another edge and not on that one.
+    #[test]
+    fn an_edge_picked_lines_are_exactly_at_goes_before_one_they_are_near() {
+        let read = |first: (f64, f64), second: (f64, f64)| {
+            let blocks = picked(&[
+                run(1, first.0, 700.0, first.1, 10.0, "a"),
+                run(2, second.0, 686.0, second.1, 10.0, "b"),
+            ]);
+            assert_eq!(blocks.len(), 1);
+            blocks[0].alignment
+        };
+        assert_eq!(read((100.0, 200.0), (103.0, 194.0)), Alignment::Center);
+        assert_eq!(read((100.0, 200.0), (103.0, 197.0)), Alignment::Right);
+        assert_eq!(read((100.0, 200.0), (100.0, 194.0)), Alignment::Left);
+        assert_eq!(read((100.0, 200.0), (100.0, 200.0)), Alignment::Left);
+        assert_eq!(read((100.0, 200.0), (102.0, 197.0)), Alignment::Left);
+    }
+
+    /// A file keeps its numbers to a few decimals, so a spacing they were
+    /// given right at the limit is read back a hair past it.
+    #[test]
+    fn picked_lines_at_the_limit_are_still_a_paragraph() {
+        for step in [8.99999, 24.00001] {
+            let runs = [
+                run(1, 100.0, 700.0, 200.0, 10.0, "a"),
+                run(2, 100.0, 700.0 - step, 200.0, 10.0, "b"),
+            ];
+            assert_eq!(picked(&runs).len(), 1, "{step}");
+        }
     }
 
     #[test]

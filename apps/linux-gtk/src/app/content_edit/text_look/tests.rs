@@ -78,14 +78,46 @@ fn said(viewer: &Viewer) -> [String; 5] {
         of(&rows.font),
         rows.size.text().to_string(),
         rows.color_text.text().to_string(),
-        of(&rows.alignment),
-        of(&rows.spacing),
+        aligned(rows).unwrap_or_default(),
+        if rows.spacing.get_visible() {
+            rows.spacing.text().to_string()
+        } else {
+            String::new()
+        },
     ]
+}
+
+/// What the one button that is down says; none is down where none is shown.
+fn aligned(rows: &TextLookRows) -> Option<String> {
+    let down = rows.alignment.iter().filter(|button| button.is_active());
+    let down: Vec<_> = down.filter(|button| button.is_visible()).collect();
+    assert!(down.len() <= 1, "one edge at a time");
+    let shown = down
+        .first()
+        .filter(|button| button.parent().is_some_and(|row| row.get_visible()));
+    shown.and_then(|button| Some(button.label()?.to_string()))
+}
+
+/// A press of the button of `alignment`, as a click or the space bar makes.
+fn press(viewer: &Viewer, alignment: Alignment) {
+    rows(viewer).alignment[alignment as usize].emit_clicked();
+}
+
+fn type_spacing(viewer: &Viewer, text: &str) {
+    rows(viewer).spacing.set_text(text);
+    rows(viewer).spacing.emit_activate();
 }
 
 fn type_size(viewer: &Viewer, text: &str) {
     rows(viewer).size.set_text(text);
     rows(viewer).size.emit_activate();
+}
+
+fn sized(size: f64) -> Change {
+    Change {
+        size: Some(size),
+        ..Change::default()
+    }
 }
 
 fn color(viewer: &Viewer, color: Color) {
@@ -143,10 +175,7 @@ fn gtk_ui_the_rows_say_what_the_selected_text_looks_like() {
 
     choose(&fixture, PARAGRAPH);
     assert!(rows(viewer).root.get_visible());
-    assert_eq!(
-        said(viewer),
-        ["Helvetica", "12", "#000000", "Left", "15 pt"]
-    );
+    assert_eq!(said(viewer), ["Helvetica", "12", "#000000", "Left", "15"]);
     assert_eq!(is_open(viewer), [true, true]);
     assert!(!rows(viewer).refusal.get_visible());
 
@@ -195,7 +224,7 @@ fn gtk_ui_a_paragraph_grows_with_its_line_spacing() {
     let fixture = page();
     let viewer = fixture.viewer();
     choose(&fixture, PARAGRAPH);
-    for (size, spacing) in [("24", "30 pt"), ("4", "5 pt"), ("12", "15 pt")] {
+    for (size, spacing) in [("24", "30"), ("4", "5"), ("12", "15")] {
         type_size(viewer, size);
         assert_eq!(said(viewer)[1..], [size, "#000000", "Left", spacing]);
         land_refresh(viewer);
@@ -223,6 +252,7 @@ fn gtk_ui_what_is_no_size_puts_the_field_back() {
     let viewer = fixture.viewer();
     choose(&fixture, WORD);
     for typed in ["", "big", "0", "1001", "-3"] {
+        viewer.info("");
         type_size(viewer, typed);
         assert_eq!(rows(viewer).size.text(), "20", "{typed:?}");
         assert_eq!(viewer.last_said(), tr("edit-text-look-size-invalid"));
@@ -335,7 +365,7 @@ fn gtk_ui_a_document_that_may_not_be_edited_greys_the_rows() {
     assert_eq!(said(viewer)[1], "20", "still there to read");
     assert_eq!(is_open(viewer), [false, false]);
     assert_eq!(rows(viewer).refusal.text(), reason);
-    assert!(!change(viewer, &runs, Some(30.0), None));
+    assert!(!change(viewer, &runs, sized(30.0)));
     assert_eq!(steps(viewer), 0);
     assert_eq!(viewer.last_said(), reason);
 }
@@ -583,7 +613,7 @@ fn gtk_ui_text_that_cannot_change_keeps_its_values_and_says_why() {
     update_content_edit_controls(viewer);
     says(locks::LOCKED);
     assert_eq!(said(viewer)[..3], ["Helvetica", "20", "#0000FF"]);
-    assert!(!change(viewer, &runs, Some(30.0), None));
+    assert!(!change(viewer, &runs, sized(30.0)));
     assert_eq!(steps(viewer), 0);
     assert_eq!(viewer.last_said(), tr(locks::LOCKED));
     toggle_lock(viewer);
@@ -757,6 +787,7 @@ fn every_message_exists_in_both_languages() {
         "edit-text-look-reading",
         "edit-text-look-size-name",
         "edit-text-look-size-name-mixed",
+        "edit-text-look-spacing-name",
         "edit-text-look-color-name",
         "edit-text-look-done",
         "edit-text-look-color-title",
@@ -810,4 +841,466 @@ fn gtk_ui_a_block_outlives_a_checkpoint_and_takes_another_size() {
     assert_eq!(at(), ("Blue".to_string(), true));
     type_size(viewer, "31");
     assert_eq!(sizes(), [20.0, 31.0]);
+}
+
+fn step_of(alignment: Alignment) -> &'static str {
+    match alignment {
+        Alignment::Left => "Left",
+        Alignment::Center => "Center",
+        Alignment::Right => "Right",
+    }
+}
+
+/// The boxes of the paragraph's lines in the saved file, from the top.
+fn saved_lines(viewer: &Viewer) -> Vec<pdf_document::Rect> {
+    let bytes = with_session(viewer, |session| saved_bytes(session));
+    let file = lopdf::Document::load_mem(&bytes).expect("the file loads");
+    let runs = pdf_edit::read_page_content(&file, pdf_document::PageId(0))
+        .expect("the page reads")
+        .text_runs;
+    ["The first line of it", "the second line of", "the third"]
+        .map(|text| {
+            let found = runs.iter().find(|run| run.text == text);
+            found.expect("the line is in the file").bbox
+        })
+        .to_vec()
+}
+
+fn lines_at(viewer: &Viewer, alignment: Alignment) -> bool {
+    let edges = saved_lines(viewer).into_iter().map(|line| match alignment {
+        Alignment::Left => line.x,
+        Alignment::Center => line.x + line.width / 2.0,
+        Alignment::Right => line.x + line.width,
+    });
+    let edges: Vec<f64> = edges.collect();
+    edges.iter().all(|edge| (edge - edges[0]).abs() < 1e-6)
+}
+
+/// How many texts are selected.
+fn held_runs(viewer: &Viewer) -> usize {
+    with_session(viewer, |session| {
+        target(session).map_or(0, |members| members.runs.len())
+    })
+}
+
+#[gtk::test]
+fn gtk_ui_a_press_puts_the_lines_to_that_edge_in_one_step() {
+    let fixture = page();
+    let viewer = fixture.viewer();
+    choose(&fixture, PARAGRAPH);
+    press(viewer, Alignment::Left);
+    assert_eq!(steps(viewer), 0, "that is where they are");
+    assert_eq!(said(viewer)[3], "Left", "and the button stays down");
+    let presses = [Alignment::Right, Alignment::Center, Alignment::Left];
+    for (at, alignment) in presses.into_iter().enumerate() {
+        press(viewer, alignment);
+        press(viewer, alignment);
+        assert_eq!(steps(viewer), at + 1, "{}", viewer.last_said());
+        assert_eq!(
+            said(viewer)[1..],
+            ["12", "#000000", step_of(alignment), "15"]
+        );
+        assert!(lines_at(viewer, alignment), "{alignment:?}");
+        assert_eq!(held_runs(viewer), 3);
+        land_refresh(viewer);
+        assert_eq!(
+            said(viewer)[3],
+            step_of(alignment),
+            "and once it is read again"
+        );
+        assert_eq!(held_runs(viewer), 3);
+    }
+    undo(viewer);
+    assert!(lines_at(viewer, Alignment::Center));
+    choose(&fixture, PARAGRAPH);
+    assert_eq!(said(viewer)[3], "Center");
+    redo(viewer);
+    choose(&fixture, PARAGRAPH);
+    assert_eq!(said(viewer)[3], "Left");
+}
+
+#[gtk::test]
+fn gtk_ui_a_spacing_is_one_step_and_what_is_none_puts_the_field_back() {
+    let fixture = page();
+    let viewer = fixture.viewer();
+    choose(&fixture, PARAGRAPH);
+    type_spacing(viewer, "15");
+    type_spacing(viewer, " 15,00 pt");
+    assert_eq!(steps(viewer), 0, "what it has already is no edit");
+    for typed in ["", "wide", "0", "-3", "10.7", "28.9"] {
+        viewer.info("");
+        type_spacing(viewer, typed);
+        assert_eq!(rows(viewer).spacing.text(), "15", "{typed:?}");
+        assert_eq!(viewer.last_said(), tr("edit-text-look-spacing-invalid"));
+    }
+    assert_eq!(steps(viewer), 0);
+    for (at, (typed, shown)) in [("20,5", "20.5"), ("10.8", "10.8"), ("28.8", "28.8")]
+        .into_iter()
+        .enumerate()
+    {
+        type_spacing(viewer, typed);
+        assert_eq!(steps(viewer), at + 1, "{}", viewer.last_said());
+        assert_eq!(said(viewer)[3..], ["Left", shown]);
+        let lines = saved_lines(viewer);
+        let spacing: f64 = shown.parse().unwrap();
+        assert!((lines[0].y - lines[1].y - spacing).abs() < 1e-6);
+        assert!((lines[1].y - lines[2].y - spacing).abs() < 1e-6);
+        land_refresh(viewer);
+        assert_eq!((held_runs(viewer), said(viewer)[4].as_str()), (3, shown));
+    }
+    // Typed for one text, it does not land on the next.
+    rows(viewer).spacing.set_text("16");
+    choose(&fixture, WORD);
+    rows(viewer).spacing.emit_activate();
+    assert_eq!(steps(viewer), 3);
+}
+
+/// Lines so nearly of one width that they are close to every edge at once.
+#[gtk::test]
+fn gtk_ui_lines_of_nearly_one_width_show_the_edge_that_was_pressed() {
+    let fixture = Fixture::opened_page(
+        b"BT /F1 12 Tf 15 TL 100 700 Td (some lines) Tj T* (some line) Tj ET \
+BT /F1 12 Tf 15 TL 100 500 Td (level) Tj T* (level) Tj ET",
+        PageRotation::None,
+    );
+    let viewer = fixture.viewer();
+    hold_refresh(viewer);
+    choose(&fixture, (110.0, 704.0));
+    for alignment in [Alignment::Center, Alignment::Right, Alignment::Left] {
+        press(viewer, alignment);
+        assert_eq!(said(viewer)[3], step_of(alignment));
+        press(viewer, alignment);
+        land_refresh(viewer);
+        assert_eq!(said(viewer)[3], step_of(alignment));
+    }
+    assert_eq!(steps(viewer), 3);
+    // Of one width, they are at every edge: no press moves anything.
+    choose(&fixture, (110.0, 504.0));
+    press(viewer, Alignment::Right);
+    assert_eq!((steps(viewer), said(viewer)[3].as_str()), (3, "Left"));
+}
+
+/// The lines that follow a paragraph are left where they are, and it is still
+/// all that is selected when they come to read as one with it.
+#[gtk::test]
+fn gtk_ui_a_paragraph_drawn_over_the_next_one_stays_selected_alone() {
+    let fixture = Fixture::opened_page(
+        b"BT /F1 12 Tf 15 TL 100 700 Td (some lines) Tj T* (of it) Tj ET \
+BT /F1 12 Tf 15 TL 100 670 Td 0 -10 Td (the next) Tj T* (one) Tj ET",
+        PageRotation::None,
+    );
+    let viewer = fixture.viewer();
+    hold_refresh(viewer);
+    choose(&fixture, (110.0, 704.0));
+    for spacing in ["28", "15"] {
+        type_spacing(viewer, spacing);
+        assert_eq!(said(viewer)[4], spacing, "{}", viewer.last_said());
+        land_refresh(viewer);
+        assert_eq!(held_runs(viewer), 2);
+    }
+    assert_eq!(steps(viewer), 2);
+}
+
+#[gtk::test]
+fn gtk_ui_lines_that_cannot_move_are_greyed_and_say_why() {
+    let fixture = Fixture::opened_page(
+        b"BT /F1 12 Tf 15 TL 100 700 Td (some lines) Tj T* (of it) Tj /F1 8 Tf ( small) Tj ET \
+q 90 480 200 40 re 95 480 9 9 re W n BT /F1 12 Tf 15 TL 100 500 Td (other lines) Tj T* (of it) Tj ET Q",
+        PageRotation::None,
+    );
+    let viewer = fixture.viewer();
+    hold_refresh(viewer);
+    for (point, key) in [
+        ((110.0, 704.0), "edit-text-look-shared-line"),
+        ((110.0, 504.0), "edit-text-look-clipped"),
+    ] {
+        choose(&fixture, point);
+        assert_eq!(is_open(viewer), [true, true], "the rest can change");
+        assert_eq!(said(viewer)[3..], ["Left", "15"], "still there to read");
+        assert_eq!(rows(viewer).refusal.text(), tr(key));
+        for control in lines_controls(viewer) {
+            assert!(!control.is_sensitive(), "{key}");
+            let tooltip = control.tooltip_text().unwrap_or_default();
+            assert!(tooltip.contains(&tr(key)), "{tooltip}");
+        }
+        press(viewer, Alignment::Right);
+        assert_eq!((steps(viewer), said(viewer)[3].as_str()), (0, "Left"));
+    }
+}
+
+fn lines_controls(viewer: &Viewer) -> Vec<gtk::Widget> {
+    let rows = rows(viewer);
+    let buttons = rows.alignment.iter().map(|button| button.clone().upcast());
+    buttons.chain([rows.spacing.clone().upcast()]).collect()
+}
+
+/// A page the reader sees turned, a locked paragraph, and one that is being
+/// retyped.
+#[gtk::test]
+fn gtk_ui_what_holds_all_of_the_text_holds_its_lines() {
+    let greyed = |viewer: &Viewer| lines_controls(viewer).iter().all(|it| !it.is_sensitive());
+    let fixture = page();
+    let viewer = fixture.viewer();
+    with_session(viewer, |session| {
+        let document = session.document_model.as_mut().expect("a model");
+        document.pages[0].rotation = pdf_document::Rotation::Clockwise90;
+    });
+    choose(&fixture, PARAGRAPH);
+    assert!(greyed(viewer));
+    assert_eq!(rows(viewer).refusal.text(), tr("edit-text-look-not-level"));
+
+    let fixture = page();
+    let viewer = fixture.viewer();
+    choose(&fixture, PARAGRAPH);
+    let runs = still_selected(viewer).expect("a text").0;
+    toggle_lock(viewer);
+    update_content_edit_controls(viewer);
+    assert!(greyed(viewer));
+    assert_eq!(rows(viewer).refusal.text(), tr(locks::LOCKED));
+    let right = Change::arrange(Arrange {
+        align: Some(Alignment::Right.into()),
+        leading: None,
+    });
+    assert!(!change(viewer, &runs, right));
+    assert_eq!(steps(viewer), 0);
+    assert_eq!(viewer.last_said(), tr(locks::LOCKED));
+    toggle_lock(viewer);
+    update_content_edit_controls(viewer);
+    assert!(!greyed(viewer));
+
+    block::retype_selected(viewer);
+    update_content_edit_controls(viewer);
+    assert!(greyed(viewer));
+    assert_eq!(rows(viewer).refusal.text(), tr("edit-text-look-editing"));
+    editor::cancel(viewer);
+}
+
+/// Without a checkpoint too, and with other things selected with it.
+#[gtk::test]
+fn gtk_ui_the_lines_move_in_the_queue_and_beside_a_shape() {
+    let fixture = page();
+    let viewer = fixture.viewer();
+    with_session(viewer, forbid_checkpoints);
+    pick(&fixture, &[PARAGRAPH, SQUARE]);
+    update_content_edit_controls(viewer);
+    press(viewer, Alignment::Right);
+    type_spacing(viewer, "20");
+    assert_eq!(steps(viewer), 2, "{}", viewer.last_said());
+    assert_eq!(said(viewer)[3..], ["Right", "20"]);
+    let held = with_session(viewer, |session| {
+        let members = &session.content_selection.as_ref().expect("kept").members;
+        (members.runs.len(), members.paths.len())
+    });
+    assert_eq!(held, (3, 1));
+    assert!(lines_at(viewer, Alignment::Right));
+}
+
+/// A group is found again wherever its lines went, and undone with them.
+#[gtk::test]
+fn gtk_ui_a_grouped_paragraph_stays_grouped_when_its_lines_move() {
+    let fixture = page();
+    let viewer = fixture.viewer();
+    group(&fixture, &[PARAGRAPH, SQUARE]);
+    press(viewer, Alignment::Right);
+    type_spacing(viewer, "20");
+    assert_eq!(steps(viewer), 2, "{}", viewer.last_said());
+    let members = |viewer: &Viewer| {
+        deselect(&fixture);
+        click(&fixture, SQUARE);
+        let held = held(viewer);
+        (held.runs.len(), held.paths.len())
+    };
+    settle(viewer);
+    assert_eq!(members(viewer), (3, 1));
+    undo(viewer);
+    undo(viewer);
+    assert_eq!(members(viewer), (3, 1));
+}
+
+#[gtk::test]
+fn gtk_ui_the_lines_ask_the_page_no_more_than_the_rest() {
+    let fixture = page();
+    let viewer = fixture.viewer();
+    assert_eq!(offers::queries_of(|| choose(&fixture, PARAGRAPH)), 1);
+    assert_eq!(offers::queries_of(|| press(viewer, Alignment::Right)), 1);
+    assert_eq!(offers::queries_of(|| press(viewer, Alignment::Right)), 0);
+    let typing = offers::queries_of(|| {
+        rows(viewer).spacing.set_text("2");
+        update_content_edit_controls(viewer);
+    });
+    assert_eq!((typing, rows(viewer).spacing.text().as_str()), (0, "2"));
+}
+
+/// The keyboard: a button pressed with it keeps the focus, and so does the
+/// field, which also commits when it is left.
+#[gtk::test]
+fn gtk_ui_the_lines_can_be_arranged_from_the_keyboard() {
+    let fixture = page();
+    let viewer = fixture.viewer();
+    let window = &fixture.built.window;
+    crate::app::content_edit::open_edit_pdf(viewer);
+    choose(&fixture, PARAGRAPH);
+    let button = &rows(viewer).alignment[Alignment::Right as usize];
+    assert!(button.grab_focus());
+    press(viewer, Alignment::Right);
+    land_refresh(viewer);
+    assert!(button.is_focus(), "kept over the refresh");
+    let entry = &rows(viewer).spacing;
+    assert!(entry.grab_focus());
+    type_spacing(viewer, "18");
+    entry.set_text("20");
+    land_refresh(viewer);
+    assert!(rows(viewer).has_cursor());
+    assert_eq!(entry.text(), "20", "with what was typed since");
+    gtk::prelude::RootExt::set_focus(window, None::<&gtk::Widget>);
+    assert!(
+        wait_until(|| steps(viewer) == 3),
+        "the focus leaving commits"
+    );
+    assert_eq!(said(viewer)[3..], ["Right", "20"]);
+    // With nothing left to arrange, the row lets go of the focus it had, and
+    // nothing after it is handed that.
+    assert!(button.grab_focus());
+    choose(&fixture, WORD);
+    assert_eq!(gtk::prelude::GtkWindowExt::focus(window), None);
+}
+
+#[gtk::test]
+fn gtk_ui_the_lines_controls_are_named_in_both_languages() {
+    for (language, center, name) in [
+        (Language::English, "Center", "Center the lines"),
+        (Language::Spanish, "Centro", "Centrar las líneas"),
+    ] {
+        let _language = speak(language);
+        let fixture = page();
+        let viewer = fixture.viewer();
+        choose(&fixture, PARAGRAPH);
+        press(viewer, Alignment::Center);
+        assert_eq!(said(viewer)[3], center);
+        let rows = rows(viewer);
+        let button = &rows.alignment[Alignment::Center as usize];
+        assert_eq!(accessible_label_mismatch(button, name), None);
+        let tooltip = button.tooltip_text().unwrap_or_default();
+        assert_eq!(tooltip, name, "the word on it may be cut off");
+        let row: gtk::Widget = button.parent().expect("a row");
+        assert_eq!(row.accessible_role(), gtk::AccessibleRole::Group);
+        assert_eq!(accessible_label_mismatch(&row, &tr(ALIGNMENT)), None);
+        let name = tr("edit-text-look-spacing-name");
+        assert_eq!(accessible_label_mismatch(&rows.spacing, &name), None);
+    }
+}
+
+/// A click on an edge leaves the focus in the field, with what was typed
+/// there not committed yet: that goes first, as a step of its own.
+#[gtk::test]
+fn gtk_ui_what_was_being_typed_is_committed_before_the_lines_are_aligned() {
+    type Field = fn(&TextLookRows) -> &gtk::Entry;
+    let size: Field = |rows| &rows.size;
+    let spacing: Field = |rows| &rows.spacing;
+    for (field, typed, after) in [
+        (size, "14", ["14", "#000000", "Right", "17.5"]),
+        (spacing, "20", ["12", "#000000", "Right", "20"]),
+    ] {
+        let fixture = page();
+        let viewer = fixture.viewer();
+        crate::app::content_edit::open_edit_pdf(viewer);
+        choose(&fixture, PARAGRAPH);
+        assert!(field(rows(viewer)).grab_focus());
+        field(rows(viewer)).set_text(typed);
+        press(viewer, Alignment::Right);
+        assert_eq!(steps(viewer), 2, "{typed}: {}", viewer.last_said());
+        assert_eq!(said(viewer)[1..], after);
+        assert!(lines_at(viewer, Alignment::Right), "{typed}");
+        // And not once more when the focus leaves.
+        assert!(rows(viewer).has_cursor(), "a click leaves it there");
+        gtk::prelude::RootExt::set_focus(&fixture.built.window, None::<&gtk::Widget>);
+        pump_for(std::time::Duration::from_millis(50));
+        assert_eq!(steps(viewer), 2);
+        undo(viewer);
+        choose(&fixture, PARAGRAPH);
+        assert_eq!(said(viewer)[3], "Left", "one step each");
+    }
+}
+
+/// What is no value is put back and said, and the lines are aligned.
+#[gtk::test]
+fn gtk_ui_a_half_typed_value_that_is_none_does_not_stop_the_alignment() {
+    type Field = fn(&TextLookRows) -> &gtk::Entry;
+    let size: Field = |rows| &rows.size;
+    let spacing: Field = |rows| &rows.spacing;
+    for (field, typed, was, key) in [
+        (size, "1x", "12", "edit-text-look-size-invalid"),
+        (spacing, "", "15", "edit-text-look-spacing-invalid"),
+        (spacing, "99", "15", "edit-text-look-spacing-invalid"),
+    ] {
+        let fixture = page();
+        let viewer = fixture.viewer();
+        choose(&fixture, PARAGRAPH);
+        assert!(field(rows(viewer)).grab_focus());
+        field(rows(viewer)).set_text(typed);
+        let log = viewer.said_log();
+        press(viewer, Alignment::Right);
+        assert_eq!(field(rows(viewer)).text(), was, "{typed:?}");
+        assert_eq!(steps(viewer), 1, "{typed:?}");
+        assert_eq!(said(viewer)[3], "Right");
+        assert!(log.borrow().contains(&tr(key)), "{typed:?}");
+    }
+}
+
+/// The spacing shown is that of the lines on average: typed, it is what all
+/// of them get.
+#[gtk::test]
+fn gtk_ui_the_spacing_shown_evens_uneven_lines_out() {
+    let fixture = Fixture::opened_page(
+        b"BT /F1 12 Tf 100 700 Td (some lines) Tj 0 -15 Td (of it) Tj 0 -14 Td (last) Tj ET",
+        PageRotation::None,
+    );
+    let viewer = fixture.viewer();
+    hold_refresh(viewer);
+    choose(&fixture, (110.0, 704.0));
+    assert_eq!(said(viewer)[4], "14.5");
+    crate::app::content_edit::open_edit_pdf(viewer);
+    assert!(rows(viewer).spacing.grab_focus());
+    gtk::prelude::RootExt::set_focus(&fixture.built.window, None::<&gtk::Widget>);
+    pump_for(std::time::Duration::from_millis(50));
+    assert_eq!(steps(viewer), 0, "passed by, it asks for nothing");
+    for typed in ["wide", "99"] {
+        viewer.info("");
+        type_spacing(viewer, typed);
+        assert_eq!(viewer.last_said(), tr("edit-text-look-spacing-invalid"));
+        assert_eq!((steps(viewer), said(viewer)[4].as_str()), (0, "14.5"));
+    }
+    type_spacing(viewer, "14.5");
+    assert_eq!(steps(viewer), 1, "{}", viewer.last_said());
+    assert_eq!(said(viewer)[4], "14.5");
+    type_spacing(viewer, "14.5");
+    assert_eq!(steps(viewer), 1, "and then they are even");
+}
+
+/// In columns the lines go to an edge, and keep the rows they share with the
+/// text beside them.
+#[gtk::test]
+fn gtk_ui_only_the_spacing_is_greyed_with_text_beside_each_line() {
+    let fixture = Fixture::opened_page(
+        b"BT /F1 12 Tf 15 TL 100 700 Td (some long lines) Tj T* (of it) Tj ET \
+BT /F1 12 Tf 15 TL 300 700 Td (the other) Tj T* (column) Tj ET",
+        PageRotation::None,
+    );
+    let viewer = fixture.viewer();
+    hold_refresh(viewer);
+    pick(&fixture, &[(110.0, 704.0), (110.0, 689.0)]);
+    update_content_edit_controls(viewer);
+    let key = "edit-text-look-text-beside";
+    for step in 0..2 {
+        assert_eq!(is_open(viewer), [true, true]);
+        assert!(rows(viewer).alignment.iter().all(|it| it.is_sensitive()));
+        assert!(!rows(viewer).spacing.is_sensitive());
+        let tooltip = rows(viewer).spacing.tooltip_text().unwrap_or_default();
+        assert!(tooltip.contains(&tr(key)), "{tooltip}");
+        assert_eq!(rows(viewer).refusal.text(), tr(key));
+        assert_eq!(said(viewer)[4], "15", "still there to read");
+        assert_eq!(steps(viewer), step);
+        press(viewer, Alignment::Right);
+        assert_eq!((steps(viewer), said(viewer)[3].as_str()), (1, "Right"));
+    }
 }

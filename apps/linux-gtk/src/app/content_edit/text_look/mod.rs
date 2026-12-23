@@ -1,7 +1,6 @@
 //! What the selected text looks like (#958): its font, size and colour, and
-//! for one paragraph its alignment and line spacing, on the Edit page's text
-//! card under Bold, Italic and Underline. The size and the colour can be
-//! changed; the rest is there to be read.
+//! for one paragraph its alignment and line spacing (#967), on the Edit page's
+//! text card under Bold, Italic and Underline. All but the font can be changed.
 //!
 //! It is about the same text the three toggles act on: the selected block, or
 //! the texts among several selected items, whatever else is selected with
@@ -13,10 +12,15 @@
 //! closing it on text half typed; the toggles can, because a face changes
 //! neither the text's place nor its box.
 //!
+//! Which of Left, Center and Right is down is where the lines are, so a press
+//! that moves none of them leaves the buttons as they were. Justified text
+//! reads as Left, which it keeps to in every line.
+//!
 //! The fields commit as the position fields do: on Enter or when the focus
 //! leaves, one undo step per change, none for the value already there, and
-//! what is no value puts the field back and says why. What cannot change is
-//! greyed, with the reason on it and under the rows.
+//! what is no value puts the field back and says why. A press of an edge
+//! leaves the focus in the field, so it commits what was typed there first.
+//! What cannot change is greyed, with the reason on it and under the rows.
 //!
 //! The values come from what the inspector asks the page once per selection
 //! and edit (`offers`), pending edits and all.
@@ -29,21 +33,23 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gtk::prelude::*;
-use gtk::{Box as GtkBox, Button, DrawingArea, Entry, Grid, InputPurpose, Label, Orientation};
-use pdf_document::{Color, Command, StyledText, TextRun};
-use pdf_edit::Selection;
+use gtk::{
+    Box as GtkBox, Button, DrawingArea, Entry, Grid, InputPurpose, Label, Orientation, ToggleButton,
+};
+use pdf_document::{Arrange, Color, Command, StyledText, TextRun};
+use pdf_edit::{Alignment, Selection};
 
 use crate::app::annotations::{
     choose_color, color_hex, name_control, paint_color_chip, release_focus, remember_recent_color,
 };
-use crate::app::i18n::{shortest, tr, tr_args};
+use crate::app::i18n::{tr, tr_args};
 use crate::app::state::{
     ContentSelection, DocumentSession, SelectedTextBlock, SessionToken, Viewer,
 };
 use crate::app::write::refresh_preview;
 use crate::app::{selection, update_content_edit_controls};
 
-use super::inspector::on_commit;
+use super::inspector::{on_commit, on_leave};
 use super::{command, image, locks, model, style_toggles};
 pub(crate) use read::Look;
 use read::{Shared, UNIT};
@@ -54,6 +60,7 @@ use read::{Shared, UNIT};
 struct Written {
     of: RefCell<Option<(Subject, Look)>>,
     size: RefCell<String>,
+    spacing: RefCell<String>,
 }
 
 /// Which text the card is about: the session id moves on with every tab
@@ -94,12 +101,17 @@ pub(crate) struct TextLookRows {
     color_text: Label,
     chip: DrawingArea,
     chip_color: Rc<Cell<Option<Color>>>,
-    alignment: Reading,
-    spacing: Reading,
+    /// One for each of [`ALIGNMENTS`].
+    pub(crate) alignment: [ToggleButton; 3],
+    pub(crate) spacing: Entry,
+    /// What is only there for a paragraph.
+    paragraph: Vec<gtk::Widget>,
     /// Why what is greyed above is.
     refusal: Label,
     written: Rc<Written>,
 }
+
+const ALIGNMENTS: [Alignment; 3] = [Alignment::Left, Alignment::Center, Alignment::Right];
 
 const FONT: &str = "edit-text-look-font";
 const SIZE: &str = "edit-text-look-size";
@@ -141,17 +153,22 @@ impl TextLookRows {
         };
 
         let font = reading(FONT, 0);
-        let size = Entry::new();
-        // Narrow, so the grid fits the narrowest tools panel.
-        size.set_width_chars(4);
-        size.set_max_width_chars(8);
-        size.set_hexpand(true);
-        size.set_input_purpose(InputPurpose::Number);
-        caption(SIZE, 1).set_mnemonic_widget(Some(&size));
-        grid.attach(&size, 1, 1, 1, 1);
-        let unit = Label::new(Some(UNIT));
-        unit.add_css_class("edit-hint");
-        grid.attach(&unit, 2, 1, 1, 1);
+        let field = |key: &str, row: i32| {
+            let entry = Entry::new();
+            // Narrow, so the grid fits the narrowest tools panel.
+            entry.set_width_chars(4);
+            entry.set_max_width_chars(8);
+            entry.set_hexpand(true);
+            entry.set_input_purpose(InputPurpose::Number);
+            let caption = caption(key, row);
+            caption.set_mnemonic_widget(Some(&entry));
+            grid.attach(&entry, 1, row, 1, 1);
+            let unit = Label::new(Some(UNIT));
+            unit.add_css_class("edit-hint");
+            grid.attach(&unit, 2, row, 1, 1);
+            (entry, caption, unit)
+        };
+        let (size, ..) = field(SIZE, 1);
 
         let chip_color = Rc::new(Cell::new(None));
         let chip = DrawingArea::new();
@@ -172,8 +189,36 @@ impl TextLookRows {
         let color = Button::builder().child(&content).hexpand(true).build();
         caption(COLOR, 2).set_mnemonic_widget(Some(&color));
         grid.attach(&color, 1, 2, 2, 1);
-        let alignment = reading(ALIGNMENT, 3);
-        let spacing = reading(SPACING, 4);
+
+        // Words, in a row of their own: the shell has no icons for these.
+        let aligned = caption(ALIGNMENT, 3);
+        let buttons = GtkBox::builder()
+            .spacing(2)
+            .homogeneous(true)
+            .accessible_role(gtk::AccessibleRole::Group)
+            .build();
+        buttons.add_css_class("edit-align-buttons");
+        buttons.update_property(&[gtk::accessible::Property::Label(&tr(ALIGNMENT))]);
+        let alignment = ALIGNMENTS.map(|alignment| {
+            let button = ToggleButton::with_label(&tr(read::alignment_key(alignment)));
+            button.add_css_class("edit-tile");
+            if let Some(label) = button.child().and_downcast::<Label>() {
+                label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            }
+            // The page keeps its keys, as when text is made bold.
+            button.set_focus_on_click(false);
+            buttons.append(&button);
+            button
+        });
+        grid.attach(&buttons, 0, 4, 3, 1);
+        let (spacing, spaced, unit) = field(SPACING, 5);
+        let paragraph = vec![
+            aligned.upcast(),
+            buttons.upcast(),
+            spaced.upcast(),
+            spacing.clone().upcast(),
+            unit.upcast(),
+        ];
 
         let refusal = Label::new(None);
         refusal.set_xalign(0.0);
@@ -192,15 +237,18 @@ impl TextLookRows {
             chip_color,
             alignment,
             spacing,
+            paragraph,
             refusal,
             written: Rc::default(),
         }
     }
 
-    /// Whether the cursor is in the size field.
+    /// Whether the cursor is in one of the fields.
     pub(super) fn has_cursor(&self) -> bool {
         let focused = self.size.root().and_then(|root| root.focus());
-        focused.is_some_and(|focused| focused.is_ancestor(&self.size))
+        focused.is_some_and(|focused| {
+            focused.is_ancestor(&self.size) || focused.is_ancestor(&self.spacing)
+        })
     }
 
     /// Whether what is shown is of the document `session_id`.
@@ -209,9 +257,24 @@ impl TextLookRows {
         shown.as_ref().is_some_and(|((id, _), _)| *id == session_id)
     }
 
-    fn revert(&self) {
+    fn revert_size(&self) {
         let text = self.written.size.borrow().clone();
         self.size.set_text(&text);
+    }
+
+    fn revert_spacing(&self) {
+        let text = self.written.spacing.borrow().clone();
+        self.spacing.set_text(&text);
+    }
+
+    /// Has the button down that says where the lines are. A press moves it,
+    /// whatever comes of the press.
+    fn show_alignment(&self) {
+        let shown = self.written.of.borrow();
+        let lines = shown.as_ref().and_then(|(_, look)| look.paragraph.as_ref());
+        for (button, alignment) in self.alignment.iter().zip(ALIGNMENTS) {
+            button.set_active(lines.is_some_and(|lines| lines.alignment == alignment));
+        }
     }
 
     fn show(&self, subject: Subject, look: Look, refusal: Option<String>) {
@@ -221,7 +284,13 @@ impl TextLookRows {
                 .or_else(|| Some(tr(read::refusal_key(own?))))
         };
         let (no_size, no_color) = (own(look.size_refusal), own(look.color_refusal));
-        let note = no_size.as_ref().or(no_color.as_ref());
+        let no_lines = own(look.paragraph.as_ref().and_then(|lines| lines.refusal));
+        let no_lines = no_lines.filter(|_| look.paragraph.is_some());
+        let no_spacing = no_lines.clone().or_else(|| {
+            let lines = look.paragraph.as_ref()?;
+            Some(tr(read::refusal_key(lines.spacing_refusal?)))
+        });
+        let note = (no_size.as_ref().or(no_color.as_ref())).or(no_spacing.as_ref());
         self.refusal
             .set_text(note.map(String::as_str).unwrap_or_default());
         self.refusal.set_visible(note.is_some());
@@ -234,15 +303,20 @@ impl TextLookRows {
         };
         self.font.show(FONT, Some(font));
 
-        // The same text with the same look: a size that differs from what was
+        // The same text with the same look: a value that differs from what was
         // written is being typed. Anything else is a new reading, and wins
         // over a half-typed value.
-        let text = look.size_text();
-        let was = self.written.size.replace(text.clone());
+        let texts = (look.size_text(), look.spacing_text());
         let shown = (subject, look);
         let same = self.written.of.borrow().as_ref() == Some(&shown);
-        if !(same && no_size.is_none() && self.size.text() != was) {
-            self.size.set_text(&text);
+        for (entry, written, text, refused) in [
+            (&self.size, &self.written.size, texts.0, &no_size),
+            (&self.spacing, &self.written.spacing, texts.1, &no_spacing),
+        ] {
+            let was = written.replace(text.clone());
+            if !(same && refused.is_none() && entry.text() != was) {
+                entry.set_text(&text);
+            }
         }
         let look = &shown.1;
         let several = look.size == Shared::Mixed;
@@ -267,13 +341,21 @@ impl TextLookRows {
         let name = tr_args("edit-text-look-color-name", &[("color", color.into())]);
         name_control(self.color.upcast_ref(), name, no_color.as_deref());
 
-        let paragraph = look.paragraph;
-        let alignment = paragraph.map(|lines| tr(read::alignment_key(lines.alignment)));
-        self.alignment.show(ALIGNMENT, alignment);
-        let spacing = paragraph.map(|lines| format!("{} {UNIT}", shortest(lines.spacing, 2)));
-        self.spacing.show(SPACING, spacing);
+        for widget in &self.paragraph {
+            if look.paragraph.is_none() {
+                release_focus(widget);
+            }
+            widget.set_visible(look.paragraph.is_some());
+        }
+        for (button, alignment) in self.alignment.iter().zip(ALIGNMENTS) {
+            let name = tr(read::align_key(alignment));
+            name_control(button.upcast_ref(), name, no_lines.as_deref());
+        }
+        let name = tr("edit-text-look-spacing-name");
+        name_control(self.spacing.upcast_ref(), name, no_spacing.as_deref());
 
         *self.written.of.borrow_mut() = Some(shown);
+        self.show_alignment();
         self.root.set_visible(true);
     }
 
@@ -334,10 +416,23 @@ pub(crate) fn refresh(viewer: &Viewer) {
     }
 }
 
-/// Wires the size field and the colour button.
+/// Wires the fields and the buttons.
 pub(crate) fn connect(viewer: &Viewer) {
     let rows = &viewer.edit_panel.text_look;
     on_commit(viewer, &rows.size, commit_size);
+    on_leave(viewer, &rows.spacing, |viewer| {
+        commit_spacing(viewer, false)
+    });
+    rows.spacing.connect_activate({
+        let viewer = viewer.clone();
+        move |_| commit_spacing(&viewer, true)
+    });
+    for (button, alignment) in rows.alignment.iter().zip(ALIGNMENTS) {
+        button.connect_clicked({
+            let viewer = viewer.clone();
+            move |_| press_alignment(&viewer, alignment)
+        });
+    }
     rows.color.connect_clicked({
         let viewer = viewer.clone();
         move |_| pick_color(&viewer)
@@ -352,17 +447,80 @@ fn commit_size(viewer: &Viewer) {
         return;
     }
     let Some((runs, look)) = still_selected(viewer) else {
-        return rows.revert();
+        return rows.revert_size();
     };
     let Some(size) = read::parse_size(&typed) else {
         viewer.refuse(&tr("edit-text-look-size-invalid"));
-        return rows.revert();
+        return rows.revert_size();
     };
     if look.size != Shared::One(size) {
-        change(viewer, &runs, Some(size), None);
+        let size = Some(size);
+        change(
+            viewer,
+            &runs,
+            Change {
+                size,
+                ..Change::default()
+            },
+        );
     }
     // Whatever came of it, the field reads the text again.
-    rows.revert();
+    rows.revert_size();
+}
+
+/// Records the line spacing that was typed, or puts the field back. The one it
+/// shows is that of the lines on average, and where they are uneven it is a
+/// change when it is `entered`, and none when the field is only left.
+fn commit_spacing(viewer: &Viewer, entered: bool) {
+    let rows = &viewer.edit_panel.text_look;
+    let typed = rows.spacing.text();
+    let untouched = typed == rows.written.spacing.borrow().as_str();
+    if untouched && !entered || !rows.spacing.is_sensitive() {
+        return;
+    }
+    let Some((runs, look)) = still_selected(viewer) else {
+        return rows.revert_spacing();
+    };
+    let Some(spacing) = read::parse_spacing(&typed) else {
+        viewer.refuse(&tr("edit-text-look-spacing-invalid"));
+        return rows.revert_spacing();
+    };
+    let even = (look.paragraph.as_ref()).is_none_or(|lines| lines.is_evenly_spaced());
+    if look.spacing() != Some(spacing) || !even {
+        let leading = Some(spacing);
+        change(
+            viewer,
+            &runs,
+            Change::arrange(Arrange {
+                align: None,
+                leading,
+            }),
+        );
+    }
+    rows.revert_spacing();
+}
+
+/// Puts the lines of the paragraph to an edge, unless they are there, once
+/// what was being typed in the fields is committed.
+fn press_alignment(viewer: &Viewer, alignment: Alignment) {
+    let rows = &viewer.edit_panel.text_look;
+    commit_size(viewer);
+    commit_spacing(viewer, false);
+    if let Some((runs, look)) = still_selected(viewer) {
+        let lines = look.paragraph.filter(|lines| lines.refusal.is_none());
+        if lines.is_some_and(|lines| !lines.is_lined_up(alignment)) {
+            let align = Some(alignment.into());
+            change(
+                viewer,
+                &runs,
+                Change::arrange(Arrange {
+                    align,
+                    leading: None,
+                }),
+            );
+        }
+    }
+    rows.show_alignment();
 }
 
 /// The text the card was written for and its look, unless something else is
@@ -404,7 +562,17 @@ fn pick_color(viewer: &Viewer) {
 
 /// Gives `runs` the colour `color`, unless `now` says all of them have it.
 fn apply_color(viewer: &Viewer, runs: &[TextRun], now: Option<Color>, color: Color) {
-    if now != Some(color) && change(viewer, runs, None, Some(color)) {
+    let fill = Some(color);
+    if now != fill
+        && change(
+            viewer,
+            runs,
+            Change {
+                fill,
+                ..Change::default()
+            },
+        )
+    {
         remember_recent_color(viewer, color);
     }
 }
@@ -417,9 +585,26 @@ fn token(viewer: &Viewer) -> Option<SessionToken> {
     })
 }
 
-/// Gives `runs` a size, a colour or both as one undo step, and keeps what is
-/// selected selected. Returns whether it was done; a refusal is said.
-fn change(viewer: &Viewer, runs: &[TextRun], size: Option<f64>, fill: Option<Color>) -> bool {
+/// What is asked of the text; what is `None` stays.
+#[derive(Clone, Copy, Default)]
+struct Change {
+    size: Option<f64>,
+    fill: Option<Color>,
+    arrange: Option<Arrange>,
+}
+
+impl Change {
+    fn arrange(arrange: Arrange) -> Self {
+        Self {
+            arrange: Some(arrange),
+            ..Self::default()
+        }
+    }
+}
+
+/// Changes `runs` as one undo step, and keeps what is selected selected.
+/// Returns whether it was done; a refusal is said.
+fn change(viewer: &Viewer, runs: &[TextRun], change: Change) -> bool {
     if let Some(refusal) = viewer.content_edit_refusal() {
         viewer.refuse(&refusal);
         return false;
@@ -429,7 +614,7 @@ fn change(viewer: &Viewer, runs: &[TextRun], size: Option<f64>, fill: Option<Col
         let Some(session) = state.session.as_mut() else {
             return false;
         };
-        queue(session, runs, size, fill)
+        queue(session, runs, change)
     };
     let done = result.is_ok();
     match result {
@@ -448,20 +633,16 @@ fn change(viewer: &Viewer, runs: &[TextRun], size: Option<f64>, fill: Option<Col
 
 /// Records the edit, and has what was selected selected as it is after it:
 /// the same runs, however they read together with the rest by now.
-fn queue(
-    session: &mut DocumentSession,
-    runs: &[TextRun],
-    size: Option<f64>,
-    fill: Option<Color>,
-) -> Result<(), String> {
+fn queue(session: &mut DocumentSession, runs: &[TextRun], change: Change) -> Result<(), String> {
     // A lock on anything selected holds the rest, as for every other edit.
     if let Some(locked) = locks::selected_refusal(session) {
         return Err(locked);
     }
     let command = Command::SetTextStyle {
         texts: runs.iter().cloned().map(StyledText::single).collect(),
-        size,
-        fill: fill.map(read::rgb_of),
+        size: change.size,
+        fill: change.fill.map(read::rgb_of),
+        arrange: change.arrange,
         boxes: Vec::new(),
         lines: Vec::new(),
     };
@@ -557,7 +738,7 @@ fn only<'a, T: Clone + 'a>(mut items: impl Iterator<Item = &'a T>) -> Option<T> 
 /// outright are not among them.
 #[cfg(test)]
 pub(crate) fn message_keys() -> Vec<&'static str> {
-    use pdf_edit::{Alignment, TextStyleRefusal};
+    use pdf_edit::TextStyleRefusal;
     let refusals = [
         TextStyleRefusal::Invisible,
         TextStyleRefusal::Clips,
@@ -567,11 +748,20 @@ pub(crate) fn message_keys() -> Vec<&'static str> {
         TextStyleRefusal::NoSize,
         TextStyleRefusal::BorrowedColour,
         TextStyleRefusal::SizeOutOfRange,
+        TextStyleRefusal::NotOneParagraph,
+        TextStyleRefusal::SharedLine,
+        TextStyleRefusal::PaintedTwice,
+        TextStyleRefusal::InTheWay,
+        TextStyleRefusal::TextBeside,
+        TextStyleRefusal::NotLevel,
+        TextStyleRefusal::InForm,
+        TextStyleRefusal::Clipped,
+        TextStyleRefusal::SpacingOutOfRange,
     ];
-    let alignments = [Alignment::Left, Alignment::Center, Alignment::Right];
     let rows = [FONT, SIZE, COLOR, ALIGNMENT, SPACING, MIXED, UNKNOWN];
     (rows.into_iter())
         .chain(refusals.map(read::refusal_key))
-        .chain(alignments.map(read::alignment_key))
+        .chain(ALIGNMENTS.map(read::alignment_key))
+        .chain(ALIGNMENTS.map(read::align_key))
         .collect()
 }

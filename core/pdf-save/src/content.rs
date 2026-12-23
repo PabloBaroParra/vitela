@@ -425,6 +425,16 @@ pub(crate) fn page_after_pending(
     Ok(Some((probe, object)))
 }
 
+/// Whether the reader sees `page` turned from how its content lies, so that
+/// the left of a text on it is not where they would point. Asked when an edit
+/// is made and not when it is written: a page can be turned in between.
+pub(crate) fn is_turned(document: &Document, page: PageId) -> bool {
+    let pages = &mut document.pages.iter();
+    pages
+        .find(|shown| shown.id == page)
+        .is_some_and(|shown| shown.rotation != pdf_document::Rotation::None)
+}
+
 /// `command`, a [`Command::SetTextStyle`], with the boxes its runs end up in:
 /// it is written on its page as the save will find it, every pending edit
 /// replayed first, and the page read again. An error is one the save would
@@ -450,7 +460,11 @@ pub(crate) fn with_measured_boxes(
         }
     };
     let Command::SetTextStyle {
-        texts, size, fill, ..
+        texts,
+        size,
+        fill,
+        arrange,
+        ..
     } = command
     else {
         return Ok(command);
@@ -471,7 +485,19 @@ pub(crate) fn with_measured_boxes(
     let written: Vec<TextRun> = (places.runs.iter())
         .filter_map(|place| before.text_runs.get(*place).cloned())
         .collect();
-    let mut texts = pdf_edit::styled_texts(&before.text_runs, &written);
+    let mut texts = match arrange {
+        Some(_) if is_turned(document, page) => {
+            let refusal = pdf_edit::TextStyleRefusal::NotLevel;
+            return Err(EditError::TextStyleRefused(refusal).into());
+        }
+        Some(arrange) => vec![pdf_edit::arranged_text(
+            &probe, object, &written, size, arrange,
+        )?],
+        None if size.is_some() => {
+            pdf_edit::sized_texts(&probe, object, &before.text_runs, &written)?
+        }
+        None => pdf_edit::styled_texts(&before.text_runs, &written),
+    };
     let mut order = Vec::new();
     for run in (texts.iter_mut()).flat_map(|text| text.lines.iter_mut().flatten()) {
         let Some(at) = written.iter().position(|other| other.id == run.id) else {
@@ -481,7 +507,7 @@ pub(crate) fn with_measured_boxes(
         order.push(places.runs[at]);
     }
     let runs = texts.iter().flat_map(|text| text.runs());
-    pdf_edit::set_text_style(&mut probe, object, &texts, size, fill)?;
+    pdf_edit::set_text_style(&mut probe, object, &texts, size, fill, arrange)?;
     let after = pdf_edit::read_page_object_content(&probe, object, page)?;
     let boxes = (order.iter().zip(runs))
         .map(|(place, run)| after.text_runs.get(*place).map_or(run.bbox, |run| run.bbox))
@@ -490,6 +516,7 @@ pub(crate) fn with_measured_boxes(
         texts,
         size,
         fill,
+        arrange,
         boxes,
         lines: (places.lines.iter())
             .filter_map(|place| {
@@ -756,8 +783,12 @@ fn apply(
             pdf_edit::transform_content(working, page_object, items, *by)?
         }
         Command::SetTextStyle {
-            texts, size, fill, ..
-        } => pdf_edit::set_text_style(working, page_object, texts, *size, *fill)?,
+            texts,
+            size,
+            fill,
+            arrange,
+            ..
+        } => pdf_edit::set_text_style(working, page_object, texts, *size, *fill, *arrange)?,
         _ => {}
     }
     Ok(())

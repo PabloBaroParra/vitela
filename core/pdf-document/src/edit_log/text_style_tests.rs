@@ -2,7 +2,7 @@
 //! (#958), as the log sees them.
 
 use super::*;
-use crate::content::{ContentItemId, FontKind, LineAnchor};
+use crate::content::{Arrange, ContentItemId, FontKind, LineAnchor};
 
 fn run(id: u64, page: u32) -> TextRun {
     TextRun {
@@ -21,6 +21,15 @@ fn run(id: u64, page: u32) -> TextRun {
 }
 
 fn styled(pages: &[u32], size: Option<f64>, fill: Option<[f64; 3]>) -> Command {
+    arranged(pages, size, fill, None)
+}
+
+fn arranged(
+    pages: &[u32],
+    size: Option<f64>,
+    fill: Option<[f64; 3]>,
+    arrange: Option<Arrange>,
+) -> Command {
     Command::SetTextStyle {
         texts: vec![StyledText {
             lines: vec![(0..).zip(pages).map(|(id, page)| run(id, *page)).collect()],
@@ -28,6 +37,7 @@ fn styled(pages: &[u32], size: Option<f64>, fill: Option<[f64; 3]>) -> Command {
         }],
         size,
         fill,
+        arrange,
         boxes: Vec::new(),
         lines: Vec::new(),
     }
@@ -71,5 +81,50 @@ fn a_text_style_that_could_not_be_written_is_never_logged() {
             "{refused:?}"
         );
         assert!(log.entries().is_empty());
+    }
+}
+
+/// Where the lines go is a change of its own (#967).
+#[test]
+fn an_arrangement_alone_is_a_change_and_a_malformed_one_is_none() {
+    let of = |align, leading| arranged(&[0, 0], None, None, Some(Arrange { align, leading }));
+    let right = Some(LineAnchor::Right);
+    for (command, taken) in [
+        (of(right, None), true),
+        (of(None, Some(14.5)), true),
+        (of(right, Some(14.5)), true),
+        (of(None, None), false),
+        (of(None, Some(0.0)), false),
+        (of(None, Some(-14.0)), false),
+        (of(right, Some(f64::NAN)), false),
+        (of(right, Some(f64::INFINITY)), false),
+        (
+            arranged(
+                &[0, 1],
+                None,
+                None,
+                Some(Arrange {
+                    align: right,
+                    leading: None,
+                }),
+            ),
+            false,
+        ),
+        (
+            arranged(
+                &[0],
+                Some(12.0),
+                None,
+                Some(Arrange {
+                    align: None,
+                    leading: Some(0.0),
+                }),
+            ),
+            false,
+        ),
+    ] {
+        let mut log = EditLog::new();
+        let logged = log.apply(&mut Document::blank(), command.clone());
+        assert_eq!(logged, taken, "{command:?}");
     }
 }

@@ -846,6 +846,67 @@ impl Walk {
     }
 }
 
+/// The clips a page's own operators are painted under.
+pub(crate) struct PageClips(Walk);
+
+impl PageClips {
+    pub(crate) fn of(
+        document: &Document,
+        page_object: ObjectId,
+        streams: &[PageStream],
+    ) -> Result<Self, EditError> {
+        Walk::of(document, page_object, streams).map(Self)
+    }
+
+    /// The clips the operation at `offset` of `stream_index` is painted
+    /// under, on the page. `None` unless each is one upright rectangle.
+    pub(crate) fn rectangles(&self, stream_index: usize, offset: usize) -> Option<Vec<Rect>> {
+        let clip = self.0.at(stream_index, offset).clip;
+        (self.0.clips_of(clip).into_iter())
+            .map(|clip| match clip {
+                Clip::Path { ctm, operators } => rectangle(*ctm, operators),
+                Clip::Text => None,
+            })
+            .collect()
+    }
+}
+
+/// The path `operators` build under `ctm`, when it is one upright rectangle.
+fn rectangle(ctm: Matrix, operators: &[u8]) -> Option<Rect> {
+    let mut corners: Vec<(f64, f64)> = Vec::new();
+    for operation in tokenize(operators).ok()? {
+        let numbers: Vec<f64> = (operation.operands.iter())
+            .map(Operand::as_f64)
+            .collect::<Option<_>>()?;
+        match (operation.operator.as_str(), numbers.as_slice()) {
+            ("re", &[x, y, width, height]) if corners.is_empty() => {
+                let (right, top) = (x + width, y + height);
+                corners.extend([(x, y), (right, y), (right, top), (x, top)]);
+            }
+            ("m", &[x, y]) if corners.is_empty() => corners.push((x, y)),
+            ("l", &[x, y]) if !corners.is_empty() => corners.push((x, y)),
+            ("h" | "W" | "W*" | "n", _) => {}
+            _ => return None,
+        }
+    }
+    if corners.len() == 5 && corners[0] == corners[4] {
+        corners.pop();
+    }
+    let corners: [(f64, f64); 4] = corners.try_into().ok()?;
+    let corners = corners.map(|(x, y)| ctm.apply(x, y));
+    let level = |a: (f64, f64), b: (f64, f64)| (a.1 - b.1).abs() < 1e-6;
+    let plumb = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).abs() < 1e-6;
+    let [a, b, c, d] = corners;
+    let upright = level(a, b) && plumb(b, c) && level(c, d) && plumb(d, a)
+        || plumb(a, b) && level(b, c) && plumb(c, d) && level(d, a);
+    upright.then(|| Rect {
+        x: a.0.min(c.0),
+        y: a.1.min(c.1),
+        width: (a.0 - c.0).abs(),
+        height: (a.1 - c.1).abs(),
+    })
+}
+
 /// Whether node `outer` is `inner` or one of its ancestors in `nodes` — the
 /// list `outer` stands for is a prefix of the one `inner` does.
 fn is_ancestor<T>(
