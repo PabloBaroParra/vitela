@@ -53,7 +53,7 @@ use crate::TextRunStyle;
 
 pub(crate) use arrange::is_level;
 pub use arrange::{
-    arranged_text, kept_justified, sized_texts, text_offer, ParagraphOffer, TextOffer,
+    arranged_text, is_justified, kept_justified, sized_texts, text_offer, ParagraphOffer, TextOffer,
 };
 pub use letters::word_spacings;
 pub(crate) use stretch::is_stretched;
@@ -216,6 +216,8 @@ pub struct TextPlaces {
     pub runs: Vec<usize>,
     /// The underlines and strikes of them all, among the shapes.
     pub lines: Vec<usize>,
+    /// The underline of each run and its strike, among the same.
+    pub lines_of: Vec<[Option<usize>; 2]>,
 }
 
 /// [`TextPlaces`] of `runs`.
@@ -228,21 +230,33 @@ pub fn text_run_places(
     let runs = runs.iter().map(|run| place_of(&located, run));
     let runs = runs.collect::<Result<Vec<_>, _>>()?;
     let found = decoration::find(&located);
-    let of_them = (runs.iter())
-        .flat_map(|place| decoration::of_run(&found, &located.text_runs[*place]))
-        .collect::<Vec<_>>();
-    let lines = (0..located.paths.len())
-        .filter(|place| {
-            let path = &located.paths[*place];
+    let place_of_line = |line: &decoration::Found| {
+        located.paths.iter().position(|path| {
             path.form_path.is_empty()
-                && of_them.iter().any(|line| {
-                    line.stream_index == path.stream_index
-                        && line.span.start <= path.operation_span.start
-                        && path.operation_span.end <= line.span.end
-                })
+                && line.stream_index == path.stream_index
+                && line.span.start <= path.operation_span.start
+                && path.operation_span.end <= line.span.end
+        })
+    };
+    let lines_of: Vec<[Option<usize>; 2]> = (runs.iter())
+        .map(|place| {
+            let own = decoration::of_run(&found, &located.text_runs[*place]);
+            decoration::Line::ALL.map(|kind| {
+                (own.iter().find(|line| line.line == kind)).and_then(|line| place_of_line(line))
+            })
         })
         .collect();
-    Ok(TextPlaces { runs, lines })
+    let of_them = (runs.iter())
+        .flat_map(|place| decoration::of_run(&found, &located.text_runs[*place]))
+        .filter_map(place_of_line);
+    let mut lines: Vec<usize> = of_them.collect();
+    lines.sort_unstable();
+    lines.dedup();
+    Ok(TextPlaces {
+        runs,
+        lines,
+        lines_of,
+    })
 }
 
 /// `selected` runs of a page that holds `all`, as the texts a reader takes

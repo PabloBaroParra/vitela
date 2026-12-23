@@ -24,8 +24,9 @@ use pdf_manip::LopdfDocument;
 
 use super::{append, children, save_first, target_id, targets, RecordError, Target};
 use crate::bridge::ImportedSources;
-use crate::content::{validate_content_command_after_pending, with_measured_boxes};
+use crate::content::validate_content_command_after_pending;
 use crate::error::SaveError;
+use crate::measured_text::with_measured_boxes;
 use crate::origin::on_pending_page;
 
 /// Records `command` when it is a transform, a crop or a text style, or an edit of an
@@ -85,29 +86,41 @@ fn append_checked(
             Err(SaveError::Edit(refused).into())
         }
         Ok(command) => append(document, command),
+        Err(error) => Err(refused(document, command, wanted, error)),
+    }
+}
+
+/// What to say of `command`, an edit of `wanted` that the page as the save
+/// will find it does not take for `error`.
+pub(super) fn refused(
+    document: &Document,
+    command: &Command,
+    wanted: &[Target],
+    error: SaveError,
+) -> RecordError {
+    let is_text_style =
+        (children(command).iter()).any(|child| matches!(child, Command::SetTextStyle { .. }));
+    match error {
         // The matrix is no good, the page draws an item more than once, the
         // image is not one that can be cropped, or the text is of a kind that
         // takes no size. Writing the queue changes
         // none of it, so a save would not help.
-        Err(
-            error @ SaveError::Edit(
-                EditError::NotTransformable(_)
-                | EditError::NotCroppable(_)
-                | EditError::TextStyleRefused(_),
-            ),
-        ) => Err(error.into()),
+        error @ SaveError::Edit(
+            EditError::NotTransformable(_)
+            | EditError::NotCroppable(_)
+            | EditError::TextStyleRefused(_),
+        ) => error.into(),
         // An item the queue changed or added may only go by another name
         // once it is written; the checkpoint can tell. One it never touched
         // is simply impossible.
-        Err(_) if wanted.iter().any(|target| is_pending(document, *target)) => Err(save_first()),
+        _ if wanted.iter().any(|target| is_pending(document, *target)) => save_first(),
         // Nor can a run a retype pushed along always be told from its equals.
-        Err(SaveError::Edit(EditError::ItemNotFound(_)))
-            if matches!(command, Command::SetTextStyle { .. })
-                && !document.pending_edits.entries().is_empty() =>
+        SaveError::Edit(EditError::ItemNotFound(_))
+            if is_text_style && !document.pending_edits.entries().is_empty() =>
         {
-            Err(save_first())
+            save_first()
         }
-        Err(error) => Err(error.into()),
+        error => error.into(),
     }
 }
 

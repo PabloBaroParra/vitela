@@ -31,7 +31,9 @@ use crate::app::icons::Icon;
 use crate::app::shortcuts;
 use crate::app::state::{DocumentSession, Viewer, ViewerState};
 
-use super::{block, clipboard, hover, image, image_controls, locks, multi, panel, turning};
+use super::{
+    block, clipboard, format_painter, hover, image, image_controls, locks, multi, panel, turning,
+};
 
 /// The gap between the selection's box and the bar, in device pixels.
 const GAP_PX: f64 = 6.0;
@@ -212,7 +214,7 @@ pub(crate) struct Target {
 /// content-edit permission for everything that changes the page, and its
 /// extraction permission for everything that copies it out.
 pub(crate) fn target(state: &ViewerState) -> Option<Target> {
-    if !state.content_edit_mode || state.content_insert_mode.is_some() {
+    if !state.content_edit_mode || format_painter::press_is_taken(state) {
         return None;
     }
     let session = state.session.as_ref()?;

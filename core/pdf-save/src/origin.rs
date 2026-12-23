@@ -21,7 +21,7 @@ use pdf_document::{Command, ContentItemId, Document, PageContent, PageId, PageOr
 use pdf_edit::{ImageFrame, ImageTurn, PastedClips, PendingPage};
 use pdf_manip::LopdfDocument;
 
-use crate::as_written::AsWritten;
+use crate::as_written::{AsWritten, Traced};
 use crate::bridge::ImportedSources;
 use crate::content::writes_on;
 use crate::error::SaveError;
@@ -471,11 +471,15 @@ fn resized_page(
     let is_one = |held: &pdf_document::TextRun| {
         (runs.iter()).any(|run| run.id == held.id && run.page == held.page)
     };
-    let resized = (document.pending_edits.entries().iter()).any(|entry| match entry {
+    let gives_style = |command: &Command| match command {
         Command::SetTextStyle { texts, .. } => {
             texts.iter().flat_map(|text| text.runs()).any(is_one)
         }
         _ => false,
+    };
+    let resized = (document.pending_edits.entries().iter()).any(|entry| match entry {
+        Command::Batch(children) => children.iter().any(gives_style),
+        single => gives_style(single),
     });
     let Some(first) = runs.first().filter(|_| resized) else {
         return Ok(None);
@@ -494,9 +498,17 @@ fn resized_page(
         backing,
         written.text_runs,
     );
-    // One that is not to be told is looked for as it is held, and not found.
+    // One made bold or italic can be written in another font. One that is not
+    // to be told is looked for as it is held, and not found.
     let runs = (runs.iter())
-        .map(|run| as_written.find(run).unwrap_or_else(|| run.clone()))
+        .map(|run| match (as_written.find(run), as_written.trace(run)) {
+            (Some(found), _) => found,
+            (None, Traced::At(found)) => pdf_document::TextRun {
+                id: run.id,
+                ..found
+            },
+            (None, _) => run.clone(),
+        })
         .collect();
     Ok(Some((page, object, runs)))
 }

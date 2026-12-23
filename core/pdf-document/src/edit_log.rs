@@ -605,6 +605,65 @@ pub enum Command {
     },
 }
 
+/// [`Command::is_text_format`] of the children of a batch, or of one turned
+/// round to undo it.
+fn is_text_format(children: &[Command]) -> bool {
+    let (style, restyles) = match children {
+        [restyles @ .., style @ Command::SetTextStyle { .. }]
+        | [style @ Command::SetTextStyle { .. }, restyles @ ..] => (style, restyles),
+        _ => return false,
+    };
+    let Command::SetTextStyle { texts, .. } = style else {
+        return false;
+    };
+    let is_named = |command: &Command| {
+        let mut runs = texts.iter().flat_map(StyledText::runs);
+        matches!(command, Command::RestyleTextRun { item, .. }
+            if runs.any(|run| run.id == item.id && run.page == item.page))
+    };
+    !restyles.is_empty() && restyles.iter().all(is_named) && is_sound_text_style(style)
+}
+
+/// Whether `style`, a [`Command::SetTextStyle`], names runs of one page and
+/// asks for nothing that could not be written.
+fn is_sound_text_style(style: &Command) -> bool {
+    let Command::SetTextStyle {
+        texts,
+        size,
+        fill,
+        letter_spacing,
+        arrange,
+        ..
+    } = style
+    else {
+        return false;
+    };
+    let mut runs = texts.iter().flat_map(StyledText::runs);
+    let Some(first) = runs.next() else {
+        return false;
+    };
+    let sized = size.is_none_or(|size| size.is_finite() && size > 0.0);
+    let filled = fill
+        .iter()
+        .flatten()
+        .all(|channel| (0.0..=1.0).contains(channel));
+    let arranged = arrange.is_none_or(|arrange| {
+        let apart = |leading: f64| leading.is_finite() && leading > 0.0;
+        arrange != Arrange::default() && arrange.leading.is_none_or(apart)
+    });
+    let spaced = letter_spacing.is_none_or(f64::is_finite);
+    arranged && spaced && sized && filled && runs.all(|run| run.page == first.page)
+}
+
+/// Whether `style`, a [`Command::SetTextStyle`], asks for anything.
+fn changes_text(style: &Command) -> bool {
+    matches!(
+        style,
+        Command::SetTextStyle { size, fill, letter_spacing, arrange, .. }
+            if size.is_some() || fill.is_some() || letter_spacing.is_some() || arrange.is_some()
+    )
+}
+
 impl Command {
     /// Whether this command edits page content (the twelve "Page content
     /// (Batch 21)" variants above) rather than an annotation or a page
@@ -854,7 +913,8 @@ impl Command {
     /// refuse themselves on apply; a nested batch because nothing needs one.
     /// A paste, on one page or repeated on many, likewise names pages and
     /// refuses itself, and is already one step however much it writes. A
-    /// restack and a text style name several items in one step already. A crop
+    /// restack and a text style name several items in one step already; for the
+    /// one batch a style may be in see [`Self::is_text_format`]. A crop
     /// is of one image, and nothing crops several at once.
     pub fn is_batchable(&self) -> bool {
         self.is_content_edit()
@@ -871,6 +931,17 @@ impl Command {
                     | Command::CropImage { .. }
                     | Command::Batch(_)
             )
+    }
+
+    /// Whether `self` gives texts the format of another (#972): the bold,
+    /// italic, underline and strike of their runs, then their size, colour and
+    /// letter spacing, as one step.
+    ///
+    /// The only [`Command::Batch`] a text style may be in. The style names its
+    /// runs as the restyles leave them, so it comes last, and names every run
+    /// they do. It may change nothing itself: it still says where they end up.
+    pub fn is_text_format(&self) -> bool {
+        matches!(self, Command::Batch(children) if is_text_format(children))
     }
 
     /// The clip this command writes on `page` and the box it goes to: a
@@ -1322,43 +1393,16 @@ impl Command {
             }
             // Inert too; refused when it names nothing, runs of two pages, or
             // no change that could be written.
-            Command::SetTextStyle {
-                texts,
-                size,
-                fill,
-                letter_spacing,
-                arrange,
-                ..
-            } => {
-                let mut runs = texts.iter().flat_map(StyledText::runs);
-                let Some(first) = runs.next() else {
-                    return false;
-                };
-                let sized = size.is_none_or(|size| size.is_finite() && size > 0.0);
-                let filled = fill
-                    .iter()
-                    .flatten()
-                    .all(|channel| (0.0..=1.0).contains(channel));
-                let arranged = arrange.is_none_or(|arrange| {
-                    let apart = |leading: f64| leading.is_finite() && leading > 0.0;
-                    arrange != Arrange::default() && arrange.leading.is_none_or(apart)
-                });
-                let spaced = letter_spacing.is_none_or(f64::is_finite);
-                let nothing = size.is_none() && fill.is_none() && letter_spacing.is_none();
-                if nothing && arrange.is_none()
-                    || !arranged
-                    || !spaced
-                    || !sized
-                    || !filled
-                    || !runs.all(|run| run.page == first.page)
-                {
+            Command::SetTextStyle { .. } => {
+                if !is_sound_text_style(self) || !changes_text(self) {
                     return false;
                 }
             }
             // Inert like its children; refusing a malformed batch is the
             // whole forward action, so an empty or mixed one is never logged.
             Command::Batch(children) => {
-                if children.is_empty() || !children.iter().all(Command::is_batchable) {
+                let batchable = !children.is_empty() && children.iter().all(Command::is_batchable);
+                if !batchable && !is_text_format(children) {
                     return false;
                 }
             }

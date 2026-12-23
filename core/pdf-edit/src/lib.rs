@@ -136,9 +136,9 @@ pub use style::{
     text_run_font_program, text_run_style, FontProgram, FontProgramFormat, TextRunStyle,
 };
 pub use text_style::{
-    arranged_text, kept_justified, set_text_style, sized_texts, styled_texts, text_offer,
-    text_run_places, text_style_offer, word_spacings, ParagraphOffer, TextChange, TextOffer,
-    TextPlaces, TextStyleOffer, TextStyleRefusal, LETTER_SPACINGS_EM, TEXT_SIZES_PT,
+    arranged_text, is_justified, kept_justified, set_text_style, sized_texts, styled_texts,
+    text_offer, text_run_places, text_style_offer, word_spacings, ParagraphOffer, TextChange,
+    TextOffer, TextPlaces, TextStyleOffer, TextStyleRefusal, LETTER_SPACINGS_EM, TEXT_SIZES_PT,
 };
 pub use transform::{transform_content, transform_offer, TransformRefusal};
 pub use watermark::{check_watermark, stamp_watermark};

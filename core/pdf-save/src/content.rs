@@ -30,10 +30,8 @@ use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 
 use lopdf::{Document as LopdfDoc, Object, ObjectId};
-use pdf_document::{Command, ContentClip, Document, PageId, Rect, TextRun};
-use pdf_edit::EditError;
+use pdf_document::{Command, ContentClip, Document, PageId, Rect};
 
-use crate::as_written::AsWritten;
 use crate::error::SaveError;
 
 /// Whether `document` carries any page-content edit — the question
@@ -433,123 +431,6 @@ pub(crate) fn is_turned(document: &Document, page: PageId) -> bool {
     pages
         .find(|shown| shown.id == page)
         .is_some_and(|shown| shown.rotation != pdf_document::Rotation::None)
-}
-
-/// `command`, a [`Command::SetTextStyle`], with the boxes its runs end up in:
-/// it is written on its page as the save will find it, every pending edit
-/// replayed first, and the page read again. An error is one the save would
-/// hit, so this is its check too.
-///
-/// Which runs are a text together is told on that page too, whatever the
-/// command says: the page shown leaves the text after a retyped run where it
-/// was, inside it.
-pub(crate) fn with_measured_boxes(
-    document: &Document,
-    base: &pdf_manip::LopdfDocument,
-    sources: crate::bridge::ImportedSources<'_, '_>,
-    command: Command,
-) -> Result<Command, SaveError> {
-    let Some(page) = content_page(&command) else {
-        return Ok(command);
-    };
-    let (mut probe, object) = match page_after_pending(document, base, sources, page)? {
-        Some(shown) => shown,
-        None => {
-            let (written, object) = crate::origin::written_blank_page(document, page)?;
-            (written.as_lopdf().clone(), object)
-        }
-    };
-    let Command::SetTextStyle {
-        texts,
-        size,
-        fill,
-        letter_spacing,
-        arrange,
-        ..
-    } = command
-    else {
-        return Ok(command);
-    };
-    let before = pdf_edit::read_page_object_content(&probe, object, page)?;
-    let as_written = AsWritten::new(
-        document,
-        base,
-        sources,
-        page,
-        (&probe, object),
-        before.text_runs.clone(),
-    );
-    let held = (texts.iter().flat_map(|text| text.runs()))
-        .map(|run| as_written.find(run).ok_or(EditError::ItemNotFound(run.id)))
-        .collect::<Result<Vec<TextRun>, _>>()?;
-    let places = pdf_edit::text_run_places(&probe, object, &held)?;
-    let written: Vec<TextRun> = (places.runs.iter())
-        .filter_map(|place| before.text_runs.get(*place).cloned())
-        .collect();
-    let change = pdf_edit::TextChange {
-        size,
-        fill,
-        letter_spacing,
-        arrange,
-    };
-    // A justified paragraph is filled again in the same step, where it can be.
-    // On a turned page nothing is arranged.
-    let change = if is_turned(document, page) {
-        change
-    } else {
-        pdf_edit::kept_justified(&probe, object, &written, change)?
-    };
-    let arrange = change.arrange;
-    let mut texts = match arrange {
-        Some(_) if is_turned(document, page) => {
-            let refusal = pdf_edit::TextStyleRefusal::NotLevel;
-            return Err(EditError::TextStyleRefused(refusal).into());
-        }
-        Some(_) => vec![pdf_edit::arranged_text(&probe, object, &written, change)?],
-        None if size.is_some() || letter_spacing.is_some() => {
-            pdf_edit::sized_texts(&probe, object, &before.text_runs, &written)?
-        }
-        None => pdf_edit::styled_texts(&before.text_runs, &written),
-    };
-    let mut order = Vec::new();
-    for run in (texts.iter_mut()).flat_map(|text| text.lines.iter_mut().flatten()) {
-        let Some(at) = written.iter().position(|other| other.id == run.id) else {
-            continue;
-        };
-        *run = held[at].clone();
-        order.push(places.runs[at]);
-    }
-    let runs = texts.iter().flat_map(|text| text.runs());
-    pdf_edit::set_text_style(&mut probe, object, &texts, change)?;
-    let after = pdf_edit::read_page_object_content(&probe, object, page)?;
-    let boxes = (order.iter().zip(runs))
-        .map(|(place, run)| after.text_runs.get(*place).map_or(run.bbox, |run| run.bbox))
-        .collect();
-    // Only what reshapes text can take `Tw` from it.
-    let reshapes = size.is_some() || letter_spacing.is_some() || arrange.is_some();
-    let word_spacings = if reshapes {
-        let of_page = pdf_edit::word_spacings(&probe, object)?;
-        (order.iter())
-            .map(|place| of_page.get(*place).copied().unwrap_or_default())
-            .collect()
-    } else {
-        Vec::new()
-    };
-    Ok(Command::SetTextStyle {
-        texts,
-        size,
-        fill,
-        letter_spacing,
-        arrange,
-        boxes,
-        word_spacings,
-        lines: (places.lines.iter())
-            .filter_map(|place| {
-                let line = before.paths.get(*place)?.clone();
-                Some((line, after.paths.get(*place)?.bbox))
-            })
-            .collect(),
-    })
 }
 
 /// Applies `prelude` and then `commands` to one probe per page `commands`

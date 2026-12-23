@@ -153,3 +153,46 @@ fn a_letter_spacing_alone_is_a_change_unless_it_is_no_number() {
         assert_eq!(logged, taken, "{spacing:?}");
     }
 }
+
+/// Copying a format (#972): bold and the like of the runs, then their size.
+#[test]
+fn restyles_and_one_style_after_them_are_one_step_and_no_other_mix_is() {
+    let bold = |id: u64, page: u32| Command::RestyleTextRun {
+        item: run(id, page),
+        from: Default::default(),
+        to: crate::TextRunLook {
+            bold: true,
+            ..Default::default()
+        },
+    };
+    let size = |pages: &[u32]| styled(pages, Some(14.0), None);
+    for (children, taken) in [
+        (vec![bold(0, 0), size(&[0])], true),
+        (
+            vec![bold(1, 0), bold(0, 0), bold(1, 0), size(&[0, 0])],
+            true,
+        ),
+        // It only says which runs are measured.
+        (vec![bold(0, 0), styled(&[0], None, None)], true),
+        (vec![size(&[0])], false),
+        (vec![styled(&[0], None, None)], false),
+        (vec![bold(0, 0), size(&[0]), bold(0, 0)], false),
+        (vec![bold(0, 0), size(&[0]), size(&[0])], false),
+        (vec![bold(1, 0), size(&[0])], false),
+        (vec![bold(0, 1), size(&[0])], false),
+        (vec![bold(0, 0), styled(&[0], Some(-1.0), None)], false),
+        (vec![Command::RemoveTextRun(run(0, 0)), size(&[0])], false),
+    ] {
+        let command = Command::Batch(children);
+        assert_eq!(command.is_text_format(), taken, "{command:?}");
+        let mut document = Document::blank();
+        let mut log = EditLog::new();
+        assert_eq!(log.apply(&mut document, command.clone()), taken);
+        if taken {
+            assert!(log.undo(&mut document));
+            assert!(log.entries().is_empty());
+            assert!(log.redo(&mut document));
+            assert_eq!(log.entries(), [command]);
+        }
+    }
+}

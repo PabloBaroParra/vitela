@@ -500,10 +500,13 @@ fn renumbers(entry: &Command, item: &Item) -> bool {
 /// - `MoveTextRun` (a moved block or selection is a batch of them): the run is
 ///   painted again after everything else (`bring_run_to_front` in
 ///   `pdf-edit`), so none is told where one was moved to.
+/// - `RestyleTextRun` that takes a line off a run and one that gives it back,
+///   as for a run that bold pushes along (`measured_text`): the line is painted
+///   again after everything else, so no shape is told.
 ///
 /// The rest rewrite an item where it is: moves and resizes of images and
 /// shapes, `CropImage`, `TransformContent`, `SetTextStyle` with the lines of its runs,
-/// retypes, restyles, a replaced image. What
+/// retypes, other restyles, a replaced image. What
 /// inserts, pastes, repeats, watermarks and new underlines add with
 /// `append_to_content` is new to the page, not moved. **An edit that comes to
 /// repaint what is there with `append_to_content` or `prepend_to_content`
@@ -512,6 +515,8 @@ fn renumbers(entry: &Command, item: &Item) -> bool {
 pub struct PaintOrder {
     /// Where runs were moved to; `None` when nothing is known.
     moved_onto: Option<Vec<Rect>>,
+    /// Whether the line of a run was drawn anew.
+    redraws_lines: bool,
 }
 
 impl PaintOrder {
@@ -527,12 +532,18 @@ impl PaintOrder {
         };
         Self {
             moved_onto: (!queue().any(|entry| restacks(entry, page))).then(moved_onto),
+            redraws_lines: redraws_lines(queue(), page),
         }
     }
 
-    /// Whether it tells images and shapes from their twins.
-    pub(super) fn is_known(&self) -> bool {
+    /// Whether it tells images from their twins.
+    pub(super) fn tells_images(&self) -> bool {
         self.moved_onto.is_some()
+    }
+
+    /// Whether it tells shapes from theirs.
+    pub(super) fn tells_paths(&self) -> bool {
+        self.moved_onto.is_some() && !self.redraws_lines
     }
 
     /// Whether it tells a run that starts where `bbox` does from its twins.
@@ -549,13 +560,39 @@ impl PaintOrder {
     fn tells(&self, item: &Item) -> bool {
         match item {
             Item::Run(run) => self.tells_run(run.bbox),
-            Item::Image(_) | Item::Path(_) => self.is_known(),
+            Item::Image(_) => self.tells_images(),
+            Item::Path(_) => self.tells_paths(),
         }
     }
 }
 
 fn restacks(entry: &Command, page: PageId) -> bool {
     matches!(entry, Command::RestackContent { .. }) && content_page(entry) == Some(page)
+}
+
+/// Whether one of `queue` takes the line of a run on `page` off and a later
+/// one draws it again.
+fn redraws_lines<'a>(queue: impl Iterator<Item = &'a Command>, page: PageId) -> bool {
+    let mut off = HashSet::new();
+    for entry in queue {
+        let Command::RestyleTextRun { item, from, to } = entry else {
+            continue;
+        };
+        if item.page != page {
+            continue;
+        }
+        for (strike, from, to) in [
+            (false, from.underline, to.underline),
+            (true, from.strike, to.strike),
+        ] {
+            if from && !to {
+                off.insert((item.id, strike));
+            } else if to && off.contains(&(item.id, strike)) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// `entries`, with the edits of a batch one by one.

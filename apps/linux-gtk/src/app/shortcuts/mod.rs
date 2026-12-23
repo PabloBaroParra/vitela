@@ -131,6 +131,18 @@ pub(crate) const UNDERLINE: Shortcut = Shortcut {
     accel: "<Control>u",
     also: &[],
 };
+/// Copies the format of the selected text, and gives it to another
+/// (`content_edit::format_painter`).
+pub(crate) const COPY_FORMAT: Shortcut = Shortcut {
+    action: "copy-format",
+    accel: "<Control><Alt>c",
+    also: &[],
+};
+pub(crate) const PASTE_FORMAT: Shortcut = Shortcut {
+    action: "paste-format",
+    accel: "<Control><Alt>v",
+    also: &[],
+};
 
 /// Zoom, one step of the toolbar's ladder. Ctrl+= is the same physical key
 /// as Ctrl++ on layouts that put `+` over `=`.

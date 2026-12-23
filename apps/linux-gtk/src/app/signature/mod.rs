@@ -97,6 +97,13 @@ pub(crate) fn update_draw_signature_control(viewer: &Viewer) {
     viewer.draw_signature.set_sensitive(enabled);
 }
 
+/// Arms a signature with nothing drawn, for the tests of what else can be
+/// armed.
+#[cfg(test)]
+pub(crate) fn arm_a_blank_one(viewer: &Viewer) -> bool {
+    current_session_id(viewer).is_some_and(|session_id| armed::arm(viewer, session_id, Vec::new()))
+}
+
 /// The id of the document on screen right now, or `None` with no document.
 /// Changes whenever another session becomes the active one — an open, a
 /// reopen, a tab switch — which is what makes it the right thing to capture

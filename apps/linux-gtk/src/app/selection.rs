@@ -328,7 +328,9 @@ pub(crate) fn release(
 /// The page's drag was taken away from the pointer: something else has the
 /// grab. GTK ends such a gesture too, as if it had been let go of there.
 pub(crate) fn grab_lost(viewer: &Viewer) {
-    // Only the rotation handle's drag is given up for it: every other goes
+    content_edit::format_painter::lose_press(viewer);
+    // Only the rotation handle's drag and the press of a copied format are
+    // given up for it: every other goes
     // on to be recorded where it was.
     if content_edit::turning::in_flight(viewer) {
         super::drag_copy::cancel(viewer);

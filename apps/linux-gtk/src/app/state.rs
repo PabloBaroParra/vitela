@@ -160,6 +160,8 @@ pub(crate) struct Viewer {
     /// Bold / italic / underline on the Edit page's text card; state and
     /// sensitivity are owned by `content_edit::style_toggles::update`.
     pub(crate) style_toggles: crate::app::content_edit::style_toggles::StyleToggles,
+    /// "Copy format" on the same card; it is `content_edit::format_painter`'s.
+    pub(crate) copy_format: ToggleButton,
     /// The forms toolbar (T-141): the mode toggle, the four placement
     /// toggles, and the style inspector for the selected field.
     pub(crate) forms: FormFieldToolbar,
@@ -425,6 +427,9 @@ pub(crate) struct ViewerState {
     /// its items were grouped. Shell state,
     /// so it outlives the page — and the document — it came from.
     pub(crate) content_clip: Option<crate::app::content_edit::groups::HeldClip>,
+    /// The format last copied off a text, and whether the next press on a
+    /// page gives it to another. Shell state, as the clip is.
+    pub(crate) format_painter: crate::app::content_edit::format_painter::Painter,
     /// Whether a `write::refresh_preview` preview refresh
     /// (save-to-buffer, reopen, rebuild every page widget) is currently
     /// running.

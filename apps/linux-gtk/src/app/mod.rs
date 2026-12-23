@@ -279,6 +279,7 @@ fn build_ui(application: &Application) -> BuiltUi {
         delete_path: delete_path_button,
         add_watermark: add_watermark_button,
         style_toggles,
+        copy_format,
         panel: edit_panel,
     } = edit_controls;
 
@@ -603,6 +604,7 @@ fn build_ui(application: &Application) -> BuiltUi {
         content_quick_actions,
         selection_toolbar,
         style_toggles,
+        copy_format,
         forms: form_field_toolbar,
         choose_signing_certificate,
         choose_pkcs11_certificate,
@@ -622,6 +624,7 @@ fn build_ui(application: &Application) -> BuiltUi {
             content_edit_mode: false,
             content_insert_mode: None,
             content_clip: None,
+            format_painter: Default::default(),
             preview_refresh_in_flight: false,
             pending_view: None,
             preview_refresh_pending: None,
@@ -726,6 +729,7 @@ fn build_ui(application: &Application) -> BuiltUi {
     content_edit::block::connect_retype_shortcut(application, &window, &viewer);
     content_edit::style_toggles::connect(application, &window, &viewer);
     content_edit::text_look::connect(&viewer);
+    content_edit::format_painter::connect(application, &window, &viewer);
     content_edit::clipboard::connect_cut_shortcut(application, &window, &viewer);
     annotations::connect_history_shortcuts(application, &window, &viewer);
     zoom_out.connect_clicked({
@@ -1034,6 +1038,7 @@ pub(crate) fn update_content_edit_controls(viewer: &Viewer) {
     content_edit::block::update_retype_action(viewer);
     content_edit::style_toggles::update(viewer);
     content_edit::text_look::refresh(viewer);
+    content_edit::format_painter::update(viewer);
     // The floating bar offers the same doors, so it follows the same
     // refresh — an inline editor opening or closing reaches only this.
     content_edit::quick_actions::sync(viewer);

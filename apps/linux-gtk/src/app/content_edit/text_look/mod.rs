@@ -51,8 +51,10 @@ use crate::app::{selection, update_content_edit_controls};
 
 use super::inspector::{on_commit, on_leave};
 use super::{command, image, locks, model, style_toggles};
-pub(crate) use read::Look;
-use read::{Shared, UNIT};
+#[cfg(test)]
+pub(crate) use read::color_of;
+use read::UNIT;
+pub(crate) use read::{refusal_key, rgb_of, Look, Shared};
 
 /// What the card was last written with, so a refresh can tell a size being
 /// typed from one that is stale, and a commit what it was typed for.
@@ -415,7 +417,7 @@ impl TextLookRows {
 
 /// The text the card is about: the open editor's, which an insertion has
 /// none of yet, or the selection's.
-fn target(session: &DocumentSession) -> Option<Selection> {
+pub(super) fn target(session: &DocumentSession) -> Option<Selection> {
     if let Some(editor) = session.content_editor.as_ref() {
         let runs = if editor.block.is_empty() {
             vec![editor.run.clone()]
@@ -466,14 +468,20 @@ pub(crate) fn refresh(viewer: &Viewer) {
 /// Wires the fields and the buttons.
 pub(crate) fn connect(viewer: &Viewer) {
     let rows = &viewer.edit_panel.text_look;
-    on_commit(viewer, &rows.size, commit_size);
-    on_commit(viewer, &rows.letters, commit_letters);
+    on_commit(viewer, &rows.size, |viewer| {
+        commit_size(viewer);
+    });
+    on_commit(viewer, &rows.letters, |viewer| {
+        commit_letters(viewer);
+    });
     on_leave(viewer, &rows.spacing, |viewer| {
-        commit_spacing(viewer, false)
+        commit_spacing(viewer, false);
     });
     rows.spacing.connect_activate({
         let viewer = viewer.clone();
-        move |_| commit_spacing(&viewer, true)
+        move |_| {
+            commit_spacing(&viewer, true);
+        }
     });
     for (button, align) in rows.alignment.iter().zip(ALIGNMENTS) {
         button.connect_clicked({
@@ -487,21 +495,31 @@ pub(crate) fn connect(viewer: &Viewer) {
     });
 }
 
-/// Records the size that was typed, or puts the field back.
-fn commit_size(viewer: &Viewer) {
+/// Commits what is still being typed in the fields, for a press that acts on
+/// the text as it reads there and leaves the focus where it is. Returns
+/// whether none of it was refused.
+pub(super) fn commit_fields(viewer: &Viewer) -> bool {
+    commit_size(viewer) && commit_letters(viewer) && commit_spacing(viewer, false)
+}
+
+/// Records the size that was typed, or puts the field back. Returns false for
+/// what was refused, as the other two do.
+fn commit_size(viewer: &Viewer) -> bool {
     let rows = &viewer.edit_panel.text_look;
     let typed = rows.size.text();
     if typed == rows.written.size.borrow().as_str() || !rows.size.is_sensitive() {
-        return;
+        return true;
     }
     let Some((runs, look)) = still_selected(viewer) else {
-        return rows.revert_size();
+        rows.revert_size();
+        return true;
     };
     let Some(size) = read::parse_size(&typed) else {
         viewer.refuse(&tr("edit-text-look-size-invalid"));
-        return rows.revert_size();
+        rows.revert_size();
+        return false;
     };
-    if look.size != Shared::One(size) {
+    let done = look.size == Shared::One(size) || {
         let size = Some(size);
         change(
             viewer,
@@ -510,27 +528,30 @@ fn commit_size(viewer: &Viewer) {
                 size,
                 ..Change::default()
             },
-        );
-    }
+        )
+    };
     // Whatever came of it, the field reads the text again.
     rows.revert_size();
+    done
 }
 
 /// Records the letter spacing that was typed, or puts the field back.
-fn commit_letters(viewer: &Viewer) {
+fn commit_letters(viewer: &Viewer) -> bool {
     let rows = &viewer.edit_panel.text_look;
     let typed = rows.letters.text();
     if typed == rows.written.letters.borrow().as_str() || !rows.letters.is_sensitive() {
-        return;
+        return true;
     }
     let Some((runs, look)) = still_selected(viewer) else {
-        return rows.revert_letters();
+        rows.revert_letters();
+        return true;
     };
     let Some(letters) = read::parse_letters(&typed) else {
         viewer.refuse(&tr("edit-text-look-letters-invalid"));
-        return rows.revert_letters();
+        rows.revert_letters();
+        return false;
     };
-    if look.letters != Shared::One(letters) {
+    let done = look.letters == Shared::One(letters) || {
         let letters = Some(letters);
         change(
             viewer,
@@ -539,30 +560,33 @@ fn commit_letters(viewer: &Viewer) {
                 letters,
                 ..Change::default()
             },
-        );
-    }
+        )
+    };
     rows.revert_letters();
+    done
 }
 
 /// Records the line spacing that was typed, or puts the field back. The one it
 /// shows is that of the lines on average, and where they are uneven it is a
 /// change when it is `entered`, and none when the field is only left.
-fn commit_spacing(viewer: &Viewer, entered: bool) {
+fn commit_spacing(viewer: &Viewer, entered: bool) -> bool {
     let rows = &viewer.edit_panel.text_look;
     let typed = rows.spacing.text();
     let untouched = typed == rows.written.spacing.borrow().as_str();
     if untouched && !entered || !rows.spacing.is_sensitive() {
-        return;
+        return true;
     }
     let Some((runs, look)) = still_selected(viewer) else {
-        return rows.revert_spacing();
+        rows.revert_spacing();
+        return true;
     };
     let Some(spacing) = read::parse_spacing(&typed) else {
         viewer.refuse(&tr("edit-text-look-spacing-invalid"));
-        return rows.revert_spacing();
+        rows.revert_spacing();
+        return false;
     };
     let even = (look.paragraph.as_ref()).is_none_or(|lines| lines.is_evenly_spaced());
-    if look.spacing() != Some(spacing) || !even {
+    let done = (look.spacing() == Some(spacing) && even) || {
         let leading = Some(spacing);
         change(
             viewer,
@@ -571,15 +595,17 @@ fn commit_spacing(viewer: &Viewer, entered: bool) {
                 align: None,
                 leading,
             }),
-        );
-    }
+        )
+    };
     rows.revert_spacing();
+    done
 }
 
 /// Puts the lines of the paragraph to an edge or to both, unless they are
 /// there, once what was being typed in the fields is committed.
 fn press_alignment(viewer: &Viewer, align: LineAlign) {
     let rows = &viewer.edit_panel.text_look;
+    // What was refused is put back, and the edge is given all the same.
     commit_size(viewer);
     commit_letters(viewer);
     commit_spacing(viewer, false);
@@ -683,39 +709,6 @@ impl Change {
 /// Changes `runs` as one undo step, and keeps what is selected selected.
 /// Returns whether it was done; a refusal is said.
 fn change(viewer: &Viewer, runs: &[TextRun], change: Change) -> bool {
-    if let Some(refusal) = viewer.content_edit_refusal() {
-        viewer.refuse(&refusal);
-        return false;
-    }
-    let result = {
-        let mut state = viewer.state.borrow_mut();
-        let Some(session) = state.session.as_mut() else {
-            return false;
-        };
-        queue(session, runs, change)
-    };
-    let done = result.is_ok();
-    match result {
-        Ok(()) => {
-            if let Some(session) = viewer.state.borrow().session.as_ref() {
-                style_toggles::keep_block(viewer, session);
-            }
-            refresh_preview(viewer, tr("edit-text-look-done"));
-        }
-        Err(reason) => viewer.refuse(&reason),
-    }
-    update_content_edit_controls(viewer);
-    selection::redraw(viewer);
-    done
-}
-
-/// Records the edit, and has what was selected selected as it is after it:
-/// the same runs, however they read together with the rest by now.
-fn queue(session: &mut DocumentSession, runs: &[TextRun], change: Change) -> Result<(), String> {
-    // A lock on anything selected holds the rest, as for every other edit.
-    if let Some(locked) = locks::selected_refusal(session) {
-        return Err(locked);
-    }
     let command = Command::SetTextStyle {
         texts: runs.iter().cloned().map(StyledText::single).collect(),
         size: change.size,
@@ -726,6 +719,59 @@ fn queue(session: &mut DocumentSession, runs: &[TextRun], change: Change) -> Res
         word_spacings: Vec::new(),
         lines: Vec::new(),
     };
+    record_keeping(viewer, runs, "edit-text-look-done", |session| {
+        command::record_text_style(session, command).map_err(|failure| match failure {
+            Ok(refusal) => tr(read::refusal_key(refusal)),
+            Err(message) => message,
+        })
+    })
+}
+
+/// Records an edit of `runs` with `record`, says `done` and keeps what is
+/// selected selected. Returns whether it was done; a refusal is said.
+pub(super) fn record_keeping(
+    viewer: &Viewer,
+    runs: &[TextRun],
+    done: &str,
+    record: impl FnOnce(&mut DocumentSession) -> Result<(), String>,
+) -> bool {
+    if let Some(refusal) = viewer.content_edit_refusal() {
+        viewer.refuse(&refusal);
+        return false;
+    }
+    let result = {
+        let mut state = viewer.state.borrow_mut();
+        let Some(session) = state.session.as_mut() else {
+            return false;
+        };
+        queue(session, runs, record)
+    };
+    let recorded = result.is_ok();
+    match result {
+        Ok(()) => {
+            if let Some(session) = viewer.state.borrow().session.as_ref() {
+                style_toggles::keep_block(viewer, session);
+            }
+            refresh_preview(viewer, tr(done));
+        }
+        Err(reason) => viewer.refuse(&reason),
+    }
+    update_content_edit_controls(viewer);
+    selection::redraw(viewer);
+    recorded
+}
+
+/// Records the edit, and has what was selected selected as it is after it:
+/// the same runs, however they read together with the rest by now.
+fn queue(
+    session: &mut DocumentSession,
+    runs: &[TextRun],
+    record: impl FnOnce(&mut DocumentSession) -> Result<(), String>,
+) -> Result<(), String> {
+    // A lock on anything selected holds the rest, as for every other edit.
+    if let Some(locked) = locks::selected_refusal(session) {
+        return Err(locked);
+    }
     let block = session.selected_text_block.as_ref();
     let block = block.map(|selected| selected.page_index);
     let held = Selection {
@@ -734,21 +780,21 @@ fn queue(session: &mut DocumentSession, runs: &[TextRun], change: Change) -> Res
     };
     let several = session.content_selection.as_ref();
     let several = several.map(|held| (held.page_index, held.members.clone()));
-    let generation = session.content_checkpoints.generation();
-    command::record_text_style(session, command).map_err(|failure| match failure {
-        Ok(refusal) => tr(read::refusal_key(refusal)),
-        Err(message) => message,
-    })?;
+    let before = (session.content_checkpoints.generation(), entries(session));
+    record(session)?;
+    let same_base = session.content_checkpoints.generation() == before.0;
+    // A look folds into the restyle the runs have in the queue already, and
+    // then the last entry is about other text. They kept their names.
+    let folded = same_base && entries(session) == before.1;
     if let Some((page_index, members)) = several {
-        let same_base = session.content_checkpoints.generation() == generation;
         session.content_selection =
-            shown_now(session, &members, same_base).map(|members| ContentSelection {
+            shown_now(session, &members, same_base, folded).map(|members| ContentSelection {
                 page_index,
                 members,
             });
     }
     if let Some(page_index) = block {
-        let now = shown_now(session, &held, true).map(|now| model::as_block(now.runs));
+        let now = shown_now(session, &held, same_base, folded).map(|now| model::as_block(now.runs));
         session.selected_text_block = now.map(|(run, block)| SelectedTextBlock {
             page_index,
             run,
@@ -762,31 +808,63 @@ fn queue(session: &mut DocumentSession, runs: &[TextRun], change: Change) -> Res
     Ok(())
 }
 
+fn entries(session: &DocumentSession) -> usize {
+    let document = session.document_model.as_ref();
+    document.map_or(0, |document| document.pending_edits.entries().len())
+}
+
+/// The texts of the edit just recorded and the lines it takes along.
 type Queued<'a> = (
     &'a [StyledText],
     &'a [(pdf_document::PathItem, pdf_document::Rect)],
 );
 
 /// The edit just recorded, as the queue has it: measured, and by the names of
-/// the base it is on.
+/// the base it is on. `None` for one of looks alone, which moves nothing and
+/// names only the runs whose look it changed.
 fn queued(session: &DocumentSession) -> Option<Queued<'_>> {
     let entries = session.document_model.as_ref()?.pending_edits.entries();
-    match entries.last()? {
+    let last = match entries.last()? {
+        Command::Batch(parts) => parts.last()?,
+        single => single,
+    };
+    match last {
         Command::SetTextStyle { texts, lines, .. } => Some((texts, lines)),
         _ => None,
     }
 }
 
-/// `held` as the page shows it after the edit just recorded. The text is read
-/// off the queue, which knows what became of each run; the rest goes by its
-/// id, or by where it is once a checkpoint gave it another. `None` when one
-/// of them cannot be told.
-fn shown_now(session: &DocumentSession, held: &Selection, same_base: bool) -> Option<Selection> {
-    let (texts, lines) = queued(session)?;
-    let page = texts.first()?.runs().next()?.page;
+/// `held` as the page shows it after the edit just recorded. Text that may
+/// have moved is read off the queue, which knows what became of each run,
+/// unless the edit `folded` into an older entry; the rest goes by its id, or
+/// by where it is once a checkpoint gave it another. `None` when one of them
+/// cannot be told.
+fn shown_now(
+    session: &DocumentSession,
+    held: &Selection,
+    same_base: bool,
+    folded: bool,
+) -> Option<Selection> {
+    let queued = queued(session).filter(|_| !folded);
+    let page = match queued {
+        Some((texts, _)) => texts.first()?.runs().next()?.page,
+        None => held.runs.first()?.page,
+    };
     let content = image::pending_content(session, page)?;
-    let runs = texts.iter().flat_map(|text| text.runs());
-    let runs = runs.map(|run| content.text_run(run.id).cloned());
+    let runs: Option<Vec<_>> = match queued {
+        Some((texts, _)) => (texts.iter().flat_map(|text| text.runs()))
+            .map(|run| content.text_run(run.id).cloned())
+            .collect(),
+        // By its id where that still names it: a checkpoint gives others.
+        None => (held.runs.iter())
+            .map(|run| {
+                let kept = content.text_run(run.id).filter(|now| is_same(now, run));
+                let same = || only(content.text_runs.iter().filter(|now| is_same(now, run)));
+                kept.cloned().or_else(same)
+            })
+            .collect(),
+    };
+    let lines = queued.map_or(&[][..], |(_, lines)| lines);
     let images = held.images.iter().map(|item| {
         if same_base {
             return content.image(item.id).cloned();
@@ -803,10 +881,16 @@ fn shown_now(session: &DocumentSession, held: &Selection, same_base: bool) -> Op
         only(content.paths.iter().filter(|now| now.bbox == bbox))
     });
     Some(Selection {
-        runs: runs.collect::<Option<_>>()?,
+        runs: runs?,
         images: images.collect::<Option<_>>()?,
         paths: paths.collect::<Option<_>>()?,
     })
+}
+
+/// Whether `now` is `run` under another id: what it says, where it was.
+fn is_same(now: &TextRun, run: &TextRun) -> bool {
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-3;
+    now.text == run.text && near(now.bbox.x, run.bbox.x) && near(now.bbox.y, run.bbox.y)
 }
 
 fn only<'a, T: Clone + 'a>(mut items: impl Iterator<Item = &'a T>) -> Option<T> {

@@ -35,15 +35,15 @@ impl<T: PartialEq> Shared<T> {
 pub(crate) struct Look {
     pub(super) font: Shared<String>,
     /// In points, to the field's decimals.
-    pub(super) size: Shared<f64>,
+    pub(crate) size: Shared<f64>,
     /// What is added between its letters, the same way.
-    pub(super) letters: Shared<f64>,
+    pub(crate) letters: Shared<f64>,
     /// `None` for a colour that cannot be told, which is not black.
-    pub(super) color: Shared<Option<Color>>,
+    pub(crate) color: Shared<Option<Color>>,
     /// Where the text is one paragraph of several lines.
     pub(super) paragraph: Option<ParagraphOffer>,
     /// Why some of it cannot take another size, and another colour.
-    pub(super) size_refusal: Option<TextStyleRefusal>,
+    pub(crate) size_refusal: Option<TextStyleRefusal>,
     pub(super) color_refusal: Option<TextStyleRefusal>,
 }
 
@@ -140,12 +140,12 @@ pub(super) fn parse_letters(text: &str) -> Option<f64> {
     parse_length(text.trim().trim_end_matches(UNIT)).map(rounded)
 }
 
-pub(super) fn color_of(rgb: [f64; 3]) -> Color {
+pub(crate) fn color_of(rgb: [f64; 3]) -> Color {
     let [r, g, b] = rgb.map(|channel| (channel.clamp(0.0, 1.0) * 255.0).round() as u8);
     Color { r, g, b }
 }
 
-pub(super) fn rgb_of(color: Color) -> [f64; 3] {
+pub(crate) fn rgb_of(color: Color) -> [f64; 3] {
     [color.r, color.g, color.b].map(|channel| f64::from(channel) / 255.0)
 }
 
@@ -169,7 +169,7 @@ pub(super) fn align_key(align: LineAlign) -> &'static str {
 }
 
 /// Why the text cannot be changed, in the reader's words.
-pub(super) fn refusal_key(refusal: TextStyleRefusal) -> &'static str {
+pub(crate) fn refusal_key(refusal: TextStyleRefusal) -> &'static str {
     match refusal {
         TextStyleRefusal::Invisible => "edit-text-look-invisible",
         TextStyleRefusal::Clips => "edit-text-look-clips",

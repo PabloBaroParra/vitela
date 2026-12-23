@@ -16,7 +16,8 @@
 //!    carried by Ctrl+drag, a marquee — is cancelled, recording nothing
 //!    (`drag_copy`).
 //! 3. **An armed tool** is released: an annotation tool, a waiting drawn
-//!    signature, a form-field kind, a content insert kind (`arming`).
+//!    signature, a form-field kind, a content insert kind, a copied format
+//!    (`arming`).
 //! 4. **The reading toolbar** is dismissed or a content selection is cleared.
 //! 5. **A toast** on screen is dismissed.
 //!

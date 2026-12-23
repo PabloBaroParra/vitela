@@ -21,11 +21,15 @@ use crate::content::{
     validate_content_command_after_pending, validate_pending_content_edits,
 };
 use crate::error::SaveError;
+use crate::measured_text::pushes_a_line;
 
 mod blank_page;
 mod pushed;
 mod restyle;
+mod text_format;
 mod transform;
+
+pub use text_format::record_text_format;
 
 /// Why an edit was not recorded.
 #[derive(Debug)]
@@ -528,6 +532,16 @@ pub fn lines_redrawn_by(
     command: &Command,
 ) -> Vec<pdf_document::PathItem> {
     let mut runs: Vec<&TextRun> = Vec::new();
+    // A format that gives no more than a look is recorded without its text
+    // style, which draws the lines of every run it names, unless the look
+    // pushes one of them along (`record_text_format`).
+    let only_restyles = text_format::parts(command).is_some_and(|(restyles, style)| {
+        !text_format::changes_anything(&style)
+            && matches!(
+                pushes_a_line(document, base, sources, &restyles, &style),
+                Ok(false)
+            )
+    });
     for child in children(command) {
         match child {
             Command::RemoveTextRun(item) | Command::MoveTextRun { item, .. } => runs.push(item),
@@ -537,7 +551,7 @@ pub fn lines_redrawn_by(
                 runs.push(item);
             }
             Command::RestackContent { runs: items, .. } => runs.extend(items),
-            Command::SetTextStyle { texts, .. } => {
+            Command::SetTextStyle { texts, .. } if !only_restyles => {
                 runs.extend(texts.iter().flat_map(|text| text.runs()));
             }
             _ => {}

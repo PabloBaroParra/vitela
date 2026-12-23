@@ -28,7 +28,7 @@ use crate::app::state::{DocumentSession, PageSlot, Viewer, ViewerState};
 use super::geometry::{self, TurnHandle};
 use super::inspector::{angle, stamp, Stamp};
 use super::transform::{self, Change};
-use super::{clipboard, hover, locks, multi, CLICK_EPSILON_PX};
+use super::{clipboard, format_painter, hover, locks, multi, CLICK_EPSILON_PX};
 
 /// The white round the handle, so that it stands out on a dark picture.
 const RING_PX: f64 = 1.5;
@@ -95,7 +95,7 @@ fn outlined(session: &DocumentSession, members: &Selection) -> Option<Rect> {
 
 /// What can be turned on `page_index`, and its outlined box.
 fn turnable(viewer: &Viewer, state: &ViewerState, page_index: usize) -> Option<(Selection, Rect)> {
-    if !state.content_edit_mode || state.content_insert_mode.is_some() {
+    if !state.content_edit_mode || format_painter::press_is_taken(state) {
         return None;
     }
     let session = state.session.as_ref()?;
