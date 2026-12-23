@@ -47,6 +47,7 @@ fn is_content_edit(command: &Command) -> bool {
             | Command::ReplaceTextRunWithInsertedFont { .. }
             | Command::InsertTextRun(_)
             | Command::InsertTextRunLike { .. }
+            | Command::InsertPaintedText { .. }
             | Command::RemoveTextRun(_)
             | Command::MoveTextRun { .. }
             | Command::RestyleTextRun { .. }
@@ -501,6 +502,7 @@ pub(crate) fn content_page(command: &Command) -> Option<PageId> {
         Command::InsertTextRun(run) | Command::RemoveTextRun(run) => Some(run.page),
         Command::MoveTextRun { item, .. }
         | Command::InsertTextRunLike { item, .. }
+        | Command::InsertPaintedText { item, .. }
         | Command::RestyleTextRun { item, .. } => Some(item.page),
         Command::InsertImage { item, .. }
         | Command::RemoveImage { item, .. }
@@ -636,6 +638,9 @@ fn apply(
         Command::InsertTextRun(run) => pdf_edit::insert_text_run(working, page_object, run)?,
         Command::InsertTextRunLike { item, template } => {
             pdf_edit::insert_text_run_like(working, page_object, item, template)?
+        }
+        Command::InsertPaintedText { item, paint } => {
+            pdf_edit::insert_painted_text(working, page_object, item, paint)?
         }
         Command::RemoveTextRun(run) => pdf_edit::remove_text_run(working, page_object, run)?,
         Command::MoveTextRun { item, to } => {

@@ -10,6 +10,8 @@ mod editing_session;
 mod format;
 #[path = "text_style_roundtrip/format_after.rs"]
 mod format_after;
+#[path = "text_style_roundtrip/inherit.rs"]
+mod inherit;
 #[path = "text_style_roundtrip/spacing.rs"]
 mod spacing;
 

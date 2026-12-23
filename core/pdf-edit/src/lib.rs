@@ -14,6 +14,8 @@
 //!   it did not target untouched.
 //! - [`insert`] (T-155): appends genuinely new text or images as page
 //!   content, registering the resources they need.
+//! - [`text_model`] (#974): the text on a page that text typed next to it
+//!   takes its look from, and [`insert_painted`]: the new text written so.
 //! - [`images_to_pdf`]: a new PDF with one page per picture, the web's
 //!   "Images to PDF" tool.
 //! - [`path`] (B25 T-206): move, resize and delete vector paths — the
@@ -75,6 +77,7 @@ pub mod image_turn;
 pub mod images_to_pdf;
 pub mod insert;
 pub mod insert_like;
+pub mod insert_painted;
 pub mod measure;
 pub mod page_box;
 pub mod parse;
@@ -86,6 +89,7 @@ pub mod selection;
 #[cfg(test)]
 mod shared_stream_tests;
 pub mod style;
+pub mod text_model;
 pub mod text_style;
 pub mod transform;
 pub mod watermark;
@@ -115,6 +119,7 @@ pub use images_to_pdf::{
 };
 pub use insert::{insert_image, insert_text_run, inserted_text_run_bbox};
 pub use insert_like::insert_text_run_like;
+pub use insert_painted::{insert_painted_text, painted_text_bbox};
 pub use measure::{QueuedSpacing, RunMeasures};
 pub use page_box::{page_rotation, visible_page_box};
 pub use parse::path::is_flat;
@@ -135,6 +140,7 @@ pub use selection::{
 pub use style::{
     text_run_font_program, text_run_style, FontProgram, FontProgramFormat, TextRunStyle,
 };
+pub use text_model::{text_model, TextModel};
 pub use text_style::{
     arranged_text, is_justified, kept_justified, set_text_style, sized_texts, styled_texts,
     text_offer, text_run_places, text_style_offer, word_spacings, ParagraphOffer, TextChange,

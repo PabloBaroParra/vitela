@@ -10,10 +10,13 @@
 use std::cell::OnceCell;
 
 use lopdf::{Document, ObjectId};
-use pdf_document::{Command, LineAlign, Rect, TextRun};
+use pdf_document::{Command, LineAlign, Rect, TextPaint, TextRun};
 
+use crate::encoding::resolve_font;
+use crate::encoding::tables::STANDARD_14;
 use crate::error::EditError;
-use crate::parse::{read_located_content, LocatedContent, LocatedTextRun};
+use crate::insert::{font_resource, standard_font_dictionary};
+use crate::parse::{read_located_content, LocatedContent, LocatedTextRun, Matrix};
 use crate::restyle::synthetic::{ITALIC_SHEAR, SHEAR_THRESHOLD};
 use crate::style::PaintState;
 use crate::text_style::{is_level, is_stretched};
@@ -28,9 +31,28 @@ pub struct QueuedSpacing {
     justified: bool,
     /// Whether a slant was put on it, or taken off.
     slanted: Option<bool>,
+    /// What a new text with a look of its own was written with.
+    own: Option<Pace>,
+    /// The standard font such a text brings to a page that does not have it.
+    font: Option<&'static str>,
 }
 
 impl QueuedSpacing {
+    /// What `entries`, the queue from its start, did to `run`.
+    pub(crate) fn in_queue(entries: &[Command], run: &TextRun) -> Self {
+        let added = crate::pending_log_index(run.id).and_then(|index| entries.get(index));
+        let paint = match added {
+            Some(Command::InsertPaintedText { paint, .. }) => Some(paint),
+            _ => None,
+        };
+        let font = paint.and_then(|paint| paint.standard_font.as_deref());
+        Self {
+            own: paint.and_then(Pace::of_paint),
+            font: font.and_then(|font| STANDARD_14.iter().find(|name| **name == font).copied()),
+            ..Self::of(entries, run)
+        }
+    }
+
     /// What `edits` did to `run`.
     pub fn of<'a>(edits: impl IntoIterator<Item = &'a Command>, run: &TextRun) -> Self {
         let mut queued = Self::default();
@@ -70,7 +92,7 @@ impl QueuedSpacing {
 }
 
 /// What makes up the length of a run, in points of the page.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct Pace {
     /// For each em of its font's widths, by the height of its box.
     per_em: f64,
@@ -106,6 +128,23 @@ impl Pace {
             per_letter: state.char_spacing * spacing,
             per_space: state.word_spacing * spacing,
             lean: lean / bbox.height,
+        })
+    }
+
+    /// That of a new text; `None` for one that is not level.
+    fn of_paint(paint: &TextPaint) -> Option<Self> {
+        let placed = Matrix::from(paint.text_matrix).then(paint.ctm.into());
+        let is_told = placed.a > 0.0 && placed.d > 0.0 && placed.b.abs() <= 1e-6 * placed.a;
+        if !is_told || paint.font_size <= 0.0 {
+            return None;
+        }
+        let state = PaintState::read(&paint.state);
+        let along = state.horizontal_scale * placed.a;
+        Some(Self {
+            per_em: along / placed.d,
+            per_letter: state.char_spacing * along,
+            per_space: 0.0,
+            lean: placed.c.abs() / placed.d,
         })
     }
 
@@ -160,11 +199,10 @@ impl<'a> RunMeasures<'a> {
         text: &str,
         queued: QueuedSpacing,
     ) -> Result<Rect, EditError> {
-        let scaled = crate::text_run_bbox(self.document, self.page_object, run, text)?;
         let Some(pace) = self.pace(run, text, queued) else {
-            return Ok(scaled);
+            return crate::text_run_bbox(self.document, self.page_object, run, text);
         };
-        let ems = crate::edit::text_ems(self.document, self.page_object, run, text)?;
+        let ems = self.ems(run, text, queued)?;
         let width = pace.length(text, ems, run.bbox.height) + self.lean(run, pace, queued);
         Ok(Rect { width, ..run.bbox })
     }
@@ -185,6 +223,18 @@ impl<'a> RunMeasures<'a> {
         Ok(Rect { width, ..run.bbox })
     }
 
+    /// How wide `text` is in the font of `run`, in ems.
+    fn ems(&self, run: &TextRun, text: &str, queued: QueuedSpacing) -> Result<f64, EditError> {
+        let name = &run.resource_font_name;
+        let brought = (queued.font)
+            .filter(|_| font_resource(self.document, self.page_object, name).is_none());
+        let Some(brought) = brought else {
+            return crate::edit::text_ems(self.document, self.page_object, run, text);
+        };
+        let font = resolve_font(self.document, &standard_font_dictionary(brought), name)?;
+        Ok(font.width_of(&font.encode(text)?))
+    }
+
     /// How far `run` leans past its letters. For a slant the queue put on it
     /// that is 0 when its box was not measured with it, or it has an italic
     /// face instead.
@@ -195,7 +245,7 @@ impl<'a> RunMeasures<'a> {
             None => return 0.0,
             Some(true) => {}
         }
-        let ems = crate::edit::text_ems(self.document, self.page_object, run, &run.text);
+        let ems = self.ems(run, &run.text, queued);
         let length = ems.map(|ems| pace.length(&run.text, ems, run.bbox.height));
         let beside = length.map_or(0.0, |length| run.bbox.width - length);
         if (beside - ITALIC_SHEAR * run.bbox.height).abs() < 1e-3 {
@@ -221,9 +271,16 @@ impl<'a> RunMeasures<'a> {
             (!self.written || says == run.text || says == text).then_some((located, there))
         });
         let Some((located, there)) = there else {
+            if let Some(own) = queued.own {
+                return Some(Pace {
+                    per_letter: queued.letters.unwrap_or(own.per_letter),
+                    per_space: queued.words.unwrap_or_default(),
+                    ..own
+                });
+            }
             // Only the queue knows it: how wide its letters are is what its
             // own box has beside the spacing.
-            let ems = || crate::edit::text_ems(self.document, self.page_object, run, &run.text);
+            let ems = || self.ems(run, &run.text, queued);
             return queued.letters.map(|per_letter| {
                 let mut pace = Pace {
                     per_em: 1.0,

@@ -130,7 +130,16 @@ pub fn text_run_font_program(
 ) -> Result<Option<FontProgram>, EditError> {
     let located = locate_run_for_style(document, page_object, run)?;
     let resources = scope_resources(document, page_object, &located.form_path);
-    let Some(font) = font_dictionary(document, &resources, &run.resource_font_name) else {
+    font_program(document, &resources, &run.resource_font_name)
+}
+
+/// [`text_run_font_program`] of the font `resource_name` names in `resources`.
+pub(crate) fn font_program(
+    document: &Document,
+    resources: &Dictionary,
+    resource_name: &str,
+) -> Result<Option<FontProgram>, EditError> {
+    let Some(font) = font_dictionary(document, resources, resource_name) else {
         return Ok(None);
     };
     let Some(descriptor) = font_descriptor(document, &font) else {

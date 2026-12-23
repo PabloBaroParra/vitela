@@ -228,6 +228,13 @@ fn overlay_command(
                 ..item.clone()
             });
         }
+        // Likewise measured when it was recorded.
+        Command::InsertPaintedText { item, .. } if item.page == page => {
+            content.text_runs.push(TextRun {
+                id: synthetic_id,
+                ..item.clone()
+            });
+        }
         Command::InsertTextRun(run) if run.page == page => {
             let mut run = run.clone();
             // Measured outright: an insertion has no parsed box to scale.
@@ -253,7 +260,7 @@ fn overlay_command(
                 // Where it cannot be measured the box stays as recorded:
                 // that is a better box being unavailable, never a wrong
                 // edit, which its commit has refused by then.
-                let queued = QueuedSpacing::of(before, item);
+                let queued = QueuedSpacing::in_queue(before, item);
                 existing.bbox = measures.bbox(item, after, queued).unwrap_or(item.bbox);
                 existing.text = after.clone();
             }
@@ -267,7 +274,7 @@ fn overlay_command(
                 // The page now draws this run in the inserted standard
                 // font, not the composite one it was parsed with, so
                 // that is the font it is measured in.
-                let queued = QueuedSpacing::of(before, item);
+                let queued = QueuedSpacing::in_queue(before, item);
                 let bbox = measures.inserted_font_bbox(item, after, queued);
                 existing.bbox = bbox.unwrap_or(item.bbox);
                 existing.text = after.clone();

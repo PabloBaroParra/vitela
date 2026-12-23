@@ -242,6 +242,8 @@ pub struct LocatedContent {
     /// and appending blindly would put the new content somewhere else
     /// entirely.
     pub end_ctm: Matrix,
+    /// Whether a `gs` is in effect there: content appended inherits that too.
+    pub ends_in_gs: bool,
 }
 
 impl LocatedContent {
@@ -400,6 +402,7 @@ pub fn interpret(
         images,
         paths,
         end_ctm: state.ctm,
+        ends_in_gs: !state.ext_gstates.is_empty(),
     })
 }
 
@@ -1053,11 +1056,20 @@ fn advance_adjustment(state: &State, advance: f64) -> f64 {
 /// The run's box in page space: a rectangle one em tall, sitting on the
 /// baseline, pushed through the text matrix and then the CTM.
 fn run_bounding_box(state: &State, advance: f64) -> pdf_document::Rect {
-    let ascent = FALLBACK_ASCENT * state.font_size;
-    let descent = FALLBACK_DESCENT * state.font_size;
     let transform = state.text_matrix.then(state.ctm);
+    text_box(transform, state.font_size, state.rise, advance)
+}
 
-    transform.bounding_box(0.0, descent + state.rise, advance, ascent - descent)
+/// The same for text of `font_size` that is `advance` long under `transform`.
+pub(crate) fn text_box(
+    transform: Matrix,
+    font_size: f64,
+    rise: f64,
+    advance: f64,
+) -> pdf_document::Rect {
+    let ascent = FALLBACK_ASCENT * font_size;
+    let descent = FALLBACK_DESCENT * font_size;
+    transform.bounding_box(0.0, descent + rise, advance, ascent - descent)
 }
 
 /// Resolves every font in `/Resources /Font` up front: a page has a handful,

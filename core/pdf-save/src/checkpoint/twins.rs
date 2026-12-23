@@ -385,7 +385,9 @@ pub(super) fn adds(live: &EditLog, held: &Item) -> bool {
     };
     (children.iter().enumerate()).any(|(part, child)| match (child, held) {
         (
-            Command::InsertTextRun(item) | Command::InsertTextRunLike { item, .. },
+            Command::InsertTextRun(item)
+            | Command::InsertTextRunLike { item, .. }
+            | Command::InsertPaintedText { item, .. },
             Item::Run(held),
         ) => same(part, item.page, item.bbox) && item.text == held.text,
         (Command::InsertImage { item, .. }, Item::Image(_)) => same(part, item.page, item.bbox),
