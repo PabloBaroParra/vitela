@@ -1,11 +1,13 @@
 //! The size and the colour of text (#958), where the lines of a paragraph go
-//! ([`arrange`], #967), and what a shell shows of them.
+//! ([`arrange`], #967), the space between its letters (#970), and what a shell
+//! shows of them.
 //!
-//! A run keeps its operands, its font, its spacing and its place in the
-//! stream. What changes goes around it: another `Tf` size or fill colour
-//! before, and after it what the text that follows had, so nothing else on
-//! the page changes. `q` and `Q` are not allowed inside a text object, so
-//! each is set back by name, as [`crate::restyle`] does.
+//! A run keeps its operands, its font and its place in the stream, but for
+//! the spaces of a line that is made to fill its width ([`stretch`]). What
+//! changes goes around it: another `Tf` size, `Tc` or fill colour before, and
+//! after it what the text that follows had, so nothing else on the page
+//! changes. `q` and `Q` are not allowed inside a text object, so each is set
+//! back by name, as [`crate::restyle`] does.
 //!
 //! The size is the one a reader sees, the matrices taken in, so it is scaled
 //! and never written outright: a run drawn at `1 Tf` under a matrix of 12
@@ -19,18 +21,25 @@
 //! and colour.
 
 mod arrange;
+mod fill;
 mod layout;
+mod letters;
+mod stretch;
 mod write;
 
 #[cfg(test)]
 mod arrange_tests;
+#[cfg(test)]
+mod justify_tests;
+#[cfg(test)]
+mod spacing_tests;
 #[cfg(test)]
 mod tests;
 
 use std::ops::RangeInclusive;
 
 use lopdf::{Dictionary, Document, ObjectId};
-use pdf_document::{ContentItemId, StyledText, TextRun};
+use pdf_document::{Arrange, ContentItemId, StyledText, TextRun};
 
 use crate::edit::{resolve_text_run, scope_resources};
 use crate::error::EditError;
@@ -42,11 +51,32 @@ use crate::style::{font_dictionary, located_style, name_of, visible_size, PaintS
 use crate::transform::same_forms;
 use crate::TextRunStyle;
 
-pub use arrange::{arranged_text, sized_texts, text_offer, ParagraphOffer, TextOffer};
+pub(crate) use arrange::is_level;
+pub use arrange::{
+    arranged_text, kept_justified, sized_texts, text_offer, ParagraphOffer, TextOffer,
+};
+pub use letters::word_spacings;
+pub(crate) use stretch::is_stretched;
 pub use write::set_text_style;
 
 /// The sizes text can be given, in points.
 pub const TEXT_SIZES_PT: RangeInclusive<f64> = 1.0..=1000.0;
+
+/// What can be added after each letter, in ems. Tighter, the letters of most
+/// fonts run into each other; wider, the words come apart into letters.
+pub const LETTER_SPACINGS_EM: RangeInclusive<f64> = -0.2..=1.0;
+
+/// What [`set_text_style`] changes about texts; what is `None` stays.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct TextChange {
+    /// In points of the page.
+    pub size: Option<f64>,
+    /// RGB in `0.0..=1.0`.
+    pub fill: Option<[f64; 3]>,
+    /// What is added after each letter, in points of the page.
+    pub letter_spacing: Option<f64>,
+    pub arrange: Option<Arrange>,
+}
 
 /// Why a text cannot be given a size, a colour or another arrangement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,6 +126,16 @@ pub enum TextStyleRefusal {
     Clipped,
     /// Its lines would be too close or too far apart to be a paragraph.
     SpacingOutOfRange,
+    /// Its letters would run into each other or come apart: not one of
+    /// [`LETTER_SPACINGS_EM`].
+    LetterSpacingOutOfRange,
+    /// A line that would have to be made wider has no space to widen.
+    NoSpaces,
+    /// A line is so short that its words would come too far apart.
+    GapsTooWide,
+    /// It is justified with the words put apart and no spaces between them, so
+    /// nothing tells how far apart they would be.
+    WordsPutApart,
 }
 
 impl std::fmt::Display for TextStyleRefusal {
@@ -118,6 +158,10 @@ impl std::fmt::Display for TextStyleRefusal {
             Self::InForm => "it is inside a form",
             Self::Clipped => "part of it would be cut off",
             Self::SpacingOutOfRange => "the line spacing is out of range",
+            Self::LetterSpacingOutOfRange => "the letter spacing is out of range",
+            Self::NoSpaces => "one of its lines has no spaces to widen",
+            Self::GapsTooWide => "one of its lines is too short to fill the width",
+            Self::WordsPutApart => "its words are put apart with no spaces to narrow",
         })
     }
 }
@@ -128,6 +172,9 @@ pub struct TextStyleOffer {
     pub style: TextRunStyle,
     pub size: Result<(), TextStyleRefusal>,
     pub fill: Result<(), TextStyleRefusal>,
+    /// What is added after each of its letters, in points as the reader sees
+    /// them.
+    pub letter_spacing: f64,
 }
 
 /// [`TextStyleOffer`] of each of `runs`, in one reading of the page.
@@ -154,6 +201,7 @@ fn offers(
                 style: located_style(document, &resources, run),
                 size,
                 fill,
+                letter_spacing: letters::spacing_of(run),
             })
         })
         .collect()

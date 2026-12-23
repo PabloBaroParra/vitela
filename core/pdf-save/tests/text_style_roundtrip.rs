@@ -6,6 +6,8 @@
 #[path = "text_style_roundtrip/arrange.rs"]
 mod arrange;
 mod editing_session;
+#[path = "text_style_roundtrip/spacing.rs"]
+mod spacing;
 
 use editing_session::{raster, Session, FIRST};
 use lopdf::{dictionary, Dictionary, Object, Stream};
@@ -39,12 +41,13 @@ fn fonts() -> Dictionary {
 }
 
 /// A file of pages painting `contents`, each with `page` on top, and a
-/// composite font `/F0` whose codes 1 and 2 are A and B.
+/// composite font `/F0` whose codes 1, 2 and 3 are A, B and
+/// a space.
 fn file(contents: &[&[u8]], shared: bool, page: Dictionary) -> Vec<u8> {
     let mut doc = lopdf::Document::with_version("1.7");
     let map = b"/CIDInit /ProcSet findresource begin begincmap \
         1 begincodespacerange <0000> <FFFF> endcodespacerange \
-        2 beginbfchar <0001> <0041> <0002> <0042> endbfchar endcmap";
+        3 beginbfchar <0001> <0041> <0002> <0042> <0003> <0020> endbfchar endcmap";
     let map = doc.add_object(Stream::new(dictionary! {}, map.to_vec()));
     let descendant = doc.add_object(dictionary! {
         "Type" => "Font", "Subtype" => "CIDFontType2", "BaseFont" => "ABCDEF+Kai",
@@ -133,8 +136,10 @@ fn style(runs: Vec<TextRun>, size: Option<f64>, fill: Option<[f64; 3]>) -> Comma
         texts: runs.into_iter().map(StyledText::single).collect(),
         size,
         fill,
+        letter_spacing: None,
         arrange: None,
         boxes: Vec::new(),
+        word_spacings: Vec::new(),
         lines: Vec::new(),
     }
 }

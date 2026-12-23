@@ -86,6 +86,8 @@ pub struct TextPlacement {
     /// The part of `advance` that is `Tc` and `Tw`, which another font size
     /// leaves as it is.
     pub spacing: f64,
+    /// How many times `Tc` is in it: once after every glyph.
+    pub glyphs: usize,
     /// What of `advance` is before the first letter a reader sees and after
     /// the last; `None` when there is none.
     pub blanks: Option<[Blank; 2]>,
@@ -99,6 +101,8 @@ pub struct Blank {
     pub advance: f64,
     /// The part of it that is `Tc` and `Tw`.
     pub spacing: f64,
+    /// How many times `Tc` is in it.
+    pub glyphs: usize,
 }
 
 impl Blank {
@@ -862,6 +866,7 @@ fn show_text(
             advance,
             advance_scale: state.font_size * state.horizontal_scale,
             spacing: spacing(state, font, &codes),
+            glyphs: font.glyph_count(&codes),
             blanks: blanks(state, font, operand),
         },
     });
@@ -1004,6 +1009,7 @@ fn blanks(state: &State, font: &FontInfo, operand: &Operand) -> Option<[Blank; 2
             let spacing = spacing(state, font, codes);
             blank.advance += run_advance(state, font, codes, 0.0);
             blank.spacing += spacing;
+            blank.glyphs += 1;
         }
         Piece::Gap(adjustment) => blank.advance += run_advance(state, font, &[], *adjustment),
     };
@@ -1024,6 +1030,7 @@ fn blanks(state: &State, font: &FontInfo, operand: &Operand) -> Option<[Blank; 2
                 let spacing = spacing(state, font, codes);
                 after.advance += spacing;
                 after.spacing += spacing;
+                after.glyphs += 1;
                 break;
             }
             piece => add(&mut after, &piece),

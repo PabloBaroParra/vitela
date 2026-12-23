@@ -1,8 +1,11 @@
 //! The rows through their widgets: what they say of each selection, one undo
 //! step per change, what stays selected, and what greys them.
 
+mod spacing;
+
 use gtk::prelude::*;
 use pdf_document::Color;
+use pdf_edit::Alignment;
 use pdf_render::PageRotation;
 
 use super::*;
@@ -788,6 +791,8 @@ fn every_message_exists_in_both_languages() {
         "edit-text-look-size-name",
         "edit-text-look-size-name-mixed",
         "edit-text-look-spacing-name",
+        "edit-text-look-letters-name",
+        "edit-text-look-letters-name-mixed",
         "edit-text-look-color-name",
         "edit-text-look-done",
         "edit-text-look-color-title",

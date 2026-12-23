@@ -17,6 +17,7 @@ mod geometry;
 use crate::clipboard::PastedClips;
 use crate::image_crop::ImageFrame;
 use crate::image_turn::ImageTurn;
+use crate::measure::{QueuedSpacing, RunMeasures};
 use geometry::{Geometry, Kind};
 use lopdf::{Document, ObjectId};
 use pdf_document::{
@@ -157,8 +158,10 @@ fn layer<'a>(
     clips: &mut PastedClips,
 ) -> Geometry<'a> {
     let mut geometry = Geometry::new(pending, page, document, page_object);
+    let measures = RunMeasures::new(document, page_object);
     for (index, command) in pending.entries().iter().enumerate() {
         let synthetic_id = ContentItemId(PENDING_ITEM_ID_BASE + index as u64);
+        let before = &pending.entries()[..index];
         match command {
             // One undo step, but each child is an ordinary edit of its own
             // item (B25 T-207). A retyped paragraph's batch inserts lines,
@@ -167,15 +170,7 @@ fn layer<'a>(
             Command::Batch(children) => {
                 for (part, child) in children.iter().enumerate() {
                     let id = pending_item_id(index, part);
-                    overlay_command(
-                        content,
-                        child,
-                        id,
-                        page,
-                        document,
-                        page_object,
-                        &mut geometry,
-                    );
+                    overlay_command(content, child, id, page, (&measures, before), &mut geometry);
                 }
             }
             // Every item the clip paints, where the paste puts it, each
@@ -205,8 +200,7 @@ fn layer<'a>(
                 command,
                 synthetic_id,
                 page,
-                document,
-                page_object,
+                (&measures, before),
                 &mut geometry,
             ),
         }
@@ -214,17 +208,17 @@ fn layer<'a>(
     geometry
 }
 
-/// Layers one command's effect on `page` onto `content`.
+/// Layers one command's effect on `page` onto `content`, after those `before`
+/// it in the queue.
 fn overlay_command(
     content: &mut PageContent,
     command: &Command,
     synthetic_id: ContentItemId,
     page: PageId,
-    document: &Document,
-    page_object: ObjectId,
+    (measures, before): (&RunMeasures, &[Command]),
     geometry: &mut Geometry,
 ) {
-    let measured = |run: &TextRun, text: &str| pending_text_bbox(document, page_object, run, text);
+    let (document, page_object) = measures.page();
     match command {
         // Its box was measured in the template's font when the command was
         // built (`crate::retype_paragraph`), so it is kept as it is.
@@ -255,7 +249,12 @@ fn overlay_command(
                 // from `existing` — the two agree today, and keying off
                 // the command's own snapshot keeps them agreeing if a
                 // later command ever touches the same run first.
-                existing.bbox = measured(item, after);
+                //
+                // Where it cannot be measured the box stays as recorded:
+                // that is a better box being unavailable, never a wrong
+                // edit, which its commit has refused by then.
+                let queued = QueuedSpacing::of(before, item);
+                existing.bbox = measures.bbox(item, after, queued).unwrap_or(item.bbox);
                 existing.text = after.clone();
             }
         }
@@ -268,8 +267,9 @@ fn overlay_command(
                 // The page now draws this run in the inserted standard
                 // font, not the composite one it was parsed with, so
                 // that is the font it is measured in.
-                existing.bbox =
-                    crate::inserted_font_text_bbox(document, item, after).unwrap_or(item.bbox);
+                let queued = QueuedSpacing::of(before, item);
+                let bbox = measures.inserted_font_bbox(item, after, queued);
+                existing.bbox = bbox.unwrap_or(item.bbox);
                 existing.text = after.clone();
             }
         }
@@ -416,24 +416,6 @@ fn overlay_command(
     }
 }
 
-/// The box `run` occupies showing `text`, falling back to the box it already
-/// carries when it cannot be measured.
-///
-/// Every failure it swallows is a *better box being unavailable*, never a
-/// wrong edit: an unaddressable page, a font resource that resolves to
-/// nothing, or text with a character the run's font cannot show — the last of
-/// which a commit refuses on its own, before any of this runs. Keeping the
-/// recorded box in those cases leaves hit-testing exactly as accurate as it
-/// was before re-measurement existed.
-pub fn pending_text_bbox(
-    document: &Document,
-    page_object: ObjectId,
-    run: &TextRun,
-    text: &str,
-) -> Rect {
-    crate::text_run_bbox(document, page_object, run, text).unwrap_or(run.bbox)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -482,8 +464,10 @@ mod tests {
             }],
             size: Some(10.0),
             fill: None,
+            letter_spacing: None,
             arrange: None,
             boxes: runs.iter().map(|run| down(run.bbox)).collect(),
+            word_spacings: Vec::new(),
             lines: (paths.iter())
                 .map(|path| (path.clone(), down(path.bbox)))
                 .collect(),

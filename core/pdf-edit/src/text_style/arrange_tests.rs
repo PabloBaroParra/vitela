@@ -16,7 +16,7 @@ const EDGES: [(LineAnchor, Alignment); 3] = [
 
 fn to(edge: LineAnchor) -> Arrange {
     Arrange {
-        align: Some(edge),
+        align: Some(edge.into()),
         leading: None,
     }
 }
@@ -28,15 +28,23 @@ fn apart(leading: f64) -> Arrange {
     }
 }
 
+fn change(size: Option<f64>, arrange: Arrange) -> TextChange {
+    TextChange {
+        size,
+        arrange: Some(arrange),
+        ..TextChange::default()
+    }
+}
+
 impl Sheet {
     fn runs_of(&self, texts: &[&str]) -> Vec<TextRun> {
         texts.iter().map(|text| self.run(text)).collect()
     }
 
     fn arrange_runs(&mut self, runs: &[TextRun], arrange: Arrange) -> Result<(), EditError> {
-        let text = arranged_text(&self.document, self.page, runs, None, arrange)?;
-        let arrange = Some(arrange);
-        set_text_style(&mut self.document, self.page, &[text], None, None, arrange)
+        let change = change(None, arrange);
+        let text = arranged_text(&self.document, self.page, runs, change)?;
+        set_text_style(&mut self.document, self.page, &[text], change)
     }
 
     fn arrange(&mut self, texts: &[&str], arrange: Arrange) {
@@ -160,28 +168,25 @@ fn a_size_an_edge_and_a_spacing_go_in_one_edit() {
     let mut sheet =
         Sheet::new(b"BT /F1 10 Tf 14 TL 100 700 Td (a longer first line) Tj T* (an end) Tj ET");
     let arrange = Arrange {
-        align: Some(LineAnchor::Right),
+        align: Some(LineAnchor::Right.into()),
         leading: Some(30.0),
     };
     let runs = sheet.runs();
-    let text = arranged_text(&sheet.document, sheet.page, &runs, Some(20.0), arrange).unwrap();
-    let texts = [text];
-    set_text_style(
-        &mut sheet.document,
-        sheet.page,
-        &texts,
-        Some(20.0),
-        None,
-        Some(arrange),
-    )
-    .unwrap();
+    let asked = change(Some(20.0), arrange);
+    let text = arranged_text(&sheet.document, sheet.page, &runs, asked).unwrap();
+    set_text_style(&mut sheet.document, sheet.page, &[text], asked).unwrap();
     let after = sheet.runs();
     assert!(near(after[0].bbox.x, 100.0) && near(after[0].bbox.width, 2.0 * runs[0].bbox.width));
     let right = |run: &TextRun| run.bbox.x + run.bbox.width;
     assert!(near(right(&after[0]), right(&after[1])));
     assert!(near(baseline(&after[1]), 670.0));
     // How far apart they may be goes by the size they are given.
-    let small = arranged_text(&sheet.document, sheet.page, &after, Some(10.0), arrange);
+    let small = arranged_text(
+        &sheet.document,
+        sheet.page,
+        &after,
+        change(Some(10.0), arrange),
+    );
     assert!(matches!(
         small,
         Err(EditError::TextStyleRefused(
@@ -253,7 +258,7 @@ fn lines_as_good_as_equal_in_width_show_the_edge_they_were_put_to() {
             let offer = offer.paragraph.expect("a paragraph");
             assert_eq!(offer.alignment, read, "{part:?}");
             for (_, other) in EDGES {
-                assert_eq!(offer.is_lined_up(other), other == read);
+                assert_eq!(offer.is_at(other.into()), other == read);
             }
         }
         assert_eq!(sheet.paragraph(&lines).unwrap().refusal, None);
@@ -266,19 +271,21 @@ fn lines_as_good_as_equal_in_width_show_the_edge_they_were_put_to() {
     let even = Sheet::new(b"BT /F1 10 Tf 14 TL 100 700 Td (abc) Tj T* (cab) Tj ET");
     let offer = even.paragraph(&["abc", "cab"]).unwrap();
     assert_eq!(offer.alignment, Alignment::Left);
-    assert!(EDGES.iter().all(|(_, edge)| offer.is_lined_up(*edge)));
+    assert!(EDGES.iter().all(|(_, edge)| offer.is_at((*edge).into())));
 }
 
-/// Justified text reads as aligned left and keeps the spaces it was set with.
+/// Lines that do not quite end together were not justified, and keep the
+/// spaces they were set with.
 #[test]
-fn justified_text_reads_as_left_and_keeps_its_word_spacing() {
+fn text_that_is_not_quite_justified_keeps_its_word_spacing() {
     let mut sheet = Sheet::new(
         b"BT /F1 10 Tf 14 TL 100 700 Td (a longer first line) Tj T* 13.4 Tw (a wide one) Tj \
           0 Tw T* (an end) Tj ET",
     );
     let lines = ["a longer first line", "a wide one", "an end"];
     let width = sheet.run("a wide one").bbox.width;
-    assert_eq!(sheet.paragraph(&lines).unwrap().alignment, Alignment::Left);
+    let told = sheet.paragraph(&lines).unwrap();
+    assert_eq!((told.alignment, told.justified), (Alignment::Left, false));
     sheet.arrange(&lines, to(LineAnchor::Center));
     assert!(near(sheet.run("a wide one").bbox.width, width));
     assert_eq!(
@@ -542,8 +549,8 @@ fn lines_that_are_none_are_an_error_and_not_left_alone() {
         anchor: LineAnchor::Left,
     }];
     let before = sheet.content();
-    let arrange = Some(to(LineAnchor::Right));
-    let said = set_text_style(&mut sheet.document, sheet.page, &texts, None, None, arrange);
+    let arrange = change(None, to(LineAnchor::Right));
+    let said = set_text_style(&mut sheet.document, sheet.page, &texts, arrange);
     assert!(said.is_err());
     assert_eq!(sheet.content(), before);
 }
@@ -653,7 +660,7 @@ fn the_letters_are_put_to_the_edge_and_not_the_spaces_around_them() {
         let offer = sheet.paragraph(&texts).unwrap();
         assert_eq!((offer.alignment, offer.refusal), (read, None));
         for (_, other) in EDGES {
-            assert_eq!(offer.is_lined_up(other), other == read);
+            assert_eq!(offer.is_at(other.into()), other == read);
         }
     }
 }
@@ -701,7 +708,7 @@ fn lines_already_at_an_edge_to_the_eye_are_not_moved_off_it() {
         let before = sheet.boxes();
         let offer = sheet.paragraph(&texts).expect("a paragraph to the eye");
         assert_eq!(offer.alignment, read);
-        assert!(offer.is_lined_up(read));
+        assert!(offer.is_at(read.into()));
         sheet.arrange(&texts, to(edge));
         assert!(all_same(&sheet.boxes(), &before), "{edge:?}");
     }
@@ -900,7 +907,7 @@ fn keeps_its_rows(content: &str, texts: &[&str]) {
             sheet.refuses(texts, apart(leading), TextBeside);
         }
         let both = Arrange {
-            align: Some(LineAnchor::Left),
+            align: Some(LineAnchor::Left.into()),
             leading: Some(20.0),
         };
         sheet.refuses(texts, both, TextBeside);
@@ -1003,7 +1010,11 @@ fn a_size_keeps_the_left_edge_the_page_reads() {
         let texts = sized_texts(&sheet.document, sheet.page, &before, &before).unwrap();
         assert_eq!(texts, styled_texts(&before, &before), "{content}");
         let page = sheet.page;
-        set_text_style(&mut sheet.document, page, &texts, Some(15.0), None, None).unwrap();
+        let bigger = TextChange {
+            size: Some(15.0),
+            ..TextChange::default()
+        };
+        set_text_style(&mut sheet.document, page, &texts, bigger).unwrap();
         for (now, was) in sheet.boxes().iter().zip(&before) {
             assert!(super::tests::near(now.x, was.bbox.x), "{content}");
         }

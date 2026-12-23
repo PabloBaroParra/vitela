@@ -1,5 +1,5 @@
-//! Where the runs of a text go when its size changes, or its lines are put to
-//! another edge or another distance.
+//! Where the runs of a text go when its size or the space between its letters
+//! changes, or its lines are put to another edge or another distance.
 //!
 //! The runs of a line follow one another, so each starts where the one
 //! before it now ends; the line keeps the edge the text is aligned by; and
@@ -11,9 +11,9 @@
 //! turned a quarter stack up side by side — follow no baseline, and then each
 //! grows where it stands.
 
-use pdf_document::{Arrange, LineAnchor};
+use pdf_document::{Arrange, LineAlign, LineAnchor};
 
-use crate::parse::{Blank, Matrix};
+use crate::parse::Matrix;
 
 /// A run before the change, and how much it changes.
 #[derive(Debug, Clone, Copy)]
@@ -22,11 +22,12 @@ pub(super) struct Placed {
     pub(super) transform: Matrix,
     /// How far it reaches along its baseline, in text space.
     pub(super) advance: f64,
-    /// The same, once it has its new size.
+    /// The same, once it has its new size and spacing.
     pub(super) grown: f64,
-    /// What of it is before its first letter and after its last; `None` when
-    /// it has none.
-    pub(super) blanks: Option<[Blank; 2]>,
+    /// What of each is before its first letter and after its last; `None`
+    /// when it has none.
+    pub(super) blanks: Option<[f64; 2]>,
+    pub(super) grown_blanks: Option<[f64; 2]>,
     /// Its size on the page.
     pub(super) size: f64,
     /// Its new size over that.
@@ -37,7 +38,7 @@ type Vector = (f64, f64);
 
 /// How far each run of `lines` moves on the page.
 pub(super) fn shifts(lines: &[Vec<Placed>], anchor: LineAnchor) -> Vec<Vec<Vector>> {
-    follow_the_baselines(lines, anchor, Arrange::default()).unwrap_or_else(|| {
+    follow_the_baselines(lines, anchor, Arrange::default(), None).unwrap_or_else(|| {
         lines
             .iter()
             .map(|line| vec![(0.0, 0.0); line.len()])
@@ -46,15 +47,41 @@ pub(super) fn shifts(lines: &[Vec<Placed>], anchor: LineAnchor) -> Vec<Vec<Vecto
 }
 
 /// [`shifts`], and then as `arrange` says: the letters of each line to that
-/// edge of all of them together, the spaces around them left out, and the first baseline staying, each other one as many
-/// spacings below it as there are lines in between. `None` where the runs are
-/// no lines, because to leave them where they are would be no answer.
+/// edge of all of them together, the spaces around them left out, and the
+/// first baseline staying, each other one as many spacings below it as there
+/// are lines in between. The edges are those of `within` where given, for
+/// lines whose spaces change as well. `None` where the runs are no lines,
+/// because to leave them where they are would be no answer.
 pub(super) fn arranged(
     lines: &[Vec<Placed>],
     anchor: LineAnchor,
     arrange: Arrange,
+    within: Option<(f64, f64)>,
 ) -> Option<Vec<Vec<Vector>>> {
-    follow_the_baselines(lines, anchor, arrange)
+    follow_the_baselines(lines, anchor, arrange, within)
+}
+
+/// From the first letter to the last one of each of `lines` along their
+/// baseline, once they are followed to where [`shifts`] puts them; `None` for
+/// one without any. `None` altogether where they are no lines.
+pub(super) fn letters_along(
+    lines: &[Vec<Placed>],
+    anchor: LineAnchor,
+) -> Option<Vec<Option<(f64, f64)>>> {
+    let followed = follow(lines, anchor)?;
+    Some(
+        followed
+            .lines
+            .into_iter()
+            .map(|line| line.letters)
+            .collect(),
+    )
+}
+
+/// From the first letter to the last of all of `lines` ([`letters_along`]).
+pub(super) fn width_of(lines: &[Option<(f64, f64)>]) -> Option<(f64, f64)> {
+    let join = |a: (f64, f64), b: (f64, f64)| (a.0.min(b.0), a.1.max(b.1));
+    lines.iter().copied().flatten().reduce(join)
 }
 
 /// A line at its new size, before it is arranged.
@@ -71,11 +98,15 @@ struct Line {
     spread: f64,
 }
 
-fn follow_the_baselines(
-    lines: &[Vec<Placed>],
-    anchor: LineAnchor,
-    arrange: Arrange,
-) -> Option<Vec<Vec<Vector>>> {
+/// Lines that follow one another down the page, at their new size.
+struct Followed {
+    lines: Vec<Line>,
+    /// The way they read, and which way across that the next one is.
+    along: Vector,
+    side: f64,
+}
+
+fn follow(lines: &[Vec<Placed>], anchor: LineAnchor) -> Option<Followed> {
     let along = lines.iter().flatten().next()?.direction()?;
     let straight = lines
         .iter()
@@ -120,16 +151,16 @@ fn follow_the_baselines(
                 has += forward * before.factor;
             }
             starts.push(has - had);
-            if let Some([before, after]) = run.blanks {
-                let reach = |start: f64, advance: f64, factor: f64| {
-                    let from = start + run.signed(before.at(factor));
-                    (from, start + run.signed(advance - after.at(factor)))
+            if let (Some(blanks), Some(grown_blanks)) = (run.blanks, run.grown_blanks) {
+                let reach = |start: f64, advance: f64, [before, after]: [f64; 2]| {
+                    let from = start + run.signed(before);
+                    (from, start + run.signed(advance - after))
                 };
                 let join = |all: Option<(f64, f64)>, (from, to): (f64, f64)| {
                     Some((all.map_or(from, |(first, _)| first), to))
                 };
-                letters = join(letters, reach(has, run.grown, run.factor));
-                had_letters = join(had_letters, reach(had, run.advance, 1.0));
+                letters = join(letters, reach(has, run.grown, grown_blanks));
+                had_letters = join(had_letters, reach(had, run.advance, blanks));
             }
             had += run.length(run.advance);
             has += run.length(run.grown);
@@ -151,16 +182,36 @@ fn follow_the_baselines(
             spread,
         });
     }
+    Some(Followed {
+        lines: placed,
+        along,
+        side,
+    })
+}
 
+fn follow_the_baselines(
+    lines: &[Vec<Placed>],
+    anchor: LineAnchor,
+    arrange: Arrange,
+    within: Option<(f64, f64)>,
+) -> Option<Vec<Vec<Vector>>> {
+    let Followed {
+        lines: mut placed,
+        along,
+        side,
+    } = follow(lines, anchor)?;
+    let across = (-along.1, along.0);
     if let Some(align) = arrange.align {
         // A line of spaces goes along, and says nothing of where the edge is.
-        let join = |a: (f64, f64), b: (f64, f64)| (a.0.min(b.0), a.1.max(b.1));
-        let lettered = placed.iter().filter_map(|line| line.letters);
-        let whole = placed.iter().map(|line| line.whole);
-        let (from, to) = lettered.reduce(join).or_else(|| whole.reduce(join))?;
+        let lettered: Vec<_> = placed.iter().map(|line| line.letters).collect();
+        let whole: Vec<_> = placed.iter().map(|line| Some(line.whole)).collect();
+        let (from, to) = (within.or_else(|| width_of(&lettered))).or_else(|| width_of(&whole))?;
         for line in &mut placed {
             let (starts, ends) = line.letters.unwrap_or(line.whole);
-            let part = part(align);
+            let part = match align {
+                LineAlign::To(edge) => part(edge),
+                LineAlign::Justified => 0.0,
+            };
             let forward = (1.0 - part) * (from - starts) + part * (to - ends);
             for start in &mut line.starts {
                 *start += forward;
@@ -194,6 +245,11 @@ fn part(anchor: LineAnchor) -> f64 {
 }
 
 impl Placed {
+    /// Has it be as it was.
+    pub(super) fn undo(&mut self) {
+        (self.factor, self.grown, self.grown_blanks) = (1.0, self.advance, self.blanks);
+    }
+
     /// The way it reads on the page, as a unit vector.
     fn direction(&self) -> Option<Vector> {
         let (x, y) = (self.transform.a, self.transform.b);

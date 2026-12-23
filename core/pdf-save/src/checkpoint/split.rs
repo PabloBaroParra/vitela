@@ -77,8 +77,10 @@ fn spread(
             mut texts,
             size,
             fill,
+            letter_spacing,
             arrange,
             boxes,
+            word_spacings,
             lines,
         } => {
             for line in texts.iter_mut().flat_map(|text| &mut text.lines) {
@@ -91,8 +93,10 @@ fn spread(
                 texts,
                 size,
                 fill,
+                letter_spacing,
                 arrange,
                 boxes,
+                word_spacings,
                 lines,
             }]
         }

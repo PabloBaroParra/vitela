@@ -2,7 +2,7 @@
 //! (#958), as the log sees them.
 
 use super::*;
-use crate::content::{Arrange, ContentItemId, FontKind, LineAnchor};
+use crate::content::{Arrange, ContentItemId, FontKind, LineAlign, LineAnchor};
 
 fn run(id: u64, page: u32) -> TextRun {
     TextRun {
@@ -37,8 +37,10 @@ fn arranged(
         }],
         size,
         fill,
+        letter_spacing: None,
         arrange,
         boxes: Vec::new(),
+        word_spacings: Vec::new(),
         lines: Vec::new(),
     }
 }
@@ -88,7 +90,7 @@ fn a_text_style_that_could_not_be_written_is_never_logged() {
 #[test]
 fn an_arrangement_alone_is_a_change_and_a_malformed_one_is_none() {
     let of = |align, leading| arranged(&[0, 0], None, None, Some(Arrange { align, leading }));
-    let right = Some(LineAnchor::Right);
+    let right = Some(LineAlign::To(LineAnchor::Right));
     for (command, taken) in [
         (of(right, None), true),
         (of(None, Some(14.5)), true),
@@ -126,5 +128,28 @@ fn an_arrangement_alone_is_a_change_and_a_malformed_one_is_none() {
         let mut log = EditLog::new();
         let logged = log.apply(&mut Document::blank(), command.clone());
         assert_eq!(logged, taken, "{command:?}");
+    }
+}
+
+/// The space between letters is a change of its own too, zero included: that
+/// is the font's own (#970).
+#[test]
+fn a_letter_spacing_alone_is_a_change_unless_it_is_no_number() {
+    for (spacing, taken) in [
+        (Some(1.5), true),
+        (Some(-0.5), true),
+        (Some(0.0), true),
+        (None, false),
+        (Some(f64::NAN), false),
+        (Some(f64::INFINITY), false),
+    ] {
+        let mut command = styled(&[0, 0], None, None);
+        let Command::SetTextStyle { letter_spacing, .. } = &mut command else {
+            unreachable!("a text style is one");
+        };
+        *letter_spacing = spacing;
+        let mut log = EditLog::new();
+        let logged = log.apply(&mut Document::blank(), command);
+        assert_eq!(logged, taken, "{spacing:?}");
     }
 }

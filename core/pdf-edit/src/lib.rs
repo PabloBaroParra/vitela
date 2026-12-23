@@ -75,6 +75,7 @@ pub mod image_turn;
 pub mod images_to_pdf;
 pub mod insert;
 pub mod insert_like;
+pub mod measure;
 pub mod page_box;
 pub mod parse;
 pub mod path;
@@ -114,6 +115,7 @@ pub use images_to_pdf::{
 };
 pub use insert::{insert_image, insert_text_run, inserted_text_run_bbox};
 pub use insert_like::insert_text_run_like;
+pub use measure::{QueuedSpacing, RunMeasures};
 pub use page_box::{page_rotation, visible_page_box};
 pub use parse::path::is_flat;
 pub use parse::{
@@ -122,8 +124,7 @@ pub use parse::{
 };
 pub use path::{move_path, remove_path, resize_path};
 pub use pending::{
-    overlay_pending_content, pending_item_id, pending_log_index, pending_text_bbox, PendingPage,
-    PENDING_ITEM_ID_BASE,
+    overlay_pending_content, pending_item_id, pending_log_index, PendingPage, PENDING_ITEM_ID_BASE,
 };
 pub use restack::{restack_offer, restack_selection, RestackOffer, RestackRefusal};
 pub use restyle::{restyle_text_run, runs_with_lines, text_run_look, RunLook};
@@ -135,9 +136,9 @@ pub use style::{
     text_run_font_program, text_run_style, FontProgram, FontProgramFormat, TextRunStyle,
 };
 pub use text_style::{
-    arranged_text, set_text_style, sized_texts, styled_texts, text_offer, text_run_places,
-    text_style_offer, ParagraphOffer, TextOffer, TextPlaces, TextStyleOffer, TextStyleRefusal,
-    TEXT_SIZES_PT,
+    arranged_text, kept_justified, set_text_style, sized_texts, styled_texts, text_offer,
+    text_run_places, text_style_offer, word_spacings, ParagraphOffer, TextChange, TextOffer,
+    TextPlaces, TextStyleOffer, TextStyleRefusal, LETTER_SPACINGS_EM, TEXT_SIZES_PT,
 };
 pub use transform::{transform_content, transform_offer, TransformRefusal};
 pub use watermark::{check_watermark, stamp_watermark};

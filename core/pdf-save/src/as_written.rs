@@ -175,12 +175,16 @@ impl<'a> AsWritten<'a> {
         written: Vec<TextRun>,
     ) -> Self {
         let shown = crate::origin::read_pending_page_content_of(document, id, base, sources);
-        let retypes = retypes(document, id).map(|(item, after, inserted)| {
+        let measures = pdf_edit::RunMeasures::written(page, object);
+        let retypes = retypes(document, id).map(|(at, item, after, inserted)| {
+            let before = single_edits(document).take(at);
+            let queued = pdf_edit::QueuedSpacing::of(before, item);
             let bbox = if inserted {
-                pdf_edit::inserted_font_text_bbox(page, item, after).unwrap_or(item.bbox)
+                measures.inserted_font_bbox(item, after, queued)
             } else {
-                pdf_edit::pending_text_bbox(page, object, item, after)
+                measures.bbox(item, after, queued)
             };
+            let bbox = bbox.unwrap_or(item.bbox);
             (item.bbox, bbox.width - item.bbox.width)
         });
         let retypes = retypes.collect();
@@ -317,18 +321,20 @@ fn single_edits(document: &Document) -> impl Iterator<Item = &Command> {
     })
 }
 
-/// Every retype on the page `id` in the queue: the run, what it says now, and
-/// whether in a font put in for it.
-fn retypes(document: &Document, id: PageId) -> impl Iterator<Item = (&TextRun, &str, bool)> {
-    single_edits(document)
-        .filter_map(|entry| match entry {
-            Command::ReplaceTextRunContent { item, after } => Some((item, after.as_str(), false)),
+/// Every retype on the page `id` in the queue: how many edits come before it,
+/// the run, what it says now, and whether in a font put in for it.
+fn retypes(document: &Document, id: PageId) -> impl Iterator<Item = (usize, &TextRun, &str, bool)> {
+    (single_edits(document).enumerate())
+        .filter_map(|(at, entry)| match entry {
+            Command::ReplaceTextRunContent { item, after } => {
+                Some((at, item, after.as_str(), false))
+            }
             Command::ReplaceTextRunWithInsertedFont { item, after } => {
-                Some((item, after.as_str(), true))
+                Some((at, item, after.as_str(), true))
             }
             _ => None,
         })
-        .filter(move |(item, ..)| item.page == id)
+        .filter(move |(_, item, ..)| item.page == id)
 }
 
 /// The run `edit` makes longer or shorter, if any, which pushes what comes

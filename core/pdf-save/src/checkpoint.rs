@@ -1194,8 +1194,10 @@ fn map_targets(command: Command, map: &mut dyn FnMut(Item) -> Item) -> Command {
             texts,
             size,
             fill,
+            letter_spacing,
             arrange,
             boxes,
+            word_spacings,
             lines,
         } => Command::SetTextStyle {
             texts: texts
@@ -1209,8 +1211,10 @@ fn map_targets(command: Command, map: &mut dyn FnMut(Item) -> Item) -> Command {
                 .collect(),
             size,
             fill,
+            letter_spacing,
             arrange,
             boxes,
+            word_spacings,
             lines,
         },
         Command::Batch(children) => Command::Batch(

@@ -3,15 +3,18 @@
 use std::ops::Range;
 
 use lopdf::{Document, ObjectId};
-use pdf_document::{Arrange, StyledText};
+use pdf_document::StyledText;
 
+use super::fill::{keep_what_fills, restretched};
 use super::layout::{arranged, shifts, Placed};
-use super::{allowed, place_of, TextStyleRefusal, TEXT_SIZES_PT};
+use super::letters;
+use super::stretch::Shown;
+use super::{allowed, place_of, TextChange, TextStyleRefusal, TEXT_SIZES_PT};
 use crate::edit::{
     apply_edits, format_number, matrix_operator, own_scope, scope_resources, scope_stream, splice,
 };
 use crate::error::EditError;
-use crate::parse::{read_located_content, LocatedContent, LocatedTextRun, Matrix};
+use crate::parse::{read_located_content, Blank, LocatedContent, LocatedTextRun, Matrix};
 use crate::restyle::decoration::{self, fill_operator, Found, Placement};
 use crate::restyle::restore_text_matrix;
 use crate::restyle::synthetic::{
@@ -21,13 +24,22 @@ use crate::style::{colour, visible_size, PaintState};
 use crate::transform::same_forms;
 
 /// What happens to one run, by its place in the page's parse.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(super) struct Change {
     pub(super) place: usize,
     /// Its new size over the one it has.
     pub(super) factor: f64,
-    /// Its advance at that size, in text space.
+    /// Its advance at that size and with its new spacing, in text space, and
+    /// what of it is before its first letter and after its last.
     pub(super) grown: f64,
+    pub(super) blanks: Option<[f64; 2]>,
+    /// Its new `Tc`, where that changes.
+    pub(super) letter_spacing: Option<f64>,
+    /// Its new `Tw`, the same way.
+    word_spacing: Option<f64>,
+    /// What it shows instead, as a `TJ`: the same letters, with other spaces
+    /// between the words.
+    operand: Option<Vec<u8>>,
     /// How far it moves on the page, where a run before it or a line above
     /// it pushes it along, or its line is put elsewhere.
     pub(super) shift: (f64, f64),
@@ -36,9 +48,15 @@ pub(super) struct Change {
     stroke_follows: bool,
 }
 
-/// Gives every run of `texts` the size `size`, in points of the page, and
-/// the colour `fill`, and puts the lines of each as `arrange` says, where
-/// given. See [`super`] for what stays.
+impl Change {
+    /// Has the run show `shown` instead.
+    pub(super) fn show(&mut self, shown: &Shown) {
+        self.operand = Some(shown.operand());
+        self.word_spacing = shown.word_spacing();
+    }
+}
+
+/// Changes every run of `texts` as `asked`. See [`super`] for what stays.
 ///
 /// Whether a text is one that should be arranged is for
 /// [`super::arranged_text`] to say when the edit is made, and not asked again
@@ -51,17 +69,16 @@ pub fn set_text_style(
     document: &mut Document,
     page_object: ObjectId,
     texts: &[StyledText],
-    size: Option<f64>,
-    fill: Option<[f64; 3]>,
-    arrange: Option<Arrange>,
+    asked: TextChange,
 ) -> Result<(), EditError> {
+    let TextChange { size, fill, .. } = asked;
     if size.is_some_and(|size| !TEXT_SIZES_PT.contains(&size)) {
         return Err(refused(TextStyleRefusal::SizeOutOfRange));
     }
     let mut located = read_located_content(document, page_object)?;
     let mut changes: Vec<Change> = Vec::new();
     for text in texts {
-        for change in changes_of(document, page_object, &located, text, (size, fill, arrange))? {
+        for change in changes_of(document, page_object, &located, text, asked)? {
             if changes.iter().all(|other| other.place != change.place) {
                 changes.push(change);
             }
@@ -115,10 +132,17 @@ pub(super) fn changes_of(
     page_object: ObjectId,
     located: &LocatedContent,
     text: &StyledText,
-    (size, fill, arrange): (Option<f64>, Option<[f64; 3]>, Option<Arrange>),
+    asked: TextChange,
 ) -> Result<Vec<Change>, EditError> {
+    let TextChange {
+        size,
+        fill,
+        letter_spacing,
+        arrange,
+    } = asked;
     let mut changes = Vec::new();
     let mut lines = Vec::new();
+    let mut reshaped = false;
     for line in text.lines.iter().filter(|line| !line.is_empty()) {
         let mut placed = Vec::new();
         for item in line {
@@ -126,7 +150,7 @@ pub(super) fn changes_of(
             let run = &located.text_runs[place];
             let resources = scope_resources(document, page_object, &run.form_path);
             let (sizes, fills) = allowed(document, &resources, located, run);
-            if size.is_some() || arrange.is_some() {
+            if size.is_some() || letter_spacing.is_some() || arrange.is_some() {
                 sizes.map_err(refused)?;
             }
             if fill.is_some() {
@@ -138,12 +162,35 @@ pub(super) fn changes_of(
                 _ => 1.0,
             };
             let placement = &run.placement;
-            let grown = (placement.advance - placement.spacing) * factor + placement.spacing;
+            let spaced = match letter_spacing {
+                Some(points) => letters::operand(run, points, has * factor)?,
+                None => None,
+            };
+            // What each letter comes further, in text space.
+            let more = spaced.map_or(0.0, |spacing| {
+                let had = PaintState::read(&run.paint_state).char_spacing;
+                (spacing - had) * placement.advance_scale / placement.font_size
+            });
+            let whole = Blank {
+                advance: placement.advance,
+                spacing: placement.spacing,
+                glyphs: placement.glyphs,
+            };
+            let becomes = |part: Blank| part.at(factor) + part.glyphs as f64 * more;
+            let grown = becomes(whole);
+            if spaced.is_some() && grown * placement.advance <= 0.0 {
+                return Err(refused(TextStyleRefusal::LetterSpacingOutOfRange));
+            }
+            let blanks = placement.blanks.map(|blanks| blanks.map(becomes));
+            reshaped |= factor != 1.0 || spaced.is_some();
             placed.push(Placed {
                 transform: placement.text_matrix.then(placement.ctm),
                 advance: placement.advance,
                 grown,
-                blanks: placement.blanks,
+                blanks: placement
+                    .blanks
+                    .map(|blanks| blanks.map(|blank| blank.advance)),
+                grown_blanks: blanks,
                 size: has,
                 factor,
             });
@@ -157,19 +204,34 @@ pub(super) fn changes_of(
                 place,
                 factor,
                 grown,
+                blanks,
+                letter_spacing: spaced,
+                word_spacing: None,
+                operand: None,
                 shift: (0.0, 0.0),
                 stroke_follows,
             });
         }
         lines.push(placed);
     }
-    let resized = lines.iter().flatten().any(|run| run.factor != 1.0);
+    let within = match arrange.and_then(|arrange| arrange.align) {
+        Some(align) => {
+            let page = (document, page_object, located);
+            restretched(page, text.anchor, align, &mut lines, &mut changes)?
+        }
+        None => {
+            if reshaped {
+                keep_what_fills(document, page_object, located, &mut changes);
+            }
+            None
+        }
+    };
     let shifts = match arrange {
         Some(arrange) => Some(
-            arranged(&lines, text.anchor, arrange)
+            arranged(&lines, text.anchor, arrange, within)
                 .ok_or(refused(TextStyleRefusal::NotOneParagraph))?,
         ),
-        None => resized.then(|| shifts(&lines, text.anchor)),
+        None => reshaped.then(|| shifts(&lines, text.anchor)),
     };
     if let Some(shifts) = shifts {
         for (change, shift) in changes.iter_mut().zip(shifts.into_iter().flatten()) {
@@ -293,7 +355,11 @@ fn rewritten(
 ) -> Result<(Range<usize>, Vec<u8>), EditError> {
     let span = run.operation_span.clone();
     let resized = change.factor != 1.0;
-    let moved = moved(run, change.shift);
+    let spaced = change.letter_spacing;
+    // `"` would set the spacing it had again, and only `TJ` takes an array, so
+    // with another of either the run is placed where it is.
+    let outright = spaced.is_some() && run.operator == "\"" || change.operand.is_some();
+    let moved = moved(run, change.shift).or(outright.then_some(run.placement.text_matrix));
     let (mut before, mut after) = (Vec::new(), Vec::new());
     if let Some(fill) = fill {
         let operator = fill_operator(fill);
@@ -319,7 +385,7 @@ fn rewritten(
         }
     }
     let shown = match moved {
-        None => stream[span.clone()].to_vec(),
+        None => [set("Tc", spaced), stream[span.clone()].to_vec()].concat(),
         // Placed outright: a `'` or `"` must not feed a line first, and what
         // `"` sets for the text after it is set by name.
         Some(matrix) => {
@@ -333,14 +399,25 @@ fn rewritten(
                 );
                 push(&mut before, spacing.as_bytes());
             }
-            let mut shown = matrix_operator(matrix);
-            shown.extend_from_slice(&stream[run.operand_span.clone()]);
-            shown.extend_from_slice(if run.operator == "TJ" { b" TJ" } else { b" Tj" });
+            // Before what the run itself is given.
+            let mut shown = set("Tc", spaced);
+            shown.extend_from_slice(&set("Tw", change.word_spacing));
+            shown.extend_from_slice(&matrix_operator(matrix));
+            let is_array = change.operand.is_some() || run.operator == "TJ";
+            shown.extend_from_slice(match &change.operand {
+                Some(operand) => operand,
+                None => &stream[run.operand_span.clone()],
+            });
+            shown.extend_from_slice(if is_array { b" TJ" } else { b" Tj" });
             shown
         }
     };
     push(&mut before, &shown);
-    if resized || moved.is_some() {
+    let had = PaintState::read(&run.paint_state);
+    after.extend_from_slice(&set("Tc", spaced.map(|_| had.char_spacing)));
+    let words = change.word_spacing.map(|_| had.word_spacing);
+    after.extend_from_slice(&set("Tw", words));
+    if resized || spaced.is_some() || moved.is_some() {
         after.extend_from_slice(&restore_text_matrix(run, placement.advance)?);
     }
     before.extend_from_slice(&after);
@@ -348,6 +425,12 @@ fn rewritten(
         before.pop();
     }
     Ok((span, before))
+}
+
+/// `value operator`, where there is one to set.
+fn set(operator: &str, value: Option<f64>) -> Vec<u8> {
+    let operation = |value| format!("{} {operator} ", format_number(value)).into_bytes();
+    value.map(operation).unwrap_or_default()
 }
 
 fn push(out: &mut Vec<u8>, operation: &[u8]) {
