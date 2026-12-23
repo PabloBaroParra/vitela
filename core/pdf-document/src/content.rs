@@ -408,6 +408,17 @@ pub enum LineAnchor {
     Right,
 }
 
+/// Where [`crate::Command::SetTextStyle`] puts the lines of a paragraph. What
+/// is `None` stays as it is.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Arrange {
+    /// The edge of the paragraph's own box that every line goes to.
+    pub align: Option<LineAnchor>,
+    /// From one baseline to the next, in points of the page. The first line
+    /// stays where it is.
+    pub leading: Option<f64>,
+}
+
 /// A text as [`crate::Command::SetTextStyle`] takes it: its lines from the
 /// top, each with its runs left to right. A run on its own is one line of one.
 ///
@@ -417,6 +428,7 @@ pub enum LineAnchor {
 #[derive(Debug, Clone, PartialEq)]
 pub struct StyledText {
     pub lines: Vec<Vec<TextRun>>,
+    /// The edge its lines have in common now.
     pub anchor: LineAnchor,
 }
 

@@ -13,8 +13,8 @@ use std::collections::HashSet;
 
 use crate::annotation::{Annotation, AnnotationId, AnnotationSet, Rect};
 use crate::content::{
-    Affine, ContentClip, ImageCrop, ImageItem, PathItem, Restack, StyledText, TextRun, TextRunLook,
-    TransformItem,
+    Affine, Arrange, ContentClip, ImageCrop, ImageItem, PathItem, Restack, StyledText, TextRun,
+    TextRunLook, TransformItem,
 };
 use crate::document::PageId;
 use crate::document::{Document, Orientation, Page, PageSize};
@@ -467,12 +467,14 @@ pub enum Command {
         items: Vec<TransformItem>,
         by: Affine,
     },
-    /// Gives texts of one page a size, a colour, or both. Everything else
-    /// about them stays: font, bytes, spacing, bold, italic, lines.
+    /// Gives texts of one page a size, a colour, or another arrangement of
+    /// their lines. Everything else about them stays: font, bytes, spacing,
+    /// bold, italic, and which word is on which line.
     ///
     /// `size` is in points as the reader sees it, whatever matrices the text
     /// is drawn under. The first baseline of each text stays, and so does the
-    /// edge [`StyledText::anchor`] names; `fill` is RGB in `0.0..=1.0`.
+    /// edge [`StyledText::anchor`] names, unless `arrange` names another;
+    /// `fill` is RGB in `0.0..=1.0`.
     ///
     /// One command for all of them for [`Command::TransformContent`]'s
     /// reason: every run is found where it stood before any of them changed.
@@ -484,6 +486,9 @@ pub enum Command {
         texts: Vec<StyledText>,
         size: Option<f64>,
         fill: Option<[f64; 3]>,
+        /// Which edge the lines go to and how far apart they are (#967). For
+        /// one whole paragraph, which `pdf_save` sees to when it records it.
+        arrange: Option<Arrange>,
         /// The box each run ends up in, in the order of [`StyledText::runs`]:
         /// it follows from the font's widths, which only the page has.
         /// `pdf_save` measures it when it records the command, whatever was
@@ -1310,7 +1315,11 @@ impl Command {
             // Inert too; refused when it names nothing, runs of two pages, or
             // no change that could be written.
             Command::SetTextStyle {
-                texts, size, fill, ..
+                texts,
+                size,
+                fill,
+                arrange,
+                ..
             } => {
                 let mut runs = texts.iter().flat_map(StyledText::runs);
                 let Some(first) = runs.next() else {
@@ -1321,7 +1330,12 @@ impl Command {
                     .iter()
                     .flatten()
                     .all(|channel| (0.0..=1.0).contains(channel));
-                if size.is_none() && fill.is_none()
+                let arranged = arrange.is_none_or(|arrange| {
+                    let apart = |leading: f64| leading.is_finite() && leading > 0.0;
+                    arrange != Arrange::default() && arrange.leading.is_none_or(apart)
+                });
+                if size.is_none() && fill.is_none() && arrange.is_none()
+                    || !arranged
                     || !sized
                     || !filled
                     || !runs.all(|run| run.page == first.page)

@@ -86,6 +86,26 @@ pub struct TextPlacement {
     /// The part of `advance` that is `Tc` and `Tw`, which another font size
     /// leaves as it is.
     pub spacing: f64,
+    /// What of `advance` is before the first letter a reader sees and after
+    /// the last; `None` when there is none.
+    pub blanks: Option<[Blank; 2]>,
+}
+
+/// A stretch of a run with nothing to see in it: spaces, and what `Tc`, `Tw`
+/// and the numbers of a `TJ` add.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Blank {
+    /// How far it takes the pen, in text space.
+    pub advance: f64,
+    /// The part of it that is `Tc` and `Tw`.
+    pub spacing: f64,
+}
+
+impl Blank {
+    /// Its advance at `factor` times the font size.
+    pub fn at(self, factor: f64) -> f64 {
+        (self.advance - self.spacing) * factor + self.spacing
+    }
 }
 
 /// A text run plus where its bytes are, which is what [`crate::edit`] needs
@@ -842,6 +862,7 @@ fn show_text(
             advance,
             advance_scale: state.font_size * state.horizontal_scale,
             spacing: spacing(state, font, &codes),
+            blanks: blanks(state, font, operand),
         },
     });
 
@@ -953,6 +974,62 @@ fn spacing(state: &State, font: &FontInfo, codes: &[u8]) -> f64 {
     let characters = state.char_spacing * font.glyph_count(codes) as f64;
     let words = state.word_spacing * font.word_space_count(codes) as f64;
     (characters + words) * state.horizontal_scale
+}
+
+/// See [`TextPlacement::blanks`]. Only as many glyphs are looked at as there
+/// are blank ones at the ends.
+fn blanks(state: &State, font: &FontInfo, operand: &Operand) -> Option<[Blank; 2]> {
+    enum Piece<'a> {
+        Glyph(&'a [u8]),
+        Gap(f64),
+    }
+    fn pieces<'a>(font: &'a FontInfo, item: &'a Operand) -> Vec<Piece<'a>> {
+        match item {
+            Operand::LiteralString(bytes) | Operand::HexString(bytes) => {
+                font.glyphs(bytes).map(Piece::Glyph).collect()
+            }
+            other => vec![Piece::Gap(other.as_f64().unwrap_or(0.0))],
+        }
+    }
+    let items = match operand {
+        Operand::Array(items) => items.as_slice(),
+        one => std::slice::from_ref(one),
+    };
+    let is_blank = |codes: &[u8]| {
+        let text = font.decode(codes);
+        !text.is_empty() && text.chars().all(char::is_whitespace)
+    };
+    let add = |blank: &mut Blank, piece: &Piece| match piece {
+        Piece::Glyph(codes) => {
+            let spacing = spacing(state, font, codes);
+            blank.advance += run_advance(state, font, codes, 0.0);
+            blank.spacing += spacing;
+        }
+        Piece::Gap(adjustment) => blank.advance += run_advance(state, font, &[], *adjustment),
+    };
+
+    let (mut before, mut after) = (Blank::default(), Blank::default());
+    let mut forward = items.iter().flat_map(|item| pieces(font, item));
+    loop {
+        match forward.next()? {
+            Piece::Glyph(codes) if !is_blank(codes) => break,
+            piece => add(&mut before, &piece),
+        }
+    }
+    let backward = items.iter().rev();
+    for piece in backward.flat_map(|item| pieces(font, item).into_iter().rev()) {
+        match piece {
+            Piece::Glyph(codes) if !is_blank(codes) => {
+                // `Tc` goes after a letter as well.
+                let spacing = spacing(state, font, codes);
+                after.advance += spacing;
+                after.spacing += spacing;
+                break;
+            }
+            piece => add(&mut after, &piece),
+        }
+    }
+    Some([before, after])
 }
 
 /// Inverts the `TJ` displacement rule (PDF 32000-1 9.4.3): an adjustment

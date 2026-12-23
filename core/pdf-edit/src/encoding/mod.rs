@@ -135,6 +135,16 @@ impl FontInfo {
             / 1000.0
     }
 
+    /// `codes` glyph by glyph, as [`Self::width_of`] measures them.
+    pub fn glyphs<'a>(&self, codes: &'a [u8]) -> impl DoubleEndedIterator<Item = &'a [u8]> {
+        let length = if self.cid_widths.is_some() {
+            cid_widths::CODE_LENGTH
+        } else {
+            1
+        };
+        codes.chunks(length)
+    }
+
     /// How many glyphs `codes` paint — what `Tc` character spacing applies
     /// to once each (PDF 32000-1 §9.3.2).
     pub fn glyph_count(&self, codes: &[u8]) -> usize {

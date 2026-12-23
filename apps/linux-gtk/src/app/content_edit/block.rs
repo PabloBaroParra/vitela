@@ -106,7 +106,7 @@ pub(crate) fn select(viewer: &Viewer, page_index: usize, run: TextRun, block: Ve
 }
 
 /// [`select`] for a block an edit let go of. Whoever is typing its next size
-/// keeps the cursor: nothing was pressed on the page.
+/// or line spacing keeps the cursor: nothing was pressed on the page.
 pub(super) fn select_again(viewer: &Viewer, page_index: usize, run: TextRun, block: Vec<TextRun>) {
     if viewer.edit_panel.text_look.has_cursor() {
         if hold(viewer, page_index, run, block) {

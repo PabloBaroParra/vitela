@@ -1,13 +1,14 @@
 //! What selected text looks like, and how its size is written and read. Pure:
 //! no widgets, no session.
 
-use pdf_document::{Color, TextRun};
-use pdf_edit::{Alignment, TextStyleOffer, TextStyleRefusal, TEXT_SIZES_PT};
+use pdf_document::Color;
+use pdf_edit::{Alignment, ParagraphOffer, TextStyleOffer, TextStyleRefusal, TEXT_SIZES_PT};
 
 use crate::app::content_edit::inspector::frame::parse_length;
 use crate::app::i18n::shortest;
 
-/// Finer than anyone types a size, and what the field shows is what is kept.
+/// Finer than anyone types a size or a spacing, and what the field shows is
+/// what is kept.
 const SIZE_DECIMALS: usize = 2;
 pub(super) const UNIT: &str = "pt";
 
@@ -30,14 +31,6 @@ impl<T: PartialEq> Shared<T> {
     }
 }
 
-/// The lines of one paragraph.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Paragraph {
-    pub(super) alignment: Alignment,
-    /// From one baseline to the next, in points.
-    pub(super) spacing: f64,
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Look {
     pub(super) font: Shared<String>,
@@ -46,16 +39,16 @@ pub(crate) struct Look {
     /// `None` for a colour that cannot be told, which is not black.
     pub(super) color: Shared<Option<Color>>,
     /// Where the text is one paragraph of several lines.
-    pub(super) paragraph: Option<Paragraph>,
+    pub(super) paragraph: Option<ParagraphOffer>,
     /// Why some of it cannot take another size, and another colour.
     pub(super) size_refusal: Option<TextStyleRefusal>,
     pub(super) color_refusal: Option<TextStyleRefusal>,
 }
 
 impl Look {
-    /// The look of `runs`, which `offers` say one by one. A run can be told
-    /// in pieces, so there may be more of those.
-    pub(crate) fn of(runs: &[TextRun], offers: &[TextStyleOffer]) -> Option<Self> {
+    /// The look of the text that `offers` say run by run, and `paragraph` of
+    /// its lines together.
+    pub(crate) fn of(offers: &[TextStyleOffer], paragraph: Option<ParagraphOffer>) -> Option<Self> {
         let styles = || offers.iter().map(|offer| &offer.style);
         Some(Self {
             font: Shared::of(styles().map(|style| font_name(&style.base_font)))?,
@@ -63,7 +56,7 @@ impl Look {
             color: Shared::of(
                 styles().map(|style| style.fill_known.then(|| color_of(style.fill_rgb))),
             )?,
-            paragraph: paragraph(runs),
+            paragraph,
             size_refusal: offers.iter().find_map(|offer| offer.size.err()),
             color_refusal: offers.iter().find_map(|offer| offer.fill.err()),
         })
@@ -76,18 +69,17 @@ impl Look {
             Shared::Mixed => String::new(),
         }
     }
-}
 
-/// `runs` as one paragraph of several lines, when that is all they are.
-fn paragraph(runs: &[TextRun]) -> Option<Paragraph> {
-    let blocks = pdf_edit::group_text_paragraphs(runs);
-    let [block] = blocks.as_slice() else {
-        return None;
-    };
-    Some(Paragraph {
-        alignment: block.alignment,
-        spacing: block.leading?,
-    })
+    /// The line spacing, to the field's decimals.
+    pub(super) fn spacing(&self) -> Option<f64> {
+        self.paragraph.as_ref().map(|lines| rounded(lines.leading))
+    }
+
+    /// The same as its field shows it.
+    pub(super) fn spacing_text(&self) -> String {
+        let shown = |spacing| shortest(spacing, SIZE_DECIMALS);
+        self.spacing().map(shown).unwrap_or_default()
+    }
 }
 
 /// `base_font` without the tag of a subset (`ABCDEF+`), which is the file's
@@ -112,6 +104,13 @@ pub(super) fn parse_size(text: &str) -> Option<f64> {
     Some(rounded(value)).filter(|size| TEXT_SIZES_PT.contains(size))
 }
 
+/// A line spacing as it was typed. Whether it is one the text can have is
+/// told by its size.
+pub(super) fn parse_spacing(text: &str) -> Option<f64> {
+    let value = parse_length(text.trim().trim_end_matches(UNIT))?;
+    Some(rounded(value)).filter(|spacing| *spacing > 0.0)
+}
+
 pub(super) fn color_of(rgb: [f64; 3]) -> Color {
     let [r, g, b] = rgb.map(|channel| (channel.clamp(0.0, 1.0) * 255.0).round() as u8);
     Color { r, g, b }
@@ -129,6 +128,15 @@ pub(super) fn alignment_key(alignment: Alignment) -> &'static str {
     }
 }
 
+/// What pressing the button of `alignment` does.
+pub(super) fn align_key(alignment: Alignment) -> &'static str {
+    match alignment {
+        Alignment::Left => "edit-text-look-align-left",
+        Alignment::Center => "edit-text-look-align-center",
+        Alignment::Right => "edit-text-look-align-right",
+    }
+}
+
 /// Why the text cannot be changed, in the reader's words.
 pub(super) fn refusal_key(refusal: TextStyleRefusal) -> &'static str {
     match refusal {
@@ -140,6 +148,15 @@ pub(super) fn refusal_key(refusal: TextStyleRefusal) -> &'static str {
         TextStyleRefusal::NoSize => "edit-text-look-no-size",
         TextStyleRefusal::BorrowedColour => "edit-text-look-borrowed-color",
         TextStyleRefusal::SizeOutOfRange => "edit-text-look-size-invalid",
+        TextStyleRefusal::NotOneParagraph => "edit-text-look-not-a-paragraph",
+        TextStyleRefusal::SharedLine => "edit-text-look-shared-line",
+        TextStyleRefusal::PaintedTwice => "edit-text-look-painted-twice",
+        TextStyleRefusal::InTheWay => "edit-text-look-in-the-way",
+        TextStyleRefusal::TextBeside => "edit-text-look-text-beside",
+        TextStyleRefusal::NotLevel => "edit-text-look-not-level",
+        TextStyleRefusal::InForm => "edit-text-look-in-form",
+        TextStyleRefusal::Clipped => "edit-text-look-clipped",
+        TextStyleRefusal::SpacingOutOfRange => "edit-text-look-spacing-invalid",
     }
 }
 
@@ -163,6 +180,21 @@ mod tests {
             ("1,2.3", None),
         ] {
             assert_eq!(parse_size(typed), size, "{typed:?}");
+        }
+    }
+
+    #[test]
+    fn a_spacing_is_read_the_same_way() {
+        for (typed, spacing) in [
+            ("14,4 pt", Some(14.4)),
+            ("7.126", Some(7.13)),
+            ("0.001", None),
+            ("0", None),
+            ("-14", None),
+            ("", None),
+            ("wide", None),
+        ] {
+            assert_eq!(parse_spacing(typed), spacing, "{typed:?}");
         }
     }
 

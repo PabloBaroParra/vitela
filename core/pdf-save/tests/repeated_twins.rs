@@ -905,6 +905,7 @@ fn doubled(session: &Session, nth: usize) -> Command {
         texts: vec![pdf_document::StyledText::single(run)],
         size: Some(24.0),
         fill: None,
+        arrange: None,
         boxes: Vec::new(),
         lines: Vec::new(),
     }

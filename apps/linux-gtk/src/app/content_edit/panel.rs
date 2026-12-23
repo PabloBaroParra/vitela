@@ -183,6 +183,13 @@ pub(crate) const EDIT_CSS: &str = r#"
   color: @vitela_accent;
 }
 
+/* Three words in one row of the narrowest panel. */
+.edit-align-buttons .edit-tile {
+  padding: 4px;
+  min-width: 0;
+  border-radius: 7px;
+}
+
 /* The inspector's aspect lock: a compact square beside the size fields,
    marked the way an armed tile is while it holds the proportion. */
 .edit-inspector-lock {

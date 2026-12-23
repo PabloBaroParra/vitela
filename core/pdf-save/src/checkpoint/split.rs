@@ -77,6 +77,7 @@ fn spread(
             mut texts,
             size,
             fill,
+            arrange,
             boxes,
             lines,
         } => {
@@ -90,6 +91,7 @@ fn spread(
                 texts,
                 size,
                 fill,
+                arrange,
                 boxes,
                 lines,
             }]

@@ -359,14 +359,20 @@ fn overlay_command(
         } => {
             // By where it is: a line the queue drew is not listed here, and
             // can have the name of another shape on the page it was read on.
-            for (line, bbox) in lines.iter().filter(|(line, _)| line.page == page) {
-                let mut shown = content.paths.iter_mut();
-                if let Some(existing) =
-                    shown.find(|path| crate::edit::same_rect(path.bbox, line.bbox))
-                {
-                    geometry.reboxed(Kind::Path, existing.id, existing.bbox, *bbox);
-                    existing.bbox = *bbox;
-                }
+            // All of them before any moves: one can go where another was.
+            let of_page = lines.iter().filter(|(line, _)| line.page == page);
+            let found: Vec<(usize, Rect)> = of_page
+                .filter_map(|(line, bbox)| {
+                    let same = |path: &pdf_document::PathItem| {
+                        crate::edit::same_rect(path.bbox, line.bbox)
+                    };
+                    Some((content.paths.iter().position(same)?, *bbox))
+                })
+                .collect();
+            for (place, bbox) in found {
+                let existing = &mut content.paths[place];
+                geometry.reboxed(Kind::Path, existing.id, existing.bbox, bbox);
+                existing.bbox = bbox;
             }
             let runs = texts.iter().flat_map(|text| text.runs());
             for (run, bbox) in runs.zip(boxes).filter(|(run, _)| run.page == page) {
@@ -452,6 +458,44 @@ mod tests {
         );
         assert_eq!(pending_log_index(pending_item_id(3, 5)), Some(3));
         assert_ne!(pending_item_id(3, 1), pending_item_id(4, 0));
+    }
+
+    /// The line under one text can go right where the line under another was:
+    /// each is found where it was before either of them moves.
+    #[test]
+    fn a_line_that_lands_where_another_was_is_not_taken_for_it() {
+        let (document, page) = crate::fixture::document_with_content(
+            b"BT /F1 10 Tf 14 TL 100 700 Td (one) Tj T* (two) Tj ET \
+              100 698 20 1 re f 100 684 20 1 re f",
+            crate::fixture::helvetica_resources(),
+        );
+        let mut content = crate::read_page_object_content(&document, page, PageId(0)).unwrap();
+        let (runs, paths) = (content.text_runs.clone(), content.paths.clone());
+        let down = |bbox: Rect| Rect {
+            y: bbox.y - 14.0,
+            ..bbox
+        };
+        let command = Command::SetTextStyle {
+            texts: vec![pdf_document::StyledText {
+                lines: runs.iter().map(|run| vec![run.clone()]).collect(),
+                anchor: Default::default(),
+            }],
+            size: Some(10.0),
+            fill: None,
+            arrange: None,
+            boxes: runs.iter().map(|run| down(run.bbox)).collect(),
+            lines: (paths.iter())
+                .map(|path| (path.clone(), down(path.bbox)))
+                .collect(),
+        };
+        let mut log = EditLog::new();
+        assert!(log.apply(&mut pdf_document::Document::blank(), command));
+
+        overlay_pending_content(&mut content, &log, PageId(0), &document, page);
+
+        for (now, was) in content.paths.iter().zip(&paths) {
+            assert_eq!((now.id, now.bbox), (was.id, down(was.bbox)));
+        }
     }
 
     /// A grown paragraph (one batch) adds several lines; each is clickable

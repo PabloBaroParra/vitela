@@ -3,6 +3,8 @@
 //! page the reader is shown is held to the page the save writes: text, box,
 //! size and colour of every run.
 
+#[path = "text_style_roundtrip/arrange.rs"]
+mod arrange;
 mod editing_session;
 
 use editing_session::{raster, Session, FIRST};
@@ -131,6 +133,7 @@ fn style(runs: Vec<TextRun>, size: Option<f64>, fill: Option<[f64; 3]>) -> Comma
         texts: runs.into_iter().map(StyledText::single).collect(),
         size,
         fill,
+        arrange: None,
         boxes: Vec::new(),
         lines: Vec::new(),
     }

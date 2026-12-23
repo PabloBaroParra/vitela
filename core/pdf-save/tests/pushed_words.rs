@@ -9,7 +9,7 @@ mod editing_session;
 
 use editing_session::{Session, FIRST};
 use lopdf::{dictionary, Object, Stream};
-use pdf_document::{Command, PageId, Rect, TextRun, TextRunLook};
+use pdf_document::{Arrange, Command, LineAnchor, PageId, Rect, StyledText, TextRun, TextRunLook};
 use pdf_save::RecordError;
 
 const RED: [f64; 3] = [1.0, 0.0, 0.0];
@@ -542,6 +542,122 @@ fn a_batch_that_pushes_what_it_names_goes_to_that_word_or_is_refused() {
                 session.try_record(Command::RemoveTextRun(other)).unwrap();
                 assert_eq!(left(&session), [false, false], "{after} {nth}");
             }
+        }
+    }
+}
+
+/// The whole paragraph put to the right, or its lines further apart.
+fn arranged(session: &Session, arrange: Arrange) -> Command {
+    let mut runs = session.read().text_runs;
+    runs.retain(|run| run.text != "far");
+    Command::SetTextStyle {
+        texts: runs.into_iter().map(StyledText::single).collect(),
+        size: None,
+        fill: None,
+        arrange: Some(arrange),
+        boxes: Vec::new(),
+        lines: Vec::new(),
+    }
+}
+
+/// A paragraph with a word retyped, its line longer than the page shows: it
+/// is arranged as long as it will be, with every word in it, and then the
+/// pushed words can still be edited each on its own (#967).
+#[test]
+fn a_paragraph_with_pushed_words_is_arranged_as_it_will_be_saved() {
+    let content = "BT /F1 12 Tf 15 TL 40 200 Td (fa) Tj 1 0 0 rg ( x) Tj 0 0 1 rg ( x) Tj 0 g \
+         T* (the second line) Tj T* (end) Tj ET BT /F1 12 Tf 40 40 Td (far) Tj ET";
+    let to_the_right = Arrange {
+        align: Some(LineAnchor::Right),
+        leading: None,
+    };
+    let further_apart = Arrange {
+        align: None,
+        leading: Some(20.0),
+    };
+    let none: fn(TextRun) -> Command = |run| retype(run, "fa");
+    for (push_name, push) in [("nothing", none), PUSHES[0], PUSHES[1]] {
+        for arrange in [to_the_right, further_apart] {
+            let mut expected = session(content, false);
+            let fa = words(&expected, "fa").remove(0);
+            expected.try_record(push(fa)).unwrap();
+            expected = Session::open(expected.save());
+            expected.try_record(arranged(&expected, arrange)).unwrap();
+
+            for protected in [false, true] {
+                let case = format!("{push_name}, {arrange:?}, {protected}");
+                let mut session = session(content, protected);
+                let fa = words(&session, "fa").remove(0);
+                session.record_in_the_queue(push(fa)).unwrap();
+                let command = arranged(&session, arrange);
+                if protected {
+                    session.record_in_the_queue(command).expect(&case);
+                } else {
+                    session.try_record(command).expect(&case);
+                }
+                assert_eq!(
+                    painted(&session, protected),
+                    painted(&expected, false),
+                    "{case}"
+                );
+                // The page shown is that page too, pushed words and all.
+                let saved = open(session.save(), protected).read().text_runs;
+                for (shown, saved) in session.read().text_runs.iter().zip(&saved) {
+                    assert_eq!(shown.text, saved.text, "{case}");
+                    assert!(editing_session::close(shown.bbox, saved.bbox), "{case}");
+                }
+
+                for (nth, colour) in [RED, BLUE].into_iter().enumerate() {
+                    let mut after = Session::open(expected.save());
+                    let word = coloured(&after, " x", colour);
+                    after.try_record(up(word)).unwrap();
+                    let word = words(&session, " x").remove(nth);
+                    let before = session.document.clone();
+                    match session.record_in_the_queue(up(word)) {
+                        Ok(()) => assert_eq!(
+                            painted(&session, protected),
+                            painted(&after, false),
+                            "{case}"
+                        ),
+                        Err(RecordError::SaveFirst) => {}
+                        Err(other) => panic!("{case}: {other}"),
+                    }
+                    session.document = before;
+                }
+            }
+        }
+    }
+}
+
+/// Made bold, the last word of a line is in a font of its own: next to
+/// the lines and no part of them, which would slide over it. The same before
+/// it is written as after.
+#[test]
+fn a_paragraph_with_a_word_made_bold_is_refused() {
+    use pdf_edit::TextStyleRefusal::SharedLine;
+    let content = "BT /F1 12 Tf 15 TL 40 200 Td (the first) Tj ( x) Tj T* (the second line) Tj ET";
+    for protected in [false, true] {
+        let mut queued = session(content, protected);
+        let word = words(&queued, " x").remove(0);
+        queued.record_in_the_queue(restyle(word, BOLD)).unwrap();
+        let written = open(queued.save(), protected);
+        for mut session in [queued, written] {
+            let before = session.document.clone();
+            let mut command = arranged(
+                &session,
+                Arrange {
+                    align: None,
+                    leading: Some(20.0),
+                },
+            );
+            let Command::SetTextStyle { texts, .. } = &mut command else {
+                unreachable!("a text style is one");
+            };
+            texts.retain(|text| text.runs().all(|run| run.text != " x"));
+            let error = session.record_in_the_queue(command).unwrap_err();
+            let why = pdf_save::text_style_refusal(&error);
+            assert_eq!(why, Some(SharedLine), "{error}");
+            assert_eq!(session.document, before);
         }
     }
 }
