@@ -30,6 +30,8 @@
 //! - [`record`] (B25): how a page-content edit joins the pending queue —
 //!   folded into the queued edit of the same item, or validated and
 //!   appended. Every shell records through it.
+//! - [`inserted_text`] (#974): new text in the look of the text it is typed
+//!   next to.
 //! - [`compress`] (T-195, Batch 24): the compressed-save entry point — when
 //!   `pdf-compress` runs over what the writer produced, and the two gates
 //!   that decide whether it may.
@@ -79,6 +81,7 @@ pub mod flatten;
 pub mod forms;
 pub mod import;
 pub mod imported_sources;
+pub mod inserted_text;
 mod measured_text;
 pub mod metadata;
 pub mod origin;
@@ -141,6 +144,7 @@ pub use flatten::{flatten_refusal, flattened_copy, FlattenError, FlattenReport, 
 pub use forms::{ensure_acroform, remove_form_fields, removed_existing_fields, write_form_fields};
 pub use import::{import_refusal, import_sources, ImportError, ImportOutcome, ImportRefusal};
 pub use imported_sources::ImportedSourceRegistry;
+pub use inserted_text::{record_inserted_text, text_model_of};
 pub use metadata::{apply_document_info, pending_document_info};
 pub use origin::{
     has_pending_content, image_frames_of, image_turns_of, page_backing, page_font_families_of,

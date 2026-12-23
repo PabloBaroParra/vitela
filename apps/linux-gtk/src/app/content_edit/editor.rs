@@ -33,7 +33,7 @@ use gtk::{
     Fixed, GestureDrag, PropagationPhase, ScrolledWindow,
 };
 use pdf_document::{Command, ContentItemId, FontKind, Rect, TextRun};
-use pdf_edit::EditError;
+use pdf_edit::{EditError, TextModel};
 use pdf_render::{place_point, point_to_pdf, PagePlacement, PageRotation};
 
 use crate::app::i18n::tr;
@@ -41,7 +41,7 @@ use crate::app::state::{ContentEditor, DocumentSession, EditorField, Viewer};
 use crate::app::update_content_edit_controls;
 use crate::app::write::refresh_preview;
 
-use super::camouflage::{self, Camouflage, EditorLook};
+use super::camouflage::{self, Backdrop, Camouflage, EditorLook};
 use super::command::{self, pending_move_index, pending_text_command, PendingText};
 use super::model;
 use super::paragraph_editor;
@@ -224,11 +224,22 @@ pub(crate) fn open_editor(viewer: &Viewer, page_index: usize, run: TextRun, bloc
         if let EditorField::Paragraph { view, .. } = &field {
             view.set_justification(look.justification());
         }
+        let upright = block.is_empty() && is_new_and_level(session, &run, placement.rotation);
+        let (look, placed_on) = if upright {
+            let corner = camouflage::lower_corner(run.bbox, placement.rotation);
+            let look = look.upright(placement.rotation);
+            (
+                look.moved_to(corner, placement),
+                camouflage::as_read(placement),
+            )
+        } else {
+            (look, placement)
+        };
         let camouflage = Camouflage::apply(look, &outer, placement.scale);
 
         let frame = Fixed::new();
         frame.put(&outer, 0.0, 0.0);
-        place_field(&frame, &field, run.bbox, placement, Some(&camouflage.look));
+        place_field(&frame, &field, run.bbox, placed_on, Some(&camouflage.look));
         let Some(page) = session.pages.get(page_index) else {
             return;
         };
@@ -243,6 +254,8 @@ pub(crate) fn open_editor(viewer: &Viewer, page_index: usize, run: TextRun, bloc
             amends,
             block,
             camouflage: Some(camouflage),
+            upright,
+            like: None,
         });
     }
 
@@ -278,8 +291,9 @@ pub(crate) fn open_editor(viewer: &Viewer, page_index: usize, run: TextRun, bloc
 ///
 /// Resolves whatever editor is already open first, same as [`open_editor`]:
 /// a click always commits the edit in progress before starting a new one.
-/// Unlike a replacement there is no run to read a font/size/position from,
-/// so this picks a fixed default box anchored at `point` and a font
+/// With text near `point` the box looks like it, and so will what is typed (see
+/// [`command::text_model_at`]). With none there is no run to read a font or a
+/// size from, so this picks a fixed default box anchored at `point` and a font
 /// resource name guaranteed not to collide with one already on the page —
 /// see [`super::model::unused_font_resource_name`]'s own doc for why a
 /// colliding name would be a silent miscoding bug, not just a cosmetic one.
@@ -319,6 +333,11 @@ pub(crate) fn open_insert_editor(viewer: &Viewer, page_index: usize, point: (f64
         else {
             return;
         };
+        let backdrop = session.pages.get(page_index).map(Backdrop::of);
+        let like = backdrop.as_ref().and_then(|backdrop| {
+            let suits = |model: &TextModel| backdrop.shows(model, point);
+            command::text_model_at(session, page_id, point, suits)
+        });
         let Some(page) = session.pages.get_mut(page_index) else {
             return;
         };
@@ -359,7 +378,25 @@ pub(crate) fn open_insert_editor(viewer: &Viewer, page_index: usize, point: (f64
         let entry = Entry::new();
         let frame = Fixed::new();
         frame.put(&entry, 0.0, 0.0);
-        place_entry(&frame, &entry, bbox, page.placement());
+        let camouflage = like.as_ref().zip(backdrop).map(|(model, backdrop)| {
+            let font_map = entry.pango_context().font_map();
+            let font_map = font_map.expect("a widget's font map");
+            let look = EditorLook::like(model, &backdrop, point, &font_map);
+            Camouflage::apply(look, &entry, page.placement().scale)
+        });
+        match &camouflage {
+            Some(camouflage) => {
+                // Like a retype's, it is as wide as what it holds.
+                entry.connect_changed({
+                    let viewer = viewer.clone();
+                    move |_| refit(&viewer)
+                });
+                let upright = camouflage::as_read(page.placement());
+                let (placed, size) = camouflaged_entry_size(&entry, &camouflage.look, upright);
+                place_sized(&frame, &entry, size, placed, upright);
+            }
+            None => place_entry(&frame, &entry, bbox, page.placement()),
+        }
         page.overlay.add_overlay(&frame);
 
         session.content_editor = Some(ContentEditor {
@@ -373,7 +410,9 @@ pub(crate) fn open_insert_editor(viewer: &Viewer, page_index: usize, point: (f64
             // one this commit records is what a *later* click on the same
             // text will amend, via the synthetic id the overlay mints for it.
             amends: None,
-            camouflage: None,
+            upright: camouflage.is_some(),
+            camouflage,
+            like,
         });
 
         entry
@@ -644,7 +683,7 @@ fn wire_drag(viewer: &Viewer, entry: &Entry) {
     // and re-placing the widget from it makes the move the user watches and
     // the move that gets recorded one piece of arithmetic instead of two that
     // have to be kept in agreement.
-    let anchor: Rc<Cell<Option<(Rect, PagePlacement)>>> = Rc::new(Cell::new(None));
+    let anchor: Rc<Cell<Option<Dragged>>> = Rc::new(Cell::new(None));
     // Whether the pointer has passed the threshold, i.e. whether this gesture
     // has become a move rather than a click.
     let moving = Rc::new(Cell::new(false));
@@ -664,7 +703,7 @@ fn wire_drag(viewer: &Viewer, entry: &Entry) {
         let anchor = anchor.clone();
         let moving = moving.clone();
         move |gesture, offset_x, offset_y| {
-            let Some((origin, page)) = anchor.get() else {
+            let Some(dragged) = anchor.get() else {
                 return;
             };
             if !moving.get() {
@@ -677,14 +716,14 @@ fn wire_drag(viewer: &Viewer, entry: &Entry) {
                 gesture.set_state(EventSequenceState::Claimed);
                 moving.set(true);
             }
-            reposition(&viewer, dragged_box(origin, page, offset_x, offset_y));
+            reposition(&viewer, dragged.by(offset_x, offset_y));
         }
     });
 
     drag.connect_drag_end({
         let viewer = viewer.clone();
         move |_, offset_x, offset_y| {
-            let Some((origin, page)) = anchor.take() else {
+            let Some(dragged) = anchor.take() else {
                 return;
             };
             if !moving.replace(false) {
@@ -693,16 +732,55 @@ fn wire_drag(viewer: &Viewer, entry: &Entry) {
             // The same box the last `drag_update` put on screen, from the same
             // inputs — so what gets recorded is what the user watched happen,
             // with no need to read the widget back to find out what that was.
-            finish_drag(&viewer, dragged_box(origin, page, offset_x, offset_y));
+            finish_drag(&viewer, dragged.by(offset_x, offset_y));
         }
     });
 
     entry.add_controller(drag);
 }
 
-/// The box a drag starting now would move, and the page it sits on — or
-/// `None` when this press must not move anything.
-fn dragged_from(viewer: &Viewer) -> Option<(Rect, PagePlacement)> {
+/// What a drag of a new text's box moves.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Dragged {
+    origin: Rect,
+    page: PagePlacement,
+    /// How wide and tall it is drawn, in points as the reader sees the page,
+    /// when that is not `origin`: a box in the look of the page.
+    drawn: Option<(f64, f64)>,
+}
+
+impl Dragged {
+    /// The box after a pointer offset.
+    pub(super) fn by(self, offset_x: f64, offset_y: f64) -> Rect {
+        let Some(drawn) = self.drawn else {
+            return dragged_box(self.origin, self.page, offset_x, offset_y);
+        };
+        let upright = camouflage::as_read(self.page);
+        let from = camouflage::point_as_read((self.origin.x, self.origin.y), self.page);
+        // Kept on the page as far as it was when it was opened, so that one
+        // pressed at the edge does not jump.
+        let kept = |to: f64, from: f64, size: f64, page: f32| {
+            let last = (f64::from(page) - size).max(from);
+            to.clamp(from.min(0.0), last)
+        };
+        let scale = self.page.scale.max(f64::EPSILON);
+        let x = from.0 + offset_x / scale;
+        let y = from.1 - offset_y / scale;
+        let x = kept(x, from.0, drawn.0, upright.width_pt);
+        let y = kept(y, from.1, drawn.1, upright.height_pt);
+        let (left, top) = place_point((x, y), upright);
+        let (x, y) = point_to_pdf(left, top, self.page);
+        Rect {
+            x: f64::from(x),
+            y: f64::from(y),
+            ..self.origin
+        }
+    }
+}
+
+/// The box a drag starting now would move — or `None` when this press must
+/// not move anything.
+pub(super) fn dragged_from(viewer: &Viewer) -> Option<Dragged> {
     if !is_composing_an_insertion(viewer) {
         return None;
     }
@@ -710,7 +788,12 @@ fn dragged_from(viewer: &Viewer) -> Option<(Rect, PagePlacement)> {
     let session = state.session.as_ref()?;
     let editor = session.content_editor.as_ref()?;
     let page = session.pages.get(editor.page_index)?;
-    Some((editor.run.bbox, page.placement()))
+    let look = editor.camouflage.as_ref().map(|worn| &worn.look);
+    Some(Dragged {
+        origin: editor.run.bbox,
+        page: page.placement(),
+        drawn: look.map(|look| (look.block.width, look.block.height)),
+    })
 }
 
 /// `origin` moved by a pointer offset, in PDF space, clamped to the page.
@@ -741,7 +824,7 @@ fn dragged_box(origin: Rect, page: PagePlacement, offset_x: f64, offset_y: f64) 
 
 /// Moves the open editor's box to `bbox` on screen. Live drag feedback only —
 /// nothing here reaches the run or the `EditLog`.
-fn reposition(viewer: &Viewer, bbox: Rect) {
+pub(super) fn reposition(viewer: &Viewer, bbox: Rect) {
     // Read out and dropped before any widget is touched: placing the frame
     // relayouts the page, and a draw func reached that way takes its own
     // borrow of this same state.
@@ -751,11 +834,23 @@ fn reposition(viewer: &Viewer, bbox: Rect) {
             let editor = session.content_editor.as_ref()?;
             let page = session.pages.get(editor.page_index)?.placement();
             let camouflage = editor.camouflage.as_ref();
+            let mut look = camouflage.map(|camouflage| camouflage.look.clone());
+            let mut placement = page;
+            if editor.upright {
+                // The box of a new text is only as good as its corner.
+                let corner = if editor.is_insertion {
+                    (bbox.x, bbox.y)
+                } else {
+                    camouflage::lower_corner(bbox, page.rotation)
+                };
+                look = look.map(|look| look.moved_to(corner, page));
+                placement = camouflage::as_read(page);
+            }
             Some((
                 editor.frame.clone(),
                 editor.field.clone(),
-                page,
-                camouflage.map(|camouflage| camouflage.look.clone()),
+                placement,
+                look,
                 camouflage.and_then(|camouflage| camouflage.restyle_at(page.scale)),
             ))
         })
@@ -807,7 +902,7 @@ fn is_composing_an_insertion(viewer: &Viewer) -> bool {
 /// description of what the eventual commit will add. That is what makes
 /// "click, nudge into place, type" one uninterrupted gesture rather than
 /// three edits.
-fn finish_drag(viewer: &Viewer, destination: Rect) {
+pub(super) fn finish_drag(viewer: &Viewer, destination: Rect) {
     let mut state = viewer.state.borrow_mut();
     let Some(session) = state.session.as_mut() else {
         return;
@@ -818,6 +913,34 @@ fn finish_drag(viewer: &Viewer, destination: Rect) {
     // Only the origin ever moves: the box keeps the size it was composed
     // with, and `dragged_box` carries `width`/`height` through untouched.
     editor.run.bbox = destination;
+    // It is over another part of the page now.
+    let page = session.pages.get(editor.page_index);
+    let repaint = editor
+        .camouflage
+        .as_mut()
+        .zip(page)
+        .and_then(|(worn, page)| {
+            let behind = worn
+                .look
+                .background_at(page, (destination.x, destination.y));
+            worn.repaint(behind)
+        });
+    drop(state);
+    if let Some((provider, css)) = repaint {
+        provider.load_from_data(&css);
+    }
+}
+
+/// Whether `run` is a new text in the look of the page, which is not in the
+/// file yet and reads level on a page turned by `rotation`.
+fn is_new_and_level(session: &DocumentSession, run: &TextRun, rotation: PageRotation) -> bool {
+    let document = session.document_model.as_ref();
+    let entries = document.map(|document| document.pending_edits.entries());
+    let added = entries
+        .zip(model::pending_log_index(run.id))
+        .and_then(|(entries, index)| entries.get(index));
+    matches!(added, Some(Command::InsertPaintedText { paint, .. })
+        if camouflage::reads_level(paint, rotation))
 }
 
 fn wire_entry(viewer: &Viewer, entry: &Entry, draggable: bool) {
@@ -900,6 +1023,7 @@ pub(crate) fn commit(viewer: &Viewer) {
     }
 
     let is_insertion = editor.is_insertion;
+    let like = editor.like.clone();
     let run = editor.run.clone();
     let block = editor.block.clone();
 
@@ -915,10 +1039,7 @@ pub(crate) fn commit(viewer: &Viewer) {
         )
     } else if is_insertion {
         (
-            command::record(
-                session,
-                Command::InsertTextRun(TextRun { text: after, ..run }),
-            ),
+            command::record_inserted_text(session, TextRun { text: after, ..run }, like),
             tr("edit-text-inserted"),
         )
     } else {

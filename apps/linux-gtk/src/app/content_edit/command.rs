@@ -4,8 +4,8 @@
 //! macOS and Android share; what is left here are the image replace and
 //! insert probes and the open-time checks that turn a press away early.
 
-use pdf_document::{Command, Document, ImageItem, TextRun, TransformItem};
-use pdf_edit::EditError;
+use pdf_document::{Command, Document, ImageItem, PageId, TextRun, TransformItem};
+use pdf_edit::{EditError, TextModel};
 
 use super::checkpoint::{forget_page_content, Live};
 use super::PageProbe;
@@ -175,7 +175,9 @@ pub(super) fn pending_text_command(document: &Document, target: &TextRun) -> Pen
         // log must not index into another's after a reopen swapped the model
         // underneath the cached `PageContent`.
         return match entries.get(index) {
-            Some(Command::InsertTextRun(run)) if run.page == target.page => {
+            Some(Command::InsertTextRun(run) | Command::InsertPaintedText { item: run, .. })
+                if run.page == target.page =>
+            {
                 PendingText::Amend(index)
             }
             Some(paste) if paste.pasted_on(target.page).is_some() => PendingText::NeedsCheckpoint,
@@ -681,6 +683,41 @@ fn record_checkpointed(
     // refresh that fails must still leave the document reporting dirty.
     session.unsaved_to_disk = true;
     Ok(())
+}
+
+/// The text on `page` that new text at `point` is to look like, if one is near
+/// for which `suits` is true.
+pub(super) fn text_model_at(
+    session: &DocumentSession,
+    page: PageId,
+    point: (f64, f64),
+    suits: impl Fn(&TextModel) -> bool,
+) -> Option<TextModel> {
+    let document = session.document_model.as_ref()?;
+    let backing = session.save_backing.as_ref()?;
+    let sources: Vec<_> = (session.imported_sources.iter())
+        .map(|source| (source.id, &source.document))
+        .collect();
+    let sources = pdf_save::ImportedSources::new(&sources);
+    // A page it cannot be read from takes plain text, as it always did.
+    pdf_save::text_model_of(document, &backing.base, sources, page, point, suits)
+        .ok()
+        .flatten()
+}
+
+/// Records `run`, a new text, in the look of `model` as far as it can be.
+pub(super) fn record_inserted_text(
+    session: &mut DocumentSession,
+    run: TextRun,
+    model: Option<TextModel>,
+) -> Result<(), String> {
+    let Some(model) = model else {
+        return record(session, Command::InsertTextRun(run));
+    };
+    record_with(session, |document, base, sources| {
+        pdf_save::record_inserted_text(document, base, sources, run.clone(), Some(&model))
+    })
+    .or_else(|_| record(session, Command::InsertTextRun(run)))
 }
 
 fn record_with(

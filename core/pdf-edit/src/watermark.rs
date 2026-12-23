@@ -346,7 +346,12 @@ fn visible_box(document: &Document, page_object: ObjectId) -> [f64; 4] {
 }
 
 /// The first `{prefix}{n}` the page's `category` resources do not use.
-fn free_name(document: &Document, resources: &Dictionary, category: &[u8], prefix: &str) -> String {
+pub(crate) fn free_name(
+    document: &Document,
+    resources: &Dictionary,
+    category: &[u8],
+    prefix: &str,
+) -> String {
     let taken = resources
         .get(category)
         .ok()

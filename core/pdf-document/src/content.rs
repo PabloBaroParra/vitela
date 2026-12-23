@@ -255,6 +255,24 @@ pub struct Affine {
     pub f: f64,
 }
 
+/// All a new text is painted with but its font and its words, so that it can
+/// be written without the text the look was taken from (#974).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextPaint {
+    /// The operators that set its colours, spacing and graphics state.
+    pub state: Vec<u8>,
+    /// The `Tf` size, which the matrices may scale.
+    pub font_size: f64,
+    /// `Tm`, with no offset of its own.
+    pub text_matrix: Affine,
+    /// The `cm` it is painted under. Its offset is where the pen starts, in
+    /// page space.
+    pub ctm: Affine,
+    /// The standard font its text is in, when the page is to be given it under
+    /// the name the text goes by; `None` where the file has its font.
+    pub standard_font: Option<String>,
+}
+
 impl Affine {
     /// The reflection that swaps left and right about the line `x = center`.
     pub fn mirror_x(center: f64) -> Self {

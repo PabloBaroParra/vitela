@@ -1322,8 +1322,13 @@ pub(crate) struct ContentEditor {
     pub(crate) block: Vec<TextRun>,
     /// How the field is drawn to look like the text it retypes, and the CSS
     /// that draws it so — removed from the display when the editor drops.
-    /// `None` for an insertion, which has no text on the page to look like.
+    /// `None` for an insertion with no text near it to look like.
     pub(crate) camouflage: Option<super::content_edit::camouflage::Camouflage>,
+    /// Whether the field stands upright on a turned page too, as a new text in
+    /// the look of the page does: its look is placed on the page as it is read.
+    pub(crate) upright: bool,
+    /// The text a new one is to look like, if there is one near it.
+    pub(crate) like: Option<pdf_edit::TextModel>,
 }
 
 /// The text field of an open [`ContentEditor`].

@@ -295,7 +295,7 @@ fn place_of(located: &LocatedContent, run: &TextRun) -> Result<usize, EditError>
 }
 
 /// Whether `run` can be given another size, and another colour.
-fn allowed(
+pub(crate) fn allowed(
     document: &Document,
     resources: &Dictionary,
     located: &LocatedContent,

@@ -21,6 +21,7 @@ use crate::content::{
     validate_content_command_after_pending, validate_pending_content_edits,
 };
 use crate::error::SaveError;
+use crate::inserted_text;
 use crate::measured_text::pushes_a_line;
 
 mod blank_page;
@@ -158,7 +159,8 @@ fn keeping_the_queue(
 }
 
 /// Whether an entry at or after `index` restacks, transforms, crops or
-/// resizes content of `page`, and so names it at the boxes the entries before it left it in.
+/// resizes content of `page`, and so names it at the boxes the entries before it left it in,
+/// or adds text in a font one of them may have put there.
 pub(crate) fn names_shown_boxes_from(
     document: &Document,
     index: usize,
@@ -172,6 +174,7 @@ pub(crate) fn names_shown_boxes_from(
                 entry,
                 Command::RestackContent { .. }
                     | Command::TransformContent { .. }
+                    | Command::InsertPaintedText { .. }
                     | Command::CropImage { .. }
                     | Command::SetTextStyle { .. }
             ) && content_page(entry) == page
@@ -185,6 +188,12 @@ fn record_single(
     sources: ImportedSources<'_, '_>,
     mut core_command: Command,
 ) -> Result<Checked, RecordError> {
+    // It names no item, and its font may be one the queue has still to write.
+    if matches!(core_command, Command::InsertPaintedText { .. }) {
+        validate_content_command_after_pending(document, base, sources, &core_command)?;
+        append(document, core_command)?;
+        return Ok(Checked::WithTheQueue);
+    }
     // An item inside a queued batch (a block edit, B25 T-207) is edited
     // again through that batch, which keeps the snapshot the file holds.
     let folded = match fold_into_queued_batch(document, &core_command) {
@@ -233,6 +242,11 @@ fn record_single(
         // against the untouched bytes, so the fold keeps the snapshot the
         // queued command was built from, including repeated moves.
         core_command = with_queued_item(&document.pending_edits.entries()[index], core_command);
+        if let Command::InsertPaintedText { item, paint } = core_command {
+            let painted = inserted_text::measured(document, base, sources, item, paint)?;
+            amend_painted(document, base, sources, index, painted)?;
+            return Ok(Checked::WithTheQueue);
+        }
     }
     // Validate before recording, never only at save time — see
     // `validate_content_command` for why a content command recorded
@@ -262,6 +276,27 @@ fn record_single(
         None => append(document, core_command),
     }?;
     Ok(Checked::Alone)
+}
+
+/// Puts `painted` in the place of the entry at `index`, as long as the queue can
+/// still be written: its font may be one an entry before it brought, so it is
+/// not held to the page alone.
+fn amend_painted(
+    document: &mut Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    index: usize,
+    painted: Command,
+) -> Result<(), RecordError> {
+    let mut probe = document.clone();
+    amend(&mut probe, index, painted.clone())?;
+    if validate_pending_content_edits(&probe, base, sources).is_err()
+        || turns_later_edits_to_a_twin(document, base, sources, index, &painted)
+    {
+        return Err(save_first());
+    }
+    *document = probe;
+    Ok(())
 }
 
 /// Records a restack ([`Command::RestackContent`]) as one undo step, after
@@ -955,7 +990,7 @@ fn pending_insertion_amendment_index(
     // placement identify the insertion that the caller originally targeted.
     if let Some(index) = index {
         if matches!(document.pending_edits.entries().get(index),
-            Some(Command::InsertTextRun(run))
+            Some(Command::InsertTextRun(run) | Command::InsertPaintedText { item: run, .. })
                 if run.page == item.page
                     && run.resource_font_name == item.resource_font_name
                     && run.font_kind == item.font_kind
@@ -1059,6 +1094,18 @@ fn with_queued_item(queued: &Command, command: Command) -> Command {
             },
             ..run.clone()
         });
+    }
+    if let Command::InsertPaintedText { item, paint } = queued {
+        let (mut item, mut paint) = (item.clone(), paint.clone());
+        match command {
+            Command::MoveTextRun { to, .. } => {
+                paint.ctm.e += to.x - item.bbox.x;
+                paint.ctm.f += to.y - item.bbox.y;
+            }
+            Command::ReplaceTextRunContent { after, .. } => item.text = after,
+            other => return other,
+        }
+        return Command::InsertPaintedText { item, paint };
     }
     if let (Command::MoveTextRun { item, .. }, Command::MoveTextRun { to, .. }) = (queued, &command)
     {
@@ -1386,7 +1433,9 @@ fn strands_inserted_line(document: &Document, command: &Command) -> bool {
     let inserts = |child: &Command| {
         matches!(
             child,
-            Command::InsertTextRun(_) | Command::InsertTextRunLike { .. }
+            Command::InsertTextRun(_)
+                | Command::InsertTextRunLike { .. }
+                | Command::InsertPaintedText { .. }
         )
     };
     let entries = document.pending_edits.entries();

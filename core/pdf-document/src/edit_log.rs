@@ -13,8 +13,8 @@ use std::collections::HashSet;
 
 use crate::annotation::{Annotation, AnnotationId, AnnotationSet, Rect};
 use crate::content::{
-    Affine, Arrange, ContentClip, ImageCrop, ImageItem, PathItem, Restack, StyledText, TextRun,
-    TextRunLook, TransformItem,
+    Affine, Arrange, ContentClip, ImageCrop, ImageItem, PathItem, Restack, StyledText, TextPaint,
+    TextRun, TextRunLook, TransformItem,
 };
 use crate::document::PageId;
 use crate::document::{Document, Orientation, Page, PageSize};
@@ -268,6 +268,17 @@ pub enum Command {
     InsertTextRunLike {
         item: TextRun,
         template: TextRun,
+    },
+    /// Adds a run painted with a look taken off text on the page when the
+    /// reader started typing (#974): `item` is what it says and the box it
+    /// takes, `paint` all it is written with.
+    ///
+    /// Unlike [`Command::InsertTextRunLike`] it names no other run. That text
+    /// may be edited, moved or deleted afterwards, and this stays as it was.
+    /// Undone by removing `item`.
+    InsertPaintedText {
+        item: TextRun,
+        paint: TextPaint,
     },
     /// Carries the removed run itself, so undo never has to re-parse a
     /// stream that no longer contains it (mirrors `RemoveAnnotation`).
@@ -817,6 +828,7 @@ impl Command {
                 | Command::ReplaceTextRunWithInsertedFont { .. }
                 | Command::InsertTextRun(_)
                 | Command::InsertTextRunLike { .. }
+                | Command::InsertPaintedText { .. }
                 | Command::RemoveTextRun(_)
                 | Command::MoveTextRun { .. }
                 | Command::RestyleTextRun { .. }
@@ -886,6 +898,7 @@ impl Command {
             | Command::MovePage { .. }
             | Command::MovePages { .. }
             | Command::InsertTextRun(_)
+            | Command::InsertPaintedText { .. }
             | Command::InsertImage { .. }
             | Command::RestorePath(_)
             | Command::PasteContent { .. }
@@ -1041,6 +1054,7 @@ impl Command {
             | Command::ReplaceTextRunWithInsertedFont { .. }
             | Command::InsertTextRun { .. }
             | Command::InsertTextRunLike { .. }
+            | Command::InsertPaintedText { .. }
             | Command::RemoveTextRun { .. }
             | Command::MoveTextRun { .. }
             | Command::RestyleTextRun { .. }
@@ -1343,6 +1357,7 @@ impl Command {
             | Command::ReplaceTextRunWithInsertedFont { .. }
             | Command::InsertTextRun(_)
             | Command::InsertTextRunLike { .. }
+            | Command::InsertPaintedText { .. }
             | Command::RemoveTextRun(_)
             | Command::MoveTextRun { .. }
             | Command::RestyleTextRun { .. }
@@ -1597,7 +1612,9 @@ impl Command {
                 }
             }
             Command::InsertTextRun(run) => Command::RemoveTextRun(run.clone()),
-            Command::InsertTextRunLike { item, .. } => Command::RemoveTextRun(item.clone()),
+            Command::InsertTextRunLike { item, .. } | Command::InsertPaintedText { item, .. } => {
+                Command::RemoveTextRun(item.clone())
+            }
             Command::RemoveTextRun(run) => Command::InsertTextRun(run.clone()),
             // The same swap `MoveImage` makes, and for the same reason: the
             // item snapshot carries the box it came from, so undoing is
@@ -3295,6 +3312,24 @@ mod tests {
         }
     }
 
+    fn sample_paint() -> TextPaint {
+        let upright = Affine {
+            a: 1.0,
+            b: 0.0,
+            c: 0.0,
+            d: 1.0,
+            e: 0.0,
+            f: 0.0,
+        };
+        TextPaint {
+            state: b"1 0 0 rg".to_vec(),
+            font_size: 9.0,
+            text_matrix: upright,
+            ctm: upright,
+            standard_font: None,
+        }
+    }
+
     /// Every page-content command, one of each variant, for the properties
     /// that must hold across all of them.
     fn all_content_commands() -> Vec<Command> {
@@ -3311,6 +3346,10 @@ mod tests {
             Command::InsertTextRunLike {
                 item: sample_text_run(),
                 template: sample_text_run(),
+            },
+            Command::InsertPaintedText {
+                item: sample_text_run(),
+                paint: sample_paint(),
             },
             Command::RemoveTextRun(sample_text_run()),
             Command::MoveTextRun {
@@ -3427,10 +3466,12 @@ mod tests {
     /// the style.
     #[test]
     fn every_content_command_is_its_own_inverses_inverse() {
-        for command in all_content_commands()
-            .into_iter()
-            .filter(|command| !matches!(command, Command::InsertTextRunLike { .. }))
-        {
+        for command in all_content_commands().into_iter().filter(|command| {
+            !matches!(
+                command,
+                Command::InsertTextRunLike { .. } | Command::InsertPaintedText { .. }
+            )
+        }) {
             assert_eq!(
                 command.inverse().inverse(),
                 command,
@@ -3610,6 +3651,20 @@ mod tests {
             .inverse(),
             Command::RemoveTextRun(run)
         );
+    }
+
+    /// It changes nothing that is on the page, so a lock on the text it took
+    /// its look from has nothing to say about it.
+    #[test]
+    fn a_painted_insertion_names_no_item_and_is_undone_by_removing_its_run() {
+        let run = sample_text_run();
+        let command = Command::InsertPaintedText {
+            item: run.clone(),
+            paint: sample_paint(),
+        };
+        assert!(command.is_content_edit() && command.is_batchable());
+        assert!(!command.names_items());
+        assert_eq!(command.inverse(), Command::RemoveTextRun(run));
     }
 
     #[test]

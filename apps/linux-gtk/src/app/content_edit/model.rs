@@ -262,7 +262,9 @@ pub(crate) fn reserved_font_resource_names(pending: &EditLog) -> Vec<String> {
         .entries()
         .iter()
         .filter_map(|command| match command {
-            Command::InsertTextRun(run) => Some(run.resource_font_name.clone()),
+            Command::InsertTextRun(run) | Command::InsertPaintedText { item: run, .. } => {
+                Some(run.resource_font_name.clone())
+            }
             _ => None,
         })
         .collect()

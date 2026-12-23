@@ -454,9 +454,18 @@ pub fn page_font_families_of(
     }
 }
 
+/// Whether `run` is a text the queue adds in a look of its own.
+fn is_painted(document: &Document, run: &pdf_document::TextRun) -> bool {
+    pdf_edit::pending_log_index(run.id)
+        .and_then(|index| document.pending_edits.entries().get(index))
+        .is_some_and(|entry| matches!(entry, pdf_document::Command::InsertPaintedText { .. }))
+}
+
 /// The page of `runs` with the queue written, and the runs as it names them,
 /// when an edit in the queue gave one of them a size or a colour: the file
-/// has the ones it had before. `None` when it does not, or the page is blank.
+/// has the ones it had before. So too when one is a new text with a look of its
+/// own ([`is_painted`]), which no file has. `None` when neither is so, or the
+/// page is blank and holds no such text.
 ///
 /// It takes a copy of the document, so it is for when text is opened or
 /// recorded, and not for every refresh.
@@ -481,13 +490,19 @@ fn resized_page(
         Command::Batch(children) => children.iter().any(gives_style),
         single => gives_style(single),
     });
-    let Some(first) = runs.first().filter(|_| resized) else {
+    let is_painted = runs.iter().any(|run| is_painted(document, run));
+    let Some(first) = runs.first().filter(|_| resized || is_painted) else {
         return Ok(None);
     };
-    let page = crate::content::page_after_pending(document, base, sources, first.page)?;
-    let Some((page, object)) = page else {
-        return Ok(None);
-    };
+    let (page, object) =
+        match crate::content::page_after_pending(document, base, sources, first.page)? {
+            Some(written) => written,
+            None if is_painted => {
+                let (written, object) = written_blank_page(document, first.page)?;
+                (written.as_lopdf().clone(), object)
+            }
+            None => return Ok(None),
+        };
     let written = pdf_edit::read_page_object_content(&page, object, first.page)?;
     let backing = (&page, object);
     let as_written = AsWritten::new(
@@ -550,6 +565,12 @@ pub fn text_run_look_of(
     sources: ImportedSources<'_, '_>,
     run: &pdf_document::TextRun,
 ) -> Result<Option<pdf_edit::RunLook>, SaveError> {
+    if is_painted(document, run) {
+        let runs = std::slice::from_ref(run);
+        if let Some((page, object, runs)) = resized_page(document, base, sources, runs)? {
+            return Ok(Some(pdf_edit::text_run_look(&page, object, &runs[0])?));
+        }
+    }
     match page_backing(document, run.page, base, sources)? {
         PageBacking::Empty => Ok(None),
         PageBacking::Object {
@@ -587,6 +608,12 @@ pub fn text_run_font_program_of(
     sources: ImportedSources<'_, '_>,
     run: &pdf_document::TextRun,
 ) -> Result<Option<pdf_edit::FontProgram>, SaveError> {
+    if is_painted(document, run) {
+        let runs = std::slice::from_ref(run);
+        if let Some((page, object, runs)) = resized_page(document, base, sources, runs)? {
+            return Ok(pdf_edit::text_run_font_program(&page, object, &runs[0])?);
+        }
+    }
     match page_backing(document, run.page, base, sources)? {
         PageBacking::Empty => Ok(None),
         PageBacking::Object {

@@ -96,6 +96,8 @@ pub(crate) mod locks;
 pub(crate) mod menu;
 mod model;
 pub(crate) mod multi;
+#[cfg(test)]
+mod new_text_tests;
 pub(crate) mod offers;
 pub(crate) mod outline;
 pub(crate) mod panel;
