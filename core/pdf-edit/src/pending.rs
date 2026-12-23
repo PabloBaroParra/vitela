@@ -13,11 +13,13 @@
 //! Organize or an undo wipes its own caches, and before this it got the file.
 
 mod geometry;
+mod run_lines;
 
 use crate::clipboard::PastedClips;
 use crate::image_crop::ImageFrame;
 use crate::image_turn::ImageTurn;
 use crate::measure::{QueuedSpacing, RunMeasures};
+use crate::restyle::decoration::Line;
 use geometry::{Geometry, Kind};
 use lopdf::{Document, ObjectId};
 use pdf_document::{
@@ -244,6 +246,8 @@ fn overlay_command(
             content.text_runs.push(run);
         }
         Command::RemoveTextRun(run) if run.page == page => {
+            let lines = lines_of(content, run, geometry);
+            content.paths.retain(|path| !lines.contains(&path.id));
             content.text_runs.retain(|existing| existing.id != run.id);
         }
         Command::ReplaceTextRunContent { item, after } if item.page == page => {
@@ -280,7 +284,19 @@ fn overlay_command(
                 existing.text = after.clone();
             }
         }
+        // A line it takes off goes, until a later one gives it back. A new one
+        // is not listed until it is written.
+        Command::RestyleTextRun { item, to, .. } if item.page == page => {
+            let wants = |line| match line {
+                Line::Underline => to.underline,
+                Line::Strike => to.strike,
+            };
+            if let Some(lines) = geometry.run_lines() {
+                lines.restyled(content, item, wants);
+            }
+        }
         Command::MoveTextRun { item, to } if item.page == page => {
+            let lines = lines_of(content, item, geometry);
             if let Some(existing) = content
                 .text_runs
                 .iter_mut()
@@ -290,11 +306,23 @@ fn overlay_command(
                 // rather than re-measured: a move changes nothing about
                 // what the run says, so the box it occupies is the same
                 // box somewhere else.
+                let was = existing.bbox;
                 existing.bbox = Rect {
                     x: to.x,
                     y: to.y,
-                    ..existing.bbox
+                    ..was
                 };
+                for path in content.paths.iter_mut() {
+                    if lines.contains(&path.id) {
+                        let now = Rect {
+                            x: path.bbox.x + to.x - was.x,
+                            y: path.bbox.y + to.y - was.y,
+                            ..path.bbox
+                        };
+                        geometry.reboxed(Kind::Path, path.id, path.bbox, now);
+                        path.bbox = now;
+                    }
+                }
             }
         }
         Command::InsertImage { item, .. } if item.page == page => {
@@ -376,16 +404,26 @@ fn overlay_command(
                     Some((content.paths.iter().position(same)?, *bbox))
                 })
                 .collect();
+            let mut redrawn = Vec::new();
             for (place, bbox) in found {
                 let existing = &mut content.paths[place];
                 geometry.reboxed(Kind::Path, existing.id, existing.bbox, bbox);
                 existing.bbox = bbox;
+                redrawn.push(existing.id);
             }
             let runs = texts.iter().flat_map(|text| text.runs());
             for (run, bbox) in runs.zip(boxes).filter(|(run, _)| run.page == page) {
                 let mut shown = content.text_runs.iter_mut();
                 if let Some(existing) = shown.find(|existing| existing.id == run.id) {
                     existing.bbox = *bbox;
+                }
+            }
+            if !redrawn.is_empty() {
+                if let Some(lines) = geometry.run_lines() {
+                    let runs = texts.iter().flat_map(|text| text.runs());
+                    let of_page = runs.filter(|run| run.page == page);
+                    let runs: Vec<ContentItemId> = of_page.map(|run| run.id).collect();
+                    lines.redrawn(content, &runs, &redrawn);
                 }
             }
         }
@@ -421,6 +459,15 @@ fn overlay_command(
         }
         _ => {}
     }
+}
+
+/// The underline and strike of `run` among the shapes of `content`.
+fn lines_of(content: &PageContent, run: &TextRun, geometry: &mut Geometry) -> Vec<ContentItemId> {
+    if content.paths.is_empty() {
+        return Vec::new();
+    }
+    let lines = geometry.run_lines();
+    lines.map_or_else(Vec::new, |lines| lines.of(content, run, |_| true))
 }
 
 #[cfg(test)]

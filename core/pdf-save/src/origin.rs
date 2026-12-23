@@ -582,20 +582,20 @@ pub fn text_run_look_of(
     }
 }
 
-/// The runs of `page` as the file has it that a line of theirs goes with
-/// ([`pdf_edit::runs_with_lines`]), read through the page's origin.
-pub(crate) fn runs_with_lines_of(
+/// The runs of `page` as the file has it with the lines that go with them
+/// ([`pdf_edit::run_lines`]), read through the page's origin.
+pub(crate) fn run_lines_of(
     document: &Document,
     page: PageId,
     base: &LopdfDocument,
     sources: ImportedSources<'_, '_>,
-) -> Result<Vec<pdf_document::ContentItemId>, SaveError> {
+) -> Result<Vec<(pdf_document::ContentItemId, pdf_document::ContentItemId)>, SaveError> {
     match page_backing(document, page, base, sources)? {
         PageBacking::Empty => Ok(Vec::new()),
         PageBacking::Object {
             document: backing,
             object,
-        } => Ok(pdf_edit::runs_with_lines(backing.as_lopdf(), object)?),
+        } => Ok(pdf_edit::run_lines(backing.as_lopdf(), object)?),
     }
 }
 

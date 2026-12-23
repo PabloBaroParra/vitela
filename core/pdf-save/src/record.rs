@@ -23,6 +23,7 @@ use crate::content::{
 use crate::error::SaveError;
 use crate::inserted_text;
 use crate::measured_text::pushes_a_line;
+use crate::origin::run_lines_of;
 
 mod blank_page;
 mod pushed;
@@ -105,7 +106,65 @@ fn must_be_written_first(
     sources: ImportedSources<'_, '_>,
     command: &Command,
 ) -> bool {
-    edits_a_repeated_copy(document, command) || names_a_twin(document, base, sources, command)
+    edits_a_repeated_copy(document, command)
+        || leaves_its_line_behind(document, base, sources, command)
+        || names_a_twin(document, base, sources, command)
+}
+
+/// Whether `command` moves or removes a run by changing an edit queued
+/// before, while an edit after that one, or in the same step, names the run's
+/// underline or strike on its own. A line goes with its run from where it is
+/// when the run's edit is written: in that earlier place it may still be
+/// somewhere else, and stay on the page, or be taken off before the edit that
+/// names it.
+fn leaves_its_line_behind(
+    document: &Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    command: &Command,
+) -> bool {
+    let entries = document.pending_edits.entries();
+    let own: Vec<Target> = children(command).iter().flat_map(targets).collect();
+    let mut pages: Vec<(PageId, Vec<(ContentItemId, ContentItemId)>)> = Vec::new();
+    children(command).iter().any(|child| {
+        let (run, removes) = match child {
+            Command::RemoveTextRun(run) => (run, true),
+            Command::MoveTextRun { item, .. } => (item, false),
+            _ => return false,
+        };
+        let named = target(child);
+        let changed = entries.iter().position(|entry| match entry {
+            Command::Batch(children) => children.iter().any(|child| target(child) == named),
+            Command::ReplaceTextRunContent { .. }
+            | Command::ReplaceTextRunWithInsertedFont { .. } => removes && target(entry) == named,
+            _ => false,
+        });
+        let Some(changed) = changed else {
+            return false;
+        };
+        // A text style takes the lines of its runs along, wherever they are.
+        let apart: Vec<ContentItemId> = (entries[changed..].iter().flat_map(children))
+            .filter(|queued| !matches!(queued, Command::SetTextStyle { .. }))
+            .flat_map(targets)
+            .filter(|target| !own.contains(target))
+            .filter_map(|target| match target {
+                Target::Path(id, page) if page == run.page => Some(id),
+                _ => None,
+            })
+            .collect();
+        if apart.is_empty() {
+            return false;
+        }
+        let at = pages.iter().position(|(page, _)| *page == run.page);
+        let at = at.unwrap_or_else(|| {
+            // A page that does not read is refused by the checks after this.
+            let read = run_lines_of(document, run.page, base, sources);
+            pages.push((run.page, read.unwrap_or_default()));
+            pages.len() - 1
+        });
+        let mut lines = pages[at].1.iter();
+        lines.any(|(of, line)| *of == run.id && apart.contains(line))
+    })
 }
 
 /// Whether `command` names a copy a queued repeat put on a page
@@ -213,20 +272,7 @@ fn record_single(
         if turns_later_edits_to_a_twin(document, base, sources, index, &batch) {
             return Err(save_first());
         }
-        if edited_again_later(document, index, &batch) {
-            // An edit queued after the batch was checked against what the
-            // batch used to write — a retype of a moved block names its
-            // first run where the move put it. Only replaying the whole
-            // queue says whether it still can be; when it cannot, "save
-            // first" is what lets the checkpoint write the queue as it
-            // stands and retry this edit against the result.
-            let mut probe = document.clone();
-            if !probe.pending_edits.amend(index, batch.clone())
-                || validate_pending_content_edits(&probe, base, sources).is_err()
-            {
-                return Err(save_first());
-            }
-        }
+        keeps_later_edits(document, base, sources, index, &batch)?;
         amend(document, index, batch)?;
         return Ok(Checked::Alone);
     }
@@ -806,6 +852,7 @@ fn record_batch(
             if turns_later_edits_to_a_twin(document, base, sources, index, &folded) {
                 return Err(save_first());
             }
+            keeps_later_edits(document, base, sources, index, &folded)?;
             amend(document, index, folded)?;
             Ok(Checked::Alone)
         }
@@ -1394,6 +1441,33 @@ fn fold_into_queued_batch(
         return Ok(Some((index, Command::Batch(folded))));
     }
     Ok(None)
+}
+
+/// Refuses `batch` in the place of the entry at `index` when an edit queued
+/// after it could not be written any more.
+///
+/// That edit was checked against what the entry used to write — a retype of a
+/// moved block names its first run where the move put it. Only replaying the
+/// whole queue says whether it still can be; when it cannot, "save first" is
+/// what lets the checkpoint write the queue as it stands and retry the new
+/// edit against the result.
+fn keeps_later_edits(
+    document: &Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    index: usize,
+    batch: &Command,
+) -> Result<(), RecordError> {
+    if !edited_again_later(document, index, batch) {
+        return Ok(());
+    }
+    let mut probe = document.clone();
+    if !probe.pending_edits.amend(index, batch.clone())
+        || validate_pending_content_edits(&probe, base, sources).is_err()
+    {
+        return Err(save_first());
+    }
+    Ok(())
 }
 
 /// Whether an entry queued after `index` edits the page `batch` edits: it
