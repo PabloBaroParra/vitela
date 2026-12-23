@@ -83,7 +83,13 @@ fn finds_what_it_names(
                     pages.push(page);
                     pages.last_mut().expect("just added")
                 };
-                let until = (index, earlier.map_or(0, |at| at + 1));
+                // A format names each run as its own parts before it leave it,
+                // and not only as those that push it do.
+                let until = if entry.is_text_format() {
+                    (index, part)
+                } else {
+                    (index, earlier.map_or(0, |at| at + 1))
+                };
                 if !page.advance(entries, until) || !page.finds(held) {
                     return false;
                 }

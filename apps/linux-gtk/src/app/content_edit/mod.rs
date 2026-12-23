@@ -84,6 +84,7 @@ pub(crate) mod clipboard;
 pub(crate) mod crop;
 pub(crate) mod duplicate;
 pub(crate) mod editor;
+pub(crate) mod format_painter;
 pub(crate) mod geometry;
 pub(crate) mod groups;
 pub(crate) mod hover;
@@ -539,6 +540,8 @@ pub(crate) fn set_mode(viewer: &Viewer, active: bool) {
             let mut state = viewer.state.borrow_mut();
             state.content_insert_mode = None;
         }
+        // A copied format is for a press of this mode too.
+        format_painter::release(viewer);
         viewer.insert_text_button.set_active(false);
         viewer.insert_image_button.set_active(false);
         viewer.info(&tr("edit-mode-disarmed"));
@@ -567,6 +570,7 @@ pub(crate) fn set_insert_mode(viewer: &Viewer, kind: Option<ContentInsertKind>) 
     }
 
     if kind.is_some() {
+        format_painter::release(viewer);
         set_mode(viewer, true);
         // Every click now places something new, so nothing on the page is
         // what a press would grab.
@@ -668,6 +672,9 @@ fn clear_selected_image(viewer: &Viewer) {
 /// what it means once it has grown; a press that took an image or a shape
 /// lets go of it.
 ///
+/// None of them is asked while a copied format is armed: the press is for the
+/// text under it, whatever else lies there, and its release gives the format.
+///
 /// Returns whether any claimed the press. `false` leaves the gesture to
 /// resolve on `drag_end` as a click, which is what selects text.
 pub(crate) fn begin_drag(
@@ -677,6 +684,9 @@ pub(crate) fn begin_drag(
     reach: f64,
     shift: bool,
 ) -> bool {
+    if format_painter::press_begins(viewer) {
+        return false;
+    }
     if turning::press(viewer, page_index, point, reach) {
         return true;
     }
@@ -970,6 +980,14 @@ pub(crate) fn handle_drag_end(
 ) {
     viewer.page_grid.guide.replace(None);
     if turning::finish(viewer) {
+        return;
+    }
+    if format_painter::is_armed(&viewer.state.borrow()) {
+        // Where it was pressed, however far the hand went before letting go.
+        let point = start.and_then(|(x, y)| pointer_to_pdf(viewer, page_index, x, y));
+        if let Some(point) = point {
+            format_painter::press(viewer, page_index, point);
+        }
         return;
     }
     if image::finish_image_drag(viewer) || path::finish_path_drag(viewer) || multi::finish(viewer) {

@@ -32,7 +32,7 @@ use crate::app::state::{SelectedTextBlock, Viewer};
 use crate::app::update_content_edit_controls;
 use crate::app::write::refresh_preview;
 
-use super::{editor, locks, model, panel, turning};
+use super::{editor, format_painter, locks, model, panel, turning};
 
 /// The window action F2 is bound to while a block is selected.
 const RETYPE_ACTION: &str = "retype-text";
@@ -259,10 +259,10 @@ pub(crate) fn retype_selected(viewer: &Viewer) -> bool {
 }
 
 /// Opens the inline editor over the text under `point` (PDF page space) — a
-/// double click. Does nothing off text, while an insert kind is armed (every
-/// click there places new content) or outside content-edit mode.
+/// double click. Does nothing off text, while something is armed (every click
+/// there is for that) or outside content-edit mode.
 pub(crate) fn open_editor_at(viewer: &Viewer, page_index: usize, point: (f64, f64)) {
-    if !super::mode_is_active(viewer) || viewer.state.borrow().content_insert_mode.is_some() {
+    if !super::mode_is_active(viewer) || format_painter::press_is_taken(&viewer.state.borrow()) {
         return;
     }
     let reach = selection::handle_reach(viewer, page_index);
@@ -271,15 +271,18 @@ pub(crate) fn open_editor_at(viewer: &Viewer, page_index: usize, point: (f64, f6
         return;
     }
     // A double click on a locked item says why, whatever text is under it.
-    let item = locks::hit::at(viewer, page_index, point, reach).flatten();
-    let locked = item.and_then(|item| {
-        let state = viewer.state.borrow();
-        locks::refusal(state.session.as_ref()?, &item.into())
-    });
-    match locked {
+    match lock_at(viewer, page_index, point) {
         Some(reason) => viewer.refuse(&reason),
         None => open_text_at(viewer, page_index, point),
     }
+}
+
+/// Why what is on top at `point` cannot be changed, when it is locked.
+pub(super) fn lock_at(viewer: &Viewer, page_index: usize, point: (f64, f64)) -> Option<String> {
+    let reach = selection::handle_reach(viewer, page_index);
+    let item = locks::hit::at(viewer, page_index, point, reach).flatten()?;
+    let state = viewer.state.borrow();
+    locks::refusal(state.session.as_ref()?, &item.into())
 }
 
 fn open_text_at(viewer: &Viewer, page_index: usize, point: (f64, f64)) {
@@ -350,10 +353,18 @@ pub(crate) fn edit_text_at(viewer: &Viewer, page_index: usize, point: (f64, f64)
 pub(crate) fn connect_double_click(area: &DrawingArea, viewer: &Viewer, page_index: usize) {
     let click = GestureClick::new();
     click.set_button(gdk::BUTTON_PRIMARY);
+    click.connect_pressed({
+        let viewer = viewer.clone();
+        move |_, n_press, _, _| {
+            if n_press == 1 {
+                format_painter::clicks_begin(&viewer);
+            }
+        }
+    });
     click.connect_released({
         let viewer = viewer.clone();
         move |_, n_press, x, y| {
-            if n_press != 2 {
+            if n_press != 2 || format_painter::click_is_spent(&viewer) {
                 return;
             }
             let viewer = viewer.clone();

@@ -49,7 +49,7 @@ use crate::app::write::refresh_preview;
 
 use super::{block, command, editor, locks};
 pub(crate) use follow::wire as follow_editor_selection;
-pub(crate) use model::Style;
+pub(crate) use model::{run_states, RunState, Style, BOLD_FIXED, ITALIC_FIXED};
 pub(crate) use reselect::restore as restore_selection;
 
 /// Selects the block at `point` (PDF page space) on `page_index` again once

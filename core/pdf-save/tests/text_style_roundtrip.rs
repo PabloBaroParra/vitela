@@ -6,6 +6,10 @@
 #[path = "text_style_roundtrip/arrange.rs"]
 mod arrange;
 mod editing_session;
+#[path = "text_style_roundtrip/format.rs"]
+mod format;
+#[path = "text_style_roundtrip/format_after.rs"]
+mod format_after;
 #[path = "text_style_roundtrip/spacing.rs"]
 mod spacing;
 

@@ -177,14 +177,6 @@ pub fn kept_justified(
     if is_aligned || asked.size.is_none() && asked.letter_spacing.is_none() {
         return Ok(asked);
     }
-    let located = read_located_content(document, page_object)?;
-    let places = places_of(&located, selected)?;
-    let is_justified = || {
-        let lines = lines_of(&located, &places, &paragraph_of(&located, &places)?);
-        let (letters, em) = letters_of(&located, &lines);
-        let parts = Lines::of(document, page_object, &located, &lines)?;
-        Some(parts.read(&letters, em).justified)
-    };
     let filled = TextChange {
         arrange: Some(Arrange {
             align: Some(LineAlign::Justified),
@@ -192,9 +184,27 @@ pub fn kept_justified(
         }),
         ..asked
     };
-    let keeps = is_justified() == Some(true)
+    let keeps = is_justified(document, page_object, selected)?
         && arranged_text(document, page_object, selected, filled).is_ok();
     Ok(if keeps { filled } else { asked })
+}
+
+/// Whether `selected`, runs of the page, are one whole paragraph that is
+/// justified.
+pub fn is_justified(
+    document: &Document,
+    page_object: ObjectId,
+    selected: &[TextRun],
+) -> Result<bool, EditError> {
+    let located = read_located_content(document, page_object)?;
+    let places = places_of(&located, selected)?;
+    let Some(paragraph) = paragraph_of(&located, &places) else {
+        return Ok(false);
+    };
+    let lines = lines_of(&located, &places, &paragraph);
+    let (letters, em) = letters_of(&located, &lines);
+    let parts = Lines::of(document, page_object, &located, &lines);
+    Ok(parts.is_some_and(|parts| parts.read(&letters, em).justified))
 }
 
 /// `selected`, runs of the page, as the paragraph [`super::set_text_style`]

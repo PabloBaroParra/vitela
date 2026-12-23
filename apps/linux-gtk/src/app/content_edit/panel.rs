@@ -183,8 +183,10 @@ pub(crate) const EDIT_CSS: &str = r#"
   color: @vitela_accent;
 }
 
-/* Four words, two by two, in the narrowest panel. */
-.edit-align-buttons .edit-tile {
+/* Four words, two by two, in the narrowest panel; and the one word button
+   under the style toggles. */
+.edit-align-buttons .edit-tile,
+.edit-copy-format {
   padding: 4px;
   min-width: 0;
   border-radius: 7px;
@@ -228,6 +230,7 @@ pub(crate) struct EditContent {
     pub(crate) add_watermark: Button,
     /// Bold / italic / underline for the text being edited or selected.
     pub(crate) style_toggles: super::style_toggles::StyleToggles,
+    pub(crate) copy_format: ToggleButton,
     pub(crate) panel: EditPanel,
 }
 
@@ -297,6 +300,8 @@ pub(crate) fn build_edit_content() -> (EditContent, GtkBox) {
     text_row.append(&delete_text);
     let (style_toggles, style_row) = super::style_toggles::build();
     text_row.append(&style_row);
+    let copy_format = super::format_painter::build();
+    text_card.append(&copy_format);
     let text_look = super::text_look::TextLookRows::build();
     text_card.append(&text_look.root);
     let text_hint = hint(&tr(NO_TEXT_SELECTED));
@@ -376,6 +381,7 @@ pub(crate) fn build_edit_content() -> (EditContent, GtkBox) {
             delete_path,
             add_watermark,
             style_toggles,
+            copy_format,
             panel: EditPanel {
                 inspector,
                 availability,

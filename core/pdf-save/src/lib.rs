@@ -79,6 +79,7 @@ pub mod flatten;
 pub mod forms;
 pub mod import;
 pub mod imported_sources;
+mod measured_text;
 pub mod metadata;
 pub mod origin;
 pub mod prepared_source;
@@ -158,8 +159,8 @@ pub use protect::{
 };
 pub use record::{
     crop_refusal, lines_redrawn_by, record_content_batch, record_content_command, record_restack,
-    restack_offer_of, restack_refusal, selection_offer_of, target, text_style_refusal,
-    transform_refusal, RecordError, SelectionOffer, Target,
+    record_text_format, restack_offer_of, restack_refusal, selection_offer_of, target,
+    text_style_refusal, transform_refusal, RecordError, SelectionOffer, Target,
 };
 pub use repeat::{record_repeat, RepeatError, RepeatRefusal};
 pub use rewrite::{full_rewrite_blocker, RewriteBlocker};

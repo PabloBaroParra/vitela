@@ -167,7 +167,19 @@ pub fn restyle_text_run(
         .iter()
         .filter(|found| !wants(to, found.line))
         .collect();
-    if !dropped.is_empty() {
+    if !dropped.is_empty() && plan.rewrites() {
+        // The run may be in the stream its lines are in, which is another one
+        // by now. They are where they were among the lines of the page.
+        let same = |a: &Found, b: &Found| (a.stream_index, &a.span) == (b.stream_index, &b.span);
+        let places: Vec<bool> = (decoration::find(&located).iter())
+            .map(|found| dropped.iter().any(|line| same(line, found)))
+            .collect();
+        let now = read_located_content(&working, page_object)?;
+        let found = decoration::find(&now);
+        let dropped = found.iter().zip(places).filter(|(_, drops)| *drops);
+        let dropped: Vec<&Found> = dropped.map(|(found, _)| found).collect();
+        decoration::rewrite(&mut working, page_object, &now, &dropped, None)?;
+    } else if !dropped.is_empty() {
         decoration::rewrite(&mut working, page_object, &located, &dropped, None)?;
     }
     let added: Vec<Line> = Line::ALL

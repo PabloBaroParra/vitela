@@ -1,13 +1,13 @@
 //! What is armed: the one thing waiting for the next press on a page, the
 //! cursor that says so, and the way to let go of it.
 //!
-//! Four features arm something — an annotation tool, a drawn signature, a
-//! form-field kind, a content insert kind — and each keeps its own state and
-//! its own setter. This module does not own any of that. It answers the two
-//! questions that are about all four at once: *what would the next page
-//! press do* ([`armed`]), and so what should the pointer look like over a
-//! page ([`sync`]); and *how is it released* ([`disarm`]), which is what
-//! Escape asks (`escape`).
+//! Five features arm something — an annotation tool, a drawn signature, a
+//! form-field kind, a content insert kind, a copied format — and each keeps
+//! its own state and its own setter. This module does not own any of that.
+//! It answers the two questions that are about all of them at once: *what
+//! would the next page press do* ([`armed`]), and so what should the pointer
+//! look like over a page ([`sync`]); and *how is it released* ([`disarm`]),
+//! which is what Escape asks (`escape`).
 //!
 //! ## Where the cursor goes
 //!
@@ -20,8 +20,8 @@
 //! ## Who else sets a cursor there
 //!
 //! * `content_edit::hover` shows a move cursor on an item's border. It only
-//!   tracks while content-edit mode is on with no insert kind armed, which is
-//!   exactly when nothing here is armed, and it falls back to [`cursor`]
+//!   tracks while content-edit mode is on with nothing of its own armed,
+//!   which is exactly when nothing here is, and it falls back to [`cursor`]
 //!   whenever it has none of its own.
 //! * `pan` shows the open hand on the scroller and the closed hand on the
 //!   grabbed widget. A page's own cursor would hide the open hand, so while
@@ -38,6 +38,8 @@ use super::state::{ContentInsertKind, FieldKind, Tool, Viewer, ViewerState};
 pub(crate) enum Armed {
     /// Place new content in content-edit mode.
     Insert(ContentInsertKind),
+    /// Give the copied format to a text in content-edit mode.
+    Format,
     /// Place a new form field in forms-edit mode.
     FormField(FieldKind),
     /// Draw or place an annotation.
@@ -46,10 +48,11 @@ pub(crate) enum Armed {
     Signature,
 }
 
-/// The four armable things, as the state holds them.
+/// The armable things, as the state holds them.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Modes {
     pub(crate) insert: Option<ContentInsertKind>,
+    pub(crate) format: bool,
     pub(crate) form_field: Option<FieldKind>,
     pub(crate) tool: Option<Tool>,
     pub(crate) signature: bool,
@@ -73,6 +76,7 @@ pub(crate) fn resolve(modes: Modes) -> Option<Armed> {
     modes
         .insert
         .map(Armed::Insert)
+        .or(modes.format.then_some(Armed::Format))
         .or(modes.form_field.map(Armed::FormField))
         .or(modes.tool.map(Armed::Tool))
         .or(modes.signature.then_some(Armed::Signature))
@@ -80,13 +84,15 @@ pub(crate) fn resolve(modes: Modes) -> Option<Armed> {
 
 /// The standard cursor name for `armed`.
 ///
-/// A press that starts text shows the text cursor; every other one draws a
-/// shape or drops something at a point, and shows the crosshair. The markup
-/// tools are among the second kind here: they drag out a band, they do not
-/// follow the text under them.
+/// A press that starts text shows the text cursor, and so does one that is
+/// for the text there is; every other one draws a shape or drops something
+/// at a point, and shows the crosshair. The markup tools are among the second
+/// kind here: they drag out a band, they do not follow the text under them.
 pub(crate) fn cursor_name(armed: Armed) -> &'static str {
     match armed {
-        Armed::Tool(Tool::FreeText) | Armed::Insert(ContentInsertKind::Text) => TYPE,
+        Armed::Tool(Tool::FreeText) | Armed::Insert(ContentInsertKind::Text) | Armed::Format => {
+            TYPE
+        }
         Armed::Tool(
             Tool::Highlight
             | Tool::Underline
@@ -111,6 +117,7 @@ pub(crate) fn page_cursor(armed: Option<Armed>, hand_shown: bool) -> Option<&'st
 fn modes(state: &ViewerState) -> Modes {
     Modes {
         insert: state.content_insert_mode,
+        format: super::content_edit::format_painter::is_armed(state),
         form_field: state.form_field_kind,
         tool: state.active_tool,
         signature: state.signature.armed.is_some(),
@@ -192,6 +199,7 @@ pub(crate) fn set_hand_shown(viewer: &Viewer, shown: bool) {
 pub(crate) fn disarm(viewer: &Viewer, armed: Armed) {
     match armed {
         Armed::Insert(_) => super::content_edit::set_insert_mode(viewer, None),
+        Armed::Format => super::content_edit::format_painter::disarm(viewer),
         Armed::FormField(_) => super::forms::set_field_kind(viewer, None),
         Armed::Tool(tool) => super::annotations::release_tool(viewer, tool),
         Armed::Signature => super::signature::disarm(viewer),
@@ -215,6 +223,13 @@ mod tests {
                 ..Modes::default()
             }),
             Some(Armed::Insert(ContentInsertKind::Text))
+        );
+        assert_eq!(
+            resolve(Modes {
+                format: true,
+                ..Modes::default()
+            }),
+            Some(Armed::Format)
         );
         assert_eq!(
             resolve(Modes {
@@ -245,6 +260,7 @@ mod tests {
     fn several_at_once_resolve_in_press_order() {
         let all = Modes {
             insert: Some(ContentInsertKind::Image),
+            format: true,
             form_field: Some(FieldKind::Text),
             tool: Some(Tool::Shape),
             signature: true,
@@ -255,11 +271,20 @@ mod tests {
                 insert: None,
                 ..all
             }),
+            Some(Armed::Format)
+        );
+        assert_eq!(
+            resolve(Modes {
+                insert: None,
+                format: false,
+                ..all
+            }),
             Some(Armed::FormField(FieldKind::Text))
         );
         assert_eq!(
             resolve(Modes {
                 insert: None,
+                format: false,
                 form_field: None,
                 ..all
             }),
@@ -271,6 +296,7 @@ mod tests {
     fn text_tools_show_the_text_cursor_and_the_rest_a_crosshair() {
         assert_eq!(cursor_name(Armed::Tool(Tool::FreeText)), TYPE);
         assert_eq!(cursor_name(Armed::Insert(ContentInsertKind::Text)), TYPE);
+        assert_eq!(cursor_name(Armed::Format), TYPE);
         for tool in Tool::ALL {
             if tool != Tool::FreeText {
                 assert_eq!(cursor_name(Armed::Tool(tool)), PLACE, "{tool:?}");

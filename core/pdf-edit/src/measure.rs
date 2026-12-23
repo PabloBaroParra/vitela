@@ -14,6 +14,7 @@ use pdf_document::{Command, LineAlign, Rect, TextRun};
 
 use crate::error::EditError;
 use crate::parse::{read_located_content, LocatedContent, LocatedTextRun};
+use crate::restyle::synthetic::{ITALIC_SHEAR, SHEAR_THRESHOLD};
 use crate::style::PaintState;
 use crate::text_style::{is_level, is_stretched};
 
@@ -25,13 +26,25 @@ pub struct QueuedSpacing {
     /// What `Tw` is left to add, in points of the page.
     words: Option<f64>,
     justified: bool,
+    /// Whether a slant was put on it, or taken off.
+    slanted: Option<bool>,
 }
 
 impl QueuedSpacing {
     /// What `edits` did to `run`.
     pub fn of<'a>(edits: impl IntoIterator<Item = &'a Command>, run: &TextRun) -> Self {
         let mut queued = Self::default();
-        for edit in edits {
+        let single = |edit: &'a Command| match edit {
+            Command::Batch(children) => children.as_slice(),
+            single => std::slice::from_ref(single),
+        };
+        for edit in edits.into_iter().flat_map(single) {
+            if let Command::RestyleTextRun { item, from, to } = edit {
+                if item.id == run.id && item.page == run.page && from.italic != to.italic {
+                    queued.slanted = Some(to.italic);
+                }
+                continue;
+            }
             let Command::SetTextStyle {
                 texts,
                 letter_spacing,
@@ -63,6 +76,9 @@ struct Pace {
     per_em: f64,
     per_letter: f64,
     per_space: f64,
+    /// How far it leans past its last letter where the page has it slanted, by
+    /// the height of its box.
+    lean: f64,
 }
 
 impl Pace {
@@ -75,13 +91,21 @@ impl Pace {
         if !is_told {
             return None;
         }
-        let scale = bbox.width / placement.advance;
+        let placed = placement.text_matrix.then(placement.ctm);
+        // A slant is in the box, and no longer the more there is written.
+        let (scale, lean) = if placed.c.abs() > SHEAR_THRESHOLD * placed.a.abs() {
+            let scale = placed.a.abs() * placement.advance.signum();
+            (scale, bbox.width - scale * placement.advance)
+        } else {
+            (bbox.width / placement.advance, 0.0)
+        };
         let state = PaintState::read(&run.paint_state);
         let spacing = placement.advance_scale / placement.font_size * scale;
         Some(Self {
             per_em: placement.advance_scale * scale / bbox.height,
             per_letter: state.char_spacing * spacing,
             per_space: state.word_spacing * spacing,
+            lean: lean / bbox.height,
         })
     }
 
@@ -141,7 +165,7 @@ impl<'a> RunMeasures<'a> {
             return Ok(scaled);
         };
         let ems = crate::edit::text_ems(self.document, self.page_object, run, text)?;
-        let width = pace.length(text, ems, run.bbox.height);
+        let width = pace.length(text, ems, run.bbox.height) + self.lean(run, pace, queued);
         Ok(Rect { width, ..run.bbox })
     }
 
@@ -156,8 +180,29 @@ impl<'a> RunMeasures<'a> {
         let Some(pace) = self.pace(run, text, queued) else {
             return Ok(plain);
         };
-        let width = pace.length(text, plain.width / run.bbox.height, run.bbox.height);
+        let width = pace.length(text, plain.width / run.bbox.height, run.bbox.height)
+            + self.lean(run, pace, queued);
         Ok(Rect { width, ..run.bbox })
+    }
+
+    /// How far `run` leans past its letters. For a slant the queue put on it
+    /// that is 0 when its box was not measured with it, or it has an italic
+    /// face instead.
+    fn lean(&self, run: &TextRun, pace: Pace, queued: QueuedSpacing) -> f64 {
+        match queued.slanted {
+            Some(false) => return 0.0,
+            _ if pace.lean != 0.0 => return pace.lean * run.bbox.height,
+            None => return 0.0,
+            Some(true) => {}
+        }
+        let ems = crate::edit::text_ems(self.document, self.page_object, run, &run.text);
+        let length = ems.map(|ems| pace.length(&run.text, ems, run.bbox.height));
+        let beside = length.map_or(0.0, |length| run.bbox.width - length);
+        if (beside - ITALIC_SHEAR * run.bbox.height).abs() < 1e-3 {
+            beside
+        } else {
+            0.0
+        }
     }
 
     /// `None` for a run whose length its font alone tells.
@@ -184,6 +229,7 @@ impl<'a> RunMeasures<'a> {
                     per_em: 1.0,
                     per_letter,
                     per_space: queued.words.unwrap_or_default(),
+                    lean: 0.0,
                 };
                 let spacing = pace.length(&run.text, 0.0, run.bbox.height);
                 let ems = ems().unwrap_or_default() * run.bbox.height;
@@ -201,6 +247,8 @@ impl<'a> RunMeasures<'a> {
         let is_spaced = pace.per_letter != 0.0
             || queued.letters.is_some()
             || queued.justified
+            || queued.slanted.is_some()
+            || pace.lean != 0.0
             || words != pace.per_space
             || is_stretched(self.document, self.page_object, located, there);
         pace.per_letter = queued.letters.unwrap_or(pace.per_letter);

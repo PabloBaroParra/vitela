@@ -72,6 +72,7 @@ const INSERT_TEXT_HEIGHT_PT: f64 = 14.0;
 /// carries the log entry to fold the result into, rather than a second
 /// command being appended.
 pub(crate) fn open_editor(viewer: &Viewer, page_index: usize, run: TextRun, block: Vec<TextRun>) {
+    super::format_painter::release(viewer);
     commit(viewer);
     if keep_refused_editor(viewer) {
         return;
@@ -283,6 +284,7 @@ pub(crate) fn open_editor(viewer: &Viewer, page_index: usize, run: TextRun, bloc
 /// see [`super::model::unused_font_resource_name`]'s own doc for why a
 /// colliding name would be a silent miscoding bug, not just a cosmetic one.
 pub(crate) fn open_insert_editor(viewer: &Viewer, page_index: usize, point: (f64, f64)) {
+    super::format_painter::release(viewer);
     commit(viewer);
     if keep_refused_editor(viewer) {
         return;

@@ -322,7 +322,7 @@ fn rank_run(run: &TextRun, old: &Index<'_>, whole: bool, order: &PaintOrder) -> 
 }
 
 fn rank_image(image: &ImageItem, old: &Index<'_>, whole: bool, order: &PaintOrder) -> Option<Rank> {
-    if !order.is_known() {
+    if !order.tells_images() {
         return None;
     }
     // Counted among what will have its name, as `follow_image` looks for it.
@@ -335,7 +335,7 @@ fn rank_image(image: &ImageItem, old: &Index<'_>, whole: bool, order: &PaintOrde
 }
 
 fn rank_path(path: &PathItem, old: &Index<'_>, whole: bool, order: &PaintOrder) -> Option<Rank> {
-    if !order.is_known() {
+    if !order.tells_paths() {
         return None;
     }
     let same = |(_, other): &(usize, &PathItem)| other.paint == path.paint;

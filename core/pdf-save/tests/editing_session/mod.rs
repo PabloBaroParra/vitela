@@ -180,6 +180,16 @@ impl Session {
         record(&mut self.document, &self.base, sources, command)
     }
 
+    /// Records the format of a text given to another ([`pdf_save::record_text_format`]).
+    pub fn try_format(&mut self, command: Command) -> Result<(), String> {
+        pdf_save::content_edit::record_content(self, command, |session, command| {
+            let sources = ImportedSources::none();
+            pdf_save::record_text_format(&mut session.document, &session.base, sources, command)
+                .map_err(|error| Refusal(error.to_string()))
+        })
+        .map_err(|refusal| refusal.0)
+    }
+
     /// Records `command` and holds the page shown to the page saved.
     pub fn record(&mut self, command: Command) {
         self.try_record(command).expect("the edit records");
