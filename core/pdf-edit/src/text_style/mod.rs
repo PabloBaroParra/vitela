@@ -58,6 +58,7 @@ pub use arrange::{
 pub use letters::word_spacings;
 pub(crate) use stretch::is_stretched;
 pub use write::set_text_style;
+pub(crate) use write::strokes_in_its_fill;
 
 /// The sizes text can be given, in points.
 pub const TEXT_SIZES_PT: RangeInclusive<f64> = 1.0..=1000.0;

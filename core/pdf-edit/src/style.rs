@@ -276,13 +276,22 @@ fn font_descriptor(document: &Document, font: &Dictionary) -> Option<Dictionary>
     {
         return Some(descriptor);
     }
+    dictionary_at(
+        document,
+        descendant_font(document, font)?
+            .get(b"FontDescriptor")
+            .ok()?,
+    )
+}
+
+/// The font a composite one is made of.
+pub(crate) fn descendant_font(document: &Document, font: &Dictionary) -> Option<Dictionary> {
     let descendants = match font.get(b"DescendantFonts").ok()? {
-        Object::Reference(id) => document.get_object(*id).ok()?.as_array().ok()?.clone(),
-        Object::Array(items) => items.clone(),
+        Object::Reference(id) => document.get_object(*id).ok()?.as_array().ok()?,
+        Object::Array(items) => items,
         _ => return None,
     };
-    let descendant = dictionary_at(document, descendants.first()?)?;
-    dictionary_at(document, descendant.get(b"FontDescriptor").ok()?)
+    dictionary_at(document, descendants.first()?)
 }
 
 pub(crate) fn dictionary_at(document: &Document, object: &Object) -> Option<Dictionary> {

@@ -14,7 +14,7 @@
 //! ([`FALLBACK_RESOURCE_PREFIX`]), which is how the grouping pass recognises
 //! a run in it as part of the line around it rather than a different font.
 
-use super::{resolved_name, tables, FontInfo};
+use super::{font_name, resolved_name, tables, FontInfo};
 use crate::error::EditError;
 use lopdf::{Dictionary, Document, Object};
 use pdf_document::FontKind;
@@ -82,6 +82,18 @@ pub(crate) fn closest_standard_font(document: &Document, font_dict: &Dictionary)
 /// The look `font_dict` declares, through its `/BaseFont` name and its
 /// `/FontDescriptor` (`/Flags`, `/FontWeight`, `/ItalicAngle`).
 pub(crate) fn font_look(document: &Document, font_dict: &Dictionary) -> Look {
+    look_by(document, font_dict, |name| {
+        Named::by_letters(&name.to_ascii_lowercase())
+    })
+}
+
+/// [`font_look`], with the style read off the words of the name: see
+/// [`font_name`].
+pub(crate) fn font_look_by_words(document: &Document, font_dict: &Dictionary) -> Look {
+    look_by(document, font_dict, font_name::named)
+}
+
+fn look_by(document: &Document, font_dict: &Dictionary, named: impl Fn(&str) -> Named) -> Look {
     let base_font = resolved_name(document, font_dict, b"BaseFont").unwrap_or_default();
     let descriptor = descriptor(document, font_dict);
     let number = |key: &[u8]| {
@@ -91,7 +103,7 @@ pub(crate) fn font_look(document: &Document, font_dict: &Dictionary) -> Look {
             .and_then(|value| super::number(super::resolve(document, value)))
     };
     look_of(
-        &base_font,
+        named(without_subset_tag(&base_font)),
         number(b"Flags").map(|flags| flags as i64),
         number(b"FontWeight"),
         number(b"ItalicAngle"),
@@ -106,33 +118,59 @@ fn descriptor(document: &Document, font_dict: &Dictionary) -> Option<Dictionary>
     }
 }
 
+/// `ABCDEF+Name`: the subset tag says nothing about the face.
+pub(crate) fn without_subset_tag(base_font: &str) -> &str {
+    base_font
+        .split_once('+')
+        .map_or(base_font, |(_, name)| name)
+}
+
+/// What the name of a font says of its look.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Named {
+    /// Called like a typewriter, whatever other words it has.
+    pub(super) courier: bool,
+    pub(super) fixed: bool,
+    pub(super) sans: bool,
+    pub(super) serif: bool,
+    pub(super) bold: bool,
+    pub(super) italic: bool,
+}
+
+impl Named {
+    /// By the letters in `name`, which is in lower case, wherever they are.
+    pub(super) fn by_letters(name: &str) -> Self {
+        let has = |words: &[&str]| words.iter().any(|word| name.contains(word));
+        let courier = has(&["courier", "consol", "typewriter"]);
+        Self {
+            courier,
+            fixed: courier || has(&["mono"]),
+            sans: has(&["sans", "arial", "helvetica", "verdana", "tahoma", "calibri"]),
+            serif: has(&["times", "serif", "georgia", "garamond", "cambria"]),
+            bold: has(&["bold", "black", "heavy", "demi", "semibold"]),
+            italic: has(&["italic", "oblique"]),
+        }
+    }
+}
+
 /// Reads the look from the font's name and its descriptor. The name wins
 /// where it is explicit: producers set `/Flags` carelessly (a sans font
 /// flagged serif is common), while `…Sans-Bold` says what it is.
 fn look_of(
-    base_font: &str,
+    named: Named,
     flags: Option<i64>,
     weight: Option<f64>,
     italic_angle: Option<f64>,
 ) -> Look {
-    // `ABCDEF+Name`: the subset tag says nothing about the face.
-    let name = base_font
-        .split_once('+')
-        .map_or(base_font, |(_, name)| name)
-        .to_ascii_lowercase();
-    let has = |words: &[&str]| words.iter().any(|word| name.contains(word));
     let flags = flags.unwrap_or(0);
 
-    let fixed = flags & FIXED_PITCH != 0 || has(&["courier", "mono", "consol", "typewriter"]);
-    let named_sans = has(&["sans", "arial", "helvetica", "verdana", "tahoma", "calibri"]);
-    let named_serif = has(&["times", "serif", "georgia", "garamond", "cambria"]);
-    let serif = !named_sans && (named_serif || flags & SERIF != 0);
-    let bold = flags & FORCE_BOLD != 0
-        || weight.is_some_and(|weight| weight >= BOLD_WEIGHT)
-        || has(&["bold", "black", "heavy", "demi", "semibold"]);
+    let fixed = flags & FIXED_PITCH != 0 || named.fixed;
+    let serif = !named.sans && (named.serif || flags & SERIF != 0);
+    let bold =
+        flags & FORCE_BOLD != 0 || weight.is_some_and(|weight| weight >= BOLD_WEIGHT) || named.bold;
     let italic = flags & ITALIC != 0
         || italic_angle.is_some_and(|angle| angle.abs() > f64::EPSILON)
-        || has(&["italic", "oblique"]);
+        || named.italic;
     Look {
         fixed,
         serif,
@@ -141,7 +179,7 @@ fn look_of(
     }
 }
 
-fn face_for(look: Look) -> &'static str {
+pub(crate) fn face_for(look: Look) -> &'static str {
     match (look.fixed, look.serif, look.bold, look.italic) {
         (true, _, false, false) => "Courier",
         (true, _, true, false) => "Courier-Bold",
@@ -243,7 +281,8 @@ mod tests {
     use lopdf::dictionary;
 
     fn face(base_font: &str, flags: Option<i64>, weight: Option<f64>, angle: Option<f64>) -> &str {
-        face_for(look_of(base_font, flags, weight, angle))
+        let name = without_subset_tag(base_font).to_ascii_lowercase();
+        face_for(look_of(Named::by_letters(&name), flags, weight, angle))
     }
 
     #[test]

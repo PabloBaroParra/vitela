@@ -12,6 +12,8 @@ mod format;
 mod format_after;
 #[path = "text_style_roundtrip/inherit.rs"]
 mod inherit;
+#[path = "text_style_roundtrip/inherit_composite.rs"]
+mod inherit_composite;
 #[path = "text_style_roundtrip/spacing.rs"]
 mod spacing;
 

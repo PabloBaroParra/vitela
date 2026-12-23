@@ -5,6 +5,8 @@
 //! A text that would make the new one unreadable, or that nobody would call
 //! the text of the page, is passed over for the next one.
 
+mod composite;
+
 use lopdf::{Dictionary, Document, Object, ObjectId};
 use pdf_document::{Affine, FontKind, PageId, Rect, Rotation, TextPaint, TextRun};
 
@@ -42,8 +44,11 @@ const UNSEEN: f64 = 1.0 / 255.0;
 pub struct TextModel {
     /// The text itself, as the page paints it.
     pub run: TextRun,
+    /// That of text written like it: of one in a composite font, the font is
+    /// the standard one it is closest to.
     pub style: TextRunStyle,
-    /// The program of its font, for a shell to draw with.
+    /// The program of its font, for a shell to draw with; `None` for a font
+    /// that new text is not written in.
     pub program: Option<FontProgram>,
     paint: TextPaint,
     turn: Rotation,
@@ -74,6 +79,9 @@ impl TextModel {
             text: text.to_string(),
             ..self.run.clone()
         };
+        if paint.standard_font.is_some() {
+            (run, paint) = self.with_its_font((run, paint));
+        }
         run.bbox = painted_text_bbox(document, page_object, &run, &paint)?;
         Ok((run, paint))
     }
@@ -87,6 +95,7 @@ impl TextModel {
     ) -> (TextRun, TextPaint) {
         if let Some(name) = &self.standard_font {
             run.resource_font_name = format!("{OWN_FONT_PREFIX}{name}");
+            run.font_kind = FontKind::Standard14;
             paint.standard_font = Some(name.clone());
         }
         (run, paint)
@@ -113,23 +122,44 @@ pub fn text_model(
         .into_iter()
         .map(|place| &located.text_runs[place])
         .filter(|run| can_be_taken_after(document, &resources, &located, run, turn))
-        .map(|found| {
-            let name = &found.run.resource_font_name;
-            TextModel {
-                run: TextRun {
-                    page,
-                    ..found.run.clone()
-                },
-                style: located_style(document, &resources, found),
-                // One that cannot be read is one the page does without too.
-                program: font_program(document, &resources, name).ok().flatten(),
-                standard_font: standard_font(document, &resources, name),
-                paint: paint_of(found),
-                turn,
-            }
-        })
+        .map(|found| model_of(document, &resources, page, turn, found))
         .find(suits);
     Ok(found)
+}
+
+fn model_of(
+    document: &Document,
+    resources: &Dictionary,
+    page: PageId,
+    turn: Rotation,
+    found: &LocatedTextRun,
+) -> TextModel {
+    let name = &found.run.resource_font_name;
+    let mut model = TextModel {
+        run: TextRun {
+            page,
+            ..found.run.clone()
+        },
+        style: located_style(document, resources, found),
+        program: None,
+        standard_font: None,
+        paint: paint_of(found),
+        turn,
+    };
+    let font = font_dictionary(document, resources, name)
+        .filter(|font| composite::is_composite(document, font));
+    if let Some(font) = font {
+        let (style, paint) = (&mut model.style, &mut model.paint);
+        let face = composite::in_a_standard_font(document, resources, &font, found, style, paint);
+        model.standard_font = Some(face.to_string());
+        // Always brought: the page has it under no name that is known.
+        paint.standard_font = model.standard_font.clone();
+    } else {
+        // One that cannot be read is one the page does without too.
+        model.program = font_program(document, resources, name).ok().flatten();
+        model.standard_font = standard_font(document, resources, name);
+    }
+    model
 }
 
 /// The name of the font `resource_name` stands for, when it is one of those this
@@ -173,19 +203,21 @@ fn can_be_taken_after(
     turn: Rotation,
 ) -> bool {
     let name = &run.run.resource_font_name;
-    let can_write = || {
+    let text = &run.run.text;
+    let can_be_read = || {
         font_dictionary(document, resources, name).is_some_and(|font| {
-            resolve_font(document, &font, name)
-                .is_ok_and(|font| font.kind != FontKind::EmbeddedComposite)
+            if composite::is_composite(document, &font) {
+                return composite::is_text(document, &font, text);
+            }
+            text.chars().any(char::is_alphanumeric) && resolve_font(document, &font, name).is_ok()
         })
     };
     run.form_path.is_empty()
-        && run.run.text.chars().any(char::is_alphanumeric)
         && !is_fallback_resource(name)
         && allowed(document, resources, located, run).0.is_ok()
         && reads_level(run, turn)
         && is_seen(document, resources, &run.paint_state)
-        && can_write()
+        && can_be_read()
 }
 
 /// The way text goes that reads level on a page turned by `turn`.
@@ -214,6 +246,18 @@ fn reads_level(run: &LocatedTextRun, turn: Rotation) -> bool {
 /// Whether text painted with `paint_state` shows, as far as the opacity it
 /// sets tells. One behind a mask shows where the mask was made for.
 fn is_seen(document: &Document, resources: &Dictionary, paint_state: &[u8]) -> bool {
+    let (fill, stroke) = opacity_of(document, resources, paint_state);
+    let shown = match PaintState::read(paint_state).render_mode {
+        1 => stroke,
+        2 => f64::max(fill, stroke),
+        _ => fill,
+    };
+    shown > UNSEEN
+}
+
+/// How much of what is filled and of what is stroked shows; nothing behind a
+/// mask.
+fn opacity_of(document: &Document, resources: &Dictionary, paint_state: &[u8]) -> (f64, f64) {
     let states = (resources.get(b"ExtGState").ok()).and_then(|all| dictionary_at(document, all));
     let (mut fill, mut stroke, mut is_masked) = (1.0, 1.0, false);
     for operation in tokenize(paint_state).unwrap_or_default() {
@@ -239,25 +283,26 @@ fn is_seen(document: &Document, resources: &Dictionary, paint_state: &[u8]) -> b
             is_masked = resolved_name(document, &state, b"SMask").as_deref() != Some("None");
         }
     }
-    let shown = match PaintState::read(paint_state).render_mode {
-        1 => stroke,
-        2 => f64::max(fill, stroke),
-        _ => fill,
-    };
-    !is_masked && shown > UNSEEN
+    if is_masked {
+        return (0.0, 0.0);
+    }
+    (fill, stroke)
 }
 
-/// All `run` is painted with but where. What spreads the words of its own line
-/// (`Tw`) and lifts it off that (`Ts`) is not of its look.
-fn paint_of(run: &LocatedTextRun) -> TextPaint {
-    let unplaced = |matrix: Matrix| Affine {
+fn unplaced(matrix: Matrix) -> Affine {
+    Affine {
         a: matrix.a,
         b: matrix.b,
         c: matrix.c,
         d: matrix.d,
         e: 0.0,
         f: 0.0,
-    };
+    }
+}
+
+/// All `run` is painted with but where. What spreads the words of its own line
+/// (`Tw`) and lifts it off that (`Ts`) is not of its look.
+fn paint_of(run: &LocatedTextRun) -> TextPaint {
     let mut state = run.paint_state.clone();
     state.extend_from_slice(b"0 Tw 0 Ts");
     TextPaint {
@@ -332,17 +377,6 @@ mod tests {
     fn resources() -> Dictionary {
         let mut resources = helvetica_resources();
         let fonts = resources.get_mut(b"Font").unwrap().as_dict_mut().unwrap();
-        fonts.set(
-            "F0",
-            dictionary! {
-                "Type" => "Font", "Subtype" => "Type0", "BaseFont" => "ABCDEF+Kai",
-                "Encoding" => "Identity-H",
-                "DescendantFonts" => vec![dictionary! {
-                    "Type" => "Font", "Subtype" => "CIDFontType2", "BaseFont" => "ABCDEF+Kai",
-                    "DW" => 500,
-                }.into()],
-            },
-        );
         fonts.set(
             "T3",
             dictionary! {
@@ -486,10 +520,8 @@ mod tests {
 
     #[test]
     fn text_new_text_cannot_be_written_like_is_passed_over() {
-        // Its letters are drawings, it has more of them than one byte tells,
-        // or its font is for what another font lacks.
+        // Its letters are drawings, or its font is for what another font lacks.
         assert!(passed_over("BT /T3 12 Tf 100 300 Td (ab) Tj ET"));
-        assert!(passed_over("BT /F0 12 Tf 100 300 Td <00010002> Tj ET"));
         assert!(passed_over("BT /VFb1.F1 12 Tf 100 300 Td (Hello) Tj ET"));
         // In a form, whose fonts are not the page's.
         assert!(passed_over("/Fm1 Do"));
