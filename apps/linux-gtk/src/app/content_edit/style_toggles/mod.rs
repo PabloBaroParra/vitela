@@ -47,9 +47,9 @@ use crate::app::shortcuts::{self, Shortcut};
 use crate::app::state::{DocumentSession, Viewer, ViewerState};
 use crate::app::write::refresh_preview;
 
-use super::{block, command, editor};
+use super::{block, command, editor, locks};
 pub(crate) use follow::wire as follow_editor_selection;
-pub(crate) use model::Style;
+pub(crate) use model::{run_states, RunState, Style, BOLD_FIXED, ITALIC_FIXED};
 pub(crate) use reselect::restore as restore_selection;
 
 /// Selects the block at `point` (PDF page space) on `page_index` again once
@@ -67,6 +67,12 @@ pub(crate) fn reselect_block_at(
         .remember_at(page_index, point, edit_revision);
 }
 
+/// Selects the very runs `session` has as its block again once the refresh of
+/// the edit just recorded lands: for text given another size (#958).
+pub(crate) fn keep_block(viewer: &Viewer, session: &DocumentSession) {
+    viewer.style_toggles.reselect.remember_only(session);
+}
+
 /// The three buttons. Held on the `Viewer`; every field is a widget handle.
 #[derive(Clone)]
 pub(crate) struct StyleToggles {
@@ -81,6 +87,13 @@ pub(crate) struct StyleToggles {
 }
 
 impl StyleToggles {
+    /// Whether a block an edit let go of is about to be selected again.
+    pub(crate) fn is_reselecting(&self, viewer: &Viewer) -> bool {
+        let state = viewer.state.borrow();
+        let session = state.session.as_ref();
+        session.is_some_and(|session| self.reselect.is_due(session))
+    }
+
     fn button(&self, style: Style) -> &ToggleButton {
         match style {
             Style::Bold => &self.bold,
@@ -262,6 +275,15 @@ fn target_runs(session: &DocumentSession) -> Option<Target> {
     })
 }
 
+/// Why the target cannot be restyled, when it is locked, or when the
+/// selection it is the text of is.
+fn lock_refusal(session: &DocumentSession, target: &Target) -> Option<String> {
+    if target.scope == Scope::CanvasSelection {
+        return locks::selected_refusal(session);
+    }
+    locks::text_refusal(session, &target.runs)
+}
+
 /// The target the buttons show, when content-edit mode may restyle at all.
 fn shown_target(state: &ViewerState) -> Option<Target> {
     let session = state.session.as_ref()?;
@@ -283,9 +305,13 @@ fn runs_of(run: &TextRun, block: &[TextRun]) -> Vec<TextRun> {
 /// Shows the target's state on the buttons, and enables the shortcuts while
 /// there is one. A text field other than the content editor keeps the keys.
 pub(crate) fn update(viewer: &Viewer) {
-    let (toggles, editing) = {
+    let (toggles, editing, locked) = {
         let state = viewer.state.borrow();
         let target = shown_target(&state);
+        let locked = target
+            .as_ref()
+            .zip(state.session.as_ref())
+            .and_then(|(target, session)| lock_refusal(session, target));
         viewer
             .style_toggles
             .shown
@@ -299,8 +325,8 @@ pub(crate) fn update(viewer: &Viewer) {
             Some((model::toggles(&states)?, target.scope.is_editor()))
         });
         match found {
-            Some((toggles, editing)) => (Some(toggles), editing),
-            None => (None, false),
+            Some((toggles, editing)) => (Some(toggles), editing, locked),
+            None => (None, false, None),
         }
     };
     let keys = toggles.is_some() && (editing || !annotations::text_input_has_focus(viewer));
@@ -313,9 +339,10 @@ pub(crate) fn update(viewer: &Viewer) {
             (Some(toggles), Style::Underline) => (toggles.look.underline, true),
         };
         button.set_active(active);
-        button.set_sensitive(toggles.is_some() && removable);
-        button.set_tooltip_text(Some(&if removable {
-            shortcuts::tooltip_for(tooltip_key(style), shortcut(style))
+        button.set_sensitive(toggles.is_some() && removable && locked.is_none());
+        let named = shortcuts::tooltip_for(tooltip_key(style), shortcut(style));
+        button.set_tooltip_text(Some(&if removable || locked.is_some() {
+            shortcuts::tooltip_with(named, locked.as_deref())
         } else if style == Style::Bold {
             tr(model::BOLD_FIXED)
         } else {
@@ -396,9 +423,13 @@ struct Recorded {
 
 /// Records the press on `session`: `Ok(None)` when there was nothing to do.
 fn record(session: &mut DocumentSession, style: Style) -> Result<Option<Recorded>, String> {
-    let Some(Target { runs, scope }) = target_runs(session) else {
+    let Some(target) = target_runs(session) else {
         return Ok(None);
     };
+    if let Some(locked) = lock_refusal(session, &target) {
+        return Err(locked);
+    }
+    let Target { runs, scope } = target;
     match scope {
         Scope::NoWholeRun => return Err(tr("edit-style-select-whole-run")),
         Scope::TextEdited => return Err(tr("edit-style-commit-edit-first")),

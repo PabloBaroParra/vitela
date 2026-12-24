@@ -7,7 +7,8 @@ use crate::app::page_grid::{
 use gtk::prelude::*;
 use pdf_document::{PageContent, Rect};
 
-use crate::app::state::{AnnotationDragMode, DocumentSession, SelectionGesture, Viewer};
+use super::{geometry, multi};
+use crate::app::state::{AnnotationDragMode, DocumentSession, Viewer};
 
 type Point = (f64, f64);
 
@@ -34,15 +35,15 @@ pub(super) fn target(
     if let Some(drag) = &session.path_drag {
         return handle(drag.page_index, drag.origin, drag.item.bbox, drag.mode);
     }
-    if let Some(gesture) = &session.selection_gesture {
-        let SelectionGesture::Move {
-            page_index, origin, ..
-        } = gesture
-        else {
-            return None;
-        };
-        let bounds = super::multi::union(&session.content_selection.as_ref()?.members)?;
-        return Some((*page_index, *origin, bounds, AnnotationDragMode::Move));
+    if session.selection_gesture.is_some() {
+        let moving = multi::moving(session)?;
+        let bounds = multi::union(moving.members)?;
+        return Some((
+            moving.page_index,
+            moving.origin,
+            bounds,
+            AnnotationDragMode::Move,
+        ));
     }
     let drag = session.text_drag.as_ref()?;
     Some((
@@ -92,19 +93,37 @@ pub(super) fn drag_pointer(viewer: &Viewer, point: Point, shift: bool) -> Option
         add_guides(&mut matched, lines, bounds, delta, tolerance);
     }
     let [x, y] = matched;
-    let x = x.filter(|_| !lock_x);
-    let y = y.filter(|_| !lock_y);
+    // An image resized in proportion takes its size from one side. Decided
+    // by the raw travel as well, and only that side meets a line.
+    let proportional = session
+        .image_drag
+        .as_ref()
+        .filter(|drag| drag.oblique)
+        .and_then(|drag| match drag.mode {
+            AnnotationDragMode::Resize(corner) => {
+                let bbox = drag.item.bbox;
+                Some((bbox, corner, geometry::width_leads(bbox, corner, point)))
+            }
+            AnnotationDragMode::Move => None,
+        });
+    let width_leads = proportional.map(|(_, _, width)| width);
+    let x = x.filter(|_| !lock_x && width_leads != Some(false));
+    let y = y.filter(|_| !lock_y && width_leads != Some(true));
     dx = x.map_or(dx, |matched| delta.0 + matched.correction);
     dy = y.map_or(dy, |matched| delta.1 + matched.correction);
+    let mut pointer = (press.0 + dx, press.1 + dy);
+    if let Some((bbox, corner, width)) = proportional {
+        pointer = geometry::led_by(bbox, corner, pointer, width);
+    }
     if x.is_some() || y.is_some() {
         viewer.page_grid.guide.replace(Some(EdgeGuide {
             page_index: index,
-            pointer: (press.0 + dx, press.1 + dy),
+            pointer,
             x: x.map(|matched| matched.edge),
             y: y.map(|matched| matched.edge),
         }));
     }
-    Some((press.0 + dx, press.1 + dy))
+    Some(pointer)
 }
 
 /// Find the closest edge on each PDF axis, independently of grid snapping.
@@ -156,12 +175,7 @@ pub(super) fn for_each_other_box(
     content: &PageContent,
     visit: &mut impl FnMut(Rect),
 ) {
-    let selection = matches!(
-        session.selection_gesture,
-        Some(SelectionGesture::Move { .. })
-    )
-    .then(|| session.content_selection.as_ref().map(|s| &s.members))
-    .flatten();
+    let selection = multi::moving(session).map(|moving| moving.members);
     let excluded_run = session.text_drag.as_ref();
     let excluded_image = session.image_drag.as_ref();
     let excluded_path = session.path_drag.as_ref();
@@ -216,7 +230,6 @@ mod tests {
 
     #[gtk::test]
     fn gtk_ui_resize_snaps_the_handle_and_preserves_the_opposite_corner() {
-        use crate::app::content_edit::geometry;
         use crate::app::state::{Corner, ImageDrag};
 
         let fixture = Fixture::image_page();
@@ -239,6 +252,7 @@ mod tests {
                 mode: AnnotationDragMode::Resize(Corner::TopRight),
                 origin: press,
                 current: press,
+                oblique: false,
             });
             session.pages[0].placement()
         };
@@ -265,6 +279,84 @@ mod tests {
         for (edge, raw) in [(corner.0, pointer.0), (corner.1, pointer.1)] {
             assert!((edge - (raw / step).round() * step).abs() < 1e-8);
         }
+    }
+
+    /// A picture kept in proportion is as large as the side pulled further
+    /// makes it. Only that side can land on a line, and it does; a line
+    /// near the other one would be shown for nothing.
+    #[gtk::test]
+    fn gtk_ui_an_oblique_resize_snaps_the_side_that_sets_its_size() {
+        use crate::app::state::{Corner, ImageDrag};
+
+        let fixture = Fixture::image_page();
+        let viewer = fixture.viewer();
+        let item = crate::app::test_fixtures::shown_images(
+            viewer.state.borrow().session.as_ref().unwrap(),
+        )
+        .remove(0);
+        let bounds = item.bbox;
+        let corner = (bounds.x + bounds.width, bounds.y + bounds.height);
+        // An edge to land on 40 points past the corner along each axis.
+        {
+            let mut state = viewer.state.borrow_mut();
+            let session = state.session.as_mut().unwrap();
+            let content = session.pages[0].content.as_mut().unwrap();
+            content.text_runs.clear();
+            content.paths.clear();
+            content.images.truncate(1);
+            let mut neighbor = item.clone();
+            neighbor.id = pdf_document::ContentItemId(987);
+            neighbor.bbox = Rect {
+                x: corner.0 + 40.0,
+                y: corner.1 + 40.0,
+                width: 500.0,
+                height: 500.0,
+            };
+            content.images.push(neighbor);
+            session.image_drag = Some(ImageDrag {
+                page_index: 0,
+                item,
+                mode: AnnotationDragMode::Resize(Corner::TopRight),
+                origin: corner,
+                current: corner,
+                oblique: true,
+            });
+        }
+        viewer.page_grid.edges.set_active(true);
+        let resize = |by: (f64, f64)| {
+            assert!(extend_drag(
+                viewer,
+                (corner.0 + by.0, corner.1 + by.1),
+                false
+            ));
+            let state = viewer.state.borrow();
+            let drag = state.session.as_ref().unwrap().image_drag.as_ref().unwrap();
+            let to = geometry::dragged_rect(bounds, drag).unwrap();
+            assert!((to.width / to.height - bounds.width / bounds.height).abs() < 1e-9);
+            let guide = *viewer.page_grid.guide.borrow();
+            (to, guide.map(|guide| (guide.x, guide.y)))
+        };
+        // As far as the other side goes at the same size.
+        let up = 40.0 * bounds.height / bounds.width;
+        let across = 40.0 * bounds.width / bounds.height;
+
+        let (to, guide) = resize((41.0, up - 1.0));
+        assert_eq!(guide, Some((Some(corner.0 + 40.0), None)));
+        assert!((to.x + to.width - corner.0 - 40.0).abs() < 1e-9);
+        // Pulled back onto the line, the width would no longer lead by
+        // itself.
+        let (to, guide) = resize((41.0, up * 1.02));
+        assert_eq!(guide, Some((Some(corner.0 + 40.0), None)));
+        assert!((to.x + to.width - corner.0 - 40.0).abs() < 1e-9);
+
+        let (to, guide) = resize((across - 9.0, 41.0));
+        assert_eq!(guide, Some((None, Some(corner.1 + 40.0))));
+        assert!((to.y + to.height - corner.1 - 40.0).abs() < 1e-9);
+
+        // Near the line only with the side that does not count.
+        let (to, guide) = resize((across + 60.0, 41.0));
+        assert_eq!(guide, None);
+        assert!((to.x + to.width - corner.0 - across - 60.0).abs() < 1e-9);
     }
 
     #[test]
@@ -509,6 +601,7 @@ mod tests {
                 mode: AnnotationDragMode::Resize(Corner::TopRight),
                 origin: press,
                 current: press,
+                oblique: false,
             });
             session.pages[0].placement().unrotated().1
         };
@@ -548,6 +641,7 @@ mod tests {
                 mode: AnnotationDragMode::Move,
                 origin: press,
                 current: press,
+                oblique: false,
             });
         }
         viewer.page_grid.edges.set_active(true);
@@ -620,7 +714,7 @@ mod tests {
                 paths: vec![],
             },
         });
-        session.selection_gesture = Some(SelectionGesture::Move {
+        session.selection_gesture = Some(crate::app::state::SelectionGesture::Move {
             page_index: 0,
             origin: (bounds.x, bounds.y),
             current: (bounds.x, bounds.y),

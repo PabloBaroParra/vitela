@@ -1,5 +1,5 @@
 //! The Edit PDF selection's right-click menu (issue #922): Align, Center
-//! on page, Distribute and Match size, Cut, Copy, Duplicate and Delete on
+//! on page, Distribute and Match size, Group and Ungroup, Cut, Copy, Duplicate and Delete on
 //! what is selected, each through the inspector's or the key's own door.
 
 use gtk::prelude::*;
@@ -24,9 +24,21 @@ const ALIGN: &str = "edit-inspector-align";
 const CENTER: &str = "edit-inspector-center";
 const DISTRIBUTE: &str = "edit-inspector-distribute";
 const MATCH: &str = "edit-inspector-match";
+const MIRROR_H: &str = "mirror-horizontal";
+const MIRROR_V: &str = "mirror-vertical";
+const ROTATE_L: &str = "rotate-left";
+const ROTATE_R: &str = "rotate-right";
+const FORWARD: &str = "restack-forward";
+const BACKWARD: &str = "restack-backward";
+const TO_FRONT: &str = "restack-to-front";
+const TO_BACK: &str = "restack-to-back";
+const GROUP: &str = "group-group";
+const UNGROUP: &str = "group-ungroup";
+const LOCK: &str = "lock-lock";
 const CUT: &str = "shortcuts-cut";
 const COPY: &str = "shortcuts-copy";
 const DUPLICATE: &str = "annotate-menu-duplicate";
+const REPEAT: &str = "edit-menu-repeat";
 const DELETE: &str = "annotate-delete";
 /// Inside the dashed box round the whole page's content, on no item.
 const INSIDE_THE_GROUP: (f64, f64) = (200.0, 420.0);
@@ -184,7 +196,11 @@ fn gtk_ui_a_right_click_inside_a_multi_selection_opens_its_menu_and_keeps_it() {
 
     assert_eq!(
         menu.labels(),
-        labels(&[ALIGN, CENTER, DISTRIBUTE, MATCH, CUT, COPY, DUPLICATE, DELETE])
+        labels(&[
+            ALIGN, CENTER, DISTRIBUTE, MATCH, MIRROR_H, MIRROR_V, ROTATE_L, ROTATE_R, FORWARD,
+            BACKWARD, TO_FRONT, TO_BACK, GROUP, UNGROUP, LOCK, CUT, COPY, DUPLICATE, REPEAT,
+            DELETE
+        ])
     );
     for submenu in [ALIGN, CENTER, DISTRIBUTE, MATCH] {
         assert!(menu.opens_submenu(&tr(submenu)), "{submenu}");
@@ -487,7 +503,10 @@ fn gtk_ui_a_single_selected_shape_gets_center_duplicate_and_delete() {
     let menu = menu_at(&fixture, (290.0, 320.0));
     assert_eq!(
         menu.labels(),
-        labels(&[CENTER, CUT, COPY, DUPLICATE, DELETE])
+        labels(&[
+            CENTER, MIRROR_H, MIRROR_V, ROTATE_L, ROTATE_R, FORWARD, BACKWARD, TO_FRONT, TO_BACK,
+            GROUP, UNGROUP, LOCK, CUT, COPY, DUPLICATE, REPEAT, DELETE
+        ])
     );
     menu.choose(&tr("edit-menu-center-vertical"));
     drop(menu);

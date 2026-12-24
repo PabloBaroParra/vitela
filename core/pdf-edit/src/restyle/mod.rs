@@ -26,7 +26,7 @@
 
 pub(crate) mod decoration;
 pub(crate) mod sibling;
-mod synthetic;
+pub(crate) mod synthetic;
 
 #[cfg(test)]
 mod decoration_tests;
@@ -34,7 +34,7 @@ mod decoration_tests;
 mod tests;
 
 use lopdf::{Dictionary, Document, ObjectId};
-use pdf_document::{TextRun, TextRunLook};
+use pdf_document::{ContentItemId, TextRun, TextRunLook};
 
 use crate::edit::{
     format_number, literal_string, matrix_operator, own_scope, resolve_text_run, scope_resources,
@@ -44,7 +44,7 @@ use crate::encoding::fallback::Look;
 use crate::error::EditError;
 use crate::parse::interpreter::{LocatedContent, LocatedTextRun, PageStream};
 use crate::parse::read_located_content;
-use crate::style::PaintState;
+use crate::style::{colour, PaintState};
 use decoration::{Found, Line};
 use sibling::Face;
 use synthetic::{FILL_AND_STROKE, ITALIC_SHEAR, SHEAR_THRESHOLD};
@@ -106,6 +106,20 @@ pub fn text_run_look(
     })
 }
 
+/// The runs of the page `page_object` that have an underline or a
+/// strikethrough of this crate's, which a removal takes along: what
+/// [`text_run_look`] says of each, in one reading of the page.
+pub fn runs_with_lines(
+    document: &Document,
+    page_object: ObjectId,
+) -> Result<Vec<ContentItemId>, EditError> {
+    let content = read_located_content(document, page_object)?;
+    let found = decoration::find(&content);
+    let runs = content.text_runs.iter();
+    let lined = runs.filter(|run| !decoration::of_run(&found, run).is_empty());
+    Ok(lined.map(|located| located.run.id).collect())
+}
+
 /// Restyles `item` on `page_object` from `from` to `to`.
 ///
 /// Every style is compared with what the page paints now, not with `from`
@@ -133,7 +147,13 @@ pub fn restyle_text_run(
     let advance = plan.advance(target, &current.paint);
     if plan.rewrites() {
         let replacement = rewrite(target, &stream, &current, &plan)?;
-        let scope = own_scope(&mut working, page_object, &target.form_path, &stream)?;
+        let scope = own_scope(
+            &mut working,
+            page_object,
+            &target.form_path,
+            target.stream_index,
+            &stream,
+        )?;
         splice(
             &mut working,
             scope.stream_object,
@@ -147,7 +167,19 @@ pub fn restyle_text_run(
         .iter()
         .filter(|found| !wants(to, found.line))
         .collect();
-    if !dropped.is_empty() {
+    if !dropped.is_empty() && plan.rewrites() {
+        // The run may be in the stream its lines are in, which is another one
+        // by now. They are where they were among the lines of the page.
+        let same = |a: &Found, b: &Found| (a.stream_index, &a.span) == (b.stream_index, &b.span);
+        let places: Vec<bool> = (decoration::find(&located).iter())
+            .map(|found| dropped.iter().any(|line| same(line, found)))
+            .collect();
+        let now = read_located_content(&working, page_object)?;
+        let found = decoration::find(&now);
+        let dropped = found.iter().zip(places).filter(|(_, drops)| *drops);
+        let dropped: Vec<&Found> = dropped.map(|(found, _)| found).collect();
+        decoration::rewrite(&mut working, page_object, &now, &dropped, None)?;
+    } else if !dropped.is_empty() {
         decoration::rewrite(&mut working, page_object, &located, &dropped, None)?;
     }
     let added: Vec<Line> = Line::ALL
@@ -161,7 +193,7 @@ pub fn restyle_text_run(
             text_matrix: target.placement.text_matrix,
             font_size: target.placement.font_size,
             advance,
-            fill_rgb: current.paint.fill_rgb,
+            fill_rgb: current.fill_rgb,
         };
         let operators: Vec<u8> = added
             .into_iter()
@@ -187,6 +219,8 @@ struct Current {
     face: Look,
     /// `Tr` where the run paints; `2` is a stroked (fake) bold.
     paint: PaintState,
+    /// What its lines are drawn in: black for a colour that cannot be read.
+    fill_rgb: [f64; 3],
     /// How far the run's text matrix leans.
     shear: f64,
     siblings: Vec<Face>,
@@ -215,6 +249,7 @@ impl Current {
         Current {
             face,
             paint: PaintState::read(&located.paint_state),
+            fill_rgb: colour::fill_of(document, resources, located).unwrap_or_default(),
             shear: synthetic::shear_of(located.placement.text_matrix),
             siblings,
             lines: decoration::of_run(&decoration::find(content), located)
@@ -430,7 +465,10 @@ fn rewrite(
 /// Puts the text matrix back where showing the run upright would have left
 /// it: its line matrix, then a `TJ` displacement of everything the line had
 /// advanced by — the same restore a moved run inside a form makes.
-fn restore_text_matrix(target: &LocatedTextRun, advance: f64) -> Result<Vec<u8>, EditError> {
+pub(crate) fn restore_text_matrix(
+    target: &LocatedTextRun,
+    advance: f64,
+) -> Result<Vec<u8>, EditError> {
     let placement = &target.placement;
     let inverse_line =
         placement

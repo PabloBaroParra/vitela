@@ -475,7 +475,13 @@ fn images_and_shapes_match_each_other_on_one_side_only() {
         paths: vec![shape(2, 100.0, 0.0, 60.0, 10.0)],
         ..pdf_edit::Selection::default()
     };
-    let placed = resized(matched(&selection, Side::Width, PageRotation::None));
+    let placed = resized(matched(
+        &selection,
+        &[],
+        Side::Width,
+        PageRotation::None,
+        &[],
+    ));
     assert_eq!(placed.images[0].bbox.width, 60.0);
     assert_eq!(placed.images[0].bbox.height, 30.0, "no aspect lock");
     assert_eq!(placed.paths[0].bbox, selection.paths[0].bbox);
@@ -489,11 +495,23 @@ fn the_displayed_top_left_corner_stays_at_every_turn() {
         shape(1, 0.0, 100.0, 10.0, 10.0),
         shape(2, 50.0, 100.0, 30.0, 40.0),
     ]);
-    let upright = resized(matched(&selection, Side::Height, PageRotation::None));
+    let upright = resized(matched(
+        &selection,
+        &[],
+        Side::Height,
+        PageRotation::None,
+        &[],
+    ));
     let grown = upright.paths[0].bbox;
     assert_eq!((grown.y + grown.height, grown.height), (110.0, 40.0));
 
-    let upside_down = resized(matched(&selection, Side::Width, PageRotation::Clockwise180));
+    let upside_down = resized(matched(
+        &selection,
+        &[],
+        Side::Width,
+        PageRotation::Clockwise180,
+        &[],
+    ));
     let grown = upside_down.paths[0].bbox;
     assert_eq!((grown.x + grown.width, grown.width), (10.0, 30.0));
 }
@@ -506,8 +524,11 @@ fn a_flat_side_neither_counts_nor_changes() {
         shape(1, 0.0, 0.0, 100.0, 0.0),
         shape(2, 0.0, 50.0, 40.0, 0.0),
     ]);
-    assert_eq!(matched(&rules, Side::Height, PageRotation::None), None);
-    let placed = resized(matched(&rules, Side::Width, PageRotation::None));
+    assert_eq!(
+        matched(&rules, &[], Side::Height, PageRotation::None, &[]),
+        None
+    );
+    let placed = resized(matched(&rules, &[], Side::Width, PageRotation::None, &[]));
     assert_eq!(placed.paths[1].bbox.width, 100.0);
 
     let mixed = shapes(vec![
@@ -515,7 +536,7 @@ fn a_flat_side_neither_counts_nor_changes() {
         shape(2, 0.0, 50.0, 40.0, 20.0),
         shape(3, 0.0, 90.0, 40.0, 30.0),
     ]);
-    let placed = resized(matched(&mixed, Side::Height, PageRotation::None));
+    let placed = resized(matched(&mixed, &[], Side::Height, PageRotation::None, &[]));
     assert_eq!(placed.paths[0].bbox, mixed.paths[0].bbox, "the rule stays");
     assert_eq!(placed.paths[1].bbox.height, 30.0);
 }
@@ -527,11 +548,11 @@ fn a_reference_under_the_minimum_side_is_refused_and_equal_sides_are_already_the
         shape(2, 20.0, 0.0, 3.0, 10.0),
     ]);
     assert_eq!(
-        matched(&tiny, Side::Width, PageRotation::None),
+        matched(&tiny, &[], Side::Width, PageRotation::None, &[]),
         Some(Matched::TooSmall)
     );
     assert_eq!(
-        matched(&tiny, Side::Height, PageRotation::None),
+        matched(&tiny, &[], Side::Height, PageRotation::None, &[]),
         Some(Matched::Already)
     );
     let near = shapes(vec![
@@ -539,7 +560,7 @@ fn a_reference_under_the_minimum_side_is_refused_and_equal_sides_are_already_the
         shape(2, 20.0, 0.0, 40.005, 10.0),
     ]);
     assert_eq!(
-        matched(&near, Side::Width, PageRotation::None),
+        matched(&near, &[], Side::Width, PageRotation::None, &[]),
         Some(Matched::Already)
     );
 }

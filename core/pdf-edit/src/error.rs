@@ -126,6 +126,15 @@ pub enum EditError {
     /// bold for a run whose render mode is neither fill nor fill-and-stroke
     /// (invisible OCR text would become visible).
     TextRunNotRestylable { reason: String },
+    /// A restack cannot be written: a member cannot be repainted elsewhere
+    /// without changing the page, or the restack would change nothing.
+    NotRestackable(crate::restack::RestackRefusal),
+    /// Images or shapes cannot be taken through a matrix (#946).
+    NotTransformable(crate::transform::TransformRefusal),
+    /// An image cannot be cropped, or not that much (#963).
+    NotCroppable(crate::image_crop::CropRefusal),
+    /// A text cannot be given the size or the colour asked for (#958).
+    TextStyleRefused(crate::text_style::TextStyleRefusal),
     /// A structural problem reported by lopdf while reading the document.
     Lopdf(String),
 }
@@ -216,6 +225,18 @@ impl fmt::Display for EditError {
             ),
             EditError::TextRunNotRestylable { reason } => {
                 write!(f, "this text cannot be restyled: {reason}")
+            }
+            EditError::NotRestackable(refusal) => {
+                write!(f, "this cannot be restacked: {refusal}")
+            }
+            EditError::TextStyleRefused(refusal) => {
+                write!(f, "the text cannot be changed that way: {refusal}")
+            }
+            EditError::NotTransformable(refusal) => {
+                write!(f, "this cannot be transformed: {refusal}")
+            }
+            EditError::NotCroppable(refusal) => {
+                write!(f, "this image cannot be cropped that way: {refusal}")
             }
             EditError::Lopdf(msg) => write!(f, "pdf structure error: {msg}"),
         }

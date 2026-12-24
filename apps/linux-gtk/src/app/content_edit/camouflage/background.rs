@@ -9,40 +9,74 @@ use pdf_render::{place_rect, PagePlacement, TextRect};
 /// White, for a page with no render yet to read: what nearly every page is.
 pub(crate) const PAPER: [f64; 3] = [1.0, 1.0, 1.0];
 
+#[cfg(test)]
+thread_local! {
+    /// How many times a page picture was copied.
+    pub(crate) static COPIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The page's colour under `bbox`, read from `texture` — the page as
 /// rendered, `page` its placement on screen. `None` when the box falls
 /// outside the texture.
 pub(crate) fn sample(texture: &gdk::Texture, bbox: Rect, page: PagePlacement) -> Option<[f64; 3]> {
-    let (width, height) = (texture.width(), texture.height());
-    if width <= 0 || height <= 0 || page.width_pt <= 0.0 {
-        return None;
+    Pixels::of(texture)?.sample(bbox, page)
+}
+
+/// A copy of a rendered page, to read more than one place of it from.
+pub(crate) struct Pixels {
+    bytes: Vec<u8>,
+    width: usize,
+    height: usize,
+}
+
+impl Pixels {
+    pub(crate) fn of(texture: &gdk::Texture) -> Option<Self> {
+        let (width, height) = (texture.width(), texture.height());
+        if width <= 0 || height <= 0 {
+            return None;
+        }
+        let (width, height) = (width as usize, height as usize);
+        let stride = width * 4;
+        let mut bytes = vec![0; stride * height];
+        // Native-endian premultiplied ARGB: B, G, R, A in memory here.
+        texture.download(&mut bytes, stride);
+        #[cfg(test)]
+        COPIES.set(COPIES.get() + 1);
+        Some(Self {
+            bytes,
+            width,
+            height,
+        })
     }
-    // The texture spans the page as drawn, at its own resolution.
-    let scaled = PagePlacement {
-        scale: f64::from(width) / f64::from(page.width_pt),
-        ..page
-    };
-    let placed = place_rect(
-        TextRect {
-            x_pt: bbox.x as f32,
-            y_pt: bbox.y as f32,
-            width_pt: bbox.width as f32,
-            height_pt: bbox.height as f32,
-        },
-        scaled,
-    );
-    let stride = width as usize * 4;
-    let mut pixels = vec![0; stride * height as usize];
-    // Native-endian premultiplied ARGB: B, G, R, A in memory here.
-    texture.download(&mut pixels, stride);
-    let area = PixelArea {
-        left: placed.left.floor().max(0.0) as usize,
-        top: placed.top.floor().max(0.0) as usize,
-        right: (placed.left + placed.width).ceil().max(0.0) as usize,
-        bottom: (placed.top + placed.height).ceil().max(0.0) as usize,
-    };
-    dominant_colour(&pixels, stride, width as usize, height as usize, area)
-        .map(|[b, g, r]| [r, g, b].map(|channel| f64::from(channel) / 255.0))
+
+    /// See [`sample`].
+    pub(crate) fn sample(&self, bbox: Rect, page: PagePlacement) -> Option<[f64; 3]> {
+        if page.width_pt <= 0.0 {
+            return None;
+        }
+        // The texture spans the page as drawn, at its own resolution.
+        let scaled = PagePlacement {
+            scale: self.width as f64 / f64::from(page.width_pt),
+            ..page
+        };
+        let placed = place_rect(
+            TextRect {
+                x_pt: bbox.x as f32,
+                y_pt: bbox.y as f32,
+                width_pt: bbox.width as f32,
+                height_pt: bbox.height as f32,
+            },
+            scaled,
+        );
+        let area = PixelArea {
+            left: placed.left.floor().max(0.0) as usize,
+            top: placed.top.floor().max(0.0) as usize,
+            right: (placed.left + placed.width).ceil().max(0.0) as usize,
+            bottom: (placed.top + placed.height).ceil().max(0.0) as usize,
+        };
+        dominant_colour(&self.bytes, self.width * 4, self.width, self.height, area)
+            .map(|[b, g, r]| [r, g, b].map(|channel| f64::from(channel) / 255.0))
+    }
 }
 
 /// A box of pixels, right and bottom exclusive.

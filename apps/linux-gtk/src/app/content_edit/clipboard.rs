@@ -25,7 +25,8 @@ use crate::app::state::{ContentSelection, DocumentSession, SelectedImage, Viewer
 use crate::app::update_content_edit_controls;
 use crate::app::write::refresh_preview;
 
-use super::{command, mode_is_active, model, multi};
+use super::groups::{group_pasted, in_clip, HeldClip};
+use super::{command, locks, mode_is_active, model, multi};
 
 /// What a copy or a cut would take: the several-item selection, or a single
 /// selected text block, image or shape — with the page they are on.
@@ -73,8 +74,22 @@ pub(crate) fn has_selection(viewer: &Viewer) -> bool {
         .borrow()
         .session
         .as_ref()
-        .and_then(current_selection)
-        .is_some()
+        .is_some_and(anything_selected)
+}
+
+/// Whether [`current_selection`] has an answer, without making one.
+pub(crate) fn anything_selected(session: &DocumentSession) -> bool {
+    session.content_selection.is_some()
+        || session.selected_text_block.is_some()
+        || session.selected_image.is_some()
+        || session.selected_path.is_some()
+}
+
+/// A clip of `members` and of the groups among them.
+fn held_clip(session: &mut DocumentSession, members: &Selection) -> Result<HeldClip, String> {
+    let clip = command::copy(session, members)?;
+    let groups = in_clip(session, members, &clip);
+    Ok(HeldClip { clip, groups })
 }
 
 /// Copies the selected content into the shell's clip. `false` when content
@@ -95,7 +110,7 @@ pub(crate) fn try_copy(viewer: &Viewer) -> bool {
         let Some((_, members)) = current_selection(session) else {
             return true;
         };
-        command::copy(session, &members).map(|clip| (clip, multi::item_count(&members)))
+        held_clip(session, &members).map(|clip| (clip, multi::item_count(&members)))
     };
     match copied {
         Ok((clip, count)) => {
@@ -120,6 +135,9 @@ pub(crate) fn try_cut(viewer: &Viewer) -> bool {
         viewer.refuse(&refusal);
         return true;
     }
+    if locks::refuse_selected(viewer) {
+        return true;
+    }
     let result = {
         let mut state = viewer.state.borrow_mut();
         let Some(session) = state.session.as_mut() else {
@@ -128,7 +146,7 @@ pub(crate) fn try_cut(viewer: &Viewer) -> bool {
         let Some((_, members)) = current_selection(session) else {
             return true;
         };
-        let cut = command::copy(session, &members).and_then(|clip| {
+        let cut = held_clip(session, &members).and_then(|clip| {
             command::record_selection_removal(session, &members)?;
             Ok((clip, multi::item_count(&members)))
         });
@@ -166,7 +184,7 @@ pub(crate) fn try_paste(viewer: &Viewer) -> bool {
     }
     let result = {
         let mut state = viewer.state.borrow_mut();
-        let Some(clip) = state.content_clip.clone() else {
+        let Some(HeldClip { clip, groups }) = state.content_clip.clone() else {
             return true;
         };
         let Some(session) = state.session.as_mut() else {
@@ -182,6 +200,7 @@ pub(crate) fn try_paste(viewer: &Viewer) -> bool {
         };
         let pasted = command::paste(session, page, clip, left, top);
         if pasted.is_ok() {
+            group_pasted(session, &groups);
             select_pasted(session, page_index);
         }
         pasted
@@ -429,7 +448,7 @@ mod tests {
             };
             let clip = command::copy(session, &members).expect("the lines copy");
             session.content_pointer = Some((0, (100.0, 300.0)));
-            state.content_clip = Some(clip);
+            state.content_clip = Some(clip.into());
         }
         assert!(try_paste(viewer));
         let selected = |viewer: &Viewer| {
@@ -497,7 +516,7 @@ mod tests {
             };
             let clip = command::copy(session, &members).expect("the image copies");
             session.content_pointer = Some((0, (100.0, 300.0)));
-            state.content_clip = Some(clip);
+            state.content_clip = Some(clip.into());
         }
         assert!(try_paste(viewer));
         let held = |viewer: &Viewer| {

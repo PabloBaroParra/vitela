@@ -475,6 +475,7 @@ fn overlapping_items_get_equal_overlaps() {
     // Lengths 130 over an extent of 70: three items, two gaps of -30.
     let boxes = moved(distributed(
         &selection,
+        &[],
         Direction::Horizontal,
         PageRotation::None,
     ));
@@ -491,12 +492,12 @@ fn even_spacing_is_already_there_and_two_items_are_not_enough() {
         shape(3, 60.0, 0.0, 5.0, 10.0),
     ]);
     assert_eq!(
-        distributed(&even, Direction::Horizontal, PageRotation::None),
+        distributed(&even, &[], Direction::Horizontal, PageRotation::None),
         Some(Spread::Already)
     );
     let two = shapes(even.paths[..2].to_vec());
     assert_eq!(
-        distributed(&two, Direction::Horizontal, PageRotation::None),
+        distributed(&two, &[], Direction::Horizontal, PageRotation::None),
         None
     );
 }
@@ -512,6 +513,7 @@ fn a_page_turned_upside_down_spreads_along_the_displayed_axis() {
     ]);
     let boxes = moved(distributed(
         &selection,
+        &[],
         Direction::Horizontal,
         PageRotation::Clockwise180,
     ));

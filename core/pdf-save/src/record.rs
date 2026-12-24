@@ -10,18 +10,27 @@
 //! Each entry point leaves the document untouched when it refuses, so a
 //! caller can retry after rewriting the base (`pdf-ffi`'s checkpoint).
 
-use pdf_document::{Command, ContentItemId, Document, PageId, TextRun};
+use pdf_document::{Command, ContentItemId, Document, PageId, Rect, TextRun, TransformItem};
 use pdf_manip::LopdfDocument;
 
+use crate::as_written::{AsWritten, Traced};
 use crate::bridge::ImportedSources;
+use crate::checkpoint::{last_painted_first, names_a_twin, turns_later_edits_to_a_twin};
 use crate::content::{
-    validate_content_command, validate_content_command_after_pending,
-    validate_pending_content_edits,
+    content_page, is_turned, page_after_pending, validate_content_command,
+    validate_content_command_after_pending, validate_pending_content_edits,
 };
 use crate::error::SaveError;
+use crate::inserted_text;
+use crate::measured_text::pushes_a_line;
 
 mod blank_page;
+mod pushed;
 mod restyle;
+mod text_format;
+mod transform;
+
+pub use text_format::record_text_format;
 
 /// Why an edit was not recorded.
 #[derive(Debug)]
@@ -29,6 +38,10 @@ pub enum RecordError {
     /// The queue cannot take this edit as it stands; the reason is worded
     /// for the reader.
     Refused(String),
+    /// The edit names something an edit still in the queue changed, and only
+    /// once that is written can it be recorded: by a checkpoint, or where the
+    /// session may take none, by a save.
+    SaveFirst,
     /// The edit itself does not apply to the page it names.
     Invalid(SaveError),
 }
@@ -43,6 +56,10 @@ impl std::fmt::Display for RecordError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Refused(detail) => f.write_str(detail),
+            Self::SaveFirst => f.write_str(
+                "There is already an unsaved edit here — save the document before changing \
+                 it again.",
+            ),
             Self::Invalid(error) => error.fmt(f),
         }
     }
@@ -61,9 +78,107 @@ pub fn record_content_command(
     sources: ImportedSources<'_, '_>,
     command: Command,
 ) -> Result<(), RecordError> {
+    if must_be_written_first(document, base, sources, &command) {
+        return Err(save_first());
+    }
     blank_page::record(document, command, |document, command| {
-        record_single(document, base, sources, command)
+        pushed::checked(document, base, sources, command, |document, command| {
+            // A mirror, and any edit of an item with one queued, is never
+            // folded, and is held to the whole queue already (see
+            // `transform`).
+            if let Some(recorded) = transform::record(document, base, sources, &command) {
+                return recorded;
+            }
+            keeping_the_queue(document, base, sources, command, |document, command| {
+                record_single(document, base, sources, command)
+            })
+        })
     })
+}
+
+/// Whether `command` names an item no save could find in the queue as it
+/// stands, or could take another for: then it is not tried at all, since the
+/// checks may well pass it and every save after would fail.
+fn must_be_written_first(
+    document: &Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    command: &Command,
+) -> bool {
+    edits_a_repeated_copy(document, command) || names_a_twin(document, base, sources, command)
+}
+
+/// Whether `command` names a copy a queued repeat put on a page
+/// ([`Command::RepeatContent`]), which its id says: the page's own item under
+/// it is edited like any other. The file holds the copy only once the queue
+/// is written, and under another name.
+fn edits_a_repeated_copy(document: &Document, command: &Command) -> bool {
+    let entries = document.pending_edits.entries();
+    children(command).iter().flat_map(targets).any(|target| {
+        pdf_edit::pending_log_index(target_id(&target))
+            .and_then(|index| entries.get(index))
+            .is_some_and(|entry| matches!(entry, Command::RepeatContent { .. }))
+    })
+}
+
+/// How far an edit that was just recorded has been checked.
+#[derive(PartialEq)]
+enum Checked {
+    /// Against its page with every pending edit replayed first.
+    WithTheQueue,
+    /// Against the page as the file has it.
+    Alone,
+}
+
+/// Records `command` through `record`, making sure the queue still replays
+/// when a restack or a transform is pending on its page. Either names its
+/// members at the boxes the queue had put them in, so an edit folded into an
+/// earlier entry can leave it nothing to find, and every save after would
+/// fail. "Save first" lets the checkpoint write the queue and retry the edit.
+///
+/// A replay reads the page again for each edit in the queue, so one `record`
+/// has done is not done again.
+fn keeping_the_queue(
+    document: &mut Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    command: Command,
+    record: impl FnOnce(&mut Document, Command) -> Result<Checked, RecordError>,
+) -> Result<(), RecordError> {
+    let page = children(&command).first().and_then(content_page);
+    if !names_shown_boxes_from(document, 0, page) {
+        return record(document, command).map(drop);
+    }
+    let mut probe = document.clone();
+    let checked = record(&mut probe, command)?;
+    if let (Checked::Alone, Some(page)) = (checked, page) {
+        page_after_pending(&probe, base, sources, page).map_err(|_| save_first())?;
+    }
+    *document = probe;
+    Ok(())
+}
+
+/// Whether an entry at or after `index` restacks, transforms, crops or
+/// resizes content of `page`, and so names it at the boxes the entries before it left it in,
+/// or adds text in a font one of them may have put there.
+pub(crate) fn names_shown_boxes_from(
+    document: &Document,
+    index: usize,
+    page: Option<PageId>,
+) -> bool {
+    document.pending_edits.entries()[index..]
+        .iter()
+        .flat_map(children)
+        .any(|entry| {
+            matches!(
+                entry,
+                Command::RestackContent { .. }
+                    | Command::TransformContent { .. }
+                    | Command::InsertPaintedText { .. }
+                    | Command::CropImage { .. }
+                    | Command::SetTextStyle { .. }
+            ) && content_page(entry) == page
+        })
 }
 
 /// [`record_content_command`] against the queue as it stands.
@@ -72,7 +187,13 @@ fn record_single(
     base: &LopdfDocument,
     sources: ImportedSources<'_, '_>,
     mut core_command: Command,
-) -> Result<(), RecordError> {
+) -> Result<Checked, RecordError> {
+    // It names no item, and its font may be one the queue has still to write.
+    if matches!(core_command, Command::InsertPaintedText { .. }) {
+        validate_content_command_after_pending(document, base, sources, &core_command)?;
+        append(document, core_command)?;
+        return Ok(Checked::WithTheQueue);
+    }
     // An item inside a queued batch (a block edit, B25 T-207) is edited
     // again through that batch, which keeps the snapshot the file holds.
     let folded = match fold_into_queued_batch(document, &core_command) {
@@ -83,11 +204,15 @@ fn record_single(
         Err(refusal) => {
             validate_content_command_after_pending(document, base, sources, &core_command)
                 .map_err(|_| refusal)?;
-            return append(document, core_command);
+            append(document, core_command)?;
+            return Ok(Checked::WithTheQueue);
         }
     };
     if let Some((index, batch)) = folded {
         validate_content_command(document, base, sources, &batch)?;
+        if turns_later_edits_to_a_twin(document, base, sources, index, &batch) {
+            return Err(save_first());
+        }
         if edited_again_later(document, index, &batch) {
             // An edit queued after the batch was checked against what the
             // batch used to write — a retype of a moved block names its
@@ -102,12 +227,13 @@ fn record_single(
                 return Err(save_first());
             }
         }
-        return amend(document, index, batch);
+        amend(document, index, batch)?;
+        return Ok(Checked::Alone);
     }
     // Bold / italic / underline toggles, and edits of a run that has one
     // queued, follow their own fold rules (see `restyle`).
     if let Some(recorded) = restyle::record(document, base, sources, &core_command) {
-        return recorded;
+        return recorded.map(|()| Checked::Alone);
     }
     let queued = pending_text_amendment_index(document, &core_command)?;
     if let Some(index) = queued {
@@ -116,12 +242,22 @@ fn record_single(
         // against the untouched bytes, so the fold keeps the snapshot the
         // queued command was built from, including repeated moves.
         core_command = with_queued_item(&document.pending_edits.entries()[index], core_command);
+        if let Command::InsertPaintedText { item, paint } = core_command {
+            let painted = inserted_text::measured(document, base, sources, item, paint)?;
+            amend_painted(document, base, sources, index, painted)?;
+            return Ok(Checked::WithTheQueue);
+        }
     }
     // Validate before recording, never only at save time — see
     // `validate_content_command` for why a content command recorded
     // unchecked can only fail later, and take every other queued edit down
     // with it.
     validate_content_command(document, base, sources, &core_command)?;
+    if queued.is_some_and(|index| {
+        turns_later_edits_to_a_twin(document, base, sources, index, &core_command)
+    }) {
+        return Err(save_first());
+    }
 
     match queued {
         // Retyping, deleting a retyped run or moving again amends its queued
@@ -138,6 +274,470 @@ fn record_single(
         Some(index) if is_geometry_edit(&core_command) => amend_step(document, index, core_command),
         Some(index) => amend(document, index, core_command),
         None => append(document, core_command),
+    }?;
+    Ok(Checked::Alone)
+}
+
+/// Puts `painted` in the place of the entry at `index`, as long as the queue can
+/// still be written: its font may be one an entry before it brought, so it is
+/// not held to the page alone.
+fn amend_painted(
+    document: &mut Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    index: usize,
+    painted: Command,
+) -> Result<(), RecordError> {
+    let mut probe = document.clone();
+    amend(&mut probe, index, painted.clone())?;
+    if validate_pending_content_edits(&probe, base, sources).is_err()
+        || turns_later_edits_to_a_twin(document, base, sources, index, &painted)
+    {
+        return Err(save_first());
+    }
+    *document = probe;
+    Ok(())
+}
+
+/// Records a restack ([`Command::RestackContent`]) as one undo step, after
+/// checking it against its page as the save will find it: every pending
+/// page-content edit replayed first, then this. A restack names its members
+/// as the reader sees them, which is where a pending edit may have put them.
+///
+/// One the page cannot take comes back [`RecordError::Invalid`] — a member
+/// the replay does not find (which a checkpoint may still find), or one
+/// `pdf_edit::RestackRefusal` names, which [`restack_refusal`] reads back.
+/// A restack on a blank page the session inserted is held to the save's own
+/// replay of that page.
+pub fn record_restack(
+    document: &mut Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    command: Command,
+) -> Result<(), RecordError> {
+    if !matches!(command, Command::RestackContent { .. }) {
+        return Err(unsupported("only a restack is recorded here"));
+    }
+    if names_a_twin(document, base, sources, &command) {
+        return Err(save_first());
+    }
+    blank_page::record(document, command, |document, command| {
+        pushed::checked(document, base, sources, command, |document, command| {
+            validate_content_command_after_pending(document, base, sources, &command)?;
+            append(document, command)
+        })
+    })
+}
+
+/// What a refused restack was refused for, when `pdf-edit` refused it: a
+/// member it cannot repaint elsewhere, or a restack that would change
+/// nothing. `None` for any other failure.
+pub fn restack_refusal(error: &RecordError) -> Option<pdf_edit::RestackRefusal> {
+    match error {
+        RecordError::Invalid(SaveError::Edit(pdf_edit::EditError::NotRestackable(refusal))) => {
+            Some(*refusal)
+        }
+        _ => None,
+    }
+}
+
+/// What a refused mirror or turn was refused for, when `pdf-edit` refused the items
+/// or the matrix themselves. `None` for any other failure.
+pub fn transform_refusal(error: &RecordError) -> Option<pdf_edit::TransformRefusal> {
+    match error {
+        RecordError::Invalid(SaveError::Edit(pdf_edit::EditError::NotTransformable(refusal))) => {
+            Some(*refusal)
+        }
+        _ => None,
+    }
+}
+
+/// What a refused crop was refused for, when `pdf-edit` refused the image or
+/// the crop themselves. `None` for any other failure.
+pub fn crop_refusal(error: &RecordError) -> Option<pdf_edit::CropRefusal> {
+    match error {
+        RecordError::Invalid(SaveError::Edit(pdf_edit::EditError::NotCroppable(refusal))) => {
+            Some(*refusal)
+        }
+        _ => None,
+    }
+}
+
+/// What a refused size or colour was refused for, when `pdf-edit` refused
+/// the text itself. `None` for any other failure.
+pub fn text_style_refusal(error: &RecordError) -> Option<pdf_edit::TextStyleRefusal> {
+    match error {
+        RecordError::Invalid(SaveError::Edit(pdf_edit::EditError::TextStyleRefused(refusal))) => {
+            Some(*refusal)
+        }
+        _ => None,
+    }
+}
+
+/// What a selection's page says of rearranging it, each `None` where that
+/// cannot be told.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SelectionOffer {
+    /// See [`restack_offer_of`].
+    pub restack: Option<pdf_edit::RestackOffer>,
+    /// Whether its images and shapes can be mirrored and turned; not asked of
+    /// a selection with text in it.
+    pub transform: Option<Result<(), pdf_edit::TransformRefusal>>,
+    /// How its text looks now and what of that can be changed, for every run
+    /// the page paints it with: one written in two fonts for want of a letter
+    /// is two. Not asked of a selection with no text in it.
+    pub text: Option<Vec<pdf_edit::TextStyleOffer>>,
+    /// How its text is arranged, when that is the lines of one paragraph.
+    pub paragraph: Option<pdf_edit::ParagraphOffer>,
+}
+
+impl SelectionOffer {
+    /// With what the page says of the text in it.
+    fn with_text(self, text: Option<pdf_edit::TextOffer>) -> Self {
+        let (text, paragraph) = text.map(|text| (text.runs, text.paragraph)).unzip();
+        Self {
+            text,
+            paragraph: paragraph.flatten(),
+            ..self
+        }
+    }
+
+    /// With the text of a page the reader sees turned as it is, and its lines
+    /// not to be arranged.
+    fn on_page(mut self, document: &Document, selection: &pdf_edit::Selection) -> Self {
+        let page = selection.runs.first().map(|run| run.page);
+        if let Some(paragraph) = self.paragraph.as_mut() {
+            if page.is_some_and(|page| is_turned(document, page)) {
+                let turned = pdf_edit::TextStyleRefusal::NotLevel;
+                paragraph.refusal.get_or_insert(turned);
+            }
+        }
+        self
+    }
+}
+
+/// Everything a menu asks of `selection`'s page before it opens. The page as
+/// the reader sees it is the pending queue written on a copy, so it is made
+/// once for all the questions.
+pub fn selection_offer_of(
+    document: &Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    selection: &pdf_edit::Selection,
+) -> SelectionOffer {
+    offer_as_written(document, base, sources, selection).on_page(document, selection)
+}
+
+fn offer_as_written(
+    document: &Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    selection: &pdf_edit::Selection,
+) -> SelectionOffer {
+    // The page would answer for the other of the two, but for text that the
+    // order it is painted in tells.
+    let named = pdf_edit::remove_selection(selection);
+    if named.is_some_and(|named| names_a_twin(document, base, sources, &named)) {
+        let text = |page: &lopdf::Document, object| {
+            twin_text_offer(document, base, sources, (page, object), &selection.runs)
+        };
+        let text = on_written_page(document, base, sources, selection, text).flatten();
+        return SelectionOffer::default().with_text(text);
+    }
+    let offer = on_written_page(document, base, sources, selection, |page, object| {
+        let items = pdf_edit::transform_items(selection);
+        SelectionOffer {
+            restack: pdf_edit::restack_offer(page, object, selection).ok(),
+            transform: items.and_then(|items| pdf_edit::transform_offer(page, object, &items).ok()),
+            ..SelectionOffer::default()
+        }
+        .with_text(text_offer(
+            document,
+            base,
+            sources,
+            (page, object),
+            &selection.runs,
+        ))
+    });
+    offer.unwrap_or_else(|| {
+        let text = blank_page_text_offer(document, base, sources, selection);
+        SelectionOffer::default().with_text(text)
+    })
+}
+
+/// [`SelectionOffer::text`] of `runs` on `page`, the page as the save writes
+/// it. A run the queue added or retyped goes by another name or box there
+/// than the reader is shown, and is looked for by what it says and where.
+fn text_offer(
+    document: &Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    (page, object): (&lopdf::Document, lopdf::ObjectId),
+    runs: &[TextRun],
+) -> Option<pdf_edit::TextOffer> {
+    let id = runs.first()?.page;
+    // A copy still in the queue goes by the name its font has in the clip,
+    // which here may be that of the word it was laid over.
+    let is_a_copy = |run: &TextRun| crate::checkpoint::is_a_copy(document, run.id);
+    if !crate::as_written::has_pushes(document, id) && !runs.iter().any(is_a_copy) {
+        if let Ok(offer) = pdf_edit::text_offer(page, object, runs) {
+            return Some(offer);
+        }
+    }
+    let runs = runs_as_written(document, base, sources, (page, object), runs)?;
+    pdf_edit::text_offer(page, object, &runs).ok()
+}
+
+/// [`text_offer`] of runs one of which has another just like it in its place:
+/// `None` unless each is told by what is painted before it.
+fn twin_text_offer(
+    document: &Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    (page, object): (&lopdf::Document, lopdf::ObjectId),
+    runs: &[TextRun],
+) -> Option<pdf_edit::TextOffer> {
+    let id = runs.first()?.page;
+    let written = pdf_edit::read_page_object_content(page, object, id).ok()?;
+    let backing = (page, object);
+    let as_written = AsWritten::new(document, base, sources, id, backing, written.text_runs);
+    let runs: Option<Vec<TextRun>> = (runs.iter())
+        .map(|run| match as_written.trace(run) {
+            Traced::At(found) => Some(found),
+            Traced::WhereShown | Traced::Unsure => None,
+        })
+        .collect();
+    pdf_edit::text_offer(page, object, &runs?).ok()
+}
+
+/// `runs`, all on one page, as `object` of `page` paints them, the page with
+/// the queue written: one written in several fonts is several there.
+fn runs_as_written(
+    document: &Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    (page, object): (&lopdf::Document, lopdf::ObjectId),
+    runs: &[TextRun],
+) -> Option<Vec<TextRun>> {
+    let id = runs.first()?.page;
+    let written = pdf_edit::read_page_object_content(page, object, id).ok()?;
+    let as_written = AsWritten::new(
+        document,
+        base,
+        sources,
+        id,
+        (page, object),
+        written.text_runs,
+    );
+    let found: Vec<Option<TextRun>> = runs.iter().map(|run| as_written.find(run)).collect();
+    if let Some(found) = found.iter().cloned().collect::<Option<Vec<_>>>() {
+        return Some(found);
+    }
+    // What is written under another name, or where it is shown: but not where
+    // that may be another run like it.
+    let runs = (found.into_iter().zip(runs))
+        .map(|(found, run)| {
+            found.or_else(|| match as_written.trace(run) {
+                Traced::At(found) => Some(found),
+                Traced::WhereShown => Some(run.clone()),
+                Traced::Unsure => None,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?
+        .into_iter();
+    let named = Command::Batch(runs.map(Command::RemoveTextRun).collect());
+    let written = crate::checkpoint::rebind_on_written_page(id, page, object, named)?;
+    let runs = children(&written).iter().filter_map(|child| match child {
+        Command::RemoveTextRun(run) => Some(run.clone()),
+        _ => None,
+    });
+    Some(runs.collect())
+}
+
+/// The underlines and strikes on a page that `command` draws again, moves or
+/// takes off because they go with a run it names, as the page is shown. They
+/// are shapes of their own to the reader, who may have locked one.
+///
+/// It takes a copy of the page's document, so it is for when an edit is
+/// recorded, and only where the answer matters.
+pub fn lines_redrawn_by(
+    document: &Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    command: &Command,
+) -> Vec<pdf_document::PathItem> {
+    let mut runs: Vec<&TextRun> = Vec::new();
+    // A format that gives no more than a look is recorded without its text
+    // style, which draws the lines of every run it names, unless the look
+    // pushes one of them along (`record_text_format`).
+    let only_restyles = text_format::parts(command).is_some_and(|(restyles, style)| {
+        !text_format::changes_anything(&style)
+            && matches!(
+                pushes_a_line(document, base, sources, &restyles, &style),
+                Ok(false)
+            )
+    });
+    for child in children(command) {
+        match child {
+            Command::RemoveTextRun(item) | Command::MoveTextRun { item, .. } => runs.push(item),
+            Command::RestyleTextRun { item, from, to }
+                if from.underline && !to.underline || from.strike && !to.strike =>
+            {
+                runs.push(item);
+            }
+            Command::RestackContent { runs: items, .. } => runs.extend(items),
+            Command::SetTextStyle { texts, .. } if !only_restyles => {
+                runs.extend(texts.iter().flat_map(|text| text.runs()));
+            }
+            _ => {}
+        }
+    }
+    let mut pages: Vec<PageId> = runs.iter().map(|run| run.page).collect();
+    pages.sort_unstable();
+    pages.dedup();
+    let lines = pages.into_iter().filter_map(|page| {
+        let runs: Vec<&TextRun> = runs
+            .iter()
+            .copied()
+            .filter(|run| run.page == page)
+            .collect();
+        lines_of_runs(document, base, sources, page, &runs)
+    });
+    lines.flatten().collect()
+}
+
+/// The lines of `runs`, all on `page`, as the page is shown.
+fn lines_of_runs(
+    document: &Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    page: PageId,
+    runs: &[&TextRun],
+) -> Option<Vec<pdf_document::PathItem>> {
+    let shown = crate::origin::read_pending_page_content_of(document, page, base, sources).ok()?;
+    if shown.paths.is_empty() {
+        return None;
+    }
+    let (probe, object) = match page_after_pending(document, base, sources, page).ok()? {
+        Some(written) => written,
+        None => {
+            let (written, object) = crate::origin::written_blank_page(document, page).ok()?;
+            (written.as_lopdf().clone(), object)
+        }
+    };
+    let written = pdf_edit::read_page_object_content(&probe, object, page).ok()?;
+    let runs: Vec<TextRun> = runs.iter().map(|run| (*run).clone()).collect();
+    let runs = runs_as_written(document, base, sources, (&probe, object), &runs)?;
+    let places = pdf_edit::text_run_places(&probe, object, &runs).ok()?;
+    let there = |bbox: Rect| {
+        let mut lines = places
+            .lines
+            .iter()
+            .filter_map(|place| written.paths.get(*place));
+        lines.any(|line| {
+            [
+                line.bbox.x - bbox.x,
+                line.bbox.y - bbox.y,
+                line.bbox.width - bbox.width,
+                line.bbox.height - bbox.height,
+            ]
+            .iter()
+            .all(|apart| apart.abs() < 1e-3)
+        })
+    };
+    let lines = shown.paths.into_iter().filter(|path| there(path.bbox));
+    Some(lines.collect())
+}
+
+/// [`text_offer`] on a blank page the session inserted, which
+/// [`on_shown_page`] has nothing to show of.
+fn blank_page_text_offer(
+    document: &Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    selection: &pdf_edit::Selection,
+) -> Option<pdf_edit::TextOffer> {
+    let page = selection.runs.first()?.page;
+    if !selection.is_on_one_page() || !crate::origin::is_blank_page(document, page) {
+        return None;
+    }
+    let (written, object) = crate::origin::written_blank_page(document, page).ok()?;
+    text_offer(
+        document,
+        base,
+        sources,
+        (written.as_lopdf(), object),
+        &selection.runs,
+    )
+}
+
+/// What each of [`pdf_document::Restack::ALL`] would do to `selection` as
+/// the reader sees its page — every pending page-content edit on it written
+/// first, on a copy, when there is one — or `None` when that cannot be told:
+/// a blank page the session inserted, or a member the page does not hold as
+/// named (a box a pending edit only estimates). A caller offers every
+/// restack then, and lets [`record_restack`] decide.
+pub fn restack_offer_of(
+    document: &Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    selection: &pdf_edit::Selection,
+) -> Option<pdf_edit::RestackOffer> {
+    on_shown_page(document, base, sources, selection, |page, object| {
+        pdf_edit::restack_offer(page, object, selection).ok()
+    })?
+}
+
+/// `ask`ed of `selection`'s page as the reader sees it, or `None` where there
+/// is no such page to ask: see [`restack_offer_of`].
+fn on_shown_page<T>(
+    document: &Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    selection: &pdf_edit::Selection,
+    ask: impl FnOnce(&lopdf::Document, lopdf::ObjectId) -> T,
+) -> Option<T> {
+    // The page would answer for the other of the two.
+    let named = pdf_edit::remove_selection(selection)?;
+    if names_a_twin(document, base, sources, &named) {
+        return None;
+    }
+    on_written_page(document, base, sources, selection, ask)
+}
+
+/// [`on_shown_page`], whatever the page holds in the place of `selection`.
+fn on_written_page<T>(
+    document: &Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    selection: &pdf_edit::Selection,
+    ask: impl FnOnce(&lopdf::Document, lopdf::ObjectId) -> T,
+) -> Option<T> {
+    if selection.is_empty() || !selection.is_on_one_page() {
+        return None;
+    }
+    let page = selection
+        .runs
+        .first()
+        .map(|run| run.page)
+        .or_else(|| selection.images.first().map(|image| image.page))
+        .or_else(|| selection.paths.first().map(|path| path.page))?;
+    let pending_on_page = document
+        .pending_edits
+        .entries()
+        .iter()
+        .flat_map(children)
+        .any(|entry| crate::content::writes_on(entry, page));
+    if pending_on_page {
+        let (probe, object) =
+            crate::content::page_after_pending(document, base, sources, page).ok()??;
+        return Some(ask(&probe, object));
+    }
+    match crate::origin::page_backing(document, page, base, sources).ok()? {
+        crate::origin::PageBacking::Object { document, object } => {
+            Some(ask(document.as_lopdf(), object))
+        }
+        crate::origin::PageBacking::Empty => None,
     }
 }
 
@@ -175,8 +775,15 @@ pub fn record_content_batch(
     sources: ImportedSources<'_, '_>,
     command: Command,
 ) -> Result<(), RecordError> {
+    if must_be_written_first(document, base, sources, &command) {
+        return Err(save_first());
+    }
     blank_page::record(document, command, |document, command| {
-        record_batch(document, base, sources, command)
+        pushed::checked(document, base, sources, command, |document, command| {
+            keeping_the_queue(document, base, sources, command, |document, command| {
+                record_batch(document, base, sources, command)
+            })
+        })
     })
 }
 
@@ -186,7 +793,7 @@ fn record_batch(
     base: &LopdfDocument,
     sources: ImportedSources<'_, '_>,
     command: Command,
-) -> Result<(), RecordError> {
+) -> Result<Checked, RecordError> {
     let command = restyle::in_paint_order(command);
     if strands_inserted_line(document, &command) {
         return Err(save_first());
@@ -196,7 +803,11 @@ fn record_batch(
         // holds, so the untouched page is what it is checked against.
         Ok(Some((index, folded))) => {
             validate_content_command(document, base, sources, &folded)?;
-            amend(document, index, folded)
+            if turns_later_edits_to_a_twin(document, base, sources, index, &folded) {
+                return Err(save_first());
+            }
+            amend(document, index, folded)?;
+            Ok(Checked::Alone)
         }
         // A step of its own. Its runs are named as the reader sees them now —
         // where a pending edit moved them, as one retyped them, or as one
@@ -210,12 +821,30 @@ fn record_batch(
                 (_, Err(error)) => return Err(error.into()),
                 _ => {}
             }
-            append(document, command)
+            let last = document.pending_edits.entries().len();
+            let misled = |command: &Command| {
+                turns_later_edits_to_a_twin(document, base, sources, last, command)
+            };
+            // The order it came in is kept where it does no harm: runs moved
+            // are painted in it.
+            let command = if misled(&command) {
+                let ordered = last_painted_first(command);
+                if misled(&ordered) {
+                    return Err(save_first());
+                }
+                validate_content_command_after_pending(document, base, sources, &ordered)
+                    .map_err(|_| save_first())?;
+                ordered
+            } else {
+                command
+            };
+            append(document, command)?;
+            Ok(Checked::WithTheQueue)
         }
     }
 }
 
-fn append(document: &mut Document, command: Command) -> Result<(), RecordError> {
+pub(crate) fn append(document: &mut Document, command: Command) -> Result<(), RecordError> {
     // `EditLog::apply` needs `&mut EditLog` and `&mut Document` at once.
     let mut log = std::mem::take(&mut document.pending_edits);
     let applied = log.apply(document, command);
@@ -361,7 +990,7 @@ fn pending_insertion_amendment_index(
     // placement identify the insertion that the caller originally targeted.
     if let Some(index) = index {
         if matches!(document.pending_edits.entries().get(index),
-            Some(Command::InsertTextRun(run))
+            Some(Command::InsertTextRun(run) | Command::InsertPaintedText { item: run, .. })
                 if run.page == item.page
                     && run.resource_font_name == item.resource_font_name
                     && run.font_kind == item.font_kind
@@ -466,6 +1095,18 @@ fn with_queued_item(queued: &Command, command: Command) -> Command {
             ..run.clone()
         });
     }
+    if let Command::InsertPaintedText { item, paint } = queued {
+        let (mut item, mut paint) = (item.clone(), paint.clone());
+        match command {
+            Command::MoveTextRun { to, .. } => {
+                paint.ctm.e += to.x - item.bbox.x;
+                paint.ctm.f += to.y - item.bbox.y;
+            }
+            Command::ReplaceTextRunContent { after, .. } => item.text = after,
+            other => return other,
+        }
+        return Command::InsertPaintedText { item, paint };
+    }
     if let (Command::MoveTextRun { item, .. }, Command::MoveTextRun { to, .. }) = (queued, &command)
     {
         return Command::MoveTextRun {
@@ -522,6 +1163,7 @@ pub fn target(command: &Command) -> Option<Target> {
         | Command::RemoveImage { item, .. }
         | Command::MoveImage { item, .. }
         | Command::ResizeImage { item, .. }
+        | Command::CropImage { item, .. }
         | Command::ReplaceImageSource { item, .. } => Target::Image(item.id, item.page),
         Command::MovePath { item, .. }
         | Command::ResizePath { item, .. }
@@ -529,6 +1171,30 @@ pub fn target(command: &Command) -> Option<Target> {
         | Command::RestorePath(item) => Target::Path(item.id, item.page),
         _ => return None,
     })
+}
+
+/// [`target`] for a command that may name several items: every image and
+/// shape a transform takes along, every run of a text style, and otherwise
+/// the one item or none.
+pub fn targets(command: &Command) -> Vec<Target> {
+    match command {
+        Command::TransformContent { items, .. } => items
+            .iter()
+            .map(|item| match item {
+                TransformItem::Image(item) => Target::Image(item.id, item.page),
+                TransformItem::Path(item) => Target::Path(item.id, item.page),
+            })
+            .collect(),
+        // With the lines that go along: a later edit of one looks for it
+        // where this leaves it.
+        Command::SetTextStyle { texts, lines, .. } => {
+            let runs = texts.iter().flat_map(|text| text.runs());
+            runs.map(|run| Target::Text(run.id, run.page))
+                .chain((lines.iter()).map(|(line, _)| Target::Path(line.id, line.page)))
+                .collect()
+        }
+        single => target(single).into_iter().collect(),
+    }
 }
 
 fn children(command: &Command) -> &[Command] {
@@ -552,7 +1218,7 @@ fn queued_batch(
     document: &Document,
     command: &Command,
 ) -> Result<Option<(usize, Command)>, RecordError> {
-    let wanted: Vec<Target> = children(command).iter().filter_map(target).collect();
+    let wanted: Vec<Target> = children(command).iter().flat_map(targets).collect();
     let entries = document.pending_edits.entries();
     let touched: Vec<usize> = entries
         .iter()
@@ -560,7 +1226,7 @@ fn queued_batch(
         .filter(|(_, entry)| {
             children(entry)
                 .iter()
-                .filter_map(target)
+                .flat_map(targets)
                 .any(|queued| wanted.contains(&queued))
         })
         .map(|(index, _)| index)
@@ -572,6 +1238,11 @@ fn queued_batch(
             Err(save_first())
         };
     };
+    // Neither a transform nor an edit after one folds (see `transform`).
+    let transformed = |entry| transform::transforms(entry, &wanted);
+    if transformed(command) || transformed(&entries[index]) {
+        return Err(save_first());
+    }
     let (Command::Batch(queued), Command::Batch(next)) = (&entries[index], command) else {
         return Err(save_first());
     };
@@ -730,13 +1401,13 @@ fn fold_into_queued_batch(
 fn edited_again_later(document: &Document, index: usize, batch: &Command) -> bool {
     let pages: Vec<PageId> = children(batch)
         .iter()
-        .filter_map(target)
+        .flat_map(targets)
         .map(|target| target_page(&target))
         .collect();
     document.pending_edits.entries()[index + 1..]
         .iter()
         .flat_map(children)
-        .filter_map(target)
+        .flat_map(targets)
         .any(|target| pages.contains(&target_page(&target)))
 }
 
@@ -746,21 +1417,25 @@ fn target_page(target: &Target) -> PageId {
     }
 }
 
+fn target_id(target: &Target) -> ContentItemId {
+    match target {
+        Target::Text(id, _) | Target::Image(id, _) | Target::Path(id, _) => *id,
+    }
+}
+
 /// Whether `command` edits items of a queued batch that inserted a line, yet
 /// names none of that entry's pending items: it was built from the runs the
 /// file held, so — folded or appended — the inserted line would be kept
 /// beside the new text, ghost text on save.
 fn strands_inserted_line(document: &Document, command: &Command) -> bool {
     let wanted: Vec<Target> = children(command).iter().filter_map(target).collect();
-    let entry_of = |target: &Target| match target {
-        Target::Text(id, _) | Target::Image(id, _) | Target::Path(id, _) => {
-            pdf_edit::pending_log_index(*id)
-        }
-    };
+    let entry_of = |target: &Target| pdf_edit::pending_log_index(target_id(target));
     let inserts = |child: &Command| {
         matches!(
             child,
-            Command::InsertTextRun(_) | Command::InsertTextRunLike { .. }
+            Command::InsertTextRun(_)
+                | Command::InsertTextRunLike { .. }
+                | Command::InsertPaintedText { .. }
         )
     };
     let entries = document.pending_edits.entries();
@@ -776,8 +1451,8 @@ fn strands_inserted_line(document: &Document, command: &Command) -> bool {
     })
 }
 
-fn save_first() -> RecordError {
-    unsupported("This text has an unsaved edit — save the document before editing it again.")
+pub(crate) fn save_first() -> RecordError {
+    RecordError::SaveFirst
 }
 
 fn unsupported(detail: &str) -> RecordError {

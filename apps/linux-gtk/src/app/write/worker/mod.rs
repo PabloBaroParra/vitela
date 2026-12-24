@@ -98,9 +98,14 @@ pub(super) fn spawn_write<W, E>(
                     // and a tab switch lift it.
                     let view = take_view_state(&viewer);
                     let guides = crate::app::guides::take(&viewer);
+                    let tracked = crate::app::content_edit::tracked::take_saved(&viewer);
+                    let painting = crate::app::content_edit::format_painter::hold(&viewer);
                     show_document(&viewer, generation, reopened);
                     crate::app::guides::restore(&viewer, guides);
+                    crate::app::content_edit::tracked::restore_saved(&viewer, tracked);
                     restore_view_state(&viewer, generation, view);
+                    crate::app::content_edit::format_painter::carry_over(&viewer, painting);
+                    crate::app::comments::saved(&viewer);
                     perf::finish("save.rebuild", rebuilding, &[("pages", page_count.into())]);
                     perf::finish("save.total", started, &[("pages", page_count.into())]);
                     // The work the recovery entry protected is on disk now.

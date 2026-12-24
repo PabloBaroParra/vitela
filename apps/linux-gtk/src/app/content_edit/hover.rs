@@ -30,6 +30,9 @@
 //! The corners of a selected image or shape keep their resize handles: a
 //! corner there is [`Zone::Handle`], not border.
 
+use std::collections::HashSet;
+use std::rc::Rc;
+
 use gtk::prelude::*;
 use gtk::{cairo, gdk, glib, DrawingArea, EventControllerMotion};
 use pdf_document::{ContentItemId, Rect, TextRun};
@@ -38,8 +41,10 @@ use pdf_render::{place_rect, TextRect};
 use crate::app::selection::{handle_reach, pointer_to_pdf};
 use crate::app::state::{DocumentSession, PageSlot, Viewer};
 
+use super::locks::{self, hit};
 use super::multi::{self, Member};
-use super::{geometry, image, model, path, text};
+use super::tracked::Key;
+use super::{format_painter, geometry, image, model, path, text, turning};
 
 /// How far the outline sits outside the item's box, in device pixels — so
 /// it does not run through the glyphs or the picture's own edge.
@@ -52,6 +57,9 @@ pub(crate) const BORDER_BAND_PX: f64 = 4.0;
 /// The move cursor, by the names a cursor theme may know it under: the CSS
 /// name first, then the older ones.
 const MOVE_CURSOR_NAMES: [&str; 3] = ["move", "all-scroll", "fleur"];
+/// The rotation handle's (`turning`): no theme has one for a turn, so it is
+/// the one for something to take hold of.
+const TURN_CURSOR_NAMES: [&str; 3] = ["grab", "openhand", "pointer"];
 
 /// Which part of the hovered item the pointer is on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,10 +85,13 @@ pub(crate) struct Hover {
 
 /// The items that carry resize handles right now: the selected image and
 /// the selected shape, on the page being hovered.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct Handles {
     pub(crate) image: Option<ContentItemId>,
     pub(crate) path: Option<ContentItemId>,
+    /// The locked items there: what lies on one is found before it, and it
+    /// has no handles.
+    pub(crate) locked: Rc<HashSet<Key>>,
 }
 
 impl Handles {
@@ -96,10 +107,14 @@ impl Handles {
                 .as_ref()
                 .filter(|selected| selected.page_index == page_index)
                 .map(|selected| selected.item.id),
+            locked: locks::keys_at(session, page_index),
         }
     }
 
-    fn carries(self, member: &Member) -> bool {
+    fn carries(&self, member: &Member) -> bool {
+        if hit::holds(&self.locked, member) {
+            return false;
+        }
         match member {
             Member::Image(image) => self.image == Some(image.id),
             Member::Path(path) => self.path == Some(path.id),
@@ -197,7 +212,7 @@ fn zone_of(
     point: (f64, f64),
     scale: f64,
     reach: f64,
-    handles: Handles,
+    handles: &Handles,
 ) -> Option<Zone> {
     let bbox = member_bbox(member)?;
     if handles.carries(member) && geometry::corner_at(bbox, point, reach).is_some() {
@@ -222,15 +237,15 @@ pub(crate) fn resolve(
     reach: f64,
     handles: Handles,
 ) -> Option<Hover> {
-    if let Some(member) = multi::member_at(content, point, reach) {
-        let zone = zone_of(&member, point, scale, reach, handles).unwrap_or(Zone::Border);
+    if let Some(member) = hit::item_at(content, &handles.locked, point, reach) {
+        let zone = zone_of(&member, point, scale, reach, &handles).unwrap_or(Zone::Border);
         return Some(Hover {
             page_index,
             member,
             zone,
         });
     }
-    held_on_band(current, page_index, point, scale, reach, handles)
+    held_on_band(current, page_index, point, scale, reach, &handles)
 }
 
 /// `current`, still hovered while `point` is on its border band.
@@ -240,7 +255,7 @@ fn held_on_band(
     point: (f64, f64),
     scale: f64,
     reach: f64,
-    handles: Handles,
+    handles: &Handles,
 ) -> Option<Hover> {
     let held = current.filter(|hover| hover.page_index == page_index)?;
     let zone =
@@ -260,6 +275,7 @@ pub(crate) fn dragging(session: &DocumentSession) -> bool {
         || session.image_drag.is_some()
         || session.path_drag.is_some()
         || session.selection_gesture.is_some()
+        || session.rotation_drag.is_some()
 }
 
 /// The item whose outer band holds `point` with nothing hovered: whatever
@@ -270,13 +286,14 @@ fn band_owner(
     point: (f64, f64),
     scale: f64,
     reach: f64,
-    handles: Handles,
+    handles: &Handles,
 ) -> Option<Hover> {
     let step = (OUTLINE_PAD_PX + BORDER_BAND_PX + 1.0) / usable_scale(scale);
     [(step, 0.0), (-step, 0.0), (0.0, step), (0.0, -step)]
         .into_iter()
         .find_map(|(dx, dy)| {
-            let member = multi::member_at(content, (point.0 + dx, point.1 + dy), reach)?;
+            let beside = (point.0 + dx, point.1 + dy);
+            let member = hit::item_at(content, &handles.locked, beside, reach)?;
             let candidate = Hover {
                 page_index,
                 member,
@@ -339,7 +356,11 @@ fn follow_pointer(
     y: f64,
     refind: bool,
 ) {
-    if track(viewer, page_index, x, y, refind) {
+    let on_handle = follow_turn_handle(viewer, area, page_index, x, y);
+    if on_handle == Some(true) {
+        return;
+    }
+    if track(viewer, page_index, x, y, refind) || on_handle == Some(false) {
         let zone = viewer
             .state
             .borrow()
@@ -352,6 +373,41 @@ fn follow_pointer(
     }
 }
 
+/// Takes the pointer at `(x, y)` onto the rotation handle or off it. On it
+/// nothing else is hovered, whatever lies there: a press takes the handle.
+/// `Some` tells which it now is, and `None` that it was on none before
+/// either, or that something is being dragged, which changes neither.
+fn follow_turn_handle(
+    viewer: &Viewer,
+    area: &impl IsA<gtk::Widget>,
+    page_index: usize,
+    x: f64,
+    y: f64,
+) -> Option<bool> {
+    let (was_on, is_dragging) = {
+        let state = viewer.state.borrow();
+        let session = state.session.as_ref()?;
+        (session.content_hover_turn, dragging(session))
+    };
+    if is_dragging {
+        return None;
+    }
+    let reach = handle_reach(viewer, page_index);
+    let is_on = pointer_to_pdf(viewer, page_index, x, y)
+        .is_some_and(|point| turning::is_at(viewer, page_index, point, reach));
+    if is_on && was_on != Some(page_index) {
+        clear(viewer);
+        area.set_cursor(named_cursor(&TURN_CURSOR_NAMES).as_ref());
+    }
+    let mut state = viewer.state.borrow_mut();
+    let session = state.session.as_mut()?;
+    session.content_hover_turn = is_on.then_some(page_index);
+    if is_on {
+        session.content_hover_pointer = Some((page_index, x, y));
+    }
+    (is_on || was_on.is_some()).then_some(is_on)
+}
+
 /// The cursor names for `zone`, best first; none means the default arrow.
 /// Only the border moves an item as a whole, so only it changes the cursor.
 pub(crate) fn cursor_names(zone: Option<Zone>) -> &'static [&'static str] {
@@ -361,16 +417,14 @@ pub(crate) fn cursor_names(zone: Option<Zone>) -> &'static [&'static str] {
     }
 }
 
-/// The cursor for `zone`, or `None` when the zone has none of its own.
-fn zone_cursor(zone: Option<Zone>) -> Option<gdk::Cursor> {
+/// The cursor known by the first of `names` the theme has, or `None` for no
+/// names.
+fn named_cursor(names: &[&str]) -> Option<gdk::Cursor> {
     // `from_name` never fails, so the later names ride as fallbacks of the
     // first rather than being tried in turn.
-    cursor_names(zone)
-        .iter()
-        .rev()
-        .fold(None, |fallback, name| {
-            gdk::Cursor::from_name(name, fallback.as_ref())
-        })
+    names.iter().rev().fold(None, |fallback, name| {
+        gdk::Cursor::from_name(name, fallback.as_ref())
+    })
 }
 
 /// Shows `zone`'s cursor on `area`, or — when the zone has none — whatever
@@ -385,7 +439,7 @@ fn set_cursor(viewer: &Viewer, area: &impl IsA<gtk::Widget>, zone: Option<Zone>)
         area.set_cursor_from_name(Some(crate::app::drag_copy::COPY_CURSOR));
         return;
     }
-    let cursor = zone_cursor(zone).or_else(|| crate::app::arming::cursor(viewer));
+    let cursor = named_cursor(cursor_names(zone)).or_else(|| crate::app::arming::cursor(viewer));
     area.set_cursor(cursor.as_ref());
 }
 
@@ -398,7 +452,7 @@ fn track(viewer: &Viewer, page_index: usize, x: f64, y: f64, refind: bool) -> bo
         if let Some(session) = state.session.as_mut() {
             session.content_hover_pointer = Some((page_index, x, y));
         }
-        state.content_edit_mode && state.content_insert_mode.is_none()
+        state.content_edit_mode && !format_painter::press_is_taken(&state)
     };
     if !armed {
         return clear(viewer);
@@ -425,11 +479,21 @@ fn track(viewer: &Viewer, page_index: usize, x: f64, y: f64, refind: bool) -> bo
         let hover = session.pages.get(page_index).and_then(|page| {
             let (content, scale) = (page.content.as_ref()?, page.budget.factor);
             let current = session.content_hover.as_ref();
-            resolve(content, current, page_index, point, scale, reach, handles).or_else(|| {
+            let near = handles.clone();
+            resolve(content, current, page_index, point, scale, reach, near).or_else(|| {
                 (refind && current.is_none())
-                    .then(|| band_owner(content, page_index, point, scale, reach, handles))
+                    .then(|| band_owner(content, page_index, point, scale, reach, &handles))
                     .flatten()
             })
+        });
+        // A locked item is outlined as ever, but its border moves nothing.
+        let hover = hover.map(|hover| Hover {
+            zone: if hit::holds(&handles.locked, &hover.member) {
+                Zone::Inside
+            } else {
+                hover.zone
+            },
+            ..hover
         });
         if session.content_hover == hover {
             return false;
@@ -461,6 +525,9 @@ fn leave(viewer: &Viewer, page_index: usize) {
         {
             session.content_hover_pointer = None;
         }
+        if session.content_hover_turn == Some(page_index) {
+            session.content_hover_turn = None;
+        }
         if session
             .content_hover
             .as_ref()
@@ -488,12 +555,12 @@ pub(crate) fn clear(viewer: &Viewer) -> bool {
         let Some(session) = state.session.as_mut() else {
             return false;
         };
-        let Some(previous) = session.content_hover.take() else {
+        let Some(page_index) = take_hovered(session) else {
             return false;
         };
         session
             .pages
-            .get(previous.page_index)
+            .get(page_index)
             .map(|page| page.highlights.clone())
     };
     if let Some(area) = area {
@@ -501,6 +568,14 @@ pub(crate) fn clear(viewer: &Viewer) -> bool {
         area.queue_draw();
     }
     true
+}
+
+/// Takes the hovered item, or the rotation handle, off `session`: the page
+/// it was on, if there was either.
+fn take_hovered(session: &mut DocumentSession) -> Option<usize> {
+    let handle = session.content_hover_turn.take();
+    let item = session.content_hover.take();
+    item.map(|hover| hover.page_index).or(handle)
 }
 
 /// Drops the hover, its outline and its move cursor because the page
@@ -512,10 +587,10 @@ pub(crate) fn clear(viewer: &Viewer) -> bool {
 /// Takes the session rather than the viewer: every caller already holds it
 /// borrowed. A cursor change and a queued draw call nothing back into it.
 pub(crate) fn forget(session: &mut DocumentSession) {
-    let Some(previous) = session.content_hover.take() else {
+    let Some(page_index) = take_hovered(session) else {
         return;
     };
-    if let Some(page) = session.pages.get(previous.page_index) {
+    if let Some(page) = session.pages.get(page_index) {
         // A hover exists only while nothing is armed (`track`), so there is
         // no armed cursor to fall back to — and no state to read it from
         // here, where the caller holds it.
@@ -606,7 +681,7 @@ pub(super) fn border_member(
     }
     let scale = page.budget.factor;
     let handles = Handles::of(session, page_index);
-    (zone_of(&hover.member, point, scale, reach, handles) == Some(Zone::Border))
+    (zone_of(&hover.member, point, scale, reach, &handles) == Some(Zone::Border))
         .then(|| hover.member.clone())
 }
 
@@ -649,13 +724,41 @@ pub(crate) fn border_block(
         return None;
     };
     let state = viewer.state.borrow();
-    let content = state
-        .session
-        .as_ref()?
-        .pages
-        .get(page_index)?
-        .content
-        .as_ref()?;
+    let session = state.session.as_ref()?;
+    whole_block(session.pages.get(page_index)?.content.as_ref()?, &runs)
+}
+
+/// [`border_block`] with nothing hovered, as while something is armed: the
+/// block of whatever text has `point` on its band.
+pub(crate) fn banded_block(
+    viewer: &Viewer,
+    page_index: usize,
+    point: (f64, f64),
+) -> Option<(TextRun, Vec<TextRun>)> {
+    let reach = handle_reach(viewer, page_index);
+    let state = viewer.state.borrow();
+    let session = state.session.as_ref()?;
+    let page = session.pages.get(page_index)?;
+    let content = page.content.as_ref()?;
+    let handles = Handles::of(session, page_index);
+    let owner = band_owner(
+        content,
+        page_index,
+        point,
+        page.budget.factor,
+        reach,
+        &handles,
+    )?;
+    let Member::Runs(runs) = owner.member else {
+        return None;
+    };
+    whole_block(content, &runs)
+}
+
+fn whole_block(
+    content: &pdf_document::PageContent,
+    runs: &[TextRun],
+) -> Option<(TextRun, Vec<TextRun>)> {
     let run = content.text_run(runs.first()?.id)?.clone();
     let block = model::block_runs(content, &run);
     Some((model::block_stand_in(run, &block), block))
@@ -840,19 +943,19 @@ mod tests {
         let corner = (99.0, 99.0);
         let selected = Handles {
             image: Some(ContentItemId(7)),
-            path: None,
+            ..Handles::default()
         };
 
         assert_eq!(
-            zone_of(&member, corner, 1.0, 8.0, selected),
+            zone_of(&member, corner, 1.0, 8.0, &selected),
             Some(Zone::Handle)
         );
         assert_eq!(
-            zone_of(&member, corner, 1.0, 8.0, Handles::default()),
+            zone_of(&member, corner, 1.0, 8.0, &Handles::default()),
             Some(Zone::Border)
         );
         assert_eq!(
-            zone_of(&member, (99.0, 130.0), 1.0, 8.0, selected),
+            zone_of(&member, (99.0, 130.0), 1.0, 8.0, &selected),
             Some(Zone::Border)
         );
     }
@@ -965,6 +1068,27 @@ mod tests {
         assert!(hovered(fixture.viewer()).is_some());
         super::super::set_mode(fixture.viewer(), false);
         assert_eq!(hovered(fixture.viewer()), None);
+    }
+
+    /// So does arming a copied format, whose press takes hold of nothing.
+    #[gtk::test]
+    fn gtk_ui_the_hover_ends_under_an_armed_format() {
+        let fixture = Fixture::new(PageRotation::None);
+        let viewer = fixture.viewer();
+        let middle = Fixture::middle(&fixture.runs[0]);
+        super::super::resolve_click(viewer, 0, middle);
+        let (x, y) = fixture.on_screen(middle);
+        track(viewer, 0, x, y);
+        assert!(hovered(viewer).is_some());
+
+        viewer.copy_format.emit_clicked();
+        assert_eq!(hovered(viewer), None);
+        track(viewer, 0, x, y);
+        assert_eq!(hovered(viewer), None);
+
+        viewer.copy_format.emit_clicked();
+        track(viewer, 0, x, y);
+        assert!(hovered(viewer).is_some());
     }
 
     fn highlights(fixture: &Fixture) -> DrawingArea {

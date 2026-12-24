@@ -88,8 +88,11 @@ pub fn retype_paragraph(
         });
     }
 
-    let width_of =
-        |line: &str| crate::text_run_bbox(document, page_object, template, line).map(|b| b.width);
+    let measures = crate::RunMeasures::new(document, page_object);
+    let width_of = |line: &str| {
+        let bbox = measures.bbox(template, line, crate::QueuedSpacing::default());
+        bbox.map(|bbox| bbox.width)
+    };
     let widest = block
         .lines
         .iter()
@@ -164,7 +167,7 @@ fn styled_insert(template: &TextRun, text: &str, bbox: Rect) -> Command {
 
 /// Removals of `runs`, last paint first: removing a run renumbers every run
 /// painted after it, so going backwards keeps the ids still to come valid.
-fn removals<'a>(runs: impl IntoIterator<Item = &'a TextRun>) -> Vec<Command> {
+pub(super) fn removals<'a>(runs: impl IntoIterator<Item = &'a TextRun>) -> Vec<Command> {
     let mut runs: Vec<&TextRun> = runs.into_iter().collect();
     runs.sort_by_key(|run| std::cmp::Reverse(run.id));
     runs.into_iter()

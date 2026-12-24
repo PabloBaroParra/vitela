@@ -127,6 +127,20 @@ pub(crate) fn carried(session: &DocumentSession, content_edit_mode: bool) -> Opt
             offset: offset(drag.origin, drag.current),
         });
     }
+    // Locked items are not moved, but a copy of them can be dragged out.
+    if let Some(SelectionGesture::Locked {
+        page_index,
+        members,
+        origin,
+        current,
+    }) = session.selection_gesture.as_ref()
+    {
+        return Some(Carried::Content {
+            page_index: *page_index,
+            members: members.clone(),
+            offset: offset(*origin, *current),
+        });
+    }
     if let Some(SelectionGesture::Move {
         page_index,
         origin,
@@ -274,9 +288,14 @@ fn stand_still(session: &mut DocumentSession) {
     if let Some(drag) = session.text_drag.as_mut() {
         drag.current = drag.origin;
     }
-    if let Some(SelectionGesture::Move {
-        origin, current, ..
-    }) = session.selection_gesture.as_mut()
+    if let Some(
+        SelectionGesture::Move {
+            origin, current, ..
+        }
+        | SelectionGesture::Locked {
+            origin, current, ..
+        },
+    ) = session.selection_gesture.as_mut()
     {
         *current = *origin;
     }
@@ -290,10 +309,11 @@ fn drop_object_drags(session: &mut DocumentSession) {
     session.text_drag = None;
     session.form_field_drag = None;
     session.selection_gesture = None;
+    session.rotation_drag = None;
 }
 
 /// Whether an object drag is in flight on `session`: an annotation, a form
-/// field or page content being moved or resized, or a marquee. What Escape
+/// field or page content being moved, resized or turned, or a marquee. What Escape
 /// cancels before anything else.
 pub(crate) fn in_flight(session: &DocumentSession) -> bool {
     session.annotation_drag.is_some()
@@ -302,6 +322,7 @@ pub(crate) fn in_flight(session: &DocumentSession) -> bool {
         || session.text_drag.is_some()
         || session.form_field_drag.is_some()
         || session.selection_gesture.is_some()
+        || session.rotation_drag.is_some()
 }
 
 /// Escape during a drag: drops the drag in flight, copy or move, recording

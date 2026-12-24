@@ -14,21 +14,42 @@
 //! that door's. The enablement is read from the same predicates the
 //! inspector shows or hides its rows by, and a greyed entry says why.
 //!
-//! There is no Group: no group concept exists yet, and "Group and ungroup"
-//! is its own item of the roadmap (#762).
+//! Group and Ungroup (#940) are always there, greyed with the reason when
+//! the selection gives them nothing to do. A group is one item to Align and
+//! Distribute, and none to Match size (`groups`).
+//!
+//! Lock (#942) follows them, or Unlock when anything selected is locked.
+//! What would change the selection is greyed then, and copying it is not.
+//!
+//! Bring forward, Send backward, Bring to front and Send to back (#935)
+//! are offered as the core answers for the page, greyed with its reason.
+//!
+//! Mirror horizontally and Mirror vertically (#946) are greyed with the
+//! reason for a selection with text in it, or with something the page draws
+//! in more than one place. So are Rotate 90° left and Rotate 90° right
+//! (#948), which turn the selection; the page's menu turns the page.
+//!
+//! Repeat on other pages… (#951) follows Duplicate, greyed as copying is, and
+//! in a document of one page.
 //!
 //! A single selected image gets [`image_menu`]'s Replace image… and Extract
 //! image… first (issue #924).
 
-use pdf_document::Rect;
+use pdf_document::{Rect, Restack};
 use pdf_edit::Selection;
+use pdf_render::PageRotation;
 
 use super::inspector::{self, align, center, distribute, matching};
-use super::{clipboard, duplicate, geometry, image_menu, multi};
+use super::transform::{Change, Direction, Quarter};
+use super::{
+    clipboard, duplicate, geometry, groups, image_menu, locks, multi, offers, repeat, restack,
+    transform,
+};
 use crate::app::context_menu::{Entry, Sections};
 use crate::app::i18n::tr;
 use crate::app::shortcuts;
 use crate::app::state::{DocumentSession, Viewer};
+use crate::app::z_order;
 
 /// Said when an entry runs after the selection it was offered for changed.
 const SELECTION_GONE: &str = "edit-menu-selection-gone";
@@ -69,6 +90,13 @@ fn grown(rect: Rect, by: f64) -> Rect {
     }
 }
 
+/// Whether a secondary press at `point` opens this menu: one inside the
+/// selection, or on an item of a group, which selects the group first as a
+/// click on it does.
+pub(crate) fn takes(viewer: &Viewer, page_index: usize, point: (f64, f64), reach: f64) -> bool {
+    hits(viewer, page_index, point, reach) || groups::select_at(viewer, page_index, point, reach)
+}
+
 /// Whether the Menu key should open this menu: content-edit mode with
 /// something selected and no retype box open.
 pub(crate) fn is_offered(viewer: &Viewer) -> bool {
@@ -80,6 +108,22 @@ pub(crate) fn is_offered(viewer: &Viewer) -> bool {
             .as_ref()
             .and_then(held)
             .is_some()
+}
+
+/// What the menu needs to know of the selection.
+struct Found {
+    held: Held,
+    several: bool,
+    image: bool,
+    centerable: bool,
+    rotation: PageRotation,
+    /// The groups in the selection.
+    groups: Vec<Selection>,
+    /// Why Group and Ungroup are greyed.
+    grouping: [Option<&'static str>; 2],
+    /// Why the selection cannot change, when it is locked.
+    locked: Option<String>,
+    locking: Option<locks::act::Act>,
 }
 
 /// The selection's menu, as things stand. Empty when there is nothing
@@ -94,14 +138,39 @@ pub(crate) fn entries(viewer: &Viewer) -> Sections {
             let several = session.content_selection.is_some();
             let image = !several && session.selected_image.is_some();
             let centerable = center::can_center(session, target);
-            Some((held, several, image, centerable, rotation))
+            let groups = groups::partition(session, &held.1);
+            let grouping = groups::act::refusals(session).unwrap_or_default();
+            Some(Found {
+                held,
+                several,
+                image,
+                centerable,
+                rotation,
+                groups,
+                grouping,
+                locked: locks::selected_refusal(session),
+                locking: locks::act::offered(session),
+            })
         })
     };
-    let Some((held, several, image, centerable, rotation)) = found else {
+    let Some(Found {
+        held,
+        several,
+        image,
+        centerable,
+        rotation,
+        groups,
+        grouping,
+        locked,
+        locking,
+    }) = found
+    else {
         return Vec::new();
     };
     let members = held.1.clone();
-    let refusal = viewer.content_edit_refusal();
+    let copying = viewer.content_edit_refusal();
+    // What changes the selection asks for one thing more than what copies it.
+    let refusal = copying.clone().or(locked);
     // Each entry acts on the selection the menu was opened over, and on
     // nothing once that has changed.
     let on_it = |run: Box<dyn Fn(&Viewer)>| {
@@ -120,9 +189,9 @@ pub(crate) fn entries(viewer: &Viewer) -> Sections {
     if several {
         arrange.push(submenu(
             "edit-inspector-align",
-            refusal
-                .clone()
-                .or_else(|| (!align::can_align(&members)).then(|| tr("edit-menu-align-needs"))),
+            refusal.clone().or_else(|| {
+                (!align::can_align(&members, &groups)).then(|| tr("edit-menu-align-needs"))
+            }),
             align::Edge::ALL
                 .into_iter()
                 .map(|edge| {
@@ -153,7 +222,8 @@ pub(crate) fn entries(viewer: &Viewer) -> Sections {
         arrange.push(submenu(
             "edit-inspector-distribute",
             refusal.clone().or_else(|| {
-                (!distribute::can_distribute(&members)).then(|| tr("edit-menu-distribute-needs"))
+                (!distribute::can_distribute(&members, &groups))
+                    .then(|| tr("edit-menu-distribute-needs"))
             }),
             distribute::Direction::ALL
                 .into_iter()
@@ -167,12 +237,24 @@ pub(crate) fn entries(viewer: &Viewer) -> Sections {
                 })
                 .collect(),
         ));
-        let sides = matching::Side::ALL.map(|side| matching::can_match(&members, side, rotation));
+        let sides =
+            matching::Side::ALL.map(|side| matching::can_match(&members, &groups, side, rotation));
+        // Grouped items keep their size: where they are what is missing, the
+        // reason is the group.
+        let match_reason = |sides: &[matching::Side], needs: &'static str| {
+            let ungrouped = |side: &_| matching::can_match(&members, &[], *side, rotation);
+            tr(if sides.iter().any(ungrouped) {
+                "edit-menu-match-grouped"
+            } else {
+                needs
+            })
+        };
         arrange.push(submenu(
             "edit-inspector-match",
-            refusal
-                .clone()
-                .or_else(|| (!sides.contains(&true)).then(|| tr("edit-menu-match-needs"))),
+            refusal.clone().or_else(|| {
+                (!sides.contains(&true))
+                    .then(|| match_reason(&matching::Side::ALL, "edit-menu-match-needs"))
+            }),
             matching::Side::ALL
                 .into_iter()
                 .zip(sides)
@@ -181,11 +263,28 @@ pub(crate) fn entries(viewer: &Viewer) -> Sections {
                         tr(match_label(side)),
                         on_it(Box::new(move |viewer| matching::match_side(viewer, side))),
                     )
-                    .refused((!offered).then(|| tr("edit-menu-match-side-needs")))
+                    .refused(
+                        (!offered).then(|| match_reason(&[side], "edit-menu-match-side-needs")),
+                    )
                 })
                 .collect(),
         ));
     }
+
+    // Asked of the page once, as the menu opens: everything offered when the
+    // core cannot tell without recording.
+    let refusals = offers::refusals(viewer).unwrap_or_default();
+    let change = |name: &str, change: Change, refused: &Option<String>| {
+        let run = on_it(Box::new(move |viewer| transform::transform(viewer, change)));
+        Entry::new(tr(name), run).refused(refused.clone())
+    };
+    arrange.extend(Direction::ALL.map(|direction| {
+        let (name, by) = (direction.name_key(), Change::Mirror(direction));
+        change(name, by, &refusals.mirror)
+    }));
+    arrange.extend(
+        Quarter::ALL.map(|quarter| change(quarter.name_key(), quarter.change(), &refusals.rotate)),
+    );
 
     let copy_refusal = viewer.text_extraction_refusal();
     let cut = Entry::new(
@@ -203,13 +302,15 @@ pub(crate) fn entries(viewer: &Viewer) -> Sections {
         })),
     )
     .shortcut(shortcuts::COPY)
-    .refused(copy_refusal);
+    .refused(copy_refusal.clone());
     let duplicate = Entry::new(
         tr("annotate-menu-duplicate"),
         on_it(Box::new(duplicate::duplicate)),
     )
     .shortcut(shortcuts::DUPLICATE)
-    .refused(refusal.clone());
+    .refused(copying.clone());
+    let repeat = Entry::new(tr("edit-menu-repeat"), on_it(Box::new(repeat::begin)))
+        .refused(copy_refusal.or(copying).or_else(|| repeat::refusal(viewer)));
     let delete = Entry::new(
         tr("annotate-delete"),
         on_it(Box::new(|viewer| {
@@ -219,11 +320,33 @@ pub(crate) fn entries(viewer: &Viewer) -> Sections {
     .shortcut(shortcuts::DELETE)
     .refused(refusal);
 
+    let order = Restack::ALL
+        .into_iter()
+        .zip(refusals.order)
+        .map(|(to, refused)| {
+            Entry::new(
+                tr(z_order::label_key(to)),
+                on_it(Box::new(move |viewer| restack::restack(viewer, to))),
+            )
+            .shortcut(z_order::shortcut(to))
+            .refused(refused)
+        })
+        .collect();
+
+    let mut grouping = groups::act::entries(grouping, |run| Box::new(on_it(run)));
+    grouping.extend(locking.map(|act| locks::act::entry(act, |run| Box::new(on_it(run)))));
+
     let mut sections = Vec::new();
     if image {
         sections.push(image_menu::entries(viewer, |run| Box::new(on_it(run))));
     }
-    sections.extend([arrange, vec![cut, copy, duplicate], vec![delete]]);
+    sections.extend([
+        arrange,
+        order,
+        grouping,
+        vec![cut, copy, duplicate, repeat],
+        vec![delete],
+    ]);
     sections
 }
 
@@ -298,9 +421,11 @@ mod tests {
                 "edit-menu-align-needs",
                 "edit-menu-center-needs",
                 "edit-menu-distribute-needs",
+                "edit-menu-match-grouped",
                 "edit-menu-match-needs",
                 "edit-menu-match-side-needs",
-            ]);
+            ])
+            .chain(groups::act::MESSAGE_KEYS);
         for key in keys {
             for language in [Language::English, Language::Spanish] {
                 assert!(has_message(language, key), "{key} in {language:?}");

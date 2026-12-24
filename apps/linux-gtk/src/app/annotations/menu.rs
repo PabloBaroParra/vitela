@@ -15,13 +15,14 @@
 //! shapes, stamps, text boxes or plain markup.
 
 use gtk::prelude::*;
-use pdf_document::{Annotation, AnnotationId, AnnotationKind, Color};
+use pdf_document::{Annotation, AnnotationId, AnnotationKind, Color, Restack};
 
 use crate::app::comments::{self, CardRequest};
 use crate::app::context_menu::{Entry, Sections};
 use crate::app::i18n::tr;
 use crate::app::shortcuts;
 use crate::app::state::Viewer;
+use crate::app::z_order;
 
 use super::recent_colors::color_hex;
 use super::{MARKUP_PRESETS, SELECTION_GONE};
@@ -49,6 +50,8 @@ struct Offer {
     locked: bool,
     lock: Option<String>,
     delete: Option<String>,
+    /// Why each of `Restack::ALL` is greyed (#935).
+    restack: [Option<String>; 4],
 }
 
 /// The way Edit retypes the selection.
@@ -101,6 +104,18 @@ impl Offer {
                 .clone()
                 .or_else(|| (!root).then(|| tr("annotate-menu-lock-comments-only"))),
             delete: gate("annotate-comment-locked"),
+            restack: {
+                let offered = pdf_annotate::annotation_restack_offer(document, annotation.id);
+                let mut reasons = [None, None, None, None];
+                for ((reason, result), to) in reasons.iter_mut().zip(offered).zip(Restack::ALL) {
+                    *reason = refusal.clone().or_else(|| {
+                        result
+                            .err()
+                            .map(|refused| tr(super::restack::refusal_key(refused, to)))
+                    });
+                }
+                reasons
+            },
         }
     }
 }
@@ -156,9 +171,26 @@ pub(crate) fn entries(viewer: &Viewer) -> Sections {
     let delete = Entry::new(tr("annotate-delete"), on_it(delete))
         .shortcut(shortcuts::DELETE)
         .refused(offer.delete);
+    let order = Restack::ALL
+        .into_iter()
+        .zip(offer.restack)
+        .map(|(to, refused)| {
+            let viewer = viewer.clone();
+            Entry::new(tr(z_order::label_key(to)), move || {
+                if still_selected(&viewer, id) {
+                    super::restack::restack_id(&viewer, id, to);
+                } else {
+                    viewer.refuse(&tr(SELECTION_GONE));
+                }
+            })
+            .shortcut(z_order::shortcut(to))
+            .refused(refused)
+        })
+        .collect();
     vec![
         vec![edit, recolor, reply],
         vec![duplicate, lock],
+        order,
         vec![delete],
     ]
 }

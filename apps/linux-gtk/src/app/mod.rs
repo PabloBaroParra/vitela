@@ -66,6 +66,7 @@ mod tools_panel;
 mod wheel_zoom;
 mod window_commands;
 mod write;
+mod z_order;
 
 #[cfg(test)]
 mod test_fixtures;
@@ -278,6 +279,7 @@ fn build_ui(application: &Application) -> BuiltUi {
         delete_path: delete_path_button,
         add_watermark: add_watermark_button,
         style_toggles,
+        copy_format,
         panel: edit_panel,
     } = edit_controls;
 
@@ -352,6 +354,7 @@ fn build_ui(application: &Application) -> BuiltUi {
     let (metadata_panel, metadata_content) = metadata::build_metadata_panel();
     let (tools_content, tools_stack) = tools_panel::build_tools_panel(
         &annotation_row,
+        &annotation_toolbar.appearance.root,
         &edit_content,
         &forms_content,
         &sign_content,
@@ -601,6 +604,7 @@ fn build_ui(application: &Application) -> BuiltUi {
         content_quick_actions,
         selection_toolbar,
         style_toggles,
+        copy_format,
         forms: form_field_toolbar,
         choose_signing_certificate,
         choose_pkcs11_certificate,
@@ -620,6 +624,7 @@ fn build_ui(application: &Application) -> BuiltUi {
             content_edit_mode: false,
             content_insert_mode: None,
             content_clip: None,
+            format_painter: Default::default(),
             preview_refresh_in_flight: false,
             pending_view: None,
             preview_refresh_pending: None,
@@ -717,9 +722,14 @@ fn build_ui(application: &Application) -> BuiltUi {
     page_menu::connect_canvas_key(&viewer);
     annotations::connect_delete_shortcut(application, &window, &viewer);
     duplicate::connect_shortcut(application, &window, &viewer);
+    z_order::connect_shortcuts(application, &window, &viewer);
+    content_edit::groups::act::connect_shortcuts(application, &window, &viewer);
+    content_edit::locks::act::connect_shortcut(application, &window, &viewer);
     escape::connect(application, &window, &viewer);
     content_edit::block::connect_retype_shortcut(application, &window, &viewer);
     content_edit::style_toggles::connect(application, &window, &viewer);
+    content_edit::text_look::connect(&viewer);
+    content_edit::format_painter::connect(application, &window, &viewer);
     content_edit::clipboard::connect_cut_shortcut(application, &window, &viewer);
     annotations::connect_history_shortcuts(application, &window, &viewer);
     zoom_out.connect_clicked({
@@ -988,6 +998,8 @@ pub(crate) fn update_content_edit_controls(viewer: &Viewer) {
             });
         target.is_some_and(|(run, block)| content_edit::editor::removable(session, run, block))
     });
+    let locked = (state.session.as_ref())
+        .is_some_and(|session| content_edit::locks::selected_refusal(session).is_some());
     let paths_enabled = state.session.as_ref().is_some_and(|session| {
         session.content_edit_access.refusal().is_none() && session.selected_path.is_some()
     });
@@ -999,15 +1011,22 @@ pub(crate) fn update_content_edit_controls(viewer: &Viewer) {
         .replace_image_button
         .set_sensitive(images.replace_enabled());
     viewer.edit_panel.image_hint.set_text(&images.hint());
-    viewer.delete_path_button.set_sensitive(paths_enabled);
-    viewer.edit_panel.path_hint.set_text(&tr(if paths_enabled {
-        content_edit::path::PATH_SELECTED
-    } else {
-        content_edit::panel::NO_SHAPE_SELECTED
-    }));
+    viewer
+        .delete_path_button
+        .set_sensitive(paths_enabled && !locked);
+    viewer
+        .edit_panel
+        .path_hint
+        .set_text(&tr(if paths_enabled && locked {
+            content_edit::locks::LOCKED
+        } else if paths_enabled {
+            content_edit::path::PATH_SELECTED
+        } else {
+            content_edit::panel::NO_SHAPE_SELECTED
+        }));
     viewer
         .delete_text_button
-        .set_sensitive(text_enabled && text_removable);
+        .set_sensitive(text_enabled && text_removable && !locked);
     // The Delete key's action is enabled off the path, image and text block
     // selections too; Esc and F2 off the selections they act on.
     annotations::update_annotation_controls(viewer);
@@ -1018,6 +1037,8 @@ pub(crate) fn update_content_edit_controls(viewer: &Viewer) {
     arming::sync(viewer);
     content_edit::block::update_retype_action(viewer);
     content_edit::style_toggles::update(viewer);
+    content_edit::text_look::refresh(viewer);
+    content_edit::format_painter::update(viewer);
     // The floating bar offers the same doors, so it follows the same
     // refresh — an inline editor opening or closing reaches only this.
     content_edit::quick_actions::sync(viewer);
@@ -1028,6 +1049,8 @@ pub(crate) fn update_content_edit_controls(viewer: &Viewer) {
             content_edit::panel::PARAGRAPH_EDITING
         } else if text_editing {
             content_edit::panel::TEXT_EDITING
+        } else if text_selected && locked {
+            content_edit::locks::LOCKED
         } else if text_selected {
             content_edit::panel::TEXT_SELECTED
         } else {

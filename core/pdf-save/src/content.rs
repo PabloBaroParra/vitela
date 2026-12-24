@@ -29,8 +29,8 @@
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 
-use lopdf::{Document as LopdfDoc, ObjectId};
-use pdf_document::{Command, Document, PageId};
+use lopdf::{Document as LopdfDoc, Object, ObjectId};
+use pdf_document::{Command, ContentClip, Document, PageId, Rect};
 
 use crate::error::SaveError;
 
@@ -47,6 +47,7 @@ fn is_content_edit(command: &Command) -> bool {
             | Command::ReplaceTextRunWithInsertedFont { .. }
             | Command::InsertTextRun(_)
             | Command::InsertTextRunLike { .. }
+            | Command::InsertPaintedText { .. }
             | Command::RemoveTextRun(_)
             | Command::MoveTextRun { .. }
             | Command::RestyleTextRun { .. }
@@ -54,6 +55,7 @@ fn is_content_edit(command: &Command) -> bool {
             | Command::RemoveImage { .. }
             | Command::MoveImage { .. }
             | Command::ResizeImage { .. }
+            | Command::CropImage { .. }
             | Command::ReplaceImageSource { .. }
             | Command::MovePath { .. }
             | Command::ResizePath { .. }
@@ -61,6 +63,11 @@ fn is_content_edit(command: &Command) -> bool {
             | Command::RestorePath(_)
             | Command::PasteContent { .. }
             | Command::RemovePastedContent { .. }
+            | Command::RepeatContent { .. }
+            | Command::RemoveRepeatedContent { .. }
+            | Command::RestackContent { .. }
+            | Command::TransformContent { .. }
+            | Command::SetTextStyle { .. }
             | Command::AddWatermark(_)
             | Command::RemoveWatermark(_)
             | Command::Batch(_)
@@ -79,8 +86,9 @@ const WATERMARK_REMOVAL_UNSUPPORTED: &str =
 /// A `PathItem` does not carry the operators that drew it.
 const PATH_RESTORE_UNSUPPORTED: &str = "restoring a removed path is not supported";
 
-/// Why a [`Command::RemovePastedContent`] cannot be written: it is only ever
-/// `PasteContent`'s inverse, and undo pops the paste from the log instead.
+/// Why a [`Command::RemovePastedContent`] or a
+/// [`Command::RemoveRepeatedContent`] cannot be written: each is only ever
+/// the inverse of what pasted it, which undo pops from the log instead.
 const PASTE_REMOVAL_UNSUPPORTED: &str =
     "removing pasted content already in the file is not supported";
 
@@ -116,6 +124,7 @@ pub fn replay_content_edits(
     document: &Document,
     page_objects: &HashMap<PageId, ObjectId>,
 ) -> Result<(), SaveError> {
+    let replay = Replay::over(working);
     for command in document.pending_edits.entries() {
         match command {
             // A batch is one undo step, not one write: its children reach
@@ -123,7 +132,7 @@ pub fn replay_content_edits(
             // recorded on its own.
             Command::Batch(children) => {
                 for child in children {
-                    replay_item_edit(working, child, page_objects)?;
+                    replay_item_edit(&replay, working, child, page_objects)?;
                 }
                 continue;
             }
@@ -143,9 +152,25 @@ pub fn replay_content_edits(
             Command::RemoveWatermark(_) => {
                 return Err(SaveError::InvalidSaveRequest(WATERMARK_REMOVAL_UNSUPPORTED));
             }
+            // In one call too, so its fonts and pictures are written once.
+            // Each page still gets a stream of its own, which is what
+            // [`Replay`] relies on.
+            Command::RepeatContent { clip, places } => {
+                let places: Vec<(ObjectId, Rect)> = places
+                    .iter()
+                    .filter_map(|(page, to)| Some((*page_objects.get(page)?, *to)))
+                    .collect();
+                if !places.is_empty() {
+                    pdf_edit::repeat_clip(working, clip, &places)?;
+                }
+                continue;
+            }
+            Command::RemoveRepeatedContent { .. } => {
+                return Err(SaveError::InvalidSaveRequest(PASTE_REMOVAL_UNSUPPORTED));
+            }
             _ => {}
         }
-        replay_item_edit(working, command, page_objects)?;
+        replay_item_edit(&replay, working, command, page_objects)?;
     }
     Ok(())
 }
@@ -165,6 +190,7 @@ pub(crate) fn replay_page_content_edits(
 /// Writes one command that edits a single page's content, skipping anything
 /// else and any page deleted since.
 fn replay_item_edit(
+    replay: &Replay,
     working: &mut LopdfDoc,
     command: &Command,
     page_objects: &HashMap<PageId, ObjectId>,
@@ -177,7 +203,7 @@ fn replay_item_edit(
     let Some(&page_object) = page_objects.get(&page) else {
         return Ok(()); // the page this edit targeted was deleted in the same batch
     };
-    apply(working, command, page_object)
+    replay.apply(working, command, page_object)
 }
 
 /// Dry-runs one page-content command against a throwaway clone of `base`,
@@ -226,6 +252,12 @@ pub fn validate_content_command(
         Command::Batch(children) => {
             return validate_batch(document, base, sources, children);
         }
+        Command::RepeatContent { clip, places } => {
+            return validate_repeat(document, base, sources, clip, places);
+        }
+        Command::RemoveRepeatedContent { .. } => {
+            return Err(SaveError::InvalidSaveRequest(PASTE_REMOVAL_UNSUPPORTED))
+        }
         _ => {}
     }
     let Some(page) = content_page(command) else {
@@ -246,6 +278,27 @@ pub fn validate_content_command(
             apply(&mut probe, command, object)
         }
     }
+}
+
+/// Checks a repeat without writing it anywhere: with the clip sound, only a
+/// page that cannot be read to its end can refuse it, and reading takes no
+/// copy of the document for each of what may be hundreds of pages.
+fn validate_repeat(
+    document: &Document,
+    base: &pdf_manip::LopdfDocument,
+    sources: crate::bridge::ImportedSources<'_, '_>,
+    clip: &ContentClip,
+    places: &[(PageId, Rect)],
+) -> Result<(), SaveError> {
+    pdf_edit::check_clip(clip)?;
+    let mut backings = crate::origin::PageBackings::new(document, base, sources);
+    for (page, _) in places {
+        // See `validate_content_command` for a blank page.
+        if let crate::origin::PageBacking::Object { document, object } = backings.of(*page)? {
+            pdf_edit::check_page_takes_content(document.as_lopdf(), object)?;
+        }
+    }
+    Ok(())
 }
 
 /// Dry-runs a batch's children **in sequence**, each page against one probe
@@ -288,7 +341,19 @@ pub fn validate_content_command_after_pending(
         Command::Batch(children) => children.as_slice(),
         single => std::slice::from_ref(single),
     };
-    if commands.is_empty() || !commands.iter().all(Command::is_batchable) {
+    // A restack is checked here too: it names items as the reader sees them,
+    // which may be where a pending edit put them. So do a text style and a
+    // crop.
+    let checkable = |command: &Command| {
+        command.is_batchable()
+            || matches!(
+                command,
+                Command::RestackContent { .. }
+                    | Command::SetTextStyle { .. }
+                    | Command::CropImage { .. }
+            )
+    };
+    if commands.is_empty() || !commands.iter().all(checkable) {
         return Err(SaveError::InvalidSaveRequest(
             "only edits of page content can be checked against pending edits",
         ));
@@ -328,11 +393,55 @@ pub fn validate_pending_content_edits(
     probe_in_sequence(document, base, sources, &[], &pending)
 }
 
+/// `page` as the save will find it before any further edit: a copy of its
+/// backing document with every pending page-content edit on it replayed, in
+/// log order, and the page's object there. `None` for a blank page the
+/// session inserted, which has no bytes to copy.
+pub(crate) fn page_after_pending(
+    document: &Document,
+    base: &pdf_manip::LopdfDocument,
+    sources: crate::bridge::ImportedSources<'_, '_>,
+    page: PageId,
+) -> Result<Option<(LopdfDoc, ObjectId)>, SaveError> {
+    let crate::origin::PageBacking::Object {
+        document: backing,
+        object,
+    } = crate::origin::page_backing(document, page, base, sources)?
+    else {
+        return Ok(None);
+    };
+    let mut probe = backing.as_lopdf().clone();
+    let replay = Replay::over(&probe);
+    for entry in document.pending_edits.entries() {
+        let commands = match entry {
+            Command::Batch(children) => children.as_slice(),
+            single => std::slice::from_ref(single),
+        };
+        for command in commands {
+            replay.apply_on(&mut probe, command, page, object)?;
+        }
+    }
+    Ok(Some((probe, object)))
+}
+
+/// Whether the reader sees `page` turned from how its content lies, so that
+/// the left of a text on it is not where they would point. Asked when an edit
+/// is made and not when it is written: a page can be turned in between.
+pub(crate) fn is_turned(document: &Document, page: PageId) -> bool {
+    let pages = &mut document.pages.iter();
+    pages
+        .find(|shown| shown.id == page)
+        .is_some_and(|shown| shown.rotation != pdf_document::Rotation::None)
+}
+
 /// Applies `prelude` and then `commands` to one probe per page `commands`
 /// touches, in order. A prelude command on a page `commands` does not touch
 /// is skipped: pages do not share content streams once edited, so it cannot
 /// change what `commands` resolve against. Watermarks are skipped too — a
-/// stamp is appended after everything and names no item.
+/// stamp is appended after everything and names no item. A repeat gets no
+/// probe of its own either, for the same reason and because it may name
+/// hundreds of pages, but its copy is written on every page that has one:
+/// a later command may name it, or be stacked against it.
 fn probe_in_sequence(
     document: &Document,
     base: &pdf_manip::LopdfDocument,
@@ -340,7 +449,7 @@ fn probe_in_sequence(
     prelude: &[Command],
     commands: &[Command],
 ) -> Result<(), SaveError> {
-    let mut probes: HashMap<PageId, (LopdfDoc, ObjectId)> = HashMap::new();
+    let mut probes: HashMap<PageId, (LopdfDoc, ObjectId, Replay)> = HashMap::new();
     for page in commands.iter().filter_map(content_page) {
         if let Entry::Vacant(slot) = probes.entry(page) {
             match crate::origin::page_backing(document, page, base, sources)? {
@@ -351,24 +460,41 @@ fn probe_in_sequence(
                     document: backing,
                     object,
                 } => {
-                    slot.insert((backing.as_lopdf().clone(), object));
+                    let probe = backing.as_lopdf().clone();
+                    let replay = Replay::over(&probe);
+                    slot.insert((probe, object, replay));
                 }
             }
         }
     }
     for command in prelude.iter().chain(commands) {
+        if let Command::RepeatContent { places, .. } = command {
+            for (page, _) in places {
+                if let Some((probe, object, replay)) = probes.get_mut(page) {
+                    replay.apply_on(probe, command, *page, *object)?;
+                }
+            }
+            continue;
+        }
         let Some(page) = content_page(command) else {
             continue;
         };
-        if let Some((probe, object)) = probes.get_mut(&page) {
-            apply(probe, command, *object)?;
+        if let Some((probe, object, replay)) = probes.get_mut(&page) {
+            replay.apply(probe, command, *object)?;
         }
     }
     Ok(())
 }
 
-/// The page a content command targets, or `None` if it is not a content
-/// command at all.
+/// Whether `command` changes what `page` paints: it targets the page, or
+/// repeats content onto it among others.
+pub(crate) fn writes_on(command: &Command, page: PageId) -> bool {
+    content_page(command) == Some(page) || command.pasted_on(page).is_some()
+}
+
+/// The one page a content command targets, or `None` if it is not a content
+/// command at all, or one that names pages rather than a page
+/// ([`writes_on`]).
 pub(crate) fn content_page(command: &Command) -> Option<PageId> {
     match command {
         Command::ReplaceTextRunContent { item, .. } => Some(item.page),
@@ -376,11 +502,13 @@ pub(crate) fn content_page(command: &Command) -> Option<PageId> {
         Command::InsertTextRun(run) | Command::RemoveTextRun(run) => Some(run.page),
         Command::MoveTextRun { item, .. }
         | Command::InsertTextRunLike { item, .. }
+        | Command::InsertPaintedText { item, .. }
         | Command::RestyleTextRun { item, .. } => Some(item.page),
         Command::InsertImage { item, .. }
         | Command::RemoveImage { item, .. }
         | Command::MoveImage { item, .. }
         | Command::ResizeImage { item, .. }
+        | Command::CropImage { item, .. }
         | Command::ReplaceImageSource { item, .. } => Some(item.page),
         Command::MovePath { item, .. }
         | Command::ResizePath { item, .. }
@@ -389,13 +517,113 @@ pub(crate) fn content_page(command: &Command) -> Option<PageId> {
         Command::PasteContent { page, .. } | Command::RemovePastedContent { page, .. } => {
             Some(*page)
         }
+        Command::RestackContent {
+            runs,
+            images,
+            paths,
+            ..
+        } => runs
+            .first()
+            .map(|run| run.page)
+            .or_else(|| images.first().map(|image| image.page))
+            .or_else(|| paths.first().map(|path| path.page)),
+        Command::TransformContent { items, .. } => items.first().map(|item| item.page()),
+        Command::SetTextStyle { texts, .. } => {
+            let mut runs = texts.iter().flat_map(|text| text.runs());
+            runs.next().map(|run| run.page)
+        }
         _ => None,
+    }
+}
+
+/// Commands written one after another into one document.
+///
+/// `pdf-edit` writes a page's stream into a copy of its own at every edit,
+/// since it cannot tell a stream only this page paints from one another page
+/// shares. The copy before it is then painted by nothing, and a batch of 500
+/// moves would hold 500 of them until the save sweeps the file. So each is
+/// dropped as soon as the next takes its place.
+///
+/// Only a stream made since the replay began is dropped, which its number
+/// tells: `lopdf` numbers a new object past every one it holds. The file was
+/// not written to name such a stream (a broken reference that happens to hit
+/// its number goes back to being broken), and an edit only ever names one in
+/// the `/Contents` of the page it writes. Out of there, it is out of the
+/// document. An edit that put one new stream on two pages would break this.
+///
+/// The file's own streams are left alone, shared or not, so a page costs one
+/// copy of each stream edited and no search for who else uses it.
+pub(crate) struct Replay {
+    /// The highest object number before the first command.
+    held: u32,
+}
+
+impl Replay {
+    pub(crate) fn over(working: &LopdfDoc) -> Self {
+        Self {
+            held: working.max_id,
+        }
+    }
+
+    /// What `command` does to `page`, whose object is `page_object`, and
+    /// nothing it does to any other page.
+    pub(crate) fn apply_on(
+        &self,
+        working: &mut LopdfDoc,
+        command: &Command,
+        page: PageId,
+        page_object: ObjectId,
+    ) -> Result<(), SaveError> {
+        match command {
+            Command::RepeatContent { .. } => match command.pasted_on(page) {
+                Some((clip, to)) => Ok(pdf_edit::paste_clip(working, page_object, clip, to)?),
+                None => Ok(()),
+            },
+            command if content_page(command) == Some(page) => {
+                self.apply(working, command, page_object)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn apply(
+        &self,
+        working: &mut LopdfDoc,
+        command: &Command,
+        page_object: ObjectId,
+    ) -> Result<(), SaveError> {
+        let before = content_streams(working, page_object);
+        apply(working, command, page_object)?;
+        let after = content_streams(working, page_object);
+        for stream in before {
+            if stream.0 > self.held && !after.contains(&stream) {
+                // Not `delete_object`, which looks through the whole document
+                // for references: there are none.
+                working.objects.remove(&stream);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The streams `page_object`'s `/Contents` names.
+fn content_streams(working: &LopdfDoc, page_object: ObjectId) -> Vec<ObjectId> {
+    let contents = working
+        .get_dictionary(page_object)
+        .and_then(|page| page.get(b"Contents"));
+    match contents {
+        Ok(Object::Reference(stream)) => vec![*stream],
+        Ok(Object::Array(streams)) => streams
+            .iter()
+            .filter_map(|stream| stream.as_reference().ok())
+            .collect(),
+        _ => Vec::new(),
     }
 }
 
 /// Writes `command` into `page_object` of `working`, as the save's replay
 /// writes it.
-pub(crate) fn apply(
+fn apply(
     working: &mut LopdfDoc,
     command: &Command,
     page_object: ObjectId,
@@ -410,6 +638,9 @@ pub(crate) fn apply(
         Command::InsertTextRun(run) => pdf_edit::insert_text_run(working, page_object, run)?,
         Command::InsertTextRunLike { item, template } => {
             pdf_edit::insert_text_run_like(working, page_object, item, template)?
+        }
+        Command::InsertPaintedText { item, paint } => {
+            pdf_edit::insert_painted_text(working, page_object, item, paint)?
         }
         Command::RemoveTextRun(run) => pdf_edit::remove_text_run(working, page_object, run)?,
         Command::MoveTextRun { item, to } => {
@@ -426,6 +657,9 @@ pub(crate) fn apply(
         Command::ResizeImage { item, to } => {
             pdf_edit::resize_image(working, page_object, item, *to)?
         }
+        Command::CropImage { item, crop } => {
+            pdf_edit::crop_image(working, page_object, item, *crop)?
+        }
         Command::MovePath { item, to } => pdf_edit::move_path(working, page_object, item, *to)?,
         Command::ResizePath { item, to } => pdf_edit::resize_path(working, page_object, item, *to)?,
         Command::RemovePath(item) => pdf_edit::remove_path(working, page_object, item)?,
@@ -441,6 +675,42 @@ pub(crate) fn apply(
         Command::ReplaceImageSource { item, after, .. } => {
             pdf_edit::replace_image_source(working, page_object, item, after)?
         }
+        Command::RestackContent {
+            runs,
+            images,
+            paths,
+            to,
+        } => pdf_edit::restack_selection(
+            working,
+            page_object,
+            &pdf_edit::Selection {
+                runs: runs.clone(),
+                images: images.clone(),
+                paths: paths.clone(),
+            },
+            *to,
+        )?,
+        Command::TransformContent { items, by } => {
+            pdf_edit::transform_content(working, page_object, items, *by)?
+        }
+        Command::SetTextStyle {
+            texts,
+            size,
+            fill,
+            letter_spacing,
+            arrange,
+            ..
+        } => pdf_edit::set_text_style(
+            working,
+            page_object,
+            texts,
+            pdf_edit::TextChange {
+                size: *size,
+                fill: *fill,
+                letter_spacing: *letter_spacing,
+                arrange: *arrange,
+            },
+        )?,
         _ => {}
     }
     Ok(())
@@ -449,7 +719,7 @@ pub(crate) fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lopdf::{dictionary, Object, Stream};
+    use lopdf::{dictionary, Stream};
     use pdf_document::{
         Annotation, AnnotationId, AnnotationKind, Color, ContentItemId, EditLog, FontKind,
         ImageItem, PageId, Rect, TextRun, Watermark,

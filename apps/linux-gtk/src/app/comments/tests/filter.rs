@@ -8,7 +8,7 @@ use pdf_document::{Annotation, AnnotationId, AnnotationKind, Color, CommentMeta,
 
 use super::{key, note, rect_at, reply, Window};
 use crate::app::comments::column::WIDTH;
-use crate::app::test_support::pump;
+use crate::app::test_support::{pump, wait_until};
 
 const YELLOW: Color = Color {
     r: 255,
@@ -449,7 +449,9 @@ fn gtk_ui_the_column_keeps_its_width_with_a_filter_active() {
     pump();
     assert_eq!(window.filter_label(), "Filter (3)");
     // `width()` is the content box: the column's 1px left border is not in it.
-    let width = window.column().root.width();
+    let root = &window.column().root;
+    assert!(wait_until(|| root.width() > 0), "the column is laid out");
+    let width = root.width();
     assert!(width > WIDTH - 4 && width <= WIDTH, "{width}");
     let filter = &window.column().filter;
     assert!(filter.width() > 0 && filter.width() < WIDTH / 2);

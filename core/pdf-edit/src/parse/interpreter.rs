@@ -28,8 +28,11 @@ use super::path::{self, LocatedPath, PathBuilder};
 use crate::edit::format_number;
 use crate::encoding::{resolve_font, FontInfo};
 use crate::error::EditError;
+use crate::image_crop;
 use lopdf::{Dictionary, Document, Object, ObjectId};
-use pdf_document::{ContentItemId, ImageItem, ImageSource, PageContent, PageId, TextRun};
+use pdf_document::{
+    ContentItemId, ImageCrop, ImageItem, ImageSource, PageContent, PageId, TextRun,
+};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
@@ -80,6 +83,33 @@ pub struct TextPlacement {
     /// or horizontal scale is degenerate, which is exactly when no `TJ`
     /// number can reproduce a displacement at all.
     pub advance_scale: f64,
+    /// The part of `advance` that is `Tc` and `Tw`, which another font size
+    /// leaves as it is.
+    pub spacing: f64,
+    /// How many times `Tc` is in it: once after every glyph.
+    pub glyphs: usize,
+    /// What of `advance` is before the first letter a reader sees and after
+    /// the last; `None` when there is none.
+    pub blanks: Option<[Blank; 2]>,
+}
+
+/// A stretch of a run with nothing to see in it: spaces, and what `Tc`, `Tw`
+/// and the numbers of a `TJ` add.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Blank {
+    /// How far it takes the pen, in text space.
+    pub advance: f64,
+    /// The part of it that is `Tc` and `Tw`.
+    pub spacing: f64,
+    /// How many times `Tc` is in it.
+    pub glyphs: usize,
+}
+
+impl Blank {
+    /// Its advance at `factor` times the font size.
+    pub fn at(self, factor: f64) -> f64 {
+        (self.advance - self.spacing) * factor + self.spacing
+    }
 }
 
 /// A text run plus where its bytes are, which is what [`crate::edit`] needs
@@ -110,6 +140,12 @@ pub struct LocatedTextRun {
     /// effect (B25: a moved run is brought to the front). The font and the
     /// matrices are not included; they are what the caller changes.
     pub paint_state: Vec<u8>,
+    /// Whether the run is filled in a colour its form was drawn under and
+    /// never set, in a space only the caller's resources name: `paint_state`
+    /// then says black, and no operator the form can write brings it back.
+    pub foreign_fill: bool,
+    /// The same of the colour it is stroked in.
+    pub foreign_stroke: bool,
 }
 
 /// An image plus where the bytes that paint it are, and what transform
@@ -131,11 +167,55 @@ pub struct LocatedImage {
     /// The Form invocations traversed from the page to this stream.
     pub form_path: Vec<FormStep>,
     /// What paints it: the `/Name Do`, or — for an inline image — every byte
-    /// from the `BI` to the `EI`, samples included.
+    /// from the `BI` to the `EI`, samples included. Where this crate cropped
+    /// the image, the crop's own operators around it count too
+    /// ([`crate::image_crop`]): moved, copied or taken off without them, the
+    /// image would show what they hide.
     pub operation_span: Range<usize>,
+    /// The `/Name Do` or `BI … EI` alone.
+    pub paint_span: Range<usize>,
+    /// What this crate hid of it. A clip of anybody else's is not looked at.
+    pub crop: ImageCrop,
     /// The CTM in effect when it was painted — the transform a move or
     /// resize has to correct.
     pub ctm_at_paint: Matrix,
+    /// The `q … cm` and `Q` put around `operation_span` and nothing else.
+    pub wrapper: Option<Wrapper>,
+    /// Operators that put back the state it was painted under — `gs`
+    /// dictionaries (an alpha), and the fill colour an image mask paints in —
+    /// for repainting it elsewhere in the stream (a restack).
+    pub paint_state: Vec<u8>,
+}
+
+/// A `cm` that places one item and nothing else: the operators are exactly
+/// `q a b c d e f cm`, the item's own, and `Q`. Its numbers can be changed
+/// without anything else on the page moving.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Wrapper {
+    /// The numbers and the `cm` after them.
+    pub span: Range<usize>,
+    pub matrix: Matrix,
+}
+
+/// The wrapper around `operations[first..=last]`, if they have one.
+fn wrapper_of(operations: &[SpannedOperation], first: usize, last: usize) -> Option<Wrapper> {
+    let [save, place] = operations.get(first.checked_sub(2)?..first)? else {
+        return None;
+    };
+    let restore = operations.get(last + 1)?;
+    let bare = |operation: &SpannedOperation, operator: &str| {
+        operation.operator == operator && operation.operands.is_empty()
+    };
+    if !bare(save, "q") || !bare(restore, "Q") {
+        return None;
+    }
+    if place.operator != "cm" || place.operands.len() != 6 {
+        return None;
+    }
+    Some(Wrapper {
+        span: place.span.clone(),
+        matrix: matrix_from(&place.operands)?,
+    })
 }
 
 /// One Form XObject invocation on the path to located content.
@@ -162,6 +242,8 @@ pub struct LocatedContent {
     /// and appending blindly would put the new content somewhere else
     /// entirely.
     pub end_ctm: Matrix,
+    /// Whether a `gs` is in effect there: content appended inherits that too.
+    pub ends_in_gs: bool,
 }
 
 impl LocatedContent {
@@ -244,6 +326,9 @@ struct State {
     /// The operator that set the fill colour, verbatim, or `None` for the
     /// initial colour of the current space.
     fill_color: Option<Vec<u8>>,
+    /// See [`LocatedTextRun::foreign_fill`].
+    foreign_fill: bool,
+    foreign_stroke: bool,
     /// Every `gs` applied, verbatim and in order: each one only overrides the
     /// entries its dictionary names, so replaying the last alone could lose
     /// an alpha an earlier one set.
@@ -274,6 +359,8 @@ impl Default for State {
             render_mode: 0.0,
             fill_space: None,
             fill_color: None,
+            foreign_fill: false,
+            foreign_stroke: false,
             ext_gstates: Vec::new(),
             stroke_space: None,
             stroke_color: None,
@@ -315,6 +402,7 @@ pub fn interpret(
         images,
         paths,
         end_ctm: state.ctm,
+        ends_in_gs: !state.ext_gstates.is_empty(),
     })
 }
 
@@ -337,21 +425,26 @@ fn interpret_streams(
     let mut building: Option<PathBuilder> = None;
 
     for (stream_index, stream) in streams.iter().enumerate() {
-        for operation in super::lexer::tokenize(&stream.bytes)? {
-            match path::step(&mut building, &operation, stream_index) {
+        let operations = super::lexer::tokenize(&stream.bytes)?;
+        for (at, operation) in operations.iter().enumerate() {
+            match path::step(&mut building, operation, stream_index) {
                 path::PathStep::Other => {}
                 step => {
                     if let Some(mut located) =
                         path::located_path(step, state.ctm, stream_index, form_path, paths.len())
                     {
                         located.paint_state = path_paint_state(state);
+                        let start = located.operation_span.start;
+                        let first = operations[..at].partition_point(|op| op.span.start < start);
+                        located.wrapper = wrapper_of(&operations, first, at);
                         paths.push(located);
                     }
                     continue;
                 }
             }
+            let images_before = images.len();
             let form = apply_operation(
-                &operation,
+                operation,
                 state,
                 &mut stack,
                 &Context {
@@ -364,11 +457,21 @@ fn interpret_streams(
                 text_runs,
                 images,
             );
+            if let Some(image) = images.get_mut(images_before) {
+                let (mut first, mut last) = (at, at);
+                if let Some(unit) = image_crop::unit_around(&operations, at) {
+                    (first, last) = (unit.first, unit.last);
+                    image.operation_span = operations[first].span.start..operations[last].span.end;
+                    image.crop = unit.crop;
+                    image.item.bbox = image_crop::shown_box(image.ctm_at_paint, unit.crop);
+                }
+                image.wrapper = wrapper_of(&operations, first, last);
+            }
             if let Some((name, object_id)) = form {
                 interpret_form(
                     document,
                     resources,
-                    state.ctm,
+                    state,
                     FormStep {
                         object_id,
                         resource_name: name,
@@ -401,7 +504,7 @@ pub(crate) const MAX_FORM_DEPTH: usize = 32;
 fn interpret_form(
     document: &Document,
     parent_resources: &Dictionary,
-    caller_ctm: Matrix,
+    caller: &State,
     step: FormStep,
     parent_path: &[FormStep],
     active_forms: &mut HashSet<ObjectId>,
@@ -439,10 +542,7 @@ fn interpret_form(
             .ok()
             .and_then(object_matrix)
             .unwrap_or(Matrix::IDENTITY);
-        let mut state = State {
-            ctm: matrix.then(caller_ctm),
-            ..State::default()
-        };
+        let mut state = entering_form(caller, matrix);
         let mut path = parent_path.to_vec();
         path.push(step);
         interpret_streams(
@@ -465,6 +565,29 @@ fn interpret_form(
 
     active_forms.remove(&object_id);
     result
+}
+
+/// The state a form with `/Matrix` `matrix` starts in when `caller` draws it.
+///
+/// A form inherits all of it; taken over here is the colour and the pen, for
+/// a run that is given another and then has to leave the one it had. Only
+/// what is spelled out in numbers can be: a colour space goes by a name in
+/// the caller's resources, which means nothing in the form's.
+fn entering_form(caller: &State, matrix: Matrix) -> State {
+    let mut state = State {
+        ctm: matrix.then(caller.ctm),
+        foreign_fill: caller.foreign_fill || caller.fill_space.is_some(),
+        foreign_stroke: caller.foreign_stroke || caller.stroke_space.is_some(),
+        line_params: caller.line_params.clone(),
+        ..State::default()
+    };
+    if caller.fill_space.is_none() {
+        state.fill_color.clone_from(&caller.fill_color);
+    }
+    if caller.stroke_space.is_none() {
+        state.stroke_color.clone_from(&caller.stroke_color);
+    }
+    state
 }
 
 struct Context<'a> {
@@ -527,19 +650,23 @@ fn apply_operation(
         "Ts" => state.rise = operands.first().and_then(Operand::as_f64).unwrap_or(0.0),
         "Tr" => state.render_mode = operands.first().and_then(Operand::as_f64).unwrap_or(0.0),
         "g" | "rg" | "k" => {
+            state.foreign_fill = false;
             state.fill_space = None;
             state.fill_color = Some(verbatim(operation, context));
         }
         "cs" => {
+            state.foreign_fill = false;
             state.fill_space = Some(verbatim(operation, context));
             state.fill_color = None;
         }
         "sc" | "scn" => state.fill_color = Some(verbatim(operation, context)),
         "G" | "RG" | "K" => {
+            state.foreign_stroke = false;
             state.stroke_space = None;
             state.stroke_color = Some(verbatim(operation, context));
         }
         "CS" => {
+            state.foreign_stroke = false;
             state.stroke_space = Some(verbatim(operation, context));
             state.stroke_color = None;
         }
@@ -642,7 +769,11 @@ fn located_image(
         stream_index: context.stream_index,
         form_path: context.form_path.to_vec(),
         operation_span: operation.span.clone(),
+        paint_span: operation.span.clone(),
+        crop: ImageCrop::NONE,
         ctm_at_paint: state.ctm,
+        wrapper: None,
+        paint_state: path_paint_state(state),
     }
 }
 
@@ -728,6 +859,8 @@ fn show_text(
         operator: operation.operator.clone(),
         advance_adjustment: advance_adjustment(state, advance),
         paint_state: paint_state(state),
+        foreign_fill: state.foreign_fill,
+        foreign_stroke: state.foreign_stroke,
         placement: TextPlacement {
             text_matrix: state.text_matrix,
             line_matrix: state.line_matrix,
@@ -735,6 +868,9 @@ fn show_text(
             font_size: state.font_size,
             advance,
             advance_scale: state.font_size * state.horizontal_scale,
+            spacing: spacing(state, font, &codes),
+            glyphs: font.glyph_count(&codes),
+            blanks: blanks(state, font, operand),
         },
     });
 
@@ -836,11 +972,74 @@ fn collect_codes(operand: &Operand) -> (Vec<u8>, f64) {
 /// Horizontal advance of the run in text space, per PDF 32000-1 9.4.4.
 fn run_advance(state: &State, font: &FontInfo, codes: &[u8], kern_adjustment: f64) -> f64 {
     let glyph_width = font.width_of(codes) * state.font_size;
-    let spacing = state.char_spacing * font.glyph_count(codes) as f64;
-    let word_spacing = state.word_spacing * font.word_space_count(codes) as f64;
     let kerning = kern_adjustment / 1000.0 * state.font_size;
 
-    (glyph_width + spacing + word_spacing - kerning) * state.horizontal_scale
+    (glyph_width - kerning) * state.horizontal_scale + spacing(state, font, codes)
+}
+
+/// What `Tc` and `Tw` add to the run's advance.
+fn spacing(state: &State, font: &FontInfo, codes: &[u8]) -> f64 {
+    let characters = state.char_spacing * font.glyph_count(codes) as f64;
+    let words = state.word_spacing * font.word_space_count(codes) as f64;
+    (characters + words) * state.horizontal_scale
+}
+
+/// See [`TextPlacement::blanks`]. Only as many glyphs are looked at as there
+/// are blank ones at the ends.
+fn blanks(state: &State, font: &FontInfo, operand: &Operand) -> Option<[Blank; 2]> {
+    enum Piece<'a> {
+        Glyph(&'a [u8]),
+        Gap(f64),
+    }
+    fn pieces<'a>(font: &'a FontInfo, item: &'a Operand) -> Vec<Piece<'a>> {
+        match item {
+            Operand::LiteralString(bytes) | Operand::HexString(bytes) => {
+                font.glyphs(bytes).map(Piece::Glyph).collect()
+            }
+            other => vec![Piece::Gap(other.as_f64().unwrap_or(0.0))],
+        }
+    }
+    let items = match operand {
+        Operand::Array(items) => items.as_slice(),
+        one => std::slice::from_ref(one),
+    };
+    let is_blank = |codes: &[u8]| {
+        let text = font.decode(codes);
+        !text.is_empty() && text.chars().all(char::is_whitespace)
+    };
+    let add = |blank: &mut Blank, piece: &Piece| match piece {
+        Piece::Glyph(codes) => {
+            let spacing = spacing(state, font, codes);
+            blank.advance += run_advance(state, font, codes, 0.0);
+            blank.spacing += spacing;
+            blank.glyphs += 1;
+        }
+        Piece::Gap(adjustment) => blank.advance += run_advance(state, font, &[], *adjustment),
+    };
+
+    let (mut before, mut after) = (Blank::default(), Blank::default());
+    let mut forward = items.iter().flat_map(|item| pieces(font, item));
+    loop {
+        match forward.next()? {
+            Piece::Glyph(codes) if !is_blank(codes) => break,
+            piece => add(&mut before, &piece),
+        }
+    }
+    let backward = items.iter().rev();
+    for piece in backward.flat_map(|item| pieces(font, item).into_iter().rev()) {
+        match piece {
+            Piece::Glyph(codes) if !is_blank(codes) => {
+                // `Tc` goes after a letter as well.
+                let spacing = spacing(state, font, codes);
+                after.advance += spacing;
+                after.spacing += spacing;
+                after.glyphs += 1;
+                break;
+            }
+            piece => add(&mut after, &piece),
+        }
+    }
+    Some([before, after])
 }
 
 /// Inverts the `TJ` displacement rule (PDF 32000-1 9.4.3): an adjustment
@@ -857,11 +1056,20 @@ fn advance_adjustment(state: &State, advance: f64) -> f64 {
 /// The run's box in page space: a rectangle one em tall, sitting on the
 /// baseline, pushed through the text matrix and then the CTM.
 fn run_bounding_box(state: &State, advance: f64) -> pdf_document::Rect {
-    let ascent = FALLBACK_ASCENT * state.font_size;
-    let descent = FALLBACK_DESCENT * state.font_size;
     let transform = state.text_matrix.then(state.ctm);
+    text_box(transform, state.font_size, state.rise, advance)
+}
 
-    transform.bounding_box(0.0, descent + state.rise, advance, ascent - descent)
+/// The same for text of `font_size` that is `advance` long under `transform`.
+pub(crate) fn text_box(
+    transform: Matrix,
+    font_size: f64,
+    rise: f64,
+    advance: f64,
+) -> pdf_document::Rect {
+    let ascent = FALLBACK_ASCENT * font_size;
+    let descent = FALLBACK_DESCENT * font_size;
+    transform.bounding_box(0.0, descent + rise, advance, ascent - descent)
 }
 
 /// Resolves every font in `/Resources /Font` up front: a page has a handful,

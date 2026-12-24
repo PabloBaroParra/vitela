@@ -31,10 +31,12 @@ use crate::encoding::resolve_font;
 use crate::error::EditError;
 use crate::parse::matrix::Matrix;
 use crate::parse::{
-    read_located_content, FormStep, LocatedContent, LocatedImage, LocatedTextRun, PageStream,
+    path, read_located_content, FormStep, LocatedContent, LocatedImage, LocatedTextRun, PageStream,
+    Wrapper,
 };
 use lopdf::{Dictionary, Document, Object, ObjectId};
 use pdf_document::{ContentItemId, ImageItem, ImageSource, Rect, TextRun};
+use std::ops::Range;
 
 /// Replaces the text a run shows, keeping its font, size and position.
 ///
@@ -130,7 +132,13 @@ pub fn replace_text_run(
     };
 
     let span = target.operand_span.clone();
-    let scope = own_scope(document, page_object, &target.form_path, &stream)?;
+    let scope = own_scope(
+        document,
+        page_object,
+        &target.form_path,
+        target.stream_index,
+        &stream,
+    )?;
     splice(document, scope.stream_object, &stream, span, &replacement)
 }
 
@@ -367,7 +375,13 @@ fn rewrite_in_pieces(
     let replacement = parts.join(&b' ');
 
     let mut working = document.clone();
-    let scope = own_scope(&mut working, page_object, &target.form_path, stream)?;
+    let scope = own_scope(
+        &mut working,
+        page_object,
+        &target.form_path,
+        target.stream_index,
+        stream,
+    )?;
     // The name is the one already written into `replacement`, so the font is
     // registered under it rather than under whatever a second choice made
     // against the copy would have picked.
@@ -459,13 +473,7 @@ pub fn text_run_bbox(
         Err(error) => return Err(error),
     };
 
-    // Measured the way `replace_text_run` will write it: a fallback stretch
-    // in the line font it belongs to, and a text the run's own encoding
-    // cannot show in the WinAnsi copy of the same font.
-    let after = match restored_scope_font(document, page_object, run, &resources) {
-        Some(line_font) => line_font.width_with_fallback(text)?,
-        None => encoded_width(document, &resources, run, &font, text)?,
-    };
+    let after = shown_ems(document, page_object, run, &resources, &font, text)?;
     // A queued retype's text may already hold letters written in a fallback.
     let before = font.width_with_fallback(&run.text)?;
     // A run that advances nothing gives no scale to work from — its box is
@@ -478,6 +486,42 @@ pub fn text_run_bbox(
     };
 
     Ok(Rect { width, ..run.bbox })
+}
+
+/// How wide `text` is in the font of `run`, in ems, whatever else there is to
+/// its length.
+pub(crate) fn text_ems(
+    document: &Document,
+    page_object: ObjectId,
+    run: &TextRun,
+    text: &str,
+) -> Result<f64, EditError> {
+    let resources = run_scope_resources(document, page_object, run);
+    match scope_font(document, &resources, &run.resource_font_name) {
+        Ok(font) => shown_ems(document, page_object, run, &resources, &font, text),
+        Err(EditError::FontResourceMissing { .. }) => {
+            let bbox = inserted_font_text_bbox(document, run, text)?;
+            Ok(bbox.width / bbox.height)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn shown_ems(
+    document: &Document,
+    page_object: ObjectId,
+    run: &TextRun,
+    resources: &Dictionary,
+    font: &crate::encoding::FontInfo,
+    text: &str,
+) -> Result<f64, EditError> {
+    // Measured the way `replace_text_run` will write it: a fallback stretch
+    // in the line font it belongs to, and a text the run's own encoding
+    // cannot show in the WinAnsi copy of the same font.
+    match restored_scope_font(document, page_object, run, resources) {
+        Some(line_font) => line_font.width_with_fallback(text),
+        None => encoded_width(document, resources, run, font, text),
+    }
 }
 
 /// The line font a fallback-stretch `run` is retyped in (see
@@ -585,11 +629,14 @@ fn remove_run(
     let replacement = removal(target);
 
     let span = target.operation_span.clone();
-    let destination = if target.form_path.is_empty() {
-        own_page_stream(document, page_object, target.stream_index, stream.object_id)?
-    } else {
-        own_scope(document, page_object, &target.form_path, &stream)?.stream_object
-    };
+    let destination = own_scope(
+        document,
+        page_object,
+        &target.form_path,
+        target.stream_index,
+        &stream,
+    )?
+    .stream_object;
     splice(document, destination, &stream, span, &replacement)
 }
 
@@ -599,7 +646,7 @@ fn remove_run(
 /// That is the advance, as a `TJ` number — and for `'`, the new line it
 /// started first. `'` is `T*` then a show, so a deletion that kept only the
 /// advance would pull every following line on it up by one leading.
-fn removal(target: &crate::parse::interpreter::LocatedTextRun) -> Vec<u8> {
+pub(crate) fn removal(target: &crate::parse::interpreter::LocatedTextRun) -> Vec<u8> {
     let mut out = if target.operator == "'" {
         b"T* ".to_vec()
     } else {
@@ -768,11 +815,14 @@ fn move_run(
     }
 
     let span = target.operation_span.clone();
-    let destination = if target.form_path.is_empty() {
-        own_page_stream(document, page_object, target.stream_index, stream.object_id)?
-    } else {
-        own_scope(document, page_object, &target.form_path, &stream)?.stream_object
-    };
+    let destination = own_scope(
+        document,
+        page_object,
+        &target.form_path,
+        target.stream_index,
+        &stream,
+    )?
+    .stream_object;
     splice(document, destination, &stream, span, &replacement)
 }
 
@@ -886,7 +936,13 @@ pub fn remove_image(
     let stream = scope_stream(document, &located, &target.form_path, target.stream_index)?;
 
     let span = target.operation_span.clone();
-    let scope = own_scope(document, page_object, &target.form_path, &stream)?;
+    let scope = own_scope(
+        document,
+        page_object,
+        &target.form_path,
+        target.stream_index,
+        &stream,
+    )?;
     splice(document, scope.stream_object, &stream, span, &[])
 }
 
@@ -972,29 +1028,19 @@ fn replace_inline_image_source(
     let target = resolve_image(&located, item)?;
     let form_path = target.form_path.clone();
     let span = target.operation_span.clone();
-    let stream = scope_stream(document, &located, &form_path, target.stream_index)?;
+    let stream_index = target.stream_index;
+    let stream = scope_stream(document, &located, &form_path, stream_index)?;
 
     // Decode before registering any objects: bad bytes must not leave a
     // half-updated page behind.
     let replacement = crate::insert::image_xobject(bytes)?;
     let resources = scope_resources(document, page_object, &form_path);
     let name = free_xobject_name(document, &resources);
+    let painted = crate::image_crop::in_place_of_inline(&stream.bytes, &span, &name)?;
 
     // Copying the path is the last thing that can fail before anything is
     // added, so the refusals above still leave the document as it was.
-    let scope = if form_path.is_empty() {
-        Scope {
-            owner: page_object,
-            stream_object: own_page_stream(
-                document,
-                page_object,
-                target.stream_index,
-                stream.object_id,
-            )?,
-        }
-    } else {
-        own_scope(document, page_object, &form_path, &stream)?
-    };
+    let scope = own_scope(document, page_object, &form_path, stream_index, &stream)?;
 
     let mut image = replacement.image;
     if let Some(smask) = replacement.smask {
@@ -1015,7 +1061,7 @@ fn replace_inline_image_source(
         scope.stream_object,
         &stream,
         span,
-        format!("/{name} Do").as_bytes(),
+        painted.as_bytes(),
     )
 }
 
@@ -1078,19 +1124,24 @@ pub fn image_xobject_id(
     }
 }
 
-/// The shared body of move and resize: leave the placement that is already
-/// in the stream alone and correct it locally at the paint operation.
+/// The shared body of move and resize: correct the placement locally at the
+/// paint operation.
 ///
-/// Rewriting the preceding `cm` instead would be shorter, and wrong whenever
-/// that `cm` is composed from several transforms or shared with another
-/// operator — a `q`/`Q` pair around the correction is unconditionally safe.
+/// The preceding `cm` is rewritten only where it places this image and
+/// nothing else ([`crate::parse::Wrapper`]). One shared with another
+/// operator is left alone, and the correction gets a `q`/`Q` pair of its
+/// own, which is unconditionally safe.
+///
+/// The box the image covers is taken onto `to` and the image goes with it, so
+/// one that is turned or mirrored stays so. One turned by less than a quarter
+/// is skewed when its box changes proportions, as a path is.
 ///
 /// Both kinds of image move the same way, because both paint the same unit
-/// square: what goes back inside the `q`/`Q` is a `Do` for an XObject, and
-/// the image's **own bytes, verbatim** for an inline one. Re-encoding those
-/// bytes is not on the table — they are raw samples whose length the
-/// dictionary declares, and a writer that reformatted them would be writing
-/// a different image.
+/// square: what goes back inside the `q`/`Q` is the image's **own bytes,
+/// verbatim**, with the crop this crate put around them if there is one.
+/// Re-encoding an inline one is not on the table — its bytes are raw samples
+/// whose length the dictionary declares, and a writer that reformatted them
+/// would be writing a different image.
 fn place_image(
     document: &mut Document,
     page_object: ObjectId,
@@ -1099,40 +1150,73 @@ fn place_image(
 ) -> Result<(), EditError> {
     let located = read_located_content(document, page_object)?;
     let target = resolve_image(&located, item)?;
+    // The box that is seen: a crop of ours comes along and is kept.
+    let by = path::page_mapping(target.item.bbox, to);
     let stream = scope_stream(document, &located, &target.form_path, target.stream_index)?;
+    let (span, replacement) = image_through(target, &stream, by)?;
 
-    let inverse = target
-        .ctm_at_paint
-        .invert()
-        .ok_or_else(|| EditError::MalformedContent {
-            reason: "image is placed by a matrix that collapses to zero area".to_string(),
-            offset: target.operation_span.start,
-        })?;
-    let correction = Matrix::placing_unit_square(to).then(inverse);
-
-    let mut replacement = format!(
-        "q {} {} {} {} {} {} cm ",
-        format_number(correction.a),
-        format_number(correction.b),
-        format_number(correction.c),
-        format_number(correction.d),
-        format_number(correction.e),
-        format_number(correction.f),
-    )
-    .into_bytes();
-    match &item.source {
-        ImageSource::Resource(name) => {
-            replacement.extend_from_slice(format!("/{name} Do").as_bytes())
-        }
-        ImageSource::Inline => {
-            replacement.extend_from_slice(&stream.bytes[target.operation_span.clone()])
-        }
-    }
-    replacement.extend_from_slice(b" Q");
-
-    let span = target.operation_span.clone();
-    let scope = own_scope(document, page_object, &target.form_path, &stream)?;
+    let scope = own_scope(
+        document,
+        page_object,
+        &target.form_path,
+        target.stream_index,
+        &stream,
+    )?;
     splice(document, scope.stream_object, &stream, span, &replacement)
+}
+
+/// What to write, and in place of which bytes of `stream`, so that `target`
+/// is painted through `by`, a map of page space, on top of however it is
+/// painted now.
+pub(crate) fn image_through(
+    target: &LocatedImage,
+    stream: &PageStream,
+    by: Matrix,
+) -> Result<(Range<usize>, Vec<u8>), EditError> {
+    let span = &target.operation_span;
+    let correction =
+        correction(target.ctm_at_paint, by).ok_or_else(|| EditError::MalformedContent {
+            reason: "image is placed by a matrix that collapses to zero area".to_string(),
+            offset: span.start,
+        })?;
+    Ok(corrected(
+        target.wrapper.as_ref(),
+        span,
+        &stream.bytes[span.clone()],
+        correction,
+    ))
+}
+
+/// The `cm` that, run where the CTM is `placed`, takes what is painted there
+/// through `by`, a map of page space. `None` where `placed` has no inverse.
+pub(crate) fn correction(placed: Matrix, by: Matrix) -> Option<Matrix> {
+    Some(placed.then(by).then(placed.invert()?))
+}
+
+/// What to write, and in place of what, to run `correction` before the
+/// operators at `span`, which are written as `painted`.
+///
+/// Operators with a `cm` of their own around them have that one changed. A
+/// `q`/`Q` more for every edit would soon be past the 28 a reader has to
+/// follow (ISO 32000-1 Annex C). Any others get a `q`/`Q` and a `cm` here.
+pub(crate) fn corrected(
+    wrapper: Option<&Wrapper>,
+    span: &Range<usize>,
+    painted: &[u8],
+    correction: Matrix,
+) -> (Range<usize>, Vec<u8>) {
+    let operator = |Matrix { a, b, c, d, e, f }: Matrix| {
+        let numbers = [a, b, c, d, e, f].map(|value| format_decimals(value, CORRECTION_DECIMALS));
+        format!("{} cm", numbers.join(" "))
+    };
+    if let Some(wrapper) = wrapper {
+        let matrix = correction.then(wrapper.matrix);
+        return (wrapper.span.clone(), operator(matrix).into_bytes());
+    }
+    let mut out = format!("q {} ", operator(correction)).into_bytes();
+    out.extend_from_slice(painted);
+    out.extend_from_slice(b" Q");
+    (span.clone(), out)
 }
 
 /// Finds the run a command targets.
@@ -1150,6 +1234,13 @@ pub(crate) fn resolve_text_run<'a>(
         |candidate| candidate.run.id,
         |candidate| same_run(&candidate.run, item),
     )
+}
+
+/// Which of `runs`, all that a page paints, an edit of `item` goes to; `None`
+/// where it would be refused for naming none of them, or several.
+pub fn run_named<'a>(runs: &'a [TextRun], item: &TextRun) -> Option<&'a TextRun> {
+    let same = |candidate: &TextRun| same_run(candidate, item);
+    resolve(runs, item.id, |candidate| candidate.id, same).ok()
 }
 
 /// The located run `run` names, for reading how it looks rather than for
@@ -1327,16 +1418,19 @@ fn own_form_path(
     Ok(owner)
 }
 
-/// [`own_form_path`], plus the stream object the rewrite is stored into.
+/// [`own_form_path`], plus the stream object the rewrite is stored into:
+/// the page's own copy of it, whether the item is painted by a form or by
+/// the page itself ([`own_page_stream`]).
 pub(crate) fn own_scope(
     document: &mut Document,
     page_object: ObjectId,
     form_path: &[FormStep],
+    stream_index: usize,
     stream: &PageStream,
 ) -> Result<Scope, EditError> {
     let owner = own_form_path(document, page_object, form_path)?;
     let stream_object = if form_path.is_empty() {
-        stream.object_id
+        own_page_stream(document, page_object, stream_index, stream.object_id)?
     } else {
         owner
     };
@@ -1424,6 +1518,30 @@ fn run_scope_resources(document: &Document, page_object: ObjectId, run: &TextRun
         Some(path) => scope_resources(document, page_object, &path),
         None => resources_of(document, page_object),
     }
+}
+
+/// `bytes` with every `(range, replacement)` applied. Insertions sort before
+/// a removal starting at the same byte; overlapping edits are a bug here.
+pub(crate) fn apply_edits(
+    bytes: &[u8],
+    mut edits: Vec<(std::ops::Range<usize>, Vec<u8>)>,
+) -> Result<Vec<u8>, EditError> {
+    edits.sort_by_key(|(range, _)| (range.start, range.end));
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    for (range, replacement) in edits {
+        if range.start < at || range.end > bytes.len() {
+            return Err(EditError::MalformedContent {
+                reason: "two edits of the page overlap".to_string(),
+                offset: range.start,
+            });
+        }
+        out.extend_from_slice(&bytes[at..range.start]);
+        out.extend_from_slice(&replacement);
+        at = range.end;
+    }
+    out.extend_from_slice(&bytes[at..]);
+    Ok(out)
 }
 
 /// Writes `replacement` over `span` in `stream`'s bytes and stores the
@@ -1599,16 +1717,27 @@ pub(crate) fn literal_string(codes: &[u8]) -> Vec<u8> {
 /// multiplication into a visible offset.
 const DECIMALS: usize = 9;
 
+/// What an image's correction is written with. It works on the unit square,
+/// so what it is off by is multiplied by the picture's size, once more for
+/// each edit; three digits more keep that under what finds the image again.
+/// Not every digit there is: the last ones are rounding noise, and writing
+/// them would leave a picture moved to 490 at 490.00000000000006.
+pub(crate) const CORRECTION_DECIMALS: usize = 12;
+
 pub(crate) fn format_number(value: f64) -> String {
+    format_decimals(value, DECIMALS)
+}
+
+pub(crate) fn format_decimals(value: f64, decimals: usize) -> String {
     if !value.is_finite() {
         return "0".to_string();
     }
-    let scale = 10f64.powi(DECIMALS as i32);
+    let scale = 10f64.powi(decimals as i32);
     let rounded = (value * scale).round() / scale;
     if rounded == 0.0 {
         return "0".to_string();
     }
-    let mut text = format!("{rounded:.DECIMALS$}");
+    let mut text = format!("{rounded:.decimals$}");
     while text.ends_with('0') {
         text.pop();
     }
@@ -3219,6 +3348,98 @@ q ",
             second_before, second_after,
             "the second image shares the cm and must not have moved"
         );
+    }
+
+    /// The matrix the first image of the page is painted with.
+    fn placement_of_first_image(document: &Document, page: ObjectId) -> [f64; 6] {
+        let located = read_located_content(document, page).expect("readable");
+        let m = located.images[0].ctm_at_paint;
+        [m.a, m.b, m.c, m.d, m.e, m.f]
+    }
+
+    fn assert_placement(document: &Document, page: ObjectId, expected: [f64; 6]) {
+        let actual = placement_of_first_image(document, page);
+        let close = actual
+            .iter()
+            .zip(expected)
+            .all(|(actual, expected)| (actual - expected).abs() < 1e-6);
+        assert!(close, "painted by {actual:?}, not {expected:?}");
+    }
+
+    /// Turned a quarter, mirrored each way, and turned by 3-4-5: each is moved
+    /// as it stands, not straightened into the box it covers (#944).
+    #[test]
+    fn moving_a_turned_or_mirrored_image_keeps_its_orientation() {
+        let cases: [(&[u8], [f64; 4]); 4] = [
+            (
+                b"q 0 200 -100 0 110 20 cm /Im1 Do Q",
+                [0.0, 200.0, -100.0, 0.0],
+            ),
+            (
+                b"q 100 0 0 -50 10 70 cm /Im1 Do Q",
+                [100.0, 0.0, 0.0, -50.0],
+            ),
+            (
+                b"q -100 0 0 50 110 20 cm /Im1 Do Q",
+                [-100.0, 0.0, 0.0, 50.0],
+            ),
+            (
+                b"q 80 60 -30 40 40 20 cm /Im1 Do Q",
+                [80.0, 60.0, -30.0, 40.0],
+            ),
+        ];
+        for (content, [a, b, c, d]) in cases {
+            let (mut document, page) = image_document(content);
+            let [.., e, f] = placement_of_first_image(&document, page);
+            let target = image_of(&document, 0);
+            assert!((target.bbox.x - 10.0).abs() < 1e-6 && (target.bbox.y - 20.0).abs() < 1e-6);
+            let destination = Rect {
+                x: 310.0,
+                y: 420.0,
+                ..target.bbox
+            };
+
+            move_image(&mut document, page, &target, destination).expect("movable");
+
+            assert_placement(&document, page, [a, b, c, d, e + 300.0, f + 400.0]);
+        }
+    }
+
+    #[test]
+    fn resizing_a_turned_image_scales_it_as_it_stands() {
+        let (mut document, page) = image_document(b"q 0 200 -100 0 110 20 cm /Im1 Do Q");
+        let target = image_of(&document, 0);
+        let resized = Rect {
+            x: 10.0,
+            y: 20.0,
+            width: 50.0,
+            height: 400.0,
+        };
+
+        resize_image(&mut document, page, &target, resized).expect("resizable");
+
+        assert_placement(&document, page, [0.0, 400.0, -50.0, 0.0, 60.0, 20.0]);
+        assert!(same_rect(image_of(&document, 0).bbox, resized));
+    }
+
+    /// The orientation may come from around the image's own `cm`, and an
+    /// inline image is placed the same way.
+    #[test]
+    fn moving_an_inline_image_under_a_mirrored_page_keeps_it_mirrored() {
+        let (mut document, page) = image_document(
+            b"1 0 0 -1 0 800 cm q 100 0 0 50 10 20 cm \
+            BI /W 1 /H 1 /CS /G /BPC 8 ID \x80 EI Q",
+        );
+        let target = image_of(&document, 0);
+        let destination = Rect {
+            x: 200.0,
+            y: 300.0,
+            ..target.bbox
+        };
+
+        move_image(&mut document, page, &target, destination).expect("movable");
+
+        assert_placement(&document, page, [100.0, 0.0, 0.0, -50.0, 200.0, 350.0]);
     }
 
     #[test]

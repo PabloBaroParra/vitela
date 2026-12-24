@@ -11,17 +11,30 @@ use pdf_render::PageRotation;
 
 use super::selection_menu::{entries, labels, menu_at, shown, with_session};
 use crate::app::content_edit::image_extract::{extractable, write_extracted};
+use crate::app::content_edit::offers::queries_of;
 use crate::app::content_edit::test_support::{self, Fixture};
-use crate::app::i18n::tr;
+use crate::app::i18n::{speak, tr, Language};
 use crate::app::state::{ContentEditAccess, ContentSelection, SelectedImage, TextAccess, Viewer};
 use crate::app::test_support::{status_log, wait_until};
 
 const REPLACE: &str = "edit-menu-replace-image";
 const EXTRACT: &str = "edit-menu-extract-image";
 const CENTER: &str = "edit-inspector-center";
+const MIRROR_H: &str = "mirror-horizontal";
+const MIRROR_V: &str = "mirror-vertical";
+const ROTATE_L: &str = "rotate-left";
+const ROTATE_R: &str = "rotate-right";
+const FORWARD: &str = "restack-forward";
+const BACKWARD: &str = "restack-backward";
+const TO_FRONT: &str = "restack-to-front";
+const TO_BACK: &str = "restack-to-back";
+const GROUP: &str = "group-group";
+const UNGROUP: &str = "group-ungroup";
+const LOCK: &str = "lock-lock";
 const CUT: &str = "shortcuts-cut";
 const COPY: &str = "shortcuts-copy";
 const DUPLICATE: &str = "annotate-menu-duplicate";
+const REPEAT: &str = "edit-menu-repeat";
 const DELETE: &str = "annotate-delete";
 const ALIGN: &str = "edit-inspector-align";
 
@@ -68,7 +81,11 @@ fn gtk_ui_a_single_image_gets_replace_and_extract_first() {
         let menu = menu_at(&fixture, IMAGE_MIDDLE);
         assert_eq!(
             menu.labels(),
-            labels(&[REPLACE, EXTRACT, CENTER, CUT, COPY, DUPLICATE, DELETE]),
+            labels(&[
+                REPLACE, EXTRACT, CENTER, MIRROR_H, MIRROR_V, ROTATE_L, ROTATE_R, FORWARD,
+                BACKWARD, TO_FRONT, TO_BACK, GROUP, UNGROUP, LOCK, CUT, COPY, DUPLICATE, REPEAT,
+                DELETE
+            ]),
             "{rotation:?}"
         );
         for label in [REPLACE, EXTRACT] {
@@ -124,6 +141,50 @@ fn gtk_ui_extract_writes_the_image_s_own_pixels() {
         image::guess_format(&written).ok(),
         Some(image::ImageFormat::Jpeg)
     );
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+/// What is extracted of a cropped image is all of it, and that is said: the
+/// reader sees less. The panel knows of the crop, so no page is read for it.
+#[gtk::test]
+fn gtk_ui_extracting_a_cropped_image_says_that_all_of_it_was_written() {
+    let _language = speak(Language::English);
+    let folder = folder("cropped");
+    for (is_cropped, said) in [
+        (
+            true,
+            "Whole image extracted to picture.png, including the part hidden by the crop.",
+        ),
+        (false, "Image extracted to picture.png."),
+    ] {
+        let mut base = gen_fixtures::content_edit::build_image_page_document();
+        if is_cropped {
+            let page = base.get_pages()[&1];
+            let content = String::from_utf8(base.get_page_content(page)).expect("plain operators");
+            let paint = content.find(" Do").expect("the image is painted");
+            let start = content[..paint].rfind('/').expect("by its name");
+            let (before, after) = (&content[..start], &content[paint + 3..]);
+            let name = &content[start..paint];
+            let crop = format!("/VCrop BMC q 0.5 0 0.5 1 re W n {name} Do Q EMC");
+            base.change_page_content(page, format!("{before}{crop}{after}").into_bytes())
+                .expect("the page takes it");
+        }
+        let fixture = Fixture::opened_document(base, PageRotation::None);
+        let viewer = fixture.viewer();
+        let width = select_the_image(viewer).bbox.width;
+        assert!((width - if is_cropped { 40.0 } else { 80.0 }).abs() < 1e-6);
+        crate::app::update_content_edit_controls(viewer);
+        let target = extractable(viewer).expect("the image extracts");
+        let path = folder.join("picture.png");
+        let asked = queries_of(|| write_extracted(viewer, &target, &path, ImageFormat::Png));
+        assert_eq!(asked, 0);
+        let written = image::open(&path).expect("a PNG was written").into_rgb8();
+        assert_eq!(
+            written.into_raw(),
+            gen_fixtures::content_edit::target_image_pixels()
+        );
+        assert_eq!(viewer.last_said(), said);
+    }
     let _ = std::fs::remove_dir_all(folder);
 }
 

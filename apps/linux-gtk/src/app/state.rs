@@ -160,6 +160,8 @@ pub(crate) struct Viewer {
     /// Bold / italic / underline on the Edit page's text card; state and
     /// sensitivity are owned by `content_edit::style_toggles::update`.
     pub(crate) style_toggles: crate::app::content_edit::style_toggles::StyleToggles,
+    /// "Copy format" on the same card; it is `content_edit::format_painter`'s.
+    pub(crate) copy_format: ToggleButton,
     /// The forms toolbar (T-141): the mode toggle, the four placement
     /// toggles, and the style inspector for the selected field.
     pub(crate) forms: FormFieldToolbar,
@@ -421,9 +423,13 @@ pub(crate) struct ViewerState {
     /// only about what a click inside it does.
     pub(crate) content_insert_mode: Option<ContentInsertKind>,
     /// What CTRL+C or CTRL+X last copied out of a page in content-edit mode
-    /// (B25 T-209): a self-contained one-page PDF and its box. Shell state,
+    /// (B25 T-209): a self-contained one-page PDF and its box, with which of
+    /// its items were grouped. Shell state,
     /// so it outlives the page — and the document — it came from.
-    pub(crate) content_clip: Option<pdf_document::ContentClip>,
+    pub(crate) content_clip: Option<crate::app::content_edit::groups::HeldClip>,
+    /// The format last copied off a text, and whether the next press on a
+    /// page gives it to another. Shell state, as the clip is.
+    pub(crate) format_painter: crate::app::content_edit::format_painter::Painter,
     /// Whether a `write::refresh_preview` preview refresh
     /// (save-to-buffer, reopen, rebuild every page widget) is currently
     /// running.
@@ -1171,6 +1177,8 @@ pub(crate) struct EditPanel {
     /// both, so the card that has a target and the card that does not always
     /// say so in the same breath.
     pub(crate) text_hint: Label,
+    /// Font, size and colour of the selected text, under the style toggles.
+    pub(crate) text_look: crate::app::content_edit::text_look::TextLookRows,
 }
 
 /// The annotation toolbar's buttons, held by name rather than by position.
@@ -1189,15 +1197,19 @@ pub(crate) struct AnnotationToolbar {
     pub(crate) select_previous: Button,
     pub(crate) move_selection: Button,
     pub(crate) resize_selection: Button,
+    /// What the selected annotation looks like, under the toolbar.
+    pub(crate) appearance: crate::app::annotations::AppearanceCard,
+    /// The card's colour button: opens the colour dialog.
     pub(crate) restyle_selection: Button,
     /// One swatch per recently applied colour (issue #845): picking one
-    /// recolours the selection the way Restyle's dialog does. Sensitive
-    /// exactly when Restyle is and there is a colour to offer.
+    /// recolours the selection the way the colour dialog does. On the
+    /// Appearance card, and sensitive exactly when the colour button is and
+    /// there is a colour to offer.
     pub(crate) recent_colors: gtk::MenuButton,
+    /// The next ink or shape's width, opacity and line style, each while its
+    /// tool is armed. Away while the Appearance card has the selection's.
     pub(crate) stroke_width: gtk::MenuButton,
     pub(crate) opacity: gtk::MenuButton,
-    /// Solid, dashed or dotted line for the selected ink or shape, or for the
-    /// next one while the ink or shape tool is armed.
     pub(crate) dash: gtk::MenuButton,
     /// "Smooth strokes" for the next ink stroke (issue #843): mirrors
     /// `DrawingStyles::ink.smooth`, and is sensitive only while ink is armed.
@@ -1214,6 +1226,15 @@ pub(crate) struct AnnotationToolbar {
     /// state is kept beside Delete's, by
     /// `annotations::update_annotation_controls`.
     pub(crate) duplicate_action: gio::SimpleAction,
+    /// Bring forward, Send backward, Bring to front and Send to back, in
+    /// `Restack::ALL`'s order (`crate::app::z_order`), kept beside Ctrl+D.
+    pub(crate) restack_actions: [gio::SimpleAction; 4],
+    /// Group and Ungroup, in `Act::ALL`'s order
+    /// (`crate::app::content_edit::groups::act`), kept beside Ctrl+D.
+    pub(crate) group_actions: [gio::SimpleAction; 2],
+    /// Lock and Unlock, one toggle (`crate::app::content_edit::locks::act`),
+    /// kept beside Ctrl+D.
+    pub(crate) lock_action: gio::SimpleAction,
 }
 
 /// Which corner of a selected annotation a resize drag has hold of.
@@ -1301,8 +1322,13 @@ pub(crate) struct ContentEditor {
     pub(crate) block: Vec<TextRun>,
     /// How the field is drawn to look like the text it retypes, and the CSS
     /// that draws it so — removed from the display when the editor drops.
-    /// `None` for an insertion, which has no text on the page to look like.
+    /// `None` for an insertion with no text near it to look like.
     pub(crate) camouflage: Option<super::content_edit::camouflage::Camouflage>,
+    /// Whether the field stands upright on a turned page too, as a new text in
+    /// the look of the page does: its look is placed on the page as it is read.
+    pub(crate) upright: bool,
+    /// The text a new one is to look like, if there is one near it.
+    pub(crate) like: Option<pdf_edit::TextModel>,
 }
 
 /// The text field of an open [`ContentEditor`].
@@ -1401,6 +1427,10 @@ pub(crate) struct ImageDrag {
     pub(crate) origin: (f64, f64),
     /// Where the pointer is now, in PDF page space.
     pub(crate) current: (f64, f64),
+    /// Whether the image is at an odd angle to the page, so that a resize
+    /// has to keep its proportions. Read as the press lands, off the matrix
+    /// that paints it; a move does not ask.
+    pub(crate) oblique: bool,
 }
 
 /// A text run being dragged across the page right now, in content-edit
@@ -1512,8 +1542,8 @@ pub(crate) struct ContentSelection {
     pub(crate) members: pdf_edit::Selection,
 }
 
-/// A marquee being drawn, or a selection being dragged, right now — in PDF
-/// page space.
+/// A marquee being drawn, a selection being dragged or a SHIFT press being
+/// held right now — in PDF page space.
 pub(crate) enum SelectionGesture {
     Marquee {
         page_index: usize,
@@ -1525,6 +1555,17 @@ pub(crate) enum SelectionGesture {
         origin: (f64, f64),
         current: (f64, f64),
     },
+    /// A press on locked items (`content_edit::locks`): they stay where they
+    /// are, so it is a click on them, a marquee, or with Ctrl a copy.
+    Locked {
+        page_index: usize,
+        members: pdf_edit::Selection,
+        origin: (f64, f64),
+        current: (f64, f64),
+    },
+    /// A SHIFT press, which already took an item in or out: its release is
+    /// not a click on that item.
+    Toggle,
 }
 
 /// A form field being moved or resized right now, in forms-edit mode
@@ -1898,6 +1939,10 @@ pub(crate) struct DocumentSession {
     /// (an open, a disk-save reopen) starts this empty, and the preview
     /// refresh, which keeps the backing, keeps this with it.
     pub(crate) content_checkpoints: pdf_save::Checkpoints<SaveBacking>,
+    /// The groups made of this document's page content (issue #940) and the
+    /// items locked in it (#942). Kept in this window only, never written to
+    /// the file.
+    pub(crate) content_tracked: crate::app::content_edit::tracked::Tracked,
     /// Form-field renames already surfaced for the current edit state. A
     /// preview refresh replays every imported page from the original backing,
     /// so the core reports the same collision again until a real save resets
@@ -2005,6 +2050,8 @@ pub(crate) struct DocumentSession {
     pub(crate) content_selection: Option<ContentSelection>,
     /// The marquee or group drag in flight, if any.
     pub(crate) selection_gesture: Option<SelectionGesture>,
+    /// The rotation handle being dragged, if it is.
+    pub(crate) rotation_drag: Option<crate::app::content_edit::turning::RotationDrag>,
     /// Where the pointer last was over a page in content-edit mode, in PDF
     /// page space — where CTRL+V pastes (B25 T-209).
     pub(crate) content_pointer: Option<(usize, (f64, f64))>,
@@ -2016,6 +2063,9 @@ pub(crate) struct DocumentSession {
     /// until it leaves: where the hover is found again once an edit has
     /// re-parsed the page under a pointer that has not moved.
     pub(crate) content_hover_pointer: Option<(usize, f64, f64)>,
+    /// The page the pointer rests on the rotation handle of, which is
+    /// hovered instead of what lies under it.
+    pub(crate) content_hover_turn: Option<usize>,
     /// The text run being dragged across the page right now, if any. Same
     /// reasoning as `image_drag`, and mutually exclusive with it in
     /// practice: a press is claimed by at most one item.
@@ -2121,6 +2171,7 @@ impl DocumentSession {
         self.path_drag = None;
         self.text_drag = None;
         self.selection_gesture = None;
+        self.rotation_drag = None;
         self.content_pointer = None;
         self.content_hover_pointer = None;
         self.selection = None;

@@ -28,6 +28,7 @@ use crate::insert::{
     ensure_standard_font_resource, image_xobject, matrix_operator, owned_resources_snapshot,
     prepend_to_content, standard_font_resource_name_in, ImageXObject, INSERTED_BASE_FONT,
 };
+use crate::page_box::{page_box, page_rotation};
 use crate::parse::matrix::Matrix;
 use lopdf::{dictionary, Dictionary, Document, Object, ObjectId};
 use pdf_document::{Color, Watermark, WatermarkLayer, WatermarkMark};
@@ -36,10 +37,6 @@ use pdf_document::{Color, Watermark, WatermarkLayer, WatermarkMark};
 /// baseline to the visual middle of capital letters, which is what a
 /// watermark — almost always capitals — is centred on.
 const HALF_CAP_HEIGHT_EM: f64 = 0.359;
-
-/// How deep `/Parent` inheritance is followed for `/CropBox`, `/MediaBox`
-/// and `/Rotate`, matching the resource lookups in [`crate::insert`].
-const MAX_INHERITANCE_DEPTH: usize = 32;
 
 /// Whether `watermark`'s mark can be painted at all — the one question about
 /// a watermark the model cannot answer: text needs the font, a picture needs
@@ -344,61 +341,17 @@ fn matrix_numbers(matrix: Matrix) -> String {
 fn visible_box(document: &Document, page_object: ObjectId) -> [f64; 4] {
     [b"CropBox".as_slice(), b"MediaBox".as_slice()]
         .into_iter()
-        .find_map(|key| {
-            inherited(document, page_object, key).and_then(|object| rect(document, &object))
-        })
+        .find_map(|key| page_box(document, page_object, key))
         .unwrap_or([0.0, 0.0, 612.0, 792.0])
 }
 
-fn rect(document: &Document, object: &Object) -> Option<[f64; 4]> {
-    let object = match object {
-        Object::Reference(id) => document.get_object(*id).ok()?,
-        other => other,
-    };
-    let Object::Array(items) = object else {
-        return None;
-    };
-    let numbers: Vec<f64> = items
-        .iter()
-        .map(|item| item.as_float().ok().map(f64::from))
-        .collect::<Option<_>>()?;
-    let [x1, y1, x2, y2] = numbers.as_slice() else {
-        return None;
-    };
-    Some([x1.min(*x2), y1.min(*y2), x1.max(*x2), y1.max(*y2)])
-}
-
-/// The page's `/Rotate`, normalised to `0..360`. A value that is not a
-/// multiple of 90 is invalid per the spec and read as no rotation.
-fn page_rotation(document: &Document, page_object: ObjectId) -> i64 {
-    let degrees = inherited(document, page_object, b"Rotate")
-        .and_then(|object| object.as_i64().ok())
-        .unwrap_or(0)
-        .rem_euclid(360);
-    if degrees % 90 == 0 {
-        degrees
-    } else {
-        0
-    }
-}
-
-/// `key` on the page, or on the nearest `/Parent` that defines it.
-fn inherited(document: &Document, page_object: ObjectId, key: &[u8]) -> Option<Object> {
-    let mut current = document.get_dictionary(page_object).ok()?;
-    for _ in 0..MAX_INHERITANCE_DEPTH {
-        if let Ok(value) = current.get(key) {
-            return Some(value.clone());
-        }
-        let Ok(Object::Reference(parent)) = current.get(b"Parent") else {
-            return None;
-        };
-        current = document.get_dictionary(*parent).ok()?;
-    }
-    None
-}
-
 /// The first `{prefix}{n}` the page's `category` resources do not use.
-fn free_name(document: &Document, resources: &Dictionary, category: &[u8], prefix: &str) -> String {
+pub(crate) fn free_name(
+    document: &Document,
+    resources: &Dictionary,
+    category: &[u8],
+    prefix: &str,
+) -> String {
     let taken = resources
         .get(category)
         .ok()

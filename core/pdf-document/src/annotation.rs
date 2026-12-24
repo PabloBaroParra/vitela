@@ -392,6 +392,25 @@ impl AnnotationSet {
         }
     }
 
+    /// Moves the annotation at position `from` to position `to`, shifting
+    /// the ones between — a restack, since this set's order is paint order.
+    /// `to` is a position in the set as it is after the move, so moving back
+    /// is the same call with the two swapped. Returns `false`, changing
+    /// nothing, when either is out of range.
+    pub fn move_to(&mut self, from: usize, to: usize) -> bool {
+        if from >= self.annotations.len() || to >= self.annotations.len() {
+            return false;
+        }
+        let annotation = self.annotations.remove(from);
+        self.annotations.insert(to, annotation);
+        true
+    }
+
+    /// The position of the annotation carrying `id`, in paint order.
+    pub fn position(&self, id: AnnotationId) -> Option<usize> {
+        self.annotations.iter().position(|a| a.id == id)
+    }
+
     pub fn get(&self, id: AnnotationId) -> Option<&Annotation> {
         self.annotations.iter().find(|a| a.id == id)
     }

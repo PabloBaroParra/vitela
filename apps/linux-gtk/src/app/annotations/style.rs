@@ -5,7 +5,6 @@ use std::num::NonZeroU8;
 
 use gtk::prelude::*;
 use gtk::{gdk, ColorDialog};
-use pdf_annotate::AnnotationChange;
 use pdf_document::annotation::{DashPattern, Opacity};
 use pdf_document::{Annotation, AnnotationId, AnnotationKind, Color};
 
@@ -59,6 +58,9 @@ pub(super) fn annotation_opacity(annotation: &Annotation) -> Option<Opacity> {
     }
 }
 
+/// The toolbar's width, opacity and line style menus set what the armed ink
+/// or shape tool draws next. The selection's own are the Appearance card's
+/// (`appearance`).
 pub(super) fn connect_style_menus(viewer: &Viewer) {
     let buttons = &viewer.annotation_buttons;
     connect_presets(
@@ -174,14 +176,7 @@ fn change_drawing_style(viewer: &Viewer, update: impl FnOnce(&mut DrawingStyle))
 }
 
 fn change_opacity(viewer: &Viewer, opacity: Opacity) {
-    let tool = viewer.state.borrow().active_tool;
-    match tool {
-        Some(Tool::Ink | Tool::Shape) => {
-            change_drawing_style(viewer, |style| style.opacity = opacity)
-        }
-        None => change_selected(viewer, opacity, annotation_opacity, annotation_opacity_mut),
-        _ => {}
-    }
+    change_drawing_style(viewer, |style| style.opacity = opacity);
 }
 
 pub(super) fn stroke_dash_mut(annotation: &mut Annotation) -> Option<&mut DashPattern> {
@@ -199,26 +194,17 @@ pub(super) fn dash_label(dash: DashPattern) -> String {
     })
 }
 
-/// The next ink or shape while one of those tools is armed, otherwise the
-/// selected ink or shape. Markup tools have no line to break up.
 fn change_dash(viewer: &Viewer, dash: DashPattern) {
-    let tool = viewer.state.borrow().active_tool;
-    match tool {
-        Some(Tool::Ink | Tool::Shape) => change_drawing_style(viewer, |style| style.dash = dash),
-        None => change_selected(viewer, dash, stroke_dash, stroke_dash_mut),
-        _ => {}
-    }
+    change_drawing_style(viewer, |style| style.dash = dash);
 }
 
 fn change_width(viewer: &Viewer, width: NonZeroU8) {
-    if drawing_style(&viewer.state.borrow()).is_some() {
-        change_drawing_style(viewer, |style| style.width_pt = width);
-        return;
-    }
-    change_selected(viewer, width, stroke_width, stroke_width_mut);
+    change_drawing_style(viewer, |style| style.width_pt = width);
 }
 
-fn change_selected<T: PartialEq>(
+/// Sets one part of the selected annotation's look, as one undo step. The
+/// value it already has is no edit.
+pub(super) fn change_selected<T: PartialEq>(
     viewer: &Viewer,
     value: T,
     read: fn(&Annotation) -> Option<T>,
@@ -246,8 +232,8 @@ fn change_selected<T: PartialEq>(
         *field(&mut after).ok_or_else(|| tr(SELECTION_GONE))? = value;
         let document = model(session)?;
         // Built by the core, which refuses a locked comment; a refusal
-        // leaves the menus showing the style it really has, because
-        // `command` re-reads them from the model either way.
+        // leaves the card showing the style it really has, because
+        // `command` re-reads it from the model either way.
         let built = pdf_annotate::replace_annotation(&document.annotations, after)
             .map_err(|error| annotate_refusal(error, COMMENT_LOCKED_CHANGE, SELECTION_GONE))?
             .ok_or_else(|| tr(SELECTION_GONE))?;
@@ -271,13 +257,27 @@ fn color_from_rgba(red: f64, green: f64, blue: f64, _alpha: f64) -> Option<Color
     })
 }
 
-fn selected_color(annotation: &Annotation) -> Option<Color> {
+/// The colour an annotation is drawn in; a text box's is its text's.
+pub(super) fn selected_color(annotation: &Annotation) -> Option<Color> {
     match annotation.kind {
         AnnotationKind::Highlight { color, .. }
         | AnnotationKind::Underline { color, .. }
         | AnnotationKind::Strikeout { color, .. }
         | AnnotationKind::Ink { color, .. }
         | AnnotationKind::Shape { color, .. } => Some(color),
+        AnnotationKind::FreeText { style, .. } => Some(style.color),
+        _ => None,
+    }
+}
+
+fn selected_color_mut(annotation: &mut Annotation) -> Option<&mut Color> {
+    match &mut annotation.kind {
+        AnnotationKind::Highlight { color, .. }
+        | AnnotationKind::Underline { color, .. }
+        | AnnotationKind::Strikeout { color, .. }
+        | AnnotationKind::Ink { color, .. }
+        | AnnotationKind::Shape { color, .. } => Some(color),
+        AnnotationKind::FreeText { style, .. } => Some(&mut style.color),
         _ => None,
     }
 }
@@ -318,19 +318,34 @@ pub(super) fn choose_restyle_color(viewer: &Viewer) {
     let Some(target) = restyle_target(viewer) else {
         return;
     };
+    let title = tr("annotate-color-title");
+    choose_color(viewer, &title, target.color, move |viewer, color| {
+        apply_restyle_color(viewer, &target, color);
+    });
+}
+
+/// Asks for a colour in a dialog called `title`, starting from `initial`; `chosen` is not run when the
+/// dialog is dismissed. The dialog of everything whose colour is changed:
+/// annotations here, and page text (`content_edit::text_look`).
+pub(crate) fn choose_color(
+    viewer: &Viewer,
+    title: &str,
+    initial: Color,
+    chosen: impl FnOnce(&Viewer, Color) + 'static,
+) {
     let parent = viewer
         .status
         .root()
         .and_then(|root| root.downcast::<gtk::Window>().ok());
     let dialog = ColorDialog::builder()
-        .title(tr("annotate-color-title"))
+        .title(title)
         .modal(true)
         .with_alpha(false)
         .build();
     let initial = gdk::RGBA::new(
-        f32::from(target.color.r) / 255.0,
-        f32::from(target.color.g) / 255.0,
-        f32::from(target.color.b) / 255.0,
+        f32::from(initial.r) / 255.0,
+        f32::from(initial.g) / 255.0,
+        f32::from(initial.b) / 255.0,
         1.0,
     );
     dialog.choose_rgba(
@@ -340,18 +355,18 @@ pub(super) fn choose_restyle_color(viewer: &Viewer) {
         {
             let viewer = viewer.clone();
             move |result| {
-                let Ok(chosen) = result else {
+                let Ok(rgba) = result else {
                     return;
                 };
                 let Some(color) = color_from_rgba(
-                    f64::from(chosen.red()),
-                    f64::from(chosen.green()),
-                    f64::from(chosen.blue()),
-                    f64::from(chosen.alpha()),
+                    f64::from(rgba.red()),
+                    f64::from(rgba.green()),
+                    f64::from(rgba.blue()),
+                    f64::from(rgba.alpha()),
                 ) else {
                     return;
                 };
-                apply_restyle_color(&viewer, &target, color);
+                chosen(&viewer, color);
             }
         },
     );
@@ -388,14 +403,12 @@ fn apply_restyle_color(viewer: &Viewer, target: &RestyleTarget, color: Color) {
         if current != Some(&before) {
             return Ok(tr("annotate-color-stale"));
         }
+        let mut after = before;
+        *selected_color_mut(&mut after).ok_or_else(|| tr(SELECTION_GONE))? = color;
         let document = model(session)?;
-        let built = pdf_annotate::change_annotation(
-            &document.annotations,
-            id,
-            AnnotationChange::Restyle(color),
-        )
-        .map_err(|error| annotate_refusal(error, COMMENT_LOCKED_CHANGE, SELECTION_GONE))?
-        .ok_or_else(|| tr(SELECTION_GONE))?;
+        let built = pdf_annotate::replace_annotation(&document.annotations, after)
+            .map_err(|error| annotate_refusal(error, COMMENT_LOCKED_CHANGE, SELECTION_GONE))?
+            .ok_or_else(|| tr(SELECTION_GONE))?;
         record_checked(document, built)?;
         applied = true;
         Ok(tr("annotate-restyled"))
@@ -494,14 +507,7 @@ pub(crate) fn color_swatch(
 }
 
 pub(super) fn supports_restyle(annotation: &Annotation) -> bool {
-    matches!(
-        &annotation.kind,
-        AnnotationKind::Highlight { .. }
-            | AnnotationKind::Underline { .. }
-            | AnnotationKind::Strikeout { .. }
-            | AnnotationKind::Ink { .. }
-            | AnnotationKind::Shape { .. }
-    )
+    selected_color(annotation).is_some()
 }
 
 #[cfg(test)]
@@ -578,164 +584,7 @@ mod tests {
     }
 
     #[gtk::test]
-    fn gtk_ui_markup_opacity_tracks_selection_and_undo() {
-        use super::super::{begin_placement, extend_placement, finish_placement};
-        use crate::app::signature::test_support::{open_document, Built};
-
-        let built = Built::new();
-        let viewer = built.viewer();
-        open_document(viewer);
-        let menu = &viewer.annotation_buttons.opacity;
-        for (tool, initial) in [
-            (Tool::Highlight, "Opacity: 50%"),
-            (Tool::Underline, "Opacity: 100%"),
-            (Tool::Strikeout, "Opacity: 100%"),
-        ] {
-            let (_, button) = viewer
-                .annotation_buttons
-                .create
-                .iter()
-                .find(|(t, _)| *t == tool)
-                .unwrap();
-            button.set_active(true);
-            assert!(begin_placement(viewer, 0, (20., 60.)));
-            assert!(extend_placement(viewer, (140., 75.), false));
-            finish_placement(viewer);
-            assert!(menu.is_sensitive());
-            assert_eq!(menu.label().as_deref(), Some(initial));
-            change_opacity(viewer, Opacity::from_percent(25).unwrap());
-            assert_eq!(menu.label().as_deref(), Some("Opacity: 25%"));
-            viewer.undo_action.activate(None);
-            assert_eq!(menu.label().as_deref(), Some(initial));
-            viewer.redo_action.activate(None);
-            assert_eq!(menu.label().as_deref(), Some("Opacity: 25%"));
-        }
-    }
-
-    #[gtk::test]
-    fn gtk_ui_ink_width_and_opacity_are_independently_undoable_and_ignore_repeats() {
-        use crate::app::signature::test_support::{open_document, Built};
-        use pdf_document::{AnnotationId, PageId};
-        let built = Built::new();
-        let viewer = built.viewer();
-        open_document(viewer);
-        let id = AnnotationId(1);
-        {
-            let mut state = viewer.state.borrow_mut();
-            let session = state.session.as_mut().unwrap();
-            session
-                .document_model
-                .as_mut()
-                .unwrap()
-                .annotations
-                .insert(pdf_annotate::ink(
-                    id,
-                    PageId(0),
-                    vec![(10., 20.), (40., 30.)],
-                    Color { r: 0, g: 0, b: 0 },
-                ));
-            session.selected_annotation = Some(id);
-        }
-        super::super::update_annotation_controls(viewer);
-        let menu = &viewer.annotation_buttons.stroke_width;
-        assert!(menu.is_sensitive());
-        let width = NonZeroU8::new(6).unwrap();
-        change_width(viewer, width);
-        change_width(viewer, width);
-        assert_eq!(menu.label().as_deref(), Some("Stroke width: 6 pt"));
-        viewer.undo_action.activate(None);
-        assert_eq!(menu.label().as_deref(), Some("Stroke width: 1 pt"));
-        viewer.redo_action.activate(None);
-        assert_eq!(menu.label().as_deref(), Some("Stroke width: 6 pt"));
-        let opacity = &viewer.annotation_buttons.opacity;
-        assert!(opacity.is_sensitive());
-        let half = Opacity::from_percent(50).unwrap();
-        change_opacity(viewer, half);
-        change_opacity(viewer, half);
-        assert_eq!(opacity.label().as_deref(), Some("Opacity: 50%"));
-        viewer.undo_action.activate(None);
-        assert_eq!(opacity.label().as_deref(), Some("Opacity: 100%"));
-        assert_eq!(menu.label().as_deref(), Some("Stroke width: 6 pt"));
-        viewer.redo_action.activate(None);
-        assert_eq!(opacity.label().as_deref(), Some("Opacity: 50%"));
-    }
-
-    #[gtk::test]
-    fn gtk_ui_selected_ink_and_shape_dash_is_undoable_and_ignores_repeats() {
-        use crate::app::signature::test_support::{open_document, Built};
-        use pdf_document::{AnnotationId, PageId, Rect};
-
-        let built = Built::new();
-        let viewer = built.viewer();
-        open_document(viewer);
-        let black = Color { r: 0, g: 0, b: 0 };
-        let area = Rect {
-            x: 50.,
-            y: 60.,
-            width: 80.,
-            height: 40.,
-        };
-        {
-            let mut state = viewer.state.borrow_mut();
-            let session = state.session.as_mut().unwrap();
-            let annotations = &mut session.document_model.as_mut().unwrap().annotations;
-            annotations.insert(pdf_annotate::ink(
-                AnnotationId(1),
-                PageId(0),
-                vec![(10., 20.), (40., 30.)],
-                black,
-            ));
-            annotations.insert(pdf_annotate::shape(AnnotationId(2), PageId(0), area, black));
-        }
-        let revision = || {
-            viewer
-                .state
-                .borrow()
-                .session
-                .as_ref()
-                .unwrap()
-                .edit_revision
-        };
-        let dash_of = |id| {
-            let state = viewer.state.borrow();
-            let session = state.session.as_ref().unwrap();
-            let annotations = &session.document_model.as_ref().unwrap().annotations;
-            stroke_dash(annotations.get(id).unwrap())
-        };
-        let menu = &viewer.annotation_buttons.dash;
-        for (id, pattern, label) in [
-            (AnnotationId(1), DashPattern::Dashed, "Line style: Dashed"),
-            (AnnotationId(2), DashPattern::Dotted, "Line style: Dotted"),
-        ] {
-            viewer
-                .state
-                .borrow_mut()
-                .session
-                .as_mut()
-                .unwrap()
-                .selected_annotation = Some(id);
-            super::super::update_annotation_controls(viewer);
-            assert!(menu.is_sensitive());
-            assert_eq!(menu.label().as_deref(), Some("Line style: Solid"));
-            let before = revision();
-            change_dash(viewer, DashPattern::Solid);
-            assert_eq!(revision(), before, "picking the current pattern is a no-op");
-            change_dash(viewer, pattern);
-            change_dash(viewer, pattern);
-            assert_eq!(revision(), before + 1, "one history entry per change");
-            assert_eq!(dash_of(id), Some(pattern));
-            assert_eq!(menu.label().as_deref(), Some(label));
-            viewer.undo_action.activate(None);
-            assert_eq!(dash_of(id), Some(DashPattern::Solid));
-            assert_eq!(menu.label().as_deref(), Some("Line style: Solid"));
-            viewer.redo_action.activate(None);
-            assert_eq!(dash_of(id), Some(pattern));
-            assert_eq!(menu.label().as_deref(), Some(label));
-        }
-    }
-
-    #[gtk::test]
-    fn gtk_ui_dash_is_offered_only_for_a_selected_ink_or_shape() {
+    fn gtk_ui_the_dash_menu_is_offered_only_while_ink_or_shape_is_armed() {
         use super::super::{begin_placement, extend_placement, finish_placement};
         use crate::app::signature::test_support::{open_document, Built};
         use pdf_document::{AnnotationId, PageId};
@@ -898,10 +747,11 @@ mod tests {
             };
             assert_eq!(stroke_dash(&drawn), Some(pattern));
 
-            // Committing disarms the tool: the label now reads the selection.
-            // Re-armed, it reads the next stroke's pattern, which a change
-            // leaves the selected annotation alone for.
-            assert_eq!(menu.label().as_deref(), Some(label));
+            // Committing disarms the tool: the menu has nothing to set until
+            // it is armed again, and then it reads the next stroke's pattern,
+            // which a change leaves the selected annotation alone for.
+            assert_eq!(menu.label().as_deref(), Some("Line style"));
+            assert!(!menu.is_sensitive());
             button.set_active(true);
             assert_eq!(menu.label().as_deref(), Some(label), "preset persists");
             change_dash(viewer, DashPattern::Solid);
@@ -918,7 +768,6 @@ mod tests {
                     .selected_annotation,
                 Some(drawn.id)
             );
-            assert_eq!(menu.label().as_deref(), Some(label));
 
             viewer.undo_action.activate(None);
             assert_eq!(count(), annotations_before);
@@ -1016,11 +865,16 @@ mod tests {
         assert_eq!(annotation_opacity(&shape), Some(Opacity::OPAQUE));
         assert_eq!(stroke_dash(&shape), Some(DashPattern::Dotted));
 
-        // With no tool armed the menus restyle the selection (the shape just
-        // drawn) and leave both presets alone.
+        // With no tool armed the menus change nothing, and changing the
+        // selection (the shape just drawn) leaves both presets alone.
         assert_eq!(viewer.state.borrow().active_tool, None);
-        change_width(viewer, NonZeroU8::new(2).unwrap());
-        assert_eq!(labels(), shown("2 pt", "100%", "Dotted"));
+        change_width(viewer, NonZeroU8::new(5).unwrap());
+        change_selected(
+            viewer,
+            NonZeroU8::new(2).unwrap(),
+            stroke_width,
+            stroke_width_mut,
+        );
         let restyled = {
             let state = viewer.state.borrow();
             let session = state.session.as_ref().unwrap();
@@ -1406,14 +1260,14 @@ mod tests {
 
         select(viewer, None);
         assert!(!menu.is_sensitive(), "nothing selected");
-        for unsupported in [AnnotationId(2), AnnotationId(3)] {
-            select(viewer, Some(unsupported));
-            assert!(!viewer.annotation_buttons.restyle_selection.is_sensitive());
-            assert!(!menu.is_sensitive(), "{unsupported:?} has no colour");
-            let before = revision(viewer);
-            pick(viewer, "#FF0000");
-            assert_eq!(revision(viewer), before);
-        }
+        select(viewer, Some(AnnotationId(2)));
+        assert!(!viewer.annotation_buttons.restyle_selection.is_sensitive());
+        assert!(!menu.is_sensitive(), "a note has no colour");
+        let before = revision(viewer);
+        pick(viewer, "#FF0000");
+        assert_eq!(revision(viewer), before);
+        select(viewer, Some(AnnotationId(3)));
+        assert!(menu.is_sensitive(), "a text box has its text's");
 
         select(viewer, Some(AnnotationId(1)));
         assert!(menu.is_sensitive());
@@ -1453,8 +1307,11 @@ mod tests {
         assert_eq!(swatch.tooltip_text().as_deref(), Some("#FF8800"));
         assert!(swatch.is_focusable());
         assert_eq!(
-            viewer.annotation_buttons.recent_colors.label().as_deref(),
-            Some("Recent colors")
+            crate::app::test_support::accessible_label_mismatch(
+                &viewer.annotation_buttons.recent_colors,
+                "Recent colors"
+            ),
+            None
         );
     }
 
@@ -1489,8 +1346,7 @@ mod tests {
         );
     }
 
-    /// A locked comment refuses every style control, and each refusal
-    /// leaves the controls showing the style it really has.
+    /// A locked comment refuses every style change, whatever asks for it.
     #[gtk::test]
     fn gtk_ui_a_locked_highlight_comment_refuses_recolour_and_opacity() {
         use crate::app::signature::test_support::{open_document, Built};
@@ -1521,8 +1377,6 @@ mod tests {
             session.selected_annotation = Some(AnnotationId(1));
         }
         super::super::update_annotation_controls(viewer);
-        let opacity = &viewer.annotation_buttons.opacity;
-        assert_eq!(opacity.label().as_deref(), Some("Opacity: 100%"));
         let recorded = || {
             let state = viewer.state.borrow();
             let session = state.session.as_ref().unwrap();
@@ -1535,10 +1389,14 @@ mod tests {
         };
         let before = recorded();
 
-        change_opacity(viewer, Opacity::from_percent(25).unwrap());
+        change_selected(
+            viewer,
+            Opacity::from_percent(25).unwrap(),
+            annotation_opacity,
+            annotation_opacity_mut,
+        );
         assert_eq!(recorded(), before);
         assert_eq!(viewer.last_said(), tr("annotate-comment-locked-change"));
-        assert_eq!(opacity.label().as_deref(), Some("Opacity: 100%"));
 
         // The log skips a repeat of what is showing; clear it first.
         viewer.info("");

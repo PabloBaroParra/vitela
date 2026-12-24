@@ -196,6 +196,10 @@ fn gtk_ui_a_right_click_on_an_annotation_selects_it_and_offers_its_edits() {
             tr("comments-reply"),
             tr("annotate-menu-duplicate"),
             tr("comments-lock"),
+            tr("restack-forward"),
+            tr("restack-backward"),
+            tr("restack-to-front"),
+            tr("restack-to-back"),
             tr("annotate-delete"),
         ]
     );
@@ -693,6 +697,81 @@ fn gtk_ui_edit_text_is_disabled_when_content_editing_is_forbidden() {
     assert!(menu.is_enabled(&Tool::Highlight.label()), "its own gate");
 }
 
+/// Asking whether the text is locked does not read the page when nothing is,
+/// or when it could not be retyped anyway.
+#[gtk::test]
+fn gtk_ui_the_lock_of_edit_text_does_not_read_the_page_for_nothing() {
+    let page = TextPage::new();
+    let viewer = page.viewer();
+    let read = |viewer: &Viewer| {
+        let state = viewer.state.borrow();
+        let session = state.session.as_ref().expect("a session");
+        session.pages[0].content.is_some()
+    };
+    assert_eq!(super::selected_text_lock(viewer, 0), None);
+    assert!(!read(viewer));
+    {
+        let mut state = viewer.state.borrow_mut();
+        let session = state.session.as_mut().expect("a session");
+        let page = session.document_model.as_ref().expect("a model").pages[0].id;
+        let some = std::collections::HashSet::from([(
+            crate::app::content_edit::tracked::Kind::Path,
+            pdf_document::ContentItemId(0),
+        )]);
+        session.content_tracked.lock(page, &[some]);
+    }
+    let access = |to| {
+        let mut state = viewer.state.borrow_mut();
+        let session = state.session.as_mut().expect("a session");
+        std::mem::replace(&mut session.content_edit_access, to)
+    };
+    let allowed = access(crate::app::state::ContentEditAccess::Forbidden);
+    assert_eq!(super::selected_text_lock(viewer, 0), None);
+    assert!(!read(viewer));
+
+    access(allowed);
+    assert_eq!(super::selected_text_lock(viewer, 0), None);
+    assert!(
+        read(viewer),
+        "something is locked, so the text is looked up"
+    );
+}
+
+/// Locked in Edit PDF, the text is not retyped from reading mode either:
+/// both menus grey it with the reason.
+#[gtk::test]
+fn gtk_ui_edit_text_is_disabled_on_locked_text() {
+    use crate::app::content_edit::{locks, tracked};
+
+    let page = TextPage::new();
+    let viewer = page.viewer();
+    {
+        let mut state = viewer.state.borrow_mut();
+        let session = state.session.as_mut().expect("a session");
+        let runs = crate::app::test_fixtures::shown_runs(session);
+        let held = pdf_edit::Selection {
+            runs: runs
+                .into_iter()
+                .filter(|run| run.text == TextPage::SELECTED)
+                .collect(),
+            ..pdf_edit::Selection::default()
+        };
+        let on = held.runs[0].page;
+        let made = session.content_tracked.lock(on, &[tracked::keys(&held)]);
+        assert_eq!(made, 1);
+    }
+    let menu = page.menu();
+    assert!(!menu.is_enabled(&tr(EDIT_TEXT)));
+    assert_eq!(menu.reason(&tr(EDIT_TEXT)), Some(tr(locks::LOCKED)));
+    drop(menu);
+
+    selection_more::show_toolbar(&page);
+    selection_more::open_more(viewer);
+    let entry = &viewer.selection_toolbar.edit_text;
+    assert!(!entry.is_sensitive());
+    assert_eq!(entry.tooltip_text().as_deref(), Some(&*tr(locks::LOCKED)));
+}
+
 /// A selection over text the page's content cannot be read from (no
 /// backing here) has nothing to retype.
 #[gtk::test]
@@ -1113,14 +1192,14 @@ mod selection_more {
     const FIND: &str = "selection-find-in-document";
 
     /// Opens the More popover, the way a click on the button does.
-    fn open_more(viewer: &Viewer) {
+    pub(super) fn open_more(viewer: &Viewer) {
         viewer.selection_toolbar.more.popup();
         pump();
     }
 
     /// Shows the toolbar for `TextPage`'s selection, as a finished drag
     /// over it would.
-    fn show_toolbar(page: &TextPage) {
+    pub(super) fn show_toolbar(page: &TextPage) {
         let viewer = page.viewer();
         viewer.selection_toolbar.dragging.set(Some(0));
         crate::app::selection_toolbar::finish(viewer, 0);

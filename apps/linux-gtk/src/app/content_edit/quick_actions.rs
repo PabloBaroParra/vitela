@@ -31,7 +31,9 @@ use crate::app::icons::Icon;
 use crate::app::shortcuts;
 use crate::app::state::{DocumentSession, Viewer, ViewerState};
 
-use super::{block, clipboard, hover, image, image_controls, multi, panel};
+use super::{
+    block, clipboard, format_painter, hover, image, image_controls, locks, multi, panel, turning,
+};
 
 /// The gap between the selection's box and the bar, in device pixels.
 const GAP_PX: f64 = 6.0;
@@ -70,6 +72,23 @@ pub(crate) struct QuickActions {
     scheduled: Rc<Cell<bool>>,
 }
 
+impl QuickActions {
+    /// The buttons that change what is selected.
+    fn changing(&self) -> [&Button; 4] {
+        [&self.retype, &self.replace, &self.cut, &self.delete]
+    }
+}
+
+/// The tooltips of [`QuickActions::changing`], in its order.
+fn changing_tooltips() -> [String; 4] {
+    [
+        shortcuts::tooltip_for("edit-quick-retype-tooltip", shortcuts::RETYPE),
+        tr("edit-replace-image-tooltip"),
+        shortcuts::tooltip_for("edit-quick-cut-tooltip", shortcuts::CUT),
+        shortcuts::tooltip_for("edit-quick-delete-tooltip", shortcuts::DELETE),
+    ]
+}
+
 /// Builds the bar, hidden. `build_ui` puts it on the canvas overlay and
 /// [`connect`] wires it once the `Viewer` exists.
 pub(crate) fn build() -> QuickActions {
@@ -80,37 +99,25 @@ pub(crate) fn build() -> QuickActions {
     root.set_visible(false);
     root.update_property(&[gtk::accessible::Property::Label(&tr("edit-quick-actions"))]);
 
+    let [retype_tip, replace_tip, cut_tip, delete_tip] = changing_tooltips();
     let retype = Button::new();
-    panel::tile(
-        &retype,
-        &tr("edit-quick-retype"),
-        Icon::Text,
-        &shortcuts::tooltip_for("edit-quick-retype-tooltip", shortcuts::RETYPE),
-    );
+    panel::tile(&retype, &tr("edit-quick-retype"), Icon::Text, &retype_tip);
     let replace = Button::new();
     panel::tile(
         &replace,
         &tr("edit-quick-replace"),
         Icon::Image,
-        &tr("edit-replace-image-tooltip"),
+        &replace_tip,
     );
     // No icon of the shell's own says "cut" or "copy", and the icon theme
     // is off limits (`shell`'s module doc), so these two are words alone.
-    let cut = text_tile(
-        &tr("edit-quick-cut"),
-        &shortcuts::tooltip_for("edit-quick-cut-tooltip", shortcuts::CUT),
-    );
+    let cut = text_tile(&tr("edit-quick-cut"), &cut_tip);
     let copy = text_tile(
         &tr("edit-quick-copy"),
         &shortcuts::tooltip_for("edit-quick-copy-tooltip", shortcuts::COPY),
     );
     let delete = Button::new();
-    panel::tile(
-        &delete,
-        &tr("edit-quick-delete"),
-        Icon::Delete,
-        &shortcuts::tooltip_for("edit-quick-delete-tooltip", shortcuts::DELETE),
-    );
+    panel::tile(&delete, &tr("edit-quick-delete"), Icon::Delete, &delete_tip);
     for button in [&retype, &replace, &cut, &copy, &delete] {
         // A click on the bar must leave the keyboard where it was: Delete,
         // F2 and the clipboard keys stand down while a text field has it.
@@ -196,6 +203,9 @@ pub(crate) struct Target {
     pub(crate) replace: Option<bool>,
     pub(crate) cut: bool,
     pub(crate) copy: bool,
+    /// Why it cannot change, when it is locked: everything but the copy is
+    /// off, with this on its tooltip.
+    pub(crate) locked: Option<String>,
     pub(crate) delete: bool,
 }
 
@@ -204,14 +214,15 @@ pub(crate) struct Target {
 /// content-edit permission for everything that changes the page, and its
 /// extraction permission for everything that copies it out.
 pub(crate) fn target(state: &ViewerState) -> Option<Target> {
-    if !state.content_edit_mode || state.content_insert_mode.is_some() {
+    if !state.content_edit_mode || format_painter::press_is_taken(state) {
         return None;
     }
     let session = state.session.as_ref()?;
     if hover::dragging(session) || session.content_editor.is_some() {
         return None;
     }
-    let editable = session.content_edit_access.refusal().is_none();
+    let locked = locks::selected_refusal(session);
+    let editable = session.content_edit_access.refusal().is_none() && locked.is_none();
     let copy = session.text_access.refusal().is_none();
     let (page_index, bbox, retype, replace, delete) = selected(session, editable)?;
     Some(Target {
@@ -221,6 +232,7 @@ pub(crate) fn target(state: &ViewerState) -> Option<Target> {
         replace,
         cut: copy && editable,
         copy,
+        locked,
         delete,
     })
 }
@@ -281,9 +293,11 @@ fn selected(
 /// the left of the selection when that would run off the canvas; above it —
 /// or below, when there is no room above — when neither side has room. Then
 /// clamped onto the canvas, so a selection running off an edge keeps its bar
-/// on screen.
+/// on screen. Above and below it leaves room for the rotation handle, which
+/// takes up as much as `handle` says over the anchor and under it.
 pub(crate) fn bar_origin(
     anchor: PlacedRect,
+    handle: (f64, f64),
     size: (f64, f64),
     canvas: (f64, f64),
 ) -> Option<(f64, f64)> {
@@ -302,9 +316,9 @@ pub(crate) fn bar_origin(
         x = anchor.left - GAP_PX - width;
         if x < 0.0 {
             x = right - width;
-            y = anchor.top - GAP_PX - height;
+            y = anchor.top - handle.0 - GAP_PX - height;
             if y < 0.0 {
-                y = bottom + GAP_PX;
+                y = bottom + handle.1 + GAP_PX;
             }
         }
     }
@@ -349,7 +363,8 @@ pub(crate) fn refresh(viewer: &Viewer) {
         width_pt: target.bbox.width as f32,
         height_pt: target.bbox.height as f32,
     };
-    match origin(viewer, &actions.root, target.page_index, rect) {
+    let handle = turning::clearance(viewer, &viewer.state.borrow(), target.page_index);
+    match origin(viewer, &actions.root, target.page_index, rect, handle) {
         Some((x, y)) => {
             actions.root.set_margin_start(x.round() as i32);
             actions.root.set_margin_top(y.round() as i32);
@@ -368,15 +383,20 @@ pub(crate) fn apply(actions: &QuickActions, target: &Target) {
     actions.cut.set_sensitive(target.cut);
     actions.copy.set_sensitive(target.copy);
     actions.delete.set_sensitive(target.delete);
+    let locked = target.locked.as_deref();
+    for (button, tooltip) in actions.changing().into_iter().zip(changing_tooltips()) {
+        button.set_tooltip_text(Some(&shortcuts::tooltip_with(tooltip, locked)));
+    }
 }
 
 /// The bar's origin on the canvas for `rect`, measured off the page's
-/// layer as it is laid out now.
+/// layer as it is laid out now; `handle` as for [`bar_origin`].
 pub(crate) fn origin(
     viewer: &Viewer,
     root: &GtkBox,
     page_index: usize,
     rect: TextRect,
+    handle: (f64, f64),
 ) -> Option<(f64, f64)> {
     let canvas = root.parent()?;
     let (layer, placed) = {
@@ -398,6 +418,7 @@ pub(crate) fn origin(
     let (_, height, _, _) = root.measure(Orientation::Vertical, width);
     bar_origin(
         anchor,
+        handle,
         (f64::from(width), f64::from(height)),
         (f64::from(canvas.width()), f64::from(canvas.height())),
     )
@@ -418,6 +439,7 @@ mod tests {
         }
     }
 
+    const NO_HANDLE: (f64, f64) = (0.0, 0.0);
     const BAR: (f64, f64) = (200.0, 30.0);
     const CANVAS: (f64, f64) = (800.0, 600.0);
 
@@ -426,7 +448,7 @@ mod tests {
         let anchor = rect(100.0, 100.0, 150.0, 40.0);
 
         assert_eq!(
-            bar_origin(anchor, BAR, CANVAS),
+            bar_origin(anchor, NO_HANDLE, BAR, CANVAS),
             Some((250.0 + GAP_PX, 100.0))
         );
     }
@@ -436,7 +458,7 @@ mod tests {
         let anchor = rect(500.0, 100.0, 250.0, 40.0);
 
         assert_eq!(
-            bar_origin(anchor, BAR, CANVAS),
+            bar_origin(anchor, NO_HANDLE, BAR, CANVAS),
             Some((500.0 - GAP_PX - 200.0, 100.0))
         );
     }
@@ -446,7 +468,7 @@ mod tests {
         let anchor = rect(100.0, 300.0, 650.0, 40.0);
 
         assert_eq!(
-            bar_origin(anchor, BAR, CANVAS),
+            bar_origin(anchor, NO_HANDLE, BAR, CANVAS),
             Some((750.0 - 200.0, 300.0 - GAP_PX - 30.0))
         );
     }
@@ -456,8 +478,28 @@ mod tests {
         let anchor = rect(100.0, 10.0, 650.0, 40.0);
 
         assert_eq!(
-            bar_origin(anchor, BAR, CANVAS),
+            bar_origin(anchor, NO_HANDLE, BAR, CANVAS),
             Some((550.0, 50.0 + GAP_PX))
+        );
+    }
+
+    #[test]
+    fn the_bar_stands_clear_of_the_rotation_handle() {
+        let anchor = rect(100.0, 300.0, 650.0, 40.0);
+        assert_eq!(
+            bar_origin(anchor, (30.0, 0.0), BAR, CANVAS),
+            Some((550.0, 300.0 - 30.0 - GAP_PX - 30.0))
+        );
+        let high = rect(100.0, 10.0, 650.0, 40.0);
+        assert_eq!(
+            bar_origin(high, (0.0, 30.0), BAR, CANVAS),
+            Some((550.0, 50.0 + 30.0 + GAP_PX))
+        );
+        // Beside the box the handle is in no one's way.
+        let narrow = rect(100.0, 100.0, 150.0, 40.0);
+        assert_eq!(
+            bar_origin(narrow, (30.0, 0.0), BAR, CANVAS),
+            Some((250.0 + GAP_PX, 100.0))
         );
     }
 
@@ -465,25 +507,31 @@ mod tests {
     fn a_selection_off_an_edge_keeps_its_bar_on_the_canvas() {
         // Running off the bottom: the bar is pulled back up.
         let low = rect(100.0, 590.0, 100.0, 40.0);
-        assert_eq!(bar_origin(low, BAR, CANVAS), Some((206.0, 570.0)));
+        assert_eq!(
+            bar_origin(low, NO_HANDLE, BAR, CANVAS),
+            Some((206.0, 570.0))
+        );
         // A canvas narrower than the bar has no side for it, nor room above:
         // it goes below, pinned to the left edge.
         let anchor = rect(10.0, 10.0, 20.0, 20.0);
-        assert_eq!(bar_origin(anchor, BAR, (150.0, 600.0)), Some((0.0, 36.0)));
+        assert_eq!(
+            bar_origin(anchor, NO_HANDLE, BAR, (150.0, 600.0)),
+            Some((0.0, 36.0))
+        );
     }
 
     #[test]
     fn a_selection_scrolled_out_of_view_has_no_bar() {
         assert_eq!(
-            bar_origin(rect(100.0, -80.0, 50.0, 40.0), BAR, CANVAS),
+            bar_origin(rect(100.0, -80.0, 50.0, 40.0), NO_HANDLE, BAR, CANVAS),
             None
         );
         assert_eq!(
-            bar_origin(rect(100.0, 700.0, 50.0, 40.0), BAR, CANVAS),
+            bar_origin(rect(100.0, 700.0, 50.0, 40.0), NO_HANDLE, BAR, CANVAS),
             None
         );
         assert_eq!(
-            bar_origin(rect(-300.0, 10.0, 50.0, 40.0), BAR, CANVAS),
+            bar_origin(rect(-300.0, 10.0, 50.0, 40.0), NO_HANDLE, BAR, CANVAS),
             None
         );
     }
@@ -687,8 +735,13 @@ mod tests {
         let (_, width, _, _) = root.measure(Orientation::Horizontal, -1);
         let (_, height, _, _) = root.measure(Orientation::Vertical, width);
         assert!(width > 0, "the bar was measured while shown");
-        let expected = bar_origin(anchor, (f64::from(width), f64::from(height)), canvas)
-            .expect("the block is in view");
+        let expected = bar_origin(
+            anchor,
+            NO_HANDLE,
+            (f64::from(width), f64::from(height)),
+            canvas,
+        )
+        .expect("the block is in view");
         assert_eq!(
             (x, y),
             (expected.0.round() as i32, expected.1.round() as i32)

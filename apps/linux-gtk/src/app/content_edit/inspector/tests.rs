@@ -193,6 +193,7 @@ fn gtk_ui_the_fields_follow_a_canvas_drag() {
             mode: crate::app::state::AnnotationDragMode::Move,
             origin: (from.x + 1.0, from.y + 1.0),
             current: (from.x + 31.0, from.y - 19.0),
+            oblique: false,
         });
     }
     assert!(crate::app::content_edit::image::finish_image_drag(viewer));

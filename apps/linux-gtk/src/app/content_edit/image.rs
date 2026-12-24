@@ -17,6 +17,7 @@
 use gtk::prelude::*;
 use gtk::{gio, ApplicationWindow, FileDialog, FileFilter};
 use pdf_document::{Command, ContentItemId, ImageItem, ImageSource, PageContent, PageId, Rect};
+use pdf_edit::ImageTurn;
 
 use crate::app::i18n::{tr, tr_args};
 use crate::app::selection;
@@ -150,12 +151,16 @@ fn claim(
         .zip(reach)
     {
         if let Some(mode) = press_mode(selected.item.bbox, point, reach) {
+            let item = selected.item.clone();
+            let oblique = matches!(mode, AnnotationDragMode::Resize(_))
+                && super::transform::image_turn(session, &item).is_some_and(ImageTurn::is_oblique);
             session.image_drag = Some(ImageDrag {
                 page_index,
-                item: selected.item.clone(),
+                item,
                 mode,
                 origin: point,
                 current: point,
+                oblique,
             });
             return true;
         }
@@ -203,6 +208,7 @@ fn claim(
                 mode: AnnotationDragMode::Move,
                 origin: point,
                 current: point,
+                oblique: false,
             });
             drop(state);
             update_content_edit_controls(viewer);
@@ -298,18 +304,14 @@ pub(super) fn commit(viewer: &Viewer, item: ImageItem, mode: AnnotationDragMode,
         if result.is_ok() {
             // The pending overlay reads the image back at `to` under the
             // same id, so the selection follows it there and the next drag
-            // starts from what is painted — as the image the last checkpoint
-            // rebound it to, when recording took one.
-            let rebound = dealiased(session, item.clone());
+            // starts from what is painted. When recording took a checkpoint
+            // the selection has been read again already.
             if let Some(selected) = session
                 .selected_image
                 .as_mut()
                 .filter(|selected| selected.item.id == item.id)
             {
-                selected.item = ImageItem {
-                    bbox: to,
-                    ..rebound
-                };
+                selected.item.bbox = to;
             }
         }
         result.map(|()| message_for(mode))
@@ -386,7 +388,7 @@ pub(crate) fn replace_selected(window: &ApplicationWindow, viewer: &Viewer) {
         .session
         .as_ref()
         .is_some_and(|session| session.selected_image.is_some());
-    if !has_selection {
+    if !has_selection || super::locks::refuse_selected(viewer) {
         return;
     }
 
@@ -500,33 +502,29 @@ pub(super) fn apply_replacement(viewer: &Viewer, after: Vec<u8>) {
 /// down with it.
 fn record_replacement(session: &mut DocumentSession, after: Vec<u8>) -> Option<Result<(), String>> {
     let selected = session.selected_image.as_ref()?.item.clone();
+    let command = Command::ReplaceImageSource {
+        item: selected.clone(),
+        after,
+    };
+    // Before the picture is looked at, and for both ways it is queued below.
+    if let Some(locked) = super::locks::command_refusal(session, &command) {
+        return Some(Err(locked));
+    }
+    let Command::ReplaceImageSource { after, .. } = command else {
+        unreachable!("the command just built");
+    };
     let document = session.document_model.as_ref()?;
     if command::image_already_edited(document, &selected) {
         if !super::checkpoint::may_checkpoint(session) {
             return Some(Err(tr(super::panel::IMAGE_PENDING_EDIT)));
         }
-        // The item `record` will name: the one the last checkpoint rebound
-        // the held selection to, if it did.
-        let held = dealiased(session, selected);
         // A second replacement of an inline image is written into a new base
         // first (`command::record`): the first one writes it as an XObject.
-        let result = command::record(
-            session,
-            Command::ReplaceImageSource {
-                item: held.clone(),
-                after,
-            },
-        );
-        if result.is_ok() {
-            // A checkpoint taken by this replacement swapped the base and
-            // rebound the image into it: the selection follows, so the next
-            // edit of it names an image the live base holds.
-            let rebound = dealiased(session, held);
-            if let Some(selected) = session.selected_image.as_mut() {
-                selected.item = rebound;
-            }
-        }
-        return Some(result);
+        let command = Command::ReplaceImageSource {
+            item: selected,
+            after,
+        };
+        return Some(command::record(session, command));
     }
 
     let base = &session.save_backing.as_ref()?.base;
@@ -552,10 +550,11 @@ fn record_replacement(session: &mut DocumentSession, after: Vec<u8>) -> Option<R
 
 /// `item` as the session's last checkpoint rebound it, or `item` itself.
 pub(super) fn dealiased(session: &DocumentSession, item: ImageItem) -> ImageItem {
-    match session
-        .content_checkpoints
-        .dealias(Command::RemoveImage { item, source: None })
-    {
+    let Some(document) = session.document_model.as_ref() else {
+        return item;
+    };
+    let named = Command::RemoveImage { item, source: None };
+    match (session.content_checkpoints).dealias(&document.pending_edits, named) {
         Command::RemoveImage { item, .. } => item,
         _ => unreachable!("dealiasing keeps the command's kind"),
     }
@@ -563,12 +562,13 @@ pub(super) fn dealiased(session: &DocumentSession, item: ImageItem) -> ImageItem
 
 /// Moves the selected image onto the item the live page content holds at
 /// the same place, after an undo or redo stepped across a checkpoint and
-/// swapped the base under it. The selection named the image as the base it
+/// swapped the base under it. The page must show what it showed when the
+/// image was selected (`super::checkpoint`). The selection named the image as the base it
 /// left held it — an XObject a checkpoint rebound an inline image to, or
 /// the reverse — so the next edit of it would name an image this base does
 /// not hold. Exactly one image at the same page and box is reselected;
 /// anything else drops the selection.
-pub(crate) fn reselect_after_base_swap(session: &mut DocumentSession) {
+pub(super) fn reselect_after_base_swap(session: &mut DocumentSession) {
     let Some(selected) = session.selected_image.take() else {
         return;
     };
@@ -579,19 +579,78 @@ pub(crate) fn reselect_after_base_swap(session: &mut DocumentSession) {
         });
 }
 
+/// Moves the selected image onto what a checkpoint just taken made of it.
+/// The core's own word comes first, for an image the edit itself named; any
+/// other is found by what it shows and where, as a shape is, and let go of
+/// when that is not certain. The queue must be empty, as the new base was
+/// when it was written.
+pub(super) fn reselect_after_checkpoint(session: &mut DocumentSession) {
+    let Some(SelectedImage { page_index, item }) = session.selected_image.take() else {
+        return;
+    };
+    let rebound = dealiased(session, item.clone());
+    let now = if rebound == item {
+        let held = pdf_edit::Selection {
+            images: vec![item],
+            ..pdf_edit::Selection::default()
+        };
+        pending_content(session, held.images[0].page).and_then(|content| {
+            pdf_save::checkpoint::follow_selection(&held, &content)?
+                .images
+                .pop()
+        })
+    } else {
+        Some(rebound)
+    };
+    session.selected_image = now.map(|item| SelectedImage { page_index, item });
+}
+
+/// Reads the selected image again by its id, after an edit or step within
+/// one base, and lets go of one no longer on the page.
+pub(super) fn reread_selected(session: &mut DocumentSession) {
+    let Some(selected) = session.selected_image.take() else {
+        return;
+    };
+    let now = pending_content(session, selected.item.page).and_then(|content| {
+        let mut images = content.images.into_iter();
+        images.find(|image| image.id == selected.item.id)
+    });
+    session.selected_image = now.map(|item| SelectedImage { item, ..selected });
+}
+
 /// The one image `page` shows at `bbox`, read from the live base with the
-/// queue applied, or `None` when there is none or several.
+/// queue applied, or `None` when there is none or several. To the last
+/// millionth of a point: a box measured from the queue and the one read back
+/// from what a checkpoint wrote are not the same number once it is turned.
 fn image_at(session: &DocumentSession, page: PageId, bbox: Rect) -> Option<ImageItem> {
     let mut hits = pending_content(session, page)?
         .images
         .into_iter()
-        .filter(|image| image.bbox == bbox);
+        .filter(|image| {
+            let now = image.bbox;
+            let apart = [
+                now.x - bbox.x,
+                now.y - bbox.y,
+                now.width - bbox.width,
+                now.height - bbox.height,
+            ];
+            apart.iter().all(|by| by.abs() < 1e-6)
+        });
     let hit = hits.next()?;
     hits.next().is_none().then_some(hit)
 }
 
 /// `page` as the canvas shows it: the live base with the queue applied.
 pub(super) fn pending_content(session: &DocumentSession, page: PageId) -> Option<PageContent> {
+    reading_pending(session, |pages| pages.read(page).ok())?
+}
+
+/// `read`s pages as [`pending_content`] does, many for the price of what
+/// they share.
+pub(super) fn reading_pending<T>(
+    session: &DocumentSession,
+    read: impl FnOnce(&mut pdf_save::PendingReader<'_, '_>) -> T,
+) -> Option<T> {
     let document = session.document_model.as_ref()?;
     let base = &session.save_backing.as_ref()?.base;
     let sources: Vec<_> = session
@@ -599,13 +658,10 @@ pub(super) fn pending_content(session: &DocumentSession, page: PageId) -> Option
         .iter()
         .map(|source| (source.id, &source.document))
         .collect();
-    pdf_save::read_pending_page_content_of(
-        document,
-        page,
-        base,
-        pdf_save::ImportedSources::new(&sources),
-    )
-    .ok()
+    let sources = pdf_save::ImportedSources::new(&sources);
+    Some(read(&mut pdf_save::PendingReader::new(
+        document, base, sources,
+    )))
 }
 
 /// The PNG/JPEG filter every picture chooser in this shell opens with —
@@ -813,6 +869,7 @@ mod tests {
             mode,
             origin,
             current,
+            oblique: false,
         }
     }
 
@@ -1146,6 +1203,7 @@ mod tests {
                 mode,
                 origin,
                 current,
+                oblique: false,
             });
         }
         assert!(finish_image_drag(&built.viewer));

@@ -20,6 +20,7 @@
 
 mod background;
 mod fonts;
+mod inserted;
 mod read;
 
 use std::cell::Cell;
@@ -31,8 +32,11 @@ use pdf_edit::Alignment;
 use crate::app::state::DocumentSession;
 
 #[cfg(test)]
+pub(crate) use background::COPIES;
+#[cfg(test)]
 pub(crate) use fonts::can_register;
 pub(crate) use fonts::{remove_font_files, FontChoice};
+pub(crate) use inserted::{as_read, lower_corner, point_as_read, reads_level, Backdrop};
 
 /// The fraction of a run's box height above its baseline — the parser's
 /// convention for a run box (`pdf_edit`'s fallback ascent of 0.75, against
@@ -68,6 +72,9 @@ pub(crate) struct EditorLook {
     pub(crate) block: Rect,
     /// The block's first baseline, in page space.
     pub(crate) first_baseline: f64,
+    /// Whether a line is drawn around the box: a new text has none on the page
+    /// under it to tell where it is.
+    pub(crate) outlined: bool,
 }
 
 impl EditorLook {
@@ -125,6 +132,17 @@ impl EditorLook {
             .join(", ");
         let colour = css_rgb(self.colour);
         let background = css_rgb(self.background);
+        // Of the box, and not of the text: they show where that does not.
+        let marks = if self.outlined {
+            css_rgb(inserted::told_from(self.colour, self.background))
+        } else {
+            colour.clone()
+        };
+        let outline = if self.outlined {
+            format!(".{class} {{ outline: 1px dashed alpha({marks}, 0.5); }}\n")
+        } else {
+            String::new()
+        };
         let line_height = self
             .line_height_px(scale)
             .map(|line| format!("line-height: {line:.3}px;"))
@@ -138,7 +156,7 @@ impl EditorLook {
   letter-spacing: {letter:.3}px;
   {line_height}
   color: {colour};
-  caret-color: {colour};
+  caret-color: {marks};
   background-color: {background};
   background-image: none;
   border: none;
@@ -156,7 +174,7 @@ impl EditorLook {
 }}
 .{class} scrollbar {{ opacity: 0; }}
 .{class} undershoot, .{class} overshoot {{ background: none; }}
-",
+{outline}",
             size = self.size_pt * scale,
             weight = if self.font.bold { 700 } else { 400 },
             style = if self.font.italic { "italic" } else { "normal" },
@@ -336,6 +354,16 @@ impl Camouflage {
 }
 
 impl Camouflage {
+    /// The provider and the stylesheet that draw the box over `background`,
+    /// when it was over another. Loaded as [`Self::restyle_at`]'s are.
+    pub(crate) fn repaint(&mut self, background: [f64; 3]) -> Option<(CssProvider, String)> {
+        let was = std::mem::replace(&mut self.look.background, background);
+        (was != background).then(|| {
+            let css = self.look.css(&self.class, self.scale.get());
+            (self.provider.clone(), css)
+        })
+    }
+
     /// The provider and the stylesheet that draw the editor bold and / or
     /// italic after a style toggle (`content_edit::style_toggles`), when its
     /// face changed. Loaded by the caller once it holds no borrow of the
@@ -431,6 +459,7 @@ pub(crate) fn look_for(
         background,
         block: bbox,
         first_baseline,
+        outlined: false,
     }
 }
 
@@ -458,6 +487,7 @@ mod tests {
                 height: 47.0,
             },
             first_baseline: 660.0,
+            outlined: false,
         }
     }
 
@@ -550,6 +580,33 @@ mod tests {
             css.contains("background-color: rgb(255, 255, 255);"),
             "{css}"
         );
+    }
+
+    /// White text dragged onto white paper: its box is still there to be seen.
+    /// One over text of the page is as that text is.
+    #[test]
+    fn the_caret_and_the_outline_of_a_new_text_stand_out_from_the_page() {
+        let marks = |colour, background, outlined| {
+            let css = EditorLook {
+                colour: [colour; 3],
+                background: [background; 3],
+                outlined,
+                ..look()
+            }
+            .css("probe", 1.0);
+            let value = |from: &str, to: char| {
+                let at = css.find(from)? + from.len();
+                css[at..].split(to).next().map(str::to_string)
+            };
+            let line = value("dashed alpha(", ')').map(|line| line + ")");
+            (value("caret-color: ", ';').expect("a caret"), line)
+        };
+        let (white, black) = ("rgb(255, 255, 255)", "rgb(0, 0, 0)");
+        let both = |colour: &str| (colour.to_string(), Some(colour.to_string()));
+        assert_eq!(marks(1.0, 1.0, true), both(black));
+        assert_eq!(marks(0.05, 0.1, true), both(white));
+        assert_eq!(marks(1.0, 0.1, true), both(white));
+        assert_eq!(marks(1.0, 1.0, false), (white.to_string(), None));
     }
 
     #[test]

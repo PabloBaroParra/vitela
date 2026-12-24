@@ -15,6 +15,10 @@
 //!   cursor, add/change/remove, and the retype that records nothing.
 //! - [`snapshot`] (T-235): the session's annotations as a boundary shows
 //!   them — page position now, plus the free-text layout.
+//! - `freetext_style`: a placed text box's family, size and colour, and how
+//!   the box grows to hold them.
+//! - [`restack`]: Bring forward / Send backward / to front / to back for
+//!   the annotations a session drew.
 //! - [`comments`]: the comment-thread edits — reply, resolve/reopen, edit
 //!   text, lock, remove whole threads (comments panel phase 1).
 //! - [`error`]: `AnnotateError`, the shared error type across this crate.
@@ -24,8 +28,10 @@ pub mod builders;
 pub mod comments;
 pub mod error;
 pub mod freetext;
+mod freetext_style;
 pub mod ops;
 pub mod placement;
+pub mod restack;
 pub mod session;
 pub mod snapshot;
 
@@ -45,11 +51,13 @@ pub use freetext::{
     default_free_text_style, layout as layout_free_text, min_free_text_size, FreeTextLayout,
     FreeTextLine, FREE_TEXT_ASCENT, FREE_TEXT_LEADING, FREE_TEXT_PADDING_PT,
 };
+pub use freetext_style::restyle_free_text;
 pub use ops::{
     delete_annotation, move_annotation, resize_annotation, restyle_annotation,
     set_annotation_contents,
 };
 pub use placement::{stamp_placement, DEFAULT_STAMP_MAX_SIDE_PT};
+pub use restack::{annotation_restack_offer, restack_annotation, RestackRefusal};
 pub use session::{
     add_annotation, change_annotation, remove_annotation, replace_annotation, AnnotationChange,
     AnnotationIdCursor, NewAnnotation,

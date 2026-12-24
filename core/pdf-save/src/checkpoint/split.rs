@@ -72,6 +72,34 @@ fn spread(
                 .collect(),
             None => vec![Command::RestyleTextRun { item, from, to }],
         },
+        // The stretches stand in for the run in its line, one after the other.
+        Command::SetTextStyle {
+            mut texts,
+            size,
+            fill,
+            letter_spacing,
+            arrange,
+            boxes,
+            word_spacings,
+            lines,
+        } => {
+            for line in texts.iter_mut().flat_map(|text| &mut text.lines) {
+                let runs = std::mem::take(line).into_iter();
+                *line = runs
+                    .flat_map(|run| line_of(&run).unwrap_or_else(|| vec![run]))
+                    .collect();
+            }
+            vec![Command::SetTextStyle {
+                texts,
+                size,
+                fill,
+                letter_spacing,
+                arrange,
+                boxes,
+                word_spacings,
+                lines,
+            }]
+        }
         Command::RemoveTextRun(item) => match line_of(&item) {
             Some(line) => line.into_iter().map(Command::RemoveTextRun).collect(),
             None => vec![Command::RemoveTextRun(item)],
@@ -100,7 +128,7 @@ fn spread(
 /// paint order, on its line, each in its font or that font's fallback,
 /// starting at its origin and spelling its text. `None` when `held` is in
 /// `runs` whole, or unless exactly one such line exists.
-fn split_line(runs: &[TextRun], held: &TextRun) -> Option<Vec<TextRun>> {
+pub(super) fn split_line(runs: &[TextRun], held: &TextRun) -> Option<Vec<TextRun>> {
     if runs.contains(held) {
         return None;
     }

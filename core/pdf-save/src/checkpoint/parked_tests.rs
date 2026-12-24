@@ -292,6 +292,22 @@ fn undo_across_a_checkpoint_lands_on_what_was_there_before_it() {
     assert!(!super::can_undo(&session));
 }
 
+/// What a shell needs to compare the two sides of a swap: the queue left
+/// behind in one direction, ahead in the other.
+#[test]
+fn the_queue_a_swap_left_can_be_read_on_either_side() {
+    let (mut session, _) = edited(2);
+    let entries = |log: Option<&pdf_document::EditLog>| log.map(|log| log.entries().len());
+    assert_eq!(entries(session.checkpoints.log_behind()), Some(1));
+    assert_eq!(entries(session.checkpoints.log_ahead()), None);
+
+    assert!(super::undo(&mut session));
+    assert!(super::undo(&mut session));
+
+    assert_eq!(entries(session.checkpoints.log_behind()), None);
+    assert_eq!(entries(session.checkpoints.log_ahead()), Some(0));
+}
+
 #[test]
 fn redo_across_a_checkpoint_lands_on_what_was_there_after_it() {
     let (mut session, snapshots) = edited(2);

@@ -12,13 +12,15 @@
 //! drawn at `9 Tf` under a `2 0 0 2 cm` reports an 18 pt size, because that
 //! is the size a reader sees and the size an overlay has to draw at.
 
+pub(crate) mod colour;
+
 use lopdf::{Dictionary, Document, Object, ObjectId};
 use pdf_document::TextRun;
 
 use crate::edit::{locate_run_for_style, scope_resources};
 use crate::encoding::fallback::{font_look, Look};
 use crate::error::EditError;
-use crate::parse::{decode_stream, tokenize, LocatedTextRun, Operand};
+use crate::parse::{decode_stream, tokenize, LocatedTextRun, Operand, TextPlacement};
 
 /// The largest font program [`text_run_font_program`] decodes. A real
 /// embedded font, even a full CJK one, is far below it; a stream that
@@ -31,13 +33,17 @@ pub struct TextRunStyle {
     /// The font's `/BaseFont`, raw — subset tag and style suffix included
     /// (`ABCDEF+Vera-Bold`). Empty when the font names none.
     pub base_font: String,
-    /// The size a reader sees: `Tf` scaled by the text and current
-    /// transformation matrices' vertical stretch.
+    /// The size a reader sees: `Tf` scaled by how far the text and current
+    /// transformation matrices reach across the baseline. A slant leans the
+    /// letters and makes them no taller.
     pub font_size: f64,
     /// The fill colour as RGB in `0.0..=1.0`. Gray and CMYK are converted
     /// naively; a colour space this cannot read (a pattern, a separation)
     /// reads as black, the initial fill colour.
     pub fill_rgb: [f64; 3],
+    /// Whether [`Self::fill_rgb`] is the colour, and not just black for want
+    /// of one that could be read.
+    pub fill_known: bool,
     /// `Tc`, in page-space points: the gap added after every glyph.
     pub char_spacing: f64,
     /// `Tz` as a factor: `1.0` is unscaled.
@@ -92,7 +98,16 @@ pub fn text_run_style(
 ) -> Result<TextRunStyle, EditError> {
     let located = locate_run_for_style(document, page_object, run)?;
     let resources = scope_resources(document, page_object, &located.form_path);
-    let font = font_dictionary(document, &resources, &run.resource_font_name);
+    Ok(located_style(document, &resources, &located))
+}
+
+/// [`text_run_style`] of a run already found, whose names `resources` hold.
+pub(crate) fn located_style(
+    document: &Document,
+    resources: &Dictionary,
+    located: &LocatedTextRun,
+) -> TextRunStyle {
+    let font = font_dictionary(document, resources, &located.run.resource_font_name);
     let base_font = font
         .as_ref()
         .and_then(|font| name_of(document, font, b"BaseFont"))
@@ -101,7 +116,8 @@ pub fn text_run_style(
         .as_ref()
         .map(|font| font_look(document, font))
         .unwrap_or_default();
-    Ok(style_of(&located, base_font, look))
+    let fill = colour::fill_of(document, resources, located);
+    style_of(located, base_font, look, fill)
 }
 
 /// The program embedded for `run`'s font, or `None` for a font that embeds
@@ -114,7 +130,16 @@ pub fn text_run_font_program(
 ) -> Result<Option<FontProgram>, EditError> {
     let located = locate_run_for_style(document, page_object, run)?;
     let resources = scope_resources(document, page_object, &located.form_path);
-    let Some(font) = font_dictionary(document, &resources, &run.resource_font_name) else {
+    font_program(document, &resources, &run.resource_font_name)
+}
+
+/// [`text_run_font_program`] of the font `resource_name` names in `resources`.
+pub(crate) fn font_program(
+    document: &Document,
+    resources: &Dictionary,
+    resource_name: &str,
+) -> Result<Option<FontProgram>, EditError> {
+    let Some(font) = font_dictionary(document, resources, resource_name) else {
         return Ok(None);
     };
     let Some(descriptor) = font_descriptor(document, &font) else {
@@ -151,17 +176,21 @@ pub fn text_run_font_program(
 }
 
 /// The style a located run was painted with.
-fn style_of(located: &LocatedTextRun, base_font: String, look: Look) -> TextRunStyle {
+fn style_of(
+    located: &LocatedTextRun,
+    base_font: String,
+    look: Look,
+    fill: Option<[f64; 3]>,
+) -> TextRunStyle {
     let placement = &located.placement;
     let transform = placement.text_matrix.then(placement.ctm);
-    // How far one text-space unit up, and one across, reach on the page.
-    let vertical = transform.c.hypot(transform.d);
     let horizontal = transform.a.hypot(transform.b);
     let paint = PaintState::read(&located.paint_state);
     TextRunStyle {
         base_font,
-        font_size: placement.font_size.abs() * vertical,
-        fill_rgb: paint.fill_rgb,
+        font_size: visible_size(placement),
+        fill_rgb: fill.unwrap_or_default(),
+        fill_known: fill.is_some(),
         char_spacing: paint.char_spacing * paint.horizontal_scale * horizontal,
         horizontal_scale: paint.horizontal_scale,
         bold: look.bold,
@@ -170,9 +199,20 @@ fn style_of(located: &LocatedTextRun, base_font: String, look: Look) -> TextRunS
     }
 }
 
+/// The size of a run in page space ([`TextRunStyle::font_size`]); zero for
+/// one whose matrices leave nothing to see.
+pub(crate) fn visible_size(placement: &TextPlacement) -> f64 {
+    let transform = placement.text_matrix.then(placement.ctm);
+    let across = transform.a.hypot(transform.b);
+    if across < 1e-9 {
+        return 0.0;
+    }
+    let area = transform.a * transform.d - transform.b * transform.c;
+    placement.font_size.abs() * area.abs() / across
+}
+
 /// What a run's `paint_state` operators set.
 pub(crate) struct PaintState {
-    pub(crate) fill_rgb: [f64; 3],
     pub(crate) char_spacing: f64,
     pub(crate) word_spacing: f64,
     pub(crate) horizontal_scale: f64,
@@ -180,13 +220,11 @@ pub(crate) struct PaintState {
 }
 
 impl PaintState {
-    /// Reads the operators back. They are this crate's own output — one
-    /// optional `cs`, one colour operator, then the text state — so a
-    /// tokenizer failure can only mean an empty or unusual state, which
-    /// reads as the initial one.
+    /// Reads the operators back, the colours aside ([`colour`]). They are
+    /// this crate's own output, so a tokenizer failure can only mean an empty
+    /// or unusual state, which reads as the initial one.
     pub(crate) fn read(paint_state: &[u8]) -> Self {
         let mut state = PaintState {
-            fill_rgb: [0.0; 3],
             char_spacing: 0.0,
             word_spacing: 0.0,
             horizontal_scale: 1.0,
@@ -195,9 +233,6 @@ impl PaintState {
         let Ok(operations) = tokenize(paint_state) else {
             return state;
         };
-        // The components a `cs` space takes, which is how `sc`/`scn` are
-        // read: by the device space they were set in.
-        let mut space_components = None;
         for operation in operations {
             let numbers: Vec<f64> = operation
                 .operands
@@ -205,31 +240,6 @@ impl PaintState {
                 .filter_map(Operand::as_f64)
                 .collect();
             match operation.operator.as_str() {
-                "g" | "rg" | "k" => {
-                    if let Some(rgb) = device_rgb(&numbers) {
-                        state.fill_rgb = rgb;
-                    }
-                }
-                "cs" => {
-                    space_components = match operation.operands.first() {
-                        Some(Operand::Name(name)) => match name.as_str() {
-                            "DeviceGray" | "CalGray" | "G" => Some(1),
-                            "DeviceRGB" | "CalRGB" | "RGB" => Some(3),
-                            "DeviceCMYK" | "CMYK" => Some(4),
-                            _ => None,
-                        },
-                        _ => None,
-                    };
-                    // A new space starts at its initial colour: black.
-                    state.fill_rgb = [0.0; 3];
-                }
-                "sc" | "scn" => {
-                    if space_components == Some(numbers.len()) {
-                        if let Some(rgb) = device_rgb(&numbers) {
-                            state.fill_rgb = rgb;
-                        }
-                    }
-                }
                 "Tc" => state.char_spacing = numbers.first().copied().unwrap_or(0.0),
                 "Tw" => state.word_spacing = numbers.first().copied().unwrap_or(0.0),
                 "Tz" => state.horizontal_scale = numbers.first().copied().unwrap_or(100.0) / 100.0,
@@ -246,26 +256,8 @@ impl PaintState {
     }
 }
 
-/// A gray, RGB or CMYK colour's components as RGB, by how many there are.
-fn device_rgb(components: &[f64]) -> Option<[f64; 3]> {
-    let clamp = |value: f64| value.clamp(0.0, 1.0);
-    match *components {
-        [gray] => Some([clamp(gray); 3]),
-        [r, g, b] => Some([clamp(r), clamp(g), clamp(b)]),
-        [c, m, y, k] => {
-            let k = clamp(k);
-            Some([
-                (1.0 - clamp(c)) * (1.0 - k),
-                (1.0 - clamp(m)) * (1.0 - k),
-                (1.0 - clamp(y)) * (1.0 - k),
-            ])
-        }
-        _ => None,
-    }
-}
-
 /// The font dictionary `resource_name` names in `resources`.
-fn font_dictionary(
+pub(crate) fn font_dictionary(
     document: &Document,
     resources: &Dictionary,
     resource_name: &str,
@@ -284,16 +276,25 @@ fn font_descriptor(document: &Document, font: &Dictionary) -> Option<Dictionary>
     {
         return Some(descriptor);
     }
-    let descendants = match font.get(b"DescendantFonts").ok()? {
-        Object::Reference(id) => document.get_object(*id).ok()?.as_array().ok()?.clone(),
-        Object::Array(items) => items.clone(),
-        _ => return None,
-    };
-    let descendant = dictionary_at(document, descendants.first()?)?;
-    dictionary_at(document, descendant.get(b"FontDescriptor").ok()?)
+    dictionary_at(
+        document,
+        descendant_font(document, font)?
+            .get(b"FontDescriptor")
+            .ok()?,
+    )
 }
 
-fn dictionary_at(document: &Document, object: &Object) -> Option<Dictionary> {
+/// The font a composite one is made of.
+pub(crate) fn descendant_font(document: &Document, font: &Dictionary) -> Option<Dictionary> {
+    let descendants = match font.get(b"DescendantFonts").ok()? {
+        Object::Reference(id) => document.get_object(*id).ok()?.as_array().ok()?,
+        Object::Array(items) => items,
+        _ => return None,
+    };
+    dictionary_at(document, descendants.first()?)
+}
+
+pub(crate) fn dictionary_at(document: &Document, object: &Object) -> Option<Dictionary> {
     match object {
         Object::Dictionary(dict) => Some(dict.clone()),
         Object::Reference(id) => document.get_dictionary(*id).ok().cloned(),
@@ -301,7 +302,7 @@ fn dictionary_at(document: &Document, object: &Object) -> Option<Dictionary> {
     }
 }
 
-fn name_of(document: &Document, dictionary: &Dictionary, key: &[u8]) -> Option<String> {
+pub(crate) fn name_of(document: &Document, dictionary: &Dictionary, key: &[u8]) -> Option<String> {
     let object = match dictionary.get(key).ok()? {
         Object::Reference(id) => document.get_object(*id).ok()?,
         direct => direct,
@@ -413,9 +414,20 @@ mod tests {
     }
 
     #[test]
-    fn a_colour_in_a_space_this_cannot_read_is_black() {
-        let style = style(b"/P0 cs /Pat sc BT /F1 12 Tf 100 700 Td (Hi) Tj ET");
-        assert_eq!(style.fill_rgb, [0.0; 3]);
+    fn a_colour_in_a_space_this_cannot_read_is_black_and_says_so() {
+        let unread = style(b"/P0 cs /Pat sc BT /F1 12 Tf 100 700 Td (Hi) Tj ET");
+        assert_eq!(unread.fill_rgb, [0.0; 3]);
+        assert!(!unread.fill_known);
+        assert!(style(PLAIN).fill_known, "never set is black");
+    }
+
+    /// A slant is no size: a synthesized italic reads as it did upright.
+    #[test]
+    fn a_slanted_run_is_as_big_as_it_was_upright() {
+        let slanted = style(b"BT /F1 12 Tf 1 0 0.2126 1 100 700 Tm (Hi) Tj ET");
+        assert!(close(slanted.font_size, 12.0), "{}", slanted.font_size);
+        let turned = style(b"BT /F1 12 Tf 0 2 -2 0 100 700 Tm (Hi) Tj ET");
+        assert!(close(turned.font_size, 24.0), "{}", turned.font_size);
     }
 
     /// Sizes and spacing are what the page shows: scaled by the matrices.

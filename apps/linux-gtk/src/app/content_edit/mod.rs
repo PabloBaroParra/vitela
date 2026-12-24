@@ -36,6 +36,12 @@
 //!   (B25 T-209); the clip is held by the shell, not the core.
 //! - [`multi`] is several items at once (B25 T-208): marquee, SHIFT+click,
 //!   group move and delete, each one batch.
+//! - [`groups`] is Group and Ungroup (issue #940): items a press takes
+//!   together, for as long as the tab is open.
+//! - [`locks`] is Lock and Unlock (issue #942): items that can be picked and
+//!   copied but not changed, for as long as the tab is open.
+//! - [`tracked`] keeps the groups and the locks on their items while edits,
+//!   undo and saves give those new ids.
 //! - [`path`] is the select/move/reshape/delete lifecycle for a vector path —
 //!   a table border, a rule, a shaded box (B25 T-206) — recorded through the
 //!   core's queue policy (`pdf_save::record`).
@@ -44,6 +50,8 @@
 //!   through, whichever gesture asked for it.
 //! - [`hover`] is what the pointer rests on: the outline round the item a
 //!   press would grab, and the move cursor and whole-item move on its edge.
+//! - [`turning`] is the round handle outside a selection that turns it
+//!   (issue #950).
 //! - [`quick_actions`] is the floating bar beside a selection: retype,
 //!   replace, cut, copy and delete, each the same handler its key or Edit
 //!   card button already calls.
@@ -73,28 +81,41 @@ pub(crate) mod block;
 pub(crate) mod camouflage;
 pub(crate) mod checkpoint;
 pub(crate) mod clipboard;
+pub(crate) mod crop;
 pub(crate) mod duplicate;
 pub(crate) mod editor;
+pub(crate) mod format_painter;
 pub(crate) mod geometry;
+pub(crate) mod groups;
 pub(crate) mod hover;
 pub(crate) mod image;
 pub(crate) mod image_extract;
 mod image_menu;
 pub(crate) mod inspector;
+pub(crate) mod locks;
 pub(crate) mod menu;
 mod model;
 pub(crate) mod multi;
+#[cfg(test)]
+mod new_text_tests;
+pub(crate) mod offers;
 pub(crate) mod outline;
 pub(crate) mod panel;
 mod paragraph_editor;
 pub(crate) mod path;
 pub(crate) mod quick_actions;
+mod repeat;
+pub(crate) mod restack;
 mod snap;
 pub(crate) mod spacing;
 pub(crate) mod style_toggles;
 #[cfg(test)]
 pub(crate) mod test_support;
 pub(crate) mod text;
+pub(crate) mod text_look;
+pub(crate) mod tracked;
+pub(crate) mod transform;
+pub(crate) mod turning;
 pub(crate) mod watermark;
 
 use gtk::prelude::*;
@@ -103,7 +124,7 @@ use gtk::ToggleButton;
 use crate::app::annotations;
 use crate::app::i18n::tr;
 use crate::app::selection::{pointer_to_pdf, redraw};
-use crate::app::state::{ContentInsertKind, Viewer};
+use crate::app::state::{ContentInsertKind, SelectionGesture, Viewer};
 
 use panel::NO_DOCUMENT_NOTICE;
 
@@ -231,10 +252,10 @@ pub(crate) enum ImageControls {
     /// because undo drops the queued replacement and leaves the file's own.
     Ready,
     /// Selected, and it already carries an edit that has not reached disk,
-    /// in a session that may not checkpoint. Moving, resizing and deleting
-    /// stay on — the core folds them into the queued edit (B25 T-207) —
-    /// except for an inline image whose queued edit is a replacement: those
-    /// three are refused with [`panel::IMAGE_REPLACED_UNSAVED`] until a save,
+    /// in a session that may not checkpoint. Moving, resizing, mirroring
+    /// and deleting stay on — the core folds them into the queued edit (B25
+    /// T-207) or follows it — except for an inline image whose queued edit is
+    /// a replacement: those are refused with [`panel::IMAGE_REPLACED_UNSAVED`] until a save,
     /// because only a checkpoint could rebind them to the new picture. And
     /// replacing is off until a save: the replacement is validated against
     /// the file, which does not hold the edit yet. Where the session may
@@ -246,6 +267,9 @@ pub(crate) enum ImageControls {
     /// this reads, and a remembered `true` would outlive the condition and
     /// leave the card refusing an image that is free again.
     PendingEdit,
+    /// Selected, but locked, or in a group with a locked item (#942): it is
+    /// not changed until it is unlocked.
+    Locked,
 }
 
 impl ImageControls {
@@ -273,6 +297,7 @@ impl ImageControls {
             Self::Nothing => panel::NO_IMAGE_SELECTED,
             Self::Ready => panel::IMAGE_SELECTED,
             Self::PendingEdit => panel::IMAGE_PENDING_EDIT,
+            Self::Locked => locks::LOCKED,
         })
     }
 }
@@ -301,6 +326,9 @@ pub(crate) fn image_controls(
     let Some(document) = session.document_model.as_ref() else {
         return ImageControls::Nothing;
     };
+    if locks::selected_refusal(session).is_some() {
+        return ImageControls::Locked;
+    }
     if command::image_already_edited(document, &selected.item)
         && !checkpoint::may_checkpoint(session)
     {
@@ -514,6 +542,8 @@ pub(crate) fn set_mode(viewer: &Viewer, active: bool) {
             let mut state = viewer.state.borrow_mut();
             state.content_insert_mode = None;
         }
+        // A copied format is for a press of this mode too.
+        format_painter::release(viewer);
         viewer.insert_text_button.set_active(false);
         viewer.insert_image_button.set_active(false);
         viewer.info(&tr("edit-mode-disarmed"));
@@ -542,6 +572,7 @@ pub(crate) fn set_insert_mode(viewer: &Viewer, kind: Option<ContentInsertKind>) 
     }
 
     if kind.is_some() {
+        format_painter::release(viewer);
         set_mode(viewer, true);
         // Every click now places something new, so nothing on the page is
         // what a press would grab.
@@ -604,6 +635,7 @@ fn clear_selected_image(viewer: &Viewer) {
         session.content_selection = None;
         session.selection_gesture = None;
         session.selected_text_block = None;
+        session.rotation_drag = None;
     }
 }
 
@@ -623,7 +655,14 @@ fn clear_selected_image(viewer: &Viewer) {
 ///
 /// Several items at once (B25 T-208) come around all of that: SHIFT makes a
 /// press a toggle, a press inside the selection's box drags all of it, and a
-/// press nothing claimed starts a marquee.
+/// press nothing claimed starts a marquee. A press on an item of a group
+/// (`groups`) takes hold of the whole group before any item gesture is asked.
+///
+/// The rotation handle (`turning`) is asked before any of them, Shift held or
+/// not: it stands outside the selection, over whatever else lies there.
+///
+/// A page with locked items on it answers before all of these (`locks`): a
+/// press on one of them moves nothing, and one beside them goes on here.
 ///
 /// A press on the border band round the hovered item (`hover`) comes after
 /// the image ask, so a selected image's handles keep their reach, and before
@@ -635,6 +674,9 @@ fn clear_selected_image(viewer: &Viewer) {
 /// what it means once it has grown; a press that took an image or a shape
 /// lets go of it.
 ///
+/// None of them is asked while a copied format is armed: the press is for the
+/// text under it, whatever else lies there, and its release gives the format.
+///
 /// Returns whether any claimed the press. `false` leaves the gesture to
 /// resolve on `drag_end` as a click, which is what selects text.
 pub(crate) fn begin_drag(
@@ -644,13 +686,29 @@ pub(crate) fn begin_drag(
     reach: f64,
     shift: bool,
 ) -> bool {
+    if format_painter::press_begins(viewer) {
+        return false;
+    }
+    if turning::press(viewer, page_index, point, reach) {
+        return true;
+    }
     if shift {
-        return multi::toggle_at(viewer, page_index, point, reach);
+        let claimed = multi::toggle_at(viewer, page_index, point, reach);
+        if let Some(session) = viewer.state.borrow_mut().session.as_mut() {
+            session.selection_gesture = claimed.then_some(SelectionGesture::Toggle);
+        }
+        return claimed;
+    }
+    if let Some(claimed) = locks::press(viewer, page_index, point, reach) {
+        return claimed;
     }
     if multi::begin_group_move(viewer, page_index, point, reach) {
         return true;
     }
     multi::clear(viewer);
+    if groups::press(viewer, page_index, point, reach) {
+        return true;
+    }
     if image::begin_image_drag(viewer, page_index, point, reach) {
         clear_selected_path(viewer);
         block::clear(viewer);
@@ -687,7 +745,8 @@ pub(crate) fn begin_drag(
 /// block, shape or image — Windows' order. At most one of them is selected
 /// at a time. Returns whether any was there to delete.
 pub(crate) fn delete_selection(viewer: &Viewer) -> bool {
-    multi::delete_selected(viewer)
+    locks::refuse_selected(viewer)
+        || multi::delete_selected(viewer)
         || block::delete_selected(viewer)
         || path::delete_selected(viewer)
         || delete_selected_image(viewer)
@@ -721,6 +780,10 @@ fn clear_selected_path(viewer: &Viewer) {
 /// Delegates a page's drag-update to whichever item gesture is in flight.
 /// Returns whether one was.
 pub(crate) fn extend_drag(viewer: &Viewer, point: (f64, f64), shift: bool) -> bool {
+    // Before the snapping: an angle is not taken to a grid or a guide.
+    if turning::extend(viewer, point, shift) {
+        return true;
+    }
     let point = snap::drag_pointer(viewer, point, shift).unwrap_or(point);
     image::extend_image_drag(viewer, point)
         || path::extend_path_drag(viewer, point)
@@ -918,6 +981,17 @@ pub(crate) fn handle_drag_end(
     offset_y: f64,
 ) {
     viewer.page_grid.guide.replace(None);
+    if turning::finish(viewer) {
+        return;
+    }
+    if format_painter::is_armed(&viewer.state.borrow()) {
+        // Where it was pressed, however far the hand went before letting go.
+        let point = start.and_then(|(x, y)| pointer_to_pdf(viewer, page_index, x, y));
+        if let Some(point) = point {
+            format_painter::press(viewer, page_index, point);
+        }
+        return;
+    }
     if image::finish_image_drag(viewer) || path::finish_path_drag(viewer) || multi::finish(viewer) {
         return;
     }

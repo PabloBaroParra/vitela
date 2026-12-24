@@ -26,6 +26,7 @@
 
 use pdf_document::{Command, Document};
 
+use crate::app::content_edit::inspector;
 use crate::app::i18n::tr;
 use crate::app::selection;
 use crate::app::state::{annotation_model_unavailable, DocumentSession, Viewer};
@@ -66,6 +67,7 @@ pub(super) fn command(
         viewer.refuse(&refusal);
         return;
     }
+    let before = inspector::before_edit(viewer);
     let result = {
         let mut state = viewer.state.borrow_mut();
         match state.session.as_mut() {
@@ -79,6 +81,8 @@ pub(super) fn command(
                 session.edit_revision += 1;
                 session.unsaved_to_disk = true;
             }
+            // As after an annotation's edit: a content selection outlives it.
+            inspector::after_edit(viewer, before);
             viewer.info(&message);
             Some(message)
         }
@@ -146,6 +150,7 @@ pub(super) fn fill_command(
         viewer.refuse(&refusal);
         return;
     }
+    let before = inspector::before_edit(viewer);
     let result = {
         let mut state = viewer.state.borrow_mut();
         match state.session.as_mut() {
@@ -159,9 +164,58 @@ pub(super) fn fill_command(
                 session.edit_revision += 1;
                 session.unsaved_to_disk = true;
             }
+            // As after an annotation's edit: a content selection outlives it.
+            inspector::after_edit(viewer, before);
             viewer.info(&message);
         }
         Err(error) => viewer.refuse(&error),
     }
     selection::redraw(viewer);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::content_edit::test_support::Fixture;
+    use crate::app::content_edit::tracked::testing::{click, page, BLUE};
+    use crate::app::content_edit::{offers, turning};
+
+    fn handle_is_there(fixture: &Fixture) -> bool {
+        let viewer = fixture.viewer();
+        turning::handle(viewer, &viewer.state.borrow(), 0).is_some()
+    }
+
+    /// Neither kind of form edit lets go of the shape selected on the page,
+    /// so neither takes its rotation handle away.
+    #[gtk::test]
+    fn gtk_ui_a_form_edit_leaves_the_selection_its_rotation_handle() {
+        let fixture = page();
+        click(&fixture, BLUE);
+        assert!(handle_is_there(&fixture));
+        fill_command(fixture.viewer(), |_| Ok("filled".to_string()));
+        assert!(handle_is_there(&fixture), "after a fill");
+        command(fixture.viewer(), |_| Ok("moved".to_string()));
+        assert!(handle_is_there(&fixture), "after a field was changed");
+    }
+
+    /// A value typed in a field asks the page nothing: asking copies the
+    /// document.
+    #[gtk::test]
+    fn gtk_ui_a_fill_does_not_ask_the_page_about_the_selection() {
+        let fixture = page();
+        click(&fixture, BLUE);
+        let asked = offers::queries_of(|| {
+            fill_command(fixture.viewer(), |session| {
+                let fill = Command::SetFieldValue {
+                    id: pdf_document::FormFieldId(1),
+                    from: pdf_document::FieldValue::Text(String::new()),
+                    to: pdf_document::FieldValue::Text("typed".to_string()),
+                };
+                apply_command(model(session)?, fill);
+                Ok("filled".to_string())
+            });
+        });
+        assert_eq!(asked, 0);
+        assert!(handle_is_there(&fixture));
+    }
 }

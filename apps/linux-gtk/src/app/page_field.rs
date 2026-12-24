@@ -9,6 +9,10 @@
 //! Enter, Escape, the cursor leaving — writes the current page back
 //! ([`show_current`]), so the field never keeps a number the view is not on.
 //!
+//! Its tab leaving the screen ends it too ([`tab_left`]): the number was typed
+//! for the pages of that document. A save, which opens the same document again,
+//! does not.
+//!
 //! ## Where the cursor goes
 //!
 //! Enter on a page that exists goes there and hands the cursor to the canvas,
@@ -49,6 +53,15 @@ pub(crate) fn show_page(viewer: &Viewer, first: usize, page_count: usize) {
     write_footer(viewer, first, page_count);
     if !is_typing(viewer) {
         write_page(viewer, first);
+    }
+}
+
+/// The tab on screen is being left or closed: a number being typed was for its
+/// document, so the field lets go of the cursor and reads the next one's page
+/// when `render::update_viewport` reports it.
+pub(crate) fn tab_left(viewer: &Viewer) {
+    if is_typing(viewer) {
+        leave_to_canvas(viewer);
     }
 }
 

@@ -12,6 +12,7 @@ use pdf_render::PagePlacement;
 
 use super::align::{pdf_axis, Axis};
 use super::{apply, Kind, Target};
+use crate::app::content_edit::locks;
 use crate::app::i18n::tr;
 use crate::app::icons::{build_icon, Icon, NEUTRAL_TINT};
 use crate::app::state::{DocumentSession, Viewer};
@@ -136,10 +137,11 @@ impl CenterRow {
     }
 
     /// `None` hides the row; otherwise it shows, taking input as given.
-    pub(super) fn show(&self, offered: Option<bool>) {
+    pub(super) fn show(&self, offered: Option<bool>, locked: Option<&str>) {
         self.root.set_visible(offered.is_some());
-        for button in &self.buttons {
-            button.set_sensitive(offered == Some(true));
+        for (button, direction) in self.buttons.iter().zip(Direction::ALL) {
+            button.set_sensitive(offered == Some(true) && locked.is_none());
+            button.set_tooltip_text(Some(&super::tooltip_with(tr(direction.name_key()), locked)));
         }
     }
 }
@@ -168,6 +170,9 @@ pub(crate) fn center(viewer: &Viewer, direction: Direction) {
         viewer.refuse(&refusal);
         return;
     }
+    if locks::refuse_selected(viewer) {
+        return;
+    }
     let found = {
         let state = viewer.state.borrow();
         state.session.as_ref().and_then(|session| {
@@ -184,6 +189,6 @@ pub(crate) fn center(viewer: &Viewer, direction: Direction) {
         None => viewer.info(&tr("edit-inspector-already-centered")),
     }
     // As after a typed value: the fields read the session again.
-    viewer.edit_panel.inspector.written.target.set(None);
+    viewer.edit_panel.inspector.written.of.set(None);
     super::refresh(viewer);
 }

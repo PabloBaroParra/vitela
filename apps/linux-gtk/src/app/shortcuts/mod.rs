@@ -24,7 +24,7 @@ mod tests;
 
 use gtk::prelude::*;
 
-pub(crate) use labels::{accel_label, key_label, tooltip_for};
+pub(crate) use labels::{accel_label, key_label, tooltip_for, tooltip_with};
 pub(crate) use search_handoff::connect_search_field_handoff;
 
 /// One window action and the accelerator that triggers it.
@@ -129,6 +129,18 @@ pub(crate) const ITALIC: Shortcut = Shortcut {
 pub(crate) const UNDERLINE: Shortcut = Shortcut {
     action: "content-underline",
     accel: "<Control>u",
+    also: &[],
+};
+/// Copies the format of the selected text, and gives it to another
+/// (`content_edit::format_painter`).
+pub(crate) const COPY_FORMAT: Shortcut = Shortcut {
+    action: "copy-format",
+    accel: "<Control><Alt>c",
+    also: &[],
+};
+pub(crate) const PASTE_FORMAT: Shortcut = Shortcut {
+    action: "paste-format",
+    accel: "<Control><Alt>v",
     also: &[],
 };
 
@@ -250,6 +262,49 @@ pub(crate) const DELETE: Shortcut = Shortcut {
 pub(crate) const DUPLICATE: Shortcut = Shortcut {
     action: "duplicate",
     accel: "<Control>d",
+    also: &[],
+};
+/// Restacks the selection on its page (`z_order`): the selected content in
+/// content-edit mode, the selected annotation otherwise. With Shift held,
+/// `]` and `[` arrive as `braceright` and `braceleft` on most keymaps, so
+/// those are bound too.
+pub(crate) const BRING_FORWARD: Shortcut = Shortcut {
+    action: "bring-forward",
+    accel: "<Control>bracketright",
+    also: &[],
+};
+pub(crate) const SEND_BACKWARD: Shortcut = Shortcut {
+    action: "send-backward",
+    accel: "<Control>bracketleft",
+    also: &[],
+};
+pub(crate) const BRING_TO_FRONT: Shortcut = Shortcut {
+    action: "bring-to-front",
+    accel: "<Control><Shift>bracketright",
+    also: &["<Control>braceright"],
+};
+pub(crate) const SEND_TO_BACK: Shortcut = Shortcut {
+    action: "send-to-back",
+    accel: "<Control><Shift>bracketleft",
+    also: &["<Control>braceleft"],
+};
+/// Groups the selected page content, or releases it
+/// (`content_edit::groups::act`). Not Ctrl+G: that is Find next.
+pub(crate) const GROUP: Shortcut = Shortcut {
+    action: "group",
+    accel: "<Control><Alt>g",
+    also: &[],
+};
+pub(crate) const UNGROUP: Shortcut = Shortcut {
+    action: "ungroup",
+    accel: "<Control><Alt><Shift>g",
+    also: &[],
+};
+/// Locks the selected page content, or unlocks it
+/// (`content_edit::locks::act`).
+pub(crate) const LOCK: Shortcut = Shortcut {
+    action: "lock",
+    accel: "<Control><Shift>l",
     also: &[],
 };
 /// Retypes the selected text block (`content_edit::block`).

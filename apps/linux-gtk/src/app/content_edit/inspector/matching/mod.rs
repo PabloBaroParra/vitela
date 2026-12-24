@@ -7,7 +7,8 @@
 //! left exactly where and as it is. A side with no extent (a rule's height)
 //! has nothing to stretch, as in the fields, so it neither counts nor
 //! changes. Two items that can take the side are needed: the reference and
-//! one more.
+//! one more. A group (#940) keeps its proportions: what is in one is left
+//! alone too.
 //!
 //! **The reference is the largest.** A selection keeps no order to read a
 //! "first selected" item from — a marquee gathers by page, and text, images
@@ -18,7 +19,8 @@
 //! Sides are the reader's: on a quarter-turned page the displayed width is
 //! the PDF height (`pdf_axis`). Each resized item keeps its displayed
 //! top-left corner, as a typed W or H does, and only the matched side
-//! changes: no aspect lock here.
+//! changes: no aspect lock here. An image at an odd angle (#948) is the
+//! exception: other proportions would skew it, so its other side follows.
 //!
 //! The boxes go into one `Command::Batch` through the door align uses
 //! (`multi::commit_placement`), where a changed size records a resize, so a
@@ -29,13 +31,14 @@ mod tests;
 
 use gtk::prelude::*;
 use gtk::{Box as GtkBox, Button, Label, Orientation};
-use pdf_document::Rect;
-use pdf_edit::Selection;
+use pdf_document::{ContentItemId, Rect};
+use pdf_edit::{is_flat, Selection};
 use pdf_render::PageRotation;
 
 use super::align::{pdf_axis, Axis};
 use super::frame::MIN_SIDE_PT;
-use crate::app::content_edit::multi;
+use crate::app::content_edit::groups::{self, loose};
+use crate::app::content_edit::{locks, multi, transform};
 use crate::app::i18n::tr;
 use crate::app::icons::{build_icon, Icon, NEUTRAL_TINT};
 use crate::app::state::Viewer;
@@ -56,6 +59,13 @@ impl Side {
 
     fn index(self) -> usize {
         self as usize
+    }
+
+    fn other(self) -> Self {
+        match self {
+            Self::Width => Self::Height,
+            Self::Height => Self::Width,
+        }
     }
 
     /// The button's tooltip and accessible name.
@@ -106,6 +116,16 @@ fn sized(rect: Rect, axis: Axis, length: f64, low_stays: bool) -> Rect {
     }
 }
 
+/// [`sized`] with the other side in proportion, the displayed top-left
+/// corner kept along both.
+fn scaled(rect: Rect, side: Side, length: f64, rotation: PageRotation) -> Rect {
+    let (axis, low_stays) = side.axis(rotation);
+    let (other, other_low_stays) = side.other().axis(rotation);
+    let along = extent(rect, other) * length / extent(rect, axis);
+    let rect = sized(rect, axis, length, low_stays);
+    sized(rect, other, along, other_low_stays)
+}
+
 /// The boxes of every image, then every shape, that can take `axis`: the
 /// ones with some extent along it.
 fn resizable(selection: &Selection, axis: Axis) -> impl Iterator<Item = Rect> + '_ {
@@ -114,13 +134,21 @@ fn resizable(selection: &Selection, axis: Axis) -> impl Iterator<Item = Rect> + 
         .iter()
         .map(|image| image.bbox)
         .chain(selection.paths.iter().map(|path| path.bbox))
-        .filter(move |rect| extent(*rect, axis) > 0.0)
+        .filter(move |rect| !is_flat(extent(*rect, axis)))
 }
 
 /// Whether `selection` has something to match on `side`: two images or
-/// shapes that can take it, on one page turned by `rotation`.
-pub(crate) fn can_match(selection: &Selection, side: Side, rotation: PageRotation) -> bool {
-    selection.is_on_one_page() && resizable(selection, side.axis(rotation).0).count() >= 2
+/// shapes that can take it and are in none of `groups`, on one page turned
+/// by `rotation`.
+pub(crate) fn can_match(
+    selection: &Selection,
+    groups: &[Selection],
+    side: Side,
+    rotation: PageRotation,
+) -> bool {
+    let loose = loose(selection, groups);
+    let count = resizable(&loose, side.axis(rotation).0).count();
+    count >= 2 && selection.is_on_one_page()
 }
 
 /// What `matched` makes of a selection.
@@ -135,47 +163,62 @@ pub(crate) enum Matched {
 }
 
 /// `selection` with every image and shape given the largest one's `side`
-/// on a page turned by `rotation`; `None` when there is nothing to match.
+/// on a page turned by `rotation`, what is in one of `groups` left alone
+/// and the `oblique` images kept in proportion; `None` when there is nothing
+/// to match.
 pub(crate) fn matched(
     selection: &Selection,
+    groups: &[Selection],
     side: Side,
     rotation: PageRotation,
+    oblique: &[ContentItemId],
 ) -> Option<Matched> {
-    if !can_match(selection, side, rotation) {
+    if !can_match(selection, groups, side, rotation) {
         return None;
     }
+    let loose = loose(selection, groups);
     let (axis, low_stays) = side.axis(rotation);
     // The first of equals: only a strictly larger side takes over.
-    let reference = resizable(selection, axis)
-        .map(|rect| extent(rect, axis))
-        .fold(f64::NEG_INFINITY, |largest, length| {
+    let reference = resizable(&loose, axis).map(|rect| extent(rect, axis)).fold(
+        f64::NEG_INFINITY,
+        |largest, length| {
             if length > largest {
                 length
             } else {
                 largest
             }
-        });
+        },
+    );
     if !reference.is_finite() {
         return None;
     }
     let differs = |rect: Rect| {
-        extent(rect, axis) > 0.0 && (extent(rect, axis) - reference).abs() >= MATCHED_PT
+        !is_flat(extent(rect, axis)) && (extent(rect, axis) - reference).abs() >= MATCHED_PT
     };
-    if !resizable(selection, axis).any(differs) {
+    if !resizable(&loose, axis).any(differs) {
         return Some(Matched::Already);
     }
     if reference < MIN_SIDE_PT {
         return Some(Matched::TooSmall);
     }
     let mut placed = selection.clone();
-    let boxes = placed
-        .images
-        .iter_mut()
-        .map(|image| &mut image.bbox)
-        .chain(placed.paths.iter_mut().map(|path| &mut path.bbox));
-    for bbox in boxes {
+    let images = placed.images.iter_mut();
+    let paths = placed.paths.iter_mut();
+    let boxes = images
+        .filter(|image| loose.images.iter().any(|held| held.id == image.id))
+        .map(|image| (oblique.contains(&image.id), &mut image.bbox))
+        .chain(
+            paths
+                .filter(|path| loose.paths.iter().any(|held| held.id == path.id))
+                .map(|path| (false, &mut path.bbox)),
+        );
+    for (in_proportion, bbox) in boxes {
         if differs(*bbox) {
-            *bbox = sized(*bbox, axis, reference, low_stays);
+            *bbox = if in_proportion {
+                scaled(*bbox, side, reference, rotation)
+            } else {
+                sized(*bbox, axis, reference, low_stays)
+            };
         }
     }
     Some(Matched::Resized(placed))
@@ -224,10 +267,12 @@ impl MatchRow {
 
     /// `None` hides the row; otherwise it shows, each button taking input
     /// as given.
-    pub(super) fn show(&self, offered: Option<[bool; 2]>) {
+    pub(super) fn show(&self, offered: Option<[bool; 2]>, locked: Option<&str>) {
         self.root.set_visible(offered.is_some());
-        for (button, offered) in self.buttons.iter().zip(offered.unwrap_or_default()) {
-            button.set_sensitive(offered);
+        let offered = offered.unwrap_or_default();
+        for ((button, offered), side) in self.buttons.iter().zip(offered).zip(Side::ALL) {
+            button.set_sensitive(offered && locked.is_none());
+            button.set_tooltip_text(Some(&super::tooltip_with(tr(side.name_key()), locked)));
         }
     }
 }
@@ -253,6 +298,9 @@ pub(crate) fn match_side(viewer: &Viewer, side: Side) {
         viewer.refuse(&refusal);
         return;
     }
+    if locks::refuse_selected(viewer) {
+        return;
+    }
     let held = {
         let state = viewer.state.borrow();
         state.session.as_ref().and_then(|session| {
@@ -262,13 +310,21 @@ pub(crate) fn match_side(viewer: &Viewer, side: Side) {
             }
             let held = session.content_selection.as_ref()?;
             let rotation = session.pages.get(held.page_index)?.rotation();
-            Some((held.page_index, held.members.clone(), rotation))
+            let groups = groups::partition(session, &held.members);
+            let oblique = transform::oblique_images(session, &held.members);
+            Some((
+                held.page_index,
+                held.members.clone(),
+                groups,
+                rotation,
+                oblique,
+            ))
         })
     };
-    let Some((page_index, members, rotation)) = held else {
+    let Some((page_index, members, groups, rotation, oblique)) = held else {
         return;
     };
-    match matched(&members, side, rotation) {
+    match matched(&members, &groups, side, rotation, &oblique) {
         Some(Matched::Resized(placed)) => {
             multi::commit_placement(viewer, page_index, placed, tr("edit-inspector-matched"))
         }

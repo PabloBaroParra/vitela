@@ -246,8 +246,12 @@ fn sync_more_entries(viewer: &Viewer) {
     bar.find
         .set_sensitive(viewer.text_extraction_refusal().is_none());
     let page = bar.pending.get().map(|(_, selected)| selected.page_index);
-    bar.edit_text
-        .set_sensitive(page.is_some_and(|page| page_menu::can_edit_selected_text(viewer, page)));
+    let locked = page.and_then(|page| page_menu::selected_text_lock(viewer, page));
+    bar.edit_text.set_tooltip_text(locked.as_deref());
+    bar.edit_text.set_sensitive(
+        locked.is_none()
+            && page.is_some_and(|page| page_menu::can_edit_selected_text(viewer, page)),
+    );
 }
 
 /// A swatch was picked: new marks use `color`, and it becomes the newest
@@ -365,7 +369,7 @@ pub(crate) fn refresh(viewer: &Viewer) {
         root.set_visible(false);
         return;
     }
-    if let Some((x, y)) = quick_actions::origin(viewer, root, page, bounds) {
+    if let Some((x, y)) = quick_actions::origin(viewer, root, page, bounds, (0.0, 0.0)) {
         root.set_margin_start(x.round() as i32);
         root.set_margin_top(y.round() as i32);
     } else {

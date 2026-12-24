@@ -248,7 +248,8 @@ fn gtk_ui_a_document_refusing_annotation_edits_greys_every_entry_with_its_reason
     crate::app::annotations::update_annotation_controls(canvas.viewer());
     assert!(press_menu_key(&canvas.viewer().scroll));
     let menu = take_opened().expect("the annotation's menu");
-    assert_eq!(menu.labels().len(), 6);
+    // Edit, Recolor, Reply, Duplicate, Lock, the four of Order, Delete.
+    assert_eq!(menu.labels().len(), 10);
     for label in menu.labels() {
         assert!(!menu.is_enabled(&label), "{label}");
         assert_eq!(menu.tooltip(&label), Some(refusal.clone()), "{label}");

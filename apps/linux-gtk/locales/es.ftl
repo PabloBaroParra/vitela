@@ -221,6 +221,7 @@ edit-inspector-y-name = Posición Y desde el borde superior de la página, en { 
 edit-inspector-width-name = Ancho, en { $unit }
 edit-inspector-height-name = Alto, en { $unit }
 edit-inspector-lock = Mantener proporciones
+edit-inspector-lock-oblique = Los lados de esta imagen no van en la dirección de los de la página, así que siempre mantiene sus proporciones. Con otras se deformaría.
 edit-inspector-invalid = Ese valor dejaría la selección fuera de la página o demasiado pequeña. Se ha restaurado el campo.
 edit-inspector-align = Alinear
 edit-inspector-align-left = Alinear bordes izquierdos
@@ -241,8 +242,8 @@ edit-inspector-distribute-vertical = Repartir en vertical con huecos iguales
 edit-inspector-distributed = Selección repartida.
 edit-inspector-already-distributed = La selección ya está repartida así.
 edit-inspector-match = Igualar tamaño
-edit-inspector-match-width = Igualar ancho: las imágenes y formas toman el ancho de la más ancha (el texto no cambia)
-edit-inspector-match-height = Igualar alto: las imágenes y formas toman el alto de la más alta (el texto no cambia)
+edit-inspector-match-width = Igualar ancho: las imágenes y formas toman el ancho de la más ancha (el texto no cambia y una imagen girada un ángulo que no es múltiplo de 90° mantiene sus proporciones)
+edit-inspector-match-height = Igualar alto: las imágenes y formas toman el alto de la más alta (el texto no cambia y una imagen girada un ángulo que no es múltiplo de 90° mantiene sus proporciones)
 edit-inspector-matched = Tamaños igualados.
 edit-inspector-already-matched = Las imágenes y formas ya tienen ese tamaño.
 edit-inspector-match-too-small = El elemento más grande no llega al tamaño mínimo de un elemento, así que no se ha cambiado nada.
@@ -262,6 +263,7 @@ edit-menu-match-height = Alto
 edit-menu-align-needs = Para alinear hacen falta dos o más elementos en una misma página.
 edit-menu-center-needs = Solo se puede centrar una selección que esté en una sola página.
 edit-menu-distribute-needs = Para repartir hacen falta tres o más elementos en una misma página.
+edit-menu-match-grouped = Los elementos de un grupo conservan su tamaño. Desagrúpalos para igualar tamaños.
 edit-menu-match-needs = Para igualar tamaños hacen falta dos o más imágenes o formas.
 edit-menu-match-side-needs = Menos de dos imágenes o formas de la selección tienen ese lado que igualar.
 edit-menu-selection-gone = La selección cambió antes de ejecutar la opción del menú, así que no se ha hecho nada.
@@ -271,12 +273,108 @@ edit-menu-extract-image-unsaved = Esta imagen tiene cambios sin guardar. Guarda 
 edit-menu-extract-image-inline = Esta imagen está guardada dentro del contenido de la página y todavía no se puede extraer.
 edit-menu-extract-image-unsupported = Esta imagen está guardada en una codificación que todavía no se puede extraer.
 edit-menu-extract-image-not-found = No se pudo leer la imagen de la página: { $reason }
+group-title = Grupo
+group-group = Agrupar
+group-ungroup = Desagrupar
+group-grouped =
+    { $count ->
+        [one] Se agrupó { $count } elemento. Los grupos duran mientras el documento está abierto.
+       *[other] Se agruparon { $count } elementos. Los grupos duran mientras el documento está abierto.
+    }
+group-ungrouped = Se deshizo el grupo.
+group-needs-items = Para agrupar hacen falta dos o más elementos en una misma página.
+group-already = Estos elementos ya forman un solo grupo.
+group-nothing-grouped = No hay nada agrupado en la selección.
+group-locked = La selección incluye un objeto bloqueado. Desbloquéala primero.
+lock-title = Bloqueo
+lock-toggle = Bloquear o desbloquear
+lock-lock = Bloquear
+lock-unlock = Desbloquear
+lock-locked =
+    { $count ->
+        [one] Se bloqueó { $count } elemento. Los bloqueos duran mientras el documento está abierto.
+       *[other] Se bloquearon { $count } elementos. Los bloqueos duran mientras el documento está abierto.
+    }
+lock-unlocked =
+    { $count ->
+        [one] Se desbloqueó { $count } elemento.
+       *[other] Se desbloquearon { $count } elementos.
+    }
+lock-refused = Este objeto está bloqueado. Desbloquéalo para cambiarlo.
+lock-refused-several = La selección incluye un objeto bloqueado. Desbloquéala para cambiarla.
+lock-refused-line = La línea debajo de este texto o a través de él está bloqueada. Selecciona esa línea y desbloquéala.
+lock-selection-changed = La selección ha cambiado. Vuelve a seleccionar los objetos.
+mirror-title = Reflejar
+mirror-button-horizontal = Horizontalmente
+mirror-button-vertical = Verticalmente
+mirror-horizontal = Reflejar horizontalmente
+mirror-vertical = Reflejar verticalmente
+mirror-done-horizontal = Se reflejó horizontalmente.
+mirror-done-vertical = Se reflejó verticalmente.
+mirror-text = El texto no se puede reflejar. Selecciona solo imágenes y formas.
+mirror-drawn-again = La selección incluye algo que la página dibuja en más de un lugar, así que no se puede reflejar.
+mirror-collapses = No se puede leer la posición de la selección, así que no se puede reflejar.
+mirror-one-page = Solo se puede reflejar una selección en una sola página.
+rotate-angle = Ángulo
+rotate-angle-name = Ángulo de la imagen, en grados hacia la derecha
+rotate-by = Girar
+rotate-by-name = Grados que se gira la selección, hacia la derecha
+rotate-invalid = Eso no es un ángulo. Escribe grados, por ejemplo 45 o -12,5. Se ha restaurado el campo.
+rotate-left = Girar 90° a la izquierda
+rotate-right = Girar 90° a la derecha
+rotate-done = Se giró.
+rotate-text = El texto no se puede girar. Selecciona solo imágenes y formas.
+rotate-drawn-again = La selección incluye algo que la página dibuja en más de un lugar, así que no se puede girar.
+rotate-collapses = No se puede leer la posición de la selección, así que no se puede girar.
+rotate-unmeasured = No se puede leer el contorno exacto de la selección, así que solo se puede girar en múltiplos de 90°.
+rotate-one-page = Solo se puede girar una selección en una sola página.
+# $unit (String) - the unit symbol, such as mm.
+crop-title = Recortar ({ $unit })
+crop-left = Izquierda
+crop-top = Arriba
+crop-right = Derecha
+crop-bottom = Abajo
+crop-left-name = Parte oculta a la izquierda de la imagen, en { $unit }
+crop-top-name = Parte oculta arriba en la imagen, en { $unit }
+crop-right-name = Parte oculta a la derecha de la imagen, en { $unit }
+crop-bottom-name = Parte oculta abajo en la imagen, en { $unit }
+crop-reset = Quitar el recorte
+crop-none = Esta imagen no está recortada.
+crop-note = La parte oculta sigue en el archivo y otras personas pueden recuperarla. No recortes para eliminar información privada.
+crop-done = Imagen recortada.
+crop-reset-done = La imagen vuelve a verse entera.
+crop-invalid = Escribe cuánto quieres ocultar, 0 o más. Se ha restaurado el campo.
+crop-too-much = Eso ocultaría toda la imagen o casi toda. Se ha restaurado el campo.
+crop-inline = Esta imagen está guardada dentro del contenido de la página y no se puede recortar.
+crop-in-form = Esta imagen forma parte de un grupo de dibujos que el archivo puede usar en más de un lugar, así que no se puede recortar.
+crop-unmeasured = No se puede leer la posición de esta imagen, así que no se puede recortar.
+restack-one-page = Solo una selección en una sola página puede cambiar de orden.
+restack-order = Orden
+restack-forward = Traer adelante
+restack-backward = Enviar atrás
+restack-to-front = Traer al frente
+restack-to-back = Enviar al fondo
+restack-done-forward = Se trajo adelante.
+restack-done-backward = Se envió atrás.
+restack-done-to-front = Se trajo al frente.
+restack-done-to-back = Se envió al fondo.
+restack-nothing-above = Nada por encima se superpone con él.
+restack-nothing-below = Nada por debajo se superpone con él.
+restack-already-front = Ya está al frente.
+restack-already-back = Ya está al fondo.
+restack-in-form = Lo dibujado dentro de un objeto de formulario aún no puede cambiar de orden.
+restack-marked-content = Lo que está dentro de contenido etiquetado (marcado) aún no puede cambiar de orden.
+restack-text-clip = Lo recortado por un texto no puede cambiar de orden.
+restack-spacing-operator = Este texto está dibujado de una forma que aún no puede cambiar de orden.
+restack-file-annotation = Las anotaciones que traía el archivo mantienen el orden del archivo.
+restack-not-painted = Las respuestas y los estados de revisión no tienen un lugar propio en el orden.
 edit-extract-image-title = Extraer imagen
 edit-extract-image-accept = Extraer
 edit-extract-image-filter-png = Imagen PNG
 edit-extract-image-filter-jpeg = Imagen JPEG
 edit-extract-image-file-name = { $document }-pagina{ $page }-imagen.{ $extension }
 edit-extract-image-did = Imagen extraída en { $file }.
+edit-extract-image-did-whole = Imagen entera extraída en { $file }, incluida la parte oculta por el recorte.
 edit-extract-image-failed = No se pudo escribir { $file }: { $error }
 edit-mode = Editar contenido
 edit-mode-tooltip = Activa la edición de contenido y haz clic en el texto de la página para seleccionarlo
@@ -296,6 +394,68 @@ edit-style-unavailable = No se puede leer el estilo de este texto: guarda el doc
 edit-style-select-whole-run = La selección parte un trozo de texto que tiene un único estilo. Selecciónalo entero para cambiarle el estilo.
 edit-style-commit-edit-first = El texto ha cambiado. Confirma primero la edición y después selecciona la parte cuyo estilo quieras cambiar.
 edit-text-restyled = Estilo del texto cambiado.
+edit-format-copy = Copiar formato
+edit-format-copy-tooltip = Copia el formato del texto seleccionado; después haz clic en un texto para darle ese formato
+edit-format-paste = Pegar formato
+edit-format-copied = Formato copiado. Selecciona un texto y pulsa { $keys } para darle ese formato.
+edit-format-armed = Formato copiado: haz clic en un texto para darle ese formato.
+edit-format-done = Formato aplicado.
+edit-format-same = El texto ya tiene ese formato.
+edit-format-none = Todavía no se ha copiado ningún formato. Selecciona un texto y pulsa { $keys } para copiar el suyo.
+edit-format-no-text = Selecciona primero un texto.
+edit-format-editing = Termina de reescribir el texto para copiar su formato.
+edit-format-mixed = Los textos seleccionados no tienen ningún formato en común.
+edit-format-size-out-of-range = El texto puede medir de 1 a 1000 puntos, y el tamaño copiado no está en ese margen.
+edit-format-letters-out-of-range = El espaciado entre letras copiado es demasiado amplio o demasiado estrecho para un texto de este tamaño.
+edit-text-look-font = Fuente
+edit-text-look-size = Tamaño
+edit-text-look-letters = Espacio entre letras
+edit-text-look-color = Color
+edit-text-look-alignment = Alineación
+edit-text-look-spacing = Interlineado
+edit-text-look-left = Izquierda
+edit-text-look-center = Centro
+edit-text-look-right = Derecha
+edit-text-look-justified = Justificado
+edit-text-look-align-left = Alinear las líneas a la izquierda
+edit-text-look-align-center = Centrar las líneas
+edit-text-look-align-right = Alinear las líneas a la derecha
+edit-text-look-align-justified = Justificar las líneas, de borde a borde salvo la última
+edit-text-look-spacing-name = Interlineado del párrafo seleccionado, en puntos
+edit-text-look-mixed = Varios
+edit-text-look-unknown = Desconocido
+# $caption (String) - the name of the row, such as edit-text-look-font; $value (String) - what it says.
+edit-text-look-reading = { $caption }: { $value }
+edit-text-look-size-name = Tamaño del texto seleccionado, en puntos
+edit-text-look-size-name-mixed = Tamaño del texto seleccionado, en puntos: varios
+edit-text-look-letters-name = Espacio entre letras del texto seleccionado, en puntos
+edit-text-look-letters-name-mixed = Espacio entre letras del texto seleccionado, en puntos: varios
+# $color (String) - its #RRGGBB value, edit-text-look-mixed or edit-text-look-unknown.
+edit-text-look-color-name = Color del texto seleccionado: { $color }
+edit-text-look-color-title = Elegir el color del texto
+edit-text-look-done = Texto cambiado.
+edit-text-look-editing = Termina de reescribir el texto para cambiar su aspecto.
+edit-text-look-size-invalid = El tamaño del texto es un número de puntos del 1 al 1000. Se ha restaurado el campo.
+edit-text-look-invisible = Este texto es invisible, como el que hay detrás de una página escaneada, así que no se puede cambiar su aspecto.
+edit-text-look-clips = Este texto recorta lo que se dibuja después, así que no se puede cambiar su aspecto.
+edit-text-look-outline = De este texto solo se dibuja el contorno, así que no se puede cambiar su color de relleno.
+edit-text-look-drawn-glyphs = La fuente de este texto dibuja sus propias letras, así que no se puede cambiar su aspecto.
+edit-text-look-drawn-again = Este texto forma parte de un contenido que la página dibuja más de una vez, así que no se puede cambiar su aspecto en un solo sitio.
+edit-text-look-no-size = Este texto se dibuja sin ningún tamaño, así que no se puede cambiar.
+edit-text-look-borrowed-color = El color de este texto se define fuera del contenido del que forma parte, así que no se puede cambiar.
+edit-text-look-not-a-paragraph = Solo se pueden mover las líneas de un párrafo entero, con todo su texto seleccionado.
+edit-text-look-shared-line = Una línea de este párrafo tiene otro texto al lado, así que no se pueden mover sus líneas.
+edit-text-look-painted-twice = Este texto se dibuja dos veces casi en el mismo sitio, así que no se pueden mover sus líneas sin dejar atrás una de las copias.
+edit-text-look-in-the-way = Hay otro texto entre las líneas de este párrafo, o donde irían, así que no se pueden mover.
+edit-text-look-text-beside = Hay texto al lado de líneas de este párrafo, como en columnas o en una tabla, así que no se puede cambiar su interlineado.
+edit-text-look-not-level = Este texto no está horizontal en la página tal como se ve, así que no se pueden mover sus líneas.
+edit-text-look-in-form = Este texto forma parte de un contenido que la página dibuja de una pieza, así que no se pueden mover sus líneas.
+edit-text-look-clipped = Las líneas de este texto podrían salirse de la página, o de la zona de ella en la que se ven, así que no se pueden mover.
+edit-text-look-spacing-invalid = El interlineado es un número de puntos entre 0,9 y 2,4 veces el tamaño del texto. Se ha restaurado el campo.
+edit-text-look-letters-invalid = El espacio entre letras es un número de puntos entre -0,2 y 1 veces el tamaño del texto. Se ha restaurado el campo.
+edit-text-look-no-spaces = Los espacios entre las palabras de este texto no se pueden ensanchar, así que no se puede justificar.
+edit-text-look-gaps-too-wide = Una línea de este párrafo es demasiado corta para llenar el ancho sin huecos muy grandes, así que no se puede justificar.
+edit-text-look-words-put-apart = Los espacios entre las palabras de este texto justificado no se pueden estrechar, así que solo puede seguir justificado.
 edit-insert-image = Insertar imagen
 edit-insert-image-tooltip = Haz clic en la página para insertar una imagen
 edit-replace-image = Reemplazar imagen
@@ -328,7 +488,7 @@ edit-paragraph-editing = Reescribiendo un párrafo: Intro empieza una línea nue
 edit-no-image-selected = Haz clic en una imagen de la página para seleccionarla.
 edit-image-selected = Imagen seleccionada: puedes reemplazarla o eliminarla.
 edit-image-pending = Esta imagen tiene un cambio sin guardar: guarda el documento antes de reemplazarla.
-edit-image-replaced-unsaved = Esta imagen se reemplazó y aún no se ha guardado: guarda el documento antes de moverla, cambiar su tamaño o eliminarla.
+edit-image-replaced-unsaved = La selección incluye una imagen que se reemplazó y aún no se ha guardado: guarda el documento antes de cambiarla.
 edit-no-shape-selected = Haz clic en una línea, un borde o un recuadro sombreado de la página para seleccionarlo.
 edit-shape-selected = Forma seleccionada: arrástrala para moverla, arrastra una esquina para cambiar su tamaño o pulsa Supr.
 
@@ -882,7 +1042,6 @@ annotate-tool-stamp = Sello
 annotate-previous = Anotación anterior
 annotate-nudge = Desplazar
 annotate-grow = Agrandar
-annotate-restyle = Cambiar estilo
 annotate-recent-colors = Colores recientes
 annotate-recent-colors-tooltip = Aplica a la anotación seleccionada un color que usaste hace poco
 annotate-stroke-width = Grosor de trazo
@@ -891,6 +1050,7 @@ annotate-dash = Estilo de línea
 annotate-dash-solid = Continua
 annotate-dash-dashed = Discontinua
 annotate-dash-dotted = Punteada
+annotate-drawing-style-tooltip = Para el próximo trazo o forma que dibujes
 annotate-smooth = Suavizar trazos
 annotate-smooth-tooltip = Suaviza y simplifica cada trazo de tinta al terminar de dibujarlo, sin alejarlo más de unos 1,5 pt de lo que dibujaste
 annotate-edit-text = Editar texto
@@ -898,6 +1058,23 @@ annotate-delete = Eliminar
 annotate-keep-tool = Mantener herramienta seleccionada
 annotate-keep-tool-tooltip = Mantén activa la herramienta de anotación después de colocar cada anotación, hasta que elijas otra herramienta, vuelvas a pulsarla o pulses Escape
 annotate-color-title = Elegir el color de la anotación
+
+## Annotate: the selected annotation's Appearance card
+
+annotate-appearance-title = Apariencia
+annotate-appearance-color = Color
+annotate-appearance-text-color = Color del texto
+# $caption (String) - annotate-appearance-color or annotate-appearance-text-color; $color (String) - its #RRGGBB value.
+annotate-appearance-color-name = { $caption }: { $color }
+annotate-appearance-font = Fuente
+annotate-appearance-size = Tamaño
+annotate-appearance-opacity-name = Opacidad, en porcentaje
+annotate-appearance-width-name = Grosor de trazo, en puntos
+annotate-appearance-size-name = Tamaño del texto, en puntos
+annotate-appearance-opacity-invalid = La opacidad es un número entero del 1 al 100. Se ha restaurado el campo.
+annotate-appearance-width-invalid = El grosor de trazo es un número entero de puntos del 1 al 255. Se ha restaurado el campo.
+annotate-appearance-size-invalid = El tamaño del texto es un número de puntos del 4 al 400. Se ha restaurado el campo.
+annotate-appearance-text-no-room = El texto no cabría en su cuadro, y el cuadro no puede crecer lo suficiente donde está. Agrándalo o muévelo antes. No se ha cambiado nada.
 
 ## Annotate: the annotation's right-click menu
 
@@ -990,6 +1167,7 @@ edit-text-inserted = Texto insertado.
 edit-insertion-not-deletable = Este texto aún no se ha guardado: deshaz la inserción para quitarlo.
 edit-cancelled = Edición cancelada.
 edit-text-retyped-unsaved = Este texto tiene un cambio sin guardar: guarda el documento antes de moverlo.
+edit-save-first = Aquí ya hay un cambio sin guardar. Guarda el documento antes de volver a cambiarlo.
 edit-save-first-other-edits = No se puede hacer antes de guardar porque este documento también tiene cambios sin guardar en anotaciones, formularios o páginas.
 edit-save-first-imported = No se puede hacer antes de guardar porque se añadieron páginas de otro PDF.
 edit-save-first-encrypted = No se puede hacer antes de guardar porque este documento está protegido con contraseña.
@@ -1047,6 +1225,51 @@ edit-clipboard-duplicated =
     { $count ->
         [one] { $count } elemento duplicado. Los cambios están pendientes de guardar.
        *[other] { $count } elementos duplicados. Los cambios están pendientes de guardar.
+    }
+
+## Edit PDF: the selection repeated on other pages
+
+edit-menu-repeat = Repetir en otras páginas…
+edit-menu-repeat-needs = Este documento no tiene otra página en la que repetir.
+edit-repeat-title = Repetir en otras páginas
+edit-repeat-pages = Páginas que reciben una copia
+edit-repeat-all = Todas las demás páginas
+edit-repeat-odd = Páginas impares
+edit-repeat-even = Páginas pares
+edit-repeat-range = Páginas
+edit-repeat-cancel = Cancelar
+edit-repeat-accept = Repetir
+edit-repeat-cancelled = No se repitió nada.
+# $count (Number) - pages that get a copy with the choice made so far.
+edit-repeat-count =
+    { $count ->
+        [one] { $count } página recibirá una copia.
+       *[other] { $count } páginas recibirán una copia.
+    }
+edit-repeat-no-other = Así no queda ninguna página aparte de la que tiene la selección.
+edit-repeat-range-empty = Escribe qué páginas reciben una copia, por ejemplo 1-3,7.
+edit-repeat-range-open = Un intervalo necesita un número de página a cada lado, por ejemplo 1-3.
+# $text (String) - what was typed where a page number belongs.
+edit-repeat-range-number = «{ $text }» no es un número de página.
+# $from (Number), $to (Number) - the two ends as typed.
+edit-repeat-range-order = El intervalo { $from }-{ $to } va hacia atrás.
+# $page (Number) - the page typed. $count (Number) - pages in the document.
+edit-repeat-range-past =
+    { $count ->
+        [one] Este documento tiene { $count } página, así que la página { $page } no existe.
+       *[other] Este documento tiene { $count } páginas, así que la página { $page } no existe.
+    }
+# $page (Number) - the first page that cannot take a copy, in these four.
+edit-repeat-outside = La copia no cabría en la página { $page }, así que no se repitió nada. Excluye esa página o mueve la selección.
+edit-repeat-turned = La página { $page } está girada de otra forma que esta, así que no se repitió nada. Excluye esa página o gírala igual.
+edit-repeat-unsaved = La página { $page } se agregó y aún no está guardada, así que no se repitió nada. Guarda primero el documento o excluye esa página.
+edit-repeat-unreadable = No se pudo leer el contenido de la página { $page }, así que no se repitió nada. Excluye esa página.
+edit-repeat-changed = El documento cambió mientras esto estaba abierto, así que no se repitió nada. Ciérralo e inténtalo de nuevo.
+# $count (Number) - pages that got a copy.
+edit-repeat-did =
+    { $count ->
+        [one] Repetido en { $count } página. Los cambios están pendientes de guardar.
+       *[other] Repetido en { $count } páginas. Los cambios están pendientes de guardar.
     }
 
 ## Forms: toolbar, field kinds and fill panel

@@ -12,7 +12,9 @@
 //! the functions that can also fail on a read are generic over an error that
 //! converts from each of their failures.
 
-use pdf_document::{Command, ContentItemId, Document, ImageItem, PageId, SecurityContext, TextRun};
+use pdf_document::{
+    Command, ContentItemId, Document, ImageItem, PageId, SecurityContext, TextRun, TransformItem,
+};
 
 use crate::bridge::ImportedSources;
 use crate::checkpoint::{self, CheckpointSession};
@@ -202,7 +204,7 @@ where
         item: item.clone(),
         source: None,
     };
-    match checkpoint::rebind_on_written_page(item.page, &written, object, held) {
+    match checkpoint::rebind_on_written_page(item.page, written.as_lopdf(), object, held) {
         Some(Command::RemoveImage { item, .. }) => {
             pdf_edit::check_image_source(written.as_lopdf(), object, &item).map_err(E::from)
         }
@@ -210,8 +212,9 @@ where
     }
 }
 
-/// Whether a queued edit removes, moves, resizes or replaces `item`.
+/// Whether a queued edit removes, moves, resizes, crops, mirrors or replaces `item`.
 fn image_has_pending_edit(document: &Document, item: &ImageItem) -> bool {
+    let is_it = |target: &ImageItem| target.page == item.page && target.id == item.id;
     document.pending_edits.entries().iter().any(|command| {
         // `InsertImage` is left out on purpose: shells record an insert with
         // `id: 0`, which is also the id the page's first original image reads
@@ -222,10 +225,16 @@ fn image_has_pending_edit(document: &Document, item: &ImageItem) -> bool {
             Command::RemoveImage { item, .. }
             | Command::MoveImage { item, .. }
             | Command::ResizeImage { item, .. }
+            | Command::CropImage { item, .. }
             | Command::ReplaceImageSource { item, .. } => item,
+            Command::TransformContent { items, .. } => {
+                return items
+                    .iter()
+                    .any(|item| matches!(item, TransformItem::Image(item) if is_it(item)))
+            }
             _ => return false,
         };
-        target.page == item.page && target.id == item.id
+        is_it(target)
     })
 }
 
@@ -443,5 +452,12 @@ mod tests {
         assert!(!image_has_pending_edit(&moved, &image(0, 1)));
         assert!(!image_has_pending_edit(&moved, &image(1, 0)));
         assert!(!image_has_pending_edit(&Document::default(), &image(0, 0)));
+
+        let mirrored = with_pending(Command::TransformContent {
+            items: vec![pdf_document::TransformItem::Image(image(0, 0))],
+            by: pdf_document::Affine::mirror_x(10.0),
+        });
+        assert!(image_has_pending_edit(&mirrored, &image(0, 0)));
+        assert!(!image_has_pending_edit(&mirrored, &image(0, 1)));
     }
 }

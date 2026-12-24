@@ -18,22 +18,25 @@
 mod paragraph;
 mod retype;
 
+pub(crate) use paragraph::{lined_up, EXACT_EDGE, MAX_LEADING, MIN_LEADING};
 pub use retype::retype_paragraph;
 
 use std::collections::{HashMap, HashSet};
 
-use pdf_document::{Command, ContentItemId, FontKind, Rect, TextRun};
+use pdf_document::{Command, ContentItemId, FontKind, LineAlign, LineAnchor, Rect, TextRun};
+
+use paragraph::Edges;
 
 /// The widest gap, as a fraction of the line's height, that still reads as
 /// the space between two words. A space is about a quarter to a third of an
 /// em and a run's box is about an em tall, so this admits one space and
 /// keeps apart the much wider gap between two table columns.
-const MAX_WORD_GAP: f64 = 0.4;
+pub(crate) const MAX_WORD_GAP: f64 = 0.4;
 
 /// How far two runs may overlap, as a fraction of height, and still be next
 /// to each other — kerning and rounding in the generator, not two runs drawn
 /// on top of one another.
-const MAX_OVERLAP: f64 = 0.2;
+pub(crate) const MAX_OVERLAP: f64 = 0.2;
 
 /// How far apart two runs' baselines and heights may be, as a fraction of
 /// height, and still be one line in one size.
@@ -93,6 +96,22 @@ pub enum Alignment {
     Right,
 }
 
+impl From<Alignment> for LineAnchor {
+    fn from(alignment: Alignment) -> Self {
+        match alignment {
+            Alignment::Left => Self::Left,
+            Alignment::Center => Self::Center,
+            Alignment::Right => Self::Right,
+        }
+    }
+}
+
+impl From<Alignment> for LineAlign {
+    fn from(alignment: Alignment) -> Self {
+        Self::To(alignment.into())
+    }
+}
+
 /// Groups `runs` into blocks, in the paint order of each block's first run.
 ///
 /// Two passes: runs next to each other on one baseline become a line, then
@@ -107,7 +126,46 @@ pub fn group_text_runs(runs: &[TextRun]) -> Vec<TextBlock> {
         .iter()
         .map(|members| line_of(runs, members))
         .collect();
-    let mut paragraphs = paragraph::stack(&lines);
+    stacked(&lines, Edges::OfFirstTwo)
+}
+
+/// `runs`, picked out as one text, as the paragraphs they are by themselves,
+/// each aligned by the edge that all of its lines share. `seen` is the part of
+/// each run a reader sees, `None` for one of spaces only: a line is where its
+/// letters are, and that is its box in what is returned.
+///
+/// Not how the page groups them ([`group_text_runs`]): that is what a retype
+/// goes by, and lines this joins can be apart there.
+pub(crate) fn group_picked_runs(runs: &[TextRun], seen: &[Option<Rect>]) -> Vec<TextBlock> {
+    let lines: Vec<Line> = line_members(runs)
+        .iter()
+        .map(|members| {
+            let mut line = line_of(runs, members);
+            let letters = members.iter().filter_map(|&index| seen[index]);
+            line.line.bbox = letters.reduce(union).unwrap_or(line.line.bbox);
+            line
+        })
+        .collect();
+    stacked(&lines, Edges::OfAll)
+}
+
+/// Whether two lines of `block` that follow one another are rows of a grid on
+/// the page that holds `all`: see [`paragraph`].
+pub(crate) fn has_rows_of_a_grid(all: &[TextRun], block: &TextBlock) -> bool {
+    let lines: Vec<Line> = line_members(all)
+        .iter()
+        .map(|members| line_of(all, members))
+        .collect();
+    let place = |line: &TextLine| {
+        let of_page = |other: &Line| line.runs.iter().any(|id| other.line.runs.contains(id));
+        lines.iter().position(of_page)
+    };
+    let places: Vec<usize> = block.lines.iter().filter_map(place).collect();
+    (places.windows(2)).any(|pair| paragraph::rows_of_a_grid(&lines, pair[0], pair[1]))
+}
+
+fn stacked(lines: &[Line], by: Edges) -> Vec<TextBlock> {
+    let mut paragraphs = paragraph::stack(lines, by);
     paragraphs.sort_by_key(|paragraph| {
         paragraph
             .lines
@@ -117,7 +175,7 @@ pub fn group_text_runs(runs: &[TextRun]) -> Vec<TextBlock> {
     });
     paragraphs
         .into_iter()
-        .map(|paragraph| block_of(&lines, &paragraph.lines, paragraph.alignment))
+        .map(|paragraph| block_of(lines, &paragraph.lines, paragraph.alignment(lines, by)))
         .collect()
 }
 
@@ -266,7 +324,7 @@ fn block_of(lines: &[Line], members: &[usize], alignment: Alignment) -> TextBloc
     }
 }
 
-fn union(a: Rect, b: Rect) -> Rect {
+pub(crate) fn union(a: Rect, b: Rect) -> Rect {
     let x = a.x.min(b.x);
     let y = a.y.min(b.y);
     Rect {
@@ -295,9 +353,9 @@ pub fn move_block(runs: &[TextRun], dx: f64, dy: f64) -> Option<Command> {
     )
 }
 
-/// Removes every run of a block, as one undo step.
+/// Removes every run of a block, as one undo step, last painted first.
 pub fn remove_block(runs: &[TextRun]) -> Option<Command> {
-    batch(runs.iter().cloned().map(Command::RemoveTextRun).collect())
+    batch(retype::removals(runs))
 }
 
 /// Retypes a block: the first run (left to right) shows all of `text`, and
@@ -669,8 +727,8 @@ mod tests {
         assert_eq!(
             remove_block(&runs),
             Some(Command::Batch(vec![
-                Command::RemoveTextRun(runs[0].clone()),
                 Command::RemoveTextRun(runs[1].clone()),
+                Command::RemoveTextRun(runs[0].clone()),
             ]))
         );
     }

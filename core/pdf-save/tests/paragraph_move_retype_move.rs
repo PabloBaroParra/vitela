@@ -221,8 +221,7 @@ fn moving_a_run_of_a_moved_then_retyped_paragraph_never_breaks_the_save() {
             let prefix: String = first.text.chars().take(8).collect();
             assert_run_at(&saved, &prefix, first.bbox.x + 15.0, first.bbox.y + 25.0);
         }
-        Err(RecordError::Refused(reason)) => {
-            assert!(reason.contains("save"), "a save-first refusal: {reason}");
+        Err(RecordError::SaveFirst) => {
             assert_eq!(
                 session.document.pending_edits.entries(),
                 &before[..],

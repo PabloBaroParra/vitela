@@ -444,7 +444,7 @@ pub(crate) fn fallback_font_resource_name_in(
 }
 
 /// Whether `font` is [`standard_font_dictionary`]`(base_font)` in effect.
-fn is_standard_font(document: &Document, font: &Dictionary, base_font: &str) -> bool {
+pub(crate) fn is_standard_font(document: &Document, font: &Dictionary, base_font: &str) -> bool {
     crate::encoding::resolved_name(document, font, b"Subtype").as_deref() == Some("Type1")
         && crate::encoding::resolved_name(document, font, b"BaseFont").as_deref() == Some(base_font)
         && crate::encoding::resolved_name(document, font, b"Encoding").as_deref()

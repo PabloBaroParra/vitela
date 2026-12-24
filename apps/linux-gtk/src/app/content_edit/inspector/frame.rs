@@ -12,6 +12,7 @@
 //! stays exactly where it was.
 
 use pdf_document::Rect;
+use pdf_edit::is_flat;
 use pdf_render::{place_point, place_rect, point_to_pdf, PagePlacement, PageRotation, TextRect};
 
 /// The smallest side a typed size may give a box: what a corner drag
@@ -96,7 +97,7 @@ pub(crate) fn shown_point(pixels: (f64, f64), page: PagePlacement) -> (f64, f64)
 /// carries the height along in proportion, and the other way round — unless
 /// the box is flat along either axis, which has no proportion to keep.
 pub(crate) fn edited(was: Shown, field: Field, value: f64, locked: bool) -> Shown {
-    let proportional = locked && was.width > 0.0 && was.height > 0.0;
+    let proportional = locked && !is_flat(was.width) && !is_flat(was.height);
     match field {
         Field::X => Shown { left: value, ..was },
         Field::Y => Shown { top: value, ..was },
@@ -132,7 +133,7 @@ pub(crate) fn accepts(was: Shown, now: Shown, page: PagePlacement) -> bool {
         return false;
     }
     let side = |old: f64, new: f64| {
-        new == old || (old > 0.0 && (MIN_SIDE_PT..=MAX_EXTENT_PT).contains(&new))
+        new == old || (!is_flat(old) && (MIN_SIDE_PT..=MAX_EXTENT_PT).contains(&new))
     };
     if !side(was.width, now.width) || !side(was.height, now.height) {
         return false;

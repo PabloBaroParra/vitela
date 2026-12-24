@@ -201,7 +201,9 @@ pub(crate) fn refresh_preview_with(
                             let preserved_edits = take_edit_state(&viewer);
                             let preserved_view = take_view_state(&viewer);
                             let preserved_screen = take_screen(&viewer);
+                            let painting = crate::app::content_edit::format_painter::hold(&viewer);
                             show_document(&viewer, generation, reopened);
+                            crate::app::comments::same_document_again(&viewer);
                             let still_editing = restore_edit_state(&viewer, preserved_edits);
                             // `show_document` filled the metadata panel while
                             // the session had no backing yet (the reopen
@@ -209,6 +211,7 @@ pub(crate) fn refresh_preview_with(
                             crate::app::metadata::refresh(&viewer);
                             restore_view_state(&viewer, generation, preserved_view);
                             restore_screen(&viewer, preserved_screen);
+                            crate::app::content_edit::format_painter::carry_over(&viewer, painting);
                             still_editing
                         }
                     };

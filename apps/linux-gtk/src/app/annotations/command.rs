@@ -9,6 +9,7 @@ use pdf_annotate::AnnotateError;
 use pdf_document::{AnnotationId, Command, Document, FormFieldId};
 use pdf_save::EditRefusal;
 
+use crate::app::content_edit::{groups, inspector, tracked};
 use crate::app::i18n::tr;
 use crate::app::selection;
 use crate::app::state::{annotation_model_unavailable, DocumentSession, Viewer};
@@ -104,8 +105,9 @@ fn history(viewer: &Viewer, undo: bool) {
             // The step crossed a checkpoint and swapped the base: every page's
             // parsed content names the one it left.
             crate::app::content_edit::checkpoint::forget_page_content(session);
-            // The selected image names the item as the base it left held it.
-            crate::app::content_edit::image::reselect_after_base_swap(session);
+            // The selected image or shape names the item as the base it left
+            // held it.
+            crate::app::content_edit::checkpoint::reselect_after_step(session, undo);
         }
         if is_content_edit {
             // A selected text block is a snapshot of the page content this
@@ -129,6 +131,7 @@ fn history(viewer: &Viewer, undo: bool) {
                 session.selected_image = None;
             }
             crate::app::content_edit::follow_selection_after_step(session);
+            groups::promote(session);
         }
         let Some(document) = session.document_model.as_ref() else {
             return;
@@ -271,12 +274,14 @@ pub(crate) fn step_session(
     if session.save_backing.is_none() {
         return step_history(session.document_model.as_mut()?, selected, undo);
     }
+    let watch = tracked::watch(session);
     let mut live = crate::app::content_edit::checkpoint::Live::of(session)?;
     let changed = if undo {
         pdf_save::checkpoint::undo(&mut live)
     } else {
         pdf_save::checkpoint::redo(&mut live)
     };
+    watch.stepped(session, undo);
     let document = session.document_model.as_ref()?;
     changed.then(|| selected.filter(|id| document.annotations.get(*id).is_some()))
 }
@@ -345,6 +350,7 @@ pub(crate) fn command_if(
         viewer.refuse(&refusal);
         return false;
     }
+    let before = inspector::before_edit(viewer);
     // The borrow ends before the reporting below: both
     // `update_annotation_controls` and `redraw` borrow the state again.
     let (result, redraws_page) = {
@@ -386,6 +392,10 @@ pub(crate) fn command_if(
                 // reopen, so this is the only place that marks them unsaved.
                 session.unsaved_to_disk = true;
             }
+            // The selected image or shape is still selected, and what the
+            // Edit page and the rotation handle know of it was asked of the
+            // document before this edit.
+            inspector::after_edit(viewer, before);
             viewer.info(&message);
             refresh = redraws_page.then_some(message);
         }

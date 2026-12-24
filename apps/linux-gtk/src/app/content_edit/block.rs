@@ -9,9 +9,11 @@
 //!
 //! The selection is a snapshot of the page's parsed content, so it dies with
 //! that content: any edit recorded against the page, an undo or redo of
-//! one, a checkpoint and every preview refresh drop it. A move of the block
-//! by its fields or the arrow keys selects it again where it went
-//! (`super::text::commit_move`).
+//! one, a checkpoint and every preview refresh drop it. Three edits of the
+//! block select it again: a move by its fields or the arrow keys, where it
+//! went (`super::text::commit_move`), and a style toggle and a new size or
+//! colour, the very runs it was made of (`super::style_toggles::reselect`,
+//! `super::text_look`).
 //!
 //! The keys are window actions with accelerators, for the reason
 //! `selection::connect_copy` gives, and each is enabled only while there is
@@ -30,7 +32,7 @@ use crate::app::state::{SelectedTextBlock, Viewer};
 use crate::app::update_content_edit_controls;
 use crate::app::write::refresh_preview;
 
-use super::{editor, model, panel};
+use super::{editor, format_painter, locks, model, panel, turning};
 
 /// The window action F2 is bound to while a block is selected.
 const RETYPE_ACTION: &str = "retype-text";
@@ -73,11 +75,13 @@ pub(super) fn text_block_at(viewer: &Viewer, page_index: usize, point: (f64, f64
     let Some(probe) = super::page_probe(document, base, &session.imported_sources, page_id) else {
         return TextHit::Unavailable;
     };
+    let locked = locks::keys_on(session, page_id);
+    let at = (point.0 as f32, point.1 as f32);
     let Some(page) = session.pages.get_mut(page_index) else {
         return TextHit::Unavailable;
     };
     match model::ensure_page_content(&mut page.content, probe, page_id, pending) {
-        Ok(content) => match model::text_hit_at(content, (point.0 as f32, point.1 as f32)) {
+        Ok(content) => match locks::hit::text_at(content, &locked, at) {
             Some(run) => {
                 let block = model::block_runs(content, run);
                 TextHit::Block(model::block_stand_in(run.clone(), &block), block)
@@ -95,31 +99,54 @@ pub(super) fn text_block_at(viewer: &Viewer, page_index: usize, point: (f64, f64
 /// (`editor::keep_refused_editor`). Anything else selected on its own goes,
 /// so at most one thing on the page answers Delete.
 pub(crate) fn select(viewer: &Viewer, page_index: usize, run: TextRun, block: Vec<TextRun>) {
-    editor::commit(viewer);
-    if editor::keep_refused_editor(viewer) {
-        return;
+    if hold(viewer, page_index, run, block) {
+        claim_page_focus(viewer);
+        say_selected(viewer);
     }
-    {
-        let mut state = viewer.state.borrow_mut();
-        let Some(session) = state.session.as_mut() else {
-            return;
-        };
-        session.selected_image = None;
-        session.image_drag = None;
-        session.selected_path = None;
-        session.path_drag = None;
-        session.content_selection = None;
-        session.selection_gesture = None;
-        session.selected_text_block = Some(SelectedTextBlock {
-            page_index,
-            run,
-            block,
-        });
+}
+
+/// [`select`] for a block an edit let go of. Whoever is typing its next size
+/// or line spacing keeps the cursor: nothing was pressed on the page.
+pub(super) fn select_again(viewer: &Viewer, page_index: usize, run: TextRun, block: Vec<TextRun>) {
+    if viewer.edit_panel.text_look.has_cursor() {
+        if hold(viewer, page_index, run, block) {
+            say_selected(viewer);
+        }
+    } else {
+        select(viewer, page_index, run, block);
     }
-    claim_page_focus(viewer);
+}
+
+fn say_selected(viewer: &Viewer) {
     viewer.info(&tr(panel::TEXT_SELECTED));
     update_content_edit_controls(viewer);
     selection::redraw(viewer);
+}
+
+/// Makes the block the one thing selected; `false` where an open editor's
+/// text was refused and it stays.
+fn hold(viewer: &Viewer, page_index: usize, run: TextRun, block: Vec<TextRun>) -> bool {
+    editor::commit(viewer);
+    if editor::keep_refused_editor(viewer) {
+        return false;
+    }
+    let mut state = viewer.state.borrow_mut();
+    let Some(session) = state.session.as_mut() else {
+        return false;
+    };
+    session.selected_image = None;
+    session.image_drag = None;
+    session.selected_path = None;
+    session.path_drag = None;
+    session.content_selection = None;
+    session.selection_gesture = None;
+    session.rotation_drag = None;
+    session.selected_text_block = Some(SelectedTextBlock {
+        page_index,
+        run,
+        block,
+    });
+    true
 }
 
 /// Takes the keyboard off a text field once something on the page is
@@ -127,7 +154,7 @@ pub(crate) fn select(viewer: &Viewer, page_index: usize, run: TextRun, block: Ve
 /// move the focus, so it can still sit in the search box or a form field,
 /// where Delete means "remove a character" and the action stands down.
 /// Selecting something says the next key is for the page.
-fn claim_page_focus(viewer: &Viewer) {
+pub(super) fn claim_page_focus(viewer: &Viewer) {
     if !annotations::text_input_has_focus(viewer) {
         return;
     }
@@ -232,17 +259,61 @@ pub(crate) fn retype_selected(viewer: &Viewer) -> bool {
 }
 
 /// Opens the inline editor over the text under `point` (PDF page space) — a
-/// double click. Does nothing off text, while an insert kind is armed (every
-/// click there places new content) or outside content-edit mode.
+/// double click. Does nothing off text, while something is armed (every click
+/// there is for that) or outside content-edit mode.
 pub(crate) fn open_editor_at(viewer: &Viewer, page_index: usize, point: (f64, f64)) {
-    if !super::mode_is_active(viewer) || viewer.state.borrow().content_insert_mode.is_some() {
+    if !super::mode_is_active(viewer) || format_painter::press_is_taken(&viewer.state.borrow()) {
         return;
     }
+    let reach = selection::handle_reach(viewer, page_index);
+    // Two clicks on the rotation handle are not on the text under it.
+    if turning::is_at(viewer, page_index, point, reach) {
+        return;
+    }
+    // A double click on a locked item says why, whatever text is under it.
+    match lock_at(viewer, page_index, point) {
+        Some(reason) => viewer.refuse(&reason),
+        None => open_text_at(viewer, page_index, point),
+    }
+}
+
+/// Why what is on top at `point` cannot be changed, when it is locked.
+pub(super) fn lock_at(viewer: &Viewer, page_index: usize, point: (f64, f64)) -> Option<String> {
+    let reach = selection::handle_reach(viewer, page_index);
+    let item = locks::hit::at(viewer, page_index, point, reach).flatten()?;
+    let state = viewer.state.borrow();
+    locks::refusal(state.session.as_ref()?, &item.into())
+}
+
+fn open_text_at(viewer: &Viewer, page_index: usize, point: (f64, f64)) {
     match text_block_at(viewer, page_index, point) {
         TextHit::Block(run, block) => editor::open_editor(viewer, page_index, run, block),
         TextHit::Unreadable(error) => viewer.refuse(&error),
         TextHit::Unavailable | TextHit::Miss => {}
     }
+}
+
+/// Why the text at `point` cannot be retyped, when it is locked.
+pub(crate) fn text_lock_at(
+    viewer: &Viewer,
+    page_index: usize,
+    point: (f64, f64),
+) -> Option<String> {
+    // The page is not read for a question most documents answer without.
+    let locks = |viewer: &Viewer| {
+        let state = viewer.state.borrow();
+        (state.session.as_ref()).is_some_and(|session| session.content_tracked.has_locks())
+    };
+    if !locks(viewer) || viewer.content_edit_refusal().is_some() {
+        return None;
+    }
+    let TextHit::Block(run, mut block) = text_block_at(viewer, page_index, point) else {
+        return None;
+    };
+    if block.is_empty() {
+        block.push(run);
+    }
+    locks::text_refusal(viewer.state.borrow().session.as_ref()?, &block)
 }
 
 /// Whether [`open_editor_at`] has text to open on at `point`: the same
@@ -259,8 +330,12 @@ pub(crate) fn edit_text_at(viewer: &Viewer, page_index: usize, point: (f64, f64)
         viewer.refuse(&refusal);
         return;
     }
+    if let Some(reason) = text_lock_at(viewer, page_index, point) {
+        viewer.refuse(&reason);
+        return;
+    }
     super::open_edit_pdf(viewer);
-    open_editor_at(viewer, page_index, point);
+    open_text_at(viewer, page_index, point);
 }
 
 /// Wires a double click on a page to [`open_editor_at`].
@@ -278,10 +353,18 @@ pub(crate) fn edit_text_at(viewer: &Viewer, page_index: usize, point: (f64, f64)
 pub(crate) fn connect_double_click(area: &DrawingArea, viewer: &Viewer, page_index: usize) {
     let click = GestureClick::new();
     click.set_button(gdk::BUTTON_PRIMARY);
+    click.connect_pressed({
+        let viewer = viewer.clone();
+        move |_, n_press, _, _| {
+            if n_press == 1 {
+                format_painter::clicks_begin(&viewer);
+            }
+        }
+    });
     click.connect_released({
         let viewer = viewer.clone();
         move |_, n_press, x, y| {
-            if n_press != 2 {
+            if n_press != 2 || format_painter::click_is_spent(&viewer) {
                 return;
             }
             let viewer = viewer.clone();

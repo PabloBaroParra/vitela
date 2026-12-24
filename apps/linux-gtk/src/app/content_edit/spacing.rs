@@ -6,9 +6,9 @@ use pdf_render::place_point;
 
 use crate::app::i18n::length;
 use crate::app::measure_unit::MeasureUnit;
-use crate::app::state::{AnnotationDragMode, DocumentSession, PageSlot, SelectionGesture, Viewer};
+use crate::app::state::{AnnotationDragMode, DocumentSession, PageSlot, Viewer};
 
-use super::{snap, CLICK_EPSILON_PX};
+use super::{multi, snap, CLICK_EPSILON_PX};
 
 type Point = (f64, f64);
 
@@ -119,10 +119,7 @@ fn moving_box(session: &DocumentSession, index: usize, scale: f64) -> Option<Rec
         .as_ref()
         .map(|drag| drag.current)
         .or_else(|| session.path_drag.as_ref().map(|drag| drag.current))
-        .or(match session.selection_gesture.as_ref() {
-            Some(SelectionGesture::Move { current, .. }) => Some(*current),
-            _ => None,
-        })
+        .or_else(|| multi::moving(session).map(|moving| moving.current))
         .or_else(|| {
             session
                 .text_drag

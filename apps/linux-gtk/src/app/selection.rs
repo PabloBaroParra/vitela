@@ -73,7 +73,7 @@ const RULE_THICKNESS: f64 = 2.0;
 const HANDLE_PX: f64 = 8.0;
 /// Handle fill. Solid, unlike the annotations, so a handle reads as chrome the
 /// user can grab rather than as part of the mark.
-const HANDLE_RGB: (f64, f64, f64) = (0.10, 0.35, 0.85);
+pub(crate) const HANDLE_RGB: (f64, f64, f64) = (0.10, 0.35, 0.85);
 /// The run being dragged or selected right now, solid and coloured so it
 /// stands out above the grey dashes every resting item wears
 /// (`content_edit::outline`).
@@ -97,10 +97,10 @@ const SELECTED_CONTENT_IMAGE_RGBA: (f64, f64, f64, f64) = (0.55, 0.35, 0.85, 0.8
 const SELECTED_CONTENT_PATH_RGBA: (f64, f64, f64, f64) = (0.10, 0.55, 0.65, 0.90);
 /// Several selected items and the box around them (B25 T-208): the handle
 /// blue, so the selection reads as chrome the user can grab.
-const SELECTED_CONTENT_SELECTION_RGBA: (f64, f64, f64, f64) = (0.10, 0.35, 0.85, 0.90);
-const SELECTION_DASH: [f64; 2] = [5.0, 3.0];
+pub(crate) const SELECTED_CONTENT_SELECTION_RGBA: (f64, f64, f64, f64) = (0.10, 0.35, 0.85, 0.90);
+pub(crate) const SELECTION_DASH: [f64; 2] = [5.0, 3.0];
 /// How far the dashed box sits outside the members, in PDF points.
-const SELECTION_MARGIN_PT: f64 = 2.0;
+pub(crate) const SELECTION_MARGIN_PT: f64 = 2.0;
 /// Outline for a form field in forms-edit mode (T-141) — an amber distinct
 /// from every other overlay colour, so a field never reads as an annotation,
 /// an image, or a content-run outline.
@@ -239,7 +239,10 @@ pub(crate) fn build_highlight_layer(viewer: &Viewer, page_index: usize) -> Drawi
     });
     drag.connect_cancel({
         let viewer = viewer.clone();
-        move |_, _| measurement.cancel(&viewer)
+        move |_, _| {
+            measurement.cancel(&viewer);
+            grab_lost(&viewer);
+        }
     });
     area.connect_unmap({
         let grid = std::rc::Rc::downgrade(&viewer.page_grid);
@@ -320,6 +323,18 @@ pub(crate) fn release(
         }
     }
     super::drag_copy::end(viewer);
+}
+
+/// The page's drag was taken away from the pointer: something else has the
+/// grab. GTK ends such a gesture too, as if it had been let go of there.
+pub(crate) fn grab_lost(viewer: &Viewer) {
+    content_edit::format_painter::lose_press(viewer);
+    // Only the rotation handle's drag and the press of a copied format are
+    // given up for it: every other goes
+    // on to be recorded where it was.
+    if content_edit::turning::in_flight(viewer) {
+        super::drag_copy::cancel(viewer);
+    }
 }
 
 /// Resolves a page drag's release that was neither a measurement nor a copy.
@@ -439,7 +454,7 @@ pub(crate) fn highlight_draws(page_index: usize) -> usize {
 
 /// Paints one page's search matches and selection, in that order, so a
 /// selection over a match stays visible.
-fn draw_highlights(viewer: &Viewer, page_index: usize, context: &cairo::Context) {
+pub(crate) fn draw_highlights(viewer: &Viewer, page_index: usize, context: &cairo::Context) {
     #[cfg(test)]
     HIGHLIGHT_DRAWS.with_borrow_mut(|draws| *draws.entry(page_index).or_default() += 1);
     // Draw funcs run from the frame clock, never re-entrantly from inside a
@@ -470,11 +485,13 @@ fn draw_highlights(viewer: &Viewer, page_index: usize, context: &cairo::Context)
         draw_content_run_outlines(context, page, session, page_index);
         draw_content_image_outlines(context, page, session, page_index);
         draw_content_selection(context, page, session, page_index);
+        content_edit::locks::badge::draw_on_selection(context, page, session, page_index);
         content_edit::hover::draw(context, page, session, page_index);
         viewer
             .page_grid
             .draw_guide(context, session, page_index, page.placement());
         content_edit::spacing::draw(viewer, context, session, page_index, page);
+        content_edit::turning::draw(viewer, context, &state, page_index);
     }
 
     if forms::mode_is_active(viewer) {
@@ -823,6 +840,7 @@ fn draw_content_image_outlines(
         .and_then(|drag| content_edit::geometry::dragged_rect(drag.item.bbox, drag));
     let grouped = content_edit::multi::held_on(session, page_index);
     let copying = session.drag_copy.copying;
+    let locked = selected_id.is_some() && content_edit::locks::selected_refusal(session).is_some();
 
     for image in &content.images {
         if grouped.is_some_and(|held| held.images.iter().any(|item| item.id == image.id)) {
@@ -847,6 +865,11 @@ fn draw_content_image_outlines(
             content_edit::outline::stroke_resting(context, placed);
             continue;
         }
+        // Turned, it is outlined with the rotation handle.
+        if content_edit::turning::is_turning(session, page_index) {
+            content_edit::outline::stroke_resting(context, placed);
+            continue;
+        }
         if copying && live_rect.is_some() {
             content_edit::outline::stroke_resting(context, resting(image.bbox, page));
         }
@@ -855,7 +878,9 @@ fn draw_content_image_outlines(
         context.set_dash(&[], 0.0);
         context.rectangle(placed.left, placed.top, placed.width, placed.height);
         let _ = context.stroke();
-        draw_corner_handles(context, rect, page.placement());
+        if !locked {
+            draw_corner_handles(context, rect, page.placement());
+        }
     }
 }
 
@@ -884,6 +909,7 @@ fn draw_content_path_outlines(
         .map(content_edit::path::dragged_rect);
     let grouped = content_edit::multi::held_on(session, page_index);
     let copying = session.drag_copy.copying;
+    let locked = selected_id.is_some() && content_edit::locks::selected_refusal(session).is_some();
 
     for path in &content.paths {
         if grouped.is_some_and(|held| held.paths.iter().any(|item| item.id == path.id)) {
@@ -908,6 +934,10 @@ fn draw_content_path_outlines(
             content_edit::outline::stroke_resting(context, placed);
             continue;
         }
+        if content_edit::turning::is_turning(session, page_index) {
+            content_edit::outline::stroke_resting(context, placed);
+            continue;
+        }
         if copying && live_rect.is_some() {
             content_edit::outline::stroke_resting(context, resting(path.bbox, page));
         }
@@ -916,7 +946,9 @@ fn draw_content_path_outlines(
         context.set_dash(&[], 0.0);
         context.rectangle(placed.left, placed.top, placed.width, placed.height);
         let _ = context.stroke();
-        draw_corner_handles(context, rect, page.placement());
+        if !locked {
+            draw_corner_handles(context, rect, page.placement());
+        }
     }
 }
 
@@ -962,13 +994,23 @@ fn draw_content_selection(
     let (red, green, blue, alpha) = SELECTED_CONTENT_SELECTION_RGBA;
     context.set_source_rgba(red, green, blue, alpha);
 
-    if let Some(SelectionGesture::Marquee {
-        page_index: on,
-        origin,
-        current,
-    }) = session.selection_gesture.as_ref()
+    let carried = content_edit::multi::moving(session)
+        .filter(|moving| moving.page_index == page_index && session.drag_copy.copying);
+    if let Some(
+        SelectionGesture::Marquee {
+            page_index: on,
+            origin,
+            current,
+        }
+        | SelectionGesture::Locked {
+            page_index: on,
+            origin,
+            current,
+            ..
+        },
+    ) = session.selection_gesture.as_ref()
     {
-        if *on == page_index {
+        if *on == page_index && carried.is_none() {
             let area = placed(content_edit::multi::marquee_rect(*origin, *current));
             context.set_dash(&SELECTION_DASH, 0.0);
             context.rectangle(area.left, area.top, area.width, area.height);
@@ -976,14 +1018,6 @@ fn draw_content_selection(
         }
     }
 
-    let Some(held) = session
-        .content_selection
-        .as_ref()
-        .filter(|held| held.page_index == page_index)
-    else {
-        context.set_dash(&[], 0.0);
-        return;
-    };
     let framed = |members: &pdf_edit::Selection| {
         if let Some(union) = content_edit::multi::union(members) {
             let rect = placed(Rect {
@@ -997,6 +1031,27 @@ fn draw_content_selection(
             let _ = context.stroke();
         }
     };
+    // Locked items stay, and only the copy being dragged out of them moves.
+    if let Some(SelectionGesture::Locked { .. }) = session.selection_gesture.as_ref() {
+        if let Some(moving) = &carried {
+            let by = (
+                moving.current.0 - moving.origin.0,
+                moving.current.1 - moving.origin.1,
+            );
+            framed(&content_edit::multi::translated(moving.members, by.0, by.1));
+        }
+    }
+    let Some(held) = session
+        .content_selection
+        .as_ref()
+        .filter(|held| held.page_index == page_index)
+    else {
+        context.set_dash(&[], 0.0);
+        return;
+    };
+    if content_edit::turning::is_turning(session, page_index) {
+        return;
+    }
     let moving = matches!(
         session.selection_gesture.as_ref(),
         Some(SelectionGesture::Move { page_index: on, .. }) if *on == page_index
