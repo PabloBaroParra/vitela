@@ -106,18 +106,21 @@ pub fn text_run_look(
     })
 }
 
-/// The runs of the page `page_object` that have an underline or a
-/// strikethrough of this crate's, which a removal takes along: what
-/// [`text_run_look`] says of each, in one reading of the page.
-pub fn runs_with_lines(
+/// The underlines and strikethroughs of this crate's on the page
+/// `page_object`, each as the run it goes with and the shape it is: what
+/// [`text_run_look`] says of each run, in one reading of the page.
+pub fn run_lines(
     document: &Document,
     page_object: ObjectId,
-) -> Result<Vec<ContentItemId>, EditError> {
+) -> Result<Vec<(ContentItemId, ContentItemId)>, EditError> {
     let content = read_located_content(document, page_object)?;
     let found = decoration::find(&content);
     let runs = content.text_runs.iter();
-    let lined = runs.filter(|run| !decoration::of_run(&found, run).is_empty());
-    Ok(lined.map(|located| located.run.id).collect())
+    let lines = runs.flat_map(|located| {
+        let own = decoration::of_run(&found, located).into_iter();
+        own.map(|line| (located.run.id, line.path))
+    });
+    Ok(lines.collect())
 }
 
 /// Restyles `item` on `page_object` from `from` to `to`.

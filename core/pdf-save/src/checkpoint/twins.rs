@@ -25,7 +25,7 @@ use crate::as_written::{Trace, Traced};
 use crate::bridge::ImportedSources;
 use crate::content::content_page;
 use crate::origin::{
-    is_blank_page, read_page_content_of, read_pending_page_content_of, runs_with_lines_of,
+    is_blank_page, read_page_content_of, read_pending_page_content_of, run_lines_of,
 };
 
 /// How far apart two boxes the save could take for one may be. Wider than
@@ -272,8 +272,9 @@ impl<'a, 's, 'b> Lines<'a, 's, 'b> {
         let lined = pages.entry(run.page).or_insert_with(|| {
             #[cfg(test)]
             tests::READS.with(|reads| reads.set(reads.get() + 1));
-            let read = runs_with_lines_of(self.document, run.page, self.base, self.sources);
-            read.ok().map(HashSet::from_iter)
+            let read = run_lines_of(self.document, run.page, self.base, self.sources);
+            read.ok()
+                .map(|lines| lines.into_iter().map(|(run, _)| run).collect())
         });
         // Where the page does not read there is no saying.
         (lined.as_ref()).is_none_or(|lined| lined.contains(&run.id))

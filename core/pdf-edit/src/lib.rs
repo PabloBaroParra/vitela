@@ -132,7 +132,7 @@ pub use pending::{
     overlay_pending_content, pending_item_id, pending_log_index, PendingPage, PENDING_ITEM_ID_BASE,
 };
 pub use restack::{restack_offer, restack_selection, RestackOffer, RestackRefusal};
-pub use restyle::{restyle_text_run, runs_with_lines, text_run_look, RunLook};
+pub use restyle::{restyle_text_run, run_lines, text_run_look, RunLook};
 pub use selection::{
     mirror_selection, move_selection, place_selection, remove_selection, rotate_selection,
     transform_items, MirrorAxis, Selection,

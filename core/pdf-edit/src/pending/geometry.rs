@@ -11,11 +11,13 @@
 use crate::image_crop::{refusal, shown_box, to_written, CropRefusal, ImageFrame};
 use crate::parse::matrix::Matrix;
 use crate::parse::path::{bounding_box, page_mapping, PathSegment};
-use crate::parse::{read_located_content, LocatedContent};
+use crate::parse::{page_streams, read_located_content, LocatedContent};
+use crate::restyle::decoration;
 use lopdf::{Document, ObjectId};
 use pdf_document::{Command, ContentItemId, EditLog, ImageCrop, PageId, Rect};
 use std::collections::{HashMap, HashSet};
 
+use super::run_lines::RunLines;
 use super::{pending_log_index, PENDING_ITEM_ID_BASE, PENDING_PART_SHIFT};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -60,9 +62,12 @@ pub(super) struct Geometry<'a> {
     /// Images the queue gives another source, which makes an object of one
     /// that was written inline.
     replaced: HashSet<ContentItemId>,
-    /// The page as the file draws it. Read when the first transform asks:
-    /// most queues hold none.
+    /// The page as the file draws it. Read when a transform, or an edit
+    /// of a run on a page with underlines, first asks: most queues hold none.
     page: Option<Option<LocatedContent>>,
+    /// The underlines and strikes of its runs, read when an edit of a run
+    /// first asks.
+    run_lines: Option<RunLines>,
     /// What each paste in the queue draws, by its place in it, with the shift
     /// that puts it on the page.
     pastes: HashMap<usize, Option<(LocatedContent, Matrix)>>,
@@ -84,6 +89,7 @@ impl<'a> Geometry<'a> {
             crops: HashMap::new(),
             replaced: HashSet::new(),
             page: None,
+            run_lines: None,
             pastes: HashMap::new(),
         }
     }
@@ -160,14 +166,33 @@ impl<'a> Geometry<'a> {
         Some(shape)
     }
 
+    fn page(&mut self) -> Option<&LocatedContent> {
+        let (document, page_object) = (self.document, self.page_object);
+        let read = || read_located_content(document, page_object).ok();
+        self.page.get_or_insert_with(read).as_ref()
+    }
+
+    /// The underlines and strikes of the page's runs; `None` where the page
+    /// cannot be read.
+    pub(super) fn run_lines(&mut self) -> Option<&mut RunLines> {
+        if self.run_lines.is_none() {
+            // Most pages have none, which is told without reading one.
+            let page = self.document.get_dictionary(self.page_object).ok()?;
+            let streams = page_streams(self.document, page).ok()?;
+            let lines = if decoration::may_be_in(&streams) {
+                RunLines::read(self.page()?)
+            } else {
+                RunLines::default()
+            };
+            self.run_lines = Some(lines);
+        }
+        self.run_lines.as_mut()
+    }
+
     /// The item before the queue did anything to it.
     fn drawn(&mut self, kind: Kind, id: ContentItemId) -> Option<Shape> {
         let Some(index) = pending_log_index(id) else {
-            let (document, page_object) = (self.document, self.page_object);
-            let page = self
-                .page
-                .get_or_insert_with(|| read_located_content(document, page_object).ok());
-            return shape_in(page.as_ref()?, kind, Matrix::IDENTITY, |at, _| at == id);
+            return shape_in(self.page()?, kind, Matrix::IDENTITY, |at, _| at == id);
         };
         let part = ((id.0 - PENDING_ITEM_ID_BASE) >> PENDING_PART_SHIFT) as usize;
         let command = match self.pending.entries().get(index)? {

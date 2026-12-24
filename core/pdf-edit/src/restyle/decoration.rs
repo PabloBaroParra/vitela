@@ -27,13 +27,13 @@
 use std::ops::Range;
 
 use lopdf::{Document, ObjectId};
-use pdf_document::Rect;
+use pdf_document::{ContentItemId, Rect};
 
 use crate::edit::format_number;
 use crate::error::EditError;
 use crate::parse::interpreter::{LocatedContent, LocatedTextRun};
 use crate::parse::matrix::Matrix;
-use crate::parse::{tokenize, Operand};
+use crate::parse::{tokenize, Operand, PageStream};
 
 /// Where an underline sits and how thick it is, in fractions of the font
 /// size below / above the baseline.
@@ -184,6 +184,8 @@ pub(crate) struct Found {
     pub(crate) translate_at: usize,
     /// The line's box in page space.
     pub(crate) bbox: Rect,
+    /// The shape it is among those of the page.
+    pub(crate) path: ContentItemId,
 }
 
 /// Every tagged line painted straight onto the page, which is the only place
@@ -210,7 +212,7 @@ pub(crate) fn find(located: &LocatedContent) -> Vec<Found> {
                 ("EMC", Some(_)) => {
                     let (line, start, translate_at) = open.take().expect("matched Some");
                     let span = start..operation.span.end;
-                    let bbox = located
+                    let path = located
                         .paths
                         .iter()
                         .find(|path| {
@@ -218,14 +220,15 @@ pub(crate) fn find(located: &LocatedContent) -> Vec<Found> {
                                 && path.stream_index == stream_index
                                 && span.contains(&path.operation_span.start)
                         })
-                        .map(|path| path.item.bbox);
-                    if let (Some(translate_at), Some(bbox)) = (translate_at, bbox) {
+                        .map(|path| &path.item);
+                    if let (Some(translate_at), Some(path)) = (translate_at, path) {
                         found.push(Found {
                             line,
                             stream_index,
                             span,
                             translate_at,
-                            bbox,
+                            bbox: path.bbox,
+                            path: path.id,
                         });
                     }
                 }
@@ -239,20 +242,34 @@ pub(crate) fn find(located: &LocatedContent) -> Vec<Found> {
 /// The tagged lines `found` holds for `run`: each lying where this crate
 /// would draw that line under it now.
 pub(crate) fn of_run<'a>(found: &'a [Found], run: &LocatedTextRun) -> Vec<&'a Found> {
+    let is_its = |found: &&Found| lies_at(found.bbox, expected(found.line, run));
+    found.iter().filter(is_its).collect()
+}
+
+/// Where this crate would draw `line` for `run` now, in page space.
+pub(crate) fn expected(line: Line, run: &LocatedTextRun) -> Rect {
     let placement = &run.placement;
     let transform = upright(placement.text_matrix).then(placement.ctm);
-    found
-        .iter()
-        .filter(|candidate| {
-            let rect = text_space_box(candidate.line, placement.font_size, placement.advance);
-            let expected = transform.bounding_box(rect.x, rect.y, rect.width, rect.height);
-            let near = |a: f64, b: f64| (a - b).abs() <= TOLERANCE;
-            let bbox = candidate.bbox;
-            near(bbox.x, expected.x)
-                && near(bbox.y, expected.y)
-                && (near(bbox.height, expected.height) || near(bbox.width, expected.width))
-        })
-        .collect()
+    let rect = text_space_box(line, placement.font_size, placement.advance);
+    transform.bounding_box(rect.x, rect.y, rect.width, rect.height)
+}
+
+/// Whether a tagged line covering `bbox` is the one of a run that has it
+/// `expected`. Its length alone may differ, which a retype changes.
+pub(crate) fn lies_at(bbox: Rect, expected: Rect) -> bool {
+    let near = |a: f64, b: f64| (a - b).abs() <= TOLERANCE;
+    near(bbox.x, expected.x)
+        && near(bbox.y, expected.y)
+        && (near(bbox.height, expected.height) || near(bbox.width, expected.width))
+}
+
+/// Whether `streams` may hold a tagged line, told without reading them.
+pub(crate) fn may_be_in(streams: &[PageStream]) -> bool {
+    let tags = Line::ALL.map(|line| line.tag().as_bytes());
+    streams.iter().any(|stream| {
+        let has = |tag: &&[u8]| stream.bytes.windows(tag.len()).any(|at| at == *tag);
+        tags.iter().any(has)
+    })
 }
 
 /// Takes `lines` off the page, or — with `shift` — moves them by that much
