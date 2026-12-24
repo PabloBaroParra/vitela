@@ -473,13 +473,7 @@ pub fn text_run_bbox(
         Err(error) => return Err(error),
     };
 
-    // Measured the way `replace_text_run` will write it: a fallback stretch
-    // in the line font it belongs to, and a text the run's own encoding
-    // cannot show in the WinAnsi copy of the same font.
-    let after = match restored_scope_font(document, page_object, run, &resources) {
-        Some(line_font) => line_font.width_with_fallback(text)?,
-        None => encoded_width(document, &resources, run, &font, text)?,
-    };
+    let after = shown_ems(document, page_object, run, &resources, &font, text)?;
     // A queued retype's text may already hold letters written in a fallback.
     let before = font.width_with_fallback(&run.text)?;
     // A run that advances nothing gives no scale to work from — its box is
@@ -492,6 +486,42 @@ pub fn text_run_bbox(
     };
 
     Ok(Rect { width, ..run.bbox })
+}
+
+/// How wide `text` is in the font of `run`, in ems, whatever else there is to
+/// its length.
+pub(crate) fn text_ems(
+    document: &Document,
+    page_object: ObjectId,
+    run: &TextRun,
+    text: &str,
+) -> Result<f64, EditError> {
+    let resources = run_scope_resources(document, page_object, run);
+    match scope_font(document, &resources, &run.resource_font_name) {
+        Ok(font) => shown_ems(document, page_object, run, &resources, &font, text),
+        Err(EditError::FontResourceMissing { .. }) => {
+            let bbox = inserted_font_text_bbox(document, run, text)?;
+            Ok(bbox.width / bbox.height)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn shown_ems(
+    document: &Document,
+    page_object: ObjectId,
+    run: &TextRun,
+    resources: &Dictionary,
+    font: &crate::encoding::FontInfo,
+    text: &str,
+) -> Result<f64, EditError> {
+    // Measured the way `replace_text_run` will write it: a fallback stretch
+    // in the line font it belongs to, and a text the run's own encoding
+    // cannot show in the WinAnsi copy of the same font.
+    match restored_scope_font(document, page_object, run, resources) {
+        Some(line_font) => line_font.width_with_fallback(text),
+        None => encoded_width(document, resources, run, font, text),
+    }
 }
 
 /// The line font a fallback-stretch `run` is retyped in (see
@@ -1006,6 +1036,7 @@ fn replace_inline_image_source(
     let replacement = crate::insert::image_xobject(bytes)?;
     let resources = scope_resources(document, page_object, &form_path);
     let name = free_xobject_name(document, &resources);
+    let painted = crate::image_crop::in_place_of_inline(&stream.bytes, &span, &name)?;
 
     // Copying the path is the last thing that can fail before anything is
     // added, so the refusals above still leave the document as it was.
@@ -1030,7 +1061,7 @@ fn replace_inline_image_source(
         scope.stream_object,
         &stream,
         span,
-        format!("/{name} Do").as_bytes(),
+        painted.as_bytes(),
     )
 }
 
@@ -1106,11 +1137,11 @@ pub fn image_xobject_id(
 /// is skewed when its box changes proportions, as a path is.
 ///
 /// Both kinds of image move the same way, because both paint the same unit
-/// square: what goes back inside the `q`/`Q` is a `Do` for an XObject, and
-/// the image's **own bytes, verbatim** for an inline one. Re-encoding those
-/// bytes is not on the table — they are raw samples whose length the
-/// dictionary declares, and a writer that reformatted them would be writing
-/// a different image.
+/// square: what goes back inside the `q`/`Q` is the image's **own bytes,
+/// verbatim**, with the crop this crate put around them if there is one.
+/// Re-encoding an inline one is not on the table — its bytes are raw samples
+/// whose length the dictionary declares, and a writer that reformatted them
+/// would be writing a different image.
 fn place_image(
     document: &mut Document,
     page_object: ObjectId,
@@ -1119,8 +1150,8 @@ fn place_image(
 ) -> Result<(), EditError> {
     let located = read_located_content(document, page_object)?;
     let target = resolve_image(&located, item)?;
-    let box_now = target.ctm_at_paint.bounding_box(0.0, 0.0, 1.0, 1.0);
-    let by = path::page_mapping(box_now, to);
+    // The box that is seen: a crop of ours comes along and is kept.
+    let by = path::page_mapping(target.item.bbox, to);
     let stream = scope_stream(document, &located, &target.form_path, target.stream_index)?;
     let (span, replacement) = image_through(target, &stream, by)?;
 
@@ -1148,14 +1179,10 @@ pub(crate) fn image_through(
             reason: "image is placed by a matrix that collapses to zero area".to_string(),
             offset: span.start,
         })?;
-    let painted = match &target.item.source {
-        ImageSource::Resource(name) => format!("/{name} Do").into_bytes(),
-        ImageSource::Inline => stream.bytes[span.clone()].to_vec(),
-    };
     Ok(corrected(
         target.wrapper.as_ref(),
         span,
-        &painted,
+        &stream.bytes[span.clone()],
         correction,
     ))
 }
@@ -1207,6 +1234,13 @@ pub(crate) fn resolve_text_run<'a>(
         |candidate| candidate.run.id,
         |candidate| same_run(&candidate.run, item),
     )
+}
+
+/// Which of `runs`, all that a page paints, an edit of `item` goes to; `None`
+/// where it would be refused for naming none of them, or several.
+pub fn run_named<'a>(runs: &'a [TextRun], item: &TextRun) -> Option<&'a TextRun> {
+    let same = |candidate: &TextRun| same_run(candidate, item);
+    resolve(runs, item.id, |candidate| candidate.id, same).ok()
 }
 
 /// The located run `run` names, for reading how it looks rather than for
@@ -1688,13 +1722,13 @@ const DECIMALS: usize = 9;
 /// each edit; three digits more keep that under what finds the image again.
 /// Not every digit there is: the last ones are rounding noise, and writing
 /// them would leave a picture moved to 490 at 490.00000000000006.
-const CORRECTION_DECIMALS: usize = 12;
+pub(crate) const CORRECTION_DECIMALS: usize = 12;
 
 pub(crate) fn format_number(value: f64) -> String {
     format_decimals(value, DECIMALS)
 }
 
-fn format_decimals(value: f64, decimals: usize) -> String {
+pub(crate) fn format_decimals(value: f64, decimals: usize) -> String {
     if !value.is_finite() {
         return "0".to_string();
     }

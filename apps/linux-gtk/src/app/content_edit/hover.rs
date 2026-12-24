@@ -44,7 +44,7 @@ use crate::app::state::{DocumentSession, PageSlot, Viewer};
 use super::locks::{self, hit};
 use super::multi::{self, Member};
 use super::tracked::Key;
-use super::{geometry, image, model, path, text, turning};
+use super::{format_painter, geometry, image, model, path, text, turning};
 
 /// How far the outline sits outside the item's box, in device pixels — so
 /// it does not run through the glyphs or the picture's own edge.
@@ -452,7 +452,7 @@ fn track(viewer: &Viewer, page_index: usize, x: f64, y: f64, refind: bool) -> bo
         if let Some(session) = state.session.as_mut() {
             session.content_hover_pointer = Some((page_index, x, y));
         }
-        state.content_edit_mode && state.content_insert_mode.is_none()
+        state.content_edit_mode && !format_painter::press_is_taken(&state)
     };
     if !armed {
         return clear(viewer);
@@ -724,13 +724,41 @@ pub(crate) fn border_block(
         return None;
     };
     let state = viewer.state.borrow();
-    let content = state
-        .session
-        .as_ref()?
-        .pages
-        .get(page_index)?
-        .content
-        .as_ref()?;
+    let session = state.session.as_ref()?;
+    whole_block(session.pages.get(page_index)?.content.as_ref()?, &runs)
+}
+
+/// [`border_block`] with nothing hovered, as while something is armed: the
+/// block of whatever text has `point` on its band.
+pub(crate) fn banded_block(
+    viewer: &Viewer,
+    page_index: usize,
+    point: (f64, f64),
+) -> Option<(TextRun, Vec<TextRun>)> {
+    let reach = handle_reach(viewer, page_index);
+    let state = viewer.state.borrow();
+    let session = state.session.as_ref()?;
+    let page = session.pages.get(page_index)?;
+    let content = page.content.as_ref()?;
+    let handles = Handles::of(session, page_index);
+    let owner = band_owner(
+        content,
+        page_index,
+        point,
+        page.budget.factor,
+        reach,
+        &handles,
+    )?;
+    let Member::Runs(runs) = owner.member else {
+        return None;
+    };
+    whole_block(content, &runs)
+}
+
+fn whole_block(
+    content: &pdf_document::PageContent,
+    runs: &[TextRun],
+) -> Option<(TextRun, Vec<TextRun>)> {
     let run = content.text_run(runs.first()?.id)?.clone();
     let block = model::block_runs(content, &run);
     Some((model::block_stand_in(run, &block), block))
@@ -1040,6 +1068,27 @@ mod tests {
         assert!(hovered(fixture.viewer()).is_some());
         super::super::set_mode(fixture.viewer(), false);
         assert_eq!(hovered(fixture.viewer()), None);
+    }
+
+    /// So does arming a copied format, whose press takes hold of nothing.
+    #[gtk::test]
+    fn gtk_ui_the_hover_ends_under_an_armed_format() {
+        let fixture = Fixture::new(PageRotation::None);
+        let viewer = fixture.viewer();
+        let middle = Fixture::middle(&fixture.runs[0]);
+        super::super::resolve_click(viewer, 0, middle);
+        let (x, y) = fixture.on_screen(middle);
+        track(viewer, 0, x, y);
+        assert!(hovered(viewer).is_some());
+
+        viewer.copy_format.emit_clicked();
+        assert_eq!(hovered(viewer), None);
+        track(viewer, 0, x, y);
+        assert_eq!(hovered(viewer), None);
+
+        viewer.copy_format.emit_clicked();
+        track(viewer, 0, x, y);
+        assert!(hovered(viewer).is_some());
     }
 
     fn highlights(fixture: &Fixture) -> DrawingArea {

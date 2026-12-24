@@ -12,14 +12,12 @@ use crate::app::i18n::{tr, tr_args};
 use crate::app::selection;
 use crate::app::state::{AnnotationToolbar, Tool, Viewer};
 
+use super::appearance::{self, AppearanceCard};
 use super::builder::markup_annotation;
 use super::command::{apply_command, command, model};
 use super::edit::{delete, edit_move, edit_resize, select_previous, supports_resize};
 use super::freetext::{edit_selected_text, is_text_box};
-use super::style::{
-    choose_restyle_color, connect_smooth_toggle, connect_style_menus, stroke_width,
-    supports_restyle,
-};
+use super::style::{choose_restyle_color, connect_smooth_toggle, connect_style_menus};
 
 /// Builds the annotation toolbar and the row that carries it.
 ///
@@ -71,11 +69,14 @@ pub(crate) fn add_annotation_toolbar() -> (AnnotationToolbar, ScrolledWindow) {
 
     let style_menu = |key| {
         let menu = gtk::MenuButton::builder().label(tr(key)).build();
+        menu.set_tooltip_text(Some(&tr("annotate-drawing-style-tooltip")));
         menu.set_sensitive(false);
         annotation_toolbar.append(&menu);
         menu
     };
     let create = Tool::ALL.iter().map(|&tool| toggle(tool)).collect();
+    // Not on the toolbar: `tools_panel` puts it under this row.
+    let appearance = AppearanceCard::build();
     let keep_tool = keep_tool_toggle();
     annotation_toolbar.append(&keep_tool);
     let toolbar_buttons = AnnotationToolbar {
@@ -86,14 +87,9 @@ pub(crate) fn add_annotation_toolbar() -> (AnnotationToolbar, ScrolledWindow) {
         // adjustments; dragging the annotation itself is how you place it.
         move_selection: button(&tr("annotate-nudge")),
         resize_selection: button(&tr("annotate-grow")),
-        restyle_selection: button(&tr("annotate-restyle")),
-        recent_colors: {
-            let menu = style_menu("annotate-recent-colors");
-            menu.set_tooltip_text(Some(&tr("annotate-recent-colors-tooltip")));
-            // Filled with swatches by `style::show_recent_colors`.
-            menu.set_popover(Some(&gtk::Popover::new()));
-            menu
-        },
+        restyle_selection: appearance.color.clone(),
+        recent_colors: appearance.recent_colors.clone(),
+        appearance,
         stroke_width: style_menu("annotate-stroke-width"),
         opacity: style_menu("annotate-opacity"),
         dash: style_menu("annotate-dash"),
@@ -173,6 +169,7 @@ pub(crate) fn connect_annotation_toolbar(viewer: &Viewer) {
     connect(viewer, &buttons.restyle_selection, choose_restyle_color);
     connect_style_menus(viewer);
     connect_smooth_toggle(viewer);
+    appearance::connect(viewer);
     connect(viewer, &buttons.edit_text_selection, edit_selected_text);
     connect(viewer, &buttons.delete_selection, delete);
 }
@@ -395,6 +392,16 @@ pub(crate) fn disarm(viewer: &Viewer) {
 }
 
 pub(crate) fn update_annotation_controls(viewer: &Viewer) {
+    update_toolbar(viewer);
+    appearance::refresh(viewer);
+    // While the selection's own width, opacity and line style are on the
+    // card, the menus say something else only with a tool armed to draw with.
+    let drawing = super::style::drawing_style(&viewer.state.borrow()).is_some();
+    let buttons = &viewer.annotation_buttons;
+    show_style_menus(buttons, drawing || !buttons.appearance.root.get_visible());
+}
+
+fn update_toolbar(viewer: &Viewer) {
     // Every command, undo, redo and reopen comes through here, so this is
     // where a tab's unsaved marker learns that its document changed.
     crate::app::tabs::schedule_sync(viewer);
@@ -423,16 +430,8 @@ pub(crate) fn update_annotation_controls(viewer: &Viewer) {
     buttons
         .resize_selection
         .set_sensitive(enabled && selected.is_some_and(supports_resize));
-    let restyle = enabled && selected.is_some_and(supports_restyle);
-    buttons.restyle_selection.set_sensitive(restyle);
-    // Nothing to offer until a colour has been applied once.
-    buttons
-        .recent_colors
-        .set_sensitive(restyle && !state.recent_colors.is_empty());
     let drawing = super::style::drawing_style(&state);
-    let width = drawing
-        .map(|style| style.width_pt)
-        .or_else(|| selected.and_then(stroke_width));
+    let width = drawing.map(|style| style.width_pt);
     buttons
         .stroke_width
         .set_sensitive(enabled && width.is_some());
@@ -441,20 +440,14 @@ pub(crate) fn update_annotation_controls(viewer: &Viewer) {
         Some(value) => format!("{name}: {value} pt"),
         None => name,
     });
-    let opacity = match state.active_tool {
-        Some(_) => drawing.map(|style| style.opacity),
-        None => selected.and_then(super::style::annotation_opacity),
-    };
+    let opacity = drawing.map(|style| style.opacity);
     buttons.opacity.set_sensitive(enabled && opacity.is_some());
     let name = tr("annotate-opacity");
     buttons.opacity.set_label(&match opacity {
         Some(value) => format!("{name}: {}%", value.percent()),
         None => name,
     });
-    let dash = match state.active_tool {
-        Some(_) => drawing.map(|style| style.dash),
-        None => selected.and_then(super::style::stroke_dash),
-    };
+    let dash = drawing.map(|style| style.dash);
     buttons.dash.set_sensitive(enabled && dash.is_some());
     let name = tr("annotate-dash");
     buttons.dash.set_label(&match dash {
@@ -530,6 +523,16 @@ pub(crate) fn update_annotation_controls(viewer: &Viewer) {
         .set_sensitive(can_undo || session.unsaved_base);
 }
 
+/// Shows or hides the drawing presets. Through each menu's `FlowBoxChild`,
+/// which would otherwise keep its place on the row.
+fn show_style_menus(buttons: &AnnotationToolbar, shown: bool) {
+    for menu in [&buttons.stroke_width, &buttons.opacity, &buttons.dash] {
+        if let Some(cell) = menu.parent() {
+            cell.set_visible(shown);
+        }
+    }
+}
+
 /// Every annotation control off, as `add_annotation_toolbar` builds them.
 fn disable_annotation_controls(buttons: &AnnotationToolbar) {
     buttons.stroke_width.set_sensitive(false);
@@ -539,7 +542,6 @@ fn disable_annotation_controls(buttons: &AnnotationToolbar) {
     buttons.dash.set_sensitive(false);
     buttons.dash.set_label(&tr("annotate-dash"));
     buttons.smooth.set_sensitive(false);
-    buttons.recent_colors.set_sensitive(false);
     for (_, button) in &buttons.create {
         button.set_sensitive(false);
     }
@@ -547,7 +549,6 @@ fn disable_annotation_controls(buttons: &AnnotationToolbar) {
         &buttons.select_previous,
         &buttons.move_selection,
         &buttons.resize_selection,
-        &buttons.restyle_selection,
         &buttons.edit_text_selection,
         &buttons.delete_selection,
     ] {

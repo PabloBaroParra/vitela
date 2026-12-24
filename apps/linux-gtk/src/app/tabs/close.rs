@@ -291,6 +291,7 @@ fn discard_active(viewer: &Viewer) {
         .map(|session| session.base_name.clone());
     // Where it was being read, for the next time it is opened.
     crate::app::session_state::remember_active(viewer);
+    crate::app::page_field::tab_left(viewer);
     retire_active_session(viewer);
     // The entry protected exactly this document's unsaved work, which was
     // just saved or discarded.

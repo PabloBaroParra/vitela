@@ -7,8 +7,10 @@
 #![allow(dead_code)]
 
 use lopdf::{dictionary, Object, Stream};
-use pdf_document::{Command, ContentClip, Document, ImageItem, PageContent, PageId, Rect};
-use pdf_edit::{mirror_selection, rotate_selection, ImageTurn, MirrorAxis, Selection};
+use pdf_document::{
+    Command, ContentClip, Document, ImageCrop, ImageItem, PageContent, PageId, Rect,
+};
+use pdf_edit::{mirror_selection, rotate_selection, ImageFrame, ImageTurn, MirrorAxis, Selection};
 use pdf_manip::LopdfDocument;
 use pdf_save::{
     save_document, CheckpointSession, Checkpoints, ContentEditRefusal, ImportedSources, SaveInput,
@@ -104,6 +106,32 @@ impl Session {
         }
     }
 
+    /// A file under a user's and an owner's password, open with both.
+    pub fn unlocked(bytes: Vec<u8>, (user, owner): (&str, &str)) -> Self {
+        let (base, security) =
+            pdf_manip::open_document_with_passwords_from_bytes(&bytes, user, owner).unwrap();
+        Self {
+            document: pdf_save::document_from_lopdf(&base, security).unwrap(),
+            base,
+            bytes,
+            checkpoints: Checkpoints::default(),
+        }
+    }
+
+    /// The file as it is, protected with these passwords and opened again.
+    pub fn protected(&self, passwords: (&str, &str)) -> Self {
+        let source = pdf_save::SaveSource {
+            document: &self.document,
+            base: &self.base,
+            original_bytes: Some(&self.bytes),
+            imported_sources: ImportedSources::none(),
+        };
+        let signatures = SignatureAcknowledgement::Unacknowledged;
+        let (user, owner) = passwords;
+        let bytes = pdf_save::protected_bytes(source, user, owner, signatures).expect("protects");
+        Self::unlocked(bytes, passwords)
+    }
+
     pub fn read_page(&self, page: PageId) -> PageContent {
         pdf_save::read_pending_page_content_of(
             &self.document,
@@ -152,6 +180,16 @@ impl Session {
         record(&mut self.document, &self.base, sources, command)
     }
 
+    /// Records the format of a text given to another ([`pdf_save::record_text_format`]).
+    pub fn try_format(&mut self, command: Command) -> Result<(), String> {
+        pdf_save::content_edit::record_content(self, command, |session, command| {
+            let sources = ImportedSources::none();
+            pdf_save::record_text_format(&mut session.document, &session.base, sources, command)
+                .map_err(|error| Refusal(error.to_string()))
+        })
+        .map_err(|refusal| refusal.0)
+    }
+
     /// Records `command` and holds the page shown to the page saved.
     pub fn record(&mut self, command: Command) {
         self.try_record(command).expect("the edit records");
@@ -177,6 +215,21 @@ impl Session {
             ..Selection::default()
         };
         self.record(rotate_selection(&selection, degrees).expect("something to turn"));
+    }
+
+    pub fn frame_of(&self, item: &ImageItem) -> ImageFrame {
+        let sources = ImportedSources::none();
+        pdf_save::image_frames_of(&self.document, item.page, &self.base, sources).unwrap()[&item.id]
+    }
+
+    /// What is hidden of the first picture.
+    pub fn crop(&self) -> ImageCrop {
+        self.frame_of(&self.image()).crop()
+    }
+
+    pub fn crop_image(&mut self, crop: ImageCrop) {
+        let item = self.image();
+        self.record(Command::CropImage { item, crop });
     }
 
     /// How `item` lies on its page.
@@ -242,8 +295,12 @@ impl Session {
     }
 
     pub fn assert_saved_as_shown(&self) {
-        let saved = Session::open(self.save()).read();
-        let shown = self.read();
+        let reopened = Session::open(self.save());
+        let (saved, shown) = (reopened.read(), self.read());
+        for (saved, shown) in saved.images.iter().zip(&shown.images) {
+            let (saved, shown) = (reopened.frame_of(saved), self.frame_of(shown));
+            assert!(same_crop(saved.crop(), shown.crop()));
+        }
         let boxes = |content: &PageContent| -> Vec<Rect> {
             let images = content.images.iter().map(|image| image.bbox);
             images
@@ -323,6 +380,11 @@ pub fn close(a: Rect, b: Rect) -> bool {
         && (a.y - b.y).abs() < 1e-6
         && (a.width - b.width).abs() < 1e-6
         && (a.height - b.height).abs() < 1e-6
+}
+
+pub fn same_crop(a: ImageCrop, b: ImageCrop) -> bool {
+    let sides = |crop: ImageCrop| [crop.left, crop.top, crop.right, crop.bottom];
+    (sides(a).iter().zip(sides(b))).all(|(a, b)| (a - b).abs() < 1e-9)
 }
 
 pub fn rect(x: f64, y: f64, width: f64, height: f64) -> Rect {

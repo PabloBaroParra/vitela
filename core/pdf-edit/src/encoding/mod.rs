@@ -19,6 +19,7 @@
 mod afm_widths;
 mod cid_widths;
 pub mod fallback;
+pub(crate) mod font_name;
 pub mod tables;
 pub mod to_unicode;
 pub mod winansi;
@@ -133,6 +134,16 @@ impl FontInfo {
             .map(|&code| self.widths[code as usize].unwrap_or(self.missing_width))
             .sum::<f64>()
             / 1000.0
+    }
+
+    /// `codes` glyph by glyph, as [`Self::width_of`] measures them.
+    pub fn glyphs<'a>(&self, codes: &'a [u8]) -> impl DoubleEndedIterator<Item = &'a [u8]> {
+        let length = if self.cid_widths.is_some() {
+            cid_widths::CODE_LENGTH
+        } else {
+            1
+        };
+        codes.chunks(length)
     }
 
     /// How many glyphs `codes` paint — what `Tc` character spacing applies

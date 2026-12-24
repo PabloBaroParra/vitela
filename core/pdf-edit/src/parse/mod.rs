@@ -18,7 +18,8 @@ pub mod path;
 pub mod placement;
 
 pub use interpreter::{
-    FormStep, LocatedContent, LocatedImage, LocatedTextRun, PageStream, TextPlacement, Wrapper,
+    Blank, FormStep, LocatedContent, LocatedImage, LocatedTextRun, PageStream, TextPlacement,
+    Wrapper,
 };
 pub use lexer::{tokenize, Operand, SpannedOperation};
 pub use matrix::Matrix;
@@ -196,7 +197,7 @@ pub(crate) fn page_streams(
     Ok(streams)
 }
 
-pub(super) fn dereference<'a>(document: &'a Document, object: &'a Object) -> Option<&'a Object> {
+pub(crate) fn dereference<'a>(document: &'a Document, object: &'a Object) -> Option<&'a Object> {
     match object {
         Object::Reference(id) => document.get_object(*id).ok(),
         direct => Some(direct),

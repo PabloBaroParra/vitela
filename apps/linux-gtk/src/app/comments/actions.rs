@@ -70,10 +70,10 @@ pub(super) fn forget_vanished_selection(session: &mut crate::app::state::Documen
 /// lets go of the column's state before it acts: recording a command
 /// refreshes the column, which needs it.
 pub(super) fn connect(viewer: &Viewer, card: &Card) {
-    let key = card.model.key;
     let click = |button: &gtk::Button, action: fn(&Viewer, CardKey)| {
         let viewer = viewer.clone();
-        button.connect_clicked(move |_| action(&viewer, key));
+        let key = card.key.clone();
+        button.connect_clicked(move |_| action(&viewer, key.get()));
     };
     click(&card.resolve, resolve_clicked);
     click(&card.edit, edit_clicked);

@@ -160,6 +160,8 @@ pub(crate) struct Viewer {
     /// Bold / italic / underline on the Edit page's text card; state and
     /// sensitivity are owned by `content_edit::style_toggles::update`.
     pub(crate) style_toggles: crate::app::content_edit::style_toggles::StyleToggles,
+    /// "Copy format" on the same card; it is `content_edit::format_painter`'s.
+    pub(crate) copy_format: ToggleButton,
     /// The forms toolbar (T-141): the mode toggle, the four placement
     /// toggles, and the style inspector for the selected field.
     pub(crate) forms: FormFieldToolbar,
@@ -425,6 +427,9 @@ pub(crate) struct ViewerState {
     /// its items were grouped. Shell state,
     /// so it outlives the page — and the document — it came from.
     pub(crate) content_clip: Option<crate::app::content_edit::groups::HeldClip>,
+    /// The format last copied off a text, and whether the next press on a
+    /// page gives it to another. Shell state, as the clip is.
+    pub(crate) format_painter: crate::app::content_edit::format_painter::Painter,
     /// Whether a `write::refresh_preview` preview refresh
     /// (save-to-buffer, reopen, rebuild every page widget) is currently
     /// running.
@@ -1172,6 +1177,8 @@ pub(crate) struct EditPanel {
     /// both, so the card that has a target and the card that does not always
     /// say so in the same breath.
     pub(crate) text_hint: Label,
+    /// Font, size and colour of the selected text, under the style toggles.
+    pub(crate) text_look: crate::app::content_edit::text_look::TextLookRows,
 }
 
 /// The annotation toolbar's buttons, held by name rather than by position.
@@ -1190,15 +1197,19 @@ pub(crate) struct AnnotationToolbar {
     pub(crate) select_previous: Button,
     pub(crate) move_selection: Button,
     pub(crate) resize_selection: Button,
+    /// What the selected annotation looks like, under the toolbar.
+    pub(crate) appearance: crate::app::annotations::AppearanceCard,
+    /// The card's colour button: opens the colour dialog.
     pub(crate) restyle_selection: Button,
     /// One swatch per recently applied colour (issue #845): picking one
-    /// recolours the selection the way Restyle's dialog does. Sensitive
-    /// exactly when Restyle is and there is a colour to offer.
+    /// recolours the selection the way the colour dialog does. On the
+    /// Appearance card, and sensitive exactly when the colour button is and
+    /// there is a colour to offer.
     pub(crate) recent_colors: gtk::MenuButton,
+    /// The next ink or shape's width, opacity and line style, each while its
+    /// tool is armed. Away while the Appearance card has the selection's.
     pub(crate) stroke_width: gtk::MenuButton,
     pub(crate) opacity: gtk::MenuButton,
-    /// Solid, dashed or dotted line for the selected ink or shape, or for the
-    /// next one while the ink or shape tool is armed.
     pub(crate) dash: gtk::MenuButton,
     /// "Smooth strokes" for the next ink stroke (issue #843): mirrors
     /// `DrawingStyles::ink.smooth`, and is sensitive only while ink is armed.
@@ -1311,8 +1322,13 @@ pub(crate) struct ContentEditor {
     pub(crate) block: Vec<TextRun>,
     /// How the field is drawn to look like the text it retypes, and the CSS
     /// that draws it so — removed from the display when the editor drops.
-    /// `None` for an insertion, which has no text on the page to look like.
+    /// `None` for an insertion with no text near it to look like.
     pub(crate) camouflage: Option<super::content_edit::camouflage::Camouflage>,
+    /// Whether the field stands upright on a turned page too, as a new text in
+    /// the look of the page does: its look is placed on the page as it is read.
+    pub(crate) upright: bool,
+    /// The text a new one is to look like, if there is one near it.
+    pub(crate) like: Option<pdf_edit::TextModel>,
 }
 
 /// The text field of an open [`ContentEditor`].

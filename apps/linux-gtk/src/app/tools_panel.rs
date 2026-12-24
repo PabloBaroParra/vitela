@@ -46,7 +46,8 @@ pub(crate) const ANNOTATE_PAGE: &str = "annotate";
 pub(crate) const EMPTY: &str = "\u{2013}";
 
 /// Builds the right panel's content: a `Stack` of the Annotate, Edit and
-/// Fill & Sign pages. Annotate holds `annotation_row` unchanged, then the
+/// Fill & Sign pages. Annotate holds `annotation_row` unchanged, the
+/// selected annotation's Appearance card (`annotations::appearance`), then the
 /// document-properties panel (`metadata_content`, built and owned by the
 /// `metadata` module — T-176). Fill & Sign
 /// stacks `forms_content` (T-141/T-142's field placement and fill controls)
@@ -61,6 +62,7 @@ pub(crate) const EMPTY: &str = "\u{2013}";
 /// mode bar, which switches it by page name and follows it back.
 pub(crate) fn build_tools_panel(
     annotation_row: &ScrolledWindow,
+    appearance_card: &GtkBox,
     edit_content: &GtkBox,
     forms_content: &GtkBox,
     sign_content: &GtkBox,
@@ -69,6 +71,7 @@ pub(crate) fn build_tools_panel(
     let annotate_page = GtkBox::new(Orientation::Vertical, 10);
     annotate_page.append(&panel_heading(&tr("tools-annotations")));
     annotate_page.append(annotation_row);
+    annotate_page.append(appearance_card);
     annotate_page.append(metadata_content);
 
     let stack = Stack::new();
@@ -197,8 +200,8 @@ mod tests {
         assert_eq!(texts, ["Anotaciones"]);
         assert_eq!(
             std::iter::successors(annotate.first_child(), |child| child.next_sibling()).count(),
-            3,
-            "heading, annotation toolbar, document properties"
+            4,
+            "heading, annotation toolbar, appearance card, document properties"
         );
     }
 
@@ -214,6 +217,7 @@ mod tests {
         let (_metadata_panel, metadata_content) = crate::app::metadata::build_metadata_panel();
         let (panel, stack) = build_tools_panel(
             &annotation_row,
+            &GtkBox::new(Orientation::Vertical, 0),
             &edit_content,
             &forms_content,
             &sign_content,
@@ -240,6 +244,7 @@ mod tests {
 
         let (_panel, stack) = build_tools_panel(
             &annotation_row,
+            &GtkBox::new(Orientation::Vertical, 0),
             &edit_content,
             &forms_content,
             &sign_content,

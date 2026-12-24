@@ -13,6 +13,7 @@ use pdf_edit::Selection;
 
 use super::asked::Asked;
 use crate::app::content_edit::offers::{self, Refusals};
+use crate::app::content_edit::text_look::Look;
 use crate::app::content_edit::{clipboard, locks, restack};
 use crate::app::i18n::tr;
 use crate::app::state::{DocumentSession, Viewer};
@@ -88,10 +89,19 @@ impl OrderRow {
         if let Some(locked) = locks::refusal(session, &members) {
             return Some(Refusals::all(locked));
         }
-        let asked = self
-            .asked
-            .get(session, members, |members| offers::of(session, members));
-        Some(asked)
+        Some(self.ask(session, members))
+    }
+
+    fn ask(&self, session: &DocumentSession, members: Selection) -> Refusals {
+        self.asked.get(session, members, |members| {
+            offers::of_page(session, members)
+        })
+    }
+
+    /// How the text of `members` looks, from the same answer. Asked of what is
+    /// locked or being retyped too: that can still be read.
+    pub(super) fn text_look(&self, session: &DocumentSession, members: &Selection) -> Option<Look> {
+        self.ask(session, members.clone()).text
     }
 
     /// Whether the page was asked about `members` and is not known to refuse

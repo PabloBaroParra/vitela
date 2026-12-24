@@ -1,5 +1,6 @@
 //! Why the selection cannot be put elsewhere in the paint order, mirrored or
-//! turned, for the menu and the inspector to grey what would refuse.
+//! turned, for the menu and the inspector to grey what would refuse, and what
+//! its text looks like.
 //!
 //! All are asked of the page as the reader sees it, which means the pending
 //! edits written on a copy. That copy is the cost, so it is made once for
@@ -12,6 +13,7 @@ use pdf_save::ImportedSources;
 
 use crate::app::state::{DocumentSession, Viewer};
 
+use super::text_look::Look;
 use super::transform::{self, Kind};
 use super::{locks, restack};
 
@@ -22,6 +24,9 @@ pub(crate) struct Refusals {
     pub(crate) order: [Option<String>; 4],
     pub(crate) mirror: Option<String>,
     pub(crate) rotate: Option<String>,
+    /// How the text in it looks and what of that can be changed. `None` where
+    /// there is none, or the page cannot say.
+    pub(crate) text: Option<Look>,
 }
 
 impl Refusals {
@@ -31,6 +36,7 @@ impl Refusals {
             order: [(); 4].map(|_| Some(reason.clone())),
             mirror: Some(reason.clone()),
             rotate: Some(reason),
+            text: None,
         }
     }
 }
@@ -41,18 +47,25 @@ pub(crate) fn of(session: &DocumentSession, members: &Selection) -> Refusals {
     if let Some(locked) = locks::refusal(session, members) {
         return Refusals::all(locked);
     }
+    of_page(session, members)
+}
+
+/// [`of`] as if nothing were locked: what stays true while locks come and go.
+pub(super) fn of_page(session: &DocumentSession, members: &Selection) -> Refusals {
     let page = with_page_sources(session, |document, base, sources| {
         pdf_save::selection_offer_of(document, base, sources, members)
     })
     .unwrap_or_default();
     let change = |kind| {
-        transform::refusal(session, members, kind)
-            .or_else(|| transform::reason(page.transform, kind))
+        transform::kind_refusal(members, kind).or_else(|| transform::reason(page.transform, kind))
     };
     Refusals {
         order: restack::reasons(members, page.restack).unwrap_or_default(),
         mirror: change(Kind::Mirror),
         rotate: change(Kind::Rotate),
+        text: page
+            .text
+            .and_then(|offers| Look::of(&offers, page.paragraph)),
     }
 }
 

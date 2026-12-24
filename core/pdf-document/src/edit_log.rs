@@ -13,7 +13,8 @@ use std::collections::HashSet;
 
 use crate::annotation::{Annotation, AnnotationId, AnnotationSet, Rect};
 use crate::content::{
-    Affine, ContentClip, ImageItem, PathItem, Restack, TextRun, TextRunLook, TransformItem,
+    Affine, Arrange, ContentClip, ImageCrop, ImageItem, PathItem, Restack, StyledText, TextPaint,
+    TextRun, TextRunLook, TransformItem,
 };
 use crate::document::PageId;
 use crate::document::{Document, Orientation, Page, PageSize};
@@ -268,6 +269,17 @@ pub enum Command {
         item: TextRun,
         template: TextRun,
     },
+    /// Adds a run painted with a look taken off text on the page when the
+    /// reader started typing (#974): `item` is what it says and the box it
+    /// takes, `paint` all it is written with.
+    ///
+    /// Unlike [`Command::InsertTextRunLike`] it names no other run. That text
+    /// may be edited, moved or deleted afterwards, and this stays as it was.
+    /// Undone by removing `item`.
+    InsertPaintedText {
+        item: TextRun,
+        paint: TextPaint,
+    },
     /// Carries the removed run itself, so undo never has to re-parse a
     /// stream that no longer contains it (mirrors `RemoveAnnotation`).
     RemoveTextRun(TextRun),
@@ -333,6 +345,17 @@ pub enum Command {
     ResizeImage {
         item: ImageItem,
         to: Rect,
+    },
+    /// Hides what `crop` says of an image, and shows the rest of it where it
+    /// is. Nothing of the picture leaves the file: cropping is not redaction.
+    ///
+    /// `crop` is of the whole picture and not of what an earlier crop left,
+    /// so one takes the place of another and [`ImageCrop::NONE`] shows it all
+    /// again. Still, it is never folded into a queued edit: each is a step of
+    /// its own, and `item` is named where the ones before it left it.
+    CropImage {
+        item: ImageItem,
+        crop: ImageCrop,
     },
     /// Swaps the bytes behind an existing image for `after`, an encoded
     /// PNG or JPEG file, keeping its place on the page.
@@ -455,6 +478,45 @@ pub enum Command {
         items: Vec<TransformItem>,
         by: Affine,
     },
+    /// Gives texts of one page a size, a colour, a letter spacing, or another
+    /// arrangement of their lines. Everything else about them stays: font,
+    /// letters, bold, italic, and which word is on which line.
+    ///
+    /// `size` is in points as the reader sees it, whatever matrices the text
+    /// is drawn under. The first baseline of each text stays, and so does the
+    /// edge [`StyledText::anchor`] names, unless `arrange` names another;
+    /// `fill` is RGB in `0.0..=1.0`.
+    ///
+    /// One command for all of them for [`Command::TransformContent`]'s
+    /// reason: every run is found where it stood before any of them changed.
+    /// It says what to do from where the runs are, so it is never folded into
+    /// another edit either.
+    SetTextStyle {
+        /// Grouped by `pdf_save` when it records the command; until then
+        /// each run may stand alone.
+        texts: Vec<StyledText>,
+        size: Option<f64>,
+        fill: Option<[f64; 3]>,
+        /// What is added after every letter, in points as the reader sees
+        /// them (#970): less than nothing draws them together, and zero is
+        /// the font's own spacing.
+        letter_spacing: Option<f64>,
+        /// Which edge the lines go to and how far apart they are (#967). For
+        /// one whole paragraph, which `pdf_save` sees to when it records it.
+        arrange: Option<Arrange>,
+        /// The box each run ends up in, in the order of [`StyledText::runs`]:
+        /// it follows from the font's widths, which only the page has.
+        /// `pdf_save` measures it when it records the command, whatever was
+        /// put here; writing the page does not read it.
+        boxes: Vec<Rect>,
+        /// What `Tw` adds to each space of those runs after it, in points of
+        /// the page: a line that was justified by it can lose it. Measured
+        /// with `boxes`.
+        word_spacings: Vec<f64>,
+        /// The underlines and strikes that go along, each as the page has it
+        /// and the box it ends up in. Measured with `boxes`.
+        lines: Vec<(PathItem, Rect)>,
+    },
     /// Stamps the same text on every page the watermark names, as one undo
     /// step. Inert on the model like its neighbours — `pdf-edit` writes it
     /// into each page's content during the save rewrite — but unlike them it
@@ -552,6 +614,65 @@ pub enum Command {
         before: DocumentInfo,
         after: DocumentInfo,
     },
+}
+
+/// [`Command::is_text_format`] of the children of a batch, or of one turned
+/// round to undo it.
+fn is_text_format(children: &[Command]) -> bool {
+    let (style, restyles) = match children {
+        [restyles @ .., style @ Command::SetTextStyle { .. }]
+        | [style @ Command::SetTextStyle { .. }, restyles @ ..] => (style, restyles),
+        _ => return false,
+    };
+    let Command::SetTextStyle { texts, .. } = style else {
+        return false;
+    };
+    let is_named = |command: &Command| {
+        let mut runs = texts.iter().flat_map(StyledText::runs);
+        matches!(command, Command::RestyleTextRun { item, .. }
+            if runs.any(|run| run.id == item.id && run.page == item.page))
+    };
+    !restyles.is_empty() && restyles.iter().all(is_named) && is_sound_text_style(style)
+}
+
+/// Whether `style`, a [`Command::SetTextStyle`], names runs of one page and
+/// asks for nothing that could not be written.
+fn is_sound_text_style(style: &Command) -> bool {
+    let Command::SetTextStyle {
+        texts,
+        size,
+        fill,
+        letter_spacing,
+        arrange,
+        ..
+    } = style
+    else {
+        return false;
+    };
+    let mut runs = texts.iter().flat_map(StyledText::runs);
+    let Some(first) = runs.next() else {
+        return false;
+    };
+    let sized = size.is_none_or(|size| size.is_finite() && size > 0.0);
+    let filled = fill
+        .iter()
+        .flatten()
+        .all(|channel| (0.0..=1.0).contains(channel));
+    let arranged = arrange.is_none_or(|arrange| {
+        let apart = |leading: f64| leading.is_finite() && leading > 0.0;
+        arrange != Arrange::default() && arrange.leading.is_none_or(apart)
+    });
+    let spaced = letter_spacing.is_none_or(f64::is_finite);
+    arranged && spaced && sized && filled && runs.all(|run| run.page == first.page)
+}
+
+/// Whether `style`, a [`Command::SetTextStyle`], asks for anything.
+fn changes_text(style: &Command) -> bool {
+    matches!(
+        style,
+        Command::SetTextStyle { size, fill, letter_spacing, arrange, .. }
+            if size.is_some() || fill.is_some() || letter_spacing.is_some() || arrange.is_some()
+    )
 }
 
 impl Command {
@@ -707,6 +828,7 @@ impl Command {
                 | Command::ReplaceTextRunWithInsertedFont { .. }
                 | Command::InsertTextRun(_)
                 | Command::InsertTextRunLike { .. }
+                | Command::InsertPaintedText { .. }
                 | Command::RemoveTextRun(_)
                 | Command::MoveTextRun { .. }
                 | Command::RestyleTextRun { .. }
@@ -714,6 +836,7 @@ impl Command {
                 | Command::RemoveImage { .. }
                 | Command::MoveImage { .. }
                 | Command::ResizeImage { .. }
+                | Command::CropImage { .. }
                 | Command::ReplaceImageSource { .. }
                 | Command::MovePath { .. }
                 | Command::ResizePath { .. }
@@ -725,10 +848,74 @@ impl Command {
                 | Command::RemoveRepeatedContent { .. }
                 | Command::RestackContent { .. }
                 | Command::TransformContent { .. }
+                | Command::SetTextStyle { .. }
                 | Command::AddWatermark(_)
                 | Command::RemoveWatermark(_)
                 | Command::Batch(_)
         )
+    }
+
+    /// Whether this command changes items that are on a page already, which it
+    /// names by a snapshot. `RestorePath`, which only undoes, does not count.
+    ///
+    /// Every command is listed, with no arm for the rest: whoever adds one has
+    /// to say here, and the walks over the items of a command in other crates,
+    /// which cannot be made to list them all, hold themselves to it.
+    pub fn names_items(&self) -> bool {
+        match self {
+            Command::ReplaceTextRunContent { .. }
+            | Command::ReplaceTextRunWithInsertedFont { .. }
+            | Command::InsertTextRunLike { .. }
+            | Command::RemoveTextRun(_)
+            | Command::MoveTextRun { .. }
+            | Command::RestyleTextRun { .. }
+            | Command::RemoveImage { .. }
+            | Command::MoveImage { .. }
+            | Command::ResizeImage { .. }
+            | Command::CropImage { .. }
+            | Command::ReplaceImageSource { .. }
+            | Command::MovePath { .. }
+            | Command::ResizePath { .. }
+            | Command::RemovePath(_)
+            | Command::RestackContent { .. }
+            | Command::TransformContent { .. }
+            | Command::SetTextStyle { .. } => true,
+            Command::Batch(children) => children.iter().any(Command::names_items),
+            Command::AddAnnotation(_)
+            | Command::RemoveAnnotation(_)
+            | Command::ReplaceAnnotation { .. }
+            | Command::RemoveAnnotations(_)
+            | Command::RestoreAnnotations(_)
+            | Command::RestackAnnotation { .. }
+            | Command::RotatePage { .. }
+            | Command::RotatePages { .. }
+            | Command::InsertPage { .. }
+            | Command::ImportPages { .. }
+            | Command::RemovePage { .. }
+            | Command::RemoveImportedPages { .. }
+            | Command::RemovePages { .. }
+            | Command::InsertPages { .. }
+            | Command::MovePage { .. }
+            | Command::MovePages { .. }
+            | Command::InsertTextRun(_)
+            | Command::InsertPaintedText { .. }
+            | Command::InsertImage { .. }
+            | Command::RestorePath(_)
+            | Command::PasteContent { .. }
+            | Command::RemovePastedContent { .. }
+            | Command::RepeatContent { .. }
+            | Command::RemoveRepeatedContent { .. }
+            | Command::AddWatermark(_)
+            | Command::RemoveWatermark(_)
+            | Command::AddFormField(_)
+            | Command::RemoveFormField(_)
+            | Command::MoveFormField { .. }
+            | Command::ResizeFormField { .. }
+            | Command::RestyleFormField { .. }
+            | Command::SetFieldValue { .. }
+            | Command::RenameFormField { .. }
+            | Command::SetDocumentInfo { .. } => false,
+        }
     }
 
     /// Whether `self` may be a child of a [`Command::Batch`]: an edit of one
@@ -738,7 +925,10 @@ impl Command {
     /// Watermarks are left out because they name pages, not an item, and
     /// refuse themselves on apply; a nested batch because nothing needs one.
     /// A paste, on one page or repeated on many, likewise names pages and
-    /// refuses itself, and is already one step however much it writes.
+    /// refuses itself, and is already one step however much it writes. A
+    /// restack and a text style name several items in one step already; for the
+    /// one batch a style may be in see [`Self::is_text_format`]. A crop
+    /// is of one image, and nothing crops several at once.
     pub fn is_batchable(&self) -> bool {
         self.is_content_edit()
             && !matches!(
@@ -750,8 +940,21 @@ impl Command {
                     | Command::RepeatContent { .. }
                     | Command::RemoveRepeatedContent { .. }
                     | Command::RestackContent { .. }
+                    | Command::SetTextStyle { .. }
+                    | Command::CropImage { .. }
                     | Command::Batch(_)
             )
+    }
+
+    /// Whether `self` gives texts the format of another (#972): the bold,
+    /// italic, underline and strike of their runs, then their size, colour and
+    /// letter spacing, as one step.
+    ///
+    /// The only [`Command::Batch`] a text style may be in. The style names its
+    /// runs as the restyles leave them, so it comes last, and names every run
+    /// they do. It may change nothing itself: it still says where they end up.
+    pub fn is_text_format(&self) -> bool {
+        matches!(self, Command::Batch(children) if is_text_format(children))
     }
 
     /// The clip this command writes on `page` and the box it goes to: a
@@ -851,6 +1054,7 @@ impl Command {
             | Command::ReplaceTextRunWithInsertedFont { .. }
             | Command::InsertTextRun { .. }
             | Command::InsertTextRunLike { .. }
+            | Command::InsertPaintedText { .. }
             | Command::RemoveTextRun { .. }
             | Command::MoveTextRun { .. }
             | Command::RestyleTextRun { .. }
@@ -858,6 +1062,7 @@ impl Command {
             | Command::RemoveImage { .. }
             | Command::MoveImage { .. }
             | Command::ResizeImage { .. }
+            | Command::CropImage { .. }
             | Command::ReplaceImageSource { .. }
             | Command::MovePath { .. }
             | Command::ResizePath { .. }
@@ -869,6 +1074,7 @@ impl Command {
             | Command::RemoveRepeatedContent { .. }
             | Command::RestackContent { .. }
             | Command::TransformContent { .. }
+            | Command::SetTextStyle { .. }
             | Command::AddWatermark { .. }
             | Command::RemoveWatermark { .. }
             | Command::Batch { .. }
@@ -1151,6 +1357,7 @@ impl Command {
             | Command::ReplaceTextRunWithInsertedFont { .. }
             | Command::InsertTextRun(_)
             | Command::InsertTextRunLike { .. }
+            | Command::InsertPaintedText { .. }
             | Command::RemoveTextRun(_)
             | Command::MoveTextRun { .. }
             | Command::RestyleTextRun { .. }
@@ -1163,6 +1370,12 @@ impl Command {
             | Command::ResizePath { .. }
             | Command::RemovePath(_)
             | Command::RestorePath(_) => {}
+            // Inert too; refused when no page could be painted with it.
+            Command::CropImage { crop, .. } => {
+                if !crop.is_valid() {
+                    return false;
+                }
+            }
             // Inert too; one that names nothing, or items of two pages, is
             // refused before the log can record it.
             Command::RestackContent {
@@ -1193,10 +1406,18 @@ impl Command {
                     return false;
                 }
             }
+            // Inert too; refused when it names nothing, runs of two pages, or
+            // no change that could be written.
+            Command::SetTextStyle { .. } => {
+                if !is_sound_text_style(self) || !changes_text(self) {
+                    return false;
+                }
+            }
             // Inert like its children; refusing a malformed batch is the
             // whole forward action, so an empty or mixed one is never logged.
             Command::Batch(children) => {
-                if children.is_empty() || !children.iter().all(Command::is_batchable) {
+                let batchable = !children.is_empty() && children.iter().all(Command::is_batchable);
+                if !batchable && !is_text_format(children) {
                     return false;
                 }
             }
@@ -1391,7 +1612,9 @@ impl Command {
                 }
             }
             Command::InsertTextRun(run) => Command::RemoveTextRun(run.clone()),
-            Command::InsertTextRunLike { item, .. } => Command::RemoveTextRun(item.clone()),
+            Command::InsertTextRunLike { item, .. } | Command::InsertPaintedText { item, .. } => {
+                Command::RemoveTextRun(item.clone())
+            }
             Command::RemoveTextRun(run) => Command::InsertTextRun(run.clone()),
             // The same swap `MoveImage` makes, and for the same reason: the
             // item snapshot carries the box it came from, so undoing is
@@ -1445,11 +1668,15 @@ impl Command {
             // replacement out of the queue instead, which leaves the file's
             // original image in place. See the variant's doc.
             Command::ReplaceImageSource { .. } => self.clone(),
+            // Nor does it say what was hidden before.
+            Command::CropImage { .. } => self.clone(),
             // The same standing: inert, and popped out of the queue on undo.
             Command::RestackContent { .. } => self.clone(),
             // The same standing. Its items' boxes after it are not known
             // here, so the matrix that would take them back names nothing.
             Command::TransformContent { .. } => self.clone(),
+            // Nor are the sizes and colours the runs had.
+            Command::SetTextStyle { .. } => self.clone(),
             // Only the origin of `to` is read, so the untouched size rides
             // along — the same swap `MoveTextRun` makes.
             Command::MovePath { item, to } => {
@@ -1780,6 +2007,9 @@ impl EditLog {
 
 #[cfg(test)]
 mod repeat_tests;
+#[cfg(test)]
+#[path = "edit_log/text_style_tests.rs"]
+mod text_style_tests;
 
 #[cfg(test)]
 mod restyle_tests;
@@ -3082,6 +3312,24 @@ mod tests {
         }
     }
 
+    fn sample_paint() -> TextPaint {
+        let upright = Affine {
+            a: 1.0,
+            b: 0.0,
+            c: 0.0,
+            d: 1.0,
+            e: 0.0,
+            f: 0.0,
+        };
+        TextPaint {
+            state: b"1 0 0 rg".to_vec(),
+            font_size: 9.0,
+            text_matrix: upright,
+            ctm: upright,
+            standard_font: None,
+        }
+    }
+
     /// Every page-content command, one of each variant, for the properties
     /// that must hold across all of them.
     fn all_content_commands() -> Vec<Command> {
@@ -3098,6 +3346,10 @@ mod tests {
             Command::InsertTextRunLike {
                 item: sample_text_run(),
                 template: sample_text_run(),
+            },
+            Command::InsertPaintedText {
+                item: sample_text_run(),
+                paint: sample_paint(),
             },
             Command::RemoveTextRun(sample_text_run()),
             Command::MoveTextRun {
@@ -3119,6 +3371,10 @@ mod tests {
             Command::ResizeImage {
                 item: sample_image(),
                 to: sample_rect(72.0, 400.0),
+            },
+            Command::CropImage {
+                item: sample_image(),
+                crop: ImageCrop::NONE,
             },
             Command::ReplaceImageSource {
                 item: sample_image(),
@@ -3210,10 +3466,12 @@ mod tests {
     /// the style.
     #[test]
     fn every_content_command_is_its_own_inverses_inverse() {
-        for command in all_content_commands()
-            .into_iter()
-            .filter(|command| !matches!(command, Command::InsertTextRunLike { .. }))
-        {
+        for command in all_content_commands().into_iter().filter(|command| {
+            !matches!(
+                command,
+                Command::InsertTextRunLike { .. } | Command::InsertPaintedText { .. }
+            )
+        }) {
             assert_eq!(
                 command.inverse().inverse(),
                 command,
@@ -3393,6 +3651,20 @@ mod tests {
             .inverse(),
             Command::RemoveTextRun(run)
         );
+    }
+
+    /// It changes nothing that is on the page, so a lock on the text it took
+    /// its look from has nothing to say about it.
+    #[test]
+    fn a_painted_insertion_names_no_item_and_is_undone_by_removing_its_run() {
+        let run = sample_text_run();
+        let command = Command::InsertPaintedText {
+            item: run.clone(),
+            paint: sample_paint(),
+        };
+        assert!(command.is_content_edit() && command.is_batchable());
+        assert!(!command.names_items());
+        assert_eq!(command.inverse(), Command::RemoveTextRun(run));
     }
 
     #[test]
@@ -4036,7 +4308,13 @@ mod tests {
                     | Command::RepeatContent { .. }
                     | Command::RemoveRepeatedContent { .. }
             );
-            assert_eq!(command.is_batchable(), !names_pages, "{command:?}");
+            // One image at a time, so nothing puts it in a batch.
+            let is_alone = matches!(command, Command::CropImage { .. });
+            assert_eq!(
+                command.is_batchable(),
+                !names_pages && !is_alone,
+                "{command:?}"
+            );
         }
     }
 
@@ -4783,6 +5061,41 @@ mod tests {
         assert!(log.entries().is_empty());
         assert!(log.redo(&mut document));
         assert_eq!(log.entries(), [one]);
+    }
+
+    /// A crop is one inert step no batch holds, refused when it hides less
+    /// than nothing, or leaves nothing to see, and undone by popping it.
+    #[test]
+    fn a_crop_is_a_step_of_its_own_and_undoes_by_popping() {
+        let mut document = Document::blank();
+        let crop = |left: f64, right: f64| Command::CropImage {
+            item: sample_image(),
+            crop: ImageCrop {
+                left,
+                right,
+                ..ImageCrop::NONE
+            },
+        };
+        let mut log = EditLog::new();
+        for refused in [
+            crop(-0.1, 0.0),
+            crop(0.5, 0.5),
+            crop(0.995, 0.0),
+            crop(f64::NAN, 0.0),
+            crop(0.0, f64::INFINITY),
+        ] {
+            assert!(!log.apply(&mut document, refused));
+        }
+        for taken in [crop(0.1, 0.89), crop(0.0, 0.0)] {
+            assert!(taken.is_content_edit() && taken.names_items());
+            assert!(!taken.is_batchable() && !taken.is_annotation_edit());
+            assert!(log.apply(&mut document, taken.clone()));
+            assert!(log.undo(&mut document));
+            assert!(log.entries().is_empty());
+            assert!(log.redo(&mut document));
+            assert_eq!(log.entries(), [taken]);
+            assert!(log.undo(&mut document));
+        }
     }
 
     /// A transform is one inert step a batch may hold, refused when it names

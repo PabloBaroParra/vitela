@@ -118,6 +118,8 @@ pub(crate) const TABLE: &[Row] = &[
     action(Group::Edit, "edit-style-bold", super::BOLD),
     action(Group::Edit, "edit-style-italic", super::ITALIC),
     action(Group::Edit, "edit-style-underline", super::UNDERLINE),
+    action(Group::Edit, "edit-format-copy", super::COPY_FORMAT),
+    action(Group::Edit, "edit-format-paste", super::PASTE_FORMAT),
     action(Group::Edit, "shortcuts-escape", super::ESCAPE),
     Row {
         group: Group::Edit,

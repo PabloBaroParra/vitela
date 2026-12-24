@@ -3,7 +3,7 @@
 use super::*;
 use crate::app::i18n::tr;
 
-const ALL: [Shortcut; 22] = [
+const ALL: [Shortcut; 24] = [
     OPEN,
     SAVE,
     SAVE_AS,
@@ -19,6 +19,8 @@ const ALL: [Shortcut; 22] = [
     BOLD,
     ITALIC,
     UNDERLINE,
+    COPY_FORMAT,
+    PASTE_FORMAT,
     BRING_FORWARD,
     SEND_BACKWARD,
     BRING_TO_FRONT,
@@ -121,6 +123,12 @@ fn gtk_ui_every_tooltip_that_names_a_key_reads_it_from_the_table() {
             "edit-style-underline-tooltip",
             UNDERLINE,
             "Underline the selected text, or the text being retyped (Ctrl+U)",
+        ),
+        (
+            viewer.copy_format.clone().upcast(),
+            "edit-format-copy-tooltip",
+            COPY_FORMAT,
+            "Copy the format of the selected text, then click a text to give it that format (Ctrl+Alt+C)",
         ),
         (
             quick.retype.clone().upcast(),

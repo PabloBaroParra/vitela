@@ -114,6 +114,17 @@ pub(crate) fn fixed(value: f64, decimals: usize) -> String {
     }
 }
 
+/// [`fixed`] without the zeros at its end.
+pub(crate) fn shortest(value: f64, decimals: usize) -> String {
+    let text = fixed(value, decimals);
+    if decimals == 0 {
+        return text;
+    }
+    text.trim_end_matches('0')
+        .trim_end_matches(['.', ','])
+        .to_string()
+}
+
 /// Message `key` in the active language.
 pub(crate) fn tr(key: &str) -> String {
     tr_args(key, &[])

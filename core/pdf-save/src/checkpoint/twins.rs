@@ -15,12 +15,13 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use pdf_document::{
-    Command, ContentItemId, Document, EditLog, ImageSource, PageContent, PageId, Rect,
-    WatermarkLayer, WatermarkMark,
+    Command, ContentItemId, Document, EditLog, ImageItem, ImageSource, PageContent, PageId, Rect,
+    Restack, TextRun, WatermarkLayer, WatermarkMark,
 };
 use pdf_manip::LopdfDocument;
 
 use super::{near, same_size, targets, Item, Target};
+use crate::as_written::{Trace, Traced};
 use crate::bridge::ImportedSources;
 use crate::content::content_page;
 use crate::origin::{
@@ -33,7 +34,12 @@ const SAME_PLACE: f64 = 1e-3;
 
 /// Which of the items alike in one place each target of a command is.
 #[derive(Default)]
-pub(super) struct Twins(Vec<(Item, Rank)>);
+pub(super) struct Twins {
+    ranks: Vec<(Item, Rank)>,
+    /// What tells each run named, which an edit in the queue may have pushed
+    /// onto the place of one like it.
+    runs: Vec<(TextRun, Trace)>,
+}
 
 /// The place of an item among those it could be taken for, in paint order.
 #[derive(Clone, Copy)]
@@ -52,6 +58,8 @@ pub(super) enum Told {
     As(Item),
     /// There is no saying which it is.
     Unknown,
+    /// Nor is it to be looked for where it was: that may be another run.
+    Pushed,
 }
 
 impl Twins {
@@ -62,24 +70,40 @@ impl Twins {
         document: &Document,
         mut shown: impl FnMut(PageId) -> Option<PageContent>,
     ) -> Self {
-        let mut twins = Vec::new();
+        let mut twins = Self::default();
         for target in targets(command) {
             let (item, page) = (target.item(), target.page());
             let Some(content) = shown(page) else { continue };
+            // One held from before it was moved is out of date, and is not to
+            // be found by its number.
+            let is_there = |shown: &TextRun| shown.id == item.id() && near(shown.bbox, item.bbox());
+            let there = content.text_runs.iter().any(is_there);
+            if let (Item::Run(run), true) = (&item, there) {
+                let trace = Trace::of(document, &content.text_runs, run);
+                twins.runs.push((run.clone(), trace));
+            }
             let alike = alike(&item, &content);
             let nth = alike.iter().position(|other| other.id() == item.id());
             if let Some(nth) = nth.filter(|_| alike.len() > 1) {
                 let of = alike.len();
                 let kept = PaintOrder::of(document, page).tells(&item);
-                twins.push((item, Rank { nth, of, kept }));
+                twins.ranks.push((item, Rank { nth, of, kept }));
             }
         }
-        Self(twins)
+        twins
     }
 
     /// Which item of `written` `held` is, if it had twins before.
     pub(super) fn tell(&self, held: &Item, written: Option<&PageContent>) -> Told {
-        let Some((_, rank)) = self.0.iter().find(|(item, _)| item == held) else {
+        if let (Item::Run(held), Some(written)) = (held, written) {
+            let trace = self.runs.iter().find(|(run, _)| run == held);
+            match trace.map(|(_, trace)| trace.find(held, &written.text_runs)) {
+                Some(Traced::At(run)) => return Told::As(Item::Run(run)),
+                Some(Traced::Unsure) => return Told::Pushed,
+                Some(Traced::WhereShown) | None => {}
+            }
+        }
+        let Some((_, rank)) = self.ranks.iter().find(|(item, _)| item == held) else {
             return Told::Alone;
         };
         let mut alike = written.map_or_else(Vec::new, |written| alike(held, written));
@@ -120,9 +144,11 @@ fn alike(held: &Item, content: &PageContent) -> Vec<Item> {
 /// Either a copy a paste or a repeat still in the queue put there, when
 /// something on the page answers to its description — as the page is shown,
 /// or as the file has it, which is what an edit is checked against. Or an
-/// item of the file with a twin, when both are nameless (a shape, a picture
-/// written in the page): its number tells them apart, and an edit in the
-/// queue gave the items new ones.
+/// item of the file with a twin, when nothing but their numbers tells them
+/// apart, and an edit in the queue gave the items new ones. A name tells
+/// no picture from its twin: each may be cropped, faint or clipped its own way,
+/// have something between it and the other, or be in a form that means another
+/// picture by it.
 pub(crate) fn names_a_twin(
     document: &Document,
     base: &LopdfDocument,
@@ -359,7 +385,9 @@ pub(super) fn adds(live: &EditLog, held: &Item) -> bool {
     };
     (children.iter().enumerate()).any(|(part, child)| match (child, held) {
         (
-            Command::InsertTextRun(item) | Command::InsertTextRunLike { item, .. },
+            Command::InsertTextRun(item)
+            | Command::InsertTextRunLike { item, .. }
+            | Command::InsertPaintedText { item, .. },
             Item::Run(held),
         ) => same(part, item.page, item.bbox) && item.text == held.text,
         (Command::InsertImage { item, .. }, Item::Image(_)) => same(part, item.page, item.bbox),
@@ -368,7 +396,7 @@ pub(super) fn adds(live: &EditLog, held: &Item) -> bool {
 }
 
 /// Whether `id` is that of an item a paste or a repeat in the queue adds.
-fn is_a_copy(document: &Document, id: ContentItemId) -> bool {
+pub(crate) fn is_a_copy(document: &Document, id: ContentItemId) -> bool {
     pdf_edit::pending_log_index(id)
         .and_then(|index| document.pending_edits.entries().get(index))
         .is_some_and(|entry| {
@@ -415,8 +443,7 @@ fn is_nameless(item: &Item) -> bool {
 /// away it says so for every shape: see [`Lines::go_with`].
 fn renumbers(entry: &Command, item: &Item) -> bool {
     let page = item.page();
-    let named_image = matches!(item, Item::Image(_)) && !is_nameless(item);
-    if named_image || pdf_edit::pending_log_index(item.id()).is_some() {
+    if pdf_edit::pending_log_index(item.id()).is_some() {
         return false;
     }
     match (entry, item) {
@@ -443,7 +470,7 @@ fn renumbers(entry: &Command, item: &Item) -> bool {
             },
             Item::Path(_),
         ) => run.page == page && (from.underline && !to.underline || from.strike && !to.strike),
-        // A replaced one is no longer nameless, and keeps its place.
+        // A replaced one keeps its place.
         (Command::RemoveImage { item: gone, .. }, Item::Image(item)) => {
             gone.page == page && gone.id.0 < item.id.0
         }
@@ -451,6 +478,15 @@ fn renumbers(entry: &Command, item: &Item) -> bool {
             watermark.layer == WatermarkLayer::UnderContent
                 && matches!(watermark.mark, WatermarkMark::Image { .. })
                 && watermark.pages.contains(&page)
+        }
+        // Pictures are numbered among pictures, so only one that goes past
+        // this one, or this one itself, changes its number.
+        (Command::RestackContent { images, to, .. }, Item::Image(item)) => {
+            let passes = |moved: &ImageItem| match to {
+                Restack::Forward | Restack::ToFront => moved.id.0 <= item.id.0,
+                Restack::Backward | Restack::ToBack => moved.id.0 >= item.id.0,
+            };
+            restacks(entry, page) && images.iter().any(passes)
         }
         _ => restacks(entry, page),
     }
@@ -466,9 +502,13 @@ fn renumbers(entry: &Command, item: &Item) -> bool {
 /// - `MoveTextRun` (a moved block or selection is a batch of them): the run is
 ///   painted again after everything else (`bring_run_to_front` in
 ///   `pdf-edit`), so none is told where one was moved to.
+/// - `RestyleTextRun` that takes a line off a run and one that gives it back,
+///   as for a run that bold pushes along (`measured_text`): the line is painted
+///   again after everything else, so no shape is told.
 ///
 /// The rest rewrite an item where it is: moves and resizes of images and
-/// shapes, `TransformContent`, retypes, restyles, a replaced image. What
+/// shapes, `CropImage`, `TransformContent`, `SetTextStyle` with the lines of its runs,
+/// retypes, other restyles, a replaced image. What
 /// inserts, pastes, repeats, watermarks and new underlines add with
 /// `append_to_content` is new to the page, not moved. **An edit that comes to
 /// repaint what is there with `append_to_content` or `prepend_to_content`
@@ -477,6 +517,8 @@ fn renumbers(entry: &Command, item: &Item) -> bool {
 pub struct PaintOrder {
     /// Where runs were moved to; `None` when nothing is known.
     moved_onto: Option<Vec<Rect>>,
+    /// Whether the line of a run was drawn anew.
+    redraws_lines: bool,
 }
 
 impl PaintOrder {
@@ -492,12 +534,18 @@ impl PaintOrder {
         };
         Self {
             moved_onto: (!queue().any(|entry| restacks(entry, page))).then(moved_onto),
+            redraws_lines: redraws_lines(queue(), page),
         }
     }
 
-    /// Whether it tells images and shapes from their twins.
-    pub(super) fn is_known(&self) -> bool {
+    /// Whether it tells images from their twins.
+    pub(super) fn tells_images(&self) -> bool {
         self.moved_onto.is_some()
+    }
+
+    /// Whether it tells shapes from theirs.
+    pub(super) fn tells_paths(&self) -> bool {
+        self.moved_onto.is_some() && !self.redraws_lines
     }
 
     /// Whether it tells a run that starts where `bbox` does from its twins.
@@ -506,16 +554,47 @@ impl PaintOrder {
         moved_onto.is_some_and(|onto| !onto.iter().any(|to| near(*to, bbox)))
     }
 
+    /// Whether all the text is painted in the order it is shown in.
+    pub(crate) fn is_kept(&self) -> bool {
+        self.moved_onto.as_ref().is_some_and(Vec::is_empty)
+    }
+
     fn tells(&self, item: &Item) -> bool {
         match item {
             Item::Run(run) => self.tells_run(run.bbox),
-            Item::Image(_) | Item::Path(_) => self.is_known(),
+            Item::Image(_) => self.tells_images(),
+            Item::Path(_) => self.tells_paths(),
         }
     }
 }
 
 fn restacks(entry: &Command, page: PageId) -> bool {
     matches!(entry, Command::RestackContent { .. }) && content_page(entry) == Some(page)
+}
+
+/// Whether one of `queue` takes the line of a run on `page` off and a later
+/// one draws it again.
+fn redraws_lines<'a>(queue: impl Iterator<Item = &'a Command>, page: PageId) -> bool {
+    let mut off = HashSet::new();
+    for entry in queue {
+        let Command::RestyleTextRun { item, from, to } = entry else {
+            continue;
+        };
+        if item.page != page {
+            continue;
+        }
+        for (strike, from, to) in [
+            (false, from.underline, to.underline),
+            (true, from.strike, to.strike),
+        ] {
+            if from && !to {
+                off.insert((item.id, strike));
+            } else if to && off.contains(&(item.id, strike)) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// `entries`, with the edits of a batch one by one.

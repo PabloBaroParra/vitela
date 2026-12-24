@@ -18,7 +18,7 @@
 use std::collections::HashMap;
 
 use lopdf::{dictionary, Dictionary, Document, Object, ObjectId, Stream};
-use pdf_document::{ContentClip, ImageSource, PageContent, PageId, Rect};
+use pdf_document::{ContentClip, PageContent, PageId, Rect};
 
 use crate::edit::{format_number, resolve_image, resolve_text_run};
 use crate::error::EditError;
@@ -110,10 +110,9 @@ pub fn copy_selection(
     for image in &selection.images {
         let target = resolve_image(&located, image)?;
         page_scope(&target.form_path)?;
-        let paint = match &target.item.source {
-            ImageSource::Resource(name) => format!("/{name} Do").into_bytes(),
-            ImageSource::Inline => bytes_of(target.stream_index, target.operation_span.clone())?,
-        };
+        // Verbatim, with the crop this crate put around it: a copy shows
+        // what is seen.
+        let paint = bytes_of(target.stream_index, target.operation_span.clone())?;
         let mut piece = format!("q {} ", matrix_operator(target.ctm_at_paint)).into_bytes();
         piece.extend_from_slice(&paint);
         piece.extend_from_slice(b" Q");

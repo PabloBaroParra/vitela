@@ -3,7 +3,7 @@
 use gtk::gdk::ModifierType;
 use gtk::prelude::*;
 use pdf_document::{Affine, AnnotationId, Command, PageId};
-use pdf_render::PageRotation;
+use pdf_render::{point_to_pdf, PageRotation};
 
 use super::*;
 use crate::app::content_edit::duplicate::duplicate_by;
@@ -13,6 +13,7 @@ use crate::app::content_edit::test_support::Fixture;
 use crate::app::content_edit::tracked::testing::{press, *};
 use crate::app::content_edit::{offers, quick_actions, watermark};
 use crate::app::i18n::tr;
+use crate::app::layout::{set_zoom, Zoom};
 use crate::app::selection::{drag_to, draw_highlights, handle_reach, press as press_page, release};
 use crate::app::state::ContentInsertKind;
 use crate::app::test_support::wait_until;
@@ -73,52 +74,59 @@ fn middles(viewer: &Viewer) -> ((f64, f64), (f64, f64)) {
     })
 }
 
-/// A drag of the handle in the making.
+/// A drag of the handle in the making. Where it began and what it goes round
+/// are kept in PDF page space: the page may be laid out at another zoom
+/// before it ends, and GTK says where the pointer is on the page as it is by
+/// then.
 struct Turn<'a> {
     viewer: &'a Viewer,
     start: (f64, f64),
     middle: (f64, f64),
-    at: (f64, f64),
+    /// How far round the pointer is, clockwise on screen.
+    degrees: f64,
 }
 
 impl<'a> Turn<'a> {
     fn begin(viewer: &'a Viewer, held: ModifierType) -> Self {
-        let start = seen(viewer).at;
-        press_page(viewer, 0, start, held);
-        let (_, middle) = middles(viewer);
+        let at = seen(viewer).at;
+        press_page(viewer, 0, at, held);
+        let (middle, _) = middles(viewer);
+        let start = with_session(viewer, |session| {
+            let (x, y) = point_to_pdf(at.0, at.1, session.pages[0].placement());
+            (f64::from(x), f64::from(y))
+        });
         Self {
             viewer,
             start,
             middle,
-            at: start,
+            degrees: 0.0,
         }
+    }
+
+    /// Where the drag began and where the pointer is, on the page's layer as
+    /// it is laid out now.
+    fn on_layer(&self) -> ((f64, f64), (f64, f64)) {
+        let page = with_session(self.viewer, |session| session.pages[0].placement());
+        let start = place_point(self.start, page);
+        let middle = place_point(self.middle, page);
+        (start, geometry::turned_about(middle, start, self.degrees))
     }
 
     /// The pointer goes round to `degrees` from where it was pressed,
     /// clockwise on screen.
     fn to(&mut self, degrees: f64, held: ModifierType) {
-        let (sin, cos) = degrees.to_radians().sin_cos();
-        let (x, y) = (self.start.0 - self.middle.0, self.start.1 - self.middle.1);
-        self.at = (
-            self.middle.0 + x * cos - y * sin,
-            self.middle.1 + x * sin + y * cos,
-        );
+        self.degrees = degrees;
+        let (_, at) = self.on_layer();
         let area = layer(self.viewer);
-        drag_to(self.viewer, 0, Some(&area), self.at, held);
+        drag_to(self.viewer, 0, Some(&area), at, held);
     }
 
     /// Lets go, before the refresh the edit asks for.
     fn end(self, held: ModifierType) {
         let viewer = self.viewer;
-        let offset = (self.at.0 - self.start.0, self.at.1 - self.start.1);
-        release(
-            viewer,
-            0,
-            Some(&layer(viewer)),
-            Some(self.start),
-            offset,
-            held,
-        );
+        let (start, at) = self.on_layer();
+        let offset = (at.0 - start.0, at.1 - start.1);
+        release(viewer, 0, Some(&layer(viewer)), Some(start), offset, held);
         assert!(with_session(viewer, |session| session
             .rotation_drag
             .is_none()));
@@ -397,17 +405,22 @@ fn gtk_ui_a_turn_ends_with_the_document_it_began_in() {
     assert!(!entries(viewer).iter().any(turned));
 }
 
+/// A click on the picture of an opened file's page.
+fn pick_the_picture(viewer: &Viewer) {
+    let at = with_session(viewer, |session| {
+        place_point(PICTURE, session.pages[0].placement())
+    });
+    press_page(viewer, 0, at, NONE);
+    release(viewer, 0, None, Some(at), (0.0, 0.0), NONE);
+}
+
 /// The refresh of one turn lands in the middle of the next, which goes on.
 #[gtk::test]
 fn gtk_ui_a_turn_goes_on_through_the_refresh_of_the_one_before() {
     let file = open("turning", &mut document_of(PAGE));
     let viewer = &file.built.viewer;
     let said = viewer.said_log();
-    let at = with_session(viewer, |session| {
-        place_point(PICTURE, session.pages[0].placement())
-    });
-    press_page(viewer, 0, at, NONE);
-    release(viewer, 0, None, Some(at), (0.0, 0.0), NONE);
+    pick_the_picture(viewer);
     turn_by(viewer, 30.0, NONE);
     let mut turn = Turn::begin(viewer, NONE);
     turn.to(20.0, NONE);
@@ -417,6 +430,28 @@ fn gtk_ui_a_turn_goes_on_through_the_refresh_of_the_one_before() {
     assert_eq!(reading(viewer), "55°");
     turn.end(NONE);
     assert_eq!(entries(viewer).len(), 2);
+    assert_eq!(field(viewer), "55");
+}
+
+/// The page is laid out at another zoom in the middle of a turn, as when a
+/// file opened before the window had a size gets its first real layout: the
+/// turn is still the one the pointer makes on the page.
+#[gtk::test]
+fn gtk_ui_a_turn_goes_on_through_a_change_of_zoom() {
+    let file = open("turning-zoom", &mut document_of(PAGE));
+    let viewer = &file.built.viewer;
+    set_zoom(viewer, Zoom::Custom(0.1));
+    pick_the_picture(viewer);
+    turn_by(viewer, 30.0, NONE);
+    let before = entries(viewer).len();
+    let mut turn = Turn::begin(viewer, NONE);
+    turn.to(20.0, NONE);
+    // A page 612 wide fitted to a view of 450.
+    set_zoom(viewer, Zoom::Custom(450.0 / 612.0));
+    turn.to(25.0, NONE);
+    assert_eq!(reading(viewer), "55°");
+    turn.end(NONE);
+    assert_eq!(entries(viewer).len(), before + 1);
     assert_eq!(field(viewer), "55");
 }
 

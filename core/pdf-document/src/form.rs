@@ -23,6 +23,30 @@ pub enum FontFamily {
     Courier,
 }
 
+impl FontFamily {
+    pub const ALL: [Self; 3] = [Self::Helvetica, Self::TimesRoman, Self::Courier];
+
+    /// The `/BaseFont` name, which is also what the AFM width tables are
+    /// looked up by.
+    pub fn base_font_name(self) -> &'static str {
+        match self {
+            Self::Helvetica => "Helvetica",
+            Self::TimesRoman => "Times-Roman",
+            Self::Courier => "Courier",
+        }
+    }
+
+    /// The `/Font` resource name `/DA` strings and appearance streams call
+    /// it by: Adobe's own abbreviations.
+    pub fn resource_name(self) -> &'static str {
+        match self {
+            Self::Helvetica => "Helv",
+            Self::TimesRoman => "TiRo",
+            Self::Courier => "Cour",
+        }
+    }
+}
+
 /// A field's appearance style — round-trips through `/DA` (decision 3).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TextStyle {

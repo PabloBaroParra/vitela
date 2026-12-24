@@ -9,7 +9,12 @@
 //! state is left out of the command, so a mixed selection is evened out
 //! rather than flipped run by run.
 
+use std::cell::RefCell;
+use std::sync::{Arc, Weak};
+
 use pdf_document::{Command, Document, TextRun, TextRunLook};
+use pdf_edit::RunLook;
+use pdf_manip::LopdfDocument;
 
 use crate::app::state::DocumentSession;
 
@@ -135,6 +140,34 @@ fn queued(document: &Document, run: &TextRun) -> Option<(TextRunLook, TextRunLoo
         })
 }
 
+/// The look last read of a new text: of which document, after how many edits.
+type LastRead = (Weak<LopdfDocument>, u64, TextRun, Option<RunLook>);
+
+thread_local! {
+    static LAST_READ: RefCell<Option<LastRead>> = const { RefCell::new(None) };
+}
+
+/// What `read` says of `run`, asked once for each edit: the look of a new text
+/// is read off a copy of the document, and the buttons ask at every refresh.
+fn once_an_edit(
+    base: &Arc<LopdfDocument>,
+    revision: u64,
+    run: &TextRun,
+    read: impl FnOnce() -> Option<RunLook>,
+) -> Option<RunLook> {
+    let known = LAST_READ.with_borrow(|last| {
+        let (document, at, of, look) = last.as_ref()?;
+        let same = std::ptr::eq(document.as_ptr(), Arc::as_ptr(base));
+        (same && *at == revision && of == run).then_some(*look)
+    });
+    known.unwrap_or_else(|| {
+        let look = read();
+        let last = (Arc::downgrade(base), revision, run.clone(), look);
+        LAST_READ.set(Some(last));
+        look
+    })
+}
+
 /// How each of `runs` looks now: its queued restyle when it has one, the
 /// file's own look otherwise, plain for a run only a pending edit holds.
 /// `None` when a run's look cannot be read at all, which disables the
@@ -149,14 +182,19 @@ pub(crate) fn run_states(session: &DocumentSession, runs: &[TextRun]) -> Option<
         .collect();
     runs.iter()
         .map(|run| {
-            let read = pdf_save::text_run_look_of(
-                document,
-                &backing.base,
-                pdf_save::ImportedSources::new(&sources),
-                run,
-            )
-            .ok()
-            .flatten();
+            let read = || {
+                let sources = pdf_save::ImportedSources::new(&sources);
+                pdf_save::text_run_look_of(document, &backing.base, sources, run)
+                    .ok()
+                    .flatten()
+            };
+            let added = pdf_edit::pending_log_index(run.id)
+                .and_then(|index| document.pending_edits.entries().get(index));
+            let read = if matches!(added, Some(Command::InsertPaintedText { .. })) {
+                once_an_edit(&backing.base, session.edit_revision, run, read)
+            } else {
+                read()
+            };
             // A run only a pending edit holds (an insertion, a paste) is in
             // no file yet: it shows plain, and a press goes to the core,
             // which writes the queue into a checkpoint when it has to.
@@ -208,6 +246,25 @@ mod tests {
             font_kind: FontKind::Standard14,
             text: format!("run{id}"),
         }
+    }
+
+    #[test]
+    fn the_look_of_a_new_text_is_read_once_an_edit() {
+        let base = Arc::new(LopdfDocument::from_lopdf(lopdf::Document::new()));
+        let other = Arc::new(LopdfDocument::from_lopdf(lopdf::Document::new()));
+        let reads = std::cell::Cell::new(0);
+        let ask = |base: &Arc<LopdfDocument>, revision, id| {
+            let read = || {
+                reads.set(reads.get() + 1);
+                None
+            };
+            once_an_edit(base, revision, &run(id), read);
+            reads.get()
+        };
+        assert_eq!([ask(&base, 1, 1), ask(&base, 1, 1)], [1, 1]);
+        assert_eq!(ask(&base, 2, 1), 2);
+        assert_eq!(ask(&base, 2, 2), 3);
+        assert_eq!(ask(&other, 2, 2), 4);
     }
 
     fn state(id: u64, bold: bool) -> RunState {

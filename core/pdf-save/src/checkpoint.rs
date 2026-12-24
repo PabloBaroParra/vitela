@@ -60,7 +60,7 @@ use std::collections::HashMap;
 
 use pdf_document::{
     Command, ContentClip, Document, EditLog, ImageItem, PageContent, PageId, PathItem, Rect,
-    TextRun, TransformItem,
+    StyledText, TextRun, TransformItem,
 };
 use pdf_edit::Selection;
 use pdf_manip::LopdfDocument;
@@ -75,7 +75,7 @@ use crate::security::SaveIntent;
 use crate::strategy::{save_document, SaveInput, SignatureAcknowledgement};
 
 pub use twins::PaintOrder;
-pub(crate) use twins::{last_painted_first, names_a_twin, turns_later_edits_to_a_twin};
+pub(crate) use twins::{is_a_copy, last_painted_first, names_a_twin, turns_later_edits_to_a_twin};
 use twins::{Told, Twins};
 
 pub use follow::{
@@ -424,7 +424,7 @@ pub fn record_after_checkpoint<S: CheckpointSession, E>(
     .map_err(|()| failure.take().unwrap_or(refusal))
 }
 
-/// Whether `command` moves, resizes, mirrors, removes or replaces an inline
+/// Whether `command` moves, resizes, crops, mirrors, removes or replaces an inline
 /// (`BI … EI`) image that a queued replacement already names.
 ///
 /// The base still holds such an image as it was, so it accepts the edit —
@@ -443,6 +443,7 @@ pub fn edits_a_replaced_inline_image<S: CheckpointSession>(session: &S, command:
     match command {
         Command::MoveImage { item, .. }
         | Command::ResizeImage { item, .. }
+        | Command::CropImage { item, .. }
         | Command::RemoveImage { item, .. }
         | Command::ReplaceImageSource { item, .. } => is_a_replaced_inline_image(session, item),
         Command::TransformContent { items, .. } => items.iter().any(|item| match item {
@@ -589,8 +590,11 @@ fn copy_from_written_blank_page<S: CheckpointSession>(
         return None;
     }
     let (written, object) = written_blank_page(session.document(), page).ok()?;
-    let rebound = rebind_on_written_page(page, &written, object, held)?;
-    let members = written_members(&rebound, written_page_reader(page, &written, object))?;
+    let rebound = rebind_on_written_page(page, written.as_lopdf(), object, held)?;
+    let members = written_members(
+        &rebound,
+        written_page_reader(page, written.as_lopdf(), object),
+    )?;
     Some(
         pdf_edit::copy_selection(written.as_lopdf(), object, &members)
             .map_err(|error| RecordError::Invalid(error.into())),
@@ -608,7 +612,7 @@ fn copy_from_written_blank_page<S: CheckpointSession>(
 /// the command names what the save's replay will find on the page.
 pub(crate) fn rebind_on_written_page(
     page: PageId,
-    written: &LopdfDocument,
+    written: &lopdf::Document,
     object: lopdf::ObjectId,
     command: Command,
 ) -> Option<Command> {
@@ -630,7 +634,7 @@ pub(crate) fn rebind_on_written_page(
 /// id it names, which is the caller's (often synthetic) one.
 pub(crate) fn rebind_for_replay(
     page: PageId,
-    written: &LopdfDocument,
+    written: &lopdf::Document,
     object: lopdf::ObjectId,
     command: Command,
 ) -> Option<Command> {
@@ -649,7 +653,7 @@ pub(crate) fn rebind_for_replay(
 /// for it.
 fn written_page_reader<'a>(
     page: PageId,
-    written: &'a LopdfDocument,
+    written: &'a lopdf::Document,
     object: lopdf::ObjectId,
 ) -> impl FnMut(PageId) -> Option<PageContent> + 'a {
     let mut read: Option<Option<PageContent>> = None;
@@ -657,10 +661,8 @@ fn written_page_reader<'a>(
         if wanted != page {
             return None;
         }
-        read.get_or_insert_with(|| {
-            pdf_edit::read_page_object_content(written.as_lopdf(), object, page).ok()
-        })
-        .clone()
+        read.get_or_insert_with(|| pdf_edit::read_page_object_content(written, object, page).ok())
+            .clone()
     }
 }
 
@@ -1011,6 +1013,10 @@ fn rebind_with(
         let rebound = match twins.tell(&held, content(held.page()).as_ref()) {
             Told::As(item) => item,
             Told::Alone => rebind_item(held.clone(), &mut content),
+            Told::Pushed => {
+                lost = true;
+                held.clone()
+            }
             Told::Unknown => {
                 // One of the file keeps its name, which may still tell it.
                 lost |= pdf_edit::pending_log_index(held.id()).is_some()
@@ -1145,6 +1151,10 @@ fn map_targets(command: Command, map: &mut dyn FnMut(Item) -> Item) -> Command {
             item: image(item, map),
             to,
         },
+        Command::CropImage { item, crop } => Command::CropImage {
+            item: image(item, map),
+            crop,
+        },
         Command::ReplaceImageSource { item, after } => Command::ReplaceImageSource {
             item: image(item, map),
             after,
@@ -1180,13 +1190,43 @@ fn map_targets(command: Command, map: &mut dyn FnMut(Item) -> Item) -> Command {
                 .collect(),
             by,
         },
+        Command::SetTextStyle {
+            texts,
+            size,
+            fill,
+            letter_spacing,
+            arrange,
+            boxes,
+            word_spacings,
+            lines,
+        } => Command::SetTextStyle {
+            texts: texts
+                .into_iter()
+                .map(|text| StyledText {
+                    lines: (text.lines.into_iter())
+                        .map(|line| line.into_iter().map(|item| run(item, map)).collect())
+                        .collect(),
+                    ..text
+                })
+                .collect(),
+            size,
+            fill,
+            letter_spacing,
+            arrange,
+            boxes,
+            word_spacings,
+            lines,
+        },
         Command::Batch(children) => Command::Batch(
             children
                 .into_iter()
                 .map(|child| map_targets(child, map))
                 .collect(),
         ),
-        other => other,
+        other => {
+            debug_assert!(!other.names_items(), "no targets for {other:?}");
+            other
+        }
     }
 }
 
@@ -1241,6 +1281,7 @@ fn targets(command: &Command) -> Vec<Target<'_>> {
         Command::RemoveImage { item, .. }
         | Command::MoveImage { item, .. }
         | Command::ResizeImage { item, .. }
+        | Command::CropImage { item, .. }
         | Command::ReplaceImageSource { item, .. } => vec![Target::Image(item)],
         Command::MovePath { item, .. }
         | Command::ResizePath { item, .. }
@@ -1263,9 +1304,27 @@ fn targets(command: &Command) -> Vec<Target<'_>> {
                 TransformItem::Path(item) => Target::Path(item),
             })
             .collect(),
+        Command::SetTextStyle { texts, .. } => {
+            let runs = texts.iter().flat_map(|text| text.runs());
+            runs.map(Target::Run).collect()
+        }
         Command::Batch(children) => children.iter().flat_map(targets).collect(),
-        _ => Vec::new(),
+        other => {
+            debug_assert!(!other.names_items(), "no targets for {other:?}");
+            Vec::new()
+        }
     }
+}
+
+/// The runs among what `command` names.
+pub(crate) fn runs_named(command: &Command) -> Vec<&TextRun> {
+    let runs = targets(command)
+        .into_iter()
+        .filter_map(|target| match target {
+            Target::Run(run) => Some(run),
+            Target::Image(_) | Target::Path(_) => None,
+        });
+    runs.collect()
 }
 
 /// The one candidate `same` accepts whose origin is within

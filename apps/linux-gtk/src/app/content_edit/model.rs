@@ -88,6 +88,18 @@ pub(crate) fn block_stand_in(run: TextRun, block: &[TextRun]) -> TextRun {
     }
 }
 
+/// `runs`, at least one of them, as a block is held: their stand-in, and all
+/// of them unless there is only the one.
+pub(crate) fn as_block(runs: Vec<TextRun>) -> (TextRun, Vec<TextRun>) {
+    let block = if runs.len() > 1 {
+        runs.clone()
+    } else {
+        Vec::new()
+    };
+    let first = runs.into_iter().next().expect("a block has a run");
+    (block_stand_in(first, &block), block)
+}
+
 /// The text run whose bounding box contains `point` (in PDF page space), of
 /// those `among` lets in, or `None` if it lands outside every one.
 ///
@@ -250,7 +262,9 @@ pub(crate) fn reserved_font_resource_names(pending: &EditLog) -> Vec<String> {
         .entries()
         .iter()
         .filter_map(|command| match command {
-            Command::InsertTextRun(run) => Some(run.resource_font_name.clone()),
+            Command::InsertTextRun(run) | Command::InsertPaintedText { item: run, .. } => {
+                Some(run.resource_font_name.clone())
+            }
             _ => None,
         })
         .collect()

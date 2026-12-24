@@ -8,13 +8,13 @@
 //! the parser measures it, from the item's own points, under everything the
 //! queue has done to it so far.
 
-use crate::image_turn::ImageTurn;
+use crate::image_crop::{refusal, shown_box, to_written, CropRefusal, ImageFrame};
 use crate::parse::matrix::Matrix;
 use crate::parse::path::{bounding_box, page_mapping, PathSegment};
 use crate::parse::{read_located_content, LocatedContent};
 use lopdf::{Document, ObjectId};
-use pdf_document::{Command, ContentItemId, EditLog, PageId, Rect};
-use std::collections::HashMap;
+use pdf_document::{Command, ContentItemId, EditLog, ImageCrop, PageId, Rect};
+use std::collections::{HashMap, HashSet};
 
 use super::{pending_log_index, PENDING_ITEM_ID_BASE, PENDING_PART_SHIFT};
 
@@ -26,15 +26,22 @@ pub(super) enum Kind {
 
 /// What an item is drawn from, before the queue moved it.
 enum Shape {
-    /// An image: the unit square under its matrix.
-    Square(Matrix),
+    /// An image: the unit square under its matrix, less what is hidden of it.
+    Square(Square),
     Path(Vec<PathSegment>, Matrix),
+}
+
+struct Square {
+    ctm: Matrix,
+    crop: ImageCrop,
+    /// Why it cannot be cropped, if it cannot.
+    refusal: Option<CropRefusal>,
 }
 
 impl Shape {
     fn covers(&self, moved: Matrix) -> Rect {
         match self {
-            Shape::Square(ctm) => ctm.then(moved).bounding_box(0.0, 0.0, 1.0, 1.0),
+            Shape::Square(square) => shown_box(square.ctm.then(moved), square.crop),
             Shape::Path(segments, ctm) => bounding_box(segments, ctm.then(moved)),
         }
     }
@@ -48,6 +55,11 @@ pub(super) struct Geometry<'a> {
     page_object: ObjectId,
     /// What page space went through for each item touched so far.
     moved: HashMap<(Kind, ContentItemId), Matrix>,
+    /// What the queue last hid of each image it cropped.
+    crops: HashMap<ContentItemId, ImageCrop>,
+    /// Images the queue gives another source, which makes an object of one
+    /// that was written inline.
+    replaced: HashSet<ContentItemId>,
     /// The page as the file draws it. Read when the first transform asks:
     /// most queues hold none.
     page: Option<Option<LocatedContent>>,
@@ -69,6 +81,8 @@ impl<'a> Geometry<'a> {
             document,
             page_object,
             moved: HashMap::new(),
+            crops: HashMap::new(),
+            replaced: HashSet::new(),
             page: None,
             pastes: HashMap::new(),
         }
@@ -77,6 +91,21 @@ impl<'a> Geometry<'a> {
     /// An edit took the item from the box `from` to the box `to`.
     pub(super) fn reboxed(&mut self, kind: Kind, id: ContentItemId, from: Rect, to: Rect) {
         self.then(kind, id, page_mapping(from, to));
+    }
+
+    /// The box the image is seen in once `crop` is what is hidden of it;
+    /// `None` where that cannot be told, which is refused before it is queued.
+    pub(super) fn cropped(&mut self, id: ContentItemId, crop: ImageCrop) -> Option<Rect> {
+        // As the save writes it: less than that is none.
+        self.crops.insert(id, to_written(crop));
+        let moved = self.moved.get(&(Kind::Image, id)).copied();
+        let shape = self.shape(Kind::Image, id)?;
+        Some(shape.covers(moved.unwrap_or(Matrix::IDENTITY)))
+    }
+
+    /// The image paints another picture from here on.
+    pub(super) fn replaced(&mut self, id: ContentItemId) {
+        self.replaced.insert(id);
     }
 
     /// The box the item at `now` covers once it went through `by`.
@@ -103,14 +132,13 @@ impl<'a> Geometry<'a> {
     }
 
     /// How the image is painted, with everything the queue did to it.
-    pub(super) fn image_turn(&mut self, id: ContentItemId) -> Option<ImageTurn> {
-        let Shape::Square(ctm) = self.shape(Kind::Image, id)? else {
+    pub(super) fn image_frame(&mut self, id: ContentItemId) -> Option<ImageFrame> {
+        let Shape::Square(square) = self.shape(Kind::Image, id)? else {
             return None;
         };
         let moved = self.moved.get(&(Kind::Image, id));
-        Some(ImageTurn::of(
-            ctm.then(moved.copied().unwrap_or(Matrix::IDENTITY)),
-        ))
+        let placed = square.ctm.then(moved.copied().unwrap_or(Matrix::IDENTITY));
+        Some(ImageFrame::new(placed, square.crop, square.refusal))
     }
 
     fn then(&mut self, kind: Kind, id: ContentItemId, by: Matrix) -> Matrix {
@@ -120,6 +148,20 @@ impl<'a> Geometry<'a> {
     }
 
     fn shape(&mut self, kind: Kind, id: ContentItemId) -> Option<Shape> {
+        let mut shape = self.drawn(kind, id)?;
+        if let Shape::Square(square) = &mut shape {
+            if let Some(crop) = self.crops.get(&id) {
+                square.crop = *crop;
+            }
+            if square.refusal == Some(CropRefusal::Inline) && self.replaced.contains(&id) {
+                square.refusal = None;
+            }
+        }
+        Some(shape)
+    }
+
+    /// The item before the queue did anything to it.
+    fn drawn(&mut self, kind: Kind, id: ContentItemId) -> Option<Shape> {
         let Some(index) = pending_log_index(id) else {
             let (document, page_object) = (self.document, self.page_object);
             let page = self
@@ -133,9 +175,11 @@ impl<'a> Geometry<'a> {
             command => command,
         };
         match command {
-            Command::InsertImage { item, .. } => {
-                Some(Shape::Square(Matrix::placing_unit_square(item.bbox)))
-            }
+            Command::InsertImage { item, .. } => Some(Shape::Square(Square {
+                ctm: Matrix::placing_unit_square(item.bbox),
+                crop: ImageCrop::NONE,
+                refusal: None,
+            })),
             Command::PasteContent { .. } | Command::RepeatContent { .. } => {
                 let (clip, to) = command.pasted_on(self.page_id)?;
                 let paste = self
@@ -169,7 +213,11 @@ fn shape_in(
         Kind::Image => {
             let mut images = content.images.iter().enumerate();
             let (_, image) = images.find(|(at, image)| is(image.item.id, *at))?;
-            Some(Shape::Square(image.ctm_at_paint.then(shift)))
+            Some(Shape::Square(Square {
+                ctm: image.ctm_at_paint.then(shift),
+                crop: image.crop,
+                refusal: refusal(image),
+            }))
         }
         Kind::Path => {
             let mut paths = content.paths.iter().enumerate();

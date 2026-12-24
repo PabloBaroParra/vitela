@@ -227,7 +227,7 @@ fn drawn_again(located: &LocatedContent, place: Place) -> bool {
 
 /// Whether two ways down from the page go by the same names, and so end in
 /// the same form.
-fn same_forms(a: &[FormStep], b: &[FormStep]) -> bool {
+pub(crate) fn same_forms(a: &[FormStep], b: &[FormStep]) -> bool {
     a.len() == b.len() && (a.iter().zip(b)).all(|(a, b)| a.resource_name == b.resource_name)
 }
 

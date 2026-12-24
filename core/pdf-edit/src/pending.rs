@@ -15,7 +15,9 @@
 mod geometry;
 
 use crate::clipboard::PastedClips;
+use crate::image_crop::ImageFrame;
 use crate::image_turn::ImageTurn;
+use crate::measure::{QueuedSpacing, RunMeasures};
 use geometry::{Geometry, Kind};
 use lopdf::{Document, ObjectId};
 use pdf_document::{
@@ -122,8 +124,13 @@ impl<'a> PendingPage<'a> {
     /// How the image `id` lies on the page, or `None` when the page has no
     /// such image or it cannot be read.
     pub fn image_turn(&mut self, id: ContentItemId) -> Option<ImageTurn> {
+        Some(self.image_frame(id)?.turn())
+    }
+
+    /// [`Self::image_turn`], and what of the picture is hidden.
+    pub fn image_frame(&mut self, id: ContentItemId) -> Option<ImageFrame> {
         self.content.image(id)?;
-        self.geometry.image_turn(id)
+        self.geometry.image_frame(id)
     }
 
     /// Whether the box `item` covers after any matrix can be told. Where it
@@ -151,8 +158,10 @@ fn layer<'a>(
     clips: &mut PastedClips,
 ) -> Geometry<'a> {
     let mut geometry = Geometry::new(pending, page, document, page_object);
+    let measures = RunMeasures::new(document, page_object);
     for (index, command) in pending.entries().iter().enumerate() {
         let synthetic_id = ContentItemId(PENDING_ITEM_ID_BASE + index as u64);
+        let before = &pending.entries()[..index];
         match command {
             // One undo step, but each child is an ordinary edit of its own
             // item (B25 T-207). A retyped paragraph's batch inserts lines,
@@ -161,15 +170,7 @@ fn layer<'a>(
             Command::Batch(children) => {
                 for (part, child) in children.iter().enumerate() {
                     let id = pending_item_id(index, part);
-                    overlay_command(
-                        content,
-                        child,
-                        id,
-                        page,
-                        document,
-                        page_object,
-                        &mut geometry,
-                    );
+                    overlay_command(content, child, id, page, (&measures, before), &mut geometry);
                 }
             }
             // Every item the clip paints, where the paste puts it, each
@@ -199,8 +200,7 @@ fn layer<'a>(
                 command,
                 synthetic_id,
                 page,
-                document,
-                page_object,
+                (&measures, before),
                 &mut geometry,
             ),
         }
@@ -208,21 +208,28 @@ fn layer<'a>(
     geometry
 }
 
-/// Layers one command's effect on `page` onto `content`.
+/// Layers one command's effect on `page` onto `content`, after those `before`
+/// it in the queue.
 fn overlay_command(
     content: &mut PageContent,
     command: &Command,
     synthetic_id: ContentItemId,
     page: PageId,
-    document: &Document,
-    page_object: ObjectId,
+    (measures, before): (&RunMeasures, &[Command]),
     geometry: &mut Geometry,
 ) {
-    let measured = |run: &TextRun, text: &str| pending_text_bbox(document, page_object, run, text);
+    let (document, page_object) = measures.page();
     match command {
         // Its box was measured in the template's font when the command was
         // built (`crate::retype_paragraph`), so it is kept as it is.
         Command::InsertTextRunLike { item, .. } if item.page == page => {
+            content.text_runs.push(TextRun {
+                id: synthetic_id,
+                ..item.clone()
+            });
+        }
+        // Likewise measured when it was recorded.
+        Command::InsertPaintedText { item, .. } if item.page == page => {
             content.text_runs.push(TextRun {
                 id: synthetic_id,
                 ..item.clone()
@@ -249,7 +256,12 @@ fn overlay_command(
                 // from `existing` — the two agree today, and keying off
                 // the command's own snapshot keeps them agreeing if a
                 // later command ever touches the same run first.
-                existing.bbox = measured(item, after);
+                //
+                // Where it cannot be measured the box stays as recorded:
+                // that is a better box being unavailable, never a wrong
+                // edit, which its commit has refused by then.
+                let queued = QueuedSpacing::in_queue(before, item);
+                existing.bbox = measures.bbox(item, after, queued).unwrap_or(item.bbox);
                 existing.text = after.clone();
             }
         }
@@ -262,8 +274,9 @@ fn overlay_command(
                 // The page now draws this run in the inserted standard
                 // font, not the composite one it was parsed with, so
                 // that is the font it is measured in.
-                existing.bbox =
-                    crate::inserted_font_text_bbox(document, item, after).unwrap_or(item.bbox);
+                let queued = QueuedSpacing::in_queue(before, item);
+                let bbox = measures.inserted_font_bbox(item, after, queued);
+                existing.bbox = bbox.unwrap_or(item.bbox);
                 existing.text = after.clone();
             }
         }
@@ -304,6 +317,19 @@ fn overlay_command(
                 existing.bbox = *to;
             }
         }
+        // Its box is what is left to see, measured from the whole picture as
+        // it lies now.
+        Command::CropImage { item, crop } if item.page == page => {
+            let mut images = content.images.iter_mut();
+            if let Some(existing) = images.find(|existing| existing.id == item.id) {
+                if let Some(bbox) = geometry.cropped(item.id, *crop) {
+                    existing.bbox = bbox;
+                }
+            }
+        }
+        Command::ReplaceImageSource { item, .. } if item.page == page => {
+            geometry.replaced(item.id);
+        }
         // Not one box to another: each item's is measured from its own
         // points (`geometry`). It can be the box it had, and the picture in
         // it is still the other way round.
@@ -327,6 +353,39 @@ fn overlay_command(
                 };
                 if let Some(bbox) = bbox {
                     *bbox = geometry.transformed(kind, id, *bbox, (*by).into());
+                }
+            }
+        }
+        // Measured when it was recorded: what the font makes of the size is
+        // only in the page.
+        Command::SetTextStyle {
+            texts,
+            boxes,
+            lines,
+            ..
+        } => {
+            // By where it is: a line the queue drew is not listed here, and
+            // can have the name of another shape on the page it was read on.
+            // All of them before any moves: one can go where another was.
+            let of_page = lines.iter().filter(|(line, _)| line.page == page);
+            let found: Vec<(usize, Rect)> = of_page
+                .filter_map(|(line, bbox)| {
+                    let same = |path: &pdf_document::PathItem| {
+                        crate::edit::same_rect(path.bbox, line.bbox)
+                    };
+                    Some((content.paths.iter().position(same)?, *bbox))
+                })
+                .collect();
+            for (place, bbox) in found {
+                let existing = &mut content.paths[place];
+                geometry.reboxed(Kind::Path, existing.id, existing.bbox, bbox);
+                existing.bbox = bbox;
+            }
+            let runs = texts.iter().flat_map(|text| text.runs());
+            for (run, bbox) in runs.zip(boxes).filter(|(run, _)| run.page == page) {
+                let mut shown = content.text_runs.iter_mut();
+                if let Some(existing) = shown.find(|existing| existing.id == run.id) {
+                    existing.bbox = *bbox;
                 }
             }
         }
@@ -364,24 +423,6 @@ fn overlay_command(
     }
 }
 
-/// The box `run` occupies showing `text`, falling back to the box it already
-/// carries when it cannot be measured.
-///
-/// Every failure it swallows is a *better box being unavailable*, never a
-/// wrong edit: an unaddressable page, a font resource that resolves to
-/// nothing, or text with a character the run's font cannot show — the last of
-/// which a commit refuses on its own, before any of this runs. Keeping the
-/// recorded box in those cases leaves hit-testing exactly as accurate as it
-/// was before re-measurement existed.
-pub fn pending_text_bbox(
-    document: &Document,
-    page_object: ObjectId,
-    run: &TextRun,
-    text: &str,
-) -> Rect {
-    crate::text_run_bbox(document, page_object, run, text).unwrap_or(run.bbox)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -406,6 +447,46 @@ mod tests {
         );
         assert_eq!(pending_log_index(pending_item_id(3, 5)), Some(3));
         assert_ne!(pending_item_id(3, 1), pending_item_id(4, 0));
+    }
+
+    /// The line under one text can go right where the line under another was:
+    /// each is found where it was before either of them moves.
+    #[test]
+    fn a_line_that_lands_where_another_was_is_not_taken_for_it() {
+        let (document, page) = crate::fixture::document_with_content(
+            b"BT /F1 10 Tf 14 TL 100 700 Td (one) Tj T* (two) Tj ET \
+              100 698 20 1 re f 100 684 20 1 re f",
+            crate::fixture::helvetica_resources(),
+        );
+        let mut content = crate::read_page_object_content(&document, page, PageId(0)).unwrap();
+        let (runs, paths) = (content.text_runs.clone(), content.paths.clone());
+        let down = |bbox: Rect| Rect {
+            y: bbox.y - 14.0,
+            ..bbox
+        };
+        let command = Command::SetTextStyle {
+            texts: vec![pdf_document::StyledText {
+                lines: runs.iter().map(|run| vec![run.clone()]).collect(),
+                anchor: Default::default(),
+            }],
+            size: Some(10.0),
+            fill: None,
+            letter_spacing: None,
+            arrange: None,
+            boxes: runs.iter().map(|run| down(run.bbox)).collect(),
+            word_spacings: Vec::new(),
+            lines: (paths.iter())
+                .map(|path| (path.clone(), down(path.bbox)))
+                .collect(),
+        };
+        let mut log = EditLog::new();
+        assert!(log.apply(&mut pdf_document::Document::blank(), command));
+
+        overlay_pending_content(&mut content, &log, PageId(0), &document, page);
+
+        for (now, was) in content.paths.iter().zip(&paths) {
+            assert_eq!((now.id, now.bbox), (was.id, down(was.bbox)));
+        }
     }
 
     /// A grown paragraph (one batch) adds several lines; each is clickable

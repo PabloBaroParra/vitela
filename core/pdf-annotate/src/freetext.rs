@@ -11,7 +11,7 @@
 
 use crate::error::AnnotateError;
 use pdf_document::{Color, FontFamily, Rect, TextStyle};
-use pdf_edit::encoding::winansi::char_width_thousandths;
+use pdf_edit::encoding::winansi::{char_width_thousandths, standard_14_char_width};
 use pdf_edit::encoding::wrap::wrap_greedy;
 
 /// Space between the rect's edge and the text, on every side.
@@ -22,11 +22,13 @@ pub const FREE_TEXT_LEADING: f64 = 1.15;
 /// size: how far the first baseline sits below the padded top.
 pub const FREE_TEXT_ASCENT: f64 = 0.718;
 /// Helvetica's descender (AFM `Descender -207`), as a multiple of the size.
+/// Both are used for every family: one line grid keeps the text where it was
+/// when only its family changes, and what Times reaches further down is a
+/// hundredth of the size, which the padding takes.
 const DESCENT: f64 = 0.207;
 
-/// The style every new text box gets: Helvetica 12pt black. The model
-/// carries a [`TextStyle`] so a styling UI can land later without touching
-/// every constructor, but v1 offers no way to change it.
+/// The style every new text box gets: Helvetica 12pt black.
+/// [`crate::restyle_free_text`] changes it afterwards.
 pub fn default_free_text_style() -> TextStyle {
     TextStyle {
         font: FontFamily::Helvetica,
@@ -118,13 +120,13 @@ pub fn layout(
     }
     let available = (width_pt - 2.0 * FREE_TEXT_PADDING_PT).max(0.0);
     let text = contents.replace("\r\n", "\n").replace('\r', "\n");
-    let measure = |line: &str| text_width_pt(line, size);
+    let measure = |line: &str| text_width_pt(line, style);
 
     let mut wrapped = Vec::new();
     for line in wrap_greedy(&text, available, measure)
         .map_err(|character| AnnotateError::EncodingGap { character })?
     {
-        wrapped.extend(break_by_character(&line, available, size)?);
+        wrapped.extend(break_by_character(&line, available, style)?);
     }
 
     let leading = FREE_TEXT_LEADING * size;
@@ -138,9 +140,7 @@ pub fn layout(
             baseline_from_top_pt: first_baseline + leading * index as f64,
         })
         .collect();
-    let overflow = lines.last().is_some_and(|last| {
-        last.baseline_from_top_pt + DESCENT * size + FREE_TEXT_PADDING_PT > height_pt
-    });
+    let overflow = text_height_pt(&lines, size) > height_pt;
 
     Ok(FreeTextLayout {
         font_size_pt: size,
@@ -149,13 +149,21 @@ pub fn layout(
     })
 }
 
-fn text_width_pt(text: &str, size_pt: f64) -> Result<f64, char> {
+/// The least height that holds `lines` with the padding under the last one.
+pub(crate) fn text_height_pt(lines: &[FreeTextLine], size_pt: f64) -> f64 {
+    lines.last().map_or(0.0, |last| {
+        last.baseline_from_top_pt + DESCENT * size_pt + FREE_TEXT_PADDING_PT
+    })
+}
+
+fn text_width_pt(text: &str, style: &TextStyle) -> Result<f64, char> {
+    let base_font = style.font.base_font_name();
     let mut thousandths = 0u32;
     for character in text.chars() {
-        let width = char_width_thousandths(character).ok_or(character)?;
+        let width = standard_14_char_width(base_font, character).ok_or(character)?;
         thousandths += u32::from(width);
     }
-    Ok(f64::from(thousandths) / 1000.0 * size_pt)
+    Ok(f64::from(thousandths) / 1000.0 * style.size_pt)
 }
 
 /// Splits a line wider than `available` into chunks that each fit, at least
@@ -163,18 +171,17 @@ fn text_width_pt(text: &str, size_pt: f64) -> Result<f64, char> {
 fn break_by_character(
     line: &str,
     available: f64,
-    size_pt: f64,
+    style: &TextStyle,
 ) -> Result<Vec<String>, AnnotateError> {
     let gap = |character| AnnotateError::EncodingGap { character };
-    if text_width_pt(line, size_pt).map_err(gap)? <= available {
+    if text_width_pt(line, style).map_err(gap)? <= available {
         return Ok(vec![line.to_string()]);
     }
     let mut chunks = Vec::new();
     let mut current = String::new();
     for character in line.chars() {
         current.push(character);
-        if current.chars().count() > 1 && text_width_pt(&current, size_pt).map_err(gap)? > available
-        {
+        if current.chars().count() > 1 && text_width_pt(&current, style).map_err(gap)? > available {
             current.pop();
             chunks.push(std::mem::take(&mut current));
             current.push(character);
@@ -320,5 +327,29 @@ mod tests {
             layout("a", &bad, 100.0, 50.0),
             Err(AnnotateError::UnsupportedOperation(_))
         ));
+    }
+
+    /// Courier is 0.6 em a letter whatever the letter, and an 'i' in Times is
+    /// wider than Helvetica's: a line breaks where the font that paints it
+    /// fills the box.
+    #[test]
+    fn each_family_wraps_at_its_own_widths() {
+        let in_family = |font| TextStyle { font, ..style() };
+        let lines = |font| {
+            let layout = layout("iiiii iiiii iiiii", &in_family(font), 62.0, 200.0).unwrap();
+            layout.lines.len()
+        };
+        assert_eq!(lines(FontFamily::Helvetica), 1);
+        assert_eq!(lines(FontFamily::TimesRoman), 1);
+        assert_eq!(lines(FontFamily::Courier), 3);
+        let accents = layout(
+            "ñññññ ñññññ",
+            &in_family(FontFamily::TimesRoman),
+            69.0,
+            200.0,
+        );
+        assert_eq!(texts(&accents.unwrap()).len(), 1, "0.5 em each in Times");
+        let accents = layout("ñññññ ñññññ", &style(), 69.0, 200.0);
+        assert_eq!(texts(&accents.unwrap()).len(), 2, "0.556 em in Helvetica");
     }
 }

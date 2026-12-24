@@ -204,7 +204,7 @@ where
         item: item.clone(),
         source: None,
     };
-    match checkpoint::rebind_on_written_page(item.page, &written, object, held) {
+    match checkpoint::rebind_on_written_page(item.page, written.as_lopdf(), object, held) {
         Some(Command::RemoveImage { item, .. }) => {
             pdf_edit::check_image_source(written.as_lopdf(), object, &item).map_err(E::from)
         }
@@ -212,7 +212,7 @@ where
     }
 }
 
-/// Whether a queued edit removes, moves, resizes, mirrors or replaces `item`.
+/// Whether a queued edit removes, moves, resizes, crops, mirrors or replaces `item`.
 fn image_has_pending_edit(document: &Document, item: &ImageItem) -> bool {
     let is_it = |target: &ImageItem| target.page == item.page && target.id == item.id;
     document.pending_edits.entries().iter().any(|command| {
@@ -225,6 +225,7 @@ fn image_has_pending_edit(document: &Document, item: &ImageItem) -> bool {
             Command::RemoveImage { item, .. }
             | Command::MoveImage { item, .. }
             | Command::ResizeImage { item, .. }
+            | Command::CropImage { item, .. }
             | Command::ReplaceImageSource { item, .. } => item,
             Command::TransformContent { items, .. } => {
                 return items

@@ -4,8 +4,8 @@
 //! macOS and Android share; what is left here are the image replace and
 //! insert probes and the open-time checks that turn a press away early.
 
-use pdf_document::{Command, Document, ImageItem, TextRun, TransformItem};
-use pdf_edit::EditError;
+use pdf_document::{Command, Document, ImageItem, PageId, TextRun, TransformItem};
+use pdf_edit::{EditError, TextModel};
 
 use super::checkpoint::{forget_page_content, Live};
 use super::PageProbe;
@@ -77,6 +77,7 @@ pub(super) fn image_already_edited(document: &Document, target: &ImageItem) -> b
         let recorded = match command {
             Command::MoveImage { item, .. }
             | Command::ResizeImage { item, .. }
+            | Command::CropImage { item, .. }
             | Command::RemoveImage { item, .. }
             | Command::ReplaceImageSource { item, .. } => Some(item),
             Command::TransformContent { items, .. } => return images_of(items).any(is_it),
@@ -174,7 +175,9 @@ pub(super) fn pending_text_command(document: &Document, target: &TextRun) -> Pen
         // log must not index into another's after a reopen swapped the model
         // underneath the cached `PageContent`.
         return match entries.get(index) {
-            Some(Command::InsertTextRun(run)) if run.page == target.page => {
+            Some(Command::InsertTextRun(run) | Command::InsertPaintedText { item: run, .. })
+                if run.page == target.page =>
+            {
                 PendingText::Amend(index)
             }
             Some(paste) if paste.pasted_on(target.page).is_some() => PendingText::NeedsCheckpoint,
@@ -283,8 +286,8 @@ pub(super) fn record(session: &mut DocumentSession, command: Command) -> Result<
     record_content(session, command, checkpoint_first)
 }
 
-/// Whether `command` moves, resizes, mirrors, turns, removes or replaces an
-/// inline (`BI … EI`) image that a queued replacement already names.
+/// Whether `command` moves, resizes, crops, mirrors, turns, removes or
+/// replaces an inline (`BI … EI`) image that a queued replacement already names.
 ///
 /// The file still holds such an image as it was, so it accepts the edit —
 /// but the queued replacement writes it as an XObject (`pdf-edit`'s
@@ -302,6 +305,7 @@ fn edits_a_replaced_inline_image(session: &DocumentSession, command: &Command) -
     match command {
         Command::MoveImage { item, .. }
         | Command::ResizeImage { item, .. }
+        | Command::CropImage { item, .. }
         | Command::RemoveImage { item, .. }
         | Command::ReplaceImageSource { item, .. } => is_a_replaced_inline_image(session, item),
         Command::TransformContent { items, .. } => {
@@ -558,6 +562,57 @@ pub(super) fn record_transform(
     .map_err(|message| refused.ok_or(message))
 }
 
+/// [`record`]'s twin for a crop. A refusal `pdf-edit` gave the image or the
+/// crop comes back as that refusal, for the caller to word.
+pub(super) fn record_crop(
+    session: &mut DocumentSession,
+    command: Command,
+) -> Result<(), Result<pdf_edit::CropRefusal, String>> {
+    let checkpoint_first = edits_a_replaced_inline_image(session, &command);
+    let mut refused = None;
+    record_checkpointed(session, command, checkpoint_first, |live, command| {
+        live.record(|document, base, sources| {
+            pdf_save::record_content_command(document, base, sources, command)
+        })
+        .inspect_err(|error| refused = pdf_save::crop_refusal(error).or(refused))
+    })
+    .map_err(|message| refused.ok_or(message))
+}
+
+/// [`record`]'s twin for a size or a colour given to text. A refusal
+/// `pdf-edit` gave the text itself comes back as that refusal, for the caller
+/// to word.
+pub(super) fn record_text_style(
+    session: &mut DocumentSession,
+    command: Command,
+) -> Result<(), Result<pdf_edit::TextStyleRefusal, String>> {
+    let mut refused = None;
+    record_checkpointed(session, command, false, |live, command| {
+        live.record(|document, base, sources| {
+            pdf_save::record_content_command(document, base, sources, command)
+        })
+        .inspect_err(|error| refused = pdf_save::text_style_refusal(error).or(refused))
+    })
+    .map_err(|message| refused.ok_or(message))
+}
+
+/// [`record_text_style`] for the format of one text given to another: the
+/// restyles of its runs and their size, colour and letter spacing, as one
+/// undo step (`pdf_save::record_text_format`).
+pub(super) fn record_text_format(
+    session: &mut DocumentSession,
+    command: Command,
+) -> Result<(), Result<pdf_edit::TextStyleRefusal, String>> {
+    let mut refused = None;
+    record_checkpointed(session, command, false, |live, command| {
+        live.record(|document, base, sources| {
+            pdf_save::record_text_format(document, base, sources, command)
+        })
+        .inspect_err(|error| refused = pdf_save::text_style_refusal(error).or(refused))
+    })
+    .map_err(|message| refused.ok_or(message))
+}
+
 /// Why an edit was not recorded, in the reader's words where the shell has
 /// them: the core's own are English.
 fn worded(error: &pdf_save::RecordError) -> String {
@@ -628,6 +683,41 @@ fn record_checkpointed(
     // refresh that fails must still leave the document reporting dirty.
     session.unsaved_to_disk = true;
     Ok(())
+}
+
+/// The text on `page` that new text at `point` is to look like, if one is near
+/// for which `suits` is true.
+pub(super) fn text_model_at(
+    session: &DocumentSession,
+    page: PageId,
+    point: (f64, f64),
+    suits: impl Fn(&TextModel) -> bool,
+) -> Option<TextModel> {
+    let document = session.document_model.as_ref()?;
+    let backing = session.save_backing.as_ref()?;
+    let sources: Vec<_> = (session.imported_sources.iter())
+        .map(|source| (source.id, &source.document))
+        .collect();
+    let sources = pdf_save::ImportedSources::new(&sources);
+    // A page it cannot be read from takes plain text, as it always did.
+    pdf_save::text_model_of(document, &backing.base, sources, page, point, suits)
+        .ok()
+        .flatten()
+}
+
+/// Records `run`, a new text, in the look of `model` as far as it can be.
+pub(super) fn record_inserted_text(
+    session: &mut DocumentSession,
+    run: TextRun,
+    model: Option<TextModel>,
+) -> Result<(), String> {
+    let Some(model) = model else {
+        return record(session, Command::InsertTextRun(run));
+    };
+    record_with(session, |document, base, sources| {
+        pdf_save::record_inserted_text(document, base, sources, run.clone(), Some(&model))
+    })
+    .or_else(|_| record(session, Command::InsertTextRun(run)))
 }
 
 fn record_with(

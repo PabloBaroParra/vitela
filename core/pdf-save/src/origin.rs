@@ -18,9 +18,10 @@ use std::collections::{BTreeMap, HashMap};
 
 use lopdf::ObjectId;
 use pdf_document::{Command, ContentItemId, Document, PageContent, PageId, PageOrigin};
-use pdf_edit::{ImageTurn, PastedClips, PendingPage};
+use pdf_edit::{ImageFrame, ImageTurn, PastedClips, PendingPage};
 use pdf_manip::LopdfDocument;
 
+use crate::as_written::{AsWritten, Traced};
 use crate::bridge::ImportedSources;
 use crate::content::writes_on;
 use crate::error::SaveError;
@@ -265,21 +266,36 @@ pub fn has_pending_content(document: &Document, page: PageId) -> bool {
     })
 }
 
-/// How each image of `page` lies on it as the reader sees it, by the ids
-/// [`read_pending_page_content_of`] gives them. Read from the matrix that
-/// paints the image with every pending edit taken in, so it is the same
-/// before a save, after it, and for a picture that came turned in the file.
-/// An image whose matrix cannot be read is left out.
+/// [`image_frames_of`], for how each image is turned alone.
 pub fn image_turns_of(
     document: &Document,
     page: PageId,
     base: &LopdfDocument,
     sources: ImportedSources<'_, '_>,
 ) -> Result<HashMap<ContentItemId, ImageTurn>, SaveError> {
+    let frames = image_frames_of(document, page, base, sources)?;
+    Ok(frames
+        .into_iter()
+        .map(|(id, frame)| (id, frame.turn()))
+        .collect())
+}
+
+/// How the whole of each image of `page` lies on it as the reader sees it and
+/// what of it is hidden, by the ids [`read_pending_page_content_of`] gives
+/// them. Read from the matrix that paints the image with every pending edit
+/// taken in, so it is the same before a save, after it, and for a picture
+/// that came turned in the file. An image whose matrix cannot be read is left
+/// out.
+pub fn image_frames_of(
+    document: &Document,
+    page: PageId,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+) -> Result<HashMap<ContentItemId, ImageFrame>, SaveError> {
     on_pending_page(document, page, base, sources, |mut page| {
         let ids: Vec<_> = page.content.images.iter().map(|image| image.id).collect();
         ids.into_iter()
-            .filter_map(|id| Some((id, page.image_turn(id)?)))
+            .filter_map(|id| Some((id, page.image_frame(id)?)))
             .collect()
     })
 }
@@ -334,7 +350,7 @@ fn on_backing<T>(
 /// Pending content on a blank page is measured against it: it has no
 /// resources, so an inserted run is measured in the inserted font — exactly
 /// what the save will write it in.
-fn blank_page_stand_in(
+pub(crate) fn blank_page_stand_in(
     document: &Document,
     page: PageId,
 ) -> Result<(LopdfDocument, ObjectId), SaveError> {
@@ -406,6 +422,10 @@ pub fn retype_text_block_of(
     let Some(first) = runs.first() else {
         return Ok(None);
     };
+    if let Some((page, object, runs)) = resized_page(document, base, sources, runs)? {
+        return pdf_edit::retype_paragraph(&page, object, &runs, text, with_inserted_font)
+            .map_err(Into::into);
+    }
     match page_backing(document, first.page, base, sources)? {
         PageBacking::Empty => Ok(pdf_edit::retype_block(runs, text, with_inserted_font)),
         PageBacking::Object {
@@ -434,15 +454,96 @@ pub fn page_font_families_of(
     }
 }
 
+/// Whether `run` is a text the queue adds in a look of its own.
+fn is_painted(document: &Document, run: &pdf_document::TextRun) -> bool {
+    pdf_edit::pending_log_index(run.id)
+        .and_then(|index| document.pending_edits.entries().get(index))
+        .is_some_and(|entry| matches!(entry, pdf_document::Command::InsertPaintedText { .. }))
+}
+
+/// The page of `runs` with the queue written, and the runs as it names them,
+/// when an edit in the queue gave one of them a size or a colour: the file
+/// has the ones it had before. So too when one is a new text with a look of its
+/// own ([`is_painted`]), which no file has. `None` when neither is so, or the
+/// page is blank and holds no such text.
+///
+/// It takes a copy of the document, so it is for when text is opened or
+/// recorded, and not for every refresh.
+#[allow(clippy::type_complexity)]
+fn resized_page(
+    document: &Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    runs: &[pdf_document::TextRun],
+) -> Result<Option<(lopdf::Document, ObjectId, Vec<pdf_document::TextRun>)>, SaveError> {
+    use pdf_document::Command;
+    let is_one = |held: &pdf_document::TextRun| {
+        (runs.iter()).any(|run| run.id == held.id && run.page == held.page)
+    };
+    let gives_style = |command: &Command| match command {
+        Command::SetTextStyle { texts, .. } => {
+            texts.iter().flat_map(|text| text.runs()).any(is_one)
+        }
+        _ => false,
+    };
+    let resized = (document.pending_edits.entries().iter()).any(|entry| match entry {
+        Command::Batch(children) => children.iter().any(gives_style),
+        single => gives_style(single),
+    });
+    let is_painted = runs.iter().any(|run| is_painted(document, run));
+    let Some(first) = runs.first().filter(|_| resized || is_painted) else {
+        return Ok(None);
+    };
+    let (page, object) =
+        match crate::content::page_after_pending(document, base, sources, first.page)? {
+            Some(written) => written,
+            None if is_painted => {
+                let (written, object) = written_blank_page(document, first.page)?;
+                (written.as_lopdf().clone(), object)
+            }
+            None => return Ok(None),
+        };
+    let written = pdf_edit::read_page_object_content(&page, object, first.page)?;
+    let backing = (&page, object);
+    let as_written = AsWritten::new(
+        document,
+        base,
+        sources,
+        first.page,
+        backing,
+        written.text_runs,
+    );
+    // One made bold or italic can be written in another font. One that is not
+    // to be told is looked for as it is held, and not found.
+    let runs = (runs.iter())
+        .map(|run| match (as_written.find(run), as_written.trace(run)) {
+            (Some(found), _) => found,
+            (None, Traced::At(found)) => pdf_document::TextRun {
+                id: run.id,
+                ..found
+            },
+            (None, _) => run.clone(),
+        })
+        .collect();
+    Ok(Some((page, object, runs)))
+}
+
 /// How `run` looks on its page, read through the page's origin — what a
 /// shell's editor needs to draw typed text in the run's own font, size and
-/// colour ([`pdf_edit::text_run_style`]). `None` for a page with no content.
+/// colour ([`pdf_edit::text_run_style`]), with a size or colour still in the
+/// queue. `None` for a page with no content.
 pub fn text_run_style_of(
     document: &Document,
     base: &LopdfDocument,
     sources: ImportedSources<'_, '_>,
     run: &pdf_document::TextRun,
 ) -> Result<Option<pdf_edit::TextRunStyle>, SaveError> {
+    let runs = std::slice::from_ref(run);
+    if let Some((page, object, runs)) = resized_page(document, base, sources, runs)? {
+        return pdf_edit::text_run_style(&page, object, &runs[0])
+            .map(Some)
+            .map_err(Into::into);
+    }
     match page_backing(document, run.page, base, sources)? {
         PageBacking::Empty => Ok(None),
         PageBacking::Object {
@@ -464,6 +565,12 @@ pub fn text_run_look_of(
     sources: ImportedSources<'_, '_>,
     run: &pdf_document::TextRun,
 ) -> Result<Option<pdf_edit::RunLook>, SaveError> {
+    if is_painted(document, run) {
+        let runs = std::slice::from_ref(run);
+        if let Some((page, object, runs)) = resized_page(document, base, sources, runs)? {
+            return Ok(Some(pdf_edit::text_run_look(&page, object, &runs[0])?));
+        }
+    }
     match page_backing(document, run.page, base, sources)? {
         PageBacking::Empty => Ok(None),
         PageBacking::Object {
@@ -501,6 +608,12 @@ pub fn text_run_font_program_of(
     sources: ImportedSources<'_, '_>,
     run: &pdf_document::TextRun,
 ) -> Result<Option<pdf_edit::FontProgram>, SaveError> {
+    if is_painted(document, run) {
+        let runs = std::slice::from_ref(run);
+        if let Some((page, object, runs)) = resized_page(document, base, sources, runs)? {
+            return Ok(pdf_edit::text_run_font_program(&page, object, &runs[0])?);
+        }
+    }
     match page_backing(document, run.page, base, sources)? {
         PageBacking::Empty => Ok(None),
         PageBacking::Object {

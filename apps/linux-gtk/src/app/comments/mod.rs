@@ -61,7 +61,7 @@ pub(crate) use card::COMPOSER;
 pub(crate) use column::{Column, COMMENTS_CSS, SEARCH};
 pub(crate) use export::{export_summary, refusal as export_refusal, Format as SummaryFormat};
 pub(crate) use navigation::Direction;
-pub(crate) use refresh::{reposition, schedule_refresh};
+pub(crate) use refresh::{reposition, same_document_again, saved, schedule_refresh};
 
 use crate::app::search::reveal;
 use crate::app::shortcuts;

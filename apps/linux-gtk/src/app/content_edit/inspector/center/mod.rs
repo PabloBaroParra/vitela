@@ -188,6 +188,6 @@ pub(crate) fn center(viewer: &Viewer, direction: Direction) {
         None => viewer.info(&tr("edit-inspector-already-centered")),
     }
     // As after a typed value: the fields read the session again.
-    viewer.edit_panel.inspector.written.target.set(None);
+    viewer.edit_panel.inspector.written.of.set(None);
     super::refresh(viewer);
 }

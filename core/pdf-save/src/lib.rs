@@ -30,6 +30,8 @@
 //! - [`record`] (B25): how a page-content edit joins the pending queue —
 //!   folded into the queued edit of the same item, or validated and
 //!   appended. Every shell records through it.
+//! - [`inserted_text`] (#974): new text in the look of the text it is typed
+//!   next to.
 //! - [`compress`] (T-195, Batch 24): the compressed-save entry point — when
 //!   `pdf-compress` runs over what the writer produced, and the two gates
 //!   that decide whether it may.
@@ -61,6 +63,7 @@
 //! - [`error`]: [`SaveError`], the shared error type across this crate.
 
 pub mod annotations;
+mod as_written;
 pub mod bridge;
 pub mod checkpoint;
 pub mod clipboard;
@@ -78,6 +81,8 @@ pub mod flatten;
 pub mod forms;
 pub mod import;
 pub mod imported_sources;
+pub mod inserted_text;
+mod measured_text;
 pub mod metadata;
 pub mod origin;
 pub mod prepared_source;
@@ -139,11 +144,12 @@ pub use flatten::{flatten_refusal, flattened_copy, FlattenError, FlattenReport, 
 pub use forms::{ensure_acroform, remove_form_fields, removed_existing_fields, write_form_fields};
 pub use import::{import_refusal, import_sources, ImportError, ImportOutcome, ImportRefusal};
 pub use imported_sources::ImportedSourceRegistry;
+pub use inserted_text::{record_inserted_text, text_model_of};
 pub use metadata::{apply_document_info, pending_document_info};
 pub use origin::{
-    has_pending_content, image_turns_of, page_backing, page_font_families_of, read_page_content_of,
-    read_pending_page_content_of, retype_text_block_of, text_run_font_program_of, text_run_look_of,
-    text_run_style_of, PageBacking, PendingReader,
+    has_pending_content, image_frames_of, image_turns_of, page_backing, page_font_families_of,
+    read_page_content_of, read_pending_page_content_of, retype_text_block_of,
+    text_run_font_program_of, text_run_look_of, text_run_style_of, PageBacking, PendingReader,
 };
 pub use prepared_source::{prepare_source, PrepareError, PreparedSource};
 pub use preview::{session_preview, shows_in_session_preview};
@@ -156,9 +162,9 @@ pub use protect::{
     GRANTED_PROTECTION_PERMISSIONS,
 };
 pub use record::{
-    record_content_batch, record_content_command, record_restack, restack_offer_of,
-    restack_refusal, selection_offer_of, target, transform_refusal, RecordError, SelectionOffer,
-    Target,
+    crop_refusal, lines_redrawn_by, record_content_batch, record_content_command, record_restack,
+    record_text_format, restack_offer_of, restack_refusal, selection_offer_of, target,
+    text_style_refusal, transform_refusal, RecordError, SelectionOffer, Target,
 };
 pub use repeat::{record_repeat, RepeatError, RepeatRefusal};
 pub use rewrite::{full_rewrite_blocker, RewriteBlocker};

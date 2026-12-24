@@ -12,7 +12,7 @@
 //! shapes two that give them one width or height (#894, `matching`), and
 //! any selection two buttons that center it on the page (#888, `center`),
 //! two that mirror its images and shapes (#946, `mirror`), a field that
-//! turns them (#948, `angle`),
+//! turns them (#948, `angle`), one image four that crop it (#963, `crop`),
 //! four that change its place in the page's paint order (#935, `order`),
 //! Group and Ungroup (#940, `grouping`), and Lock or Unlock (#942,
 //! `locking`). A group moves and restacks as one item; only `matching`
@@ -26,6 +26,7 @@ pub(crate) mod angle;
 mod apply;
 mod asked;
 pub(crate) mod center;
+pub(crate) mod crop;
 pub(crate) mod distribute;
 pub(crate) mod frame;
 pub(crate) mod grouping;
@@ -34,6 +35,8 @@ pub(crate) mod matching;
 pub(crate) mod mirror;
 pub(crate) mod nudge;
 pub(crate) mod order;
+#[cfg(test)]
+mod tab_tests;
 #[cfg(test)]
 mod tests;
 
@@ -46,16 +49,16 @@ use gtk::{
     ToggleButton,
 };
 use pdf_document::Rect;
-use pdf_edit::{is_flat, ImageTurn, Selection};
+use pdf_edit::{is_flat, ImageFrame, ImageTurn, Selection};
 use pdf_render::PageRotation;
 
 use crate::app::content_edit::offers::Refusals;
-use crate::app::content_edit::{groups, locks, transform};
+use crate::app::content_edit::{groups, locks};
 use crate::app::i18n::{coordinate, dimensions, tr, tr_args};
 use crate::app::icons::{build_icon, Icon, NEUTRAL_TINT};
 use crate::app::measure_unit::MeasureUnit;
 use crate::app::shortcuts::tooltip_with;
-use crate::app::state::{DocumentSession, Viewer};
+use crate::app::state::{DocumentSession, Viewer, ViewerState};
 
 pub(crate) use asked::{stamp, BeforeEdit, Stamp};
 use frame::Field;
@@ -102,11 +105,29 @@ pub(crate) struct Target {
     pub(crate) rect: Rect,
 }
 
+/// What a field's text is about: a selection, and the document it is in.
+/// Another tab may have an object just like it in the same place, and what is
+/// typed for one is not for the other.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Subject {
+    session_id: u64,
+    target: Target,
+}
+
+impl Subject {
+    /// Whether it is still what is selected in the document in front: only
+    /// then may what was typed for it be done.
+    fn is_in_front(self, state: &ViewerState) -> bool {
+        self.session_id == state.session_id
+            && state.session.as_ref().and_then(selected) == Some(self.target)
+    }
+}
+
 /// What the fields were last written with, so a refresh can tell a field
 /// the reader is typing in from one that is merely stale.
 #[derive(Default)]
 struct Written {
-    target: Cell<Option<Target>>,
+    of: Cell<Option<Subject>>,
     unit: Cell<MeasureUnit>,
     texts: RefCell<[String; 4]>,
     /// The kind the lock's default was last set for.
@@ -139,6 +160,8 @@ pub(crate) struct Inspector {
     pub(crate) angle: angle::AngleRow,
     /// Shown with the order row, above it.
     pub(crate) mirror: mirror::MirrorRow,
+    /// Shown for one image, under the mirror row.
+    pub(crate) crop: crop::CropCard,
     /// Shown whenever something is selected and no retype box is open.
     pub(crate) order: order::OrderRow,
     /// Shown with the order row.
@@ -146,8 +169,8 @@ pub(crate) struct Inspector {
     /// Shown with the order row.
     pub(crate) locking: locking::LockingRow,
     written: Rc<Written>,
-    /// How the selected image lies on its page.
-    turn: asked::Asked<Option<ImageTurn>>,
+    /// How the selected image lies on its page, and what is hidden of it.
+    frame: asked::Asked<Option<ImageFrame>>,
 }
 
 impl Inspector {
@@ -220,6 +243,8 @@ impl Inspector {
         root.append(&matching.root);
         let mirror = mirror::MirrorRow::build();
         root.append(&mirror.root);
+        let crop = crop::CropCard::build();
+        root.append(&crop.root);
         let order = order::OrderRow::build();
         root.append(&order.root);
         let grouping = grouping::GroupingRow::build();
@@ -242,11 +267,12 @@ impl Inspector {
             matching,
             angle,
             mirror,
+            crop,
             order,
             grouping,
             locking,
             written: Rc::default(),
-            turn: asked::Asked::default(),
+            frame: asked::Asked::default(),
         }
     }
 
@@ -254,9 +280,19 @@ impl Inspector {
         &self.fields[field.index()]
     }
 
-    /// How the selected image lies on its page. `None` for any other
-    /// selection, and for an image that cannot be read.
-    fn image_turn(&self, session: &DocumentSession, target: Target) -> Option<ImageTurn> {
+    /// How the text of `members` looks, asked of the page once for as long as
+    /// neither changes.
+    pub(crate) fn text_look(
+        &self,
+        session: &DocumentSession,
+        members: &Selection,
+    ) -> Option<crate::app::content_edit::text_look::Look> {
+        self.order.text_look(session, members)
+    }
+
+    /// How the selected image lies on its page, and what is hidden of it.
+    /// `None` for any other selection, and for an image that cannot be read.
+    fn image_frame(&self, session: &DocumentSession, target: Target) -> Option<ImageFrame> {
         let selected = session.selected_image.as_ref();
         let image = selected
             .filter(|_| target.kind == Kind::Image)?
@@ -266,19 +302,47 @@ impl Inspector {
             images: vec![image],
             ..Selection::default()
         };
-        self.turn.get(session, members, |members| {
-            transform::image_turn(session, &members.images[0])
+        self.frame.get(session, members, |members| {
+            super::crop::image_frame(session, &members.images[0])
         })
     }
 
-    /// [`Self::image_turn`], and the angle the reader sees the image at.
+    /// Whether some of the selected image is hidden, which the panel knows
+    /// once it has shown that image.
+    pub(crate) fn is_cropped(&self, session: &DocumentSession) -> bool {
+        selected(session)
+            .and_then(|target| self.image_frame(session, target))
+            .is_some_and(|frame| !frame.crop().is_none())
+    }
+
+    /// How it is turned, by [`Self::image_frame`], and the angle the reader
+    /// sees the image at.
     ///
     /// The page's own turn is asked for with an image to read it for, and
     /// not before: on a page not read yet the asking is a read of the file.
     fn seen_turn(&self, session: &DocumentSession, target: Target) -> Option<(ImageTurn, f64)> {
-        let turn = self.image_turn(session, target)?;
+        let turn = self.image_frame(session, target)?.turn();
         let page = session.pages.get(target.page_index)?.rotation();
         Some((turn, turn.clockwise(page.degrees())))
+    }
+
+    /// What the crop card shows. `None` for anything but one image.
+    fn crop_reading(
+        &self,
+        session: &DocumentSession,
+        subject: Subject,
+        unit: MeasureUnit,
+    ) -> Option<crop::Reading> {
+        let target = subject.target;
+        if target.kind != Kind::Image {
+            return None;
+        }
+        Some(crop::Reading {
+            subject,
+            unit,
+            frame: self.image_frame(session, target),
+            page: (session.pages.get(target.page_index)?.rotation()).degrees(),
+        })
     }
 
     /// The angle the reader sees the selected image at, as the angle field
@@ -316,6 +380,7 @@ pub(crate) fn connect(viewer: &Viewer) {
     center::connect(viewer);
     angle::connect(viewer);
     mirror::connect(viewer);
+    crop::connect(viewer);
     order::connect(viewer);
     grouping::connect(viewer);
     locking::connect(viewer);
@@ -326,11 +391,16 @@ pub(crate) fn connect(viewer: &Viewer) {
 }
 
 /// Runs `commit` on Enter in `entry` and when the focus leaves it.
-fn on_commit(viewer: &Viewer, entry: &Entry, commit: impl Fn(&Viewer) + Copy + 'static) {
+pub(crate) fn on_commit(viewer: &Viewer, entry: &Entry, commit: impl Fn(&Viewer) + Copy + 'static) {
     entry.connect_activate({
         let viewer = viewer.clone();
         move |_| commit(&viewer)
     });
+    on_leave(viewer, entry, commit);
+}
+
+/// Runs `commit` when the focus leaves `entry`.
+pub(crate) fn on_leave(viewer: &Viewer, entry: &Entry, commit: impl Fn(&Viewer) + Copy + 'static) {
     let focus = EventControllerFocus::new();
     focus.connect_leave({
         let viewer = viewer.clone();
@@ -472,7 +542,7 @@ pub(crate) fn after_edit(viewer: &Viewer, before: Option<BeforeEdit>) {
     if let Some((session, before)) = viewer.state.borrow().session.as_ref().zip(before) {
         let inspector = &viewer.edit_panel.inspector;
         inspector.order.asked.carry_over(session, before);
-        inspector.turn.carry_over(session, before);
+        inspector.frame.carry_over(session, before);
     }
     crate::app::update_content_edit_controls(viewer);
 }
@@ -486,7 +556,8 @@ pub(crate) fn refresh(viewer: &Viewer) {
         .session
         .as_ref()
         .and_then(|session| summary(session, unit));
-    let refusals = match viewer.content_edit_refusal() {
+    let document_refusal = viewer.content_edit_refusal();
+    let refusals = match document_refusal.clone() {
         Some(refusal) => viewer
             .state
             .borrow()
@@ -503,6 +574,8 @@ pub(crate) fn refresh(viewer: &Viewer) {
     };
     let target = summary.as_ref().and_then(|summary| summary.geometry);
     let target = target.map(|(target, _)| target);
+    let session_id = viewer.state.borrow().session_id;
+    let about = |target| Subject { session_id, target };
     let turn = target.and_then(|target| {
         let state = viewer.state.borrow();
         inspector.seen_turn(state.session.as_ref()?, target)
@@ -514,9 +587,21 @@ pub(crate) fn refresh(viewer: &Viewer) {
     inspector
         .mirror
         .show(refusals.as_ref().map(|refusals| refusals.mirror.clone()));
+    let cropping = target.and_then(|target| {
+        let state = viewer.state.borrow();
+        inspector.crop_reading(state.session.as_ref()?, about(target), unit)
+    });
+    let locked = summary
+        .as_ref()
+        .and_then(|summary| summary.locked.as_deref());
     inspector
-        .angle
-        .show(refusals.map(|refusals| refusals.rotate), target, reading);
+        .crop
+        .show(cropping, document_refusal.as_deref().or(locked));
+    inspector.angle.show(
+        refusals.map(|refusals| refusals.rotate),
+        target.map(about),
+        reading,
+    );
     inspector.grouping.show(
         viewer
             .state
@@ -535,7 +620,7 @@ pub(crate) fn refresh(viewer: &Viewer) {
     );
     let Some(summary) = summary else {
         inspector.root.set_visible(false);
-        inspector.written.target.set(None);
+        inspector.written.of.set(None);
         return;
     };
     inspector.title.set_text(&summary.title);
@@ -571,7 +656,14 @@ pub(crate) fn refresh(viewer: &Viewer) {
     );
     match summary.geometry {
         Some((target, shown)) => {
-            show_fields(inspector, target, shown, unit, summary.editable, locked);
+            show_fields(
+                inspector,
+                about(target),
+                shown,
+                unit,
+                summary.editable,
+                locked,
+            );
             show_lock(
                 inspector,
                 target,
@@ -583,7 +675,7 @@ pub(crate) fn refresh(viewer: &Viewer) {
         }
         None => {
             inspector.geometry.set_visible(false);
-            inspector.written.target.set(None);
+            inspector.written.of.set(None);
             inspector.written.lock_kind.set(None);
         }
     }
@@ -591,18 +683,19 @@ pub(crate) fn refresh(viewer: &Viewer) {
 
 fn show_fields(
     inspector: &Inspector,
-    target: Target,
+    subject: Subject,
     shown: frame::Shown,
     unit: MeasureUnit,
     editable: bool,
     locked: Option<&str>,
 ) {
+    let target = subject.target;
     let editable = editable && locked.is_none();
     let written = &inspector.written;
-    // The same box in the same unit: a field whose text differs from what
+    // The same box of the same document in the same unit: a field whose text differs from what
     // was written is being typed in, and is left alone. Anything else is
     // a new reading, and wins over a half-typed value.
-    let same = written.target.get() == Some(target) && written.unit.get() == unit;
+    let same = written.of.get() == Some(subject) && written.unit.get() == unit;
     let mut texts = written.texts.borrow_mut();
     for field in Field::ALL {
         let entry = inspector.field(field);
@@ -630,7 +723,7 @@ fn show_fields(
     for label in &inspector.units {
         label.set_text(unit.symbol());
     }
-    written.target.set(Some(target));
+    written.of.set(Some(subject));
     written.unit.set(unit);
     inspector.geometry.set_visible(true);
 }
@@ -693,18 +786,20 @@ fn commit(viewer: &Viewer, field: Field) {
     if typed == shown_text || !entry.is_sensitive() {
         return;
     }
-    let Some(target) = inspector.written.target.get() else {
+    let Some(subject) = inspector.written.of.get() else {
         return revert(inspector, field);
     };
+    let target = subject.target;
     let unit = inspector.written.unit.get();
     let placement = {
         let state = viewer.state.borrow();
         let Some(session) = state.session.as_ref() else {
             return;
         };
-        // The fields describe a selection that is no longer there: a value
-        // typed for it must not land on whatever replaced it.
-        if selected(session) != Some(target) {
+        // The fields describe a selection that is no longer there, or one in
+        // another document: a value typed for it must not land on whatever
+        // replaced it.
+        if !subject.is_in_front(&state) {
             drop(state);
             return revert(inspector, field);
         }
@@ -732,7 +827,7 @@ fn commit(viewer: &Viewer, field: Field) {
     apply::apply(viewer, target, to);
     // Whatever the edit did, the fields read the session again: the box
     // where it landed, or where it stayed when the edit was refused.
-    inspector.written.target.set(None);
+    inspector.written.of.set(None);
     refresh(viewer);
 }
 

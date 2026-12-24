@@ -47,6 +47,7 @@ fn is_content_edit(command: &Command) -> bool {
             | Command::ReplaceTextRunWithInsertedFont { .. }
             | Command::InsertTextRun(_)
             | Command::InsertTextRunLike { .. }
+            | Command::InsertPaintedText { .. }
             | Command::RemoveTextRun(_)
             | Command::MoveTextRun { .. }
             | Command::RestyleTextRun { .. }
@@ -54,6 +55,7 @@ fn is_content_edit(command: &Command) -> bool {
             | Command::RemoveImage { .. }
             | Command::MoveImage { .. }
             | Command::ResizeImage { .. }
+            | Command::CropImage { .. }
             | Command::ReplaceImageSource { .. }
             | Command::MovePath { .. }
             | Command::ResizePath { .. }
@@ -65,6 +67,7 @@ fn is_content_edit(command: &Command) -> bool {
             | Command::RemoveRepeatedContent { .. }
             | Command::RestackContent { .. }
             | Command::TransformContent { .. }
+            | Command::SetTextStyle { .. }
             | Command::AddWatermark(_)
             | Command::RemoveWatermark(_)
             | Command::Batch(_)
@@ -339,9 +342,16 @@ pub fn validate_content_command_after_pending(
         single => std::slice::from_ref(single),
     };
     // A restack is checked here too: it names items as the reader sees them,
-    // which may be where a pending edit put them.
+    // which may be where a pending edit put them. So do a text style and a
+    // crop.
     let checkable = |command: &Command| {
-        command.is_batchable() || matches!(command, Command::RestackContent { .. })
+        command.is_batchable()
+            || matches!(
+                command,
+                Command::RestackContent { .. }
+                    | Command::SetTextStyle { .. }
+                    | Command::CropImage { .. }
+            )
     };
     if commands.is_empty() || !commands.iter().all(checkable) {
         return Err(SaveError::InvalidSaveRequest(
@@ -414,6 +424,16 @@ pub(crate) fn page_after_pending(
     Ok(Some((probe, object)))
 }
 
+/// Whether the reader sees `page` turned from how its content lies, so that
+/// the left of a text on it is not where they would point. Asked when an edit
+/// is made and not when it is written: a page can be turned in between.
+pub(crate) fn is_turned(document: &Document, page: PageId) -> bool {
+    let pages = &mut document.pages.iter();
+    pages
+        .find(|shown| shown.id == page)
+        .is_some_and(|shown| shown.rotation != pdf_document::Rotation::None)
+}
+
 /// Applies `prelude` and then `commands` to one probe per page `commands`
 /// touches, in order. A prelude command on a page `commands` does not touch
 /// is skipped: pages do not share content streams once edited, so it cannot
@@ -482,11 +502,13 @@ pub(crate) fn content_page(command: &Command) -> Option<PageId> {
         Command::InsertTextRun(run) | Command::RemoveTextRun(run) => Some(run.page),
         Command::MoveTextRun { item, .. }
         | Command::InsertTextRunLike { item, .. }
+        | Command::InsertPaintedText { item, .. }
         | Command::RestyleTextRun { item, .. } => Some(item.page),
         Command::InsertImage { item, .. }
         | Command::RemoveImage { item, .. }
         | Command::MoveImage { item, .. }
         | Command::ResizeImage { item, .. }
+        | Command::CropImage { item, .. }
         | Command::ReplaceImageSource { item, .. } => Some(item.page),
         Command::MovePath { item, .. }
         | Command::ResizePath { item, .. }
@@ -506,6 +528,10 @@ pub(crate) fn content_page(command: &Command) -> Option<PageId> {
             .or_else(|| images.first().map(|image| image.page))
             .or_else(|| paths.first().map(|path| path.page)),
         Command::TransformContent { items, .. } => items.first().map(|item| item.page()),
+        Command::SetTextStyle { texts, .. } => {
+            let mut runs = texts.iter().flat_map(|text| text.runs());
+            runs.next().map(|run| run.page)
+        }
         _ => None,
     }
 }
@@ -527,13 +553,13 @@ pub(crate) fn content_page(command: &Command) -> Option<PageId> {
 ///
 /// The file's own streams are left alone, shared or not, so a page costs one
 /// copy of each stream edited and no search for who else uses it.
-struct Replay {
+pub(crate) struct Replay {
     /// The highest object number before the first command.
     held: u32,
 }
 
 impl Replay {
-    fn over(working: &LopdfDoc) -> Self {
+    pub(crate) fn over(working: &LopdfDoc) -> Self {
         Self {
             held: working.max_id,
         }
@@ -541,7 +567,7 @@ impl Replay {
 
     /// What `command` does to `page`, whose object is `page_object`, and
     /// nothing it does to any other page.
-    fn apply_on(
+    pub(crate) fn apply_on(
         &self,
         working: &mut LopdfDoc,
         command: &Command,
@@ -613,6 +639,9 @@ fn apply(
         Command::InsertTextRunLike { item, template } => {
             pdf_edit::insert_text_run_like(working, page_object, item, template)?
         }
+        Command::InsertPaintedText { item, paint } => {
+            pdf_edit::insert_painted_text(working, page_object, item, paint)?
+        }
         Command::RemoveTextRun(run) => pdf_edit::remove_text_run(working, page_object, run)?,
         Command::MoveTextRun { item, to } => {
             pdf_edit::move_text_run(working, page_object, item, *to)?
@@ -627,6 +656,9 @@ fn apply(
         Command::MoveImage { item, to } => pdf_edit::move_image(working, page_object, item, *to)?,
         Command::ResizeImage { item, to } => {
             pdf_edit::resize_image(working, page_object, item, *to)?
+        }
+        Command::CropImage { item, crop } => {
+            pdf_edit::crop_image(working, page_object, item, *crop)?
         }
         Command::MovePath { item, to } => pdf_edit::move_path(working, page_object, item, *to)?,
         Command::ResizePath { item, to } => pdf_edit::resize_path(working, page_object, item, *to)?,
@@ -661,6 +693,24 @@ fn apply(
         Command::TransformContent { items, by } => {
             pdf_edit::transform_content(working, page_object, items, *by)?
         }
+        Command::SetTextStyle {
+            texts,
+            size,
+            fill,
+            letter_spacing,
+            arrange,
+            ..
+        } => pdf_edit::set_text_style(
+            working,
+            page_object,
+            texts,
+            pdf_edit::TextChange {
+                size: *size,
+                fill: *fill,
+                letter_spacing: *letter_spacing,
+                arrange: *arrange,
+            },
+        )?,
         _ => {}
     }
     Ok(())

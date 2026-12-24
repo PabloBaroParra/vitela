@@ -255,6 +255,24 @@ pub struct Affine {
     pub f: f64,
 }
 
+/// All a new text is painted with but its font and its words, so that it can
+/// be written without the text the look was taken from (#974).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextPaint {
+    /// The operators that set its colours, spacing and graphics state.
+    pub state: Vec<u8>,
+    /// The `Tf` size, which the matrices may scale.
+    pub font_size: f64,
+    /// `Tm`, with no offset of its own.
+    pub text_matrix: Affine,
+    /// The `cm` it is painted under. Its offset is where the pen starts, in
+    /// page space.
+    pub ctm: Affine,
+    /// The standard font its text is in, when the page is to be given it under
+    /// the name the text goes by; `None` where the file has its font.
+    pub standard_font: Option<String>,
+}
+
 impl Affine {
     /// The reflection that swaps left and right about the line `x = center`.
     pub fn mirror_x(center: f64) -> Self {
@@ -324,6 +342,60 @@ impl Affine {
     }
 }
 
+/// How much of a picture is hidden on each of its own sides, as fractions of
+/// its whole width and height ([`crate::Command::CropImage`]).
+///
+/// The sides are the picture's, not the page's: `top` is the top row of its
+/// samples, wherever a turn or a mirror has put that on the page.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ImageCrop {
+    pub left: f64,
+    pub top: f64,
+    pub right: f64,
+    pub bottom: f64,
+}
+
+impl ImageCrop {
+    /// The whole picture shows.
+    pub const NONE: Self = Self {
+        left: 0.0,
+        top: 0.0,
+        right: 0.0,
+        bottom: 0.0,
+    };
+
+    /// The least of a side that has to stay in sight: one hundredth. Less
+    /// could hardly be found again to give the rest back. A fraction and not
+    /// a length, so that what is good stays good at any size.
+    pub const MIN_VISIBLE: f64 = 0.01;
+
+    pub fn is_none(self) -> bool {
+        self == Self::NONE
+    }
+
+    /// Whether every side hides a finite part of the picture, none of them
+    /// less than nothing, and enough is left to see.
+    pub fn is_valid(self) -> bool {
+        let sides = [self.left, self.top, self.right, self.bottom];
+        // Room for the last bit of a sum such as 0.1 + 0.89.
+        let least = Self::MIN_VISIBLE - 1e-9;
+        sides.iter().all(|side| side.is_finite() && *side >= 0.0)
+            && 1.0 - self.left - self.right >= least
+            && 1.0 - self.top - self.bottom >= least
+    }
+
+    /// What is left of the picture, in the unit square PDF paints it into,
+    /// whose y axis points up.
+    pub fn visible(self) -> Rect {
+        Rect {
+            x: self.left,
+            y: self.bottom,
+            width: 1.0 - self.left - self.right,
+            height: 1.0 - self.top - self.bottom,
+        }
+    }
+}
+
 /// An item [`crate::Command::TransformContent`] can take through a matrix.
 ///
 /// Text is not one yet: a run's font size, spacing and line are part of how
@@ -342,6 +414,69 @@ impl TransformItem {
             TransformItem::Image(item) => item.page,
             TransformItem::Path(item) => item.page,
         }
+    }
+}
+
+/// Which edge of a line of text stays where it is when its size changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LineAnchor {
+    #[default]
+    Left,
+    Center,
+    Right,
+}
+
+/// Where the lines of a paragraph go in the box they share.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineAlign {
+    /// To this edge of it, with the spaces between words as they are but for
+    /// what justifying the lines made of them.
+    To(LineAnchor),
+    /// From the left edge to the right one, all but the last line, by wider
+    /// spaces between the words. The last stays at the left.
+    Justified,
+}
+
+impl From<LineAnchor> for LineAlign {
+    fn from(edge: LineAnchor) -> Self {
+        Self::To(edge)
+    }
+}
+
+/// Where [`crate::Command::SetTextStyle`] puts the lines of a paragraph. What
+/// is `None` stays as it is.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Arrange {
+    /// Where in the paragraph's own box every line goes.
+    pub align: Option<LineAlign>,
+    /// From one baseline to the next, in points of the page. The first line
+    /// stays where it is.
+    pub leading: Option<f64>,
+}
+
+/// A text as [`crate::Command::SetTextStyle`] takes it: its lines from the
+/// top, each with its runs left to right. A run on its own is one line of one.
+///
+/// The lines are there for the size and the letter spacing: the runs of a
+/// line follow one another, so one that grows pushes the rest, and the space between lines grows with
+/// the letters. The colour needs none of it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StyledText {
+    pub lines: Vec<Vec<TextRun>>,
+    /// The edge its lines have in common now.
+    pub anchor: LineAnchor,
+}
+
+impl StyledText {
+    pub fn single(run: TextRun) -> Self {
+        Self {
+            lines: vec![vec![run]],
+            anchor: LineAnchor::Left,
+        }
+    }
+
+    pub fn runs(&self) -> impl Iterator<Item = &TextRun> {
+        self.lines.iter().flatten()
     }
 }
 

@@ -59,6 +59,35 @@ impl CardModel {
     pub(crate) fn changeable(&self) -> bool {
         self.editable() && !self.locked
     }
+
+    /// Whether `other` is this comment by what it is — its page, place,
+    /// author, date and text — whatever either is numbered.
+    pub(super) fn is_same_comment(&self, other: &Self) -> bool {
+        // A save writes places with fewer decimals than the model holds.
+        let near = |a: f64, b: f64| (a - b).abs() < 0.01;
+        let (a, b) = (self.rect, other.rect);
+        self.page == other.page
+            && near(a.x, b.x)
+            && near(a.y, b.y)
+            && near(a.width, b.width)
+            && near(a.height, b.height)
+            && self.author == other.author
+            && self.date == other.date
+            && self.text == other.text
+    }
+
+    /// Whether a card built for this thread shows `other`, the same comment
+    /// numbered again: all else in it is as it was.
+    pub(super) fn shows(&self, other: &Self) -> bool {
+        let mut numbered = self.clone();
+        numbered.key = other.key;
+        numbered.annotation = other.annotation;
+        numbered.rect = other.rect;
+        for (reply, other) in numbered.replies.iter_mut().zip(&other.replies) {
+            reply.annotation = other.annotation;
+        }
+        numbered == *other
+    }
 }
 
 /// One reply as a focused card shows it.
