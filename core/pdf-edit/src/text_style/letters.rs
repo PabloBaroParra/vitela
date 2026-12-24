@@ -55,5 +55,5 @@ pub(super) fn operand(
         return Err(refused(TextStyleRefusal::LetterSpacingOutOfRange));
     }
     let is_there = (points - spacing_of(run)).abs() <= 1e-9;
-    Ok((!is_there).then(|| points / unit))
+    Ok((!is_there).then_some(points / unit))
 }
