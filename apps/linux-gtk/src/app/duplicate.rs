@@ -110,6 +110,8 @@ mod tests {
                 height_pt: height,
                 rotation,
                 scale: 1.0,
+                origin_x_pt: 0.0,
+                origin_y_pt: 0.0,
             };
             let from = point_to_pdf(100.0, 100.0, page);
             let to = point_to_pdf(110.0, 120.0, page);

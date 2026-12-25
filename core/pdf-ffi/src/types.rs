@@ -69,11 +69,18 @@ impl From<FfiOrientation> for Orientation {
 /// size cannot tell an upright landscape page from a portrait one turned on
 /// its side, and those need different overlay transforms (see
 /// [`crate::placement`]).
+///
+/// `origin_x_pt`/`origin_y_pt` are the lower-left corner of the drawn box in
+/// page space, which no turn moves. Content rects are measured in page space,
+/// and a file may start its pages anywhere in it: a shell that takes them as
+/// measured from the page's corner is off by exactly this much.
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
 pub struct FfiPageDimensions {
     pub width_pt: f64,
     pub height_pt: f64,
     pub rotation: FfiPageRotation,
+    pub origin_x_pt: f64,
+    pub origin_y_pt: f64,
 }
 
 impl From<pdf_manip::CurrentPageDimensions> for FfiPageDimensions {
@@ -82,6 +89,8 @@ impl From<pdf_manip::CurrentPageDimensions> for FfiPageDimensions {
             width_pt: dimensions.width_pt,
             height_pt: dimensions.height_pt,
             rotation: dimensions.rotation.into(),
+            origin_x_pt: dimensions.origin_x_pt,
+            origin_y_pt: dimensions.origin_y_pt,
         }
     }
 }

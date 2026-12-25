@@ -83,7 +83,7 @@ public sealed partial class MainWindow
         if (_annotationState!.Annotations.Count != before.Annotations.Count + 1 || !_annotationState.CanUndo) throw new Exception("Add did not record one annotation.");
         var box = _annotationState.Annotations[^1];
         var (pageW, pageH) = FreeTextInput.UnrotatedPageSize(_session.Pages[0]);
-        var expectedRect = FreeTextInput.PlacementRect(click, click, pageW, pageH);
+        var expectedRect = FreeTextInput.PlacementRect(click, click, pageW, pageH, _session.Pages[0].OriginXPt, _session.Pages[0].OriginYPt);
         if (box.Kind != AnnotationKind.FreeText || box.Rect != expectedRect) throw new Exception($"Placement geometry wrong: {box.Rect} vs {expectedRect}.");
         if (box.Contents != Sentence) throw new Exception("Contents lost.");
         if (box.Layout is not { Lines.Count: >= 2 } layout) throw new Exception("The core wrapped nothing: " + box.Layout?.Lines.Count);

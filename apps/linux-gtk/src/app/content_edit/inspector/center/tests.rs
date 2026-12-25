@@ -225,6 +225,8 @@ fn a_box_lands_in_the_middle_of_the_displayed_page_on_every_turn() {
             height_pt: if quarter { 595.0 } else { 842.0 },
             rotation,
             scale: 2.0,
+            origin_x_pt: 50.0,
+            origin_y_pt: -30.0,
         };
         let was = frame::shown(rect, page);
         for direction in Direction::ALL {

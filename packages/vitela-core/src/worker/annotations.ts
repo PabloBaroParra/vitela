@@ -24,7 +24,7 @@ import type {
   Rgb,
 } from '../core/types.js';
 import { ANNOTATION_NOT_FOUND, EngineError } from '../core/errors.js';
-import type { CoreGeometry, Owned } from './pageText.js';
+import { pageArguments, type CoreGeometry, type Owned } from './pageText.js';
 
 /** core/pdf-wasm's annotation `EditCommand` constructors. Geometry in PDF space; colour `0xRRGGBB`. */
 export interface CoreAnnotationEdits {
@@ -86,7 +86,7 @@ export class PageFrame {
 
   /** A drawn point in PDF space. */
   pointToPdf(point: PagePoint): [number, number] {
-    const [x, y] = this.geometry.pointToPdf(point.x, point.y, this.page.widthPt, this.page.heightPt, this.page.rotationDegrees);
+    const [x, y] = this.geometry.pointToPdf(point.x, point.y, ...pageArguments(this.page));
     return [x!, y!];
   }
 
@@ -124,7 +124,7 @@ export class PageFrame {
   }
 
   private place(rects: Float32Array): Float32Array {
-    return this.geometry.placeRects(rects, this.page.widthPt, this.page.heightPt, this.page.rotationDegrees);
+    return this.geometry.placeRects(rects, ...pageArguments(this.page));
   }
 }
 

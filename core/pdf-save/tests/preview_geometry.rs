@@ -337,3 +337,238 @@ fn a_blank_page_inserted_under_an_inherited_rotate_matches_pdfium() {
     assert_eq!(composed, full);
     assert_eq!(turns, [None, None]);
 }
+
+fn numbers(edges: [f32; 4]) -> Object {
+    Object::Array(edges.map(Object::Real).to_vec())
+}
+
+/// [`pdf_with_turns`]' pages with each one's `/MediaBox` and `/CropBox` as
+/// given, and `root_crop` on the page tree's root.
+fn pdf_with_boxes(boxes: &[(Object, Option<Object>)], root_crop: Option<Object>) -> Vec<u8> {
+    let turns: Vec<_> = (0..boxes.len())
+        .map(|index| Some((index as i64 * 90).into()))
+        .collect();
+    let mut doc = RawDocument::load_mem(&pdf_with_turns(&turns, None)).unwrap();
+    let pages: Vec<_> = doc.get_pages().into_values().collect();
+    let root = doc.get_dictionary(pages[0]).unwrap();
+    let root = root.get(b"Parent").unwrap().as_reference().unwrap();
+    for (&page, (media, crop)) in pages.iter().zip(boxes) {
+        let page = doc.get_dictionary_mut(page).unwrap();
+        page.set("MediaBox", media.clone());
+        if let Some(crop) = crop {
+            page.set("CropBox", crop.clone());
+        }
+    }
+    if let Some(crop) = root_crop {
+        doc.get_dictionary_mut(root).unwrap().set("CropBox", crop);
+    }
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).unwrap();
+    bytes
+}
+
+fn origins(geometry: &[PageGeometry]) -> Vec<(f32, f32)> {
+    geometry
+        .iter()
+        .map(|page| (page.origin_x_pt, page.origin_y_pt))
+        .collect()
+}
+
+/// Every reader of a page's box — pdfium, this crate, `pdf-manip` and
+/// `pdf-edit` — against the same pages, each of them turned differently.
+#[test]
+fn every_reader_agrees_on_where_a_page_starts() {
+    let session = Session::open(pdf_with_boxes(
+        &[
+            (numbers([0.0, 7.83, 595.5, 850.08]), None),
+            (
+                numbers([-20.0, -30.5, 380.0, 569.5]),
+                Some(numbers([500.0, 500.0, 10.0, -100.0])),
+            ),
+            (numbers([400.0, 600.0, 100.0, 50.25]), None),
+            (
+                numbers([0.0, 0.0, 400.0, 600.0]),
+                Some(numbers([50.0, 60.0, 250.0, 360.0])),
+            ),
+        ],
+        None,
+    ));
+
+    let (full, composed, turns) = session.geometry_both_ways(ImportedSources::none());
+
+    assert_eq!(composed, full);
+    assert!(turns.iter().all(Option::is_some));
+    assert_eq!(
+        origins(&full),
+        [(0.0, 7.83), (10.0, -30.5), (100.0, 50.25), (50.0, 60.0)]
+    );
+
+    let opened = pdf_manip::OpenedRotations::capture(&session.document);
+    let manip =
+        pdf_manip::current_page_dimensions(&session.document, &session.base, &opened, |_| None);
+    let base = session.base.as_lopdf();
+    for ((pdfium, manip), page) in full.iter().zip(manip).zip(base.get_pages().into_values()) {
+        let close = |a: f64, b: f32| (a - f64::from(b)).abs() < 1e-3;
+        assert!(
+            close(manip.width_pt, pdfium.width_pt),
+            "{manip:?} {pdfium:?}"
+        );
+        assert!(
+            close(manip.height_pt, pdfium.height_pt),
+            "{manip:?} {pdfium:?}"
+        );
+        assert!(
+            close(manip.origin_x_pt, pdfium.origin_x_pt),
+            "{manip:?} {pdfium:?}"
+        );
+        assert!(
+            close(manip.origin_y_pt, pdfium.origin_y_pt),
+            "{manip:?} {pdfium:?}"
+        );
+        let edit = pdf_edit::visible_page_box(base, page);
+        assert!(close(edit.x, pdfium.origin_x_pt) && close(edit.y, pdfium.origin_y_pt));
+    }
+}
+
+/// A box on the page tree reaches the pages under it, and would reach a page
+/// a save adds there: pdfium is the one asked about those.
+#[test]
+fn an_inherited_crop_box_moves_the_pages_under_it() {
+    let media = numbers([0.0, 0.0, 600.0, 800.0]);
+    let mut session = Session::open(pdf_with_boxes(
+        &[(media.clone(), None), (media, None)],
+        Some(numbers([30.0, 40.0, 500.0, 700.0])),
+    ));
+    let blank = Command::insert_blank_page(
+        &mut session.document,
+        1,
+        PageSize::A4,
+        Orientation::Portrait,
+    )
+    .expect("an id to spare");
+    session.apply(blank);
+
+    let (full, composed, _) = session.geometry_both_ways(ImportedSources::none());
+
+    assert_eq!(composed, full);
+    assert_eq!(origins(&full)[0], (30.0, 40.0));
+    assert_eq!(origins(&full)[2], (30.0, 40.0));
+}
+
+/// What pdfium makes of a box no reader should have to guess at.
+#[test]
+fn boxes_the_file_does_not_say_plainly_are_read_from_pdfium() {
+    let media = numbers([5.0, 6.0, 605.0, 806.0]);
+    let bytes = pdf_with_boxes(
+        &[
+            // Off the page altogether, empty, and short of a corner.
+            (media.clone(), Some(numbers([900.0, 900.0, 950.0, 950.0]))),
+            (media.clone(), Some(numbers([10.0, 10.0, 10.0, 10.0]))),
+            (media, Some(Object::Array(vec![1.into(), 2.into()]))),
+        ],
+        None,
+    );
+    let session = Session::open(bytes);
+
+    let (full, composed, _) = session.geometry_both_ways(ImportedSources::none());
+
+    assert_eq!(composed, full);
+}
+
+#[test]
+fn an_imported_page_keeps_where_it_starts() {
+    let source_bytes = pdf_with_boxes(&[(numbers([0.0, 8.0, 400.0, 608.0]), None)], None);
+    let source = LopdfDocument::from_lopdf(RawDocument::load_mem(&source_bytes).unwrap());
+    let mut session = Session::open(pdf_with_turns(&integers(&[0]), None));
+    let first = session.document.next_page_id().expect("an id to spare");
+    let pages = bridge::imported_pages_from_lopdf(&source, ImportedDocumentId(1), first)
+        .expect("source pages");
+    session.apply(Command::ImportPages { index: 0, pages });
+    let sources = [(ImportedDocumentId(1), &source)];
+
+    let (full, composed, _) = session.geometry_both_ways(ImportedSources::new(&sources));
+
+    assert_eq!(composed, full);
+    assert_eq!(origins(&full), [(0.0, 8.0), (0.0, 0.0)]);
+}
+
+/// The point of all of it: a run's box, placed, is over the run's ink. The
+/// ink is a black block drawn as text would be — found in the raster, not
+/// computed — on pages that start above, below and inside 0,0, at every turn.
+#[test]
+fn a_placed_box_covers_the_ink_it_was_read_from() {
+    let mut doc = RawDocument::load_mem(&pdf_with_boxes(
+        &[
+            (numbers([0.0, 37.83, 400.0, 637.83]), None),
+            (numbers([-60.0, -45.0, 340.0, 555.0]), None),
+            (
+                numbers([0.0, 0.0, 500.0, 700.0]),
+                Some(numbers([80.0, 90.0, 480.0, 690.0])),
+            ),
+            (numbers([33.0, 0.0, 433.0, 600.0]), None),
+        ],
+        None,
+    ))
+    .unwrap();
+    let block = pdf_render::TextRect {
+        x_pt: 120.0,
+        y_pt: 200.0,
+        width_pt: 90.0,
+        height_pt: 30.0,
+    };
+    for page in doc.get_pages().into_values().collect::<Vec<_>>() {
+        let content = doc.add_object(Stream::new(
+            dictionary! {},
+            b"0 0 0 rg 120 200 90 30 re f".to_vec(),
+        ));
+        let page = doc.get_dictionary_mut(page).unwrap();
+        page.set("Contents", content);
+    }
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).unwrap();
+
+    let renderer = PdfiumRenderer::new();
+    let handle = renderer.open_document_from_bytes(bytes, None).unwrap();
+    let geometry = renderer
+        .page_geometry(handle, Priority::Visible)
+        .wait()
+        .unwrap();
+    for (index, page) in geometry.into_iter().enumerate() {
+        let bitmap = renderer
+            .render_page(
+                handle,
+                index as u32,
+                144,
+                None,
+                pdf_render::RenderOptions::default(),
+                Priority::Visible,
+            )
+            .wait()
+            .unwrap();
+        let (width, pixels) = (bitmap.width().unwrap(), bitmap.get_pixels().unwrap());
+        let mut ink = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+        for (at, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
+            if pixel[0] < 64 {
+                let (x, y) = (at as u32 % width, at as u32 / width);
+                ink[0] = ink[0].min(f64::from(x));
+                ink[1] = ink[1].min(f64::from(y));
+                ink[2] = ink[2].max(f64::from(x + 1));
+                ink[3] = ink[3].max(f64::from(y + 1));
+            }
+        }
+        let placed = pdf_render::place_rect(block, page.placement(2.0));
+        let edges = [
+            placed.left,
+            placed.top,
+            placed.left + placed.width,
+            placed.top + placed.height,
+        ];
+        for (ink, edge) in ink.iter().zip(edges) {
+            assert!(
+                (ink - edge).abs() <= 1.5,
+                "page {index}: {ink} against {edge}"
+            );
+        }
+    }
+    let _ = renderer.close_document(handle);
+}

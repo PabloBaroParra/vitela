@@ -24,6 +24,7 @@ use gtk::{
 };
 use pdf_annotate::{AnnotateError, AnnotationChange};
 use pdf_document::{Annotation, AnnotationId, AnnotationKind, Command, PageId, Rect};
+use pdf_render::VisibleBounds;
 
 use crate::app::dialog::{action_row, close_on_escape, Primary};
 use crate::app::i18n::{tr, tr_args};
@@ -139,11 +140,11 @@ fn refused(viewer: &Viewer) -> bool {
     }
 }
 
-/// The page's size in PDF space, when it is known.
-pub(super) fn page_size(viewer: &Viewer, page_index: usize) -> Option<(f64, f64)> {
+/// Where the page is in PDF space, when it is known.
+fn page_bounds(viewer: &Viewer, page_index: usize) -> Option<VisibleBounds> {
     let state = viewer.state.borrow();
     let slot = state.session.as_ref()?.pages.get(page_index)?;
-    Some(slot.placement().unrotated())
+    Some(slot.placement().visible())
 }
 
 /// Opens the "Add text box" dialog for a box the user has just placed on
@@ -158,8 +159,8 @@ fn open_add_dialog(viewer: &Viewer, page_index: usize, rect: Rect) -> Option<Dia
     }
     let session_id = current_session_id(viewer)?;
     // A click near the edge asks for a box that hangs off the page.
-    let rect = match page_size(viewer, page_index) {
-        Some((width, height)) => clamped_to_page(rect, width, height),
+    let rect = match page_bounds(viewer, page_index) {
+        Some(visible) => clamped_to_page(rect, visible),
         None => rect,
     };
     let on_confirm: Confirm = Rc::new(move |viewer: &Viewer, text: String| {

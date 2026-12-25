@@ -613,7 +613,7 @@ internal sealed partial class GeneratedPdfCore : IPdfCore
         _ => FfiFontKind.EmbeddedComposite,
     };
 
-    private static FfiPagePlacement Placement(PagePlacement page) => new(page.WidthPt, page.HeightPt, Rotation(page.Rotation), page.Scale);
+    private static FfiPagePlacement Placement(PagePlacement page) => new(page.WidthPt, page.HeightPt, Rotation(page.Rotation), page.Scale, page.OriginXPt, page.OriginYPt);
 
     private static FfiPageRotation Rotation(PageRotation rotation) => rotation switch
     {
@@ -697,7 +697,7 @@ internal sealed partial class GeneratedPdfCore : IPdfCore
         /// document's current order.
         /// </summary>
         public IReadOnlyList<PdfCorePageDimensions> PageDimensions =>
-            [.. Handle.PageDimensions().Select(page => new PdfCorePageDimensions(page.WidthPt, page.HeightPt, Rotation(page.Rotation)))];
+            [.. Handle.PageDimensions().Select(page => new PdfCorePageDimensions(page.WidthPt, page.HeightPt, Rotation(page.Rotation), page.OriginXPt, page.OriginYPt))];
 
         public IReadOnlyList<uint> PageIds => PdfFfiMethods.PageIds(Handle);
 

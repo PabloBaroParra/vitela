@@ -71,17 +71,20 @@ impl Guide {
     /// in: which PDF axis it fixes (0 for x, 1 for y) and where. PDF y counts
     /// up from the bottom, and a quarter turn makes a vertical guide fix y.
     pub(crate) fn pdf_line(self, page: PagePlacement) -> (usize, f64) {
-        let (width, height) = page.unrotated();
-        let at = self.offset;
+        let visible = page.visible();
+        let from_left = (0, visible.left + self.offset);
+        let from_right = (0, visible.right - self.offset);
+        let from_bottom = (1, visible.bottom + self.offset);
+        let from_top = (1, visible.top - self.offset);
         match (page.rotation, self.axis) {
-            (PageRotation::None, Axis::Vertical) => (0, at),
-            (PageRotation::None, Axis::Horizontal) => (1, height - at),
-            (PageRotation::Clockwise90, Axis::Vertical) => (1, at),
-            (PageRotation::Clockwise90, Axis::Horizontal) => (0, at),
-            (PageRotation::Clockwise180, Axis::Vertical) => (0, width - at),
-            (PageRotation::Clockwise180, Axis::Horizontal) => (1, at),
-            (PageRotation::Clockwise270, Axis::Vertical) => (1, height - at),
-            (PageRotation::Clockwise270, Axis::Horizontal) => (0, width - at),
+            (PageRotation::None, Axis::Vertical) => from_left,
+            (PageRotation::None, Axis::Horizontal) => from_top,
+            (PageRotation::Clockwise90, Axis::Vertical) => from_bottom,
+            (PageRotation::Clockwise90, Axis::Horizontal) => from_left,
+            (PageRotation::Clockwise180, Axis::Vertical) => from_right,
+            (PageRotation::Clockwise180, Axis::Horizontal) => from_bottom,
+            (PageRotation::Clockwise270, Axis::Vertical) => from_top,
+            (PageRotation::Clockwise270, Axis::Horizontal) => from_right,
         }
     }
 
@@ -637,6 +640,8 @@ mod tests {
         ] {
             let page = PagePlacement {
                 rotation,
+                origin_x_pt: -20.0,
+                origin_y_pt: 7.75,
                 ..PagePlacement::upright(300.0, 500.0, 2.0)
             };
             for (axis, offset) in [(Axis::Vertical, 37.0), (Axis::Horizontal, 41.0)] {

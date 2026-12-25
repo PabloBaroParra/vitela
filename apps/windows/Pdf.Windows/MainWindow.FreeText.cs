@@ -27,8 +27,9 @@ public sealed partial class MainWindow
     private async Task PlaceFreeTextAsync(uint pageIndex, AnnotationPoint origin, AnnotationPoint release)
     {
         if (_session is not { } session || _isBusy || _organizing || _annotationState?.EditingAllowed != true) return;
-        var (width, height) = FreeTextInput.UnrotatedPageSize(session.Pages[(int)pageIndex]);
-        var rect = FreeTextInput.PlacementRect(origin, release, width, height);
+        var page = session.Pages[(int)pageIndex];
+        var (width, height) = FreeTextInput.UnrotatedPageSize(page);
+        var rect = FreeTextInput.PlacementRect(origin, release, width, height, page.OriginXPt, page.OriginYPt);
         var color = new PdfCoreColor(0, 0, 0);
 
         await PromptFreeTextAsync(I18n.T("annotate-text-box-add-title", ("page", pageIndex + 1)), I18n.T("annotate-dialog-add"),

@@ -150,7 +150,8 @@ impl Fixture {
         ) {
             std::mem::swap(&mut slot.width_pt, &mut slot.height_pt);
         }
-        slot.set_rotation(rotation);
+        slot.turn
+            .set(crate::app::state::PageTurn::at_zero(rotation));
         slot.content = Some(content);
         session.pages.push(slot);
         session.page_stack.push(842);

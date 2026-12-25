@@ -8,6 +8,10 @@ struct PageDimensions: Equatable {
     let height: Double
     /// The page's turn; `width`/`height` already have it applied.
     var rotation: PageRotation = .none
+    /// The page's lower-left corner in its unturned space, where everything
+    /// on it is measured: not always 0,0, and the same whatever the turn.
+    var originX: Double = 0
+    var originY: Double = 0
 }
 
 struct RenderedPage: Equatable {
@@ -56,7 +60,8 @@ struct DocumentInfo: Equatable {
 
 /// A page-space rectangle in PDF points with a bottom-left origin — mirrors
 /// `FfiTextRect`. A shell converts to view space (top-left origin) with the
-/// page's height: `y_view = (pageHeight - rect.yPt - rect.heightPt) * zoom`.
+/// page's height and where the page starts:
+/// `y_view = (pageHeight - (rect.yPt - originY) - rect.heightPt) * zoom`.
 struct TextRect: Equatable {
     let xPt: Double
     let yPt: Double

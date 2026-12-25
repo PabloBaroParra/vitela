@@ -393,7 +393,7 @@ pub(crate) fn page_slot(overlay: gtk::Overlay) -> super::state::PageSlot {
         content: None,
         width_pt: 595.0,
         height_pt: 842.0,
-        turn: std::cell::Cell::new(super::state::PageTurn::Known(
+        turn: std::cell::Cell::new(super::state::PageTurn::at_zero(
             pdf_render::PageRotation::None,
         )),
         state: super::state::PageState::Idle,

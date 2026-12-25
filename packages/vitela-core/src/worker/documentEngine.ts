@@ -913,8 +913,8 @@ function blockSource(kind: string, id: number | undefined): BlockSource {
 function pageSizes(core: CoreEngine, doc: number): PageSize[] {
   return core.pageDimensions(doc).map((dimensions) => {
     try {
-      const { widthPt, heightPt, rotationDegrees } = dimensions;
-      return { widthPt, heightPt, rotationDegrees };
+      const { widthPt, heightPt, rotationDegrees, originXPt, originYPt } = dimensions;
+      return { widthPt, heightPt, rotationDegrees, originXPt, originYPt };
     } finally {
       dimensions.free();
     }

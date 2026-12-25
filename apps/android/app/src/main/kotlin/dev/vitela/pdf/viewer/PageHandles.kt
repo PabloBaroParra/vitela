@@ -57,8 +57,7 @@ internal fun bodyDragAllowed(rect: AnnotationRect, page: PageSize?): Boolean {
  * — a rule's height — which stays flat and in place.
  */
 internal fun cornerResizedRect(rect: AnnotationRect, corner: HandleCorner, point: AnnotationPoint, page: PageSize?, minSize: Double = MIN_HANDLE_SIZE_PT): AnnotationRect {
-    val bounds = page?.unrotated
-    val to = if (bounds == null) point else AnnotationPoint(point.x.coerceIn(0.0, bounds.widthPt), point.y.coerceIn(0.0, bounds.heightPt))
+    val to = if (page == null) point else AnnotationPoint(page.insideX(point.x), page.insideY(point.y))
     val flatWidth = rect.width <= 0.0
     val flatHeight = rect.height <= 0.0
     val resized = resizedRect(rect, corner, to, if (flatWidth) 0.0 else minSize, if (flatHeight) 0.0 else minSize)

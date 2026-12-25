@@ -28,8 +28,11 @@ fn endpoint(page: PagePlacement, x: f64, y: f64) -> Point {
 }
 
 fn clamp_to_page(page: PagePlacement, (x, y): Point) -> Point {
-    let (w, h) = page.unrotated();
-    (x.clamp(0.0, w), y.clamp(0.0, h))
+    let visible = page.visible();
+    (
+        x.clamp(visible.left, visible.right),
+        y.clamp(visible.bottom, visible.top),
+    )
 }
 
 #[derive(Clone, Copy)]
@@ -312,6 +315,17 @@ mod tests {
     use crate::app::content_edit::test_support::Fixture;
     use crate::app::i18n::coordinate;
     use pdf_render::PageRotation;
+
+    #[test]
+    fn a_drag_stops_at_the_edges_of_a_page_that_starts_elsewhere() {
+        let page = PagePlacement {
+            origin_x_pt: -20.0,
+            origin_y_pt: 8.0,
+            ..PagePlacement::upright(300.0, 400.0, 2.0)
+        };
+        assert_eq!(endpoint(page, -20.0, 900.0), (-20.0, 8.0));
+        assert_eq!(endpoint(page, 800.0, -5.0), (280.0, 408.0));
+    }
 
     #[test]
     fn zoomed_drag_stops_at_page_edges() {

@@ -35,6 +35,8 @@ fn a4_turned(rotation: FfiPageRotation, scale: f64) -> FfiPagePlacement {
         height_pt,
         rotation,
         scale,
+        origin_x_pt: 0.0,
+        origin_y_pt: 0.0,
     }
 }
 
@@ -190,4 +192,48 @@ fn a_placed_rect_contains_its_own_corners_under_every_turn() {
             assert!(inside, "{rotation:?}: {point:?} outside {placed:?}");
         }
     }
+}
+
+/// Content is measured in page space, and nothing says a page starts at 0,0
+/// there: this one starts 8 points up and shows only what its crop box does.
+#[test]
+fn a_page_that_does_not_start_at_zero_reports_where_it_starts() {
+    let blank = create_document_with_blank_page(FfiPageSize::A4, FfiOrientation::Portrait)
+        .expect("blank document");
+    let bytes = save_to_bytes(
+        &blank,
+        FfiSaveIntent::Default,
+        FfiSignatureAcknowledgement::Unacknowledged,
+    )
+    .expect("save");
+    let mut file = lopdf::Document::load_mem(&bytes).expect("parses");
+    let page = file.get_pages()[&1];
+    let page = file.get_dictionary_mut(page).expect("the page");
+    page.set("MediaBox", vec![0.into(), 8.into(), 400.into(), 608.into()]);
+    page.set("CropBox", vec![50.into(), 0.into(), 400.into(), 608.into()]);
+    let mut moved = Vec::new();
+    file.save_to(&mut moved).expect("serialize");
+
+    let handle = open_from_bytes(moved, None).expect("open");
+    let page = handle.page_dimensions()[0];
+
+    assert_eq!((page.width_pt, page.height_pt), (350.0, 600.0));
+    assert_eq!((page.origin_x_pt, page.origin_y_pt), (50.0, 8.0));
+
+    let placement = FfiPagePlacement {
+        width_pt: page.width_pt,
+        height_pt: page.height_pt,
+        rotation: page.rotation,
+        scale: 2.0,
+        origin_x_pt: page.origin_x_pt,
+        origin_y_pt: page.origin_y_pt,
+    };
+    let corner = FfiPoint { x: 50.0, y: 8.0 };
+    let drawn = place_point(corner, placement);
+    assert!(
+        close(drawn.x, 0.0) && close(drawn.y, 1200.0),
+        "the page's lower-left corner is drawn at its lower left: {drawn:?}"
+    );
+    let back = point_to_pdf(drawn, placement);
+    assert!(close(back.x, corner.x) && close(back.y, corner.y));
 }

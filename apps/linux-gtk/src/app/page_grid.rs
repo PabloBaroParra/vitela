@@ -10,7 +10,7 @@ use std::{
 use gtk::prelude::*;
 use gtk::{cairo, Box as GtkBox, CheckButton, Label, MenuButton, Orientation, Popover, SpinButton};
 use pdf_document::Rect;
-use pdf_render::{place_point, point_to_pdf, PagePlacement};
+use pdf_render::{place_point, PagePlacement, PageRotation};
 
 use super::i18n::{fixed, tr, tr_args};
 use super::measure_unit::MeasureUnit;
@@ -151,16 +151,24 @@ pub(crate) fn snap_point(page: PagePlacement, point: Point, step: f64) -> Point 
 }
 
 pub(crate) fn translation(page: PagePlacement, bounds: Rect, delta: Point, step: f64) -> Point {
-    // The displayed top-left is a PDF corner. On each axis it is either
-    // zero or the far edge. A quarter turn swaps axes, but both use the same step.
-    let (x, y) = point_to_pdf(0.0, 0.0, page);
-    let (width, height) = page.unrotated();
-    let axis = |origin: f32, start: f64, size: f64, travel: f64, extent: f64| {
-        let sign = if origin == 0.0 { 1.0 } else { -1.0 };
-        let near = if origin == 0.0 {
-            start
+    // The displayed top-left is a corner of the visible page. On each PDF
+    // axis it is either the low edge or the far one. A quarter turn swaps
+    // axes, but both use the same step.
+    let visible = page.visible();
+    let from_right = matches!(
+        page.rotation,
+        PageRotation::Clockwise180 | PageRotation::Clockwise270
+    );
+    let from_top = matches!(
+        page.rotation,
+        PageRotation::None | PageRotation::Clockwise270
+    );
+    let axis = |from_far: bool, start: f64, size: f64, travel: f64, (low, high): Point| {
+        let extent = high - low;
+        let (sign, near) = if from_far {
+            (-1.0, high - start - size)
         } else {
-            extent - start - size
+            (1.0, start - low)
         };
         let target = near + sign * travel;
         let mut snapped = (target / step).round() * step;
@@ -171,8 +179,20 @@ pub(crate) fn translation(page: PagePlacement, bounds: Rect, delta: Point, step:
         sign * (snapped - near)
     };
     (
-        axis(x, bounds.x, bounds.width, delta.0, width),
-        axis(y, bounds.y, bounds.height, delta.1, height),
+        axis(
+            from_right,
+            bounds.x,
+            bounds.width,
+            delta.0,
+            (visible.left, visible.right),
+        ),
+        axis(
+            from_top,
+            bounds.y,
+            bounds.height,
+            delta.1,
+            (visible.bottom, visible.top),
+        ),
     )
 }
 
@@ -481,7 +501,7 @@ impl PageGrid {
         if guide.page_index != index || current != Some(guide.pointer) {
             return;
         }
-        let (width, height) = page.unrotated();
+        let visible = page.visible();
         if cr.save().is_err() {
             return;
         }
@@ -489,8 +509,8 @@ impl PageGrid {
         cr.set_line_width(1.0);
         cr.set_dash(&[4.0, 3.0], 0.0);
         for (start, end) in [
-            guide.x.map(|x| ((x, 0.0), (x, height))),
-            guide.y.map(|y| ((0.0, y), (width, y))),
+            guide.x.map(|x| ((x, visible.bottom), (x, visible.top))),
+            guide.y.map(|y| ((visible.left, y), (visible.right, y))),
         ]
         .into_iter()
         .flatten()
@@ -774,6 +794,8 @@ mod tests {
             height_pt: 400.0,
             rotation: pdf_render::PageRotation::Clockwise90,
             scale: 1.5,
+            origin_x_pt: 0.0,
+            origin_y_pt: 0.0,
         };
         assert!(grid.overlay_lines(page).is_empty());
         assert!(!grid.inset.is_sensitive());

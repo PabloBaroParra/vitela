@@ -759,15 +759,16 @@ impl Dragged {
         let from = camouflage::point_as_read((self.origin.x, self.origin.y), self.page);
         // Kept on the page as far as it was when it was opened, so that one
         // pressed at the edge does not jump.
-        let kept = |to: f64, from: f64, size: f64, page: f32| {
-            let last = (f64::from(page) - size).max(from);
-            to.clamp(from.min(0.0), last)
+        let kept = |to: f64, from: f64, size: f64, (low, high): (f64, f64)| {
+            let last = (high - size).max(from);
+            to.clamp(from.min(low), last)
         };
+        let visible = upright.visible();
         let scale = self.page.scale.max(f64::EPSILON);
         let x = from.0 + offset_x / scale;
         let y = from.1 - offset_y / scale;
-        let x = kept(x, from.0, drawn.0, upright.width_pt);
-        let y = kept(y, from.1, drawn.1, upright.height_pt);
+        let x = kept(x, from.0, drawn.0, (visible.left, visible.right));
+        let y = kept(y, from.1, drawn.1, (visible.bottom, visible.top));
         let (left, top) = place_point((x, y), upright);
         let (x, y) = point_to_pdf(left, top, self.page);
         Rect {
@@ -814,10 +815,13 @@ fn dragged_box(origin: Rect, page: PagePlacement, offset_x: f64, offset_y: f64) 
     // Kept on the page, the way the old margin clamp kept the widget off the
     // overlay's top-left corner — but in PDF space, where "the page" means the
     // same thing at every turn, and against all four edges rather than two.
-    let (page_width, page_height) = page.unrotated();
+    let visible = page.visible();
+    let (left, bottom) = (visible.left, visible.bottom);
     Rect {
-        x: moved.x.clamp(0.0, (page_width - moved.width).max(0.0)),
-        y: moved.y.clamp(0.0, (page_height - moved.height).max(0.0)),
+        x: moved.x.clamp(left, (visible.right - moved.width).max(left)),
+        y: moved
+            .y
+            .clamp(bottom, (visible.top - moved.height).max(bottom)),
         ..moved
     }
 }
@@ -1326,6 +1330,8 @@ mod tests {
             height_pt,
             rotation,
             scale: 1.0,
+            origin_x_pt: 0.0,
+            origin_y_pt: 0.0,
         }
     }
 
@@ -1406,6 +1412,66 @@ mod tests {
             (off_the_top_right.x, off_the_top_right.y),
             (page_width - a_box().width, page_height - a_box().height)
         );
+    }
+
+    #[test]
+    fn a_drag_stops_at_the_edges_of_a_page_that_starts_elsewhere() {
+        let page = PagePlacement {
+            origin_x_pt: -20.0,
+            origin_y_pt: 8.0,
+            ..turned(PageRotation::None)
+        };
+
+        let low = dragged_box(a_box(), page, -9_000.0, 9_000.0);
+        assert_eq!((low.x, low.y), (-20.0, 8.0));
+        let high = dragged_box(a_box(), page, 9_000.0, -9_000.0);
+        assert_eq!((high.x, high.y), (592.0 - 150.0, 800.0 - 14.0));
+    }
+
+    /// The same for a box in the look of the page, which is as wide and tall as
+    /// it is drawn and stands upright for the reader at every turn.
+    #[test]
+    fn a_drag_in_the_look_of_the_page_stops_at_the_edges_of_one_that_starts_elsewhere() {
+        for (origin_x_pt, origin_y_pt) in [(100.0, 50.0), (-20.0, 8.0)] {
+            for rotation in [
+                PageRotation::None,
+                PageRotation::Clockwise90,
+                PageRotation::Clockwise180,
+                PageRotation::Clockwise270,
+            ] {
+                let page = PagePlacement {
+                    origin_x_pt,
+                    origin_y_pt,
+                    ..turned(rotation)
+                };
+                let (x, y) = point_to_pdf(300.0, 300.0, page);
+                let dragged = Dragged {
+                    origin: Rect {
+                        x: f64::from(x),
+                        y: f64::from(y),
+                        ..a_box()
+                    },
+                    page,
+                    drawn: Some((72.0, 20.0)),
+                };
+                let stops_at = |offset_x, offset_y| {
+                    let moved = dragged.by(offset_x, offset_y);
+                    place_point((moved.x, moved.y), page)
+                };
+
+                let (left, foot) = stops_at(-9_000.0, 9_000.0);
+                let (right, top) = stops_at(9_000.0, -9_000.0);
+                let (width, height) = (f64::from(page.width_pt), f64::from(page.height_pt));
+                for (at, edge) in [
+                    (left, 0.0),
+                    (foot, height),
+                    (right, width - 72.0),
+                    (top, 20.0),
+                ] {
+                    assert!((at - edge).abs() < 1e-2, "{rotation:?}: {at} not {edge}");
+                }
+            }
+        }
     }
 
     /// A box wider than the page it is on would otherwise hand `f64::clamp` a

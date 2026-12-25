@@ -2232,7 +2232,8 @@ pub(crate) struct PageSlot {
     /// `/MediaBox`.
     pub(crate) width_pt: f32,
     pub(crate) height_pt: f32,
-    /// The page's `/Rotate`, or where to read it from. Kept beside the size
+    /// The page's `/Rotate` and where it starts in page space, or where to
+    /// read them from. Kept beside the size
     /// rather than derived from the document model, because the overlays
     /// this feeds have to agree with the *raster*, and the raster is
     /// pdfium's — see [`PageSlot::placement`]. Whatever *uses* the turn goes
@@ -2263,51 +2264,83 @@ impl PageSlot {
     /// outline, form field and annotation in the wrong place on a rotated
     /// page.
     pub(crate) fn placement(&self) -> PagePlacement {
+        let PageFrame {
+            rotation,
+            origin_pt,
+        } = self.frame();
         PagePlacement {
             width_pt: self.width_pt,
             height_pt: self.height_pt,
-            rotation: self.rotation(),
+            rotation,
             scale: self.budget.factor,
+            origin_x_pt: origin_pt.0,
+            origin_y_pt: origin_pt.1,
         }
     }
 
-    /// The page's `/Rotate`. A turn the open did not read yet is read from
-    /// pdfium now, for this one page, and kept — see [`PageTurn`].
+    /// The page's `/Rotate` — see [`PageSlot::frame`], which this may have
+    /// to read.
+    pub(crate) fn rotation(&self) -> PageRotation {
+        self.frame().rotation
+    }
+
+    /// How the page sits in page space. One the open did not read yet is
+    /// read from pdfium now, for this one page, and kept — see [`PageTurn`].
     ///
     /// **May block the calling thread** while pdfium loads that page: the
     /// read is queued ahead of everything else, but waits for the job
     /// pdfium is already running — at most a render, or one chunk of the
     /// background read (`document::rotations`), which makes this rare.
     ///
-    /// A read that fails is not kept, and answers upright for this call
-    /// only. It fails for a page pdfium cannot load — which pdfium draws
+    /// A read that fails is not kept, and answers upright from 0,0 for this
+    /// call only. It fails for a page pdfium cannot load — which pdfium draws
     /// nothing for either, so no overlay can disagree with its raster, and
     /// upright is what a page with no `/Rotate` means — or for a handle no
     /// session holds any more. Not keeping it means the next use asks again
     /// rather than building on the guess.
-    pub(crate) fn rotation(&self) -> PageRotation {
+    fn frame(&self) -> PageFrame {
         match self.turn.get() {
-            PageTurn::Known(rotation) => rotation,
+            PageTurn::Known(frame) => frame,
             PageTurn::Unread {
                 document,
                 page_index,
-            } => match super::document::read_page_rotation(document, page_index) {
-                Some(rotation) => {
-                    self.turn.set(PageTurn::Known(rotation));
-                    rotation
+            } => match super::document::read_page_frame(document, page_index) {
+                Some(frame) => {
+                    self.set_frame(frame);
+                    frame
                 }
-                None => PageRotation::None,
+                None => PageFrame::default(),
             },
         }
     }
 
-    /// Records the page's `/Rotate`, read from pdfium.
-    pub(crate) fn set_rotation(&self, rotation: PageRotation) {
-        self.turn.set(PageTurn::Known(rotation));
+    /// Records how the page sits in page space, read from pdfium.
+    pub(crate) fn set_frame(&self, frame: PageFrame) {
+        self.turn.set(PageTurn::Known(frame));
     }
 }
 
-/// What a page slot knows of its page's `/Rotate`.
+/// How a page sits in page space, the unturned space its content is measured
+/// in: the turn it is drawn at, and where its drawn box's lower-left corner
+/// is — not always 0,0, and in the same place whatever the turn.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct PageFrame {
+    pub(crate) rotation: PageRotation,
+    pub(crate) origin_pt: (f32, f32),
+}
+
+impl From<PageGeometry> for PageFrame {
+    fn from(page: PageGeometry) -> Self {
+        Self {
+            rotation: page.rotation,
+            origin_pt: (page.origin_x_pt, page.origin_y_pt),
+        }
+    }
+}
+
+/// What a page slot knows of its page's `/Rotate` and of where the page
+/// starts in page space, which pdfium tells together ([`PageFrame`]); "turn"
+/// is short for both wherever this is passed on.
 ///
 /// An open asks pdfium for every page's size only
 /// (`PdfiumRenderer::page_sizes`): the sizes come already turned, so they are
@@ -2323,12 +2356,23 @@ impl PageSlot {
 /// one page, before answering.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum PageTurn {
-    Known(PageRotation),
+    Known(PageFrame),
     /// Not read yet: page `page_index` of `document` has it.
     Unread {
         document: DocumentHandle,
         page_index: u32,
     },
+}
+
+#[cfg(test)]
+impl PageTurn {
+    /// The known turn of a page that starts at 0,0.
+    pub(crate) const fn at_zero(rotation: PageRotation) -> Self {
+        Self::Known(PageFrame {
+            rotation,
+            origin_pt: (0.0, 0.0),
+        })
+    }
 }
 
 /// Render lifecycle of a single page slot. `Skipped`/`Failed` are terminal
@@ -2412,7 +2456,7 @@ impl OpenedDocument {
     /// turn: the one read with the sizes, or where to read it.
     pub(crate) fn turn(&self, page_index: u32) -> PageTurn {
         if self.rotations_read {
-            PageTurn::Known(self.page_geometry[page_index as usize].rotation)
+            PageTurn::Known(self.page_geometry[page_index as usize].into())
         } else {
             PageTurn::Unread {
                 document: self.document,

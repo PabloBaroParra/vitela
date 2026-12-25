@@ -174,6 +174,8 @@ function named(name: string, message: string): Error {
 function fakeCore(
   options: {
     failDimensions?: boolean;
+    /** Where every page starts in PDF space; 0,0 when left out. */
+    origin?: readonly [number, number];
     restricted?: boolean;
     pages?: number;
     assembly?: boolean;
@@ -426,6 +428,8 @@ function fakeCore(
           widthPt: turned ? 792 : page.widthPt,
           heightPt: turned ? page.widthPt : 792,
           rotationDegrees: page.rotationDegrees,
+          originXPt: options.origin?.[0] ?? 0,
+          originYPt: options.origin?.[1] ?? 0,
           free: () => {},
         };
       });
@@ -929,7 +933,7 @@ describe('documentEngine', () => {
     expect(a.handle).not.toBe(b.handle);
     expect(a.info).toEqual({
       pageCount: 1,
-      pages: [{ widthPt: 612, heightPt: 792, rotationDegrees: 0 }],
+      pages: [{ widthPt: 612, heightPt: 792, rotationDegrees: 0, originXPt: 0, originYPt: 0 }],
       pageIds: [100],
       textExtractionAllowed: true,
       documentAssemblyAllowed: true,
@@ -1483,11 +1487,17 @@ describe('documentEngine', () => {
 
     const turned = await engine.applyEdit(handle, { kind: 'rotate', from: 1, count: 2, degrees: 90 });
     expect(turned.info.pages.map((page) => page.rotationDegrees)).toEqual([0, 90, 90]);
-    expect(turned.info.pages[1]).toEqual({ widthPt: 792, heightPt: 612, rotationDegrees: 90 });
+    expect(turned.info.pages[1]).toMatchObject({ widthPt: 792, heightPt: 612, rotationDegrees: 90 });
 
     const removed = await engine.applyEdit(handle, { kind: 'remove', from: 0, count: 2 });
     expect(removed.info.pageIds).toEqual([100]);
     expect(refreshed).toHaveLength(3);
+  });
+
+  it('says where each page starts in PDF space', async () => {
+    const { core, edits } = fakeCore({ origin: [-20, 7.83] });
+    const { info } = await documentEngine(core, geometry, edits).open(new Uint8Array([10]));
+    expect(info.pages[0]).toMatchObject({ originXPt: -20, originYPt: 7.83 });
   });
 
   it('inserts a blank page where asked as one refreshed step with a new page id', async () => {
@@ -1500,7 +1510,7 @@ describe('documentEngine', () => {
     expect(freed).toContain('edit:insertBlank');
     expect(inserted.info.pageCount).toBe(3);
     expect(inserted.info.pageIds).toEqual([100, 200, 101]);
-    expect(inserted.info.pages[1]).toEqual({ widthPt: 842, heightPt: 792, rotationDegrees: 0 });
+    expect(inserted.info.pages[1]).toMatchObject({ widthPt: 842, heightPt: 792, rotationDegrees: 0 });
     expect(inserted).toMatchObject({ canUndo: true, canRedo: false });
     expect(refreshed).toEqual([handle]);
 

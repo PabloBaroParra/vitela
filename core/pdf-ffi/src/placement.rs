@@ -52,14 +52,17 @@ impl From<FfiPageRotation> for PageRotation {
 }
 
 /// One page as drawn: its size **with the turn applied** — exactly what
-/// `page_dimensions` reports — the turn itself, and the display units per
-/// point it is shown at.
+/// `page_dimensions` reports — the turn itself, the display units per point
+/// it is shown at, and the drawn box's lower-left corner in page space, again
+/// as `page_dimensions` reports it.
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
 pub struct FfiPagePlacement {
     pub width_pt: f64,
     pub height_pt: f64,
     pub rotation: FfiPageRotation,
     pub scale: f64,
+    pub origin_x_pt: f64,
+    pub origin_y_pt: f64,
 }
 
 impl From<FfiPagePlacement> for PagePlacement {
@@ -69,6 +72,8 @@ impl From<FfiPagePlacement> for PagePlacement {
             height_pt: page.height_pt as f32,
             rotation: page.rotation.into(),
             scale: page.scale,
+            origin_x_pt: page.origin_x_pt as f32,
+            origin_y_pt: page.origin_y_pt as f32,
         }
     }
 }

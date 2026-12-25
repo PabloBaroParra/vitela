@@ -305,9 +305,9 @@ fn gtk_ui_a_turn_over_unread_turns_reads_none_of_them() {
     assert_eq!(
         turns,
         [
-            PageTurn::Known(PageRotation::Clockwise90),
-            PageTurn::Known(PageRotation::None),
-            PageTurn::Known(PageRotation::None),
+            PageTurn::at_zero(PageRotation::Clockwise90),
+            PageTurn::at_zero(PageRotation::None),
+            PageTurn::at_zero(PageRotation::None),
         ]
     );
 }

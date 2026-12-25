@@ -115,13 +115,16 @@ enum PageRotation: Equatable {
     case none, clockwise90, clockwise180, clockwise270
 }
 
-/// One page as drawn: its size with the turn applied, the turn, and the
-/// display units per point — mirrors `FfiPagePlacement`.
+/// One page as drawn: its size with the turn applied, the turn, the display
+/// units per point, and its lower-left corner in page space — mirrors
+/// `FfiPagePlacement`.
 struct PagePlacement: Equatable {
     let width: Double
     let height: Double
     let rotation: PageRotation
     let scale: Double
+    var originX: Double = 0
+    var originY: Double = 0
 }
 
 /// A page-space rect placed on the drawn page, in display units with a
@@ -166,19 +169,19 @@ extension PdfCoreClient {
     /// Unturned placement, for clients without the core's math.
     func placeRect(_ rect: PdfRect, on page: PagePlacement) -> PlacedRect {
         PlacedRect(
-            left: rect.x * page.scale,
-            top: (page.height - rect.y - rect.height) * page.scale,
+            left: (rect.x - page.originX) * page.scale,
+            top: (page.height - (rect.y - page.originY) - rect.height) * page.scale,
             width: rect.width * page.scale,
             height: rect.height * page.scale
         )
     }
 
     func placePoint(_ point: PdfPoint, on page: PagePlacement) -> PlacedPoint {
-        PlacedPoint(left: point.x * page.scale, top: (page.height - point.y) * page.scale)
+        PlacedPoint(left: (point.x - page.originX) * page.scale, top: (page.height - (point.y - page.originY)) * page.scale)
     }
 
     func pointToPdf(x: Double, y: Double, on page: PagePlacement) -> PdfPoint {
-        PdfPoint(x: x / page.scale, y: page.height - y / page.scale)
+        PdfPoint(x: x / page.scale + page.originX, y: page.height - y / page.scale + page.originY)
     }
 }
 

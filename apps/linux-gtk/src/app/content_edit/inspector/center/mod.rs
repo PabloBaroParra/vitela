@@ -55,17 +55,16 @@ impl Direction {
 /// `direction`, as the reader sees the page; `None` when it already does.
 ///
 /// The page is the box the center lines (#797) and the rulers draw: the
-/// displayed page from its top-left corner, which content boxes reach
-/// through `place_rect` with the page's origin at PDF `(0, 0)`. Its middle
+/// displayed page, wherever in PDF space it starts. Its middle
 /// along a displayed axis is therefore the middle of the PDF axis that axis
 /// runs along, whichever way the turn runs it — so the move stays on one PDF
 /// axis, in `f64`, and the other axis is left exactly as it was.
 pub(crate) fn centered(rect: Rect, direction: Direction, page: PagePlacement) -> Option<Rect> {
     let (axis, _) = pdf_axis(direction == Direction::Horizontal, page.rotation);
-    let (width, height) = page.unrotated();
+    let (middle_x, middle_y) = page.visible().center();
     let by = match axis {
-        Axis::X => width / 2.0 - (rect.x + rect.width / 2.0),
-        Axis::Y => height / 2.0 - (rect.y + rect.height / 2.0),
+        Axis::X => middle_x - (rect.x + rect.width / 2.0),
+        Axis::Y => middle_y - (rect.y + rect.height / 2.0),
     };
     if !by.is_finite() || by.abs() < CENTERED_PT {
         return None;

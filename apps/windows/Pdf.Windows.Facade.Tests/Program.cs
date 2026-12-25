@@ -463,19 +463,22 @@ static async Task ExposesPageDimensionsAsync()
 
 static async Task CarriesPageRotationOnTheSessionAsync()
 {
-    var core = new FakeCore { PageCount = 1, PageWidthPt = 842, PageHeightPt = 595, PageRotation = PageRotation.Clockwise90 };
+    var core = new FakeCore { PageCount = 1, PageWidthPt = 842, PageHeightPt = 595, PageRotation = PageRotation.Clockwise90, PageOrigin = (-20, 7.83) };
     using var facade = new PdfDocumentFacade(core, new RecordingLogger());
     var session = (await facade.OpenAsync(new DocumentSource("sample.pdf", [1]))).Value!;
     // The size alone cannot tell a landscape page from a portrait one turned
     // on its side, and the overlays on the two go in different places.
     Assert(session.Pages[0].Rotation == PageRotation.Clockwise90, "the page's turn must reach the shell with its size");
+    Assert(session.Pages[0] is { OriginXPt: -20, OriginYPt: 7.83 }, "where the page starts must reach the shell too");
+    var placement = PagePlacement.Of(session.Pages[0], 2);
+    Assert(placement is { Scale: 2, OriginXPt: -20, OriginYPt: 7.83 }, "a placement must start where its page does");
 }
 
 static Task AsksTheCoreWherePageGeometryLandsAsync()
 {
     var core = new FakeCore();
     using var facade = new PdfDocumentFacade(core, new RecordingLogger());
-    var page = new PagePlacement(842, 595, PageRotation.Clockwise270, 1.5);
+    var page = new PagePlacement(842, 595, PageRotation.Clockwise270, 1.5, -20, 7.83);
 
     var rect = facade.PlaceRect(new AnnotationRect(72, 100, 200, 20), page);
     var point = facade.PlacePoint(new AnnotationPoint(72, 100), page);
@@ -2587,6 +2590,12 @@ static Task ClampsFormPlacementOnRotatedPages()
     var page = new PageDimensions(800, 600, PageRotation.Clockwise90);
     var rect = FormPlacementRect.Resolve(new AnnotationPoint(590, 780), new AnnotationPoint(650, 850), page, 144, 36);
     Assert(rect == new PdfCoreRect(590, 780, 10, 20), "PDF coordinates must use the unrotated 600x800 bounds");
+
+    var moved = page with { OriginXPt = -20, OriginYPt = 8 };
+    var traced = FormPlacementRect.Resolve(new AnnotationPoint(570, 788), new AnnotationPoint(650, 850), moved, 144, 36);
+    Assert(traced == new PdfCoreRect(570, 788, 10, 20), "a page that starts elsewhere has its bounds there");
+    var clicked = FormPlacementRect.Resolve(new AnnotationPoint(-90, 10), new AnnotationPoint(-90, 10), moved, 144, 36);
+    Assert(clicked == new PdfCoreRect(-20, 8, 144, 36), "a click off that page's corner lands inside it");
     return Task.CompletedTask;
 }
 
@@ -4255,7 +4264,7 @@ sealed partial class FakeCore : IPdfCore
     public IPdfCoreDocument ReopenSignedDocument(IPdfCoreDocument source, byte[] bytes)
     {
         SignedReopenSource = source;
-        return LastDocument = new FakeDocument(PageCount, PageWidthPt, PageHeightPt, PageRotation) { ContentEditingAllowed = ContentEditingPermitted };
+        return LastDocument = new FakeDocument(PageCount, PageWidthPt, PageHeightPt, PageRotation, PageOrigin.X, PageOrigin.Y) { ContentEditingAllowed = ContentEditingPermitted };
     }
     public IReadOnlyList<string> ImportWarnings { get; init; } = [];
     public string? ImportPassword { get; init; }
@@ -4287,6 +4296,7 @@ sealed partial class FakeCore : IPdfCore
     public double PageWidthPt { get; init; } = 595;
     public double PageHeightPt { get; init; } = 842;
     public PageRotation PageRotation { get; init; } = PageRotation.None;
+    public (double X, double Y) PageOrigin { get; init; }
     public List<PagePlacement> PlacementRequests { get; } = [];
     public PdfCoreError? OpenError { get; init; }
     public string? RequiredPassword { get; init; }
@@ -4321,7 +4331,7 @@ sealed partial class FakeCore : IPdfCore
             throw new PdfCoreException(password is null ? PdfCoreError.PasswordRequired : PdfCoreError.WrongPassword, "sensitive diagnostic");
         }
 
-        return LastDocument = new FakeDocument(PageCount, PageWidthPt, PageHeightPt, PageRotation) { ContentEditingAllowed = ContentEditingPermitted };
+        return LastDocument = new FakeDocument(PageCount, PageWidthPt, PageHeightPt, PageRotation, PageOrigin.X, PageOrigin.Y) { ContentEditingAllowed = ContentEditingPermitted };
     }
 
     public (string Open, string Permissions)? LastOpenWithPasswords;
@@ -4329,7 +4339,7 @@ sealed partial class FakeCore : IPdfCore
     public IPdfCoreDocument OpenWithPasswordsFromBytes(byte[] bytes, string openPassword, string permissionsPassword)
     {
         LastOpenWithPasswords = (openPassword, permissionsPassword);
-        return LastDocument = new FakeDocument(PageCount, PageWidthPt, PageHeightPt, PageRotation) { ContentEditingAllowed = ContentEditingPermitted };
+        return LastDocument = new FakeDocument(PageCount, PageWidthPt, PageHeightPt, PageRotation, PageOrigin.X, PageOrigin.Y) { ContentEditingAllowed = ContentEditingPermitted };
     }
 
     /// <summary>
@@ -4858,7 +4868,7 @@ sealed partial class FakeCore : IPdfCore
     public IPdfCoreDocument OutputSnapshot(IPdfCoreDocument document)
     {
         SnapshottedDocuments.Enqueue(document);
-        return LastDocument = new FakeDocument(PageCount, PageWidthPt, PageHeightPt, PageRotation) { ContentEditingAllowed = ContentEditingPermitted };
+        return LastDocument = new FakeDocument(PageCount, PageWidthPt, PageHeightPt, PageRotation, PageOrigin.X, PageOrigin.Y) { ContentEditingAllowed = ContentEditingPermitted };
     }
 
     public byte[] ExportPageImage(IPdfCoreDocument document, uint pageIndex, uint dpi, PdfCoreImageFormat format)
@@ -4914,10 +4924,10 @@ sealed class FakePageCharacters : IPdfCorePageCharacters
     public void Dispose() => Disposed = true;
 }
 
-sealed partial class FakeDocument(uint pageCount, double widthPt = 595, double heightPt = 842, PageRotation rotation = PageRotation.None) : IPdfCoreDocument
+sealed partial class FakeDocument(uint pageCount, double widthPt = 595, double heightPt = 842, PageRotation rotation = PageRotation.None, double originXPt = 0, double originYPt = 0) : IPdfCoreDocument
 {
     private readonly List<PdfCorePageDimensions> _pages =
-        [.. Enumerable.Range(0, (int)pageCount).Select(_ => new PdfCorePageDimensions(widthPt, heightPt, rotation))];
+        [.. Enumerable.Range(0, (int)pageCount).Select(_ => new PdfCorePageDimensions(widthPt, heightPt, rotation, originXPt, originYPt))];
     public uint PageCount => (uint)_pages.Count;
     /// <summary>Live, like the core's: a page edit changes what it reports.</summary>
     public IReadOnlyList<PdfCorePageDimensions> PageDimensions => [.. _pages];

@@ -31,8 +31,16 @@ export interface CoreText {
 
 /** core/pdf-wasm's free placement functions. */
 export interface CoreGeometry {
-  placeRects(rects: Float32Array, widthPt: number, heightPt: number, rotationDegrees: number): Float32Array;
-  pointToPdf(x: number, y: number, widthPt: number, heightPt: number, rotationDegrees: number): Float32Array;
+  placeRects(rects: Float32Array, ...page: PageArguments): Float32Array;
+  pointToPdf(x: number, y: number, ...page: PageArguments): Float32Array;
+}
+
+/** A page as the placement functions take it. */
+export type PageArguments = [widthPt: number, heightPt: number, rotationDegrees: number, originXPt: number, originYPt: number];
+
+/** `page` for the placement functions. A missing number would reach the core as NaN, so the origin is always given. */
+export function pageArguments(page: PageSize): PageArguments {
+  return [page.widthPt, page.heightPt, page.rotationDegrees, page.originXPt ?? 0, page.originYPt ?? 0];
 }
 
 /** How many pages' characters are kept: a drag stays on one page. */
@@ -72,7 +80,7 @@ export class PageText {
 
   selectWord(document: DocumentHandle, pageIndex: number, page: PageSize, point: PagePoint): TextSelection {
     const characters = this.characters(document, pageIndex);
-    const [x, y] = this.geometry.pointToPdf(point.x, point.y, page.widthPt, page.heightPt, page.rotationDegrees);
+    const [x, y] = this.geometry.pointToPdf(point.x, point.y, ...pageArguments(page));
     const word = characters.wordAt(x!, y!);
     if (!word || word[0] === word[1]) return EMPTY;
     return this.between(characters, page, word[0]!, word[1]!);
@@ -109,7 +117,7 @@ export class PageText {
   }
 
   private caretAt(characters: CorePageCharacters, page: PageSize, point: PagePoint): number | undefined {
-    const [x, y] = this.geometry.pointToPdf(point.x, point.y, page.widthPt, page.heightPt, page.rotationDegrees);
+    const [x, y] = this.geometry.pointToPdf(point.x, point.y, ...pageArguments(page));
     return characters.caretAt(x!, y!);
   }
 
@@ -118,6 +126,6 @@ export class PageText {
   }
 
   private place(rects: Float32Array, page: PageSize): Float32Array {
-    return this.geometry.placeRects(rects, page.widthPt, page.heightPt, page.rotationDegrees);
+    return this.geometry.placeRects(rects, ...pageArguments(page));
   }
 }

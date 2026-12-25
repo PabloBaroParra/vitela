@@ -10,11 +10,14 @@
 //! the slots as it lands.
 //!
 //! Until a page's turn lands its slot holds where to read it
-//! ([`PageTurn::Unread`]), and [`read_page_rotation`] reads that one page on
+//! ([`PageTurn::Unread`]), and [`read_page_frame`] reads that one page on
 //! the spot the moment anything needs it. What lands here only spares those
 //! one-page reads; nothing ever drew, placed or hit-tested against a guess,
 //! so nothing has to be redrawn when it lands. A page pdfium cannot load
 //! stays unread.
+//!
+//! Where a page starts in page space takes loading the page too, so it is
+//! read with the turn, kept with it ([`PageFrame`]) and held to the same rule.
 //!
 //! What lands is matched to its session by pdfium handle, which pdfium never
 //! reuses: a tab closed, a document reopened or a preview swapped in all
@@ -27,13 +30,12 @@ use futures_channel::oneshot;
 use gtk::glib;
 use pdf_render::actor::JobHandle;
 use pdf_render::{
-    CancellationHandle, DocumentHandle, PageGeometry, PageRotation, PdfiumRenderer, Priority,
-    RenderError,
+    CancellationHandle, DocumentHandle, PageGeometry, PdfiumRenderer, Priority, RenderError,
 };
 
 use super::PageShape;
 use crate::app::perf;
-use crate::app::state::{DocumentSession, OpenedDocument, PageSlot, PageTurn, Viewer};
+use crate::app::state::{DocumentSession, OpenedDocument, PageFrame, PageSlot, PageTurn, Viewer};
 
 /// Pages per actor job: about 15 ms of page loading on the 1600-page
 /// reference under WSL, the longest a render waits behind this.
@@ -47,26 +49,23 @@ type ChunkPages = Vec<Result<PageGeometry, RenderError>>;
 
 #[cfg(test)]
 thread_local! {
-    /// How many turns [`read_page_rotation`] read — so a test can tell the
+    /// How many turns [`read_page_frame`] read — so a test can tell the
     /// background read's work from the on-demand fallback's.
     static ON_DEMAND_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Page `page_index`'s `/Rotate`, read from `document` now — one page loaded,
+/// Page `page_index`'s `/Rotate` and start, read from `document` now — one page loaded,
 /// ahead of everything queued but what is already running. `None` when
 /// pdfium cannot load the page or `document` is no longer open: there is no
 /// answer, and the caller must not keep one.
-pub(crate) fn read_page_rotation(
-    document: DocumentHandle,
-    page_index: u32,
-) -> Option<PageRotation> {
+pub(crate) fn read_page_frame(document: DocumentHandle, page_index: u32) -> Option<PageFrame> {
     #[cfg(test)]
     ON_DEMAND_READS.with(|reads| reads.set(reads.get() + 1));
     let read = PdfiumRenderer::new()
         .page_geometry_pages(document, page_index..page_index + 1, Priority::Visible)
         .wait();
     match read.ok()?.pop()? {
-        Ok(page) => Some(page.rotation),
+        Ok(page) => Some(page.into()),
         Err(_) => None,
     }
 }
@@ -215,7 +214,7 @@ fn adopt_on_slots(
         let Ok(page) = outcome else {
             continue;
         };
-        slot.set_rotation(page.rotation);
+        slot.set_frame((*page).into());
         if (slot.width_pt, slot.height_pt) != (page.width_pt, page.height_pt) {
             (slot.width_pt, slot.height_pt) = (page.width_pt, page.height_pt);
             resized = true;
@@ -240,7 +239,7 @@ fn adopt_on_shapes(
             *shape = PageShape {
                 width_pt: page.width_pt,
                 height_pt: page.height_pt,
-                turn: PageTurn::Known(page.rotation),
+                turn: PageTurn::Known((*page).into()),
             };
         }
     }
@@ -248,9 +247,9 @@ fn adopt_on_shapes(
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use super::{adopt_on_shapes, adopt_on_slots, land, read_page_rotation, ON_DEMAND_READS};
+    use super::{adopt_on_shapes, adopt_on_slots, land, read_page_frame, ON_DEMAND_READS};
     use crate::app::document::{open_document, PageShape};
-    use crate::app::state::{DocumentSource, PageTurn, Viewer};
+    use crate::app::state::{DocumentSource, PageFrame, PageTurn, Viewer};
     use crate::app::test_fixtures::page_slot;
     use crate::app::test_support::wait_until;
     use crate::app::ui_tests::built_ui;
@@ -260,7 +259,7 @@ pub(crate) mod tests {
         DocumentHandle, PageGeometry, PageRotation, PdfiumRenderer, Priority, RenderError,
     };
 
-    /// How many turns [`read_page_rotation`] has read on this thread so far.
+    /// How many turns [`read_page_frame`] has read on this thread so far.
     pub(crate) fn on_demand_reads() -> usize {
         ON_DEMAND_READS.with(|reads| reads.get())
     }
@@ -381,7 +380,7 @@ pub(crate) mod tests {
     }
 
     fn known(rotations: &[PageRotation]) -> Vec<PageTurn> {
-        rotations.iter().copied().map(PageTurn::Known).collect()
+        rotations.iter().copied().map(PageTurn::at_zero).collect()
     }
 
     fn geometry(rotation: PageRotation, width_pt: f32, height_pt: f32) -> PageGeometry {
@@ -389,6 +388,8 @@ pub(crate) mod tests {
             width_pt,
             height_pt,
             rotation,
+            origin_x_pt: 0.0,
+            origin_y_pt: 0.0,
         }
     }
 
@@ -429,19 +430,23 @@ pub(crate) mod tests {
     fn one_page_is_read_for_its_own_turn() {
         let handle = Handle::open(turned_pdf());
 
-        let read: Vec<_> = (0..4)
-            .map(|page| read_page_rotation(handle.0, page))
-            .collect();
+        let read: Vec<_> = (0..4).map(|page| read_page_frame(handle.0, page)).collect();
 
-        assert_eq!(read, TURNS.map(Some));
+        assert_eq!(
+            read,
+            TURNS.map(|rotation| Some(PageFrame {
+                rotation,
+                origin_pt: (0.0, 0.0),
+            }))
+        );
     }
 
     #[test]
     fn a_page_pdfium_cannot_load_has_no_turn_to_read() {
         let handle = Handle::open(broken_middle_page_pdf());
 
-        assert_eq!(read_page_rotation(handle.0, 1), None);
-        assert_eq!(read_page_rotation(handle.0, 2), Some(PageRotation::None));
+        assert_eq!(read_page_frame(handle.0, 1), None);
+        assert_eq!(read_page_frame(handle.0, 2), Some(PageFrame::default()));
     }
 
     /// The invariant: a turn nobody read yet is read before it is used, and
@@ -456,7 +461,33 @@ pub(crate) mod tests {
         let placed = slot.placement();
 
         assert_eq!(placed.rotation, PageRotation::Clockwise90);
-        assert_eq!(slot.turn.get(), PageTurn::Known(PageRotation::Clockwise90));
+        assert_eq!(
+            slot.turn.get(),
+            PageTurn::at_zero(PageRotation::Clockwise90)
+        );
+    }
+
+    /// Where the page starts comes with its turn: a page of a file that does
+    /// not start at 0,0 is never placed as if it did.
+    #[gtk::test]
+    fn gtk_ui_where_a_page_starts_is_read_with_its_turn() {
+        let mut file = lopdf::Document::load_mem(&turned_pdf()).expect("the fixture parses");
+        let page = file.get_pages()[&2];
+        file.get_dictionary_mut(page).expect("page").set(
+            "MediaBox",
+            vec![(-20).into(), 8.into(), 592.into(), 800.into()],
+        );
+        let handle = Handle::open(serialized(file));
+        let mut slot = page_slot(gtk::Overlay::new());
+        (slot.width_pt, slot.height_pt) = (792.0, 612.0);
+        slot.turn.set(unread(handle.0, 1));
+
+        let placed = slot.placement();
+
+        assert_eq!(placed.origin(), (-20.0, 8.0));
+        assert_eq!(placed.rotation, PageRotation::Clockwise90);
+        // Turned a quarter, the page's lower-left corner is drawn top left.
+        assert_eq!(pdf_render::place_point((-20.0, 8.0), placed), (0.0, 0.0));
     }
 
     #[gtk::test]
@@ -580,7 +611,7 @@ pub(crate) mod tests {
             [
                 unread(handle.0, 0),
                 unread(handle.0, 1),
-                PageTurn::Known(PageRotation::Clockwise180),
+                PageTurn::at_zero(PageRotation::Clockwise180),
                 unread(handle.0, 3),
             ]
         );
@@ -611,7 +642,7 @@ pub(crate) mod tests {
         let mut shapes = [PageShape {
             width_pt: 612.0,
             height_pt: 792.0,
-            turn: PageTurn::Known(PageRotation::None),
+            turn: PageTurn::at_zero(PageRotation::None),
         }; 3];
 
         adopt_on_shapes(
@@ -630,17 +661,17 @@ pub(crate) mod tests {
                 PageShape {
                     width_pt: 612.0,
                     height_pt: 792.0,
-                    turn: PageTurn::Known(PageRotation::None),
+                    turn: PageTurn::at_zero(PageRotation::None),
                 },
                 PageShape {
                     width_pt: 792.0,
                     height_pt: 612.0,
-                    turn: PageTurn::Known(PageRotation::Clockwise90),
+                    turn: PageTurn::at_zero(PageRotation::Clockwise90),
                 },
                 PageShape {
                     width_pt: 612.0,
                     height_pt: 792.0,
-                    turn: PageTurn::Known(PageRotation::None),
+                    turn: PageTurn::at_zero(PageRotation::None),
                 },
             ]
         );

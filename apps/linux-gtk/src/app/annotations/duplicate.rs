@@ -23,7 +23,7 @@
 //! clipboard either.
 
 use pdf_document::{Annotation, AnnotationId, Command, Orientation, PageId, Rotation};
-use pdf_render::PageRotation;
+use pdf_render::{PagePlacement, PageRotation, VisibleBounds};
 
 use crate::app::duplicate::{step_in_pdf, DUPLICATE_STEP_PT};
 use crate::app::i18n::tr;
@@ -56,7 +56,7 @@ pub(crate) fn duplicate(viewer: &Viewer) {
             .cloned()
             .ok_or_else(|| tr(SELECTION_GONE))?;
         let (rotation, page) = match page_frame(session, original.page) {
-            Some((rotation, size)) => (rotation, Some(size)),
+            Some((rotation, visible)) => (rotation, Some(visible)),
             None => (PageRotation::None, None),
         };
         // Allocated the way a placement allocates (`gesture::finish_placement`).
@@ -104,19 +104,20 @@ pub(crate) fn shifted(
     Ok(copy)
 }
 
-/// The page `page` as drawn: its turn and its unrotated size, from the
-/// canvas's slot when the page has one, else from the document model.
+/// The page `page` as drawn: its turn and where it is in PDF space, from the
+/// canvas's slot when the page has one, else from the document model — which
+/// knows a page's size and not where it starts, so that is taken for 0,0.
 pub(super) fn page_frame(
     session: &DocumentSession,
     page: PageId,
-) -> Option<(PageRotation, (f64, f64))> {
+) -> Option<(PageRotation, VisibleBounds)> {
     // The slot first: it is what the raster, and so the user, sees.
     let slot = (0..session.pages.len())
         .find(|index| session.backend_page_id(*index) == Some(page))
         .and_then(|index| session.pages.get(index));
     if let Some(slot) = slot {
         let placement = slot.placement();
-        return Some((placement.rotation, placement.unrotated()));
+        return Some((placement.rotation, placement.visible()));
     }
     let model = session.document_model.as_ref()?;
     let model_page = model.pages.iter().find(|candidate| candidate.id == page)?;
@@ -131,21 +132,22 @@ pub(super) fn page_frame(
         Rotation::Clockwise180 => PageRotation::Clockwise180,
         Rotation::Clockwise270 => PageRotation::Clockwise270,
     };
-    Some((rotation, size))
+    let visible = PagePlacement::upright(size.0 as f32, size.1 as f32, 1.0).visible();
+    Some((rotation, visible))
 }
 
 /// `original` copied under `id`, one step down and right as drawn, and slid
-/// back inside a page of unrotated size `page` when one is known.
+/// back inside `page` when that is known.
 pub(super) fn duplicated(
     original: &Annotation,
     id: AnnotationId,
     rotation: PageRotation,
-    page: Option<(f64, f64)>,
+    page: Option<VisibleBounds>,
 ) -> Result<Annotation, String> {
     let step = step_in_pdf(rotation, (DUPLICATE_STEP_PT, DUPLICATE_STEP_PT));
     let mut copy = shifted(original, id, step)?;
-    if let (Some((width, height)), Some(rect)) = (page, bounds(&copy)) {
-        let inside = clamped_to_page(rect, width, height);
+    if let (Some(page), Some(rect)) = (page, bounds(&copy)) {
+        let inside = clamped_to_page(rect, page);
         let (dx, dy) = (inside.x - rect.x, inside.y - rect.y);
         if dx != 0.0 || dy != 0.0 {
             pdf_annotate::move_annotation(&mut copy, dx, dy).map_err(|error| error.to_string())?;
@@ -163,6 +165,10 @@ mod tests {
 
     const A4: (f64, f64) = (595.0, 842.0);
 
+    fn a4() -> Option<VisibleBounds> {
+        Some(PagePlacement::upright(595.0, 842.0, 1.0).visible())
+    }
+
     fn close(a: f64, b: f64) {
         assert!((a - b).abs() < 1e-6, "{a} vs {b}");
     }
@@ -171,7 +177,7 @@ mod tests {
     fn an_upright_copy_lands_right_and_down_with_a_new_id_and_the_same_style() {
         let original = built(&drag(Tool::Shape, (100.0, 400.0), (200.0, 460.0)));
 
-        let copy = duplicated(&original, AnnotationId(9), PageRotation::None, Some(A4))
+        let copy = duplicated(&original, AnnotationId(9), PageRotation::None, a4())
             .expect("a shape duplicates");
 
         assert_eq!(copy.id, AnnotationId(9));
@@ -192,7 +198,7 @@ mod tests {
     fn every_point_of_an_ink_stroke_moves_with_the_copy() {
         let original = built(&drag(Tool::Ink, (100.0, 400.0), (200.0, 460.0)));
 
-        let copy = duplicated(&original, AnnotationId(2), PageRotation::None, Some(A4)).unwrap();
+        let copy = duplicated(&original, AnnotationId(2), PageRotation::None, a4()).unwrap();
 
         let points = |annotation: &Annotation| match &annotation.kind {
             AnnotationKind::Ink { points, .. } => points.clone(),
@@ -211,7 +217,7 @@ mod tests {
         // Touching the right and bottom edges: the step would hang it off.
         let original = built(&drag(Tool::Shape, (495.0, 0.0), (595.0, 50.0)));
 
-        let copy = duplicated(&original, AnnotationId(2), PageRotation::None, Some(A4)).unwrap();
+        let copy = duplicated(&original, AnnotationId(2), PageRotation::None, a4()).unwrap();
 
         let rect = bounds(&copy).unwrap();
         assert!(rect.x >= 0.0 && rect.y >= 0.0, "{rect:?}");
@@ -227,13 +233,7 @@ mod tests {
     fn a_rotated_page_steps_in_its_own_pdf_direction() {
         let original = built(&drag(Tool::Highlight, (100.0, 100.0), (200.0, 140.0)));
 
-        let copy = duplicated(
-            &original,
-            AnnotationId(2),
-            PageRotation::Clockwise90,
-            Some(A4),
-        )
-        .unwrap();
+        let copy = duplicated(&original, AnnotationId(2), PageRotation::Clockwise90, a4()).unwrap();
 
         // A quarter turn clockwise: right on screen is up the PDF's y, down
         // on screen is along its x.

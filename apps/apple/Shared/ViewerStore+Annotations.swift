@@ -194,7 +194,10 @@ extension ViewerStore {
     func placement(ofPage page: Int, zoom: Double) -> PagePlacement? {
         guard pageSlots.indices.contains(page) else { return nil }
         let dimensions = pageSlots[page].dimensions
-        return PagePlacement(width: dimensions.width, height: dimensions.height, rotation: dimensions.rotation, scale: zoom)
+        return PagePlacement(
+            width: dimensions.width, height: dimensions.height, rotation: dimensions.rotation, scale: zoom,
+            originX: dimensions.originX, originY: dimensions.originY
+        )
     }
 
     /// Returns why the core refused, or `nil` once the edit is recorded.

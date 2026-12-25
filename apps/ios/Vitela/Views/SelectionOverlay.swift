@@ -57,8 +57,8 @@ struct SelectionOverlay: View {
 
     private func viewRect(_ rect: TextRect) -> CGRect {
         CGRect(
-            x: rect.xPt * zoom,
-            y: (dimensions.height - rect.yPt - rect.heightPt) * zoom,
+            x: (rect.xPt - dimensions.originX) * zoom,
+            y: (dimensions.height - (rect.yPt - dimensions.originY) - rect.heightPt) * zoom,
             width: rect.widthPt * zoom,
             height: rect.heightPt * zoom
         )

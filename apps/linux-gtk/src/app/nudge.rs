@@ -14,6 +14,7 @@
 
 use gtk::gdk;
 use pdf_document::Rect;
+use pdf_render::VisibleBounds;
 
 use crate::app::state::Viewer;
 
@@ -53,13 +54,15 @@ pub(crate) fn step_for(key: gdk::Key, modifiers: gdk::ModifierType) -> Option<(f
     Some((right * distance, down * distance))
 }
 
-/// Whether the PDF-space `rect` still touches an unrotated page `size`
-/// points wide and tall — the rule a typed X or Y keeps
+/// Whether the PDF-space `rect` still touches the `visible` page — the rule a typed X or Y keeps
 /// (`content_edit::inspector::frame::accepts`), so no key can push a
 /// selection where no pointer can reach it again. The page's turn does not
 /// matter: touching is the same in either frame.
-pub(crate) fn touches_page(rect: Rect, (width, height): (f64, f64)) -> bool {
-    rect.x <= width && rect.x + rect.width >= 0.0 && rect.y <= height && rect.y + rect.height >= 0.0
+pub(crate) fn touches_page(rect: Rect, visible: VisibleBounds) -> bool {
+    rect.x <= visible.right
+        && rect.x + rect.width >= visible.left
+        && rect.y <= visible.top
+        && rect.y + rect.height >= visible.bottom
 }
 
 /// Whether a pointer gesture is in flight. A key press then would record a
@@ -99,6 +102,7 @@ pub(crate) fn nudge(viewer: &Viewer, step: (f64, f64)) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pdf_render::PagePlacement;
 
     const NONE: gdk::ModifierType = gdk::ModifierType::empty();
     const SHIFT: gdk::ModifierType = gdk::ModifierType::SHIFT_MASK;
@@ -134,7 +138,7 @@ mod tests {
 
     #[test]
     fn a_box_touching_any_edge_is_still_on_the_page() {
-        let page = (595.0, 842.0);
+        let page = PagePlacement::upright(595.0, 842.0, 1.0).visible();
         let rect = |x, y| Rect {
             x,
             y,
@@ -148,5 +152,17 @@ mod tests {
         assert!(!touches_page(rect(595.5, 0.0), page));
         assert!(!touches_page(rect(0.0, -20.5), page));
         assert!(!touches_page(rect(0.0, 842.5), page));
+
+        let moved = PagePlacement {
+            origin_x_pt: 100.0,
+            origin_y_pt: -30.0,
+            ..PagePlacement::upright(595.0, 842.0, 1.0)
+        }
+        .visible();
+        assert!(touches_page(rect(50.0, -50.0), moved));
+        assert!(!touches_page(rect(49.5, 0.0), moved));
+        assert!(!touches_page(rect(100.0, -50.5), moved));
+        assert!(touches_page(rect(695.0, 812.0), moved));
+        assert!(!touches_page(rect(100.0, 812.5), moved));
     }
 }

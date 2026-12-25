@@ -154,6 +154,12 @@ pub(crate) fn page_geometry_pages_job(
     Ok(pages
         .map(|page_index| {
             let page = page(document, page_index)?;
+            // pdfium's page box: the `/CropBox` as far as it lies on the
+            // `/MediaBox`, both inherited — exactly what it rasterizes. The
+            // separate media and crop reads do not follow inheritance.
+            let origin = page.boundaries().bounding().map_or((0.0, 0.0), |page_box| {
+                (page_box.bounds.left().value, page_box.bounds.bottom().value)
+            });
             Ok(PageGeometry {
                 // Already turned: pdfium swaps a page's width and height for
                 // a quarter turn, which is why `rotation` below is extra
@@ -165,6 +171,8 @@ pub(crate) fn page_geometry_pages_job(
                 // transform agreeing with the raster rather than guessing
                 // against it.
                 rotation: page.rotation().map_or(PageRotation::None, page_rotation),
+                origin_x_pt: origin.0,
+                origin_y_pt: origin.1,
             })
         })
         .collect())

@@ -4,14 +4,14 @@ import type { CoreGeometry } from './pageText.js';
 
 /** An upright page: PDF y grows up from the bottom, drawn y down from the top. */
 const flipping: CoreGeometry = {
-  placeRects: (rects, _width, height) => {
+  placeRects: (rects, _width, height, _turn, originX, originY) => {
     const placed = new Float32Array(rects.length);
     for (let i = 0; i + 3 < rects.length; i += 4) {
-      placed.set([rects[i]!, height - rects[i + 1]! - rects[i + 3]!, rects[i + 2]!, rects[i + 3]!], i);
+      placed.set([rects[i]! - originX, height - (rects[i + 1]! - originY) - rects[i + 3]!, rects[i + 2]!, rects[i + 3]!], i);
     }
     return placed;
   },
-  pointToPdf: (x, y, _width, height) => new Float32Array([x, height - y]),
+  pointToPdf: (x, y, _width, height, _turn, originX, originY) => new Float32Array([x + originX, height - y + originY]),
 };
 const page = new PageFrame({ widthPt: 612, heightPt: 792, rotationDegrees: 0 }, flipping);
 
@@ -47,6 +47,14 @@ describe('PageFrame', () => {
 
   it('moves a displacement by the linear part only', () => {
     expect(page.deltaToPdf(5, 10)).toEqual([5, -10]);
+  });
+
+  it('counts a drawn box from where the page starts in PDF space', () => {
+    const moved = new PageFrame({ widthPt: 612, heightPt: 792, rotationDegrees: 0, originXPt: -20, originYPt: 8 }, flipping);
+    const box = { left: 10, top: 72, width: 100, height: 20 };
+    expect(moved.rectToPdf(box)).toEqual([-10, 708, 100, 20]);
+    expect(moved.rectFromPdf([-10, 708, 100, 20])).toEqual(box);
+    expect(moved.deltaToPdf(5, 10)).toEqual([5, -10]);
   });
 
   it('places points as empty boxes and ignores a lone value', () => {

@@ -182,10 +182,17 @@ impl DocumentState {
     /// reorder, insertion or rotation. The rule lives in
     /// `pdf_manip::current_page_dimensions`.
     fn page_dimensions(&self) -> Vec<FfiPageDimensions> {
-        pdf_manip::current_page_dimensions(&self.document, &self.base, &self.opened_rotations)
+        self.with_imported_sources(|sources| {
+            pdf_manip::current_page_dimensions(
+                &self.document,
+                &self.base,
+                &self.opened_rotations,
+                |id| sources.get(id),
+            )
             .into_iter()
             .map(Into::into)
             .collect()
+        })
     }
 
     /// The `AddAnnotation` command for `new` on the page at `position` — the

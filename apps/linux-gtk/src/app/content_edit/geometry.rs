@@ -461,6 +461,8 @@ mod tests {
             height_pt,
             rotation,
             scale,
+            origin_x_pt: 0.0,
+            origin_y_pt: 0.0,
         }
     }
 

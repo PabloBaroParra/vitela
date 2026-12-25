@@ -35,7 +35,7 @@ pub(crate) use install::{
     show_document, show_no_document, PageShape,
 };
 pub(crate) use page_column::{build_pages, release_pixels, trace_build, BuiltPages, PageColumn};
-pub(crate) use rotations::read_page_rotation;
+pub(crate) use rotations::read_page_frame;
 #[cfg(test)]
 pub(crate) use rotations::tests as rotations_tests;
 
@@ -604,8 +604,8 @@ pub(crate) fn open_document(
 }
 
 /// Page sizes as the geometry an [`OpenedDocument`] carries, before any turn
-/// is read: each one says upright, and `rotations_read: false` beside them
-/// says not to believe it.
+/// is read: each one says upright and from 0,0, and `rotations_read: false`
+/// beside them says not to believe it.
 fn sizes_without_turns(page_sizes: Vec<(f32, f32)>) -> Vec<PageGeometry> {
     page_sizes
         .into_iter()
@@ -613,6 +613,8 @@ fn sizes_without_turns(page_sizes: Vec<(f32, f32)>) -> Vec<PageGeometry> {
             width_pt,
             height_pt,
             rotation: PageRotation::None,
+            origin_x_pt: 0.0,
+            origin_y_pt: 0.0,
         })
         .collect()
 }

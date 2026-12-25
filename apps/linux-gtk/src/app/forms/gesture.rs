@@ -350,7 +350,7 @@ pub(crate) fn nudge(viewer: &Viewer, step: (f64, f64)) -> bool {
         y: rect.y + dy,
         ..rect
     };
-    if page.is_some_and(|page| !touches_page(moved(rect), page.unrotated())) {
+    if page.is_some_and(|page| !touches_page(moved(rect), page.visible())) {
         viewer.refuse(&tr(OFF_PAGE));
         return true;
     }

@@ -8,6 +8,7 @@
 
 use pdf_annotate::AnnotationChange;
 use pdf_document::{Annotation, AnnotationKind, Rect};
+use pdf_render::VisibleBounds;
 
 use crate::app::state::{AnnotationDrag, AnnotationDragMode, Corner, Placement, Tool};
 
@@ -391,18 +392,19 @@ pub(crate) fn dragged(annotation: &Annotation, drag: &AnnotationDrag) -> Option<
     Some(moved)
 }
 
-/// Slides `rect` back inside a `page_width` x `page_height` page, shrinking
-/// it only when it is bigger than the page. PDF space, bottom-left origin.
+/// Slides `rect` back inside the `visible` page, shrinking it only when it is
+/// bigger than the page. PDF space, y up.
 ///
 /// A click near an edge asks for a default-sized box that hangs off the page;
 /// the box that lands should still be all there, and still the size asked
 /// for whenever the page can hold it.
-pub(super) fn clamped_to_page(rect: Rect, page_width: f64, page_height: f64) -> Rect {
-    let width = rect.width.min(page_width);
-    let height = rect.height.min(page_height);
+pub(super) fn clamped_to_page(rect: Rect, visible: VisibleBounds) -> Rect {
+    let width = rect.width.min(visible.width());
+    let height = rect.height.min(visible.height());
+    let (left, bottom) = (visible.left, visible.bottom);
     Rect {
-        x: rect.x.clamp(0.0, (page_width - width).max(0.0)),
-        y: rect.y.clamp(0.0, (page_height - height).max(0.0)),
+        x: rect.x.clamp(left, (visible.right - width).max(left)),
+        y: rect.y.clamp(bottom, (visible.top - height).max(bottom)),
         width,
         height,
     }
@@ -448,6 +450,7 @@ mod tests {
     use super::*;
     use crate::app::annotations::test_support::{built, click, drag, rect_of};
     use crate::app::state::Tool;
+    use pdf_render::PagePlacement;
 
     /// The whole point of the placement gesture: the annotation lands where
     /// the user dragged, not at a fixed rect.
@@ -893,9 +896,28 @@ mod tests {
         assert_eq!((rect.width, rect.height), (200.0, 50.0));
     }
 
+    fn letter() -> VisibleBounds {
+        PagePlacement::upright(612.0, 792.0, 1.0).visible()
+    }
+
+    #[test]
+    fn a_box_is_held_to_the_page_wherever_the_page_starts() {
+        let page = PagePlacement {
+            origin_x_pt: 40.0,
+            origin_y_pt: -25.0,
+            ..PagePlacement::upright(612.0, 792.0, 1.0)
+        }
+        .visible();
+
+        let low = clamped_to_page(a_rect(0.0, -90.0, 200.0, 50.0), page);
+        assert_eq!((low.x, low.y), (40.0, -25.0));
+        let high = clamped_to_page(a_rect(900.0, 900.0, 200.0, 50.0), page);
+        assert_eq!((high.x, high.y), (452.0, 717.0));
+    }
+
     #[test]
     fn a_box_hanging_off_the_page_is_slid_back_in_at_the_same_size() {
-        let rect = clamped_to_page(a_rect(500.0, -10.0, 200.0, 50.0), 612.0, 792.0);
+        let rect = clamped_to_page(a_rect(500.0, -10.0, 200.0, 50.0), letter());
 
         assert_eq!((rect.x, rect.y), (412.0, 0.0));
         assert_eq!((rect.width, rect.height), (200.0, 50.0));
@@ -905,7 +927,7 @@ mod tests {
     fn a_box_inside_the_page_is_left_alone() {
         let inside = a_rect(100.0, 100.0, 200.0, 50.0);
 
-        assert_eq!(clamped_to_page(inside, 612.0, 792.0), inside);
+        assert_eq!(clamped_to_page(inside, letter()), inside);
     }
 
     #[test]
@@ -921,7 +943,7 @@ mod tests {
 
     #[test]
     fn a_box_bigger_than_the_page_shrinks_to_it() {
-        let rect = clamped_to_page(a_rect(0.0, 0.0, 900.0, 50.0), 612.0, 792.0);
+        let rect = clamped_to_page(a_rect(0.0, 0.0, 900.0, 50.0), letter());
 
         assert_eq!((rect.x, rect.width), (0.0, 612.0));
     }

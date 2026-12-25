@@ -376,6 +376,8 @@ mod tests {
             for scale in [0.5, 3.0] {
                 let page = PagePlacement {
                     rotation,
+                    origin_x_pt: -37.0,
+                    origin_y_pt: 9.0,
                     ..PagePlacement::upright(257.0, 405.0, scale)
                 };
                 let (dx, dy) = translation(page, bounds, (13.0, 18.0), 10.0);
@@ -475,7 +477,7 @@ mod tests {
             grid.draw_guide(&context, state.session.as_ref().unwrap(), 0, page);
         }
         let guide_start = place_point((bounds.x + 113.0, 0.0), page);
-        let guide_end = place_point((bounds.x + 113.0, page.unrotated().1), page);
+        let guide_end = place_point((bounds.x + 113.0, page.visible().top), page);
         assert!((guide_start.1 - guide_end.1).abs() < 1e-8);
         let row = guide_start.1.round() as usize;
         let stride = surface.stride() as usize;
@@ -603,7 +605,7 @@ mod tests {
                 current: press,
                 oblique: false,
             });
-            session.pages[0].placement().unrotated().1
+            session.pages[0].placement().visible().top
         };
         // Upright, a horizontal guide sits `offset` below the top: PDF y is
         // the page height minus it.

@@ -15,13 +15,15 @@ use pdf_render::{place_rect, point_to_pdf, PagePlacement, PageRotation, TextRect
 
 use crate::convert::RECT_STRIDE;
 
-/// One page as it is drawn: its size with the turn applied, and the turn.
-/// The values `Engine::pageDimensions` reports.
+/// One page as it is drawn: its size with the turn applied, the turn, and the
+/// drawn box's lower-left corner in page space. The values `Engine::pageDimensions` reports.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DrawnPage {
     pub width_pt: f32,
     pub height_pt: f32,
     pub rotation_degrees: u32,
+    pub origin_x_pt: f32,
+    pub origin_y_pt: f32,
 }
 
 impl DrawnPage {
@@ -31,6 +33,8 @@ impl DrawnPage {
             height_pt: self.height_pt,
             rotation: rotation(self.rotation_degrees),
             scale: 1.0,
+            origin_x_pt: self.origin_x_pt,
+            origin_y_pt: self.origin_y_pt,
         }
     }
 }
@@ -82,6 +86,8 @@ mod tests {
         width_pt: 612.0,
         height_pt: 792.0,
         rotation_degrees: 0,
+        origin_x_pt: 0.0,
+        origin_y_pt: 0.0,
     };
 
     /// A Letter page turned a quarter: drawn landscape.
@@ -89,12 +95,26 @@ mod tests {
         width_pt: 792.0,
         height_pt: 612.0,
         rotation_degrees: 90,
+        origin_x_pt: 0.0,
+        origin_y_pt: 0.0,
     };
 
     #[test]
     fn an_upright_page_only_flips_the_y_axis() {
         let placed = place_flat_rects(&[72.0, 700.0, 50.0, 20.0], LETTER);
         assert_eq!(placed, vec![72.0, 792.0 - 720.0, 50.0, 20.0]);
+    }
+
+    #[test]
+    fn a_page_that_does_not_start_at_zero_takes_its_corner_off() {
+        let page = DrawnPage {
+            origin_x_pt: -20.0,
+            origin_y_pt: 7.5,
+            ..LETTER
+        };
+        // The page's own lower-left corner is drawn at its lower left.
+        let placed = place_flat_rects(&[-20.0, 7.5, 50.0, 20.0], page);
+        assert_eq!(placed, vec![0.0, 772.0, 50.0, 20.0]);
     }
 
     #[test]
@@ -119,6 +139,8 @@ mod tests {
                 width_pt: if quarter { 792.0 } else { 612.0 },
                 height_pt: if quarter { 612.0 } else { 792.0 },
                 rotation_degrees: degrees,
+                origin_x_pt: -20.0,
+                origin_y_pt: 7.5,
             };
             // A zero-size rect at a PDF point lands where that point is drawn.
             let placed = place_flat_rects(&[100.0, 200.0, 0.0, 0.0], page);

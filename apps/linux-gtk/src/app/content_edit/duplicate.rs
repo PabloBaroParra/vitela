@@ -151,26 +151,26 @@ fn record_copy(
 
 /// Where a copy of content boxed by `bbox` lands — the `(left, top)` a paste
 /// takes: one step right and down as `frame` draws the page, then kept on
-/// the page when its size is known.
+/// the page when that is known.
 fn landing(bbox: Rect, frame: Option<PagePlacement>) -> (f64, f64) {
     let rotation = frame.map_or(PageRotation::None, |frame| frame.rotation);
     let (dx, dy) = step_in_pdf(rotation, (DUPLICATE_STEP_PT, DUPLICATE_STEP_PT));
     let (mut x, mut y) = (bbox.x + dx, bbox.y + dy);
     if let Some(frame) = frame {
-        let (width, height) = frame.unrotated();
-        x = kept(x, bbox.x, bbox.width, width);
-        y = kept(y, bbox.y, bbox.height, height);
+        let page = frame.visible();
+        x = kept(x, bbox.x, bbox.width, (page.left, page.right));
+        y = kept(y, bbox.y, bbox.height, (page.bottom, page.top));
     }
     (x, y + bbox.height)
 }
 
-/// `moved`, the copy's low edge on one axis, held between the page's edges
+/// `moved`, the copy's low edge on one axis, held between the page's `edges`
 /// for content `extent` long. Never past an edge the original was inside of;
 /// an original already hanging over an edge keeps its own position as the
 /// limit, so its copy does not jump by more than the step.
-fn kept(moved: f64, original: f64, extent: f64, page: f64) -> f64 {
-    let low = original.min(0.0);
-    let high = (page - extent).max(original).max(low);
+fn kept(moved: f64, original: f64, extent: f64, edges: (f64, f64)) -> f64 {
+    let low = original.min(edges.0);
+    let high = (edges.1 - extent).max(original).max(low);
     moved.clamp(low, high)
 }
 
@@ -186,6 +186,8 @@ mod tests {
             height_pt: A4.1 as f32,
             rotation: PageRotation::None,
             scale: 1.0,
+            origin_x_pt: 0.0,
+            origin_y_pt: 0.0,
         })
     }
 
@@ -212,6 +214,19 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_stays_on_a_page_that_does_not_start_at_zero() {
+        let page = upright().map(|page| PagePlacement {
+            origin_x_pt: 100.0,
+            origin_y_pt: 50.0,
+            ..page
+        });
+        let (left, top) = landing(rect(615.0, 50.0, 80.0, 40.0), page);
+        assert_eq!((left, top), (615.0, 90.0));
+        let (left, top) = landing(rect(300.0, 55.0, 80.0, 40.0), page);
+        assert_eq!((left, top), (310.0, 90.0));
+    }
+
+    #[test]
     fn content_already_over_an_edge_does_not_jump_further() {
         // Hanging off the left and bottom edges: it steps right and is not
         // pushed back up onto the page by more than the step.
@@ -226,6 +241,8 @@ mod tests {
             height_pt: A4.0 as f32,
             rotation: PageRotation::Clockwise90,
             scale: 1.0,
+            origin_x_pt: 0.0,
+            origin_y_pt: 0.0,
         });
         let (left, top) = landing(rect(100.0, 300.0, 80.0, 40.0), turned);
         assert_eq!((left, top), (110.0, 350.0));

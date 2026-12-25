@@ -18,10 +18,17 @@ pub struct LopdfDocument(pub(crate) lopdf::Document);
 
 /// One page's layout size in PDF points, as a viewer should present it:
 /// a `/Rotate` of 90 or 270 swaps the reported axes.
+///
+/// `origin_x_pt`/`origin_y_pt` are the lower-left corner of the part of the
+/// page a reader sees, in page space — which no turn moves. Content is
+/// measured in page space, and that space need not start at the page's
+/// corner.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PageDimensions {
     pub width_pt: f64,
     pub height_pt: f64,
+    pub origin_x_pt: f64,
+    pub origin_y_pt: f64,
 }
 
 /// The subset of the `/Info` dictionary a document-properties display wants.
@@ -66,8 +73,10 @@ impl LopdfDocument {
 
     /// Per-page layout dimensions in PDF points, in page order.
     ///
-    /// `/MediaBox` and `/Rotate` are resolved with page-tree inheritance
-    /// (walking `/Parent`, bounded against reference cycles). A page whose
+    /// The size is that of the box a renderer draws: the `/CropBox` as far
+    /// as it lies on the `/MediaBox`. Both, and `/Rotate`, are resolved with
+    /// page-tree inheritance (walking `/Parent`, bounded against reference
+    /// cycles). A page whose
     /// media box is missing or malformed reports US Letter (612 x 792)
     /// instead of failing: these values size viewer placeholders, and
     /// rendering remains the ground truth for what a page looks like.
@@ -174,11 +183,12 @@ fn decode_pdf_text_string(bytes: &[u8]) -> String {
     }
 }
 
-const DEFAULT_MEDIA_BOX_PT: (f64, f64) = (612.0, 792.0);
+const DEFAULT_MEDIA_BOX_PT: [f64; 4] = [0.0, 0.0, 612.0, 792.0];
 const INHERITANCE_DEPTH_LIMIT: usize = 64;
 
 fn page_dimensions_for(doc: &lopdf::Document, page_id: ObjectId) -> PageDimensions {
-    let (width_pt, height_pt) = media_box_size(doc, page_id).unwrap_or(DEFAULT_MEDIA_BOX_PT);
+    let [left, bottom, right, top] = visible_box(doc, page_id);
+    let (width_pt, height_pt) = (right - left, top - bottom);
     let rotation = inherited_attribute(doc, page_id, b"Rotate")
         .and_then(|object| resolve(doc, object).as_i64().ok())
         .unwrap_or(0)
@@ -187,17 +197,49 @@ fn page_dimensions_for(doc: &lopdf::Document, page_id: ObjectId) -> PageDimensio
         PageDimensions {
             width_pt: height_pt,
             height_pt: width_pt,
+            origin_x_pt: left,
+            origin_y_pt: bottom,
         }
     } else {
         PageDimensions {
             width_pt,
             height_pt,
+            origin_x_pt: left,
+            origin_y_pt: bottom,
         }
     }
 }
 
-fn media_box_size(doc: &lopdf::Document, page_id: ObjectId) -> Option<(f64, f64)> {
-    let array = resolve(doc, inherited_attribute(doc, page_id, b"MediaBox")?)
+/// The box of the page a reader sees, unturned, as `[left, bottom, right,
+/// top]`: the `/CropBox` as far as it lies on the `/MediaBox`, or the whole
+/// `/MediaBox` when the two do not meet.
+///
+/// The same rule as `pdf_edit::visible_page_box`, which this crate cannot
+/// call: `pdf-edit` stays free of `pdf-manip` and a viewer must not need the
+/// content interpreter. `pdf-save`, which sees both, holds the test that they
+/// agree with each other and with pdfium.
+pub(crate) fn visible_box(doc: &lopdf::Document, page_id: ObjectId) -> [f64; 4] {
+    let media = page_box(doc, page_id, b"MediaBox").unwrap_or(DEFAULT_MEDIA_BOX_PT);
+    page_box(doc, page_id, b"CropBox")
+        .map(|crop| {
+            [
+                crop[0].max(media[0]),
+                crop[1].max(media[1]),
+                crop[2].min(media[2]),
+                crop[3].min(media[3]),
+            ]
+        })
+        .filter(has_area)
+        .unwrap_or(media)
+}
+
+fn has_area(edges: &[f64; 4]) -> bool {
+    edges[0] < edges[2] && edges[1] < edges[3]
+}
+
+/// The box `key` names, corners in order, when it is one with any area.
+fn page_box(doc: &lopdf::Document, page_id: ObjectId, key: &[u8]) -> Option<[f64; 4]> {
+    let array = resolve(doc, inherited_attribute(doc, page_id, key)?)
         .as_array()
         .ok()?;
     if array.len() != 4 {
@@ -207,9 +249,13 @@ fn media_box_size(doc: &lopdf::Document, page_id: ObjectId) -> Option<(f64, f64)
     for (edge, entry) in edges.iter_mut().zip(array) {
         *edge = number(resolve(doc, entry))?;
     }
-    let width = (edges[2] - edges[0]).abs();
-    let height = (edges[3] - edges[1]).abs();
-    (width > 0.0 && height > 0.0).then_some((width, height))
+    Some([
+        edges[0].min(edges[2]),
+        edges[1].min(edges[3]),
+        edges[0].max(edges[2]),
+        edges[1].max(edges[3]),
+    ])
+    .filter(has_area)
 }
 
 /// Finds `key` on the page dictionary or, per the PDF page-tree inheritance
@@ -269,6 +315,8 @@ mod tests {
     const A4_PT: PageDimensions = PageDimensions {
         width_pt: 595.0,
         height_pt: 842.0,
+        origin_x_pt: 0.0,
+        origin_y_pt: 0.0,
     };
 
     fn two_page_a4() -> LopdfDocument {
@@ -320,6 +368,8 @@ mod tests {
                 PageDimensions {
                     width_pt: 842.0,
                     height_pt: 595.0,
+                    origin_x_pt: 0.0,
+                    origin_y_pt: 0.0,
                 },
                 A4_PT,
             ]
@@ -327,7 +377,7 @@ mod tests {
     }
 
     #[test]
-    fn page_dimensions_uses_the_media_box_extent_not_its_corners() {
+    fn page_dimensions_reports_the_media_boxs_extent_and_where_it_starts() {
         let mut document = two_page_a4();
         let first = page_ids(&document)[0];
         document
@@ -350,8 +400,48 @@ mod tests {
                 PageDimensions {
                     width_pt: 300.0,
                     height_pt: 400.0,
+                    origin_x_pt: 10.0,
+                    origin_y_pt: 20.0,
                 },
                 A4_PT,
+            ]
+        );
+    }
+
+    #[test]
+    fn page_dimensions_are_the_crop_box_as_far_as_it_is_on_the_page() {
+        let mut document = two_page_a4();
+        let first = page_ids(&document)[0];
+        let root = crate::create_blank::root_pages_id(&document.0).expect("page tree root");
+        let edges = |edges: [i64; 4]| edges.map(Object::Integer).to_vec();
+        // Inherited by both pages, reaching past the right of the first, whose
+        // turn swaps its size and leaves its corner where it is.
+        document
+            .0
+            .get_dictionary_mut(root)
+            .expect("page tree root")
+            .set("CropBox", edges([50, 60, 700, 260]));
+        document
+            .0
+            .get_dictionary_mut(first)
+            .expect("page dictionary should exist")
+            .set("Rotate", 90);
+
+        assert_eq!(
+            document.page_dimensions(),
+            vec![
+                PageDimensions {
+                    width_pt: 200.0,
+                    height_pt: 545.0,
+                    origin_x_pt: 50.0,
+                    origin_y_pt: 60.0,
+                },
+                PageDimensions {
+                    width_pt: 545.0,
+                    height_pt: 200.0,
+                    origin_x_pt: 50.0,
+                    origin_y_pt: 60.0,
+                },
             ]
         );
     }
@@ -377,6 +467,8 @@ mod tests {
                 PageDimensions {
                     width_pt: 612.0,
                     height_pt: 792.0,
+                    origin_x_pt: 0.0,
+                    origin_y_pt: 0.0,
                 };
                 2
             ]
