@@ -308,6 +308,8 @@ fn point_seen(left: pdf_document::Rect, rotation: PageRotation) -> (f64, f64) {
         height_pt: height as f32,
         rotation,
         scale: 1.0,
+        origin_x_pt: 0.0,
+        origin_y_pt: 0.0,
     };
     point_as_read((left.x, left.y), page)
 }
