@@ -255,7 +255,7 @@ impl Placed {
         let (x, y) = (self.transform.a, self.transform.b);
         let length = x.hypot(y);
         let forward = if self.advance < 0.0 { -1.0 } else { 1.0 };
-        (length > 1e-9).then(|| (forward * x / length, forward * y / length))
+        (length > 1e-9).then_some((forward * x / length, forward * y / length))
     }
 
     fn start(&self) -> Vector {
