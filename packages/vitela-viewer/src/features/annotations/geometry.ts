@@ -101,6 +101,10 @@ export function markupEdits(page: number, rects: PageRects, markup: MarkupKind, 
   return edits;
 }
 
+export function sameColor(a: Rgb, b: Rgb): boolean {
+  return a.r === b.r && a.g === b.g && a.b === b.b;
+}
+
 export function colorCss({ r, g, b }: Rgb): string {
   return `rgb(${r} ${g} ${b})`;
 }

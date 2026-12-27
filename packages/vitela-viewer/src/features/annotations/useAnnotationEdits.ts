@@ -40,6 +40,7 @@ import type { OpenDocument } from '../document/useDocument';
 import type { EditBuild } from './editBuilds';
 import { sameGeometry } from './editGeometry';
 import { markupEdits } from './geometry';
+import { behindRefusal, runs, type Ended, type History } from './undoQueue';
 
 /** The markup colour of the native shells (their `DEFAULT_COLOR`). */
 export const MARKUP_COLOR: Rgb = { r: 255, g: 220, b: 0 };
@@ -109,12 +110,25 @@ export interface Session {
   readonly annotations: readonly Annotation[];
   /** Unset until the first step answers, unless the document already had them. */
   readonly formFields?: readonly FormField[];
+  /** Which repaint of the pages, and which base of their content, it stands at (see `EditedDocument`). */
+  readonly paintRevision?: number;
+  readonly contentBaseGeneration?: number;
+}
+
+/** The session as `document` describes it. */
+function sessionOf({ info, annotations, formFields, paintRevision, contentBaseGeneration }: OpenDocument): Session {
+  return { info, annotations: annotations ?? [], formFields, paintRevision, contentBaseGeneration };
 }
 
 export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdited: (edited: EditedDocument) => void) {
   const t = useT();
   const [running, setRunning] = useState(0);
   const [failure, setFailure] = useState<string | null>(null);
+  const failureNow = useRef(failure);
+  const showFailure = useCallback((message: string | null) => {
+    failureNow.current = message;
+    setFailure(message);
+  }, []);
   const [denied, setDenied] = useState(false);
   /** Settles once every step asked for so far has ended. */
   const queue = useRef<Promise<unknown>>(Promise.resolve());
@@ -124,10 +138,11 @@ export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdi
    * The pages and annotations as the core last described them: from each step's result as
    * soon as it lands, ahead of the re-render that brings them as a prop.
    */
-  const latest = useRef<Session>({ info: document.info, annotations: document.annotations ?? [], formFields: document.formFields });
+  const latest = useRef<Session>(sessionOf(document));
   useLayoutEffect(() => {
-    latest.current = { info: document.info, annotations: document.annotations ?? [], formFields: document.formFields };
-  }, [document.info, document.annotations, document.formFields]);
+    latest.current = sessionOf(document);
+    // What it reads of the document, no more: the document changes for less.
+  }, [document.info, document.annotations, document.formFields, document.paintRevision, document.contentBaseGeneration]);
   /** A change still waiting when the viewer goes away is not made behind the next screen. */
   const mounted = useRef(true);
   useLayoutEffect(() => {
@@ -137,6 +152,15 @@ export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdi
     };
   }, []);
   const { handle } = document;
+  const canUndo = !!document.canUndo;
+  const canRedo = !!document.canRedo;
+  /** The document's history as each step leaves it, ahead of the re-render. */
+  const history = useRef<History>({ canUndo, canRedo });
+  useLayoutEffect(() => {
+    history.current = { canUndo, canRedo };
+  }, [canUndo, canRedo, handle]);
+  /** How the steps ended since the queue was last empty, oldest first (see `undoQueue`). */
+  const ended = useRef<readonly Ended[]>([]);
   const allowed = document.info.annotationEditingAllowed && !denied;
 
   /**
@@ -144,35 +168,55 @@ export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdi
    * refusal. A step that answers `null` had nothing to do.
    */
   const enqueue = useCallback(
-    (steps: readonly (() => Promise<EditedDocument | null>)[], shownByCaller: readonly string[] = []): Promise<QueueResult> => {
+    (
+      steps: readonly (() => Promise<EditedDocument | null>)[],
+      shownByCaller: readonly string[] = [],
+      press: Ended['press'] = 'change',
+    ): Promise<QueueResult> => {
       runningNow.current += 1;
       setRunning((count) => count + 1);
       const run = queue.current.then(async (): Promise<QueueResult> => {
-        setFailure(null);
+        const end = (how: Ended['end']) => void (ended.current = [...ended.current, { press, end: how }]);
+        const before = failureNow.current;
         let applied = 0;
+        let recorded = false;
         try {
+          if (press !== 'change' && !runs(press, ended.current, history.current)) {
+            end('nothing');
+            return { applied, complete: true };
+          }
+          // A redo behind a refused change runs, and the reason is still to be read.
+          if (press !== 'redo' || !behindRefusal(ended.current)) showFailure(null);
           for (const step of steps) {
             const edited = await step();
             applied += 1;
+            // Dropped as the viewer went away, it was meant all the same: an undo pressed for it takes nothing back.
+            end(edited ? 'recorded' : mounted.current ? 'nothing' : 'refused');
             if (!edited) continue;
+            recorded = true;
             latest.current = edited;
+            history.current = edited;
             onEdited(edited);
           }
+          // Nothing was done: what was said before it still holds.
+          if (!recorded) showFailure(failureNow.current ?? before);
           return { applied, complete: true };
         } catch (error) {
+          end('refused');
           const kind = errorKind(error);
           if (kind === EDIT_NOT_PERMITTED) setDenied(true);
-          if (!kind || !shownByCaller.includes(kind)) setFailure(errorMessage(error));
+          if (!kind || !shownByCaller.includes(kind)) showFailure(errorMessage(error));
           return { applied, complete: false, error };
         } finally {
           runningNow.current -= 1;
+          if (runningNow.current === 0) ended.current = [];
           setRunning((count) => count - 1);
         }
       });
       queue.current = run;
       return run;
     },
-    [onEdited],
+    [onEdited, showFailure],
   );
 
   /**
@@ -282,15 +326,24 @@ export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdi
    * edit to apply, or `null` to record nothing (a build that throws fails the
    * step). Not held to the annotating permission: the caller checks its own,
    * and the core asks again. See `change` for `shownByCaller`.
+   * `onApplied` gets the edited document in the same step, before it is
+   * reported: what the caller reads off the answer is there by the time the
+   * pages are read again.
    */
   const apply = useCallback(
-    async (build: (session: Session) => Edit | null, shownByCaller: readonly string[] = []): Promise<ChangeOutcome> => {
+    async (
+      build: (session: Session) => Edit | null,
+      shownByCaller: readonly string[] = [],
+      onApplied?: (edited: EditedDocument) => void,
+    ): Promise<ChangeOutcome> => {
       const { complete, error } = await enqueue(
         [
           async () => {
             if (!mounted.current) return null;
             const edit = build(latest.current);
-            return edit && engine.applyEdit(handle, edit);
+            const edited = edit && (await engine.applyEdit(handle, edit));
+            if (edited) onApplied?.(edited);
+            return edited;
           },
         ],
         shownByCaller,
@@ -301,16 +354,19 @@ export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdi
   );
 
   /** Shows a caller's own notice as the failure, until the next step starts. */
-  const notify = useCallback((message: string) => setFailure(message), []);
+  const notify = useCallback((message: string) => showFailure(message), [showFailure]);
 
-  const canUndo = !!document.canUndo;
-  const canRedo = !!document.canRedo;
-  const undo = useCallback(async () => {
-    if (canUndo) await enqueue([() => engine.undo(handle)]);
-  }, [canUndo, enqueue, engine, handle]);
-  const redo = useCallback(async () => {
-    if (canRedo) await enqueue([() => engine.redo(handle)]);
-  }, [canRedo, enqueue, engine, handle]);
+  /** Undoes or redoes the document's last step once every step asked for has ended, if there is one then (see `undoQueue`). */
+  const travel = useCallback(
+    async (press: 'undo' | 'redo') => {
+      // With nothing running it is known already.
+      if (runningNow.current === 0 && !runs(press, [], history.current)) return;
+      await enqueue([() => engine[press](handle)], [], press);
+    },
+    [enqueue, engine, handle],
+  );
+  const undo = useCallback(() => travel('undo'), [travel]);
+  const redo = useCallback(() => travel('redo'), [travel]);
 
   /** Settles once every step asked for so far has ended (a save waits for it). */
   const settled = useCallback(() => queue.current, []);

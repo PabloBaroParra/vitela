@@ -227,6 +227,8 @@ function fakeCore(
   const refreshed: number[] = [];
   /** Every `applyEdit` the core received, as the fake command it was. */
   const applied: FakeEdit[] = [];
+  /** Every text style the core recorded: page, the members' ids by kind, what it asked for. */
+  const styled: unknown[][] = [];
   /** Prepared import sources: id -> page count. */
   const prepared = new Map<number, number>();
   let nextId = 0;
@@ -332,6 +334,15 @@ function fakeCore(
     moveContentSelection: (...args) => command({ kind: 'selection', op: 'moveContentSelection', args }),
     removeContentSelection: (...args) => command({ kind: 'selection', op: 'removeContentSelection', args }),
     pasteContent: (...args) => command({ kind: 'selection', op: 'pasteContent', args }),
+    textStyleRequest: () => {
+      const asked: { size?: number; fill?: number[] } = {};
+      return {
+        asked,
+        setSize: (points: number) => void (asked.size = points),
+        setFill: (r: number, g: number, b: number) => void (asked.fill = [r, g, b]),
+        free: () => freed.push('textStyleRequest'),
+      };
+    },
   };
   /** The fields after a fake fill, or the error the core would give, in the core's order. */
   const fillField = (entry: Doc, edit: Extract<FakeEdit, { kind: 'fill' }>): FakeField[] => {
@@ -604,6 +615,24 @@ function fakeCore(
             canRemoveItalic: true,
             free: () => freed.push('look'),
           };
+    },
+    textOffer: (doc, _page, runIds) => {
+      readable(doc);
+      if (runIds.includes(9)) return undefined;
+      const run = (more: object) => ({ fontSize: 12, fillRgb: undefined, sizeRefusal: undefined, fillRefusal: undefined, free: () => freed.push('runOffer'), ...more });
+      return {
+        takeRuns: () => [run({ fillRgb: new Float64Array([1, 0.5, 0]) }), run({ fontSize: 14, sizeRefusal: 'noSize', fillRefusal: 'aNewOne' })],
+        free: () => freed.push('offer'),
+      };
+    },
+    setTextStyle: (doc, page, runIds, imageIds, pathIds, request) => {
+      const entry = known(doc);
+      if (options.restricted) throw named('EditNotPermitted', 'content editing is not permitted');
+      styled.push([page, Array.from(runIds), Array.from(imageIds), Array.from(pathIds), (request as unknown as { asked: object }).asked]);
+      record(entry, entry, true, true);
+      if (runIds.includes(9)) return undefined;
+      const renamed = (ids: Float64Array) => Float64Array.from(ids, (id) => id + 100);
+      return { runIds: renamed(runIds), imageIds: renamed(imageIds), pathIds: renamed(pathIds), free: () => freed.push('members') };
     },
     textRunFontProgram: (doc, _page, runId) => {
       readable(doc);
@@ -1005,7 +1034,7 @@ function fakeCore(
       };
     },
   };
-  return { core, edits, closed, freed, saves, refreshed, prepared, applied, compressions, protections, unprotections, signings, certificates, extractions, exports };
+  return { core, edits, closed, freed, saves, refreshed, prepared, applied, styled, compressions, protections, unprotections, signings, certificates, extractions, exports };
 }
 
 describe('documentEngine', () => {
@@ -2611,6 +2640,58 @@ describe('documentEngine forms', () => {
     const clip = { pdf: new Uint8Array([1, 2]), bbox: [72, 500, 100, 50] as const, rect: { left: 72, top: 242, width: 100, height: 50 }, fromEncrypted: true };
     await engine.applyEdit(handle, { kind: 'pasteContent', page: 0, clip, at: { x: 300, y: 92 } });
     expect(applied.at(-1)).toMatchObject({ op: 'pasteContent', args: [0, clip.pdf, new Float64Array([72, 500, 100, 50]), true, 300, 700] });
+  });
+
+  it('reads how text looks and what of it can change, an unreadable colour as none, freeing it all', async () => {
+    const { core, edits, freed } = fakeCore();
+    const engine = documentEngine(core, upright, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    expect(await engine.textOffer(handle, 0, [0, 1])).toEqual({
+      runs: [
+        { sizePt: 12, color: { r: 255, g: 128, b: 0 }, sizeRefusal: null, colorRefusal: null },
+        // A refusal this side has no word for is still one.
+        { sizePt: 14, color: null, sizeRefusal: 'noSize', colorRefusal: 'other' },
+      ],
+    });
+    expect(freed).toEqual(expect.arrayContaining(['offer', 'runOffer', 'runOffer']));
+    expect(await engine.textOffer(handle, 0, [9])).toBeNull();
+    await expect(engine.textOffer(handle, 4, [0])).rejects.toMatchObject({ name: 'PageIndexOutOfBounds' });
+    await expect(engine.textOffer(99, 0, [0])).rejects.toMatchObject({ name: 'DocumentNotFound' });
+  });
+
+  it('sets a size and a colour as one repainting step that says what the selection is called now', async () => {
+    const { core, edits, styled, freed, refreshed } = fakeCore();
+    const engine = documentEngine(core, upright, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    const members = { runIds: [4, 2], imageIds: [1], pathIds: [] };
+    const color = { r: 1, g: 2, b: 3 };
+    const edited = await engine.applyEdit(handle, { kind: 'setTextStyle', page: 0, members, change: { sizePt: 18, color } });
+    expect(styled).toEqual([[0, [4, 2], [1], [], { size: 18, fill: [1, 2, 3] }]]);
+    expect(edited).toMatchObject({ canUndo: true, addedAnnotationId: null, styledMembers: { runIds: [104, 102], imageIds: [101], pathIds: [] } });
+    expect(edited.paintRevision).toBeGreaterThan(0);
+    expect(refreshed).toEqual([handle]);
+    expect(freed).toEqual(expect.arrayContaining(['textStyleRequest', 'members']));
+
+    // What is not asked for is not said, and a selection that cannot be told is `null`.
+    const lost = await engine.applyEdit(handle, { kind: 'setTextStyle', page: 0, members: { ...members, runIds: [9] }, change: { color } });
+    expect(styled.at(-1)!.at(-1)).toEqual({ fill: [1, 2, 3] });
+    expect(lost.styledMembers).toBeNull();
+    expect((await engine.undo(handle)).styledMembers).toBeUndefined();
+  });
+
+  it('frees the request of a text style the core refuses, and takes back one that cannot be drawn', async () => {
+    const restricted = fakeCore({ restricted: true });
+    const refusing = documentEngine(restricted.core, upright, restricted.edits);
+    const opened = await refusing.open(new Uint8Array([10]));
+    const edit = { kind: 'setTextStyle', page: 0, members: { runIds: [0], imageIds: [], pathIds: [] }, change: { sizePt: 9 } } as const;
+    await expect(refusing.applyEdit(opened.handle, edit)).rejects.toMatchObject({ name: 'EditNotPermitted' });
+    expect(restricted.freed).toContain('textStyleRequest');
+
+    const { core, edits } = fakeCore({ failRefresh: true });
+    const engine = documentEngine(core, upright, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    await expect(engine.applyEdit(handle, edit)).rejects.toThrow();
+    expect(core.canUndo(handle)).toBe(false);
   });
 
   it('copies a selection into a clip with its box drawn, a cut asking its own permission first', async () => {

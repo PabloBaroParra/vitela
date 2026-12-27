@@ -20,6 +20,7 @@ import { sentence } from '../../ui/text';
 import { followImage } from './images';
 import { followPath } from './paths';
 import { holdPress, settlePress, type PendingPress, type PressKind } from './pendingPress';
+import { answeredItems, type AnswerSlot } from './selection';
 import { followRun } from './textRuns';
 import {
   contentKey,
@@ -46,6 +47,8 @@ type Sought =
   | { readonly kind: 'run'; readonly expected: PageRect; readonly text: string }
   | { readonly kind: 'image'; readonly expected: PageRect }
   | { readonly kind: 'path'; readonly expected: PageRect }
+  /** The edit itself says what the item, at `expected` before it, is called after it. */
+  | { readonly kind: 'answered'; readonly expected: PageRect; readonly slot: AnswerSlot }
   /** The edit removed it: select nothing once the page is read anew. */
   | { readonly kind: 'removed' };
 
@@ -251,7 +254,7 @@ export function useContentMode({
         const { item } = next;
         // The edited item itself: keep following it where the edit puts it.
         const { sought } = waiting;
-        const same = sought.kind !== 'removed' && item.kind === sought.kind && sameRect(item.rect, sought.expected);
+        const same = sought.kind !== 'removed' && item.kind === waiting.kind && sameRect(item.rect, sought.expected);
         if (next.pageIndex === waiting.pageIndex && same) return waiting;
         return {
           ...waiting,
@@ -289,6 +292,23 @@ export function useContentMode({
       const fromKey = keyAt(index);
       const sought: Sought = text === null ? { kind: 'removed' } : { kind: 'run', expected, text };
       setFollowing(fromKey === undefined ? null : { kind: 'run', pageIndex: index, fromKey, sought, seenPending: false });
+    },
+    [keyAt],
+  );
+  /**
+   * Selects again the text run `item` of the page now at `pageIndex` (the
+   * item's own is where the page was when it was read), once that has been
+   * edited and read anew, by what the edit answers in `slot` (nothing when it cannot be
+   * told). Call it with the edit, before the step lands; again with the same
+   * slot for an edit that follows it.
+   */
+  const followAnswered = useCallback(
+    (pageIndex: number, { rect }: ContentItem, slot: AnswerSlot) => {
+      const fromKey = keyAt(pageIndex);
+      setFollowing((waiting) => {
+        if (waiting?.sought.kind === 'answered' && waiting.sought.slot === slot) return { ...waiting, seenPending: false };
+        return fromKey === undefined ? null : { kind: 'run', pageIndex, fromKey, sought: { kind: 'answered', expected: rect, slot }, seenPending: false };
+      });
     },
     [keyAt],
   );
@@ -335,11 +355,13 @@ export function useContentMode({
     const found =
       sought.kind === 'removed'
         ? null
-        : sought.kind === 'image'
-          ? followImage(state.content, sought.expected)
-          : sought.kind === 'path'
-            ? followPath(state.content, sought.expected)
-            : followRun(state.content, sought.expected, sought.text);
+        : sought.kind === 'answered'
+          ? (answeredItems(state.content, key, sought.slot.current)[0] ?? null)
+          : sought.kind === 'image'
+            ? followImage(state.content, sought.expected)
+            : sought.kind === 'path'
+              ? followPath(state.content, sought.expected)
+              : followRun(state.content, sought.expected, sought.text);
     setSelected(found && { pageIndex: following.pageIndex, key, item: found });
   }, [following, active, paused, keyAt, held, wanted, visible]);
 
@@ -393,6 +415,7 @@ export function useContentMode({
     itemAt: pick,
     wants,
     follow,
+    followAnswered,
     followImage: followImageAt,
     followPath: followPathAt,
     /** Whether an edited run, image or path is still to be found again (its page not read yet). */

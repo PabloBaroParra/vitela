@@ -53,6 +53,7 @@ import type {
   TextSelection,
   ContentClip,
   ContentMembers,
+  TextOffer,
 } from './types.js';
 
 interface Pending {
@@ -233,6 +234,10 @@ export class EngineClient implements Engine {
 
   textRunFontProgram(document: DocumentHandle, pageIndex: number, runId: number): Promise<FontProgram | null> {
     return this.send({ kind: 'textRunFontProgram', document, pageIndex, runId });
+  }
+
+  textOffer(document: DocumentHandle, pageIndex: number, runIds: readonly number[]): Promise<TextOffer | null> {
+    return this.send({ kind: 'textOffer', document, pageIndex, runIds });
   }
 
   checkImageReplacement(document: DocumentHandle, pageIndex: number, imageId: number): Promise<void> {

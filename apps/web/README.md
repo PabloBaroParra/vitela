@@ -228,6 +228,9 @@ watch build (`scripts/dev.mjs`) alongside Vite, so edits inside
   go through the engine (`undo`/`redo`), which refreshes the preview only for
   a page step, and take back any step — also a page edit made in Organize.
   Steps run in the order asked for: an undo waits for a markup still landing.
+  Undos and redos pressed in a burst end as they would pressed slowly
+  (`undoQueue`), but for an undo pressed for a change the core then refuses:
+  it takes nothing back, and the reason stays on screen.
   Every answer goes to `useDocument.revise` (which keeps `annotations`) and
   marks the document dirty.
 - **Positions follow pages:** each slot renders by its page's `PageId` + turn
@@ -1263,6 +1266,37 @@ that permission here, so nothing more is refused. A copied run or shape is
 held as a paste (a group of one), so its toolbar shows only once it is
 pressed: until then the key and the status row's button go on with it.
 
+**Size and colour** (`useTextLook`, `TextLookControls`; the Linux shell's text
+card): with text selected, the mode's block in the tools panel shows its size
+and its colour and changes them, each change one undo step (`setTextStyle`).
+They are for the selected run; for every run of a group, whatever else is
+among them (what differs reads "Mixed", and the value goes to all of them); or
+for all of the paragraph the run is part of, with **Whole paragraph** checked
+— Linux selects the whole block with a click, here a click selects one run, so
+it is asked for, and nothing can be changed until the paragraph's own look is
+read. A change goes on with the same runs until something else is
+selected. A size is typed (1 to 1000 points, a comma or a dot) and goes in on
+Enter or when the field is left, or goes up and down a point with − and + or
+the arrows (steps pressed while a change runs add up and go as one); Escape
+takes it back, a wrong one is put back with the reason, and the value the text
+already has records nothing. A press on the page, a save and leaving the mode
+take what is typed first, for the text it was typed for; so do a drag of the
+selection and an arrow key, whose move follows it. A colour is one of
+the annotations' palette or any other from the browser's own picker, whose
+whole drag is one step: it goes in once the picker rests for 300 ms, is left,
+or the document is saved, and a palette colour chosen before that takes its
+place; an undo asked for before that takes back that very
+colour (Ctrl/⌘+Z works with the focus in the picker). A Ctrl/Shift+click or a
+marquee with a size still typed gives it to its text and selects what was
+there when it was made, found again after the change. Text that grew may be anywhere, over other text too,
+so what was selected is selected again by the ids the step answers
+(`styledMembers`), never by its place; when they cannot be told, nothing is
+selected. The focus stays on the control used. While a run, a paragraph or a
+new line is being typed the controls wait and say so, and leaving the editor
+commits it as ever; while a copy, a cut or a duplicate is read nothing is
+asked. Text the core cannot change (invisible, outlined, drawn by its own
+font…) says why under the controls.
+
 The toolbar over an item (`ItemToolbar`) always ends on the page: it moves
 left when the item is near the right edge, and wraps to a second row on a
 phone.
@@ -1352,6 +1386,15 @@ pastes what was copied before; on a page turned 90° whose box starts at 9,9
 the copy goes right and down as drawn and stays on the page; at 360 px, in
 English and Spanish, the toolbar over a paragraph's line fits the screen and
 a finger duplicates from it.
+
+E2E (`e2e/text-look.spec.ts`, all three browsers): a line takes another size
+and two colours, one from the palette and one from the picker, each undone
+once, the text still selected and the focus kept, and the reopened file has
+them while the line under it is as it was; a whole paragraph as one text;
+Ctrl/⌘+Z in the picker takes back the colour just picked; a Ctrl/⌘+click with
+a size still typed keeps both lines selected; invisible text says why, and a
+wrong size is put back; at 360 px, in English
+and Spanish, every control is on the screen and works with a finger.
 
 E2E (`e2e/edit-paths.spec.ts`, all three browsers): a filled box moves by
 two Shift+Down and a drag of its body, three steps (undone one at a time

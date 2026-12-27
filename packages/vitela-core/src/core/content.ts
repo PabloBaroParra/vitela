@@ -226,6 +226,69 @@ export interface ContentMembers {
 }
 
 /**
+ * Why some text cannot take another size or colour: it paints nothing
+ * (`invisible`), the page paints through it (`clips`), only its outline is
+ * drawn (`outlineOnly`), its font draws its letters itself (`drawnGlyphs`),
+ * the page draws it more than once (`drawnAgain`), it is drawn with no size at
+ * all (`noSize`), its colour comes from outside it (`borrowedColor`), or a
+ * reason of the core's this version has no name for (`other`).
+ */
+export type TextStyleRefusal =
+  | 'invisible'
+  | 'clips'
+  | 'outlineOnly'
+  | 'drawnGlyphs'
+  | 'drawnAgain'
+  | 'noSize'
+  | 'borrowedColor'
+  | 'other';
+
+/** How one run looks now, and what of it can be changed (`null`: it can). */
+export interface TextRunOffer {
+  /** The size a reader sees, in points. */
+  readonly sizePt: number;
+  /** `null` for a colour that cannot be read (a pattern, a separation), which is not black. */
+  readonly color: Rgb | null;
+  readonly sizeRefusal: TextStyleRefusal | null;
+  readonly colorRefusal: TextStyleRefusal | null;
+}
+
+/** How some text looks (`textOffer`). */
+export interface TextOffer {
+  /** One per run the page paints the text with: a run written in two fonts for want of a letter is two. */
+  readonly runs: readonly TextRunOffer[];
+}
+
+/** What to change about texts; what is left out stays as it is. */
+export interface TextStyleChange {
+  /** 1–1000 points, as the reader sees them. */
+  readonly sizePt?: number;
+  readonly color?: Rgb;
+}
+
+/**
+ * Gives every text run among `members`, on page position `page`, what
+ * `change` asks for. Page content: one undo step of its own that the pixels
+ * show at once and `paintRevision` moves for. Which runs are one text (a
+ * line pushed along by its letters, a line spacing that grows with them) is
+ * told by the core. Text that changed may be anywhere, so
+ * `EditedDocument.styledMembers` says what the members are called after it;
+ * the images and shapes among them are not touched, only told again.
+ *
+ * Rejects as `contentEditingRefusal` says (`EditNotPermitted`, or
+ * `TextExtractionDenied`), then `PageIndexOutOfBounds`, or
+ * `UnsupportedOperation` for members with no text, an item the page does not
+ * hold now, a size out of range or text that cannot take the change (ask
+ * `textOffer` first).
+ */
+export interface TextStyleEdit {
+  readonly kind: 'setTextStyle';
+  readonly page: number;
+  readonly members: ContentMembers;
+  readonly change: TextStyleChange;
+}
+
+/**
  * Content copied out of a page (`copyContentSelection`): a self-contained
  * one-page PDF the session holds on to, so it outlives the page — and the
  * document — it came from. Hand it back unchanged to paste it.

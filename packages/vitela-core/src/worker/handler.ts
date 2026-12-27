@@ -121,6 +121,8 @@ export async function handleRequest(engine: Engine, { id, request }: RequestEnve
         const { document, pageIndex, runId } = request;
         return result(id, await engine.textRunLook(document, pageIndex, runId));
       }
+      case 'textOffer':
+        return result(id, await engine.textOffer(request.document, request.pageIndex, request.runIds));
       case 'textRunFontProgram': {
         const { document, pageIndex, runId } = request;
         const program = await engine.textRunFontProgram(document, pageIndex, runId);

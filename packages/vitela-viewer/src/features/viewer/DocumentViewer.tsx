@@ -210,7 +210,6 @@ export function DocumentViewer({
     [onEdited, handle, markDirty],
   );
   const editing = useAnnotationEdits(engine, document, report);
-  useUndoKeys(editing.undo, editing.redo, scope);
   // Read through a ref: a markup's end must see the selection shown then.
   const shownSelection = useRef(selection);
   useLayoutEffect(() => {
@@ -327,6 +326,18 @@ export function DocumentViewer({
     focusPages,
   });
   const { content, input: contentInput } = contentEdits;
+  // A look on its way in (a colour just picked) goes in first: it is the newest step.
+  const { undo: undoStep, redo: redoStep } = editing;
+  const { commitOpen: commitLook } = contentEdits.textLook;
+  const undo = useCallback(() => {
+    commitLook();
+    return undoStep();
+  }, [commitLook, undoStep]);
+  const redo = useCallback(() => {
+    commitLook();
+    return redoStep();
+  }, [commitLook, redoStep]);
+  useUndoKeys(undo, redo, scope);
   // One key, two selections: the mode decides which it duplicates.
   const { duplicate: contentDuplicate } = contentEdits;
   useDuplicateKey(
@@ -575,7 +586,7 @@ export function DocumentViewer({
   const toolbarRow = (
     <div className="viewer__toolbars">
       {toggleRail}
-      <HistoryControls canUndo={editing.canUndo} canRedo={editing.canRedo} onUndo={editing.undo} onRedo={editing.redo} />
+      <HistoryControls canUndo={editing.canUndo} canRedo={editing.canRedo} onUndo={undo} onRedo={redo} />
       <ZoomControls
         zoom={zoom}
         page={current}

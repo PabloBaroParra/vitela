@@ -13,6 +13,8 @@ import type {
   ContentClip,
   ContentMembers,
   SelectionEdit,
+  TextOffer,
+  TextStyleEdit,
 } from './content.js';
 
 // Declared in `content.ts`; re-exported here for the worker and the client.
@@ -37,6 +39,11 @@ export type {
   ContentClip,
   ContentMembers,
   SelectionEdit,
+  TextOffer,
+  TextRunOffer,
+  TextStyleChange,
+  TextStyleEdit,
+  TextStyleRefusal,
 } from './content.js';
 
 /**
@@ -234,6 +241,12 @@ export interface EditedDocument {
    * it (read it as 0).
    */
   readonly contentBaseGeneration?: number;
+  /**
+   * After a `setTextStyle` edit only: its members by the ids their page has
+   * for them now, each kind in the order the edit gave them; `null` when one
+   * of them cannot be told.
+   */
+  readonly styledMembers?: ContentMembers | null;
 }
 
 /** A colour, each channel 0-255. */
@@ -470,7 +483,8 @@ export type Edit =
   | TextBlockEdit
   | ImageEdit
   | PathEdit
-  | SelectionEdit;
+  | SelectionEdit
+  | TextStyleEdit;
 
 /** One laid-out line of a free-text box. */
 export interface FreeTextLine {
@@ -1161,6 +1175,13 @@ export interface Engine {
    * Same refusals as `textRunStyle`.
    */
   textRunFontProgram(document: DocumentHandle, pageIndex: number, runId: number): Promise<FontProgram | null>;
+  /**
+   * How the runs `runIds` of a page look now, every pending edit included,
+   * and what of it can be changed; `null` when the page cannot say. Rejects
+   * as `readPageContent`, then with `UnsupportedOperation` for no runs or an
+   * id the page does not hold now.
+   */
+  textOffer(document: DocumentHandle, pageIndex: number, runIds: readonly number[]): Promise<TextOffer | null>;
   /**
    * Whether image `imageId` on a page could be replaced now: ask before
    * opening a file picker. Rejects with `EditNotPermitted` when the

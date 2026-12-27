@@ -25,6 +25,7 @@ mod metadata;
 mod sign;
 mod signatures;
 mod text_run;
+mod text_style;
 mod watermark;
 
 pub use annotation::{AnnotationEntry, CommentEntry, FreeTextLines};
@@ -44,6 +45,7 @@ pub use metadata::DocumentPropertiesEntry;
 pub use sign::OpenedCertificate;
 pub use signatures::{CertificateDescription, SignatureEntry, SignaturesRead};
 pub use text_run::{FontProgramEntry, TextRunLookEntry};
+pub use text_style::{ContentMembersEntry, TextOfferEntry, TextRunOfferEntry};
 pub use watermark::WatermarkLook;
 
 /// One page's layout size in PDF points, the clockwise turn (0, 90, 180 or

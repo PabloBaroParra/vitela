@@ -8,8 +8,10 @@
 // itself: Done. Insert text (T-261) and Insert image (T-260) sit beside it:
 // the content mode's own actions that need no selection; and Copy, Cut and
 // Paste (T-262), enabled while there is something selected or a clip; and
-// Duplicate: several items have no toolbar of their own over the page.
+// Duplicate: several items have no toolbar of their own over the page. How the
+// selected text looks (`TextLookControls`) goes under the status line.
 
+import type { ReactNode } from 'react';
 import { useT } from '../../i18n/LocaleContext';
 import { duplicateShortcut } from '../annotations/editKeys';
 import { isApplePlatform } from '../document/historyKeys';
@@ -18,6 +20,8 @@ interface ContentStatusProps {
   /** `null` while the mode is off. */
   readonly status: string | null;
   readonly onDone: () => void;
+  /** The size and the colour of the selected text; absent without any. */
+  readonly textLook?: ReactNode;
   /** Arms the next press on a page to open a new line of text there (T-261); pressed again, disarms. */
   readonly onInsertText?: () => void;
   /** Whether Insert text waits for a press on a page. */
@@ -46,6 +50,7 @@ export interface ClipboardButtons {
 export function ContentStatus({
   status,
   onDone,
+  textLook,
   onInsertText,
   insertingText = false,
   onInsertImage,
@@ -61,6 +66,7 @@ export function ContentStatus({
       <p className="content-status__text" role="status" aria-live="polite">
         {status}
       </p>
+      {textLook}
       {onInsertText && (
         <button type="button" className="content-status__insert" aria-pressed={insertingText} onClick={onInsertText}>
           {t('content.insertText')}

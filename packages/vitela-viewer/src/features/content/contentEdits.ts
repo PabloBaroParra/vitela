@@ -4,13 +4,18 @@
 // step runs.
 
 import { useCallback, useEffect, useRef } from 'react';
-import type { Edit } from '@vitela/core';
+import type { Edit, EditedDocument } from '@vitela/core';
 import { pageKey, type Session } from '../annotations/useAnnotationEdits';
 
 /** What the content edits need of the viewer's edit queue (`useAnnotationEdits`). */
 export interface ContentQueue {
   readonly pending: boolean;
-  readonly apply: (build: (session: Session) => Edit | null) => Promise<unknown>;
+  readonly apply: (
+    build: (session: Session) => Edit | null,
+    shownByCaller?: readonly string[],
+    /** Gets the edited document in the same step, before it is reported. */
+    onApplied?: (edited: EditedDocument) => void,
+  ) => Promise<unknown>;
   readonly notify: (message: string) => void;
 }
 
@@ -54,13 +59,14 @@ const STILL = { dx: 0, dy: 0 };
  * runs (`busy`) held and added up when they are for the item (`holding`: it
  * is selected, or being found again), then sent as one move once nothing
  * runs — if the item was found again (`target`); a selection lost meanwhile
- * drops them.
+ * drops them. With `after`, a step for the item was asked for just before
+ * (no render knows it yet): the move is held for that one too.
  */
 export function useHeldMove(busy: boolean, holding: boolean, target: unknown, send: (dx: number, dy: number) => void) {
   const held = useRef(STILL);
   const move = useCallback(
-    (dx: number, dy: number) => {
-      if (!busy) return send(dx, dy);
+    (dx: number, dy: number, after = false) => {
+      if (!busy && !after) return send(dx, dy);
       // While the moved item is found again its old pick no longer holds,
       // but the presses meanwhile are still for it.
       if (holding) held.current = { dx: held.current.dx + dx, dy: held.current.dy + dy };

@@ -102,6 +102,7 @@ export const coreEdits: CoreEdits = {
   moveContentSelection: (page, runIds, imageIds, pathIds, dx, dy) =>
     core.EditCommand.moveContentSelection(page, runIds, imageIds, pathIds, dx, dy),
   removeContentSelection: (page, runIds, imageIds, pathIds) => core.EditCommand.removeContentSelection(page, runIds, imageIds, pathIds),
+  textStyleRequest: () => new core.TextStyleRequest(),
   pasteContent: (page, pdf, bbox, fromEncrypted, left, top) => core.EditCommand.pasteContent(page, pdf, bbox, fromEncrypted, left, top),
 };
 

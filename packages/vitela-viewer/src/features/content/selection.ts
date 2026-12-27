@@ -21,6 +21,47 @@ export function membersOf(items: readonly ContentItem[]): ContentMembers {
   return { runIds: ids('run'), imageIds: ids('image'), pathIds: ids('path') };
 }
 
+/** What an edit answered its members are called after it: their ids in the read `key` (`contentKey`). */
+export interface Answered {
+  readonly key: string;
+  readonly members: ContentMembers;
+}
+
+/** Where an edit leaves its answer: filled, or filled again, when the edit has landed. */
+export interface AnswerSlot {
+  readonly current: Answered | null;
+}
+
+/** The items of `content`, the read `key`, that `answer` names: all of them, or none when it is for another read or one is missing. */
+export function answeredItems(content: PageContent, key: string, answer: Answered | null): ContentItem[] {
+  if (answer?.key !== key) return [];
+  const { runIds, imageIds, pathIds } = answer.members;
+  const named = [
+    ...runIds.map((id) => content.runs.find((run) => run.id === id)),
+    ...imageIds.map((id) => content.images.find((image) => image.id === id)),
+    ...pathIds.map((id) => content.paths.find((path) => path.id === id)),
+  ];
+  const items = named.filter((item) => item !== undefined);
+  return items.length === named.length ? items : [];
+}
+
+/**
+ * The items of `chosen`, picked in the read before an edit of `edited`, in
+ * the read `key` after it: those edited by what the edit answered (left out
+ * when it cannot tell them), the others by their place, never taken for an
+ * edited one that is there now.
+ */
+export function regathered(content: PageContent, key: string, answer: Answered | null, edited: readonly ContentItem[], chosen: readonly ContentItem[]): ContentItem[] {
+  // In the order of `membersOf`, which the answer keeps.
+  const before = (['run', 'image', 'path'] as const).flatMap((kind) => edited.filter((item) => item.kind === kind));
+  const now = answeredItems(content, key, answer);
+  const isChosen = (item: ContentItem) => chosen.some((other) => sameItem(other, item));
+  const left = <T extends ContentItem>(items: readonly T[]): T[] => items.filter((item) => !now.some((taken) => sameItem(taken, item)));
+  const others = chosen.filter((item) => !before.some((other) => sameItem(other, item)));
+  const unedited = { runs: left(content.runs), images: left(content.images), paths: left(content.paths) };
+  return [...now.filter((_, index) => before[index] && isChosen(before[index])), ...followGroup(unedited, soughtOf(others, 0, 0))];
+}
+
 /** `items` with `item` added, or taken out when it is there. */
 export function toggled(items: readonly ContentItem[], item: ContentItem): ContentItem[] {
   return items.some((member) => sameItem(member, item)) ? items.filter((member) => !sameItem(member, item)) : [...items, item];

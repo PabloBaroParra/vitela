@@ -115,5 +115,10 @@ export type {
   ContentClip,
   ContentMembers,
   SelectionEdit,
+  TextOffer,
+  TextRunOffer,
+  TextStyleChange,
+  TextStyleEdit,
+  TextStyleRefusal,
 } from './core/content.js';
 export type { MessagePortLike, RequestEnvelope, WorkerMessage } from './core/protocol.js';

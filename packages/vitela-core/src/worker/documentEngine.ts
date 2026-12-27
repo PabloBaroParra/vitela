@@ -139,6 +139,7 @@ import {
   type CoreTextRunLook,
   type CoreTextRunStyle,
 } from './content.js';
+import { setTextStyle, textOffer, type CoreTextStyleEdits, type CoreTextStyles } from './textStyle.js';
 import {
   certificateInfo,
   documentSignatures,
@@ -160,6 +161,7 @@ export interface CoreEdits
     CoreMetadataEdits,
     CoreWatermarkEdits,
     CoreTextRunEdits,
+    CoreTextStyleEdits,
     CoreTextBlockEdits,
     CoreImageEdits,
     CorePathEdits,
@@ -184,7 +186,7 @@ export interface CoreFunctions extends CoreGeometry, CoreExportFunctions, CoreSp
 }
 
 /** The slice of core/pdf-wasm's `Engine` this module uses. */
-export interface CoreEngine extends CoreText {
+export interface CoreEngine extends CoreText, CoreTextStyles {
   open(bytes: Uint8Array, password?: string): number;
   close(doc: number): boolean;
   pageCount(doc: number): number;
@@ -531,6 +533,10 @@ export function documentEngine(core: CoreEngine, functions: CoreFunctions, edits
       pageOf(document, pageIndex);
       return fontProgram(core.textRunFontProgram(document, pageIndex, runId));
     },
+    async textOffer(document: DocumentHandle, pageIndex: number, runIds: readonly number[]) {
+      pageOf(document, pageIndex);
+      return textOffer(core.textOffer(document, pageIndex, Float64Array.from(runIds)));
+    },
     async checkImageReplacement(document: DocumentHandle, pageIndex: number, imageId: number) {
       // The core asks its permission before the page: no `pageOf` first.
       assertOpen(document);
@@ -685,6 +691,18 @@ export function documentEngine(core: CoreEngine, functions: CoreFunctions, edits
       return imagesToPdf(functions, images, options);
     },
     async applyEdit(document: DocumentHandle, edit: Edit) {
+      if (edit.kind === 'setTextStyle') {
+        let styledMembers: ContentMembers | null = null;
+        const edited = step(
+          document,
+          () => {
+            styledMembers = setTextStyle(core, edits, document, edit);
+            return { recorded: true };
+          },
+          () => void core.undo(document),
+        );
+        return { ...edited, styledMembers };
+      }
       return step(
         document,
         () => {

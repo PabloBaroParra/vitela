@@ -1,0 +1,222 @@
+//! The size and the colour of text already on a page: how it looks now and
+//! what of that can be changed, and the change itself. The Linux shell's text
+//! card (`apps/linux-gtk`, `content_edit/text_look`) over the same core.
+//!
+//! Every rule is the core's:
+//!
+//! - **What it looks like** is `pdf_save::selection_offer_of`, asked of the
+//!   page as the reader sees it, pending edits and all, run by run; each run
+//!   says why it cannot take another size or colour
+//!   (`pdf_edit::TextStyleRefusal`).
+//! - **The change** is one `Command::SetTextStyle` over every run, through
+//!   [`DocumentModel::record_content`]: one undo step, refused or measured by
+//!   the core, with a checkpoint where the queue needs one. Which runs are one
+//!   text (a line pushed along, a line spacing that grows with the letters)
+//!   is told by the core too.
+//!
+//! What was selected is told again after it by what the queue says became of
+//! each run, as Linux does (`text_look::shown_now`): text that grew may be
+//! anywhere and cover other text, so its place would find the wrong one.
+//!
+//! The other changes of a text's look (letter spacing, alignment, line
+//! spacing) are fields of the same command: [`TextStyleChange`] and
+//! [`TextOffer`] are where they go.
+
+use pdf_document::{Command, PageContent, PageId, PathItem, Rect, StyledText, TextRun};
+use pdf_edit::{Selection, TextStyleOffer};
+use pdf_save::ImportedSources;
+
+use super::{ContentMembers, DocumentModel};
+use crate::error::{EngineError, ErrorKind};
+
+/// What to change about texts; what is `None` stays.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct TextStyleChange {
+    /// In points of the page as the reader sees it.
+    pub size: Option<f64>,
+    /// RGB, each `0..=255`.
+    pub fill: Option<[u8; 3]>,
+}
+
+/// How some text looks now and what of it can be changed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextOffer {
+    /// For every run the page paints the text with: one written in two fonts
+    /// for want of a letter is two.
+    pub runs: Vec<TextStyleOffer>,
+}
+
+impl DocumentModel {
+    /// How the runs `run_ids` of page `page_index` look now, every pending
+    /// edit included, and what of it can be changed. `None` when the page
+    /// cannot say.
+    ///
+    /// Refused with `TextExtractionDenied`, `PageIndexOutOfBounds`, or
+    /// `UnsupportedOperation` for no runs or an id the page does not hold now.
+    pub fn text_offer(
+        &self,
+        page_index: u32,
+        run_ids: &[u64],
+    ) -> Result<Option<TextOffer>, EngineError> {
+        self.ensure_text_extraction_allowed()?;
+        let members = ContentMembers {
+            runs: run_ids.to_vec(),
+            ..ContentMembers::default()
+        };
+        let selection = self.selection_of(page_index, &members)?;
+        let sources = self.imported.pairs();
+        let offer = pdf_save::selection_offer_of(
+            &self.document,
+            &self.base,
+            ImportedSources::new(&sources),
+            &selection,
+        );
+        Ok(offer.text.map(|runs| TextOffer { runs }))
+    }
+
+    /// Gives the runs of `members` on page `page_index` the size and the
+    /// colour of `change`, as one undo step, and says where every member is
+    /// after it: the same runs in the same order, with the images and shapes
+    /// selected with them. `None` when one of them cannot be told; the change
+    /// is made all the same. A change that asks for nothing records nothing.
+    ///
+    /// Refused, in this order: `EditNotPermitted` (or `UnsupportedOperation`
+    /// for an encryption the rewrite could not keep) when the document's
+    /// content cannot be edited; `TextExtractionDenied` when its text cannot
+    /// be read; `PageIndexOutOfBounds`; `UnsupportedOperation` for members
+    /// with no text or an id the page does not hold now, a size outside
+    /// `pdf_edit::TEXT_SIZES_PT`, or text that cannot take the change
+    /// ([`Self::text_offer`] says so beforehand).
+    pub fn set_text_style(
+        &mut self,
+        page_index: u32,
+        members: &ContentMembers,
+        change: TextStyleChange,
+    ) -> Result<Option<ContentMembers>, EngineError> {
+        pdf_save::ensure_content_editing(self.document.security.as_ref())?;
+        self.ensure_text_extraction_allowed()?;
+        let held = self.selection_of(page_index, members)?;
+        let Some(page) = held.runs.first().map(|run| run.page) else {
+            return Err(EngineError::new(
+                ErrorKind::UnsupportedOperation,
+                "the selection has no text in it",
+            ));
+        };
+        if change == TextStyleChange::default() {
+            return Ok(Some(members.clone()));
+        }
+        let texts = held.runs.iter().cloned().map(StyledText::single);
+        let command = Command::SetTextStyle {
+            texts: texts.collect(),
+            size: change.size,
+            fill: change
+                .fill
+                .map(|rgb| rgb.map(|channel| f64::from(channel) / 255.0)),
+            letter_spacing: None,
+            arrange: None,
+            boxes: Vec::new(),
+            word_spacings: Vec::new(),
+            lines: Vec::new(),
+        };
+        let generation = self.content_base_generation();
+        self.record_content(command)?;
+        let same_base = self.content_base_generation() == generation;
+        Ok(self.members_after_style(page, &held, same_base))
+    }
+
+    /// Where `held`, a selection of `page` made before the text style just
+    /// recorded, is after it.
+    ///
+    /// The runs are read off the queue, which knows what became of each. The
+    /// images and shapes go by their ids or, once a checkpoint gave them
+    /// others, by where they are: a line under the text went along with it.
+    fn members_after_style(
+        &self,
+        page: PageId,
+        held: &Selection,
+        same_base: bool,
+    ) -> Option<ContentMembers> {
+        let Command::SetTextStyle { texts, lines, .. } =
+            self.document.pending_edits.entries().last()?
+        else {
+            return None;
+        };
+        let sources = self.imported.pairs();
+        let content = pdf_save::read_pending_page_content_of(
+            &self.document,
+            page,
+            &self.base,
+            ImportedSources::new(&sources),
+        )
+        .ok()?;
+        let queued: Vec<&TextRun> = texts.iter().flat_map(StyledText::runs).collect();
+        let runs = in_the_order_of(&held.runs, queued, same_base)?;
+        let images = held.images.iter().map(|item| {
+            if same_base {
+                return content.image(item.id).map(|now| now.id.0);
+            }
+            only((content.images.iter()).filter(|now| now.bbox == item.bbox)).map(|now| now.id.0)
+        });
+        let paths = held
+            .paths
+            .iter()
+            .map(|item| path_after(&content, item, lines, same_base));
+        Some(ContentMembers {
+            runs: (runs.into_iter())
+                .map(|run| content.text_run(run.id).map(|now| now.id.0))
+                .collect::<Option<_>>()?,
+            images: images.collect::<Option<_>>()?,
+            paths: paths.collect::<Option<_>>()?,
+        })
+    }
+}
+
+/// `queued`, the runs of a recorded text style, each in the place that the run
+/// it was made from has in `asked`. The queue has them as they were before the
+/// change, line by line: by the same ids on the `same_base`, else by what they
+/// say and where. `None` when one is not there.
+fn in_the_order_of<'a>(
+    asked: &[TextRun],
+    mut queued: Vec<&'a TextRun>,
+    same_base: bool,
+) -> Option<Vec<&'a TextRun>> {
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-3;
+    let is_it = |run: &TextRun, asked: &TextRun| {
+        if same_base {
+            return run.id == asked.id;
+        }
+        run.text == asked.text && near(run.bbox.x, asked.bbox.x) && near(run.bbox.y, asked.bbox.y)
+    };
+    // One alone needs no telling.
+    if let ([_], [only]) = (asked, &queued[..]) {
+        return Some(vec![only]);
+    }
+    (asked.iter())
+        .map(|asked| {
+            let at = queued.iter().position(|run| is_it(run, asked))?;
+            Some(queued.remove(at))
+        })
+        .collect()
+}
+
+fn path_after(
+    content: &PageContent,
+    item: &PathItem,
+    lines: &[(PathItem, Rect)],
+    same_base: bool,
+) -> Option<u64> {
+    if same_base {
+        return content.path(item.id).map(|now| now.id.0);
+    }
+    let moved = lines.iter().find(|(line, _)| line.bbox == item.bbox);
+    let bbox = moved.map_or(item.bbox, |(_, bbox)| *bbox);
+    only(content.paths.iter().filter(|now| now.bbox == bbox)).map(|now| now.id.0)
+}
+
+fn only<T>(mut items: impl Iterator<Item = T>) -> Option<T> {
+    let first = items.next()?;
+    items.next().is_none().then_some(first)
+}
+
+#[cfg(test)]
+mod tests;

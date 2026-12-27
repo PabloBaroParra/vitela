@@ -53,9 +53,10 @@ export function isTextField(target: EventTarget | null): boolean {
   return !!target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
 }
 
-/** Whether a key went where text is typed: a text field, but not a dropdown, which has no undo of its own. */
+/** Whether a key went where text is typed: a text field, but not a dropdown or a colour picker, which have no undo of their own. */
 export function isTyping(target: EventTarget | null): boolean {
-  return isTextField(target) && !(target instanceof HTMLSelectElement);
+  const picker = target instanceof HTMLInputElement && target.type === 'color';
+  return isTextField(target) && !(target instanceof HTMLSelectElement) && !picker;
 }
 
 /**

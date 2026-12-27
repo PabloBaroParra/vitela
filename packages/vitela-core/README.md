@@ -292,6 +292,16 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   (`canRemoveBold`: `false` for a bold font whose page has no regular
   sibling); `textRunFontProgram` hands out the program its font embeds
   (`FontProgram`: `format` and `bytes`; `null` for a standard-14 font).
+  The size and the colour of text: `textOffer(handle, pageIndex, runIds)` reads
+  how runs look now, one entry per run the page paints them with — `sizePt`,
+  `color` (`null` for one that cannot be read) and why either cannot change
+  (`sizeRefusal`, `colorRefusal`: a `TextStyleRefusal`, or `null`).
+  `applyEdit` with a `setTextStyle` (`page`, `members` and a `change`:
+  `sizePt`, 1–1000, `color`, or both) gives every run among the members the
+  change as one step of its own; the images and shapes among them are left
+  alone. Its answer has `styledMembers`: the members by the ids their page has
+  for them now, in the order given, or `null` when one cannot be told — text
+  that changed may be anywhere, so do not look for it by its place.
   Images (T-260) are edited through `applyEdit` with an `ImageEdit` naming an
   image by the id its page's last read handed out: `moveImage` (`dx, dy`
   points on the page as drawn), `resizeImage` (`rect`, the box on the page as
