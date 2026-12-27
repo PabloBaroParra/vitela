@@ -23,7 +23,7 @@ use crate::content::{
 use crate::error::SaveError;
 use crate::inserted_text;
 use crate::measured_text::pushes_a_line;
-use crate::origin::run_lines_of;
+use crate::origin::{on_pending_page, run_lines_of};
 
 mod blank_page;
 mod pushed;
@@ -108,15 +108,92 @@ fn must_be_written_first(
 ) -> bool {
     edits_a_repeated_copy(document, command)
         || leaves_its_line_behind(document, base, sources, command)
+        || goes_before_the_look_that_has_it(document, base, sources, command)
         || names_a_twin(document, base, sources, command)
 }
 
-/// Whether `command` moves or removes a run by changing an edit queued
+/// Whether `command` edits the underline or strike of a run on its own by
+/// changing an edit queued before a look the run was given: that look would
+/// find the line gone and draw another, or find it back and take it off.
+fn goes_before_the_look_that_has_it(
+    document: &Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    command: &Command,
+) -> bool {
+    let entries = document.pending_edits.entries();
+    children(command).iter().any(|child| {
+        let Some(Target::Path(line, page)) = target(child) else {
+            return false;
+        };
+        let names_it =
+            |entry: &Command| (children(entry).iter()).any(|it| target(it) == target(child));
+        let Some(changed) = entries.iter().position(names_it) else {
+            return false;
+        };
+        let given: Vec<ContentItemId> = (entries[changed + 1..].iter().flat_map(children))
+            .filter_map(|queued| match queued {
+                Command::RestyleTextRun { item, .. } if item.page == page => Some(item.id),
+                _ => None,
+            })
+            // A run that goes the same way still has its line where it was.
+            .filter(|run| !goes_along(command, child, (*run, page)))
+            .collect();
+        !given.is_empty()
+            && (lines_on(document, base, sources, page).iter())
+                .any(|(run, own)| *own == line && run.is_none_or(|run| given.contains(&run)))
+    })
+}
+
+/// Whether `command` does to `run` what its child `line` does to a shape:
+/// takes both off the page, or moves both as far.
+fn goes_along(command: &Command, line: &Command, (id, page): (ContentItemId, PageId)) -> bool {
+    children(command).iter().any(|child| match (child, line) {
+        (Command::RemoveTextRun(run), Command::RemovePath(_)) => (run.id, run.page) == (id, page),
+        (
+            Command::MoveTextRun { item, to },
+            Command::MovePath {
+                item: path,
+                to: there,
+            },
+        ) => {
+            let near = |a: f64, b: f64| (a - b).abs() < 1e-3;
+            (item.id, item.page) == (id, page)
+                && near(to.x - item.bbox.x, there.x - path.bbox.x)
+                && near(to.y - item.bbox.y, there.y - path.bbox.y)
+        }
+        _ => false,
+    })
+}
+
+/// An underline or strike, after the run it is under in the file.
+type OwnedLine = (Option<ContentItemId>, ContentItemId);
+
+/// The underlines and strikes `page` has in the file, each with the run it is
+/// under there. One that is under none may have been put back under any since.
+/// None for a page that does not read, which later checks refuse.
+fn lines_on(
+    document: &Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    page: PageId,
+) -> Vec<OwnedLine> {
+    let own = run_lines_of(document, page, base, sources).unwrap_or_default();
+    let all = on_pending_page(document, page, base, sources, |mut page| page.lines());
+    let mut lines = all.unwrap_or_default();
+    lines.retain(|line| own.iter().all(|(_, other)| other != line));
+    let own = own.into_iter().map(|(run, line)| (Some(run), line));
+    own.chain(lines.into_iter().map(|line| (None, line)))
+        .collect()
+}
+
+/// Whether `command` moves, removes or restyles a run by changing an edit queued
 /// before, while an edit after that one, or in the same step, names the run's
 /// underline or strike on its own. A line goes with its run from where it is
 /// when the run's edit is written: in that earlier place it may still be
 /// somewhere else, and stay on the page, or be taken off before the edit that
-/// names it.
+/// names it. A look would be given to the run before its line was edited, and
+/// say nothing of the one it has or lacks since.
 fn leaves_its_line_behind(
     document: &Document,
     base: &LopdfDocument,
@@ -125,15 +202,24 @@ fn leaves_its_line_behind(
 ) -> bool {
     let entries = document.pending_edits.entries();
     let own: Vec<Target> = children(command).iter().flat_map(targets).collect();
-    let mut pages: Vec<(PageId, Vec<(ContentItemId, ContentItemId)>)> = Vec::new();
+    let mut pages: Vec<(PageId, Vec<OwnedLine>)> = Vec::new();
     children(command).iter().any(|child| {
         let (run, removes) = match child {
             Command::RemoveTextRun(run) => (run, true),
             Command::MoveTextRun { item, .. } => (item, false),
+            // A format is never folded, nor is anything into one.
+            Command::RestyleTextRun { item, .. } if !command.is_text_format() => (item, false),
             _ => return false,
         };
         let named = target(child);
+        let restyles = matches!(child, Command::RestyleTextRun { .. });
         let changed = entries.iter().position(|entry| match entry {
+            _ if restyles => {
+                let looks = |queued: &Command| {
+                    matches!(queued, Command::RestyleTextRun { .. }) && target(queued) == named
+                };
+                !entry.is_text_format() && children(entry).iter().any(looks)
+            }
             Command::Batch(children) => children.iter().any(|child| target(child) == named),
             Command::ReplaceTextRunContent { .. }
             | Command::ReplaceTextRunWithInsertedFont { .. } => removes && target(entry) == named,
@@ -157,13 +243,11 @@ fn leaves_its_line_behind(
         }
         let at = pages.iter().position(|(page, _)| *page == run.page);
         let at = at.unwrap_or_else(|| {
-            // A page that does not read is refused by the checks after this.
-            let read = run_lines_of(document, run.page, base, sources);
-            pages.push((run.page, read.unwrap_or_default()));
+            pages.push((run.page, lines_on(document, base, sources, run.page)));
             pages.len() - 1
         });
         let mut lines = pages[at].1.iter();
-        lines.any(|(of, line)| *of == run.id && apart.contains(line))
+        lines.any(|(of, line)| of.is_none_or(|of| of == run.id) && apart.contains(line))
     })
 }
 
