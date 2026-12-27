@@ -402,10 +402,12 @@
                                ToolTipService.ToolTip="{Binding Text, ElementName=SearchStatus}" />
                 </StackPanel>
                 <!-- Only the editor shows a page, so only there does its size mean anything. -->
-                <TextBlock x:Name="PageDimensionsText" Grid.Column="1" Style="{StaticResource StatusTextStyle}" Margin="12,0,0,0" VerticalAlignment="Top"
-                           Visibility="{Binding Visibility, ElementName=EditorView}" ToolTipService.ToolTip="{i18n:T Key=editor-page-dimensions}" />
+                <Button x:Name="PageDimensionsButton" Grid.Column="1" Style="{StaticResource StatusButtonStyle}" Margin="8,0,0,0" VerticalAlignment="Top" IsEnabled="False"
+                        Visibility="{Binding Visibility, ElementName=EditorView}">
+                    <TextBlock x:Name="PageDimensionsText" Style="{StaticResource StatusTextStyle}" />
+                </Button>
                 <!-- Shown with the tab strip: MainWindow.SaveState.cs writes it. -->
-                <TextBlock x:Name="SaveStateText" Grid.Column="2" Style="{StaticResource StatusTextStyle}" Margin="12,0,0,0" VerticalAlignment="Top" Visibility="Collapsed"
+                <TextBlock x:Name="SaveStateText" Grid.Column="2" Style="{StaticResource StatusTextStyle}" Margin="8,0,0,0" VerticalAlignment="Top" Visibility="Collapsed"
                            ToolTipService.ToolTip="{i18n:T Key=save-state-tooltip}" />
             </Grid>
         </Border>

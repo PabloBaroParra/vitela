@@ -1,4 +1,6 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
 using Pdf.Windows.Facade;
 using Pdf.Windows.Viewer;
 
@@ -26,7 +28,7 @@ public partial class App : Application
         try
         {
             await _window.PageSizeSmokeAsync();
-            File.AppendAllText(log, "PASS the status bar shows the page size in the editor, a long message neither replaces nor pushes it out, and Home hides it.");
+            File.AppendAllText(log, "PASS the status bar shows the page size in the editor, a long message neither replaces nor pushes it out, its menu changes and remembers the unit, and Home hides it.");
         }
         catch (Exception error) { File.AppendAllText(log, "FAIL " + error); }
         finally { _window.Close(); }
@@ -44,8 +46,13 @@ public sealed partial class MainWindow
             Check(predicate(), message);
         }
 
+        // Its own file: the reader's real choice is neither read nor changed.
+        var unitFile = Path.Combine(Environment.GetEnvironmentVariable("VITELA_SMOKE_OUTPUT")!, "measure-unit.txt");
+        File.Delete(unitFile);
+        _measureUnitStore = new MeasureUnitStore(unitFile);
+        BuildMeasureUnitMenu();
         await Wait(() => Content.XamlRoot is not null, "Window not loaded");
-        Check(PageDimensionsText.Visibility == Visibility.Collapsed, "Home has no page to measure");
+        Check(PageDimensionsButton.Visibility == Visibility.Collapsed, "Home has no page to measure");
         await OpenDocumentAsync("Vitela sample.pdf", await File.ReadAllBytesAsync(SamplePath));
         await Wait(() => PageScroller.ViewportHeight > 0 && PageDimensionsText.Text.Length > 0, "The page size never appeared");
         var page = _session!.Pages[0];
@@ -59,10 +66,21 @@ public sealed partial class MainWindow
         var right = PageDimensionsText.TransformToVisual(Content).TransformPoint(new(PageDimensionsText.ActualWidth, 0)).X;
         Check(PageDimensionsText.ActualWidth > 0 && right <= Content.XamlRoot.Size.Width, "A long message pushed the page size out of the window");
 
+        var height = PageDimensionsButton.ActualHeight;
+        Check(height <= AnnotationStatus.ActualHeight + 1, $"The size is {height} tall beside a {AnnotationStatus.ActualHeight} message");
+        var units = ((MenuFlyout)PageDimensionsButton.Flyout).Items.Cast<RadioMenuFlyoutItem>().ToList();
+        Check(units.Count == 4 && units[0].IsChecked, "The menu does not start on millimetres");
+        ChooseMeasureUnit(MeasureUnit.In);
+        expected = PageSizeText.Display(page.WidthPt, page.HeightPt, MeasureUnit.In);
+        Check(PageDimensionsText.Text == expected, $"Expected {expected}, got '{PageDimensionsText.Text}'");
+        Check(AutomationProperties.GetName(PageDimensionsButton).Contains(expected), "The accessible name does not say the size");
+        BuildMeasureUnitMenu();
+        Check(_measureUnit == MeasureUnit.In && ((RadioMenuFlyoutItem)((MenuFlyout)PageDimensionsButton.Flyout).Items[2]).IsChecked, "The unit was not remembered");
+
         ShowHomeView();
-        await Wait(() => PageDimensionsText.Visibility == Visibility.Collapsed, "Home still shows a page size");
+        await Wait(() => PageDimensionsButton.Visibility == Visibility.Collapsed, "Home still shows a page size");
         ShowEditorView();
-        await Wait(() => PageDimensionsText.Visibility == Visibility.Visible, "The editor lost the page size");
+        await Wait(() => PageDimensionsButton.Visibility == Visibility.Visible, "The editor lost the page size");
         Check(PageDimensionsText.Text == expected, "Coming back changed the page size");
     }
 }

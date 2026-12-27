@@ -81,7 +81,7 @@ public sealed partial class MainWindow
         public AutosaveScheduler? Autosave { get; set; }
     }
 
-    /// <summary>A facade for one tab, with the shell's conservative lifecycle policy.</summary>
+    /// <summary>A facade for one tab. It counts a document as changed until it matches its file, rather than only while it has something to undo.</summary>
     private static PdfDocumentFacade NewDocumentFacade() =>
         new(new GeneratedPdfCore(), SharedDiagnostics, conservativeLifecycle: true);
 

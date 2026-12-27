@@ -1258,11 +1258,13 @@ Rebuild without custom targets afterward.
 
 ## Page size in the status bar
 
-The right end of the status bar shows the first page on screen as it is turned,
-in whole millimetres (GTK #763), beside whatever message the bar holds. Only the
-editor shows it. `Viewer/PageSizeText.cs` writes it, covered by the facade suite;
-`Tests/PageSizeSmoke.targets` checks it in the running shell without injecting
-input or taking the focus, and writes `page-size-smoke.log`.
+The status bar shows the size of the first page on screen as it is turned (GTK
+#763), between the message the bar holds and the save state. Only the editor
+shows it. Clicking it picks millimetres, centimetres, inches or points (GTK
+#853); `%LOCALAPPDATA%\Vitela\measure-unit.txt` remembers the choice.
+`Viewer/PageSizeText.cs` and `Viewer/MeasureUnit.cs` write it, covered by the
+facade suite; `Tests/PageSizeSmoke.targets` checks it in the running shell
+without injecting input or taking the focus, and writes `page-size-smoke.log`.
 
 ## Save state in the status bar
 

@@ -964,7 +964,12 @@ forms-none-choice = (ninguna)
 
 editor-document-panels = Paneles del documento
 editor-status-bar = Estado
-editor-page-dimensions = Tamaño de página (ancho × alto)
+editor-page-dimensions = Tamaño de página (ancho × alto). Haz clic para cambiar la unidad
+editor-page-dimensions-name = Tamaño de página: { $size }
+editor-unit-mm = Milímetros (mm)
+editor-unit-cm = Centímetros (cm)
+editor-unit-in = Pulgadas (in)
+editor-unit-pt = Puntos (pt)
 save-state-saved = Guardado
 save-state-unsaved = Cambios sin guardar
 save-state-saving = Guardando…
