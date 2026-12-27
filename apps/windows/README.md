@@ -428,8 +428,9 @@ the Ink or Shape tool is armed they set what it draws next instead, each tool wi
 its own style (`Viewer/DrawingStyles.cs`). Recent colors gives the selected annotation a
 colour used before without opening the dialog. These styles and the recent colours are
 kept between runs in `%LOCALAPPDATA%\Vitela\drawing-presets.txt`
-(`Facade/DrawingPresetStore.cs`). Ctrl+D, or Duplicate in
-the annotation's right-click menu, copies the selected annotation a step down and
+(`Facade/DrawingPresetStore.cs`). Recolor in the
+annotation's right-click menu lists the preset colours, the other recent ones and the
+dialog. Ctrl+D, or Duplicate in the same menu, copies the selected annotation a step down and
 right and selects the copy. Keep tool selected leaves the annotation tool
 armed after each placement; Escape releases it. Text markup has only an opacity; notes, stamps and text boxes have none of the three.
 `Tests/AnnotationStyleSmoke.targets` drives them without injecting input.

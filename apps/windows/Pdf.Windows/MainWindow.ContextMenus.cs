@@ -53,29 +53,42 @@ public sealed partial class MainWindow
 
     private void ShowContextMenu(ContextMenuRequest menu)
     {
-        var rows = ContextMenuLayout.Rows(menu.Sections);
-        if (rows.Count == 0) return;
-        _contextMenu?.Hide();
         var flyout = new MenuFlyout();
-        foreach (var row in rows)
-        {
-            if (row is null)
-            {
-                flyout.Items.Add(new MenuFlyoutSeparator());
-                continue;
-            }
-            var item = new MenuFlyoutItem { Text = row.Label, IsEnabled = row.Enabled };
-            if (row.Shortcut is { } keys) item.KeyboardAcceleratorTextOverride = keys;
-            var run = row.Run;
-            item.Click += (_, _) => run();
-            flyout.Items.Add(item);
-        }
+        AddContextMenuRows(flyout.Items, menu.Sections);
+        if (flyout.Items.Count == 0) return;
+        _contextMenu?.Hide();
         var at = menu.At ?? (menu.Anchor is FrameworkElement element
             ? new Point(element.ActualWidth / 2, element.ActualHeight / 2)
             : new Point(0, 0));
         _contextMenu = flyout;
         flyout.Closed += (_, _) => { if (_contextMenu == flyout) _contextMenu = null; };
         flyout.ShowAt(menu.Anchor, new FlyoutShowOptions { Position = at, ShowMode = FlyoutShowMode.Standard });
+    }
+
+    private static void AddContextMenuRows(IList<MenuFlyoutItemBase> items, IReadOnlyList<IReadOnlyList<ContextMenuEntry>> sections)
+    {
+        foreach (var row in ContextMenuLayout.Rows(sections))
+        {
+            if (row is null)
+            {
+                items.Add(new MenuFlyoutSeparator());
+                continue;
+            }
+            if (row.Submenu is { } submenu)
+            {
+                var parent = new MenuFlyoutSubItem { Text = row.Label, IsEnabled = row.Enabled };
+                AddContextMenuRows(parent.Items, submenu);
+                items.Add(parent);
+                continue;
+            }
+            var item = new MenuFlyoutItem { Text = row.Label, IsEnabled = row.Enabled };
+            if (row.Shortcut is { } keys) item.KeyboardAcceleratorTextOverride = keys;
+            // A filled circle, the icon font's nearest thing to a swatch.
+            if (row.Color is { } color) item.Icon = new FontIcon { Glyph = "\uE91F", Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(global::Windows.UI.Color.FromArgb(255, color.R, color.G, color.B)) };
+            var run = row.Run;
+            item.Click += (_, _) => run();
+            items.Add(item);
+        }
     }
 
     /// <summary>An entry that clicks <paramref name="button"/>, disabled exactly when the button is.</summary>
@@ -129,16 +142,33 @@ public sealed partial class MainWindow
     private IReadOnlyList<IReadOnlyList<ContextMenuEntry>> CanvasMenuSections(CanvasMenuTarget target) =>
         target.Kind == CanvasMenuKind.Annotation ? AnnotationMenuSections() : PageMenuSections(target.PageIndex);
 
-    /// <summary>The selected annotation's menu: the toolbar's Edit text box, Restyle and Delete, and Duplicate.</summary>
+    /// <summary>The selected annotation's menu: the toolbar's Edit text box and Delete, its colours, and Duplicate.</summary>
     private IReadOnlyList<IReadOnlyList<ContextMenuEntry>> AnnotationMenuSections() =>
     [
         [
             ButtonEntry(I18n.T("annotate-edit-text-box"), EditFreeTextButton, EditFreeTextButton_Click),
-            ButtonEntry(I18n.T("annotate-restyle"), AnnotationColorButton, AnnotationColorButton_Click),
+            RecolorEntry(),
         ],
         [new(I18n.T("annotate-menu-duplicate"), CanDuplicateAnnotation, async () => await DuplicateSelectedAnnotationAsync(), "Ctrl+D")],
         [ButtonEntry(I18n.T("annotate-delete"), DeleteAnnotationButton, DeleteAnnotationButton_Click, "Delete")],
     ];
+
+    /// <summary>Recolor and its submenu (GTK #919): the presets, the other recent colours, and Restyle's dialog.</summary>
+    private ContextMenuEntry RecolorEntry()
+    {
+        var enabled = AnnotationColorButton.IsEnabled;
+        ContextMenuEntry Entry(AnnotationColor color) =>
+            new(ColorName(color), enabled, async () => await RestyleSelectedAsync(_ => Task.FromResult<AnnotationColor?>(color))) { Color = color };
+        return new(I18n.T("annotate-menu-recolor"), enabled, () => { })
+        {
+            Submenu =
+            [
+                [.. MarkupColors.Presets.Select(preset => Entry(preset.Color))],
+                [.. _markupColors.RecentBeyondPresets.Select(Entry)],
+                [ButtonEntry(I18n.T("annotate-menu-other-color"), AnnotationColorButton, AnnotationColorButton_Click)],
+            ],
+        };
+    }
 
     /// <summary>Page <paramref name="pageIndex"/>'s menu: Copy, what its selected text offers, its two quarter-turns, Export as images, Organize pages.</summary>
     private IReadOnlyList<IReadOnlyList<ContextMenuEntry>> PageMenuSections(int pageIndex)

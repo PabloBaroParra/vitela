@@ -28,6 +28,9 @@ public sealed class MarkupColors
     /// <summary>Newest first, each colour once, at most <see cref="MaxRecent"/>.</summary>
     public IReadOnlyList<AnnotationColor> Recent => _recent;
 
+    /// <summary>The recent colours a list that already shows the presets still has to add.</summary>
+    public IReadOnlyList<AnnotationColor> RecentBeyondPresets => [.. _recent.Where(color => KeyOf(color) is null)];
+
     /// <summary>New marks use <paramref name="color"/>, which also becomes the newest recent colour.</summary>
     public void Choose(AnnotationColor color)
     {

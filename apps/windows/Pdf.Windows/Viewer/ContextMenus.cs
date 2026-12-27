@@ -1,3 +1,5 @@
+using Pdf.Windows.Facade;
+
 namespace Pdf.Windows.Viewer;
 
 /// <summary>
@@ -6,7 +8,14 @@ namespace Pdf.Windows.Viewer;
 /// shortcut already runs, and the key that does the same, if any. An entry
 /// that is not allowed now is shown disabled, never left out.
 /// </summary>
-internal sealed record ContextMenuEntry(string Label, bool Enabled, Action Run, string? Shortcut = null);
+internal sealed record ContextMenuEntry(string Label, bool Enabled, Action Run, string? Shortcut = null)
+{
+    /// <summary>The colour the entry stands for, shown beside its label.</summary>
+    public AnnotationColor? Color { get; init; }
+
+    /// <summary>The sections of the submenu it opens instead of running anything, or null.</summary>
+    public IReadOnlyList<IReadOnlyList<ContextMenuEntry>>? Submenu { get; init; }
+}
 
 /// <summary>How a menu's sections become rows: one separator between non-empty sections, none at either end.</summary>
 internal static class ContextMenuLayout
