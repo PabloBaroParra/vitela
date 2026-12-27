@@ -525,6 +525,7 @@ internal sealed partial class GeneratedPdfCore : IPdfCore
         PdfCoreEdit.SetContents value => new FfiEditCommand.SetAnnotationContents(value.AnnotationId, value.Contents),
         PdfCoreEdit.Remove value => new FfiEditCommand.RemoveAnnotation(value.AnnotationId),
         PdfCoreEdit.Move value => new FfiEditCommand.MoveAnnotation(value.AnnotationId, value.Dx, value.Dy),
+        PdfCoreEdit.Duplicate value => new FfiEditCommand.DuplicateAnnotation(value.AnnotationId, value.Dx, value.Dy),
         PdfCoreEdit.Resize value => new FfiEditCommand.ResizeAnnotation(value.AnnotationId, Rect(value.Rect)),
         PdfCoreEdit.Restyle value => new FfiEditCommand.RestyleAnnotation(value.AnnotationId, Color(value.Color)),
         PdfCoreEdit.SetStyle value => new FfiEditCommand.SetAnnotationStyle(value.AnnotationId, Style(value.Style)),

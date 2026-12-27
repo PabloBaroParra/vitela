@@ -59,7 +59,7 @@ pub use ops::{
 pub use placement::{stamp_placement, DEFAULT_STAMP_MAX_SIDE_PT};
 pub use restack::{annotation_restack_offer, restack_annotation, RestackRefusal};
 pub use session::{
-    add_annotation, change_annotation, remove_annotation, replace_annotation, AnnotationChange,
-    AnnotationIdCursor, NewAnnotation,
+    add_annotation, change_annotation, duplicate_annotation, remove_annotation, replace_annotation,
+    AnnotationChange, AnnotationIdCursor, NewAnnotation,
 };
 pub use snapshot::{annotation_snapshot, AnnotationSnapshot};

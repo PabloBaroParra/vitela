@@ -399,6 +399,16 @@ impl DocumentState {
                 dx,
                 dy,
             } => return self.change_annotation(annotation_id, AnnotationChange::Move { dx, dy }),
+            FfiEditCommand::DuplicateAnnotation {
+                annotation_id,
+                dx,
+                dy,
+            } => pdf_annotate::duplicate_annotation(
+                &mut self.annotation_ids,
+                &self.document.annotations,
+                AnnotationId(annotation_id),
+                (dx, dy),
+            )?,
             FfiEditCommand::ResizeAnnotation {
                 annotation_id,
                 rect,
@@ -939,6 +949,7 @@ fn is_annotation_command(command: &FfiEditCommand) -> bool {
         | FfiEditCommand::SetAnnotationContents { .. }
         | FfiEditCommand::RemoveAnnotation { .. }
         | FfiEditCommand::MoveAnnotation { .. }
+        | FfiEditCommand::DuplicateAnnotation { .. }
         | FfiEditCommand::ResizeAnnotation { .. }
         | FfiEditCommand::RestyleAnnotation { .. }
         | FfiEditCommand::SetAnnotationStyle { .. }
@@ -1607,6 +1618,11 @@ mod tests {
                 },
                 color,
                 style,
+            },
+            FfiEditCommand::DuplicateAnnotation {
+                annotation_id,
+                dx: 1.0,
+                dy: 1.0,
             },
             FfiEditCommand::AddStyledInk {
                 page: 0,

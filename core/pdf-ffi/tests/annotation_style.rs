@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use pdf_ffi::{
-    apply_edit, create_document_with_blank_page, redo, undo, DocumentHandle, FfiAnnotationStyle,
-    FfiColor, FfiDashPattern, FfiEditCommand, FfiError, FfiOrientation, FfiPageSize, FfiPoint,
-    FfiRect, FfiStroke,
+    apply_edit, create_document_with_blank_page, redo, undo, DocumentHandle, FfiAnnotationKind,
+    FfiAnnotationStyle, FfiColor, FfiDashPattern, FfiEditCommand, FfiError, FfiOrientation,
+    FfiPageSize, FfiPoint, FfiRect, FfiStroke,
 };
 
 const RECT: FfiRect = FfiRect {
@@ -173,4 +173,36 @@ fn a_shape_and_an_ink_stroke_are_added_in_a_chosen_style_as_one_step() {
         assert!(apply_edit(&handle, command).is_err());
         assert_eq!(handle.annotations().len(), 4);
     }
+}
+
+#[test]
+fn a_duplicate_keeps_the_look_and_is_one_step() {
+    let handle = drawn();
+    let style = line(25, 6, FfiDashPattern::Dotted);
+    set(&handle, 1, style).expect("restyle");
+    let annotation_id = handle.annotations()[1].id;
+    let (dx, dy) = (10.0, -10.0);
+
+    let duplicate = FfiEditCommand::DuplicateAnnotation {
+        annotation_id,
+        dx,
+        dy,
+    };
+    apply_edit(&handle, duplicate).expect("duplicate");
+    let copy = handle.annotations().pop().expect("a copy");
+    assert_ne!(copy.id, annotation_id);
+    assert_eq!(copy.style, Some(style));
+    let moved = FfiRect {
+        x: RECT.x + dx,
+        y: RECT.y + dy,
+        ..RECT
+    };
+    let expected = FfiAnnotationKind::Shape {
+        rect: moved,
+        color: COLOR,
+    };
+    assert_eq!(copy.kind, expected);
+
+    assert!(undo(&handle));
+    assert_eq!(handle.annotations().len(), 4, "one step");
 }
