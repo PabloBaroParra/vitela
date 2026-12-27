@@ -942,6 +942,14 @@ selection-copy-failed = No se pudo copiar el texto seleccionado.
 selection-actions = Acciones del texto seleccionado
 selection-more = Más
 selection-find-in-document = Buscar en el documento
+# $color (String) - one of the annotate-color-* names, or a #RRGGBB value.
+selection-markup-color = Color de marcado: { $color }
+annotate-color-yellow = Amarillo
+annotate-color-green = Verde
+annotate-color-blue = Azul
+annotate-color-pink = Rosa
+annotate-color-red = Rojo
+annotate-recent-colors = Colores recientes
 
 ## Viewer: dropping and pasting files
 

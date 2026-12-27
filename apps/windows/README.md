@@ -320,10 +320,11 @@ right. Leave the desktop alone while it runs.
 `Tests/SelectedTextMenuSmoke.targets` runs the selected text's entries without
 injecting input or taking the focus, and writes `selected-text-menu-smoke.log`.
 
-Once a drag has selected text, a bar floats beside it with Copy, the three marks,
-Note and, under **⋯**, Find in document and Edit text
+Once a drag has selected text, a bar floats beside it with Copy, the markup colour,
+the three marks, Note and, under **⋯**, Find in document and Edit text
 (`MainWindow.SelectionBar.cs`). Find also takes words that wrap onto the
-next line. The bar follows scrolling and zoom,
+next line. The colour (`Viewer/MarkupColors.cs`) applies to every way of marking
+text and lasts until the window closes. The bar follows scrolling and zoom,
 stacks where one row does not fit, and Escape hides it without losing the
 selection. `Viewer/SelectionBar.cs` holds its rules, covered by the facade
 suite; `Tests/SelectionBarSmoke.targets` drives it without injecting input or

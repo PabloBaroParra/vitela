@@ -124,6 +124,7 @@
     <Compile Include="..\Pdf.Windows\Viewer\OrganizePageSteps.cs" Link="Viewer\OrganizePageSteps.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\ContextMenus.cs" Link="Viewer\ContextMenus.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\SelectedTextMarks.cs" Link="Viewer\SelectedTextMarks.cs" />
+    <Compile Include="..\Pdf.Windows\Viewer\MarkupColors.cs" Link="Viewer\MarkupColors.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\SelectionBar.cs" Link="Viewer\SelectionBar.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\DialogDefaults.cs" Link="Viewer\DialogDefaults.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\ShellModes.cs" Link="Viewer\ShellModes.cs" />

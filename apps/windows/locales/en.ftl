@@ -1038,6 +1038,14 @@ selection-actions = Selected text actions
 # The bar's last button, which opens Find in document and Edit text.
 selection-more = More
 selection-find-in-document = Find in document
+# $color (String) - one of the annotate-color-* names, or a #RRGGBB value.
+selection-markup-color = Markup color: { $color }
+annotate-color-yellow = Yellow
+annotate-color-green = Green
+annotate-color-blue = Blue
+annotate-color-pink = Pink
+annotate-color-red = Red
+annotate-recent-colors = Recent colors
 
 ## Viewer: dropping and pasting files
 

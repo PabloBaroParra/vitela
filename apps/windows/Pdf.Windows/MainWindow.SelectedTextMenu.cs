@@ -51,7 +51,7 @@ public sealed partial class MainWindow
         if (SelectedTextPage() != pageIndex || !CanvasIdle || !AnnotationsArePicked || _session is not { } session) return;
         var lines = SelectedTextLines();
         var known = _annotationState!.Annotations.Select(annotation => annotation.Id).ToHashSet();
-        var color = new PdfCoreColor(DefaultAnnotationColor.R, DefaultAnnotationColor.G, DefaultAnnotationColor.B);
+        var color = CoreColorFor(kind);
         var applied = true;
         SetBusy(true);
         try

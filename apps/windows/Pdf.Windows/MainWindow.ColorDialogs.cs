@@ -41,6 +41,7 @@ public sealed partial class MainWindow
             if (_session?.SessionId != session.SessionId) return;
             if (!result.IsSuccess) { AnnotationStatus.Text = result.Error!.Message; return; }
             _annotationState = result.Value!;
+            _markupColors.Remember(chosen);
             AnnotationStatus.Text = I18n.T("annotate-restyled");
             RedrawAnnotations();
         }
