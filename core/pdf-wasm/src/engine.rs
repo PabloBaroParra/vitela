@@ -249,8 +249,8 @@ impl Engine {
         )))
     }
 
-    /// Exact, case-sensitive matches of `query` across the document, in page
-    /// order. An empty query matches nothing. Same gate as `textRuns`.
+    /// Case-sensitive matches of `query` across the document, in page order.
+    /// Its whitespace matches any on the page, line breaks included. An empty query matches nothing. Same gate as `textRuns`.
     pub fn search(&mut self, doc: u32, query: String) -> Result<Vec<SearchMatch>, JsValue> {
         let render = self.text_handle(doc).map_err(js_error)?;
         if query.is_empty() {

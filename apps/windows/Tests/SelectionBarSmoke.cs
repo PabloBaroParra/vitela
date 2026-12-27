@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Pdf.Windows.Facade;
 using Pdf.Windows.Viewer;
 
@@ -31,7 +32,7 @@ public partial class App : Application
         try
         {
             await _window.SelectionBarSmokeAsync();
-            File.AppendAllText(log, "PASS the bar shows beside a finished selection, inside the page view, follows scrolling and zoom, and hides while a tool is armed, when dismissed and for a click; Highlight marks the lines and hides it; Find in document searches for the selected words, across lines too; Edit text opens the editor; a document that refuses annotations greys the marks out.");
+            File.AppendAllText(log, "PASS the bar shows beside a finished selection, inside the page view, follows scrolling and zoom, and hides while a tool is armed, when dismissed and for a click; a picked colour keeps the bar and the selection; Highlight marks the lines in it and hides the bar; a dragged mark takes it too, and Restyle adds to the recent colours; Find in document searches for the selected words, across lines too; Edit text opens the editor; a document that refuses annotations greys the marks out.");
         }
         catch (Exception error) { File.AppendAllText(log, "FAIL " + error); }
         finally { _window.CloseAfterSelectionBarSmoke(); }
@@ -56,6 +57,15 @@ public sealed partial class MainWindow
         }
         bool Shown() => SelectionActionsBar.Visibility == Visibility.Visible;
         Button Bar(string label) => SelectionActionsButtons.Children.OfType<Button>().Single(button => Equals(button.Content, label));
+        static T? Named<T>(DependencyObject parent, string name) where T : FrameworkElement
+        {
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+            {
+                var child = VisualTreeHelper.GetChild(parent, i);
+                if ((child is T match && match.Name == name ? match : Named<T>(child, name)) is { } found) return found;
+            }
+            return null;
+        }
         void Press(string label) => ((IInvokeProvider)new ButtonAutomationPeer(Bar(label)).GetPattern(PatternInterface.Invoke)).Invoke();
         // Opens More and chooses the entry.
         async Task More(string label)
@@ -125,10 +135,42 @@ public sealed partial class MainWindow
         _annotationState = state;
         RefreshSelectionBar();
 
+        var color = _selectionMarkButtons[0];
+        Check(AutomationProperties.GetName(color) == "Markup color: Yellow", "The colour button does not name its colour");
+        async Task<List<Button>> Swatches(bool open = true)
+        {
+            var flyout = (Flyout)color.Flyout;
+            await Task.Delay(300); // A flyout still closing does not open again.
+            if (open) flyout.ShowAt(color); else flyout.Hide();
+            await Wait(() => flyout.IsOpen == open, "The colour choices did not " + (open ? "open" : "close"));
+            return [.. ((StackPanel)flyout.Content).Children.OfType<StackPanel>().SelectMany(row => row.Children.OfType<Button>())];
+        }
+        var blue = (await Swatches()).Single(swatch => AutomationProperties.GetName(swatch) == "Blue");
+        ((IInvokeProvider)new ButtonAutomationPeer(blue).GetPattern(PatternInterface.Invoke)).Invoke();
+        await Wait(() => !((Flyout)color.Flyout).IsOpen, "Picking a colour leaves the choices open");
+        Check(Shown() && SelectedTextLines().Count > 0 && AutomationProperties.GetName(color) == "Markup color: Blue", "Picking a colour lost the bar or the selection");
+        Check((await Swatches()).Count == MarkupColors.Presets.Count + 1, "The picked colour is not among the recent ones");
+        await Swatches(open: false);
+
         var lines = SelectedTextLines();
         Press("Highlight");
         await Wait(() => !_isBusy && _annotationState!.Annotations.Count == lines.Count, "Highlight did not mark the lines");
-        Check(!Shown() && _annotationState!.Annotations.All(mark => mark.Kind == AnnotationKind.Highlight), "Highlight left the bar up or made another mark");
+        Check(!Shown() && _annotationState!.Annotations.All(mark => mark.Kind == AnnotationKind.Highlight && mark.Color == MarkupColors.Presets[2].Color), "Highlight left the bar up or made another mark");
+
+        // What a drag with an armed tool leaves when the button comes up.
+        await CommitPlacementAsync(0, AnnotationKind.Underline, new PointerDrag(0, new(40, 80), null, AnnotationKind.Underline, null) { Current = new(140, 95) });
+        var dragged = _annotationState!.Annotations.Last();
+        Check(dragged.Kind == AnnotationKind.Underline && dragged.Color == MarkupColors.Presets[2].Color, "A dragged mark does not take the picked colour");
+        _selectedAnnotationId = dragged.Id;
+        UpdateAnnotationControls(_annotationState);
+        AnnotationColorButton_Click(AnnotationColorButton, new RoutedEventArgs());
+        ContentDialog? Restyling() => VisualTreeHelper.GetOpenPopupsForXamlRoot(Content.XamlRoot).Select(popup => popup.Child).OfType<ContentDialog>().FirstOrDefault();
+        await Wait(() => Restyling()?.Content is ColorPicker, "Restyle did not ask for a colour");
+        ((ColorPicker)Restyling()!.Content).Color = global::Windows.UI.Color.FromArgb(255, 1, 2, 3);
+        await Task.Delay(300);
+        ((IInvokeProvider)new ButtonAutomationPeer(Named<Button>(Restyling()!, "PrimaryButton")!).GetPattern(PatternInterface.Invoke)).Invoke();
+        await Wait(() => !_isBusy && !_dialogOpen, "Restyle did not finish");
+        Check(_markupColors.Recent[0] == new AnnotationColor(1, 2, 3) && _markupColors.Current == MarkupColors.Presets[2].Color, "Restyle's colour must be recent, not the one new marks take");
 
         await Select();
         _textSelection = _textSelection!.Value with { Focus = new(line.X + line.Width, line.Y - line.Height * 3) };

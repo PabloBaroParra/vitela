@@ -147,7 +147,8 @@ watch build (`scripts/dev.mjs`) alongside Vite, so edits inside
   `point_to_pdf` (exported by `core/pdf-wasm` as `placeRects` /
   `pointToPdf`). The UI only multiplies by `CSS_PX_PER_PT × zoom`. Highlights
   and the selection live in each page's `TextLayer`, inside its `PageSlot`.
-- **Search:** the core's search, exact and case-sensitive; nothing is matched
+- **Search:** the core's search, case-sensitive, where a space also
+  matches a line break; nothing is matched
   in TypeScript. Enter searches (Enter again or ↓ moves on, Shift+Enter or ↑
   goes back, wrapping). Each match is one rect per line (`SearchMatch.lines`).
   Moving to a match scrolls it into view from the layout, so a page that is

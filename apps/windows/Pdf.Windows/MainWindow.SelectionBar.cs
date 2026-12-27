@@ -9,7 +9,7 @@ namespace Pdf.Windows;
 
 /// <summary>
 /// The bar that floats beside text once a drag has selected it (GTK #768,
-/// #868, #870): Copy, the three marks, Note, and under More, Find in document
+/// #868, #870): Copy, the markup colour, the three marks, Note, and under More, Find in document
 /// and Edit text. All but Find run what the page's right-click menu runs. It
 /// lives on Edit content's quick-action layer and is placed by the same idle
 /// and the same rule (<c>MainWindow.QuickActions.cs</c>).
@@ -49,6 +49,9 @@ public sealed partial class MainWindow
 
         var copy = I18n.T("page-menu-copy");
         Add(copy, copy + " (Ctrl+C)").Click += Runs(_ => { CopySelectedDocumentText(); return Task.CompletedTask; });
+        var color = Add("");
+        WireMarkupColorButton(color);
+        _selectionMarkButtons.Add(color);
         foreach (var kind in new[] { AnnotationKind.Highlight, AnnotationKind.Underline, AnnotationKind.Strikeout })
         {
             var mark = Add(AnnotationToolName(kind));

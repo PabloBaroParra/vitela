@@ -402,7 +402,7 @@ public sealed partial class MainWindow
             await PlaceFreeTextAsync((uint)pageIndex, completed.Origin, completed.Current);
             return;
         }
-        await ApplyEditAsync(new PdfCoreEdit.Add((PdfCoreAnnotationKind)tool, (uint)pageIndex, rect, new PdfCoreColor(DefaultAnnotationColor.R, DefaultAnnotationColor.G, DefaultAnnotationColor.B)));
+        await ApplyEditAsync(new PdfCoreEdit.Add((PdfCoreAnnotationKind)tool, (uint)pageIndex, rect, CoreColorFor(tool)));
     }
 
     /// <summary>
@@ -741,7 +741,11 @@ public sealed partial class MainWindow
             {
                 var rect = NormalizedRect(toolDrag.Origin, toolDrag.Current, tool);
                 var isRule = tool is AnnotationKind.Underline or AnnotationKind.Strikeout;
-                var preview = new Rectangle { Stroke = isRule ? null : new SolidColorBrush(Colors.Goldenrod), Fill = isRule ? new SolidColorBrush(Colors.Goldenrod) : null, StrokeThickness = 2 };
+                // The default yellow is hard to see as an outline, so it is previewed darker.
+                var chosen = _markupColors.For(tool);
+                if (chosen == DefaultAnnotationColor) chosen = GoldenrodAnnotationColor;
+                var brush = new SolidColorBrush(global::Windows.UI.Color.FromArgb(255, chosen.R, chosen.G, chosen.B));
+                var preview = new Rectangle { Stroke = isRule ? null : brush, Fill = isRule ? brush : null, StrokeThickness = 2 };
                 PlaceOverPage(preview, slot, toolDrag.PageIndex, SelectedTextMarks.Painted(tool, new AnnotationRect(rect.X, rect.Y, rect.Width, rect.Height)), minSide: 2);
                 slot.Annotations.Children.Add(preview);
             }

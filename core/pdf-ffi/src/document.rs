@@ -1045,7 +1045,8 @@ impl DocumentHandle {
         )))
     }
 
-    /// Finds exact, case-sensitive text matches in render-side page order.
+    /// Finds case-sensitive text matches in render-side page order. Whitespace
+    /// in the query matches any whitespace on the page, line breaks included.
     /// Search reflects the last-opened/saved bytes until pending edits are saved.
     ///
     /// The match algorithm itself lives in `pdf_render` (beside the text runs
