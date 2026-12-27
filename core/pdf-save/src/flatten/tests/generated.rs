@@ -113,3 +113,69 @@ fn every_generated_subtype_draws_from_its_own_keys() {
         assert!(form.contains(op), "form {index} lacks {op:?}: {form}");
     }
 }
+
+/// The quads come from the file: one far wider than any page, on a line one
+/// unit high, must not grow the appearance with its width.
+#[test]
+fn a_squiggle_far_wider_than_a_page_stays_short() {
+    let wide = [1.0e6_f32, 1.0e16];
+    let fixture = Fixture::with(|doc| {
+        wide.map(|right| {
+            let [left, right] = [Object::Real(right / 1.0e3), Object::Real(right)];
+            let quad = vec![
+                left.clone(),
+                1.into(),
+                right.clone(),
+                1.into(),
+                left,
+                0.into(),
+                right,
+                0.into(),
+            ];
+            doc.add_object(annot("Squiggly", dictionary! { "QuadPoints" => quad }))
+        })
+        .to_vec()
+    });
+
+    let (copy, report) = fixture.flatten();
+
+    assert_eq!(report.generated, wide.len());
+    let (_, xobjects) = content_and_xobjects(&copy);
+    for index in 0..wide.len() {
+        let form = form_content(&copy, &xobjects, format!("VtFlat{index}").as_bytes());
+        let turns = form.matches(" l").count();
+        assert!((2..=1_001).contains(&turns), "{turns} turns");
+    }
+}
+
+/// What a file lists many times is drawn once: the copy of a small file must
+/// not grow with how often its pages name the same annotation.
+#[test]
+fn an_annotation_listed_again_is_drawn_from_one_appearance() {
+    let mut fixture = Fixture::with(|doc| {
+        let line = doc.add_object(annot("Squiggly", dictionary! {}));
+        vec![line, line, line]
+    });
+    let doc = fixture.base.as_lopdf_mut();
+    let first = doc.get_pages()[&1];
+    let twin = doc.get_dictionary(first).unwrap().clone();
+    let parent = twin.get(b"Parent").unwrap().as_reference().unwrap();
+    let twin = doc.add_object(twin);
+    let tree = doc.get_dictionary_mut(parent).unwrap();
+    tree.set("Kids", vec![first.into(), twin.into()]);
+    tree.set("Count", 2);
+
+    let report = super::super::stage::flatten_annotations(doc).unwrap();
+
+    assert_eq!(report.flattened, 2, "once on each page");
+    let forms = doc.objects.values().filter(|object| {
+        let subtype = object.as_stream().map(|form| form.dict.get(b"Subtype"));
+        matches!(subtype, Ok(Ok(Object::Name(name))) if name == b"Form")
+    });
+    assert_eq!(forms.count(), 1);
+    for page in doc.get_pages().into_values() {
+        let content = String::from_utf8(doc.get_page_content(page)).unwrap();
+        assert_eq!(content.matches("/VtFlat0 Do").count(), 1, "{content}");
+        assert!(!doc.get_dictionary(page).unwrap().has(b"Annots"));
+    }
+}

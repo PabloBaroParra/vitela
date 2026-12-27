@@ -37,7 +37,7 @@ export type Placement =
   /** A new copy, always downloaded: see saveCopy.ts for why. */
   | { readonly kind: 'copy' }
   /**
-   * A separate file under exactly the name given (a compressed copy, an
+   * A separate file under exactly the name given (a compressed or flattened copy, an
    * exported page image, a comment summary): always downloaded, for the same reason as a copy.
    * Needs no `prepare`.
    */

@@ -61,6 +61,7 @@ const TOOL_MODES: Readonly<Record<string, string>> = {
   Protect: 'Protect',
   'Remove password': 'Protect',
   Compress: 'Protect',
+  'Flatten annotations': 'Protect',
   Watermark: 'Protect',
   'Export images': 'Protect',
   Print: 'Protect',
@@ -287,6 +288,33 @@ describe('DocumentWorkspace', () => {
     fireEvent.click(dialog.querySelector('button[type="submit"]')!);
     expect(await findByText('4 kB uncompressed → 1 kB compressed (75% smaller). Saved two-compressed.pdf.')).toBeTruthy();
     expect(delivered).toEqual([{ bytes, name: 'two-compressed.pdf', destination: { kind: 'newFile' } }]);
+  });
+
+  it('offers Flatten annotations in the Protect tools, delivering the copy where saves go and leaving the document clean', async () => {
+    const delivered: DeliverRequest[] = [];
+    const delivery: Delivery = {
+      prepare: async () => ({ kind: 'copy' }),
+      deliver: async (request) => (delivered.push(request), { how: 'delivered', name: request.name }),
+    };
+    const bytes = new Uint8Array([9]);
+    const dirty: boolean[] = [];
+    const flattening = fakeEngine({
+      open: async () => ({ handle: 1, info }),
+      renderPage: async () => page,
+      flattenRefusal: async () => null,
+      extractSourceIsSigned: async () => false,
+      flattenToBytes: async () => ({ bytes, flattened: 1, keptWithoutAppearance: 0, keptHidden: 0, signed: false }),
+    });
+    const { getByLabelText, getByRole, findByRole, findByText } = render(
+      <DocumentWorkspace engine={flattening} intro={(action) => action} delivery={delivery} onDirtyChange={(now) => dirty.push(now)} />,
+    );
+    openPdf(getByLabelText);
+    await chooseTool(getByRole, 'Flatten annotations');
+    const dialog = await findByRole('dialog', { name: 'Flatten annotations into a copy' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save copy' }));
+    expect(await findByText('Saved two-flattened.pdf: 1 annotation flattened.')).toBeTruthy();
+    expect(delivered).toEqual([{ bytes, name: 'two-flattened.pdf', destination: { kind: 'newFile' } }]);
+    expect(dirty).not.toContain(true);
   });
 
   it('offers Export images in the Protect tools, delivering each page where saves go', async () => {
@@ -635,7 +663,7 @@ describe('DocumentWorkspace', () => {
       const tools = getByRole('complementary', { name: `${mode} tools` });
       return [...tools.querySelectorAll('.workspace-tools__button')].map((button) => button.textContent);
     };
-    expect(panel('Protect')).toEqual(['Protect', 'Remove password', 'Compress', 'Watermark', 'Export images', 'Print', 'Document properties']);
+    expect(panel('Protect')).toEqual(['Protect', 'Remove password', 'Compress', 'Flatten annotations', 'Watermark', 'Export images', 'Print', 'Document properties']);
     expect(panel('Sign')).toEqual(['Draw signature', 'Sign with certificate…']);
     expect(panel('Edit')).toEqual(['Edit content']);
     expect(panel('Annotate')).toEqual([]);

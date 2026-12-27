@@ -363,6 +363,16 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   after the one-based pages `cuts` (`"3,7"`) makes, by the core's grammar and
   names (rejects with `InvalidPageSelection` and a sentence: one page, no
   cut, a cut after the last page); each part is then one `extractPages`.
+  Flatten: `flattenRefusal(handle)` says why the annotations cannot be made
+  part of the pages (the core's sentence: the permissions withhold changing
+  the pages or the annotations, or the encryption cannot survive the rewrite)
+  or `null`. `flattenToBytes(handle)` answers a `FlattenedDocument`: a new PDF
+  (`bytes`, transferred) with every pending edit, protected as the source is,
+  and its report — `flattened`, `keptWithoutAppearance` and `keptHidden`
+  count annotations, `signed` says a signature will not verify in it. Links,
+  form fields, attached files and redaction marks stay as they are and are not
+  counted. It rejects with `EditNotPermitted`, `UnsupportedOperation` and
+  `SaveFailed`, and records no edit.
   Images to PDF: `imagesToPdf(images, { pageSize, margin })` needs no open
   document. It answers a new PDF with one page per image (PNG or JPEG bytes,
   transferred), in order: `pageSize` `fit` makes each page the image itself

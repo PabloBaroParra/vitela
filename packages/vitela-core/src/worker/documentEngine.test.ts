@@ -678,6 +678,20 @@ function fakeCore(
       // The marker, then the id of each extracted page: what the session holds now.
       return new Uint8Array([entry.marker, ...out]);
     },
+    flattenRefusal: (doc) => (known(doc), options.restricted ? 'this document does not permit changing its pages or annotations' : undefined),
+    flattenToBytes: (doc) => {
+      const { marker, pages } = known(doc);
+      if (options.restricted) throw named('EditNotPermitted', 'this document does not permit changing its pages or annotations');
+      return {
+        flattened: 2,
+        keptWithoutAppearance: 1,
+        keptHidden: 0,
+        signed: options.signed ?? false,
+        // The marker, then the page ids: what the session holds now.
+        takeBytes: () => new Uint8Array([marker, ...pages.map((page) => page.id)]),
+        free: () => {},
+      };
+    },
     // Over 400 DPI the first asked page is too large, like a Letter page at 600.
     firstPageTooLargeToExport: (doc, pages, dpi) => (known(doc), dpi > 400 ? pages[0] : undefined),
     openImageExport: (doc) => {
@@ -1340,6 +1354,37 @@ describe('documentEngine', () => {
     await expect(
       engine.imagesToPdf([new Uint8Array([1])], { pageSize: 'bad' as 'fit', margin: 'none' }),
     ).rejects.toMatchObject({ name: 'UnsupportedOperation' });
+  });
+
+  it('flattens the session as it is now, records no step and refreshes nothing', async () => {
+    const { core, edits, refreshed } = fakeCore({ pages: 3, signed: true });
+    const engine = documentEngine(core, geometry, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    const removed = await engine.applyEdit(handle, { kind: 'remove', from: 0, count: 1 });
+    const refreshes = refreshed.length;
+
+    expect(await engine.flattenRefusal(handle)).toBeNull();
+    expect(await engine.flattenToBytes(handle)).toEqual({
+      bytes: new Uint8Array([10, ...removed.info.pageIds]),
+      flattened: 2,
+      keptWithoutAppearance: 1,
+      keptHidden: 0,
+      signed: true,
+    });
+    expect(refreshed.length).toBe(refreshes);
+    expect((await engine.undo(handle)).info.pageCount).toBe(3);
+
+    await engine.close(handle);
+    await expect(engine.flattenRefusal(handle)).rejects.toMatchObject({ name: 'DocumentNotFound' });
+    await expect(engine.flattenToBytes(handle)).rejects.toMatchObject({ name: 'DocumentNotFound' });
+  });
+
+  it("says the core's reason when a document cannot be flattened, and forwards its refusal by name", async () => {
+    const { core, edits } = fakeCore({ restricted: true });
+    const engine = documentEngine(core, geometry, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    expect(await engine.flattenRefusal(handle)).toBe('this document does not permit changing its pages or annotations');
+    await expect(engine.flattenToBytes(handle)).rejects.toMatchObject({ name: 'EditNotPermitted' });
   });
 
   it('refuses every extract request for a document once it was closed', async () => {

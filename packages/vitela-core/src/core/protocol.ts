@@ -23,6 +23,7 @@ import type {
   ImageExportHandle,
   Edit,
   EditedDocument,
+  FlattenedDocument,
   FormField,
   FreeTextLayout,
   ImportedDocument,
@@ -178,6 +179,8 @@ export type EngineRequest =
   | { readonly kind: 'extractionRefusal'; readonly document: DocumentHandle }
   | { readonly kind: 'extractSourceIsSigned'; readonly document: DocumentHandle }
   | { readonly kind: 'extract'; readonly document: DocumentHandle; readonly pages: readonly number[] }
+  | { readonly kind: 'flattenRefusal'; readonly document: DocumentHandle }
+  | { readonly kind: 'flatten'; readonly document: DocumentHandle }
   | { readonly kind: 'planSplit'; readonly cuts: string; readonly totalPages: number; readonly documentName: string }
   | {
       readonly kind: 'imagesToPdf';
@@ -275,6 +278,8 @@ export interface EngineResults {
   extractionRefusal: string | null;
   extractSourceIsSigned: boolean;
   extract: Uint8Array;
+  flattenRefusal: string | null;
+  flatten: FlattenedDocument;
   planSplit: SplitPart[];
   imagesToPdf: ImagesToPdfResult;
 }

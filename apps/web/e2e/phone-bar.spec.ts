@@ -34,7 +34,7 @@ test('at 390 px the mode bar and the document bar are one row each, nothing spil
   await expect(modeLink(page, 'Sign')).toHaveAccessibleName('Sign');
 
   // The tools have no buttons in the bar, at any width.
-  for (const name of ['Compress', 'Export images', 'Protect', 'Watermark', 'Document properties']) {
+  for (const name of ['Compress', 'Flatten annotations', 'Export images', 'Protect', 'Watermark', 'Document properties']) {
     await expect(bar(page).getByRole('button', { name, exact: true })).toHaveCount(0);
   }
   await expect(bar(page).getByRole('button', { name: 'Save', exact: true })).toBeVisible();

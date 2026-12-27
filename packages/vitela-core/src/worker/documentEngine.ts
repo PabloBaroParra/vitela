@@ -31,10 +31,11 @@
 // worker hands its bytes back. Like a split's plan, it touches no session.
 //
 // A compressed save is not a step at all: it records nothing and refreshes
-// nothing, like an ordinary save, and so is a protected copy (its passwords
-// go to the core and are kept nowhere). Neither is an image export: it draws from
-// its own snapshot of what a save would write, which the core keeps apart
-// from the document, so the preview and the history are left alone.
+// nothing, like an ordinary save, and so is a flattened copy, and a
+// protected one (its passwords go to the core and are kept nowhere). Neither
+// is an image export: it draws from its own snapshot of what a save would
+// write, which the core keeps apart from the document, so the preview and
+// the history are left alone.
 
 import type {
   Annotation,
@@ -143,6 +144,7 @@ import {
   type CoreCertificateDescription,
   type CoreSignaturesRead,
 } from './signatures.js';
+import { flattenedDocument, type CoreFlattenedDocument } from './flatten.js';
 import { splitParts, type CoreSplitFunctions } from './extract.js';
 import { imagesToPdf, type CoreImagesToPdfFunctions } from './imagesToPdf.js';
 import { imageExportFormats, type CoreExportFunctions } from './imageExport.js';
@@ -268,6 +270,9 @@ export interface CoreEngine extends CoreText {
   extractionRefusal(doc: number): string | null | undefined;
   extractSourceIsSigned(doc: number): boolean;
   extractPagesToBytes(doc: number, pages: Uint32Array): Uint8Array;
+  /** `undefined` (wasm-bindgen's `None`) when the annotations can be flattened. */
+  flattenRefusal(doc: number): string | null | undefined;
+  flattenToBytes(doc: number): CoreFlattenedDocument;
   /** `undefined` (wasm-bindgen's `None`) when every page fits. */
   firstPageTooLargeToExport(doc: number, pages: Uint32Array, dpi: number): number | null | undefined;
   /** The export's snapshot: its id (its own namespace, not a document id) and page count. */
@@ -658,6 +663,14 @@ export function documentEngine(core: CoreEngine, functions: CoreFunctions, edits
     async extractPages(document: DocumentHandle, pages: readonly number[]) {
       assertOpen(document);
       return core.extractPagesToBytes(document, Uint32Array.from(pages));
+    },
+    async flattenRefusal(document: DocumentHandle) {
+      assertOpen(document);
+      return core.flattenRefusal(document) ?? null;
+    },
+    async flattenToBytes(document: DocumentHandle) {
+      assertOpen(document);
+      return flattenedDocument(core.flattenToBytes(document));
     },
     async planSplit(cuts: string, totalPages: number, documentName: string) {
       return splitParts(functions.planSplit(cuts, totalPages, documentName));

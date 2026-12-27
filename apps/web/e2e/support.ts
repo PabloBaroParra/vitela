@@ -103,6 +103,7 @@ const TOOL_MODES: Readonly<Record<string, string>> = {
   Protect: 'Protect',
   'Remove password': 'Protect',
   Compress: 'Protect',
+  'Flatten annotations': 'Protect',
   Watermark: 'Protect',
   'Export images': 'Protect',
   Print: 'Protect',

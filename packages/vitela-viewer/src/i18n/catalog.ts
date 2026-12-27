@@ -14,6 +14,7 @@ import * as content from './messages/content';
 import * as document from './messages/document';
 import * as exportImages from './messages/exportImages';
 import * as extract from './messages/extract';
+import * as flatten from './messages/flatten';
 import * as forms from './messages/forms';
 import * as organize from './messages/organize';
 import * as print from './messages/print';
@@ -37,6 +38,7 @@ const SOURCES = [
   document,
   exportImages,
   extract,
+  flatten,
   forms,
   organize,
   print,

@@ -16,7 +16,8 @@
 //! free-text and stamp geometry are in [`annotation`]; the form fields and
 //! filling them in are in [`form`]; the compressed save is in
 //! [`compress`]; the protected copy is in [`protect`]; image export is in
-//! [`export`]; extracting pages and splitting are in [`extract`]; the document's
+//! [`export`]; extracting pages and splitting are in [`extract`]; the copy
+//! with its annotations flattened is in [`flatten`]; the document's
 //! properties are in [`metadata`]; watermarks are in [`watermark`]; the page
 //! content model (what a page paints, its text blocks, a run's style) is in
 //! [`content`]; editing a page's text runs is in [`text_run`] and its images
@@ -40,6 +41,7 @@ mod content;
 mod edit;
 mod export;
 mod extract;
+mod flatten;
 mod form;
 mod image;
 mod images_to_pdf;
