@@ -334,6 +334,8 @@ public sealed record CommentThread(Comment Root, IReadOnlyList<Comment> Replies,
     /// <summary>The PDF <c>/Subtype</c> of the annotation that carries the root, and that annotation's own colour.</summary>
     public string Subtype { get; init; } = "Text";
     public AnnotationColor? Color { get; init; }
+    /// <summary>The file carried it and is certified against changing its comments.</summary>
+    public bool Certified { get; init; }
 }
 
 public sealed record AnnotationState(string SessionId, IReadOnlyList<Annotation> Annotations, bool EditingAllowed, bool CanUndo, bool CanRedo)

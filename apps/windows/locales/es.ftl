@@ -501,7 +501,61 @@ edit-text-position-unchanged = La posición del texto no ha cambiado.
 ## Comments: Windows only (the Comments tools page lists the document's comments)
 
 comments-empty = Este documento no tiene comentarios.
-comments-page = Página { $page }
+# $page (Number) - one-based page number; $count (Number) - its shown comments.
+comments-page-heading =
+    { $count ->
+        [one] Página { $page } · 1 comentario
+       *[other] Página { $page } · { $count } comentarios
+    }
+# $page (Number) - one-based page number; $count (Number) - its shown comments.
+comments-page-heading-label =
+    { $count ->
+        [one] Página { $page }, 1 comentario. Ir a la página { $page }
+       *[other] Página { $page }, { $count } comentarios. Ir a la página { $page }
+    }
+# $page (Number) - one-based page number.
+comments-page-heading-tooltip = Ir a la página { $page }
+comments-bulk-delete-all = Eliminar todos los comentarios
+comments-bulk-delete-shown = Eliminar los comentarios mostrados
+comments-bulk-delete = Eliminar
+# $count (Number) - how many comments.
+comments-bulk-confirm =
+    { $count ->
+        [one] ¿Eliminar 1 comentario?
+       *[other] ¿Eliminar { $count } comentarios?
+    }
+comments-bulk-confirm-detail = También se eliminan sus respuestas. Puedes deshacerlo.
+# $count (Number) - how many comments.
+comments-bulk-confirm-kept =
+    { $count ->
+        [one] Se conservará 1 comentario que no se puede eliminar.
+       *[other] Se conservarán { $count } comentarios que no se pueden eliminar.
+    }
+# $count (Number) - how many comments.
+comments-bulk-did-delete =
+    { $count ->
+        [one] 1 comentario eliminado.
+       *[other] { $count } comentarios eliminados.
+    }
+comments-bulk-none = Ninguno de los comentarios mostrados se puede eliminar.
+# $count (Number) - how many comments.
+comments-bulk-kept-locked =
+    { $count ->
+        [one] 1 comentario bloqueado no se eliminó.
+       *[other] { $count } comentarios bloqueados no se eliminaron.
+    }
+# $count (Number) - how many comments.
+comments-bulk-kept-certified =
+    { $count ->
+        [one] Se conservó 1 comentario: la certificación del documento no permite cambiarlo.
+       *[other] Se conservaron { $count } comentarios: la certificación del documento no permite cambiarlos.
+    }
+# $count (Number) - how many comments.
+comments-bulk-kept-read-only =
+    { $count ->
+        [one] Se conservó 1 comentario de un PDF añadido: no se puede cambiar.
+       *[other] Se conservaron { $count } comentarios de un PDF añadido: no se pueden cambiar.
+    }
 comments-read-title = Comentario — página { $page }
 comments-close = Cerrar
 # $count (Number) - comments in the document.

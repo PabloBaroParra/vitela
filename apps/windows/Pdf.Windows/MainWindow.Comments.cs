@@ -19,7 +19,7 @@ public sealed partial class MainWindow
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(_commentsList, "CommentsList");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(_commentsHeading, "CommentsHeading");
         var page = _toolPages[Viewer.ShellModes.AnnotatePage];
-        page.Children.Add(_commentsHeading);
+        page.Children.Add(CommentsHeader());
         BuildCommentSearch(page);
         page.Children.Add(_commentsList);
         UpdateCommentsPanel(null);
@@ -39,7 +39,10 @@ public sealed partial class MainWindow
                 _commentsList.Children.Add(new TextBlock { Text = I18n.T("comments-empty"), TextWrapping = TextWrapping.Wrap });
             foreach (var page in comments.GroupBy(thread => thread.Root.PageIndex).OrderBy(group => group.Key))
             {
-                var heading = new TextBlock { Text = I18n.T("comments-page", ("page", page.Key + 1)), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
+                var heading = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Tag = page.Key };
+                ToolTipService.SetToolTip(heading, I18n.T("comments-page-heading-tooltip", ("page", page.Key + 1)));
+                heading.Click += (_, _) => NavigateFromToolbar((int)page.Key);
+                _commentButtons.Add((heading, true));
                 _commentsList.Children.Add(heading);
                 foreach (var thread in page)
                 {
@@ -55,6 +58,7 @@ public sealed partial class MainWindow
         // A thread's own buttons also know their thread: see CommentCard.
         var ready = _session is not null && !_isBusy && !_organizing && !_dialogOpen;
         foreach (var (button, allowed) in _commentButtons) button.IsEnabled = ready && allowed;
+        UpdateDeleteShownComments();
     }
 
     private async Task ReadCommentAsync(Comment comment)

@@ -498,7 +498,10 @@ changes and deletes the thread, each as one undo step. Comments from an added PD
 are read-only. The search above the cards keeps those holding every word typed, in the
 comment, its replies or their authors, whatever the case and accents
 (`Viewer/CommentSearch.cs`). Filter keeps those with any value picked in each of author,
-page, colour and type (`Viewer/CommentFilter.cs`). Deleting a comment the file carried redraws its page, since the page
+page, colour and type (`Viewer/CommentFilter.cs`). A page heading counts its shown
+cards and goes to the page. Delete in the header removes every shown thread as one
+step after asking, and says which it kept: locked, certified or read-only
+(`Viewer/CommentRemoval.cs`). Deleting a comment the file carried redraws its page, since the page
 itself paints it. `Tests/CommentCardsSmoke.targets` covers the cards.
 
 Edit now shows an **Edit PDF** heading, an availability notice and separate

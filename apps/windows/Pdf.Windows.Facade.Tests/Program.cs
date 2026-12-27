@@ -169,6 +169,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ,("words a comment's date as the reader's day", CommentTests.WordsDatesAsync)
     ,("finds comments by their words, replies and authors", CommentTests.SearchesAsync)
     ,("filters comments by author, page, colour and type", CommentTests.FiltersAsync)
+    ,("deletes several comments but the locked, certified and read-only", CommentTests.PlansRemovalAsync)
     ,("redraws the page after deleting a comment the file carried", CommentTests.RemovesFileCommentAsync)
     ,("remembers the drawing styles and recent colours between runs", DrawingPresetStoreTests.RunAsync)
     ,("sets the opacity, width and dash of an annotation", AnnotationStyleTests.RunAsync)

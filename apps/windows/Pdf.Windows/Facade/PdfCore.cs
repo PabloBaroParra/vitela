@@ -541,6 +541,8 @@ internal abstract record PdfCoreEdit
     public sealed record AddCommentReply(ulong AnnotationId, string Contents) : PdfCoreEdit;
     public sealed record SetCommentResolved(ulong AnnotationId, bool Resolved) : PdfCoreEdit;
     public sealed record SetCommentText(ulong AnnotationId, string Contents) : PdfCoreEdit;
+    /// <summary>Removes these threads as one step; the core leaves the locked ones.</summary>
+    public sealed record RemoveComments(IReadOnlyList<ulong> AnnotationIds) : PdfCoreEdit;
     public sealed record SetCommentLocked(ulong AnnotationId, bool Locked) : PdfCoreEdit;
     public sealed record Resize(ulong AnnotationId, PdfCoreRect Rect) : PdfCoreEdit;
     public sealed record Restyle(ulong AnnotationId, PdfCoreColor Color) : PdfCoreEdit;
