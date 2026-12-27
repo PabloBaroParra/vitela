@@ -1103,6 +1103,32 @@ describe('real pdfium chromium/7763 + core/pdf-wasm', () => {
     await engine.close(handle);
   });
 
+  it('sends an image behind a text drawn before it through the real core: told again, saved, read back and undone', async () => {
+    expect(core.initialize_pdfium_render(pdfium, coreExports, false)).toBe(true);
+    const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);
+    const { handle } = await engine.open(readFileSync(resolve(here, '../../../../tests/fixtures/compress/scan_200dpi.pdf')));
+    const [scan] = (await engine.readPageContent(handle, 0)).images;
+    const { left, top } = scan!.rect;
+    await engine.applyEdit(handle, { kind: 'insertText', page: 0, at: { x: left + 40, y: top + 40 }, text: 'Over the scan', sizePt: 24 });
+    const [line] = (await engine.readPageContent(handle, 0)).runs;
+    const members = { runIds: [line!.id], imageIds: [], pathIds: [] };
+    expect(await engine.restackOffer(handle, 0, members)).toMatchObject({ backward: null, toFront: 'RestackAlreadyFront' });
+
+    const edited = await engine.applyEdit(handle, { kind: 'restackContent', page: 0, members, to: 'toBack' });
+    const now = edited.restackedMembers!;
+    expect((await engine.readPageContent(handle, 0)).runs.find(({ id }) => id === now.runIds[0])).toMatchObject({ text: 'Over the scan' });
+    const refused = await engine.applyEdit(handle, { kind: 'restackContent', page: 0, members: now, to: 'toBack' }).catch((error: unknown) => error);
+    expect(refused).toMatchObject({ name: 'RestackAlreadyBack' });
+
+    const reopened = await engine.open(await engine.saveToBytes(handle, false));
+    const [saved] = (await engine.readPageContent(reopened.handle, 0)).runs;
+    expect(await engine.restackOffer(reopened.handle, 0, { ...members, runIds: [saved!.id] })).toMatchObject({ forward: null, toBack: 'RestackAlreadyBack' });
+    await engine.close(reopened.handle);
+    expect((await engine.undo(handle)).canUndo).toBe(true);
+    expect((await engine.undo(handle)).canUndo).toBe(false);
+    await engine.close(handle);
+  });
+
   it('aligns and spaces a paragraph through the real core: read back, saved, undone, and a refusal by its name', async () => {
     expect(core.initialize_pdfium_render(pdfium, coreExports, false)).toBe(true);
     const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);

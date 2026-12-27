@@ -185,9 +185,9 @@ export function useLookDrafts({ target, subject, lookNow, can, canColor, busy, b
   };
 
   // Read through a ref: what asks for them later sees what holds then.
-  const commits = useRef({ commitField, commitPicked });
+  const commits = useRef({ commitField, commitPicked, of: target?.lineage });
   useLayoutEffect(() => {
-    commits.current = { commitField, commitPicked };
+    commits.current = { commitField, commitPicked, of: target?.lineage };
   });
   /** Lets the picked colour go in once the picker rests. */
   const settlePicked = useCallback(() => {
@@ -199,6 +199,18 @@ export function useLookDrafts({ target, subject, lookNow, can, canColor, busy, b
     outcomes.current = NO_OUTCOMES;
     for (const field of FIELD_ORDER) commits.current.commitField(field);
     commits.current.commitPicked();
+  }, []);
+  /**
+   * As `commitDrafts`, before something else is done. Answers, once, why the
+   * first of the values last given for the text selected was refused, or
+   * `null`: for a step asked for right after, which hides what was said before it.
+   */
+  const settleDrafts = useCallback((): Promise<string | null> => {
+    for (const field of FIELD_ORDER) commits.current.commitField(field);
+    commits.current.commitPicked(true);
+    const all = outcomes.current.of === commits.current.of ? outcomes.current.all : [];
+    outcomes.current = NO_OUTCOMES;
+    return Promise.all(all).then((reasons) => reasons.find((reason) => reason !== null) ?? null);
   }, []);
   useEffect(() => {
     if (busy) return;
@@ -213,5 +225,5 @@ export function useLookDrafts({ target, subject, lookNow, can, canColor, busy, b
     return draft && (draft.lineage === subject || !subject) ? draft.text : null;
   };
 
-  return { textOf, picked, type, commitField, cancelField, step, align, choose, pick, commitPicked, settlePicked, commitDrafts };
+  return { textOf, picked, type, commitField, cancelField, step, align, choose, pick, commitPicked, settlePicked, commitDrafts, settleDrafts };
 }

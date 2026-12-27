@@ -305,7 +305,8 @@ export function useTextLook({ engine, handle, content, group, queue, clipboard, 
     submit,
     notify,
   });
-  const { textOf, picked, commitDrafts } = drafts;
+  const { textOf, picked, commitDrafts, settleDrafts } = drafts;
+  const refused = useRef<Promise<string | null>>(Promise.resolve(null));
   /**
    * Takes what is typed and the colour picked, if any (before a save, an undo
    * or a press on a page). Answers where the change of what is selected leaves
@@ -313,9 +314,11 @@ export function useTextLook({ engine, handle, content, group, queue, clipboard, 
    */
   const commitOpen = useCallback((): AnswerSlot | null => {
     submitted.current = null;
-    commitDrafts();
+    refused.current = settleDrafts();
     return submitted.current;
-  }, [commitDrafts]);
+  }, [settleDrafts]);
+  /** Why something the last `commitOpen` took was refused, once it is known, or `null`. */
+  const refusedReason = useCallback(() => refused.current, []);
   useEffect(() => {
     if (!content.active) commitOpen();
   }, [content.active, commitOpen]);
@@ -384,6 +387,7 @@ export function useTextLook({ engine, handle, content, group, queue, clipboard, 
       setWholeOf(on ? subject : null);
     },
     commitOpen,
+    refusedReason,
   };
 }
 

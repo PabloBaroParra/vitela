@@ -62,6 +62,13 @@ pub enum ErrorKind {
     /// Pages of a protected document hold unsaved edits, which a copy
     /// can only have once the saved file is opened.
     UnsavedPageEdits,
+    /// The order of some content cannot be changed as asked, and why. Each
+    /// reason has a name of its own, the one `Engine.restackOffer` says it
+    /// by: the shell words it for the reader.
+    RestackRefused(pdf_edit::RestackRefusal),
+    /// The edit names an item with an unsaved edit that only the saved file
+    /// can tell from another: it has to be saved, and that file opened.
+    SaveFirst,
 }
 
 impl ErrorKind {
@@ -88,7 +95,24 @@ impl ErrorKind {
             Self::InvalidPageSelection => "InvalidPageSelection",
             Self::InvalidPasswords => "InvalidPasswords",
             Self::UnsavedPageEdits => "UnsavedPageEdits",
+            Self::RestackRefused(refusal) => restack_refusal_name(refusal),
+            Self::SaveFirst => "SaveFirst",
         }
+    }
+}
+
+/// `RestackRefusal` in packages/vitela-core/src/core/content.ts lists them.
+fn restack_refusal_name(refusal: pdf_edit::RestackRefusal) -> &'static str {
+    use pdf_edit::RestackRefusal as R;
+    match refusal {
+        R::NothingAbove => "RestackNothingAbove",
+        R::NothingBelow => "RestackNothingBelow",
+        R::AlreadyFront => "RestackAlreadyFront",
+        R::AlreadyBack => "RestackAlreadyBack",
+        R::InForm => "RestackInForm",
+        R::MarkedContent => "RestackMarkedContent",
+        R::TextClip => "RestackTextClip",
+        R::SpacingOperator => "RestackSpacingOperator",
     }
 }
 

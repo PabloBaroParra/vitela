@@ -311,6 +311,17 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   that changed may be anywhere, so do not look for it by its place. Some
   refusals are known only by trying: `textStyleRefusal(error)` reads the same
   `TextStyleRefusal` from what it rejects with, or `null`.
+  What is painted over what: `restackOffer(handle, pageIndex, members)` reads
+  which ways a selection can go — `forward` (over the next item that overlaps
+  it), `backward`, `toFront`, `toBack`, each `null` when it can or a
+  `RestackRefusal` — or `null` when the page cannot say without trying.
+  `applyEdit` with a `restackContent` (`page`, `members`, `to`) does it as one
+  step; the members keep their order among themselves. Its answer has
+  `restackedMembers`, as `styledMembers` above: things that overlap may be in
+  the same place, so do not look for them by it. It rejects with the
+  `RestackRefusal` as its kind (`restackRefusal` tells one), or `SAVE_FIRST`
+  for an item with an unsaved edit that only the saved file can tell from
+  another.
   Images (T-260) are edited through `applyEdit` with an `ImageEdit` naming an
   image by the id its page's last read handed out: `moveImage` (`dx, dy`
   points on the page as drawn), `resizeImage` (`rect`, the box on the page as

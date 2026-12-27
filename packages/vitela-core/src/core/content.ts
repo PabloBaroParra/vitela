@@ -345,6 +345,56 @@ export interface TextStyleEdit {
 }
 
 /**
+ * Where a selection goes in the order its page paints things, later on top:
+ * over the next item that overlaps it, under the next one, over everything or
+ * under everything.
+ */
+export type RestackTo = 'forward' | 'backward' | 'toFront' | 'toBack';
+
+/**
+ * Why a selection cannot go one way: nothing over it, or under it, overlaps
+ * it; it is over, or under, everything already; or, whichever way, one of its
+ * items is drawn inside a form object, is part of tagged content, is cut out
+ * by text, or is text shown by an operator that sets the spacing of what
+ * follows. Also the `name` of the error a refused `restackContent` rejects
+ * with (`restackRefusal`).
+ */
+export type RestackRefusal =
+  | 'RestackNothingAbove'
+  | 'RestackNothingBelow'
+  | 'RestackAlreadyFront'
+  | 'RestackAlreadyBack'
+  | 'RestackInForm'
+  | 'RestackMarkedContent'
+  | 'RestackTextClip'
+  | 'RestackSpacingOperator';
+
+/** What each way would do (`restackOffer`): `null` where the selection can go. */
+export type RestackOffer = Readonly<Record<RestackTo, RestackRefusal | null>>;
+
+/**
+ * Sends every one of `members`, on page position `page`, `to` another place
+ * in the order the page paints things; they keep their order among
+ * themselves, and nothing moves on the page. Page content: one undo step of
+ * its own that the pixels show at once and `paintRevision` moves for.
+ * `EditedDocument.restackedMembers` says what the members are called after
+ * it: things that overlap cannot be told by their place.
+ *
+ * Rejects as `contentEditingRefusal` says (`EditNotPermitted`, or
+ * `TextExtractionDenied`), then `PageIndexOutOfBounds`,
+ * `UnsupportedOperation` for an empty selection or an item the page does not
+ * hold now, a `RestackRefusal` (ask `restackOffer` first), or `SaveFirst`
+ * for an item with an unsaved edit that only the saved file can tell from
+ * another.
+ */
+export interface RestackEdit {
+  readonly kind: 'restackContent';
+  readonly page: number;
+  readonly members: ContentMembers;
+  readonly to: RestackTo;
+}
+
+/**
  * Content copied out of a page (`copyContentSelection`): a self-contained
  * one-page PDF the session holds on to, so it outlives the page — and the
  * document — it came from. Hand it back unchanged to paste it.

@@ -123,6 +123,8 @@ export async function handleRequest(engine: Engine, { id, request }: RequestEnve
       }
       case 'textOffer':
         return result(id, await engine.textOffer(request.document, request.pageIndex, request.runIds));
+      case 'restackOffer':
+        return result(id, await engine.restackOffer(request.document, request.pageIndex, request.members));
       case 'textRunFontProgram': {
         const { document, pageIndex, runId } = request;
         const program = await engine.textRunFontProgram(document, pageIndex, runId);

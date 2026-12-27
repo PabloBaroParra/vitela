@@ -2,6 +2,8 @@
 // (core/pdf-wasm/src/error.rs) and the worker forwards that name, so the UI
 // branches on `name` and shows `message` as is.
 
+import type { RestackRefusal } from './content.js';
+
 /** The failure kinds the UI branches on. Others are shown generically. */
 export const PASSWORD_REQUIRED = 'PasswordRequired';
 export const WRONG_PASSWORD = 'WrongPassword';
@@ -25,6 +27,25 @@ export const INVALID_PAGE_SELECTION = 'InvalidPageSelection';
 export const INVALID_PASSWORDS = 'InvalidPasswords';
 /** A protected document has unsaved edits on its pages: only once the saved file is opened can they be duplicated. */
 export const UNSAVED_PAGE_EDITS = 'UnsavedPageEdits';
+
+/** The edit names an item with an unsaved edit: only once the saved file is opened can it be told from another. */
+export const SAVE_FIRST = 'SaveFirst';
+/** Why the order of some content cannot be changed as asked: each reason is a kind of its own. */
+export const RESTACK_REFUSALS: readonly RestackRefusal[] = [
+  'RestackNothingAbove',
+  'RestackNothingBelow',
+  'RestackAlreadyFront',
+  'RestackAlreadyBack',
+  'RestackInForm',
+  'RestackMarkedContent',
+  'RestackTextClip',
+  'RestackSpacingOperator',
+];
+
+/** `kind` as a `RestackRefusal`, or `null` for any other. */
+export function restackRefusal(kind: string | null): RestackRefusal | null {
+  return RESTACK_REFUSALS.find((refusal) => refusal === kind) ?? null;
+}
 
 /** A failure reported by the engine, carrying the core's kind as `name`. */
 export class EngineError extends Error {

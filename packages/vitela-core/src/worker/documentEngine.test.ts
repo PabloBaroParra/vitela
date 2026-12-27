@@ -229,6 +229,7 @@ function fakeCore(
   const applied: FakeEdit[] = [];
   /** Every text style the core recorded: page, the members' ids by kind, what it asked for. */
   const styled: unknown[][] = [];
+  const restacked: unknown[][] = [];
   /** Prepared import sources: id -> page count. */
   const prepared = new Map<number, number>();
   let nextId = 0;
@@ -649,6 +650,20 @@ function fakeCore(
       const renamed = (ids: Float64Array) => Float64Array.from(ids, (id) => id + 100);
       return { runIds: renamed(runIds), imageIds: renamed(imageIds), pathIds: renamed(pathIds), free: () => freed.push('members') };
     },
+    restackOffer: (doc, _page, runIds) => {
+      readable(doc);
+      if (runIds.includes(9)) return undefined;
+      return { forward: 'RestackNothingAbove', backward: undefined, toFront: 'RestackAlreadyFront', toBack: undefined, free: () => freed.push('restackOffer') };
+    },
+    restackContent: (doc, page, runIds, imageIds, pathIds, to) => {
+      const entry = known(doc);
+      if (options.restricted) throw named('EditNotPermitted', 'content editing is not permitted');
+      if (to === 'forward') throw named('RestackNothingAbove', 'nothing above it overlaps it');
+      restacked.push([page, Array.from(runIds), Array.from(imageIds), Array.from(pathIds), to]);
+      record(entry, entry, true, true);
+      const renamed = (ids: Float64Array) => Float64Array.from(ids, (id) => id + 100);
+      return { runIds: renamed(runIds), imageIds: renamed(imageIds), pathIds: renamed(pathIds), free: () => freed.push('members') };
+    },
     textRunFontProgram: (doc, _page, runId) => {
       readable(doc);
       if (runId !== 1) return undefined;
@@ -1049,7 +1064,7 @@ function fakeCore(
       };
     },
   };
-  return { core, edits, closed, freed, saves, refreshed, prepared, applied, styled, compressions, protections, unprotections, signings, certificates, extractions, exports };
+  return { core, edits, closed, freed, saves, refreshed, prepared, applied, styled, restacked, compressions, protections, unprotections, signings, certificates, extractions, exports };
 }
 
 describe('documentEngine', () => {
@@ -2729,6 +2744,48 @@ describe('documentEngine forms', () => {
     const engine = documentEngine(core, upright, edits);
     const { handle } = await engine.open(new Uint8Array([10]));
     await expect(engine.applyEdit(handle, edit)).rejects.toThrow();
+    expect(core.canUndo(handle)).toBe(false);
+  });
+
+  it('reads which ways a selection can go in the order of its page, freeing the answer', async () => {
+    const { core, edits, freed } = fakeCore();
+    const engine = documentEngine(core, upright, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    const members = { runIds: [1], imageIds: [], pathIds: [] };
+    expect(await engine.restackOffer(handle, 0, members)).toEqual({ forward: 'RestackNothingAbove', backward: null, toFront: 'RestackAlreadyFront', toBack: null });
+    expect(freed).toContain('restackOffer');
+    expect(await engine.restackOffer(handle, 0, { ...members, runIds: [9] })).toBeNull();
+    await expect(engine.restackOffer(handle, 4, members)).rejects.toMatchObject({ name: 'PageIndexOutOfBounds' });
+    await expect(engine.restackOffer(99, 0, members)).rejects.toMatchObject({ name: 'DocumentNotFound' });
+  });
+
+  it('changes the order as one repainting step that says what the selection is called now', async () => {
+    const { core, edits, restacked, freed, refreshed } = fakeCore();
+    const engine = documentEngine(core, upright, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    const edit = { kind: 'restackContent', page: 0, members: { runIds: [4], imageIds: [1], pathIds: [7, 5] }, to: 'toBack' } as const;
+    const edited = await engine.applyEdit(handle, edit);
+    expect(restacked).toEqual([[0, [4], [1], [7, 5], 'toBack']]);
+    expect(edited).toMatchObject({ canUndo: true, addedAnnotationId: null, restackedMembers: { runIds: [104], imageIds: [101], pathIds: [107, 105] } });
+    expect(edited.paintRevision).toBeGreaterThan(0);
+    expect(refreshed).toEqual([handle]);
+    expect(freed).toContain('members');
+    const undone = await engine.undo(handle);
+    expect(undone.restackedMembers).toBeUndefined();
+    expect(undone.canUndo).toBe(false);
+
+    // The core's own name for why it cannot is what the caller goes by.
+    const refused = await engine.applyEdit(handle, { ...edit, to: 'forward' }).catch((error: unknown) => error);
+    expect(refused).toMatchObject({ name: 'RestackNothingAbove' });
+    expect(core.canUndo(handle)).toBe(false);
+  });
+
+  it('takes back a change of order that cannot be drawn', async () => {
+    const { core, edits } = fakeCore({ failRefresh: true });
+    const engine = documentEngine(core, upright, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    const members = { runIds: [], imageIds: [], pathIds: [1] };
+    await expect(engine.applyEdit(handle, { kind: 'restackContent', page: 0, members, to: 'toFront' })).rejects.toThrow();
     expect(core.canUndo(handle)).toBe(false);
   });
 
