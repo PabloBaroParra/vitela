@@ -1,7 +1,7 @@
 using Pdf.Windows.Facade;
 using Pdf.Windows.Viewer;
 
-/// <summary>What a comment's card says (GTK #877 to #883).</summary>
+/// <summary>What a comment's card says and does (GTK #877 to #883).</summary>
 internal static class CommentTests
 {
     public static Task WordsDatesAsync()
@@ -23,6 +23,21 @@ internal static class CommentTests
         })
             Check(CommentDate.Words(date, now, zone) == words, $"{date} reads {CommentDate.Words(date, now, zone)}, not {words}");
         return Task.CompletedTask;
+    }
+
+    public static async Task RemovesFileCommentAsync()
+    {
+        var core = new FakeCore();
+        using var facade = new PdfDocumentFacade(core, new RecordingLogger());
+        var session = (await facade.OpenAsync(new DocumentSource("comments.pdf", [1]))).Value!.SessionId;
+        core.LastDocument!.Comments.Add(new(new Comment(0, new(1, 2, 3, 4), "from the file", null, null, 9), []));
+        var before = core.RefreshPreviewCalls;
+        var removed = await facade.RemoveFileCommentAsync(session, 9, 0);
+        Check(removed.IsSuccess && removed.Value!.Comments.Count == 0 && removed.Value.CanUndo, "the comment was not removed as an edit");
+        Check(core.RefreshPreviewCalls == before + 1, "the page still shows the comment");
+        await facade.UndoAsync(session);
+        Check(core.RefreshPreviewCalls == before + 2, "undoing left the page without the comment");
+        Check(!(await facade.RemoveFileCommentAsync("gone", 9, 0)).IsSuccess, "a closed document cannot change");
     }
 
     private static void Check(bool value, string message)
