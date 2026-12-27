@@ -425,7 +425,10 @@ available below the primary row. Document properties follow these controls.
 Stroke width, Opacity and Line style beside Restyle change the selected annotation
 from a menu of presets, one undo step each (`MainWindow.AnnotationStyle.cs`). While
 the Ink or Shape tool is armed they set what it draws next instead, each tool with
-its own style until the window closes (`Viewer/DrawingStyles.cs`). Text markup has only an opacity; notes, stamps and text boxes have none of the three.
+its own style (`Viewer/DrawingStyles.cs`). These styles and the recent colours are
+kept between runs in `%LOCALAPPDATA%\Vitela\drawing-presets.txt`
+(`Facade/DrawingPresetStore.cs`). Keep tool selected leaves the annotation tool
+armed after each placement; Escape releases it. Text markup has only an opacity; notes, stamps and text boxes have none of the three.
 `Tests/AnnotationStyleSmoke.targets` drives them without injecting input.
 Restyle uses **Choose annotation color**, a native RGB-only Choose/Cancel dialog.
 Cancellation or an unchanged choice adds no history. A chosen color commits once

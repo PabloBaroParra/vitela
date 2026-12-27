@@ -5,7 +5,7 @@ namespace Pdf.Windows.Viewer;
 /// <summary>
 /// The width, opacity and line style the ink and shape tools draw with
 /// (GTK #823, #827, #834). Each tool has its own, so changing one leaves the
-/// other alone; both are forgotten when the window closes.
+/// other alone; <see cref="DrawingPresetStore"/> keeps them between runs.
 /// </summary>
 public sealed class DrawingStyles
 {

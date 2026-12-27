@@ -348,8 +348,7 @@ public sealed partial class MainWindow
         if (completed.Tool is { } tool)
         {
             await CommitPlacementAsync(pageIndex, tool, completed);
-            _armedAnnotation = null;
-            SyncAnnotationToolButtons();
+            ReleasePlacedTool();
         }
         else if (completed.HandleCorner is { } corner && completed.Annotation?.Rect is { } bounds)
         {

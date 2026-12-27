@@ -11,10 +11,11 @@ public sealed partial class MainWindow
     private void BuildAnnotationPanel(Viewer.ToolbarPanel row)
     {
         BuildAnnotationStyleMenus();
+        BuildKeepToolButton();
         var primary = new UIElement[]
         {
             HighlightButton, UnderlineButton, StrikeoutButton, InkButton, NoteButton,
-            FreeTextButton, ShapeButton, StampButton, PreviousAnnotationButton, NudgeButton,
+            FreeTextButton, ShapeButton, StampButton, _keepToolButton, PreviousAnnotationButton, NudgeButton,
             GrowButton, AnnotationColorButton, _strokeWidthButton, _opacityButton, _dashButton, DeleteAnnotationButton,
         };
         foreach (var control in primary) row.Children.Remove(control);

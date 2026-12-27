@@ -347,6 +347,8 @@ annotate-text-box-edited = Text box edited. Changes are pending save.
 ## Annotate: Windows only (toolbar commands, numeric geometry dialogs, note reading)
 
 annotate-pointer = Pointer
+annotate-keep-tool = Keep tool selected
+annotate-keep-tool-tooltip = Keep the annotation tool armed after each placement, until you pick another tool, click it again, or press Escape
 annotate-text-box-tooltip = Click or drag on a page to add a text box
 annotate-previous-tooltip = Select the previous annotation, including ones underneath others
 annotate-next = Next annotation

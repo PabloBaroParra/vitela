@@ -17,13 +17,26 @@ namespace Pdf.Windows;
 /// </summary>
 public sealed partial class MainWindow
 {
-    private readonly DrawingStyles _drawingStyles = new();
+    private DrawingPresetStore _drawingPresets = new(DrawingPresetStore.DefaultPath);
+    private DrawingStyles _drawingStyles = new();
     private readonly DropDownButton _strokeWidthButton = new();
     private readonly DropDownButton _opacityButton = new();
     private readonly DropDownButton _dashButton = new();
 
+    /// <summary>Takes the drawing styles and recent colours <paramref name="store"/> holds, and keeps later choices there.</summary>
+    private void UseDrawingPresets(DrawingPresetStore store)
+    {
+        _drawingPresets = store;
+        _drawingStyles = new();
+        _markupColors = new();
+        store.Load(_drawingStyles, _markupColors);
+    }
+
+    private void SaveDrawingPresets() => _drawingPresets.Save(_drawingStyles, _markupColors);
+
     private void BuildAnnotationStyleMenus()
     {
+        UseDrawingPresets(_drawingPresets);
         BuildStyleMenu(_strokeWidthButton, I18n.T("annotate-stroke-width"), AnnotationStyles.Widths, width => $"{width} pt",
             style => style.Stroke?.WidthPt, (style, width) => style.WithStroke(stroke => stroke with { WidthPt = width }));
         BuildStyleMenu(_opacityButton, I18n.T("annotate-opacity"), AnnotationStyles.Opacities, percent => $"{percent}%",
@@ -78,7 +91,7 @@ public sealed partial class MainWindow
     private async Task ChangeStyleAsync(Func<AnnotationStyle, AnnotationStyle?> change)
     {
         if (_armedAnnotation is not { } tool) await ChangeSelectedStyleAsync(change);
-        else if (_drawingStyles.For(tool) is { } current && change(current) is { } style) _drawingStyles.Set(tool, style);
+        else if (_drawingStyles.For(tool) is { } current && change(current) is { } style && _drawingStyles.Set(tool, style)) SaveDrawingPresets();
     }
 
     private async Task ChangeSelectedStyleAsync(Func<AnnotationStyle, AnnotationStyle?> change)

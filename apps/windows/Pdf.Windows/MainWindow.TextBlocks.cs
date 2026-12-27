@@ -302,7 +302,7 @@ public sealed partial class MainWindow
         {
             if (TextInputHasFocus() || IsPaletteOpen) return;
             // The bar goes first and leaves the text selected.
-            if (DismissSelectionBar())
+            if (DismissSelectionBar() || DisarmOnEscape())
             {
                 args.Handled = true;
                 return;

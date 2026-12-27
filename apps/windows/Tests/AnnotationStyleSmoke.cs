@@ -30,7 +30,7 @@ public partial class App : Application
         try
         {
             await _window.AnnotationStyleSmokeAsync();
-            File.AppendAllText(log, "PASS each menu changes the selected shape as one undo step, marks what it has and redraws it; the page draws the width, dash and opacity; text markup offers only opacity, a note none; an armed tool draws in the style chosen for it, each tool its own; a saved file keeps the style.");
+            File.AppendAllText(log, "PASS each menu changes the selected shape as one undo step, marks what it has and redraws it; the page draws the width, dash and opacity; text markup offers only opacity, a note none; an armed tool draws in the style chosen for it, each tool its own, and the next run finds it; Keep tool selected holds the tool until Escape; a saved file keeps the style.");
         }
         catch (Exception error) { File.AppendAllText(log, "FAIL " + error); }
         finally { _window.CloseAfterAnnotationStyleSmoke(); }
@@ -47,6 +47,10 @@ public sealed partial class MainWindow
 
     internal async Task AnnotationStyleSmokeAsync()
     {
+        // Its own file: the reader's real presets are neither read nor changed.
+        var presetFile = System.IO.Path.Combine(Environment.GetEnvironmentVariable("VITELA_SMOKE_OUTPUT")!, "drawing-presets.txt");
+        File.Delete(presetFile);
+        UseDrawingPresets(new DrawingPresetStore(presetFile));
         static void Check(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
         async Task Wait(Func<bool> predicate, string message)
         {
@@ -123,7 +127,32 @@ public sealed partial class MainWindow
         Check(_annotationState.Annotations.Last().Style == new AnnotationStyle(75, new(1, DashPattern.Solid)), "The ink was not drawn in its tool's style");
         await ApplyHistoryAndMetadataAsync(true);
         Check(_annotationState!.Annotations.Count == drawnBefore + 1, "A styled stroke is more than one undo step");
-        Arm(null);
+        Check(_armedAnnotation == AnnotationKind.Highlight, "Calling the placement directly must not disarm");
+
+        // Off by default; kept while it is on, except for a drawn signature.
+        Check(_keepToolButton.IsChecked == false && _keepToolButton.ActualWidth > 0, "Keep tool selected must be shown and off");
+        Arm(AnnotationKind.Ink);
+        ReleasePlacedTool();
+        Check(_armedAnnotation is null && InkButton.IsChecked == false, "A placed tool must be released");
+        new ToggleButtonAutomationPeer(_keepToolButton).Toggle();
+        Arm(AnnotationKind.Ink);
+        ReleasePlacedTool();
+        Check(_armedAnnotation == AnnotationKind.Ink && InkButton.IsChecked == true, "The tool was not kept");
+        _pointerDrag = new PointerDrag(0, new(300, 300), null, AnnotationKind.Ink, null);
+        Check(DisarmOnEscape() && _armedAnnotation is null && _pointerDrag is null && InkButton.IsChecked == false, "Escape must release the tool and drop the stroke");
+        Check(!DisarmOnEscape(), "Escape with no tool must be left to others");
+        Arm(AnnotationKind.Ink);
+        SetBusy(true);
+        Check(DisarmOnEscape() && _armedAnnotation is null, "Escape must release the tool while the window is busy");
+        SetBusy(false);
+        ArmDrawnSignature(_session!.SessionId, [1]);
+        ReleasePlacedTool();
+        Check(_armedAnnotation is null && _armedStampImage is null, "A drawn signature is placed once");
+        new ToggleButtonAutomationPeer(_keepToolButton).Toggle();
+
+        // What the next run finds.
+        UseDrawingPresets(new DrawingPresetStore(presetFile));
+        Check(_drawingStyles.For(AnnotationKind.Shape) == new AnnotationStyle(100, new(8, DashPattern.Dashed)) && _drawingStyles.For(AnnotationKind.Ink) == new AnnotationStyle(75, new(1, DashPattern.Solid)), "The drawing styles were not remembered");
 
         var saved = await _facade.ShareBytesAsync(_session!.SessionId);
         Check(saved.IsSuccess, "The document was not written");
