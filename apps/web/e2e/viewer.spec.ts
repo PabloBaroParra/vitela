@@ -36,8 +36,11 @@ test('scrolls a long document to its last page, mounting only pages near the vie
 test('lays out and renders a rotated page sideways', async ({ page }) => {
   await loadApp(page);
   await openBytes(page, 'rotated.pdf', buildPdf([LETTER, { ...LETTER, rotate: 90 }]));
+  // The status bar gives the size of the page in view, as it is drawn.
+  await expect(page.getByTitle('Size of page 1')).toHaveText('216 × 279 mm');
   await scroller(page).evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
   await expectPagePainted(page, 2);
+  await expect(page.getByTitle('Size of page 2')).toHaveText('279 × 216 mm');
 
   const slot = await box(page, 2);
   expect(slot.width).toBeGreaterThan(slot.height);

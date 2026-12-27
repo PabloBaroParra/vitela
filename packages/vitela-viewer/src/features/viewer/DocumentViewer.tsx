@@ -54,6 +54,7 @@ import { useTextSelection } from '../text/useTextSelection';
 import { HistoryControls } from './HistoryControls';
 import { CSS_PX_PER_PT, layoutPages, pageAt, visiblePages } from './layout';
 import { PageSlot, type DrawingInput } from './PageSlot';
+import { pageSizeMm } from './pageSize';
 import { renderDpi } from './renderDpi';
 import { useReveal } from './useReveal';
 import { useRevealMatch } from './useRevealMatch';
@@ -539,10 +540,19 @@ export function DocumentViewer({
       {toggleTools}
     </div>
   );
+  const shownPage = pages[current - 1];
   const statusRow = (
     <span className="status-bar__view">
       <span>{`${current} / ${pages.length}`}</span>
       <span aria-hidden="true">·</span>
+      {shownPage && (
+        <>
+          <span className="status-bar__page-size" title={t('viewer.statusPageSizeTitle', { page: current })}>
+            {t('viewer.statusPageSize', pageSizeMm(shownPage))}
+          </span>
+          <span aria-hidden="true">·</span>
+        </>
+      )}
       <span>{t('viewer.statusZoom', { zoom: Math.round(zoom * 100) })}</span>
     </span>
   );
