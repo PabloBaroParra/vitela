@@ -42,14 +42,17 @@ public sealed partial class MainWindow
 
     private async Task RedrawTabStripAsync()
     {
-        try
+        // Cleared before asking: a tab whose facade is busy can hold this up, and
+        // an edit or save landing meanwhile must queue a redraw of its own.
+        _tabStripSyncQueued = false;
+        // The document in front first: the status bar need not wait for the others.
+        if (ActiveTab is { } front)
         {
-            foreach (var tab in _tabs.Values.ToList()) tab.Dirty = await TabIsDirtyAsync(tab);
+            front.Dirty = await TabIsDirtyAsync(front);
+            if (_windowClosed) return;
+            ShowSaveState();
         }
-        finally
-        {
-            _tabStripSyncQueued = false;
-        }
+        foreach (var tab in _tabs.Values.ToList()) tab.Dirty = await TabIsDirtyAsync(tab);
         if (_windowClosed) return;
         RenderTabStrip();
     }
@@ -63,9 +66,10 @@ public sealed partial class MainWindow
             return $"{id.Value}|{active}|{tab.Dirty}|{TabName(tab, active)}|{TabTooltip(tab, active)}";
         }));
         UpdateTabStripVisibility();
-        Title = ActiveTab is null || _session is null
+        ShowSaveState();
+        Title = ActiveTab is not { } front || _session is null
             ? "Vitela"
-            : I18n.T("tabs-window-title", ("name", _session.DisplayName));
+            : (front.Dirty ? UnsavedMarker + " " : "") + I18n.T("tabs-window-title", ("name", _session.DisplayName));
         if (shown == _tabStripShown) return;
         _tabStripShown = shown;
         TabStripPanel.Children.Clear();
@@ -163,12 +167,13 @@ public sealed partial class MainWindow
         if (_tabList.Active == id) ClickIfEnabled(SaveButton, SaveButton_Click);
     }
 
-    /// <summary>The strip shows while there are tabs and the screen is not Home.</summary>
+    /// <summary>The strip, and the status bar's save state with it, show while there are tabs and the screen is not Home.</summary>
     private void UpdateTabStripVisibility()
     {
         if (TabStrip is null) return;
         TabStrip.Visibility = !_tabList.IsEmpty && HomeView.Visibility != Visibility.Visible
             ? Visibility.Visible
             : Visibility.Collapsed;
+        SaveStateText.Visibility = TabStrip.Visibility;
     }
 }

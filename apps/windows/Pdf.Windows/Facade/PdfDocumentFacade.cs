@@ -1038,6 +1038,7 @@ public sealed partial class PdfDocumentFacade : IDisposable
             lock (_gate)
             {
                 session.SavedRevision = revision;
+                session.BaseIsFile = false;
                 return OperationResult<SavedDocument>.Success(new SavedDocument(bytes, revision));
             }
         }
@@ -1673,7 +1674,8 @@ public sealed partial class PdfDocumentFacade : IDisposable
         public int InFlightPrints { get; set; }
         public bool Retired { get; set; }
         public ulong EditRevision { get; set; }
-        public ulong SavedRevision { get; set; }
+        /// <summary>The revision the document's file holds; <c>null</c> once something else was written over it.</summary>
+        public ulong? SavedRevision { get; set; } = 0;
 
         /// <summary>
         /// Whether the bytes this session opened from had already broken a
@@ -1715,10 +1717,27 @@ public sealed partial class PdfDocumentFacade : IDisposable
         /// stack alone would keep reporting work after a save, when the file
         /// on disk already holds every edit still sitting in it.
         ///
-        /// This is the legacy facade policy. The shell uses the separate
-        /// conservative lifecycle policy, matching Linux's unsaved-to-disk latch.
+        /// This is the legacy facade policy. The shell uses
+        /// <see cref="DiffersFromFile"/>.
         /// </summary>
         public bool HasUnsavedEdits(IPdfCore core) => EditRevision != SavedRevision && core.CanUndo(Document);
+
+        /// <summary>
+        /// Whether the bytes this session was opened from are what its file
+        /// holds. Any write over that file ends it — the history survives a
+        /// save, so undoing past one leaves the file ahead — and a restored copy
+        /// never had it. A new document has no file and starts true as well: its
+        /// blank page is all there is to lose.
+        /// </summary>
+        public bool BaseIsFile { get; set; } = true;
+
+        /// <summary>
+        /// Whether a save would change the file. With nothing left to undo the
+        /// document is its base again, which counts as clean only while the base
+        /// is the file. After a save, an edit and its undo stay unsaved: asking
+        /// once too often is the safe direction.
+        /// </summary>
+        public bool DiffersFromFile(IPdfCore core) => EditRevision != SavedRevision && (!BaseIsFile || core.CanUndo(Document));
         public SearchState Search { get; } = new();
         public bool HasNoInFlightOperations => InFlightRenders == 0 && InFlightSearches == 0 && InFlightPrints == 0;
 

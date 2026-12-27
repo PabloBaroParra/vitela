@@ -64,6 +64,7 @@ public sealed partial class MainWindow
     private async Task<bool> WritePickedPdfAsync(string sessionId, StorageFile file, bool acknowledged)
     {
         StorageFile? temporary = null;
+        BeginDocumentWrite();
         try
         {
             var result = await _facade.SaveToDestinationAsync(sessionId, async bytes =>
@@ -94,6 +95,7 @@ public sealed partial class MainWindow
         {
             try { if (temporary is not null) await temporary.DeleteAsync(); }
             catch (Exception error) { AnnotationStatus.Text = _facade.SaveWriteFailure(error).Error!.Message; }
+            EndDocumentWrite();
         }
     }
 

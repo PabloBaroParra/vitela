@@ -391,7 +391,7 @@
         </Grid>
         <Border Grid.Row="3" Style="{StaticResource StatusBarStyle}"
                 AutomationProperties.Name="{i18n:T Key=editor-status-bar}">
-            <Grid ColumnDefinitions="*,Auto">
+            <Grid ColumnDefinitions="*,Auto,Auto">
                 <StackPanel Spacing="4">
                     <TextBlock x:Name="AnnotationStatus" Style="{StaticResource StatusTextStyle}" Text="{i18n:T Key=editor-idle-status}"
                                TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"
@@ -404,6 +404,9 @@
                 <!-- Only the editor shows a page, so only there does its size mean anything. -->
                 <TextBlock x:Name="PageDimensionsText" Grid.Column="1" Style="{StaticResource StatusTextStyle}" Margin="12,0,0,0" VerticalAlignment="Top"
                            Visibility="{Binding Visibility, ElementName=EditorView}" ToolTipService.ToolTip="{i18n:T Key=editor-page-dimensions}" />
+                <!-- Shown with the tab strip: MainWindow.SaveState.cs writes it. -->
+                <TextBlock x:Name="SaveStateText" Grid.Column="2" Style="{StaticResource StatusTextStyle}" Margin="12,0,0,0" VerticalAlignment="Top" Visibility="Collapsed"
+                           ToolTipService.ToolTip="{i18n:T Key=save-state-tooltip}" />
             </Grid>
         </Border>
         <!--

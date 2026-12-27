@@ -75,7 +75,7 @@ public sealed partial class MainWindow
         UpdateMetadataControls();
         FormFieldsScroller.IsEnabled = !_isBusy && _session is not null;
         UpdatePageNavigationControls();
-        // Edits, undo and saves all pass through here: the strip's unsaved markers follow.
+        // Opening, saving and closing pass through here: the strip follows.
         SyncTabStrip();
     }
 }

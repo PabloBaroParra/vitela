@@ -1063,6 +1063,13 @@ editor-document-panels = Document panels
 editor-status-bar = Status
 # Tooltip of the page size at the right end of the status bar.
 editor-page-dimensions = Page size (width × height)
+# Save state of the document in front, always at the right end of the status bar.
+save-state-saved = Saved
+save-state-unsaved = Unsaved changes
+save-state-saving = Saving…
+# A document with no file behind it (a new blank document, the sample) and no changes.
+save-state-not-saved-yet = Not saved yet
+save-state-tooltip = Whether the document matches its file
 # Accessible name of the drawing area in the Draw signature dialog.
 signature-pad-name = Signature pad
 # $id (String) - the failure's reference id in the diagnostic log, kept verbatim.

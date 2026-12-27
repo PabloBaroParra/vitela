@@ -156,6 +156,7 @@ public sealed partial class PdfDocumentFacade
             {
                 // Every edit the bytes hold is unsaved; none is in the new history.
                 EditRevision = 1,
+                BaseIsFile = false,
                 BaseBreaksSignatures = breaksSignatures,
             };
             lock (_gate)

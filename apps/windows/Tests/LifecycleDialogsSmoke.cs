@@ -117,7 +117,7 @@ public sealed partial class MainWindow
         _pump.Retry(); // Programmatic text assignment does not run the editor's KeyDown retry owner.
         Check(await PrepareDocumentLifecycleAsync(), "Corrected inline text must release lifecycle refusal");
         SetContentEditMode(false);
-        // Full Undo is conservatively dirty in the shell. Save the completed
+        // The edits so far are not all undone. Save the completed
         // text fixture before testing the independent encrypted-open retry.
         var fixturePath = Path.Combine(Environment.GetEnvironmentVariable("VITELA_SMOKE_OUTPUT")!, "lifecycle-text-fixture.pdf");
         Check((await _facade.SaveToDestinationAsync(_session.SessionId,

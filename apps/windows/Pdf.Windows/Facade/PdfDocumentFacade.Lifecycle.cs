@@ -4,11 +4,28 @@ namespace Pdf.Windows.Facade;
 
 public sealed partial class PdfDocumentFacade
 {
-    // The shell errs toward prompting even after full Undo, like Linux. Other
-    // facade clients retain the established clean-after-full-Undo contract.
+    // The shell calls a fully undone document clean only while its base is
+    // still its file (GTK #900). Other facade clients retain the established
+    // clean-after-full-Undo contract, which does not ask about the base.
     private bool HasLifecycleChanges(SessionEntry session) => _conservativeLifecycle
-        ? session.EditRevision != session.SavedRevision
+        ? session.DiffersFromFile(_core)
         : session.HasUnsavedEdits(_core);
+
+    /// <summary>
+    /// Something other than a save of this session — a compressed copy, extracted
+    /// pages, a split part, a protected or signed copy that did not reopen — was
+    /// written over the document's own file. The document is unsaved until it is
+    /// saved, edited or not.
+    /// </summary>
+    public void OwnFileReplaced(string sessionId)
+    {
+        lock (_gate)
+        {
+            if (!TryGetCurrentSession(sessionId, out var session)) return;
+            session.BaseIsFile = false;
+            session.SavedRevision = null;
+        }
+    }
 
     /// <summary>Uses the same authoritative guard as Open and CreateBlank.</summary>
     public async Task<OperationResult<bool>> HasUnsavedChangesAsync(string sessionId)

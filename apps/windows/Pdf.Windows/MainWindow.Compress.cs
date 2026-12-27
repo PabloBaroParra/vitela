@@ -95,6 +95,7 @@ public sealed partial class MainWindow
             await FileIO.WriteBytesAsync(temporary, result.Bytes);
             await temporary.MoveAndReplaceAsync(file);
             temporary = null;
+            NoteFileWritten(file.Path);
             AnnotationStatus.Text = CompressionWording.WrittenSummary(result, file.Path);
         }
         catch (Exception error)
