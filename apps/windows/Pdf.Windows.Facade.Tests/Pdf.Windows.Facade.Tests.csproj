@@ -80,6 +80,7 @@
     <Compile Include="..\Pdf.Windows\Viewer\SaveState.cs" Link="Viewer\SaveState.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\PageSizeText.cs" Link="Viewer\PageSizeText.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\MeasureUnit.cs" Link="Viewer\MeasureUnit.cs" />
+    <Compile Include="..\Pdf.Windows\Facade\DrawingPresetStore.cs" Link="Facade\DrawingPresetStore.cs" />
     <Compile Include="..\Pdf.Windows\Facade\MeasureUnitStore.cs" Link="Facade\MeasureUnitStore.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\ZoomPresets.cs" Link="Viewer\ZoomPresets.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\CanvasPageKeys.cs" Link="Viewer\CanvasPageKeys.cs" />

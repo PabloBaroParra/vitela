@@ -49,6 +49,10 @@ public sealed partial class MainWindow
 
     internal async Task SelectionBarSmokeAsync()
     {
+        // Its own file: the reader's real presets are neither read nor changed.
+        var presetFile = System.IO.Path.Combine(Environment.GetEnvironmentVariable("VITELA_SMOKE_OUTPUT")!, "drawing-presets.txt");
+        File.Delete(presetFile);
+        UseDrawingPresets(new DrawingPresetStore(presetFile));
         static void Check(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
         async Task Wait(Func<bool> predicate, string message)
         {
@@ -171,6 +175,9 @@ public sealed partial class MainWindow
         ((IInvokeProvider)new ButtonAutomationPeer(Named<Button>(Restyling()!, "PrimaryButton")!).GetPattern(PatternInterface.Invoke)).Invoke();
         await Wait(() => !_isBusy && !_dialogOpen, "Restyle did not finish");
         Check(_markupColors.Recent[0] == new AnnotationColor(1, 2, 3) && _markupColors.Current == MarkupColors.Presets[2].Color, "Restyle's colour must be recent, not the one new marks take");
+        var nextRun = new MarkupColors();
+        new DrawingPresetStore(presetFile).Load(new DrawingStyles(), nextRun);
+        Check(nextRun.Recent.SequenceEqual(_markupColors.Recent), "The colours picked here and by Restyle were not remembered");
 
         await Select();
         _textSelection = _textSelection!.Value with { Focus = new(line.X + line.Width, line.Y - line.Height * 3) };

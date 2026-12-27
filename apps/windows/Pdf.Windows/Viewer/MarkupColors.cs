@@ -4,8 +4,8 @@ namespace Pdf.Windows.Viewer;
 
 /// <summary>
 /// The colour new highlights, underlines and strikeouts are drawn in, and the
-/// colours lately used (GTK #866). It outlives the open document and is
-/// forgotten when the window closes.
+/// colours lately used (GTK #866). It outlives the open document; a new window
+/// starts in yellow, with the recent colours <see cref="DrawingPresetStore"/> kept.
 /// </summary>
 public sealed class MarkupColors
 {

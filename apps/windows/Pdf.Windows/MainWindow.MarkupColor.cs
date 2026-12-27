@@ -17,7 +17,7 @@ namespace Pdf.Windows;
 /// </summary>
 public sealed partial class MainWindow
 {
-    private readonly MarkupColors _markupColors = new();
+    private MarkupColors _markupColors = new();
 
     private PdfCoreColor CoreColorFor(AnnotationKind kind)
     {
@@ -70,6 +70,7 @@ public sealed partial class MainWindow
                 swatch.Click += (_, _) =>
                 {
                     _markupColors.Choose(color);
+                    SaveDrawingPresets();
                     ShowMarkupColor(button);
                     flyout.Hide();
                 };

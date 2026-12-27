@@ -316,6 +316,8 @@ annotate-text-box-edited = Cuadro de texto editado. Los cambios están pendiente
 ## Annotate: Windows only (toolbar commands, numeric geometry dialogs, note reading)
 
 annotate-pointer = Puntero
+annotate-keep-tool = Mantener herramienta seleccionada
+annotate-keep-tool-tooltip = Mantén activa la herramienta de anotación después de colocar cada anotación, hasta que elijas otra herramienta, vuelvas a pulsarla o pulses Escape
 annotate-text-box-tooltip = Haz clic o arrastra en una página para añadir un cuadro de texto
 annotate-previous-tooltip = Selecciona la anotación anterior, incluidas las que quedan debajo de otras
 annotate-next = Anotación siguiente

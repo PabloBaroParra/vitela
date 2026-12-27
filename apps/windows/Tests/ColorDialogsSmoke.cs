@@ -32,6 +32,10 @@ public sealed partial class MainWindow
 {
     internal async Task ColorDialogsSmokeAsync()
     {
+        // Its own file: the reader's real presets are neither read nor changed.
+        var presetFile = System.IO.Path.Combine(Environment.GetEnvironmentVariable("VITELA_SMOKE_OUTPUT")!, "drawing-presets.txt");
+        File.Delete(presetFile);
+        UseDrawingPresets(new DrawingPresetStore(presetFile));
         static void Check(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
         static IEnumerable<DependencyObject> Descendants(DependencyObject parent)
         {
