@@ -323,6 +323,12 @@ watch build (`scripts/dev.mjs`) alongside Vite, so edits inside
   the editor is narrower than 700px, a container query) with the core's
   `comments`: each row goes to its comment, **Read note** shows all of it
   read-only, and so does "Read note…" in the `Annotation` toolbar of a note.
+  Over the list, a search and (with two authors or more) an author filter leave
+  out what does not match, by the Linux shell's rules (`commentFilter.ts`: every
+  word, in the author or the text, no case or accents; any of the authors
+  picked). They only narrow the list: the arrows still stop everywhere. The
+  viewer keeps them (`useCommentFilter`), so they outlive an edit and the panel
+  being closed, and go with the document or a switch to Organize.
   `useComments` asks again after every edited document, one request at a time,
   and shows only the answer to the latest; a failure says why and offers Try
   again, and marks the Comments button while the panel is closed. None of it needs permission to annotate. A file's date is shown as

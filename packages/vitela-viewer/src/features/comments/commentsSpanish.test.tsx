@@ -10,7 +10,8 @@ import { createTranslator } from '../../i18n/translate';
 import { CommentsPanel } from './CommentsPanel';
 import { NavigationToolbar } from './NavigationToolbar';
 import { NoteDialog } from './NoteDialog';
-import { commentEntries, stopLabel, stopsOf } from './stops';
+import { commentEntries, stopLabel, stopsOf, type CommentEntry } from './stops';
+import type { CommentFilter } from './useCommentFilter';
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
@@ -34,6 +35,16 @@ const comment: Comment = {
   annotationId: null,
 };
 const entries = commentEntries([comment], String, []);
+const unfiltered = (shown: readonly CommentEntry[]): CommentFilter => ({
+  query: '',
+  authors: [],
+  picked: new Set(),
+  shown,
+  active: false,
+  onQuery: vi.fn(),
+  onAuthor: vi.fn(),
+  onClear: vi.fn(),
+});
 
 describe('the comments in Spanish', () => {
   it('lists the comments by page, each with its note to read', () => {
@@ -42,6 +53,7 @@ describe('the comments in Spanish', () => {
         id="comments"
         state={{ status: 'ready', comments: [comment] }}
         entries={entries}
+        filter={unfiltered(entries)}
         currentKey={null}
         onGo={vi.fn()}
         onRead={vi.fn()}
@@ -62,6 +74,7 @@ describe('the comments in Spanish', () => {
         id="comments"
         state={{ status: 'failed', comments: [], message: 'boom' }}
         entries={[]}
+        filter={unfiltered([])}
         currentKey={null}
         onGo={vi.fn()}
         onRead={vi.fn()}

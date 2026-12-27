@@ -34,6 +34,7 @@ import { NoteDialog, type ReadableNote } from '../comments/NoteDialog';
 import { commentEntries } from '../comments/stops';
 import { ContentOverlay, ContentToolbar, useContentEditing } from '../content/ContentEditing';
 import { useAnnotationNavigation } from '../comments/useAnnotationNavigation';
+import { useCommentFilter } from '../comments/useCommentFilter';
 import { useComments } from '../comments/useComments';
 import { EditorScopeContext } from '../document/editorScope';
 import { WorkspaceActiveContext } from '../document/workspaceActive';
@@ -319,6 +320,7 @@ export function DocumentViewer({
     () => commentEntries(comments.state.comments, (index) => pageKeys[index] ?? String(index), annotations),
     [comments.state.comments, pageKeys, annotations],
   );
+  const commentFilter = useCommentFilter(entries, comments.state.status === 'ready');
   const navigation = useAnnotationNavigation(
     pages,
     annotations,
@@ -727,6 +729,7 @@ export function DocumentViewer({
               id={commentsId}
               state={comments.state}
               entries={entries}
+              filter={commentFilter}
               currentKey={navigation.current?.key ?? null}
               onGo={navigation.visitKey}
               onRead={setReading}

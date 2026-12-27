@@ -312,6 +312,25 @@ describe('the comments panel', () => {
     expect(go().map((row) => row.getAttribute('aria-current'))).toEqual(['true', null]);
   });
 
+  it('narrows the list only: Next still stops at every annotation, and closing the panel keeps the search', async () => {
+    const { click, panel, rows, status } = await open([note]);
+    await click('Comments');
+    const search = () => within(panel()!).getByRole<HTMLInputElement>('searchbox');
+    fireEvent.change(search(), { target: { value: 'FILE ana' } });
+    expect(rows()).toHaveLength(1);
+    await click('Next annotation');
+    await click('Next annotation');
+    expect(status()).toBe('Note on page 3, 2 of 2');
+    expect(rows()).toHaveLength(1);
+    expect(panel()!.querySelector('[aria-current]')).toBeNull();
+    await click('Undo');
+    expect(search().value).toBe('FILE ana');
+    await click('Close comments');
+    await click('Comments');
+    expect(search().value).toBe('FILE ana');
+    expect(rows()).toHaveLength(1);
+  });
+
   it('says so when there are none', async () => {
     const { click, panel } = await open([], { comments: async () => [] });
     await click('Comments');
