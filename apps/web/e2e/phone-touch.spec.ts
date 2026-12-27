@@ -4,15 +4,17 @@
 // - In "Edit content", a finger dragged across the page scrolls it both ways,
 //   wherever it lands — on an item too; a tap selects that item, and only a
 //   finger on what is selected drags it instead of the page.
+// - A double tap selects a word, and the toolbar by it fits a 360 px screen
+//   and works to the finger.
 // - The document bar keeps Open and Save whole and cuts the save status short
 //   on one line, rather than squeezing Save until its label spills over it.
 // - Organize's "Add PDFs" is as tall as the buttons beside it, its label in
 //   the middle.
 
 import { expect, test, type Page } from '@playwright/test';
-import { buildPdf, type PageSpec } from './pdf';
+import { buildPdf, lineBaseline, type PageSpec } from './pdf';
 import { buildPng } from './png';
-import { goToMode, loadApp, openBytes, pageSlot } from './support';
+import { goToMode, loadApp, openBytes, pageSlot, selectionToolbar } from './support';
 
 // Mobile emulation and raw touch input are Chromium's (CDP).
 test.skip(({ browserName }) => browserName !== 'chromium', 'mobile emulation and raw touch input are Chromium-only');
@@ -117,4 +119,26 @@ test('at 412 px the save status sits beside Save on one line, and Organize’s A
   const lineHeight = await status.evaluate((node) => parseFloat(getComputedStyle(node).lineHeight) || 1.5 * parseFloat(getComputedStyle(node).fontSize));
   expect(statusBox.height).toBeLessThan(lineHeight * 1.5);
   expect((await bar.boundingBox())!.height).toBeLessThanOrEqual(48);
+});
+
+test('at 360 px a double tap selects a word, and the toolbar by it fits the screen and marks it up', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await loadApp(page);
+  const spec: PageSpec = { widthPt: 612, heightPt: 792, lines: ['Hello Vitela'] };
+  await openBytes(page, 'words.pdf', buildPdf([spec]));
+  const slot = (await pageSlot(page, 1).boundingBox())!;
+  const scale = slot.width / spec.widthPt;
+  const word = { x: slot.x + 95 * scale, y: slot.y + (spec.heightPt - lineBaseline(spec, 0) - 6) * scale };
+  await page.touchscreen.tap(word.x, word.y);
+  await page.touchscreen.tap(word.x, word.y);
+
+  const toolbar = selectionToolbar(page);
+  await expect(toolbar).toBeVisible();
+  const box = (await toolbar.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(360);
+  for (const button of await toolbar.getByRole('button').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(40);
+  await toolbar.getByRole('button', { name: 'Highlight' }).tap();
+  await expect(page.locator('.annotation-layer [data-kind="highlight"]')).toHaveCount(1);
+  await expect(toolbar).toHaveCount(0);
 });

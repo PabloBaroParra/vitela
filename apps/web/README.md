@@ -159,6 +159,16 @@ watch build (`scripts/dev.mjs`) alongside Vite, so edits inside
 - **Copy:** Copy or Ctrl/⌘+C writes the core's text for the selection
   (`textIn`) with `navigator.clipboard.writeText`. Ctrl/⌘+C in a field, or
   over text the browser itself selected, is left to the browser.
+- **By the selection:** once a selection is finished (the drag released and its
+  last answer in, or a word double-clicked: `settled`), `SelectionToolbar`
+  floats by it with Copy, Highlight, Underline and Strikeout — the same copy
+  and markup as the buttons elsewhere — in every mode. A PDF that forbids
+  annotations leaves only Copy. `placeToolbar` (pure) puts it above the first
+  line, else below the last, else beside the selection, always inside what
+  shows of the pages; it scrolls with them and keeps its size at any zoom. It
+  stays after a copy and goes with the selection, with something armed, in
+  Edit content, or while the selection is scrolled out of view. The first
+  Escape puts it away and keeps the selection; the next one drops that.
 
 ## Annotations
 

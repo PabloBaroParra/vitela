@@ -9,7 +9,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { saveAsDownload } from './organize';
 import { LINE_FONT_PT, buildPdf, lineBaseline, type PageSpec } from './pdf';
-import { expectOpened, expectPagePainted, loadApp, openBytes, openTool, pageSlot, goToMode, toolButton } from './support';
+import { expectOpened, expectPagePainted, loadApp, markupButton, openBytes, openTool, pageSlot, goToMode, toolButton } from './support';
 
 const LETTER: PageSpec = { widthPt: 612, heightPt: 792, lines: ['Vitela content line', 'a line to highlight'] };
 /** CSS px per point at 100%. */
@@ -104,7 +104,7 @@ test('opens, renders, annotates, edits content, saves and prints with no CSP vio
   const word = await at(page, 100, LETTER.heightPt - lineBaseline(LETTER, 1) - 6);
   await page.mouse.dblclick(word.x, word.y);
   await expect(pageSlot(page, 1).locator('.text-selection')).toHaveCount(1);
-  await page.getByRole('button', { name: 'Highlight', exact: true }).click();
+  await markupButton(page, 'Highlight').click();
   await expect(page.locator('.annotation-layer [data-kind="highlight"]')).toHaveCount(1);
 
   // Edit content: the first line retyped in the camouflaged editor (the PDF's own font).

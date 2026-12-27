@@ -257,6 +257,33 @@
   background: var(--text-selection);
 }
 
+/* By the finished selection, over the pages and inside their scroll; placed by `placeToolbar`. */
+.selection-toolbar {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  width: max-content;
+  box-sizing: border-box;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 18%);
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.selection-toolbar__marks {
+  display: contents;
+}
+
+.selection-toolbar button {
+  padding: 2px 8px;
+}
+
 .page-slot__error {
   margin: 16px;
   color: #b42318;

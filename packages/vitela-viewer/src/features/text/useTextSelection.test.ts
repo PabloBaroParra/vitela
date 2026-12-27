@@ -117,6 +117,50 @@ describe('useTextSelection', () => {
     expect(result.current.selection).toBeNull();
   });
 
+  it('is settled only once the drag is released and its last answer is in', async () => {
+    const answers: ReturnType<typeof deferred<TextSelection>>[] = [];
+    const engine = fakeEngine({
+      selectText: () => {
+        const answer = deferred<TextSelection>();
+        answers.push(answer);
+        return answer.promise;
+      },
+    });
+    const { result } = renderHook(() => useTextSelection(engine, 4, () => {}));
+    act(() => result.current.input.start(0, { x: 0, y: 0 }));
+    act(() => result.current.input.extend({ x: 1, y: 0 }));
+    await act(async () => answers[0]!.resolve(selected('a')));
+    // Shown, but the button is still down.
+    expect(result.current.selection?.text).toBe('a');
+    expect(result.current.settled).toBe(false);
+
+    // Released with the last move still unanswered: what shows is about to change.
+    act(() => result.current.input.extend({ x: 2, y: 0 }));
+    act(() => result.current.input.finish());
+    expect(result.current.settled).toBe(false);
+    await act(async () => answers[1]!.resolve(selected('ab')));
+    expect(result.current.selection?.text).toBe('ab');
+    expect(result.current.settled).toBe(true);
+
+    // The next press starts over; released with nothing left to answer, it is settled at once.
+    act(() => result.current.input.start(0, { x: 0, y: 0 }));
+    expect(result.current.settled).toBe(false);
+    act(() => result.current.input.extend({ x: 1, y: 0 }));
+    await act(async () => answers[2]!.resolve(selected('a')));
+    act(() => result.current.input.finish());
+    expect(result.current.settled).toBe(true);
+  });
+
+  it('is settled once a double-clicked word is in', async () => {
+    const word = deferred<TextSelection>();
+    const engine = fakeEngine({ selectWord: () => word.promise });
+    const { result } = renderHook(() => useTextSelection(engine, 4, () => {}));
+    act(() => result.current.input.selectWord(0, { x: 5, y: 5 }));
+    expect(result.current.settled).toBe(false);
+    await act(async () => word.resolve(selected('word')));
+    expect(result.current.settled).toBe(true);
+  });
+
   it('hands out the same input object across renders', () => {
     const engine = fakeEngine();
     // A new denial callback per render, as an inline arrow would be.

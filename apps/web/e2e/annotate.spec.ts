@@ -10,7 +10,19 @@ import { saveAsDownload } from './organize';
 import { annotationRects } from './pdfObjects';
 import { buildPdf, lineBaseline, type PageSpec } from './pdf';
 import { buildPng } from './png';
-import { dropFileAt, expectOpened, expectPagePainted, goToMode, loadApp, openBytes, pageSlot, toolButton, toolsButton } from './support';
+import {
+  copyButton,
+  dropFileAt,
+  expectOpened,
+  expectPagePainted,
+  goToMode,
+  loadApp,
+  markupButton,
+  openBytes,
+  pageSlot,
+  selectionToolbar,
+  toolButton,
+} from './support';
 
 const LETTER: PageSpec = { widthPt: 612, heightPt: 792 };
 /** CSS px per point at 100%. */
@@ -61,13 +73,13 @@ test('highlights a two-line selection, undoes and redoes it, and saves /Highligh
   await loadApp(page);
   const spec: PageSpec = { ...LETTER, lines: ['first marked line', 'second marked line'] };
   await openBytes(page, 'markup.pdf', buildPdf([spec]));
-  await expect(button(page, 'Highlight')).toHaveAttribute('aria-disabled', 'true');
+  await expect(markupButton(page, 'Highlight')).toHaveAttribute('aria-disabled', 'true');
   await expect(button(page, 'Undo')).toHaveAttribute('aria-disabled', 'true');
 
   // From the start of line 1 to the end of line 2 (Helvetica 18 pt: about 72–230 pt).
   await selectAcross(page, spec, 0, 70, 1, 240);
   await expect(pageSlot(page, 1).locator('.text-selection')).toHaveCount(2);
-  await button(page, 'Highlight').click();
+  await markupButton(page, 'Highlight').click();
 
   // One annotation per line, drawn over the line the selection covered.
   await expect(marks(page, 'highlight')).toHaveCount(2);
@@ -129,13 +141,13 @@ test('underlines and strikes out a word, and saves both', async ({ page }) => {
   const under = await onLine(page, spec, 0, 90);
   await page.mouse.dblclick(under.x, under.y);
   await expect(pageSlot(page, 1).locator('.text-selection')).toHaveCount(1);
-  await button(page, 'Underline').click();
+  await markupButton(page, 'Underline').click();
   await expect(marks(page, 'underline')).toHaveCount(1);
 
   const struck = await onLine(page, spec, 0, 150);
   await page.mouse.dblclick(struck.x, struck.y);
   await expect(pageSlot(page, 1).locator('.text-selection')).toHaveCount(1);
-  await button(page, 'Strikeout').click();
+  await markupButton(page, 'Strikeout').click();
   await expect(marks(page, 'strikeout')).toHaveCount(1);
 
   const { bytes } = await saveAsDownload(page);
@@ -157,13 +169,15 @@ test('a PDF that forbids annotations keeps markup off and says why', async ({ pa
   const word = await onLine(page, spec, 0, 100);
   await page.mouse.dblclick(word.x, word.y);
   await expect(pageSlot(page, 1).locator('.text-selection')).toHaveCount(1);
-  await expect(page.getByRole('button', { name: 'Copy' })).toBeEnabled();
+  await expect(copyButton(page)).toBeEnabled();
   for (const name of ['Highlight', 'Underline', 'Strikeout']) {
-    await expect(button(page, name)).toHaveAttribute('aria-disabled', 'true');
-    await expect(button(page, name)).toHaveAccessibleDescription(
+    await expect(markupButton(page, name)).toHaveAttribute('aria-disabled', 'true');
+    await expect(markupButton(page, name)).toHaveAccessibleDescription(
       'This PDF does not allow annotations, so Highlight, Underline and Strikeout are turned off.',
     );
   }
+  // The toolbar by the selection offers what is left: Copy.
+  await expect(selectionToolbar(page).getByRole('button')).toHaveText(['Copy']);
   // The drawing tools too (T-238), and Image (T-239).
   for (const name of ['Ink', 'Shape', 'Note', 'Free text', 'Image']) {
     await expect(button(page, name)).toHaveAttribute('aria-disabled', 'true');
@@ -191,7 +205,7 @@ test('a PDF that forbids annotations keeps markup off and says why', async ({ pa
   await button(page, 'Ink').click({ force: true });
   await expect(button(page, 'Select')).toHaveAttribute('aria-pressed', 'true');
   await expect(pageSlot(page, 1).locator('.drawing-layer')).toHaveCount(0);
-  await button(page, 'Highlight').click({ force: true });
+  await markupButton(page, 'Highlight').click({ force: true });
   await expect(page.locator('.annotation-layer [data-annotation-id]')).toHaveCount(0);
   // Nothing to select or edit (T-240).
   await expect(page.locator('.annotation-target')).toHaveCount(0);

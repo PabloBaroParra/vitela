@@ -7,7 +7,8 @@
 //
 // The engine answers in its own time while the pointer keeps moving, so at
 // most one request is in flight: moves that arrive meanwhile collapse into
-// the latest one, and an answer that is no longer the latest is dropped.
+// the latest one, and an answer that is no longer the latest is dropped. The
+// last answer can so land after the release: `settled` says when both are in.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TEXT_EXTRACTION_DENIED, errorKind } from '@vitela/core';
@@ -40,11 +41,15 @@ export function useTextSelection(
   keyOf: (pageIndex: number) => string = indexKey,
 ) {
   const [selection, setSelection] = useState<PageSelection | null>(null);
+  /** No drag is under way and the latest request was answered: the selection will not change by itself. */
+  const [settled, setSettled] = useState(true);
   /** Where the current drag started, and the page there then; `null` when no drag is under way. */
   const anchor = useRef<{ pageIndex: number; pageKey: string; point: PagePoint } | null>(null);
   /** Bumped per request and per reset: only the latest answer is shown. */
   const latest = useRef(0);
   const inFlight = useRef(false);
+  /** The latest request has no answer yet. */
+  const awaiting = useRef(false);
   /** The request to send once the one in flight answers. */
   const queued = useRef<(() => void) | null>(null);
   // Read through a ref, so a new callback never changes `input`.
@@ -66,15 +71,23 @@ export function useTextSelection(
   const request = useCallback(
     (pageIndex: number, pageKey: string, ask: () => Promise<TextSelection>) => {
       const id = ++latest.current;
+      awaiting.current = true;
+      const answered = () => {
+        awaiting.current = false;
+        if (!anchor.current) setSettled(true);
+      };
       const send = () => {
         inFlight.current = true;
         ask()
           .then(
             ({ text, rects }) => {
-              if (id === latest.current) setSelection(text === '' ? null : { pageIndex, pageKey, text, rects });
+              if (id !== latest.current) return;
+              answered();
+              setSelection(text === '' ? null : { pageIndex, pageKey, text, rects });
             },
             (error: unknown) => {
               if (id !== latest.current) return;
+              answered();
               setSelection(null);
               if (errorKind(error) === TEXT_EXTRACTION_DENIED) denied.current();
             },
@@ -95,12 +108,14 @@ export function useTextSelection(
   const reset = useCallback(() => {
     latest.current++;
     queued.current = null;
+    awaiting.current = false;
     setSelection(null);
   }, []);
 
   const start = useCallback(
     (pageIndex: number, point: PagePoint) => {
       anchor.current = { pageIndex, pageKey: keys.current(pageIndex), point };
+      setSettled(false);
       reset();
     },
     [reset],
@@ -116,10 +131,12 @@ export function useTextSelection(
   );
   const finish = useCallback(() => {
     anchor.current = null;
+    if (!awaiting.current) setSettled(true);
   }, []);
   const selectWord = useCallback(
     (pageIndex: number, point: PagePoint) => {
       anchor.current = null;
+      setSettled(false);
       request(pageIndex, keys.current(pageIndex), () => engine.selectWord(document, pageIndex, point));
     },
     [engine, document, request],
@@ -132,8 +149,9 @@ export function useTextSelection(
 
   const clear = useCallback(() => {
     anchor.current = null;
+    setSettled(true);
     reset();
   }, [reset]);
 
-  return { selection, input, clear };
+  return { selection, settled, input, clear };
 }

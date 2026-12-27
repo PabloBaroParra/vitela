@@ -1,5 +1,6 @@
 // Container: the open document as one vertically scrolling, virtualized
-// column of pages, with zoom, search, text selection, the session's
+// column of pages, with zoom, search, text selection (and the toolbar
+// floating by it), the session's
 // annotations, markup over the selection, the drawing tools, image stamps
 // (picked or dropped on a page) and drawn signatures, selecting and editing
 // an annotation, going from one annotation to the next, the comments,
@@ -48,8 +49,10 @@ import { currentHit, hitsByPage, hitsOf } from '../search/searchState';
 import { useSearch } from '../search/useSearch';
 import { Signatures } from '../signatures/Signatures';
 import { SignaturesToggle } from '../signatures/SignaturesToggle';
+import { SelectionToolbar } from '../text/SelectionToolbar';
 import { TextToolbar } from '../text/TextToolbar';
 import { useCopy } from '../text/useCopy';
+import { useSelectionToolbar } from '../text/useSelectionToolbar';
 import { useTextSelection } from '../text/useTextSelection';
 import { HistoryControls } from './HistoryControls';
 import { CSS_PX_PER_PT, layoutPages, pageAt, visiblePages } from './layout';
@@ -184,7 +187,7 @@ export function DocumentViewer({
     shownKeys.current = pageKeys;
   });
   const keyOf = useCallback((index: number) => shownKeys.current[index] ?? String(index), []);
-  const { selection, input, clear: clearSelection } = useTextSelection(engine, document.handle, denyText, keyOf);
+  const { selection, settled, input, clear: clearSelection } = useTextSelection(engine, document.handle, denyText, keyOf);
   const scope = useContext(EditorScopeContext);
   const copy = useCopy(textAllowed ? (selection?.text ?? null) : null, scope);
 
@@ -256,6 +259,7 @@ export function DocumentViewer({
       if (applied && shownSelection.current === marked) clearSelection();
     });
   };
+  const markup = { allowed: editing.allowed, canMark, onMark: markSelection };
 
   const annotationsByPage = useMemo(() => {
     const byPage = new Map<number, Annotation[]>();
@@ -443,6 +447,9 @@ export function DocumentViewer({
   // A hidden workspace (a tab not on screen) keeps no page bitmaps: its
   // pages draw again when it is shown, at the scroll and zoom it was left at.
   const active = useContext(WorkspaceActiveContext);
+  const view = { left: pendingScroll?.x ?? metrics.left, top, width: metrics.width, height: metrics.height };
+  const selectable = textAllowed && active && settled && !content.active && !armed && !fieldPlacement;
+  const selectionBar = useSelectionToolbar({ selection: selectable ? selection : null, slots: layout.slots, view, scale, scope });
   const slots = [];
   if (range && metrics.height > 0 && active) {
     for (let index = range.first; index <= range.last; index++) {
@@ -535,7 +542,7 @@ export function DocumentViewer({
         canCopy={!!selection}
         onCopy={copy.copy}
         copyStatus={copy.status}
-        markup={{ allowed: editing.allowed, canMark, onMark: markSelection }}
+        markup={markup}
       />
       {toggleTools}
     </div>
@@ -624,6 +631,12 @@ export function DocumentViewer({
                 return;
               }
               if (event.key !== 'Escape') return;
+              // The first Escape only puts the selection's toolbar away.
+              if (selectionBar.shown) {
+                event.preventDefault();
+                selectionBar.dismiss();
+                return;
+              }
               certificatePlacement?.onCancel();
               disarmField();
               clearSelection();
@@ -639,6 +652,10 @@ export function DocumentViewer({
             }}
           >
             <div className="viewer__content" style={{ width: layout.width, height: layout.height + footRoom }}>
+              {/* Ahead of the pages: Tab from them reaches it first. */}
+              {selectionBar.shown && (
+                <SelectionToolbar lines={selectionBar.lines} view={view} onCopy={copy.copy} markup={markup} onFocusLost={focusPages} />
+              )}
               {slots}
             </div>
           </div>
@@ -700,7 +717,7 @@ export function DocumentViewer({
                 canCopy={!!selection}
                 onCopy={copy.copy}
                 copyStatus={copy.status}
-                markup={{ allowed: editing.allowed, canMark, onMark: markSelection }}
+                markup={markup}
               />
               <DrawToolbar
                 tool={drawing.tool}
