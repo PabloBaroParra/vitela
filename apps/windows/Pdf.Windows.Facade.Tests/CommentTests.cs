@@ -57,6 +57,36 @@ internal static class CommentTests
         return Task.CompletedTask;
     }
 
+    public static Task FiltersAsync()
+    {
+        AnnotationColor red = new(255, 0, 0), blue = new(0, 0, 255), grey = new(9, 9, 9);
+        static Comment By(string? author, uint page = 0) => new(page, new(0, 0, 1, 1), "text", author, null, 1);
+        CommentThread note = new(By("Zoë"), [By("ana")]), mark = new(By(null, 1), []) { Subtype = "Highlight", Color = blue },
+            wave = new(By("Eva", 1), []) { Subtype = "Squiggly", Color = red }, box = new(By("Eva", 10), []) { Subtype = "Polygon", Color = grey };
+        CommentThread[] all = [note, mark, wave, box];
+        static CommentFacet F(CommentFacetGroup group, object? value) => new(group, value);
+        const CommentFacetGroup author = CommentFacetGroup.Author, page = CommentFacetGroup.Page, color = CommentFacetGroup.Color, kind = CommentFacetGroup.Kind;
+
+        CommentFacet[] offered = [F(author, "ana"), F(author, "Eva"), F(author, "Zoë"), F(author, null), F(page, 0u), F(page, 1u), F(page, 10u),
+            F(color, grey), F(color, red), F(color, blue), F(kind, CommentKind.Note), F(kind, CommentKind.Highlight), F(kind, CommentKind.Underline), F(kind, CommentKind.Shape)];
+        Check(CommentFilter.Offered(all).SequenceEqual(offered), "offers " + string.Join(", ", CommentFilter.Offered(all)));
+
+        // The reds sit on both sides of the hue circle's seam.
+        AnnotationColor almostRed = new(255, 0, 1);
+        Check(CommentFilter.Offered([mark, mark with { Color = almostRed }, wave]).Where(facet => facet.Group == color).Select(facet => facet.Value).SequenceEqual([red, almostRed, blue]), "the reds are apart");
+
+        void Keeps(CommentThread[] kept, params CommentFacet[] picked) =>
+            Check(all.Where(thread => CommentFilter.Keeps(picked.ToHashSet(), thread)).SequenceEqual(kept), string.Join(", ", picked.AsEnumerable()) + " keeps the wrong threads");
+        Keeps(all);
+        Keeps([note], F(author, "ana"));
+        Keeps([mark], F(author, null));
+        Keeps([mark, wave, box], F(author, null), F(author, "Eva"));
+        Keeps([wave], F(author, "Eva"), F(page, 1u));
+        Keeps([wave, box], F(color, red), F(color, grey));
+        Keeps([], F(color, red), F(kind, CommentKind.Shape));
+        return Task.CompletedTask;
+    }
+
     private static void Check(bool value, string message)
     {
         if (!value) throw new InvalidOperationException(message);

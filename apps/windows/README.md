@@ -497,7 +497,8 @@ reopens the thread, replies, edits or copies the text, locks it against accident
 changes and deletes the thread, each as one undo step. Comments from an added PDF
 are read-only. The search above the cards keeps those holding every word typed, in the
 comment, its replies or their authors, whatever the case and accents
-(`Viewer/CommentSearch.cs`). Deleting a comment the file carried redraws its page, since the page
+(`Viewer/CommentSearch.cs`). Filter keeps those with any value picked in each of author,
+page, colour and type (`Viewer/CommentFilter.cs`). Deleting a comment the file carried redraws its page, since the page
 itself paints it. `Tests/CommentCardsSmoke.targets` covers the cards.
 
 Edit now shows an **Edit PDF** heading, an availability notice and separate

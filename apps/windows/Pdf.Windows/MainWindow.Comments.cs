@@ -45,10 +45,11 @@ public sealed partial class MainWindow
                 {
                     var card = CommentCard(state!, thread);
                     _commentsList.Children.Add(card);
-                    _commentCards.Add((CommentSearch.Haystack(thread), card, heading));
+                    _commentCards.Add((thread, CommentSearch.Haystack(thread), card, heading));
                 }
             }
             KeepCommentSearchFor(state?.SessionId);
+            PruneCommentFilters();
             ApplyCommentSearch();
         }
         // A thread's own buttons also know their thread: see CommentCard.

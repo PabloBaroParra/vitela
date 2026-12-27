@@ -510,6 +510,30 @@ comments-search = Buscar comentarios
 # $shown (Number), $count (Number) - comments found and in the document.
 comments-search-count = { $shown } de { $count }
 comments-search-empty = Ningún comentario coincide con la búsqueda.
+comments-filter = Filtrar
+# $count (Number) - values picked.
+comments-filter-active = Filtrar ({ $count })
+comments-filter-tooltip = Filtrar comentarios por autor, página, color y tipo
+# $count (Number) - values picked.
+comments-filter-active-label = Filtrar comentarios, { $count } activos
+comments-filter-clear = Quitar filtros
+comments-filter-empty = Ningún comentario coincide con los filtros.
+comments-filter-author = Autor
+comments-filter-no-author = Sin autor
+comments-filter-page = Página
+# $page (Number) - one-based page number.
+comments-filter-page-number = Página { $page }
+comments-filter-color = Color
+comments-filter-type = Tipo
+comments-kind-note = Nota
+comments-kind-highlight = Resaltado
+comments-kind-underline = Subrayado
+comments-kind-strikeout = Tachado
+comments-kind-ink = Tinta
+comments-kind-shape = Forma
+comments-kind-free-text = Texto libre
+comments-kind-stamp = Sello
+comments-kind-other = Otro
 comments-resolved = Resuelto
 comments-locked = Bloqueado para evitar cambios accidentales
 comments-resolve = Resolver
