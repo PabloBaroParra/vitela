@@ -1061,6 +1061,8 @@ forms-none-choice = (none)
 editor-document-panels = Document panels
 # Accessible name of the status bar at the bottom of the window.
 editor-status-bar = Status
+# Tooltip of the page size at the right end of the status bar.
+editor-page-dimensions = Page size (width × height)
 # Accessible name of the drawing area in the Draw signature dialog.
 signature-pad-name = Signature pad
 # $id (String) - the failure's reference id in the diagnostic log, kept verbatim.

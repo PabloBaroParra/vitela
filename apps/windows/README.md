@@ -1253,6 +1253,14 @@ physical shortcut dispatch and interaction with focused text inputs still need
 a manual check.
 Rebuild without custom targets afterward.
 
+## Page size in the status bar
+
+The right end of the status bar shows the first page on screen as it is turned,
+in whole millimetres (GTK #763), beside whatever message the bar holds. Only the
+editor shows it. `Viewer/PageSizeText.cs` writes it, covered by the facade suite;
+`Tests/PageSizeSmoke.targets` checks it in the running shell without injecting
+input or taking the focus, and writes `page-size-smoke.log`.
+
 ## Page number field and zoom presets
 
 The toolbar's page readout is an editable field beside "of N" (GTK #733). Enter

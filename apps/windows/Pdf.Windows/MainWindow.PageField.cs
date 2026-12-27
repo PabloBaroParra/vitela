@@ -24,12 +24,22 @@ public sealed partial class MainWindow
     {
         PageTotal.Text = I18n.T("editor-page-of", ("total", pageCount));
         if (_pageFieldInput.Scrolled(pageIndex, PageField.Text) is { } text) PageField.Text = text;
+        ShowPageSize(pageIndex);
     }
 
     private void ClearPageField()
     {
         PageField.Text = "";
         PageTotal.Text = "";
+        PageDimensionsText.Text = "";
+    }
+
+    /// <summary>The status bar's size of the first page on screen, as it is turned.</summary>
+    private void ShowPageSize(int pageIndex)
+    {
+        PageDimensionsText.Text = _session?.Pages is { } pages && pageIndex < pages.Count
+            ? PageSizeText.Display(pages[pageIndex].WidthPt, pages[pageIndex].HeightPt)
+            : "";
     }
 
     /// <summary>Ctrl+L: the field focused with its number selected, only where it is on screen.</summary>

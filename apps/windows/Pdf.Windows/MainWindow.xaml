@@ -391,15 +391,20 @@
         </Grid>
         <Border Grid.Row="3" Style="{StaticResource StatusBarStyle}"
                 AutomationProperties.Name="{i18n:T Key=editor-status-bar}">
-            <StackPanel Spacing="4">
-                <TextBlock x:Name="AnnotationStatus" Style="{StaticResource StatusTextStyle}" Text="{i18n:T Key=editor-idle-status}"
-                           TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"
-                           ToolTipService.ToolTip="{Binding Text, ElementName=AnnotationStatus}" />
-                <TextBlock x:Name="PrintStatus" Style="{StaticResource StatusTextStyle}" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"
-                            ToolTipService.ToolTip="{Binding Text, ElementName=PrintStatus}" />
-                <TextBlock x:Name="SearchStatus" Style="{StaticResource StatusTextStyle}" Visibility="Collapsed" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"
-                           ToolTipService.ToolTip="{Binding Text, ElementName=SearchStatus}" />
-            </StackPanel>
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="4">
+                    <TextBlock x:Name="AnnotationStatus" Style="{StaticResource StatusTextStyle}" Text="{i18n:T Key=editor-idle-status}"
+                               TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"
+                               ToolTipService.ToolTip="{Binding Text, ElementName=AnnotationStatus}" />
+                    <TextBlock x:Name="PrintStatus" Style="{StaticResource StatusTextStyle}" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"
+                                ToolTipService.ToolTip="{Binding Text, ElementName=PrintStatus}" />
+                    <TextBlock x:Name="SearchStatus" Style="{StaticResource StatusTextStyle}" Visibility="Collapsed" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"
+                               ToolTipService.ToolTip="{Binding Text, ElementName=SearchStatus}" />
+                </StackPanel>
+                <!-- Only the editor shows a page, so only there does its size mean anything. -->
+                <TextBlock x:Name="PageDimensionsText" Grid.Column="1" Style="{StaticResource StatusTextStyle}" Margin="12,0,0,0" VerticalAlignment="Top"
+                           Visibility="{Binding Visibility, ElementName=EditorView}" ToolTipService.ToolTip="{i18n:T Key=editor-page-dimensions}" />
+            </Grid>
         </Border>
         <!--
             Command palette (Ctrl+K), B27: a layer over the whole window, not a
