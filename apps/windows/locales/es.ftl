@@ -964,6 +964,7 @@ forms-none-choice = (ninguna)
 
 editor-document-panels = Paneles del documento
 editor-status-bar = Estado
+editor-page-dimensions = Tamaño de página (ancho × alto)
 signature-pad-name = Área de firma
 error-reference = Referencia: { $id }
 editor-untitled = Sin título
