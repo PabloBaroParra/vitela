@@ -43,7 +43,7 @@ export function signatureOf({ pageIndex, key, members: { runIds, imageIds, pathI
 export function keyOf(session: Session, pageIndex: number): string | null {
   const id = session.info.pageIds[pageIndex];
   if (id === undefined) return null;
-  return contentKey(id, session.info.pages[pageIndex]?.rotationDegrees ?? 0, session.paintRevision ?? 0, session.contentBaseGeneration ?? 0);
+  return contentKey(pageIndex, id, session.info.pages[pageIndex]?.rotationDegrees ?? 0, session.paintRevision ?? 0, session.contentBaseGeneration ?? 0);
 }
 
 /** `named`, knowing the runs of its paragraph when `paragraph` is of the very read it is named in. */

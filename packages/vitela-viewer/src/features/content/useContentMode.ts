@@ -4,7 +4,7 @@
 // edited at all (the core's sentence when not): the workspace asks it, since
 // the mode is turned on from its Tools menu. `useContentMode` is the viewer's:
 // while the mode is on it parses the pages in view and one on each side —
-// never more (see `contentModel`) — holds those parses by page id, paint
+// never more (see `contentModel`) — holds those parses by page (its id and position), paint
 // revision and base generation, and keeps the item under the pointer and the
 // one clicked.
 //
@@ -30,6 +30,7 @@ import {
   pagesToParse,
   readsToSend,
   sameItem,
+  samePage,
   sameRect,
   type PageContentState,
   type WantedPage,
@@ -119,7 +120,7 @@ export function useContentMode({
   const keyAt = useCallback(
     (index: number) => {
       const id = pageIds[index];
-      return id === undefined ? undefined : contentKey(id, rotations[index] ?? 0, paintRevision, baseGeneration);
+      return id === undefined ? undefined : contentKey(index, id, rotations[index] ?? 0, paintRevision, baseGeneration);
     },
     [pageIds, rotations, paintRevision, baseGeneration],
   );
@@ -296,8 +297,7 @@ export function useContentMode({
     [keyAt],
   );
   /**
-   * Selects again the text run `item` of the page now at `pageIndex` (the
-   * item's own is where the page was when it was read), once that has been
+   * Selects again the text run `item` of page `pageIndex`, once that has been
    * edited and read anew, by what the edit answers in `slot` (nothing when it cannot be
    * told). Call it with the edit, before the step lands; again with the same
    * slot for an edit that follows it.
@@ -342,15 +342,17 @@ export function useContentMode({
       return;
     }
     const key = keyAt(following.pageIndex);
+    // An undo put another page there, or turned it: what was edited is not looked for on it.
+    if (key === undefined || !samePage(key, following.fromKey)) return void setFollowing(null);
     // The edit changed nothing (or never ran): the selection still holds.
     if (key === following.fromKey) {
       if (following.seenPending) setFollowing(null);
       return;
     }
-    const state = key === undefined ? undefined : held.get(key);
-    if (key !== undefined && (state === undefined || state.status === 'loading')) return;
+    const state = held.get(key);
+    if (state === undefined || state.status === 'loading') return;
     setFollowing(null);
-    if (key === undefined || state?.status !== 'ready') return;
+    if (state.status !== 'ready') return;
     const { sought } = following;
     const found =
       sought.kind === 'removed'

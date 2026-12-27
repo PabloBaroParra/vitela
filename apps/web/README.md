@@ -1319,8 +1319,8 @@ Backspace and the arrows are taken by the pages, doing nothing.
 froze parsing every page of a 1619-page file), each parse kept by page id,
 `paintRevision` and `contentBaseGeneration` and dropped once its page is out
 of reach, so memory follows the view, not the document. A parse is also
-keyed by the page's rotation (an undone turn keeps the id and the revision),
-an answer whose position holds another page by the time it lands is dropped
+keyed by the page's rotation (an undone turn keeps the id and the revision)
+and its position (an undone reorder, insert or delete moves it), an answer whose position holds another page by the time it lands is dropped
 and read again, and at most two reads are in flight: a page a fast scroll
 already passed is never asked for.
 

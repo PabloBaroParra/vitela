@@ -6,9 +6,10 @@
 // page's whole content stream, so the mode parses only the pages in view and
 // one on each side, never the document: a 1619-page file froze the Linux
 // shell when every page was parsed at once. A parse is valid for exactly one
-// page (its id) turned one way (its rotation: an undo of a turn keeps the id
-// and the revision), one set of applied content edits (the paint revision)
-// and one in-memory base (the core's base generation), so those four are its
+// page (its id) at one position (its items name it, and an undo in the viewer
+// moves pages too) turned one way (its rotation: an undo of a turn keeps the
+// id and the revision), one set of applied content edits (the paint revision)
+// and one in-memory base (the core's base generation), so those five are its
 // key. Reads go out a few at a time (`readsToSend`), so a fast scroll leaves
 // no backlog of pages it has already passed.
 
@@ -24,9 +25,15 @@ export const HIT_SLOP_PT = 3;
 /** How many page reads are asked of the core at once. */
 export const CONTENT_READS_IN_FLIGHT = 2;
 
-/** The parse of one page is valid for this page id, turn, paint revision and base generation only. */
-export function contentKey(pageId: number, rotationDegrees: number, paintRevision: number, baseGeneration: number): string {
-  return `${pageId}/${rotationDegrees}/${paintRevision}/${baseGeneration}`;
+/** The parse of one page is valid for this position, page id, turn, paint revision and base generation only. */
+export function contentKey(pageIndex: number, pageId: number, rotationDegrees: number, paintRevision: number, baseGeneration: number): string {
+  return `${pageIndex}/${pageId}/${rotationDegrees}/${paintRevision}/${baseGeneration}`;
+}
+
+/** Whether two `contentKey`s are of one page, at one position and turned one way: what is on one can be looked for on the other by its place. */
+export function samePage(a: string, b: string): boolean {
+  const page = (key: string) => key.split('/').slice(0, 3).join('/');
+  return page(a) === page(b);
 }
 
 /**

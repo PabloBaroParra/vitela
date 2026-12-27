@@ -12,7 +12,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ContentItem, PageContent, PagePoint, PageRect } from '@vitela/core';
-import { itemAt } from './contentModel';
+import { itemAt, samePage } from './contentModel';
 import type { ContentMode } from './useContentMode';
 import { useT } from '../../i18n/LocaleContext';
 import { answeredItems, describeGroup, followGroup, gathered, pastedItems, regathered, soughtOf, toggled, type AnswerSlot, type Sought } from './selection';
@@ -250,15 +250,17 @@ export function useContentGroup({ content, paused }: ContentGroupInput) {
       return;
     }
     const key = keyAt(follow.pageIndex);
+    // An undo put another page there, or turned it: what was edited is not looked for on it.
+    if (key === undefined || !samePage(key, follow.fromKey)) return void setFollow(null);
     // The edit changed nothing (or was refused): what was selected still holds.
     if (key === follow.fromKey) {
       if (follow.seenPending) setFollow(null);
       return;
     }
     const state = stateAt(follow.pageIndex);
-    if (key !== undefined && (state === undefined || state.status === 'loading')) return;
+    if (state === undefined || state.status === 'loading') return;
     setFollow(null);
-    if (key === undefined || state?.status !== 'ready') return;
+    if (state.status !== 'ready') return;
     const { target } = follow;
     if (target.kind === 'moved') {
       // A group stays one, even of one item: dragging it again moves a paste as a whole.
