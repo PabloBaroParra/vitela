@@ -63,11 +63,15 @@ export interface DrawingStamps {
   readonly pick: PickStamp;
 }
 
+const NOTHING = () => {};
+
 export function useDrawing(
   edits: DrawingEdits,
   rotationOf: (pageIndex: number) => number,
   stamps: DrawingStamps,
   scope: EditorScope = WHOLE_DOCUMENT,
+  /** Told as a tool is armed: what it makes has to be seen (hidden annotations come back). */
+  onArm: () => void = NOTHING,
 ) {
   const t = useT();
   const [chosen, setChosen] = useState<DrawTool>('select');
@@ -99,8 +103,9 @@ export function useDrawing(
       if (next !== 'select' && !allowed) return;
       choices.current += 1;
       setChosen(next);
+      if (next !== 'select') onArm();
     },
-    [allowed],
+    [allowed, onArm],
   );
 
   // Escape with focus in the editor puts the pointer back to selecting text —
@@ -123,10 +128,12 @@ export function useDrawing(
     (file: File) => {
       const choice = ++choices.current;
       void pick(file).then((picked) => {
-        if (picked && choice === choices.current) setChosen('stamp');
+        if (!picked || choice !== choices.current) return;
+        setChosen('stamp');
+        onArm();
       });
     },
-    [pick],
+    [pick, onArm],
   );
 
   const onGesture = useCallback(

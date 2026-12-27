@@ -42,6 +42,7 @@ import type {
   CertificateInfo,
   DocumentSignatures,
   RenderedPage,
+  RenderPageOptions,
   SearchHit,
   SplitPart,
   ImagesToPdfOptions,
@@ -80,8 +81,8 @@ export class EngineClient implements Engine {
     return this.send({ kind: 'open', bytes, password }, [bytes.buffer as ArrayBuffer]);
   }
 
-  renderPage(document: DocumentHandle, pageIndex: number, dpi: number): Promise<RenderedPage> {
-    return this.send({ kind: 'renderPage', document, pageIndex, dpi });
+  renderPage(document: DocumentHandle, pageIndex: number, dpi: number, options?: RenderPageOptions): Promise<RenderedPage> {
+    return this.send({ kind: 'renderPage', document, pageIndex, dpi, options });
   }
 
   close(document: DocumentHandle): Promise<void> {

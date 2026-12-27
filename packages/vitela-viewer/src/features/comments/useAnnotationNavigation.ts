@@ -33,12 +33,17 @@ export function useAnnotationNavigation(
   annotations: readonly Annotation[],
   entries: readonly CommentEntry[],
   selected: Annotation | null,
-  /** Selecting; `null` while a tool is armed or the document forbids annotating. */
+  /**
+   * Selecting; `null` while a tool is armed or the document forbids
+   * annotating. Not while annotations are hidden: `onVisit` shows them.
+   */
   input: Pick<AnnotationInput, 'select'> | null,
   deselect: () => void,
   reveal: Reveal,
   /** The annotation toolbar, over the foot of the pages while something is selected. */
   toolbar: RefObject<Element | null>,
+  /** Told before one is gone to: it has to be there to find (hidden annotations come back). */
+  onVisit: () => void,
 ) {
   const stops = useMemo(() => stopsOf(annotations, entries), [annotations, entries]);
   const [place, setPlace] = useState<Place>({ key: null, marked: false });
@@ -60,6 +65,7 @@ export function useAnnotationNavigation(
 
   const visit = (stop: Stop | null | undefined) => {
     if (!stop) return;
+    onVisit();
     const selects = input !== null && stop.annotationId !== null;
     if (selects) input.select(stop.annotationId!);
     else deselect();

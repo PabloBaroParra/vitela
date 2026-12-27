@@ -3,7 +3,8 @@
 // floating by it, and its right-click menu), the session's
 // annotations, markup over the selection, the drawing tools, image stamps
 // (picked or dropped on a page) and drawn signatures, selecting and editing
-// an annotation, going from one annotation to the next, the comments,
+// an annotation, hiding every annotation to read without them, going from
+// one annotation to the next, the comments,
 // the digital signatures and the certificates trusted to vouch for their
 // signers, filling in form fields and creating, moving, resizing, renaming and
 // deleting them (armed from the forms panel: the next click on a page places
@@ -28,6 +29,7 @@ import { pageKey, useAnnotationEdits } from '../annotations/useAnnotationEdits';
 import { useDrawing } from '../annotations/useDrawing';
 import { useSignature } from '../annotations/useSignature';
 import { useStamps } from '../annotations/useStamps';
+import { useAnnotationVisibility } from '../annotations/visibilityStore';
 import { signatureBox } from '../certificate/certificateText';
 import { CommentsPanel } from '../comments/CommentsPanel';
 import { NavigationToolbar } from '../comments/NavigationToolbar';
@@ -217,9 +219,20 @@ export function DocumentViewer({
     shownPages.current = pages;
   });
   const rotationOf = useCallback((index: number) => shownPages.current[index]?.rotationDegrees ?? 0, []);
-  const keepStampImage = useCallback((id: number, href: string) => onStampImage(handle, id, href), [onStampImage, handle]);
+  // Hiding annotations (a view setting) takes them off the pages and out of
+  // reach. What makes one, or leads to one, shows them again.
+  const { shown: annotationsShown, setShown: setAnnotationsShown } = useAnnotationVisibility();
+  const showAnnotations = useCallback(() => setAnnotationsShown(true), [setAnnotationsShown]);
+  // Told once a stamp is in, armed or dropped: a refused one shows nothing.
+  const keepStampImage = useCallback(
+    (id: number, href: string) => {
+      onStampImage(handle, id, href);
+      showAnnotations();
+    },
+    [onStampImage, handle, showAnnotations],
+  );
   const stamps = useStamps(engine, handle, editing, keepStampImage);
-  const drawing = useDrawing(editing, rotationOf, stamps, scope);
+  const drawing = useDrawing(editing, rotationOf, stamps, scope, showAnnotations);
   // A drawn signature goes in as a picked image: the Image tool's checks, arming and placement.
   const signature = useSignature(drawing.pickImage, onSigningEnd);
   const armed = drawing.tool === 'select' ? null : drawing.tool;
@@ -234,7 +247,8 @@ export function DocumentViewer({
   // Select also picks annotations: one selection at a time, text or annotation.
   const annotations = document.annotations ?? NO_ANNOTATIONS;
   const focusPages = useCallback(() => scroller.current?.focus({ preventScroll: true }), []);
-  const annotating = useAnnotationEditing(editing, annotations, keyOf, editing.allowed && !armed, clearSelection, focusPages);
+  const canSelect = editing.allowed && !armed;
+  const annotating = useAnnotationEditing(editing, annotations, keyOf, canSelect && annotationsShown, clearSelection, focusPages);
   const { selected } = annotating;
 
   // A new page list drops the selection once committed; until then a markup
@@ -258,6 +272,7 @@ export function DocumentViewer({
     // selection was made since.
     void editing.markup(kind, marked.pageIndex, marked.pageKey, marked.rects).then((outcome) => {
       const applied = outcome === 'marked' || outcome === 'partial';
+      if (applied) showAnnotations();
       if (applied && shownSelection.current === marked) clearSelection();
     });
   };
@@ -333,12 +348,22 @@ export function DocumentViewer({
     annotations,
     entries,
     selected,
-    annotating.input,
+    canSelect ? annotating : null,
     annotating.deselect,
     reveal,
     annotationToolbar,
+    showAnnotations,
   );
-  const { marked } = navigation;
+  const marked = annotationsShown ? navigation.marked : null;
+  // Hiding them, here or in another tab, lets go of what would act on one
+  // nobody can see: the armed tool (or signature) and the mark. The selected
+  // annotation went with `useAnnotationEditing`.
+  const { unmark } = navigation;
+  useEffect(() => {
+    if (annotationsShown) return;
+    chooseTool('select');
+    unmark();
+  }, [annotationsShown, chooseTool, unmark]);
   const [chosenPanel, setPanel] = useState<SidePanel>(null);
   // A side panel shows only in its own mode's tools; another mode closes it.
   const [panelMode, setPanelMode] = useState(mode);
@@ -465,7 +490,8 @@ export function DocumentViewer({
           index={index}
           page={pages[index]!}
           pageKey={pageKeys[index]!}
-          annotations={annotationsByPage.get(index) ?? NO_ANNOTATIONS}
+          annotations={(annotationsShown && annotationsByPage.get(index)) || NO_ANNOTATIONS}
+          hideAnnotations={!annotationsShown}
           stampImages={document.stampImages}
           slot={layout.slots[index]!}
           dpi={renderDpi(pages[index]!, renderZoom, pixelRatio)}
@@ -534,6 +560,8 @@ export function DocumentViewer({
         onFitWidth={fitWidth}
         canZoomIn={zoom < MAX_ZOOM}
         canZoomOut={zoom > MIN_ZOOM}
+        annotationsShown={annotationsShown}
+        onAnnotationsShown={setAnnotationsShown}
       />
       <TextToolbar
         part="search"
@@ -553,7 +581,7 @@ export function DocumentViewer({
   );
   const shownPage = pages[current - 1];
   const statusRow = (
-    <span className="status-bar__view">
+    <span className="status-bar__view" data-annotations-hidden={!annotationsShown || undefined}>
       <span>{`${current} / ${pages.length}`}</span>
       <span aria-hidden="true">·</span>
       {shownPage && (
@@ -565,6 +593,13 @@ export function DocumentViewer({
         </>
       )}
       <span>{t('viewer.statusZoom', { zoom: Math.round(zoom * 100) })}</span>
+      {/* Said for as long as it lasts, so nobody takes the markup for lost. */}
+      {!annotationsShown && (
+        <>
+          <span aria-hidden="true">·</span>
+          <strong className="status-bar__notice">{t('viewer.annotationsHidden')}</strong>
+        </>
+      )}
     </span>
   );
   const modeName = t(MODE_LABELS[mode]);

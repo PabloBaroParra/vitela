@@ -295,3 +295,57 @@ async fn a_stroke_style_crosses_both_ways_and_bad_numbers_are_refused() {
     assert_eq!(entry.stroke_width_pt(), None);
     assert_eq!(entry.stroke_dash(), None);
 }
+
+/// Pixels that are strongly yellow (blue well below red and green).
+fn yellow_pixels(rgba: &[u8]) -> usize {
+    rgba.as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|[r, g, b, _]| *r > 200 && *g > 200 && *b < 120)
+        .count()
+}
+
+#[wasm_bindgen_test]
+async fn a_render_leaves_out_the_files_annotations_only_when_asked() {
+    let mut engine = engine().await;
+    let doc = open_text(&mut engine);
+    engine
+        .apply_edit(
+            doc,
+            &EditCommand::add_highlight(0, 72.0, 90.0, 120.0, 30.0, YELLOW),
+        )
+        .unwrap();
+    let saved = engine.save_to_bytes(doc, false).unwrap();
+    // Reopened, the highlight is the file's own: pdfium paints it.
+    let file = engine.open(saved, None).unwrap();
+    let mut yellow = |hide| {
+        yellow_pixels(
+            &engine
+                .render_page(file, 0, 72, false, hide)
+                .unwrap()
+                .take_rgba(),
+        )
+    };
+    let shown = yellow(None);
+    assert!(shown > 1_000, "{shown} yellow pixels");
+    assert_eq!(yellow(Some(true)), 0);
+    assert_eq!(yellow(Some(false)), shown, "and back");
+
+    let resaved = engine.save_to_bytes(file, false).unwrap();
+    assert_eq!(saved_highlights(&resaved).len(), 1, "a save keeps it");
+}
+
+#[wasm_bindgen_test]
+async fn a_render_without_annotations_keeps_the_form_fields() {
+    let mut engine = engine().await;
+    let doc = engine.open(pdfs::ACROFORM.to_vec(), None).unwrap();
+    let shown = engine
+        .render_page(doc, 0, 72, false, None)
+        .unwrap()
+        .take_rgba();
+    let hidden = engine
+        .render_page(doc, 0, 72, false, Some(true))
+        .unwrap()
+        .take_rgba();
+    assert!(shown == hidden, "form fields are form data, still drawn");
+}

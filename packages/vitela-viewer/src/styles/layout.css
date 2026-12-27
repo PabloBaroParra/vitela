@@ -194,6 +194,11 @@
   gap: 8px;
 }
 
+.status-bar__notice {
+  color: var(--text);
+  font-weight: 600;
+}
+
 /* The three columns. */
 .viewer {
   background: var(--viewer-bg);
@@ -508,6 +513,12 @@
 
   .workspace__status {
     padding-inline: 8px;
+  }
+
+  /* The notice takes the page size's room: both do not fit in 360 px. */
+  .status-bar__view[data-annotations-hidden] .status-bar__page-size,
+  .status-bar__view[data-annotations-hidden] .status-bar__page-size + span {
+    display: none;
   }
 }
 

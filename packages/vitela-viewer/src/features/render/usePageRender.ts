@@ -21,7 +21,9 @@ export type PageRenderState =
  * edit, undo or redo puts another page there, it changes and the page is
  * painted again, without the old bitmap in the meantime. `paintKey` changes
  * when what pdfium draws on the same page does (a form field filled in): it
- * is painted again, keeping its bitmap until the new one arrives.
+ * is painted again, keeping its bitmap until the new one arrives. So it is
+ * when `hideAnnotations` (leave out the annotations the file carries)
+ * changes, and a render still in flight under the old setting is dropped.
  */
 export function usePageRender(
   engine: Engine,
@@ -30,6 +32,7 @@ export function usePageRender(
   dpi: number,
   pageKey = '',
   paintKey = '',
+  hideAnnotations = false,
 ): PageRenderState {
   const [state, setState] = useState<PageRenderState>({ status: 'idle' });
   /** The document and page the bitmap in `state` belongs to. */
@@ -51,7 +54,7 @@ export function usePageRender(
       const previous = prior.status === 'rendered' ? prior.page : prior.status === 'rendering' ? prior.previous : undefined;
       return previous ? { status: 'rendering', previous } : { status: 'rendering' };
     });
-    engine.renderPage(document, pageIndex, dpi).then(
+    engine.renderPage(document, pageIndex, dpi, { hideAnnotations }).then(
       (page) => {
         if (!stale) setState({ status: 'rendered', page });
       },
@@ -62,7 +65,7 @@ export function usePageRender(
     return () => {
       stale = true;
     };
-  }, [engine, document, pageIndex, dpi, pageKey, paintKey]);
+  }, [engine, document, pageIndex, dpi, pageKey, paintKey, hideAnnotations]);
 
   return document === null ? { status: 'idle' } : state;
 }

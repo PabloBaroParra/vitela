@@ -133,4 +133,29 @@ describe('usePageRender', () => {
     await waitFor(() => expect(result.current).toEqual({ status: 'rendered', page: filled }));
     expect(calls).toBe(2);
   });
+
+  it('paints the page again when its annotations are hidden or shown, and drops a render under the old setting', async () => {
+    const asked: { readonly hide: boolean | undefined; readonly land: (page: RenderedPage) => void }[] = [];
+    const engine = engineWith((_document, _index, _dpi, options) =>
+      new Promise((resolve) => asked.push({ hide: options?.hideAnnotations, land: resolve })),
+    );
+    const { result, rerender } = renderHook(({ hide }) => usePageRender(engine, 1, 0, 72, '4/0', '', hide), {
+      initialProps: { hide: false },
+    });
+    asked[0]!.land(page);
+    await waitFor(() => expect(result.current).toEqual({ status: 'rendered', page }));
+
+    // Hidden, then shown before that render lands: it is dropped, whenever it lands.
+    rerender({ hide: true });
+    expect(result.current).toEqual({ status: 'rendering', previous: page });
+    rerender({ hide: false });
+    expect(asked.map(({ hide }) => hide)).toEqual([false, true, false]);
+    const bare: RenderedPage = { width: 1, height: 1, rgba: new Uint8ClampedArray([1, 2, 3, 4]) };
+    const marked: RenderedPage = { width: 1, height: 1, rgba: new Uint8ClampedArray([5, 6, 7, 8]) };
+    asked[2]!.land(marked);
+    await waitFor(() => expect(result.current).toEqual({ status: 'rendered', page: marked }));
+    asked[1]!.land(bare);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(result.current).toEqual({ status: 'rendered', page: marked });
+  });
 });

@@ -30,6 +30,7 @@ import type {
   PageRect,
   PreparedImport,
   RenderedPage,
+  RenderPageOptions,
   SearchHit,
   SplitPart,
   ImagePageSize,
@@ -51,6 +52,7 @@ export type EngineRequest =
       readonly document: DocumentHandle;
       readonly pageIndex: number;
       readonly dpi: number;
+      readonly options?: RenderPageOptions;
     }
   | { readonly kind: 'close'; readonly document: DocumentHandle }
   | { readonly kind: 'save'; readonly document: DocumentHandle; readonly invalidateSignatures: boolean }

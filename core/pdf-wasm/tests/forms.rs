@@ -33,7 +33,7 @@ fn open_form(engine: &mut Engine) -> u32 {
 /// The page's pixels inside `rect` (`x, y, width, height` in PDF space,
 /// rendered at 72 dpi so a point is a pixel), row by row.
 fn pixels_in(engine: &mut Engine, doc: u32, rect: &[f64]) -> Vec<u8> {
-    let mut page = engine.render_page(doc, 0, 72, false).unwrap();
+    let mut page = engine.render_page(doc, 0, 72, false, None).unwrap();
     let width = page.width() as usize;
     let height = page.height() as usize;
     let rgba = page.take_rgba();

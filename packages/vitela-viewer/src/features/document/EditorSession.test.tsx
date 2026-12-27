@@ -1,6 +1,7 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { useSessionSignature } from '../annotations/signatureStore';
+import { useAnnotationVisibility, type AnnotationVisibility } from '../annotations/visibilityStore';
 import { useSessionClip, type ClipStore } from '../content/clipStore';
 import type { SignatureStore } from '../annotations/signatureStore';
 import { EditorSession } from './EditorSession';
@@ -25,6 +26,25 @@ describe('EditorSession', () => {
     act(() => seen[0]!.signatures.keep(new Uint8Array([2])));
     expect(seen[1]!.clips.clip).toBe(clip);
     expect(seen[1]!.signatures.signature).toEqual(new Uint8Array([2]));
+  });
+
+  it('shows or hides annotations in every editor inside', () => {
+    const seen: AnnotationVisibility[] = [];
+    function Editor({ index }: { readonly index: number }) {
+      seen[index] = useAnnotationVisibility();
+      return null;
+    }
+    render(
+      <>
+        <EditorSession>
+          <Editor index={0} />
+          <Editor index={1} />
+        </EditorSession>
+        <Editor index={2} />
+      </>,
+    );
+    act(() => seen[0]!.setShown(false));
+    expect(seen.map(({ shown }) => shown)).toEqual([false, false, true]);
   });
 
   it('leaves editors outside it a session each', () => {

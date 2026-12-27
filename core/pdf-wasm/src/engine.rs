@@ -202,7 +202,10 @@ impl Engine {
     }
 
     /// Renders a whole page at `dpi` (72 = one pixel per point), optionally
-    /// with its content colours inverted for dark mode.
+    /// with its content colours inverted for dark mode, and optionally
+    /// without the annotations the file carries (`hideAnnotations`: left out
+    /// or `undefined`, they are drawn). Form fields are form data and are
+    /// drawn either way.
     #[wasm_bindgen(js_name = renderPage)]
     pub fn render_page(
         &mut self,
@@ -210,9 +213,12 @@ impl Engine {
         page_index: u32,
         dpi: u32,
         invert_colors: bool,
+        hide_annotations: Option<bool>,
     ) -> Result<RenderedPage, JsValue> {
         let render = self.page_handle(doc, page_index).map_err(js_error)?;
-        let options = RenderOptions::new().with_invert_content_colors(invert_colors);
+        let options = RenderOptions::new()
+            .with_invert_content_colors(invert_colors)
+            .with_hide_annotations(hide_annotations.unwrap_or(false));
         let bitmap = self
             .renderer
             .render_page(render, page_index, dpi, None, options)

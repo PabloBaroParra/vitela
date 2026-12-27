@@ -277,6 +277,31 @@ watch build (`scripts/dev.mjs`) alongside Vite, so edits inside
   paints the saved one: square ends, mitred corners, dashes that grow with
   the width, and a shape's line wholly inside its box (`strokedBox`). Only
   where a rectangle's dashes start may differ.
+- **Show annotations** (`visibilityStore.ts`; Linux's zoom-menu check item): a
+  toggle (`aria-pressed`) in the **View** toolbar, by the zoom, takes every
+  annotation off the pages to read without them. It reaches both layers: the
+  `AnnotationLayer` is handed none, and the pages in view are rendered again
+  with `renderPage`'s `hideAnnotations`, which leaves out what the file
+  carries; form fields are form data and stay. The setting is one of
+  `usePageRender`'s inputs, so a render in flight under the other setting is
+  dropped, and the old bitmap stays up until the new one lands. View only: no
+  edit, no history step, no unsaved mark. While hidden, the status bar says
+  "Annotations hidden", nothing on the page can be selected or focused as an
+  annotation (a press selects text), and hiding lets go of the selected
+  annotation, the armed tool or signature and a comment's ring. What makes an
+  annotation or leads to one shows them again: arming a drawing tool, a stamp
+  or a signature, marking up the selection, an image dropped on a page (once
+  it is in), Previous / Next and going to a comment. Undo and redo do not, as
+  on Linux. Save, the recovery copy, Print, Export images and the thumbnails
+  (the page rail's and Organize's) never read it: they keep every annotation
+  they had. It is the session's (`EditorSession`: all document tabs share it,
+  as a Linux window's do), outlives a trip to Organize and the next document,
+  and is not remembered between visits. No key: Linux's Ctrl+Shift+H is
+  Firefox's Library, and ⌘+Shift+H is Home in Chrome and Safari.
+  `e2e/hide-annotations.spec.ts`: a file's highlight and a session's shape
+  hidden and shown (the bitmap's pixels and the layer) with a form field
+  unchanged, saved while hidden with both, a tool showing them again, and the
+  toggle and its notice at 360 px in both languages.
 - **Image stamps** (T-239): **Image** in the `Draw` toolbar opens a PNG/JPEG
   picker (a hidden `<input type=file>` labelled "Stamp image"); once the file
   reads it arms the `stamp` tool, and each click on a page stamps that image
@@ -1779,8 +1804,8 @@ container `App` renders in place of the one `DocumentWorkspace` it had).
   `visibility: hidden` in one grid cell (so their scroll and zoom stay laid
   out), `inert`, take no key or drop, offer no picker, and keep **no page
   or thumbnail bitmaps**: their pages draw again when shown. The content
-  clipboard and the last drawn signature are shared by all tabs
-  (`EditorSession`): copy in one document, paste in another.
+  clipboard, the last drawn signature and whether annotations are shown are
+  shared by all tabs (`EditorSession`): copy in one document, paste in another.
 - **History** (T-273): ONE `#document` entry for all tabs, its id the
   active tab; a switch replaces it. **Back closes the active tab** (asking
   first when it has unsaved edits) and, while another tab is open, stays on

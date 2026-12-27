@@ -46,7 +46,7 @@ export function useAnnotationEditing(
   edits: AnnotationChanges,
   annotations: readonly Annotation[],
   keyOf: (pageIndex: number) => string,
-  /** Select is the tool and the document lets annotations be edited. */
+  /** Select is the tool, the document lets annotations be edited and they are shown. */
   enabled: boolean,
   onSelect: () => void,
   focusLost: () => void,
@@ -124,6 +124,7 @@ export function useAnnotationEditing(
 
   return {
     selected,
+    select,
     deselect,
     input,
     changeSelected,

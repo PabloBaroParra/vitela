@@ -63,6 +63,7 @@ import type {
   SignaturePlacement,
   SigningCertificate,
   RenderedPage,
+  RenderPageOptions,
   TextRunEdit,
   TextBlockEdit,
   ImageEdit,
@@ -305,7 +306,7 @@ export interface CoreEngine extends CoreText {
     readonly start: number;
     readonly count: number;
   })[];
-  renderPage(doc: number, page: number, dpi: number, invert: boolean): Owned & {
+  renderPage(doc: number, page: number, dpi: number, invert: boolean, hideAnnotations?: boolean): Owned & {
     readonly width: number;
     readonly height: number;
     takeRgba(): Uint8Array;
@@ -421,8 +422,13 @@ export function documentEngine(core: CoreEngine, functions: CoreFunctions, edits
         throw error;
       }
     },
-    async renderPage(document: DocumentHandle, pageIndex: number, dpi: number): Promise<RenderedPage> {
-      const page = core.renderPage(document, pageIndex, dpi, false);
+    async renderPage(
+      document: DocumentHandle,
+      pageIndex: number,
+      dpi: number,
+      options?: RenderPageOptions,
+    ): Promise<RenderedPage> {
+      const page = core.renderPage(document, pageIndex, dpi, false, options?.hideAnnotations ?? false);
       try {
         const rgba = page.takeRgba();
         return {

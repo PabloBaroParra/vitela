@@ -39,6 +39,8 @@ interface PageSlotProps {
   readonly pageKey: string;
   /** What pdfium draws of its form fields: a change repaints it, keeping the old bitmap meanwhile. */
   readonly paintKey?: string;
+  /** Leave the file's own annotations out of the bitmap (the caller hands no session ones then). */
+  readonly hideAnnotations?: boolean;
   /** This page's session annotations, in paint order. */
   readonly annotations: readonly Annotation[];
   /** The image of each stamp added this session, by annotation id. */
@@ -88,13 +90,13 @@ export interface DrawingInput {
 }
 
 export const PageSlot = memo(function PageSlot(props: PageSlotProps) {
-  const { engine, document, index, page, pageKey, paintKey, annotations, stampImages, slot, dpi, label, scale } = props;
+  const { engine, document, index, page, pageKey, paintKey, hideAnnotations, annotations, stampImages, slot, dpi, label, scale } = props;
   const { hits, currentHit, selection, textInput, drawing, editing, selectedId, marked, onImageDrop } = props;
   const { content, contentState, contentHovered = null, contentSelected = null, contentGroup = null, contentOverlay = null } = props;
   const { fieldPlacement = null } = props;
   const placing = fieldPlacement && (fieldPlacement.pageIndex === null || fieldPlacement.pageIndex === index) ? fieldPlacement : null;
   const t = useT();
-  const render = usePageRender(engine, document, index, dpi, pageKey, paintKey);
+  const render = usePageRender(engine, document, index, dpi, pageKey, paintKey, hideAnnotations);
   const { shown: shownAnnotations, drag } = useAnnotationDrag(annotations, page, pageKey, scale, editing);
   const shown = render.status === 'rendered' ? render.page : render.status === 'rendering' ? render.previous : undefined;
   // An image dropped here is stamped, not opened: claiming the drop

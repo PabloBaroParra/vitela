@@ -81,6 +81,7 @@ export type {
   SigningIdentity,
   RadioButton,
   RenderedPage,
+  RenderPageOptions,
   Rgb,
   SearchHit,
   SplitPart,
