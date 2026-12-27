@@ -26,6 +26,7 @@ import type {
   FlattenedDocument,
   FormField,
   FreeTextLayout,
+  DuplicatedDocument,
   ImportedDocument,
   OpenedDocument,
   PagePoint,
@@ -123,6 +124,10 @@ export class EngineClient implements Engine {
 
   importPrepared(document: DocumentHandle, ids: readonly number[], index: number): Promise<ImportedDocument> {
     return this.send({ kind: 'importPrepared', document, ids, index });
+  }
+
+  duplicatePages(document: DocumentHandle, from: number, count: number): Promise<DuplicatedDocument> {
+    return this.send({ kind: 'duplicatePages', document, from, count });
   }
 
   search(document: DocumentHandle, query: string): Promise<SearchHit[]> {

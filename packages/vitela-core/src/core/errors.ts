@@ -23,6 +23,8 @@ export const INVALID_PAGE_SELECTION = 'InvalidPageSelection';
 
 /** The two passwords of a new protection: one is missing, or both are the same; the message is the core's. */
 export const INVALID_PASSWORDS = 'InvalidPasswords';
+/** A protected document has unsaved edits on its pages: only once the saved file is opened can they be duplicated. */
+export const UNSAVED_PAGE_EDITS = 'UnsavedPageEdits';
 
 /** A failure reported by the engine, carrying the core's kind as `name`. */
 export class EngineError extends Error {

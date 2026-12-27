@@ -219,7 +219,7 @@ fn overhang(bbox: Rect, visible: Rect) -> [f64; 4] {
 /// never turned keeps what it inherits. An imported page is the exception:
 /// the graft writes what it inherited onto the page itself, which the model's
 /// turn then replaces.
-fn saved_rotation(
+pub fn saved_rotation(
     document: &LopdfDocument,
     object: ObjectId,
     turned: Rotation,

@@ -1367,7 +1367,7 @@ and resizes as drawn and is saved there.
 (every document opens in View; each screen mounts afresh on a switch).
 
 - **Engine:** `applyEdit(handle, edit)` (`move` / `rotate` / `remove` of a run
-  of pages, `insertBlank` of one page), `undo`, `redo`. Each answers with the edited `DocumentInfo` plus
+  of pages, `insertBlank` of one page), `duplicatePages`, `undo`, `redo`. Each answers with the edited `DocumentInfo` plus
   `canUndo`/`canRedo`, and the worker has already run the core's
   `refreshPreview` inside the same request, so no render can land between an
   edit and its refresh. If the refresh fails the step is taken back.
@@ -1421,6 +1421,41 @@ and resizes as drawn and is saved there.
   gate is the one Move and Delete ask (`check_edit`: the assembly permission,
   then whether the encryption survives the full rewrite); without the
   permission the button is off and never opens.
+- **Duplicate** (toolbar button, beside Rotate and Delete): a copy of the
+  selected pages right after them, in their order, as one undo step; the
+  copies are then selected. In the Documents view it copies the selected
+  blocks, and each new block carries the name of the file its pages are from
+  (`BlockSource.copyOf`).
+  `engine.duplicatePages` → `pdf-wasm`'s `model/duplicate.rs`, by the route
+  of the Linux shell's Duplicate page: the pages are *imported* from a copy
+  of this same document (`ImportPages`), so each has an id, and a thumbnail,
+  of its own. While nothing on any page is unsaved, a page of an added PDF is
+  imported again from that PDF instead, and a blank page is another blank
+  page. Copies of this document that no page, undo or redo needs any more are
+  let go at the next duplicate.
+  - **Unsaved edits go too.** Linux copies the page as last saved and asks to
+    save first while an edit on a page is waiting. The web copies from what
+    Save would write (made in memory, and reused until something on a page
+    changes), so annotations, form values and content edits are on the copy.
+    A **protected** document refuses (`UnsavedPageEdits`) until it is saved
+    **and the saved file is opened**: reading its encrypted save back needs
+    passwords the model does not keep, and a save by itself leaves the edits
+    waiting, so it would refuse again.
+  - **Refused**, with the reason and nothing changed: a page with a digital
+    signature, an XFA form or layers. The permission is the one Move and
+    Delete ask, and a signed document warns at Save as after any page edit.
+  - **Said in the status line** when the copy cannot be identical: its links
+    to other pages do nothing (also to pages duplicated with it: a save
+    copies pages in one by one, as for Add PDFs), its accessibility tags stay behind, its form
+    fields are fields of their own with new names (`name-imported`: two
+    fields of one name would share one value).
+  - **Until it is saved and reopened** a copy is like a page of Add PDFs: its
+    annotations are drawn and its comments listed, but they and its form
+    fields cannot be edited, and an item of page content already edited once
+    asks for a save before some further edits, as after any import.
+- E2E (`e2e/duplicate-page.spec.ts`): a page the file highlights (order,
+  thumbnail, saved file, one undo), an unsaved watermark on the copy, the
+  refusal of a signed page, and the button at 360 px in Spanish.
 - **Extract** and **Split** (toolbar buttons; `features/extract/`): page
   tools that write **new files** and change nothing about the open document,
   so the assembly permission does not hold them back; like Undo, they are off

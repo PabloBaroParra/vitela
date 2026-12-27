@@ -15,6 +15,7 @@ export const en = {
   'organize.landscapeA4': 'Landscape A4',
   'organize.rotateLeft': 'Rotate left',
   'organize.rotateRight': 'Rotate right',
+  'organize.duplicate': 'Duplicate',
   'organize.delete': 'Delete',
   'organize.extract': 'Extract',
   'organize.split': 'Split',
@@ -24,6 +25,11 @@ export const en = {
   'organize.blocked':
     'This PDF does not allow its pages to be added, moved, rotated or deleted. Open it with its owner password to organize it.',
   'organize.changeFailed': 'Could not change the pages: {reason}',
+  'organize.duplicateUnsaved': 'This PDF is protected. To copy its unsaved edits too, save it and open the saved file.',
+  'organize.duplicateNotes': 'The copy is not identical: {notes}.',
+  'organize.duplicateNote.links': 'links to other pages do nothing in it',
+  'organize.duplicateNote.tags': 'it has no accessibility tags',
+  'organize.duplicateNote.fields': 'its form fields have new names',
   'organize.pagesOf': 'Pages of {name}',
   'organize.documentsIn': 'Documents in {name}',
   'organize.noPageSelected': { one: 'No page selected ({count} page)', other: 'No page selected ({count} pages)' },
@@ -69,6 +75,7 @@ export const es: Translation<typeof en> = {
   'organize.landscapeA4': 'A4 horizontal',
   'organize.rotateLeft': 'Girar izquierda',
   'organize.rotateRight': 'Girar derecha',
+  'organize.duplicate': 'Duplicar',
   'organize.delete': 'Eliminar',
   'organize.extract': 'Extraer',
   'organize.split': 'Dividir',
@@ -78,6 +85,12 @@ export const es: Translation<typeof en> = {
   'organize.blocked':
     'Este PDF no permite añadir, mover, girar ni eliminar sus páginas. Ábrelo con su contraseña de propietario para organizarlo.',
   'organize.changeFailed': 'No se pudieron cambiar las páginas: {reason}',
+  'organize.duplicateUnsaved':
+    'Este PDF está protegido. Para copiar también los cambios sin guardar, guárdalo y abre el archivo guardado.',
+  'organize.duplicateNotes': 'La copia no es idéntica: {notes}.',
+  'organize.duplicateNote.links': 'los enlaces a otras páginas no funcionan en ella',
+  'organize.duplicateNote.tags': 'no tiene etiquetas de accesibilidad',
+  'organize.duplicateNote.fields': 'sus campos de formulario tienen nombres nuevos',
   'organize.pagesOf': 'Páginas de {name}',
   'organize.documentsIn': 'Documentos de {name}',
   'organize.noPageSelected': {

@@ -100,21 +100,28 @@ impl DocumentBlock {
     /// `"imported"` (see `sourceId`).
     #[wasm_bindgen(getter)]
     pub fn source(&self) -> String {
-        match self.span.source {
-            SpanSource::Base => "base",
-            SpanSource::Blank => "blank",
-            SpanSource::Imported(_) => "imported",
-        }
-        .to_string()
+        kind_of(self.span.source).to_string()
     }
 
-    /// For an imported block, the id `importPrepared` reported for its PDF.
+    /// For an imported block, the id `importPrepared` reported for its PDF,
+    /// or that of a copy of this document (see `copyOf`).
     #[wasm_bindgen(getter, js_name = sourceId)]
     pub fn source_id(&self) -> Option<u32> {
-        match self.span.source {
-            SpanSource::Imported(id) => Some(id),
-            SpanSource::Base | SpanSource::Blank => None,
-        }
+        id_of(self.span.source)
+    }
+
+    /// For duplicated pages listed apart from their originals, where those
+    /// are from, in the words of `source`; else `undefined`.
+    #[wasm_bindgen(getter, js_name = copyOf)]
+    pub fn copy_of(&self) -> Option<String> {
+        self.span.copy_of.map(|source| kind_of(source).to_string())
+    }
+
+    /// The added PDF those originals are from, when `copyOf` is
+    /// `"imported"`.
+    #[wasm_bindgen(getter, js_name = copyOfId)]
+    pub fn copy_of_id(&self) -> Option<u32> {
+        self.span.copy_of.and_then(id_of)
     }
 
     /// 1-based, only when the block's PDF is split across several blocks.
@@ -133,5 +140,20 @@ impl DocumentBlock {
     #[wasm_bindgen(getter)]
     pub fn count(&self) -> u32 {
         self.span.count
+    }
+}
+
+fn kind_of(source: SpanSource) -> &'static str {
+    match source {
+        SpanSource::Base => "base",
+        SpanSource::Blank => "blank",
+        SpanSource::Imported(_) => "imported",
+    }
+}
+
+fn id_of(source: SpanSource) -> Option<u32> {
+    match source {
+        SpanSource::Imported(id) => Some(id),
+        SpanSource::Base | SpanSource::Blank => None,
     }
 }

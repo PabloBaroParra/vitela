@@ -305,28 +305,40 @@ pub fn document_from_lopdf(
 /// `Command::ImportPages` is what spends the run. Never a number the caller
 /// derived from the pages it can see: a deleted page's id is still owned by
 /// the base PDF, and reusing it makes the session unsaveable.
+///
+/// A page the source's page tree turns carries that turn here, unlike a base
+/// page ([`populate_document`] reads only a page's own `/Rotate`): the graft
+/// writes what a page inherits onto the page, and the replay then turns it to
+/// what the model says, so a model that said "upright" would undo it.
 pub fn imported_pages_from_lopdf(
     lopdf: &LopdfDocument,
     source: ImportedDocumentId,
     first_page_id: PageId,
 ) -> Result<Vec<Page>, SaveError> {
+    let raw = lopdf.as_lopdf();
     populate_document(lopdf)?
         .into_iter()
+        .zip(raw.get_pages().into_values())
         .enumerate()
-        .map(|(index, page)| {
+        .map(|(index, (page, object_id))| {
             let offset = u32::try_from(index)
                 .map_err(|_| SaveError::InvalidSaveRequest("imported PDF has too many pages"))?;
             let id = first_page_id
                 .0
                 .checked_add(offset)
                 .ok_or(SaveError::InvalidSaveRequest("page id space is exhausted"))?;
+            let rotation = if raw.get_dictionary(object_id)?.has(b"Rotate") {
+                page.rotation
+            } else {
+                Rotation::None.rotated_by(pdf_edit::page_rotation(raw, object_id) as i32)
+            };
             Ok(Page::imported(
                 PageId(id),
                 source,
                 index as u32,
                 page.size,
                 page.orientation,
-                page.rotation,
+                rotation,
             ))
         })
         .collect()
@@ -846,6 +858,50 @@ mod tests {
             ]
         );
         assert_eq!(pages[1].rotation, Rotation::Clockwise90);
+    }
+
+    /// Pages whose `/Rotate` stands on the page tree's root, the first with
+    /// one of its own.
+    fn turned_by_its_page_tree() -> LopdfDocument {
+        let mut raw = labeled_pdf(&["P1", "P2"]);
+        let first = raw.get_pages()[&1];
+        let root = raw
+            .get_dictionary(first)
+            .and_then(|page| page.get(b"Parent"))
+            .and_then(|parent| parent.as_reference())
+            .unwrap();
+        raw.get_dictionary_mut(root).unwrap().set("Rotate", 90);
+        raw.get_dictionary_mut(first).unwrap().set("Rotate", 180);
+        LopdfDocument::from_lopdf(raw)
+    }
+
+    #[test]
+    fn an_imported_page_keeps_the_turn_it_inherits() {
+        let source = turned_by_its_page_tree();
+        let id = ImportedDocumentId(1);
+        let base = LopdfDocument::from_lopdf(labeled_pdf(&["base"]));
+        let original = populate_document(&base).unwrap();
+        let mut current = original.clone();
+        current.extend(imported_pages_from_lopdf(&source, id, PageId(1)).unwrap());
+        assert_eq!(current[1].rotation, Rotation::Clockwise180);
+        assert_eq!(current[2].rotation, Rotation::Clockwise90);
+        // Turned once more in the session, over what it inherits.
+        let mut turned = current[2].clone();
+        turned.id = PageId(3);
+        turned.rotation = turned.rotation.rotated_by(90);
+        current.push(turned);
+
+        let sources = [(id, &source)];
+        let saved =
+            replay_page_ops(&base, &original, &current, ImportedSources::new(&sources)).unwrap();
+
+        let saved = saved.document.as_lopdf();
+        let turns: Vec<_> = saved
+            .get_pages()
+            .into_values()
+            .map(|page| pdf_edit::page_rotation(saved, page))
+            .collect();
+        assert_eq!(turns, [0, 180, 90, 180]);
     }
 
     #[test]

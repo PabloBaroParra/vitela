@@ -104,9 +104,24 @@ pub enum SpanSource {
     Base,
     /// Inserted blank pages.
     Blank,
-    /// A PDF added by an import; the id is one of its
-    /// [`ImportReport::source_ids`].
+    /// A PDF added by an import, the id being one of its
+    /// [`ImportReport::source_ids`]; or a copy of this document that
+    /// duplicated pages were taken from ([`BlockSpan::copy_of`] says of what).
     Imported(u32),
+}
+
+impl From<BlockSource> for SpanSource {
+    fn from(source: BlockSource) -> Self {
+        match source {
+            BlockSource::Base => SpanSource::Base,
+            BlockSource::Blank => SpanSource::Blank,
+            // Handed out one by one, and checked into a `u32` when an import
+            // reports them.
+            BlockSource::Imported(id) => {
+                SpanSource::Imported(u32::try_from(id.0).unwrap_or(u32::MAX))
+            }
+        }
+    }
 }
 
 /// One block of the Documents view: a contiguous run of pages from one PDF,
@@ -114,6 +129,9 @@ pub enum SpanSource {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BlockSpan {
     pub source: SpanSource,
+    /// For duplicated pages listed apart from their originals, where those
+    /// are from: never a copy itself.
+    pub copy_of: Option<SpanSource>,
     /// `Some(n)` (1-based) only when the source is split across more than
     /// one block.
     pub part: Option<u32>,
@@ -206,16 +224,10 @@ impl DocumentModel {
                 // The page count crosses this boundary as a `u32`, so no run
                 // inside it can overflow one.
                 let count = block.pages.len() as u32;
+                let original = self.copies.original_of(block.source);
                 let span = BlockSpan {
-                    source: match block.source {
-                        BlockSource::Base => SpanSource::Base,
-                        BlockSource::Blank => SpanSource::Blank,
-                        // Every imported id was checked into a `u32` when the
-                        // import reported it.
-                        BlockSource::Imported(id) => {
-                            SpanSource::Imported(u32::try_from(id.0).unwrap_or(u32::MAX))
-                        }
-                    },
+                    source: SpanSource::from(block.source),
+                    copy_of: (original != block.source).then(|| original.into()),
                     part: block.part,
                     start,
                     count,

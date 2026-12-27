@@ -18,16 +18,23 @@
 // then runs, after the pages that edit left.
 
 import { useCallback, useRef, useState } from 'react';
-import { EDIT_NOT_PERMITTED, errorKind, errorMessage } from '@vitela/core';
-import type { EditedDocument, Engine, ImportedDocument, PageEdit } from '@vitela/core';
+import { EDIT_NOT_PERMITTED, UNSAVED_PAGE_EDITS, errorKind, errorMessage } from '@vitela/core';
+import type { DuplicateNote, DuplicatedDocument, EditedDocument, Engine, ImportedDocument, PageEdit } from '@vitela/core';
+import { useT } from '../../i18n/LocaleContext';
 import type { OpenDocument } from '../document/useDocument';
 import { useSaveWaitsFor } from '../save/MarkDirtyContext';
+import type { PageRun } from './selection';
+
+const NO_NOTES: readonly DuplicateNote[] = [];
 
 export type OrganizeSession = ReturnType<typeof useOrganize>;
 
 export function useOrganize(engine: Engine, document: OpenDocument, onEdited: (edited: EditedDocument) => void) {
+  const t = useT();
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  /** What the pages just duplicated do not have, until the next step. */
+  const [notes, setNotes] = useState<readonly DuplicateNote[]>(NO_NOTES);
   const [denied, setDenied] = useState(false);
   /** Synchronous twin of `pending`: two clicks in one frame must not send two edits. */
   const busy = useRef(false);
@@ -61,6 +68,7 @@ export function useOrganize(engine: Engine, document: OpenDocument, onEdited: (e
       busy.current = true;
       setPending(true);
       if (clearFailure) setFailure(null);
+      setNotes(NO_NOTES);
       const running = (async () => {
         try {
           const edited = await step();
@@ -70,7 +78,7 @@ export function useOrganize(engine: Engine, document: OpenDocument, onEdited: (e
           return edited;
         } catch (error) {
           if (errorKind(error) === EDIT_NOT_PERMITTED) setDenied(true);
-          setFailure(errorMessage(error));
+          setFailure(errorKind(error) === UNSAVED_PAGE_EDITS ? t('organize.duplicateUnsaved') : errorMessage(error));
           return null;
         } finally {
           busy.current = false;
@@ -80,7 +88,7 @@ export function useOrganize(engine: Engine, document: OpenDocument, onEdited: (e
       settled.current = running;
       return running;
     },
-    [onEdited],
+    [onEdited, t],
   );
 
   /** Runs `step` once the step in flight, if any, has ended: never dropped. */
@@ -111,6 +119,15 @@ export function useOrganize(engine: Engine, document: OpenDocument, onEdited: (e
       runInTurn(() => engine.importPrepared(handle, ids, pageCount.current)),
     [runInTurn, engine, handle],
   );
+  /** Puts a copy of `pages` right after them, as one step. */
+  const duplicate = useCallback(
+    async (pages: PageRun): Promise<DuplicatedDocument | null> => {
+      const duplicated = await run(() => engine.duplicatePages(handle, pages.from, pages.count));
+      if (duplicated) setNotes(duplicated.notes);
+      return duplicated;
+    },
+    [run, engine, handle],
+  );
   const canUndo = !!document.canUndo;
   const canRedo = !!document.canRedo;
   const undo = useCallback(
@@ -122,5 +139,5 @@ export function useOrganize(engine: Engine, document: OpenDocument, onEdited: (e
     [run, engine, handle, canRedo],
   );
 
-  return { allowed, pending, failure, canUndo, canRedo, apply, importPrepared, undo, redo };
+  return { allowed, pending, failure, notes, canUndo, canRedo, apply, importPrepared, duplicate, undo, redo };
 }

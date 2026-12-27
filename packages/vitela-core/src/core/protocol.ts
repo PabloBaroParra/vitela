@@ -26,6 +26,7 @@ import type {
   FlattenedDocument,
   FormField,
   FreeTextLayout,
+  DuplicatedDocument,
   ImportedDocument,
   OpenedDocument,
   PagePoint,
@@ -70,6 +71,7 @@ export type EngineRequest =
       readonly ids: readonly number[];
       readonly index: number;
     }
+  | { readonly kind: 'duplicatePages'; readonly document: DocumentHandle; readonly from: number; readonly count: number }
   | { readonly kind: 'search'; readonly document: DocumentHandle; readonly query: string }
   | {
       readonly kind: 'selectText';
@@ -226,6 +228,7 @@ export interface EngineResults {
   prepareImport: PreparedImport;
   discardImport: void;
   importPrepared: ImportedDocument;
+  duplicatePages: DuplicatedDocument;
   search: SearchHit[];
   selectText: TextSelection;
   selectWord: TextSelection;

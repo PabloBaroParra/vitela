@@ -52,6 +52,7 @@ function fakeEngine(overrides: Partial<Engine> = {}): Engine {
     prepareImport: async () => ({ id: 1, pageCount: 1, warnings: [] }),
     discardImport: async () => {},
     importPrepared: async () => ({ ...edited, sourceIds: [1] }),
+    duplicatePages: async () => ({ ...edited, notes: [] }),
     annotations: async () => [],
     comments: async () => [],
     commentThreads: async () => [],
@@ -805,6 +806,26 @@ describe('handleRequest', () => {
       ['discardImport', 3],
       ['importPrepared', 5, [3, 4], 1],
     ]);
+  });
+
+  it('answers a duplicate with the edited document, and forwards its refusal by name', async () => {
+    const calls: unknown[][] = [];
+    const duplicated = { ...edited, notes: ['tags' as const] };
+    const engine = fakeEngine({ duplicatePages: async (...args) => (calls.push(args), duplicated) });
+    const request = { kind: 'duplicatePages', document: 5, from: 1, count: 2 } as const;
+    expect(await handleRequest(engine, { id: 1, request })).toEqual({
+      message: { type: 'result', id: 1, value: duplicated },
+      transfer: [],
+    });
+    expect(calls).toEqual([[5, 1, 2]]);
+
+    const refusal = Object.assign(new Error('save it first'), { name: 'UnsavedPageEdits' });
+    const refusing = fakeEngine({ duplicatePages: async () => Promise.reject(refusal) });
+    expect((await handleRequest(refusing, { id: 2, request })).message).toMatchObject({
+      type: 'error',
+      name: 'UnsavedPageEdits',
+      message: 'save it first',
+    });
   });
 
   it('forwards a password failure of an import source by name', async () => {

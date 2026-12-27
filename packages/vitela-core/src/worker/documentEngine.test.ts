@@ -232,6 +232,8 @@ function fakeCore(
   let nextId = 0;
   let nextPrepared = 1;
   let nextSource = 1;
+  /** By the source of a copy: the added PDF it is a copy of, `undefined` for the opened document. */
+  const copiesOfAdded = new Map<number, number | undefined>();
   let nextPageId = 200;
   const known = (doc: number) => {
     const entry = open.get(doc);
@@ -847,9 +849,20 @@ function fakeCore(
       record(entry, { pages, annotations: entry.annotations, fields: entry.fields }, true);
       return { pageCount: added.length, sourceIds: new Uint32Array(sourceIds), free: () => freed.push('imported') };
     },
+    duplicatePages: (doc, from, count) => {
+      const entry = known(doc);
+      if (options.assembly === false) throw named('EditNotPermitted', 'the document does not permit page assembly');
+      const source = nextSource++;
+      const copies = entry.pages.slice(from, from + count).map((page) => ({ ...page, id: nextPageId++, source }));
+      const pages = [...entry.pages];
+      pages.splice(from + count, 0, ...copies);
+      record(entry, { pages, annotations: entry.annotations, fields: entry.fields }, true);
+      copiesOfAdded.set(source, entry.pages[from]!.source);
+      return ['links', 'fields'];
+    },
     importRefusal: (doc) => (known(doc), options.assembly === false ? 'no assembly' : undefined),
     documentBlocks: (doc) => {
-      const blocks: { source: string; sourceId: number | undefined; part: undefined; start: number; count: number; free(): void }[] = [];
+      const blocks: { source: string; sourceId: number | undefined; copyOf: string | undefined; copyOfId: number | undefined; part: undefined; start: number; count: number; free(): void }[] = [];
       known(doc).pages.forEach((page, index) => {
         const source = page.source ?? 0;
         const last = blocks.at(-1);
@@ -858,6 +871,8 @@ function fakeCore(
           blocks.push({
             source: source === 0 ? 'base' : 'imported',
             sourceId: source === 0 ? undefined : source,
+            copyOf: copiesOfAdded.has(source) ? (copiesOfAdded.get(source) ? 'imported' : 'base') : undefined,
+            copyOfId: copiesOfAdded.get(source),
             part: undefined,
             start: index,
             count: 1,
@@ -1838,6 +1853,51 @@ describe('documentEngine', () => {
     const source = await engine.prepareImport(new Uint8Array([1]));
     await expect(engine.importPrepared(handle, [source.id], 1)).rejects.toThrow('preview failed');
     expect(core.pageCount(handle)).toBe(1);
+  });
+
+  it('duplicates pages as one step, refreshes the preview and says what the copies lack and are copies of', async () => {
+    const { core, edits, refreshed } = fakeCore({ pages: 3 });
+    const engine = documentEngine(core, geometry, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+
+    const duplicated = await engine.duplicatePages(handle, 0, 2);
+    expect(duplicated).toMatchObject({ canUndo: true, notes: ['links', 'fields'] });
+    expect(duplicated.info.blocks.map((block) => block.source)).toEqual([
+      { kind: 'base' },
+      { kind: 'imported', id: 1, copyOf: { kind: 'base' } },
+      { kind: 'base' },
+    ]);
+    expect(duplicated.info.pageIds).toEqual([100, 101, 200, 201, 102]);
+    expect(refreshed).toEqual([handle]);
+
+    const undone = await engine.undo(handle);
+    expect(undone.info.pageIds).toEqual([100, 101, 102]);
+    expect(undone.canUndo).toBe(false);
+  });
+
+  it('says which added PDF a copy of its page is of', async () => {
+    const { core, edits } = fakeCore({ pages: 1 });
+    const engine = documentEngine(core, geometry, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    const source = await engine.prepareImport(new Uint8Array([1]));
+    const { sourceIds } = await engine.importPrepared(handle, [source.id], 1);
+    const { info } = await engine.duplicatePages(handle, 1, 1);
+    expect(info.blocks.at(-1)!.source).toMatchObject({ copyOf: { kind: 'imported', id: sourceIds[0] } });
+  });
+
+  it('takes a duplicated page back when the preview cannot show it, and passes a refusal through', async () => {
+    const failing = fakeCore({ pages: 1, failRefresh: true });
+    const engine = documentEngine(failing.core, geometry, failing.edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    await expect(engine.duplicatePages(handle, 0, 1)).rejects.toThrow('preview failed');
+    expect(failing.core.pageCount(handle)).toBe(1);
+
+    const refusing = fakeCore({ assembly: false });
+    const other = documentEngine(refusing.core, geometry, refusing.edits);
+    const opened = await other.open(new Uint8Array([10]));
+    await expect(other.duplicatePages(opened.handle, 0, 1)).rejects.toMatchObject({ name: 'EditNotPermitted' });
+    await other.close(opened.handle);
+    await expect(other.duplicatePages(opened.handle, 0, 1)).rejects.toMatchObject({ name: 'DocumentNotFound' });
   });
 
   it('refuses an edit of a closed document', async () => {

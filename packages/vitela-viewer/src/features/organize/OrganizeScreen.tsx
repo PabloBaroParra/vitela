@@ -1,6 +1,6 @@
 // Container: the Organize screen — every page (Pages view) or every block of
 // pages from one PDF (Documents view) as a thumbnail, to reorder (drag, or
-// Ctrl+Shift+arrow), rotate and delete, plus Add PDFs (picker or drop) and
+// Ctrl+Shift+arrow), rotate, duplicate and delete, plus Add PDFs (picker or drop) and
 // Add blank page (after the selection, or at the end), Extract (the
 // selection) and Split — the workspace's dialogs — with undo/redo. The selection is one contiguous run of cards, which is always one
 // contiguous run of pages, so each operation is one core command and one undo
@@ -101,23 +101,24 @@ export function OrganizeScreen({ engine, document, onEdited, onSourcesNamed, pag
   const canInsert = organize.allowed && !organize.pending;
 
   /**
-   * Applies `edit` and, once the core took it, selects what `next` says in the
-   * edited document. `next` answers in the units of the view the edit started
-   * in; when the view was switched while the edit was in flight, the same
+   * Waits for `step` and, once the core took it, selects what `next` says in
+   * the edited document. `next` answers in the units of the view the step
+   * started in; when the view was switched while it was in flight, the same
    * pages are selected in the view on screen now.
    */
-  const edit = useCallback(
-    async (pageEdit: PageEdit, next: (edited: EditedDocument, units: Units) => Selection | null) => {
+  const settle = useCallback(
+    async (step: Promise<EditedDocument | null>, next: (edited: EditedDocument, units: Units) => Selection | null) => {
       const startedIn = view;
-      const edited = await organize.apply(pageEdit);
+      const edited = await step;
       if (!edited) return;
       const before = unitsOf(startedIn, edited.info);
       const chosenThen = next(edited, before);
       const now = viewNow.current;
       setChosen(chosenThen && now !== startedIn ? reselect(chosenThen, before, unitsOf(now, edited.info)) : chosenThen);
     },
-    [organize, view],
+    [view],
   );
+  const edit = (pageEdit: PageEdit, next: Parameters<typeof settle>[1]) => settle(organize.apply(pageEdit), next);
 
   const importAll = useCallback(
     async (sources: readonly PreparedSource[]) => {
@@ -143,6 +144,15 @@ export function OrganizeScreen({ engine, document, onEdited, onSourcesNamed, pag
 
   const rotate = (degrees: number) => {
     if (canEdit && pages) void edit({ kind: 'rotate', ...pages, degrees }, () => selection);
+  };
+  /**
+   * A copy of the selected pages goes in right after them, in their order,
+   * and is selected.
+   */
+  const duplicate = () => {
+    if (!canEdit || !pages) return;
+    const copies = { from: pages.from + pages.count, count: pages.count };
+    void settle(organize.duplicate(pages), (_edited, after) => selectRun(after.covering(copies)));
   };
   const remove = () => {
     if (!canEdit || !pages || !run) return;
@@ -278,6 +288,7 @@ export function OrganizeScreen({ engine, document, onEdited, onSourcesNamed, pag
         onSplit={pageTools?.split}
         onRotateLeft={() => rotate(-90)}
         onRotateRight={() => rotate(90)}
+        onDuplicate={duplicate}
         onDelete={remove}
         onMoveEarlier={() => moveSelectionBy(-1)}
         onMoveLater={() => moveSelectionBy(1)}
@@ -293,6 +304,13 @@ export function OrganizeScreen({ engine, document, onEdited, onSourcesNamed, pag
         onCancelPassword={adding.cancelPassword}
       />
       {organize.failure && <StatusLine tone="error">{t('organize.changeFailed', { reason: organize.failure })}</StatusLine>}
+      {organize.notes.length > 0 && (
+        <StatusLine>
+          {t('organize.duplicateNotes', {
+            notes: organize.notes.map((note) => t(`organize.duplicateNote.${note}`)).join('; '),
+          })}
+        </StatusLine>
+      )}
       <ThumbnailGrid
         {...grid}
         // A new grid per view: its scroll and drag state belong to the cards it showed.

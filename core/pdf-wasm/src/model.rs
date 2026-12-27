@@ -43,9 +43,13 @@ pub struct DocumentModel {
     has_password: bool,
     /// The PDFs this session imported pages from ([`import`]), which every
     /// save and preview resolves imported pages through — the same registry
-    /// `pdf-ffi` uses. Kept for the whole session: a redo of an undone import
-    /// needs its sources under the same ids.
+    /// `pdf-ffi` uses. An added PDF is kept for the whole session: a redo of an
+    /// undone import needs its sources under the same ids. A copy in `copies`
+    /// goes once nothing needs it.
     imported: ImportedSourceRegistry,
+    /// The copies of this document that duplicated pages were taken from
+    /// ([`duplicate`]), registered in `imported`.
+    copies: duplicate::Copies,
     opened_rotations: OpenedRotations,
     /// Hands out the id of each annotation this session adds
     /// ([`annotation`]): one per document, never reused, as in `pdf-ffi`.
@@ -81,6 +85,7 @@ impl DocumentModel {
             checkpoints: pdf_save::Checkpoints::default(),
             has_password: credentials.render_password().is_some(),
             imported: ImportedSourceRegistry::new(),
+            copies: duplicate::Copies::default(),
             opened_rotations,
             annotation_ids,
             preview: preview::PreviewMarks::default(),
@@ -181,6 +186,7 @@ mod checkpoint;
 mod clipboard;
 mod compress;
 mod content;
+mod duplicate;
 mod edit;
 mod export;
 mod extract;
@@ -211,6 +217,7 @@ pub use content::{
     ContentImageView, ContentPathView, ContentRunView, PageContentView, TextBlockView,
     TextLineView, TextRunStyleView,
 };
+pub use duplicate::CopyNote;
 pub use edit::PageEdit;
 pub use export::{
     encode_page_image, format_from_name, format_name, page_image_file_name, parse_page_selection,

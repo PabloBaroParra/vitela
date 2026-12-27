@@ -46,6 +46,8 @@ export async function handleRequest(engine: Engine, { id, request }: RequestEnve
         return result(id, undefined);
       case 'importPrepared':
         return result(id, await engine.importPrepared(request.document, request.ids, request.index));
+      case 'duplicatePages':
+        return result(id, await engine.duplicatePages(request.document, request.from, request.count));
       // Text replies are small (a few rects per line or match): copied, not
       // transferred.
       case 'search':

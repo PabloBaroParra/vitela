@@ -4,7 +4,7 @@
 // still a page run, so the core takes the same move/rotate/remove commands in
 // both views and each stays one undo step. Pure.
 
-import type { DocumentBlock } from '@vitela/core';
+import type { CopiedSource, DocumentBlock } from '@vitela/core';
 import type { ViewerT } from '../../i18n/catalog';
 import { clampSelection, runOf, selectRun, type PageRun, type Selection } from './selection';
 
@@ -67,7 +67,8 @@ export function reselect(selection: Selection, from: Units, to: Units): Selectio
 /**
  * What a block card is called: the opened PDF's name, the file an import
  * came from (`importedNames`, by source id), or "Blank pages"; with its part
- * number when the PDF is split across blocks.
+ * number when the PDF is split across blocks. Duplicated pages listed apart
+ * are called as what they are copies of.
  */
 export function blockLabel(
   block: DocumentBlock,
@@ -75,7 +76,7 @@ export function blockLabel(
   importedNames: ReadonlyMap<number, string>,
   t: ViewerT,
 ): string {
-  const { source } = block;
+  const source: CopiedSource = (block.source.kind === 'imported' && block.source.copyOf) || block.source;
   const name =
     source.kind === 'base'
       ? documentName
