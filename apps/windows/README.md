@@ -506,8 +506,10 @@ comment, its replies or their authors, whatever the case and accents
 page, colour and type (`Viewer/CommentFilter.cs`). A page heading counts its shown
 cards and goes to the page. Delete in the header removes every shown thread as one
 step after asking, and says which it kept: locked, certified or read-only
-(`Viewer/CommentRemoval.cs`). Deleting a comment the file carried redraws its page, since the page
-itself paints it. `Tests/CommentCardsSmoke.targets` covers the cards.
+(`Viewer/CommentRemoval.cs`). Export writes a review summary, as Markdown or CSV, of all
+of them or the shown ones (`Viewer/CommentSummary.cs`); it needs the permission to copy
+text. Deleting a comment the file carried redraws its page, since the page itself
+paints it. `Tests/CommentCardsSmoke.targets` covers the cards.
 
 Edit now shows an **Edit PDF** heading, an availability notice and separate
 **Text** and **Images** cards with wrapping icon-and-label controls. The notice

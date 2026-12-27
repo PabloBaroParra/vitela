@@ -606,6 +606,48 @@ comments-bulk-kept-read-only =
         [one] 1 comment from an added PDF was kept: it cannot be changed.
        *[other] { $count } comments from an added PDF were kept: they cannot be changed.
     }
+# The review summary: $document and $file are file names, $stem one without its
+# extension; $shown and $count (Number) count comments; $color is "#RRGGBB".
+comments-export = Export summary
+comments-export-markdown = Markdown (.md)…
+comments-export-csv = CSV spreadsheet (.csv)…
+comments-export-scope-title = Export which comments?
+comments-export-scope-detail = The search and filters show { $shown } of { $count } comments.
+comments-export-scope-shown = Shown ({ $shown })
+comments-export-scope-all = All ({ $count })
+comments-export-accept = Export
+comments-export-filter-markdown = Markdown
+comments-export-filter-csv = CSV
+comments-export-file-name = { $stem }-comments
+comments-export-cancelled = Comment summary not exported.
+comments-export-did =
+    { $count ->
+        [one] Summary of 1 comment saved to { $file }.
+       *[other] Summary of { $count } comments saved to { $file }.
+    }
+comments-export-failed = Could not write { $file }: { $error }
+comments-export-none = There are no comments to export.
+comments-export-heading = Comments on { $document }
+comments-export-count-all =
+    { $count ->
+        [one] 1 comment.
+       *[other] { $count } comments.
+    }
+comments-export-count-shown = { $shown } of { $count } comments: the ones the search and filters show.
+comments-export-open = Open
+comments-export-no-text = (no text)
+comments-export-color = Color: { $color }
+comments-export-thread = Thread
+comments-export-page = Page
+comments-export-type = Type
+comments-export-entry = Entry
+comments-export-entry-comment = Comment
+comments-export-entry-reply = Reply
+comments-export-author = Author
+comments-export-date = Date
+comments-export-color-column = Color
+comments-export-status = Status
+comments-export-text = Text
 # $page (Number) - one-based page number.
 comments-read-title = Comment — page { $page }
 comments-close = Close

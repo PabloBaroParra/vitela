@@ -561,6 +561,48 @@ comments-bulk-kept-read-only =
         [one] Se conservó 1 comentario de un PDF añadido: no se puede cambiar.
        *[other] Se conservaron { $count } comentarios de un PDF añadido: no se pueden cambiar.
     }
+# The review summary: $document and $file are file names, $stem one without its
+# extension; $shown and $count (Number) count comments; $color is "#RRGGBB".
+comments-export = Exportar resumen
+comments-export-markdown = Markdown (.md)…
+comments-export-csv = Hoja de cálculo CSV (.csv)…
+comments-export-scope-title = ¿Qué comentarios quieres exportar?
+comments-export-scope-detail = La búsqueda y los filtros muestran { $shown } de { $count } comentarios.
+comments-export-scope-shown = Mostrados ({ $shown })
+comments-export-scope-all = Todos ({ $count })
+comments-export-accept = Exportar
+comments-export-filter-markdown = Markdown
+comments-export-filter-csv = CSV
+comments-export-file-name = { $stem }-comentarios
+comments-export-cancelled = No se exportó el resumen de comentarios.
+comments-export-did =
+    { $count ->
+        [one] Resumen de 1 comentario guardado en { $file }.
+       *[other] Resumen de { $count } comentarios guardado en { $file }.
+    }
+comments-export-failed = No se pudo escribir { $file }: { $error }
+comments-export-none = No hay comentarios que exportar.
+comments-export-heading = Comentarios de { $document }
+comments-export-count-all =
+    { $count ->
+        [one] 1 comentario.
+       *[other] { $count } comentarios.
+    }
+comments-export-count-shown = { $shown } de { $count } comentarios: los que muestran la búsqueda y los filtros.
+comments-export-open = Abierto
+comments-export-no-text = (sin texto)
+comments-export-color = Color: { $color }
+comments-export-thread = Hilo
+comments-export-page = Página
+comments-export-type = Tipo
+comments-export-entry = Entrada
+comments-export-entry-comment = Comentario
+comments-export-entry-reply = Respuesta
+comments-export-author = Autor
+comments-export-date = Fecha
+comments-export-color-column = Color
+comments-export-status = Estado
+comments-export-text = Texto
 comments-read-title = Comentario — página { $page }
 comments-close = Cerrar
 # $count (Number) - comments in the document.
