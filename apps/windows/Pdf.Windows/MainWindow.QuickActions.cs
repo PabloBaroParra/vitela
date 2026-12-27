@@ -94,7 +94,7 @@ public sealed partial class MainWindow
 
     private void QuickActionsLayer_SizeChanged(object sender, SizeChangedEventArgs e) => ScheduleQuickActions();
 
-    /// <summary>Re-places the bar once the page view is laid out again, coalescing every request made before then.</summary>
+    /// <summary>Re-places this bar and the selected text's once the page view is laid out again, coalescing every request made before then.</summary>
     private void ScheduleQuickActions()
     {
         if (_quickActionsScheduled) return;
@@ -103,6 +103,7 @@ public sealed partial class MainWindow
         {
             _quickActionsScheduled = false;
             RefreshQuickActions();
+            RefreshSelectionBar();
         });
     }
 
@@ -128,6 +129,11 @@ public sealed partial class MainWindow
             bar.Visibility = Visibility.Collapsed;
             return;
         }
+        MoveOnLayer(bar, origin);
+    }
+
+    private static void MoveOnLayer(Border bar, (double X, double Y) origin)
+    {
         Canvas.SetLeft(bar, Math.Round(origin.X));
         Canvas.SetTop(bar, Math.Round(origin.Y));
     }
@@ -149,8 +155,19 @@ public sealed partial class MainWindow
         _quickCopy.IsEnabled = offer.Copy;
         _quickDelete.IsEnabled = offer.Delete;
 
-        var slot = _slots[(int)selected.PageIndex];
-        var placed = _facade.PlaceRect(selected.Bounds, PlacementOf(slot, (int)selected.PageIndex));
+        return BesideOnLayer(QuickActionsBar, selected.PageIndex, selected.Bounds);
+    }
+
+    /// <summary>
+    /// Shows and measures <paramref name="bar"/>, and returns where it goes on
+    /// the layer beside <paramref name="bounds"/> (PDF space) — or
+    /// <c>null</c> when that box is out of view.
+    /// </summary>
+    private (double X, double Y)? BesideOnLayer(Border bar, uint pageIndex, AnnotationRect bounds)
+    {
+        if (_session is null || pageIndex >= _slots.Count || pageIndex >= _session.Pages.Count) return null;
+        var slot = _slots[(int)pageIndex];
+        var placed = _facade.PlaceRect(bounds, PlacementOf(slot, (int)pageIndex));
         global::Windows.Foundation.Point corner;
         try
         {
@@ -161,9 +178,9 @@ public sealed partial class MainWindow
             // The page is not in the live tree (yet): nothing to stand beside.
             return null;
         }
-        QuickActionsBar.Visibility = Visibility.Visible;
-        QuickActionsBar.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
-        var size = QuickActionsBar.DesiredSize;
+        bar.Visibility = Visibility.Visible;
+        bar.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        var size = bar.DesiredSize;
         return ContentQuickActions.BarOrigin(placed with { Left = corner.X, Top = corner.Y }, size.Width, size.Height,
             QuickActionsLayer.ActualWidth, QuickActionsLayer.ActualHeight);
     }

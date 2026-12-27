@@ -939,6 +939,9 @@ write-signature-share-proceed = Compartir de todos modos
 selection-copy-select-first = Selecciona texto en una página antes de copiar.
 selection-text-copied = Texto copiado.
 selection-copy-failed = No se pudo copiar el texto seleccionado.
+selection-actions = Acciones del texto seleccionado
+selection-more = Más
+selection-find-in-document = Buscar en el documento
 
 ## Viewer: dropping and pasting files
 

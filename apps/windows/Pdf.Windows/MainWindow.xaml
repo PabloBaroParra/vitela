@@ -277,6 +277,11 @@
                         AutomationProperties.Name="Quick actions">
                     <StackPanel x:Name="QuickActionsButtons" Orientation="Horizontal" Spacing="2" />
                 </Border>
+                <!-- The same bar for selected text: MainWindow.SelectionBar.cs. -->
+                <Border x:Name="SelectionActionsBar" Visibility="Collapsed" Background="{ThemeResource VitelaSurfaceBrush}"
+                        BorderBrush="{ThemeResource VitelaHairlineBrush}" BorderThickness="1" CornerRadius="10" Padding="3">
+                    <StackPanel x:Name="SelectionActionsButtons" Orientation="Horizontal" Spacing="2" />
+                </Border>
             </Canvas>
             <!--
                 Stands in for PageScroller while organizing. SelectionMode=None:
