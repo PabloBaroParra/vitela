@@ -37,9 +37,74 @@ pub fn pdf_text_string_object(text: &str) -> Object {
     Object::String(encode_pdf_text_string(text), StringFormat::Literal)
 }
 
+/// Decodes text a person wrote (a comment, a signing reason) from a PDF
+/// text string, or `None` when `object` is not a string or is malformed.
+///
+/// `lopdf::decode_text_string`, but for two things lopdf 0.45 gets wrong:
+/// it drops the tab, line feed and carriage return PDFDocEncoding defines
+/// (ISO 32000-1 Annex D.2), which joins the lines of a text, and it leaves
+/// the UTF-8 byte-order mark in the result.
+pub fn decode_pdf_text(object: &Object) -> Option<String> {
+    let bytes = object.as_str().ok()?;
+    if let Some(utf8) = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
+        return String::from_utf8(utf8.to_vec()).ok();
+    }
+    if bytes.starts_with(&[0xFE, 0xFF]) {
+        return lopdf::decode_text_string(object).ok();
+    }
+    // lopdf keeps its PDFDocEncoding table private, so the other bytes go
+    // through it one at a time: a single byte is never a byte-order mark.
+    let mut text = String::with_capacity(bytes.len());
+    for &byte in bytes {
+        match byte {
+            b'\t' | b'\n' | b'\r' => text.push(char::from(byte)),
+            _ => {
+                text.push_str(&lopdf::decode_text_string(&Object::string_literal(vec![byte])).ok()?)
+            }
+        }
+    }
+    Some(text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decoding_keeps_tabs_and_line_breaks_in_every_encoding() {
+        let text = "a\tb\nc\rd\r\ne";
+        let mut utf8 = vec![0xEF, 0xBB, 0xBF];
+        utf8.extend_from_slice(text.as_bytes());
+        for bytes in [text.into(), encode_pdf_text_string(text), utf8] {
+            assert_eq!(
+                decode_pdf_text(&Object::string_literal(bytes)).as_deref(),
+                Some(text)
+            );
+        }
+    }
+
+    #[test]
+    fn decoding_any_other_byte_matches_lopdf() {
+        for byte in (0..=u8::MAX).filter(|byte| !matches!(byte, b'\t' | b'\n' | b'\r')) {
+            let object = Object::string_literal(vec![b'a', byte, b'b']);
+            assert_eq!(
+                decode_pdf_text(&object),
+                lopdf::decode_text_string(&object).ok(),
+                "byte {byte:#04x}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_byte_order_mark_after_a_line_break_is_plain_text() {
+        let object = Object::string_literal(vec![b'\n', 0xFE, 0xFF, b'a']);
+        assert_eq!(decode_pdf_text(&object).as_deref(), Some("\nþÿa"));
+    }
+
+    #[test]
+    fn decoding_something_other_than_a_string_is_none() {
+        assert_eq!(decode_pdf_text(&Object::Integer(1)), None);
+    }
 
     #[test]
     fn printable_ascii_is_written_verbatim() {

@@ -141,13 +141,13 @@ impl LopdfDocument {
                     },
                     contents,
                     author: text(doc, dict, b"T"),
-                    date: text(doc, dict, b"M").or_else(|| text(doc, dict, b"CreationDate")),
+                    date: token(doc, dict, b"M").or_else(|| token(doc, dict, b"CreationDate")),
                     object,
                     in_reply_to,
                     grouped: name(doc, dict, b"RT").as_deref() == Some("Group"),
-                    name: text(doc, dict, b"NM"),
-                    created: text(doc, dict, b"CreationDate"),
-                    modified: text(doc, dict, b"M"),
+                    name: token(doc, dict, b"NM"),
+                    created: token(doc, dict, b"CreationDate"),
+                    modified: token(doc, dict, b"M"),
                     state_model: name(doc, dict, b"StateModel"),
                     state: name(doc, dict, b"State"),
                     locked: dict
@@ -214,12 +214,13 @@ fn name(doc: &lopdf::Document, dict: &Dictionary, key: &[u8]) -> Option<String> 
 }
 
 fn text(doc: &lopdf::Document, dict: &Dictionary, key: &[u8]) -> Option<String> {
-    let value = resolve(doc, dict.get(key).ok()?)?;
-    // lopdf 0.45 retains the UTF-8 BOM in its decoded string.
-    if let Some(bytes) = value.as_str().ok()?.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
-        return String::from_utf8(bytes.to_vec()).ok();
-    }
-    lopdf::decode_text_string(value).ok()
+    crate::decode_pdf_text(resolve(doc, dict.get(key).ok()?)?)
+}
+
+/// A date or an identifier: a tab or line break there is noise, and would
+/// make a date unreadable (`pdf_document::PdfDate::parse` is strict).
+fn token(doc: &lopdf::Document, dict: &Dictionary, key: &[u8]) -> Option<String> {
+    Some(text(doc, dict, key)?.replace(['\t', '\n', '\r'], ""))
 }
 
 #[cfg(test)]
@@ -280,6 +281,26 @@ mod tests {
         );
         assert!(comment.locked, "LockedContents alone protects the text");
         assert_eq!(comment.in_reply_to, None);
+    }
+
+    #[test]
+    fn a_comment_keeps_the_line_breaks_and_tabs_of_pdf_doc_encoding() {
+        let (doc, _) = page_with(vec![dictionary! {
+            "Subtype" => "Text",
+            "Rect" => rect(),
+            // 0x80 is a bullet and 0xA0 the euro sign in PDFDocEncoding.
+            "Contents" => Object::string_literal(b"a\nb\rc\r\nd\te\x80\xA0".to_vec()),
+            "T" => Object::string_literal("Ana\tReviewer"),
+            "NM" => Object::string_literal("a-1\n"),
+            "M" => Object::string_literal("D:20261216\r\n"),
+        }]);
+
+        let comment = &doc.comments()[0][0];
+
+        assert_eq!(comment.contents, "a\nb\rc\r\nd\te\u{2022}\u{20AC}");
+        assert_eq!(comment.author.as_deref(), Some("Ana\tReviewer"));
+        assert_eq!(comment.name.as_deref(), Some("a-1"), "no line break");
+        assert_eq!(comment.date.as_deref(), Some("D:20261216"), "still a date");
     }
 
     #[test]

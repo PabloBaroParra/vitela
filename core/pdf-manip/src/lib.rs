@@ -56,4 +56,4 @@ pub use security::{
     TextExtractionDenied,
 };
 pub use signatures::{certification_permission, document_has_signatures};
-pub use text_string::{encode_pdf_text_string, pdf_text_string_object};
+pub use text_string::{decode_pdf_text, encode_pdf_text_string, pdf_text_string_object};
