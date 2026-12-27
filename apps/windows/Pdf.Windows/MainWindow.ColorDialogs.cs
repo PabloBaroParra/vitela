@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Pdf.Windows.Facade;
 using Pdf.Windows.Localization;
@@ -25,7 +26,26 @@ public sealed partial class MainWindow
         return new AnnotationColor(picker.Color.R, picker.Color.G, picker.Color.B);
     }
 
-    private async void AnnotationColorButton_Click(object sender, RoutedEventArgs e)
+    private readonly DropDownButton _recentColorsButton = new();
+
+    /// <summary>The colours lately used, to give the selected annotation one without the dialog (GTK #846).</summary>
+    private void BuildRecentColorsButton()
+    {
+        _recentColorsButton.Content = I18n.T("annotate-recent-colors");
+        _recentColorsButton.IsEnabled = false;
+        AutomationProperties.SetName(_recentColorsButton, I18n.T("annotate-recent-colors"));
+        ToolTipService.SetToolTip(_recentColorsButton, I18n.T("annotate-recent-colors-tooltip"));
+        var flyout = new Flyout();
+        flyout.Opening += (_, _) => flyout.Content = ColorSwatches(flyout, _markupColors.Recent,
+            async color => await RestyleSelectedAsync(_ => Task.FromResult<AnnotationColor?>(color)));
+        _recentColorsButton.Flyout = flyout;
+    }
+
+    private async void AnnotationColorButton_Click(object sender, RoutedEventArgs e) =>
+        await RestyleSelectedAsync(initial => AskColorAsync(I18n.T("annotate-color-title"), initial));
+
+    /// <summary>Recolours the selected annotation with what <paramref name="choose"/> gives for its colour, as one undo step.</summary>
+    private async Task RestyleSelectedAsync(Func<AnnotationColor, Task<AnnotationColor?>> choose)
     {
         if (_isBusy || _dialogOpen || !AnnotationColorButton.IsEnabled || _session is not { } session
             || _selectedAnnotationId is not { } id) return;
@@ -34,7 +54,7 @@ public sealed partial class MainWindow
         SetBusy(true);
         try
         {
-            var chosen = await AskColorAsync(I18n.T("annotate-color-title"), initial);
+            var chosen = await choose(initial);
             if (chosen is null || chosen == initial || _session?.SessionId != session.SessionId
                 || _selectedAnnotationId != id) return;
             var result = await _facade.RestyleAnnotationAsync(session.SessionId, before, chosen);

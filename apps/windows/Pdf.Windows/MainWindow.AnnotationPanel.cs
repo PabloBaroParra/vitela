@@ -12,11 +12,12 @@ public sealed partial class MainWindow
     {
         BuildAnnotationStyleMenus();
         BuildKeepToolButton();
+        BuildRecentColorsButton();
         var primary = new UIElement[]
         {
             HighlightButton, UnderlineButton, StrikeoutButton, InkButton, NoteButton,
             FreeTextButton, ShapeButton, StampButton, _keepToolButton, PreviousAnnotationButton, NudgeButton,
-            GrowButton, AnnotationColorButton, _strokeWidthButton, _opacityButton, _dashButton, DeleteAnnotationButton,
+            GrowButton, AnnotationColorButton, _recentColorsButton, _strokeWidthButton, _opacityButton, _dashButton, DeleteAnnotationButton,
         };
         foreach (var control in primary) row.Children.Remove(control);
         var extras = row.Children.ToArray();

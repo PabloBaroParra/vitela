@@ -149,10 +149,26 @@ public sealed partial class MainWindow
             await Wait(() => flyout.IsOpen == open, "The colour choices did not " + (open ? "open" : "close"));
             return [.. ((StackPanel)flyout.Content).Children.OfType<StackPanel>().SelectMany(row => row.Children.OfType<Button>())];
         }
+        // Next annotation can select a mark while the bar is up.
+        _annotationState = state with { Annotations = [new Annotation(ulong.MaxValue, 0, AnnotationKind.Shape, new(10, 10, 20, 20), MarkupColors.Presets[0].Color, [])] };
+        _selectedAnnotationId = ulong.MaxValue;
+        UpdateAnnotationControls(_annotationState);
+        Check(AnnotationColorButton.IsEnabled && !_recentColorsButton.IsEnabled, "The recent colours are offered before any was used");
         var blue = (await Swatches()).Single(swatch => AutomationProperties.GetName(swatch) == "Blue");
         ((IInvokeProvider)new ButtonAutomationPeer(blue).GetPattern(PatternInterface.Invoke)).Invoke();
         await Wait(() => !((Flyout)color.Flyout).IsOpen, "Picking a colour leaves the choices open");
         Check(Shown() && SelectedTextLines().Count > 0 && AutomationProperties.GetName(color) == "Markup color: Blue", "Picking a colour lost the bar or the selection");
+        void CheckRemembered(string what)
+        {
+            var nextRun = new MarkupColors();
+            new DrawingPresetStore(presetFile).Load(new DrawingStyles(), nextRun);
+            Check(nextRun.Recent.SequenceEqual(_markupColors.Recent), what + " did not remember its colour");
+        }
+        CheckRemembered("The colour button");
+        Check(_recentColorsButton.IsEnabled, "The first recent colour does not enable their menu");
+        _annotationState = state;
+        _selectedAnnotationId = null;
+        UpdateAnnotationControls(_annotationState);
         Check((await Swatches()).Count == MarkupColors.Presets.Count + 1, "The picked colour is not among the recent ones");
         await Swatches(open: false);
 
@@ -175,9 +191,32 @@ public sealed partial class MainWindow
         ((IInvokeProvider)new ButtonAutomationPeer(Named<Button>(Restyling()!, "PrimaryButton")!).GetPattern(PatternInterface.Invoke)).Invoke();
         await Wait(() => !_isBusy && !_dialogOpen, "Restyle did not finish");
         Check(_markupColors.Recent[0] == new AnnotationColor(1, 2, 3) && _markupColors.Current == MarkupColors.Presets[2].Color, "Restyle's colour must be recent, not the one new marks take");
-        var nextRun = new MarkupColors();
-        new DrawingPresetStore(presetFile).Load(new DrawingStyles(), nextRun);
-        Check(nextRun.Recent.SequenceEqual(_markupColors.Recent), "The colours picked here and by Restyle were not remembered");
+        CheckRemembered("Restyle");
+
+        // The recent colours beside Restyle recolour the selected annotation, one undo step each.
+        async Task PickRecent(string name)
+        {
+            var flyout = (Flyout)_recentColorsButton.Flyout;
+            await Task.Delay(300);
+            flyout.ShowAt(_recentColorsButton);
+            await Wait(() => flyout.IsOpen, "The recent colours did not open");
+            var swatches = ((StackPanel)flyout.Content).Children.OfType<Button>().ToList();
+            Check(swatches.Select(AutomationProperties.GetName).SequenceEqual(_markupColors.Recent.Select(ColorName)), "The menu does not show the recent colours, newest first");
+            ((IInvokeProvider)new ButtonAutomationPeer(swatches.Single(swatch => AutomationProperties.GetName(swatch) == name)).GetPattern(PatternInterface.Invoke)).Invoke();
+            await Wait(() => !flyout.IsOpen && !_isBusy, "Picking a recent colour did not finish");
+        }
+        AnnotationColor Marked() => _annotationState!.Annotations.Single(annotation => annotation.Id == dragged.Id).Color!;
+        Check(_recentColorsButton.IsEnabled && Marked() == new AnnotationColor(1, 2, 3), "The recent colours are not offered for a mark");
+        await PickRecent("Blue");
+        Check(Marked() == MarkupColors.Presets[2].Color && _markupColors.Recent[0] == MarkupColors.Presets[2].Color, "A recent colour did not recolour the mark");
+        CheckRemembered("The recent colours menu");
+        await PickRecent("Blue");
+        await ApplyHistoryAndMetadataAsync(true);
+        Check(Marked() == new AnnotationColor(1, 2, 3), "A recent colour is more than one undo step, or its own colour is one");
+        await PickRecent("Blue");
+        _selectedAnnotationId = null;
+        UpdateAnnotationControls(_annotationState);
+        Check(!_recentColorsButton.IsEnabled, "The recent colours are offered with nothing selected");
 
         await Select();
         _textSelection = _textSelection!.Value with { Focus = new(line.X + line.Width, line.Y - line.Height * 3) };
