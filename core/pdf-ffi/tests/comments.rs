@@ -359,6 +359,32 @@ fn threads_are_removed_together_but_for_the_locked_ones() {
     assert_eq!(ids(true), of_the_file);
 }
 
+/// A page renders without the annotations the file carries when asked to, as
+/// a whole and in tiles, and only for that render.
+#[test]
+fn a_page_renders_without_its_annotations() {
+    let handle = open_from_bytes(fixture(), None).unwrap();
+    let render = |hide_annotations| {
+        let options = pdf_ffi::FfiRenderOptions {
+            hide_annotations,
+            ..Default::default()
+        };
+        let page = pdf_ffi::render_page(&handle, 0, 72, options).unwrap();
+        let tile = pdf_ffi::FfiRenderTile {
+            left_px: 0,
+            top_px: 0,
+            width_px: page.width().unwrap(),
+            height_px: page.height().unwrap(),
+        };
+        let tiles = pdf_ffi::render_page_tiles(&handle, 0, 72, vec![tile], options).unwrap();
+        (page.get_pixels().unwrap(), tiles[0].get_pixels().unwrap())
+    };
+    let (shown, hidden) = (render(false), render(true));
+    assert!(shown.0 != hidden.0, "the page kept its annotations");
+    assert!(shown.1 != hidden.1, "the tile kept its annotations");
+    assert!(render(false) == shown, "hiding outlived its render");
+}
+
 fn only_thread(handle: &pdf_ffi::DocumentHandle) -> FfiCommentThread {
     let mut threads = handle.comment_threads();
     assert_eq!(threads.len(), 1);

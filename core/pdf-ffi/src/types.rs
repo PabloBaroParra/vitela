@@ -301,6 +301,10 @@ pub struct FfiFreeTextLayout {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, uniffi::Record)]
 pub struct FfiRenderOptions {
     pub invert_content_colors: bool,
+    /// Leaves out the annotations the page carries. Form fields stay, and so
+    /// do the session's own annotations: the shell draws those, or not.
+    #[uniffi(default = false)]
+    pub hide_annotations: bool,
 }
 
 /// A bounded page tile in the output pixel coordinate space at the requested DPI.
@@ -325,7 +329,9 @@ impl From<FfiRenderTile> for pdf_render::Tile {
 
 impl From<FfiRenderOptions> for pdf_render::RenderOptions {
     fn from(options: FfiRenderOptions) -> Self {
-        pdf_render::RenderOptions::new().with_invert_content_colors(options.invert_content_colors)
+        pdf_render::RenderOptions::new()
+            .with_invert_content_colors(options.invert_content_colors)
+            .with_hide_annotations(options.hide_annotations)
     }
 }
 

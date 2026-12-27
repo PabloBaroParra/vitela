@@ -126,7 +126,7 @@ public sealed partial class MainWindow
         await PageFieldPickZoomAsync("fit-page");
         await Wait(() => _zoom == ZoomSetting.FitPage, $"Fit page did not apply: {_zoom}");
         var menu = (MenuFlyout)ZoomMenuButton.Flyout;
-        Check(string.Join(",", menu.Items.Cast<MenuFlyoutItem>().Select(item => item.Text))
+        Check(string.Join(",", menu.Items.OfType<MenuFlyoutItem>().Where(entry => entry.Tag is string).Select(item => item.Text))
             == "Fit width,Fit page,50%,75%,100%,125%,150%,200%,300%,400%", "The menu lists the presets in order");
     }
 
@@ -136,7 +136,7 @@ public sealed partial class MainWindow
         ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(ZoomMenuButton)).Invoke();
         for (var i = 0; i < 80 && !menu.IsOpen; i++) await Task.Delay(25);
         if (!menu.IsOpen) throw new InvalidOperationException("The zoom percentage did not open its menu");
-        var item = menu.Items.Cast<MenuFlyoutItem>().Single(entry => (string)entry.Tag == id);
+        var item = menu.Items.OfType<MenuFlyoutItem>().Where(entry => entry.Tag is string).Single(entry => (string)entry.Tag == id);
         await Task.Delay(150);
         ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(item)).Invoke();
         for (var i = 0; i < 80 && menu.IsOpen; i++) await Task.Delay(25);

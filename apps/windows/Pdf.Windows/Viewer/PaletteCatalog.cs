@@ -12,7 +12,7 @@ internal enum PaletteCommand
     ModeHome, ModeEdit, ModeAnnotate, ModeOrganize, ModeSign, ModeProtect,
     Open, New, Save, Print,
     Undo, Redo, Find,
-    GoToPage, PageField, TogglePagesPanel, ToggleToolsPanel,
+    GoToPage, PageField, TogglePagesPanel, ToggleToolsPanel, ShowAnnotations,
     Highlight, Underline, Strikeout, Ink, Note, TextBox, Shape, Stamp,
     TextField, Checkbox, RadioGroup, Dropdown,
     ExportImages, Watermark, Compress,
@@ -160,6 +160,8 @@ internal static class PaletteCatalog
             "sidebar navigator rail", "Mostrar u ocultar el panel de páginas", "barra lateral navegador izquierda"),
         new("view.tools-panel", PaletteCommand.ToggleToolsPanel, PaletteCategory.View, "Show or hide the tools panel", null,
             "sidebar properties", "Mostrar u ocultar el panel de herramientas", "barra lateral propiedades derecha"),
+        new("view.annotations", PaletteCommand.ShowAnnotations, PaletteCategory.View, "Show or hide annotations", ShellShortcuts.ShowAnnotations,
+            "hide markup comments highlights clean view", "Mostrar u ocultar las anotaciones", "ocultar marcas comentarios resaltados lectura limpia"),
 
         new("annotate.highlight", PaletteCommand.Highlight, PaletteCategory.Annotate, "Highlight", null,
             "marker mark color yellow", "Resaltado", "resaltar marcador marcar color amarillo"),
@@ -244,7 +246,7 @@ internal static class PaletteCatalog
         PaletteCommand.Redo => context.CanRedo ? null : "Nothing to redo.",
         // GTK document_then(has_document, "tabs-no-document"): viewing asks no permission.
         PaletteCommand.GoToPage or PaletteCommand.PageField => Pages(context, NoDocument),
-        PaletteCommand.TogglePagesPanel or PaletteCommand.ToggleToolsPanel => context.HasDocument ? null : NoDocument,
+        PaletteCommand.TogglePagesPanel or PaletteCommand.ToggleToolsPanel or PaletteCommand.ShowAnnotations => context.HasDocument ? null : NoDocument,
         PaletteCommand.Highlight or PaletteCommand.Underline or PaletteCommand.Strikeout or PaletteCommand.Ink
             or PaletteCommand.Note or PaletteCommand.TextBox or PaletteCommand.Shape or PaletteCommand.Stamp =>
             Pages(context, "Open a PDF before annotating.") ?? Annotation(context),

@@ -118,7 +118,7 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>The percentage's menu: Fit width, Fit page and the fixed sizes, through the buttons' own zoom path.</summary>
+    /// <summary>The percentage's menu: Fit width, Fit page and the fixed sizes, through the buttons' own zoom path, then Show annotations.</summary>
     private void BuildZoomMenu()
     {
         var menu = new MenuFlyout();
@@ -128,6 +128,7 @@ public sealed partial class MainWindow
             item.Click += (_, _) => ApplyZoom(preset.Zoom);
             menu.Items.Add(item);
         }
+        AddShowAnnotationsTo(menu);
         ZoomMenuButton.Flyout = menu;
         AutomationProperties.SetName(ZoomMenuButton, I18n.T("editor-zoom-level"));
         ToolTipService.SetToolTip(ZoomMenuButton, I18n.T("editor-zoom-level"));

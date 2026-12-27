@@ -61,11 +61,13 @@ internal static class ShellShortcuts
     /// first digit typed replaces the current page's number.
     /// </summary>
     public static readonly ShellShortcut PageField = new("Type a page number", "L", "shortcuts-page-field");
+    /// <summary>Takes every annotation off the pages, or puts them back (GTK #904).</summary>
+    public static readonly ShellShortcut ShowAnnotations = new("Show or hide annotations", "H", "shortcuts-show-annotations", ShortcutModifiers.Control | ShortcutModifiers.Shift);
     /// <summary>Opens the command palette (B27), which reaches every other command.</summary>
     public static readonly ShellShortcut CommandPalette = new("Command palette", "K", "home-shortcut-command-palette");
 
     /// <summary>The window's accelerators.</summary>
-    public static readonly IReadOnlyList<ShellShortcut> All = [Open, New, Save, Find, Print, Undo, Redo, GoToPage, PageField, CommandPalette];
+    public static readonly IReadOnlyList<ShellShortcut> All = [Open, New, Save, Find, Print, Undo, Redo, GoToPage, PageField, ShowAnnotations, CommandPalette];
 
     /// <summary>Moves the focused Organize page card one place earlier (GTK #738).</summary>
     public static readonly ShellShortcut MovePageEarlier = new("Move the page earlier in Organize", "Left", "shortcuts-move-page-earlier", ShortcutModifiers.Menu);
@@ -94,7 +96,8 @@ internal static class ShellShortcuts
     /// keys the card always listed, plus Ctrl+K for the command palette,
     /// which reaches everything else (GTK T-232), plus Ctrl+L for the page
     /// number field (GTK #733), plus the Organize page moves no menu shows
-    /// (GTK #738), plus the canvas's page turns (GTK #739).
+    /// (GTK #738), plus the canvas's page turns (GTK #739) and Show annotations
+    /// (GTK #904).
     /// </summary>
-    public static readonly IReadOnlyList<ShellShortcut> HomeCard = [Open, New, Save, Find, Print, CommandPalette, PageField, MovePageEarlier, MovePageLater, NextPage, PreviousPage];
+    public static readonly IReadOnlyList<ShellShortcut> HomeCard = [Open, New, Save, Find, Print, CommandPalette, PageField, MovePageEarlier, MovePageLater, NextPage, PreviousPage, ShowAnnotations];
 }

@@ -135,7 +135,7 @@ public sealed partial class PdfDocumentFacade
         RenderResult result;
         try
         {
-            var bitmap = await Task.Run(() => _core.RenderPage(document, pageIndex, dpi, invertContentColors)).ConfigureAwait(false);
+            var bitmap = await Task.Run(() => _core.RenderPage(document, pageIndex, dpi, invertContentColors, hideAnnotations: false)).ConfigureAwait(false);
             result = RenderResult.Success(new RenderedPage(session.Id, pageIndex, (ulong)pageIndex + 1, bitmap.Width, bitmap.Height, bitmap.Stride, bitmap.Rgba));
         }
         catch (PdfCoreException error)

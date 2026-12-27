@@ -245,11 +245,11 @@ public sealed partial class PdfDocumentFacade : IDisposable
                 return Task.FromResult(RenderResult.Failure(CreateError(I18n.T("error-document-unavailable"), PdfCoreError.DocumentNotFound, "render", sessionId, null)));
             }
 
-            return QueueRenderLocked(session, session.PageIndex, dpi, invertContentColors);
+            return QueueRenderLocked(session, session.PageIndex, dpi, invertContentColors, hideAnnotations: false);
         }
     }
 
-    public Task<RenderResult> RenderPageAsync(string sessionId, uint pageIndex, uint dpi, bool invertContentColors)
+    public Task<RenderResult> RenderPageAsync(string sessionId, uint pageIndex, uint dpi, bool invertContentColors, bool hideAnnotations = false)
     {
         lock (_gate)
         {
@@ -258,7 +258,7 @@ public sealed partial class PdfDocumentFacade : IDisposable
                 return Task.FromResult(RenderResult.Failure(CreateError(I18n.T("error-document-unavailable"), PdfCoreError.DocumentNotFound, "render", sessionId, pageIndex)));
             }
 
-            return QueueRenderLocked(session, pageIndex, dpi, invertContentColors);
+            return QueueRenderLocked(session, pageIndex, dpi, invertContentColors, hideAnnotations);
         }
     }
 
@@ -273,7 +273,7 @@ public sealed partial class PdfDocumentFacade : IDisposable
     /// page still discards the older one — a new batch means the viewport
     /// moved, so the old one is answering a question nobody is asking.
     /// </summary>
-    public Task<TileBatchResult> RenderPageTilesAsync(string sessionId, uint pageIndex, uint dpi, IReadOnlyList<PageRegion> tiles, bool invertContentColors)
+    public Task<TileBatchResult> RenderPageTilesAsync(string sessionId, uint pageIndex, uint dpi, IReadOnlyList<PageRegion> tiles, bool invertContentColors, bool hideAnnotations = false)
     {
         lock (_gate)
         {
@@ -287,7 +287,7 @@ public sealed partial class PdfDocumentFacade : IDisposable
                 return Task.FromResult(TileBatchResult.Success([]));
             }
 
-            return QueueTileBatchLocked(session, pageIndex, dpi, tiles, invertContentColors);
+            return QueueTileBatchLocked(session, pageIndex, dpi, tiles, invertContentColors, hideAnnotations);
         }
     }
 
@@ -1410,10 +1410,10 @@ public sealed partial class PdfDocumentFacade : IDisposable
         }
     }
 
-    private Task<RenderResult> QueueRenderLocked(SessionEntry session, uint pageIndex, uint dpi, bool invertContentColors)
+    private Task<RenderResult> QueueRenderLocked(SessionEntry session, uint pageIndex, uint dpi, bool invertContentColors, bool hideAnnotations)
     {
         var page = session.GetPage(pageIndex);
-        var request = new RenderRequest(++page.Sequence, dpi, invertContentColors, new TaskCompletionSource<RenderResult>(TaskCreationOptions.RunContinuationsAsynchronously));
+        var request = new RenderRequest(++page.Sequence, dpi, invertContentColors, hideAnnotations, new TaskCompletionSource<RenderResult>(TaskCreationOptions.RunContinuationsAsynchronously));
         page.Pending?.Completion.TrySetResult(RenderResult.Discarded());
         page.Pending = request;
         if (!page.DispatchScheduled)
@@ -1448,7 +1448,7 @@ public sealed partial class PdfDocumentFacade : IDisposable
         RenderResult result;
         try
         {
-            var bitmap = await Task.Run(() => _core.RenderPage(session.Document, pageIndex, request.Dpi, request.InvertContentColors)).ConfigureAwait(false);
+            var bitmap = await Task.Run(() => _core.RenderPage(session.Document, pageIndex, request.Dpi, request.InvertContentColors, request.HideAnnotations)).ConfigureAwait(false);
             result = RenderResult.Success(new RenderedPage(session.Id, pageIndex, request.Sequence, bitmap.Width, bitmap.Height, bitmap.Stride, bitmap.Rgba));
         }
         catch (PdfCoreException error) when (error.Category == PdfCoreError.DocumentNotFound && session.Document.PageCount == 0)
@@ -1498,10 +1498,10 @@ public sealed partial class PdfDocumentFacade : IDisposable
         }
     }
 
-    private Task<TileBatchResult> QueueTileBatchLocked(SessionEntry session, uint pageIndex, uint dpi, IReadOnlyList<PageRegion> tiles, bool invertContentColors)
+    private Task<TileBatchResult> QueueTileBatchLocked(SessionEntry session, uint pageIndex, uint dpi, IReadOnlyList<PageRegion> tiles, bool invertContentColors, bool hideAnnotations)
     {
         var page = session.GetPage(pageIndex);
-        var request = new TileBatchRequest(++page.TileSequence, dpi, invertContentColors, tiles, new TaskCompletionSource<TileBatchResult>(TaskCreationOptions.RunContinuationsAsynchronously));
+        var request = new TileBatchRequest(++page.TileSequence, dpi, invertContentColors, hideAnnotations, tiles, new TaskCompletionSource<TileBatchResult>(TaskCreationOptions.RunContinuationsAsynchronously));
         page.PendingTiles?.Completion.TrySetResult(TileBatchResult.Discarded());
         page.PendingTiles = request;
         if (!page.TileDispatchScheduled)
@@ -1536,7 +1536,7 @@ public sealed partial class PdfDocumentFacade : IDisposable
         TileBatchResult result;
         try
         {
-            var bitmaps = await Task.Run(() => _core.RenderPageTiles(session.Document, pageIndex, request.Dpi, request.Tiles, request.InvertContentColors)).ConfigureAwait(false);
+            var bitmaps = await Task.Run(() => _core.RenderPageTiles(session.Document, pageIndex, request.Dpi, request.Tiles, request.InvertContentColors, request.HideAnnotations)).ConfigureAwait(false);
             result = TileBatchResult.Success([.. bitmaps.Select(bitmap => new RenderedPage(session.Id, pageIndex, request.Sequence, bitmap.Width, bitmap.Height, bitmap.Stride, bitmap.Rgba))]);
         }
         catch (PdfCoreException error)
@@ -1855,9 +1855,9 @@ public sealed partial class PdfDocumentFacade : IDisposable
         public TileBatchRequest? PendingTiles { get; set; }
     }
 
-    private sealed record RenderRequest(ulong Sequence, uint Dpi, bool InvertContentColors, TaskCompletionSource<RenderResult> Completion);
+    private sealed record RenderRequest(ulong Sequence, uint Dpi, bool InvertContentColors, bool HideAnnotations, TaskCompletionSource<RenderResult> Completion);
 
-    private sealed record TileBatchRequest(ulong Sequence, uint Dpi, bool InvertContentColors, IReadOnlyList<PageRegion> Tiles, TaskCompletionSource<TileBatchResult> Completion);
+    private sealed record TileBatchRequest(ulong Sequence, uint Dpi, bool InvertContentColors, bool HideAnnotations, IReadOnlyList<PageRegion> Tiles, TaskCompletionSource<TileBatchResult> Completion);
     private sealed class SearchState
     {
         public ulong Sequence { get; set; }

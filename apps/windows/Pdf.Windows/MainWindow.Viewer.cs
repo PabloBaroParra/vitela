@@ -388,7 +388,7 @@ public sealed partial class MainWindow
         var regions = tiles
             .Select(tile => new PageRegion((uint)tile.LeftPx, (uint)tile.TopPx, (uint)tile.WidthPx, (uint)tile.HeightPx))
             .ToList();
-        var result = await _facade.RenderPageTilesAsync(sessionId, (uint)pageIndex, dpi, regions, false);
+        var result = await _facade.RenderPageTilesAsync(sessionId, (uint)pageIndex, dpi, regions, false, _annotationsHidden);
         if (_session?.SessionId != sessionId || pageIndex >= _slots.Count)
         {
             return;
@@ -445,7 +445,7 @@ public sealed partial class MainWindow
 
     private async Task RenderSlotAsync(string sessionId, int pageIndex, uint dpi)
     {
-        var result = await _facade.RenderPageAsync(sessionId, (uint)pageIndex, dpi, false);
+        var result = await _facade.RenderPageAsync(sessionId, (uint)pageIndex, dpi, false, _annotationsHidden);
         if (_session?.SessionId != sessionId || pageIndex >= _slots.Count)
         {
             return;

@@ -75,6 +75,7 @@ home-shortcut-command-palette = Paleta de comandos
 shortcuts-move-page-earlier = Mover la página antes en Organizar
 shortcuts-move-page-later = Mover la página después en Organizar
 shortcuts-page-field = Escribir un número de página
+shortcuts-show-annotations = Mostrar u ocultar las anotaciones
 shortcuts-next-page = Ir a la página siguiente
 shortcuts-previous-page = Ir a la página anterior
 
@@ -131,6 +132,10 @@ editor-page-position-tooltip = Página actual / total de páginas
 editor-page-field-tooltip = Escribe un número de página y pulsa Intro (Ctrl+L)
 editor-page-of = de { $total }
 editor-zoom-level = Nivel de zoom
+view-show-annotations = Mostrar anotaciones
+# $keys (String) - the shortcut, as "Ctrl+Shift+H".
+view-annotations-hidden = Anotaciones ocultas. { $keys } las vuelve a mostrar.
+view-annotations-shown = Anotaciones visibles.
 editor-pages-canvas = Páginas del documento
 canvas-page-name = Página { $page } de { $total }
 editor-zoom-out = Alejar
