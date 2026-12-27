@@ -107,17 +107,22 @@ public sealed partial class MainWindow
             AnnotationStatus.Text = I18n.T("selection-copy-select-first");
             return;
         }
+        CopyText(text, "selection-text-copied", "selection-copy-failed");
+    }
 
+    /// <summary>Puts text on the clipboard, which another program may be holding, and says how it went.</summary>
+    private void CopyText(string text, string copied, string failed)
+    {
         try
         {
             var package = new DataPackage();
             package.SetText(text);
             Clipboard.SetContent(package);
-            AnnotationStatus.Text = I18n.T("selection-text-copied");
+            AnnotationStatus.Text = I18n.T(copied);
         }
         catch (Exception)
         {
-            AnnotationStatus.Text = I18n.T("selection-copy-failed");
+            AnnotationStatus.Text = I18n.T(failed);
         }
     }
 

@@ -167,6 +167,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ,("marks text in the chosen colour and keeps the recent ones", MarkupColorsTests.RunAsync)
     ,("puts a duplicated annotation one step down and right, on its page", AnnotationDuplicateTests.RunAsync)
     ,("words a comment's date as the reader's day", CommentTests.WordsDatesAsync)
+    ,("redraws the page after deleting a comment the file carried", CommentTests.RemovesFileCommentAsync)
     ,("remembers the drawing styles and recent colours between runs", DrawingPresetStoreTests.RunAsync)
     ,("sets the opacity, width and dash of an annotation", AnnotationStyleTests.RunAsync)
     ,("keeps samples out of release, names Open PDF… and Save as…, and never defaults to a destructive answer", UsabilityDialogsTests.RunAsync)
@@ -4981,6 +4982,7 @@ sealed partial class FakeDocument(uint pageCount, double widthPt = 595, double h
                 break;
             case PdfCoreEdit.Remove remove:
                 Annotations.RemoveAll(annotation => annotation.Id == remove.AnnotationId);
+                Comments.RemoveAll(thread => thread.Root.AnnotationId == remove.AnnotationId);
                 break;
             case PdfCoreEdit.ReplaceTextRun:
             case PdfCoreEdit.ReplaceTextRunWithInsertedFont:

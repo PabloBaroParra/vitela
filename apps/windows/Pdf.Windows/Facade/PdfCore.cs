@@ -538,6 +538,10 @@ internal abstract record PdfCoreEdit
     public sealed record Move(ulong AnnotationId, double Dx, double Dy) : PdfCoreEdit;
     /// <summary>Adds a copy of an annotation, moved by the given step.</summary>
     public sealed record Duplicate(ulong AnnotationId, double Dx, double Dy) : PdfCoreEdit;
+    public sealed record AddCommentReply(ulong AnnotationId, string Contents) : PdfCoreEdit;
+    public sealed record SetCommentResolved(ulong AnnotationId, bool Resolved) : PdfCoreEdit;
+    public sealed record SetCommentText(ulong AnnotationId, string Contents) : PdfCoreEdit;
+    public sealed record SetCommentLocked(ulong AnnotationId, bool Locked) : PdfCoreEdit;
     public sealed record Resize(ulong AnnotationId, PdfCoreRect Rect) : PdfCoreEdit;
     public sealed record Restyle(ulong AnnotationId, PdfCoreColor Color) : PdfCoreEdit;
     public sealed record SetStyle(ulong AnnotationId, AnnotationStyle Style) : PdfCoreEdit;

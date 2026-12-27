@@ -492,8 +492,11 @@ launching the app for use.
 
 The **Comments** section has one card per comment, by page, saved or pending: its
 text, author, date and replies. Click the text to reveal its rectangle and read it
-whole, which works without annotation-edit permission. A resolved or locked thread
-says so, and a comment from an added PDF says it is read-only.
+whole, which works without annotation-edit permission. With it, a card resolves or
+reopens the thread, replies, edits or copies the text, locks it against accidental
+changes and deletes the thread, each as one undo step. Comments from an added PDF
+are read-only. Deleting a comment the file carried redraws its page, since the page
+itself paints it. `Tests/CommentCardsSmoke.targets` covers the cards.
 
 Edit now shows an **Edit PDF** heading, an availability notice and separate
 **Text** and **Images** cards with wrapping icon-and-label controls. The notice

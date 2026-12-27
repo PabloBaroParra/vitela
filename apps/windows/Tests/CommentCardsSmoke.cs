@@ -1,0 +1,158 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Pdf.Windows.Facade;
+using Pdf.Windows.Localization;
+
+namespace Pdf.Windows;
+
+/// <summary>
+/// Opt-in harness for the comment cards (GTK #877 to #883). It invokes them
+/// through UI Automation, so it injects no input, never takes the focus from
+/// another window and leaves the clipboard alone. Set VITELA_SMOKE_OUTPUT to
+/// an existing directory for its log.
+/// </summary>
+public partial class App : Application
+{
+    private MainWindow? _window;
+    public App() => BundledPdfium.PointCoreAtBundledLibrary();
+    protected override async void OnLaunched(LaunchActivatedEventArgs args)
+    {
+        var output = Environment.GetEnvironmentVariable("VITELA_SMOKE_OUTPUT")
+            ?? throw new InvalidOperationException("Set VITELA_SMOKE_OUTPUT to an existing directory.");
+        var log = System.IO.Path.Combine(output, "comment-cards-smoke.log");
+        File.WriteAllText(log, "");
+        UnhandledException += (_, error) => File.AppendAllText(log, "\nUNHANDLED " + error.Exception);
+        _window = new MainWindow();
+        _window.AppWindow.Show(activateWindow: false);
+        try
+        {
+            await _window.CommentCardsSmokeAsync();
+            File.AppendAllText(log, "PASS a card resolves, reopens, answers, retypes, locks, unlocks and deletes its thread; a locked thread offers only its unlocking; a comment the file carried leaves the page when deleted and undo brings it back.");
+        }
+        catch (Exception error) { File.AppendAllText(log, "FAIL " + error); }
+        finally { _window.CloseAfterCommentCardsSmoke(); }
+    }
+}
+
+public sealed partial class MainWindow
+{
+    internal void CloseAfterCommentCardsSmoke()
+    {
+        _approvedClose = true;
+        if (!_windowClosed) Close();
+    }
+
+    internal async Task CommentCardsSmokeAsync()
+    {
+        static void Check(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
+        async Task Wait(Func<bool> predicate, string message)
+        {
+            for (var i = 0; i < 200 && !predicate(); i++) await Task.Delay(25);
+            Check(predicate(), message);
+        }
+        async Task Open(string name, byte[] bytes)
+        {
+            await OpenDocumentAsync(name, bytes);
+            await Wait(() => _slots.Count > 0 && _annotationState?.EditingAllowed == true && !_isBusy, name + " did not open for editing");
+            SelectToolPage("Annotate");
+        }
+        CommentThread Thread() => _annotationState!.Comments.Single();
+        StackPanel Card() => _commentsList.Children.OfType<StackPanel>().Single(card => Equals(card.Tag, Thread()));
+        StackPanel Actions() => Card().Children.OfType<StackPanel>().Last();
+        List<Button> Buttons() => [.. Actions().Children.OfType<Button>()];
+        void Press(Button button) => new ButtonAutomationPeer(button).Invoke();
+        async Task Menu(string label)
+        {
+            var more = Actions().Children.OfType<DropDownButton>().Single();
+            Check(more.IsEnabled, "The menu is disabled");
+            var menu = (MenuFlyout)more.Flyout;
+            menu.ShowAt(more);
+            await Wait(() => menu.IsOpen, "The menu did not open");
+            var item = menu.Items.OfType<MenuFlyoutItem>().Single(item => item.Text == I18n.T(label));
+            Check(item.IsEnabled, label + " is disabled");
+            new MenuFlyoutItemAutomationPeer(item).Invoke();
+            await Task.Delay(300); // A closing flyout does not reopen.
+        }
+        async Task<ContentDialog> Dialog()
+        {
+            ContentDialog? dialog = null;
+            await Wait(() => (dialog = VisualTreeHelper.GetOpenPopupsForXamlRoot(Content.XamlRoot).Select(popup => popup.Child).OfType<ContentDialog>().FirstOrDefault()) is not null, "No dialog opened");
+            return dialog!;
+        }
+        async Task Answer(string was, string text)
+        {
+            var dialog = await Dialog();
+            var box = (TextBox)dialog.Content;
+            Check(box.Text == was, $"The dialog opens with {box.Text}");
+            box.Text = text;
+            await Wait(() => dialog.IsPrimaryButtonEnabled, "The text cannot be confirmed");
+            Button? Find(DependencyObject at)
+            {
+                if (at is Button { Name: "PrimaryButton" } found) return found;
+                for (var i = 0; i < VisualTreeHelper.GetChildrenCount(at); i++) if (Find(VisualTreeHelper.GetChild(at, i)) is { } inner) return inner;
+                return null;
+            }
+            Press(Find(dialog)!);
+            await Wait(() => !_dialogOpen && !_isBusy, "The dialog did not close");
+        }
+
+        await Wait(() => _shellInitialized && Content.XamlRoot is not null, "Shell not loaded");
+        await Open(SampleDisplayName, await File.ReadAllBytesAsync(SamplePath));
+        await ApplyEditAsync(new PdfCoreEdit.Add(PdfCoreAnnotationKind.TextNote, 0, new(60, 500, 40, 40), new(200, 30, 30), [], "question"));
+        RestoreAnnotationControls();
+
+        Press(Buttons()[0]);
+        await Wait(() => !_isBusy && Thread().Resolved, "The thread was not resolved");
+        Check(AnnotationStatus.Text == I18n.T("comments-did-resolve") && Buttons()[0].Content.Equals(I18n.T("comments-reopen")), "The card does not offer to reopen");
+        Press(Buttons()[0]);
+        await Wait(() => !_isBusy && !Thread().Resolved, "The thread was not reopened");
+        Press(Buttons()[1]);
+        await Answer("", "answer");
+        await Wait(() => Thread().Replies.Count == 1 && Thread().Replies[0].Contents == "answer", "The reply was not added");
+        Press(Buttons()[1]);
+        var canceled = await Dialog();
+        UpdateAnnotationControls(_annotationState);
+        Check(!Buttons()[0].IsEnabled, "The cards stay live behind a dialog");
+        canceled.Hide();
+        await Wait(() => !_dialogOpen && Buttons()[0].IsEnabled, "Canceling left the cards off");
+        Check(Thread().Replies.Count == 1, "Canceling added a reply");
+        await Menu("comments-edit");
+        await Answer("question", "better question");
+        await Wait(() => Thread().Root.Contents == "better question", "The text was not changed");
+        await Menu("comments-lock");
+        await Wait(() => !_isBusy && Thread().Locked, "The thread was not locked");
+        Check(Buttons().Where(button => button is not DropDownButton).All(button => !button.IsEnabled), "A locked thread can still be changed");
+        var entries = ((MenuFlyout)Actions().Children.OfType<DropDownButton>().Single().Flyout).Items.OfType<MenuFlyoutItem>().Where(item => item.IsEnabled).Select(item => item.Text);
+        Check(entries.SequenceEqual([I18n.T("comments-copy"), I18n.T("comments-unlock")]), "A locked thread offers " + string.Join(", ", entries));
+        await Menu("comments-unlock");
+        await Wait(() => !_isBusy && !Thread().Locked, "The thread was not unlocked");
+        var saved = await _facade.ShareBytesAsync(_session!.SessionId);
+        Check(saved.IsSuccess, "The document was not written");
+        await Menu("comments-delete-thread");
+        await Wait(() => !_isBusy && _annotationState!.Comments.Count == 0 && _annotationState.Annotations.Count == 0, "The note was not deleted");
+
+        // Each action was one step, and nothing is left to ask about on opening.
+        var steps = 0;
+        for (; _annotationState!.CanUndo && steps < 20; steps++) await ApplyHistoryAndMetadataAsync(true);
+        Check(steps == 8, $"{steps} undo steps for eight edits");
+
+        // The same thread, now the file's: the page paints it.
+        await Open("Saved thread", saved.Value!);
+        Check(Thread().Replies.Count == 1 && _annotationState!.Annotations.Count == 0, "The saved thread did not come back");
+        async Task<byte[]> Page()
+        {
+            var page = await _facade.RenderThumbnailAsync(_session!.SessionId, 0, 72);
+            Check(page.IsSuccess, "The page did not render");
+            return page.Value!.Rgba;
+        }
+        var with = await Page();
+        await Menu("comments-delete-thread");
+        await Wait(() => !_isBusy && _annotationState!.Comments.Count == 0, "The file's thread was not deleted");
+        Check(!with.SequenceEqual(await Page()), "The page still shows the deleted comment");
+        await ApplyHistoryAndMetadataAsync(true);
+        await Wait(() => _annotationState!.Comments.Count == 1, "Undo did not bring the thread back");
+        Check(with.SequenceEqual(await Page()), "Undo left the page without the comment");
+    }
+}
