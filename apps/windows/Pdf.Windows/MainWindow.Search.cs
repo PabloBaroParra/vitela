@@ -11,7 +11,7 @@ using Windows.System;
 namespace Pdf.Windows;
 
 /// <summary>
-/// Doc-wide exact-text search: running the query, listing the hits, and
+/// Doc-wide case-sensitive search: running the query, listing the hits, and
 /// painting the matching PDF-space character geometry over the page.
 /// </summary>
 public sealed partial class MainWindow

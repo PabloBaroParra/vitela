@@ -31,7 +31,7 @@ public partial class App : Application
         try
         {
             await _window.SelectionBarSmokeAsync();
-            File.AppendAllText(log, "PASS the bar shows beside a finished selection, inside the page view, follows scrolling and zoom, and hides while a tool is armed, when dismissed and for a click; Highlight marks the lines and hides it; Find in document searches for the selected words, on one line only; Edit text opens the editor; a document that refuses annotations greys the marks out.");
+            File.AppendAllText(log, "PASS the bar shows beside a finished selection, inside the page view, follows scrolling and zoom, and hides while a tool is armed, when dismissed and for a click; Highlight marks the lines and hides it; Find in document searches for the selected words, across lines too; Edit text opens the editor; a document that refuses annotations greys the marks out.");
         }
         catch (Exception error) { File.AppendAllText(log, "FAIL " + error); }
         finally { _window.CloseAfterSelectionBarSmoke(); }
@@ -57,15 +57,15 @@ public sealed partial class MainWindow
         bool Shown() => SelectionActionsBar.Visibility == Visibility.Visible;
         Button Bar(string label) => SelectionActionsButtons.Children.OfType<Button>().Single(button => Equals(button.Content, label));
         void Press(string label) => ((IInvokeProvider)new ButtonAutomationPeer(Bar(label)).GetPattern(PatternInterface.Invoke)).Invoke();
-        // Opens More and chooses the entry, or only checks that it is off.
-        async Task More(string label, bool enabled = true)
+        // Opens More and chooses the entry.
+        async Task More(string label)
         {
             var menu = (MenuFlyout)Bar("⋯").Flyout;
             menu.ShowAt(Bar("⋯"));
             await Wait(() => menu.IsOpen, "More did not open");
             var item = menu.Items.OfType<MenuFlyoutItem>().Single(entry => entry.Text == label);
-            Check(item.IsEnabled == enabled, $"{label}: enabled is {item.IsEnabled}");
-            if (enabled) new MenuFlyoutItemAutomationPeer(item).Invoke();
+            Check(item.IsEnabled, label + " is disabled");
+            new MenuFlyoutItemAutomationPeer(item).Invoke();
             menu.Hide();
             await Wait(() => !menu.IsOpen, "More did not close");
             await Task.Delay(300);
@@ -133,7 +133,9 @@ public sealed partial class MainWindow
         await Select();
         _textSelection = _textSelection!.Value with { Focus = new(line.X + line.Width, line.Y - line.Height * 3) };
         Check(SelectedTextLines().Count > 1, "The selection does not span lines");
-        await More("Find in document", enabled: false);
+        await More("Find in document");
+        await Wait(() => !_searchPending && SearchResultsList.Items.Count > 0, "Find found nothing across lines: " + SearchStatus.Text);
+        _documentFindFlyout.Hide();
         await Select();
         var words = SelectionBar.Query(SelectedText()!);
         await More("Find in document");

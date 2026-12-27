@@ -66,8 +66,7 @@ public sealed partial class MainWindow
         var menu = new MenuFlyout { Items = { find, edit } };
         menu.Opening += (_, _) =>
         {
-            // Search is exact, and a line break on the page is not a space: words from two lines would never be found.
-            find.IsEnabled = CanvasIdle && _findDocumentButton.IsEnabled && SelectedTextLines().Count == 1;
+            find.IsEnabled = CanvasIdle && _findDocumentButton.IsEnabled;
             edit.IsEnabled = CanvasIdle && ContentEditButton.IsEnabled;
         };
         var more = Add("⋯", I18n.T("selection-more"));

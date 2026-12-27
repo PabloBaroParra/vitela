@@ -169,7 +169,8 @@ fn search_does_not_match_across_a_line_break() {
     // lines, so concatenating per-run text can't fabricate a match that spans a
     // line boundary: "alphabravo" is absent even though "alpha" and "bravo" are
     // consecutive lines. Guards the shell search that scans concatenated run
-    // text (DocumentHandle::search).
+    // text (DocumentHandle::search). A space in the query does match the break:
+    // see the next test.
     let mut doc = gen_fixtures::build_multi_line_page_document(&["alpha", "bravo", "charlie"]);
     let mut bytes = Vec::new();
     doc.save_to(&mut bytes)
@@ -193,6 +194,24 @@ fn search_does_not_match_across_a_line_break() {
         "a real single-line query should match once"
     );
     assert_eq!(single_line[0].page_index, 0);
+}
+
+#[test]
+fn a_space_in_a_search_matches_the_line_break_between_two_words() {
+    let mut doc = gen_fixtures::build_multi_line_page_document(&["alpha", "bravo", "charlie"]);
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes)
+        .expect("serialize multi-line fixture");
+    let handle = open_from_bytes(bytes, None).unwrap();
+
+    let found = handle
+        .search("alpha bravo".to_string())
+        .expect("search should succeed");
+
+    assert_eq!(found.len(), 1);
+    // The ten letters: the break between the lines is painted nowhere.
+    assert_eq!(found[0].character_bounds.len(), 10);
+    assert!(found[0].character_bounds[5].y_pt < found[0].character_bounds[4].y_pt);
 }
 
 #[test]

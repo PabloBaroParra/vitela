@@ -268,8 +268,8 @@ blocked rather than inferred from the unrelated content-edit permission.
 ## Find in document
 
 Find and Ctrl+F focus the native popup's **Search document** entry. The hint is
-**Case-sensitive. Press Enter to search.** Queries are exact, including leading
-and trailing spaces. Enter can supersede a pending query; only the latest
+**Case-sensitive. Press Enter to search.** Spaces in a query, leading and
+trailing ones included, match any spacing or line break on the page. Enter can supersede a pending query; only the latest
 session/query may publish results. Previous/Next wrap through matches and remain
 disabled without results or while an operation is busy. Search reports preparation,
 empty input, no matches, permission refusal, errors and the current match in the
@@ -322,8 +322,8 @@ injecting input or taking the focus, and writes `selected-text-menu-smoke.log`.
 
 Once a drag has selected text, a bar floats beside it with Copy, the three marks,
 Note and, under **⋯**, Find in document and Edit text
-(`MainWindow.SelectionBar.cs`). Find needs a selection on one line, because
-search does not match across line breaks. The bar follows scrolling and zoom,
+(`MainWindow.SelectionBar.cs`). Find also takes words that wrap onto the
+next line. The bar follows scrolling and zoom,
 stacks where one row does not fit, and Escape hides it without losing the
 selection. `Viewer/SelectionBar.cs` holds its rules, covered by the facade
 suite; `Tests/SelectionBarSmoke.targets` drives it without injecting input or
@@ -627,7 +627,7 @@ The current vertical opens a local PDF — either through the file picker or the
 **Open sample** button, which loads the shared sample document copied beside
 the executable as `Assets\vitela-sample.pdf` (see
 [`assets/README.md`](../../assets/README.md)) — lazily renders its pages, and
-supports case-sensitive exact-text search. Selecting a result navigates to its page and highlights the
+supports case-sensitive text search. Selecting a result navigates to its page and highlights the
 matching PDF-space character geometry. CI runs in
 `.github/workflows/windows.yml`: the Rust workspace on a Windows runner, the
 facade suite, and a full shell build (native dll + regenerated bindings +
