@@ -536,6 +536,8 @@ internal abstract record PdfCoreEdit
     public sealed record Add(PdfCoreAnnotationKind Kind, uint PageIndex, PdfCoreRect Rect, PdfCoreColor Color, IReadOnlyList<PdfCorePoint>? Points = null, string? Contents = null, AnnotationStyle? Style = null) : PdfCoreEdit;
     public sealed record Remove(ulong AnnotationId) : PdfCoreEdit;
     public sealed record Move(ulong AnnotationId, double Dx, double Dy) : PdfCoreEdit;
+    /// <summary>Adds a copy of an annotation, moved by the given step.</summary>
+    public sealed record Duplicate(ulong AnnotationId, double Dx, double Dy) : PdfCoreEdit;
     public sealed record Resize(ulong AnnotationId, PdfCoreRect Rect) : PdfCoreEdit;
     public sealed record Restyle(ulong AnnotationId, PdfCoreColor Color) : PdfCoreEdit;
     public sealed record SetStyle(ulong AnnotationId, AnnotationStyle Style) : PdfCoreEdit;

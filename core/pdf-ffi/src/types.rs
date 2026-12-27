@@ -947,6 +947,12 @@ pub enum FfiEditCommand {
         dx: f64,
         dy: f64,
     },
+    /// Adds a copy of an annotation, moved by `(dx, dy)`.
+    DuplicateAnnotation {
+        annotation_id: u64,
+        dx: f64,
+        dy: f64,
+    },
     ResizeAnnotation {
         annotation_id: u64,
         rect: FfiRect,

@@ -129,13 +129,14 @@ public sealed partial class MainWindow
     private IReadOnlyList<IReadOnlyList<ContextMenuEntry>> CanvasMenuSections(CanvasMenuTarget target) =>
         target.Kind == CanvasMenuKind.Annotation ? AnnotationMenuSections() : PageMenuSections(target.PageIndex);
 
-    /// <summary>The selected annotation's menu: the toolbar's Edit text box, Restyle and Delete.</summary>
+    /// <summary>The selected annotation's menu: the toolbar's Edit text box, Restyle and Delete, and Duplicate.</summary>
     private IReadOnlyList<IReadOnlyList<ContextMenuEntry>> AnnotationMenuSections() =>
     [
         [
             ButtonEntry(I18n.T("annotate-edit-text-box"), EditFreeTextButton, EditFreeTextButton_Click),
             ButtonEntry(I18n.T("annotate-restyle"), AnnotationColorButton, AnnotationColorButton_Click),
         ],
+        [new(I18n.T("annotate-menu-duplicate"), CanDuplicateAnnotation, async () => await DuplicateSelectedAnnotationAsync(), "Ctrl+D")],
         [ButtonEntry(I18n.T("annotate-delete"), DeleteAnnotationButton, DeleteAnnotationButton_Click, "Delete")],
     ];
 

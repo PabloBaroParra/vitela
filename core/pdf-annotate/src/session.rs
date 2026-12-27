@@ -123,6 +123,27 @@ pub fn add_annotation(
     Ok(Command::AddAnnotation(annotation))
 }
 
+/// The `AddAnnotation` command for a copy of annotation `id`, moved by
+/// `(dx, dy)`.
+///
+/// The copy is the original with a new id, so nothing it carries — a style, a
+/// stamp's image — is rebuilt by hand. Copying a locked comment is allowed:
+/// the original is not changed.
+pub fn duplicate_annotation(
+    ids: &mut AnnotationIdCursor,
+    annotations: &AnnotationSet,
+    id: AnnotationId,
+    (dx, dy): (f64, f64),
+) -> Result<Command, AnnotateError> {
+    let mut copy = annotations
+        .get(id)
+        .cloned()
+        .ok_or(AnnotateError::AnnotationNotFound(id))?;
+    crate::move_annotation(&mut copy, dx, dy)?;
+    copy.id = ids.allocate();
+    Ok(Command::AddAnnotation(copy))
+}
+
 /// A change to an annotation the session already holds.
 #[derive(Debug, Clone, PartialEq)]
 pub enum AnnotationChange {
@@ -243,6 +264,40 @@ mod tests {
         let mut set = AnnotationSet::new();
         set.insert(annotation);
         set
+    }
+
+    #[test]
+    fn a_duplicate_is_the_original_moved_under_a_new_id() {
+        let mut ids = AnnotationIdCursor::default();
+        let page = PageId(1);
+        for new in [
+            NewAnnotation::Ink {
+                points: vec![(1.0, 2.0), (3.0, 4.0)],
+                color: color(),
+            },
+            NewAnnotation::Stamp {
+                image: a_png(),
+                rect: rect(),
+            },
+        ] {
+            let original = added(add_annotation(&mut ids, page, new).expect("adds"));
+            let set = a_set_with(original.clone());
+            let copy = added(
+                duplicate_annotation(&mut ids, &set, original.id, (5.0, -7.0)).expect("copies"),
+            );
+
+            assert_ne!(copy.id, original.id);
+            let mut expected = original.clone();
+            expected.id = copy.id;
+            crate::move_annotation(&mut expected, 5.0, -7.0).expect("moves");
+            assert_eq!(copy, expected);
+            assert_eq!(set.get(original.id), Some(&original));
+        }
+        let missing = AnnotationId(99);
+        assert_eq!(
+            duplicate_annotation(&mut ids, &AnnotationSet::new(), missing, (0.0, 0.0)),
+            Err(AnnotateError::AnnotationNotFound(missing))
+        );
     }
 
     fn a_png() -> Vec<u8> {

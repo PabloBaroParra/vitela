@@ -30,7 +30,7 @@ public partial class App : Application
         try
         {
             await _window.AnnotationStyleSmokeAsync();
-            File.AppendAllText(log, "PASS each menu changes the selected shape as one undo step, marks what it has and redraws it; the page draws the width, dash and opacity; text markup offers only opacity, a note none; an armed tool draws in the style chosen for it, each tool its own, and the next run finds it; Keep tool selected holds the tool until Escape; a saved file keeps the style.");
+            File.AppendAllText(log, "PASS each menu changes the selected shape as one undo step, marks what it has and redraws it; the page draws the width, dash and opacity; text markup offers only opacity, a note none; an armed tool draws in the style chosen for it, each tool its own, and the next run finds it; a duplicate is one step away and one undo step; Keep tool selected holds the tool until Escape; a saved file keeps the style.");
         }
         catch (Exception error) { File.AppendAllText(log, "FAIL " + error); }
         finally { _window.CloseAfterAnnotationStyleSmoke(); }
@@ -149,6 +149,29 @@ public sealed partial class MainWindow
         ReleasePlacedTool();
         Check(_armedAnnotation is null && _armedStampImage is null, "A drawn signature is placed once");
         new ToggleButtonAutomationPeer(_keepToolButton).Toggle();
+
+        // Ctrl+D's copy: moved, selected, one undo step, and on from the last one.
+        static List<string> Labels(IReadOnlyList<IReadOnlyList<ContextMenuEntry>> sections) => [.. sections.SelectMany(section => section).Where(entry => entry.Enabled).Select(entry => entry.Label)];
+        var source = await Add(PdfCoreAnnotationKind.Shape, 500);
+        var held = _annotationState!.Annotations.Count;
+        Check(Labels(AnnotationMenuSections()).Contains("Duplicate"), "The annotation menu does not offer Duplicate");
+        SetBusy(true);
+        await DuplicateSelectedAnnotationAsync();
+        Check(_annotationState.Annotations.Count == held, "A copy was made while the window is busy");
+        SetBusy(false);
+        await DuplicateSelectedAnnotationAsync();
+        Check(_annotationState.Annotations.Count == held + 1, "Duplicate did not add one annotation");
+        var copy = Selected();
+        Check(copy.Id != source.Id && copy.Style == source.Style && copy.Color == source.Color && copy.Rect == source.Rect! with { X = source.Rect!.X + 10, Y = source.Rect.Y - 10 }, "The copy is not the original one step away");
+        await DuplicateSelectedAnnotationAsync();
+        Check(Selected().Rect!.X == source.Rect.X + 20, "A second copy does not go on from the first");
+        await ApplyHistoryAndMetadataAsync(true);
+        await ApplyHistoryAndMetadataAsync(true);
+        Check(_annotationState!.Annotations.Count == held && !CanDuplicateAnnotation, "Each copy must be one undo step");
+        _selectedAnnotationId = source.Id;
+        SetContentEditMode(true);
+        Check(!CanDuplicateAnnotation, "Ctrl+D acts on an annotation while the page's content is edited");
+        SetContentEditMode(false);
 
         // What the next run finds.
         UseDrawingPresets(new DrawingPresetStore(presetFile));

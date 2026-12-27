@@ -33,6 +33,7 @@
             <KeyboardAccelerator Key="N" Modifiers="Control" Invoked="NewDocument_Invoked" />
             <KeyboardAccelerator Key="K" Modifiers="Control" Invoked="CommandPalette_Invoked" />
             <KeyboardAccelerator Key="L" Modifiers="Control" Invoked="PageField_Invoked" />
+            <KeyboardAccelerator Key="D" Modifiers="Control" Invoked="DuplicateAnnotation_Invoked" />
             <KeyboardAccelerator Key="W" Modifiers="Control" Invoked="CloseTab_Invoked" />
             <KeyboardAccelerator Key="F4" Modifiers="Control" Invoked="CloseTab_Invoked" />
             <KeyboardAccelerator Key="Tab" Modifiers="Control" Invoked="NextTab_Invoked" />
