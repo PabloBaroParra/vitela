@@ -13,6 +13,7 @@ export const status = (page: Page) => mode(page).getByRole('status');
 export const layer = (page: Page) => pageSlot(page, 1).locator('.content-layer');
 export const selected = (page: Page) => layer(page).locator('.content-outline[data-state="selected"]');
 export const size = (page: Page) => page.getByRole('textbox', { name: 'Size of the selected text, in points' });
+export const letters = (page: Page) => page.getByRole('textbox', { name: 'Letter spacing of the selected text, in points' });
 export const colour = (page: Page, name: string) => page.getByRole('group', { name: `Colour of the selected text: ${name}` });
 export const whole = (page: Page) => page.getByRole('checkbox', { name: 'Whole paragraph' });
 export const undo = (page: Page) => page.getByRole('toolbar', { name: 'History', exact: true }).getByRole('button', { name: 'Undo', exact: true });

@@ -19,6 +19,7 @@ import {
   type PageContent,
   type RestackOffer,
   type RestackTo,
+  type TextBlock,
 } from '@vitela/core';
 import { fakeEngine } from '../../test/fakeEngine';
 import { LocaleProvider } from '../../i18n/LocaleContext';
@@ -107,7 +108,7 @@ function stackingEngine(initial: readonly Named[]) {
     textRunStyle: async () => null,
     textRunFontProgram: async () => null,
     checkImageReplacement: async () => {},
-    textOffer: async () => ({ runs: [{ sizePt: 12, color: { r: 0, g: 0, b: 0 }, sizeRefusal: null, colorRefusal: null }], paragraph: null }),
+    textOffer: async () => ({ runs: [{ sizePt: 12, letterSpacingPt: 0, color: { r: 0, g: 0, b: 0 }, sizeRefusal: null, colorRefusal: null }], paragraph: null }),
     restackOffer: async (_handle: number, _page: number, members: ContentMembers): Promise<RestackOffer | null> => {
       const chosen = inOrder(members);
       return { forward: refusalOf(chosen, 'forward'), backward: refusalOf(chosen, 'backward'), toFront: refusalOf(chosen, 'toFront'), toBack: refusalOf(chosen, 'toBack') };
@@ -463,6 +464,152 @@ describe('the order of the selected content', () => {
     await waitFor(() => expect(status()).toBe('Sent to back.'));
     await waitFor(() => expect(ways()).toEqual(['toFront', 'forward']));
     expect(queryByText(/The field was put back/)).toBeNull();
+  });
+
+  /** The letter spacing's field, once it may be typed in. */
+  const lettersOf = async (container: HTMLElement) => {
+    const letters = await waitFor(() => container.querySelector<HTMLInputElement>('.text-look__letters input')!);
+    await waitFor(() => expect(letters.readOnly).toBe(false));
+    return letters;
+  };
+
+  it('lets a letter spacing still being typed go in first, and then sends that same text', async () => {
+    const { click, press, ways, edits, asked, container } = await open([hello, photo]);
+    click(110, 105);
+    await waitFor(() => expect(ways()).toEqual(['toFront', 'forward']));
+    const letters = await lettersOf(container);
+    act(() => letters.focus());
+    fireEvent.change(letters, { target: { value: '0.5' } });
+    await press('toFront');
+    await waitFor(() => expect(asked).toEqual(['hello toFront']));
+    expect(edits).toMatchObject([{ kind: 'setTextStyle', change: { letterSpacingPt: 0.5 } }, { kind: 'restackContent' }]);
+    await waitFor(() => expect(ways()).toEqual(['backward', 'toBack']));
+  });
+
+  it.each(['still typed', 'just entered'])('says again why the core refused a letter spacing %s', async (how) => {
+    const { click, press, ways, asked, status, container, findByText } = await open([hello, photo], (engine) => ({
+      applyEdit: async (handle, edit) => {
+        if (edit.kind === 'setTextStyle') throw new EngineError('UnsupportedOperation', 'the core says why', 'letterSpacingOutOfRange');
+        return engine.applyEdit(handle, edit);
+      },
+    }));
+    click(110, 105);
+    await waitFor(() => expect(ways()).toEqual(['toFront', 'forward']));
+    const letters = await lettersOf(container);
+    act(() => letters.focus());
+    fireEvent.change(letters, { target: { value: '50' } });
+    const reason = /Letter spacing is a number/;
+    if (how === 'just entered') {
+      fireEvent.keyDown(letters, { key: 'Enter' });
+      await findByText(reason);
+      await waitFor(() => expect(ways()).toEqual(['toFront', 'forward']));
+    }
+    await press('toFront');
+    await waitFor(() => expect(status()).toBe('Brought to front.'));
+    expect(asked).toEqual(['hello toFront']);
+    expect(await findByText(reason)).toBeTruthy();
+  });
+
+  it('is off while a letter spacing goes in, and the steps held behind that go in before it', async () => {
+    const step = gate();
+    const { click, press, button, ways, edits, asked, container, getByRole } = await open([hello, photo], (engine) => ({
+      applyEdit: async (...args) => {
+        if (args[1].kind === 'setTextStyle') await step.wait();
+        return engine.applyEdit(...args);
+      },
+    }));
+    click(110, 105);
+    await waitFor(() => expect(ways()).toEqual(['toFront', 'forward']));
+    await lettersOf(container);
+    const apart = getByRole('button', { name: 'Letters further apart' });
+    for (let press = 0; press < 3; press++) fireEvent.click(apart);
+    await waitFor(() => expect(step.waiting()).toBe(1));
+    expect(ways()).toEqual([]);
+    await press('toFront');
+    await step.land();
+    await waitFor(() => expect(step.waiting()).toBe(1));
+    expect(ways()).toEqual([]);
+    await step.land();
+    await waitFor(() => expect(ways()).toEqual(['toFront', 'forward']));
+    expect(asked).toEqual([]);
+    expect(edits).toMatchObject([{ change: { letterSpacingPt: 0.1 } }, { change: { letterSpacingPt: 0.3 } }]);
+    await press('toFront');
+    await waitFor(() => expect(asked).toEqual(['hello toFront']));
+    expect(button('toFront')).toBeTruthy();
+  });
+
+  it('leaves the look to its own steps once its step is in, though what the item can do now is not read yet', async () => {
+    const step = gate();
+    let offers = 0;
+    const { click, press, ways, edits, asked, container, getByRole } = await open([hello, photo], (engine) => ({
+      restackOffer: (...args) => (++offers === 2 ? new Promise(() => {}) : engine.restackOffer(...args)),
+      applyEdit: async (...args) => {
+        if (args[1].kind === 'setTextStyle') await step.wait();
+        return engine.applyEdit(...args);
+      },
+    }));
+    click(110, 105);
+    await waitFor(() => expect(ways()).toEqual(['toFront', 'forward']));
+    await lettersOf(container);
+    await press('toFront');
+    await waitFor(() => expect(offers).toBe(2));
+    await lettersOf(container);
+    const apart = getByRole('button', { name: 'Letters further apart' });
+    fireEvent.click(apart);
+    await waitFor(() => expect(step.waiting()).toBe(1));
+    expect(apart.getAttribute('aria-disabled')).toBeNull();
+    expect(ways()).toEqual([]);
+    fireEvent.click(apart);
+    await step.land();
+    await waitFor(() => expect(step.waiting()).toBe(1));
+    await step.land();
+    await waitFor(() => expect(ways()).toEqual(['backward', 'toBack']));
+    expect(asked).toEqual(['hello toFront']);
+    expect(edits.slice(1)).toMatchObject([{ change: { letterSpacingPt: 0.1 } }, { change: { letterSpacingPt: 0.2 } }]);
+  });
+
+  it('keeps its buttons where they are while a line of a paragraph is sent, for the next quick press', async () => {
+    const step = gate();
+    const under: Named = { ...hello, name: 'under', id: 6, ...at(100, 114, 40, 12), text: 'World' };
+    const { click, button, ways, asked, container, getByRole, getByText } = await open([hello, under, photo], (engine) => ({
+      applyEdit: async (...args) => {
+        await step.wait();
+        return engine.applyEdit(...args);
+      },
+      readParagraphBlocks: async () => {
+        const { runs } = await engine.readPageContent();
+        const lines = [...runs].sort((a, b) => a.rect.top - b.rect.top).map(({ id, rect, text }) => ({ runIds: [id], rect, text }));
+        return [{ pageIndex: 0, runIds: lines.flatMap(({ runIds }) => runIds), rect: lines[0]!.rect, text: 'Hello\nWorld', lines, leadingPt: 14, alignment: 'left' } as unknown as TextBlock];
+      },
+    }));
+    click(110, 105);
+    await waitFor(() => expect(getByRole('checkbox', { name: 'Whole paragraph' })).toBeTruthy());
+    await waitFor(() => expect(ways()).toContain('toFront'));
+    /** What stands over the buttons, by its rows. */
+    const over = () => [...container.querySelectorAll('.text-look > *, .text-look__why')].map(({ className, textContent }) => (className === 'text-look__why' ? textContent : className));
+    const box = () => getByRole('checkbox', { name: 'Whole paragraph' }) as HTMLInputElement;
+    const hint = () => getByText(/^Tick “Whole paragraph”/).style.visibility;
+    expect(box().getAttribute('aria-disabled')).toBeNull();
+    const before = over();
+    const seen = new Set([before.join('|')]);
+    const watch = new MutationObserver(() => seen.add(over().join('|')));
+    watch.observe(container, { subtree: true, childList: true, characterData: true });
+    await act(async () => void fireEvent.click(button('forward')));
+    await waitFor(() => expect(step.waiting()).toBe(1));
+    expect(over()).toEqual(before);
+    // The box does nothing meanwhile: it says so, and nobody is told to tick it.
+    expect(box().getAttribute('aria-disabled')).toBe('true');
+    expect(hint()).toBe('hidden');
+    fireEvent.click(box());
+    expect(box().checked).toBe(false);
+    await step.land();
+    await waitFor(() => expect(asked).toHaveLength(1));
+    await waitFor(() => expect(ways()).toContain('backward'));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    watch.disconnect();
+    expect(box().getAttribute('aria-disabled')).toBeNull();
+    expect(hint()).toBe('');
+    expect([...seen]).toEqual([before.join('|')]);
   });
 
   it('asks for no size or colour from the press until its step is in, and keeps the text selected', async () => {

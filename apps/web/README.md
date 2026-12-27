@@ -1266,9 +1266,9 @@ that permission here, so nothing more is refused. A copied run or shape is
 held as a paste (a group of one), so its toolbar shows only once it is
 pressed: until then the key and the status row's button go on with it.
 
-**Size and colour** (`useTextLook`, `TextLookControls`; the Linux shell's text
-card): with text selected, the mode's block in the tools panel shows its size
-and its colour and changes them, each change one undo step (`setTextStyle`).
+**Size, letter spacing and colour** (`useTextLook`, `TextLookControls`; the Linux shell's text
+card): with text selected, the mode's block in the tools panel shows its size,
+its letter spacing and its colour and changes them, each change one undo step (`setTextStyle`).
 They are for the selected run; for every run of a group, whatever else is
 among them (what differs reads "Mixed", and the value goes to all of them); or
 for all of the paragraph the run is part of, with **Whole paragraph** checked
@@ -1279,7 +1279,25 @@ selected. A size is typed (1 to 1000 points, a comma or a dot) and goes in on
 Enter or when the field is left, or goes up and down a point with − and + or
 the arrows (steps pressed while a change runs add up and go as one); Escape
 takes it back, a wrong one is put back with the reason, and the value the text
-already has records nothing. A press on the page, a save and leaving the mode
+already has records nothing. The letter spacing is what is added after each
+letter, in points with two decimals: none, or less than that to draw them
+together, from -0.2 to 1 times the text size. It is typed and committed as the
+size is (its field asks a phone for the whole keyboard, since the one for
+numbers may have no minus), and − and + go a tenth of a point at a time, over
+zero, and stop where the smallest of the texts does. Text that takes no other
+size takes no letter spacing either. Another size leaves it as it is, and what
+is typed goes in as size, letter spacing, line spacing. As on Linux, text
+spaced out may go over its neighbour or off the page. A justified paragraph
+spaced as a whole stays justified in that one step; one line of it spaced
+alone is not justified any more, and the paragraph's buttons say so. A press
+on − or +, on an alignment or on a palette colour made while another change of
+the same text runs is not lost: it goes in behind it (steps add up), and
+before a save, an undo or a move asked for next. For that the controls also
+stay still, and those of the order under them: the status line is under both,
+and the rows of **Whole paragraph** and of its lines are kept while the
+paragraph is read again. While anything else runs (a move, a change of order, a
+paste, an undo) they are off, and a press does nothing. A press on the page, a
+save and leaving the mode
 take what is typed first, for the text it was typed for; so do a drag of the
 selection and an arrow key, whose move follows it. A colour is one of
 the annotations' palette or any other from the browser's own picker, whose
@@ -1313,7 +1331,8 @@ at the same edge, so while a change is on its way, or in and not read again,
 nothing is taken to be there already: an alignment or a spacing asked for
 then waits its turn as a step of its own, asks the core how the lines are by
 then, and records nothing when they are so. Enter on a spacing left alone
-evens the lines by the average they have at that turn.
+evens the lines by the average they have at that turn; when that cannot be
+read, nothing is changed and it says so.
 An alignment goes in after what is still typed or picked, each its own step,
 and one refused stops nothing: it is put back, and its reason still shown.
 Reasons known beforehand stand under the controls (text on a turned page, in
@@ -1339,7 +1358,9 @@ anew it is another step on the same items, by those ids; after an undo or a
 page change in between it is refused and nothing changes. What is
 still typed or picked for the text's look goes in first; if it is refused the
 order changes all the same and the reason is said after it. The look's
-controls then wait for the order's step too: it gives the text other ids. Nothing is asked while text is being
+controls then wait for the order's step too: it gives the text other ids; and
+while a change of the look runs, and those held behind it, the order's buttons
+are off. Nothing is asked while text is being
 typed, while a copy, a cut or a duplicate is read, while another edit runs or
 with the pointer down on the content. The focus stays on the button used, or
 goes to the pages when the buttons go with the selection. An item with an
@@ -1465,7 +1486,11 @@ and Spanish, every control is on the screen and works with a finger. And
 `e2e/text-lines.spec.ts`: a paragraph is centred, justified and spaced, each
 undone once, and is so in the reopened file; a size typed right before the
 alignment is a step of its own; a spacing out of range or off the page and a
-turned page say why; the same at 360 px with a finger.
+turned page say why; the same at 360 px with a finger. And
+`e2e/text-letters.spec.ts`: the letters of a line go apart and closer than the
+font has them, and those of a justified paragraph apart, each undone once and
+in the reopened file; a line of it spaced alone leaves it not justified; the
+steps cross zero; one out of range says why; the same at 360 px with a finger.
 
 E2E (`e2e/edit-paths.spec.ts`, all three browsers): a filled box moves by
 two Shift+Down and a drag of its body, three steps (undone one at a time

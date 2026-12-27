@@ -2,17 +2,23 @@
 // until they go in (`useTextLook` records them): each held with the text it
 // is for, so it reaches that one whatever is pressed next.
 //
-// - A number (`LookField`: the size, the line spacing) goes in on Enter, when
-//   its field is left or by a step, never while it is typed. Steps pressed
-//   while a change runs add up and go as one. The one the field showed
-//   already is asked for by Enter alone: of uneven lines it is the average,
-//   and entered it evens them.
+// - A number (`LookField`: the size, the letter spacing, the line spacing)
+//   goes in on Enter, when its field is left or by a step, never while it is
+//   typed. Steps pressed while a change runs add up and go as one, also from
+//   a value that change leaves only the core to know (a size scales the line
+//   spacing): they start then from what it is at their turn. The one
+//   the field shows, once read, is asked for by Enter alone, and only does
+//   something to uneven lines: they show their average, and entered it evens
+//   them.
 // - A colour dragged about in the browser's picker is one step: a picker says
 //   it changed once or many times, depending on the browser, so the step
 //   waits for it to rest, or to be left. A palette colour chosen meanwhile
 //   takes its place.
 // - What the text looks like while a change runs is a guess: a value given
-//   then goes in as a step, which finds at its turn whether it is there.
+//   then goes in as a step, which finds at its turn whether it is there. So
+//   does a size or a letter spacing typed the same as the guess, however its
+//   field is left; a line spacing the same as it only by Enter, since left
+//   it may be the average of uneven lines.
 // - An alignment is one press, after everything still held. A number refused
 //   just before it stops nothing, and why is still said after it.
 
@@ -47,8 +53,8 @@ interface LookDraftsInput {
   readonly notify: (message: string) => void;
 }
 
-/** What is typed in a field, and for what. */
-type Typed = For & { readonly text: string };
+/** What is typed in a field, and for what; with no `text`, `by` steps from the value it has when they go in. */
+type Typed = For & ({ readonly text: string } | { readonly text: null; readonly by: number });
 type TypedFields = Readonly<Partial<Record<LookField, Typed>>>;
 
 /** A value that is shown, and held in a ref too for what asks outside a render. */
@@ -108,11 +114,21 @@ export function useLookDrafts({ target, subject, lookNow, can, canColor, busy, b
     if (!of) return;
     due.current.delete(field);
     if (draft) holdField(field, null);
+    if (draft?.text === null) {
+      const { by } = draft;
+      remember(of, give(of, (look) => {
+        const value = rule.of(look);
+        return value === null ? null : rule.change(rule.step(value, by, look));
+      }));
+      return;
+    }
     const now = lookNow(of);
     const shown = now && rule.of(now.look);
     if (!draft || draft.text === String(shown)) {
-      if (!entered || !now) return;
-      outcomes.current = NO_OUTCOMES;
+      // Typed for a text whose value is a guess: what that guess is of may be refused yet.
+      const guessed = draft && now && !now.certain && !rule.averaged;
+      if (!now || (!entered && !guessed)) return;
+      if (entered) outcomes.current = NO_OUTCOMES;
       if (shown !== null) remember(of, give(of, rule.change(shown)));
       // What a change on its way makes of it is asked for when it is in.
       else if (!now.certain) {
@@ -130,13 +146,14 @@ export function useLookDrafts({ target, subject, lookNow, can, canColor, busy, b
   };
   const step = (field: LookField, by: number) => {
     if (!can[field] || !target) return;
-    const { parse, of, step: stepped } = LOOK_FIELDS[field];
+    const { parse, of, unread, step: stepped } = LOOK_FIELDS[field];
     const draft = typedNow.current[field];
     const now = lookNow(target);
-    const from = (draft && parse(draft.text)) ?? (now && of(now.look));
-    if (from === null) return;
+    const held = draft?.text === null ? draft.by : 0;
+    const from = held ? null : ((draft?.text ? parse(draft.text) : null) ?? (now && of(now.look)));
+    if (from === null && !held && !(now && unread?.(now.look))) return;
     outcomes.current = NO_OUTCOMES;
-    holdField(field, { ...target, text: String(stepped(from, by)) });
+    holdField(field, from === null ? { ...target, text: null, by: held + by } : { ...target, text: String(stepped(from, by, now && now.look)) });
     if (busy) due.current.add(field);
     else commitField(field);
   };

@@ -291,6 +291,8 @@
 }
 
 .text-look__value {
+  /* As wide while the colour is read again: the swatches do not wrap otherwise meanwhile. */
+  min-width: 5.2em;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -304,6 +306,15 @@
 .text-look [aria-disabled='true'],
 .text-look input[readonly] {
   opacity: 0.55;
+}
+
+/* The box with its name. */
+.text-look__whole:has([aria-disabled='true']) {
+  opacity: 0.55;
+}
+
+.text-look__whole [aria-disabled='true'] {
+  opacity: 1;
 }
 
 .text-look__why {

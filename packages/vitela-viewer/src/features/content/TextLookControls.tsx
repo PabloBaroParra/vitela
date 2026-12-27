@@ -1,5 +1,5 @@
 // How the selected text looks, in the "Edit content" mode's block of the tools
-// panel: its size and its colour, and how the lines of a whole paragraph are
+// panel: its size, its letter spacing and its colour, and how the lines of a whole paragraph are
 // arranged (`LinesControls`). Presentational.
 //
 // A control that may not be used now is `aria-disabled` or read-only, never
@@ -32,33 +32,44 @@ export function TextLookControls({ editing }: { readonly editing: TextLookEditin
   }, [shown, settlePicked]);
   if (!view) return null;
 
-  const { look, size, canColor, lines } = view;
+  const { look, size, letters, canColor, lines } = view;
   const color = look && typeof look.color === 'object' ? look.color : null;
   const colorText = color ? hexOf(color).toUpperCase() : look ? t(look.color === 'mixed' ? 'content.mixed' : 'content.unknown') : '';
-  const why = view.typing ? [t('content.lookWhileTyping')] : view.refusals.map((refusal) => refusalText(refusal, t));
-  if (lines?.needsWhole && !view.typing) why.push(t('content.linesNeedWhole'));
-  const whyId = why.length > 0 ? `${id}-why` : undefined;
+  const reasons = view.typing ? [t('content.lookWhileTyping')] : view.refusals.map((refusal) => refusalText(refusal, t));
+  const hint = lines?.needsWhole && !view.typing ? t('content.linesNeedWhole') : null;
+  const whyId = reasons.length > 0 || hint ? `${id}-why` : undefined;
   const off = (can: boolean) => (can ? undefined : 'true');
   return (
     <div className="text-look" role="group" aria-label={t('content.look')} aria-describedby={whyId}>
       {view.whole !== null && (
-        <label className="text-look__whole">
-          <input type="checkbox" checked={view.whole} onChange={(event) => editing.setWhole(event.currentTarget.checked)} />
+        // Its room is kept once the text is part of no paragraph: what is under it may be under a finger.
+        <label className="text-look__whole" style={view.whole === 'gone' ? { visibility: 'hidden' } : undefined}>
+          <input type="checkbox" checked={view.whole === true} aria-disabled={off(view.canWhole)} onChange={(event) => editing.setWhole(event.currentTarget.checked)} />
           {t('content.wholeParagraph')}
         </label>
       )}
       <PointsField
         className="text-look__size"
+        editing={editing}
+        field="size"
         view={size}
         caption={t('content.size')}
         name={t('content.sizeName')}
         less={t('content.sizeDown')}
         more={t('content.sizeUp')}
         placeholder={look?.size === 'mixed' ? t('content.mixed') : undefined}
-        onType={(text) => editing.type('size', text)}
-        onCommit={(entered) => editing.commitField('size', entered)}
-        onCancel={() => editing.cancelField('size')}
-        onStep={(by) => editing.step('size', by)}
+      />
+      <PointsField
+        className="text-look__letters"
+        editing={editing}
+        field="letters"
+        view={letters}
+        caption={t('content.letters')}
+        name={t('content.lettersName')}
+        less={t('content.lettersDown')}
+        more={t('content.lettersUp')}
+        placeholder={look?.letters === 'mixed' ? t('content.mixed') : undefined}
+        signed
       />
       <div className="text-look__color" role="group" aria-label={t('content.colorName', { color: colorText })}>
         <span className="text-look__label">{t('content.color')}</span>
@@ -97,13 +108,19 @@ export function TextLookControls({ editing }: { readonly editing: TextLookEditin
         />
       </div>
       {lines && <LinesControls view={lines} editing={editing} whyId={whyId} />}
-      {why.length > 0 && (
+      {whyId && (
         <div id={whyId}>
-          {why.map((reason) => (
+          {reasons.map((reason) => (
             <p key={reason} className="text-look__why">
               {reason}
             </p>
           ))}
+          {hint && (
+            // While the box may not be ticked nobody is told to, and its room is kept.
+            <p className="text-look__why" style={view.canWhole ? undefined : { visibility: 'hidden' }}>
+              {hint}
+            </p>
+          )}
         </div>
       )}
     </div>

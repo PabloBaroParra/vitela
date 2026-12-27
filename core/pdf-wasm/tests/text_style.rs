@@ -56,6 +56,37 @@ async fn a_size_and_a_colour_are_one_step_a_save_writes() {
 }
 
 #[wasm_bindgen_test]
+async fn a_letter_spacing_is_one_step_a_save_writes_and_a_refusal_has_its_reason() {
+    let mut engine = engine().await;
+    let doc = engine.open(pdfs::content_document(), None).unwrap();
+    let spacing = |engine: &Engine, doc: u32| {
+        let ids = vec![id(engine, doc, "Hello")];
+        let mut offer = engine.text_offer(doc, 0, ids).unwrap().unwrap();
+        offer.take_runs().remove(0).letter_spacing()
+    };
+    assert_eq!(spacing(&engine, doc), 0.0);
+    let mut request = TextStyleRequest::new();
+    request.set_letter_spacing(-0.5);
+    let hello = vec![id(&engine, doc, "Hello")];
+    let now = engine.set_text_style(doc, 0, hello, vec![], vec![], &request);
+    assert_eq!(now.unwrap().unwrap().run_ids(), [id(&engine, doc, "Hello")]);
+    let saved = engine.save_to_bytes(doc, false).unwrap();
+    let reopened = engine.open(saved, None).unwrap();
+    assert!((spacing(&engine, reopened) + 0.5).abs() < 1e-6);
+
+    request.set_letter_spacing(12.5);
+    let hello = vec![id(&engine, doc, "Hello")];
+    let refused = engine.set_text_style(doc, 0, hello, vec![], vec![], &request);
+    let refused = refused.err().unwrap();
+    let reason = js_sys::Reflect::get(&refused, &"reason".into()).unwrap();
+    let reason = reason.as_string();
+    assert_eq!(reason.as_deref(), Some("letterSpacingOutOfRange"));
+    assert!(engine.undo(doc).unwrap());
+    assert!(!engine.can_undo(doc).unwrap());
+    assert_eq!(spacing(&engine, doc), 0.0);
+}
+
+#[wasm_bindgen_test]
 async fn text_that_cannot_change_says_why() {
     let mut engine = engine().await;
     let bytes = pdfs::content_document_with(b"BT /F1 12 Tf 3 Tr 72 700 Td (Hidden) Tj ET");

@@ -3,6 +3,7 @@ use crate::model::{pdfs, SelectionEdit, TextBlockEdit, TextRunEdit};
 use pdf_edit::TextStyleRefusal;
 use pdf_manip::OpenCredentials;
 
+mod letters;
 mod paragraph;
 
 const RED: [u8; 3] = [220, 40, 40];

@@ -336,11 +336,12 @@ function fakeCore(
     removeContentSelection: (...args) => command({ kind: 'selection', op: 'removeContentSelection', args }),
     pasteContent: (...args) => command({ kind: 'selection', op: 'pasteContent', args }),
     textStyleRequest: () => {
-      const asked: { size?: number; fill?: number[]; align?: string; leading?: number } = {};
+      const asked: { size?: number; fill?: number[]; letters?: number; align?: string; leading?: number } = {};
       return {
         asked,
         setSize: (points: number) => void (asked.size = points),
         setFill: (r: number, g: number, b: number) => void (asked.fill = [r, g, b]),
+        setLetterSpacing: (points: number) => void (asked.letters = points),
         setAlignment: (name: string) => void (asked.align = name),
         setLeading: (points: number) => void (asked.leading = points),
         free: () => freed.push('textStyleRequest'),
@@ -622,9 +623,9 @@ function fakeCore(
     textOffer: (doc, _page, runIds) => {
       readable(doc);
       if (runIds.includes(9)) return undefined;
-      const run = (more: object) => ({ fontSize: 12, fillRgb: undefined, sizeRefusal: undefined, fillRefusal: undefined, free: () => freed.push('runOffer'), ...more });
+      const run = (more: object) => ({ fontSize: 12, letterSpacing: 0, fillRgb: undefined, sizeRefusal: undefined, fillRefusal: undefined, free: () => freed.push('runOffer'), ...more });
       return {
-        takeRuns: () => [run({ fillRgb: new Float64Array([1, 0.5, 0]) }), run({ fontSize: 14, sizeRefusal: 'noSize', fillRefusal: 'aNewOne' })],
+        takeRuns: () => [run({ fillRgb: new Float64Array([1, 0.5, 0]) }), run({ fontSize: 14, letterSpacing: -0.5, sizeRefusal: 'noSize', fillRefusal: 'aNewOne' })],
         takeParagraph: () =>
           runIds.length < 3
             ? undefined
@@ -2678,9 +2679,9 @@ describe('documentEngine forms', () => {
     const { handle } = await engine.open(new Uint8Array([10]));
     expect(await engine.textOffer(handle, 0, [0, 1])).toEqual({
       runs: [
-        { sizePt: 12, color: { r: 255, g: 128, b: 0 }, sizeRefusal: null, colorRefusal: null },
+        { sizePt: 12, letterSpacingPt: 0, color: { r: 255, g: 128, b: 0 }, sizeRefusal: null, colorRefusal: null },
         // A refusal this side has no word for is still one.
-        { sizePt: 14, color: null, sizeRefusal: 'noSize', colorRefusal: 'other' },
+        { sizePt: 14, letterSpacingPt: -0.5, color: null, sizeRefusal: 'noSize', colorRefusal: 'other' },
       ],
       paragraph: null,
     });
@@ -2708,6 +2709,19 @@ describe('documentEngine forms', () => {
     expect(styled.at(-1)!.at(-1)).toEqual({ fill: [1, 2, 3] });
     expect(lost.styledMembers).toBeNull();
     expect((await engine.undo(handle)).styledMembers).toBeUndefined();
+  });
+
+  it('sets the space between the letters, none and less than that too, alone and with the rest', async () => {
+    const { core, edits, styled } = fakeCore();
+    const engine = documentEngine(core, upright, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    const members = { runIds: [0], imageIds: [], pathIds: [] };
+    for (const letterSpacingPt of [1.5, 0, -0.5]) {
+      await engine.applyEdit(handle, { kind: 'setTextStyle', page: 0, members, change: { letterSpacingPt } });
+      expect(styled.at(-1)!.at(-1)).toEqual({ letters: letterSpacingPt });
+    }
+    await engine.applyEdit(handle, { kind: 'setTextStyle', page: 0, members, change: { sizePt: 18, letterSpacingPt: 2 } });
+    expect(styled.at(-1)!.at(-1)).toEqual({ size: 18, letters: 2 });
   });
 
   it('reads how the lines of a paragraph are arranged, freeing it, and arranges them as one step', async () => {
