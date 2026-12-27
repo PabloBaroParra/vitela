@@ -152,7 +152,8 @@
   margin: 8px 0 0;
 }
 
-/* Compress PDF: one radio per preset, the refusal or the signature warning. */
+/* Compress PDF: one radio per preset, the refusal or the signature warning.
+   Flatten annotations wears it too, without the presets. */
 .compress-dialog {
   width: min(440px, calc(100vw - 32px));
   box-sizing: border-box;

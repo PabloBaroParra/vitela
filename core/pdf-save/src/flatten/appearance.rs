@@ -160,8 +160,12 @@ fn segment(x0: f64, y0: f64, x1: f64, y1: f64) -> String {
     format!("{} {} m {} {} l S\n", num(x0), num(y0), num(x1), num(y1))
 }
 
+/// The most turns of one squiggle; a line of text has some hundreds. Its ends
+/// come from the file, so a wider one gets longer turns, not more of them.
+const MAX_TURNS: f64 = 1_000.0;
+
 fn squiggle(from: (f64, f64), to: (f64, f64), amplitude: f64) -> String {
-    let step = (amplitude * 2.0).max(1.0);
+    let step = (amplitude * 2.0).max(1.0).max((to.0 - from.0) / MAX_TURNS);
     let mut path = format!("{} {} m", num(from.0), num(from.1 + amplitude));
     let mut x = from.0;
     let mut up = false;

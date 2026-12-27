@@ -23,6 +23,7 @@ import type {
   Edit,
   EditedDocument,
   Engine,
+  FlattenedDocument,
   FormField,
   FreeTextLayout,
   ImportedDocument,
@@ -313,6 +314,14 @@ export class EngineClient implements Engine {
 
   extractPages(document: DocumentHandle, pages: readonly number[]): Promise<Uint8Array> {
     return this.send({ kind: 'extract', document, pages });
+  }
+
+  flattenRefusal(document: DocumentHandle): Promise<string | null> {
+    return this.send({ kind: 'flattenRefusal', document });
+  }
+
+  flattenToBytes(document: DocumentHandle): Promise<FlattenedDocument> {
+    return this.send({ kind: 'flatten', document });
   }
 
   planSplit(cuts: string, totalPages: number, documentName: string): Promise<SplitPart[]> {

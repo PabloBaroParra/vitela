@@ -841,6 +841,20 @@ export interface CompressedDocument {
   readonly refusals: readonly CompressRefusal[];
 }
 
+/** A flattened copy: the bytes and what became of the annotations, over every page. */
+export interface FlattenedDocument {
+  /** The PDF. */
+  readonly bytes: Uint8Array;
+  /** Annotations that are part of the page content now. */
+  readonly flattened: number;
+  /** Annotations kept because they had no appearance and none could be made. */
+  readonly keptWithoutAppearance: number;
+  /** Annotations kept because they are hidden. */
+  readonly keptHidden: number;
+  /** Whether the document carries a signature, which does not verify in the copy. */
+  readonly signed: boolean;
+}
+
 /**
  * One part of a split: an inclusive run of zero-based page positions and the
  * file the core names it (`report-part1.pdf`, padded to the number of parts).
@@ -1323,6 +1337,23 @@ export interface Engine {
    * `extractionRefusal`) or `SaveFailed`.
    */
   extractPages(document: DocumentHandle, pages: readonly number[]): Promise<Uint8Array>;
+  /**
+   * Why the annotations of `document` cannot be flattened, as the core's
+   * sentence, or `null` when they can: its permissions withhold changing
+   * the pages or the annotations (`/P` bits 4 and 6), or its encryption
+   * cannot survive the rewrite (opened with only one of its two passwords).
+   * Ask before offering to run.
+   */
+  flattenRefusal(document: DocumentHandle): Promise<string | null>;
+  /**
+   * A new PDF with every pending edit applied and the annotations drawn
+   * into the pages, protected as the source is (the bytes, transferred, not
+   * copied). Links, form fields, attachments, redaction marks and hidden
+   * annotations stay as they are. Records no edit. Rejects with
+   * `EditNotPermitted` or `UnsupportedOperation` (see `flattenRefusal`), or
+   * `SaveFailed`.
+   */
+  flattenToBytes(document: DocumentHandle): Promise<FlattenedDocument>;
   /**
    * The parts a split at `cuts` (one-based "split after page" positions,
    * `"3,7"`) makes of a document of `totalPages` named `documentName` — the

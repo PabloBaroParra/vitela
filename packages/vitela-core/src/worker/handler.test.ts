@@ -83,6 +83,8 @@ function fakeEngine(overrides: Partial<Engine> = {}): Engine {
     extractionRefusal: async () => null,
     extractSourceIsSigned: async () => false,
     extractPages: async () => new Uint8Array(0),
+    flattenRefusal: async () => null,
+    flattenToBytes: async () => ({ bytes: new Uint8Array(0), flattened: 0, keptWithoutAppearance: 0, keptHidden: 0, signed: false }),
     planSplit: async () => [],
     imagesToPdf: async () => ({ kind: 'unreadable', index: 0, reason: '' }),
     readSignatures: async () => ({ signatures: [], pendingEdits: false }),
@@ -628,6 +630,27 @@ describe('handleRequest', () => {
     const reply = await handleRequest(engine, { id: 7, request: { kind: 'extract', document: 5, pages: [1, 2] } });
     expect(calls).toEqual([[5, [1, 2]]]);
     expect(reply).toEqual({ message: { type: 'result', id: 7, value: bytes }, transfer: [bytes.buffer] });
+  });
+
+  it('answers the flatten question copied, and the flattened copy with its bytes transferred', async () => {
+    const calls: unknown[][] = [];
+    const copy = { bytes: new Uint8Array([37, 80, 68, 70]), flattened: 2, keptWithoutAppearance: 1, keptHidden: 0, signed: true };
+    const engine = fakeEngine({
+      flattenRefusal: async (document) => (calls.push(['refusal', document]), 'no'),
+      flattenToBytes: async (document) => (calls.push(['flatten', document]), copy),
+    });
+    expect(await handleRequest(engine, { id: 1, request: { kind: 'flattenRefusal', document: 5 } })).toEqual({
+      message: { type: 'result', id: 1, value: 'no' },
+      transfer: [],
+    });
+    expect(await handleRequest(engine, { id: 2, request: { kind: 'flatten', document: 5 } })).toEqual({
+      message: { type: 'result', id: 2, value: copy },
+      transfer: [copy.bytes.buffer],
+    });
+    expect(calls).toEqual([
+      ['refusal', 5],
+      ['flatten', 5],
+    ]);
   });
 
   it('forwards InvalidPasswords by name, and its reply carries no password', async () => {

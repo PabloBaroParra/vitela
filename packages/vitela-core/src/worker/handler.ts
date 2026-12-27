@@ -231,6 +231,13 @@ export async function handleRequest(engine: Engine, { id, request }: RequestEnve
         // A whole PDF: handed over, not copied.
         return { message: { type: 'result', id, value: bytes }, transfer: [bytes.buffer as ArrayBuffer] };
       }
+      case 'flattenRefusal':
+        return result(id, await engine.flattenRefusal(request.document));
+      case 'flatten': {
+        const copy = await engine.flattenToBytes(request.document);
+        // A whole PDF: handed over, not copied.
+        return { message: { type: 'result', id, value: copy }, transfer: [copy.bytes.buffer as ArrayBuffer] };
+      }
     }
   } catch (error) {
     // The core names every failure kind (`WrongPassword`, ...): the UI

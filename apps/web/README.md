@@ -521,7 +521,7 @@ are covered end to end by `e2e/organize.spec.ts` (a deletion on a signed PDF).
 
 ## Tools menu
 
-The document tools — **Compress**, **Export images**, **Print**, **Protect**,
+The document tools — **Compress**, **Flatten annotations**, **Export images**, **Print**, **Protect**,
 **Watermark** and **Document properties**, in that order — are one menu
 button, **Tools** (`ui/MenuButton.tsx`, the WAI-ARIA "menu button" pattern),
 in the workspace bar before Save, in both screens and at every width (T-256).
@@ -570,6 +570,39 @@ a signed PDF asks, and "Compress anyway" downloads the copy. "Nothing to gain"
 is covered by Vitest only: no fixture found reaches it through a real save (the
 save itself writes loosely enough that the repack always wins something).
 
+## Flatten annotations
+
+`features/flatten/`, the Linux shell's "Flatten annotations into a copy" (#916),
+in the Protect tools after **Compress**: a new PDF whose annotations are part of
+its pages. The core does all of it (`pdf_save::flattened_copy`): it draws the
+file's and the session's marks into the pages, pending edits included, and
+takes them out of the annotations. **Show annotations** being off changes
+nothing in the copy. The open document keeps its edits, its history and its
+unsaved mark.
+
+The button asks the engine two questions (`flattenRefusal`, then
+`extractSourceIsSigned`) and opens a dialog, as Compress does. It says in a line
+what is not flattened — links, form fields, attached files, redaction marks,
+hidden annotations and those that cannot be drawn (no appearance, and none the
+core can make) —, that the text and replies of flattened comments are not in the
+copy (a hidden annotation keeps its own) and, for a signed file, that its signature will not verify in the copy. A document whose permissions
+withhold changing its pages or annotations, or whose encryption cannot survive
+the rewrite, is refused there in the core's words. **Save copy** waits for the
+queued edits (like Save), then delivers `report-flattened.pdf`
+(`-aplanado` in Spanish) as a new file, protected as the document is. The status
+counts what was flattened and what was kept because it cannot be drawn. A
+document with nothing to flatten is copied too, and the status says so, as on
+Linux: only the core knows, once it has read every page.
+
+Unlike Linux, which says it in the status line afterwards, the signature is
+said beforehand: on a phone the status line is cut short.
+
+E2E (`e2e/flatten.spec.ts`): the copy of a PDF with a highlight, a link and an
+unsaved shape, made with the annotations hidden, has only the link left and
+shows both marks as page content; the document stays unsaved with its one undo
+step; a PDF that forbids changes is refused; the dialog and the status fit
+360 px in Spanish.
+
 ## Export a comment summary
 
 `features/comments/useCommentExport.ts`, the Linux shell's Export summary: a
@@ -599,7 +632,7 @@ untrusted text, could do more than be read:
 - **Markdown:** `&` is escaped (`&lt;` would show as `<`), a lone carriage
   return starts a line, and a line break in a name becomes a space.
 - **File name:** `Report.Pdf` gives `Report-comments.md`, the rule Compress,
-  Extract and Protect follow (`fileStem`); Linux only drops `.pdf` and `.PDF`.
+  Extract, Flatten and Protect follow (`fileStem`); Linux only drops `.pdf` and `.PDF`.
 
 "Shown" exports, whole, each thread the panel lists something of: its comment,
 a reply, or the text of a review state or of an annotation grouped with it

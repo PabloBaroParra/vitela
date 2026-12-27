@@ -13,7 +13,7 @@
 //!   them. `model` holds the edit session too (page edits, undo/redo, save,
 //!   the preview snapshot, import and the Documents view's blocks, and the
 //!   session's annotations and comments, the form fields and filling them
-//!   in, the compressed save, image export, document properties,
+//!   in, the compressed save, the flattened copy, image export, document properties,
 //!   watermarks, and the page-content model with its checkpoints), and
 //!   new PDFs made of images, which need no open document.
 //! - `engine`, `dto` and `geometry` are the `#[wasm_bindgen]` surface and
@@ -44,11 +44,11 @@ mod geometry;
 pub use dto::{
     AnnotationEntry, CertificateDescription, CommentEntry, CommentReplyEntry, CommentThreadEntry,
     CompressRefusalEntry, CompressedSave, ContentImageEntry, ContentPathEntry, ContentRunEntry,
-    DocumentBlock, DocumentPropertiesEntry, FontProgramEntry, FormFieldEntry, FreeTextLines,
-    ImagesToPdfResult, ImportedPages, OpenedCertificate, OpenedImageExport, PageCharacters,
-    PageContentEntry, PageDimensions, PreparedImport, RenderedPage, SearchMatch, SignatureEntry,
-    SignaturesRead, SplitPart, TextBlockEntry, TextLineEntry, TextRun, TextRunLookEntry,
-    TextRunStyleEntry, WatermarkLook,
+    DocumentBlock, DocumentPropertiesEntry, FlattenedDocument, FontProgramEntry, FormFieldEntry,
+    FreeTextLines, ImagesToPdfResult, ImportedPages, OpenedCertificate, OpenedImageExport,
+    PageCharacters, PageContentEntry, PageDimensions, PreparedImport, RenderedPage, SearchMatch,
+    SignatureEntry, SignaturesRead, SplitPart, TextBlockEntry, TextLineEntry, TextRun,
+    TextRunLookEntry, TextRunStyleEntry, WatermarkLook,
 };
 #[cfg(target_arch = "wasm32")]
 pub use engine::{

@@ -682,6 +682,41 @@ describe('real pdfium chromium/7763 + core/pdf-wasm', () => {
     await engine.close(handle);
   });
 
+  it('flattens through the real core: the marks and the unsaved edits are page content, the session is untouched', async () => {
+    expect(core.initialize_pdfium_render(pdfium, coreExports, false)).toBe(true);
+    const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);
+    const { handle } = await engine.open(readFileSync(resolve(here, '../../../../tests/fixtures/content-edit/reportlab_quote_paragraph.pdf')));
+    expect(await engine.flattenRefusal(handle)).toBeNull();
+    const yellow = { r: 255, g: 255, b: 0 };
+    const band = { left: 400, top: 700, width: 60, height: 30 };
+    const stamp = { left: 480, top: 700, width: 60, height: 30 };
+    await engine.applyEdit(handle, { kind: 'addMarkup', page: 0, markup: 'highlight', color: yellow, rect: band });
+    await engine.applyEdit(handle, { kind: 'addStamp', page: 0, image: Uint8Array.from(WIDE_PNG), rect: stamp });
+    await engine.applyEdit(handle, { kind: 'insertImage', page: 0, at: { x: 400, y: 740 }, bytes: Uint8Array.from(WIDE_PNG) });
+    const heading = (await engine.readPageContent(handle, 0)).runs.find(({ text }) => text.includes('PRESUPUESTO'));
+    const edited = await engine.applyEdit(handle, { kind: 'retypeTextRun', page: 0, runId: heading!.id, text: 'PRESUPUESTO PLANO' });
+
+    const { bytes, ...report } = await engine.flattenToBytes(handle);
+    expect(report).toEqual({ flattened: 2, keptWithoutAppearance: 0, keptHidden: 0, signed: false });
+    expect(highlights(bytes)).toBe(0);
+    const copy = await engine.open(bytes);
+    const content = await engine.readPageContent(copy.handle, 0);
+    expect(content.runs.some(({ text }) => text === 'PRESUPUESTO PLANO')).toBe(true);
+    // Both marks are painted with the annotations left out.
+    const page = await engine.renderPage(copy.handle, 0, 72, { hideAnnotations: true });
+    expect(yellowPixels(page, band)).toBeGreaterThan(1_500);
+    const inStamp = (715 * page.width + 495) * 4;
+    expect([...page.rgba.slice(inStamp, inStamp + 3)]).not.toEqual([255, 255, 255]);
+    await engine.close(copy.handle);
+
+    // Not an edit: the four steps are still there to undo, the last first.
+    expect(edited.canUndo).toBe(true);
+    let left = 0;
+    for (let more = true; more; left++) more = (await engine.undo(handle)).canUndo;
+    expect(left).toBe(4);
+    await engine.close(handle);
+  });
+
   it('makes a PDF of images through the real core, one page each, and names the one it cannot read', async () => {
     expect(core.initialize_pdfium_render(pdfium, coreExports, false)).toBe(true);
     const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);

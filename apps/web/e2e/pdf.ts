@@ -15,6 +15,8 @@ export interface PageSpec {
   readonly notes?: readonly NoteSpec[];
   /** Yellow `/Highlight` annotations the file itself carries, each left, bottom, right, top in PDF space. */
   readonly highlights?: readonly (readonly [number, number, number, number])[];
+  /** Links to a web page the file itself carries, each left, bottom, right, top in PDF space. */
+  readonly links?: readonly (readonly [number, number, number, number])[];
   /** AcroForm text fields on the page, in `/Fields` order after those of earlier pages. */
   readonly fields?: readonly TextFieldSpec[];
   /**
@@ -138,7 +140,8 @@ export function buildPdf(pages: readonly PageSpec[], options: PdfOptions = {}): 
     const pageFields = (page.fields ?? []).map((field) => add((text) => textFieldBody(field, text)));
     fields.push(...pageFields);
     const highlights = (page.highlights ?? []).map((rect) => add(highlightBody(rect)));
-    const annots = [...notes, ...highlights, ...pageFields];
+    const links = (page.links ?? []).map((rect) => add((text) => linkBody(rect, text)));
+    const annots = [...notes, ...highlights, ...links, ...pageFields];
     const pageNumber = objects.length + 1;
     kids.push(pageNumber);
     add(
@@ -208,6 +211,13 @@ function highlightBody([left, bottom, right, top]: readonly [number, number, num
   return (
     `<< /Type /Annot /Subtype /Highlight /F 4 /C [1 0.86 0] /Rect [${left} ${bottom} ${right} ${top}]` +
     ` /QuadPoints [${left} ${top} ${right} ${top} ${left} ${bottom} ${right} ${bottom}] >>`
+  );
+}
+
+function linkBody(rect: readonly number[], text: (value: string) => string): string {
+  return (
+    `<< /Type /Annot /Subtype /Link /Border [0 0 0] /Rect [${rect.join(' ')}]` +
+    ` /A << /S /URI /URI ${text('https://example.com/')} >> >>`
   );
 }
 

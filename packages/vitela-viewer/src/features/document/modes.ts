@@ -11,8 +11,8 @@
 // - Sign: a drawn signature, signing with a certificate, the signatures
 //   panel and the form fields (fill and place), the desktop's "Fill & Sign".
 // - Protect: the tools that write a copy or change the whole document:
-//   protect with a password, compress, watermark, export images, print and
-//   the document properties.
+//   protect with a password, compress, flatten the annotations, watermark,
+//   export images, print and the document properties.
 
 import type { IconName } from '../../ui/Icon';
 

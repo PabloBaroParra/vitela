@@ -38,6 +38,8 @@ import { SplitControls } from '../extract/SplitControls';
 import { pageRunText } from '../extract/extractText';
 import { extractBusy, useExtract } from '../extract/useExtract';
 import { splitBusy, useSplit } from '../extract/useSplit';
+import { FlattenControls } from '../flatten/FlattenControls';
+import { flattenBusy, useFlatten } from '../flatten/useFlatten';
 import { PrintControls } from '../print/PrintControls';
 import { printBusy, usePrint } from '../print/usePrint';
 import { usePrintKey } from '../print/usePrintKey';
@@ -348,6 +350,8 @@ export function DocumentWorkspace({
   // A compressed copy goes where saves go (a download, or the host's onSave)
   // and waits for the same queued edits.
   const compress = useCompress(engine, document, delivery ?? browserDelivery, save.settleEdits);
+  // So does a copy with its annotations flattened.
+  const flatten = useFlatten(engine, document, delivery ?? browserDelivery, save.settleEdits);
   // The page the viewer last showed: Export images' "Current page", in either screen.
   const currentPage = useRef(0);
   const reportCurrentPage = useCallback((pageIndex: number) => void (currentPage.current = pageIndex), []);
@@ -566,6 +570,7 @@ export function DocumentWorkspace({
             onSelect: () => void unprotect.open(),
           },
           { id: 'compress', label: t('document.toolCompress'), icon: 'compress', disabled: compressBusy(compress.activity), onSelect: () => void compress.open() },
+          { id: 'flatten', label: t('document.toolFlatten'), icon: 'annotate', disabled: flattenBusy(flatten.activity), onSelect: () => void flatten.open() },
           { id: 'watermark', label: t('document.toolWatermark'), icon: 'sample', disabled: watermarkBusy(watermark.activity), onSelect: () => void watermark.open() },
           {
             id: 'export-images',
@@ -623,6 +628,7 @@ export function DocumentWorkspace({
               <div ref={setToolbarSlot} className="workspace__screen-tools" />
               {/* Opened from the tools panel: here are their status lines and dialogs. */}
               <CompressControls session={compress} documentName={document.name} trigger={toolsButton} />
+              <FlattenControls session={flatten} trigger={toolsButton} />
               <ExportImagesControls session={exportImages} trigger={toolsButton} />
               <PrintControls session={print} />
               <ProtectControls session={protect} documentName={document.name} trigger={toolsButton} />

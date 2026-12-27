@@ -6,7 +6,7 @@
 //! before unreachable objects are dropped, so an annotation taken out of
 //! `/Annots` (and its popup) leaves the file with it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use lopdf::{Dictionary, Document, Object, ObjectId};
 
@@ -63,12 +63,17 @@ enum Verdict {
     Child,
 }
 
+/// The appearance generated for each annotation that had none (`None`: none
+/// could be), so one that several pages list is generated once.
+type Generated = HashMap<ObjectId, Option<ObjectId>>;
+
 /// Flattens every page of `doc`. See [`super::flattened_copy`].
 pub(crate) fn flatten_annotations(doc: &mut Document) -> Result<FlattenReport, SaveError> {
     let mut report = FlattenReport::default();
+    let mut generated = Generated::new();
     let pages: Vec<ObjectId> = doc.get_pages().into_values().collect();
     for page_id in pages {
-        flatten_page(doc, page_id, &mut report)?;
+        flatten_page(doc, page_id, &mut generated, &mut report)?;
     }
     Ok(report)
 }
@@ -76,6 +81,7 @@ pub(crate) fn flatten_annotations(doc: &mut Document) -> Result<FlattenReport, S
 fn flatten_page(
     doc: &mut Document,
     page_id: ObjectId,
+    generated: &mut Generated,
     report: &mut FlattenReport,
 ) -> Result<(), SaveError> {
     let mut entries = annots_of(doc, page_id)?;
@@ -84,19 +90,19 @@ fn flatten_page(
     }
 
     for entry in &mut entries {
-        entry.verdict = decide(doc, &entry.dict, report);
+        entry.verdict = decide(doc, entry, generated, report);
     }
 
     // In `/Annots` order, which is the order viewers paint them in.
-    let mut drawing = String::new();
+    let mut matrices = Vec::new();
     let mut xobjects = Vec::new();
     for entry in &mut entries {
         let Verdict::Draw(form_id) = entry.verdict else {
             continue;
         };
-        match draw_ops(doc, &entry.dict, form_id, xobjects.len()) {
-            Some(ops) => {
-                drawing.push_str(&ops);
+        match matrix_operands(doc, &entry.dict, form_id) {
+            Some(operands) => {
+                matrices.push(operands);
                 xobjects.push(form_id);
                 report.flattened += 1;
             }
@@ -115,13 +121,13 @@ fn flatten_page(
         .filter(|entry| matches!(entry.verdict, Verdict::Keep))
         .map(|entry| entry.object)
         .collect();
-    let names = if xobjects.is_empty() {
-        Vec::new()
-    } else {
-        add_xobjects(doc, page_id, &xobjects)?
-    };
-    let drawing = rename(&drawing, &names);
-    if !drawing.is_empty() {
+    if !xobjects.is_empty() {
+        let names = add_xobjects(doc, page_id, &xobjects)?;
+        let drawing = matrices
+            .iter()
+            .zip(&names)
+            .map(|(operands, name)| format!("q {operands} cm /{name} Do Q\n"))
+            .collect();
         wrap_contents(doc, page_id, drawing)?;
     }
 
@@ -134,6 +140,8 @@ fn flatten_page(
     Ok(())
 }
 
+/// The page's annotations. One listed again is the same annotation: it is one
+/// entry, so it is drawn and counted once.
 fn annots_of(doc: &Document, page_id: ObjectId) -> Result<Vec<Entry>, SaveError> {
     let page = doc.get_dictionary(page_id)?;
     let Ok(annots) = page.get(b"Annots") else {
@@ -143,10 +151,14 @@ fn annots_of(doc: &Document, page_id: ObjectId) -> Result<Vec<Entry>, SaveError>
         Object::Array(items) => items.clone(),
         _ => return Ok(Vec::new()),
     };
+    let mut seen = BTreeSet::new();
     Ok(annots
         .into_iter()
         .filter_map(|object| {
             let (id, resolved) = doc.dereference(&object).ok()?;
+            if id.is_some_and(|id| !seen.insert(id)) {
+                return None;
+            }
             let dict = resolved.as_dict().ok()?.clone();
             Some(Entry {
                 object,
@@ -158,7 +170,13 @@ fn annots_of(doc: &Document, page_id: ObjectId) -> Result<Vec<Entry>, SaveError>
         .collect())
 }
 
-fn decide(doc: &mut Document, dict: &Dictionary, report: &mut FlattenReport) -> Verdict {
+fn decide(
+    doc: &mut Document,
+    entry: &Entry,
+    generated: &mut Generated,
+    report: &mut FlattenReport,
+) -> Verdict {
+    let dict = &entry.dict;
     let subtype = dict
         .get(b"Subtype")
         .and_then(Object::as_name)
@@ -178,16 +196,26 @@ fn decide(doc: &mut Document, dict: &Dictionary, report: &mut FlattenReport) -> 
     if let Some(form_id) = normal_appearance(doc, dict) {
         return Verdict::Draw(form_id);
     }
-    let generated = dict
-        .get(b"Rect")
-        .ok()
-        .and_then(Bounds::from_object)
-        .filter(|_| appearance::generates(&subtype))
-        .and_then(|rect| appearance::generate(&subtype, dict, rect));
-    match generated {
-        Some(stream) => {
+    let form = match entry.id.and_then(|id| generated.get(&id)) {
+        Some(known) => *known,
+        None => {
+            let form = dict
+                .get(b"Rect")
+                .ok()
+                .and_then(Bounds::from_object)
+                .filter(|_| appearance::generates(&subtype))
+                .and_then(|rect| appearance::generate(&subtype, dict, rect))
+                .map(|stream| doc.add_object(Object::Stream(stream)));
+            if let Some(id) = entry.id {
+                generated.insert(id, form);
+            }
+            form
+        }
+    };
+    match form {
+        Some(form_id) => {
             report.generated += 1;
-            Verdict::Draw(doc.add_object(Object::Stream(stream)))
+            Verdict::Draw(form_id)
         }
         None => {
             report.kept_without_appearance += 1;
@@ -264,23 +292,13 @@ fn settle_children(entries: &mut [Entry]) {
     }
 }
 
-/// `q A cm /<placeholder> Do Q` for one drawn annotation, `None` when its
-/// rect or its form's box is unusable. The placeholder is `@{index}@`,
-/// renamed once the page's free XObject names are known.
-fn draw_ops(doc: &Document, dict: &Dictionary, form_id: ObjectId, index: usize) -> Option<String> {
+/// The operands of the `cm` that places one drawn annotation's form, `None`
+/// when its rect or its form's box is unusable.
+fn matrix_operands(doc: &Document, dict: &Dictionary, form_id: ObjectId) -> Option<String> {
     let rect = Bounds::from_object(dict.get(b"Rect").ok()?)?;
     let form = doc.get_object(form_id).ok()?.as_stream().ok()?;
     let bbox = Bounds::from_object(form.dict.get(b"BBox").ok()?)?;
     let matrix = placement(bbox, form_matrix(form.dict.get(b"Matrix").ok()), rect)?;
     let operands: Vec<String> = matrix.iter().map(|value| num(*value)).collect();
-    Some(format!("q {} cm /@{index}@ Do Q\n", operands.join(" ")))
-}
-
-fn rename(drawing: &str, names: &[String]) -> String {
-    names
-        .iter()
-        .enumerate()
-        .fold(drawing.to_string(), |text, (index, name)| {
-            text.replace(&format!("@{index}@"), name)
-        })
+    Some(operands.join(" "))
 }

@@ -184,6 +184,7 @@ mod content;
 mod edit;
 mod export;
 mod extract;
+mod flatten;
 mod form;
 mod image;
 mod images_to_pdf;

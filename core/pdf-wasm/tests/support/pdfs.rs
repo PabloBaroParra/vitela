@@ -145,6 +145,33 @@ pub fn commented_document(pages: &[&str]) -> Vec<u8> {
     save(doc)
 }
 
+/// Like [`text_document`], with a yellow `/Highlight` without an appearance
+/// and a `/Link` on the first page, both the file's own.
+pub fn linked_document() -> Vec<u8> {
+    let mut doc = build(&["linked"], 0);
+    let first = *doc.get_pages().values().next().expect("a page");
+    let rect = || -> Object { vec![72.into(), 600.into(), 192.into(), 630.into()].into() };
+    let highlight = doc.add_object(dictionary! {
+        "Type" => "Annot",
+        "Subtype" => "Highlight",
+        "Rect" => rect(),
+        "C" => vec![1.into(), 1.into(), 0.into()],
+    });
+    let link = doc.add_object(dictionary! {
+        "Type" => "Annot",
+        "Subtype" => "Link",
+        "Rect" => rect(),
+        "A" => dictionary! {
+            "S" => "URI",
+            "URI" => Object::string_literal("https://example.com/"),
+        },
+    });
+    doc.get_dictionary_mut(first)
+        .expect("page dictionary")
+        .set("Annots", vec![highlight.into(), Object::Reference(link)]);
+    save(doc)
+}
+
 /// Like [`text_document`], with a reviewed highlight on the first page: Ana's
 /// yellow highlight, Ben's reply to it and the review state that settles it.
 pub fn reviewed_document(pages: &[&str]) -> Vec<u8> {

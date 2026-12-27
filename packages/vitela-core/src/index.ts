@@ -40,6 +40,7 @@ export type {
   EditedDocument,
   Engine,
   FieldValue,
+  FlattenedDocument,
   FormAuthoringEdit,
   FormEdit,
   FormField,

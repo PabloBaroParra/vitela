@@ -54,6 +54,8 @@ export function fakeEngine(overrides: Partial<Engine> = {}): Engine {
     extractionRefusal: unused('extractionRefusal'),
     extractSourceIsSigned: unused('extractSourceIsSigned'),
     extractPages: unused('extractPages'),
+    flattenRefusal: unused('flattenRefusal'),
+    flattenToBytes: unused('flattenToBytes'),
     planSplit: unused('planSplit'),
     imagesToPdf: unused('imagesToPdf'),
     documentProperties: unused('documentProperties'),

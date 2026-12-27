@@ -95,6 +95,7 @@ What reaches `onSave`, told apart by name and `type`:
 |---|---|---|---|
 | Save, Save anyway, Save a copy | the document's name | `application/pdf` | yes |
 | Compress | `<name>-compressed.pdf` | `application/pdf` | no |
+| Flatten annotations | `<name>-flattened.pdf` (`-aplanado` in Spanish; protected when the document is) | `application/pdf` | no |
 | Protect | `<name>-protected.pdf` (encrypted: it needs the open password chosen in the dialog) | `application/pdf` | no |
 | Extract (Organize) | `<name>-extract.pdf` (protected when the document is) | `application/pdf` | no |
 | Split (Organize) | one call per part, named by the engine: `<name>-part<n>.pdf`, `n` zero-padded to the number of parts | `application/pdf` | no |
@@ -201,7 +202,7 @@ editor's container.
   was not tested.
 - Telling saves apart in `onSave`: when saving would break a signature, the
   editor asks, and both "Save anyway" and "Save a copy" hand the bytes to
-  `onSave` under the document's name. The other files (a compressed copy,
+  `onSave` under the document's name. The other files (a compressed or flattened copy,
   a protected copy, page images) are told apart by their name and `type` (see the table
   under Options).
 - Editing a page's existing text (it comes with the engine's content editing).

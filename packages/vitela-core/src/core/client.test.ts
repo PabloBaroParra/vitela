@@ -497,6 +497,22 @@ describe('EngineClient', () => {
     await expect(plan).resolves.toBe(parts);
   });
 
+  it('sends the flatten requests and resolves with their replies', async () => {
+    const { port, sent, reply } = fakePort();
+    const client = new EngineClient(port);
+    const refusal = client.flattenRefusal(4);
+    const flattened = client.flattenToBytes(4);
+    expect(sent.map(({ message }) => message.request)).toEqual([
+      { kind: 'flattenRefusal', document: 4 },
+      { kind: 'flatten', document: 4 },
+    ]);
+    const copy = { bytes: new Uint8Array([37, 80, 68, 70]), flattened: 2, keptWithoutAppearance: 0, keptHidden: 0, signed: false };
+    reply({ type: 'result', id: sent[0]!.message.id, value: 'not permitted' });
+    reply({ type: 'result', id: sent[1]!.message.id, value: copy });
+    await expect(refusal).resolves.toBe('not permitted');
+    await expect(flattened).resolves.toBe(copy);
+  });
+
   it('sends the image-export requests and resolves with their replies', async () => {
     const { port, sent, reply } = fakePort();
     const client = new EngineClient(port);
