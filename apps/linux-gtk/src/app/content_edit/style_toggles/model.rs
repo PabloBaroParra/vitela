@@ -12,7 +12,7 @@
 use std::cell::RefCell;
 use std::sync::{Arc, Weak};
 
-use pdf_document::{Command, Document, TextRun, TextRunLook};
+use pdf_document::{Command, TextRun, TextRunLook};
 use pdf_edit::RunLook;
 use pdf_manip::LopdfDocument;
 
@@ -118,28 +118,6 @@ pub(crate) fn command(states: &[RunState], style: Style) -> Result<Option<Comman
     })
 }
 
-/// The look a queued restyle of `run` gives it, and the look it had before
-/// that restyle: the last one queued, on its own or in a batch.
-fn queued(document: &Document, run: &TextRun) -> Option<(TextRunLook, TextRunLook)> {
-    document
-        .pending_edits
-        .entries()
-        .iter()
-        .rev()
-        .flat_map(|entry| match entry {
-            Command::Batch(children) => children.iter().rev().collect::<Vec<_>>(),
-            single => vec![single],
-        })
-        .find_map(|command| match command {
-            Command::RestyleTextRun { item, from, to }
-                if item.id == run.id && item.page == run.page =>
-            {
-                Some((*from, *to))
-            }
-            _ => None,
-        })
-}
-
 /// The look last read of a new text: of which document, after how many edits.
 type LastRead = (Weak<LopdfDocument>, u64, TextRun, Option<RunLook>);
 
@@ -168,8 +146,8 @@ fn once_an_edit(
     })
 }
 
-/// How each of `runs` looks now: its queued restyle when it has one, the
-/// file's own look otherwise, plain for a run only a pending edit holds.
+/// How each of `runs` looks now, every pending edit in place, as the core
+/// tells it to every shell (`pdf_save::pending_text_run_look_of`).
 /// `None` when a run's look cannot be read at all, which disables the
 /// toggles.
 pub(crate) fn run_states(session: &DocumentSession, runs: &[TextRun]) -> Option<Vec<RunState>> {
@@ -184,7 +162,7 @@ pub(crate) fn run_states(session: &DocumentSession, runs: &[TextRun]) -> Option<
         .map(|run| {
             let read = || {
                 let sources = pdf_save::ImportedSources::new(&sources);
-                pdf_save::text_run_look_of(document, &backing.base, sources, run)
+                pdf_save::pending_text_run_look_of(document, &backing.base, sources, run)
                     .ok()
                     .flatten()
             };
@@ -195,33 +173,16 @@ pub(crate) fn run_states(session: &DocumentSession, runs: &[TextRun]) -> Option<
             } else {
                 read()
             };
-            // A run only a pending edit holds (an insertion, a paste) is in
-            // no file yet: it shows plain, and a press goes to the core,
-            // which writes the queue into a checkpoint when it has to.
-            let file = match read {
-                Some(file) => file,
-                None if pdf_edit::pending_log_index(run.id).is_some() => pdf_edit::RunLook {
-                    look: TextRunLook::default(),
-                    can_remove_bold: true,
-                    can_remove_italic: true,
-                },
-                None => return None,
-            };
-            Some(match queued(document, run) {
-                // A style this session put on comes off by folding the
-                // restyle back; one the file had needs the file's answer.
-                Some((from, to)) => RunState {
-                    run: run.clone(),
-                    look: to,
-                    can_remove_bold: !from.bold || file.can_remove_bold,
-                    can_remove_italic: !from.italic || file.can_remove_italic,
-                },
-                None => RunState {
-                    run: run.clone(),
-                    look: file.look,
-                    can_remove_bold: file.can_remove_bold,
-                    can_remove_italic: file.can_remove_italic,
-                },
+            let RunLook {
+                look,
+                can_remove_bold,
+                can_remove_italic,
+            } = read?;
+            Some(RunState {
+                run: run.clone(),
+                look,
+                can_remove_bold,
+                can_remove_italic,
             })
         })
         .collect()
