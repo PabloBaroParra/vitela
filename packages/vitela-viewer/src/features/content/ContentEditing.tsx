@@ -8,7 +8,8 @@
 // (`ContentOverlay`: the selected item's, an open paragraph editor, a new
 // line being typed) and the status row with Insert text, Insert image, Copy,
 // Cut, Paste, Duplicate (`useContentDuplicate`) and the one image file picker
-// (a replacement or an insert).
+// (a replacement or an insert), and how the selected text looks
+// (`useTextLook`).
 //
 // While a copy, a cut or a duplicate runs (`clipping`), no edit of the
 // selected item or group is asked for — every edit container counts it as
@@ -28,6 +29,7 @@ import { heldWhileClipping, type ContentQueue } from './contentEdits';
 import type { ContentInput } from './ContentLayer';
 import { ContentStatus } from './ContentStatus';
 import type { PagePointer } from './selection';
+import { nudgeOf } from './textRuns';
 import { useContentClipboard } from './useContentClipboard';
 import { useContentDuplicate } from './useContentDuplicate';
 import { useContentGroup } from './useContentGroup';
@@ -36,7 +38,9 @@ import { useGroupEditing } from './useGroupEditing';
 import { useImageEditing } from './useImageEditing';
 import { useParagraphEditing } from './useParagraphEditing';
 import { usePathEditing } from './usePathEditing';
+import { TextLookControls } from './TextLookControls';
 import { useTextInsertion } from './useTextInsertion';
+import { useTextLook } from './useTextLook';
 import { useTextRunEditing } from './useTextRunEditing';
 
 interface ContentEditingInput {
@@ -93,6 +97,8 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
   const paths = usePathEditing({ info: document.info, content, queue, clipping });
   const groupEdits = useGroupEditing({ info: document.info, group, queue, clipping });
 
+  const typing = !!(textRuns.editor ?? paragraphs.editor ?? insertion.editor);
+  const textLook = useTextLook({ engine, handle, content, group, queue, clipboard, paragraph: paragraphs.paragraph, paragraphRead: paragraphs.paragraphRead, typing });
   const duplicate = useContentDuplicate({
     engine,
     handle,
@@ -101,7 +107,7 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
     group,
     queue,
     clipboard,
-    typing: !!(textRuns.editor ?? paragraphs.editor ?? insertion.editor),
+    typing,
     focusPages,
   });
 
@@ -115,16 +121,18 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
     input.click();
   }, []);
 
-  // A save, or a press beside it, takes what is typed in an open editor first. A save
+  // A save, or a press beside it, takes what is typed in an open editor (or as a size) first. A save
   // also waits for a cut or a duplicate still reading its copy: its step is queued only then.
   const { commitOpen: commitRun } = textRuns;
   const { commitOpen: commitParagraph } = paragraphs;
   const { commitOpen: commitInsertion } = insertion;
+  const { commitOpen: commitLook } = textLook;
   const commitOpen = useCallback(() => {
     commitRun();
     commitParagraph();
     commitInsertion();
-  }, [commitRun, commitParagraph, commitInsertion]);
+    return commitLook();
+  }, [commitRun, commitParagraph, commitInsertion, commitLook]);
   const { settled } = queue;
   const { settled: clipSettled } = clipboard;
   const settleWithEditor = useCallback(() => {
@@ -139,12 +147,27 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
   const { move: movePath, onKey: pathKey } = paths;
   const { place: placeText, onKey: insertKey } = insertion;
   const { onKey: paragraphKey } = paragraphs;
-  const { toggle, gather, clear: clearGroup } = group;
+  const { toggle, gather, clear: clearGroup, renaming } = group;
+  // As `commitOpen`, for a press that selects: it goes by the page as it is before the change.
+  const commitForPress = useCallback(() => {
+    const slot = commitOpen();
+    if (slot) renaming(slot);
+  }, [commitOpen, renaming]);
   const { move: moveGroup, onKey: groupKey } = groupEdits;
   const { forget } = clipboard;
   const { duplicating } = duplicate;
   const selectedKind = content.selected?.item.kind ?? null;
   const grouped = group.group !== null;
+  /** Moves what is selected; `after`: once the size or the colour just asked for it has gone in. */
+  const moveSelected = useCallback(
+    (dx: number, dy: number, after: boolean) => {
+      if (grouped) moveGroup(dx, dy, after);
+      else if (selectedKind === 'image') moveImage(dx, dy, after);
+      else if (selectedKind === 'path') movePath(dx, dy, after);
+      else moveRun(dx, dy, after);
+    },
+    [grouped, selectedKind, moveGroup, moveImage, movePath, moveRun],
+  );
   const input = useMemo<ContentInput | null>(
     () =>
       content.active
@@ -155,7 +178,7 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
             },
             onSelect: (pageIndex, point) => {
               // A press beside an open editor commits it (the press keeps the focus where it is).
-              commitOpen();
+              commitForPress();
               forget();
               clearGroup();
               // A later press lets a press still waiting for its page go, even when an
@@ -168,13 +191,13 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
               focusPages();
             },
             onToggle: (pageIndex, point) => {
-              commitOpen();
+              commitForPress();
               forget();
               toggle(pageIndex, point);
               focusPages();
             },
             onGather: (pageIndex, area, additive) => {
-              commitOpen();
+              commitForPress();
               forget();
               // A marquee dragged from a press still waiting for its page is not that press.
               dropPress();
@@ -187,10 +210,8 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
             },
             onDrag: (_pageIndex, dx, dy) => {
               if (clipping || duplicating) return;
-              if (grouped) moveGroup(dx, dy);
-              else if (selectedKind === 'image') moveImage(dx, dy);
-              else if (selectedKind === 'path') movePath(dx, dy);
-              else moveRun(dx, dy);
+              // A size or a colour still held for it goes in first, by the names it has now.
+              moveSelected(dx, dy, commitLook() !== null);
               focusPages();
             },
           }
@@ -200,21 +221,17 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
       contentHover,
       contentSelect,
       dropPress,
-      commitOpen,
+      commitForPress,
       forget,
       clearGroup,
       toggle,
       gather,
       focusPages,
       openRun,
-      moveRun,
+      moveSelected,
+      commitLook,
       placeText,
       placeImage,
-      moveImage,
-      movePath,
-      moveGroup,
-      grouped,
-      selectedKind,
       clipping,
       duplicating,
     ],
@@ -222,16 +239,21 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
 
   /** The keys the pages take for the selected item or group; `true` when one was used. */
   const onKey = useCallback(
-    (key: string, shift: boolean) =>
+    (key: string, shift: boolean) => {
       // While `clipping`, a Delete or an arrow would edit what is being read: taken, and nothing done.
-      (clipping && heldWhileClipping(key)) ||
-      insertKey(key) ||
-      paragraphKey(key, shift) ||
-      groupKey(key, shift) ||
-      runKey(key, shift) ||
-      imageKey(key, shift) ||
-      pathKey(key, shift),
-    [clipping, insertKey, paragraphKey, groupKey, runKey, imageKey, pathKey],
+      if (clipping && heldWhileClipping(key)) return true;
+      // An arrow or a Delete goes by names a size or a colour still held is about to change: that goes in
+      // first, the arrow after it; a Delete is dropped, as any pressed while a step runs.
+      if (heldWhileClipping(key) && commitLook()) {
+        const nudge = nudgeOf(key, shift);
+        if (nudge) moveSelected(nudge.dx, nudge.dy, true);
+        return true;
+      }
+      return (
+        insertKey(key) || paragraphKey(key, shift) || groupKey(key, shift) || runKey(key, shift) || imageKey(key, shift) || pathKey(key, shift)
+      );
+    },
+    [clipping, commitLook, moveSelected, insertKey, paragraphKey, groupKey, runKey, imageKey, pathKey],
   );
 
   /** Lets go of everything selected (Escape on the pages). */
@@ -242,7 +264,7 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
     forget();
   }, [clearSingle, clearGroup, forget]);
 
-  return { content, group, textRuns, paragraphs, insertion, images, paths, clipboard, duplicate, input, onKey, clear, imageFile, openImagePicker };
+  return { content, group, textRuns, paragraphs, insertion, images, paths, clipboard, duplicate, textLook, input, onKey, clear, imageFile, openImagePicker };
 }
 
 export type ContentEditing = ReturnType<typeof useContentEditing>;
@@ -264,6 +286,7 @@ export function ContentToolbar({ editing, onDone }: ContentToolbarProps) {
       <ContentStatus
         status={content.active ? (images.prompt ?? insertion.prompt ?? clipboard.message ?? group.status ?? content.status) : null}
         onDone={onDone}
+        textLook={<TextLookControls editing={editing.textLook} />}
         insertingText={insertion.armed}
         onInsertText={() => {
           if (insertion.armed) return insertion.disarm();

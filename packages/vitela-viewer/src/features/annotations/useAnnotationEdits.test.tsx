@@ -252,6 +252,161 @@ describe('useAnnotationEdits', () => {
     expect(redo).not.toHaveBeenCalled();
   });
 
+  /** An engine whose history is `steps`, with every edit held until `release`d (or refused). */
+  const historyEngine = (steps: string[], undone: string[] = []) => {
+    const asked: ((refusal?: string) => void)[] = [];
+    const calls: string[] = [];
+    const now = () => edited(steps.length > 0, undone.length > 0);
+    const engine = fakeEngine({
+      applyEdit: async () => {
+        await new Promise<void>((resolve, reject) => asked.push((refusal) => (refusal ? reject(new Error(refusal)) : resolve())));
+        steps.push('new');
+        undone.length = 0;
+        return now();
+      },
+      undo: async () => {
+        const step = steps.pop();
+        if (step) undone.push(step);
+        calls.push(`undo ${step ?? 'nothing'}`);
+        return now();
+      },
+      redo: async () => {
+        const step = undone.pop();
+        if (step) steps.push(step);
+        calls.push(`redo ${step ?? 'nothing'}`);
+        return now();
+      },
+    });
+    return { engine, calls, answer: (refusal?: string) => act(async () => asked.shift()!(refusal)) };
+  };
+  const step = { kind: 'removeAnnotation', id: 1 } as unknown as Edit;
+
+  it('takes back only the step it waited for: none when that was refused, whose reason stays', async () => {
+    const { engine, calls, answer } = historyEngine(['old']);
+    const onEdited = vi.fn();
+    const { result } = renderHook(() => useAnnotationEdits(engine, doc({ canUndo: true }), onEdited));
+    await act(async () => {
+      void result.current.apply(() => step);
+      void result.current.undo();
+    });
+    await answer('no room');
+    expect(calls).toEqual([]);
+    expect(result.current.failure).toBe('no room');
+    expect(onEdited).not.toHaveBeenCalled();
+    expect(result.current.pending).toBe(false);
+    // With nothing pending it is the last step's, as ever.
+    await act(() => result.current.undo());
+    expect(calls).toEqual(['undo old']);
+    expect(result.current.failure).toBeNull();
+  });
+
+  it('goes past a step that had nothing to do, to the one running before it', async () => {
+    const { engine, calls, answer } = historyEngine(['old']);
+    const { result } = renderHook(() => useAnnotationEdits(engine, doc({ canUndo: true }), vi.fn()));
+    await act(async () => {
+      void result.current.apply(() => step);
+      void result.current.apply(() => null);
+      void result.current.undo();
+    });
+    await answer();
+    expect(calls).toEqual(['undo new']);
+  });
+
+  it('takes back nothing for a change dropped because the viewer went away', async () => {
+    const { engine, calls, answer } = historyEngine(['old']);
+    const { result, unmount } = renderHook(() => useAnnotationEdits(engine, doc({ canUndo: true }), vi.fn()));
+    await act(async () => {
+      void result.current.apply(() => step);
+      void result.current.apply(() => step);
+      void result.current.undo();
+    });
+    unmount();
+    await answer();
+    expect(calls).toEqual([]);
+  });
+
+  it('keeps the reason of a refused step through one that had nothing to do', async () => {
+    const { engine, calls, answer } = historyEngine(['old']);
+    const { result } = renderHook(() => useAnnotationEdits(engine, doc({ canUndo: true }), vi.fn()));
+    await act(async () => {
+      void result.current.apply(() => step);
+      void result.current.apply(() => null);
+      void result.current.undo();
+    });
+    await answer('no room');
+    expect(calls).toEqual([]);
+    expect(result.current.failure).toBe('no room');
+  });
+
+  it('brings back with a quick redo what the undo before it took, though no render knew of either', async () => {
+    const { engine, calls, answer } = historyEngine([]);
+    const { result } = renderHook(() => useAnnotationEdits(engine, doc(), vi.fn()));
+    await act(async () => {
+      void result.current.apply(() => step);
+      void result.current.apply(() => step);
+      void result.current.undo();
+      void result.current.redo();
+    });
+    await answer();
+    await answer();
+    expect(calls).toEqual(['undo new', 'redo new']);
+  });
+
+  it('takes back a redo that ran behind a refused step', async () => {
+    const { engine, calls, answer } = historyEngine(['old'], ['undone']);
+    const { result } = renderHook(() => useAnnotationEdits(engine, doc({ canUndo: true, canRedo: true }), vi.fn()));
+    await act(async () => {
+      void result.current.apply(() => step);
+      void result.current.redo();
+      void result.current.undo();
+    });
+    await answer('no room');
+    expect(calls).toEqual(['redo undone', 'undo undone']);
+  });
+
+  it('takes back one step for each of several quick undos, a refused one counting for its own', async () => {
+    const { engine, calls, answer } = historyEngine(['old']);
+    const { result } = renderHook(() => useAnnotationEdits(engine, doc({ canUndo: true }), vi.fn()));
+    await act(async () => {
+      void result.current.apply(() => step);
+      void result.current.apply(() => step);
+      for (let press = 0; press < 3; press++) void result.current.undo();
+    });
+    await answer();
+    await answer('no room');
+    expect(calls).toEqual(['undo new', 'undo old']);
+  });
+
+  it('asks for no undo beyond the first step there is', async () => {
+    const { engine, calls, answer } = historyEngine([]);
+    const { result } = renderHook(() => useAnnotationEdits(engine, doc(), vi.fn()));
+    await act(async () => {
+      void result.current.apply(() => step);
+      void result.current.undo();
+      void result.current.undo();
+    });
+    await answer();
+    expect(calls).toEqual(['undo new']);
+  });
+
+  it('redoes after a refused step without hiding why, and not after one that went in', async () => {
+    const { engine, calls, answer } = historyEngine(['old'], ['older', 'undone']);
+    const { result } = renderHook(() => useAnnotationEdits(engine, doc({ canUndo: true, canRedo: true }), vi.fn()));
+    const redoBehind = () =>
+      act(async () => {
+        void result.current.apply(() => step);
+        void result.current.redo();
+      });
+    await redoBehind();
+    await answer('no room');
+    expect(calls).toEqual(['redo undone']);
+    expect(result.current.failure).toBe('no room');
+    await redoBehind();
+    await answer();
+    expect(calls).toEqual(['redo undone']);
+    expect(result.current.failure).toBeNull();
+  });
+
   it('shows why an undo failed', async () => {
     const engine = fakeEngine({ undo: () => Promise.reject(new Error('worker gone')) });
     const { result } = renderHook(() => useAnnotationEdits(engine, doc({ canUndo: true }), vi.fn()));

@@ -10,11 +10,12 @@
 // (dragging it moves the paste itself), unless it is one image alone, which
 // is selected the way a click selects it (Replace, Delete).
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ContentItem, PageContent, PagePoint, PageRect } from '@vitela/core';
+import { itemAt } from './contentModel';
 import type { ContentMode } from './useContentMode';
 import { useT } from '../../i18n/LocaleContext';
-import { describeGroup, followGroup, gathered, pastedItems, soughtOf, toggled, type Sought } from './selection';
+import { answeredItems, describeGroup, followGroup, gathered, pastedItems, regathered, soughtOf, toggled, type AnswerSlot, type Sought } from './selection';
 
 /** Several items of one page, with the read they were found in. */
 export interface ContentGroup {
@@ -39,6 +40,10 @@ export interface Unless {
 /** What an edit of the group leaves to select again once its page is read anew. */
 type Target =
   | { readonly kind: 'moved'; readonly sought: readonly Sought[]; readonly grouped: boolean }
+  /** The edit itself says what the members are called after it. */
+  | { readonly kind: 'answered'; readonly slot: AnswerSlot }
+  /** `chosen` in the page as it was before the edit of `edited`, which says in `slot` what those are called now. */
+  | { readonly kind: 'regathered'; readonly slot: AnswerSlot; readonly edited: readonly ContentItem[]; readonly chosen: readonly ContentItem[] }
   | { readonly kind: 'pasted'; readonly landed: PageRect; readonly before: PageContent | null; readonly unless?: Unless };
 
 interface GroupFollow {
@@ -48,6 +53,14 @@ interface GroupFollow {
   readonly target: Target;
   /** Whether a step was seen running since: until then, an unchanged key means nothing yet. */
   readonly seenPending: boolean;
+}
+
+/** The pages as they were read when a press asked for an edit that gives their items other names. */
+interface Before {
+  readonly slot: AnswerSlot;
+  readonly keyAt: ContentMode['keyAt'];
+  readonly stateAt: ContentMode['stateAt'];
+  readonly selectionOn: (pageIndex: number) => readonly ContentItem[];
 }
 
 interface ContentGroupInput {
@@ -91,6 +104,42 @@ export function useContentGroup({ content, paused }: ContentGroupInput) {
     [shown, content.selected],
   );
 
+  const before = useRef<Before | null>(null);
+  /**
+   * Says that a press has just asked for an edit of what is selected, which
+   * answers in `slot`: that press, and a marquee dragged from it, select what
+   * was there when it was made, found again once the edit has landed.
+   */
+  const renaming = useCallback(
+    (slot: AnswerSlot) => {
+      before.current = { slot, keyAt, stateAt, selectionOn };
+    },
+    [keyAt, stateAt, selectionOn],
+  );
+  /**
+   * Selects what `choose` picks of page `pageIndex` as it was before the edit
+   * said by `renaming`, once that has landed; `false` when there is none.
+   */
+  const chooseBefore = useCallback(
+    (pageIndex: number, choose: (content: PageContent, selected: readonly ContentItem[]) => readonly ContentItem[] | null) => {
+      const was = before.current;
+      const fromKey = was?.keyAt(pageIndex);
+      const state = was?.stateAt(pageIndex);
+      if (!was || fromKey === undefined || state?.status !== 'ready') return false;
+      const edited = was.selectionOn(pageIndex);
+      const chosen = choose(state.content, edited);
+      if (!chosen) return true;
+      settle(pageIndex, fromKey, chosen);
+      setFollow({ pageIndex, fromKey, target: { kind: 'regathered', slot: was.slot, edited, chosen }, seenPending: false });
+      return true;
+    },
+    [settle],
+  );
+  // Once a page reads anew, that is what a press goes by.
+  useEffect(() => {
+    if (!paused) before.current = null;
+  }, [paused, stateAt]);
+
   /**
    * A SHIFT/CTRL+click: the item under `point` joins the selection on its
    * page, or leaves it. On a page not read yet it is held until the read
@@ -98,27 +147,36 @@ export function useContentGroup({ content, paused }: ContentGroupInput) {
    */
   const toggle = useCallback(
     (pageIndex: number, point: PagePoint) => {
+      const joined = chooseBefore(pageIndex, (was, selected) => {
+        const item = itemAt(was, point);
+        return item && toggled(selected, item);
+      });
+      if (joined) return;
       if (content.hold('toggle', pageIndex, point)) return;
       const picked = content.itemAt(pageIndex, point);
       if (!picked) return;
       setFollow(null);
       settle(pageIndex, picked.key, toggled(selectionOn(pageIndex), picked.item));
     },
-    [content, settle, selectionOn],
+    [content, settle, selectionOn, chooseBefore],
   );
 
   /** A marquee over `area` of page `pageIndex`: what it touches is selected, added to what is (`additive`). */
   const gather = useCallback(
     (pageIndex: number, area: PageRect, additive: boolean) => {
+      const joined = (read: PageContent, selected: readonly ContentItem[]) => {
+        let items = additive ? [...selected] : [];
+        for (const item of gathered(read, area)) if (!items.some((member) => member.kind === item.kind && member.id === item.id)) items = [...items, item];
+        return items;
+      };
+      if (chooseBefore(pageIndex, joined)) return;
       const key = keyAt(pageIndex);
       const state = stateAt(pageIndex);
       if (key === undefined || state?.status !== 'ready') return;
       setFollow(null);
-      let items = additive ? [...selectionOn(pageIndex)] : [];
-      for (const item of gathered(state.content, area)) if (!items.some((member) => member.kind === item.kind && member.id === item.id)) items = [...items, item];
-      settle(pageIndex, key, items);
+      settle(pageIndex, key, joined(state.content, selectionOn(pageIndex)));
     },
-    [keyAt, stateAt, settle, selectionOn],
+    [keyAt, stateAt, settle, selectionOn, chooseBefore],
   );
 
   // A SHIFT/CTRL press held for its page toggles there once that page is read.
@@ -153,6 +211,21 @@ export function useContentGroup({ content, paused }: ContentGroupInput) {
       const fromKey = keyAt(pageIndex);
       if (fromKey === undefined) return;
       setFollow({ pageIndex, fromKey, target: { kind: 'moved', sought: soughtOf(items, 0, 0), grouped }, seenPending: false });
+    },
+    [keyAt],
+  );
+  /**
+   * Selects the group on page `pageIndex` again by what the edit answers in
+   * `slot` (nothing when one of it cannot be told). Call it with the edit;
+   * again with the same slot for an edit that follows it.
+   */
+  const followAnswered = useCallback(
+    (pageIndex: number, slot: AnswerSlot) => {
+      const fromKey = keyAt(pageIndex);
+      setFollow((waiting) => {
+        if (waiting?.target.kind === 'answered' && waiting.target.slot === slot) return { ...waiting, seenPending: false };
+        return fromKey === undefined ? null : { pageIndex, fromKey, target: { kind: 'answered', slot }, seenPending: false };
+      });
     },
     [keyAt],
   );
@@ -192,6 +265,11 @@ export function useContentGroup({ content, paused }: ContentGroupInput) {
       settle(follow.pageIndex, key, followGroup(state.content, target.sought), target.grouped);
       return;
     }
+    if (target.kind === 'regathered') {
+      const { slot, edited, chosen } = target;
+      return settle(follow.pageIndex, key, regathered(state.content, key, slot.current, edited, chosen));
+    }
+    if (target.kind === 'answered') return settle(follow.pageIndex, key, answeredItems(state.content, key, target.slot.current), true);
     if (target.unless?.inUse()) {
       const { items, grouped } = target.unless.shown;
       settle(follow.pageIndex, key, followGroup(state.content, soughtOf(items, 0, 0)), grouped);
@@ -212,6 +290,8 @@ export function useContentGroup({ content, paused }: ContentGroupInput) {
     clear,
     followMoved,
     followKept,
+    followAnswered,
+    renaming,
     followPasted,
   };
 }

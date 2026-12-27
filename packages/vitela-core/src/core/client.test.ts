@@ -365,6 +365,15 @@ describe('EngineClient', () => {
     await expect(program).resolves.toEqual(bytes);
   });
 
+  it('asks how text looks and resolves with the reply', async () => {
+    const { port, sent, reply } = fakePort();
+    const offer = new EngineClient(port).textOffer(4, 1, [7, 8]);
+    expect(sent.map(({ message }) => message.request)).toEqual([{ kind: 'textOffer', document: 4, pageIndex: 1, runIds: [7, 8] }]);
+    const value = { runs: [{ sizePt: 12, color: null, sizeRefusal: null, colorRefusal: 'borrowedColor' as const }] };
+    reply({ type: 'result', id: sent[0]!.message.id, value });
+    await expect(offer).resolves.toEqual(value);
+  });
+
   it('copies a selection, a plain copy unless it is for a cut', async () => {
     const { port, sent, reply } = fakePort();
     const client = new EngineClient(port);

@@ -54,6 +54,7 @@ mod sign;
 mod signatures;
 mod text_block;
 mod text_run;
+mod text_style;
 mod watermark;
 
 pub use annotation::{free_text_layout, stamp_placement};
@@ -63,6 +64,7 @@ pub use export::{image_export_formats, page_image_file_name, parse_page_selectio
 pub use extract::plan_split;
 pub use images_to_pdf::images_to_pdf;
 pub use signatures::describe_certificate;
+pub use text_style::TextStyleRequest;
 pub use watermark::watermark_defaults;
 
 struct OpenDocument {

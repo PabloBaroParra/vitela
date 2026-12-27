@@ -4,6 +4,8 @@
 //
 // `aria-disabled`, not `disabled`: a button that turns disabled under the
 // keyboard focus (Undo after the last undo) would drop the focus to the page.
+// A press is handed over all the same: a step still running may be about to
+// turn it on, and with nothing to do the caller does nothing.
 
 import { useT } from '../../i18n/LocaleContext';
 import { Icon } from '../../ui/Icon';
@@ -28,7 +30,7 @@ export function HistoryControls({ canUndo, canRedo, onUndo, onRedo }: HistoryCon
         title={t('ui.undo')}
         aria-disabled={!canUndo}
         aria-keyshortcuts={shortcuts.undo}
-        onClick={canUndo ? onUndo : undefined}
+        onClick={onUndo}
       >
         <Icon name="undo" />
       </button>
@@ -39,7 +41,7 @@ export function HistoryControls({ canUndo, canRedo, onUndo, onRedo }: HistoryCon
         title={t('ui.redo')}
         aria-disabled={!canRedo}
         aria-keyshortcuts={shortcuts.redo}
-        onClick={canRedo ? onRedo : undefined}
+        onClick={onRedo}
       >
         <Icon name="redo" />
       </button>

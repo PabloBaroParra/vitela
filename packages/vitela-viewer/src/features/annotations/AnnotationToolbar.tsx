@@ -13,7 +13,7 @@ import { isApplePlatform } from '../document/historyKeys';
 import { duplicateShortcut } from './editKeys';
 import { annotationBounds, canRecolor, canResize, canRetext, kindName } from './editGeometry';
 import { focusing } from './focusing';
-import { colorCss } from './geometry';
+import { colorCss, sameColor } from './geometry';
 import { StrokeControls } from './StrokeControls';
 import type { DialogKind } from './useAnnotationEditing';
 import { useKeepFocus } from './useKeepFocus';
@@ -105,7 +105,7 @@ export function AnnotationToolbar(props: AnnotationToolbarProps) {
               type="button"
               className="draw-color"
               aria-label={t(label)}
-              aria-pressed={color.r === swatch.r && color.g === swatch.g && color.b === swatch.b}
+              aria-pressed={sameColor(color, swatch)}
               style={{ '--swatch': colorCss(swatch) } as CSSProperties}
               onClick={() => onColor(swatch)}
             />

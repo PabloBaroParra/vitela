@@ -12,7 +12,7 @@ import type { Rgb, StrokeStyle } from '@vitela/core';
 import { useT } from '../../i18n/LocaleContext';
 import { DRAW_TOOLS, PALETTE, type DrawTool } from './drawing';
 import { STAMP_ACCEPT } from './stamps';
-import { colorCss } from './geometry';
+import { colorCss, sameColor } from './geometry';
 import { StrokeControls } from './StrokeControls';
 import { useKeepFocus } from './useKeepFocus';
 
@@ -31,8 +31,6 @@ interface DrawToolbarProps {
   /** `false` while an edit, undo or redo is still running. */
   readonly ready: boolean;
 }
-
-const sameColor = (a: Rgb, b: Rgb) => a.r === b.r && a.g === b.g && a.b === b.b;
 
 export function DrawToolbar({ tool, onTool, color, onColor, stroke, onStroke, onImage, allowed, ready }: DrawToolbarProps) {
   const t = useT();

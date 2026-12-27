@@ -104,6 +104,7 @@ function fakeEngine(overrides: Partial<Engine> = {}): Engine {
     contentBaseGeneration: async () => 0,
     textRunLook: async () => null,
     textRunFontProgram: async () => null,
+    textOffer: async () => null,
     checkImageReplacement: async () => {},
     copyContentSelection: async () => ({ pdf: new Uint8Array(), bbox: [0, 0, 0, 0], rect: { left: 0, top: 0, width: 0, height: 0 }, fromEncrypted: false }),
     ...overrides,
@@ -359,6 +360,17 @@ describe('handleRequest', () => {
     });
     await handleRequest(engine, { id: 4, request: { kind: 'contentBaseGeneration', document: 5 } });
     expect(calls).toEqual([[5, 1], [5, 1, 3], [5, 0], [5]]);
+  });
+
+  it('answers how text looks, copied', async () => {
+    const calls: unknown[] = [];
+    const offer = { runs: [{ sizePt: 12, color: null, sizeRefusal: null, colorRefusal: null }] };
+    const engine = fakeEngine({ textOffer: async (...args) => (calls.push(args), offer) });
+    expect(await handleRequest(engine, { id: 1, request: { kind: 'textOffer', document: 5, pageIndex: 1, runIds: [3] } })).toEqual({
+      message: { type: 'result', id: 1, value: offer },
+      transfer: [],
+    });
+    expect(calls).toEqual([[5, 1, [3]]]);
   });
 
   it("answers a run's look copied and its font program's bytes transferred", async () => {

@@ -42,6 +42,7 @@ import type {
   TextSelection,
   ContentClip,
   ContentMembers,
+  TextOffer,
   SignaturePlacement,
   SigningCertificate,
   CertificateInfo,
@@ -133,6 +134,12 @@ export type EngineRequest =
       readonly document: DocumentHandle;
       readonly pageIndex: number;
       readonly runId: number;
+    }
+  | {
+      readonly kind: 'textOffer';
+      readonly document: DocumentHandle;
+      readonly pageIndex: number;
+      readonly runIds: readonly number[];
     }
   | {
       readonly kind: 'checkImageReplacement';
@@ -253,6 +260,7 @@ export interface EngineResults {
   pageFontFamilies: Record<string, string>;
   contentBaseGeneration: number;
   textRunLook: TextRunLookState | null;
+  textOffer: TextOffer | null;
   textRunFontProgram: FontProgram | null;
   checkImageReplacement: void;
   copyContentSelection: ContentClip;

@@ -1069,6 +1069,40 @@ describe('real pdfium chromium/7763 + core/pdf-wasm', () => {
     await engine.close(handle);
   });
 
+  it('gives a paragraph another size and colour through the real core: told again, saved, read back and undone', async () => {
+    expect(core.initialize_pdfium_render(pdfium, coreExports, false)).toBe(true);
+    const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);
+    const { handle } = await engine.open(
+      readFileSync(resolve(here, '../../../../tests/fixtures/content-edit/reportlab_quote_paragraph.pdf')),
+    );
+    const longest = async (doc: number) =>
+      (await engine.readParagraphBlocks(doc, 0)).reduce((most, block) => (block.runIds.length > most.runIds.length ? block : most));
+    const paragraph = await longest(handle);
+    const { runs } = (await engine.textOffer(handle, 0, paragraph.runIds))!;
+    expect(runs.every((run) => run.sizeRefusal === null && run.colorRefusal === null)).toBe(true);
+    const sizePt = runs[0]!.sizePt + 1;
+    const color = { r: 200, g: 30, b: 30 };
+    const members = { runIds: paragraph.runIds, imageIds: [], pathIds: [] };
+    const sized = await engine.applyEdit(handle, { kind: 'setTextStyle', page: 0, members, change: { sizePt } });
+    expect(sized.paintRevision).toBeGreaterThan(0);
+    const now = sized.styledMembers!;
+    expect(now.runIds).toHaveLength(paragraph.runIds.length);
+    const coloured = await engine.applyEdit(handle, { kind: 'setTextStyle', page: 0, members: now, change: { color } });
+
+    const read = async (doc: number, ids: readonly number[]) => (await engine.textOffer(doc, 0, ids))!.runs;
+    for (const run of await read(handle, coloured.styledMembers!.runIds)) expect(run).toMatchObject({ sizePt: expect.closeTo(sizePt, 2), color });
+    const reopened = await engine.open(await engine.saveToBytes(handle, false));
+    const saved = await longest(reopened.handle);
+    expect(saved.text).toBe(paragraph.text);
+    for (const run of await read(reopened.handle, saved.runIds)) expect(run).toMatchObject({ sizePt: expect.closeTo(sizePt, 2), color });
+    await engine.close(reopened.handle);
+
+    expect((await engine.undo(handle)).canUndo).toBe(true);
+    expect((await engine.undo(handle)).canUndo).toBe(false);
+    expect((await read(handle, (await longest(handle)).runIds))[0]!.sizePt).toBeCloseTo(sizePt - 1, 2);
+    await engine.close(handle);
+  });
+
   it('copies, pastes onto a page inserted this session, nudges and cuts content through the real core: saved, read back and undone', async () => {
     expect(core.initialize_pdfium_render(pdfium, coreExports, false)).toBe(true);
     const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);

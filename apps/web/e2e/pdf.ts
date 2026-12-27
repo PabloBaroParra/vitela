@@ -11,6 +11,8 @@ export interface PageSpec {
   readonly rotate?: 0 | 90 | 180 | 270;
   /** Lines of text drawn under the band, top to bottom (see `lineBaseline`). */
   readonly lines?: readonly string[];
+  /** A line of invisible text (as behind a scan), a line's gap under `lines`. */
+  readonly hiddenLine?: string;
   /** Text annotations (sticky notes) the file itself carries. */
   readonly notes?: readonly NoteSpec[];
   /** Yellow `/Highlight` annotations the file itself carries, each left, bottom, right, top in PDF space. */
@@ -125,6 +127,7 @@ export function buildPdf(pages: readonly PageSpec[], options: PdfOptions = {}): 
       ...(page.lines ?? []).map(
         (line, row) => `BT /F1 ${LINE_FONT_PT} Tf 72 ${lineBaseline(page, row)} Td (${escape(line)}) Tj ET`,
       ),
+      ...(page.hiddenLine ? [`q BT 3 Tr /F1 ${LINE_FONT_PT} Tf 72 ${lineBaseline(page, (page.lines?.length ?? 0) + 1)} Td (${escape(page.hiddenLine)}) Tj ET Q`] : []),
       ...(page.images ?? []).map(([x, y, w, h], at) => `q ${w} 0 0 ${h} ${x} ${y} cm /Im${at + 1} Do Q`),
       ...(page.paths ?? []).map(pathOperators),
     ].join('\n');

@@ -127,7 +127,7 @@ impl Engine {
     }
 }
 
-fn members(
+pub(super) fn members(
     run_ids: Vec<f64>,
     image_ids: Vec<f64>,
     path_ids: Vec<f64>,

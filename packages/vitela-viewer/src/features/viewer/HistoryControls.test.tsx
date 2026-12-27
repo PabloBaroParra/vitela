@@ -1,5 +1,5 @@
-import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '../../i18n/LocaleContext';
 import { HistoryControls } from './HistoryControls';
 
@@ -17,6 +17,15 @@ describe('HistoryControls', () => {
     expect(undo.title).toBe('Undo');
     expect(redo.title).toBe('Redo');
     expect(redo.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('hands over a press on one that looks off: a step still running may be about to turn it on', () => {
+    const [onUndo, onRedo] = [vi.fn(), vi.fn()];
+    render(<HistoryControls canUndo={false} canRedo={false} onUndo={onUndo} onRedo={onRedo} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
+    expect(onUndo).toHaveBeenCalledTimes(1);
+    expect(onRedo).toHaveBeenCalledTimes(1);
   });
 
   it('names them in Spanish', () => {

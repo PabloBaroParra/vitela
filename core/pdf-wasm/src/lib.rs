@@ -43,18 +43,19 @@ mod geometry;
 #[cfg(target_arch = "wasm32")]
 pub use dto::{
     AnnotationEntry, CertificateDescription, CommentEntry, CommentReplyEntry, CommentThreadEntry,
-    CompressRefusalEntry, CompressedSave, ContentImageEntry, ContentPathEntry, ContentRunEntry,
-    DocumentBlock, DocumentPropertiesEntry, FlattenedDocument, FontProgramEntry, FormFieldEntry,
-    FreeTextLines, ImagesToPdfResult, ImportedPages, OpenedCertificate, OpenedImageExport,
-    PageCharacters, PageContentEntry, PageDimensions, PreparedImport, RenderedPage, SearchMatch,
-    SignatureEntry, SignaturesRead, SplitPart, TextBlockEntry, TextLineEntry, TextRun,
-    TextRunLookEntry, TextRunStyleEntry, WatermarkLook,
+    CompressRefusalEntry, CompressedSave, ContentImageEntry, ContentMembersEntry, ContentPathEntry,
+    ContentRunEntry, DocumentBlock, DocumentPropertiesEntry, FlattenedDocument, FontProgramEntry,
+    FormFieldEntry, FreeTextLines, ImagesToPdfResult, ImportedPages, OpenedCertificate,
+    OpenedImageExport, PageCharacters, PageContentEntry, PageDimensions, PreparedImport,
+    RenderedPage, SearchMatch, SignatureEntry, SignaturesRead, SplitPart, TextBlockEntry,
+    TextLineEntry, TextOfferEntry, TextRun, TextRunLookEntry, TextRunOfferEntry, TextRunStyleEntry,
+    WatermarkLook,
 };
 #[cfg(target_arch = "wasm32")]
 pub use engine::{
     compress_presets, describe_certificate, free_text_layout, image_export_formats, images_to_pdf,
     page_image_file_name, parse_page_selection, plan_split, stamp_placement, watermark_defaults,
-    EditCommand, Engine,
+    EditCommand, Engine, TextStyleRequest,
 };
 #[cfg(target_arch = "wasm32")]
 pub use geometry::{place_rects, point_to_pdf};

@@ -135,6 +135,8 @@ export function useParagraphEditing({ engine, handle, info, content, queue, focu
   return {
     /** The selected run's paragraph, once read; `null` for a run on one line. */
     paragraph,
+    /** Whether the selected run's page was read for its paragraphs. */
+    paragraphRead: run !== null && read !== null && read.key === readKey,
     busy,
     open,
     onKey,
