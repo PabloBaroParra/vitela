@@ -3,7 +3,7 @@ using Pdf.Windows.Localization;
 using Pdf.Windows.Viewer;
 
 /// <summary>
-/// The status bar's page size (GTK #763): whole millimetres, width first, in
+/// The status bar's page size (GTK #763): in the chosen unit, width first, in
 /// any culture, and nothing at all for a page that has no usable size.
 /// </summary>
 internal static class PageSizeTextTests

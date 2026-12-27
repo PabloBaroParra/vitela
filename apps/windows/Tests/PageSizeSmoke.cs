@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Pdf.Windows.Facade;
 using Pdf.Windows.Viewer;
@@ -70,7 +71,7 @@ public sealed partial class MainWindow
         Check(height <= AnnotationStatus.ActualHeight + 1, $"The size is {height} tall beside a {AnnotationStatus.ActualHeight} message");
         var units = ((MenuFlyout)PageDimensionsButton.Flyout).Items.Cast<RadioMenuFlyoutItem>().ToList();
         Check(units.Count == 4 && units[0].IsChecked, "The menu does not start on millimetres");
-        ChooseMeasureUnit(MeasureUnit.In);
+        new MenuFlyoutItemAutomationPeer(units[2]).Invoke();
         expected = PageSizeText.Display(page.WidthPt, page.HeightPt, MeasureUnit.In);
         Check(PageDimensionsText.Text == expected, $"Expected {expected}, got '{PageDimensionsText.Text}'");
         Check(AutomationProperties.GetName(PageDimensionsButton).Contains(expected), "The accessible name does not say the size");

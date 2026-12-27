@@ -458,15 +458,17 @@ public sealed partial class MainWindow
         return preview;
     }
 
-    private async Task ApplyEditAsync(PdfCoreEdit edit)
+    /// <summary>Records <paramref name="edit"/> and redraws. False when it was refused, which the status bar then explains.</summary>
+    private async Task<bool> ApplyEditAsync(PdfCoreEdit edit)
     {
-        if (_session is null) return;
+        if (_session is null) return false;
         var result = await _facade.EditAnnotationAsync(_session.SessionId, edit);
-        if (!result.IsSuccess) { AnnotationStatus.Text = result.Error!.Message; return; }
+        if (!result.IsSuccess) { AnnotationStatus.Text = result.Error!.Message; return false; }
         _annotationState = result.Value!;
         AnnotationStatus.Text = I18n.T("annotate-edited");
         UpdateAnnotationControls(_annotationState);
         RedrawAnnotations();
+        return true;
     }
 
     private async Task ApplyHistoryAsync(bool undo)
@@ -739,7 +741,7 @@ public sealed partial class MainWindow
                 var rect = NormalizedRect(toolDrag.Origin, toolDrag.Current, tool);
                 var isRule = tool is AnnotationKind.Underline or AnnotationKind.Strikeout;
                 var preview = new Rectangle { Stroke = isRule ? null : new SolidColorBrush(Colors.Goldenrod), Fill = isRule ? new SolidColorBrush(Colors.Goldenrod) : null, StrokeThickness = 2 };
-                PlaceOverPage(preview, slot, toolDrag.PageIndex, new AnnotationRect(rect.X, rect.Y, rect.Width, rect.Height), minSide: 2);
+                PlaceOverPage(preview, slot, toolDrag.PageIndex, SelectedTextMarks.Painted(tool, new AnnotationRect(rect.X, rect.Y, rect.Width, rect.Height)), minSide: 2);
                 slot.Annotations.Children.Add(preview);
             }
         }
@@ -776,7 +778,7 @@ public sealed partial class MainWindow
         var isRule = annotation.Kind is AnnotationKind.Underline or AnnotationKind.Strikeout;
         var brush = new SolidColorBrush(global::Windows.UI.Color.FromArgb(220, color.R, color.G, color.B));
         var shape = new Rectangle { Stroke = isRule ? null : brush, Fill = annotation.Kind == AnnotationKind.Highlight ? new SolidColorBrush(global::Windows.UI.Color.FromArgb(100, color.R, color.G, color.B)) : isRule ? brush : null, StrokeThickness = selected ? 3 : 2 };
-        PlaceOverPage(shape, slot, (int)pageIndex, rect, minSide: 2);
+        PlaceOverPage(shape, slot, (int)pageIndex, SelectedTextMarks.Painted(annotation.Kind, rect), minSide: 2);
         AttachNoteTooltip(shape, annotation);
         slot.Annotations.Children.Add(shape);
     }

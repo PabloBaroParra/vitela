@@ -315,6 +315,8 @@ annotate-stamp-added = Image stamp added. Changes are pending save.
 annotate-undone-pending = Edit undone. Changes are pending save.
 annotate-redone-pending = Edit redone. Changes are pending save.
 annotate-edited = Annotation edited. Changes are pending save.
+# $tool (String) - the localized tool name (annotate-tool-*).
+annotate-markup-applied = { $tool } applied to the selected text. Changes are pending save.
 annotate-moved = Annotation moved. Changes are pending save.
 annotate-resized = Annotation resized. Changes are pending save.
 annotate-restyled = Annotation restyled. Changes are pending save.
@@ -1216,5 +1218,7 @@ organize-menu-rotate-left = Rotate left
 organize-menu-rotate-right = Rotate right
 organize-menu-delete = Delete
 page-menu-copy = Copy
+page-menu-add-note = Add note…
+page-menu-edit-text = Edit text
 page-menu-export-images = Export as images…
 page-menu-organize = Organize pages

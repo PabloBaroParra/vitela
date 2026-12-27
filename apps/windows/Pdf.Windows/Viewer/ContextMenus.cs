@@ -104,6 +104,10 @@ internal readonly record struct CanvasMenuTarget(CanvasMenuKind Kind, int PageIn
 /// </summary>
 internal static class CanvasMenu
 {
+    /// <summary>The page a keyboard menu is about: the one with selected text while it is on screen, else the first on screen.</summary>
+    public static int KeyboardPage(int? selectedTextPage, int firstVisible, int lastVisible) =>
+        selectedTextPage is { } page && page >= firstVisible && page <= lastVisible ? page : firstVisible;
+
     /// <summary>
     /// The menu a request opens. From the pointer (<paramref name="pointerPage"/>
     /// set) it is about the page under it, or the annotation there; from the
