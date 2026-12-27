@@ -591,6 +591,7 @@ public sealed partial class MainWindow
         ResizeAnnotationButton.IsEnabled = GrowButton.IsEnabled && !_isBusy;
         var restyleEnabled = enabled && selected is not null && SupportsRestyle(selected.Kind);
         AnnotationColorButton.IsEnabled = restyleEnabled;
+        _recentColorsButton.IsEnabled = restyleEnabled && _markupColors.Recent.Count > 0;
         UpdateAnnotationStyleMenus();
         UpdateFormToolbar();
         UpdateSigningControls();

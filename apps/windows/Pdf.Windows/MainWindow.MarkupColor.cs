@@ -57,27 +57,34 @@ public sealed partial class MainWindow
         ToolTipService.SetToolTip(button, name);
     }
 
+    /// <summary>One button per colour; clicking it closes <paramref name="flyout"/> and hands the colour to <paramref name="pick"/>.</summary>
+    private StackPanel ColorSwatches(Flyout flyout, IEnumerable<AnnotationColor> colors, Action<AnnotationColor> pick)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+        foreach (var color in colors)
+        {
+            var swatch = new Button { Content = ColorChip(color), Style = NamedStyle("EditTileButtonStyle"), Padding = new Thickness(6) };
+            AutomationProperties.SetName(swatch, ColorName(color));
+            ToolTipService.SetToolTip(swatch, ColorName(color));
+            swatch.Click += (_, _) =>
+            {
+                flyout.Hide();
+                pick(color);
+            };
+            row.Children.Add(swatch);
+        }
+        return row;
+    }
+
     private StackPanel MarkupColorChoices(Flyout flyout, Button button)
     {
-        StackPanel Row(IEnumerable<AnnotationColor> colors)
+        StackPanel Row(IEnumerable<AnnotationColor> colors) => ColorSwatches(flyout, colors, color =>
         {
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-            foreach (var color in colors)
-            {
-                var swatch = new Button { Content = ColorChip(color), Style = NamedStyle("EditTileButtonStyle"), Padding = new Thickness(6) };
-                AutomationProperties.SetName(swatch, ColorName(color));
-                ToolTipService.SetToolTip(swatch, ColorName(color));
-                swatch.Click += (_, _) =>
-                {
-                    _markupColors.Choose(color);
-                    SaveDrawingPresets();
-                    ShowMarkupColor(button);
-                    flyout.Hide();
-                };
-                row.Children.Add(swatch);
-            }
-            return row;
-        }
+            _markupColors.Choose(color);
+            SaveDrawingPresets();
+            ShowMarkupColor(button);
+            RestoreAnnotationControls(); // the first recent colour enables their menu
+        });
 
         var choices = new StackPanel { Spacing = 6, Children = { Row(MarkupColors.Presets.Select(preset => preset.Color)) } };
         if (_markupColors.Recent.Count > 0)

@@ -1054,6 +1054,7 @@ annotate-color-blue = Blue
 annotate-color-pink = Pink
 annotate-color-red = Red
 annotate-recent-colors = Recent colors
+annotate-recent-colors-tooltip = Apply a color you used recently to the selected annotation
 
 ## Viewer: dropping and pasting files
 
