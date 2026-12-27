@@ -14,7 +14,7 @@ import { coreEdits, coreFunctions } from './engine.js';
 import { pageArguments } from './pageText.js';
 import { instantiatePdfium, type PdfiumModule } from './pdfium.js';
 import { FORM_FIELD_NOT_FOUND } from '../core/errors.js';
-import type { FormField } from '../core/types.js';
+import type { ContentMembers, FormField } from '../core/types.js';
 import * as core from '../generated/engine/pdf_wasm.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -1130,6 +1130,34 @@ describe('real pdfium chromium/7763 + core/pdf-wasm', () => {
     expect((await engine.undo(handle)).canUndo).toBe(true);
     expect((await engine.undo(handle)).canUndo).toBe(false);
     expect(await lines(handle, (await longest(handle)).runIds)).toEqual(before);
+    await engine.close(handle);
+  });
+
+  it('spaces the letters of a paragraph through the real core: read back, saved, undone, and a refusal by its name', async () => {
+    expect(core.initialize_pdfium_render(pdfium, coreExports, false)).toBe(true);
+    const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);
+    const { handle } = await engine.open(
+      readFileSync(resolve(here, '../../../../tests/fixtures/content-edit/reportlab_quote_paragraph.pdf')),
+    );
+    const longest = async (doc: number) =>
+      (await engine.readParagraphBlocks(doc, 0)).reduce((most, block) => (block.runIds.length > most.runIds.length ? block : most)).runIds;
+    const letters = async (doc: number, ids: readonly number[]) => (await engine.textOffer(doc, 0, ids))!.runs.map((run) => run.letterSpacingPt);
+    const runIds = await longest(handle);
+    const had = await letters(handle, runIds);
+    const set = (members: ContentMembers, letterSpacingPt: number) => engine.applyEdit(handle, { kind: 'setTextStyle', page: 0, members, change: { letterSpacingPt } });
+    const apart = await set({ runIds, imageIds: [], pathIds: [] }, 0.75);
+    const spacedBy = (points: number) => had.map(() => expect.closeTo(points, 3));
+    expect(await letters(handle, apart.styledMembers!.runIds)).toEqual(spacedBy(0.75));
+    const closer = await set(apart.styledMembers!, -0.25);
+    expect(await letters(handle, closer.styledMembers!.runIds)).toEqual(spacedBy(-0.25));
+    const reopened = await engine.open(await engine.saveToBytes(handle, false));
+    expect(await letters(reopened.handle, await longest(reopened.handle))).toEqual(spacedBy(-0.25));
+    await engine.close(reopened.handle);
+
+    await expect(set(closer.styledMembers!, 500)).rejects.toMatchObject({ name: 'UnsupportedOperation', reason: 'letterSpacingOutOfRange' });
+    expect((await engine.undo(handle)).canUndo).toBe(true);
+    expect((await engine.undo(handle)).canUndo).toBe(false);
+    expect(await letters(handle, await longest(handle))).toEqual(had);
     await engine.close(handle);
   });
 

@@ -16,6 +16,7 @@ const RIGHT = 'Align the lines to the right';
 const JUSTIFY = 'Justify the lines, from edge to edge but for the last one';
 const HINT = 'Tick “Whole paragraph” to align its lines or change their spacing.';
 const SPACING_INVALID = 'Line spacing is a number of points from 0.9 to 2.4 times the text size. The field was put back.';
+const UNREAD = 'How this text looks now could not be read, so nothing was changed. Try again.';
 const isOff = (button: HTMLElement) => button.getAttribute('aria-disabled') === 'true';
 
 describe('who gets the controls of the lines', () => {
@@ -397,6 +398,27 @@ describe('lines that cannot be moved', () => {
     await findByText('Only the lines of one whole paragraph, with all of its text selected, can be moved.');
     expect(isOff(swatch(CENTER))).toBe(true);
   });
+});
+
+it.each([
+  ['cannot be read', async () => Promise.reject(new Error('the core’s words'))],
+  ['is not known to the page', async () => null],
+])('says why when the average entered goes in after a size, and the look it is worked out from %s', async (_how, unread) => {
+  const fake = stylingEngine(PARAGRAPH, { lines: { leadingPt: 14.5, evenlySpaced: false } });
+  let refused = 0;
+  const { pickParagraph, spaced, type, enter, enterSpacing, findByText, container } = await open(PARAGRAPH, {
+    ...fake.engine,
+    textOffer: async (...args) => (args[2].includes(13) && refused++ === 0 ? unread() : fake.engine.textOffer(...args)),
+  });
+  await pickParagraph();
+  await spaced('14.5');
+  type('18');
+  enter();
+  enterSpacing();
+  await findByText(UNREAD);
+  expect(container.textContent).not.toContain('the core’s words');
+  expect(fake.styles()).toEqual([{ runs: [3, 4], sizePt: 18 }]);
+  await spaced('21.75');
 });
 
 it('asks nothing of the lines while the content is copied or the text retyped', async () => {

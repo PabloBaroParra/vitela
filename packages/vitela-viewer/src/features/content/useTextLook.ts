@@ -1,7 +1,7 @@
 // Container of the look of the text selected in the "Edit content" mode: the
-// size and the colour of the selected run, of every run of a group (the value
-// goes to all of them, whatever else is among them), or of the whole
-// paragraph the run is part of; and of such a whole paragraph, however it was
+// size, the colour and the letter spacing of the selected run, of every run of
+// a group (the value goes to all of them, whatever else is among them), or of
+// the whole paragraph the run is part of; and of such a whole paragraph, however it was
 // selected, where its lines are aligned and how far apart they are. Each
 // change is one undo step through the viewer's edit queue.
 //
@@ -29,7 +29,7 @@ import { useT } from '../../i18n/LocaleContext';
 import { changed, refusedWith, type ContentQueue } from './contentEdits';
 import { membersOf, type AnswerSlot } from './selection';
 import { keyOf, namedAfter, signatureOf, withParagraph, type For, type Lineage } from './textLineage';
-import { changedLook, lookAfter, lookOf, sameLook, refusalsOf, type LookField, type TextLook } from './textLook';
+import { changedLook, LOOK_FIELDS, lookAfter, lookOf, sameLook, refusalsOf, type LookField, type TextLook } from './textLook';
 import { refusalText } from './textRefusals';
 import type { ContentClipboard } from './useContentClipboard';
 import type { ContentGroupState } from './useContentGroup';
@@ -73,6 +73,7 @@ export interface LinesView {
 export interface TextLookView {
   readonly look: TextLook | null;
   readonly size: FieldView;
+  readonly letters: FieldView;
   readonly canColor: boolean;
   /** `null` for text that is no paragraph of several lines, nor part of one. */
   readonly lines: LinesView | null;
@@ -205,6 +206,7 @@ export function useTextLook({ engine, handle, content, group, queue, clipboard, 
   const { apply, notify } = queue;
   const pageChanged = t('content.textPageChanged');
   const textChanged = t('content.textChanged');
+  const lookUnread = t('content.lookUnread');
   /** The selected text the last `commitOpen` asked a change for. */
   const submitted = useRef<Lineage | null>(null);
   const explain = useCallback(
@@ -267,6 +269,8 @@ export function useTextLook({ engine, handle, content, group, queue, clipboard, 
             // A look that cannot be read stops no change: the core says what is wrong with it.
             const offer = await engine.textOffer(handle, edit.page, edit.members.runIds).catch(() => null);
             const looks = offer && lookOf(offer.runs, offer.paragraph);
+            // But one worked out from the look is not known without it.
+            if (!looks && typeof wanted === 'function') throw new Error(lookUnread);
             const change = typeof wanted === 'function' ? looks && wanted(looks) : wanted;
             return !change || (looks && sameLook(looks, change)) ? null : { ...edit, change };
           },
@@ -277,7 +281,7 @@ export function useTextLook({ engine, handle, content, group, queue, clipboard, 
         return refusedWith(outcome);
       });
     },
-    [held, followGroup, follow, followRun, pageChanged, textChanged, touches, apply, say, ask, drop, explain, engine, handle],
+    [held, followGroup, follow, followRun, pageChanged, textChanged, lookUnread, touches, apply, say, ask, drop, explain, engine, handle],
   );
 
   // After a change made here its text is on while its new look is read: a colour still being dragged is not lost.
@@ -288,6 +292,8 @@ export function useTextLook({ engine, handle, content, group, queue, clipboard, 
   const lines = isFor && look ? look.lines : null;
   const can = {
     size: idle && !!look && look.sizeRefusal === null,
+    // Both change the room the letters take: the text takes both or none.
+    letters: idle && !!look && look.sizeRefusal === null,
     leading: idle && !!lines && lines.spacingRefusal === null,
   };
   const canEdge = idle && !!lines && lines.edgeRefusal === null;
@@ -352,7 +358,8 @@ export function useTextLook({ engine, handle, content, group, queue, clipboard, 
   const view: TextLookView | null = shown
     ? {
         look: shownLook,
-        size: fieldView('size', typeof look?.size === 'number' ? look.size : null),
+        size: fieldView('size', look && LOOK_FIELDS.size.of(look)),
+        letters: fieldView('letters', look && LOOK_FIELDS.letters.of(look)),
         canColor,
         lines: linesView,
         typing,

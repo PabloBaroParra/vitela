@@ -122,6 +122,13 @@ impl TextRunOfferEntry {
         self.offer.style.font_size
     }
 
+    /// What is added after each of its letters, in points: less than nothing
+    /// where they are drawn together.
+    #[wasm_bindgen(getter, js_name = letterSpacing)]
+    pub fn letter_spacing(&self) -> f64 {
+        self.offer.letter_spacing
+    }
+
     /// The fill colour as `r, g, b`, each `0..=1`; `undefined` for one the
     /// core cannot read (a pattern, a separation), which is not black.
     #[wasm_bindgen(getter, js_name = fillRgb)]
@@ -130,7 +137,8 @@ impl TextRunOfferEntry {
         style.fill_known.then(|| style.fill_rgb.to_vec())
     }
 
-    /// Why it cannot take another size (`refusal_code`), else `undefined`.
+    /// Why it can take neither another size nor another letter spacing
+    /// (`refusal_code`), else `undefined`.
     #[wasm_bindgen(getter, js_name = sizeRefusal)]
     pub fn size_refusal(&self) -> Option<String> {
         self.offer.size.err().map(refusal_code)
@@ -198,11 +206,10 @@ pub(crate) fn refusal_code(refusal: TextStyleRefusal) -> String {
         R::InForm => "inForm",
         R::Clipped => "clipped",
         R::SpacingOutOfRange => "spacingOutOfRange",
+        R::LetterSpacingOutOfRange => "letterSpacingOutOfRange",
         R::NoSpaces => "noSpaces",
         R::GapsTooWide => "gapsTooWide",
         R::WordsPutApart => "wordsPutApart",
-        // No letter spacing is asked for yet.
-        R::LetterSpacingOutOfRange => "other",
     };
     code.to_string()
 }

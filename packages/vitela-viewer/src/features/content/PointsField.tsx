@@ -5,10 +5,14 @@
 // used now: it would lose the focus while a change runs.
 
 import { useId } from 'react';
-import type { FieldView } from './useTextLook';
+import type { LookField } from './textLook';
+import type { FieldView, TextLookEditing } from './useTextLook';
 
 interface PointsFieldProps {
   readonly className: string;
+  readonly editing: Pick<TextLookEditing, 'type' | 'commitField' | 'cancelField' | 'step'>;
+  /** Which of the numbers it is. */
+  readonly field: LookField;
   readonly view: FieldView;
   /** What it says beside it, and what it is called in full. */
   readonly caption: string;
@@ -16,44 +20,41 @@ interface PointsFieldProps {
   readonly less: string;
   readonly more: string;
   readonly placeholder?: string;
-  readonly onType: (text: string) => void;
-  /** Takes what is typed; `entered` by Enter, not by leaving the field. */
-  readonly onCommit: (entered: boolean) => void;
-  readonly onCancel: () => void;
-  readonly onStep: (by: number) => void;
+  /** Whether it may be less than nothing: a phone's keys for numbers may have no minus. */
+  readonly signed?: boolean;
 }
 
-export function PointsField({ className, view, caption, name, less, more, placeholder, onType, onCommit, onCancel, onStep }: PointsFieldProps) {
+export function PointsField({ className, editing, field, view, caption, name, less, more, placeholder, signed = false }: PointsFieldProps) {
   const id = useId();
   const off = view.canStep ? undefined : 'true';
   return (
     <div className={`text-look__points ${className}`}>
       <label htmlFor={id}>{caption}</label>
       <span className="text-look__stepper">
-        <button type="button" aria-label={less} title={less} aria-disabled={off} onClick={() => onStep(-1)}>
+        <button type="button" aria-label={less} title={less} aria-disabled={off} onClick={() => editing.step(field, -1)}>
           −
         </button>
         <input
           id={id}
           type="text"
-          inputMode="decimal"
+          inputMode={signed ? 'text' : 'decimal'}
           autoComplete="off"
           aria-label={name}
           placeholder={placeholder}
           value={view.text}
           readOnly={!view.canChange}
-          onChange={(event) => onType(event.currentTarget.value)}
-          onBlur={() => onCommit(false)}
+          onChange={(event) => editing.type(field, event.currentTarget.value)}
+          onBlur={() => editing.commitField(field)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter') onCommit(true);
-            else if (event.key === 'Escape') onCancel();
-            else if (event.key === 'ArrowUp') onStep(1);
-            else if (event.key === 'ArrowDown') onStep(-1);
+            if (event.key === 'Enter') editing.commitField(field, true);
+            else if (event.key === 'Escape') editing.cancelField(field);
+            else if (event.key === 'ArrowUp') editing.step(field, 1);
+            else if (event.key === 'ArrowDown') editing.step(field, -1);
             else return;
             event.preventDefault();
           }}
         />
-        <button type="button" aria-label={more} title={more} aria-disabled={off} onClick={() => onStep(1)}>
+        <button type="button" aria-label={more} title={more} aria-disabled={off} onClick={() => editing.step(field, 1)}>
           +
         </button>
       </span>

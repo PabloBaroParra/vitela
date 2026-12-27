@@ -1,6 +1,6 @@
-//! The `Engine`'s surface for the size and the colour of text already on a
-//! page, and the alignment and the line spacing of its paragraphs: what it
-//! looks like now and what of that can be changed, and the
+//! The `Engine`'s surface for the size, the colour and the letter spacing of
+//! text already on a page, and the alignment and the line spacing of its
+//! paragraphs: what it looks like now and what of that can be changed, and the
 //! change. The rules live in [`crate::model`]'s text-style module, over the
 //! core; this is the JavaScript boundary. Ids cross as numbers (below 2^53).
 //!
@@ -40,6 +40,13 @@ impl TextStyleRequest {
     #[wasm_bindgen(js_name = setFill)]
     pub fn set_fill(&mut self, r: u8, g: u8, b: u8) {
         self.change.fill = Some([r, g, b]);
+    }
+
+    /// What is added after each letter, in points; less than nothing draws
+    /// them together.
+    #[wasm_bindgen(js_name = setLetterSpacing)]
+    pub fn set_letter_spacing(&mut self, points: f64) {
+        self.change.letter_spacing = Some(points);
     }
 
     /// Where the lines of the paragraph go: `left`, `center`, `right` or
@@ -89,7 +96,8 @@ impl Engine {
     /// `undefined` when one cannot be told. Refused as `contentEditingRefusal`
     /// says, then `PageIndexOutOfBounds`, or `UnsupportedOperation` for
     /// members without text, an id the page does not hold now, a size outside
-    /// 1–1000 pt or text that cannot take it (`textOffer` says so first, but
+    /// 1–1000 pt, a letter spacing outside -0.2–1 times the size it is asked
+    /// at or text that cannot take it (`textOffer` says so first, but
     /// for what is known only by trying). The error's `reason` then names why,
     /// as the offer does. It makes `previewStale` true and moves `paintRevision`.
     #[wasm_bindgen(js_name = setTextStyle)]

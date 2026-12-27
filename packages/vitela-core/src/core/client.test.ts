@@ -370,7 +370,7 @@ describe('EngineClient', () => {
     const { port, sent, reply } = fakePort();
     const offer = new EngineClient(port).textOffer(4, 1, [7, 8]);
     expect(sent.map(({ message }) => message.request)).toEqual([{ kind: 'textOffer', document: 4, pageIndex: 1, runIds: [7, 8] }]);
-    const value = { runs: [{ sizePt: 12, color: null, sizeRefusal: null, colorRefusal: 'borrowedColor' as const }], paragraph: null };
+    const value = { runs: [{ sizePt: 12, letterSpacingPt: 0, color: null, sizeRefusal: null, colorRefusal: 'borrowedColor' as const }], paragraph: null };
     reply({ type: 'result', id: sent[0]!.message.id, value });
     await expect(offer).resolves.toEqual(value);
   });
@@ -382,6 +382,7 @@ describe('EngineClient', () => {
     reply({ type: 'error', id: sent[0]!.message.id, name: 'UnsupportedOperation', message: 'in the way', reason: 'inTheWay' });
     expect(await refused).toBeInstanceOf(EngineError);
     expect(textStyleRefusal(await refused)).toBe('inTheWay');
+    expect(textStyleRefusal(new EngineError('UnsupportedOperation', 'too wide', 'letterSpacingOutOfRange'))).toBe('letterSpacingOutOfRange');
     const other = client.undo(4).catch((error: unknown) => error);
     reply({ type: 'error', id: sent[1]!.message.id, name: 'UnsupportedOperation', message: 'save first' });
     expect(textStyleRefusal(await other)).toBeNull();

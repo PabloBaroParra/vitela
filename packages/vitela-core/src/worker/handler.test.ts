@@ -364,7 +364,7 @@ describe('handleRequest', () => {
 
   it('answers how text looks, copied', async () => {
     const calls: unknown[] = [];
-    const offer = { runs: [{ sizePt: 12, color: null, sizeRefusal: null, colorRefusal: null }], paragraph: null };
+    const offer = { runs: [{ sizePt: 12, letterSpacingPt: 0, color: null, sizeRefusal: null, colorRefusal: null }], paragraph: null };
     const engine = fakeEngine({ textOffer: async (...args) => (calls.push(args), offer) });
     expect(await handleRequest(engine, { id: 1, request: { kind: 'textOffer', document: 5, pageIndex: 1, runIds: [3] } })).toEqual({
       message: { type: 'result', id: 1, value: offer },

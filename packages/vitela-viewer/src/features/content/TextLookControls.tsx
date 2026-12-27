@@ -1,5 +1,5 @@
 // How the selected text looks, in the "Edit content" mode's block of the tools
-// panel: its size and its colour, and how the lines of a whole paragraph are
+// panel: its size, its letter spacing and its colour, and how the lines of a whole paragraph are
 // arranged (`LinesControls`). Presentational.
 //
 // A control that may not be used now is `aria-disabled` or read-only, never
@@ -32,7 +32,7 @@ export function TextLookControls({ editing }: { readonly editing: TextLookEditin
   }, [shown, settlePicked]);
   if (!view) return null;
 
-  const { look, size, canColor, lines } = view;
+  const { look, size, letters, canColor, lines } = view;
   const color = look && typeof look.color === 'object' ? look.color : null;
   const colorText = color ? hexOf(color).toUpperCase() : look ? t(look.color === 'mixed' ? 'content.mixed' : 'content.unknown') : '';
   const why = view.typing ? [t('content.lookWhileTyping')] : view.refusals.map((refusal) => refusalText(refusal, t));
@@ -49,16 +49,26 @@ export function TextLookControls({ editing }: { readonly editing: TextLookEditin
       )}
       <PointsField
         className="text-look__size"
+        editing={editing}
+        field="size"
         view={size}
         caption={t('content.size')}
         name={t('content.sizeName')}
         less={t('content.sizeDown')}
         more={t('content.sizeUp')}
         placeholder={look?.size === 'mixed' ? t('content.mixed') : undefined}
-        onType={(text) => editing.type('size', text)}
-        onCommit={(entered) => editing.commitField('size', entered)}
-        onCancel={() => editing.cancelField('size')}
-        onStep={(by) => editing.step('size', by)}
+      />
+      <PointsField
+        className="text-look__letters"
+        editing={editing}
+        field="letters"
+        view={letters}
+        caption={t('content.letters')}
+        name={t('content.lettersName')}
+        less={t('content.lettersDown')}
+        more={t('content.lettersUp')}
+        placeholder={look?.letters === 'mixed' ? t('content.mixed') : undefined}
+        signed
       />
       <div className="text-look__color" role="group" aria-label={t('content.colorName', { color: colorText })}>
         <span className="text-look__label">{t('content.color')}</span>

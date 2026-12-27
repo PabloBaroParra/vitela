@@ -1,5 +1,5 @@
-// The size and the colour of text already on a page, and the alignment and
-// the line spacing of its paragraphs, across the worker boundary: how some
+// The size, the colour and the letter spacing of text already on a page, and
+// the alignment and the line spacing of its paragraphs, across the worker boundary: how some
 // text looks and what of it can be changed, and the change, which also answers
 // what the selection is called after it.
 //
@@ -15,6 +15,7 @@ import type { Owned } from './pageText.js';
 /** core/pdf-wasm's `TextRunOfferEntry`. */
 export interface CoreTextRunOffer extends Owned {
   readonly fontSize: number;
+  readonly letterSpacing: number;
   /** `[r, g, b]`, each 0-1; `undefined` for a colour that cannot be read. */
   readonly fillRgb: Float64Array | undefined;
   readonly sizeRefusal: string | undefined;
@@ -50,6 +51,7 @@ export interface CoreContentMembers extends Owned {
 export interface CoreTextStyleRequest extends Owned {
   setSize(points: number): void;
   setFill(r: number, g: number, b: number): void;
+  setLetterSpacing(points: number): void;
   setAlignment(name: string): void;
   setLeading(points: number): void;
 }
@@ -87,10 +89,11 @@ export function textOffer(offer: CoreTextOffer | null | undefined): TextOffer | 
     const runs = offer.takeRuns();
     try {
       return {
-        runs: runs.map(({ fontSize, fillRgb, sizeRefusal, fillRefusal }) => {
+        runs: runs.map(({ fontSize, letterSpacing, fillRgb, sizeRefusal, fillRefusal }) => {
           const [r = 0, g = 0, b = 0] = Array.from(fillRgb ?? [], (channel) => Math.round(channel * 255));
           return {
             sizePt: fontSize,
+            letterSpacingPt: letterSpacing,
             color: fillRgb ? { r, g, b } : null,
             sizeRefusal: refusal(sizeRefusal),
             colorRefusal: refusal(fillRefusal),
@@ -134,9 +137,10 @@ export function setTextStyle(core: CoreTextStyles, edits: CoreTextStyleEdits, do
   }
 }
 
-function ask(request: CoreTextStyleRequest, { sizePt, color, alignment, leadingPt }: TextStyleChange): void {
+function ask(request: CoreTextStyleRequest, { sizePt, color, letterSpacingPt, alignment, leadingPt }: TextStyleChange): void {
   if (sizePt !== undefined) request.setSize(sizePt);
   if (color) request.setFill(color.r, color.g, color.b);
+  if (letterSpacingPt !== undefined) request.setLetterSpacing(letterSpacingPt);
   if (alignment !== undefined) request.setAlignment(alignment);
   if (leadingPt !== undefined) request.setLeading(leadingPt);
 }

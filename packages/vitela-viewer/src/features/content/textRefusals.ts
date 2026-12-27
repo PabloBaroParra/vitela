@@ -21,6 +21,7 @@ const REFUSALS = {
   inForm: 'content.linesInForm',
   clipped: 'content.linesClipped',
   spacingOutOfRange: 'content.spacingInvalid',
+  letterSpacingOutOfRange: 'content.lettersInvalid',
   noSpaces: 'content.linesNoSpaces',
   gapsTooWide: 'content.linesGapsTooWide',
   wordsPutApart: 'content.linesWordsPutApart',
