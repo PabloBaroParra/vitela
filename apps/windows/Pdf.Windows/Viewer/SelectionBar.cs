@@ -22,6 +22,6 @@ internal static class SelectionBar
         return new(left, bottom, lines.Max(line => line.X + line.Width) - left, lines.Max(line => line.Y + line.Height) - bottom);
     }
 
-    /// <summary>What Find looks for: the selected words joined by single spaces, since a line break is not part of them.</summary>
+    /// <summary>What Find looks for: the selected words joined by single spaces, which search matches to any spacing and line break on the page.</summary>
     public static string Query(string text) => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 }

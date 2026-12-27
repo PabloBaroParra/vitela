@@ -133,8 +133,9 @@ impl From<pdf_render::TextRun> for FfiTextRun {
     }
 }
 
-/// One exact-text match with its 0-indexed page and per-character PDF-space
-/// rectangles. Empty queries return no matches.
+/// One match with its 0-indexed page and one PDF-space rectangle per matched
+/// character of the page, line breaks excepted. `text` is the query, whose
+/// spacing may differ from the page's. Empty queries return no matches.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiSearchResult {
     pub page_index: u32,

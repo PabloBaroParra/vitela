@@ -154,8 +154,8 @@ impl TextRun {
     }
 }
 
-/// One exact match of a search: the page it is on, one flattened rect per
-/// character of the matched text, and the same characters merged into one
+/// One match of a search: the page it is on, one flattened rect per matched
+/// character of the page, line breaks excepted, and the same characters merged into one
 /// rect per visual line — what a viewer highlights.
 #[wasm_bindgen]
 pub struct SearchMatch {

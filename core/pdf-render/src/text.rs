@@ -28,8 +28,9 @@ pub struct TextRect {
     pub height_pt: f32,
 }
 
-/// One exact-text match: its 0-indexed page and one PDF-space rect per
-/// Unicode scalar in the matched text — enough for a shell to highlight it.
+/// One match: its 0-indexed page and one PDF-space rect per Unicode scalar
+/// of the page's text it covers, line breaks excepted — enough for a shell to
+/// highlight it. `text` is the query, whose spacing may differ from the page's.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TextMatch {
     pub page_index: u32,
@@ -73,6 +74,7 @@ pub(crate) fn find_matches(
     }
 
     let page_text: String = runs.iter().map(|run| run.text.as_str()).collect();
+    let characters: Vec<char> = page_text.chars().collect();
     let character_bounds: Vec<TextRect> = runs
         .iter()
         .flat_map(|run| run.character_bounds.iter().copied())
@@ -83,12 +85,14 @@ pub(crate) fn find_matches(
         .filter_map(|range| {
             // `get`, not indexing: a run whose bounds are shorter than its
             // text would otherwise panic the whole document's search.
-            let bounds = character_bounds.get(range)?;
-            Some(TextMatch {
-                page_index,
-                text: query.to_string(),
-                character_bounds: bounds.to_vec(),
-            })
+            let bounds = character_bounds.get(range.clone())?;
+            let painted = characters[range]
+                .iter()
+                .zip(bounds)
+                .filter(|(ch, _)| !is_line_break(**ch))
+                .map(|(_, rect)| *rect)
+                .collect();
+            text_match(query, page_index, painted)
         })
         .collect()
 }
@@ -122,16 +126,15 @@ pub(crate) fn find_page_matches(
             // A character pdfium cannot hand back drops the match, as a
             // short run does in `find_matches`.
             let bounds = range
-                .map(|index| {
-                    let ch = characters.get(index).ok()?;
-                    Some(character_rect(ch.loose_bounds(), ch.origin()))
+                .filter_map(|index| {
+                    let Ok(ch) = characters.get(index) else {
+                        return Some(None);
+                    };
+                    (!is_line_break(page_character(&ch)))
+                        .then(|| Some(character_rect(ch.loose_bounds(), ch.origin())))
                 })
                 .collect::<Option<Vec<_>>>()?;
-            Some(TextMatch {
-                page_index,
-                text: query.to_string(),
-                character_bounds: bounds,
-            })
+            text_match(query, page_index, bounds)
         })
         .collect()
 }
@@ -143,6 +146,21 @@ fn page_character(ch: &PdfPageTextChar) -> char {
     ch.unicode_char().unwrap_or('\u{FFFD}')
 }
 
+/// A match painted at `character_bounds`, or none: a query of nothing but
+/// spaces also meets lone line breaks, which leave nothing to show.
+fn text_match(query: &str, page_index: u32, character_bounds: Vec<TextRect>) -> Option<TextMatch> {
+    (!character_bounds.is_empty()).then(|| TextMatch {
+        page_index,
+        text: query.to_string(),
+        character_bounds,
+    })
+}
+
+/// Whether pdfium put `ch` between two lines: it is painted nowhere.
+fn is_line_break(ch: char) -> bool {
+    matches!(ch, '\r' | '\n')
+}
+
 /// Where `query` occurs in `page_text`, as character (not byte) ranges, in
 /// order. Each match's character index is counted on from the previous
 /// match's, not from the start of the page.
@@ -150,11 +168,52 @@ fn page_character(ch: &PdfPageTextChar) -> char {
 /// A case-insensitive search matches the [`fold`]ed text against the folded
 /// query. Folding keeps every character in its place, so the character
 /// ranges found in the folded text are the ranges in the original.
+///
+/// Whitespace in the query stands for any whitespace on the page, however
+/// much of it: words that wrap onto the next line, or are set apart by several
+/// spaces or a no-break space, are still those words. It never stands for
+/// none, so a query without it does not reach across a line break.
 fn match_character_ranges(page_text: &str, query: &str, case: MatchCase) -> Vec<Range<usize>> {
+    let ranges = if query.contains(char::is_whitespace) {
+        spaced_character_ranges
+    } else {
+        exact_character_ranges
+    };
     match case {
-        MatchCase::Sensitive => exact_character_ranges(page_text, query),
-        MatchCase::Insensitive => exact_character_ranges(&fold(page_text), &fold(query)),
+        MatchCase::Sensitive => ranges(page_text, query),
+        MatchCase::Insensitive => ranges(&fold(page_text), &fold(query)),
     }
+}
+
+/// [`exact_character_ranges`] with every run of whitespace, on both sides,
+/// read as one space. The ranges are those of the original `page_text`.
+fn spaced_character_ranges(page_text: &str, query: &str) -> Vec<Range<usize>> {
+    let (page, starts) = collapse_whitespace(page_text);
+    let (query, _) = collapse_whitespace(query);
+    exact_character_ranges(&page, &query)
+        .into_iter()
+        .map(|range| starts[range.start]..starts[range.end])
+        .collect()
+}
+
+/// `text` with every run of whitespace as one space, and the character index
+/// in `text` where each character of the result starts, then `text`'s length.
+fn collapse_whitespace(text: &str) -> (String, Vec<usize>) {
+    let mut collapsed = String::with_capacity(text.len());
+    let mut starts = Vec::with_capacity(text.len() + 1);
+    let mut in_whitespace = false;
+    let mut length = 0;
+    for ch in text.chars() {
+        let whitespace = ch.is_whitespace();
+        if !(whitespace && in_whitespace) {
+            collapsed.push(if whitespace { ' ' } else { ch });
+            starts.push(length);
+        }
+        in_whitespace = whitespace;
+        length += 1;
+    }
+    starts.push(length);
+    (collapsed, starts)
 }
 
 /// Lowercases `text` one character for one character.
@@ -397,6 +456,52 @@ mod tests {
 
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].character_bounds[0].x_pt, 1.0);
+    }
+
+    fn match_starts(page: &str, query: &str) -> Vec<Vec<f32>> {
+        find_matches(&[run(page, 0)], query, 0, MatchCase::Sensitive)
+            .iter()
+            .map(|m| m.character_bounds.iter().map(|rect| rect.x_pt).collect())
+            .collect()
+    }
+
+    #[test]
+    fn a_space_in_the_query_matches_a_line_break_which_has_no_rect() {
+        assert_eq!(
+            match_starts("ñ one\r\ntwo one two", "e t"),
+            [vec![4.0, 7.0], vec![13.0, 14.0, 15.0]]
+        );
+    }
+
+    #[test]
+    fn a_space_in_the_query_matches_any_run_of_whitespace_and_back() {
+        for page in ["a  b", "a\u{a0}\tb"] {
+            assert_eq!(match_starts(page, "a b"), [vec![0.0, 1.0, 2.0, 3.0]]);
+        }
+        assert_eq!(match_starts("a b", "a \n b"), [vec![0.0, 1.0, 2.0]]);
+    }
+
+    #[test]
+    fn whitespace_is_never_optional_nor_ignored_at_the_ends() {
+        assert!(match_starts("ab", "a b").is_empty());
+        assert!(match_starts("a\nb", "ab").is_empty());
+        assert_eq!(match_starts("ab a b", "a "), [vec![3.0, 4.0]]);
+        assert_eq!(match_starts("ab  ", "b "), [vec![1.0, 2.0, 3.0]]);
+        assert_eq!(match_starts("a\nb c", " "), [vec![3.0]]);
+    }
+
+    #[test]
+    fn an_insensitive_search_crosses_a_line_break_too() {
+        let matches = find_matches(
+            &[run("İ ONE\nTWO", 0)],
+            "one two",
+            0,
+            MatchCase::Insensitive,
+        );
+
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].character_bounds.len(), 6);
+        assert_eq!(matches[0].character_bounds[0].x_pt, 2.0);
     }
 
     #[test]
