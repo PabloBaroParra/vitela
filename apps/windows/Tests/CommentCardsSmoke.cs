@@ -29,7 +29,7 @@ public partial class App : Application
         try
         {
             await _window.CommentCardsSmokeAsync();
-            File.AppendAllText(log, "PASS a card resolves, reopens, answers, retypes, locks, unlocks and deletes its thread; a locked thread offers only its unlocking; a comment the file carried leaves the page when deleted and undo brings it back.");
+            File.AppendAllText(log, "PASS a card resolves, reopens, answers, retypes, locks, unlocks and deletes its thread; a locked thread offers only its unlocking; searching hides the other cards and survives an edit but not another document; a comment the file carried leaves the page when deleted and undo brings it back.");
         }
         catch (Exception error) { File.AppendAllText(log, "FAIL " + error); }
         finally { _window.CloseAfterCommentCardsSmoke(); }
@@ -121,6 +121,23 @@ public sealed partial class MainWindow
         await Menu("comments-edit");
         await Answer("question", "better question");
         await Wait(() => Thread().Root.Contents == "better question", "The text was not changed");
+        await ApplyEditAsync(new PdfCoreEdit.Add(PdfCoreAnnotationKind.TextNote, 0, new(200, 500, 40, 40), new(200, 30, 30), [], "Revisión"));
+        RestoreAnnotationControls();
+        bool[] Shown() => [.. _commentCards.Select(card => card.Card.Visibility == Visibility.Visible)];
+        async Task Search(string query, bool first, bool second, string status)
+        {
+            _commentSearch.Text = query;
+            await Wait(() => Shown().SequenceEqual([first, second]) && _commentSearchStatus.Text == status, $"Searching \"{query}\" shows {string.Join(", ", Shown())} and says {_commentSearchStatus.Text}");
+            Check(_commentCards[0].Heading.Visibility == (first || second ? Visibility.Visible : Visibility.Collapsed), "The page heading does not follow its cards");
+        }
+        Check(_commentSearch.Visibility == Visibility.Visible, "There is no search over the comments");
+        await Search("revision", false, true, "1 of 2");
+        await Search("answer", true, false, "1 of 2");
+        await Search("nowhere", false, false, I18n.T("comments-search-empty"));
+        await ApplyHistoryAndMetadataAsync(true);
+        Check(Shown().SequenceEqual([false]) && _commentSearch.Text == "nowhere", "An edit lost the search");
+        _commentSearch.Text = "";
+        await Wait(() => Shown().SequenceEqual([true]) && _commentSearchStatus.Visibility == Visibility.Collapsed, "Clearing the search left cards hidden");
         await Menu("comments-lock");
         await Wait(() => !_isBusy && Thread().Locked, "The thread was not locked");
         Check(Buttons().Where(button => button is not DropDownButton).All(button => !button.IsEnabled), "A locked thread can still be changed");
@@ -132,6 +149,7 @@ public sealed partial class MainWindow
         Check(saved.IsSuccess, "The document was not written");
         await Menu("comments-delete-thread");
         await Wait(() => !_isBusy && _annotationState!.Comments.Count == 0 && _annotationState.Annotations.Count == 0, "The note was not deleted");
+        Check(_commentSearch.Visibility == Visibility.Collapsed, "The search stays with no comments");
 
         // Each action was one step, and nothing is left to ask about on opening.
         var steps = 0;
@@ -139,7 +157,9 @@ public sealed partial class MainWindow
         Check(steps == 8, $"{steps} undo steps for eight edits");
 
         // The same thread, now the file's: the page paints it.
+        _commentSearch.Text = "nothing";
         await Open("Saved thread", saved.Value!);
+        Check(_commentSearch.Text.Length == 0, "The search followed to another document");
         Check(Thread().Replies.Count == 1 && _annotationState!.Annotations.Count == 0, "The saved thread did not come back");
         async Task<byte[]> Page()
         {

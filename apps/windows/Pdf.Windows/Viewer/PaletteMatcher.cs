@@ -107,7 +107,8 @@ internal static class PaletteMatcher
     /// <summary>The bonus for a whole-word or word-prefix run of <paramref name="length"/> characters.</summary>
     internal static int RunBonus(int length) => RunPerChar * length + RunBase;
 
-    private static string[] Terms(string query) =>
+    /// <summary>The words of <paramref name="query"/>, normalized; none for a blank one.</summary>
+    internal static string[] Terms(string query) =>
         Normalize(query).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
 
     private static int? ScoreTerms(string[] terms, string candidate)
