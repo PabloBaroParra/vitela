@@ -1297,6 +1297,31 @@ commits it as ever; while a copy, a cut or a duplicate is read nothing is
 asked. Text the core cannot change (invisible, outlined, drawn by its own
 font…) says why under the controls.
 
+**Alignment and line spacing** (`LinesControls`, in the same card): a whole
+paragraph of two lines or more — checked as such, or selected line by line —
+goes to the left, the centre, the right or both edges, and its lines nearer
+or further apart, each change one undo step after which the paragraph is
+still the one selected. A line of a paragraph alone shows the controls held,
+with a hint to check **Whole paragraph**; text of one line has none. The
+pressed buttons are every alignment the core says the lines are at (lines as
+wide as each other may be at several), and pressing one of them records
+nothing. The spacing is from one baseline to the next, in points with two
+decimals, from 0.9 to 2.4 times the text size, typed and stepped as the size
+is. Uneven lines show their average, which Enter evens out and leaving the
+field does not. Another size scales the spacing and may part lines that were
+at the same edge, so while a change is on its way, or in and not read again,
+nothing is taken to be there already: an alignment or a spacing asked for
+then waits its turn as a step of its own, asks the core how the lines are by
+then, and records nothing when they are so. Enter on a spacing left alone
+evens the lines by the average they have at that turn.
+An alignment goes in after what is still typed or picked, each its own step,
+and one refused stops nothing: it is put back, and its reason still shown.
+Reasons known beforehand stand under the controls (text on a turned page, in
+columns, too short to justify…); those known only by trying (other text in
+the way, off the page, a spacing out of range) are said in the reader's
+language too, by the code the core gives (`textStyleRefusal`,
+`textRefusals`), not in its English.
+
 The toolbar over an item (`ItemToolbar`) always ends on the page: it moves
 left when the item is near the right edge, and wraps to a second row on a
 phone.
@@ -1394,7 +1419,11 @@ them while the line under it is as it was; a whole paragraph as one text;
 Ctrl/⌘+Z in the picker takes back the colour just picked; a Ctrl/⌘+click with
 a size still typed keeps both lines selected; invisible text says why, and a
 wrong size is put back; at 360 px, in English
-and Spanish, every control is on the screen and works with a finger.
+and Spanish, every control is on the screen and works with a finger. And
+`e2e/text-lines.spec.ts`: a paragraph is centred, justified and spaced, each
+undone once, and is so in the reopened file; a size typed right before the
+alignment is a step of its own; a spacing out of range or off the page and a
+turned page say why; the same at 360 px with a finger.
 
 E2E (`e2e/edit-paths.spec.ts`, all three browsers): a filled box moves by
 two Shift+Down and a drag of its body, three steps (undone one at a time

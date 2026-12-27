@@ -348,9 +348,15 @@ impl Engine {
     }
 }
 
-/// A JavaScript `Error` whose `name` is the failure's kind.
+/// A JavaScript `Error` whose `name` is the failure's kind; when it is that
+/// some text cannot be changed as asked, its `reason` names why.
 fn js_error(err: EngineError) -> JsValue {
     let error = js_sys::Error::new(&err.message);
     error.set_name(err.kind.name());
+    if let Some(refusal) = err.text_style {
+        let reason = crate::dto::refusal_code(refusal).into();
+        // Only a frozen object refuses a property, and this one is new.
+        let _ = js_sys::Reflect::set(&error, &"reason".into(), &reason);
+    }
     error.into()
 }

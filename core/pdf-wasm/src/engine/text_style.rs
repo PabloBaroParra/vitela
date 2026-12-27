@@ -1,5 +1,6 @@
 //! The `Engine`'s surface for the size and the colour of text already on a
-//! page: what it looks like now and what of that can be changed, and the
+//! page, and the alignment and the line spacing of its paragraphs: what it
+//! looks like now and what of that can be changed, and the
 //! change. The rules live in [`crate::model`]'s text-style module, over the
 //! core; this is the JavaScript boundary. Ids cross as numbers (below 2^53).
 //!
@@ -11,7 +12,8 @@ use wasm_bindgen::prelude::*;
 use super::content::item_id;
 use super::selection::members;
 use super::{js_error, Engine};
-use crate::dto::{ContentMembersEntry, TextOfferEntry};
+use crate::dto::{alignment_named, ContentMembersEntry, TextOfferEntry};
+use crate::error::{EngineError, ErrorKind};
 use crate::model::TextStyleChange;
 
 /// What `Engine.setTextStyle` changes; what is not set stays as it is.
@@ -38,6 +40,24 @@ impl TextStyleRequest {
     #[wasm_bindgen(js_name = setFill)]
     pub fn set_fill(&mut self, r: u8, g: u8, b: u8) {
         self.change.fill = Some([r, g, b]);
+    }
+
+    /// Where the lines of the paragraph go: `left`, `center`, `right` or
+    /// `justified`; any other is an `UnsupportedOperation`.
+    #[wasm_bindgen(js_name = setAlignment)]
+    pub fn set_alignment(&mut self, name: &str) -> Result<(), JsValue> {
+        let unknown = || {
+            let message = format!("no alignment is called {name:?}");
+            js_error(EngineError::new(ErrorKind::UnsupportedOperation, message))
+        };
+        self.change.align = Some(alignment_named(name).ok_or_else(unknown)?);
+        Ok(())
+    }
+
+    /// From one baseline of the paragraph to the next, in points.
+    #[wasm_bindgen(js_name = setLeading)]
+    pub fn set_leading(&mut self, points: f64) {
+        self.change.leading = Some(points);
     }
 }
 
@@ -69,8 +89,9 @@ impl Engine {
     /// `undefined` when one cannot be told. Refused as `contentEditingRefusal`
     /// says, then `PageIndexOutOfBounds`, or `UnsupportedOperation` for
     /// members without text, an id the page does not hold now, a size outside
-    /// 1–1000 pt or text that cannot take it (`textOffer` says so first). It
-    /// makes `previewStale` true and moves `paintRevision`.
+    /// 1–1000 pt or text that cannot take it (`textOffer` says so first, but
+    /// for what is known only by trying). The error's `reason` then names why,
+    /// as the offer does. It makes `previewStale` true and moves `paintRevision`.
     #[wasm_bindgen(js_name = setTextStyle)]
     pub fn set_text_style(
         &mut self,

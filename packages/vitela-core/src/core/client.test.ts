@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { EngineClient } from './client.js';
 import { EngineError } from './errors.js';
+import { textStyleRefusal } from './textStyleRefusal.js';
 import type { EngineResults, MessagePortLike, RequestEnvelope, WorkerMessage } from './protocol.js';
 
 /** A port whose sent messages are recorded and whose replies the test drives. */
@@ -369,9 +370,21 @@ describe('EngineClient', () => {
     const { port, sent, reply } = fakePort();
     const offer = new EngineClient(port).textOffer(4, 1, [7, 8]);
     expect(sent.map(({ message }) => message.request)).toEqual([{ kind: 'textOffer', document: 4, pageIndex: 1, runIds: [7, 8] }]);
-    const value = { runs: [{ sizePt: 12, color: null, sizeRefusal: null, colorRefusal: 'borrowedColor' as const }] };
+    const value = { runs: [{ sizePt: 12, color: null, sizeRefusal: null, colorRefusal: 'borrowedColor' as const }], paragraph: null };
     reply({ type: 'result', id: sent[0]!.message.id, value });
     await expect(offer).resolves.toEqual(value);
+  });
+
+  it('rejects with the reason the core gave for text that cannot be changed, when there is one', async () => {
+    const { port, sent, reply } = fakePort();
+    const client = new EngineClient(port);
+    const refused = client.undo(4).catch((error: unknown) => error);
+    reply({ type: 'error', id: sent[0]!.message.id, name: 'UnsupportedOperation', message: 'in the way', reason: 'inTheWay' });
+    expect(await refused).toBeInstanceOf(EngineError);
+    expect(textStyleRefusal(await refused)).toBe('inTheWay');
+    const other = client.undo(4).catch((error: unknown) => error);
+    reply({ type: 'error', id: sent[1]!.message.id, name: 'UnsupportedOperation', message: 'save first' });
+    expect(textStyleRefusal(await other)).toBeNull();
   });
 
   it('copies a selection, a plain copy unless it is for a cut', async () => {

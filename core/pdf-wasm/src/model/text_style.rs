@@ -1,29 +1,35 @@
-//! The size and the colour of text already on a page: how it looks now and
-//! what of that can be changed, and the change itself. The Linux shell's text
-//! card (`apps/linux-gtk`, `content_edit/text_look`) over the same core.
+//! The size and the colour of text already on a page, and how the lines of a
+//! paragraph are aligned and spaced: how it looks now and what of that can be
+//! changed, and the change itself. The Linux shell's text card
+//! (`apps/linux-gtk`, `content_edit/text_look`) over the same core.
 //!
 //! Every rule is the core's:
 //!
 //! - **What it looks like** is `pdf_save::selection_offer_of`, asked of the
 //!   page as the reader sees it, pending edits and all, run by run; each run
 //!   says why it cannot take another size or colour
-//!   (`pdf_edit::TextStyleRefusal`).
+//!   (`pdf_edit::TextStyleRefusal`). Of runs that are exactly one paragraph
+//!   of several lines it says how those are arranged too
+//!   (`pdf_edit::ParagraphOffer`).
 //! - **The change** is one `Command::SetTextStyle` over every run, through
 //!   [`DocumentModel::record_content`]: one undo step, refused or measured by
 //!   the core, with a checkpoint where the queue needs one. Which runs are one
 //!   text (a line pushed along, a line spacing that grows with the letters)
-//!   is told by the core too.
+//!   is told by the core too. A reason known only by trying (other text in
+//!   the way, a line off the page) comes back by name, in
+//!   [`EngineError::text_style`].
 //!
 //! What was selected is told again after it by what the queue says became of
 //! each run, as Linux does (`text_look::shown_now`): text that grew may be
 //! anywhere and cover other text, so its place would find the wrong one.
 //!
-//! The other changes of a text's look (letter spacing, alignment, line
-//! spacing) are fields of the same command: [`TextStyleChange`] and
-//! [`TextOffer`] are where they go.
+//! The letter spacing is a field of the same command: [`TextStyleChange`] and
+//! [`TextOffer`] are where it goes.
 
-use pdf_document::{Command, PageContent, PageId, PathItem, Rect, StyledText, TextRun};
-use pdf_edit::{Selection, TextStyleOffer};
+use pdf_document::{
+    Arrange, Command, LineAlign, PageContent, PageId, PathItem, Rect, StyledText, TextRun,
+};
+use pdf_edit::{ParagraphOffer, Selection, TextStyleOffer};
 use pdf_save::ImportedSources;
 
 use super::{ContentMembers, DocumentModel};
@@ -36,6 +42,17 @@ pub struct TextStyleChange {
     pub size: Option<f64>,
     /// RGB, each `0..=255`.
     pub fill: Option<[u8; 3]>,
+    /// Where the lines go; only for exactly one paragraph of several lines.
+    pub align: Option<LineAlign>,
+    /// From one baseline to the next, in points; as `align`.
+    pub leading: Option<f64>,
+}
+
+impl TextStyleChange {
+    fn arrange(self) -> Option<Arrange> {
+        let Self { align, leading, .. } = self;
+        (align.is_some() || leading.is_some()).then_some(Arrange { align, leading })
+    }
 }
 
 /// How some text looks now and what of it can be changed.
@@ -44,6 +61,9 @@ pub struct TextOffer {
     /// For every run the page paints the text with: one written in two fonts
     /// for want of a letter is two.
     pub runs: Vec<TextStyleOffer>,
+    /// How the lines are arranged; `None` when the runs are not exactly one
+    /// paragraph of several lines.
+    pub paragraph: Option<ParagraphOffer>,
 }
 
 impl DocumentModel {
@@ -71,11 +91,12 @@ impl DocumentModel {
             ImportedSources::new(&sources),
             &selection,
         );
-        Ok(offer.text.map(|runs| TextOffer { runs }))
+        let paragraph = offer.paragraph;
+        Ok(offer.text.map(|runs| TextOffer { runs, paragraph }))
     }
 
-    /// Gives the runs of `members` on page `page_index` the size and the
-    /// colour of `change`, as one undo step, and says where every member is
+    /// Gives the runs of `members` on page `page_index` what `change` asks
+    /// for, as one undo step, and says where every member is
     /// after it: the same runs in the same order, with the images and shapes
     /// selected with them. `None` when one of them cannot be told; the change
     /// is made all the same. A change that asks for nothing records nothing.
@@ -86,7 +107,8 @@ impl DocumentModel {
     /// be read; `PageIndexOutOfBounds`; `UnsupportedOperation` for members
     /// with no text or an id the page does not hold now, a size outside
     /// `pdf_edit::TEXT_SIZES_PT`, or text that cannot take the change
-    /// ([`Self::text_offer`] says so beforehand).
+    /// ([`Self::text_offer`] says so beforehand, but for what is known only
+    /// by trying): `EngineError::text_style` names the reason.
     pub fn set_text_style(
         &mut self,
         page_index: u32,
@@ -113,7 +135,7 @@ impl DocumentModel {
                 .fill
                 .map(|rgb| rgb.map(|channel| f64::from(channel) / 255.0)),
             letter_spacing: None,
-            arrange: None,
+            arrange: change.arrange(),
             boxes: Vec::new(),
             word_spacings: Vec::new(),
             lines: Vec::new(),

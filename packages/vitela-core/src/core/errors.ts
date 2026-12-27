@@ -28,10 +28,21 @@ export const UNSAVED_PAGE_EDITS = 'UnsavedPageEdits';
 
 /** A failure reported by the engine, carrying the core's kind as `name`. */
 export class EngineError extends Error {
-  constructor(name: string, message: string) {
+  constructor(
+    name: string,
+    message: string,
+    /** The core's own name for why, where the kind alone does not say it (`textStyleRefusal`). */
+    readonly reason?: string,
+  ) {
     super(message);
     this.name = name;
   }
+}
+
+/** What the core calls the reason of a failure, or `null` when it gave none. */
+export function errorReason(error: unknown): string | null {
+  const reason = error instanceof Error ? (error as { reason?: unknown }).reason : null;
+  return typeof reason === 'string' ? reason : null;
 }
 
 /** The kind of a failure, or `null` for anything that is not an `Error`. */

@@ -1103,6 +1103,36 @@ describe('real pdfium chromium/7763 + core/pdf-wasm', () => {
     await engine.close(handle);
   });
 
+  it('aligns and spaces a paragraph through the real core: read back, saved, undone, and a refusal by its name', async () => {
+    expect(core.initialize_pdfium_render(pdfium, coreExports, false)).toBe(true);
+    const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);
+    const { handle } = await engine.open(
+      readFileSync(resolve(here, '../../../../tests/fixtures/content-edit/reportlab_quote_paragraph.pdf')),
+    );
+    const longest = async (doc: number) =>
+      (await engine.readParagraphBlocks(doc, 0)).reduce((most, block) => (block.runIds.length > most.runIds.length ? block : most));
+    const { runIds } = await longest(handle);
+    const lines = async (doc: number, ids: readonly number[]) => (await engine.textOffer(doc, 0, ids))!.paragraph!;
+    const before = await lines(handle, runIds);
+    expect(before).toMatchObject({ refusal: null, spacingRefusal: null });
+    const members = { runIds, imageIds: [], pathIds: [] };
+    const right = await engine.applyEdit(handle, { kind: 'setTextStyle', page: 0, members, change: { alignment: 'right' } });
+    const leadingPt = Math.round(before.leadingPt * 1.1 * 100) / 100;
+    const spaced = await engine.applyEdit(handle, { kind: 'setTextStyle', page: 0, members: right.styledMembers!, change: { leadingPt } });
+    const arranged = { alignedAs: expect.arrayContaining(['right']), leadingPt: expect.closeTo(leadingPt, 2), evenlySpaced: true };
+    expect(await lines(handle, spaced.styledMembers!.runIds)).toMatchObject(arranged);
+    const reopened = await engine.open(await engine.saveToBytes(handle, false));
+    expect(await lines(reopened.handle, (await longest(reopened.handle)).runIds)).toMatchObject(arranged);
+    await engine.close(reopened.handle);
+
+    const tooFar = { kind: 'setTextStyle', page: 0, members: spaced.styledMembers!, change: { leadingPt: 500 } } as const;
+    await expect(engine.applyEdit(handle, tooFar)).rejects.toMatchObject({ name: 'UnsupportedOperation', reason: 'spacingOutOfRange' });
+    expect((await engine.undo(handle)).canUndo).toBe(true);
+    expect((await engine.undo(handle)).canUndo).toBe(false);
+    expect(await lines(handle, (await longest(handle)).runIds)).toEqual(before);
+    await engine.close(handle);
+  });
+
   it('copies, pastes onto a page inserted this session, nudges and cuts content through the real core: saved, read back and undone', async () => {
     expect(core.initialize_pdfium_render(pdfium, coreExports, false)).toBe(true);
     const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);

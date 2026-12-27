@@ -98,10 +98,20 @@ interface QueueResult {
 /** A step that must not run (what it was meant for is not as it was), and what to say about it. */
 class StepDropped extends Error {}
 
+/** The words for a failure instead of its own, or `null` to keep those. */
+export type Explain = (error: unknown) => string | null;
+
+/** What a caller of `apply` may add. */
+export interface ApplyOptions {
+  readonly explain?: Explain;
+  /** Asks the core, in the step, what of the edit is left to do; `null` for nothing. */
+  readonly refine?: (edit: Edit) => Promise<Edit | null>;
+}
+
 /** How a step that did not go in is told to its caller. */
-function failed(error: unknown) {
+function failed(error: unknown, explain?: Explain) {
   const kind = error instanceof StepDropped ? null : (errorKind(error) ?? null);
-  return { status: 'failed', kind, message: errorMessage(error) } as const;
+  return { status: 'failed', kind, message: explain?.(error) ?? errorMessage(error) } as const;
 }
 
 /** The session as the core last described it. */
@@ -172,6 +182,7 @@ export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdi
       steps: readonly (() => Promise<EditedDocument | null>)[],
       shownByCaller: readonly string[] = [],
       press: Ended['press'] = 'change',
+      explain?: Explain,
     ): Promise<QueueResult> => {
       runningNow.current += 1;
       setRunning((count) => count + 1);
@@ -205,7 +216,7 @@ export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdi
           end('refused');
           const kind = errorKind(error);
           if (kind === EDIT_NOT_PERMITTED) setDenied(true);
-          if (!kind || !shownByCaller.includes(kind)) showFailure(errorMessage(error));
+          if (!kind || !shownByCaller.includes(kind)) showFailure(explain?.(error) ?? errorMessage(error));
           return { applied, complete: false, error };
         } finally {
           runningNow.current -= 1;
@@ -328,27 +339,33 @@ export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdi
    * and the core asks again. See `change` for `shownByCaller`.
    * `onApplied` gets the edited document in the same step, before it is
    * reported: what the caller reads off the answer is there by the time the
-   * pages are read again.
+   * pages are read again. See `ApplyOptions` for the rest.
    */
   const apply = useCallback(
     async (
       build: (session: Session) => Edit | null,
       shownByCaller: readonly string[] = [],
       onApplied?: (edited: EditedDocument) => void,
+      { explain, refine }: ApplyOptions = {},
     ): Promise<ChangeOutcome> => {
       const { complete, error } = await enqueue(
         [
           async () => {
             if (!mounted.current) return null;
-            const edit = build(latest.current);
+            const built = build(latest.current);
+            const edit = built && refine ? await refine(built) : built;
+            // Asking may have taken until the viewer went away.
+            if (!mounted.current) return null;
             const edited = edit && (await engine.applyEdit(handle, edit));
             if (edited) onApplied?.(edited);
             return edited;
           },
         ],
         shownByCaller,
+        'change',
+        explain,
       );
-      return complete ? { status: 'changed' } : failed(error);
+      return complete ? { status: 'changed' } : failed(error, explain);
     },
     [enqueue, engine, handle],
   );

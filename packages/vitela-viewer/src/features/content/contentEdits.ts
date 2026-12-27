@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useRef } from 'react';
 import type { Edit, EditedDocument } from '@vitela/core';
-import { pageKey, type Session } from '../annotations/useAnnotationEdits';
+import { pageKey, type ApplyOptions, type Session } from '../annotations/useAnnotationEdits';
 
 /** What the content edits need of the viewer's edit queue (`useAnnotationEdits`). */
 export interface ContentQueue {
@@ -15,6 +15,7 @@ export interface ContentQueue {
     shownByCaller?: readonly string[],
     /** Gets the edited document in the same step, before it is reported. */
     onApplied?: (edited: EditedDocument) => void,
+    options?: ApplyOptions,
   ) => Promise<unknown>;
   readonly notify: (message: string) => void;
 }
@@ -22,6 +23,12 @@ export interface ContentQueue {
 /** Whether a step the queue answered for went in. */
 export function changed(outcome: unknown): boolean {
   return typeof outcome === 'object' && outcome !== null && (outcome as { status?: unknown }).status === 'changed';
+}
+
+/** Why a step the queue answered for did not go in, in the words it was shown with; `null` when it did. */
+export function refusedWith(outcome: unknown): string | null {
+  const { message } = (outcome ?? {}) as { message?: unknown };
+  return typeof message === 'string' ? message : null;
 }
 
 /**

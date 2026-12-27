@@ -433,7 +433,7 @@ export class EngineClient implements Engine {
         if (!pending) return;
         this.pending.delete(message.id);
         if (message.type === 'result') pending.resolve(message.value);
-        else pending.reject(new EngineError(message.name, message.message));
+        else pending.reject(new EngineError(message.name, message.message, message.reason));
       }
     }
   }

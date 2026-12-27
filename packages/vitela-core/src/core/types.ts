@@ -39,6 +39,8 @@ export type {
   ContentClip,
   ContentMembers,
   SelectionEdit,
+  ParagraphOffer,
+  TextAlignment,
   TextOffer,
   TextRunOffer,
   TextStyleChange,

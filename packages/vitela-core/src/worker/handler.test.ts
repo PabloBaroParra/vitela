@@ -364,13 +364,25 @@ describe('handleRequest', () => {
 
   it('answers how text looks, copied', async () => {
     const calls: unknown[] = [];
-    const offer = { runs: [{ sizePt: 12, color: null, sizeRefusal: null, colorRefusal: null }] };
+    const offer = { runs: [{ sizePt: 12, color: null, sizeRefusal: null, colorRefusal: null }], paragraph: null };
     const engine = fakeEngine({ textOffer: async (...args) => (calls.push(args), offer) });
     expect(await handleRequest(engine, { id: 1, request: { kind: 'textOffer', document: 5, pageIndex: 1, runIds: [3] } })).toEqual({
       message: { type: 'result', id: 1, value: offer },
       transfer: [],
     });
     expect(calls).toEqual([[5, 1, [3]]]);
+  });
+
+  it('forwards why some text cannot be changed as asked', async () => {
+    const refusal = Object.assign(new Error('other text is in the way'), { name: 'UnsupportedOperation', reason: 'inTheWay' });
+    const engine = fakeEngine({ undo: async () => Promise.reject(refusal) });
+    expect((await handleRequest(engine, { id: 1, request: { kind: 'undo', document: 5 } })).message).toEqual({
+      type: 'error',
+      id: 1,
+      name: 'UnsupportedOperation',
+      message: 'other text is in the way',
+      reason: 'inTheWay',
+    });
   });
 
   it("answers a run's look copied and its font program's bytes transferred", async () => {

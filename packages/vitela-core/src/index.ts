@@ -22,6 +22,7 @@ export {
   errorKind,
   errorMessage,
 } from './core/errors.js';
+export { textStyleRefusal } from './core/textStyleRefusal.js';
 export type {
   Annotation,
   AnnotationEdit,
@@ -115,6 +116,8 @@ export type {
   ContentClip,
   ContentMembers,
   SelectionEdit,
+  ParagraphOffer,
+  TextAlignment,
   TextOffer,
   TextRunOffer,
   TextStyleChange,

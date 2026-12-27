@@ -496,8 +496,9 @@
   gap: 6px;
 }
 
+/* As tall as its words: over the pages, which keep the rest. */
 .viewer__failure {
-  flex-basis: 100%;
+  flex: none;
   margin: 0 0 6px;
   color: var(--error);
 }

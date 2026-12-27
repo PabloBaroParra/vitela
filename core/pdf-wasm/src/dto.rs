@@ -45,7 +45,8 @@ pub use metadata::DocumentPropertiesEntry;
 pub use sign::OpenedCertificate;
 pub use signatures::{CertificateDescription, SignatureEntry, SignaturesRead};
 pub use text_run::{FontProgramEntry, TextRunLookEntry};
-pub use text_style::{ContentMembersEntry, TextOfferEntry, TextRunOfferEntry};
+pub(crate) use text_style::{alignment_named, refusal_code};
+pub use text_style::{ContentMembersEntry, ParagraphOfferEntry, TextOfferEntry, TextRunOfferEntry};
 pub use watermark::WatermarkLook;
 
 /// One page's layout size in PDF points, the clockwise turn (0, 90, 180 or
