@@ -135,12 +135,14 @@ export function useTextSelection(
     anchor.current = null;
     if (!awaiting.current) setSettled(true);
   }, []);
-  const cancel = useCallback(() => {
-    if (!anchor.current) return;
+  const clear = useCallback(() => {
     anchor.current = null;
     setSettled(true);
     reset();
   }, [reset]);
+  const cancel = useCallback(() => {
+    if (anchor.current) clear();
+  }, [clear]);
   const selectWord = useCallback(
     (pageIndex: number, point: PagePoint) => {
       anchor.current = null;
@@ -154,12 +156,6 @@ export function useTextSelection(
     () => ({ start, extend, finish, cancel, selectWord }),
     [start, extend, finish, cancel, selectWord],
   );
-
-  const clear = useCallback(() => {
-    anchor.current = null;
-    setSettled(true);
-    reset();
-  }, [reset]);
 
   return { selection, settled, input, clear };
 }

@@ -144,8 +144,10 @@ describe('EngineClient', () => {
   it('sends how to draw a page only when asked', () => {
     const { port, sent } = fakePort();
     const client = new EngineClient(port);
+    void client.renderPage(4, 2, 96);
     void client.renderPage(4, 2, 96, { hideAnnotations: true });
-    expect(sent[0]!.message.request).toEqual({
+    expect(sent[0]!.message.request).toEqual({ kind: 'renderPage', document: 4, pageIndex: 2, dpi: 96 });
+    expect(sent[1]!.message.request).toEqual({
       kind: 'renderPage',
       document: 4,
       pageIndex: 2,

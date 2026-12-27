@@ -30,6 +30,13 @@ describe('foldText', () => {
     expect(foldText('revisio\u0301n')).toBe(foldText('revisión'));
   });
 
+  it('reads a final sigma like any other', () => {
+    // Lower-cased, the last letter of ΦΙΛΟΣ is a final one; inside a longer word it is not.
+    expect(foldText('ΦΙΛΟΣ')).toBe('φιλοσ');
+    expect(finds('ΦΙΛΟΣ', comment('φιλοσοφία'))).toBe(true);
+    expect(finds('φίλοσ', comment('ο φίλος'))).toBe(true);
+  });
+
   it('keeps everything else', () => {
     expect(foldText('PDF-2 / x_y')).toBe('pdf-2 / x_y');
     expect(foldText('日本 が 한국')).toBe('日本 が 한국');

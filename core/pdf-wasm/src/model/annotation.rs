@@ -34,8 +34,9 @@ mod stroke;
 pub use stroke::{Stroke, StrokeChange};
 
 /// An annotation edit the web shell can ask for — `pdf-ffi`'s annotation
-/// `FfiEditCommand`s plus `insert_image_stamp`, in core types. Pages are
-/// 0-based positions; geometry is in the page's unrotated PDF space.
+/// `FfiEditCommand`s plus `insert_image_stamp`, and the line of a shape or an
+/// ink stroke (`AddStroked`, `Restroke`), in core types. Pages are 0-based
+/// positions; geometry is in the page's unrotated PDF space.
 #[derive(Debug, Clone, PartialEq)]
 pub enum AnnotationEdit {
     /// Adds `annotation` on the page at position `page`.

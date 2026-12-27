@@ -15,6 +15,7 @@ import { memo, useRef, useState, type PointerEvent } from 'react';
 import type { PagePoint, PageSize, Rgb, StrokeStyle } from '@vitela/core';
 import { toPagePoint } from '../text/pageRects';
 import { extendStroke, finishGesture, type ArmedTool, type Gesture } from './drawing';
+import { InkLine } from './InkLine';
 import { DEFAULT_STROKE, lineProps, strokedBox } from './stroke';
 
 interface DrawingLayerProps {
@@ -34,7 +35,8 @@ interface DrawingLayerProps {
   readonly onGesture: (pageIndex: number, pageKey: string, tool: ArmedTool, gesture: Gesture) => void;
 }
 
-interface Stroke {
+/** The gesture under way: where the pointer has been. */
+interface Trail {
   readonly pointerId: number;
   readonly pageKey: string;
   readonly points: readonly PagePoint[];
@@ -43,17 +45,17 @@ interface Stroke {
 export const DrawingLayer = memo(function DrawingLayer(props: DrawingLayerProps) {
   const { pageIndex, page, pageKey, scale, tool, color, busy, onGesture } = props;
   const line = props.stroke ?? DEFAULT_STROKE;
-  const [stroke, setStroke] = useState<Stroke | null>(null);
+  const [trail, setTrail] = useState<Trail | null>(null);
   // The gesture's own copy: moves in one frame must not read a stale state.
-  const current = useRef<Stroke | null>(null);
+  const current = useRef<Trail | null>(null);
 
   const pointOf = (event: PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
     return toPagePoint(event.clientX - box.left, event.clientY - box.top, scale);
   };
-  const update = (next: Stroke | null) => {
+  const update = (next: Trail | null) => {
     current.current = next;
-    setStroke(next);
+    setTrail(next);
   };
 
   const end = (event: PointerEvent<HTMLDivElement>, keep: boolean) => {
@@ -72,7 +74,7 @@ export const DrawingLayer = memo(function DrawingLayer(props: DrawingLayerProps)
     if (current.current?.pointerId === event.pointerId) update(null);
   };
 
-  const preview = stroke && finishGesture(tool, stroke.points, page);
+  const preview = trail && finishGesture(tool, trail.points, page);
   return (
     <div
       className="drawing-layer"
@@ -94,7 +96,7 @@ export const DrawingLayer = memo(function DrawingLayer(props: DrawingLayerProps)
       onPointerCancel={(event) => end(event, false)}
       onLostPointerCapture={lost}
     >
-      {stroke && (
+      {trail && (
         <svg
           className="drawing-layer__preview"
           viewBox={`0 0 ${page.widthPt} ${page.heightPt}`}
@@ -102,10 +104,7 @@ export const DrawingLayer = memo(function DrawingLayer(props: DrawingLayerProps)
           aria-hidden="true"
         >
           {tool === 'ink' ? (
-            <polyline
-              points={stroke.points.map(({ x, y }) => `${x},${y}`).join(' ')}
-              {...lineProps(line, color)}
-            />
+            <InkLine points={trail.points} stroke={line} color={color} />
           ) : (
             preview?.kind === 'box' &&
             (tool === 'shape' ? (

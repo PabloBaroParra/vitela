@@ -343,6 +343,25 @@ describe('real pdfium chromium/7763 + core/pdf-wasm', () => {
     await engine.close(handle);
   });
 
+  it('paints a saved ink stroke no further than its width past its points, as the viewer draws it', async () => {
+    expect(core.initialize_pdfium_render(pdfium, coreExports, false)).toBe(true);
+    const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);
+    const { handle } = await engine.open(readFileSync(fixture));
+    await engine.applyEdit(handle, { kind: 'insertBlank', at: 0, orientation: 'portrait' });
+    // Corners this sharp would reach 30 pt past the points, uncut.
+    const points = [100, 110, 120, 130, 140].map((x, index) => ({ x, y: index % 2 ? 150 : 200 }));
+    const stroke = { widthPt: 12 };
+    await engine.applyEdit(handle, { kind: 'addInk', page: 0, points, color: { r: 0, g: 0, b: 0 }, stroke });
+    const reopened = await engine.open(await engine.saveToBytes(handle, false));
+    const page = await engine.renderPage(reopened.handle, 0, 72);
+    const around = (top: number, height: number) => inkIn(page, { left: 60, top, width: 120, height });
+    expect([around(100, 38), around(212, 38)]).toEqual([0, 0]);
+    expect(around(138, 1)).toBeGreaterThan(0);
+    expect(around(211, 1)).toBeGreaterThan(0);
+    await engine.close(reopened.handle);
+    await engine.close(handle);
+  });
+
   it('keeps a markup box where it was drawn on a page drawn turned, and lists a session note', async () => {
     expect(core.initialize_pdfium_render(pdfium, coreExports, false)).toBe(true);
     const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);

@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ENCODING_GAP } from '@vitela/core';
@@ -27,10 +28,13 @@ function drawing(
   // Each pick waits until the test says whether the image read.
   const picks: ((read: boolean) => void)[] = [];
   const pick = vi.fn((_file: File) => new Promise<boolean>((resolve) => picks.push(resolve)));
-  const view = renderHook((props: DrawingEdits) => useDrawing(props, () => rotation, { place: onStamp, pick }, scope), {
+  const onArm = vi.fn();
+  const stamps = { place: onStamp, pick };
+  const view = renderHook((props: DrawingEdits) => useDrawing(props, () => rotation, stamps, scope, onArm), {
     initialProps: edits,
+    wrapper: StrictMode,
   });
-  return { ...view, add, notify, onStamp, pick, picks };
+  return { ...view, add, notify, onStamp, pick, picks, onArm };
 }
 
 describe('useDrawing', () => {
@@ -182,6 +186,18 @@ describe('useDrawing', () => {
     await act(async () => picks[4]!(false));
     await act(async () => picks[3]!(true));
     expect(result.current.tool).toBe('select');
+  });
+
+  it('arms nothing with an image that reads once the viewer is gone', async () => {
+    const image = new File([], 'a.png');
+    const { result, picks, onArm, unmount } = drawing();
+    act(() => result.current.pickImage(image));
+    await act(async () => picks[0]!(true));
+    expect(onArm).toHaveBeenCalledTimes(1);
+    act(() => result.current.pickImage(image));
+    unmount();
+    await act(async () => picks[1]!(true));
+    expect(onArm).toHaveBeenCalledTimes(1);
   });
 
   it('asks for a note’s text before adding it, and closes once it is in', async () => {
