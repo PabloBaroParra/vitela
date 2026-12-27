@@ -127,6 +127,8 @@ watch build (`scripts/dev.mjs`) alongside Vite, so edits inside
 - **Scrolling:** every page is laid out from the core's `pageDimensions`
   (already turned by `/Rotate`), and only the pages within one viewport of the
   visible area are mounted and rendered. Far-away pages hold no canvas.
+- **Status bar:** the page in view, its size as drawn in whole millimetres
+  (`pageSize.ts`), and the zoom.
 - **Zoom:** 25%–400%. 100% is physical size (96 CSS px per inch). +/- step
   through presets, "Fit width" fits the widest page, and Ctrl/⌘+wheel zooms
   around the pointer (a plain wheel scrolls). Pages re-render at

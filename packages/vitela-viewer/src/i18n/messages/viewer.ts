@@ -21,6 +21,8 @@ export const en = {
   'viewer.resizeTools': 'Resize the tools panel',
   'viewer.closePanel': 'Close panel',
   'viewer.statusZoom': 'Zoom {zoom}%',
+  'viewer.statusPageSize': '{width} × {height} mm',
+  'viewer.statusPageSizeTitle': 'Size of page {page}',
 } as const;
 
 export const es: Translation<typeof en> = {
@@ -42,4 +44,6 @@ export const es: Translation<typeof en> = {
   'viewer.resizeTools': 'Cambiar el ancho del panel de herramientas',
   'viewer.closePanel': 'Cerrar el panel',
   'viewer.statusZoom': 'Zoom {zoom} %',
+  'viewer.statusPageSize': '{width} × {height} mm',
+  'viewer.statusPageSizeTitle': 'Tamaño de la página {page}',
 };
