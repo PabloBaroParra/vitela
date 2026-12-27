@@ -121,6 +121,15 @@
         <Setter Property="Foreground" Value="{ThemeResource VitelaTextHintBrush}" />
     </Style>
 
+    <!-- A status text that opens a menu: no frame until it is hovered or focused, and no taller than the text beside it. -->
+    <Style x:Key="StatusButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="4,0" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+    </Style>
+
     <!-- .status-bar .save-state.unsaved -->
     <Style x:Key="UnsavedStatusTextStyle" TargetType="TextBlock">
         <Setter Property="Foreground" Value="{ThemeResource VitelaAccentBrush}" />

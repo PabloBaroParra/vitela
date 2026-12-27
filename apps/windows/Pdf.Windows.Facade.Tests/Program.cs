@@ -157,6 +157,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ,("moves a focused Organize page card one place with Alt+Left/Alt+Right and lists the keys", OrganizeKeyboardTests.RunAsync)
     ,("goes to a typed page, puts the current one back otherwise, and offers zoom presets", PageFieldTests.RunAsync)
     ,("shows the size of the page on screen in whole millimetres", PageSizeTextTests.RunAsync)
+    ,("writes lengths in the chosen unit and remembers it", MeasureUnitTests.RunAsync)
     ,("says whether the document matches its file, clean again once undone back to it", SaveStateTests.RunAsync)
     ,("names the canvas pages, keeps the page on screen the single Tab stop and turns pages with Alt+Page Down/Up", CanvasPagesTests.RunAsync)
     ,("keys page thumbnails by page identity, renders the rail rows near the viewport and never cancels a page render", PageThumbnailsTests.RunAsync)

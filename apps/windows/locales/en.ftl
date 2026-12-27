@@ -1061,8 +1061,14 @@ forms-none-choice = (none)
 editor-document-panels = Document panels
 # Accessible name of the status bar at the bottom of the window.
 editor-status-bar = Status
-# Tooltip of the page size at the right end of the status bar.
-editor-page-dimensions = Page size (width × height)
+# Tooltip of the page size in the status bar. Clicking it opens the units.
+editor-page-dimensions = Page size (width × height). Click to change the unit
+# Accessible name of the page size. $size (String) - such as "210 × 297 mm".
+editor-page-dimensions-name = Page size: { $size }
+editor-unit-mm = Millimetres (mm)
+editor-unit-cm = Centimetres (cm)
+editor-unit-in = Inches (in)
+editor-unit-pt = Points (pt)
 # Save state of the document in front, always at the right end of the status bar.
 save-state-saved = Saved
 save-state-unsaved = Unsaved changes

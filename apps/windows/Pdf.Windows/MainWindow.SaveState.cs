@@ -8,7 +8,7 @@ namespace Pdf.Windows;
 /// The status bar's save state (GTK #900): whether the document in front
 /// matches its file, said all the time rather than once in a message the next
 /// one replaces. It reads the flag the tab's marker and the window title read,
-/// so the three cannot disagree.
+/// so once the strip has redrawn the three agree.
 /// </summary>
 public sealed partial class MainWindow
 {

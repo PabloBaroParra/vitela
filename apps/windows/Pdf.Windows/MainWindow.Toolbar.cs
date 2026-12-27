@@ -62,6 +62,7 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(PageField, I18n.T("editor-go-to-page"));
         ToolTipService.SetToolTip(PageTotal, I18n.T("editor-page-position-tooltip"));
         BuildZoomMenu();
+        BuildMeasureUnitMenu();
 #if DEBUG
         AddToolbarGroup(I18n.T("editor-group-document"), OpenButton, OpenSampleButton);
 #else
