@@ -1,16 +1,17 @@
-// What Duplicate needs to know of the pointer: whether it is held on the
-// pages' content (the selected items, one of their handles or a marquee may
-// be being dragged), and whether a button's click began too soon, while the
-// copy asked for before was still on its way (the second press of a quick
-// double click). Read when asked, never rendered; listened to only while
+// What an action on the selected content (Duplicate, the order) needs to know
+// of the pointer: whether it is held on the pages' content (the selected
+// items, one of their handles or a marquee may be being dragged), and, for one
+// that says when it is `running`, whether a button's click began too soon,
+// while what was asked for before was still on its way (the second press of a
+// quick double click). Read when asked, never rendered; listened to only while
 // `active`.
 
 import { useEffect, useMemo, useRef } from 'react';
 
-export interface DuplicatePress {
+export interface ContentPress {
   /** Whether a press begun on the pages' content is still down. One on a button, a toolbar or a scrollbar is not. */
   readonly onContent: () => boolean;
-  /** Whether the click now running began while a copy was on its way. */
+  /** Whether the click now running began while the action was `running`. */
   readonly tooSoon: () => boolean;
 }
 
@@ -20,7 +21,10 @@ function startsOnContent({ target, button, isPrimary }: PointerEvent): boolean {
   return target.closest('.content-layer') !== null && target.closest('.item-toolbar') === null;
 }
 
-export function useDuplicatePress(active: boolean, running: () => boolean): DuplicatePress {
+/** For an action whose click is never too soon. */
+const NEVER = () => false;
+
+export function useContentPress(active: boolean, running: () => boolean = NEVER): ContentPress {
   /** The pointer held on the content, or `null`. */
   const held = useRef<number | null>(null);
   const early = useRef(false);

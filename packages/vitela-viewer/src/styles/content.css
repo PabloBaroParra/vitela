@@ -313,6 +313,43 @@
   overflow-wrap: anywhere;
 }
 
+/* What is painted over what: its name and one icon for each way. They wrap
+   under it where a long name leaves no room, and a reason has its own row. */
+.content-order {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.content-order__label {
+  flex: 1 1 auto;
+}
+
+.content-order__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 8px;
+}
+
+.content-order__button svg {
+  width: 18px;
+  height: 18px;
+}
+
+.content-order__button[aria-disabled='true'] {
+  opacity: 0.55;
+}
+
+.content-order__why {
+  flex: 1 0 100%;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.87em;
+  overflow-wrap: anywhere;
+}
+
 /* Duplicate: a row of its own in the status block, an icon over the item. */
 .content-status__duplicate[aria-disabled='true'] {
   opacity: 0.55;

@@ -1,13 +1,15 @@
-// What the text whose look is being changed is called, through its changes
-// (`useTextLook`), pure. Its ids are good only for the read they came from,
-// and text that grew may be anywhere: every step says what the texts it
-// changed are called after it, and that is kept here.
+// What the selected content is called in one read of its page (`keyOf`,
+// `signatureOf`: any item, for the order too), and what the text whose look is
+// being changed is called through its changes (`Lineage`, `useTextLook`'s),
+// pure. Ids are good only for the read they came from, and text that grew may
+// be anywhere: every step says what the texts it changed are called after it,
+// and that is kept here.
 
 import type { ContentMembers, EditedDocument } from '@vitela/core';
 import type { Session } from '../annotations/useAnnotationEdits';
 import { contentKey } from './contentModel';
 
-/** What a selection with text in it is called in the read `key` of the page at `pageIndex`. */
+/** What a selection is called in the read `key` of the page at `pageIndex`. */
 export interface Named {
   readonly pageIndex: number;
   readonly key: string;

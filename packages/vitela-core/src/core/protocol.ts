@@ -42,6 +42,7 @@ import type {
   TextSelection,
   ContentClip,
   ContentMembers,
+  RestackOffer,
   TextOffer,
   SignaturePlacement,
   SigningCertificate,
@@ -140,6 +141,12 @@ export type EngineRequest =
       readonly document: DocumentHandle;
       readonly pageIndex: number;
       readonly runIds: readonly number[];
+    }
+  | {
+      readonly kind: 'restackOffer';
+      readonly document: DocumentHandle;
+      readonly pageIndex: number;
+      readonly members: ContentMembers;
     }
   | {
       readonly kind: 'checkImageReplacement';
@@ -261,6 +268,7 @@ export interface EngineResults {
   contentBaseGeneration: number;
   textRunLook: TextRunLookState | null;
   textOffer: TextOffer | null;
+  restackOffer: RestackOffer | null;
   textRunFontProgram: FontProgram | null;
   checkImageReplacement: void;
   copyContentSelection: ContentClip;

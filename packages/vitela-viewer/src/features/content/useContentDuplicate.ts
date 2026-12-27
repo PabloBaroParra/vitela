@@ -9,7 +9,7 @@
 // - Asked again before the copy is in and selected, it does nothing: the
 //   same items would be copied twice to one place. The clipboard's `busy`
 //   and `startClip` hold it off, and a button's click whose press began
-//   before that is dropped too (`useDuplicatePress`).
+//   before that is dropped too (`useContentPress`).
 // - Nothing is asked while an editor is open (what is typed stays) or the
 //   pointer is down on the content (a drag, a handle, a marquee).
 // - The copy is selected unless the user did something else on the pages
@@ -29,7 +29,7 @@ import { duplicateLanding } from './duplicate';
 import { membersOf } from './selection';
 import type { ContentClipboard } from './useContentClipboard';
 import type { ContentGroupState } from './useContentGroup';
-import { useDuplicatePress } from './useDuplicatePress';
+import { useContentPress } from './useContentPress';
 
 interface ContentDuplicateInput {
   readonly engine: Engine;
@@ -58,7 +58,7 @@ export function useContentDuplicate({ engine, handle, info, active, group, queue
   useLayoutEffect(() => {
     now.current = { held, pending: queue.pending, running: asked && busy };
   });
-  const press = useDuplicatePress(active, useCallback(() => now.current.running, []));
+  const press = useContentPress(active, useCallback(() => now.current.running, []));
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;

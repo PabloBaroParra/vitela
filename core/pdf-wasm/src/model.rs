@@ -199,6 +199,7 @@ mod metadata;
 mod path;
 mod preview;
 mod protect;
+mod restack;
 mod selection;
 mod sign;
 mod signatures;
@@ -234,6 +235,7 @@ pub use import::{BlockSpan, ImportReport, PreparedInfo, PreparedSources, SpanSou
 pub use metadata::{DocumentProperties, METADATA_FORBIDDEN};
 pub use path::PathEdit;
 pub use protect::PROTECTION_FORBIDDEN;
+pub use restack::restack_from_name;
 pub use selection::{ContentMembers, SelectionEdit};
 pub use sign::{
     open_signing_certificate, signing_identities, SignatureRequest, SigningIdentityView,

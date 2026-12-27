@@ -74,6 +74,7 @@ export function fakeEngine(overrides: Partial<Engine> = {}): Engine {
     textRunLook: unused('textRunLook'),
     textRunFontProgram: unused('textRunFontProgram'),
     textOffer: unused('textOffer'),
+    restackOffer: unused('restackOffer'),
     checkImageReplacement: unused('checkImageReplacement'),
     copyContentSelection: unused('copyContentSelection'),
     watermarkDefaults: unused('watermarkDefaults'),
