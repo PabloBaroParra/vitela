@@ -137,6 +137,56 @@ test('the panel lists file and session notes, goes to them, reads them and follo
   await expect(button(page, 'Comments')).toBeFocused();
 });
 
+test('the panel is searched and filtered by author, from the keyboard, without editing', async ({ page }) => {
+  await loadApp(page);
+  const at = (y: number) => [100, y, 120, y + 20] as const;
+  const reviewed = buildPdf([
+    { ...LETTER, notes: [{ rect: at(700), contents: 'Falta la revisión', author: 'Ana' }, { rect: at(600), contents: 'Check the total', author: 'Bea' }] },
+    { ...LETTER, notes: [{ rect: at(700), contents: 'Total again', author: 'Ana' }, { rect: at(600), contents: 'Loose end' }] },
+  ]);
+  await openBytes(page, 'reviewed.pdf', reviewed);
+  await button(page, 'Comments').click();
+  const search = panel(page).getByRole('searchbox', { name: 'Search comments' });
+  const count = panel(page).locator('.comments-filter__count');
+  await search.fill('REVISION ana');
+  await expect(rows(page)).toHaveText([/Falta la revisión/]);
+  await expect(count).toHaveText('1 of 4 comments');
+  await search.press('Escape');
+  await expect(search).toHaveValue('');
+  await expect(rows(page)).toHaveCount(4);
+  await expect(search).toBeFocused();
+
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(panel(page).getByRole('checkbox')).toHaveCount(3);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Space');
+  await expect(panel(page).getByRole('checkbox', { name: 'Ana' })).toBeChecked();
+  await expect(rows(page)).toHaveText([/Falta la revisión/, /Total again/]);
+  await panel(page).getByRole('checkbox', { name: 'No author' }).check();
+  await expect(count).toHaveText('3 of 4 comments');
+
+  await search.fill('nowhere');
+  await expect(panel(page)).toContainText('No comments match.');
+  // The stops are still all of them.
+  await button(page, 'Next annotation').click();
+  await expect(status(page)).toHaveText('Comment on page 1, 1 of 4');
+  await panel(page).getByRole('button', { name: 'Clear search and filter' }).click();
+  await expect(rows(page)).toHaveCount(4);
+  await expect(search).toBeFocused();
+  await search.press('Escape');
+  await expect(panel(page)).toHaveCount(0);
+  await expect(page.getByText('Unsaved changes.')).toHaveCount(0);
+
+  // Another document starts with no search.
+  await button(page, 'Comments').click();
+  await search.fill('total');
+  await openBytes(page, 'commented.pdf', commented());
+  await button(page, 'Comments').click();
+  await expect(search).toHaveValue('');
+  await expect(rows(page)).toHaveCount(2);
+});
+
 test('follows a page deleted in Organize, and its undo', async ({ page }) => {
   await loadApp(page);
   await openBytes(page, 'commented.pdf', commented());

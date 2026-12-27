@@ -1,20 +1,26 @@
 // The comments of the document by page: those the file carries and the
-// session's notes. Each one can be gone to or read; none is edited here.
+// session's notes, or those the search and the author filter leave. Each one
+// can be gone to or read; none is edited here.
 // Presentational.
 
 import { useRef } from 'react';
 import { useT } from '../../i18n/LocaleContext';
 import { focusing } from '../annotations/focusing';
 import { useKeepFocus } from '../annotations/useKeepFocus';
+import { CommentsFilterBar } from './CommentsFilterBar';
 import { commentByline } from './commentText';
 import type { ReadableNote } from './NoteDialog';
 import type { CommentEntry } from './stops';
+import type { CommentFilter } from './useCommentFilter';
 import type { CommentsState } from './useComments';
 
 interface CommentsPanelProps {
   readonly id: string;
   readonly state: CommentsState;
+  /** Every comment there is. */
   readonly entries: readonly CommentEntry[];
+  /** What of them to list. */
+  readonly filter: CommentFilter;
   /** The one Previous/Next is on. */
   readonly currentKey: string | null;
   readonly onGo: (key: string) => void;
@@ -23,7 +29,7 @@ interface CommentsPanelProps {
   readonly onClose: () => void;
 }
 
-export function CommentsPanel({ id, state, entries, currentKey, onGo, onRead, onRetry, onClose }: CommentsPanelProps) {
+export function CommentsPanel({ id, state, entries, filter, currentKey, onGo, onRead, onRetry, onClose }: CommentsPanelProps) {
   const t = useT();
   const panel = useRef<HTMLElement>(null);
   const focusPanel = () => panel.current?.focus({ preventScroll: true });
@@ -53,7 +59,9 @@ export function CommentsPanel({ id, state, entries, currentKey, onGo, onRead, on
       )}
       {state.status === 'failed' && <Failure message={state.message} onRetry={onRetry} onFocusLost={focusPanel} />}
       {state.status === 'ready' && entries.length === 0 && <p className="comments-panel__note">{t('comments.none')}</p>}
-      {byPage(entries).map(([pageIndex, onPage]) => (
+      {entries.length > 0 && <CommentsFilterBar filter={filter} total={entries.length} onFocusLost={focusPanel} />}
+      {entries.length > 0 && filter.shown.length === 0 && <p className="comments-panel__note">{t('comments.noMatch')}</p>}
+      {byPage(filter.shown).map(([pageIndex, onPage]) => (
         <section key={pageIndex}>
           <h3 className="comments-panel__page">{t('comments.page', { page: pageIndex + 1 })}</h3>
           <ul className="comments-panel__list">
