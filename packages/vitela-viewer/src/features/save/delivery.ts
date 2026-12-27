@@ -38,7 +38,7 @@ export type Placement =
   | { readonly kind: 'copy' }
   /**
    * A separate file under exactly the name given (a compressed copy, an
-   * exported page image): always downloaded, for the same reason as a copy.
+   * exported page image, a comment summary): always downloaded, for the same reason as a copy.
    * Needs no `prepare`.
    */
   | { readonly kind: 'newFile' };

@@ -485,14 +485,16 @@
   /* Open and Save keep their size, rather than being squeezed until Save's
      label spills over the status beside it. The save status gives way on
      one line, cut short (read out whole), and slower than the screen's own
-     controls, which scroll sideways anyway. */
+     controls, which scroll sideways anyway. (Both shrink by 1 or more: factors
+     that add up to less, once the controls are gone, leave a long status
+     wider than the window.) */
   .workspace__bar > .file-picker,
   .workspace__bar > .save-button {
     flex: none;
   }
 
   .workspace__bar > .status-line {
-    flex: 0 0.25 auto;
+    flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
     white-space: nowrap;
@@ -500,6 +502,7 @@
   }
 
   .workspace__screen-tools {
+    flex-shrink: 4;
     overflow-x: auto;
     scrollbar-width: none;
   }

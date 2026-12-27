@@ -65,8 +65,8 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
 - `EngineClient` — what `createEngine` returns; implements `Engine`: `ready`,
   `open`, `renderPage`, `close`, `saveToBytes`, `applyEdit`, `undo`, `redo`,
   `prepareImport`, `discardImport`, `importPrepared`, `search`, `selectText`,
-  `selectWord`, `annotations`, `comments`, `formFields`, `freeTextLayout`,
-  `stampPlacement`, `holdsEncryptedContent`.
+  `selectWord`, `annotations`, `comments`, `commentThreads`, `formFields`,
+  `freeTextLayout`, `stampPlacement`, `holdsEncryptedContent`.
   `renderPage(document, pageIndex, dpi, options?)` draws a page whole;
   `{ hideAnnotations: true }` leaves out the annotations the file carries, for
   a reading view (form fields are still drawn). Only that picture changes:
@@ -105,7 +105,13 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   with `EditNotPermitted`, free text Helvetica cannot show with
   `EncodingGap`, an undecodable stamp with `InvalidImage`, an unknown id with
   `AnnotationNotFound`. `comments(handle)` lists the file's own comments
-  (read-only) and the session's notes; `freeTextLayout` lays text out the way
+  (read-only) and the session's notes; `commentThreads(handle)` lists them
+  (`CommentThread`) with their `replies` under them, the entries of
+  `comments` that are part of them (`listed`), their `subtype`, `color`,
+  dates (`D:YYYYMMDDHHmmSS` and `Z` or `+HH'mm'`; `null` when the file's is
+  missing or not a valid date) and whether they are `resolved`. It is not
+  refused for permissions: check `textExtractionAllowed` before taking the text
+  out of the document. `freeTextLayout` lays text out the way
   a free-text box will draw it; `stampPlacement` sizes a dropped image. A
   stamp's image is copied to the worker, not transferred, and the engine
   never hands it back: keep it to draw the stamp.
@@ -416,7 +422,8 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   `FieldValue`, `WatermarkEdit`, `WatermarkMark`, `WatermarkDefaults`,
   `PageContent`, `ContentItem`, `ContentRun`, `ContentImage`, `ContentPath`,
   `ContentFontKind`, `TextBlock`, `TextLine`, `TextRunStyle`,
-  `EditedDocument`, `Annotation`, `Comment`, `FormField`,
+  `EditedDocument`, `Annotation`, `Comment`, `CommentReply`, `CommentThread`,
+  `FormField`,
   `RadioButton`, `FreeTextLayout`, `FreeTextLine`, `Rgb`,
   `PageRect`, `DocumentBlock`, `BlockSource`, `PreparedImport`,
   `ImportedDocument`, `PageSize`, `PagePoint`, `PageRects`, `RenderedPage`,

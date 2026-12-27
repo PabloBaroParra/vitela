@@ -12,6 +12,7 @@ import { EngineError } from './errors.js';
 import type {
   Annotation,
   Comment,
+  CommentThread,
   CompressedDocument,
   CompressPreset,
   CompressRefusal,
@@ -141,6 +142,10 @@ export class EngineClient implements Engine {
 
   comments(document: DocumentHandle): Promise<Comment[]> {
     return this.send({ kind: 'comments', document });
+  }
+
+  commentThreads(document: DocumentHandle): Promise<CommentThread[]> {
+    return this.send({ kind: 'commentThreads', document });
   }
 
   formFields(document: DocumentHandle): Promise<FormField[]> {

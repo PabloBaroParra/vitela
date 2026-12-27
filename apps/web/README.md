@@ -412,7 +412,8 @@ watch build (`scripts/dev.mjs`) alongside Vite, so edits inside
   word, in the author or the text, no case or accents; any of the authors
   picked). They only narrow the list: the arrows still stop everywhere. The
   viewer keeps them (`useCommentFilter`), so they outlive an edit and the panel
-  being closed, and go with the document or a switch to Organize.
+  being closed, and go with the document or a switch to Organize. The panel's
+  Export summary is under "Export a comment summary".
   `useComments` asks again after every edited document, one request at a time,
   and shows only the answer to the latest; a failure says why and offers Try
   again, and marks the Comments button while the panel is closed. None of it needs permission to annotate. A file's date is shown as
@@ -568,6 +569,51 @@ undoable; an encrypted PDF is refused in the dialog with nothing downloaded;
 a signed PDF asks, and "Compress anyway" downloads the copy. "Nothing to gain"
 is covered by Vitest only: no fixture found reaches it through a real save (the
 save itself writes loosely enough that the repack always wins something).
+
+## Export a comment summary
+
+`features/comments/useCommentExport.ts`, the Linux shell's Export summary: a
+file listing the document's comments, as Markdown (to read) or CSV (for a
+spreadsheet). The button with the disk at the head of the comments panel opens
+a menu with the two formats. When the panel's search or author filter hides
+some comments it asks **Shown** or **All**; otherwise all go. Export waits for
+the queued edits (like Save), asks the core for the comments as threads
+(`engine.commentThreads`: replies under what they answer, colour, dates with
+their offset, whether the thread is resolved) and delivers `report-comments.md`
+or `.csv` (`-comentarios` in Spanish) as a new file: a download, or the host's
+`onSave` with `text/markdown` / `text/csv`. The document and its unsaved mark
+do not change. The menu is off, saying why, without comments or when the
+document forbids extracting its text (a comment is text too).
+
+`summary.ts`, `summaryMarkdown.ts` and `summaryCsv.ts` are pure and follow the
+Linux shell's rules: words in the editor's language, dates as
+`YYYY-MM-DD HH:MM` with the UTC offset, threads by page and then from the top
+down, Markdown markup escaped, a CSV text that starts like a formula prefixed
+with `'`. On ordinary comments the files equal Linux's (their tests hold
+Linux's expected files). They differ on purpose where a comment, which is
+untrusted text, could do more than be read:
+
+- **CSV:** the `'` also goes before a formula inside a text, after a `;`, a tab
+  or a line break (`note;=1+1`). A spreadsheet whose list separator is `;`
+  (Excel in Spanish) splits there whatever the quotes, and would run it.
+- **Markdown:** `&` is escaped (`&lt;` would show as `<`), a lone carriage
+  return starts a line, and a line break in a name becomes a space.
+- **File name:** `Report.Pdf` gives `Report-comments.md`, the rule Compress,
+  Extract and Protect follow (`fileStem`); Linux only drops `.pdf` and `.PDF`.
+
+"Shown" exports, whole, each thread the panel lists something of: its comment,
+a reply, or the text of a review state or of an annotation grouped with it
+(`CommentThread.listed`). Linux instead looks for the words across the thread.
+The panel gives each of those a row, the summary counts threads, so the two
+totals can differ (the question says so for replies). A review state or a
+grouped annotation whose `/IRT` leads to nothing the file still has is part of
+no thread and is in no summary, as on Linux; a reply left so is a thread of its
+own. A date that is not a valid PDF date
+is left out.
+
+E2E (`e2e/comments-export.spec.ts`): the bytes of the shown comments as CSV and
+of all as Markdown, a review state with text, a document that forbids extraction, and the menu and the
+question in Spanish at 360 px.
 
 ## Export images
 

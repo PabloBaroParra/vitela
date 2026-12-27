@@ -61,6 +61,8 @@ export async function handleRequest(engine: Engine, { id, request }: RequestEnve
         return result(id, await engine.annotations(request.document));
       case 'comments':
         return result(id, await engine.comments(request.document));
+      case 'commentThreads':
+        return result(id, await engine.commentThreads(request.document));
       // Form fields too: a name, a box and a value each.
       case 'formFields':
         return result(id, await engine.formFields(request.document));

@@ -26,6 +26,8 @@ export type {
   AnnotationEdit,
   BlockSource,
   Comment,
+  CommentReply,
+  CommentThread,
   CompressedDocument,
   CompressPreset,
   CompressRefusal,

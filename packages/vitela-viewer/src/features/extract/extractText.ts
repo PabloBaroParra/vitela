@@ -7,6 +7,7 @@
 import type { ViewerT } from '../../i18n/catalog';
 import type { SaveOutcome } from '../save/outcome';
 import { sentence } from '../../ui/text';
+import { fileStem } from '../save/fileStem';
 
 /** A run of zero-based pages. */
 export interface PageRun {
@@ -16,8 +17,7 @@ export interface PageRun {
 
 /** The name the extracted PDF is delivered under: "report.pdf" -> "report-extract.pdf". */
 export function extractedName(name: string): string {
-  const stem = name.trim().replace(/\.pdf$/i, '').trim();
-  return `${stem || 'document'}-extract.pdf`;
+  return `${fileStem(name)}-extract.pdf`;
 }
 
 /** A run of pages in the grammar the dialog reads (`"2-3"`): what an Organize selection fills it with. */

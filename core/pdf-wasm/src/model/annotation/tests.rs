@@ -558,6 +558,57 @@ fn comments_list_the_files_own_notes_then_the_sessions() {
 }
 
 #[test]
+fn comment_threads_carry_replies_and_review_states_and_the_sessions_notes() {
+    let mut model = open(&pdfs::reviewed_document(&["one", "two"]));
+    model
+        .apply_annotation_edit(AnnotationEdit::Add {
+            page: 1,
+            annotation: NewAnnotation::TextNote {
+                rect: rect(),
+                contents: "Mine".to_string(),
+            },
+        })
+        .unwrap();
+
+    let threads = model.comment_threads();
+    let summary: Vec<_> = threads
+        .iter()
+        .map(|entry| {
+            let thread = &entry.thread;
+            let listed: Vec<_> = entry
+                .listed
+                .iter()
+                .map(|row| row.contents.as_str())
+                .collect();
+            let replies: Vec<_> = thread
+                .replies
+                .iter()
+                .map(|reply| reply.contents.as_str())
+                .collect();
+            let resolved = thread
+                .state
+                .as_ref()
+                .is_some_and(|state| state.status.is_resolved());
+            let root = &thread.root;
+            (root.page, root.contents.as_str(), replies, resolved, listed)
+        })
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            (
+                0,
+                "Check the totals",
+                vec!["Fixed"],
+                true,
+                vec!["Check the totals", "Fixed", "Completed set by Ben"]
+            ),
+            (1, "Mine", vec![], false, vec!["Mine"]),
+        ]
+    );
+}
+
+#[test]
 fn a_free_text_layout_is_the_one_the_snapshot_carries() {
     let layout = free_text_layout("Hello box", 120.0, 30.0).expect("lays out");
     let mut model = three_pages();

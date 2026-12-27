@@ -9,6 +9,7 @@ import { EDIT_NOT_PERMITTED, UNSUPPORTED_OPERATION, WRONG_PASSWORD, errorKind, e
 import type { ViewerT } from '../../i18n/catalog';
 import { sentence } from '../../ui/text';
 import type { SaveOutcome } from '../save/outcome';
+import { fileStem } from '../save/fileStem';
 
 /** The name the protected copy is delivered under: "report.pdf" -> "report-protected.pdf", as Android names it. */
 export function protectedName(name: string): string {
@@ -21,8 +22,7 @@ export function unprotectedName(name: string): string {
 }
 
 function suffixed(name: string, suffix: string): string {
-  const stem = name.trim().replace(/\.pdf$/i, '').trim();
-  return `${stem || 'document'}-${suffix}.pdf`;
+  return `${fileStem(name)}-${suffix}.pdf`;
 }
 
 /** The status line for a finished protection. */

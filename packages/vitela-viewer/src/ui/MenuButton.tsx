@@ -32,9 +32,11 @@ interface MenuButtonProps {
    * the focus when it turns off under it.
    */
   readonly disabled?: boolean;
+  /** The id of what describes the button: why it is off, say. */
+  readonly describedBy?: string;
 }
 
-export function MenuButton({ label, tools, className, icon, buttonRef, disabled = false }: MenuButtonProps) {
+export function MenuButton({ label, tools, className, icon, buttonRef, disabled = false, describedBy }: MenuButtonProps) {
   /** The item that has the focus while open, or `null` when closed. */
   const [active, setActive] = useState<number | null>(null);
   // Still open on the render that turns it off: the layout effect below
@@ -92,6 +94,7 @@ export function MenuButton({ label, tools, className, icon, buttonRef, disabled 
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         aria-disabled={disabled || undefined}
+        aria-describedby={describedBy}
         onClick={() => (open || disabled ? setActive(null) : setActive(0))}
         onKeyDown={onButtonKey}
         // Space is handled on its keydown; the keyup that follows (also the

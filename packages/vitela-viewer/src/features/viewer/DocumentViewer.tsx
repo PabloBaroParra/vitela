@@ -40,6 +40,7 @@ import { ContentOverlay, ContentToolbar, useContentEditing } from '../content/Co
 import { useAnnotationNavigation } from '../comments/useAnnotationNavigation';
 import { useCommentFilter } from '../comments/useCommentFilter';
 import { useComments } from '../comments/useComments';
+import { commentExportBusy, type CommentExportSession } from '../comments/useCommentExport';
 import { EditorScopeContext } from '../document/editorScope';
 import { WorkspaceActiveContext } from '../document/workspaceActive';
 import type { OpenDocument } from '../document/useDocument';
@@ -128,6 +129,8 @@ interface DocumentViewerProps {
    * click on a page places its visible signature there, Escape lets it go.
    */
   readonly certificatePlacement?: CertificatePlacement | null;
+  /** Export summary, offered in the comments panel; the workspace shows how it went. */
+  readonly commentExport?: CommentExportSession;
   /** Which mode's tools the tools panel shows (default: Annotate). */
   readonly mode?: ViewerMode;
   /** The workspace's own tools for the mode, shown at the head of the tools panel. */
@@ -160,6 +163,7 @@ export function DocumentViewer({
   signing = false,
   onSigningEnd = NOTHING,
   certificatePlacement = null,
+  commentExport,
   mode = 'annotate',
   tools,
 }: DocumentViewerProps) {
@@ -820,6 +824,13 @@ export function DocumentViewer({
               onRead={setReading}
               onRetry={comments.retry}
               onClose={closeComments}
+              summary={
+                commentExport && {
+                  allowed: textAllowed,
+                  busy: commentExportBusy(commentExport.activity),
+                  onExport: (format) => void commentExport.start(format, commentFilter.active ? commentFilter : null),
+                }
+              }
             />
           )}
           {signaturesShown && (

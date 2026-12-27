@@ -99,6 +99,7 @@ What reaches `onSave`, told apart by name and `type`:
 | Extract (Organize) | `<name>-extract.pdf` (protected when the document is) | `application/pdf` | no |
 | Split (Organize) | one call per part, named by the engine: `<name>-part<n>.pdf`, `n` zero-padded to the number of parts | `application/pdf` | no |
 | Export images | one call per page, named by the engine: `<name>-<page>.png` or `.jpg`, the page number zero-padded to the page count (`report-03.jpg`) | `image/png` or `image/jpeg` | no |
+| Export summary (comments) | `<name>-comments.md` or `.csv` (`-comentarios` in Spanish) | `text/markdown` or `text/csv` | no |
 
 ### Language
 

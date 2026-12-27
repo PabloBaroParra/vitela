@@ -27,6 +27,8 @@ import { recordedFileStamp, type FileStamp } from '../../platform/fileStamp';
 import { MarkDirtyContext, SaveWaitsForEditsContext } from '../save/MarkDirtyContext';
 import { SaveControls } from '../save/SaveControls';
 import { browserDelivery, type Delivery } from '../save/delivery';
+import { CommentExportControls } from '../comments/CommentExportControls';
+import { useCommentExport } from '../comments/useCommentExport';
 import { CompressControls } from '../compress/CompressControls';
 import { compressBusy, useCompress } from '../compress/useCompress';
 import { ExportImagesControls } from '../exportImages/ExportImagesControls';
@@ -375,6 +377,8 @@ export function DocumentWorkspace({
   // An extracted PDF and a split's parts go there too, after the same queued edits.
   const extract = useExtract(engine, document, delivery ?? browserDelivery, save.settleEdits, pageCountNow);
   const split = useSplit(engine, document, delivery ?? browserDelivery, save.settleEdits, pageCountNow);
+  // So does a summary of the comments.
+  const commentExport = useCommentExport(engine, document, delivery ?? browserDelivery, save.settleEdits);
   // A properties change is an edit: it waits for the queued ones, joins the
   // history, marks the document dirty and is waited for by Save.
   const properties = useDocumentProperties(engine, document, {
@@ -629,6 +633,8 @@ export function DocumentWorkspace({
               {/* Extract and Split are opened from Organize: here are their status lines and dialogs. */}
               <ExtractControls session={extract} pageCount={document.info.pageCount} />
               <SplitControls session={split} pageCount={document.info.pageCount} />
+              {/* Opened from the comments panel. */}
+              <CommentExportControls session={commentExport} />
             </div>
           ) : (
             intro(
@@ -661,6 +667,7 @@ export function DocumentWorkspace({
                               signing={signing}
                               onSigningEnd={endSigning}
                               certificatePlacement={placingCertificate ? certificatePlacement : null}
+                              commentExport={commentExport}
                               mode={mode as ViewerMode}
                               tools={
                                 <WorkspaceTools
