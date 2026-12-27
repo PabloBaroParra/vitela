@@ -310,12 +310,15 @@ a right-click, or the Menu key / Shift+F10 on the focused element, through
 WinUI's `ContextRequested`. Tabs offer Save, Close and Close other tabs; page
 cards Move page earlier/later, the two turns and Delete page; block cards their
 row's five controls; an annotation (selected by the right-click) Edit text box,
-Restyle and Delete; the page canvas Copy, Rotate page left/right for the page
-under the pointer (the current page from the keyboard), Export as images and
+Restyle and Delete; the page canvas Copy, then Highlight, Underline, Strikeout,
+Add note and Edit text when that page has selected text, Rotate page left/right for the page
+under the pointer (from the keyboard, the page on screen), Export as images and
 Organize pages. An entry that cannot run now is disabled, never hidden.
 `Tests/ContextMenusSmoke.targets` injects real input for Close other tabs, Shift+F10
 on a page card plus Rotate page right, and a canvas right-click plus Rotate page
 right. Leave the desktop alone while it runs.
+`Tests/SelectedTextMenuSmoke.targets` runs the selected text's entries without
+injecting input or taking the focus, and writes `selected-text-menu-smoke.log`.
 
 ## Deep zoom
 

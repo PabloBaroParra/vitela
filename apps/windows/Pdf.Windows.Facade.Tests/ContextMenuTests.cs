@@ -18,6 +18,7 @@ internal static class ContextMenuTests
         ABlockCardMenuMovesWithinTheListAndWaitsForTheList();
         TheCanvasMenuIsTheAnnotationsOrThePagesUnderThePointer();
         TheKeyboardCanvasMenuIsAboutTheSelectedAnnotationOrTheCurrentPage();
+        AKeyboardMenuIsAboutAPageOnScreen();
         CopyIsOfferedOnlyWhenACopyWouldCopySomething();
         AWholePageTurnNeedsAnIdleDocumentOrganizeWouldOpen();
         TheNewLabelsSpeakBothLanguages();
@@ -121,6 +122,13 @@ internal static class ContextMenuTests
         Equal(new CanvasMenuTarget(CanvasMenuKind.Page, 3),
             CanvasMenu.Resolve(pointerPage: null, onAnnotation: false, annotationsPicked: true, currentPage: 9, pageCount: 4),
             "a current page past the end is the last page");
+    }
+
+    private static void AKeyboardMenuIsAboutAPageOnScreen()
+    {
+        Equal(4, CanvasMenu.KeyboardPage(selectedTextPage: 4, firstVisible: 3, lastVisible: 5), "selected text on screen");
+        Equal(3, CanvasMenu.KeyboardPage(selectedTextPage: 0, firstVisible: 3, lastVisible: 5), "never a page scrolled away");
+        Equal(3, CanvasMenu.KeyboardPage(selectedTextPage: null, firstVisible: 3, lastVisible: 5), "nothing selected");
     }
 
     private static void CopyIsOfferedOnlyWhenACopyWouldCopySomething()

@@ -107,7 +107,8 @@ public sealed partial class MainWindow
 
     /// <summary>
     /// The Menu key and Shift+F10 on the focused page view: the selected
-    /// annotation's menu when there is one, otherwise the current page's.
+    /// annotation's menu when there is one, otherwise that of
+    /// <see cref="CanvasMenu.KeyboardPage"/>.
     /// </summary>
     private void ConnectPageScrollerContextMenu() => AttachContextMenu(PageScroller, PageScrollerContextMenu);
 
@@ -115,7 +116,7 @@ public sealed partial class MainWindow
     {
         // A pointer request that reached the scroller fell between pages.
         if (ContextMenuPointer(args, PageScroller) is not null || !CanvasMenuOpen) return null;
-        if (CanvasMenu.Resolve(null, _selectedAnnotationId is not null, AnnotationsArePicked, _firstVisiblePage, _slots.Count) is not { } target) return null;
+        if (CanvasMenu.Resolve(null, _selectedAnnotationId is not null, AnnotationsArePicked, CanvasMenu.KeyboardPage(SelectedTextPage(), _firstVisiblePage, _lastVisiblePage), _slots.Count) is not { } target) return null;
         return new ContextMenuRequest(PageScroller, null, CanvasMenuSections(target));
     }
 
@@ -138,14 +139,15 @@ public sealed partial class MainWindow
         [ButtonEntry(I18n.T("annotate-delete"), DeleteAnnotationButton, DeleteAnnotationButton_Click, "Delete")],
     ];
 
-    /// <summary>Page <paramref name="pageIndex"/>'s menu: Copy, its two quarter-turns, Export as images, Organize pages.</summary>
+    /// <summary>Page <paramref name="pageIndex"/>'s menu: Copy, what its selected text offers, its two quarter-turns, Export as images, Organize pages.</summary>
     private IReadOnlyList<IReadOnlyList<ContextMenuEntry>> PageMenuSections(int pageIndex)
     {
-        var idle = !_isBusy && !_organizeBusy && !_dialogOpen;
+        var idle = CanvasIdle;
         var turns = CanvasMenu.CanTurnPage(idle, _session is { PageCount: > 0 }, _session?.ContentEditingAllowed == true);
         return
         [
             [new(I18n.T("page-menu-copy"), idle && CanCopyFromCanvas(), CopyFromCanvas, "Ctrl+C")],
+            SelectedTextEntries(pageIndex),
             [
                 new(I18n.T("organize-page-rotate-left"), turns, async () => await RotateShownPageAsync(pageIndex, -QuarterTurnDegrees)),
                 new(I18n.T("organize-page-rotate-right"), turns, async () => await RotateShownPageAsync(pageIndex, QuarterTurnDegrees)),
