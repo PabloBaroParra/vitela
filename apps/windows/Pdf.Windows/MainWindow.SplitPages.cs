@@ -109,6 +109,7 @@ public sealed partial class MainWindow
                 // Only a complete temporary is moved to its final name.
                 await temporary.MoveAsync(folder, part.FileName, NameCollisionOption.ReplaceExisting);
                 temporary = null;
+                NoteFileWritten(Path.Combine(folder.Path, part.FileName));
                 written++;
             }
 

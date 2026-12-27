@@ -41,6 +41,7 @@ public sealed partial class MainWindow
                 return;
             }
             if (_session?.SessionId != session.SessionId || RefuseHeldDestination(file.Path)) return;
+            BeginDocumentWrite();
             var result = await _facade.ProtectToDestinationAsync(
                 session.SessionId,
                 passwords.Value.Open,
@@ -68,6 +69,7 @@ public sealed partial class MainWindow
                 passwords.Value.Permissions);
             if (!reopened.IsSuccess)
             {
+                NoteFileWritten(file.Path);
                 AnnotationStatus.Text = reopened.Error!.Message;
                 return;
             }
@@ -85,6 +87,7 @@ public sealed partial class MainWindow
                 try { await temporary.DeleteAsync(); }
                 catch { }
             }
+            EndDocumentWrite();
             SetBusy(false);
             _protectingDocument = false;
             RestoreAnnotationControls();

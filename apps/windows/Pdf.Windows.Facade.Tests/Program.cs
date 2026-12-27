@@ -15,7 +15,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ("renders keys when the English translation does not build", LocalizationTests.RendersKeysWhenEnglishDoesNotBuildAsync),
     ("never throws while formatting a message", LocalizationTests.NeverThrowsWhileFormattingAsync),
     ("logs each missing message key once", LocalizationTests.LogsEachMissingKeyOnceAsync),
-    ("shell lifecycle conservatively guards full Undo without changing the default", DocumentStatesParityTests.RunAsync),
+    ("shell lifecycle guards unsaved work and lets a fully undone document go", DocumentStatesParityTests.RunAsync),
     ("lifecycle query follows pending edits, successful writes and stale sessions", QueriesLifecycleChangesAsync),
     ("shares a save-equivalent copy without marking the session saved", ShareParityTests.RunAsync),
     ("observes, snapshots and reopens documents for crash recovery", RecoveryFacadeTests.RunAsync),
@@ -157,6 +157,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ,("moves a focused Organize page card one place with Alt+Left/Alt+Right and lists the keys", OrganizeKeyboardTests.RunAsync)
     ,("goes to a typed page, puts the current one back otherwise, and offers zoom presets", PageFieldTests.RunAsync)
     ,("shows the size of the page on screen in whole millimetres", PageSizeTextTests.RunAsync)
+    ,("says whether the document matches its file, clean again once undone back to it", SaveStateTests.RunAsync)
     ,("names the canvas pages, keeps the page on screen the single Tab stop and turns pages with Alt+Page Down/Up", CanvasPagesTests.RunAsync)
     ,("keys page thumbnails by page identity, renders the rail rows near the viewport and never cancels a page render", PageThumbnailsTests.RunAsync)
     ,("offers right-click menus whose entries are disabled, never hidden, when not allowed", ContextMenuTests.RunAsync)

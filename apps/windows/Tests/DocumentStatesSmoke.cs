@@ -21,7 +21,7 @@ public partial class App : Application
         {
             await _window.DocumentStatesSmokeAsync();
             File.WriteAllText(Path.Combine(output, "document-states-smoke.log"),
-                "PASS startup/no-page/busy/permission gates, busy restoration, failed-open preservation, real full Undo/New Cancel/Discard and fresh clean replacement.");
+                "PASS startup/no-page/busy/permission gates, busy restoration, failed-open preservation, real full Undo and Redo, New Cancel/Discard and fresh clean replacement.");
         }
         catch (Exception error) { File.WriteAllText(Path.Combine(output, "document-states-smoke.log"), "FAIL " + error); }
         finally { _window.Close(); }
@@ -49,7 +49,7 @@ public sealed partial class MainWindow
             : null;
         async Task ClickDecision(string name)
         {
-            await Wait(() => CurrentDialog()?.Title?.ToString() == "Unsaved changes", "Missing full-Undo prompt");
+            await Wait(() => CurrentDialog()?.Title?.ToString() == "Unsaved changes", "Missing unsaved-changes prompt");
             var dialog = CurrentDialog()!;
             await Wait(() => Descendants(dialog).OfType<Button>().Any(b => b.Name == name), "Modal not loaded");
             var peer = FrameworkElementAutomationPeer.CreatePeerForElement(Descendants(dialog).OfType<Button>().Single(b => b.Name == name));
@@ -92,14 +92,16 @@ public sealed partial class MainWindow
         SetBusy(false);
         Check(UndoButton.IsEnabled, "History restored after busy");
         await ApplyHistoryAsync(true);
-        Check(!UndoButton.IsEnabled && RedoButton.IsEnabled && (await _facade.HasUnsavedChangesAsync(session.SessionId)).Value,
-            "Full Undo remains conservatively dirty");
+        Check(!UndoButton.IsEnabled && RedoButton.IsEnabled && !(await _facade.HasUnsavedChangesAsync(session.SessionId)).Value,
+            "Full Undo is the file again");
+        await ApplyHistoryAsync(false);
+        Check(UndoButton.IsEnabled && (await _facade.HasUnsavedChangesAsync(session.SessionId)).Value, "Redo is unsaved again");
         // Replacing the document in its own tab still asks: the in-place open path.
         var sample = await File.ReadAllBytesAsync(SamplePath);
         var replacing = OpenDocumentAsync(SampleDisplayName, sample);
         await ClickDecision("CloseButton");
         await replacing;
-        Check(_session!.SessionId == session.SessionId && RedoButton.IsEnabled && !_isBusy, "Full Undo Cancel preserves history");
+        Check(_session!.SessionId == session.SessionId && UndoButton.IsEnabled && !_isBusy, "Cancel preserves history");
         var tabs = _tabList.Count;
         replacing = OpenDocumentAsync(SampleDisplayName, sample);
         await ClickDecision("SecondaryButton");

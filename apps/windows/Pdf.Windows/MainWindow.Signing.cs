@@ -100,6 +100,8 @@ public sealed partial class MainWindow
             if (output is null) { AnnotationStatus.Text = I18n.T("sign-cancelled"); return; }
             if (_session?.SessionId != sessionId || RefuseHeldDestination(output.Path)) return;
             AnnotationStatus.Text = I18n.T("sign-busy-document");
+            var written = false;
+            BeginDocumentWrite();
             var result = await _facade.SignToDestinationAsync(sessionId, certificate, selected.Id, output.Name, async signedBytes =>
             {
                 var folder = await StorageFolder.GetFolderFromPathAsync(Path.GetDirectoryName(output.Path)!);
@@ -107,7 +109,10 @@ public sealed partial class MainWindow
                 await FileIO.WriteBytesAsync(temporary, signedBytes);
                 await temporary.MoveAndReplaceAsync(output);
                 temporary = null;
+                written = true;
             });
+            // Written but not reopened: this session stays, over a file that is no longer its own.
+            if (written && !result.IsSuccess) NoteFileWritten(output.Path);
             if (!result.IsSuccess) { AnnotationStatus.Text = result.Error!.Message; return; }
             ShowOpenedDocument(result.Value!, output.Path);
             SelectToolPage("Sign");
@@ -118,6 +123,7 @@ public sealed partial class MainWindow
         {
             if (temporary is not null) { try { await temporary.DeleteAsync(); } catch { } }
             _signingFlowActive = false;
+            EndDocumentWrite();
             SetBusy(false);
             await RefreshSigningStateAsync();
         }

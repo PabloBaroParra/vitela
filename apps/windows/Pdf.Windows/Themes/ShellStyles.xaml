@@ -121,6 +121,12 @@
         <Setter Property="Foreground" Value="{ThemeResource VitelaTextHintBrush}" />
     </Style>
 
+    <!-- .status-bar .save-state.unsaved -->
+    <Style x:Key="UnsavedStatusTextStyle" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{ThemeResource VitelaAccentBrush}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
     <!-- .editor-toolbar: white strip with a hairline under it. -->
     <Style x:Key="EditorToolbarStyle" TargetType="Border">
         <Setter Property="Background" Value="{ThemeResource VitelaSurfaceBrush}" />

@@ -143,11 +143,14 @@ brought forward, with a close-specific explanation. Cancel, a cancelled Save
 picker, a refused save or a failed write keeps the window and every document
 open. Close requests during an operation are refused with a status message;
 retry after it finishes. Pending inline text and submitted form
-fills settle before querying unsaved work. The shell opts into Facade's conservative
-lifecycle policy: after an edit, even full Undo still prompts before Open, New or
-Close, matching Linux. Only a successful destination save or an explicitly
-discarded/replaced session clears that state. Other facade clients retain the
-tested clean-after-full-Undo default; no core or FFI contract changes.
+fills settle before querying unsaved work. Undoing every edit since the file was
+opened makes the document clean again, as on Linux (GTK #900), and Redo makes it
+unsaved once more. A save ends that shortcut, because the history survives it:
+undoing past the save, or a later edit and its undo, stays unsaved. A compressed
+copy, extracted pages or a split part written over a file open in any tab makes that
+tab unsaved, edited or not, until it is saved. A document
+restored after a crash stays unsaved until it is saved. Other facade clients
+retain the tested clean-after-full-Undo default; no core or FFI contract changes.
 
 Document-wide zoom, navigation, Save, Print and export controls are disabled when
 there are no pages. A pageless session shows **The PDF contains no pages.** History
@@ -1260,6 +1263,17 @@ in whole millimetres (GTK #763), beside whatever message the bar holds. Only the
 editor shows it. `Viewer/PageSizeText.cs` writes it, covered by the facade suite;
 `Tests/PageSizeSmoke.targets` checks it in the running shell without injecting
 input or taking the focus, and writes `page-size-smoke.log`.
+
+## Save state in the status bar
+
+Beside the page size, the status bar always says whether the document in front
+matches its file: **Saved**, **Unsaved changes**, **Saving…** while a save, sign
+or protect writes, or **Not saved yet** for an unchanged document with no file.
+It reads the flag behind the tab's marker, and the window title carries the same
+`•`. It shows on the editor and Organize and hides on Home. The rules live in
+`Viewer/SaveState.cs` and `SessionEntry.DiffersFromFile`, covered by the facade
+suite; `Tests/SaveStateSmoke.targets` drives edit, undo, redo, a write and Home in
+the running shell without injecting input, and writes `save-state-smoke.log`.
 
 ## Page number field and zoom presets
 
