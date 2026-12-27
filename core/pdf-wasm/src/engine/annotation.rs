@@ -182,6 +182,14 @@ impl EditCommand {
         change(id, AnnotationChange::Move { dx, dy })
     }
 
+    /// Adds a copy of annotation `id` on its page, moved by (`dx`, `dy`):
+    /// everything else is the original's. `applyEdit` answers the copy's id.
+    /// Refuses what `moveAnnotation` refuses.
+    #[wasm_bindgen(js_name = duplicateAnnotation)]
+    pub fn duplicate_annotation(id: u32, dx: f64, dy: f64) -> Self {
+        EditCommand(Edit::Annotation(AnnotationEdit::Duplicate { id, dx, dy }))
+    }
+
     /// Gives annotation `id` a new box (not ink, which has none).
     #[wasm_bindgen(js_name = resizeAnnotation)]
     pub fn resize_annotation(id: u32, x: f64, y: f64, width: f64, height: f64) -> Self {

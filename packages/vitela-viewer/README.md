@@ -159,7 +159,8 @@ and pass `engineOptions: { workerUrl, assetBaseUrl }` (see `@vitela/core`).
 
 With the default `eventScope: 'editor'`:
 
-- The editor's keys (Ctrl/⌘+Z and Ctrl/⌘+Y, Ctrl/⌘+C, Ctrl/⌘+P, Escape) act only when
+- The editor's keys (Ctrl/⌘+Z and Ctrl/⌘+Y, Ctrl/⌘+C, Ctrl/⌘+P, Escape, and
+  Ctrl/⌘+D while an annotation is selected) act only when
   the focus is inside the editor, or, when nothing has the focus, when the
   user's last click, focus or drop was inside it. Keys elsewhere on your
   page are yours.

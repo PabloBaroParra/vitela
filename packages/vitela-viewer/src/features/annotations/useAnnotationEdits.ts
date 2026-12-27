@@ -80,6 +80,8 @@ export interface ChangeOptions {
   readonly grabbed?: Annotation;
   /** Kinds of error the caller shows itself (see `AddOutcome`). */
   readonly shownByCaller?: readonly string[];
+  /** Gets the id of the annotation the change added (a copy), before the edited document is reported (as in `add`). */
+  readonly onAdded?: (id: number) => void;
 }
 
 /** An edit to add, or what builds it inside its step (see `add`). */
@@ -247,7 +249,7 @@ export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdi
       id: number,
       expectedKey: string,
       build: EditBuild,
-      { grabbed, shownByCaller }: ChangeOptions = {},
+      { grabbed, shownByCaller, onAdded }: ChangeOptions = {},
     ): Promise<ChangeOutcome> => {
       if (!allowed) return { status: 'refused' };
       const { complete, error } = await enqueue(
@@ -261,7 +263,10 @@ export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdi
             if (pageKey(info, current.pageIndex) !== expectedKey) throw new StepDropped(t('annotations.pageChangedEdit'));
             if (grabbed && !sameGeometry(grabbed, current)) throw new StepDropped(t('annotations.movedUnderDrag'));
             const edit = build(current, page);
-            return edit && engine.applyEdit(handle, edit);
+            if (!edit) return null;
+            const edited = await engine.applyEdit(handle, edit);
+            if (edited.addedAnnotationId !== null) onAdded?.(edited.addedAnnotationId);
+            return edited;
           },
         ],
         shownByCaller,

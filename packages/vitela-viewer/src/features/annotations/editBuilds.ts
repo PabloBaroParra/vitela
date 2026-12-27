@@ -39,6 +39,16 @@ export function moveBy(dx: number, dy: number): EditBuild {
   };
 }
 
+/** How far a copy lands from its original, right and down as drawn: the Linux shell's step (`DUPLICATE_STEP_PT`). */
+export const DUPLICATE_STEP_PT = 10;
+
+/** A copy one step right and down, slid back onto the page: at its bottom-right corner copies pile up. */
+export const duplicate: EditBuild = (current, page) => ({
+  kind: 'duplicateAnnotation',
+  id: current.id,
+  ...clampMove(annotationBounds(current), DUPLICATE_STEP_PT, DUPLICATE_STEP_PT, page),
+});
+
 /** Puts the top-left corner at (`left`, `top`). */
 export function moveTo(left: number, top: number): EditBuild {
   return (current) => {

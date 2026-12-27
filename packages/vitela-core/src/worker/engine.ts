@@ -61,6 +61,7 @@ export const coreEdits: CoreEdits = {
   addFreeText: (page, x, y, w, h, contents) => core.EditCommand.addFreeText(page, x, y, w, h, contents),
   addStamp: (page, image, x, y, w, h) => core.EditCommand.addStamp(page, image, x, y, w, h),
   moveAnnotation: (id, dx, dy) => core.EditCommand.moveAnnotation(id, dx, dy),
+  duplicateAnnotation: (id, dx, dy) => core.EditCommand.duplicateAnnotation(id, dx, dy),
   resizeAnnotation: (id, x, y, w, h) => core.EditCommand.resizeAnnotation(id, x, y, w, h),
   recolorAnnotation: (id, rgb) => core.EditCommand.recolorAnnotation(id, rgb),
   restrokeAnnotation: (id, width, opacity, dash) => core.EditCommand.restrokeAnnotation(id, width, opacity, dash),

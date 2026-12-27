@@ -2,7 +2,8 @@
 // Alt+arrows resize it (right and down grow, left and up shrink, the
 // top-left corner stays), Shift takes the large step, Delete or Backspace
 // removes it and Escape lets it go. Ctrl/⌘ combinations are left to the
-// browser and to the history keys. Pure.
+// browser and to the history keys, except Ctrl/⌘+D, which duplicates the
+// selected annotation from anywhere in the editor (`useDuplicateKey`). Pure.
 
 /** One arrow press, in points. */
 export const NUDGE_PT = 1;
@@ -45,4 +46,14 @@ export function editKey(event: KeyPress): EditKey | null {
   if (event.key === 'Delete' || event.key === 'Backspace') return { kind: 'remove' };
   if (event.key === 'Escape') return { kind: 'deselect' };
   return null;
+}
+
+/** Whether a key press asks for a copy of the selected annotation (the Linux shell's Ctrl+D). */
+export function isDuplicateKey(event: KeyPress): boolean {
+  return (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'd';
+}
+
+/** The `aria-keyshortcuts` of Duplicate. `apple`: the platform is a Mac/iOS. */
+export function duplicateShortcut(apple: boolean): string {
+  return apple ? 'Meta+D' : 'Control+D';
 }

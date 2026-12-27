@@ -87,6 +87,19 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* An icon one line of text tall, so its button lines up with the worded ones. */
+.annotation-toolbar__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 8px;
+}
+
+.annotation-toolbar__icon svg {
+  width: 1lh;
+  height: 1lh;
+}
+
 /* Narrow: one row, so it leaves the pages some height; it scrolls sideways. */
 @container vitela-viewer (max-width: 700px) {
   .annotation-toolbar {

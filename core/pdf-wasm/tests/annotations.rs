@@ -102,6 +102,7 @@ async fn without_the_annotate_permission_an_annotation_edit_is_edit_not_permitte
         EditCommand::add_highlight(0, 72.0, 690.0, 120.0, 30.0, YELLOW),
         // The permission is asked before the position.
         EditCommand::add_highlight(9, 72.0, 690.0, 120.0, 30.0, YELLOW),
+        EditCommand::duplicate_annotation(0, 10.0, -10.0),
         EditCommand::remove_annotation(0),
     ] {
         let err = engine.apply_edit(doc, &edit).unwrap_err();
@@ -111,6 +112,32 @@ async fn without_the_annotate_permission_an_annotation_edit_is_edit_not_permitte
     // Reading needs no permission.
     assert!(engine.annotations(doc).unwrap().is_empty());
     assert!(engine.comments(doc).unwrap().is_empty());
+}
+
+#[wasm_bindgen_test]
+async fn a_duplicate_answers_its_id_and_is_saved_beside_the_original() {
+    let mut engine = engine().await;
+    let doc = open_text(&mut engine);
+    engine
+        .apply_edit(
+            doc,
+            &EditCommand::add_highlight(1, 72.0, 690.0, 120.0, 30.0, YELLOW),
+        )
+        .unwrap();
+
+    let copy = engine
+        .apply_edit(doc, &EditCommand::duplicate_annotation(0, 10.0, -10.0))
+        .unwrap();
+
+    assert_eq!(copy, Some(1));
+    let mut saved = saved_highlights(&engine.save_to_bytes(doc, false).unwrap());
+    saved.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    assert_eq!(
+        saved,
+        [[72.0, 690.0, 192.0, 720.0], [82.0, 680.0, 202.0, 710.0]]
+    );
+    assert!(engine.undo(doc).unwrap());
+    assert_eq!(engine.annotations(doc).unwrap().len(), 1);
 }
 
 #[wasm_bindgen_test]
@@ -147,6 +174,10 @@ async fn changes_are_steps_and_failures_are_named() {
 
     for (edit, name) in [
         (EditCommand::remove_annotation(7), "AnnotationNotFound"),
+        (
+            EditCommand::duplicate_annotation(7, 10.0, -10.0),
+            "AnnotationNotFound",
+        ),
         (
             EditCommand::recolor_annotation(0, YELLOW),
             "UnsupportedOperation",

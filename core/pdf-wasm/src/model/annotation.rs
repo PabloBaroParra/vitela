@@ -34,9 +34,10 @@ mod stroke;
 pub use stroke::{Stroke, StrokeChange};
 
 /// An annotation edit the web shell can ask for — `pdf-ffi`'s annotation
-/// `FfiEditCommand`s plus `insert_image_stamp`, and the line of a shape or an
-/// ink stroke (`AddStroked`, `Restroke`), in core types. Pages are 0-based
-/// positions; geometry is in the page's unrotated PDF space.
+/// `FfiEditCommand`s plus `insert_image_stamp`, and what `pdf-ffi` lacks: the
+/// line of a shape or an ink stroke (`AddStroked`, `Restroke`) and a copy
+/// (`Duplicate`), in core types. Pages are 0-based positions; geometry is in
+/// the page's unrotated PDF space.
 #[derive(Debug, Clone, PartialEq)]
 pub enum AnnotationEdit {
     /// Adds `annotation` on the page at position `page`.
@@ -55,6 +56,8 @@ pub enum AnnotationEdit {
     Restroke { id: u32, stroke: StrokeChange },
     /// Moves, resizes, recolours or retexts annotation `id`.
     Change { id: u32, change: AnnotationChange },
+    /// Adds a copy of annotation `id`, moved by (`dx`, `dy`).
+    Duplicate { id: u32, dx: f64, dy: f64 },
     /// Removes annotation `id`.
     Remove { id: u32 },
 }
@@ -124,8 +127,8 @@ pub enum AnnotationShape {
 impl DocumentModel {
     /// Gates, builds and records one annotation edit as one undo step.
     ///
-    /// Answers the id of the annotation an `Add` created (`None` for a
-    /// change or a removal). Nothing is recorded when any step refuses, nor
+    /// Answers the id of the annotation an `Add` or a `Duplicate` created
+    /// (`None` for a change or a removal). Nothing is recorded when any step refuses, nor
     /// for a retext or a restroke that leaves things as they were. Refused with
     /// `EditNotPermitted` when the document withholds the annotate
     /// permission (asked first), `PageIndexOutOfBounds`,
@@ -180,6 +183,7 @@ impl DocumentModel {
                     None => return Ok(None),
                 }
             }
+            AnnotationEdit::Duplicate { id, dx, dy } => self.build_duplicate(id, dx, dy)?,
             AnnotationEdit::Remove { id } => {
                 pdf_annotate::remove_annotation(&self.document.annotations, core_id(id))?
             }
@@ -208,6 +212,32 @@ impl DocumentModel {
             page,
             annotation,
         )?)
+    }
+
+    /// The command that adds a copy of annotation `id` moved by (`dx`, `dy`).
+    ///
+    /// The copy is what the core's own move makes of the annotation, as
+    /// linux-gtk's `annotations::duplicate` builds it, so nothing it holds is
+    /// rebuilt (a stamp's image, a stroke's points, a comment's text and
+    /// author). Replies and review states are annotations of their own and
+    /// stay with the original. What a move refuses is refused here with
+    /// nothing spent: an id that is not there, a locked comment, a comment
+    /// the file carries.
+    fn build_duplicate(&mut self, id: u32, dx: f64, dy: f64) -> Result<Command, EngineError> {
+        let id = core_id(id);
+        let moved = pdf_annotate::change_annotation(
+            &self.document.annotations,
+            id,
+            AnnotationChange::Move { dx, dy },
+        )?;
+        let Some(Command::ReplaceAnnotation {
+            after: mut copy, ..
+        }) = moved
+        else {
+            return Err(pdf_annotate::AnnotateError::AnnotationNotFound(id).into());
+        };
+        copy.id = self.annotation_ids.allocate();
+        Ok(Command::AddAnnotation(copy))
     }
 
     /// The session's annotations in paint order

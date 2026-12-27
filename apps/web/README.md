@@ -383,7 +383,7 @@ watch build (`scripts/dev.mjs`) alongside Vite, so edits inside
   annotation over the text layer, inert everywhere else, so a press beside
   them still selects text and lets go). Drag moves it, its corner handles
   resize it (a stamp in proportion; ink cannot be resized), and the floating
-  `Annotation` toolbar has Move to…, Resize…, Edit text… (text boxes), the
+  `Annotation` toolbar has Move to…, Duplicate, Resize…, Edit text… (text boxes), the
   palette (markup, shapes, ink), the stroke (shapes, ink) and Delete. From the keyboard: Tab reaches it,
   Enter selects, arrows move by 1 pt (Shift 12), Alt+arrows resize, Delete
   removes, Escape lets go; on a focused handle the arrows move that corner.
@@ -395,6 +395,25 @@ watch build (`scripts/dev.mjs`) alongside Vite, so edits inside
   annotation or its page changed under it. Dialog lengths are points from the
   top-left corner of the page as drawn. A focused control that goes away hands
   the focus to the pages (`useKeepFocus`).
+- **Duplicating an annotation** (`duplicateAnnotation`): Duplicate in the
+  `Annotation` toolbar, or Ctrl/⌘+D from anywhere in the editor while an
+  annotation is selected (`useDuplicateKey`; with nothing selected, in a text
+  field and behind a dialog the key stays the browser's). As in the Linux
+  shell, the copy lands 10 pt right and down as the page is drawn, slid back
+  onto the page, goes in as one undo step and becomes the selection, so
+  duplicating again moves on from it; in the page's corner copies pile up. The
+  core makes it from the annotation it holds (its own move under a new id), so
+  a stamp's picture, a stroke's points and line, a text box and a note's text
+  are the original's; replies stay with the original. The focus goes to the
+  copy when it is in the pages (on the original or a handle of it, say) or
+  nowhere; on any other control it stays, the toolbar's own buttons and stroke
+  dropdowns included. The toolbar's live line says "Annotation duplicated."
+  before where it is. The copy is made but not selected (and nothing is said)
+  if, by the time it lands, another annotation is selected, or the original has
+  a dialog open or is being dragged or resized. Holding the key makes one copy,
+  and asking again for the same annotation before its copy lands is ignored. An annotation the file
+  already carries cannot be selected, so not duplicated either; Linux refuses
+  those too (the core cannot move them).
 - **Annotation navigation and comments** (T-241, `features/comments/`): the
   `Annotations` toolbar's arrows go to the previous/next annotation, page by
   page (on each, the comments the file carries, then the session's annotations

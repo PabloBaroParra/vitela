@@ -7,7 +7,7 @@
 // The drag keeps the annotation and the page it began on: the queue drops
 // it (and says so) if either is no longer as it was when the drag lands.
 
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import type { Annotation, PagePoint, PageSize } from '@vitela/core';
 import { toPagePoint } from '../text/pageRects';
 import { dragBuild, type EditBuild } from './editBuilds';
@@ -26,6 +26,8 @@ interface Grab {
   readonly from: PagePoint;
   /** The change the drag makes if it ends now; `null` until it has travelled. */
   readonly build: EditBuild | null;
+  /** Tells the editing it is over (`AnnotationInput.hold`). */
+  readonly release: () => void;
 }
 
 export interface AnnotationDrag {
@@ -80,10 +82,20 @@ export function useAnnotationDrag(
       event.preventDefault();
       event.currentTarget.focus({ preventScroll: true });
       event.currentTarget.setPointerCapture?.(event.pointerId);
-      grab.current = { pointerId: event.pointerId, element: event.currentTarget, annotation, corner, pageKey, from: pointOf(event), build: null };
+      grab.current?.release();
+      grab.current = {
+        pointerId: event.pointerId,
+        element: event.currentTarget,
+        annotation,
+        corner,
+        pageKey,
+        from: pointOf(event),
+        build: null,
+        release: input?.hold(annotation.id) ?? (() => {}),
+      };
       setPreview(null);
     },
-    [pageKey, pointOf],
+    [pageKey, pointOf, input],
   );
 
   const move = useCallback<AnnotationDrag['move']>(
@@ -93,6 +105,7 @@ export function useAnnotationDrag(
       // The primary button went up while another is still down: no pointerup says so.
       const next = event.buttons & 1 ? follow(held, event) : null;
       grab.current = next;
+      if (!next) held.release();
       if (!next?.build) return setPreview(null);
       const edit = next.build(next.annotation, page);
       setPreview(edit ? previewEdit(next.annotation, edit) : next.annotation);
@@ -105,6 +118,7 @@ export function useAnnotationDrag(
       const held = grab.current;
       if (!held || held.pointerId !== event.pointerId) return;
       grab.current = null;
+      held.release();
       setPreview(null);
       if (event.button !== 0) return;
       event.currentTarget.releasePointerCapture?.(event.pointerId);
@@ -122,9 +136,12 @@ export function useAnnotationDrag(
   const cancel = useCallback(() => {
     const held = grab.current;
     grab.current = null;
+    held?.release();
     if (held) setPreview(null);
     return !!held;
   }, []);
+  // The page itself went away (scrolled far off): nothing is held any more.
+  useEffect(() => () => grab.current?.release(), []);
   // What was pressed left the page (an undo, an armed tool, a deselect): the
   // browser tells the lost capture to the document, where React never sees it.
   useLayoutEffect(() => {

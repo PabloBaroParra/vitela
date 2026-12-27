@@ -385,9 +385,19 @@ describe('real pdfium chromium/7763 + core/pdf-wasm', () => {
       top: band.top + 20,
     });
 
+    const copied = await engine.applyEdit(handle, { kind: 'duplicateAnnotation', id: 0, dx: 10, dy: 10 });
+    expect(copied.addedAnnotationId).toBe(1);
+    expect(copied.annotations[1]).toMatchObject({ id: 1, kind: 'underline', color: { r: 0, g: 0, b: 255 } });
+    expectBox(copied.annotations[1]!.kind === 'underline' ? copied.annotations[1]!.rect : null, {
+      ...band,
+      left: band.left + 20,
+      top: band.top + 30,
+    });
+    expect((await engine.undo(handle)).annotations).toEqual(moved.annotations);
+
     await engine.applyEdit(handle, { kind: 'addNote', page: 0, rect: { left: 300, top: 300, width: 20, height: 20 }, contents: 'Mine' });
     const comments = await engine.comments(handle);
-    expect(comments.at(-1)).toMatchObject({ contents: 'Mine', author: null, date: null, annotationId: 1 });
+    expect(comments.at(-1)).toMatchObject({ contents: 'Mine', author: null, date: null, annotationId: 2 });
     const [thread] = await engine.commentThreads(handle);
     expect(thread).toMatchObject({ pageIndex: 0, subtype: 'Text', contents: 'Mine', author: null, date: null, color: null, resolved: false, replies: [], listed: [{ contents: 'Mine', author: null }] });
     expectBox(thread!.rect, { left: 300, top: 300, width: 20, height: 20 });

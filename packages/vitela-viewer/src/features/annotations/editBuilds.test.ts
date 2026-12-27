@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Annotation, PageSize } from '@vitela/core';
-import { dragBuild, moveBy, moveTo, recolor, remove, resizeBy, resizeTo, restroke, retext } from './editBuilds';
+import { dragBuild, duplicate, moveBy, moveTo, recolor, remove, resizeBy, resizeTo, restroke, retext } from './editBuilds';
 import { DEFAULT_STROKE } from './stroke';
 
 const LETTER: PageSize = { widthPt: 612, heightPt: 792, rotationDegrees: 0 };
@@ -111,5 +111,12 @@ describe('recolor, retext and remove', () => {
 
   it('removes any kind', () => {
     expect(remove(note, LETTER)).toEqual({ kind: 'removeAnnotation', id: 5 });
+  });
+
+  it('duplicates ten points right and down as drawn, the Linux shell\'s step, kept on the page', () => {
+    expect(duplicate(shape, LETTER)).toEqual({ kind: 'duplicateAnnotation', id: 3, dx: 10, dy: 10 });
+    const { width, height } = shape.rect;
+    const nearCorner = { ...shape, rect: { width, height, left: LETTER.widthPt - width - 4, top: LETTER.heightPt - height } };
+    expect(duplicate(nearCorner, LETTER)).toEqual({ kind: 'duplicateAnnotation', id: 3, dx: 4, dy: 0 });
   });
 });

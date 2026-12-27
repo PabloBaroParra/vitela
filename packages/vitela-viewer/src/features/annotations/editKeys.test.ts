@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { editKey, NUDGE_PT, NUDGE_LARGE_PT } from './editKeys';
+import { duplicateShortcut, editKey, isDuplicateKey, NUDGE_PT, NUDGE_LARGE_PT } from './editKeys';
 
 const press = (key: string, modifiers: Partial<{ shiftKey: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean }> = {}) => ({
   key,
@@ -37,5 +37,21 @@ describe('editKey', () => {
     expect(editKey(press('ArrowRight', { metaKey: true }))).toBeNull();
     expect(editKey(press('Delete', { shiftKey: true }))).toBeNull();
     expect(editKey(press('a'))).toBeNull();
+  });
+});
+
+describe('isDuplicateKey', () => {
+  it('is Ctrl+D, or ⌘+D, and nothing else held', () => {
+    expect(isDuplicateKey(press('d', { ctrlKey: true }))).toBe(true);
+    // With Caps Lock on.
+    expect(isDuplicateKey(press('D', { metaKey: true }))).toBe(true);
+    expect(isDuplicateKey(press('d'))).toBe(false);
+    expect(isDuplicateKey(press('D', { ctrlKey: true, shiftKey: true }))).toBe(false);
+    expect(isDuplicateKey(press('d', { ctrlKey: true, altKey: true }))).toBe(false);
+  });
+
+  it('is announced with the platform\'s own modifier', () => {
+    expect(duplicateShortcut(false)).toBe('Control+D');
+    expect(duplicateShortcut(true)).toBe('Meta+D');
   });
 });

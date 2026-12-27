@@ -8,10 +8,10 @@
 // annotations are hidden, or annotating turns out to be forbidden) nothing is
 // selected any more, and a redo that brings it back does not select it again.
 
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ENCODING_GAP } from '@vitela/core';
 import type { Annotation } from '@vitela/core';
-import { remove as removeBuild, type EditBuild } from './editBuilds';
+import { duplicate as duplicateBuild, remove as removeBuild, type EditBuild } from './editBuilds';
 import type { ChangeOptions, ChangeOutcome } from './useAnnotationEdits';
 
 /** The slice of `useAnnotationEdits` this needs. */
@@ -26,8 +26,22 @@ export interface AnnotationInput {
   /** `grabbed`: as in `ChangeOptions`. */
   readonly change: (annotation: Annotation, pageKey: string, build: EditBuild, grabbed?: Annotation) => Promise<void>;
   readonly remove: (annotation: Annotation, pageKey: string) => void;
+  /** A press, drag or resize of annotation `id` is under way until what this answers is called: the selection stays on it. */
+  readonly hold: (id: number) => () => void;
   /** The focused annotation (or handle) went away. */
   readonly focusLost: () => void;
+}
+
+/** What the viewer does about a copy just made. */
+export interface CopyHandlers {
+  /** Before the copy shows: what the viewer keeps for the original (a stamp's image) is the copy's too. */
+  readonly onCopied: (originalId: number, copyId: number) => void;
+  /**
+   * Once it shows, selected: the focus goes to it if it is in the pages (on
+   * the original or a handle of it, say) or nowhere; on any other control,
+   * the toolbar's included, it stays.
+   */
+  readonly focusCopy: (copyId: number) => void;
 }
 
 export type DialogKind = 'move' | 'resize' | 'text';
@@ -50,6 +64,7 @@ export function useAnnotationEditing(
   enabled: boolean,
   onSelect: () => void,
   focusLost: () => void,
+  { onCopied, focusCopy }: CopyHandlers,
 ) {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [dialog, setDialog] = useState<AnnotationDialogState | null>(null);
@@ -84,9 +99,16 @@ export function useAnnotationEditing(
     },
     [queue],
   );
+  /** The presses under way, each until let go of. */
+  const holds = useRef(new Set<{ readonly id: number }>());
+  const hold = useCallback((id: number) => {
+    const held = { id };
+    holds.current.add(held);
+    return () => void holds.current.delete(held);
+  }, []);
   const input = useMemo<AnnotationInput | null>(
-    () => (enabled ? { select, deselect, change, remove, focusLost } : null),
-    [enabled, select, deselect, change, remove, focusLost],
+    () => (enabled ? { select, deselect, change, remove, hold, focusLost } : null),
+    [enabled, select, deselect, change, remove, hold, focusLost],
   );
 
   /** A change of the selected annotation asked from its toolbar; ends once it is made or refused. */
@@ -95,6 +117,47 @@ export function useAnnotationEditing(
   };
   const removeSelected = () => {
     if (selected) remove(selected, keyOf(selected.pageIndex));
+  };
+
+  /** The copy just made, while it is still the selected one. */
+  const [copyId, setCopyId] = useState<number | null>(null);
+  if (copyId !== null && copyId !== selected?.id) setCopyId(null);
+  const showCopy = useRef(focusCopy);
+  useLayoutEffect(() => {
+    showCopy.current = focusCopy;
+  });
+  useLayoutEffect(() => {
+    if (copyId !== null) showCopy.current(copyId);
+  }, [copyId]);
+  /** The annotation of the open dialog, read when a copy lands. */
+  const inDialog = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    inDialog.current = dialog?.id ?? null;
+  }, [dialog]);
+  /** Being duplicated: asked again before the copy lands, it would copy the original twice to one place. */
+  const duplicating = useRef(new Set<number>());
+  /**
+   * Copies the selected annotation, and selects the copy unless something
+   * else was selected meanwhile, or the original is in use by then: a dialog
+   * is open on it, or it is being dragged or resized.
+   */
+  const duplicateSelected = () => {
+    if (!selected || duplicating.current.has(selected.id)) return;
+    const { id } = selected;
+    duplicating.current.add(id);
+    const made: number[] = [];
+    const onAdded = (copy: number) => {
+      made.push(copy);
+      onCopied(id, copy);
+    };
+    void queue(id, keyOf(selected.pageIndex), duplicateBuild, { onAdded }).then(() => {
+      duplicating.current.delete(id);
+      const [copy] = made;
+      const inUse = inDialog.current === id || [...holds.current].some((held) => held.id === id);
+      if (copy === undefined || inUse) return;
+      setSelectedId((shown) => (shown === id ? copy : shown));
+      setCopyId(copy);
+    });
   };
 
   const openDialog = (kind: DialogKind) => {
@@ -129,6 +192,9 @@ export function useAnnotationEditing(
     input,
     changeSelected,
     removeSelected,
+    duplicateSelected,
+    /** The selected annotation is a copy just made. */
+    duplicated: copyId !== null,
     dialog: selected && dialog?.id === selected.id ? dialog : null,
     openDialog,
     cancelDialog,
