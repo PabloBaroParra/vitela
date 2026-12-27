@@ -11,6 +11,7 @@ use pdf_document::{
     PageId, PageSize, PathItem, PathPaint, PdfDate, PdfDateOffset, Rect, TextRun,
 };
 
+use crate::annotation_style::FfiAnnotationStyle;
 use crate::form::{FfiFieldValue, FfiRadioOption, FfiTextStyle};
 use crate::placement::FfiPageRotation;
 use crate::text_style::FfiTextRunLook;
@@ -226,6 +227,9 @@ pub struct FfiAnnotation {
     pub id: u64,
     pub page: u32,
     pub kind: FfiAnnotationKind,
+    /// `None` for a kind drawn in no style of its own: notes, stamps, text
+    /// boxes.
+    pub style: Option<FfiAnnotationStyle>,
 }
 
 /// The editable annotation shapes supported by the cross-platform shell API.
@@ -936,6 +940,12 @@ pub enum FfiEditCommand {
     RestyleAnnotation {
         annotation_id: u64,
         color: FfiColor,
+    },
+    /// Opacity, and the line of a shape or an ink stroke, as one undo step.
+    /// The style it already has records nothing.
+    SetAnnotationStyle {
+        annotation_id: u64,
+        style: FfiAnnotationStyle,
     },
 
     // --- Page content (Batch 21, T-158) --------------------------------

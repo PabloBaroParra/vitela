@@ -61,6 +61,7 @@
 //! save_document}`, `pdf_render::PdfiumRenderer`, `pdf_annotate`'s builders)
 //! rather than reintroducing a trait layer.
 
+mod annotation_style;
 mod bitmap;
 mod blocks;
 mod comments;
@@ -86,6 +87,7 @@ mod text_style;
 mod types;
 mod watermark;
 
+pub use annotation_style::{FfiAnnotationStyle, FfiDashPattern, FfiStroke};
 pub use bitmap::BitmapHandle;
 pub use blocks::{document_blocks, FfiBlockSource, FfiDocumentBlock};
 pub use comments::FfiComment;
