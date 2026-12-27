@@ -29,7 +29,7 @@ public partial class App : Application
         try
         {
             await _window.CommentCardsSmokeAsync();
-            File.AppendAllText(log, "PASS a card resolves, reopens, answers, retypes, locks, unlocks and deletes its thread; a locked thread offers only its unlocking; searching hides the other cards and survives an edit but not another document; a comment the file carried leaves the page when deleted and undo brings it back.");
+            File.AppendAllText(log, "PASS a card resolves, reopens, answers, retypes, locks, unlocks and deletes its thread; a locked thread offers only its unlocking; searching and filtering hide the other cards and survive an edit but not another document; a comment the file carried leaves the page when deleted and undo brings it back.");
         }
         catch (Exception error) { File.AppendAllText(log, "FAIL " + error); }
         finally { _window.CloseAfterCommentCardsSmoke(); }
@@ -134,6 +134,38 @@ public sealed partial class MainWindow
         await Search("revision", false, true, "1 of 2");
         await Search("answer", true, false, "1 of 2");
         await Search("nowhere", false, false, I18n.T("comments-search-empty"));
+        _commentSearch.Text = "";
+        await ApplyEditAsync(new PdfCoreEdit.Add(PdfCoreAnnotationKind.TextNote, 1, new(60, 300, 40, 40), new(200, 30, 30), [], "elsewhere"));
+        RestoreAnnotationControls();
+        async Task Pick(string label)
+        {
+            _commentFilterButton.Flyout.ShowAt(_commentFilterButton);
+            await Wait(() => _commentFilterChoices.IsLoaded && _commentFilterChoices.ActualHeight > 0, "The filter did not open");
+            var choices = _commentFilterChoices.Children.OfType<CheckBox>().ToList();
+            Check(choices.Select(FacetName).SequenceEqual(["No author", "Page 1", "Page 2", "Note"]), "The filter offers " + string.Join(", ", choices.Select(FacetName)));
+            new CheckBoxAutomationPeer(choices.Single(box => FacetName(box) == label)).Toggle();
+            _commentFilterButton.Flyout.Hide();
+            await Task.Delay(300);
+        }
+        static string FacetName(CheckBox box) => FacetLabel((Viewer.CommentFacet)box.Tag);
+        await Pick("Page 2");
+        Check(Shown().SequenceEqual([false, false, true]) && _commentFilterButton.Content.Equals("Filter (1)") && _commentSearchStatus.Text == "1 of 3", "The page is not filtered");
+        await ApplyHistoryAndMetadataAsync(true);
+        Check(Shown().SequenceEqual([true, true]) && _commentFilters.Count == 0, "The filter waits on a page no comment is on");
+        _commentFilterButton.Flyout.ShowAt(_commentFilterButton);
+        await Wait(() => _commentFilterButton.Flyout.IsOpen, "The filter did not open again");
+        int Offered() => _commentFilterChoices.Children.OfType<CheckBox>().Count();
+        Check(Offered() == 3, "The filter offers a page no comment is on");
+        await ApplyHistoryAndMetadataAsync(false);
+        Check(Offered() == 4, "The open filter does not follow the comments");
+        _commentFilterButton.Flyout.Hide();
+        await Task.Delay(300);
+        await Pick("Note");
+        await ApplyHistoryAndMetadataAsync(true);
+        Check(Shown().SequenceEqual([true, true]) && _commentFilters.Count == 1, "An edit lost the filter");
+        new ButtonAutomationPeer(_clearCommentFilters).Invoke();
+        await Wait(() => _commentFilters.Count == 0 && _clearCommentFilters.Visibility == Visibility.Collapsed, "The filter was not cleared");
+        await Search("nowhere", false, false, I18n.T("comments-search-empty"));
         await ApplyHistoryAndMetadataAsync(true);
         Check(Shown().SequenceEqual([false]) && _commentSearch.Text == "nowhere", "An edit lost the search");
         _commentSearch.Text = "";
@@ -158,8 +190,9 @@ public sealed partial class MainWindow
 
         // The same thread, now the file's: the page paints it.
         _commentSearch.Text = "nothing";
+        _commentFilters.Add(new(Viewer.CommentFacetGroup.Kind, Viewer.CommentKind.Note));
         await Open("Saved thread", saved.Value!);
-        Check(_commentSearch.Text.Length == 0, "The search followed to another document");
+        Check(_commentSearch.Text.Length == 0 && _commentFilters.Count == 0, "The search followed to another document");
         Check(Thread().Replies.Count == 1 && _annotationState!.Annotations.Count == 0, "The saved thread did not come back");
         async Task<byte[]> Page()
         {

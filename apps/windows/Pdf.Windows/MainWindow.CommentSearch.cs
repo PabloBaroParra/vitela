@@ -1,18 +1,19 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Pdf.Windows.Facade;
 using Pdf.Windows.Localization;
 using Pdf.Windows.Viewer;
 
 namespace Pdf.Windows;
 
-/// <summary>The search over the comment cards (GTK #906): it hides, never removes, so nothing is redrawn per key.</summary>
+/// <summary>The search and filter over the comment cards (GTK #906, #908): they hide, never remove, so nothing is redrawn per key.</summary>
 public sealed partial class MainWindow
 {
     private readonly TextBox _commentSearch = new();
     private readonly TextBlock _commentSearchStatus = new() { TextWrapping = TextWrapping.Wrap };
-    /// <summary>Each card with what it is searched by and its page's heading.</summary>
-    private readonly List<(string Haystack, FrameworkElement Card, FrameworkElement Heading)> _commentCards = [];
+    /// <summary>Each card with its thread, what it is searched by and its page's heading.</summary>
+    private readonly List<(CommentThread Thread, string Haystack, FrameworkElement Card, FrameworkElement Heading)> _commentCards = [];
     private string? _commentSearchSession;
 
     private void BuildCommentSearch(StackPanel page)
@@ -28,8 +29,16 @@ public sealed partial class MainWindow
             _commentSearch.Text = "";
             args.Handled = true;
         };
-        page.Children.Add(_commentSearch);
+        BuildCommentFilter();
+        var row = new Grid { ColumnSpacing = 4 };
+        row.ColumnDefinitions.Add(new());
+        row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        Grid.SetColumn(_commentFilterButton, 1);
+        row.Children.Add(_commentSearch);
+        row.Children.Add(_commentFilterButton);
+        page.Children.Add(row);
         page.Children.Add(_commentSearchStatus);
+        page.Children.Add(_clearCommentFilters);
     }
 
     /// <summary>Another document's comments are not what the reader was looking through.</summary>
@@ -37,6 +46,7 @@ public sealed partial class MainWindow
     {
         if (_commentSearchSession == sessionId) return;
         _commentSearchSession = sessionId;
+        _commentFilters.Clear();
         _commentSearch.Text = "";
     }
 
@@ -50,15 +60,16 @@ public sealed partial class MainWindow
             var onPage = 0;
             foreach (var card in page)
             {
-                var matches = CommentSearch.Matches(card.Haystack, query);
+                var matches = CommentSearch.Matches(card.Haystack, query) && CommentFilter.Keeps(_commentFilters, card.Thread);
                 card.Card.Visibility = Shown(matches);
                 if (matches) onPage++;
             }
             page.Key.Visibility = Shown(onPage > 0);
             shown += onPage;
         }
-        _commentSearch.Visibility = Shown(_commentCards.Count > 0);
-        _commentSearchStatus.Visibility = Shown(_commentCards.Count > 0 && !string.IsNullOrWhiteSpace(query));
-        _commentSearchStatus.Text = shown == 0 ? I18n.T("comments-search-empty") : I18n.T("comments-search-count", ("shown", shown), ("count", _commentCards.Count));
+        _commentSearch.Visibility = _commentFilterButton.Visibility = Shown(_commentCards.Count > 0);
+        ShowCommentFilterState();
+        _commentSearchStatus.Visibility = Shown(_commentCards.Count > 0 && (_commentFilters.Count > 0 || !string.IsNullOrWhiteSpace(query)));
+        _commentSearchStatus.Text = shown == 0 ? I18n.T(_commentFilters.Count > 0 ? "comments-filter-empty" : "comments-search-empty") : I18n.T("comments-search-count", ("shown", shown), ("count", _commentCards.Count));
     }
 }

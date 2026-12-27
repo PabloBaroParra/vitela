@@ -557,6 +557,30 @@ comments-search = Search comments
 # $shown (Number), $count (Number) - comments found and in the document.
 comments-search-count = { $shown } of { $count }
 comments-search-empty = No comments match your search.
+comments-filter = Filter
+# $count (Number) - values picked.
+comments-filter-active = Filter ({ $count })
+comments-filter-tooltip = Filter comments by author, page, color and type
+# $count (Number) - values picked.
+comments-filter-active-label = Filter comments, { $count } active
+comments-filter-clear = Clear filters
+comments-filter-empty = No comments match the filters.
+comments-filter-author = Author
+comments-filter-no-author = No author
+comments-filter-page = Page
+# $page (Number) - one-based page number.
+comments-filter-page-number = Page { $page }
+comments-filter-color = Color
+comments-filter-type = Type
+comments-kind-note = Note
+comments-kind-highlight = Highlight
+comments-kind-underline = Underline
+comments-kind-strikeout = Strikeout
+comments-kind-ink = Ink
+comments-kind-shape = Shape
+comments-kind-free-text = Free text
+comments-kind-stamp = Stamp
+comments-kind-other = Other
 comments-resolved = Resolved
 comments-locked = Locked against accidental changes
 comments-resolve = Resolve

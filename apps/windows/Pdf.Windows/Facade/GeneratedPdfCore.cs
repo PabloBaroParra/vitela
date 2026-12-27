@@ -204,7 +204,11 @@ internal sealed partial class GeneratedPdfCore : IPdfCore
         {
             var rect = new AnnotationRect(thread.Rect.X, thread.Rect.Y, thread.Rect.Width, thread.Rect.Height);
             Comment Convert(FfiThreadComment comment) => new(thread.Page, rect, comment.Contents, comment.Author, comment.Date, comment.AnnotationId);
-            return new CommentThread(Convert(thread.Root), [.. thread.Replies.Select(Convert)], thread.Resolved, thread.Locked, thread.Root.TextEditable);
+            return new CommentThread(Convert(thread.Root), [.. thread.Replies.Select(Convert)], thread.Resolved, thread.Locked, thread.Root.TextEditable)
+            {
+                Subtype = thread.Subtype,
+                Color = thread.Color is { } color ? new(color.R, color.G, color.B) : null,
+            };
         })];
 
     public PdfCoreDocumentInfo ReadDocumentInfo(IPdfCoreDocument document)

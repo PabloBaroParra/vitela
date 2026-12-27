@@ -329,7 +329,12 @@ public sealed record Comment(uint PageIndex, AnnotationRect Rect, string Content
 /// answer for the root's text while the thread is unlocked; a locked thread
 /// refuses everything but unlocking it.
 /// </summary>
-public sealed record CommentThread(Comment Root, IReadOnlyList<Comment> Replies, bool Resolved = false, bool Locked = false, bool TextEditable = false);
+public sealed record CommentThread(Comment Root, IReadOnlyList<Comment> Replies, bool Resolved = false, bool Locked = false, bool TextEditable = false)
+{
+    /// <summary>The PDF <c>/Subtype</c> of the annotation that carries the root, and that annotation's own colour.</summary>
+    public string Subtype { get; init; } = "Text";
+    public AnnotationColor? Color { get; init; }
+}
 
 public sealed record AnnotationState(string SessionId, IReadOnlyList<Annotation> Annotations, bool EditingAllowed, bool CanUndo, bool CanRedo)
 {
