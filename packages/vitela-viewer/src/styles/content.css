@@ -225,7 +225,8 @@
 }
 
 /* How the selected text looks: whether it is the whole paragraph, a row for
-   the size, one for the colour and its swatches, and why it cannot change.
+   the size, one for the colour and its swatches, one for where the lines are
+   aligned and one for how far apart they are, and why it cannot change.
    The rows wrap: the panel is as narrow as a phone. */
 .text-look {
   display: grid;
@@ -234,7 +235,10 @@
 }
 
 .text-look__whole,
-.text-look__size,
+.text-look__points,
+.text-look__stepper,
+.text-look__align,
+.text-look__align-buttons,
 .text-look__color {
   display: flex;
   flex-wrap: wrap;
@@ -242,11 +246,40 @@
   gap: 6px;
 }
 
-.text-look__size label {
+/* A caption too long to sit beside its control goes over it. */
+.text-look__points label {
   flex: 1 1 auto;
 }
 
-.text-look__size input {
+/* − and + stay with their field. */
+.text-look__stepper,
+.text-look__align-buttons {
+  flex-wrap: nowrap;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.text-look__align-buttons button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 7px;
+}
+
+.text-look__align-buttons svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Under the pointer too, where a button would take another ground. */
+.text-look__align-buttons button[aria-pressed='true'],
+.text-look__align-buttons button[aria-pressed='true']:not(:disabled):not([aria-disabled='true']) {
+  background: var(--accent-fill);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.text-look__points input {
   box-sizing: border-box;
   width: 5.5em;
   min-width: 0;

@@ -335,11 +335,13 @@ function fakeCore(
     removeContentSelection: (...args) => command({ kind: 'selection', op: 'removeContentSelection', args }),
     pasteContent: (...args) => command({ kind: 'selection', op: 'pasteContent', args }),
     textStyleRequest: () => {
-      const asked: { size?: number; fill?: number[] } = {};
+      const asked: { size?: number; fill?: number[]; align?: string; leading?: number } = {};
       return {
         asked,
         setSize: (points: number) => void (asked.size = points),
         setFill: (r: number, g: number, b: number) => void (asked.fill = [r, g, b]),
+        setAlignment: (name: string) => void (asked.align = name),
+        setLeading: (points: number) => void (asked.leading = points),
         free: () => freed.push('textStyleRequest'),
       };
     },
@@ -622,6 +624,19 @@ function fakeCore(
       const run = (more: object) => ({ fontSize: 12, fillRgb: undefined, sizeRefusal: undefined, fillRefusal: undefined, free: () => freed.push('runOffer'), ...more });
       return {
         takeRuns: () => [run({ fillRgb: new Float64Array([1, 0.5, 0]) }), run({ fontSize: 14, sizeRefusal: 'noSize', fillRefusal: 'aNewOne' })],
+        takeParagraph: () =>
+          runIds.length < 3
+            ? undefined
+            : {
+                alignedAs: ['center', 'aNewOne'],
+                leading: 14.5,
+                evenlySpaced: false,
+                refusal: undefined,
+                spacingRefusal: 'textBeside',
+                justifyRefusal: 'gapsTooWide',
+                edgeRefusal: undefined,
+                free: () => freed.push('paragraphOffer'),
+              },
         free: () => freed.push('offer'),
       };
     },
@@ -2652,6 +2667,7 @@ describe('documentEngine forms', () => {
         // A refusal this side has no word for is still one.
         { sizePt: 14, color: null, sizeRefusal: 'noSize', colorRefusal: 'other' },
       ],
+      paragraph: null,
     });
     expect(freed).toEqual(expect.arrayContaining(['offer', 'runOffer', 'runOffer']));
     expect(await engine.textOffer(handle, 0, [9])).toBeNull();
@@ -2677,6 +2693,28 @@ describe('documentEngine forms', () => {
     expect(styled.at(-1)!.at(-1)).toEqual({ fill: [1, 2, 3] });
     expect(lost.styledMembers).toBeNull();
     expect((await engine.undo(handle)).styledMembers).toBeUndefined();
+  });
+
+  it('reads how the lines of a paragraph are arranged, freeing it, and arranges them as one step', async () => {
+    const { core, edits, styled, freed } = fakeCore();
+    const engine = documentEngine(core, upright, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    expect((await engine.textOffer(handle, 0, [0, 1, 2]))!.paragraph).toEqual({
+      alignedAs: ['center'],
+      leadingPt: 14.5,
+      evenlySpaced: false,
+      refusal: null,
+      spacingRefusal: 'textBeside',
+      justifyRefusal: 'gapsTooWide',
+      edgeRefusal: null,
+    });
+    expect(freed).toEqual(expect.arrayContaining(['paragraphOffer', 'offer']));
+    const members = { runIds: [0, 1, 2], imageIds: [], pathIds: [] };
+    await engine.applyEdit(handle, { kind: 'setTextStyle', page: 0, members, change: { alignment: 'justified' } });
+    expect(styled.at(-1)!.at(-1)).toEqual({ align: 'justified' });
+    const edited = await engine.applyEdit(handle, { kind: 'setTextStyle', page: 0, members, change: { leadingPt: 18 } });
+    expect(styled.at(-1)!.at(-1)).toEqual({ leading: 18 });
+    expect(edited.styledMembers?.runIds).toEqual([100, 101, 102]);
   });
 
   it('frees the request of a text style the core refuses, and takes back one that cannot be drawn', async () => {

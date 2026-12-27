@@ -46,10 +46,10 @@ pub use dto::{
     CompressRefusalEntry, CompressedSave, ContentImageEntry, ContentMembersEntry, ContentPathEntry,
     ContentRunEntry, DocumentBlock, DocumentPropertiesEntry, FlattenedDocument, FontProgramEntry,
     FormFieldEntry, FreeTextLines, ImagesToPdfResult, ImportedPages, OpenedCertificate,
-    OpenedImageExport, PageCharacters, PageContentEntry, PageDimensions, PreparedImport,
-    RenderedPage, SearchMatch, SignatureEntry, SignaturesRead, SplitPart, TextBlockEntry,
-    TextLineEntry, TextOfferEntry, TextRun, TextRunLookEntry, TextRunOfferEntry, TextRunStyleEntry,
-    WatermarkLook,
+    OpenedImageExport, PageCharacters, PageContentEntry, PageDimensions, ParagraphOfferEntry,
+    PreparedImport, RenderedPage, SearchMatch, SignatureEntry, SignaturesRead, SplitPart,
+    TextBlockEntry, TextLineEntry, TextOfferEntry, TextRun, TextRunLookEntry, TextRunOfferEntry,
+    TextRunStyleEntry, WatermarkLook,
 };
 #[cfg(target_arch = "wasm32")]
 pub use engine::{

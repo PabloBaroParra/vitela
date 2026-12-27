@@ -1,28 +1,20 @@
-// The size and the colour of the selected text, in the "Edit content" mode's
-// block of the tools panel. Presentational.
+// How the selected text looks, in the "Edit content" mode's block of the tools
+// panel: its size and its colour, and how the lines of a whole paragraph are
+// arranged (`LinesControls`). Presentational.
 //
 // A control that may not be used now is `aria-disabled` or read-only, never
 // `disabled`: it would lose the focus while a change runs. Why it may not is
 // said under them.
 
 import { useEffect, useId, useRef, type CSSProperties } from 'react';
-import type { TextStyleRefusal } from '@vitela/core';
 import { useT } from '../../i18n/LocaleContext';
 import { PALETTE } from '../annotations/drawing';
 import { colorCss, sameColor } from '../annotations/geometry';
+import { LinesControls } from './LinesControls';
+import { PointsField } from './PointsField';
 import { hexOf, rgbOf } from './textLook';
+import { refusalText } from './textRefusals';
 import type { TextLookEditing } from './useTextLook';
-
-const REFUSALS = {
-  invisible: 'content.lookInvisible',
-  clips: 'content.lookClips',
-  outlineOnly: 'content.lookOutlineOnly',
-  drawnGlyphs: 'content.lookDrawnGlyphs',
-  drawnAgain: 'content.lookDrawnAgain',
-  noSize: 'content.lookNoSize',
-  borrowedColor: 'content.lookBorrowedColor',
-  other: 'content.lookOther',
-} as const satisfies Record<TextStyleRefusal, string>;
 
 export function TextLookControls({ editing }: { readonly editing: TextLookEditing }) {
   const t = useT();
@@ -40,10 +32,11 @@ export function TextLookControls({ editing }: { readonly editing: TextLookEditin
   }, [shown, settlePicked]);
   if (!view) return null;
 
-  const { look, canSize, canColor, canStep } = view;
+  const { look, size, canColor, lines } = view;
   const color = look && typeof look.color === 'object' ? look.color : null;
   const colorText = color ? hexOf(color).toUpperCase() : look ? t(look.color === 'mixed' ? 'content.mixed' : 'content.unknown') : '';
-  const why = view.typing ? [t('content.lookWhileTyping')] : view.refusals.map((refusal) => t(REFUSALS[refusal]));
+  const why = view.typing ? [t('content.lookWhileTyping')] : view.refusals.map((refusal) => refusalText(refusal, t));
+  if (lines?.needsWhole && !view.typing) why.push(t('content.linesNeedWhole'));
   const whyId = why.length > 0 ? `${id}-why` : undefined;
   const off = (can: boolean) => (can ? undefined : 'true');
   return (
@@ -54,35 +47,19 @@ export function TextLookControls({ editing }: { readonly editing: TextLookEditin
           {t('content.wholeParagraph')}
         </label>
       )}
-      <div className="text-look__size">
-        <label htmlFor={`${id}-size`}>{t('content.size')}</label>
-        <button type="button" aria-label={t('content.sizeDown')} aria-disabled={off(canStep)} onClick={() => editing.step(-1)}>
-          −
-        </button>
-        <input
-          id={`${id}-size`}
-          type="text"
-          inputMode="decimal"
-          autoComplete="off"
-          aria-label={t('content.sizeName')}
-          placeholder={look?.size === 'mixed' ? t('content.mixed') : undefined}
-          value={view.size}
-          readOnly={!canSize}
-          onChange={(event) => editing.type(event.currentTarget.value)}
-          onBlur={editing.commitSize}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') editing.commitSize();
-            else if (event.key === 'Escape') editing.cancelSize();
-            else if (event.key === 'ArrowUp') editing.step(1);
-            else if (event.key === 'ArrowDown') editing.step(-1);
-            else return;
-            event.preventDefault();
-          }}
-        />
-        <button type="button" aria-label={t('content.sizeUp')} aria-disabled={off(canStep)} onClick={() => editing.step(1)}>
-          +
-        </button>
-      </div>
+      <PointsField
+        className="text-look__size"
+        view={size}
+        caption={t('content.size')}
+        name={t('content.sizeName')}
+        less={t('content.sizeDown')}
+        more={t('content.sizeUp')}
+        placeholder={look?.size === 'mixed' ? t('content.mixed') : undefined}
+        onType={(text) => editing.type('size', text)}
+        onCommit={(entered) => editing.commitField('size', entered)}
+        onCancel={() => editing.cancelField('size')}
+        onStep={(by) => editing.step('size', by)}
+      />
       <div className="text-look__color" role="group" aria-label={t('content.colorName', { color: colorText })}>
         <span className="text-look__label">{t('content.color')}</span>
         <span className="text-look__value">{colorText}</span>
@@ -119,6 +96,7 @@ export function TextLookControls({ editing }: { readonly editing: TextLookEditin
           }}
         />
       </div>
+      {lines && <LinesControls view={lines} editing={editing} whyId={whyId} />}
       {why.length > 0 && (
         <div id={whyId}>
           {why.map((reason) => (

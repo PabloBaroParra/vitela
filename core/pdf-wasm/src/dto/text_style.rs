@@ -4,7 +4,8 @@
 
 use wasm_bindgen::prelude::*;
 
-use pdf_edit::{TextStyleOffer, TextStyleRefusal};
+use pdf_document::{LineAlign, LineAnchor};
+use pdf_edit::{ParagraphOffer, TextStyleOffer, TextStyleRefusal};
 
 use crate::model::{ContentMembers, TextOffer};
 
@@ -29,6 +30,82 @@ impl TextOfferEntry {
         let runs = std::mem::take(&mut self.offer.runs).into_iter();
         runs.map(|offer| TextRunOfferEntry { offer }).collect()
     }
+
+    /// How the lines of the text are arranged, moved out; `undefined` when it
+    /// is not exactly one paragraph of several lines.
+    #[wasm_bindgen(js_name = takeParagraph)]
+    pub fn take_paragraph(&mut self) -> Option<ParagraphOfferEntry> {
+        let offer = self.offer.paragraph.take()?;
+        Some(ParagraphOfferEntry { offer })
+    }
+}
+
+/// How the lines of a paragraph are arranged, and what of it can be changed.
+/// A refusal is a `refusal_code`, or `undefined`.
+#[wasm_bindgen]
+pub struct ParagraphOfferEntry {
+    offer: ParagraphOffer,
+}
+
+#[wasm_bindgen]
+impl ParagraphOfferEntry {
+    /// The alignments the lines are at already, of [`ALIGNMENTS`]: several
+    /// where they are as wide as each other.
+    #[wasm_bindgen(getter, js_name = alignedAs)]
+    pub fn aligned_as(&self) -> Vec<String> {
+        let at = ALIGNMENTS.iter().filter(|(_, at)| self.offer.is_at(*at));
+        at.map(|(name, _)| name.to_string()).collect()
+    }
+
+    /// From one baseline to the next in points, on average.
+    #[wasm_bindgen(getter)]
+    pub fn leading(&self) -> f64 {
+        self.offer.leading
+    }
+
+    /// Whether every line is as far below the one above as the next.
+    #[wasm_bindgen(getter, js_name = evenlySpaced)]
+    pub fn evenly_spaced(&self) -> bool {
+        self.offer.is_evenly_spaced()
+    }
+
+    /// Why its lines can be neither aligned nor spaced otherwise.
+    #[wasm_bindgen(getter)]
+    pub fn refusal(&self) -> Option<String> {
+        self.offer.refusal.map(refusal_code)
+    }
+
+    /// Why they cannot be put closer or further apart, where that is all.
+    #[wasm_bindgen(getter, js_name = spacingRefusal)]
+    pub fn spacing_refusal(&self) -> Option<String> {
+        self.offer.spacing_refusal.map(refusal_code)
+    }
+
+    /// Why they cannot be justified, where that is all.
+    #[wasm_bindgen(getter, js_name = justifyRefusal)]
+    pub fn justify_refusal(&self) -> Option<String> {
+        self.offer.justify_refusal.map(refusal_code)
+    }
+
+    /// Why they can only stay justified, where that is all.
+    #[wasm_bindgen(getter, js_name = edgeRefusal)]
+    pub fn edge_refusal(&self) -> Option<String> {
+        self.offer.edge_refusal.map(refusal_code)
+    }
+}
+
+/// The alignments of a paragraph, by the names they cross under.
+const ALIGNMENTS: [(&str, LineAlign); 4] = [
+    ("left", LineAlign::To(LineAnchor::Left)),
+    ("center", LineAlign::To(LineAnchor::Center)),
+    ("right", LineAlign::To(LineAnchor::Right)),
+    ("justified", LineAlign::Justified),
+];
+
+/// The alignment that crosses as `name`.
+pub(crate) fn alignment_named(name: &str) -> Option<LineAlign> {
+    let mut named = ALIGNMENTS.iter().filter(|(known, _)| *known == name);
+    named.next().map(|(_, align)| *align)
 }
 
 /// How one run looks and what of it can be changed.
@@ -101,7 +178,7 @@ fn numbers(ids: &[u64]) -> Vec<f64> {
 }
 
 /// The name a refusal crosses under; the shell words it for the reader.
-fn refusal_code(refusal: TextStyleRefusal) -> String {
+pub(crate) fn refusal_code(refusal: TextStyleRefusal) -> String {
     use TextStyleRefusal as R;
     let code = match refusal {
         R::Invisible => "invisible",
@@ -111,22 +188,21 @@ fn refusal_code(refusal: TextStyleRefusal) -> String {
         R::DrawnAgain => "drawnAgain",
         R::NoSize => "noSize",
         R::BorrowedColour => "borrowedColor",
-        // Neither a size nor a colour is refused for these: they are about a
-        // value, or about where lines and letters go.
-        R::SizeOutOfRange
-        | R::NotOneParagraph
-        | R::SharedLine
-        | R::PaintedTwice
-        | R::InTheWay
-        | R::TextBeside
-        | R::NotLevel
-        | R::InForm
-        | R::Clipped
-        | R::SpacingOutOfRange
-        | R::LetterSpacingOutOfRange
-        | R::NoSpaces
-        | R::GapsTooWide
-        | R::WordsPutApart => "other",
+        R::SizeOutOfRange => "sizeOutOfRange",
+        R::NotOneParagraph => "notOneParagraph",
+        R::SharedLine => "sharedLine",
+        R::PaintedTwice => "paintedTwice",
+        R::InTheWay => "inTheWay",
+        R::TextBeside => "textBeside",
+        R::NotLevel => "notLevel",
+        R::InForm => "inForm",
+        R::Clipped => "clipped",
+        R::SpacingOutOfRange => "spacingOutOfRange",
+        R::NoSpaces => "noSpaces",
+        R::GapsTooWide => "gapsTooWide",
+        R::WordsPutApart => "wordsPutApart",
+        // No letter spacing is asked for yet.
+        R::LetterSpacingOutOfRange => "other",
     };
     code.to_string()
 }

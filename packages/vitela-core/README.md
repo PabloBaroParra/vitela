@@ -296,12 +296,21 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   how runs look now, one entry per run the page paints them with — `sizePt`,
   `color` (`null` for one that cannot be read) and why either cannot change
   (`sizeRefusal`, `colorRefusal`: a `TextStyleRefusal`, or `null`).
+  When the runs are exactly one paragraph of several lines, `paragraph` says
+  how those are arranged, else it is `null`: `alignedAs` (every
+  `TextAlignment` they are at already), `leadingPt` (baseline to baseline, on
+  average), `evenlySpaced`, and why they cannot be moved at all (`refusal`),
+  spaced (`spacingRefusal`), justified (`justifyRefusal`) or put to an edge or
+  the centre (`edgeRefusal`).
   `applyEdit` with a `setTextStyle` (`page`, `members` and a `change`:
-  `sizePt`, 1–1000, `color`, or both) gives every run among the members the
+  `sizePt`, 1–1000, `color`, and for a whole paragraph `alignment` and
+  `leadingPt`, 0.9–2.4 times the size; any of them together) gives every run among the members the
   change as one step of its own; the images and shapes among them are left
   alone. Its answer has `styledMembers`: the members by the ids their page has
   for them now, in the order given, or `null` when one cannot be told — text
-  that changed may be anywhere, so do not look for it by its place.
+  that changed may be anywhere, so do not look for it by its place. Some
+  refusals are known only by trying: `textStyleRefusal(error)` reads the same
+  `TextStyleRefusal` from what it rejects with, or `null`.
   Images (T-260) are edited through `applyEdit` with an `ImageEdit` naming an
   image by the id its page's last read handed out: `moveImage` (`dx, dy`
   points on the page as drawn), `resizeImage` (`rect`, the box on the page as

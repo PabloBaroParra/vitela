@@ -162,7 +162,9 @@ In "Edit content" the tools panel shows the size and the colour of the
 selected text — a line, a whole paragraph, or every text of a selection — and
 changes them, one undo step per change: the size on Enter, on leaving the
 field or a point at a time, the colour from the palette or the browser's own
-picker. Text whose look cannot be changed says why. A document whose
+picker. A whole paragraph is also aligned — left, centred, right or
+justified — and its line spacing set. Text whose look cannot be changed says
+why. A document whose
 permissions withhold content changes does not offer the mode.
 
 ## Keys and drops

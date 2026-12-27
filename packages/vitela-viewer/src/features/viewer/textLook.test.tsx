@@ -1,222 +1,13 @@
 // The size and the colour of the text selected in "Edit content": what the
 // tools panel shows and asks of the engine, what is still selected and
-// focused afterwards, and what is refused. A small in-memory engine stands in
-// for the core.
+// focused afterwards, and what is refused.
 
-import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
-import { useState } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ContentImage, ContentMembers, ContentRun, Edit, EditedDocument, Engine, PageContent, Rgb, TextBlock, TextRunOffer, TextStyleEdit } from '@vitela/core';
-import { fakeEngine } from '../../test/fakeEngine';
-import { LocaleProvider } from '../../i18n/LocaleContext';
-import type { OpenDocument } from '../document/useDocument';
-import { MarkDirtyContext, SaveWaitsForEditsContext } from '../save/MarkDirtyContext';
-import { DocumentViewer } from './DocumentViewer';
+import { act, fireEvent, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import type { EditedDocument, TextStyleEdit } from '@vitela/core';
+import { BLACK, first, hello, hidden, info, open, other, photo, RED, SCALE, second, settle, stylingEngine, withPages, type Styled } from '../../test/textLookHarness';
 
-const SCALE = 96 / 72;
-const BLACK: Rgb = { r: 0, g: 0, b: 0 };
-const RED: Rgb = { r: 220, g: 40, b: 40 };
-type Styled = ContentRun & { readonly offer: TextRunOffer };
-const at = (left: number, top: number, width: number, height: number) => ({ pageIndex: 0, pending: false, rect: { left, top, width, height } });
-const text = (id: number, words: string, top: number, offer: Partial<TextRunOffer> = {}): Styled => ({
-  kind: 'run',
-  id,
-  ...at(100, top, 60, 12),
-  fontName: 'F1',
-  fontKind: 'standard14',
-  text: words,
-  editable: true,
-  offer: { sizePt: 12, color: BLACK, sizeRefusal: null, colorRefusal: null, ...offer },
-});
-const hello = text(1, 'Hello', 100);
-const other = text(2, 'Other', 150, { sizePt: 20, color: RED });
-const first = text(3, 'First line', 300);
-const second = text(4, 'Second line', 314);
-const hidden = text(5, 'Hidden', 400, { sizeRefusal: 'invisible', colorRefusal: 'invisible' });
-const photo: ContentImage = { kind: 'image', id: 6, ...at(100, 200, 100, 50), inline: false };
-
-const info: OpenDocument['info'] = {
-  pageCount: 1,
-  pages: [{ widthPt: 612, heightPt: 792, rotationDegrees: 0 }],
-  pageIds: [0],
-  textExtractionAllowed: true,
-  documentAssemblyAllowed: true,
-  blocks: [],
-  importRefusal: null,
-  annotationEditingAllowed: true,
-  formFillAllowed: true,
-  printAllowed: true,
-};
-
-/** Changes looks as the core does: the text grows (and moves), and a change may give every item another id. */
-function stylingEngine(initial: readonly (Styled | ContentImage)[], { renames = true } = {}) {
-  let history: (readonly (Styled | ContentImage)[])[] = [initial];
-  let revision = 0;
-  const edits: Edit[] = [];
-  const offers: (readonly number[])[] = [];
-  const now = () => history.at(-1)!;
-  const answer = (more: Partial<EditedDocument> = {}): EditedDocument =>
-    ({ info, canUndo: history.length > 1, canRedo: false, annotations: [], addedAnnotationId: null, formFields: [], paintRevision: ++revision, ...more }) as EditedDocument;
-  const style = ({ members, change }: TextStyleEdit): EditedDocument => {
-    const rename = (id: number) => (renames ? id + 10 : id);
-    for (const id of members.runIds) if (!now().some((item) => item.kind === 'run' && item.id === id)) throw new Error('the page has no text run with that id now');
-    history = [
-      ...history,
-      now().map((item) => {
-        if (item.kind !== 'run' || !members.runIds.includes(item.id)) return { ...item, id: rename(item.id) };
-        const sizePt = change.sizePt ?? item.offer.sizePt;
-        // It grows over its neighbours: where it was finds nothing for sure.
-        const rect = { ...item.rect, top: item.rect.top - (sizePt - item.offer.sizePt) * 5, height: sizePt };
-        return { ...item, id: rename(item.id), rect, offer: { ...item.offer, sizePt, color: change.color ?? item.offer.color } };
-      }),
-    ];
-    const renamed = (ids: readonly number[]) => ids.map(rename);
-    const styledMembers: ContentMembers = { runIds: renamed(members.runIds), imageIds: renamed(members.imageIds), pathIds: [] };
-    return answer({ styledMembers });
-  };
-  const engine = {
-    renderPage: async () => ({ width: 1, height: 1, rgba: new Uint8ClampedArray(4) }),
-    readPageContent: async (): Promise<PageContent> => ({
-      runs: now().filter((item) => item.kind === 'run'),
-      images: now().filter((item) => item.kind === 'image'),
-      paths: [],
-    }),
-    readParagraphBlocks: async (): Promise<TextBlock[]> => {
-      const lines = now().filter((item): item is Styled => item.kind === 'run' && item.text.endsWith('line'));
-      if (lines.length === 0) return [];
-      const [rect, runIds] = [lines[0]!.rect, lines.map(({ id }) => id)];
-      return [
-        { pageIndex: 0, runIds, rect, text: lines.map((line) => line.text).join('\n'), lines: lines.map((line) => ({ runIds: [line.id], rect: line.rect, text: line.text })), leadingPt: 14, alignment: 'left' } as unknown as TextBlock,
-      ];
-    },
-    textRunLook: async () => null,
-    textRunStyle: async () => null,
-    textRunFontProgram: async () => null,
-    checkImageReplacement: async () => {},
-    textOffer: async (_handle: number, _page: number, runIds: readonly number[]) => {
-      offers.push(runIds);
-      return { runs: runIds.map((id) => (now().find((item) => item.kind === 'run' && item.id === id) as Styled).offer) };
-    },
-    applyEdit: async (_handle: number, edit: Edit) => {
-      edits.push(edit);
-      if (edit.kind === 'setTextStyle') return style(edit);
-      if (edit.kind === 'moveTextRun' || edit.kind === 'moveContentSelection') {
-        const ids = edit.kind === 'moveTextRun' ? [edit.runId] : [...edit.members.runIds, ...edit.members.imageIds];
-        for (const id of ids) if (!now().some((item) => item.id === id)) throw new Error('the page has nothing with that id now');
-        const { dx, dy } = edit;
-        history = [...history, now().map((item) => (ids.includes(item.id) ? { ...item, rect: { ...item.rect, left: item.rect.left + dx, top: item.rect.top + dy } } : item))];
-      }
-      if (edit.kind === 'retypeTextRun') history = [...history, now().map((item) => (item.kind === 'run' && item.id === edit.runId ? { ...item, text: edit.text } : item))];
-      return answer();
-    },
-    undo: async () => {
-      history = history.slice(0, -1);
-      return answer();
-    },
-  } satisfies Partial<Engine>;
-  const styles = () => edits.filter((edit) => edit.kind === 'setTextStyle').map(({ members, change }) => ({ runs: members.runIds, ...change }));
-  return { engine, edits, styles, offers, now };
-}
-
-let settle: () => Promise<unknown> = async () => {};
-const waitForEdits = (settled: () => Promise<unknown>) => {
-  settle = settled;
-  return () => {};
-};
-
-function Host({ engine, initial = {} }: { engine: Engine; initial?: Partial<OpenDocument> }) {
-  const [contentEditing, setContentEditing] = useState(true);
-  const [document, setDocument] = useState<OpenDocument>({ name: 'a.pdf', info, handle: 1, generation: 1, annotations: [], canUndo: false, canRedo: false, ...initial });
-  return (
-    <MarkDirtyContext.Provider value={() => {}}>
-      <SaveWaitsForEditsContext.Provider value={waitForEdits}>
-        <DocumentViewer
-          engine={engine}
-          document={document}
-          contentEditing={contentEditing}
-          onContentEditingEnd={() => setContentEditing(false)}
-          mode="edit"
-          onEdited={(_handle, edited) => {
-            setDocument((shown) => ({ ...shown, ...edited }));
-            return true;
-          }}
-          onStampImage={() => {}}
-        />
-      </SaveWaitsForEditsContext.Provider>
-    </MarkDirtyContext.Provider>
-  );
-}
-
-async function open(items: readonly (Styled | ContentImage)[], overrides: Partial<Engine> = {}, options: { renames?: boolean; locale?: 'en' | 'es'; initial?: Partial<OpenDocument> } = {}) {
-  const fake = stylingEngine(items, options);
-  const view = render(
-    <LocaleProvider locale={options.locale ?? 'en'}>
-      <Host engine={fakeEngine({ ...fake.engine, ...overrides })} initial={options.initial} />
-    </LocaleProvider>,
-  );
-  const layer = () => view.container.querySelector<HTMLElement>('.content-layer')!;
-  await waitFor(() => expect(layer().dataset.state).toBe('ready'));
-  const point = (x: number, y: number, buttons: number, more = {}) => ({ pointerId: 1, button: 0, buttons, isPrimary: true, clientX: x * SCALE, clientY: y * SCALE, ...more });
-  /** Drags what is selected from one point to another. */
-  const pull = (from: readonly [number, number], to: readonly [number, number]) => {
-    fireEvent.pointerDown(layer(), point(...from, 1));
-    fireEvent.pointerMove(layer(), point(...to, 1));
-    fireEvent.pointerUp(layer(), point(...to, 0));
-  };
-  const click = (x: number, y: number, more = {}) => {
-    fireEvent.pointerDown(layer(), point(x, y, 1, more));
-    fireEvent.pointerUp(layer(), point(x, y, 0, more));
-  };
-  /** Drags a marquee from one point to another; `middle` runs between the press and the rest. */
-  const marquee = async (from: readonly [number, number], to: readonly [number, number], more = {}, middle: () => Promise<void> = async () => {}) => {
-    fireEvent.pointerDown(layer(), point(...from, 1, more));
-    await middle();
-    fireEvent.pointerMove(layer(), point(...to, 1, more));
-    fireEvent.pointerUp(layer(), point(...to, 0, more));
-  };
-  /** The words of the selected runs, and how many other items are selected. */
-  const chosen = () =>
-    [...view.container.querySelectorAll<HTMLElement>('.content-outline[data-state="selected"]')].map(({ style }) => {
-      const [left, top] = [parseFloat(style.left) / SCALE, parseFloat(style.top) / SCALE];
-      const item = fake.now().find(({ rect }) => Math.abs(rect.left - left) < 0.5 && Math.abs(rect.top - top) < 0.5);
-      return item?.kind === 'run' ? item.text : item?.kind;
-    });
-  const card = () => view.container.querySelector<HTMLElement>('.text-look');
-  const size = () => card()!.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!;
-  const picker = () => card()!.querySelector<HTMLInputElement>('input[type="color"]')!;
-  const colour = () => card()!.querySelector('.text-look__value')!.textContent;
-  const swatch = (name: string) => within(card()!).getByRole('button', { name });
-  /** Waits until the card shows `value` as the size of what is selected, ready to change. */
-  const shows = (value: string) =>
-    waitFor(() => {
-      expect(size().value).toBe(value);
-      expect(size().readOnly).toBe(false);
-    });
-  const type = (value: string) => {
-    act(() => size().focus());
-    fireEvent.change(size(), { target: { value } });
-  };
-  const enter = () => fireEvent.keyDown(size(), { key: 'Enter' });
-  const selected = () => view.container.querySelectorAll('.content-outline[data-state="selected"]').length;
-  /** What picking `hex` in the browser's own picker does: input events while dragging, one change at the end. */
-  const drag = (...hexes: string[]) => {
-    for (const hex of hexes) fireEvent.input(picker(), { target: { value: hex } });
-  };
-  const letGo = () => fireEvent(picker(), new Event('change', { bubbles: true }));
-  return { ...view, ...fake, layer, click, pull, marquee, chosen, card, size, picker, colour, swatch, shows, type, enter, selected, drag, letGo };
-}
-
-beforeEach(() => {
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
-  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ putImageData: () => {} } as unknown as CanvasRenderingContext2D);
-  vi.stubGlobal('ImageData', class {});
-});
-afterEach(() => {
-  cleanup();
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-});
+withPages();
 
 describe('the size of the selected text', () => {
   it('is shown once text is selected, and not for an image', async () => {
@@ -549,12 +340,13 @@ describe('the colour of the selected text', () => {
       applyEdit: async (handle, edit) => ({ ...(await fake.engine.applyEdit(handle, edit)), paintRevision: ++revision }),
       undo: async () => ({ ...(await fake.engine.undo()), paintRevision: --revision }),
       // The new look is still on its way when it is undone.
-      textOffer: (...args) => (++asked === 2 ? new Promise(() => {}) : fake.engine.textOffer(...args)),
+      textOffer: (...args) => (++asked === 3 ? new Promise(() => {}) : fake.engine.textOffer(...args)),
     });
     click(110, 105);
     await shows('12');
     fireEvent.click(swatch('Red'));
-    await waitFor(() => expect(asked).toBe(2));
+    // The step asked too, to see whether the text was red already.
+    await waitFor(() => expect(asked).toBe(3));
     fireEvent.click(getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(getByRole('button', { name: 'Undo' }).getAttribute('aria-disabled')).toBe('true'));
     click(110, 105);

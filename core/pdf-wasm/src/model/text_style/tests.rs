@@ -3,6 +3,8 @@ use crate::model::{pdfs, SelectionEdit, TextBlockEdit, TextRunEdit};
 use pdf_edit::TextStyleRefusal;
 use pdf_manip::OpenCredentials;
 
+mod paragraph;
+
 const RED: [u8; 3] = [220, 40, 40];
 
 fn open(bytes: &[u8]) -> DocumentModel {
@@ -118,6 +120,7 @@ fn both_at_once_are_one_step() {
     let both = TextStyleChange {
         size: Some(20.0),
         fill: Some(RED),
+        ..TextStyleChange::default()
     };
     change(&mut model, &["Hello"], both);
     assert_eq!(steps(&mut model), 1);

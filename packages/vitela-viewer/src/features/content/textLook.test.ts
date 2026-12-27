@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import type { Rgb, TextRunOffer } from '@vitela/core';
+import type { ParagraphOffer, Rgb, TextRunOffer } from '@vitela/core';
 import { answeredItems } from './selection';
-import { hexOf, lookOf, parseSize, rgbOf, sameLook, stepSize } from './textLook';
+import { changedLook, hexOf, LOOK_FIELDS, lookAfter, lookOf, parseSize, rgbOf, sameLook, stepSize } from './textLook';
 
 const RED: Rgb = { r: 220, g: 40, b: 40 };
 const run = (more: Partial<TextRunOffer> = {}): TextRunOffer => ({ sizePt: 12, color: RED, sizeRefusal: null, colorRefusal: null, ...more });
 
 describe('how several runs look as one', () => {
   it('is what they share, rounded as it is shown', () => {
-    expect(lookOf([run({ sizePt: 11.9999 }), run()])).toEqual({ size: 12, color: RED, sizeRefusal: null, colorRefusal: null });
+    expect(lookOf([run({ sizePt: 11.9999 }), run()])).toEqual({ size: 12, color: RED, sizeRefusal: null, colorRefusal: null, lines: null });
     expect(lookOf([run({ sizePt: 10.126 })])?.size).toBe(10.13);
     expect(lookOf([])).toBeNull();
   });
@@ -64,6 +64,51 @@ it('tells a value already there from a new one', () => {
   expect(sameLook(look, { sizePt: 12 })).toBe(true);
   expect(sameLook(look, { sizePt: 12, color: { r: 0, g: 0, b: 0 } })).toBe(false);
   expect(sameLook({ ...look, color: 'mixed' }, { color: RED })).toBe(false);
+});
+
+describe('the lines of a paragraph', () => {
+  const offer: ParagraphOffer = { alignedAs: ['left'], leadingPt: 14.399, evenlySpaced: true, refusal: null, spacingRefusal: null, justifyRefusal: null, edgeRefusal: null };
+  const lines = (more: Partial<ParagraphOffer> = {}) => lookOf([run()], { ...offer, ...more })!;
+
+  it('are held by the reason that holds all of them, else each by its own', () => {
+    expect(lines().lines).toEqual({ alignedAs: ['left'], leading: 14.4, evenlySpaced: true, edgeRefusal: null, justifyRefusal: null, spacingRefusal: null });
+    const each = { spacingRefusal: 'textBeside', justifyRefusal: 'gapsTooWide', edgeRefusal: 'wordsPutApart' } as const;
+    expect(lines(each).lines).toMatchObject(each);
+    expect(lines({ ...each, refusal: 'notLevel' }).lines).toMatchObject({ spacingRefusal: 'notLevel', justifyRefusal: 'notLevel', edgeRefusal: 'notLevel' });
+  });
+
+  it('are there already by what the core says, not by the one it calls them', () => {
+    expect(sameLook(lines({ alignedAs: ['left', 'right'] }), { alignment: 'right' })).toBe(true);
+    // Justified lines are at the left as well, but going there takes that back.
+    expect(sameLook(lines({ alignedAs: ['justified'] }), { alignment: 'left' })).toBe(false);
+    expect(sameLook(lines(), { leadingPt: 14.4 })).toBe(true);
+    expect(sameLook(lines({ evenlySpaced: false }), { leadingPt: 14.4 })).toBe(false);
+    expect(sameLook(lookOf([run()])!, { alignment: 'left' })).toBe(false);
+  });
+
+  it('have no spacing that is known once another size was asked for, until one is', () => {
+    const larger = changedLook(lines(), { sizePt: 14 });
+    expect(larger.lines).toMatchObject({ alignedAs: ['left'], leading: null });
+    expect(sameLook(larger, { leadingPt: 14.4 })).toBe(false);
+    expect(lookAfter(lines(), [{ sizePt: 14 }, { leadingPt: 20 }]).lines?.leading).toBe(20);
+    expect(lookAfter(lines(), [{ leadingPt: 20 }, { sizePt: 14 }]).lines?.leading).toBeNull();
+    expect(changedLook(lines({ evenlySpaced: false }), { leadingPt: 14.4, alignment: 'center' }).lines).toMatchObject({ alignedAs: ['center'], leading: 14.4, evenlySpaced: true });
+  });
+
+  it.each([
+    ['14,4 pt', 14.4],
+    ['7.126', 7.13],
+    ['0.001', null],
+    ['0', null],
+    ['-14', null],
+    ['', null],
+    ['wide', null],
+  ])('have a spacing typed as %j read as %j', (text, spacing) => expect(LOOK_FIELDS.leading.parse(text)).toBe(spacing));
+
+  it('step by a point and stay more than nothing apart', () => {
+    expect(LOOK_FIELDS.leading.step(14.4, -1)).toBe(13.4);
+    expect(LOOK_FIELDS.leading.step(0.5, -1)).toBe(0.01);
+  });
 });
 
 describe('the members a change answered', () => {

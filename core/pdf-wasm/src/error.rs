@@ -97,6 +97,9 @@ impl ErrorKind {
 pub struct EngineError {
     pub kind: ErrorKind,
     pub message: String,
+    /// Why some text cannot be changed as asked, when that is what failed: a
+    /// UI words it for its reader in place of `message`.
+    pub text_style: Option<pdf_edit::TextStyleRefusal>,
 }
 
 impl EngineError {
@@ -104,6 +107,7 @@ impl EngineError {
         EngineError {
             kind,
             message: message.into(),
+            text_style: None,
         }
     }
 
@@ -254,8 +258,10 @@ impl From<pdf_save::RecordError> for EngineError {
     /// worded for the reader), or one that does not apply to its page, by
     /// the kinds `pdf-ffi` gives the same failures: a character the font
     /// cannot show and a picture that does not decode keep their own.
+    /// Why a text cannot look as asked is kept by name.
     fn from(err: pdf_save::RecordError) -> Self {
-        match err {
+        let text_style = pdf_save::text_style_refusal(&err);
+        let error = match err {
             pdf_save::RecordError::Refused(detail) => {
                 Self::new(ErrorKind::UnsupportedOperation, detail)
             }
@@ -273,6 +279,10 @@ impl From<pdf_save::RecordError> for EngineError {
             pdf_save::RecordError::Invalid(other) => {
                 Self::new(ErrorKind::UnsupportedOperation, other.to_string())
             }
+        };
+        Self {
+            text_style,
+            ..error
         }
     }
 }

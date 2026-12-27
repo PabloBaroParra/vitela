@@ -226,12 +226,27 @@ export interface ContentMembers {
 }
 
 /**
- * Why some text cannot take another size or colour: it paints nothing
+ * Why some text cannot be changed as asked. Of any text: it paints nothing
  * (`invisible`), the page paints through it (`clips`), only its outline is
  * drawn (`outlineOnly`), its font draws its letters itself (`drawnGlyphs`),
  * the page draws it more than once (`drawnAgain`), it is drawn with no size at
- * all (`noSize`), its colour comes from outside it (`borrowedColor`), or a
- * reason of the core's this version has no name for (`other`).
+ * all (`noSize`), its colour comes from outside it (`borrowedColor`), or the
+ * size asked for is none it can have (`sizeOutOfRange`).
+ *
+ * Of the lines of a paragraph: they are not the whole of one
+ * (`notOneParagraph`), a line has other text next to it (`sharedLine`), the
+ * text is drawn twice in the same place (`paintedTwice`), other text is
+ * between the lines or where they would go (`inTheWay`), there is text beside
+ * them as in columns, which holds their spacing (`textBeside`), they are not
+ * level on the page as it is shown (`notLevel`), the page draws them as part
+ * of one piece (`inForm`), they might leave the page or the area they show in
+ * (`clipped`), or the line spacing asked for is not 0.9 to 2.4 times the text
+ * size (`spacingOutOfRange`). Of justifying them: the spaces between their
+ * words cannot be widened (`noSpaces`), a line is too short to fill the width
+ * (`gapsTooWide`), or the file's own justified words cannot be put closer
+ * again, so they can only stay so (`wordsPutApart`).
+ *
+ * `other` is a reason of the core's this version has no name for.
  */
 export type TextStyleRefusal =
   | 'invisible'
@@ -241,7 +256,41 @@ export type TextStyleRefusal =
   | 'drawnAgain'
   | 'noSize'
   | 'borrowedColor'
+  | 'sizeOutOfRange'
+  | 'notOneParagraph'
+  | 'sharedLine'
+  | 'paintedTwice'
+  | 'inTheWay'
+  | 'textBeside'
+  | 'notLevel'
+  | 'inForm'
+  | 'clipped'
+  | 'spacingOutOfRange'
+  | 'noSpaces'
+  | 'gapsTooWide'
+  | 'wordsPutApart'
   | 'other';
+
+/** Where the lines of a paragraph go in the box they share; justified, all but the last fill it. */
+export type TextAlignment = 'left' | 'center' | 'right' | 'justified';
+
+/** How the lines of a paragraph are arranged, and what of it can be changed (`null`: it can). */
+export interface ParagraphOffer {
+  /** Every alignment its lines are at already: several where they are as wide as each other. */
+  readonly alignedAs: readonly TextAlignment[];
+  /** From one baseline to the next in points, on average. */
+  readonly leadingPt: number;
+  /** Whether every line is as far below the one above as the next. */
+  readonly evenlySpaced: boolean;
+  /** Why its lines can be neither aligned nor spaced otherwise. */
+  readonly refusal: TextStyleRefusal | null;
+  /** Why they cannot be put closer or further apart, where that is all. */
+  readonly spacingRefusal: TextStyleRefusal | null;
+  /** Why they cannot be justified, where that is all. */
+  readonly justifyRefusal: TextStyleRefusal | null;
+  /** Why they can only stay justified, where that is all. */
+  readonly edgeRefusal: TextStyleRefusal | null;
+}
 
 /** How one run looks now, and what of it can be changed (`null`: it can). */
 export interface TextRunOffer {
@@ -257,6 +306,8 @@ export interface TextRunOffer {
 export interface TextOffer {
   /** One per run the page paints the text with: a run written in two fonts for want of a letter is two. */
   readonly runs: readonly TextRunOffer[];
+  /** `null` when the runs are not exactly one paragraph of several lines. */
+  readonly paragraph: ParagraphOffer | null;
 }
 
 /** What to change about texts; what is left out stays as it is. */
@@ -264,6 +315,10 @@ export interface TextStyleChange {
   /** 1–1000 points, as the reader sees them. */
   readonly sizePt?: number;
   readonly color?: Rgb;
+  /** Where the lines go: only for all of one paragraph of several lines. */
+  readonly alignment?: TextAlignment;
+  /** From one baseline to the next in points, 0.9 to 2.4 times the text size; as `alignment`. */
+  readonly leadingPt?: number;
 }
 
 /**
@@ -279,7 +334,8 @@ export interface TextStyleChange {
  * `TextExtractionDenied`), then `PageIndexOutOfBounds`, or
  * `UnsupportedOperation` for members with no text, an item the page does not
  * hold now, a size out of range or text that cannot take the change (ask
- * `textOffer` first).
+ * `textOffer` first; `textStyleRefusal` names the reason, some of which are
+ * known only by trying).
  */
 export interface TextStyleEdit {
   readonly kind: 'setTextStyle';

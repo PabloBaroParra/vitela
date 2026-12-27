@@ -331,6 +331,8 @@ export type WorkerMessage =
       /** The failure's kind — the core's `Error.name`, e.g. `WrongPassword`. */
       readonly name: string;
       readonly message: string;
+      /** Why, by the core's own name, where the kind does not say it (`EngineError.reason`). */
+      readonly reason?: string;
     };
 
 /** The slice of `Worker` / `DedicatedWorkerGlobalScope` both ends talk through. */

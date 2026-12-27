@@ -71,3 +71,47 @@ async fn text_that_cannot_change_says_why() {
     assert_eq!(error_name(refused.err().unwrap()), "UnsupportedOperation");
     assert!(!engine.can_undo(doc).unwrap());
 }
+
+#[wasm_bindgen_test]
+async fn a_paragraph_is_aligned_and_spaced_and_a_refusal_has_its_reason() {
+    let mut engine = engine().await;
+    let doc = engine.open(pdfs::content_document(), None).unwrap();
+    let lines = |engine: &Engine, doc: u32| {
+        vec![
+            id(engine, doc, "First line"),
+            id(engine, doc, "Second line"),
+        ]
+    };
+    let read = |engine: &Engine, doc: u32| {
+        let ids = lines(engine, doc);
+        let mut offer = engine.text_offer(doc, 0, ids).unwrap().unwrap();
+        offer.take_paragraph().unwrap()
+    };
+    let offer = read(&engine, doc);
+    assert_eq!(offer.aligned_as(), ["left"]);
+    assert!((offer.leading() - 14.0).abs() < 1e-6 && offer.evenly_spaced());
+    assert!(offer.refusal().is_none() && offer.spacing_refusal().is_none());
+
+    let mut request = TextStyleRequest::new();
+    assert!(request.set_alignment("middle").is_err());
+    request.set_alignment("center").unwrap();
+    request.set_leading(20.0);
+    let ids = lines(&engine, doc);
+    let now = engine.set_text_style(doc, 0, ids, vec![], vec![], &request);
+    let now = now.unwrap().unwrap();
+    assert_eq!(now.run_ids(), lines(&engine, doc));
+    let saved = engine.save_to_bytes(doc, false).unwrap();
+    let reopened = engine.open(saved, None).unwrap();
+    let offer = read(&engine, reopened);
+    assert_eq!(offer.aligned_as(), ["center"]);
+    assert!((offer.leading() - 20.0).abs() < 1e-6);
+
+    let mut request = TextStyleRequest::new();
+    request.set_leading(200.0);
+    let ids = lines(&engine, doc);
+    let refused = engine.set_text_style(doc, 0, ids, vec![], vec![], &request);
+    let refused = refused.err().unwrap();
+    let reason = js_sys::Reflect::get(&refused, &"reason".into()).unwrap();
+    assert_eq!(reason.as_string().as_deref(), Some("spacingOutOfRange"));
+    assert_eq!(error_name(refused), "UnsupportedOperation");
+}

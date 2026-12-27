@@ -1,7 +1,9 @@
-// Container of the size and the colour of the text selected in the "Edit
-// content" mode: the selected run, every run of a group (the value goes to
-// all of them, whatever else is among them), or the whole paragraph the run
-// is part of. Each change is one undo step through the viewer's edit queue.
+// Container of the look of the text selected in the "Edit content" mode: the
+// size and the colour of the selected run, of every run of a group (the value
+// goes to all of them, whatever else is among them), or of the whole
+// paragraph the run is part of; and of such a whole paragraph, however it was
+// selected, where its lines are aligned and how far apart they are. Each
+// change is one undo step through the viewer's edit queue.
 //
 // The rules are the core's (`textOffer`, `setTextStyle`): what the text looks
 // like, why it cannot look otherwise, which runs are one text. What is asked
@@ -16,16 +18,19 @@
 //   the text it was given for. The value the text has already records nothing.
 // - Nothing is asked for a whole paragraph until its look is read: while a
 //   change of one line runs, what its other lines will be called is not known.
+// - Some reasons for a refusal are known only by trying: they are said in the
+//   reader's words all the same (`textRefusals`).
 // - While something else runs, a copy is read or text is being typed,
 //   nothing is asked; what the editor holds is not touched.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ContentMembers, DocumentHandle, Engine, TextStyleChange, TextStyleRefusal } from '@vitela/core';
+import { textStyleRefusal, type ContentMembers, type DocumentHandle, type Engine, type TextAlignment, type TextStyleChange, type TextStyleRefusal } from '@vitela/core';
 import { useT } from '../../i18n/LocaleContext';
-import { changed, type ContentQueue } from './contentEdits';
+import { changed, refusedWith, type ContentQueue } from './contentEdits';
 import { membersOf, type AnswerSlot } from './selection';
 import { keyOf, namedAfter, signatureOf, withParagraph, type For, type Lineage } from './textLineage';
-import { changedLook, lookOf, type TextLook } from './textLook';
+import { changedLook, lookAfter, lookOf, sameLook, refusalsOf, type LookField, type TextLook } from './textLook';
+import { refusalText } from './textRefusals';
 import type { ContentClipboard } from './useContentClipboard';
 import type { ContentGroupState } from './useContentGroup';
 import type { ContentMode } from './useContentMode';
@@ -47,20 +52,54 @@ interface TextLookInput {
   readonly typing: boolean;
 }
 
+/** What a field shows, and what it may do. */
+export interface FieldView {
+  readonly text: string;
+  readonly canChange: boolean;
+  /** Whether a step up or down has a value to start from. */
+  readonly canStep: boolean;
+}
+
+/** How the lines of a paragraph are, and what may be done with them. */
+export interface LinesView {
+  readonly alignedAs: readonly TextAlignment[];
+  readonly canAlign: Readonly<Record<TextAlignment, boolean>>;
+  readonly spacing: FieldView;
+  /** Whether they wait for the whole paragraph to be asked for. */
+  readonly needsWhole: boolean;
+}
+
 /** What the controls show, and what they may do. */
 export interface TextLookView {
   readonly look: TextLook | null;
-  /** What the size field holds. */
-  readonly size: string;
-  /** Whether the size, or the colour, may be changed now. */
-  readonly canSize: boolean;
+  readonly size: FieldView;
   readonly canColor: boolean;
-  /** Whether a step up or down has a size to start from. */
-  readonly canStep: boolean;
+  /** `null` for text that is no paragraph of several lines, nor part of one. */
+  readonly lines: LinesView | null;
   readonly typing: boolean;
   readonly refusals: readonly TextStyleRefusal[];
   /** Whether the whole paragraph is changed; `null` when the text is not part of one. */
   readonly whole: boolean | null;
+}
+
+/** A change, or what makes it of how the text looks when its turn comes (`null`: nothing to do). */
+export type WantedChange = TextStyleChange | ((look: TextLook) => TextStyleChange | null);
+
+/** How a text looks, and whether that was read or is worked out. */
+export interface KnownLook {
+  readonly look: TextLook;
+  readonly certain: boolean;
+}
+
+/** What was asked for a text and is not read back yet, in order: gone in, or on its way. */
+interface Asked {
+  readonly lineage: Lineage;
+  readonly changes: readonly WantedChange[];
+}
+
+/** The changes of `asked` whose values are known. */
+function valuesOf({ changes }: Asked): TextStyleChange[] {
+  return changes.filter((change) => typeof change !== 'function');
 }
 
 export function useTextLook({ engine, handle, content, group, queue, clipboard, paragraph, paragraphRead, typing }: TextLookInput) {
@@ -118,7 +157,7 @@ export function useTextLook({ engine, handle, content, group, queue, clipboard, 
     let live = true;
     const land = (look: TextLook | null) => live && setRead({ key: readKey, lineage, whole, look });
     engine.textOffer(handle, pageIndex, runIds).then(
-      (offer) => land(offer && lookOf(offer.runs)),
+      (offer) => land(offer && lookOf(offer.runs, offer.paragraph)),
       () => land(null),
     );
     return () => {
@@ -129,12 +168,37 @@ export function useTextLook({ engine, handle, content, group, queue, clipboard, 
   const ready = readKey !== null && read?.key === readKey;
 
   /** What was asked for and is not read back yet: shown meanwhile. */
-  const [asked, setAsked] = useState<{ readonly lineage: Lineage; readonly change: TextStyleChange } | null>(null);
+  const [asked, setAsked] = useState<Asked | null>(null);
+  // The same, for what is asked for before the next render.
+  const askedNow = useRef(asked);
+  const ask = useCallback((next: Asked | null) => {
+    askedNow.current = next;
+    setAsked(next);
+  }, []);
+  /** Lets go of a change that did not go in: what the ones before it left is known still. */
+  const drop = useCallback(
+    (wanted: WantedChange) => {
+      const { current } = askedNow;
+      if (current) ask({ ...current, changes: current.changes.filter((change) => change !== wanted) });
+    },
+    [ask],
+  );
   useEffect(() => {
-    if (!busy && ready) setAsked(null);
-  }, [busy, ready]);
+    if (!busy && ready) ask(null);
+  }, [busy, ready, ask]);
   const known = read && (ready || read.lineage === subject || (busy && !subject)) ? read.look : null;
-  const look = known && asked?.lineage === subject ? changedLook(known, asked.change) : known;
+  const look = known && asked?.lineage === subject ? lookAfter(known, valuesOf(asked)) : known;
+  /**
+   * How the text of `of` looks once all that was asked for has gone in;
+   * `null` when that was not read. A guess (`certain` is false) until it is
+   * read again: where a change leaves the lines is the core's to say.
+   */
+  const lookNow = (of: For): KnownLook | null => {
+    if (!read?.look || of.lineage !== subject || read.whole !== (of.paragraph !== null) || !(ready || read.lineage === subject)) return null;
+    const { current } = askedNow;
+    if (current?.lineage !== subject) return { look: read.look, certain: ready && !busy };
+    return { look: lookAfter(read.look, valuesOf(current)), certain: ready && !busy && current.changes.length === 0 };
+  };
 
   const { followAnswered: followRun, follow } = content;
   const { followAnswered: followGroup } = group;
@@ -143,16 +207,28 @@ export function useTextLook({ engine, handle, content, group, queue, clipboard, 
   const textChanged = t('content.textChanged');
   /** The selected text the last `commitOpen` asked a change for. */
   const submitted = useRef<Lineage | null>(null);
-  /** Records `change` for the text it is `of`, by the names it has when its turn comes, and selects it again. */
+  const explain = useCallback(
+    (error: unknown) => {
+      const refusal = textStyleRefusal(error);
+      return refusal && refusalText(refusal, t);
+    },
+    [t],
+  );
+  /**
+   * Records what is `wanted` for the text it is `of`, by the names it has
+   * when its turn comes, and selects it again. A text that, asked then, has
+   * it already is left alone: no step to undo. Answers why it was refused, or
+   * `null`.
+   */
   const submit = useCallback(
-    (of: For, change: TextStyleChange) => {
+    (of: For, wanted: WantedChange): Promise<string | null> => {
       const { lineage: text } = of;
       const named = text.current;
       if (!named) {
         // A step all the same: an undo pressed for it finds it refused.
-        return void apply(() => {
+        return apply(() => {
           throw new Error(pageChanged);
-        });
+        }).then(refusedWith);
       }
       text.current = withParagraph(named, of.paragraph);
       if (last.current === text && held) {
@@ -165,25 +241,43 @@ export function useTextLook({ engine, handle, content, group, queue, clipboard, 
         } else followRun(named.pageIndex, item!, text);
       }
       setChanging(true);
-      setAsked((shown) => ({ lineage: text, change: shown?.lineage === text ? { ...shown.change, ...change } : change }));
+      const { current: waiting } = askedNow;
+      ask({ lineage: text, changes: waiting?.lineage === text ? [...waiting.changes, wanted] : [wanted] });
       const pressed = touches();
       /** What the step was asked of. */
       let to: ContentMembers | null = null;
-      void apply(
+      let recorded = false;
+      return apply(
         (session) => {
           const now = text.current;
           // A paragraph named in another read than its line: its other runs are not known.
           if (!now || keyOf(session, now.pageIndex) !== now.key || (of.paragraph && !now.paragraph)) throw new Error(pageChanged);
           to = of.paragraph && now.paragraph ? { runIds: now.paragraph, imageIds: [], pathIds: [] } : now.members;
-          return { kind: 'setTextStyle', page: now.pageIndex, members: to, change };
+          return { kind: 'setTextStyle', page: now.pageIndex, members: to, change: typeof wanted === 'function' ? {} : wanted };
         },
         [],
         (edited) => {
+          recorded = true;
           text.current = to && text.current && namedAfter(text.current, to, edited);
         },
-      ).then((outcome) => changed(outcome) && touches() === pressed && say(textChanged));
+        {
+          explain,
+          refine: async (edit) => {
+            if (edit.kind !== 'setTextStyle') return edit;
+            // A look that cannot be read stops no change: the core says what is wrong with it.
+            const offer = await engine.textOffer(handle, edit.page, edit.members.runIds).catch(() => null);
+            const looks = offer && lookOf(offer.runs, offer.paragraph);
+            const change = typeof wanted === 'function' ? looks && wanted(looks) : wanted;
+            return !change || (looks && sameLook(looks, change)) ? null : { ...edit, change };
+          },
+        },
+      ).then((outcome) => {
+        if (!recorded) drop(wanted);
+        else if (changed(outcome) && touches() === pressed) say(textChanged);
+        return refusedWith(outcome);
+      });
     },
-    [held, followGroup, follow, followRun, pageChanged, textChanged, touches, apply, say],
+    [held, followGroup, follow, followRun, pageChanged, textChanged, touches, apply, say, ask, drop, explain, engine, handle],
   );
 
   // After a change made here its text is on while its new look is read: a colour still being dragged is not lost.
@@ -191,23 +285,29 @@ export function useTextLook({ engine, handle, content, group, queue, clipboard, 
   // Just ticked, or not any more: what is read is how the other one looks.
   const isFor = read?.whole === whole;
   const idle = !typing && !clipping && target !== null && isFor && (mine || (!busy && isKnown));
-  const canSize = idle && !!look && look.sizeRefusal === null;
+  const lines = isFor && look ? look.lines : null;
+  const can = {
+    size: idle && !!look && look.sizeRefusal === null,
+    leading: idle && !!lines && lines.spacingRefusal === null,
+  };
+  const canEdge = idle && !!lines && lines.edgeRefusal === null;
+  const canAlign = { left: canEdge, center: canEdge, right: canEdge, justified: idle && !!lines && lines.justifyRefusal === null };
   const canColor = idle && !!look && look.colorRefusal === null;
 
   const drafts = useLookDrafts({
     target,
     subject,
-    look,
-    canSize,
+    lookNow,
+    can,
     canColor,
     busy,
     blocked: clipping || (busy && !mine),
     submit,
     notify,
   });
-  const { draft, picked, commitDrafts } = drafts;
+  const { textOf, picked, commitDrafts } = drafts;
   /**
-   * Takes the size typed and the colour picked, if any (before a save, an undo
+   * Takes what is typed and the colour picked, if any (before a save, an undo
    * or a press on a page). Answers where the change of what is selected leaves
    * its new names, or `null` when none was asked for.
    */
@@ -230,15 +330,33 @@ export function useTextLook({ engine, handle, content, group, queue, clipboard, 
   });
 
   const shownLook = look && picked && picked.lineage === subject ? changedLook(look, { color: picked.color }) : look;
+  /** `field`, whose value is `now`, and `shown` while that is not known. */
+  const fieldView = (field: LookField, now: number | null, shown = now): FieldView => {
+    const text = textOf(field);
+    return { text: text ?? (shown === null ? '' : String(shown)), canChange: can[field], canStep: can[field] && (now !== null || text !== null) };
+  };
+  // What was ticked as a paragraph and is none to the core: its lines are held, not hidden from under the reader.
+  const isNone = whole && ready && look !== null && !look.lines;
+  const askedLeadings = asked?.lineage === subject ? valuesOf(asked).flatMap(({ leadingPt }) => leadingPt ?? []) : [];
+  const lastLeading = askedLeadings.at(-1) ?? known?.lines?.leading;
+  const linesView: LinesView | null =
+    isPart || lines
+      ? {
+          alignedAs: lines?.alignedAs ?? [],
+          canAlign,
+          spacing: fieldView('leading', lines?.leading ?? null, lines && (lines.leading ?? lastLeading)),
+          needsWhole: isPart && !whole,
+        }
+      : null;
+  const refusals = look ? refusalsOf(look) : [];
   const view: TextLookView | null = shown
     ? {
         look: shownLook,
-        size: (draft && (draft.lineage === subject || !subject) ? draft.text : null) ?? (typeof look?.size === 'number' ? String(look.size) : ''),
-        canSize,
+        size: fieldView('size', typeof look?.size === 'number' ? look.size : null),
         canColor,
-        canStep: canSize && (typeof look?.size === 'number' || draft !== null),
+        lines: linesView,
         typing,
-        refusals: typing || !look ? [] : [...new Set([look.sizeRefusal, look.colorRefusal].filter((refusal) => refusal !== null))],
+        refusals: typing ? [] : isNone && !refusals.includes('notOneParagraph') ? [...refusals, 'notOneParagraph'] : refusals,
         whole: isPart ? whole : null,
       }
     : null;
@@ -246,16 +364,24 @@ export function useTextLook({ engine, handle, content, group, queue, clipboard, 
   return {
     view,
     type: drafts.type,
-    commitSize: drafts.commitSize,
-    cancelSize: drafts.cancelSize,
+    /** Takes what is typed in a field; `entered` when by Enter. */
+    commitField: drafts.commitField,
+    cancelField: drafts.cancelField,
     step: drafts.step,
+    /** Aligns the lines of the paragraph, once what is typed or picked has gone in. */
+    align: (alignment: TextAlignment) => {
+      if (canAlign[alignment]) drafts.align(alignment);
+    },
     choose: drafts.choose,
     pick: drafts.pick,
     settlePicked: drafts.settlePicked,
     commitPicked: drafts.commitPicked,
     /** Whether changes go to the whole paragraph the text is part of. */
     setWhole: (on: boolean) => {
-      if (subject && !typing) setWholeOf(on ? subject : null);
+      if (!subject || typing) return;
+      // What is typed is for what was ticked until now, and its field may go.
+      commitDrafts();
+      setWholeOf(on ? subject : null);
     },
     commitOpen,
   };

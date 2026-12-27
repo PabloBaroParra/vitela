@@ -1,7 +1,7 @@
 // Dispatches one request from the UI to the engine and shapes the reply.
 // Pure apart from the engine it is given, so it is tested with a fake one.
 
-import { errorKind, errorMessage } from '../core/errors.js';
+import { errorKind, errorMessage, errorReason } from '../core/errors.js';
 import type { EngineResults, RequestEnvelope, WorkerMessage } from '../core/protocol.js';
 import type { Engine } from '../core/types.js';
 
@@ -246,7 +246,9 @@ export async function handleRequest(engine: Engine, { id, request }: RequestEnve
   } catch (error) {
     // The core names every failure kind (`WrongPassword`, ...): the UI
     // branches on that name, so it must cross the worker boundary too.
-    return { message: { type: 'error', id, name: errorKind(error) ?? 'Error', message: errorMessage(error) }, transfer: [] };
+    const reason = errorReason(error);
+    const failure = { type: 'error', id, name: errorKind(error) ?? 'Error', message: errorMessage(error) } as const;
+    return { message: reason === null ? failure : { ...failure, reason }, transfer: [] };
   }
 }
 

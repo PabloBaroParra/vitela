@@ -1,12 +1,14 @@
-// The size and the colour of text already on a page, across the worker
-// boundary: how some text looks and what of it can be changed, and the
-// change, which also answers what the selection is called after it.
+// The size and the colour of text already on a page, and the alignment and
+// the line spacing of its paragraphs, across the worker boundary: how some
+// text looks and what of it can be changed, and the change, which also answers
+// what the selection is called after it.
 //
 // Every rule is the core's (core/pdf-wasm/src/model/text_style.rs): what a
 // run looks like, what refuses, which runs are one text. This only moves the
 // values across and frees what it read.
 
-import type { ContentMembers, TextOffer, TextStyleChange, TextStyleEdit, TextStyleRefusal } from '../core/types.js';
+import { refusalNamed } from '../core/textStyleRefusal.js';
+import type { ContentMembers, ParagraphOffer, TextAlignment, TextOffer, TextStyleChange, TextStyleEdit, TextStyleRefusal } from '../core/types.js';
 import { memberIds } from './content.js';
 import type { Owned } from './pageText.js';
 
@@ -19,9 +21,22 @@ export interface CoreTextRunOffer extends Owned {
   readonly fillRefusal: string | undefined;
 }
 
+/** core/pdf-wasm's `ParagraphOfferEntry`. */
+export interface CoreParagraphOffer extends Owned {
+  readonly alignedAs: string[];
+  readonly leading: number;
+  readonly evenlySpaced: boolean;
+  readonly refusal: string | undefined;
+  readonly spacingRefusal: string | undefined;
+  readonly justifyRefusal: string | undefined;
+  readonly edgeRefusal: string | undefined;
+}
+
 /** core/pdf-wasm's `TextOfferEntry`. */
 export interface CoreTextOffer extends Owned {
   takeRuns(): CoreTextRunOffer[];
+  /** `undefined` (wasm-bindgen's `None`) for what is not one paragraph of several lines. */
+  takeParagraph(): CoreParagraphOffer | undefined;
 }
 
 /** core/pdf-wasm's `ContentMembersEntry`. */
@@ -35,6 +50,8 @@ export interface CoreContentMembers extends Owned {
 export interface CoreTextStyleRequest extends Owned {
   setSize(points: number): void;
   setFill(r: number, g: number, b: number): void;
+  setAlignment(name: string): void;
+  setLeading(points: number): void;
 }
 
 /** Makes an empty `TextStyleRequest`. */
@@ -57,19 +74,10 @@ export interface CoreTextStyles {
   ): CoreContentMembers | null | undefined;
 }
 
-const REFUSALS: readonly string[] = [
-  'invisible',
-  'clips',
-  'outlineOnly',
-  'drawnGlyphs',
-  'drawnAgain',
-  'noSize',
-  'borrowedColor',
-] satisfies TextStyleRefusal[];
+const ALIGNMENTS: readonly string[] = ['left', 'center', 'right', 'justified'] satisfies TextAlignment[];
 
 function refusal(code: string | undefined): TextStyleRefusal | null {
-  if (code === undefined) return null;
-  return REFUSALS.includes(code) ? (code as TextStyleRefusal) : 'other';
+  return code === undefined ? null : refusalNamed(code);
 }
 
 /** Copies an offer into plain values (colour channels 0-255), and frees it. */
@@ -88,6 +96,7 @@ export function textOffer(offer: CoreTextOffer | null | undefined): TextOffer | 
             colorRefusal: refusal(fillRefusal),
           };
         }),
+        paragraph: paragraphOffer(offer.takeParagraph()),
       };
     } finally {
       for (const run of runs) run.free();
@@ -97,21 +106,39 @@ export function textOffer(offer: CoreTextOffer | null | undefined): TextOffer | 
   }
 }
 
+function paragraphOffer(entry: CoreParagraphOffer | undefined): ParagraphOffer | null {
+  if (!entry) return null;
+  try {
+    return {
+      alignedAs: entry.alignedAs.filter((name): name is TextAlignment => ALIGNMENTS.includes(name)),
+      leadingPt: entry.leading,
+      evenlySpaced: entry.evenlySpaced,
+      refusal: refusal(entry.refusal),
+      spacingRefusal: refusal(entry.spacingRefusal),
+      justifyRefusal: refusal(entry.justifyRefusal),
+      edgeRefusal: refusal(entry.edgeRefusal),
+    };
+  } finally {
+    entry.free();
+  }
+}
+
 /** Records `edit` on `document` and answers what its members are called now. */
 export function setTextStyle(core: CoreTextStyles, edits: CoreTextStyleEdits, document: number, edit: TextStyleEdit): ContentMembers | null {
-  const request = requestOf(edits, edit.change);
+  const request = edits.textStyleRequest();
   try {
+    ask(request, edit.change);
     return members(core.setTextStyle(document, edit.page, ...memberIds(edit.members), request));
   } finally {
     request.free();
   }
 }
 
-function requestOf(edits: CoreTextStyleEdits, { sizePt, color }: TextStyleChange): CoreTextStyleRequest {
-  const request = edits.textStyleRequest();
+function ask(request: CoreTextStyleRequest, { sizePt, color, alignment, leadingPt }: TextStyleChange): void {
   if (sizePt !== undefined) request.setSize(sizePt);
   if (color) request.setFill(color.r, color.g, color.b);
-  return request;
+  if (alignment !== undefined) request.setAlignment(alignment);
+  if (leadingPt !== undefined) request.setLeading(leadingPt);
 }
 
 function members(entry: CoreContentMembers | null | undefined): ContentMembers | null {

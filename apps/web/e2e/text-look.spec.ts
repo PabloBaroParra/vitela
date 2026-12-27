@@ -4,58 +4,17 @@
 // paragraph changes as one text; text that cannot change says why. On a
 // 360 px screen a finger reaches the controls, in both languages.
 
-import { expect, test, type Page } from '@playwright/test';
-import { saveAsDownload } from './organize';
+import { expect, test } from '@playwright/test';
 import { buildPdf, lineBaseline, type PageSpec } from './pdf';
-import { closeOtherTabs, goToMode, loadApp, openBytes, pageSlot, toolButton } from './support';
+import { loadApp, openBytes, pageSlot } from './support';
+import { colour, enterMode, mode, ready, reopen, SCALE, select, selected, shows, size, status, undo, whole } from './textLook';
 
-/** CSS px per point at 100%. */
-const SCALE = 96 / 72;
 const PAGE: PageSpec = { widthPt: 612, heightPt: 792, lines: ['First of two', 'and the second'], hiddenLine: 'Behind a scan' };
 /** A point on each line as drawn, near its start and just over its baseline: still on it at any size. */
 const lineAt = (row: number) => [80, 792 - lineBaseline(PAGE, row) - 4] as const;
 const HIDDEN = lineAt(3);
 const FIRST = 'Text “First of two” selected on page 1.';
 const SECOND = 'Text “and the second” selected on page 1.';
-
-const mode = (page: Page) => page.getByRole('group', { name: 'Edit content' });
-const status = (page: Page) => mode(page).getByRole('status');
-const layer = (page: Page) => pageSlot(page, 1).locator('.content-layer');
-const selected = (page: Page) => layer(page).locator('.content-outline[data-state="selected"]');
-const size = (page: Page) => page.getByRole('textbox', { name: 'Size of the selected text, in points' });
-const colour = (page: Page, name: string) => page.getByRole('group', { name: `Colour of the selected text: ${name}` });
-const whole = (page: Page) => page.getByRole('checkbox', { name: 'Whole paragraph' });
-const undo = (page: Page) => page.getByRole('toolbar', { name: 'History', exact: true }).getByRole('button', { name: 'Undo', exact: true });
-const ready = (page: Page) => expect(layer(page)).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
-
-async function enterMode(page: Page): Promise<void> {
-  await goToMode(page, 'Edit');
-  await expect(toolButton(page, 'Edit content')).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 });
-  await ready(page);
-}
-
-/** Clicks the drawn point until the status says `said`. */
-async function select(page: Page, [x, y]: readonly [number, number], said: string | RegExp): Promise<void> {
-  await expect(async () => {
-    const slot = (await pageSlot(page, 1).boundingBox())!;
-    await page.mouse.click(slot.x + x * SCALE, slot.y + y * SCALE);
-    await expect(status(page)).toHaveText(said, { timeout: 2_000 });
-  }).toPass({ timeout: 30_000 });
-}
-
-/** The size and the colour the panel shows, once it may change them. */
-async function shows(page: Page, points: string, hex: string): Promise<void> {
-  await expect(size(page)).toHaveValue(points, { timeout: 30_000 });
-  await expect(size(page)).toBeEditable({ timeout: 30_000 });
-  await expect(colour(page, hex)).toBeVisible({ timeout: 30_000 });
-}
-
-async function reopen(page: Page): Promise<void> {
-  const { bytes } = await saveAsDownload(page);
-  await openBytes(page, 'saved.pdf', bytes);
-  await closeOtherTabs(page, 'saved.pdf');
-  await enterMode(page);
-}
 
 test.describe('the look of text on the page', () => {
   test.beforeEach(async ({ page }) => {
