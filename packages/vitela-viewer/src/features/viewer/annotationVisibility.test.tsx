@@ -12,7 +12,7 @@ import { LayoutSlotsContext } from '../document/layoutSlots';
 import type { OpenDocument } from '../document/useDocument';
 import { MarkDirtyContext } from '../save/MarkDirtyContext';
 import { fakeEngine } from '../../test/fakeEngine';
-import { DocumentViewer } from './DocumentViewer';
+import { DocumentViewer, type ViewerMode } from './DocumentViewer';
 
 const bitmap: RenderedPage = { width: 1, height: 1, rgba: new Uint8ClampedArray(4) };
 const pages: PageSize[] = [{ widthPt: 612, heightPt: 792, rotationDegrees: 0 }];
@@ -72,7 +72,7 @@ async function open(overrides: Partial<Engine> = {}) {
   });
   const status = document.createElement('div');
   document.body.append(status);
-  function Host({ mounted }: { readonly mounted: boolean }) {
+  function Host({ mounted, mode }: { readonly mounted: boolean; readonly mode?: ViewerMode }) {
     const [shown, setShown] = useState(doc);
     return (
       <AnnotationVisibilityContext.Provider value={useAnnotationVisibilityStore()}>
@@ -82,6 +82,7 @@ async function open(overrides: Partial<Engine> = {}) {
               <DocumentViewer
                 engine={engine}
                 document={shown}
+                mode={mode}
                 onEdited={(_handle, edited) => {
                   setShown((before) => ({ ...before, ...edited }));
                   return true;
@@ -123,6 +124,7 @@ async function open(overrides: Partial<Engine> = {}) {
       expect(new Set(says).size, JSON.stringify(says)).toBe(1);
       return says[0];
     },
+    setMode: (mode: ViewerMode) => act(async () => view.rerender(<Host mounted mode={mode} />)),
     remount: async () => {
       view.rerender(<Host mounted={false} />);
       view.rerender(<Host mounted />);
@@ -143,6 +145,18 @@ afterEach(() => {
 });
 
 describe('hiding annotations', () => {
+  it('has its toggle right after Comments, and none in the bar above the pages', async () => {
+    const view = await open();
+    const buttons = within(view.getByRole('toolbar', { name: 'Annotations' })).getAllByRole('button');
+    expect(buttons.map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual([
+      'Previous annotation',
+      'Next annotation',
+      'Comments',
+      'Show annotations',
+    ]);
+    expect(view.getAllByRole('button', { name: 'Show annotations' })).toHaveLength(1);
+  });
+
   it('takes both layers off the page and brings them back, and the document hears nothing', async () => {
     const view = await open();
     expect(view.shown()).toBe(true);
@@ -225,6 +239,23 @@ describe('what shows hidden annotations again', () => {
       fireEvent.change(picker, { target: { files: [PNG] } });
     });
     await waitFor(() => expect(view.shown()).toBe(true));
+  });
+
+  it.each(['edit', 'sign', 'protect'] as const)('the status bar’s button, in %s mode, which leaves the focus on the pages', async (mode) => {
+    const view = await open();
+    await view.toggle();
+    await view.setMode(mode);
+    // The toggle is Annotate's; the notice is every mode's.
+    expect(view.queryByRole('button', { name: 'Show annotations' })).toBeNull();
+    const show = within(view.status).getByRole('button', { name: 'Show hidden annotations' });
+    expect(show.textContent).toBe('Show');
+    expect(show.title).toBe('Show annotations');
+    // Not focused first: Safari does not focus a clicked button.
+    await view.click('Show hidden annotations');
+    expect(view.status.textContent).not.toContain('Annotations hidden');
+    expect(document.activeElement).toBe(view.container.querySelector('.viewer__scroller'));
+    await view.setMode('annotate');
+    expect(view.shown()).toBe(true);
   });
 
   it('an image dropped on the page', async () => {

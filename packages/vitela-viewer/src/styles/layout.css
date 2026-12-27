@@ -199,6 +199,16 @@
   font-weight: 600;
 }
 
+/* A line of text high, so the bar keeps its height with it. */
+.status-bar__show {
+  position: relative;
+  min-width: 0;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--accent);
+  line-height: 18px;
+}
+
 /* The three columns. */
 .viewer {
   background: var(--viewer-bg);
@@ -522,6 +532,14 @@
   }
 }
 
+/* The narrowest: the zoom goes too, for the notice's button. */
+@media (max-width: 400px) {
+  .status-bar__view[data-annotations-hidden] .status-bar__zoom,
+  .status-bar__view[data-annotations-hidden] .status-bar__zoom + span {
+    display: none;
+  }
+}
+
 /* Touch: every control at least 40 px to the finger. */
 @media (pointer: coarse) {
   :where(.vitela) button,
@@ -535,5 +553,16 @@
   .side-handle {
     width: 16px;
     margin: 0 -8px;
+  }
+
+  /* 40 px to the finger over the pages' edge, not in a taller bar. */
+  .status-bar__show {
+    min-height: 0;
+  }
+
+  .status-bar__show::after {
+    content: '';
+    position: absolute;
+    inset: -18px -4px -4px;
   }
 }

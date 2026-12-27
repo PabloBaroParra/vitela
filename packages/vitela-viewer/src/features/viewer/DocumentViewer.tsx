@@ -20,6 +20,7 @@ import { createPortal } from 'react-dom';
 import type { Annotation, DocumentHandle, EditedDocument, Engine, MarkupKind, PageRect } from '@vitela/core';
 import { AnnotationDialog } from '../annotations/AnnotationDialog';
 import { AnnotationToolbar } from '../annotations/AnnotationToolbar';
+import { AnnotationsHiddenNotice, AnnotationsToggle } from '../annotations/AnnotationVisibilityControls';
 import { DraftDialog } from '../annotations/DraftDialog';
 import { DrawToolbar } from '../annotations/DrawToolbar';
 import { SignatureDialog } from '../annotations/SignatureDialog';
@@ -560,8 +561,6 @@ export function DocumentViewer({
         onFitWidth={fitWidth}
         canZoomIn={zoom < MAX_ZOOM}
         canZoomOut={zoom > MIN_ZOOM}
-        annotationsShown={annotationsShown}
-        onAnnotationsShown={setAnnotationsShown}
       />
       <TextToolbar
         part="search"
@@ -592,12 +591,11 @@ export function DocumentViewer({
           <span aria-hidden="true">·</span>
         </>
       )}
-      <span>{t('viewer.statusZoom', { zoom: Math.round(zoom * 100) })}</span>
-      {/* Said for as long as it lasts, so nobody takes the markup for lost. */}
+      <span className="status-bar__zoom">{t('viewer.statusZoom', { zoom: Math.round(zoom * 100) })}</span>
       {!annotationsShown && (
         <>
           <span aria-hidden="true">·</span>
-          <strong className="status-bar__notice">{t('viewer.annotationsHidden')}</strong>
+          <AnnotationsHiddenNotice onShow={showAnnotations} onFocusLost={focusPages} />
         </>
       )}
     </span>
@@ -795,7 +793,9 @@ export function DocumentViewer({
                 commentsShown={commentsShown}
                 commentsFailed={comments.state.status === 'failed'}
                 onComments={() => togglePanel('comments')}
-              />
+              >
+                <AnnotationsToggle shown={annotationsShown} onShown={setAnnotationsShown} />
+              </NavigationToolbar>
             </>
           )}
           {mode === 'sign' && (

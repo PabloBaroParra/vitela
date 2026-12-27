@@ -2,8 +2,8 @@
 // pdfium's bitmap) and the session's (the layer over it) off the page, says
 // so in the status bar, and brings both back; the form fields stay. A press
 // then selects text, arming a tool shows them again, and what is saved while
-// they are hidden still has them. At 360 px the toggle is in reach and the
-// status bar does not spill.
+// they are hidden still has them. The toggle is Annotate's; the notice, in
+// every mode, has a button that shows them. Both fit at 360 px, in Spanish too.
 
 import { expect, test, type Page } from '@playwright/test';
 import { saveAsDownload } from './organize';
@@ -122,27 +122,93 @@ test('hides the annotations of the file and of the session, and shows them again
   await expect.poll(async () => (await painted(page)).yellow).toBe(before.yellow);
 });
 
-for (const locale of ['en-US', 'es-ES']) {
-  test.describe(`on a phone, in ${locale}`, () => {
-    test.use({ locale, viewport: { width: 360, height: 640 } });
-    const [name, hidden] = locale === 'en-US' ? ['Show annotations', 'Annotations hidden'] : ['Mostrar anotaciones', 'Anotaciones ocultas'];
+test('in Edit and in Sign, the status bar says they are hidden and shows them again', async ({ page }) => {
+  await loadApp(page);
+  await openBytes(page, 'marked.pdf', buildPdf([PAGE]));
+  const before = await painted(page);
+  await toggle(page).click();
+  const show = page.locator('.workspace__status').getByRole('button', { name: 'Show hidden annotations', exact: true });
+  for (const mode of ['Edit', 'Sign']) {
+    await goToMode(page, mode);
+    await expect(toggle(page)).toHaveCount(0);
+    await expect(notice(page)).toBeVisible();
+    await expect.poll(async () => (await painted(page)).yellow).toBe(0);
+    await show.focus();
+    await page.keyboard.press('Enter');
+    await expect(notice(page)).toHaveCount(0);
+    await expect(page.getByLabel('Pages', { exact: true })).toBeFocused();
+    await expect.poll(async () => (await painted(page)).yellow).toBe(before.yellow);
+    await goToMode(page, 'Annotate');
+    await toggle(page).click();
+  }
+});
 
-    test('the toggle is in reach and its notice fits the status bar', async ({ page }) => {
-      await loadApp(page);
-      await page.locator('.file-picker input[type="file"]').first().setInputFiles({
-        name: 'a long document name.pdf',
-        mimeType: 'application/pdf',
-        buffer: buildPdf([PAGE]),
-      });
-      await expectPagePainted(page, 1);
-      await page.getByRole('button', { name, exact: true }).click();
-      const said = page.getByText(hidden, { exact: true });
-      await expect(said).toBeVisible();
-      const box = (await said.boundingBox())!;
-      expect(box.x).toBeGreaterThanOrEqual(0);
-      expect(box.x + box.width).toBeLessThanOrEqual(360);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+const WORDS = {
+  'en-US': { toggle: 'Show annotations', hidden: 'Annotations hidden', show: 'Show hidden annotations', panel: 'Tools panel' },
+  'es-ES': { toggle: 'Mostrar anotaciones', hidden: 'Anotaciones ocultas', show: 'Mostrar las anotaciones ocultas', panel: 'Panel de herramientas' },
+} as const;
+
+/** The toggle's box and those of the buttons before it are one row. */
+async function expectOneRow(page: Page) {
+  const boxes = await page
+    .locator('.annotation-nav button')
+    .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect()).map(({ top, bottom, right }) => ({ top, bottom, right })));
+  expect(boxes).toHaveLength(4);
+  expect(Math.max(...boxes.map(({ top }) => top))).toBeLessThan(Math.min(...boxes.map(({ bottom }) => bottom)));
+  return Math.max(...boxes.map(({ right }) => right));
+}
+
+for (const locale of ['en-US', 'es-ES'] as const) {
+  const words = WORDS[locale];
+
+  async function openMarked(page: Page) {
+    await loadApp(page);
+    await page.locator('.file-picker input[type="file"]').first().setInputFiles({
+      name: 'a long document name.pdf',
+      mimeType: 'application/pdf',
+      buffer: buildPdf([PAGE]),
+    });
+    await expectPagePainted(page, 1);
+  }
+
+  test.describe(`in ${locale}`, () => {
+    test.use({ locale });
+
+    test('at 1280 px the toggle is in one row with Comments', async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await openMarked(page);
+      expect(await expectOneRow(page)).toBeLessThanOrEqual(1280);
+    });
+  });
+
+  test.describe(`on a phone, in ${locale}`, () => {
+    test.use({ locale, viewport: { width: 360, height: 640 }, hasTouch: true });
+
+    test('the toggle is in the tools sheet, and the notice and its button fit the status bar', async ({ page }) => {
+      await openMarked(page);
+      const status = page.locator('.workspace__status');
+      const height = (await status.boundingBox())!.height;
+      await page.getByRole('button', { name: words.panel, exact: true }).click();
+      expect(await expectOneRow(page)).toBeLessThanOrEqual(360);
+      await page.getByRole('button', { name: words.toggle, exact: true }).click();
       await expect.poll(async () => (await painted(page)).yellow).toBe(0);
+      await page.keyboard.press('Escape');
+
+      const show = status.getByRole('button', { name: words.show, exact: true });
+      const said = status.getByText(words.hidden, { exact: true });
+      for (const shown of [said, show]) {
+        const box = (await shown.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(360);
+      }
+      expect((await status.boundingBox())!.height).toBe(height);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+
+      // The finger's target is taller than the button: a tap well above it counts.
+      const box = (await show.boundingBox())!;
+      await page.touchscreen.tap(box.x + box.width / 2, box.y - 12);
+      await expect(said).toHaveCount(0);
+      await expect.poll(async () => (await painted(page)).yellow).toBeGreaterThan(0);
     });
   });
 }

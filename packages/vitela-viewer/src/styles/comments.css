@@ -15,6 +15,20 @@
   color: var(--on-accent);
 }
 
+/* The tools panel's row holds all four buttons, in Spanish too. */
+.tools-panel .annotation-nav {
+  gap: 4px;
+}
+
+.tools-panel .annotation-nav button {
+  padding-inline: 6px;
+}
+
+/* Laid out as the icon buttons before it, so as tall. */
+.annotation-nav .viewer-toolbar__toggle {
+  display: inline-block;
+}
+
 /* The comments failed and the panel that says why is closed. */
 .annotation-nav__comments[data-failed] {
   border-color: var(--error);
