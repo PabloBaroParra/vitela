@@ -58,7 +58,7 @@ function setup(content: PageContent) {
       clear: () => void cleared++,
     }) as unknown as ContentMode;
   const hook = renderHook((props: Props) => useContentGroup({ content: mode(props), paused: props.paused }), {
-    initialProps: { key: 'A', state: { status: 'ready', content }, paused: false } as Props,
+    initialProps: { key: '0/9/0/0/0', state: { status: 'ready', content }, paused: false } as Props,
   });
   return { hook, chosen, cleared: () => cleared };
 }
@@ -70,13 +70,13 @@ describe('useContentGroup', () => {
     const hello = run(1, 100, 100);
     const photo = image(2, 300, 300);
     const { hook, chosen } = setup(page([hello], [photo]));
-    hook.rerender({ key: 'A', state: { status: 'ready', content: page([hello], [photo]) }, paused: false, selected: { pageIndex: 0, key: 'A', item: hello } });
+    hook.rerender({ key: '0/9/0/0/0', state: { status: 'ready', content: page([hello], [photo]) }, paused: false, selected: { pageIndex: 0, key: '0/9/0/0/0', item: hello } });
     act(() => hook.result.current.toggle(0, { x: 310, y: 310 }));
     expect(ids(hook.result.current.group?.items)).toEqual(['run:1', 'image:2']);
     expect(hook.result.current.status).toBe('2 items selected on page 1. Drag them, press Delete, or copy them.');
     act(() => hook.result.current.toggle(0, { x: 110, y: 105 }));
     expect(hook.result.current.group).toBeNull();
-    expect(chosen.at(-1)).toEqual({ pageIndex: 0, key: 'A', item: photo });
+    expect(chosen.at(-1)).toEqual({ pageIndex: 0, key: '0/9/0/0/0', item: photo });
     // Over nothing a toggle does nothing.
     act(() => hook.result.current.toggle(0, { x: 5, y: 5 }));
     expect(chosen).toHaveLength(1);
@@ -103,7 +103,7 @@ describe('useContentGroup', () => {
     const { hook } = setup(content);
     act(() => hook.result.current.gather(0, { left: 90, top: 90, width: 200, height: 40 }, false));
     expect(hook.result.current.group).not.toBeNull();
-    hook.rerender({ key: 'B', state: { status: 'loading' }, paused: false });
+    hook.rerender({ key: '0/9/0/1/0', state: { status: 'loading' }, paused: false });
     expect(hook.result.current.group).toBeNull();
   });
 
@@ -113,11 +113,11 @@ describe('useContentGroup', () => {
     act(() => hook.result.current.gather(0, { left: 90, top: 90, width: 200, height: 40 }, false));
     act(() => hook.result.current.followMoved(hook.result.current.group!, 10, 0));
     expect(hook.result.current.following).toBe(true);
-    hook.rerender({ key: 'A', state: undefined, paused: true });
-    hook.rerender({ key: 'B', state: { status: 'loading' }, paused: false });
+    hook.rerender({ key: '0/9/0/0/0', state: undefined, paused: true });
+    hook.rerender({ key: '0/9/0/1/0', state: { status: 'loading' }, paused: false });
     expect(hook.result.current.following).toBe(true);
     const moved = page([run(7, 110, 100), run(8, 400, 400)], [image(9, 170, 90)]);
-    hook.rerender({ key: 'B', state: { status: 'ready', content: moved }, paused: false });
+    hook.rerender({ key: '0/9/0/1/0', state: { status: 'ready', content: moved }, paused: false });
     expect(hook.result.current.following).toBe(false);
     expect(ids(hook.result.current.group?.items)).toEqual(['run:7', 'image:9']);
   });
@@ -125,18 +125,18 @@ describe('useContentGroup', () => {
   it('selects what a paste added where it landed: a group, or one image alone as a click would', () => {
     const { hook, chosen } = setup(page([]));
     act(() => hook.result.current.followPasted(0, { left: 300, top: 200, width: 100, height: 70 }));
-    hook.rerender({ key: 'A', state: undefined, paused: true });
+    hook.rerender({ key: '0/9/0/0/0', state: undefined, paused: true });
     const pasted = page([run(1, 300, 200, 'Hello', true), run(2, 310, 210, 'Old')], [image(4, 300, 220, true)]);
-    hook.rerender({ key: 'B', state: { status: 'ready', content: pasted }, paused: false });
+    hook.rerender({ key: '0/9/0/1/0', state: { status: 'ready', content: pasted }, paused: false });
     expect(ids(hook.result.current.group?.items)).toEqual(['run:1', 'image:4']);
 
     act(() => hook.result.current.followPasted(0, { left: 300, top: 220, width: 100, height: 50 }));
-    hook.rerender({ key: 'B', state: undefined, paused: true });
+    hook.rerender({ key: '0/9/0/1/0', state: undefined, paused: true });
     // The earlier paste is still there, stacked under this one: only this one's image is selected.
     const again = page([run(1, 300, 200, 'Hello', true), run(2, 310, 210, 'Old')], [image(4, 300, 220, true), image(5, 300, 220, true)]);
-    hook.rerender({ key: 'C', state: { status: 'ready', content: again }, paused: false });
+    hook.rerender({ key: '0/9/0/2/0', state: { status: 'ready', content: again }, paused: false });
     expect(hook.result.current.group).toBeNull();
-    expect(chosen.at(-1)).toEqual({ pageIndex: 0, key: 'C', item: image(5, 300, 220, true) });
+    expect(chosen.at(-1)).toEqual({ pageIndex: 0, key: '0/9/0/2/0', item: image(5, 300, 220, true) });
   });
 
   it('a refused edit leaves the group as it was', () => {
@@ -144,8 +144,8 @@ describe('useContentGroup', () => {
     const { hook } = setup(content);
     act(() => hook.result.current.gather(0, { left: 90, top: 90, width: 200, height: 40 }, false));
     act(() => hook.result.current.followMoved(hook.result.current.group!, 10, 0));
-    hook.rerender({ key: 'A', state: undefined, paused: true });
-    hook.rerender({ key: 'A', state: { status: 'ready', content }, paused: false });
+    hook.rerender({ key: '0/9/0/0/0', state: undefined, paused: true });
+    hook.rerender({ key: '0/9/0/0/0', state: { status: 'ready', content }, paused: false });
     expect(hook.result.current.following).toBe(false);
     expect(ids(hook.result.current.group?.items)).toEqual(['run:1', 'image:3']);
   });

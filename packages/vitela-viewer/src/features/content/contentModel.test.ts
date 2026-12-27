@@ -10,6 +10,7 @@ import {
   pagesToParse,
   readsToSend,
   sameItem,
+  samePage,
   type PageContentState,
 } from './contentModel';
 
@@ -60,25 +61,34 @@ describe('pagesToParse', () => {
 });
 
 describe('contentKey and keepWanted', () => {
-  it('keys a parse on its page id, turn, paint revision and base generation', () => {
+  it('keys a parse on its position, page id, turn, paint revision and base generation', () => {
     // An undo of a rotation made while the mode is on turns the page under
     // the same id and revision: its outlines are elsewhere.
-    expect(contentKey(7, 90, 0, 0)).not.toBe(contentKey(7, 0, 0, 0));
-    const keys = new Set([contentKey(7, 0, 0, 0), contentKey(7, 0, 1, 0), contentKey(7, 0, 0, 1), contentKey(8, 0, 0, 0)]);
+    expect(contentKey(0, 7, 90, 0, 0)).not.toBe(contentKey(0, 7, 0, 0, 0));
+    const keys = new Set([contentKey(0, 7, 0, 0, 0), contentKey(0, 7, 0, 1, 0), contentKey(0, 7, 0, 0, 1), contentKey(0, 8, 0, 0, 0)]);
     expect(keys.size).toBe(4);
-    expect(contentKey(7, 0, 2, 1)).toBe(contentKey(7, 0, 2, 1));
+    // An undo of a reorder moves the page: its items name where it was.
+    expect(contentKey(1, 7, 0, 0, 0)).not.toBe(contentKey(0, 7, 0, 0, 0));
+    expect(contentKey(0, 7, 0, 2, 1)).toBe(contentKey(0, 7, 0, 2, 1));
+  });
+
+  it('tells the reads of one page, where it is and as it is turned, from those of any other', () => {
+    expect(samePage(contentKey(1, 7, 0, 0, 0), contentKey(1, 7, 0, 5, 2))).toBe(true);
+    for (const other of [contentKey(0, 7, 0, 0, 0), contentKey(1, 8, 0, 0, 0), contentKey(1, 7, 90, 0, 0)]) {
+      expect(samePage(contentKey(1, 7, 0, 0, 0), other)).toBe(false);
+    }
   });
 
   it('keeps only the parses still wanted', () => {
     const ready: PageContentState = { status: 'ready', content: page };
     const held = new Map<string, PageContentState>([
-      [contentKey(1, 0, 0, 0), ready],
-      [contentKey(2, 0, 0, 0), { status: 'loading' }],
-      [contentKey(3, 0, 0, 0), ready],
+      [contentKey(0, 1, 0, 0, 0), ready],
+      [contentKey(0, 2, 0, 0, 0), { status: 'loading' }],
+      [contentKey(0, 3, 0, 0, 0), ready],
     ]);
-    const kept = keepWanted(held, new Set([contentKey(1, 0, 0, 0), contentKey(3, 0, 1, 0)]));
-    expect([...kept.keys()]).toEqual([contentKey(1, 0, 0, 0)]);
-    expect(kept.get(contentKey(1, 0, 0, 0))).toBe(ready);
+    const kept = keepWanted(held, new Set([contentKey(0, 1, 0, 0, 0), contentKey(0, 3, 0, 1, 0)]));
+    expect([...kept.keys()]).toEqual([contentKey(0, 1, 0, 0, 0)]);
+    expect(kept.get(contentKey(0, 1, 0, 0, 0))).toBe(ready);
   });
 });
 
