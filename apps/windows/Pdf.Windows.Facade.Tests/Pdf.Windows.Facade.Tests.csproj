@@ -129,6 +129,7 @@
     <Compile Include="..\Pdf.Windows\Viewer\AnnotationStyles.cs" Link="Viewer\AnnotationStyles.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\AnnotationDuplicate.cs" Link="Viewer\AnnotationDuplicate.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\DrawingStyles.cs" Link="Viewer\DrawingStyles.cs" />
+    <Compile Include="..\Pdf.Windows\Viewer\CommentDate.cs" Link="Viewer\CommentDate.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\MarkupColors.cs" Link="Viewer\MarkupColors.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\SelectionBar.cs" Link="Viewer\SelectionBar.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\DialogDefaults.cs" Link="Viewer\DialogDefaults.cs" />

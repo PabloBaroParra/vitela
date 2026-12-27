@@ -551,6 +551,54 @@ comments-page = Page { $page }
 # $page (Number) - one-based page number.
 comments-read-title = Comment — page { $page }
 comments-close = Close
+# $count (Number) - comments in the document.
+comments-title = Comments ({ $count })
+comments-resolved = Resolved
+comments-locked = Locked against accidental changes
+comments-resolve = Resolve
+comments-reopen = Reopen
+comments-more = More actions
+comments-edit = Edit
+comments-copy = Copy text
+comments-lock = Lock
+comments-unlock = Unlock
+comments-delete-thread = Delete thread
+comments-reply = Reply
+comments-save = Save
+comments-cancel = Cancel
+comments-read-only = Comments from an added PDF cannot be changed.
+comments-did-resolve = Comment resolved.
+comments-did-reopen = Comment reopened.
+comments-did-reply = Reply added.
+comments-did-edit = Comment edited.
+comments-did-lock = Comment locked.
+comments-did-unlock = Comment unlocked.
+comments-did-delete = Comment thread deleted.
+comments-did-copy = Comment text copied.
+comments-copy-failed = Could not copy the comment text.
+# $time (String) - hours and minutes.
+comments-date-today = Today, { $time }
+comments-date-yesterday = Yesterday
+# $day (Number), $month (String) - the short month name.
+comments-date-day = { $day } { $month }
+# $day (Number), $month (String), $year (String).
+comments-date-day-year = { $day } { $month } { $year }
+# $month (Number) - 1 to 12.
+comments-month =
+    { $month ->
+        [1] Jan
+        [2] Feb
+        [3] Mar
+        [4] Apr
+        [5] May
+        [6] Jun
+        [7] Jul
+        [8] Aug
+        [9] Sep
+        [10] Oct
+        [11] Nov
+       *[12] Dec
+    }
 
 ## Forms: toolbar, field kinds and fill panel
 

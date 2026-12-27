@@ -490,13 +490,10 @@ unsupported/empty/permission/busy/stale-row states against the built-in sample.
 These harnesses never save a user PDF. Rebuild normally after any replacement-entry-point harness before
 launching the app for use.
 
-The **Comments** tab lists saved PDF comments and pending session notes by page.
-Click an entry to reveal its rectangle and read its full text, author and PDF date.
-Reading works without annotation-edit permission. Saved entries are read-only and
-stay outside the editable annotation set: Save already preserves their `/Annots`.
-New notes are written into the PDF itself, so their text remains readable after
-save, download and reopening in another shell. Linux's comments panel is deferred;
-the shared reader and FFI contract are available for it.
+The **Comments** section has one card per comment, by page, saved or pending: its
+text, author, date and replies. Click the text to reveal its rectangle and read it
+whole, which works without annotation-edit permission. A resolved or locked thread
+says so, and a comment from an added PDF says it is read-only.
 
 Edit now shows an **Edit PDF** heading, an availability notice and separate
 **Text** and **Images** cards with wrapping icon-and-label controls. The notice
