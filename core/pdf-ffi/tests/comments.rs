@@ -4,8 +4,8 @@
 
 use lopdf::{dictionary, Object, StringFormat};
 use pdf_ffi::{
-    apply_edit, import_pdf, open_from_bytes, redo, save_to_bytes, undo, FfiEditCommand, FfiRect,
-    FfiSaveIntent, FfiSignatureAcknowledgement,
+    apply_edit, import_pdf, open_from_bytes, redo, save_to_bytes, undo, FfiCommentThread,
+    FfiEditCommand, FfiRect, FfiSaveIntent, FfiSignatureAcknowledgement,
 };
 
 fn fixture() -> Vec<u8> {
@@ -290,4 +290,191 @@ fn a_certified_file_refuses_removing_its_comments_unless_docmdp_permits_annotati
         FfiEditCommand::RemoveAnnotation { annotation_id: id },
     )
     .unwrap();
+}
+
+fn only_thread(handle: &pdf_ffi::DocumentHandle) -> FfiCommentThread {
+    let mut threads = handle.comment_threads();
+    assert_eq!(threads.len(), 1);
+    threads.remove(0)
+}
+
+/// A session note's thread through every change a comment card offers, each
+/// one undo step, and into the saved file.
+#[test]
+fn a_thread_is_replied_to_resolved_retyped_locked_and_saved() {
+    let mut blank = gen_fixtures::build_multi_page_document(1, "thread");
+    let mut bytes = Vec::new();
+    blank.save_to(&mut bytes).unwrap();
+    let handle = open_from_bytes(bytes, None).unwrap();
+    let edit = |command| apply_edit(&handle, command);
+    edit(FfiEditCommand::AddTextNote {
+        page: 0,
+        rect: FfiRect {
+            x: 10.0,
+            y: 10.0,
+            width: 20.0,
+            height: 20.0,
+        },
+        contents: "question".into(),
+    })
+    .unwrap();
+    let thread = only_thread(&handle);
+    let id = thread.root.annotation_id.unwrap();
+    assert_eq!(
+        (
+            thread.root.contents.as_str(),
+            thread.resolved,
+            thread.locked
+        ),
+        ("question", false, false)
+    );
+    assert!(thread.root.text_editable && thread.replies.is_empty());
+
+    let set_resolved = |resolved| FfiEditCommand::SetCommentResolved {
+        annotation_id: id,
+        resolved,
+    };
+    let set_locked = |locked| FfiEditCommand::SetCommentLocked {
+        annotation_id: id,
+        locked,
+    };
+    let reply = FfiEditCommand::AddCommentReply {
+        annotation_id: id,
+        contents: "answer".into(),
+    };
+    edit(reply.clone()).unwrap();
+    let reply_id = only_thread(&handle).replies[0].annotation_id.unwrap();
+    let retype = |annotation_id, contents: &str| FfiEditCommand::SetCommentText {
+        annotation_id,
+        contents: contents.into(),
+    };
+    edit(retype(reply_id, "better answer")).unwrap();
+    edit(set_resolved(false)).unwrap();
+    assert!(undo(&handle));
+    let reply_text = || only_thread(&handle).replies[0].contents.clone();
+    assert_eq!(
+        reply_text(),
+        "answer",
+        "reopening an open thread is no step"
+    );
+    assert!(redo(&handle));
+    edit(set_resolved(true)).unwrap();
+    assert!(only_thread(&handle).resolved);
+    edit(set_resolved(false)).unwrap();
+    assert!(!only_thread(&handle).resolved);
+    assert!(undo(&handle));
+    assert!(only_thread(&handle).resolved, "reopening is one step");
+
+    edit(set_locked(true)).unwrap();
+    let before = only_thread(&handle);
+    assert!(before.locked);
+    let removal = FfiEditCommand::RemoveAnnotation { annotation_id: id };
+    for refused in [
+        reply,
+        set_resolved(false),
+        retype(id, "x"),
+        retype(reply_id, "x"),
+        removal,
+    ] {
+        assert!(edit(refused.clone()).is_err(), "{refused:?}");
+    }
+    assert_eq!(only_thread(&handle), before);
+
+    let saved = open_from_bytes(save(&handle), None).unwrap();
+    let thread = only_thread(&saved);
+    assert_eq!(thread.root.contents, "question");
+    assert_eq!(thread.replies.len(), 1);
+    assert_eq!(thread.replies[0].contents, "better answer");
+    assert!(thread.resolved && thread.locked);
+
+    // Asking for what is already so records nothing to undo.
+    edit(set_locked(true)).unwrap();
+    assert!(undo(&handle));
+    assert!(!only_thread(&handle).locked);
+}
+
+/// The opened file's comments: one with an object of its own can be answered
+/// and retyped, one written inline is read-only.
+#[test]
+fn a_file_comment_is_a_thread_that_says_whether_it_can_be_edited() {
+    let handle = open_from_bytes(fixture(), None).unwrap();
+    let threads = handle.comment_threads();
+    let note = threads
+        .iter()
+        .find(|thread| thread.root.author.as_deref() == Some("Zoë"))
+        .expect("the note");
+    assert_eq!(note.root.date.as_deref(), Some("D:20261008123000+02'00'"));
+    assert!(note.root.text_editable);
+    let inline = threads
+        .iter()
+        .find(|thread| thread.root.annotation_id.is_none())
+        .expect("an inline comment");
+    assert!(!inline.root.text_editable);
+
+    let annotation_id = note.root.annotation_id.unwrap();
+    let contents = "reply".to_string();
+    apply_edit(
+        &handle,
+        FfiEditCommand::AddCommentReply {
+            annotation_id,
+            contents,
+        },
+    )
+    .unwrap();
+    let answered = handle
+        .comment_threads()
+        .into_iter()
+        .find(|thread| thread.root.annotation_id == Some(annotation_id))
+        .unwrap();
+    assert_eq!(answered.replies[0].contents, "reply");
+}
+
+/// A reply the file wrote as a text box, or locked on its own, refuses a new
+/// text, and says so beforehand.
+#[test]
+fn a_reply_the_file_does_not_let_change_says_so() {
+    let mut doc = gen_fixtures::build_multi_page_document(1, "replies");
+    let page = *doc.get_pages().get(&1).unwrap();
+    let comment = |subtype: &str, text: &str| {
+        let subtype = Object::Name(subtype.into());
+        dictionary! {
+            "Subtype" => subtype, "Contents" => Object::string_literal(text),
+            "Rect" => vec![10.into(), 10.into(), 30.into(), 30.into()],
+        }
+    };
+    let root = doc.add_object(comment("Text", "root"));
+    let mut annots = vec![Object::Reference(root)];
+    for (subtype, text, flags) in [
+        ("Text", "plain", 0),
+        ("FreeText", "box", 0),
+        ("Text", "locked", 128),
+    ] {
+        let mut reply = comment(subtype, text);
+        reply.set("IRT", Object::Reference(root));
+        reply.set("F", flags);
+        annots.push(Object::Reference(doc.add_object(reply)));
+    }
+    doc.get_dictionary_mut(page).unwrap().set("Annots", annots);
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).unwrap();
+
+    let handle = open_from_bytes(bytes, None).unwrap();
+    let thread = only_thread(&handle);
+    assert!(!thread.locked && thread.root.text_editable);
+    let editable: Vec<_> = thread
+        .replies
+        .iter()
+        .map(|reply| (reply.contents.as_str(), reply.text_editable))
+        .collect();
+    assert_eq!(
+        editable,
+        [("plain", true), ("box", false), ("locked", false)]
+    );
+    for reply in &thread.replies {
+        let retype = FfiEditCommand::SetCommentText {
+            annotation_id: reply.annotation_id.unwrap(),
+            contents: "new".into(),
+        };
+        assert_eq!(apply_edit(&handle, retype).is_ok(), reply.text_editable);
+    }
 }

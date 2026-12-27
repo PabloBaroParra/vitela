@@ -953,6 +953,28 @@ pub enum FfiEditCommand {
         dx: f64,
         dy: f64,
     },
+    /// Replies to the thread `annotation_id` roots. The reply carries no
+    /// author and no date.
+    AddCommentReply {
+        annotation_id: u64,
+        contents: String,
+    },
+    /// Resolves the thread `annotation_id` roots, or reopens it.
+    SetCommentResolved {
+        annotation_id: u64,
+        resolved: bool,
+    },
+    /// Retypes a comment: a thread's root or a reply. Its author stays.
+    SetCommentText {
+        annotation_id: u64,
+        contents: String,
+    },
+    /// Locks the thread `annotation_id` roots, or unlocks it. A locked
+    /// thread refuses every other change.
+    SetCommentLocked {
+        annotation_id: u64,
+        locked: bool,
+    },
     ResizeAnnotation {
         annotation_id: u64,
         rect: FfiRect,
