@@ -28,6 +28,8 @@ export interface TextInput {
   start(pageIndex: number, point: PagePoint): void;
   extend(point: PagePoint): void;
   finish(): void;
+  /** The browser took the drag's pointer away (a touch that became a scroll): nothing was selected. */
+  cancel(): void;
   selectWord(pageIndex: number, point: PagePoint): void;
 }
 
@@ -133,6 +135,12 @@ export function useTextSelection(
     anchor.current = null;
     if (!awaiting.current) setSettled(true);
   }, []);
+  const cancel = useCallback(() => {
+    if (!anchor.current) return;
+    anchor.current = null;
+    setSettled(true);
+    reset();
+  }, [reset]);
   const selectWord = useCallback(
     (pageIndex: number, point: PagePoint) => {
       anchor.current = null;
@@ -143,8 +151,8 @@ export function useTextSelection(
   );
   // One object for the life of the document, so memoized pages keep it.
   const input = useMemo<TextInput>(
-    () => ({ start, extend, finish, selectWord }),
-    [start, extend, finish, selectWord],
+    () => ({ start, extend, finish, cancel, selectWord }),
+    [start, extend, finish, cancel, selectWord],
   );
 
   const clear = useCallback(() => {

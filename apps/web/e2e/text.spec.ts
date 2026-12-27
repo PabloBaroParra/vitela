@@ -4,7 +4,7 @@
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { COPY_PROHIBITED, LINE_FONT_PT, buildPdf, lineBaseline, type PageSpec } from './pdf';
-import { copyButton, expectOpened, expectPagePainted, goToMode, loadApp, openBytes, pageSlot, selectionToolbar } from './support';
+import { copyButton, expectOpened, expectPagePainted, goToMode, loadApp, openBytes, pageSlot, selectionMenu, selectionToolbar } from './support';
 
 const LETTER: PageSpec = { widthPt: 612, heightPt: 792 };
 /** CSS px per point at 100%. */
@@ -233,10 +233,98 @@ test('a toolbar floats by a finished selection in any mode: it copies, marks up,
   await expect(selection).toHaveCount(1);
   await toolbar.getByRole('button', { name: 'Copy' }).click();
   await expect(selection).toHaveCount(1);
+  // Written, not only asked for: a paste before that gets the text copied above.
+  await expect(page.getByText('Copied', { exact: true })).toBeVisible();
   await expectCopied(page, browserName, 'second');
   await toolbar.getByRole('button', { name: 'Highlight' }).click();
   await expect(page.locator('.annotation-layer [data-kind="highlight"]')).toHaveCount(1);
   await expect(selection).toHaveCount(0);
+  await expect(toolbar).toHaveCount(0);
+});
+
+test('a right click on the selected text, or the keyboard, opens its menu; off it the browser’s own is left alone', async ({
+  page,
+  context,
+  browserName,
+}) => {
+  if (browserName === 'chromium') await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await recordClipboardWrites(page);
+  await loadApp(page);
+  const spec: PageSpec = { ...LETTER, lines: ['Hello Vitela menu test'] };
+  await openBytes(page, 'menu.pdf', buildPdf([spec]));
+  // Whether each `contextmenu` was taken from the browser, seen last of all.
+  await page.evaluate(() => {
+    const scope = window as unknown as { taken: boolean[] };
+    scope.taken = [];
+    window.addEventListener('contextmenu', (event) => setTimeout(() => scope.taken.push(event.defaultPrevented)), true);
+  });
+  const taken = () => page.evaluate(() => (window as unknown as { taken: boolean[] }).taken);
+  const menu = selectionMenu(page);
+  const toolbar = selectionToolbar(page);
+  const selection = pageSlot(page, 1).locator('.text-selection');
+  const slot = await box(pageSlot(page, 1));
+  const y = slot.y + (792 - lineBaseline(spec, 0) - 6) * SCALE;
+  const at = (pt: number) => slot.x + pt * SCALE;
+
+  await page.mouse.dblclick(at(140), y);
+  await expect(toolbar).toBeVisible();
+  const selected = await box(selection);
+
+  // Beside the selection: not ours.
+  await page.mouse.click(at(450), y, { button: 'right' });
+  await expect.poll(taken).toEqual([false]);
+  await expect(menu).toHaveCount(0);
+  await expect(selection).toHaveCount(1);
+
+  // On it: at the pointer, in the toolbar's place, the selection as it was.
+  await page.mouse.click(at(140), y, { button: 'right' });
+  await expect.poll(taken).toEqual([false, true]);
+  await expect(menu.getByRole('menuitem')).toHaveText(['Copy', 'Highlight', 'Underline', 'Strikeout']);
+  await expect(menu.getByRole('menuitem', { name: 'Copy' })).toBeFocused();
+  await expect(toolbar).toHaveCount(0);
+  const opened = await box(menu);
+  expect(Math.abs(opened.x - at(140))).toBeLessThan(3);
+  expect(Math.abs(opened.y - y)).toBeLessThan(3);
+  expect(await box(selection)).toEqual(selected);
+  await menu.getByRole('menuitem', { name: 'Copy' }).click();
+  await expect(menu).toHaveCount(0);
+  await expect(page.getByText('Copied', { exact: true })).toBeVisible();
+  await expect(scroller(page)).toBeFocused();
+  await expectCopied(page, browserName, 'Vitela');
+
+  // From the keyboard, by the selection; Escape closes only the menu. A Mac has no key for it, and only
+  // Chromium turns a test's key press into a `contextmenu`: the unit tests cover the shapes of the others'.
+  await scroller(page).focus();
+  if (browserName === 'chromium' && process.platform !== 'darwin') {
+    for (const key of ['Shift+F10', 'ContextMenu']) {
+      await page.keyboard.press(key);
+      await expect(menu.getByRole('menuitem', { name: 'Copy' })).toBeFocused();
+      expect(Math.abs((await box(menu)).x - selected.x)).toBeLessThan(3);
+      await page.keyboard.press('ArrowDown');
+      await expect(menu.getByRole('menuitem', { name: 'Highlight' })).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(menu).toHaveCount(0);
+      await expect(toolbar).toBeVisible();
+      await expect(selection).toHaveCount(1);
+      await expect(scroller(page)).toBeFocused();
+    }
+  }
+
+  // At the corner of a narrow window it is still whole.
+  await page.setViewportSize({ width: 360, height: 640 });
+  await expect(toolbar).toBeVisible();
+  // The pages are still being laid out for the new size, which closes a menu: press again if it did.
+  await expect(async () => {
+    const line = await box(selection);
+    await page.mouse.click(Math.min(line.x + line.width, 360) - 2, line.y + line.height / 2, { button: 'right' });
+    const narrow = (await menu.boundingBox({ timeout: 500 }))!;
+    expect(narrow.x).toBeGreaterThanOrEqual(0);
+    expect(narrow.x + narrow.width).toBeLessThanOrEqual(360);
+  }).toPass({ timeout: 10_000 });
+  await menu.getByRole('menuitem', { name: 'Highlight' }).click();
+  await expect(page.locator('.annotation-layer [data-kind="highlight"]')).toHaveCount(1);
+  await expect(selection).toHaveCount(0);
+  await expect(menu).toHaveCount(0);
   await expect(toolbar).toHaveCount(0);
 });
 

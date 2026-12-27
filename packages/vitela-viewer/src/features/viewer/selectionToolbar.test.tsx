@@ -220,4 +220,51 @@ describe('the selection toolbar', () => {
     scrollTo(140);
     expect(parseFloat(view.toolbar()!.style.top)).toBeGreaterThan(16 + 118 * SCALE);
   });
+
+  it('shows for a drag whose page was scrolled away under it, once that page is back', async () => {
+    let top = 0;
+    const scroll = vi.spyOn(Element.prototype, 'scrollTop', 'get').mockImplementation(() => top);
+    restore.push(() => scroll.mockRestore());
+    const view = show();
+    const scrollTo = (to: number) => {
+      top = to;
+      fireEvent.scroll(view.pages());
+    };
+    fireEvent.pointerDown(view.layer(), { button: 0, isPrimary: true, pointerId: 1, clientX: 96, clientY: 140 });
+    fireEvent.pointerMove(view.layer(), { pointerId: 1, clientX: 150, clientY: 140 });
+    await waitFor(() => expect(view.selected()).toBe(1));
+    scrollTo(2000);
+    expect(view.layer()).toBeNull();
+    scrollTo(0);
+    await waitFor(() => expect(view.toolbar()).not.toBeNull());
+  });
+
+  it('does not show for a touch the browser took for a scroll', async () => {
+    const view = show();
+    fireEvent.pointerDown(view.layer(), { button: 0, isPrimary: true, pointerId: 1, pointerType: 'touch', clientX: 96, clientY: 140 });
+    fireEvent.pointerMove(view.layer(), { pointerId: 1, clientX: 150, clientY: 140 });
+    await waitFor(() => expect(view.selected()).toBe(1));
+    fireEvent.pointerCancel(view.layer(), { pointerId: 1 });
+    expect(view.selected()).toBe(0);
+    expect(view.toolbar()).toBeNull();
+  });
+
+  it('takes an image pick still being read with it on Escape', async () => {
+    const view = show();
+    await view.selectWord();
+    const file = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], 'a.png', { type: 'image/png' });
+    let read = () => {};
+    Object.defineProperty(file, 'arrayBuffer', {
+      value: () =>
+        new Promise<ArrayBuffer>((resolve) => {
+          read = () => resolve(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).buffer);
+        }),
+    });
+    fireEvent.change(view.container.querySelector('input[type="file"]')!, { target: { files: [file] } });
+    fireEvent.keyDown(view.pages(), { key: 'Escape' });
+    expect(view.toolbar()).toBeNull();
+    await act(async () => read());
+    expect(view.pages().dataset.tool).toBe('select');
+    expect(view.selected()).toBe(1);
+  });
 });

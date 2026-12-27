@@ -99,6 +99,39 @@
   cursor: default;
 }
 
+/* A right-click menu: a popover, placed in the viewport by `placeMenu`. */
+.context-menu {
+  inset: auto;
+  z-index: 20;
+  box-sizing: border-box;
+  width: max-content;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--card-shadow);
+  user-select: none;
+  -webkit-user-select: none;
+  /* A long press on an item is not one on the page. */
+  -webkit-touch-callout: none;
+}
+
+.context-menu .menu-button__list {
+  position: static;
+  border: 0;
+  box-shadow: none;
+}
+
+@media (pointer: coarse) {
+  .context-menu .menu-button__item {
+    box-sizing: border-box;
+    min-height: 40px;
+  }
+}
+
 .viewer {
   container: vitela-viewer / inline-size;
   display: flex;

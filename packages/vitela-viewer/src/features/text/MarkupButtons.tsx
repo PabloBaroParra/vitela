@@ -1,5 +1,6 @@
 // Highlight, Underline and Strikeout over the text selection: the same
-// buttons in Annotate's panel and in the toolbar floating by the selection.
+// buttons in Annotate's panel and in the toolbar floating by the selection
+// (and the same list, `MARKUP`, in its right-click menu).
 // Presentational.
 //
 // They are `aria-disabled`, not `disabled`: a button that turns disabled
@@ -19,7 +20,7 @@ export interface MarkupControls {
   readonly onMark: (kind: MarkupKind) => void;
 }
 
-const MARKUP: readonly { readonly kind: MarkupKind; readonly label: keyof typeof en }[] = [
+export const MARKUP: readonly { readonly kind: MarkupKind; readonly label: keyof typeof en }[] = [
   { kind: 'highlight', label: 'text.highlight' },
   { kind: 'underline', label: 'text.underline' },
   { kind: 'strikeout', label: 'text.strikeout' },
