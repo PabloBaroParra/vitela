@@ -140,7 +140,7 @@ internal static class PaletteCatalogTests
         XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
         var bound = XDocument.Load(FindRepoFile("apps", "windows", "Pdf.Windows", "MainWindow.xaml"))
             .Descendants(presentation + "KeyboardAccelerator")
-            .Select(accelerator => ((string?)accelerator.Attribute("Key"), (string?)accelerator.Attribute("Modifiers")))
+            .Select(accelerator => ((string?)accelerator.Attribute("Key"), ((string?)accelerator.Attribute("Modifiers"))?.Replace(",", ", ")))
             .ToHashSet();
         foreach (var shortcut in ShellShortcuts.All)
             Check(bound.Contains((shortcut.Key, shortcut.Modifiers.ToString())), $"{shortcut.Label} ({shortcut.Name}) is not bound in MainWindow.xaml");
@@ -157,7 +157,7 @@ internal static class PaletteCatalogTests
     {
         Equal("Open PDF… Ctrl+O, New Ctrl+N, Save Ctrl+S, Find Ctrl+F, Print Ctrl+P, Command palette Ctrl+K, "
             + "Type a page number Ctrl+L, Move the page earlier in Organize Alt+Left, Move the page later in Organize Alt+Right, "
-            + "Go to the next page Alt+Page Down, Go to the previous page Alt+Page Up",
+            + "Go to the next page Alt+Page Down, Go to the previous page Alt+Page Up, Show or hide annotations Ctrl+Shift+H",
             string.Join(", ", ShellShortcuts.HomeCard.Select(shortcut => $"{shortcut.Name} {shortcut.Label}")), "Home card rows");
         Check(ShellShortcuts.HomeCard.All(shortcut => ShellShortcuts.All.Contains(shortcut) || ShellShortcuts.OrganizePageCard.Contains(shortcut)
             || ShellShortcuts.CanvasPage.Contains(shortcut)),
@@ -377,6 +377,7 @@ internal static class PaletteCatalogTests
             (PaletteCommand.PageField, "view.page-field", "Type a page number", "Escribir un número de página"),
             (PaletteCommand.TogglePagesPanel, "view.pages-panel", "Show or hide the pages panel", "Mostrar u ocultar el panel de páginas"),
             (PaletteCommand.ToggleToolsPanel, "view.tools-panel", "Show or hide the tools panel", "Mostrar u ocultar el panel de herramientas"),
+            (PaletteCommand.ShowAnnotations, "view.annotations", "Show or hide annotations", "Mostrar u ocultar las anotaciones"),
         })
         {
             var entry = Entry(command);
@@ -398,7 +399,7 @@ internal static class PaletteCatalogTests
     /// <summary>GTK <c>document_then(has_document, "tabs-no-document")</c>.</summary>
     private static void ViewEntriesNeedADocument()
     {
-        foreach (var command in new[] { PaletteCommand.GoToPage, PaletteCommand.PageField, PaletteCommand.TogglePagesPanel, PaletteCommand.ToggleToolsPanel })
+        foreach (var command in new[] { PaletteCommand.GoToPage, PaletteCommand.PageField, PaletteCommand.TogglePagesPanel, PaletteCommand.ToggleToolsPanel, PaletteCommand.ShowAnnotations })
         {
             Equal("No document is open.", Refusal(command, PaletteContext.NoDocument), $"{command} without a document");
             Equal(null, Refusal(command, Allowed()), $"{command} with one");

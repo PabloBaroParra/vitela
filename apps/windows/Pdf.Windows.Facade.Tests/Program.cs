@@ -170,6 +170,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ,("finds comments by their words, replies and authors", CommentTests.SearchesAsync)
     ,("filters comments by author, page, colour and type", CommentTests.FiltersAsync)
     ,("deletes several comments but the locked, certified and read-only", CommentTests.PlansRemovalAsync)
+    ,("hides annotations on the pages but never in print or thumbnails", HidesAnnotationsOnlyOnThePagesAsync)
     ,("redraws the page after deleting a comment the file carried", CommentTests.RemovesFileCommentAsync)
     ,("remembers the drawing styles and recent colours between runs", DrawingPresetStoreTests.RunAsync)
     ,("sets the opacity, width and dash of an annotation", AnnotationStyleTests.RunAsync)
@@ -514,6 +515,19 @@ static async Task RendersPagesIndependentlyOfCurrentIndexAsync()
     var result = await facade.RenderPageAsync(session.SessionId, 2, 144, false);
     Assert(result.IsSuccess, "an off-current page render should succeed, not be discarded");
     Assert(result.Value!.PageIndex == 2, "the rendered page should carry its own index");
+}
+
+static async Task HidesAnnotationsOnlyOnThePagesAsync()
+{
+    var core = new FakeCore { PageCount = 2 };
+    using var facade = new PdfDocumentFacade(core, new RecordingLogger());
+    var session = (await facade.OpenAsync(new DocumentSource("sample.pdf", [1]))).Value!.SessionId;
+    await facade.RenderPageAsync(session, 0, 144, false, hideAnnotations: true);
+    await facade.RenderPageTilesAsync(session, 0, 576, [new PageRegion(0, 0, 1024, 1024)], false, hideAnnotations: true);
+    await facade.RenderPageAsync(session, 0, 144, false);
+    await facade.RenderThumbnailAsync(session, 0, 12);
+    await facade.RenderPageForPrintAsync(session, 0, 300, false);
+    Assert(core.RendersHidingAnnotations.SequenceEqual([true, true, false, false, false]), "only the pages asked for without annotations leave them out");
 }
 
 static async Task RendersPrintPageIndependentlyAsync()
@@ -4368,8 +4382,12 @@ sealed partial class FakeCore : IPdfCore
     /// <summary>Which document each full-page render read, in call order.</summary>
     public System.Collections.Concurrent.ConcurrentQueue<IPdfCoreDocument> RenderedDocuments { get; } = new();
 
-    public PdfCoreBitmap RenderPage(IPdfCoreDocument document, uint pageIndex, uint dpi, bool invertContentColors)
+    /// <summary>Whether each render left the annotations out, in call order.</summary>
+    public System.Collections.Concurrent.ConcurrentQueue<bool> RendersHidingAnnotations { get; } = new();
+
+    public PdfCoreBitmap RenderPage(IPdfCoreDocument document, uint pageIndex, uint dpi, bool invertContentColors, bool hideAnnotations)
     {
+        RendersHidingAnnotations.Enqueue(hideAnnotations);
         RenderDpis.Enqueue(dpi);
         RenderedDocuments.Enqueue(document);
         if (Interlocked.Increment(ref _renderCount) == 1 && BlockFirstRender)
@@ -4389,10 +4407,10 @@ sealed partial class FakeCore : IPdfCore
     /// <summary>How many tiles each batch asked for — one entry per core call.</summary>
     public System.Collections.Concurrent.ConcurrentQueue<int> TileBatchSizes { get; } = new();
 
-    public IReadOnlyList<PdfCoreBitmap> RenderPageTiles(IPdfCoreDocument document, uint pageIndex, uint dpi, IReadOnlyList<PageRegion> tiles, bool invertContentColors)
+    public IReadOnlyList<PdfCoreBitmap> RenderPageTiles(IPdfCoreDocument document, uint pageIndex, uint dpi, IReadOnlyList<PageRegion> tiles, bool invertContentColors, bool hideAnnotations)
     {
         TileBatchSizes.Enqueue(tiles.Count);
-        return [.. tiles.Select(_ => RenderPage(document, pageIndex, dpi, invertContentColors))];
+        return [.. tiles.Select(_ => RenderPage(document, pageIndex, dpi, invertContentColors, hideAnnotations))];
     }
 
     public IReadOnlyList<PdfCoreSearchHit> Search(IPdfCoreDocument document, string query)

@@ -93,6 +93,9 @@ public sealed partial class MainWindow
                 ShowPaletteEditor();
                 SetToolsPanelVisible(!_toolsColumn.IsOpen);
                 return true;
+            case PaletteCommand.ShowAnnotations:
+                ShowPaletteEditor();
+                return ToggleAnnotationsShown();
 
             case PaletteCommand.Highlight: return ArmPaletteToggle("Annotate", HighlightButton, HighlightButton_Click);
             case PaletteCommand.Underline: return ArmPaletteToggle("Annotate", UnderlineButton, UnderlineButton_Click);

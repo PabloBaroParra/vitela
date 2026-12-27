@@ -29,7 +29,7 @@ public partial class App : Application
         try
         {
             await _window.CommentCardsSmokeAsync();
-            File.AppendAllText(log, "PASS a card resolves, reopens, answers, retypes, locks, unlocks and deletes its thread; a locked thread offers only its unlocking; searching and filtering hide the other cards and survive an edit but not another document; a page heading goes to its page; deleting the shown comments asks, keeps the locked one and is one step; a comment the file carried leaves the page when deleted and undo brings it back.");
+            File.AppendAllText(log, "PASS a card resolves, reopens, answers, retypes, locks, unlocks and deletes its thread; a locked thread offers only its unlocking; searching and filtering hide the other cards and survive an edit but not another document; a page heading goes to its page; deleting the shown comments asks, keeps the locked one and is one step; annotations hide and come back when one is read, selected or about to be drawn; a comment the file carried leaves the page when deleted and undo brings it back.");
         }
         catch (Exception error) { File.AppendAllText(log, "FAIL " + error); }
         finally { _window.CloseAfterCommentCardsSmoke(); }
@@ -221,6 +221,34 @@ public sealed partial class MainWindow
             Check(page.IsSuccess, "The page did not render");
             return page.Value!.Rgba;
         }
+        // Hidden, the page's own picture loses the comment the file carries.
+        async Task<byte[]> OnScreen(string message)
+        {
+            await Wait(() => !_slots[0].Render.NeedsRender && !_slots[0].Render.Requested && _slots[0].Image.Source is not null, message);
+            return System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.ToArray(((Microsoft.UI.Xaml.Media.Imaging.WriteableBitmap)_slots[0].Image.Source).PixelBuffer);
+        }
+        var marked = await OnScreen("The page was not drawn");
+        Check(ToggleAnnotationsShown() && _annotationsHidden && !_showAnnotationsItem.IsChecked, "The annotations were not hidden");
+        Check(!marked.SequenceEqual(await OnScreen("The page was not drawn again")), "The page still shows its annotations");
+        var reading = ReadCommentAsync(Thread().Root);
+        (await Dialog()).Hide();
+        await reading;
+        Check(!_annotationsHidden && _showAnnotationsItem.IsChecked, "Reading a comment left the annotations hidden");
+        Check(marked.SequenceEqual(await OnScreen("The page was not drawn back")), "The annotations did not come back");
+        await ApplyEditAsync(new PdfCoreEdit.Add(PdfCoreAnnotationKind.Highlight, 0, new(60, 300, 100, 40), new(200, 30, 30)));
+        var drawn = _annotationState!.Annotations.Single();
+        Check(HitTest(0, new(100, 320)) == drawn && _slots[0].Annotations.Children.Count > 0, "The new annotation is not drawn");
+        ToggleAnnotationsShown();
+        Check(HitTest(0, new(100, 320)) is null && _slots[0].Annotations.Children.Count == 0, "A hidden annotation can still be picked");
+        NavigateAnnotation(forward: true);
+        Check(!_annotationsHidden && _selectedAnnotationId == drawn.Id && _slots[0].Annotations.Children.Count > 0, "Selecting an annotation left it hidden");
+        ToggleAnnotationsShown();
+        Check(_selectedAnnotationId is null, "A hidden annotation stays selected");
+        Arm(AnnotationKind.Ink);
+        Check(!_annotationsHidden, "Arming a tool left the annotations hidden");
+        Arm(null);
+        await ApplyHistoryAndMetadataAsync(true);
+
         var with = await Page();
         Press(_deleteShownComments);
         await Confirm(await Dialog());

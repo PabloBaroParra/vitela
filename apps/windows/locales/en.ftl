@@ -87,6 +87,7 @@ shortcuts-move-page-earlier = Move the page earlier in Organize
 shortcuts-move-page-later = Move the page later in Organize
 # Ctrl+L: selects the toolbar's page number field.
 shortcuts-page-field = Type a page number
+shortcuts-show-annotations = Show or hide annotations
 # Keys the focused canvas page answers (Alt+Page Down / Alt+Page Up).
 shortcuts-next-page = Go to the next page
 shortcuts-previous-page = Go to the previous page
@@ -149,6 +150,10 @@ editor-page-field-tooltip = Type a page number and press Enter (Ctrl+L)
 editor-page-of = of { $total }
 # The menu behind the zoom percentage: Fit width, Fit page and fixed sizes.
 editor-zoom-level = Zoom level
+view-show-annotations = Show annotations
+# $keys (String) - the shortcut, as "Ctrl+Shift+H".
+view-annotations-hidden = Annotations hidden. { $keys } shows them again.
+view-annotations-shown = Annotations shown.
 # Accessible name of the scrolling page view, which Enter in the page field focuses.
 editor-pages-canvas = Document pages
 # One page on the canvas, as a screen reader names it when it takes the focus.

@@ -141,6 +141,7 @@ public sealed partial class MainWindow
     private void SyncAnnotationToolButtons()
     {
         if (_armedAnnotation != AnnotationKind.Stamp) _armedStampImage = null;
+        if (_armedAnnotation is not null) SetAnnotationsHidden(false);
         ScheduleSelectionBar();
         HighlightButton.IsChecked = _armedAnnotation == AnnotationKind.Highlight;
         UnderlineButton.IsChecked = _armedAnnotation == AnnotationKind.Underline;
@@ -467,6 +468,7 @@ public sealed partial class MainWindow
         if (!result.IsSuccess) { AnnotationStatus.Text = result.Error!.Message; return false; }
         _annotationState = result.Value!;
         AnnotationStatus.Text = I18n.T("annotate-edited");
+        if (edit is PdfCoreEdit.Add) SetAnnotationsHidden(false);
         UpdateAnnotationControls(_annotationState);
         RedrawAnnotations();
         return true;
@@ -602,7 +604,7 @@ public sealed partial class MainWindow
     private static bool SupportsRestyle(AnnotationKind kind) =>
         kind is AnnotationKind.Highlight or AnnotationKind.Underline or AnnotationKind.Strikeout or AnnotationKind.Ink or AnnotationKind.Shape;
 
-    private Annotation? HitTest(uint pageIndex, AnnotationPoint point) => _annotationState?.Annotations
+    private Annotation? HitTest(uint pageIndex, AnnotationPoint point) => _annotationsHidden ? null : _annotationState?.Annotations
         .Where(annotation => annotation.PageIndex == pageIndex && AnnotationBounds(annotation) is not null)
         .LastOrDefault(annotation => Contains(AnnotationBounds(annotation)!, point));
 
@@ -691,8 +693,11 @@ public sealed partial class MainWindow
 
     private void RedrawAnnotations()
     {
+        // A selected annotation is one the reader asked to see.
+        if (_annotationsHidden && _selectedAnnotationId is not null) SetAnnotationsHidden(false);
         foreach (var slot in _slots) slot.Annotations.Children.Clear();
         if (_annotationState is null) return;
+        if (_annotationsHidden) { DrawFormFieldSelection(); return; }
 
         var draggedId = _pointerDrag is { Tool: null, Annotation: { } dragged } ? dragged.Id : (ulong?)null;
         foreach (var annotation in _annotationState.Annotations)

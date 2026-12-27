@@ -42,7 +42,7 @@ public sealed partial class PdfDocumentFacade
         RenderResult result;
         try
         {
-            var bitmap = await Task.Run(() => _core.RenderPage(session.Document, pageIndex, dpi, false)).ConfigureAwait(false);
+            var bitmap = await Task.Run(() => _core.RenderPage(session.Document, pageIndex, dpi, false, hideAnnotations: false)).ConfigureAwait(false);
             result = RenderResult.Success(new RenderedPage(session.Id, pageIndex, 0, bitmap.Width, bitmap.Height, bitmap.Stride, bitmap.Rgba));
         }
         catch (PdfCoreException error)

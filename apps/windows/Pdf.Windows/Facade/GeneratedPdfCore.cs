@@ -47,12 +47,12 @@ internal sealed partial class GeneratedPdfCore : IPdfCore
         }
     }
 
-    public PdfCoreBitmap RenderPage(IPdfCoreDocument document, uint pageIndex, uint dpi, bool invertContentColors)
+    public PdfCoreBitmap RenderPage(IPdfCoreDocument document, uint pageIndex, uint dpi, bool invertContentColors, bool hideAnnotations)
     {
         try
         {
             var generated = ((GeneratedDocument)document).Handle;
-            using var bitmap = PdfFfiMethods.RenderPage(generated, pageIndex, dpi, new FfiRenderOptions(invertContentColors));
+            using var bitmap = PdfFfiMethods.RenderPage(generated, pageIndex, dpi, new FfiRenderOptions(invertContentColors, hideAnnotations));
             var width = bitmap.Width();
             var height = bitmap.Height();
             var rgba = PdfBitmapRows.TightlyPacked(bitmap.GetPixels(), width, height, bitmap.Stride());
@@ -64,13 +64,13 @@ internal sealed partial class GeneratedPdfCore : IPdfCore
         }
     }
 
-    public IReadOnlyList<PdfCoreBitmap> RenderPageTiles(IPdfCoreDocument document, uint pageIndex, uint dpi, IReadOnlyList<PageRegion> tiles, bool invertContentColors)
+    public IReadOnlyList<PdfCoreBitmap> RenderPageTiles(IPdfCoreDocument document, uint pageIndex, uint dpi, IReadOnlyList<PageRegion> tiles, bool invertContentColors, bool hideAnnotations)
     {
         try
         {
             var generated = ((GeneratedDocument)document).Handle;
             var requested = tiles.Select(tile => new FfiRenderTile(tile.LeftPx, tile.TopPx, tile.WidthPx, tile.HeightPx)).ToArray();
-            var bitmaps = PdfFfiMethods.RenderPageTiles(generated, pageIndex, dpi, requested, new FfiRenderOptions(invertContentColors));
+            var bitmaps = PdfFfiMethods.RenderPageTiles(generated, pageIndex, dpi, requested, new FfiRenderOptions(invertContentColors, hideAnnotations));
             var copied = new List<PdfCoreBitmap>(bitmaps.Length);
             try
             {

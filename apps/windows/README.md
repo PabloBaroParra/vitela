@@ -378,6 +378,11 @@ handlers and permissions. Returning from Home or Organize restores the selected
 tools page. Inactive pages take no layout space.
 `Tests/ToolNavigationSmoke.targets` covers real mode-bar clicks, the busy/dialog
 guard, Home and Organize returns, document replacement and unchanged edit history.
+**Ctrl+Shift+H**, the zoom menu or the palette hide every annotation on the pages, for
+reading, and show them again (`MainWindow.AnnotationVisibility.cs`). Reading a comment,
+selecting an annotation or arming a tool shows them too. Print, thumbnails and saving
+always keep them. `Tests/CommentCardsSmoke.targets` covers it.
+
 **Ctrl+K** opens the command palette over Home, the editor or Organize: type to
 find any command (English titles; English and Spanish synonyms, accents optional),
 Up/Down to choose, Enter to run, Esc or a click outside to close. While open it

@@ -66,7 +66,7 @@ internal interface IPdfCore
     /// </remarks>
     IPdfCoreDocument CreateBlank();
 
-    PdfCoreBitmap RenderPage(IPdfCoreDocument document, uint pageIndex, uint dpi, bool invertContentColors);
+    PdfCoreBitmap RenderPage(IPdfCoreDocument document, uint pageIndex, uint dpi, bool invertContentColors, bool hideAnnotations);
 
     /// <summary>
     /// Renders every tile of one page in a single core call. The page is loaded
@@ -74,7 +74,7 @@ internal interface IPdfCore
     /// what makes covering a deep-zoom viewport affordable. A single tile is
     /// this call with a one-element <paramref name="tiles"/>.
     /// </summary>
-    IReadOnlyList<PdfCoreBitmap> RenderPageTiles(IPdfCoreDocument document, uint pageIndex, uint dpi, IReadOnlyList<PageRegion> tiles, bool invertContentColors);
+    IReadOnlyList<PdfCoreBitmap> RenderPageTiles(IPdfCoreDocument document, uint pageIndex, uint dpi, IReadOnlyList<PageRegion> tiles, bool invertContentColors, bool hideAnnotations);
 
     IReadOnlyList<PdfCoreSearchHit> Search(IPdfCoreDocument document, string query);
 
