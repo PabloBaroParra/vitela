@@ -181,7 +181,7 @@ async fn a_page_move_moves_the_annotations_and_only_it_stales_the_preview() {
     engine
         .apply_edit(
             doc,
-            &EditCommand::add_ink(0, vec![10.0, 10.0, 50.0, 80.0], 0x0000ff),
+            &EditCommand::add_ink(0, vec![10.0, 10.0, 50.0, 80.0], 0x0000ff, None, None, None),
         )
         .unwrap();
     engine
@@ -250,4 +250,48 @@ fn the_free_text_and_stamp_geometry_is_the_cores() {
         error_name(stamp_placement(b"nope", 0.0, 0.0).unwrap_err()),
         "InvalidImage"
     );
+}
+
+#[wasm_bindgen_test]
+async fn a_stroke_style_crosses_both_ways_and_bad_numbers_are_refused() {
+    let mut engine = engine().await;
+    let doc = open_text(&mut engine);
+    let shape = |width, opacity, dash: Option<&str>| {
+        let dash = dash.map(String::from);
+        EditCommand::add_shape(0, 72.0, 600.0, 120.0, 40.0, YELLOW, width, opacity, dash)
+    };
+    engine
+        .apply_edit(doc, &shape(Some(4.0), Some(50.0), Some("dashed")))
+        .unwrap();
+    engine
+        .apply_edit(
+            doc,
+            &EditCommand::restroke_annotation(0, Some(6.0), None, None),
+        )
+        .unwrap();
+    let entry = &engine.annotations(doc).unwrap()[0];
+    assert_eq!(entry.stroke_width_pt(), Some(6));
+    assert_eq!(entry.stroke_opacity_percent(), Some(50));
+    assert_eq!(entry.stroke_dash(), Some("dashed".to_string()));
+
+    for edit in [
+        shape(Some(f64::NAN), None, None),
+        shape(None, Some(0.0), None),
+        shape(None, None, Some("wavy")),
+        EditCommand::restroke_annotation(0, Some(1e300), None, None),
+    ] {
+        let err = engine.apply_edit(doc, &edit).unwrap_err();
+        assert_eq!(error_name(err), "UnsupportedOperation");
+    }
+
+    // A highlight has no stroke to report.
+    engine
+        .apply_edit(
+            doc,
+            &EditCommand::add_highlight(0, 72.0, 690.0, 120.0, 30.0, YELLOW),
+        )
+        .unwrap();
+    let entry = &engine.annotations(doc).unwrap()[1];
+    assert_eq!(entry.stroke_width_pt(), None);
+    assert_eq!(entry.stroke_dash(), None);
 }

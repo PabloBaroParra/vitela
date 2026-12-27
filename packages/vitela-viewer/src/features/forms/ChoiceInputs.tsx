@@ -3,29 +3,15 @@
 // at once and, once the fill has ended, what the document holds — the old
 // value again if the core refused it. Presentational.
 
-import { useId, useState } from 'react';
+import { useId } from 'react';
 import type { FormField } from '@vitela/core';
 import { useT } from '../../i18n/LocaleContext';
+import { usePending } from '../../ui/usePending';
 import { errorAttributes, type FieldProps } from './fieldProps';
 
 type Checkbox = Extract<FormField, { kind: 'checkbox' }>;
 type Radio = Extract<FormField, { kind: 'radio' }>;
 type Dropdown = Extract<FormField, { kind: 'dropdown' }>;
-
-/** A value chosen and not yet filled in, shown in place of the document's. */
-function usePending<T>(current: T) {
-  const [pending, setPending] = useState<{ readonly value: T } | null>(null);
-  const choose = async (value: T, fill: () => Promise<boolean>) => {
-    const token = { value };
-    setPending(token);
-    try {
-      await fill();
-    } finally {
-      setPending((shown) => (shown === token ? null : shown));
-    }
-  };
-  return { shown: pending ? pending.value : current, choose };
-}
 
 export function CheckboxInput({ field, controlId, readOnly, errorId, onFill, onFocus, onBlur }: FieldProps<Checkbox>) {
   const { shown, choose } = usePending(field.checked);

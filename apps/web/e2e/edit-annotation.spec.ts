@@ -57,12 +57,15 @@ async function drawShape(page: Page, from: readonly [number, number], to: readon
   await button(page, 'Select').click();
 }
 
-/** Waits for the (only) shape to be drawn as [left, top, width, height] points. */
+/** Waits for the (only) shape's box, its line's outer edge, to be [left, top, width, height] points. */
 async function expectShape(page: Page, expected: readonly number[], tolerance = 2) {
   const shape = marks(page, 'shape');
   await expect(async () => {
+    // The line runs half its width inside the box.
+    const line = Number(await shape.getAttribute('stroke-width'));
     for (const [index, name] of ['x', 'y', 'width', 'height'].entries()) {
-      expect(Math.abs(Number(await shape.getAttribute(name)) - expected[index]!)).toBeLessThan(tolerance);
+      const edge = Number(await shape.getAttribute(name)) + (index < 2 ? -line / 2 : line);
+      expect(Math.abs(edge - expected[index]!)).toBeLessThan(tolerance);
     }
   }).toPass({ timeout: 5_000 });
 }

@@ -38,11 +38,13 @@ export function hitArea(annotation: Annotation): PageRect {
   const bounds = annotationBounds(annotation);
   const thin = annotation.kind === 'underline' || annotation.kind === 'strikeout' || annotation.kind === 'ink';
   if (!thin) return bounds;
+  // A thick stroke is painted further out than the slop reaches.
+  const slop = annotation.kind === 'ink' ? Math.max(HIT_SLOP_PT, annotation.stroke.widthPt / 2) : HIT_SLOP_PT;
   return {
-    left: bounds.left - HIT_SLOP_PT,
-    top: bounds.top - HIT_SLOP_PT,
-    width: bounds.width + 2 * HIT_SLOP_PT,
-    height: bounds.height + 2 * HIT_SLOP_PT,
+    left: bounds.left - slop,
+    top: bounds.top - slop,
+    width: bounds.width + 2 * slop,
+    height: bounds.height + 2 * slop,
   };
 }
 

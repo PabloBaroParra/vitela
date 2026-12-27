@@ -4,6 +4,7 @@ import { ENCODING_GAP } from '@vitela/core';
 import { NOTE_SIZE, PALETTE } from './drawing';
 import type { AddOutcome, PendingEdit } from './useAnnotationEdits';
 import type { EditorScope } from '../document/editorScope';
+import { DEFAULT_STROKE } from './stroke';
 import { useDrawing, type DrawingEdits } from './useDrawing';
 
 const BLUE = PALETTE.find(({ name }) => name === 'Blue')!.color;
@@ -104,10 +105,41 @@ describe('useDrawing', () => {
     act(() => result.current.onGesture(2, '5/0', 'ink', { kind: 'stroke', points }));
     act(() => result.current.onGesture(2, '5/0', 'shape', { kind: 'box', rect: BOX }));
     expect(add.mock.calls).toEqual([
-      [{ kind: 'addInk', page: 2, points, color: BLUE }, 2, '5/0'],
-      [{ kind: 'addShape', page: 2, rect: BOX, color: BLUE }, 2, '5/0'],
+      [{ kind: 'addInk', page: 2, points, color: BLUE, stroke: DEFAULT_STROKE }, 2, '5/0'],
+      [{ kind: 'addShape', page: 2, rect: BOX, color: BLUE, stroke: DEFAULT_STROKE }, 2, '5/0'],
     ]);
     expect(result.current.draft).toBeNull();
+  });
+
+  it('has a stroke only for ink and shapes, each keeping its own, and draws with it', () => {
+    const { result, add } = drawing();
+    expect(result.current.stroke).toBeNull();
+    act(() => result.current.choose('ink'));
+    expect(result.current.stroke).toEqual(DEFAULT_STROKE);
+    act(() => result.current.setStroke({ widthPt: 12 }));
+    act(() => result.current.setStroke({ opacityPercent: 50 }));
+    const marker = { widthPt: 12, opacityPercent: 50, dash: 'solid' };
+    expect(result.current.stroke).toEqual(marker);
+    act(() => result.current.choose('shape'));
+    expect(result.current.stroke).toEqual(DEFAULT_STROKE);
+    act(() => result.current.setStroke({ dash: 'dashed' }));
+    act(() => result.current.onGesture(0, '5/0', 'shape', { kind: 'box', rect: BOX }));
+    expect(add.mock.calls[0]![0]).toMatchObject({ stroke: { widthPt: 1, opacityPercent: 100, dash: 'dashed' } });
+    act(() => result.current.choose('note'));
+    expect(result.current.stroke).toBeNull();
+    // Kept through Select and back.
+    act(() => result.current.choose('ink'));
+    expect(result.current.stroke).toEqual(marker);
+  });
+
+  it('takes Escape pressed on a choice (a select types no text)', () => {
+    const { result } = drawing();
+    act(() => result.current.choose('ink'));
+    const select = document.body.appendChild(document.createElement('select'));
+    act(() => {
+      select.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(result.current.tool).toBe('select');
   });
 
   it('hands a stamp click over as the anchor for the page it began on, with no draft', () => {

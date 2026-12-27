@@ -13,6 +13,7 @@ import { previewEdit } from '../annotations/editGeometry';
 import type { OpenDocument } from '../document/useDocument';
 import { MarkDirtyContext } from '../save/MarkDirtyContext';
 import { DocumentViewer } from './DocumentViewer';
+import { DEFAULT_STROKE } from '../annotations/stroke';
 
 const VIEWPORT = { width: 1000, height: 600 };
 const bitmap: RenderedPage = { width: 1, height: 1, rgba: new Uint8ClampedArray(4) };
@@ -20,7 +21,7 @@ const pages: PageSize[] = Array(3).fill({ widthPt: 612, heightPt: 792, rotationD
 const RED = { r: 220, g: 40, b: 40 };
 const box = { left: 100, top: 200, width: 80, height: 40 };
 
-const shape: Annotation = { id: 3, pageIndex: 0, kind: 'shape', rect: box, color: RED };
+const shape: Annotation = { id: 3, pageIndex: 0, kind: 'shape', rect: box, color: RED, stroke: DEFAULT_STROKE };
 const stamp: Annotation = { id: 6, pageIndex: 0, kind: 'stamp', rect: box };
 const ink: Annotation = {
   id: 4,
@@ -31,6 +32,7 @@ const ink: Annotation = {
     { x: 30, y: 40 },
   ],
   color: RED,
+  stroke: DEFAULT_STROKE,
 };
 const textBox: Annotation = {
   id: 7,
@@ -80,6 +82,9 @@ function session(initial: readonly Annotation[], overrides: Partial<Engine> = {}
     if (!('id' in edit) || edit.id !== annotation.id) return [annotation];
     if (edit.kind === 'removeAnnotation') return [];
     if (edit.kind === 'recolorAnnotation') return [{ ...annotation, color: edit.color } as Annotation];
+    if (edit.kind === 'restrokeAnnotation') {
+      return 'stroke' in annotation ? [{ ...annotation, stroke: { ...annotation.stroke, ...edit.stroke } }] : [annotation];
+    }
     if (edit.kind === 'retextAnnotation') return [{ ...annotation, contents: edit.contents } as Annotation];
     return [previewEdit(annotation, edit)];
   };
@@ -155,13 +160,18 @@ async function drag(element: Element, dx: number, dy: number) {
   });
 }
 
-async function key(element: Element, init: { key: string; shiftKey?: boolean; altKey?: boolean; repeat?: boolean }) {
+async function key(element: Element, init: { key: string; ctrlKey?: boolean; shiftKey?: boolean; altKey?: boolean; repeat?: boolean }) {
   await act(async () => {
     fireEvent.keyDown(element, init);
   });
 }
 
 const shapeRect = (container: HTMLElement) => container.querySelector('.annotation-layer [data-annotation-id="3"]')!;
+/** The shape's box as drawn, from its line (which runs inside the box). */
+const shapeBox = (container: HTMLElement) => {
+  const [x, width, line] = ['x', 'width', 'stroke-width'].map((name) => Number(shapeRect(container).getAttribute(name))) as [number, number, number];
+  return { left: x - line / 2, width: width + line };
+};
 const rounded = (edit: AnnotationEdit | undefined) => {
   if (edit?.kind === 'moveAnnotation') return { ...edit, dx: Math.round(edit.dx), dy: Math.round(edit.dy) };
   if (edit?.kind === 'resizeAnnotation') {
@@ -286,14 +296,14 @@ describe('dragging', () => {
     const body = target('Shape on page 1');
     fireEvent.pointerDown(body, at(110, 210));
     fireEvent.pointerMove(body, at(130, 215));
-    expect(Math.round(Number(shapeRect(container).getAttribute('x')))).toBe(120);
+    expect(Math.round(shapeBox(container).left)).toBe(120);
     fireEvent.pointerMove(body, at(150, 220));
     expect(edits).toHaveLength(0);
     await act(async () => {
       fireEvent.pointerUp(body, at(150, 220));
     });
     expect(edits.map(rounded)).toEqual([{ kind: 'moveAnnotation', id: 3, dx: 40, dy: 10 }]);
-    expect(Math.round(Number(shapeRect(container).getAttribute('x')))).toBe(140);
+    expect(Math.round(shapeBox(container).left)).toBe(140);
   });
 
   it('records nothing for a press that does not travel', async () => {
@@ -332,7 +342,7 @@ describe('dragging', () => {
       fireEvent.pointerDown(body, at(110, 210));
       fireEvent.pointerMove(body, at(150, 220));
       drop();
-      expect(shapeRect(container).getAttribute('x')).toBe('100');
+      expect(shapeBox(container).left).toBe(100);
       await act(async () => {
         fireEvent.pointerUp(body, at(150, 220));
       });
@@ -347,16 +357,16 @@ describe('dragging', () => {
     fireEvent.pointerDown(target('Shape on page 1'), at(110, 210));
     fireEvent.pointerMove(target('Shape on page 1'), at(150, 220));
     fireEvent.click(getByRole('button', { name: 'Ink' }));
-    expect(shapeRect(container).getAttribute('x')).toBe('100');
+    expect(shapeBox(container).left).toBe(100);
     fireEvent.click(getByRole('button', { name: 'Select' }));
     fireEvent.pointerMove(target('Shape on page 1'), at(160, 220));
-    expect(shapeRect(container).getAttribute('x')).toBe('100');
+    expect(shapeBox(container).left).toBe(100);
     press(target('Shape on page 1'));
     const handle = getByRole('button', { name: 'Resize from the bottom right' });
     fireEvent.pointerDown(handle, at(180, 240));
     fireEvent.pointerMove(handle, at(220, 260));
     fireEvent.keyDown(target('Shape on page 1'), { key: 'Enter' });
-    expect(shapeRect(container).getAttribute('width')).toBe('80');
+    expect(shapeBox(container).width).toBe(80);
   });
 
   it('is dropped once the primary button is up, whoever else is down', async () => {
@@ -365,7 +375,7 @@ describe('dragging', () => {
     fireEvent.pointerDown(body, at(110, 210));
     fireEvent.pointerMove(body, at(150, 220));
     fireEvent.pointerMove(body, { ...at(160, 220), buttons: 2 });
-    expect(shapeRect(container).getAttribute('x')).toBe('100');
+    expect(shapeBox(container).left).toBe(100);
     fireEvent.pointerDown(body, at(110, 210));
     fireEvent.pointerMove(body, at(150, 220));
     await act(async () => {
@@ -385,9 +395,9 @@ describe('dragging', () => {
     });
     await drag(target('Shape on page 1'), 40, 0);
     fireEvent.pointerDown(target('Shape on page 1'), at(110, 210));
-    expect(Math.round(Number(shapeRect(container).getAttribute('x')))).toBe(140);
+    expect(Math.round(shapeBox(container).left)).toBe(140);
     await drag(target('Shape on page 1'), 10, 5);
-    expect(Math.round(Number(shapeRect(container).getAttribute('x')))).toBe(150);
+    expect(Math.round(shapeBox(container).left)).toBe(150);
     for (let i = 0; i < 2; i++) {
       await waitFor(() => expect(answers).toHaveLength(i + 1));
       await act(async () => answers[i]!());
@@ -545,6 +555,53 @@ describe('the annotation toolbar', () => {
     press(target('Image stamp on page 1'));
     expect(within(toolbar()!).queryByRole('button', { name: 'Blue' })).toBeNull();
     expect(within(toolbar()!).queryByRole('button', { name: 'Edit text…' })).toBeNull();
+  });
+
+  it('changes the line of a shape one choice at a time, and offers none for a stamp', async () => {
+    const { target, edits, container, getByLabelText, queryByRole } = open([shape, ink, stamp]);
+    press(target('Shape on page 1'));
+    const choose = (label: string, value: string) =>
+      act(async () => {
+        fireEvent.change(getByLabelText(label), { target: { value } });
+      });
+    const width = getByLabelText('Stroke width') as HTMLSelectElement;
+    width.focus();
+    await choose('Stroke width', '4');
+    await choose('Opacity', '50');
+    await choose('Line style', 'dashed');
+    expect(edits).toEqual([
+      { kind: 'restrokeAnnotation', id: 3, stroke: { widthPt: 4 } },
+      { kind: 'restrokeAnnotation', id: 3, stroke: { opacityPercent: 50 } },
+      { kind: 'restrokeAnnotation', id: 3, stroke: { dash: 'dashed' } },
+    ]);
+    expect(shapeRect(container).getAttribute('stroke-dasharray')).toBe('12 12');
+    expect(shapeRect(container).getAttribute('stroke-opacity')).toBe('0.5');
+    expect(document.activeElement).toBe(width);
+
+    // Ctrl+Z from the choice itself: it has no undo of its own.
+    await key(width, { key: 'z', ctrlKey: true });
+    expect(shapeRect(container).getAttribute('stroke-dasharray')).toBeNull();
+    expect(getByLabelText('Line style')).toHaveProperty('value', 'solid');
+
+    // Another annotation shows its own.
+    press(target('Ink on page 1'));
+    expect(getByLabelText('Stroke width')).toHaveProperty('value', '1');
+    press(target('Image stamp on page 1'));
+    expect(queryByRole('group', { name: 'Annotation stroke' })).toBeNull();
+  });
+
+  it('puts the line back, and says why, when the core refuses the change', async () => {
+    const { target, getByLabelText, getByRole } = open([shape], {
+      applyEdit: async () => {
+        throw new Error('no such line');
+      },
+    });
+    press(target('Shape on page 1'));
+    await act(async () => {
+      fireEvent.change(getByLabelText('Stroke width'), { target: { value: '8' } });
+    });
+    expect(getByLabelText('Stroke width')).toHaveProperty('value', '1');
+    expect(getByRole('alert').textContent).toContain('no such line');
   });
 
   it('deletes, the focus handed to the pages even where a click focuses no button (Safari)', async () => {

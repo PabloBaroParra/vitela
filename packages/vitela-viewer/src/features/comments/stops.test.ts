@@ -3,12 +3,13 @@ import type { Annotation, Comment } from '@vitela/core';
 import { viewerCatalogs } from '../../i18n/catalog';
 import { createTranslator } from '../../i18n/translate';
 import { commentEntries, stepStop, stopLabel, stopsOf } from './stops';
+import { DEFAULT_STROKE } from '../annotations/stroke';
 
 const t = createTranslator(viewerCatalogs, 'en');
 
 const rect = { left: 10, top: 20, width: 30, height: 40 };
 const color = { r: 1, g: 2, b: 3 };
-const shape = (id: number, pageIndex: number): Annotation => ({ id, pageIndex, kind: 'shape', rect, color });
+const shape = (id: number, pageIndex: number): Annotation => ({ id, pageIndex, kind: 'shape', rect, color, stroke: DEFAULT_STROKE });
 const note = (id: number, pageIndex: number): Annotation => ({ id, pageIndex, kind: 'note', rect, contents: 'mine' });
 const comment = (pageIndex: number, annotationId: number | null = null): Comment => ({
   pageIndex,
@@ -73,6 +74,7 @@ describe('stopsOf', () => {
       pageIndex: 1,
       kind: 'ink',
       color,
+      stroke: DEFAULT_STROKE,
       points: [
         { x: 5, y: 9 },
         { x: 8, y: 2 },

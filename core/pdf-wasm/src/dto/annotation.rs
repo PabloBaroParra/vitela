@@ -13,7 +13,7 @@ use pdf_save::Comment;
 use wasm_bindgen::prelude::*;
 
 use crate::convert::annotation::{flatten_points, pack_rgb, rect_values};
-use crate::model::{AnnotationShape, AnnotationView};
+use crate::model::{AnnotationShape, AnnotationView, Stroke};
 
 /// One annotation of the session, as `Engine.annotations` lists it.
 #[wasm_bindgen]
@@ -25,6 +25,7 @@ pub struct AnnotationEntry {
     rect: Vec<f64>,
     points: Vec<f64>,
     color: Option<u32>,
+    stroke: Option<Stroke>,
     contents: String,
     layout: Option<FreeTextLines>,
 }
@@ -38,6 +39,7 @@ impl From<AnnotationView> for AnnotationEntry {
             rect: Vec::new(),
             points: Vec::new(),
             color: None,
+            stroke: None,
             contents: String::new(),
             layout: None,
         };
@@ -57,15 +59,25 @@ impl From<AnnotationView> for AnnotationEntry {
                 entry.rect = rect_values(rect);
                 entry.color = Some(pack_rgb(color));
             }
-            AnnotationShape::Shape { rect, color } => {
+            AnnotationShape::Shape {
+                rect,
+                color,
+                stroke,
+            } => {
                 entry.kind = "shape";
                 entry.rect = rect_values(rect);
                 entry.color = Some(pack_rgb(color));
+                entry.stroke = Some(stroke);
             }
-            AnnotationShape::Ink { points, color } => {
+            AnnotationShape::Ink {
+                points,
+                color,
+                stroke,
+            } => {
                 entry.kind = "ink";
                 entry.points = flatten_points(&points);
                 entry.color = Some(pack_rgb(color));
+                entry.stroke = Some(stroke);
             }
             AnnotationShape::Note { rect, contents } => {
                 entry.kind = "note";
@@ -128,6 +140,24 @@ impl AnnotationEntry {
     #[wasm_bindgen(getter)]
     pub fn color(&self) -> Option<u32> {
         self.color
+    }
+
+    /// How wide a shape's or an ink stroke's line is, in whole points.
+    #[wasm_bindgen(getter, js_name = strokeWidthPt)]
+    pub fn stroke_width_pt(&self) -> Option<u8> {
+        self.stroke.map(|stroke| stroke.width_pt.get())
+    }
+
+    /// How opaque that line is, in whole percent (1 to 100).
+    #[wasm_bindgen(getter, js_name = strokeOpacityPercent)]
+    pub fn stroke_opacity_percent(&self) -> Option<u8> {
+        self.stroke.map(|stroke| stroke.opacity.percent())
+    }
+
+    /// How that line is broken up: `solid`, `dashed` or `dotted`.
+    #[wasm_bindgen(getter, js_name = strokeDash)]
+    pub fn stroke_dash(&self) -> Option<String> {
+        self.stroke.map(|stroke| stroke.dash_name().to_string())
     }
 
     /// The text of a note or a free-text box; empty for every other kind.

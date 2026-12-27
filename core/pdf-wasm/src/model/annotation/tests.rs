@@ -593,3 +593,196 @@ fn a_placed_stamp_keeps_its_proportions_with_its_top_left_at_the_anchor() {
         ErrorKind::InvalidImage
     );
 }
+
+fn styled(width_pt: f64, opacity_percent: f64, dash: &str) -> StrokeChange {
+    StrokeChange {
+        width_pt: Some(width_pt),
+        opacity_percent: Some(opacity_percent),
+        dash: Some(dash.to_string()),
+    }
+}
+
+fn shape_with(stroke: StrokeChange) -> AnnotationEdit {
+    AnnotationEdit::AddStroked {
+        page: 0,
+        annotation: NewAnnotation::Shape {
+            rect: rect(),
+            color: red(),
+        },
+        stroke,
+    }
+}
+
+fn ink_with(stroke: StrokeChange) -> AnnotationEdit {
+    AnnotationEdit::AddStroked {
+        page: 0,
+        annotation: NewAnnotation::Ink {
+            points: vec![(10.0, 10.0), (20.0, 30.0)],
+            color: red(),
+        },
+        stroke,
+    }
+}
+
+/// The stroke of every shape and ink in the snapshot, as plain values.
+fn strokes(model: &DocumentModel) -> Vec<(u8, u8, &'static str)> {
+    model
+        .annotations()
+        .iter()
+        .filter_map(|view| match &view.shape {
+            AnnotationShape::Shape { stroke, .. } | AnnotationShape::Ink { stroke, .. } => Some((
+                stroke.width_pt.get(),
+                stroke.opacity.percent(),
+                stroke.dash_name(),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `/CA`, `/BS /W` and `/BS /D` of the only `subtype` in the saved bytes.
+fn saved_stroke(bytes: &[u8], subtype: &[u8]) -> (Option<f32>, Option<i64>, Option<Vec<i64>>) {
+    let document = lopdf::Document::load_mem(bytes).expect("saved bytes parse");
+    let dict = document
+        .objects
+        .values()
+        .filter_map(|object| object.as_dict().ok())
+        .find(|dict| {
+            dict.get(b"Subtype")
+                .and_then(lopdf::Object::as_name)
+                .is_ok_and(|name| name == subtype)
+        })
+        .expect("the annotation");
+    let border = dict.get(b"BS").and_then(lopdf::Object::as_dict).ok();
+    (
+        dict.get(b"CA").and_then(lopdf::Object::as_float).ok(),
+        border.and_then(|b| b.get(b"W").and_then(lopdf::Object::as_i64).ok()),
+        border.and_then(|b| {
+            let lengths = b.get(b"D").and_then(lopdf::Object::as_array).ok()?;
+            Some(lengths.iter().filter_map(|v| v.as_i64().ok()).collect())
+        }),
+    )
+}
+
+#[test]
+fn a_shape_and_ink_are_added_with_the_stroke_asked_for_as_one_step_and_saved_with_it() {
+    let mut model = three_pages();
+    model
+        .apply_annotation_edit(shape_with(styled(4.0, 50.0, "dashed")))
+        .unwrap();
+    model
+        .apply_annotation_edit(ink_with(styled(2.0, 25.0, "dotted")))
+        .unwrap();
+    assert_eq!(strokes(&model), [(4, 50, "dashed"), (2, 25, "dotted")]);
+
+    let saved = model.save_to_bytes(false).unwrap();
+    assert_eq!(
+        saved_stroke(&saved, b"Square"),
+        (Some(0.5), Some(4), Some(vec![12, 12]))
+    );
+    assert_eq!(
+        saved_stroke(&saved, b"Ink"),
+        (Some(0.25), Some(2), Some(vec![2, 4]))
+    );
+    assert!(model.undo());
+    assert!(model.undo());
+    assert!(!model.can_undo());
+}
+
+#[test]
+fn what_an_added_stroke_leaves_out_is_the_cores_default() {
+    let mut model = three_pages();
+    model
+        .apply_annotation_edit(shape_with(StrokeChange::default()))
+        .unwrap();
+    model
+        .apply_annotation_edit(ink_with(StrokeChange {
+            width_pt: Some(3.0),
+            ..Default::default()
+        }))
+        .unwrap();
+    assert_eq!(strokes(&model), [(1, 100, "solid"), (3, 100, "solid")]);
+}
+
+#[test]
+fn a_restroke_changes_only_what_it_names_as_one_step_and_nothing_records_nothing() {
+    let mut model = three_pages();
+    model
+        .apply_annotation_edit(shape_with(styled(4.0, 50.0, "dashed")))
+        .unwrap();
+    let restroke = |stroke| AnnotationEdit::Restroke { id: 0, stroke };
+    let wider = StrokeChange {
+        width_pt: Some(12.0),
+        ..Default::default()
+    };
+    model
+        .apply_annotation_edit(restroke(wider.clone()))
+        .unwrap();
+    assert_eq!(strokes(&model), [(12, 50, "dashed")]);
+    model.apply_annotation_edit(restroke(wider)).unwrap();
+    model
+        .apply_annotation_edit(restroke(StrokeChange::default()))
+        .unwrap();
+
+    assert!(model.undo(), "the one restroke");
+    assert_eq!(strokes(&model), [(4, 50, "dashed")]);
+    assert!(model.undo(), "the shape");
+    assert!(!model.can_undo());
+}
+
+#[test]
+fn a_stroke_no_line_can_have_is_refused_and_records_nothing() {
+    let mut model = three_pages();
+    model
+        .apply_annotation_edit(shape_with(StrokeChange::default()))
+        .unwrap();
+    for stroke in [
+        styled(f64::NAN, 100.0, "solid"),
+        styled(0.0, 100.0, "solid"),
+        styled(-1.0, 100.0, "solid"),
+        styled(1.5, 100.0, "solid"),
+        styled(256.0, 100.0, "solid"),
+        styled(f64::INFINITY, 100.0, "solid"),
+        styled(1.0, f64::NAN, "solid"),
+        styled(1.0, 0.0, "solid"),
+        styled(1.0, 101.0, "solid"),
+        styled(1.0, 49.5, "solid"),
+        styled(1.0, 100.0, "wavy"),
+    ] {
+        for edit in [
+            shape_with(stroke.clone()),
+            ink_with(stroke.clone()),
+            AnnotationEdit::Restroke {
+                id: 0,
+                stroke: stroke.clone(),
+            },
+        ] {
+            let err = model.apply_annotation_edit(edit).unwrap_err();
+            assert_eq!(err.kind, ErrorKind::UnsupportedOperation, "{stroke:?}");
+        }
+    }
+    assert_eq!(strokes(&model), [(1, 100, "solid")]);
+    assert!(model.undo());
+    assert!(!model.can_undo());
+}
+
+#[test]
+fn only_a_shape_or_ink_the_session_holds_takes_a_stroke() {
+    let mut model = three_pages();
+    model.apply_annotation_edit(highlight_on(0)).unwrap();
+    let restroke = |id| AnnotationEdit::Restroke {
+        id,
+        stroke: styled(2.0, 50.0, "solid"),
+    };
+    let kind = model.apply_annotation_edit(restroke(0)).unwrap_err().kind;
+    assert_eq!(kind, ErrorKind::UnsupportedOperation);
+    let kind = model.apply_annotation_edit(restroke(9)).unwrap_err().kind;
+    assert_eq!(kind, ErrorKind::AnnotationNotFound);
+
+    // The permission is asked first, whatever else is wrong.
+    let mut restricted = user_open_of_the_restricted_document();
+    for edit in [restroke(9), shape_with(styled(0.0, 0.0, ""))] {
+        let kind = restricted.apply_annotation_edit(edit).unwrap_err().kind;
+        assert_eq!(kind, ErrorKind::EditNotPermitted);
+    }
+}

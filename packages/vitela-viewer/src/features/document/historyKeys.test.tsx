@@ -67,6 +67,13 @@ describe('historyAction', () => {
     }
   });
 
+  it('takes the keys pressed on a dropdown: it has no undo of its own', () => {
+    const { container } = render(<select aria-label="choice" />);
+    const event = key({ key: 'z', ctrlKey: true });
+    container.querySelector('select')!.dispatchEvent(event);
+    expect(historyAction(event, false)).toBe('undo');
+  });
+
   it('leaves a key someone else already took', () => {
     const taken = key({ key: 'z', ctrlKey: true });
     taken.preventDefault();

@@ -24,8 +24,8 @@ describe('AnnotationLayer', () => {
       { id: 1, pageIndex: 0, kind: 'highlight', rect: { left: 72, top: 100, width: 200, height: 18 }, color: yellow },
       { id: 2, pageIndex: 0, kind: 'underline', rect: { left: 72, top: 130, width: 200, height: 18 }, color: red },
       { id: 3, pageIndex: 0, kind: 'strikeout', rect: { left: 72, top: 160, width: 200, height: 18 }, color: red },
-      { id: 4, pageIndex: 0, kind: 'shape', rect: { left: 300, top: 300, width: 50, height: 40 }, color: red },
-      { id: 5, pageIndex: 0, kind: 'ink', points: [{ x: 10, y: 10 }, { x: 20, y: 30 }, { x: 40, y: 15 }], color: red },
+      { id: 4, pageIndex: 0, kind: 'shape', rect: { left: 300, top: 300, width: 50, height: 40 }, color: red, stroke: { widthPt: 4, opacityPercent: 50, dash: 'dashed' } },
+      { id: 5, pageIndex: 0, kind: 'ink', points: [{ x: 10, y: 10 }, { x: 20, y: 30 }, { x: 40, y: 15 }], color: red, stroke: { widthPt: 2, opacityPercent: 100, dash: 'solid' } },
       { id: 6, pageIndex: 0, kind: 'note', rect: { left: 500, top: 50, width: 24, height: 24 }, contents: 'Look here' },
       { id: 7, pageIndex: 0, kind: 'stamp', rect: { left: 100, top: 500, width: 144, height: 72 } },
       {
@@ -71,7 +71,13 @@ describe('AnnotationLayer', () => {
     expect(underline.getAttribute('stroke')).toBe('rgb(200 10 10)');
     expect(Number(underline.getAttribute('y1'))).toBeCloseTo(148 - 0.75);
 
-    expect(container.querySelector('[data-annotation-id="5"]')!.getAttribute('points')).toBe('10,10 20,30 40,15');
+    const attributes = (id: number, ...names: string[]) =>
+      names.map((name) => container.querySelector(`[data-annotation-id="${id}"]`)!.getAttribute(name));
+    // The whole line inside the box, as the saved file paints it.
+    expect(attributes(4, 'x', 'y', 'width', 'height')).toEqual(['302', '302', '46', '36']);
+    expect(attributes(4, 'stroke-width', 'stroke-opacity', 'stroke-dasharray')).toEqual(['4', '0.5', '12 12']);
+    expect(attributes(5, 'stroke-width', 'stroke-opacity', 'stroke-dasharray', 'stroke-linecap')).toEqual(['2', '1', null, 'butt']);
+    expect(attributes(5, 'points')).toEqual(['10,10 20,30 40,15']);
     expect(container.querySelector('[data-annotation-id="6"] title')!.textContent).toBe('Look here');
 
     const text = [...container.querySelectorAll('[data-annotation-id="8"] text')];

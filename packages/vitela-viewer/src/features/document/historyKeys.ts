@@ -53,6 +53,11 @@ export function isTextField(target: EventTarget | null): boolean {
   return !!target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
 }
 
+/** Whether a key went where text is typed: a text field, but not a dropdown, which has no undo of its own. */
+export function isTyping(target: EventTarget | null): boolean {
+  return isTextField(target) && !(target instanceof HTMLSelectElement);
+}
+
 /**
  * The history step a key event asks for, or `null` when it is not one or is
  * not ours to take. `scope` says whether one of the editor's dialogs is open
@@ -68,6 +73,6 @@ export function historyAction(
   // window listener asks its scope first, and Organize needs no check because
   // its handler only receives keys from its own section.
   const action = historyKey(event, apple);
-  if (!action || isTextField(event.target) || scope.modalOpen()) return null;
+  if (!action || isTyping(event.target) || scope.modalOpen()) return null;
   return action;
 }

@@ -17,10 +17,18 @@ use super::edit::Edit;
 use super::{js_error, EditCommand, Engine};
 use crate::convert::annotation::{points_from_flat, rect, rect_values, unpack_rgb};
 use crate::dto::{AnnotationEntry, CommentEntry, FreeTextLines};
-use crate::model::AnnotationEdit;
+use crate::model::{AnnotationEdit, StrokeChange};
 
 fn add(page: u32, annotation: NewAnnotation) -> EditCommand {
     EditCommand(Edit::Annotation(AnnotationEdit::Add { page, annotation }))
+}
+
+fn add_stroked(page: u32, annotation: NewAnnotation, stroke: StrokeChange) -> EditCommand {
+    EditCommand(Edit::Annotation(AnnotationEdit::AddStroked {
+        page,
+        annotation,
+        stroke,
+    }))
 }
 
 fn change(id: u32, change: AnnotationChange) -> EditCommand {
@@ -66,26 +74,59 @@ impl EditCommand {
         )
     }
 
-    /// A rectangle outline (`/Square`).
+    /// A rectangle outline (`/Square`). Its line is 1 pt wide, opaque and
+    /// solid unless `strokeWidthPt` (whole points, 1 to 255),
+    /// `strokeOpacityPercent` (whole percent, 1 to 100) or `strokeDash`
+    /// (`solid`, `dashed` or `dotted`) say otherwise; `UnsupportedOperation`
+    /// on apply for anything else.
     #[wasm_bindgen(js_name = addShape)]
-    pub fn add_shape(page: u32, x: f64, y: f64, width: f64, height: f64, rgb: u32) -> Self {
-        add(
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_shape(
+        page: u32,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        rgb: u32,
+        #[wasm_bindgen(js_name = strokeWidthPt)] stroke_width_pt: Option<f64>,
+        #[wasm_bindgen(js_name = strokeOpacityPercent)] stroke_opacity_percent: Option<f64>,
+        #[wasm_bindgen(js_name = strokeDash)] stroke_dash: Option<String>,
+    ) -> Self {
+        add_stroked(
             page,
             NewAnnotation::Shape {
                 rect: rect(x, y, width, height),
                 color: unpack_rgb(rgb),
             },
+            StrokeChange {
+                width_pt: stroke_width_pt,
+                opacity_percent: stroke_opacity_percent,
+                dash: stroke_dash,
+            },
         )
     }
 
-    /// One freehand stroke through `points` (`x0, y0, x1, y1, ...`).
+    /// One freehand stroke through `points` (`x0, y0, x1, y1, ...`). Its
+    /// line: see `addShape`.
     #[wasm_bindgen(js_name = addInk)]
-    pub fn add_ink(page: u32, points: Vec<f64>, rgb: u32) -> Self {
-        add(
+    pub fn add_ink(
+        page: u32,
+        points: Vec<f64>,
+        rgb: u32,
+        #[wasm_bindgen(js_name = strokeWidthPt)] stroke_width_pt: Option<f64>,
+        #[wasm_bindgen(js_name = strokeOpacityPercent)] stroke_opacity_percent: Option<f64>,
+        #[wasm_bindgen(js_name = strokeDash)] stroke_dash: Option<String>,
+    ) -> Self {
+        add_stroked(
             page,
             NewAnnotation::Ink {
                 points: points_from_flat(&points),
                 color: unpack_rgb(rgb),
+            },
+            StrokeChange {
+                width_pt: stroke_width_pt,
+                opacity_percent: stroke_opacity_percent,
+                dash: stroke_dash,
             },
         )
     }
@@ -151,6 +192,26 @@ impl EditCommand {
     #[wasm_bindgen(js_name = recolorAnnotation)]
     pub fn recolor_annotation(id: u32, rgb: u32) -> Self {
         change(id, AnnotationChange::Restyle(unpack_rgb(rgb)))
+    }
+
+    /// Changes the line of shape or ink stroke `id`: what is given, the rest
+    /// kept (see `addShape` for what each takes). The line it already has
+    /// records nothing.
+    #[wasm_bindgen(js_name = restrokeAnnotation)]
+    pub fn restroke_annotation(
+        id: u32,
+        #[wasm_bindgen(js_name = widthPt)] width_pt: Option<f64>,
+        #[wasm_bindgen(js_name = opacityPercent)] opacity_percent: Option<f64>,
+        dash: Option<String>,
+    ) -> Self {
+        EditCommand(Edit::Annotation(AnnotationEdit::Restroke {
+            id,
+            stroke: StrokeChange {
+                width_pt,
+                opacity_percent,
+                dash,
+            },
+        }))
     }
 
     /// Retypes free-text box `id`. The same text records nothing.

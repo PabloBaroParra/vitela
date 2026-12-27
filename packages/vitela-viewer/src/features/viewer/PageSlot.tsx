@@ -9,7 +9,7 @@
 
 import { memo, type DragEvent, type ReactNode } from 'react';
 import { useT } from '../../i18n/LocaleContext';
-import type { Annotation, ContentItem, DocumentHandle, Engine, PageRect, PageRects, PageSize, Rgb } from '@vitela/core';
+import type { Annotation, ContentItem, DocumentHandle, Engine, PageRect, PageRects, PageSize, Rgb, StrokeStyle } from '@vitela/core';
 import { AnnotationEditLayer } from '../annotations/AnnotationEditLayer';
 import { AnnotationLayer } from '../annotations/AnnotationLayer';
 import { clampPoint, type ArmedTool, type Gesture } from '../annotations/drawing';
@@ -81,6 +81,8 @@ interface PageSlotProps {
 export interface DrawingInput {
   readonly tool: ArmedTool;
   readonly color: Rgb;
+  /** The line it draws; `null` when it draws none. */
+  readonly stroke: StrokeStyle | null;
   readonly busy: boolean;
   readonly onGesture: (pageIndex: number, pageKey: string, tool: ArmedTool, gesture: Gesture) => void;
 }
@@ -146,6 +148,7 @@ export const PageSlot = memo(function PageSlot(props: PageSlotProps) {
           scale={scale}
           tool={drawing.tool}
           color={drawing.color}
+          stroke={drawing.stroke}
           busy={drawing.busy}
           onGesture={drawing.onGesture}
         />

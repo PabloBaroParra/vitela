@@ -23,6 +23,9 @@ function entry(fields: Partial<CoreAnnotation>, freed: string[] = []): CoreAnnot
     rect: new Float64Array([10, 700, 100, 20]),
     points: new Float64Array(0),
     color: 0xff0000,
+    strokeWidthPt: undefined,
+    strokeOpacityPercent: undefined,
+    strokeDash: undefined,
     contents: '',
     layout: undefined,
     free: () => freed.push(`entry:${fields.id ?? 0}`),
@@ -83,6 +86,21 @@ describe('annotations', () => {
     expect(freed).toEqual(['entry:1', 'entry:2', 'entry:3']);
   });
 
+  it('gives a shape and ink the stroke they have', () => {
+    const stroke = { strokeWidthPt: 4, strokeOpacityPercent: 50, strokeDash: 'dashed' };
+    const decoded = annotations(
+      [
+        entry({ id: 1, kind: 'shape', ...stroke }),
+        entry({ id: 2, kind: 'ink', points: new Float64Array([10, 772]), ...stroke, strokeDash: 'dotted' }),
+      ],
+      () => page,
+    );
+    expect(decoded).toMatchObject([
+      { kind: 'shape', stroke: { widthPt: 4, opacityPercent: 50, dash: 'dashed' } },
+      { kind: 'ink', stroke: { widthPt: 4, opacityPercent: 50, dash: 'dotted' } },
+    ]);
+  });
+
   it('skips an entry missing what its kind needs, or on a page it has no frame for', () => {
     expect(
       annotations(
@@ -92,6 +110,8 @@ describe('annotations', () => {
           entry({ id: 3, rect: new Float64Array(0) }),
           entry({ id: 4, kind: 'ink', color: undefined }),
           entry({ id: 5, page: 7 }),
+          entry({ id: 6, kind: 'shape' }),
+          entry({ id: 7, kind: 'shape', strokeWidthPt: 1, strokeOpacityPercent: 100, strokeDash: 'wavy' }),
         ],
         (index) => (index === 0 ? page : undefined),
       ),

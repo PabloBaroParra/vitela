@@ -6,6 +6,7 @@ import { fakeEngine } from '../../test/fakeEngine';
 import type { OpenDocument } from '../document/useDocument';
 import { MARKUP_COLOR, useAnnotationEdits } from './useAnnotationEdits';
 import type { AddOutcome, ChangeOutcome, MarkupOutcome } from './useAnnotationEdits';
+import { DEFAULT_STROKE } from './stroke';
 
 const info = (annotationEditingAllowed = true) => ({
   pageCount: 1,
@@ -408,7 +409,7 @@ describe('useAnnotationEdits.add', () => {
 
 describe('useAnnotationEdits.change', () => {
   const rect = { left: 10, top: 20, width: 30, height: 40 };
-  const shapeAt = (left: number): Annotation => ({ id: 4, pageIndex: 0, kind: 'shape', rect: { ...rect, left }, color: MARKUP_COLOR });
+  const shapeAt = (left: number): Annotation => ({ id: 4, pageIndex: 0, kind: 'shape', rect: { ...rect, left }, color: MARKUP_COLOR, stroke: DEFAULT_STROKE });
   const withShape = (left: number): EditedDocument => ({ ...edited(true), annotations: [shapeAt(left)] });
   const nudge = (current: Annotation): AnnotationEdit => ({ kind: 'moveAnnotation', id: current.id, dx: 5, dy: 0 });
   /** An engine that moves the shape, and what it was asked. */
