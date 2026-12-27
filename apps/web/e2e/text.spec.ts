@@ -4,7 +4,7 @@
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { COPY_PROHIBITED, LINE_FONT_PT, buildPdf, lineBaseline, type PageSpec } from './pdf';
-import { expectOpened, expectPagePainted, loadApp, openBytes, pageSlot } from './support';
+import { copyButton, expectOpened, expectPagePainted, goToMode, loadApp, openBytes, pageSlot, selectionToolbar } from './support';
 
 const LETTER: PageSpec = { widthPt: 612, heightPt: 792 };
 /** CSS px per point at 100%. */
@@ -124,7 +124,7 @@ test('selects text by dragging and by double click, and copies it', async ({ pag
   await loadApp(page);
   const spec: PageSpec = { ...LETTER, lines: ['Hello Vitela copy test'] };
   await openBytes(page, 'copy.pdf', buildPdf([spec]));
-  const copy = page.getByRole('button', { name: 'Copy', exact: true });
+  const copy = copyButton(page);
   await expect(copy).toBeDisabled();
 
   // The line's middle, in viewport coordinates.
@@ -160,6 +160,86 @@ test('selects text by dragging and by double click, and copies it', async ({ pag
   await expect(copy).toBeDisabled();
 });
 
+test('a toolbar floats by a finished selection in any mode: it copies, marks up, and Escape puts it away', async ({
+  page,
+  context,
+  browserName,
+}) => {
+  if (browserName === 'chromium') await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await recordClipboardWrites(page);
+  await loadApp(page);
+  const spec: PageSpec = { ...LETTER, lines: ['first line of text', 'second line of text'] };
+  await openBytes(page, 'floating.pdf', buildPdf([spec, spec]));
+  // A mode with no markup tools of its own.
+  await goToMode(page, 'Protect');
+  const toolbar = selectionToolbar(page);
+  const selection = pageSlot(page, 1).locator('.text-selection');
+  const at = async (line: number, pt: number) => {
+    const slot = await box(pageSlot(page, 1));
+    return [slot.x + pt * SCALE, slot.y + (792 - lineBaseline(spec, line) - 6) * SCALE] as const;
+  };
+  const drag = async () => {
+    await page.mouse.move(...(await at(0, 70)));
+    await page.mouse.down();
+    await page.mouse.move(...(await at(1, 240)), { steps: 5 });
+    await expect(selection).toHaveCount(2);
+  };
+  /** In view, and clear of the selected text. */
+  const expectPlaced = async () => {
+    await expectInView(page, toolbar);
+    const bar = await box(toolbar);
+    for (const line of await selection.all()) {
+      const text = await box(line);
+      expect(bar.y + bar.height <= text.y || bar.y >= text.y + text.height).toBe(true);
+    }
+    return bar;
+  };
+
+  await drag();
+  await expect(toolbar).toHaveCount(0);
+  await page.mouse.up();
+  await expect(toolbar).toBeVisible();
+  const before = await expectPlaced();
+
+  // Bigger pages, the same toolbar; scrolled to the first line's edge, it goes under the text.
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await expect.poll(async () => (await box(toolbar)).y).not.toBe(before.y);
+  const zoomed = await expectPlaced();
+  expect(Math.abs(zoomed.width - before.width)).toBeLessThan(1);
+  expect(Math.abs(zoomed.height - before.height)).toBeLessThan(1);
+  const top = (await box(selection.first())).y - (await box(scroller(page))).y;
+  await scroller(page).evaluate((node, by) => node.scrollBy(0, by), top - 4);
+  await expect.poll(async () => (await box(toolbar)).y > (await box(selection.last())).y).toBe(true);
+  await expectPlaced();
+  await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
+  await scroller(page).evaluate((node) => node.scrollTo(0, 0));
+
+  // The keyboard gets to it from the pages; Escape puts it away and keeps the selection.
+  await scroller(page).focus();
+  await page.keyboard.press('Tab');
+  await expect(toolbar.getByRole('button', { name: 'Copy' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Copied', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(toolbar).toHaveCount(0);
+  await expect(selection).toHaveCount(2);
+  await expect(scroller(page)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(selection).toHaveCount(0);
+
+  // A press on it selects nothing else; the markup takes the selection, and the toolbar with it.
+  await page.mouse.dblclick(...(await at(1, 95)));
+  await expect(toolbar).toBeVisible();
+  await expect(selection).toHaveCount(1);
+  await toolbar.getByRole('button', { name: 'Copy' }).click();
+  await expect(selection).toHaveCount(1);
+  await expectCopied(page, browserName, 'second');
+  await toolbar.getByRole('button', { name: 'Highlight' }).click();
+  await expect(page.locator('.annotation-layer [data-kind="highlight"]')).toHaveCount(1);
+  await expect(selection).toHaveCount(0);
+  await expect(toolbar).toHaveCount(0);
+});
+
 test('a PDF that withholds its text opens, but search and selection are off and say why', async ({ page }) => {
   await loadApp(page);
   const spec: PageSpec = { ...LETTER, lines: ['Hello Vitela'] };
@@ -175,7 +255,7 @@ test('a PDF that withholds its text opens, but search and selection are off and 
     'This PDF does not allow copying its text, so search and text selection are turned off.',
   );
   await expect(findBox(page)).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeDisabled();
+  await expect(copyButton(page)).toBeDisabled();
 
   // Dragging over the text selects nothing, and there is nothing to copy.
   const slot = await box(pageSlot(page, 1));
@@ -187,7 +267,7 @@ test('a PDF that withholds its text opens, but search and selection are off and 
   await page.mouse.dblclick(slot.x + 100 * SCALE, y);
   await expect(pageSlot(page, 1).locator('.text-layer')).toHaveAttribute('data-selectable', 'false');
   await expect(page.locator('.text-selection')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeDisabled();
+  await expect(copyButton(page)).toBeDisabled();
 });
 
 /** Notes every text the page writes to the clipboard, in `window.copied`. */

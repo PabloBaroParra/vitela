@@ -129,6 +129,21 @@ export function toolButton(page: Page, tool: string): Locator {
   return toolsPanel(page).getByRole('button', { name: tool, exact: true });
 }
 
+/** Annotate's own `Highlight`, `Underline` or `Strikeout` (in the tools panel), not the selection's floating toolbar's. */
+export function markupButton(page: Page, name: string): Locator {
+  return page.getByRole('toolbar', { name: 'Mark up the selection' }).getByRole('button', { name, exact: true });
+}
+
+/** The toolbar floating by a finished text selection. */
+export function selectionToolbar(page: Page): Locator {
+  return page.getByRole('toolbar', { name: 'Selection actions' });
+}
+
+/** The Copy of the toolbar above the pages, not the floating one's. */
+export function copyButton(page: Page): Locator {
+  return page.getByRole('toolbar', { name: 'Text', exact: true }).getByRole('button', { name: 'Copy', exact: true });
+}
+
 /** The tool opened last on each page: its button is where the focus goes back to. */
 const lastTool = new WeakMap<Page, string>();
 

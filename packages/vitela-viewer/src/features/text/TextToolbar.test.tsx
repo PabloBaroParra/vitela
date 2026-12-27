@@ -1,7 +1,8 @@
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { IDLE } from '../search/searchState';
-import { TextToolbar, type MarkupControls } from './TextToolbar';
+import type { MarkupControls } from './MarkupButtons';
+import { TextToolbar } from './TextToolbar';
 
 afterEach(cleanup);
 

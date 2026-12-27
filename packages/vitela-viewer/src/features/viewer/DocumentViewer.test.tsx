@@ -1,4 +1,4 @@
-import { act, cleanup, createEvent, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EngineError, EDIT_NOT_PERMITTED } from '@vitela/core';
@@ -61,6 +61,10 @@ const edited = (overrides: Partial<EditedDocument> = {}): EditedDocument => ({
   addedAnnotationId: null, formFields: [],
   ...overrides,
 });
+
+/** The markup button of Annotate's panel: a selection's floating toolbar has its own. */
+const markupButton = (name: string) =>
+  within(screen.getByRole('toolbar', { name: 'Mark up the selection' })).getByRole('button', { name });
 
 /** jsdom lays nothing out: give every element the viewer's viewport and real scroll offsets. */
 function fakeLayout() {
@@ -227,15 +231,15 @@ describe('DocumentViewer', () => {
     const applyEdit = vi.fn(async (_handle: DocumentHandle, _edit: Edit) => edited());
     const onEdited = vi.fn(() => true);
     const markDirty = vi.fn();
-    const { container, getByRole } = render(
+    const { container } = render(
       <Viewer engine={{ ...engine, selectWord, applyEdit }} document={doc} onEdited={onEdited} markDirty={markDirty} />,
     );
     const layer = container.querySelector('[data-page="1"] .text-layer')!;
-    expect(getByRole('button', { name: 'Highlight' }).getAttribute('aria-disabled')).toBe('true');
+    expect(markupButton('Highlight').getAttribute('aria-disabled')).toBe('true');
 
     fireEvent.doubleClick(layer, { clientX: 100, clientY: 140 });
     await waitFor(() => expect(container.querySelectorAll('.text-selection')).toHaveLength(2));
-    fireEvent.click(getByRole('button', { name: 'Highlight' }));
+    fireEvent.click(markupButton('Highlight'));
 
     await waitFor(() => expect(applyEdit).toHaveBeenCalledTimes(2));
     expect(applyEdit.mock.calls.map(([, edit]) => edit)).toMatchObject([
@@ -292,8 +296,8 @@ describe('DocumentViewer', () => {
 
   it('explains why markup is off for a document that forbids annotations', () => {
     const locked = { ...doc, info: { ...doc.info, annotationEditingAllowed: false } };
-    const { getByRole } = render(<Viewer engine={engine} document={locked} />);
-    const highlight = getByRole('button', { name: 'Highlight' });
+    render(<Viewer engine={engine} document={locked} />);
+    const highlight = markupButton('Highlight');
     expect(highlight.getAttribute('aria-disabled')).toBe('true');
     expect(document.getElementById(highlight.getAttribute('aria-describedby')!)?.textContent).toMatch(
       /does not allow annotations/,
@@ -308,10 +312,10 @@ describe('DocumentViewer', () => {
     const { container, getByRole } = render(<Viewer engine={{ ...engine, selectWord, applyEdit }} document={doc} />);
     fireEvent.doubleClick(container.querySelector('[data-page="1"] .text-layer')!, { clientX: 100, clientY: 140 });
     await waitFor(() => expect(container.querySelectorAll('.text-selection')).toHaveLength(1));
-    fireEvent.click(getByRole('button', { name: 'Underline' }));
+    fireEvent.click(markupButton('Underline'));
 
     await waitFor(() => expect(getByRole('alert').textContent).toBe('annotating is not permitted'));
-    expect(getByRole('button', { name: 'Underline' }).getAttribute('aria-describedby')).not.toBeNull();
+    expect(markupButton('Underline').getAttribute('aria-describedby')).not.toBeNull();
     // Nothing was marked: the selection stays.
     expect(container.querySelectorAll('.text-selection')).toHaveLength(1);
   });
@@ -330,7 +334,7 @@ describe('DocumentViewer', () => {
     const { container, getByRole } = render(<Viewer engine={{ ...engine, selectWord, undo, applyEdit }} document={history} />);
     fireEvent.doubleClick(container.querySelector('[data-page="1"] .text-layer')!, { clientX: 100, clientY: 140 });
     await waitFor(() => expect(container.querySelectorAll('.text-selection')).toHaveLength(1));
-    const highlight = () => getByRole('button', { name: 'Highlight' });
+    const highlight = () => markupButton('Highlight');
     expect(highlight().getAttribute('aria-disabled')).toBe('false');
 
     fireEvent.click(getByRole('button', { name: 'Undo' }));
@@ -353,7 +357,7 @@ describe('DocumentViewer', () => {
     const { container, getByRole } = render(<Viewer engine={{ ...engine, selectWord, applyEdit }} document={doc} />);
     fireEvent.doubleClick(container.querySelector('[data-page="1"] .text-layer')!, { clientX: 100, clientY: 140 });
     await waitFor(() => expect(container.querySelectorAll('.text-selection')).toHaveLength(2));
-    fireEvent.click(getByRole('button', { name: 'Highlight' }));
+    fireEvent.click(markupButton('Highlight'));
 
     await waitFor(() => expect(getByRole('alert').textContent).toBe('worker gone'));
     expect(applyEdit).toHaveBeenCalledTimes(2);
@@ -373,7 +377,7 @@ describe('DocumentViewer', () => {
     function ClickHighlightOnChange({ document: shown }: { readonly document: OpenDocument }) {
       useLayoutEffect(() => {
         if (shown === doc) return;
-        const buttons = window.document.querySelectorAll<HTMLButtonElement>('.markup-button');
+        const buttons = window.document.querySelectorAll<HTMLButtonElement>('.text-toolbar--markup .markup-button');
         [...buttons].find((button) => button.textContent === 'Highlight')?.click();
       }, [shown]);
       return null;
@@ -387,7 +391,7 @@ describe('DocumentViewer', () => {
     const { container, getByRole, rerender } = render(view(doc));
     fireEvent.doubleClick(container.querySelector('[data-page="1"] .text-layer')!, { clientX: 100, clientY: 140 });
     await waitFor(() => expect(container.querySelectorAll('.text-selection')).toHaveLength(1));
-    expect(getByRole('button', { name: 'Highlight' }).getAttribute('aria-disabled')).toBe('false');
+    expect(markupButton('Highlight').getAttribute('aria-disabled')).toBe('false');
 
     // Pages 1 and 2 swapped places (an undo of a move made in Organize).
     const swapped: OpenDocument = { ...doc, info: { ...doc.info, pageIds: [1, 0, ...doc.info.pageIds.slice(2)] } };
@@ -408,11 +412,11 @@ describe('DocumentViewer', () => {
           release = () => resolve(edited());
         }),
     );
-    const { container, getByRole } = render(<Viewer engine={{ ...engine, selectWord, applyEdit }} document={doc} />);
+    const { container } = render(<Viewer engine={{ ...engine, selectWord, applyEdit }} document={doc} />);
     const layer = () => container.querySelector('[data-page="1"] .text-layer')!;
     fireEvent.doubleClick(layer(), { clientX: 100, clientY: 140 });
     await waitFor(() => expect(container.querySelectorAll('.text-selection')).toHaveLength(1));
-    fireEvent.click(getByRole('button', { name: 'Highlight' }));
+    fireEvent.click(markupButton('Highlight'));
     await waitFor(() => expect(applyEdit).toHaveBeenCalledTimes(1));
 
     // A new word selected while the core marks the first one.

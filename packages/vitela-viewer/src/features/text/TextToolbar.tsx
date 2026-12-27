@@ -2,17 +2,13 @@
 // copy the selection and mark it up (Highlight, Underline, Strikeout) — or,
 // for a document that withholds its text or forbids annotations, why that is
 // not available. Presentational apart from the query being typed.
-//
-// The markup buttons are `aria-disabled`, not `disabled`: a button that turns
-// disabled under the keyboard focus (the selection is dropped once marked)
-// would drop the focus to the page.
 
 import { useId, useState } from 'react';
-import type { MarkupKind } from '@vitela/core';
 import type { en } from '../../i18n/messages/text';
 import { useT } from '../../i18n/LocaleContext';
 import type { SearchState } from '../search/searchState';
 import { summary } from '../search/searchState';
+import { MarkupButtons, type MarkupControls } from './MarkupButtons';
 import type { CopyStatus } from './useCopy';
 import { Icon } from '../../ui/Icon';
 
@@ -36,22 +32,7 @@ interface TextToolbarProps {
   readonly part?: 'all' | 'search' | 'markup';
 }
 
-/** The markup actions over the text selection. */
-export interface MarkupControls {
-  /** `false` when the document forbids annotations: the buttons say why. */
-  readonly allowed: boolean;
-  /** There is a selection to mark and no edit, undo or redo is still running. */
-  readonly canMark: boolean;
-  readonly onMark: (kind: MarkupKind) => void;
-}
-
 type TextMessage = keyof typeof en;
-
-const MARKUP: readonly { readonly kind: MarkupKind; readonly label: TextMessage }[] = [
-  { kind: 'highlight', label: 'text.highlight' },
-  { kind: 'underline', label: 'text.underline' },
-  { kind: 'strikeout', label: 'text.strikeout' },
-];
 
 const COPY_STATUS: Record<CopyStatus, TextMessage | null> = {
   idle: null,
@@ -69,18 +50,9 @@ export function TextToolbar(props: TextToolbarProps) {
   const canMark = allowed && markup.allowed && markup.canMark;
   const canStep = search.kind === 'found' && search.hits.length > 0;
 
-  const markupButtons = MARKUP.map(({ kind, label }) => (
-    <button
-      key={kind}
-      type="button"
-      className={`markup-button markup-button--${kind}`}
-      aria-disabled={!canMark}
-      aria-describedby={markup.allowed ? undefined : markupBlockedId}
-      onClick={canMark ? () => markup.onMark(kind) : undefined}
-    >
-      {t(label)}
-    </button>
-  ));
+  const markupButtons = (
+    <MarkupButtons enabled={canMark} onMark={markup.onMark} describedBy={markup.allowed ? undefined : markupBlockedId} />
+  );
   const markupBlocked = !markup.allowed && (
     <p id={markupBlockedId} className="text-toolbar__blocked" role="note">
       {t('text.markupBlocked')}

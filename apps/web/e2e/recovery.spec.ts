@@ -13,7 +13,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { fakeLaunchQueue, launchFiles } from './launch';
 import { cards, openOrganize, tool } from './organize';
 import { buildPdf, lineBaseline, type PageSpec } from './pdf';
-import { expectOpened, loadApp, openBytes, pageSlot } from './support';
+import { expectOpened, loadApp, markupButton, openBytes, pageSlot } from './support';
 
 const TWO_PAGES = buildPdf([
   { widthPt: 612, heightPt: 792, lines: ['first page'] },
@@ -127,7 +127,7 @@ test('a document holding encrypted content is never kept', async ({ page }) => {
   const scale = 96 / 72;
   await page.mouse.dblclick(slot.x + 90 * scale, slot.y + (spec.heightPt - lineBaseline(spec, 0) - 6) * scale);
   await expect(pageSlot(page, 1).locator('.text-selection')).toHaveCount(1);
-  await page.getByRole('button', { name: 'Underline', exact: true }).click();
+  await markupButton(page, 'Underline').click();
   await expect(page.getByText('Unsaved changes.', { exact: true })).toBeVisible();
   // Well past the autosave delay, and the page hidden (a flush): still nothing.
   await page.waitForTimeout(4000);
