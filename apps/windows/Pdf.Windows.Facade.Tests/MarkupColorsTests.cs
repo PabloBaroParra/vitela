@@ -20,6 +20,8 @@ internal static class MarkupColorsTests
         Check(colors.Current == blue && colors.Recent.SequenceEqual([other, blue]), "a colour used elsewhere is only recent");
         colors.Choose(blue);
         Check(colors.Recent.SequenceEqual([blue, other]), "a repeat moves to the front");
+        colors.Remember(other);
+        Check(colors.Recent.Contains(blue) && colors.RecentBeyondPresets.SequenceEqual([other]), "a list with the presets adds only the other recent colours");
         for (byte i = 0; i < MarkupColors.MaxRecent; i++) colors.Remember(new(i, i, i));
         Check(colors.Recent.Count == MarkupColors.MaxRecent && colors.Recent[0] == new AnnotationColor(5, 5, 5) && !colors.Recent.Contains(blue), "the oldest are dropped");
 

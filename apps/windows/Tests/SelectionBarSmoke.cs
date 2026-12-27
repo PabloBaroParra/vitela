@@ -214,9 +214,23 @@ public sealed partial class MainWindow
         await ApplyHistoryAndMetadataAsync(true);
         Check(Marked() == new AnnotationColor(1, 2, 3), "A recent colour is more than one undo step, or its own colour is one");
         await PickRecent("Blue");
+
+        // Recolor in the annotation's right-click menu, as it is really built.
+        ShowContextMenu(new(PageScroller, null, AnnotationMenuSections()));
+        await Wait(() => _contextMenu?.IsOpen == true, "The annotation menu did not open");
+        var recolor = _contextMenu!.Items.OfType<MenuFlyoutSubItem>().Single();
+        var choices = recolor.Items.OfType<MenuFlyoutItem>().ToList();
+        Check(recolor.IsEnabled && choices.Select(item => item.Text).SequenceEqual(["Yellow", "Green", "Blue", "Pink", "Red", "#010203", "Other color…"]), "Recolor offers " + string.Join(", ", choices.Select(item => item.Text)));
+        Check(((SolidColorBrush)choices[1].Icon.Foreground).Color == global::Windows.UI.Color.FromArgb(255, 0x7E, 0xD3, 0x21) && choices[^1].Icon is null, "A colour does not show itself");
+        ((IInvokeProvider)new MenuFlyoutItemAutomationPeer(choices[1]).GetPattern(PatternInterface.Invoke)).Invoke();
+        await Wait(() => !_isBusy && Marked() == MarkupColors.Presets[1].Color, "Recolor did not recolour the mark");
+        await ApplyHistoryAndMetadataAsync(true);
+        Check(Marked() == MarkupColors.Presets[2].Color, "Recolor is more than one undo step");
+        _contextMenu?.Hide();
+        await Wait(() => _contextMenu is null, "The annotation menu did not close");
         _selectedAnnotationId = null;
         UpdateAnnotationControls(_annotationState);
-        Check(!_recentColorsButton.IsEnabled, "The recent colours are offered with nothing selected");
+        Check(!_recentColorsButton.IsEnabled && !RecolorEntry().Enabled, "The recent colours are offered with nothing selected");
 
         await Select();
         _textSelection = _textSelection!.Value with { Focus = new(line.X + line.Width, line.Y - line.Height * 3) };
