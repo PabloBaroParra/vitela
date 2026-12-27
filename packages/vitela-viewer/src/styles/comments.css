@@ -112,6 +112,41 @@
   font-size: calc(1.05 * var(--font-size));
 }
 
+.comments-panel__actions {
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.comments-panel__export {
+  position: relative;
+}
+
+/* No wider than the narrowest tools panel: a long name wraps. */
+.comments-panel__export .menu-button__list {
+  width: max-content;
+  min-width: 0;
+  max-width: 200px;
+}
+
+.comments-panel__export .menu-button__item {
+  white-space: normal;
+}
+
+.comments-panel__export .menu-button__button {
+  height: 100%;
+}
+
+.comment-export-dialog {
+  width: min(420px, calc(100vw - 32px));
+  box-sizing: border-box;
+}
+
+.comment-export-dialog__hint {
+  color: var(--text-muted);
+}
+
 /* The search and the author filter, over the list. */
 .comments-filter {
   display: flex;

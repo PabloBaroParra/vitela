@@ -145,6 +145,52 @@ pub fn commented_document(pages: &[&str]) -> Vec<u8> {
     save(doc)
 }
 
+/// Like [`text_document`], with a reviewed highlight on the first page: Ana's
+/// yellow highlight, Ben's reply to it and the review state that settles it.
+pub fn reviewed_document(pages: &[&str]) -> Vec<u8> {
+    let mut doc = build(pages, 0);
+    let first = *doc.get_pages().values().next().expect("a page");
+    let rect = || -> Object { vec![40.into(), 600.into(), 60.into(), 620.into()].into() };
+    let highlight = doc.add_object(dictionary! {
+        "Type" => "Annot",
+        "Subtype" => "Highlight",
+        "Rect" => rect(),
+        "C" => vec![1.into(), Object::Real(0.902), 0.into()],
+        "Contents" => Object::string_literal("Check the totals"),
+        "T" => Object::string_literal("Ana"),
+        "CreationDate" => Object::string_literal("D:20261210090500Z"),
+        "M" => Object::string_literal("D:20261213"),
+    });
+    let reply = doc.add_object(dictionary! {
+        "Type" => "Annot",
+        "Subtype" => "Text",
+        "Rect" => rect(),
+        "IRT" => highlight,
+        "Contents" => Object::string_literal("Fixed"),
+        "T" => Object::string_literal("Ben"),
+        "M" => Object::string_literal("D:20261211090500+01'00'"),
+    });
+    let state = doc.add_object(dictionary! {
+        "Type" => "Annot",
+        "Subtype" => "Text",
+        "Rect" => rect(),
+        "IRT" => highlight,
+        "StateModel" => "Review",
+        "State" => "Completed",
+        "Contents" => Object::string_literal("Completed set by Ben"),
+        "T" => Object::string_literal("Ben"),
+    });
+    doc.get_dictionary_mut(first).expect("page dictionary").set(
+        "Annots",
+        vec![
+            Object::Reference(highlight),
+            Object::Reference(reply),
+            Object::Reference(state),
+        ],
+    );
+    save(doc)
+}
+
 /// The AcroForm interop fixture (`tests/fixtures/forms`, T-144), one US
 /// Letter page written by reportlab: `full_name` (text, "Ada Lovelace"),
 /// `notes` (multiline text, empty), `subscribe` (checkbox, checked), `plan`

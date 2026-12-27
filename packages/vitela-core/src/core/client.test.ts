@@ -618,13 +618,15 @@ describe('EngineClient', () => {
     const client = new EngineClient(port);
     const listed = client.annotations(7);
     void client.comments(7);
+    void client.commentThreads(7);
     const layout = client.freeTextLayout('Hello', 120, 30);
     expect(sent.map((s) => s.message.request)).toEqual([
       { kind: 'annotations', document: 7 },
       { kind: 'comments', document: 7 },
+      { kind: 'commentThreads', document: 7 },
       { kind: 'freeTextLayout', contents: 'Hello', widthPt: 120, heightPt: 30 },
     ]);
-    reply({ type: 'error', id: sent[2]!.message.id, name: 'EncodingGap', message: "'日' cannot be shown" });
+    reply({ type: 'error', id: sent[3]!.message.id, name: 'EncodingGap', message: "'日' cannot be shown" });
     reply({ type: 'result', id: sent[0]!.message.id, value: [] });
     await expect(listed).resolves.toEqual([]);
     await expect(layout).rejects.toMatchObject({ name: 'EncodingGap' });

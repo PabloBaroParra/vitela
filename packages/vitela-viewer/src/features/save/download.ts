@@ -2,7 +2,7 @@
 // WebKit, or a file that arrived without one). The bytes never leave the
 // machine — a Blob URL is local to the page.
 
-/** The media type of every file the editor writes, except an exported page image. */
+/** The media type of every file the editor writes, except an exported page image or comment summary. */
 export const PDF_TYPE = 'application/pdf';
 
 /** Hands `bytes` to the browser as a file called `name`, of media type `type` (a PDF unless told). */

@@ -515,6 +515,39 @@ export interface Comment {
   readonly annotationId: number | null;
 }
 
+/** One reply of a comment thread. */
+export interface CommentReply {
+  readonly contents: string;
+  /** The file's `/T`; null when it has none, and for a session note. */
+  readonly author: string | null;
+  /**
+   * When it was written (else last changed), as a full PDF date:
+   * `D:YYYYMMDDHHmmSS` and `Z` or `+HH'mm'`. Null when the file gives no
+   * date, or one that is not a PDF date, and for a session note.
+   */
+  readonly date: string | null;
+}
+
+/** A comment with its replies, as a review summary lists it. */
+export interface CommentThread extends CommentReply {
+  readonly pageIndex: number;
+  readonly rect: PageRect;
+  /** The PDF `/Subtype` of the annotation that carries it: `Text`, `Highlight`, `Square`... */
+  readonly subtype: string;
+  /** The annotation's own colour; null when it has none, as a session note. */
+  readonly color: Rgb | null;
+  /** Whether its latest review state settles it. */
+  readonly resolved: boolean;
+  /** In thread order. */
+  readonly replies: readonly CommentReply[];
+  /**
+   * The entries of `comments()` that are part of it: itself, its replies, and
+   * the text of its review states and of what is grouped with it, which is
+   * nowhere else here. Empty for one that list does not carry.
+   */
+  readonly listed: readonly Pick<Comment, 'author' | 'contents'>[];
+}
+
 interface FormFieldBase {
   /** What a `setFieldValue` edit names it by. */
   readonly id: number;
@@ -963,6 +996,13 @@ export interface Engine {
   annotations(document: DocumentHandle): Promise<Annotation[]>;
   /** Every comment, page by page: the file's own first, then the session's notes. Never refused for permissions. */
   comments(document: DocumentHandle): Promise<Comment[]>;
+  /**
+   * The same comments with the replies under what they answer, each with its
+   * kind, its colour and whether it is resolved. Page by page; on a page, in
+   * the file's order. Never refused for permissions: whoever takes the text
+   * out of the document checks `textExtractionAllowed` first.
+   */
+  commentThreads(document: DocumentHandle): Promise<CommentThread[]>;
   /**
    * The document's form fields in `/Fields` order (the opened file's own
    * included, so not empty at open), each on the page as drawn: what every

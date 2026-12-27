@@ -24,7 +24,7 @@
 
 use pdf_annotate::{AnnotationChange, FreeTextLayout, NewAnnotation};
 use pdf_document::{AnnotationId, AnnotationKind, Color, Command, Rect};
-use pdf_save::{Comment, EditClass};
+use pdf_save::{Comment, EditClass, ListedThread};
 
 use super::DocumentModel;
 use crate::error::{EngineError, ErrorKind};
@@ -295,6 +295,13 @@ impl DocumentModel {
     /// Read-only, so it answers however restricted the document is.
     pub fn comments(&self) -> Vec<Comment> {
         pdf_save::comments(&self.document, &self.base, &self.imported)
+    }
+
+    /// Every comment with its replies, its review state and the entries of
+    /// [`Self::comments`] that are part of it (`pdf_save::listed_threads`),
+    /// page by page. Read-only, like [`Self::comments`].
+    pub fn comment_threads(&self) -> Vec<ListedThread> {
+        pdf_save::listed_threads(&self.document, &self.base, &self.imported)
     }
 
     /// Whether the document lets annotations be added, changed or removed —

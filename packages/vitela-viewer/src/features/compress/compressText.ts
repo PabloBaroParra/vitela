@@ -9,6 +9,7 @@
 import type { CompressPreset, CompressRefusal } from '@vitela/core';
 import type { ViewerT } from '../../i18n/catalog';
 import type { SaveOutcome } from '../save/outcome';
+import { fileStem } from '../save/fileStem';
 
 /** The core's "default offer": visibly unchanged on screen, materially smaller on disk. */
 export const DEFAULT_PRESET: CompressPreset = 'balanced';
@@ -57,8 +58,7 @@ export function percentSmaller(report: CompressReport): number {
 
 /** The name the compressed copy is downloaded under: "report.pdf" -> "report-compressed.pdf". */
 export function compressedName(name: string): string {
-  const stem = name.trim().replace(/\.pdf$/i, '').trim();
-  return `${stem || 'document'}-compressed.pdf`;
+  return `${fileStem(name)}-compressed.pdf`;
 }
 
 /** The status line for a finished compression. */

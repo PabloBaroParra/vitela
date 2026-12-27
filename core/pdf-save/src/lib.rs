@@ -82,6 +82,7 @@ pub mod forms;
 pub mod import;
 pub mod imported_sources;
 pub mod inserted_text;
+pub mod listed_threads;
 mod measured_text;
 pub mod metadata;
 pub mod origin;
@@ -145,6 +146,7 @@ pub use forms::{ensure_acroform, remove_form_fields, removed_existing_fields, wr
 pub use import::{import_refusal, import_sources, ImportError, ImportOutcome, ImportRefusal};
 pub use imported_sources::ImportedSourceRegistry;
 pub use inserted_text::{record_inserted_text, text_model_of};
+pub use listed_threads::{listed_threads, ListedThread};
 pub use metadata::{apply_document_info, pending_document_info};
 pub use origin::{
     has_pending_content, image_frames_of, image_turns_of, page_backing, page_font_families_of,

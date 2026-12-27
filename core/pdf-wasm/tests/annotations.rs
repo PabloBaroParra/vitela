@@ -349,3 +349,57 @@ async fn a_render_without_annotations_keeps_the_form_fields() {
         .take_rgba();
     assert!(shown == hidden, "form fields are form data, still drawn");
 }
+
+/// What a review summary needs of each comment crosses to JavaScript whole.
+#[wasm_bindgen_test]
+async fn comment_threads_carry_replies_colour_dates_and_whether_they_are_resolved() {
+    let mut engine = engine().await;
+    let doc = engine
+        .open(pdfs::reviewed_document(&["one", "two"]), None)
+        .unwrap();
+    engine
+        .apply_edit(
+            doc,
+            &EditCommand::add_note(1, 72.0, 600.0, 20.0, 20.0, "Mine".into()),
+        )
+        .unwrap();
+
+    let threads = engine.comment_threads(doc).unwrap();
+    let [reviewed, mine] = &threads[..] else {
+        panic!("{} threads", threads.len());
+    };
+    assert_eq!((reviewed.page(), reviewed.resolved()), (0, true));
+    assert_eq!(reviewed.rect(), [40.0, 600.0, 20.0, 20.0]);
+    assert_eq!(reviewed.subtype(), "Highlight");
+    assert_eq!(reviewed.contents(), "Check the totals");
+    assert_eq!(reviewed.author().as_deref(), Some("Ana"));
+    // When it was written, not when it was last changed.
+    assert_eq!(reviewed.date().as_deref(), Some("D:20261210090500Z"));
+    assert_eq!(reviewed.color(), Some(0xffe600));
+    let replies = reviewed.replies();
+    assert_eq!(replies.len(), 1, "the review state is no reply");
+    assert_eq!(replies[0].contents(), "Fixed");
+    assert_eq!(replies[0].author().as_deref(), Some("Ben"));
+    assert_eq!(
+        replies[0].date().as_deref(),
+        Some("D:20261211090500+01'00'")
+    );
+
+    let listed: Vec<_> = reviewed.listed().iter().map(|row| row.contents()).collect();
+    assert_eq!(
+        listed,
+        ["Check the totals", "Fixed", "Completed set by Ben"],
+        "the review state's text is a row of `comments`"
+    );
+
+    assert_eq!((mine.page(), mine.resolved()), (1, false));
+    assert_eq!((mine.subtype().as_str(), mine.color()), ("Text", None));
+    assert_eq!((mine.author(), mine.date()), (None, None));
+    assert!(mine.replies().is_empty());
+
+    assert!(engine.close(doc));
+    assert_eq!(
+        error_name(engine.comment_threads(doc).unwrap_err()),
+        "DocumentNotFound"
+    );
+}

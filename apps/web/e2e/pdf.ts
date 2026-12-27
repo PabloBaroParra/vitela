@@ -60,6 +60,14 @@ export interface NoteSpec {
   readonly contents: string;
   readonly author?: string;
   readonly date?: string;
+  /** `/Subtype` (default: `Text`). */
+  readonly subtype?: string;
+  /** `/C`, each from 0 to 1. */
+  readonly color?: readonly [number, number, number];
+  /** The note this one answers (`/IRT`): its place among the page's notes, before this one. */
+  readonly replyTo?: number;
+  /** A review state of the note it answers rather than a reply. */
+  readonly state?: 'Accepted' | 'Rejected' | 'Completed' | 'None';
 }
 
 export interface PdfOptions {
@@ -122,7 +130,11 @@ export function buildPdf(pages: readonly PageSpec[], options: PdfOptions = {}): 
       add('/Type /XObject /Subtype /Image /Width 2 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8', '\xff\x00\x00\x00\x00\xff'),
     );
     const xobjects = images.length ? ` /XObject << ${images.map((image, at) => `/Im${at + 1} ${image} 0 R`).join(' ')} >>` : '';
-    const notes = (page.notes ?? []).map((note) => add((text) => noteBody(note, text)));
+    const notes: number[] = [];
+    for (const note of page.notes ?? []) {
+      const parent = note.replyTo === undefined ? undefined : notes[note.replyTo];
+      notes.push(add((text) => noteBody(note, text, parent)));
+    }
     const pageFields = (page.fields ?? []).map((field) => add((text) => textFieldBody(field, text)));
     fields.push(...pageFields);
     const highlights = (page.highlights ?? []).map((rect) => add(highlightBody(rect)));
@@ -182,10 +194,13 @@ export function buildPdf(pages: readonly PageSpec[], options: PdfOptions = {}): 
 /** An object with text strings: `text` writes one, under the object's key when the document is encrypted. */
 type Body = (text: (value: string) => string) => string;
 
-function noteBody({ rect, contents, author, date }: NoteSpec, text: (value: string) => string): string {
+function noteBody(note: NoteSpec, text: (value: string) => string, parent: number | undefined): string {
+  const { rect, contents, author, date, subtype = 'Text', color, state } = note;
   return (
-    `<< /Type /Annot /Subtype /Text /Rect [${rect.join(' ')}] /Contents ${text(contents)}` +
-    `${author ? ` /T ${text(author)}` : ''}${date ? ` /M ${text(date)}` : ''} >>`
+    `<< /Type /Annot /Subtype /${subtype} /Rect [${rect.join(' ')}] /Contents ${text(contents)}` +
+    `${author ? ` /T ${text(author)}` : ''}${date ? ` /M ${text(date)}` : ''}` +
+    `${color ? ` /C [${color.join(' ')}]` : ''}${parent ? ` /IRT ${parent} 0 R` : ''}` +
+    `${state ? ` /StateModel /Review /State /${state}` : ''} >>`
   );
 }
 

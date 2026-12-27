@@ -25,6 +25,7 @@ export function fakeEngine(overrides: Partial<Engine> = {}): Engine {
     importPrepared: unused('importPrepared'),
     annotations: unused('annotations'),
     comments: unused('comments'),
+    commentThreads: unused('commentThreads'),
     formFields: unused('formFields'),
     freeTextLayout: unused('freeTextLayout'),
     stampPlacement: unused('stampPlacement'),

@@ -1,18 +1,31 @@
 // The comments of the document by page: those the file carries and the
 // session's notes, or those the search and the author filter leave. Each one
-// can be gone to or read; none is edited here.
+// can be gone to or read; none is edited here. All of them, or the ones
+// listed, can be exported as a summary (`useCommentExport`).
 // Presentational.
 
-import { useRef } from 'react';
+import { useId, useRef } from 'react';
 import { useT } from '../../i18n/LocaleContext';
+import { Icon } from '../../ui/Icon';
+import { MenuButton } from '../../ui/MenuButton';
 import { focusing } from '../annotations/focusing';
 import { useKeepFocus } from '../annotations/useKeepFocus';
 import { CommentsFilterBar } from './CommentsFilterBar';
 import { commentByline } from './commentText';
 import type { ReadableNote } from './NoteDialog';
 import type { CommentEntry } from './stops';
+import type { SummaryFormat } from './summary';
 import type { CommentFilter } from './useCommentFilter';
 import type { CommentsState } from './useComments';
+
+/** Export summary, as the panel offers it. */
+export interface CommentsExport {
+  /** The document lets its text out (its comments are text too). */
+  readonly allowed: boolean;
+  /** One is running. */
+  readonly busy: boolean;
+  readonly onExport: (format: SummaryFormat) => void;
+}
 
 interface CommentsPanelProps {
   readonly id: string;
@@ -27,11 +40,14 @@ interface CommentsPanelProps {
   readonly onRead: (note: ReadableNote) => void;
   readonly onRetry: () => void;
   readonly onClose: () => void;
+  /** Not offered without it. */
+  readonly summary?: CommentsExport;
 }
 
-export function CommentsPanel({ id, state, entries, filter, currentKey, onGo, onRead, onRetry, onClose }: CommentsPanelProps) {
+export function CommentsPanel({ id, state, entries, filter, currentKey, onGo, onRead, onRetry, onClose, summary }: CommentsPanelProps) {
   const t = useT();
   const panel = useRef<HTMLElement>(null);
+  const whyId = useId();
   const focusPanel = () => panel.current?.focus({ preventScroll: true });
   return (
     <aside
@@ -48,10 +64,24 @@ export function CommentsPanel({ id, state, entries, filter, currentKey, onGo, on
     >
       <div className="comments-panel__head">
         <h2 className="comments-panel__title">{t('comments.panel')}</h2>
-        <button type="button" aria-label={t('comments.close')} onClick={onClose}>
-          ×
-        </button>
+        <div className="comments-panel__actions">
+          {summary && <ExportMenu summary={summary} empty={entries.length === 0} whyId={whyId} />}
+          <button type="button" aria-label={t('comments.close')} onClick={onClose}>
+            ×
+          </button>
+        </div>
       </div>
+      {summary && !summary.allowed && (
+        <p id={whyId} className="comments-panel__note">
+          {t('comments.exportForbidden')}
+        </p>
+      )}
+      {/* For assistive technology: the list itself says it is loading, failed or empty. */}
+      {summary?.allowed && entries.length === 0 && (
+        <span id={whyId} className="visually-hidden">
+          {t(NOTHING_YET[state.status])}
+        </span>
+      )}
       {state.status === 'loading' && (
         <p className="comments-panel__note" role="status">
           {t('comments.loading')}
@@ -79,6 +109,38 @@ export function CommentsPanel({ id, state, entries, filter, currentKey, onGo, on
         </section>
       ))}
     </aside>
+  );
+}
+
+/** Why there is nothing to export, by how reading the comments went. */
+const NOTHING_YET = {
+  loading: 'comments.exportLoading',
+  failed: 'comments.exportUnread',
+  ready: 'comments.exportNone',
+} as const;
+
+interface ExportMenuProps {
+  readonly summary: CommentsExport;
+  readonly empty: boolean;
+  /** What says why it is off, when something does. */
+  readonly whyId: string;
+}
+
+function ExportMenu({ summary: { allowed, busy, onExport }, empty, whyId }: ExportMenuProps) {
+  const t = useT();
+  const refused = !allowed || empty;
+  return (
+    <MenuButton
+      label={t('comments.export')}
+      icon={<Icon name="save" />}
+      className="comments-panel__export"
+      disabled={refused || busy}
+      describedBy={refused ? whyId : undefined}
+      tools={[
+        { label: t('comments.exportMarkdown'), onSelect: () => onExport('markdown') },
+        { label: t('comments.exportCsv'), onSelect: () => onExport('csv') },
+      ]}
+    />
   );
 }
 

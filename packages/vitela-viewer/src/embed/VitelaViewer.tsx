@@ -38,9 +38,10 @@ export interface VitelaViewerProps {
    * Receives every save: the document's bytes, its name and its media type
    * (`application/pdf`). Every other file the editor writes arrives here too
    * under its own name — a compressed copy (`application/pdf`), exported page
-   * images (`image/png`, `image/jpeg`, one call per page). Without it, a save
-   * writes over the opened file when the browser allows it, else downloads,
-   * and every other file downloads.
+   * images (`image/png`, `image/jpeg`, one call per page), a comment summary
+   * (`text/markdown`, `text/csv`). Without it, a save writes over the opened
+   * file when the browser allows it, else downloads, and every other file
+   * downloads.
    */
   readonly onSave?: SaveCallback;
   /** Whether the "Open PDF" picker is offered (default: yes). */

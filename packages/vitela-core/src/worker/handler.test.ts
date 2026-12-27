@@ -812,11 +812,24 @@ describe('handleRequest', () => {
       date: null,
       annotationId: null,
     };
+    const thread = {
+      pageIndex: 0,
+      rect: note.rect,
+      subtype: 'Text',
+      contents: 'Hi',
+      author: 'Ana',
+      date: null,
+      color: null,
+      resolved: false,
+      replies: [],
+      listed: [],
+    };
     const layout = { fontSizePt: 12, lines: [{ text: 'Hi', xPt: 2, baselineFromTopPt: 11 }], overflow: false };
     const box = { left: 5, top: 6, width: 144, height: 72 };
     const engine = fakeEngine({
       annotations: async (...args) => (calls.push(['annotations', ...args]), [highlight]),
       comments: async (...args) => (calls.push(['comments', ...args]), [note]),
+      commentThreads: async (...args) => (calls.push(['commentThreads', ...args]), [thread]),
       freeTextLayout: async (...args) => (calls.push(['freeTextLayout', ...args]), layout),
       stampPlacement: async (...args) => (calls.push(['stampPlacement', ...args]), box),
     });
@@ -829,18 +842,21 @@ describe('handleRequest', () => {
         id: 4,
         request: { kind: 'stampPlacement', document: 5, pageIndex: 1, image, anchor: { x: 5, y: 6 } },
       }),
+      await handleRequest(engine, { id: 5, request: { kind: 'commentThreads', document: 5 } }),
     ];
     expect(replies).toEqual([
       { message: { type: 'result', id: 1, value: [highlight] }, transfer: [] },
       { message: { type: 'result', id: 2, value: [note] }, transfer: [] },
       { message: { type: 'result', id: 3, value: layout }, transfer: [] },
       { message: { type: 'result', id: 4, value: box }, transfer: [] },
+      { message: { type: 'result', id: 5, value: [thread] }, transfer: [] },
     ]);
     expect(calls).toEqual([
       ['annotations', 5],
       ['comments', 5],
       ['freeTextLayout', 'Hi', 50, 20],
       ['stampPlacement', 5, 1, image, { x: 5, y: 6 }],
+      ['commentThreads', 5],
     ]);
   });
 

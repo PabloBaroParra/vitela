@@ -6,6 +6,7 @@
 import type {
   Annotation,
   Comment,
+  CommentThread,
   CompressedDocument,
   CompressPreset,
   CompressRefusal,
@@ -84,6 +85,7 @@ export type EngineRequest =
     }
   | { readonly kind: 'annotations'; readonly document: DocumentHandle }
   | { readonly kind: 'comments'; readonly document: DocumentHandle }
+  | { readonly kind: 'commentThreads'; readonly document: DocumentHandle }
   | { readonly kind: 'formFields'; readonly document: DocumentHandle }
   | { readonly kind: 'freeTextLayout'; readonly contents: string; readonly widthPt: number; readonly heightPt: number }
   | {
@@ -226,6 +228,7 @@ export interface EngineResults {
   selectWord: TextSelection;
   annotations: Annotation[];
   comments: Comment[];
+  commentThreads: CommentThread[];
   formFields: FormField[];
   freeTextLayout: FreeTextLayout;
   stampPlacement: PageRect;

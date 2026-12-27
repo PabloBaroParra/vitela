@@ -16,7 +16,7 @@ use wasm_bindgen::prelude::*;
 use super::edit::Edit;
 use super::{js_error, EditCommand, Engine};
 use crate::convert::annotation::{points_from_flat, rect, rect_values, unpack_rgb};
-use crate::dto::{AnnotationEntry, CommentEntry, FreeTextLines};
+use crate::dto::{AnnotationEntry, CommentEntry, CommentThreadEntry, FreeTextLines};
 use crate::model::{AnnotationEdit, StrokeChange};
 
 fn add(page: u32, annotation: NewAnnotation) -> EditCommand {
@@ -251,6 +251,21 @@ impl Engine {
     pub fn comments(&self, doc: u32) -> Result<Vec<CommentEntry>, JsValue> {
         self.document(doc)
             .map(|open| open.model.comments().into_iter().map(Into::into).collect())
+            .map_err(js_error)
+    }
+
+    /// Every comment with its replies, colour and whether it is resolved,
+    /// page by page: what a review summary lists. Read-only.
+    #[wasm_bindgen(js_name = commentThreads)]
+    pub fn comment_threads(&self, doc: u32) -> Result<Vec<CommentThreadEntry>, JsValue> {
+        self.document(doc)
+            .map(|open| {
+                open.model
+                    .comment_threads()
+                    .into_iter()
+                    .map(Into::into)
+                    .collect()
+            })
             .map_err(js_error)
     }
 

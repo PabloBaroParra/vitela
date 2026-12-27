@@ -925,6 +925,24 @@ function fakeCore(
         }));
       return [fromFile, ...notes];
     },
+    commentThreads: (doc) => {
+      known(doc);
+      return [
+        {
+          page: 0,
+          rect: new Float64Array([40, 600, 20, 20]),
+          subtype: 'Highlight',
+          contents: 'Check this',
+          author: 'Ana',
+          date: 'D:20261210090500Z',
+          color: 0xffe600,
+          resolved: true,
+          replies: [{ contents: 'Fixed', author: 'Ben', date: undefined, free: () => freed.push('reply') }],
+          listed: [{ contents: 'Completed set by Ben', author: 'Ben', date: undefined, free: () => freed.push('listed') }],
+          free: () => freed.push('thread'),
+        },
+      ];
+    },
     search: (doc, query) => {
       readable(doc);
       return [{ pageIndex: 0, lines: new Float32Array([query.length, 0, 0, 0]), free: () => freed.push('match') }];
@@ -2018,6 +2036,30 @@ describe('documentEngine annotations', () => {
       { pageIndex: 0, rect: box, contents: 'Mine', author: null, date: null, annotationId: 0 },
     ]);
     expect(freed.filter((entry) => entry === 'comment')).toHaveLength(2);
+  });
+
+  it('lists the comment threads on the page as drawn, and refuses a closed document', async () => {
+    const { core, edits, freed } = fakeCore();
+    const engine = documentEngine(core, upright, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+
+    expect(await engine.commentThreads(handle)).toEqual([
+      {
+        pageIndex: 0,
+        rect: { left: 40, top: 172, width: 20, height: 20 },
+        subtype: 'Highlight',
+        contents: 'Check this',
+        author: 'Ana',
+        date: 'D:20261210090500Z',
+        color: { r: 255, g: 230, b: 0 },
+        resolved: true,
+        replies: [{ contents: 'Fixed', author: 'Ben', date: null }],
+        listed: [{ contents: 'Completed set by Ben', author: 'Ben' }],
+      },
+    ]);
+    expect(freed.filter((entry) => ['thread', 'reply', 'listed'].includes(entry as string))).toEqual(['reply', 'listed', 'thread']);
+    await engine.close(handle);
+    await expect(engine.commentThreads(handle)).rejects.toMatchObject({ name: 'DocumentNotFound' });
   });
 
   it('answers the snapshot on request, and refuses a closed document', async () => {

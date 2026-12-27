@@ -82,6 +82,7 @@ import {
   type CoreComment,
   type CoreFreeTextLines,
 } from './annotations.js';
+import { commentThreads, type CoreCommentThread } from './commentThreads.js';
 import {
   compressPresets,
   compressRefusal,
@@ -286,6 +287,7 @@ export interface CoreEngine extends CoreText {
   previewStale(doc: number): boolean;
   annotations(doc: number): CoreAnnotation[];
   comments(doc: number): CoreComment[];
+  commentThreads(doc: number): CoreCommentThread[];
   formFields(doc: number): CoreFormField[];
   prepareImport(bytes: Uint8Array, password?: string): Owned & {
     readonly id: number;
@@ -762,6 +764,10 @@ export function documentEngine(core: CoreEngine, functions: CoreFunctions, edits
     async comments(document: DocumentHandle) {
       assertOpen(document);
       return comments(core.comments(document), frameOf(document));
+    },
+    async commentThreads(document: DocumentHandle) {
+      assertOpen(document);
+      return commentThreads(core.commentThreads(document), frameOf(document));
     },
     async formFields(document: DocumentHandle) {
       assertOpen(document);

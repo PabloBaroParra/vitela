@@ -82,11 +82,15 @@ export function keepPresent(picked: ReadonlySet<Author>, present: readonly Autho
   return kept.length === picked.size ? picked : new Set(kept);
 }
 
+/** Which comments the search and the filter both keep: the one rule for the rows and for what they export. */
+export function keeper(query: string, picked: ReadonlySet<Author>): (comment: Pick<Comment, 'author' | 'contents'>) => boolean {
+  const words = terms(query);
+  return (comment) => (picked.size === 0 || picked.has(authorOf(comment))) && matches(searchable(comment), words);
+}
+
 /** The entries the search and the filter both keep, in their order. */
 export function narrow(entries: readonly CommentEntry[], query: string, picked: ReadonlySet<Author>): readonly CommentEntry[] {
-  const words = terms(query);
-  if (words.length === 0 && picked.size === 0) return entries;
-  return entries.filter(
-    ({ comment }) => (picked.size === 0 || picked.has(authorOf(comment))) && matches(searchable(comment), words),
-  );
+  if (terms(query).length === 0 && picked.size === 0) return entries;
+  const kept = keeper(query, picked);
+  return entries.filter(({ comment }) => kept(comment));
 }

@@ -14,7 +14,8 @@
 //!
 //! [`comment_threads`] is the threaded view of the same sources (comments
 //! panel spec §4, §5.5): each root with its replies and its latest review
-//! state. [`comments`] stays the flat list its existing callers show.
+//! state. [`comments`] stays the flat list its existing callers show, and
+//! [`crate::listed_threads`] says which thread each of its rows is part of.
 
 use std::collections::{HashMap, HashSet};
 
@@ -126,7 +127,7 @@ pub fn comments(
 }
 
 /// Each lifted annotation's id, by the base object it was lifted from.
-fn lifted_by_object(document: &Document) -> HashMap<lopdf::ObjectId, AnnotationId> {
+pub(crate) fn lifted_by_object(document: &Document) -> HashMap<lopdf::ObjectId, AnnotationId> {
     document
         .file_annotations
         .iter()
@@ -379,21 +380,28 @@ pub(crate) fn review_status(
     }
 }
 
-/// The threads of one file page, from its entries in `/Annots` order.
-fn file_threads(page: usize, entries: &[PdfComment]) -> Vec<CommentThread> {
+fn has_text(entry: &PdfComment) -> bool {
+    !entry.contents.trim().is_empty()
+}
+
+/// The [`thread_roots`] of one file page's entries, in `/Annots` order.
+pub(crate) fn file_roots(entries: &[&PdfComment]) -> Vec<Option<usize>> {
     let by_object: HashMap<_, _> = entries
         .iter()
         .enumerate()
         .filter_map(|(at, entry)| Some((entry.object?, at)))
         .collect();
-    let has_text = |at: usize| !entries[at].contents.trim().is_empty();
-    let is_state = |at: usize| entries[at].state_model.is_some();
-    let roots = thread_roots(
+    thread_roots(
         entries.len(),
         |at| by_object.get(&entries[at].in_reply_to?).copied(),
-        |at| has_text(at) && !is_state(at),
+        |at| has_text(entries[at]) && entries[at].state_model.is_none(),
         |at| !entries[at].grouped,
-    );
+    )
+}
+
+/// The threads of one file page, from its entries in `/Annots` order.
+fn file_threads(page: usize, entries: &[PdfComment]) -> Vec<CommentThread> {
+    let roots = file_roots(&entries.iter().collect::<Vec<_>>());
     let comment = |at: usize| ThreadComment {
         page,
         rect: entries[at].rect,
@@ -404,8 +412,8 @@ fn file_threads(page: usize, entries: &[PdfComment]) -> Vec<CommentThread> {
         color: entries[at].color,
     };
     assemble(&roots, comment, |at| {
-        if is_state(at) {
-            let entry = &entries[at];
+        let entry = &entries[at];
+        if entry.state_model.is_some() {
             Child::State(
                 review_status(entry.state_model.as_deref(), entry.state.as_deref()).map(|status| {
                     ThreadState {
@@ -415,7 +423,7 @@ fn file_threads(page: usize, entries: &[PdfComment]) -> Vec<CommentThread> {
                     }
                 }),
             )
-        } else if has_text(at) {
+        } else if has_text(entry) {
             Child::Reply
         } else {
             Child::Ignored
@@ -467,31 +475,43 @@ fn assemble(
     threads.into_iter().map(|(_, thread)| thread).collect()
 }
 
+/// The place among `annotations` of the one each answers.
+pub(crate) fn parent_indices(annotations: &[&Annotation]) -> Vec<Option<usize>> {
+    let index_of: HashMap<AnnotationId, usize> = annotations
+        .iter()
+        .enumerate()
+        .map(|(at, annotation)| (annotation.id, at))
+        .collect();
+    annotations
+        .iter()
+        .map(|annotation| index_of.get(&annotation.kind.comment_parent()?).copied())
+        .collect()
+}
+
+/// The [`thread_roots`] of the model's `annotations`.
+pub(crate) fn session_roots(
+    annotations: &[&Annotation],
+    parents: &[Option<usize>],
+) -> Vec<Option<usize>> {
+    thread_roots(
+        annotations.len(),
+        |at| parents[at],
+        |at| {
+            let kind = &annotations[at].kind;
+            pdf_annotate::is_thread_root(kind) || matches!(kind, AnnotationKind::Reply { .. })
+        },
+        |_| true,
+    )
+}
+
 /// The session's threads in paint order, each with its root's page id.
 fn session_threads(
     document: &Document,
     lifted_colors: &HashMap<AnnotationId, Color>,
 ) -> Vec<(pdf_document::PageId, CommentThread)> {
     let annotations: Vec<&Annotation> = document.annotations.iter().collect();
-    let index_of: HashMap<AnnotationId, usize> = annotations
-        .iter()
-        .enumerate()
-        .map(|(at, annotation)| (annotation.id, at))
-        .collect();
-    let parent_of = |at: usize| {
-        index_of
-            .get(&annotations[at].kind.comment_parent()?)
-            .copied()
-    };
-    let roots = thread_roots(
-        annotations.len(),
-        parent_of,
-        |at| {
-            let kind = &annotations[at].kind;
-            pdf_annotate::is_thread_root(kind) || matches!(kind, AnnotationKind::Reply { .. })
-        },
-        |_| true,
-    );
+    let parents = parent_indices(&annotations);
+    let roots = session_roots(&annotations, &parents);
     // A reply has no rect: it shows its thread root's, or — orphaned — its
     // parent's anchor when there is one.
     let anchor = |at: usize| -> Rect {
@@ -503,7 +523,7 @@ fn session_threads(
         };
         rect_of(annotations[at])
             .or_else(|| roots[at].and_then(|root| rect_of(annotations[root])))
-            .or_else(|| parent_of(at).and_then(|parent| rect_of(annotations[parent])))
+            .or_else(|| parents[at].and_then(|parent| rect_of(annotations[parent])))
             .unwrap_or(Rect {
                 x: 0.0,
                 y: 0.0,

@@ -12,6 +12,7 @@ use crate::convert::flatten_rects;
 use crate::model::PageSize;
 
 mod annotation;
+mod comment_thread;
 mod compress;
 mod content;
 mod export;
@@ -26,6 +27,7 @@ mod text_run;
 mod watermark;
 
 pub use annotation::{AnnotationEntry, CommentEntry, FreeTextLines};
+pub use comment_thread::{CommentReplyEntry, CommentThreadEntry};
 pub use compress::{CompressRefusalEntry, CompressedSave};
 pub use content::{
     ContentClipEntry, ContentImageEntry, ContentPathEntry, ContentRunEntry, PageContentEntry,

@@ -42,12 +42,13 @@ mod geometry;
 
 #[cfg(target_arch = "wasm32")]
 pub use dto::{
-    AnnotationEntry, CertificateDescription, CommentEntry, CompressRefusalEntry, CompressedSave,
-    ContentImageEntry, ContentPathEntry, ContentRunEntry, DocumentBlock, DocumentPropertiesEntry,
-    FontProgramEntry, FormFieldEntry, FreeTextLines, ImagesToPdfResult, ImportedPages,
-    OpenedCertificate, OpenedImageExport, PageCharacters, PageContentEntry, PageDimensions,
-    PreparedImport, RenderedPage, SearchMatch, SignatureEntry, SignaturesRead, SplitPart,
-    TextBlockEntry, TextLineEntry, TextRun, TextRunLookEntry, TextRunStyleEntry, WatermarkLook,
+    AnnotationEntry, CertificateDescription, CommentEntry, CommentReplyEntry, CommentThreadEntry,
+    CompressRefusalEntry, CompressedSave, ContentImageEntry, ContentPathEntry, ContentRunEntry,
+    DocumentBlock, DocumentPropertiesEntry, FontProgramEntry, FormFieldEntry, FreeTextLines,
+    ImagesToPdfResult, ImportedPages, OpenedCertificate, OpenedImageExport, PageCharacters,
+    PageContentEntry, PageDimensions, PreparedImport, RenderedPage, SearchMatch, SignatureEntry,
+    SignaturesRead, SplitPart, TextBlockEntry, TextLineEntry, TextRun, TextRunLookEntry,
+    TextRunStyleEntry, WatermarkLook,
 };
 #[cfg(target_arch = "wasm32")]
 pub use engine::{
