@@ -42,10 +42,10 @@ const shape: ContentPath = { kind: 'path', id: 2, pageIndex: 0, rect: { left: 30
 describe('the content mode in Spanish', () => {
   it('labels the status row', () => {
     const clipboard = { canCopy: true, canPaste: true, onCopy: () => {}, onCut: () => {}, onPaste: () => {} };
-    render(<ContentStatus status="Listo" onDone={() => {}} onInsertText={() => {}} onInsertImage={() => {}} clipboard={clipboard} />, { wrapper: spanish });
+    render(<ContentStatus status="Listo" onDone={() => {}} onInsertText={() => {}} onInsertImage={() => {}} clipboard={clipboard} onDuplicate={() => {}} />, { wrapper: spanish });
     expect(screen.getByRole('group', { name: 'Editar contenido' })).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Portapapeles' })).toBeTruthy();
-    for (const name of ['Insertar texto', 'Insertar imagen', 'Copiar', 'Cortar', 'Pegar', 'Listo']) {
+    for (const name of ['Insertar texto', 'Insertar imagen', 'Copiar', 'Cortar', 'Pegar', 'Duplicar', 'Listo']) {
       expect(screen.getByRole('button', { name })).toBeTruthy();
     }
   });
@@ -53,9 +53,9 @@ describe('the content mode in Spanish', () => {
   it('labels the toolbars over a selected item', () => {
     render(
       <>
-        <TextRunToolbar run={run} scale={1} look={null} busy={false} onEdit={() => {}} onEditParagraph={() => {}} onToggle={() => {}} onRemove={() => {}} />
-        <ImageOverlay image={image} scale={1} busy={false} replaceable onResize={() => {}} onReplace={() => {}} onRemove={() => {}} />
-        <PathOverlay path={shape} scale={1} busy={false} onResize={() => {}} onRemove={() => {}} />
+        <TextRunToolbar run={run} scale={1} look={null} busy={false} onEdit={() => {}} onEditParagraph={() => {}} onToggle={() => {}} onDuplicate={() => {}} onRemove={() => {}} />
+        <ImageOverlay image={image} scale={1} busy={false} replaceable onResize={() => {}} onReplace={() => {}} onDuplicate={() => {}} onRemove={() => {}} />
+        <PathOverlay path={shape} scale={1} busy={false} onResize={() => {}} onDuplicate={() => {}} onRemove={() => {}} />
       </>,
       { wrapper: spanish },
     );
@@ -63,6 +63,7 @@ describe('the content mode in Spanish', () => {
     for (const name of ['Editar texto', 'Editar párrafo', 'Negrita', 'Cursiva', 'Subrayado', 'Reemplazar imagen', 'Eliminar imagen', 'Eliminar forma']) {
       expect(screen.getByRole('button', { name })).toBeTruthy();
     }
+    expect(screen.getAllByRole('button', { name: 'Duplicar' })).toHaveLength(3);
     expect(screen.getAllByRole('button', { name: 'Cambiar el tamaño desde la esquina superior izquierda' })).toHaveLength(2);
   });
 

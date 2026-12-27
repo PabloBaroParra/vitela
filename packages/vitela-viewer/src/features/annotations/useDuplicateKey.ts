@@ -1,5 +1,6 @@
-// Ctrl/⌘+D while an annotation is selected: duplicates it, from wherever the
-// focus is in the editor (`scope`), as undo and redo work. Left to the
+// Ctrl/⌘+D while an annotation, or content in "Edit content", is selected:
+// duplicates it, from wherever the focus is in the editor (`scope`), as undo
+// and redo work. Left to the
 // browser (a bookmark) with nothing selected, where text is typed and behind
 // one of the editor's dialogs. Holding the key makes one copy.
 

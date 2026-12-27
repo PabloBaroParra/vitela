@@ -18,6 +18,7 @@ interface TextRunOverlayProps {
   readonly focusPages: () => void;
   /** Opens the editor over the run's paragraph (T-261); absent for a run on one line. */
   readonly onEditParagraph?: () => void;
+  readonly onDuplicate: () => void;
 }
 
 /** The page the overlay goes on: the open editor's, else the selected run's; `null` for none. */
@@ -25,7 +26,7 @@ export function textRunOverlayPage(textRuns: TextRunEditing): number | null {
   return textRuns.editor?.run.pageIndex ?? textRuns.run?.pageIndex ?? null;
 }
 
-export function TextRunOverlay({ textRuns, scale, pages, focusPages, onEditParagraph }: TextRunOverlayProps) {
+export function TextRunOverlay({ textRuns, scale, pages, focusPages, onEditParagraph, onDuplicate }: TextRunOverlayProps) {
   const { editor, run } = textRuns;
   if (editor) {
     return (
@@ -55,6 +56,7 @@ export function TextRunOverlay({ textRuns, scale, pages, focusPages, onEditParag
         textRuns.toggle(face);
         focusPages();
       }}
+      onDuplicate={onDuplicate}
       onRemove={() => {
         textRuns.remove();
         focusPages();

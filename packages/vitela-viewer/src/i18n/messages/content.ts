@@ -11,6 +11,7 @@ export const en = {
   'content.copy': 'Copy',
   'content.cut': 'Cut',
   'content.paste': 'Paste',
+  'content.duplicate': 'Duplicate',
   'content.done': 'Done',
   'content.imageFile': 'Image file',
   // What the status line says.
@@ -30,6 +31,7 @@ export const en = {
   'content.copied': { one: 'Copied {count} item.', other: 'Copied {count} items.' },
   'content.cutDone': { one: 'Cut {count} item.', other: 'Cut {count} items.' },
   'content.pasted': 'Pasted on page {page}. Drag it into place.',
+  'content.duplicated': { one: 'Duplicated {count} item.', other: 'Duplicated {count} items.' },
   // Refusals.
   'content.notRetypable': 'This text cannot be retyped: its font does not say what all of its characters are.',
   'content.textPageChanged': 'The page changed before the text could be edited. Nothing was changed.',
@@ -39,6 +41,7 @@ export const en = {
   'content.shapePageChanged': 'The page changed before the shape could be edited. Nothing was changed.',
   'content.groupPageChanged': 'The page changed before the selection could be edited. Nothing was changed.',
   'content.clipboardPageChanged': 'The page changed before the content could be pasted or cut. Nothing was changed.',
+  'content.duplicatePageChanged': 'The page changed before the content could be duplicated. Nothing was changed.',
   // The toolbars over the selected item.
   'content.textRun': 'Text run',
   'content.editText': 'Edit text',
@@ -76,6 +79,7 @@ export const es: Translation<typeof en> = {
   'content.copy': 'Copiar',
   'content.cut': 'Cortar',
   'content.paste': 'Pegar',
+  'content.duplicate': 'Duplicar',
   'content.done': 'Listo',
   'content.imageFile': 'Archivo de imagen',
   'content.hint': 'Señala un texto, una imagen o una forma de una página y haz clic para seleccionarlo.',
@@ -94,6 +98,7 @@ export const es: Translation<typeof en> = {
   'content.copied': { one: '{count} elemento copiado.', other: '{count} elementos copiados.' },
   'content.cutDone': { one: '{count} elemento cortado.', other: '{count} elementos cortados.' },
   'content.pasted': 'Pegado en la página {page}. Arrástralo a su sitio.',
+  'content.duplicated': { one: '{count} elemento duplicado.', other: '{count} elementos duplicados.' },
   'content.notRetypable': 'Este texto no se puede reescribir: su fuente no indica cuáles son todos sus caracteres.',
   'content.textPageChanged': 'La página cambió antes de poder editar el texto. No se cambió nada.',
   'content.paragraphPageChanged': 'La página cambió antes de poder editar el párrafo. No se cambió nada.',
@@ -102,6 +107,7 @@ export const es: Translation<typeof en> = {
   'content.shapePageChanged': 'La página cambió antes de poder editar la forma. No se cambió nada.',
   'content.groupPageChanged': 'La página cambió antes de poder editar la selección. No se cambió nada.',
   'content.clipboardPageChanged': 'La página cambió antes de poder pegar o cortar el contenido. No se cambió nada.',
+  'content.duplicatePageChanged': 'La página cambió antes de poder duplicar el contenido. No se cambió nada.',
   'content.textRun': 'Fragmento de texto',
   'content.editText': 'Editar texto',
   'content.editParagraph': 'Editar párrafo',

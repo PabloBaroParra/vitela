@@ -81,7 +81,8 @@
 }
 
 /* The selected run's edits (B26 T-259): its outline is dragged while the
-   pointer moves it, a small toolbar sits above it, and the camouflaged
+   pointer moves it, a small toolbar sits above it (`ItemToolbar`, an image's
+   and a shape's too), and the camouflaged
    editor covers it in its own font. */
 
 .content-layer[data-dragging='true'] {
@@ -92,22 +93,37 @@
   background: rgb(40 110 230 / 22%);
 }
 
-.text-run-toolbar {
+.item-toolbar__row {
   position: absolute;
   z-index: 3;
+  inset-inline: 0;
   display: flex;
+  pointer-events: none;
+}
+
+.item-toolbar__start {
+  flex: 0 1 0;
+  min-width: 0;
+}
+
+.item-toolbar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  width: max-content;
+  box-sizing: border-box;
+  max-width: 100%;
   padding: 3px 4px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface);
   box-shadow: 0 2px 8px rgb(0 0 0 / 18%);
   cursor: default;
+  pointer-events: auto;
 }
 
-.text-run-toolbar button {
+.item-toolbar button {
   min-height: 26px;
   padding: 2px 8px;
 }
@@ -208,6 +224,22 @@
   gap: 8px;
 }
 
+/* Duplicate: a row of its own in the status block, an icon over the item. */
+.content-status__duplicate[aria-disabled='true'] {
+  opacity: 0.55;
+}
+
+.content-duplicate {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.content-duplicate svg {
+  width: 1lh;
+  height: 1lh;
+}
+
 .content-group,
 .content-marquee {
   position: absolute;
@@ -274,26 +306,6 @@
   pointer-events: none;
 }
 
-.image-edit__toolbar {
-  position: absolute;
-  z-index: 3;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  width: max-content;
-  padding: 3px 4px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  box-shadow: 0 2px 8px rgb(0 0 0 / 18%);
-  cursor: default;
-}
-
-.image-edit__toolbar button {
-  min-height: 26px;
-  padding: 2px 8px;
-}
-
-.image-edit__toolbar button[aria-disabled='true'] {
+.item-toolbar button[aria-disabled='true'] {
   opacity: 0.55;
 }

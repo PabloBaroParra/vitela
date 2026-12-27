@@ -12,7 +12,7 @@
 // select a text run, an image or a shape, or several at once; retype, move,
 // restyle and delete a run; move, resize, replace and delete an image, or
 // insert one; move and delete several together; copy, cut and paste them
-// across pages and documents). Only pages within a viewport of the visible
+// across pages and documents; duplicate them in place). Only pages within a viewport of the visible
 // area are mounted (and so rendered); the rest are empty space.
 
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
@@ -268,7 +268,6 @@ export function DocumentViewer({
     },
   });
   const { selected } = annotating;
-  useDuplicateKey(selected !== null, annotating.duplicateSelected, scope);
 
   // A new page list drops the selection once committed; until then a markup
   // checks the page the selection was made on (its `pageKey`).
@@ -328,6 +327,13 @@ export function DocumentViewer({
     focusPages,
   });
   const { content, input: contentInput } = contentEdits;
+  // One key, two selections: the mode decides which it duplicates.
+  const { duplicate: contentDuplicate } = contentEdits;
+  useDuplicateKey(
+    content.active ? contentDuplicate.ownsKey : selected !== null,
+    content.active ? contentDuplicate.duplicate : annotating.duplicateSelected,
+    scope,
+  );
   // The mode takes the pointer: text, annotations and drawing let it go.
   const chooseTool = drawing.choose;
   const deselectAnnotation = annotating.deselect;

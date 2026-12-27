@@ -17,8 +17,8 @@
 //   place the clip was copied from on the first page in view (the button),
 //   as the Windows shell does; what it added is selected once the page is
 //   read again, so a drag moves the whole paste — still one step.
-// - Nothing is asked while a step runs, a copy or cut is still being read
-//   (`clipping`: a second cut, or a group delete, would remove the same ids
+// - Nothing is asked while a step runs, a copy, a cut or a duplicate is still
+//   running (`clipping`: a second cut, or a group delete, would remove the same ids
 //   again), or an edited item is still to be found again: ids are valid
 //   only for the read they came from. A key pressed meanwhile is the browser's.
 // - Keys are the window's while the mode is on and focus is in the editor,
@@ -33,16 +33,16 @@
 //   write begun is settled, so none is left waiting.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { errorMessage, type ContentItem, type DocumentHandle, type DocumentInfo, type Engine } from '@vitela/core';
+import { errorMessage, type DocumentHandle, type DocumentInfo, type Engine } from '@vitela/core';
 import { useT } from '../../i18n/LocaleContext';
 import { sentence } from '../../ui/text';
 import { pageKey } from '../annotations/useAnnotationEdits';
 import { WHOLE_DOCUMENT, type EditorScope } from '../document/editorScope';
 import type { ClipStore } from './clipStore';
-import type { ContentQueue } from './contentEdits';
+import { changed, type ContentQueue } from './contentEdits';
 import { plainTextOf } from './plainText';
 import { clipboardAction, membersOf, pastedRect, pastePoint, type PagePointer } from './selection';
-import type { ContentGroupState } from './useContentGroup';
+import type { ContentGroupState, Held } from './useContentGroup';
 import type { ContentMode } from './useContentMode';
 import { beginSystemText, type SystemTextStarter } from './systemClipboard';
 
@@ -64,18 +64,18 @@ interface ContentClipboardInput {
   readonly beginWrite?: SystemTextStarter;
 }
 
-/** What is selected now, on one page: the group, or the one item. */
-interface Held {
-  readonly pageIndex: number;
-  readonly items: readonly ContentItem[];
-}
-
 export function useContentClipboard({ engine, handle, info, content, group, queue, store, pointer, visible, scope = WHOLE_DOCUMENT, beginWrite = beginSystemText }: ContentClipboardInput) {
   const t = useT();
   const pageChanged = t('content.clipboardPageChanged');
   // Two presses in one render see the same `clipping`: the ref holds the second off.
   const [clipping, setClipping] = useState(false);
   const clippingNow = useRef(false);
+  /** Called once the copy, cut or duplicate now running ends: what a save waits for. */
+  const waiting = useRef<(() => void)[]>([]);
+  const settled = useCallback(
+    () => (clippingNow.current ? new Promise<void>((resolve) => void waiting.current.push(resolve)) : Promise.resolve()),
+    [],
+  );
   const startClip = useCallback(() => {
     if (clippingNow.current) return false;
     clippingNow.current = true;
@@ -85,12 +85,13 @@ export function useContentClipboard({ engine, handle, info, content, group, queu
   const endClip = useCallback(() => {
     clippingNow.current = false;
     setClipping(false);
+    for (const resolve of waiting.current.splice(0)) resolve();
   }, []);
   const busy = queue.pending || content.following || group.following || clipping;
   const held: Held | null = group.group
-    ? { pageIndex: group.group.pageIndex, items: group.group.items }
+    ? { pageIndex: group.group.pageIndex, items: group.group.items, grouped: true }
     : content.selected
-      ? { pageIndex: content.selected.pageIndex, items: [content.selected.item] }
+      ? { pageIndex: content.selected.pageIndex, items: [content.selected.item], grouped: false }
       : null;
   const { clip, keep } = store;
   const { notify, apply } = queue;
@@ -194,15 +195,21 @@ export function useContentClipboard({ engine, handle, info, content, group, queu
     return () => window.removeEventListener('keydown', onKey);
   }, [active, scope]);
 
-  // Leaving the mode drops what it said.
-  useEffect(() => {
-    if (!active) setMessage(null);
-  }, [active]);
-  const forget = useCallback(() => setMessage(null), []);
+  /** Counts the presses on the pages, and the mode turned on or off (each forgets what was said). */
+  const pressCount = useRef(0);
+  const forget = useCallback(() => {
+    pressCount.current += 1;
+    setMessage(null);
+  }, []);
+  // Leaving the mode drops what it said; turning it on, what a step that ended meanwhile said.
+  useEffect(() => forget(), [active, forget]);
+  const touches = useCallback(() => pressCount.current, []);
 
   return {
-    /** Whether a copy or cut is still being read: nothing else is asked of the selection meanwhile. */
+    /** Whether a copy, a cut or a duplicate is still running: nothing else is asked of the selection meanwhile. */
     clipping,
+    /** Settles once the copy, cut or duplicate running now has ended, its step included; at once with none. */
+    settled,
     canCopy,
     canPaste,
     copy,
@@ -211,11 +218,16 @@ export function useContentClipboard({ engine, handle, info, content, group, queu
     /** What the last copy, cut or paste said, until the next press on a page; `null` otherwise. */
     message,
     forget,
+    // What Duplicate (`useContentDuplicate`) shares with a copy: what is selected, when
+    // nothing may be asked, the hold on the selection while it is read, and the line said.
+    held,
+    busy,
+    startClip,
+    endClip,
+    say: setMessage,
+    /** How often something was pressed or let go of on the pages, or the mode turned on or off: whether anything was since. */
+    touches,
   };
 }
 
 export type ContentClipboard = ReturnType<typeof useContentClipboard>;
-
-function changed(outcome: unknown): boolean {
-  return typeof outcome === 'object' && outcome !== null && (outcome as { status?: unknown }).status === 'changed';
-}

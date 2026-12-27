@@ -7,13 +7,14 @@
 // plus the two views the viewer places — the overlay over a page
 // (`ContentOverlay`: the selected item's, an open paragraph editor, a new
 // line being typed) and the status row with Insert text, Insert image, Copy,
-// Cut, Paste and the one image file picker (a replacement or an insert).
+// Cut, Paste, Duplicate (`useContentDuplicate`) and the one image file picker
+// (a replacement or an insert).
 //
-// While a copy for a cut is being read (`clipping`), the cut removes the
-// selection itself once read: no edit of the selected item or group is
-// asked for meanwhile — every edit container counts it as busy — and the
-// keys that would edit it (Delete, Backspace, the arrows) are taken and do
-// nothing.
+// While a copy, a cut or a duplicate runs (`clipping`), no edit of the
+// selected item or group is asked for — every edit container counts it as
+// busy — and the keys that would edit it (Delete, Backspace, the arrows) are
+// taken and do nothing: a cut removes the selection itself once it is read,
+// and a duplicate selects its copy instead. A save waits for it to end.
 
 import { useCallback, useContext, useMemo, useRef, type RefObject } from 'react';
 import type { DocumentHandle, Engine } from '@vitela/core';
@@ -28,6 +29,7 @@ import type { ContentInput } from './ContentLayer';
 import { ContentStatus } from './ContentStatus';
 import type { PagePointer } from './selection';
 import { useContentClipboard } from './useContentClipboard';
+import { useContentDuplicate } from './useContentDuplicate';
 import { useContentGroup } from './useContentGroup';
 import { useContentMode } from './useContentMode';
 import { useGroupEditing } from './useGroupEditing';
@@ -82,7 +84,7 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
     visible,
     scope: useContext(EditorScopeContext),
   });
-  // A copy for a cut removes the selection itself once read: nothing else edits it meanwhile.
+  // While a copy, a cut or a duplicate runs nothing else edits the selection.
   const { clipping } = clipboard;
   const textRuns = useTextRunEditing({ engine, handle, info: document.info, content, queue, focusPages, clipping });
   const paragraphs = useParagraphEditing({ engine, handle, info: document.info, content, queue, focusPages, clipping });
@@ -90,6 +92,18 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
   const images = useImageEditing({ engine, handle, info: document.info, content, queue, focusPages, clipping });
   const paths = usePathEditing({ info: document.info, content, queue, clipping });
   const groupEdits = useGroupEditing({ info: document.info, group, queue, clipping });
+
+  const duplicate = useContentDuplicate({
+    engine,
+    handle,
+    info: document.info,
+    active: content.active,
+    group,
+    queue,
+    clipboard,
+    typing: !!(textRuns.editor ?? paragraphs.editor ?? insertion.editor),
+    focusPages,
+  });
 
   // The one file picker of the image edits: a replacement or an insert.
   const imageFile = useRef<HTMLInputElement>(null);
@@ -101,7 +115,8 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
     input.click();
   }, []);
 
-  // A save, or a press beside it, takes what is typed in an open editor first.
+  // A save, or a press beside it, takes what is typed in an open editor first. A save
+  // also waits for a cut or a duplicate still reading its copy: its step is queued only then.
   const { commitOpen: commitRun } = textRuns;
   const { commitOpen: commitParagraph } = paragraphs;
   const { commitOpen: commitInsertion } = insertion;
@@ -111,10 +126,11 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
     commitInsertion();
   }, [commitRun, commitParagraph, commitInsertion]);
   const { settled } = queue;
+  const { settled: clipSettled } = clipboard;
   const settleWithEditor = useCallback(() => {
     commitOpen();
-    return settled();
-  }, [commitOpen, settled]);
+    return clipSettled().then(settled);
+  }, [commitOpen, clipSettled, settled]);
   useSaveWaitsFor(settleWithEditor);
 
   const { select: contentSelect, hover: contentHover, dropPress } = content;
@@ -126,6 +142,7 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
   const { toggle, gather, clear: clearGroup } = group;
   const { move: moveGroup, onKey: groupKey } = groupEdits;
   const { forget } = clipboard;
+  const { duplicating } = duplicate;
   const selectedKind = content.selected?.item.kind ?? null;
   const grouped = group.group !== null;
   const input = useMemo<ContentInput | null>(
@@ -164,12 +181,12 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
               gather(pageIndex, area, additive);
               focusPages();
             },
-            // The press before it selected what is there; nothing opens while a cut is read.
+            // The press before it selected what is there; nothing opens while `clipping`.
             onOpen: () => {
               if (!clipping) openRun();
             },
             onDrag: (_pageIndex, dx, dy) => {
-              if (clipping) return;
+              if (clipping || duplicating) return;
               if (grouped) moveGroup(dx, dy);
               else if (selectedKind === 'image') moveImage(dx, dy);
               else if (selectedKind === 'path') movePath(dx, dy);
@@ -199,13 +216,14 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
       grouped,
       selectedKind,
       clipping,
+      duplicating,
     ],
   );
 
   /** The keys the pages take for the selected item or group; `true` when one was used. */
   const onKey = useCallback(
     (key: string, shift: boolean) =>
-      // While a cut is read, a Delete or an arrow would edit what it removes: taken, and nothing done.
+      // While `clipping`, a Delete or an arrow would edit what is being read: taken, and nothing done.
       (clipping && heldWhileClipping(key)) ||
       insertKey(key) ||
       paragraphKey(key, shift) ||
@@ -224,7 +242,7 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
     forget();
   }, [clearSingle, clearGroup, forget]);
 
-  return { content, group, textRuns, paragraphs, insertion, images, paths, clipboard, input, onKey, clear, imageFile, openImagePicker };
+  return { content, group, textRuns, paragraphs, insertion, images, paths, clipboard, duplicate, input, onKey, clear, imageFile, openImagePicker };
 }
 
 export type ContentEditing = ReturnType<typeof useContentEditing>;
@@ -240,7 +258,7 @@ interface ContentToolbarProps {
 
 /** The mode's status row, with Insert text, Insert image and the image file picker; nothing while the mode is off. */
 export function ContentToolbar({ editing, onDone }: ContentToolbarProps) {
-  const { content, group, insertion, images, clipboard, imageFile, openImagePicker } = editing;
+  const { content, group, insertion, images, clipboard, duplicate, imageFile, openImagePicker } = editing;
   return (
     <>
       <ContentStatus
@@ -266,6 +284,8 @@ export function ContentToolbar({ editing, onDone }: ContentToolbarProps) {
           onCut: clipboard.cut,
           onPaste: () => clipboard.paste(),
         }}
+        canDuplicate={duplicate.canDuplicate}
+        onDuplicate={duplicate.duplicateByButton}
       />
       {content.active && <ImageFileInput input={imageFile} onFile={images.picked} />}
     </>

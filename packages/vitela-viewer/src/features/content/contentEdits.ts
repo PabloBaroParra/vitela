@@ -14,6 +14,11 @@ export interface ContentQueue {
   readonly notify: (message: string) => void;
 }
 
+/** Whether a step the queue answered for went in. */
+export function changed(outcome: unknown): boolean {
+  return typeof outcome === 'object' && outcome !== null && (outcome as { status?: unknown }).status === 'changed';
+}
+
 /**
  * Records `edit` as one step that, when its turn comes, checks the page at
  * `pageIndex` is still the one the item was selected on (`expectedPageKey`):
