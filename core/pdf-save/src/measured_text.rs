@@ -268,10 +268,38 @@ impl WrittenPage {
         let faces = faces.filter(|(_, from, to)| from != to);
         let lines = restyles.iter().filter(|(at, ..)| pushed.contains(at));
         let mut children = Vec::new();
-        for (at, from, to) in faces.chain(lines.copied()) {
+        for (at, from, to) in faces {
+            children.push(self.restyle_one(named, at, from, to)?);
+        }
+        for (at, from, to) in lines.copied() {
+            let (from, to) = self.with_lines_come_back_to(named, at, from, to)?;
             children.push(self.restyle_one(named, at, from, to)?);
         }
         Ok(children)
+    }
+
+    /// `from` and `to` for the run at `at` in `named`, with the lines that
+    /// neither has and it lies over by now: one it was pushed off, and is back
+    /// on now that the runs before have their faces. It is the run's again, not
+    /// one to take off.
+    fn with_lines_come_back_to(
+        &self,
+        named: &Named,
+        at: usize,
+        from: TextRunLook,
+        to: TextRunLook,
+    ) -> Result<(TextRunLook, TextRunLook), SaveError> {
+        let run = self.content.text_runs.get(named.places.runs[at]);
+        let run = run.ok_or(EditError::ItemNotFound(named.held[at].id))?;
+        let now = pdf_edit::text_run_look(&self.probe, self.object, run)?.look;
+        let underline = now.underline && !from.underline && !to.underline;
+        let strike = now.strike && !from.strike && !to.strike;
+        let with = |look: TextRunLook| TextRunLook {
+            underline: look.underline || underline,
+            strike: look.strike || strike,
+            ..look
+        };
+        Ok((with(from), with(to)))
     }
 
     /// Restyles the run at `at` in `named`.

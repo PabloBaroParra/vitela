@@ -23,19 +23,29 @@ const BOTH: TextRunLook = TextRunLook {
 };
 
 fn one_page(content: &[u8]) -> Vec<u8> {
+    page_in(content, &["Helvetica"])
+}
+
+/// A page with `fonts` as `F1` and so on. The bold one of a font that is there
+/// too is used as it is, wider, and not drawn from the plain one.
+fn page_in(content: &[u8], fonts: &[&str]) -> Vec<u8> {
     let mut doc = lopdf::Document::with_version("1.7");
     let pages = doc.new_object_id();
     let content = doc.add_object(Stream::new(dictionary! {}, content.to_vec()));
-    let font = dictionary! {
-        "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
-        "Encoding" => "WinAnsiEncoding",
-    };
+    let mut resources = lopdf::Dictionary::new();
+    for (at, name) in fonts.iter().enumerate() {
+        let font = dictionary! {
+            "Type" => "Font", "Subtype" => "Type1", "BaseFont" => *name,
+            "Encoding" => "WinAnsiEncoding",
+        };
+        resources.set(format!("F{}", at + 1), font);
+    }
     let page = doc.add_object(dictionary! {
         "Type" => "Page",
         "Parent" => pages,
         "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()],
         "Contents" => content,
-        "Resources" => dictionary! { "Font" => dictionary! { "F1" => font } },
+        "Resources" => dictionary! { "Font" => resources },
     });
     let tree = dictionary! { "Type" => "Pages", "Kids" => vec![page.into()], "Count" => 1 };
     doc.objects.insert(pages, Object::Dictionary(tree));
@@ -682,8 +692,9 @@ enum Pair {
     LineAway,
     BoldHello,
     BoldWorld,
-    UnderlineHello,
-    UnderlineWorld,
+    /// The underline on, or off when it is on.
+    ToggleHello,
+    ToggleWorld,
 }
 
 const PAIR: [Pair; 10] = [
@@ -695,8 +706,8 @@ const PAIR: [Pair; 10] = [
     Pair::LineAway,
     Pair::BoldHello,
     Pair::BoldWorld,
-    Pair::UnderlineHello,
-    Pair::UnderlineWorld,
+    Pair::ToggleHello,
+    Pair::ToggleWorld,
 ];
 
 fn hello_underlined() -> Vec<u8> {
@@ -769,8 +780,8 @@ fn pair_command(session: &Session, step: Pair, line: Option<Rect>) -> Option<Com
         Pair::LineAway => put(400.0, 600.0),
         Pair::BoldHello => bolder("Hello"),
         Pair::BoldWorld => bolder("world"),
-        Pair::UnderlineHello => toggled("Hello"),
-        Pair::UnderlineWorld => toggled("world"),
+        Pair::ToggleHello => toggled("Hello"),
+        Pair::ToggleWorld => toggled("world"),
     }
 }
 
@@ -794,7 +805,9 @@ fn pair_looks(session: &Session) -> [TextRunLook; 2] {
 
 /// Does `steps` one after another without saving, and again saving after each,
 /// and says where the two part: in the shapes shown or saved, or in the looks.
-fn pair_parts(file: &[u8], steps: &[Pair]) -> Result<(), String> {
+/// Otherwise how many of them there was something to do for: it stops at the
+/// first there was not.
+fn pair_parts(file: &[u8], steps: &[Pair]) -> Result<usize, String> {
     let mut queued = Session::open(file.to_vec());
     let mut saved = Session::open(file.to_vec());
     for (at, step) in steps.iter().enumerate() {
@@ -802,7 +815,7 @@ fn pair_parts(file: &[u8], steps: &[Pair]) -> Result<(), String> {
         let now = pair_command(&queued, *step, line);
         let then = pair_command(&saved, *step, line);
         let (Some(now), Some(then)) = (now, then) else {
-            return Ok(());
+            return Ok(at);
         };
         let done = &steps[..=at];
         queued
@@ -834,38 +847,34 @@ fn pair_parts(file: &[u8], steps: &[Pair]) -> Result<(), String> {
             ));
         }
     }
-    Ok(())
+    Ok(steps.len())
 }
 
 /// The line goes with the other word, and not with the one it was drawn for.
 #[test]
 fn a_line_taken_along_by_another_word_leaves_its_own_alone() {
     let steps = [Pair::MoveHello, Pair::LineUnderWorld, Pair::MoveHello];
-    pair_parts(&hello_underlined(), &steps).unwrap();
+    assert_eq!(pair_parts(&hello_underlined(), &steps), Ok(3));
     let steps = [Pair::MoveHello, Pair::MoveWorldAndLine, Pair::MoveHello];
-    pair_parts(&hello_underlined(), &steps).unwrap();
+    assert_eq!(pair_parts(&hello_underlined(), &steps), Ok(3));
 }
 
 #[test]
 fn a_line_dragged_from_under_a_bold_word_is_not_drawn_again() {
     let steps = [Pair::LineUnderWorld, Pair::BoldWorld, Pair::LineAway];
-    pair_parts(&hello_underlined(), &steps).unwrap();
+    assert_eq!(pair_parts(&hello_underlined(), &steps), Ok(3));
 }
 
 #[test]
 fn an_underline_taken_off_takes_the_line_put_there_too() {
-    let steps = [
-        Pair::UnderlineWorld,
-        Pair::LineUnderWorld,
-        Pair::UnderlineWorld,
-    ];
-    pair_parts(&hello_underlined(), &steps).unwrap();
+    let steps = [Pair::ToggleWorld, Pair::LineUnderWorld, Pair::ToggleWorld];
+    assert_eq!(pair_parts(&hello_underlined(), &steps), Ok(3));
 }
 
 #[test]
 fn a_line_put_under_a_moved_word_goes_where_that_goes_next() {
     let steps = [Pair::MoveWorld, Pair::LineUnderWorld, Pair::MoveWorld];
-    pair_parts(&hello_underlined(), &steps).unwrap();
+    assert_eq!(pair_parts(&hello_underlined(), &steps), Ok(3));
 }
 
 /// [`no_order_of_edits_leaves_a_line_behind`] with a line that goes from one
@@ -951,4 +960,305 @@ fn a_look_given_again_after_a_move_with_the_lines_does_not_ask_for_a_save() {
     session.record_in_the_queue(again).expect("restyles again");
     session.assert_saved_as_shown();
     assert_eq!(saved_look(&session), to);
+}
+
+/// Moves the only shape that is no line, which has nothing to do with any.
+fn box_moved(session: &Session) -> Command {
+    let mut paths = session.read().paths.into_iter();
+    let item = paths.find(|path| path.bbox.height > 15.0).expect("the box");
+    let to = Rect {
+        x: item.bbox.x + 20.0,
+        ..item.bbox
+    };
+    Command::MovePath { item, to }
+}
+
+/// Left shorter than the word by a retype, the line comes back as it was: a
+/// file that cannot be written halfway takes that, whatever else was moved.
+#[test]
+fn a_short_line_taken_off_and_given_back_does_not_ask_for_a_save() {
+    let mut session = lined();
+    let (item, after) = (run(&session, "Hello"), "Hello there".to_string());
+    session.record(Command::ReplaceTextRunContent { item, after });
+    let mut session = Session::open(session.save());
+    let other = box_moved(&session);
+    session.record_in_the_queue(other).expect("moves the box");
+    for underline in [false, true] {
+        let toggle = underlined_as(&session, "Hello there", underline);
+        session.record_in_the_queue(toggle).expect("toggles");
+        session.assert_saved_as_shown();
+    }
+    assert_eq!(count(&session), 5);
+}
+
+/// Its line is only in the queue, and goes from there with the word.
+#[test]
+fn a_word_just_underlined_is_deleted_without_a_save() {
+    let mut session = Session::open(one_page(
+        b"300 300 50 20 re f BT /F1 12 Tf 72 700 Td (Hello) Tj 0 -40 Td (world) Tj ET \
+          /VUnderline BMC q 1 0 0 1 0 0 cm 1 0 0 1 300 500 cm 0 0 0 rg 0 0 30 0.6 re f Q EMC",
+    ));
+    let under = TextRunLook {
+        underline: true,
+        ..PLAIN
+    };
+    let both = restyled(&session, PLAIN, under);
+    session.record_in_the_queue(both).expect("underlines");
+    let other = box_moved(&session);
+    session.record_in_the_queue(other).expect("moves the box");
+    let word = removed(&session, "Hello");
+    session.record_in_the_queue(word).expect("deletes");
+    assert_eq!(count(&Session::open(session.save())), 3);
+}
+
+/// Both words on one line of text, in a font with a bold face that is wider.
+fn hello_struck_world_underlined() -> Session {
+    let mut session = Session::open(page_in(
+        b"BT /F1 12 Tf 72 700 Td (Hello) Tj ( ) Tj (world) Tj ET",
+        &["Helvetica", "Helvetica-Bold"],
+    ));
+    for (word, to) in [
+        ("Hello", BOTH),
+        (
+            "world",
+            TextRunLook {
+                underline: true,
+                ..PLAIN
+            },
+        ),
+    ] {
+        let (item, from) = (run(&session, word), PLAIN);
+        let lines = Command::RestyleTextRun { item, from, to };
+        session.try_record(lines).expect("draws the lines");
+    }
+    Session::open(session.save())
+}
+
+/// Bold, the first word is wider and pushes the second along, off its line. The
+/// queue is written on the way, so its line is not under it when it is given
+/// its next look, which asks for no line: none is drawn.
+#[test]
+fn a_word_pushed_off_its_line_is_not_given_another() {
+    let mut session = hello_struck_world_underlined();
+    let start = pair_boxes(&session);
+    assert_eq!(start.len(), 3);
+    let both = |session: &Session, bold: bool| {
+        let words = ["Hello", "world"].map(|word| {
+            let item = run(session, word);
+            let from = look(session, &item);
+            let to = TextRunLook { bold, ..from };
+            Command::RestyleTextRun { item, from, to }
+        });
+        Command::Batch(words.to_vec())
+    };
+    session.record(both(&session, true));
+    let line = underline_of(&session);
+    let off = pair_box(line.bbox);
+    session.record(Command::RemovePath(line));
+    session.record(both(&session, false));
+    let left: Vec<_> = start.into_iter().filter(|line| *line != off).collect();
+    assert_eq!(pair_boxes(&session), left);
+    assert_eq!(pair_boxes(&Session::open(session.save())), left);
+}
+
+/// Turned off and on again in one step of the queue, the underline is asked
+/// for: it is drawn where a bolder word before has pushed this one.
+#[test]
+fn an_underline_put_on_again_under_a_pushed_word_is_drawn() {
+    let mut session = hello_struck_world_underlined();
+    let bolder = bold(&session);
+    session.record_in_the_queue(bolder).expect("restyles");
+    for underline in [false, true] {
+        let toggle = underlined_as(&session, "world", underline);
+        session.try_record(toggle).expect("toggles");
+        let saved = Session::open(session.save());
+        assert_eq!(look(&saved, &run(&saved, "world")).underline, underline);
+    }
+}
+
+/// Several lines of text in a font that has no "ñ".
+fn quote() -> Session {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/content-edit/reportlab_quote_paragraph.pdf");
+    Session::open(std::fs::read(path).expect("committed fixture must be readable"))
+}
+
+/// A letter the font lacks leaves a line in several runs, of which only the
+/// first are over the underline it had. Put on again, it is under them all.
+#[test]
+fn an_underline_put_on_again_goes_under_all_of_a_split_line() {
+    let mut session = quote();
+    let line = |session: &Session| -> Vec<TextRun> {
+        let runs = session.read().text_runs;
+        let start = runs.iter().find(|run| run.text.starts_with("APERTURA"));
+        let y = start.expect("the line").bbox.y;
+        runs.into_iter()
+            .filter(|run| (run.bbox.y - y).abs() < 1.0)
+            .collect()
+    };
+    let toggled = |session: &Session, underline: bool| {
+        let restyles = line(session).into_iter().map(|item| {
+            let from = look(session, &item);
+            let to = TextRunLook { underline, ..from };
+            Command::RestyleTextRun { item, from, to }
+        });
+        Command::Batch(restyles.collect())
+    };
+    session
+        .try_record(toggled(&session, true))
+        .expect("underlines");
+    let mut session = Session::open(session.save());
+    let item = line(&session).remove(0);
+    let after = "APERTURA: Dos hojas pequeñas".to_string();
+    session
+        .try_record(Command::ReplaceTextRunContent { item, after })
+        .expect("retypes");
+    for underline in [false, true] {
+        session
+            .try_record(toggled(&session, underline))
+            .expect("toggles");
+        let saved = Session::open(session.save());
+        let runs = line(&saved);
+        assert!(runs.len() > 1);
+        for run in runs {
+            assert_eq!(look(&saved, &run).underline, underline, "{run:?}");
+        }
+    }
+}
+
+/// A letter the font lacks leaves two lines in several runs each, so what the
+/// second is called on the page written is by then a run of the first. Another
+/// look given to it keeps its underline.
+#[test]
+fn a_split_line_keeps_its_underline_after_another_line_is_split() {
+    let mut session = quote();
+    let line = |session: &Session, start: &str| -> Vec<TextRun> {
+        let runs = session.read().text_runs;
+        let first = runs.iter().find(|run| run.text.starts_with(start));
+        let y = first.expect("the line").bbox.y;
+        (runs.into_iter())
+            .filter(|run| (run.bbox.y - y).abs() < 1.0)
+            .collect()
+    };
+    let item = line(&session, "APERTURA").remove(0);
+    let from = look(&session, &item);
+    let to = TextRunLook {
+        underline: true,
+        ..from
+    };
+    let underline = Command::RestyleTextRun { item, from, to };
+    session.try_record(underline).expect("underlines");
+    let mut session = Session::open(session.save());
+    for (start, after) in [
+        ("COMPOSICI", "COMPOSICIÓN: caño"),
+        ("APERTURA", "APERTURA: Dos hojas pequeñas"),
+    ] {
+        let (item, after) = (line(&session, start).remove(0), after.to_string());
+        let retype = Command::ReplaceTextRunContent { item, after };
+        session.try_record(retype).expect("retypes");
+    }
+    let item = line(&session, "APERTURA").remove(0);
+    let from = look(&session, &item);
+    let to = TextRunLook {
+        strike: true,
+        ..from
+    };
+    assert!(from.underline);
+    let strike = Command::RestyleTextRun { item, from, to };
+    session.try_record(strike).expect("strikes");
+    let saved = Session::open(session.save());
+    for run in line(&saved, "APERTURA") {
+        assert_eq!(look(&saved, &run), to, "{run:?}");
+    }
+}
+
+/// The same for a word that is in several runs by then, for a letter its font
+/// lacks: where the first of them starts tells whether it is over its line.
+#[test]
+fn a_split_word_pushed_off_its_line_is_not_given_another() {
+    let page = page_in(
+        b"BT /F1 10 Tf 72 700 Td (Hell) Tj ( ) Tj (world) Tj ET",
+        &["Helvetica", "Helvetica-Bold"],
+    );
+    let mut page = lopdf::Document::load_mem(&page).unwrap();
+    // A subset, with no encoding that has an "ñ".
+    let id = page.page_iter().next().unwrap();
+    let resources = page.get_dictionary_mut(id).unwrap();
+    let fonts = resources
+        .get_mut(b"Resources")
+        .unwrap()
+        .as_dict_mut()
+        .unwrap();
+    let fonts = fonts.get_mut(b"Font").unwrap().as_dict_mut().unwrap();
+    let font = fonts.get_mut(b"F1").unwrap().as_dict_mut().unwrap();
+    font.set("BaseFont", "ABCDEF+Helvetica");
+    font.remove(b"Encoding");
+    let mut bytes = Vec::new();
+    page.save_to(&mut bytes).unwrap();
+    let mut session = Session::open(bytes);
+    let underline = underlined_as(&session, "world", true);
+    session.try_record(underline).expect("underlines");
+    let mut session = Session::open(session.save());
+    let (item, after) = (run(&session, "world"), "wo\u{f1}ld".to_string());
+    let retype = Command::ReplaceTextRunContent { item, after };
+    session.try_record(retype).expect("retypes");
+    for (word, bold, strike) in [("Hell", true, false), ("wo\u{f1}ld", false, true)] {
+        let item = run(&session, word);
+        let from = look(&session, &item);
+        let to = TextRunLook {
+            bold,
+            strike,
+            ..from
+        };
+        let look = Command::RestyleTextRun { item, from, to };
+        session.try_record(look).expect("restyles");
+    }
+    // Its underline, and a strike for each of its three runs.
+    assert_eq!(count(&Session::open(session.save())), 4);
+}
+
+/// A text format that takes the bold off the first word brings the second back
+/// over the underline it was pushed off. Struck by then, it has its lines
+/// written again after that, and the underline is kept.
+#[test]
+fn a_word_a_format_brings_back_over_its_line_keeps_it() {
+    let mut session = hello_struck_world_underlined();
+    let bolder = bold(&session);
+    session.record(bolder);
+    let item = run(&session, "world");
+    let from = look(&session, &item);
+    let to = TextRunLook {
+        strike: true,
+        ..from
+    };
+    let strike = Command::RestyleTextRun { item, from, to };
+    session.try_record(strike).expect("strikes");
+    let words = ["Hello", "world"].map(|word| run(&session, word));
+    let mut format: Vec<_> = (words.iter())
+        .map(|item| {
+            let (item, from) = (item.clone(), look(&session, item));
+            let to = TextRunLook {
+                bold: false,
+                ..from
+            };
+            Command::RestyleTextRun { item, from, to }
+        })
+        .collect();
+    format.push(Command::SetTextStyle {
+        texts: pdf_edit::styled_texts(&session.read().text_runs, &words),
+        size: None,
+        fill: None,
+        letter_spacing: None,
+        arrange: None,
+        boxes: Vec::new(),
+        lines: Vec::new(),
+        word_spacings: Vec::new(),
+    });
+    session.try_format(Command::Batch(format)).expect("formats");
+    let saved = Session::open(session.save());
+    for word in ["Hello", "world"] {
+        assert_eq!(look(&saved, &run(&saved, word)), BOTH);
+        assert_eq!(look(&session, &run(&session, word)), BOTH);
+    }
+    assert_eq!(count(&saved), 4);
 }

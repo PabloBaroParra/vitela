@@ -116,7 +116,8 @@ fn must_be_written_first(
 
 /// Records `command` through `record`, and takes it back when it was folded into
 /// an earlier entry and the underlines and strikes of its page are not the ones
-/// it would leave at the end of the queue.
+/// it would leave at the end of the queue, or a later edit of one cannot be
+/// written any more.
 ///
 /// A line is no part of its run: it is the run's while it lies under it, and an
 /// edit of either finds or misses it by where both are when that edit is
@@ -142,7 +143,7 @@ fn keeping_the_lines(
     }
     let before = document.pending_edits.clone();
     record(document, command.clone())?;
-    if keeps_the_lines(document, base, sources, &before, command, &pages) {
+    if has_lines_as_in_order(document, base, sources, &before, command, &pages) {
         return Ok(());
     }
     document.pending_edits = before;
@@ -150,8 +151,9 @@ fn keeping_the_lines(
 }
 
 /// Whether `pages` have the lines that `command` leaves after everything queued
-/// `before` it, now that it is recorded.
-fn keeps_the_lines(
+/// `before` it, now that it is recorded, and still can be written: an edit after
+/// the entry it was folded into names a line where that was.
+fn has_lines_as_in_order(
     document: &Document,
     base: &LopdfDocument,
     sources: ImportedSources<'_, '_>,
@@ -160,32 +162,39 @@ fn keeps_the_lines(
     pages: &[PageId],
 ) -> bool {
     let entries = document.pending_edits.entries();
-    let changed = (entries.iter().zip(before.entries())).position(|(now, before)| now != before);
-    let changed = match changed {
-        Some(changed) => changed,
+    if entries.len() > before.entries().len() {
         // It went to the end of the queue.
-        None if entries.len() > before.entries().len() => return true,
-        // Folded into an entry that already said the same.
-        None => entries.len() - 1,
-    };
-    let mut in_order = document.clone();
-    in_order.pending_edits = before.clone();
-    if append(&mut in_order, command).is_err() {
-        return false;
+        return true;
     }
+    let as_before = entries.iter().zip(before.entries());
+    let folded_into = as_before.take_while(|(now, before)| now == before).count();
+    // Empty as well when the entry it was folded into already said the same.
+    let after_it = entries.get(folded_into + 1..).unwrap_or_default();
+
     let lines_of = |document: &Document, page| {
         on_pending_page(document, page, base, sources, |mut page| page.lines()).ok()
     };
+    let mut in_order = None;
     pages.iter().all(|&page| {
-        let (Some(now), Some(wanted)) = (lines_of(document, page), lines_of(&in_order, page))
-        else {
+        let Some(now) = lines_of(document, page) else {
             return false;
         };
-        if !now.matches(&wanted) {
+        // Those the queue draws are with their runs wherever these go.
+        if !now.any_of_file() {
+            return true;
+        }
+        let in_order = in_order.get_or_insert_with(|| {
+            let mut in_order = document.clone();
+            in_order.pending_edits = before.clone();
+            append(&mut in_order, command.clone()).map(|()| in_order)
+        });
+        let Ok(in_order) = in_order else {
+            return false;
+        };
+        if !lines_of(in_order, page).is_some_and(|wanted| now.matches(&wanted)) {
             return false;
         }
-        // An edit after it names a line where that was when it was recorded.
-        let named_later = (entries[changed + 1..].iter().flat_map(children))
+        let named_later = (after_it.iter().flat_map(children))
             .flat_map(targets)
             .any(|target| matches!(target, Target::Path(id, on) if on == page && now.has(id)));
         !named_later || page_after_pending(document, base, sources, page).is_ok()

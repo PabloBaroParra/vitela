@@ -16,6 +16,8 @@ use crate::restyle::decoration::{self, Line};
 struct FileLine {
     path: ContentItemId,
     line: Line,
+    /// The run it is under in the file.
+    of: Option<ContentItemId>,
     /// The shape, and the run an edit took it off with the box that had.
     off: Option<(PathItem, ContentItemId, Rect)>,
 }
@@ -31,29 +33,51 @@ struct Place {
 /// The underlines and strikes of a page at one point of the queue.
 #[derive(Default)]
 pub struct PageLines {
-    /// Those of the file, each where it is by then, unless it was taken off.
-    of_file: Vec<(ContentItemId, Option<Rect>)>,
+    of_file: Vec<ShownLine>,
     /// The runs the queue draws one for.
     drawn: Vec<(ContentItemId, Line)>,
 }
 
+/// A line of the file.
+struct ShownLine {
+    path: ContentItemId,
+    /// Where it is by then, unless it was taken off.
+    at: Option<Rect>,
+    /// Which line it is of the run it was under in the file, while it is there.
+    of: Option<(ContentItemId, Line)>,
+}
+
 impl PageLines {
-    /// Whether `id` is a line the file has.
-    pub fn has(&self, id: ContentItemId) -> bool {
-        self.of_file.iter().any(|(line, _)| *line == id)
+    /// Whether the file has any line.
+    pub fn any_of_file(&self) -> bool {
+        !self.of_file.is_empty()
     }
 
-    /// Whether these are the lines of `other`, the same page with the queue in
-    /// another order.
-    pub fn matches(&self, other: &Self) -> bool {
-        let same = |(a, b): (&(_, Option<Rect>), &(_, Option<Rect>))| match (a.1, b.1) {
-            (Some(a), Some(b)) => crate::edit::same_rect(a, b),
-            (a, b) => a.is_none() && b.is_none(),
+    /// Whether `id` is a line the file has.
+    pub fn has(&self, id: ContentItemId) -> bool {
+        self.of_file.iter().any(|line| line.path == id)
+    }
+
+    /// Whether these are the lines of `in_order`, the same page with its last
+    /// edit not folded into an earlier one.
+    ///
+    /// A line taken off and given back is drawn anew there, as long as the text
+    /// is by now; folded, the two are nothing, and the one of the file is left
+    /// as it was. That is as good.
+    pub fn matches(&self, in_order: &Self) -> bool {
+        let mut drawn = in_order.drawn.clone();
+        let mut same = |now: &ShownLine, then: &ShownLine| match (now.at, then.at) {
+            (Some(now), Some(then)) => crate::edit::same_rect(now, then),
+            (Some(_), None) => now.of.is_some_and(|line| {
+                let at = drawn.iter().position(|drawn| *drawn == line);
+                at.map(|at| drawn.remove(at)).is_some()
+            }),
+            (None, then) => then.is_none(),
         };
-        self.of_file.len() == other.of_file.len()
-            && self.of_file.iter().zip(&other.of_file).all(same)
-            && self.drawn.len() == other.drawn.len()
-            && self.drawn.iter().all(|line| other.drawn.contains(line))
+        self.of_file.len() == in_order.of_file.len()
+            && (self.of_file.iter().zip(&in_order.of_file)).all(|(now, then)| same(now, then))
+            && self.drawn.len() == drawn.len()
+            && self.drawn.iter().all(|line| drawn.contains(line))
     }
 }
 
@@ -71,10 +95,16 @@ pub(super) struct RunLines {
 
 impl RunLines {
     pub(super) fn read(page: &LocatedContent) -> Self {
-        let lines = decoration::find(page).into_iter().map(|found| FileLine {
-            path: found.path,
-            line: found.line,
-            off: None,
+        let lines = decoration::find(page).into_iter().map(|found| {
+            let mut runs = page.text_runs.iter();
+            let over =
+                |run: &&_| decoration::lies_at(found.bbox, decoration::expected(found.line, run));
+            FileLine {
+                path: found.path,
+                line: found.line,
+                of: runs.find(over).map(|located| located.run.id),
+                off: None,
+            }
         });
         let runs = page.text_runs.iter();
         let places = runs.flat_map(|located| {
@@ -94,12 +124,21 @@ impl RunLines {
     /// Every line, under a run or not, as `content` shows them.
     pub(super) fn on(&self, content: &PageContent) -> PageLines {
         let of_file = self.of_file.iter().map(|line| {
-            let shown = content.path(line.path);
-            (line.path, shown.map(|path| path.bbox))
+            let run = line.of.and_then(|of| content.text_run(of));
+            let has = |run: &&TextRun| {
+                (self.of(content, run, |other| other == line.line)).contains(&line.path)
+            };
+            ShownLine {
+                path: line.path,
+                at: content.path(line.path).map(|path| path.bbox),
+                of: run.filter(has).map(|run| (run.id, line.line)),
+            }
         });
+        // One drawn for a run that is removed since goes with it.
+        let drawn = (self.drawn.iter()).filter(|(run, _)| content.text_run(*run).is_some());
         PageLines {
             of_file: of_file.collect(),
-            drawn: self.drawn.clone(),
+            drawn: drawn.copied().collect(),
         }
     }
 
@@ -142,8 +181,9 @@ impl RunLines {
     /// Takes the lines `run` is not to have (`wants`) off `content`, and gives
     /// back those it is to have again: a format takes a line off the runs that
     /// a bolder one pushes along, and draws it anew once they are in place.
-    /// For a run that is not as it was the save draws another line, which is
-    /// listed once it is written, like any new one.
+    /// For a run that is not as it was, or a line that is not as long as the
+    /// run's, the save draws another, which is listed once it is written, like
+    /// any new one.
     pub(super) fn restyled(
         &mut self,
         content: &mut PageContent,
@@ -154,7 +194,8 @@ impl RunLines {
         let Some(now) = content.text_run(run.id).map(|run| run.bbox) else {
             return;
         };
-        // As long as the run, which one that was drawn for another may not be.
+        // One dragged here from another run, or left as it was by a retype, can
+        // be longer or shorter than the one drawn for this run.
         let drawn_as = |path: &PathItem, line: Line| {
             let mut places = self.places.iter();
             let place = places.find(|place| place.run == run.id && place.line == line);
