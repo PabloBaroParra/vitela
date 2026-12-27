@@ -28,6 +28,35 @@ struct Place {
     from_run: [f64; 4],
 }
 
+/// The underlines and strikes of a page at one point of the queue.
+#[derive(Default)]
+pub struct PageLines {
+    /// Those of the file, each where it is by then, unless it was taken off.
+    of_file: Vec<(ContentItemId, Option<Rect>)>,
+    /// The runs the queue draws one for.
+    drawn: Vec<(ContentItemId, Line)>,
+}
+
+impl PageLines {
+    /// Whether `id` is a line the file has.
+    pub fn has(&self, id: ContentItemId) -> bool {
+        self.of_file.iter().any(|(line, _)| *line == id)
+    }
+
+    /// Whether these are the lines of `other`, the same page with the queue in
+    /// another order.
+    pub fn matches(&self, other: &Self) -> bool {
+        let same = |(a, b): (&(_, Option<Rect>), &(_, Option<Rect>))| match (a.1, b.1) {
+            (Some(a), Some(b)) => crate::edit::same_rect(a, b),
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        self.of_file.len() == other.of_file.len()
+            && self.of_file.iter().zip(&other.of_file).all(same)
+            && self.drawn.len() == other.drawn.len()
+            && self.drawn.iter().all(|line| other.drawn.contains(line))
+    }
+}
+
 /// The lines of the runs of one page.
 #[derive(Default)]
 pub(super) struct RunLines {
@@ -62,9 +91,16 @@ impl RunLines {
         }
     }
 
-    /// Every line of the file, under a run or not.
-    pub(super) fn all(&self) -> impl Iterator<Item = ContentItemId> + '_ {
-        self.of_file.iter().map(|line| line.path)
+    /// Every line, under a run or not, as `content` shows them.
+    pub(super) fn on(&self, content: &PageContent) -> PageLines {
+        let of_file = self.of_file.iter().map(|line| {
+            let shown = content.path(line.path);
+            (line.path, shown.map(|path| path.bbox))
+        });
+        PageLines {
+            of_file: of_file.collect(),
+            drawn: self.drawn.clone(),
+        }
     }
 
     /// Whether `run` has `line` as `content` shows both, or once it is written.
@@ -118,13 +154,27 @@ impl RunLines {
         let Some(now) = content.text_run(run.id).map(|run| run.bbox) else {
             return;
         };
+        // As long as the run, which one that was drawn for another may not be.
+        let drawn_as = |path: &PathItem, line: Line| {
+            let mut places = self.places.iter();
+            let place = places.find(|place| place.run == run.id && place.line == line);
+            place.is_some_and(|place| {
+                let (width, height) = (
+                    now.width + place.from_run[2],
+                    now.height + place.from_run[3],
+                );
+                (path.bbox.width - width).abs() < 0.01 && (path.bbox.height - height).abs() < 0.01
+            })
+        };
         for line in &mut self.of_file {
             if goes.contains(&line.path) {
                 let at = content.paths.iter().position(|path| path.id == line.path);
                 line.off = at.map(|at| (content.paths.remove(at), run.id, now));
             } else if wants(line.line) {
                 let own = line.off.take_if(|(_, of, _)| *of == run.id);
-                if let Some((path, ..)) = own.filter(|(_, _, was)| *was == now) {
+                if let Some((path, ..)) =
+                    own.filter(|(path, _, was)| *was == now && drawn_as(path, line.line))
+                {
                     // Those of the file are listed by their ids.
                     let after = |other: &PathItem| other.id.0 > path.id.0;
                     let at = content.paths.iter().position(after);

@@ -668,3 +668,287 @@ fn no_order_of_edits_leaves_a_line_behind() {
         wrong.join("\n")
     );
 }
+
+/// What can be done to two words, only the first of them underlined in the
+/// file, and to that line.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Pair {
+    MoveHello,
+    MoveWorld,
+    /// The other word together with the line, wherever that is.
+    MoveWorldAndLine,
+    LineUnderHello,
+    LineUnderWorld,
+    LineAway,
+    BoldHello,
+    BoldWorld,
+    UnderlineHello,
+    UnderlineWorld,
+}
+
+const PAIR: [Pair; 10] = [
+    Pair::MoveHello,
+    Pair::MoveWorld,
+    Pair::MoveWorldAndLine,
+    Pair::LineUnderHello,
+    Pair::LineUnderWorld,
+    Pair::LineAway,
+    Pair::BoldHello,
+    Pair::BoldWorld,
+    Pair::UnderlineHello,
+    Pair::UnderlineWorld,
+];
+
+fn hello_underlined() -> Vec<u8> {
+    let mut session = Session::open(one_page(
+        b"BT /F1 12 Tf 72 700 Td (Hello) Tj 0 -40 Td (world) Tj ET",
+    ));
+    session
+        .try_record(underlined_as(&session, "Hello", true))
+        .unwrap();
+    session.save()
+}
+
+fn underlined_as(session: &Session, word: &str, underline: bool) -> Command {
+    let item = run(session, word);
+    let from = look(session, &item);
+    let to = TextRunLook { underline, ..from };
+    Command::RestyleTextRun { item, from, to }
+}
+
+/// `step` on what `session` shows, `line` being the box of the line it takes;
+/// `None` when there is none, or it would change nothing.
+fn pair_command(session: &Session, step: Pair, line: Option<Rect>) -> Option<Command> {
+    let shift = |word: &str, x: f64, y: f64| {
+        let item = run(session, word);
+        let to = Rect {
+            x: item.bbox.x + x,
+            y: item.bbox.y + y,
+            ..item.bbox
+        };
+        Command::MoveTextRun { item, to }
+    };
+    let line = || {
+        let line = line?;
+        let mut paths = session.read().paths.into_iter();
+        paths.find(|path| pair_box(path.bbox) == pair_box(line))
+    };
+    let put = |x: f64, y: f64| {
+        let item = line()?;
+        let to = Rect { x, y, ..item.bbox };
+        (pair_box(to) != pair_box(item.bbox)).then_some(Command::MovePath { item, to })
+    };
+    // Where the save draws it for a text of this size.
+    let under = |word: &str| {
+        let bbox = run(session, word).bbox;
+        put(bbox.x, bbox.y + LINE_DOWN)
+    };
+    let bolder = |word: &str| {
+        let item = run(session, word);
+        let from = look(session, &item);
+        let to = TextRunLook { bold: true, ..from };
+        (from != to).then_some(Command::RestyleTextRun { item, from, to })
+    };
+    let toggled = |word: &str| {
+        let on = look(session, &run(session, word)).underline;
+        Some(underlined_as(session, word, !on))
+    };
+    match step {
+        Pair::MoveHello => Some(shift("Hello", 40.0, -100.0)),
+        Pair::MoveWorld => Some(shift("world", 30.0, -70.0)),
+        Pair::MoveWorldAndLine => {
+            let all = Selection {
+                runs: vec![run(session, "world")],
+                paths: vec![line()?],
+                ..Selection::default()
+            };
+            pdf_edit::move_selection(&all, 25.0, -60.0)
+        }
+        Pair::LineUnderHello => under("Hello"),
+        Pair::LineUnderWorld => under("world"),
+        Pair::LineAway => put(400.0, 600.0),
+        Pair::BoldHello => bolder("Hello"),
+        Pair::BoldWorld => bolder("world"),
+        Pair::UnderlineHello => toggled("Hello"),
+        Pair::UnderlineWorld => toggled("world"),
+    }
+}
+
+/// From the box of a word of this size to that of its underline.
+const LINE_DOWN: f64 = 1.2;
+
+fn pair_box(b: Rect) -> [i64; 4] {
+    [b.x, b.y, b.width, b.height].map(|side| (side * 100.0).round() as i64)
+}
+
+fn pair_boxes(session: &Session) -> Vec<[i64; 4]> {
+    let paths = session.read().paths;
+    let mut boxes: Vec<_> = paths.iter().map(|path| pair_box(path.bbox)).collect();
+    boxes.sort_unstable();
+    boxes
+}
+
+fn pair_looks(session: &Session) -> [TextRunLook; 2] {
+    ["Hello", "world"].map(|word| look(session, &run(session, word)))
+}
+
+/// Does `steps` one after another without saving, and again saving after each,
+/// and says where the two part: in the shapes shown or saved, or in the looks.
+fn pair_parts(file: &[u8], steps: &[Pair]) -> Result<(), String> {
+    let mut queued = Session::open(file.to_vec());
+    let mut saved = Session::open(file.to_vec());
+    for (at, step) in steps.iter().enumerate() {
+        let line = queued.read().paths.first().map(|path| path.bbox);
+        let now = pair_command(&queued, *step, line);
+        let then = pair_command(&saved, *step, line);
+        let (Some(now), Some(then)) = (now, then) else {
+            return Ok(());
+        };
+        let done = &steps[..=at];
+        queued
+            .try_record(now)
+            .map_err(|refusal| format!("{done:?}: {refusal}"))?;
+        saved.try_record(then).unwrap();
+        saved = Session::open(saved.save());
+        let (expected, looks) = (pair_boxes(&saved), pair_looks(&saved));
+        let mut missing = expected.clone();
+        // A line the queue draws anew is listed once it is written.
+        let shown = pair_boxes(&queued).iter().all(|shown| {
+            let at = missing.iter().position(|bbox| bbox == shown);
+            at.map(|at| missing.remove(at)).is_some()
+        });
+        let shown = shown && missing.len() <= looks.iter().filter(|look| look.underline).count();
+        let look = pair_looks(&queued) == looks;
+        let save = || Session::open(queued.save());
+        let written = std::panic::catch_unwind(std::panic::AssertUnwindSafe(save));
+        let written = written.map_err(|_| "does not save");
+        let written = written.map(|written| {
+            (
+                pair_boxes(&written) == expected,
+                pair_looks(&written) == looks,
+            )
+        });
+        if !shown || !look || written != Ok((true, true)) {
+            return Err(format!(
+                "{done:?}: shown {shown}, look {look}, written {written:?}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The line goes with the other word, and not with the one it was drawn for.
+#[test]
+fn a_line_taken_along_by_another_word_leaves_its_own_alone() {
+    let steps = [Pair::MoveHello, Pair::LineUnderWorld, Pair::MoveHello];
+    pair_parts(&hello_underlined(), &steps).unwrap();
+    let steps = [Pair::MoveHello, Pair::MoveWorldAndLine, Pair::MoveHello];
+    pair_parts(&hello_underlined(), &steps).unwrap();
+}
+
+#[test]
+fn a_line_dragged_from_under_a_bold_word_is_not_drawn_again() {
+    let steps = [Pair::LineUnderWorld, Pair::BoldWorld, Pair::LineAway];
+    pair_parts(&hello_underlined(), &steps).unwrap();
+}
+
+#[test]
+fn an_underline_taken_off_takes_the_line_put_there_too() {
+    let steps = [
+        Pair::UnderlineWorld,
+        Pair::LineUnderWorld,
+        Pair::UnderlineWorld,
+    ];
+    pair_parts(&hello_underlined(), &steps).unwrap();
+}
+
+#[test]
+fn a_line_put_under_a_moved_word_goes_where_that_goes_next() {
+    let steps = [Pair::MoveWorld, Pair::LineUnderWorld, Pair::MoveWorld];
+    pair_parts(&hello_underlined(), &steps).unwrap();
+}
+
+/// [`no_order_of_edits_leaves_a_line_behind`] with a line that goes from one
+/// word to another.
+#[test]
+fn no_order_of_edits_of_two_words_mistakes_whose_a_line_is() {
+    let file = hello_underlined();
+    let (line, word) = {
+        let session = Session::open(file.clone());
+        (session.read().paths[0].bbox, run(&session, "Hello").bbox)
+    };
+    assert!(
+        (line.y - word.y - LINE_DOWN).abs() < 0.1,
+        "{line:?} {word:?}"
+    );
+    let after = |first: Pair| -> Vec<String> {
+        let orders = PAIR
+            .iter()
+            .flat_map(|second| PAIR.map(|third| (*second, third)));
+        orders
+            .filter_map(|(second, third)| pair_parts(&file, &[first, second, third]).err())
+            .collect()
+    };
+    let mut wrong: Vec<String> = std::thread::scope(|scope| {
+        let after = &after;
+        let all = PAIR.map(|first| scope.spawn(move || after(first)));
+        all.into_iter()
+            .flat_map(|one| one.join().unwrap())
+            .collect()
+    });
+    wrong.dedup();
+    let count = wrong.len();
+    assert!(wrong.is_empty(), "{count} of them:\n{}", wrong.join("\n"));
+}
+
+/// Under no word before or after, the line has nothing to do with the words
+/// moved again, so a file that cannot be written halfway takes the edit.
+#[test]
+fn a_line_under_no_word_does_not_ask_for_a_save() {
+    let mut session = Session::open(hello_underlined());
+    let line = Some(session.read().paths[0].bbox);
+    session.record(pair_command(&session, Pair::LineAway, line).unwrap());
+    let mut session = Session::open(session.save());
+    let both = |session: &Session| {
+        let words = ["Hello", "world"].map(|word| moved(session, word));
+        Command::Batch(words.to_vec())
+    };
+    let block = both(&session);
+    session.record_in_the_queue(block).expect("moves");
+    let item = session.read().paths[0].clone();
+    let to = Rect {
+        y: item.bbox.y + 50.0,
+        ..item.bbox
+    };
+    let line = Command::MovePath { item, to };
+    session.record_in_the_queue(line).expect("moves the line");
+    let block = both(&session);
+    session.record_in_the_queue(block).expect("moves again");
+    session.assert_saved_as_shown();
+}
+
+/// Moved with its lines, a word has them where it did, so its next look goes
+/// with the one before in a file that cannot be written halfway.
+#[test]
+fn a_look_given_again_after_a_move_with_the_lines_does_not_ask_for_a_save() {
+    let mut session = lined();
+    let look = bold(&session);
+    session.record_in_the_queue(look).expect("restyles");
+    let selection = Selection {
+        runs: vec![run(&session, "Hello")],
+        paths: lines_of(&session, "Hello"),
+        ..Selection::default()
+    };
+    let block = pdf_edit::move_selection(&selection, 30.0, -100.0).unwrap();
+    session.record_in_the_queue(block).expect("moves");
+    let item = run(&session, "Hello");
+    let from = self::look(&session, &item);
+    let to = TextRunLook {
+        italic: true,
+        ..from
+    };
+    let again = Command::RestyleTextRun { item, from, to };
+    session.record_in_the_queue(again).expect("restyles again");
+    session.assert_saved_as_shown();
+    assert_eq!(saved_look(&session), to);
+}
