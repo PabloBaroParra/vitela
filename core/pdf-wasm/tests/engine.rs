@@ -42,13 +42,13 @@ async fn renders_a_page_to_tight_rgba() {
     let doc = engine.open(LETTER_FORM.to_vec(), None).unwrap();
     assert_eq!(engine.page_count(doc).unwrap(), 1);
 
-    let mut page = engine.render_page(doc, 0, 72, false).unwrap();
+    let mut page = engine.render_page(doc, 0, 72, false, None).unwrap();
     assert_eq!((page.width(), page.height()), (612, 792));
     let rgba = page.take_rgba();
     assert_eq!(rgba.len(), 612 * 792 * 4);
     assert!(inked_pixels(&rgba) > 1_000, "the page has visible content");
 
-    let mut doubled = engine.render_page(doc, 0, 144, false).unwrap();
+    let mut doubled = engine.render_page(doc, 0, 144, false, None).unwrap();
     assert_eq!((doubled.width(), doubled.height()), (1224, 1584));
     assert_eq!(doubled.take_rgba().len(), 1224 * 1584 * 4);
 }
@@ -66,7 +66,7 @@ async fn dimensions_follow_the_page_rotation() {
     );
     assert_eq!(dimensions[0].rotation_degrees, 90);
 
-    let page = engine.render_page(doc, 0, 72, false).unwrap();
+    let page = engine.render_page(doc, 0, 72, false, None).unwrap();
     assert_eq!((page.width(), page.height()), (792, 612));
 }
 
@@ -180,7 +180,7 @@ async fn the_user_password_renders_but_withholds_text() {
         )
         .unwrap();
 
-    let mut page = engine.render_page(doc, 0, 72, false).unwrap();
+    let mut page = engine.render_page(doc, 0, 72, false, None).unwrap();
     assert!(
         inked_pixels(&page.take_rgba()) > 0,
         "renders under the user password"
@@ -206,7 +206,7 @@ async fn a_promptless_document_renders_but_withholds_text() {
         .open(pdfs::promptless_restricted_document(), None)
         .expect("an empty user password opens without a prompt");
 
-    let mut page = engine.render_page(doc, 0, 72, false).unwrap();
+    let mut page = engine.render_page(doc, 0, 72, false, None).unwrap();
     assert!(inked_pixels(&page.take_rgba()) > 0);
     assert!(!engine.text_extraction_allowed(doc).unwrap());
     let refusals = [
@@ -241,7 +241,7 @@ async fn bad_addresses_are_refused_by_kind() {
     let mut engine = engine().await;
     let doc = engine.open(LETTER_FORM.to_vec(), None).unwrap();
 
-    let past_end = engine.render_page(doc, 1, 72, false).err().unwrap();
+    let past_end = engine.render_page(doc, 1, 72, false, None).err().unwrap();
     assert_eq!(error_name(past_end), "PageIndexOutOfBounds");
     let past_end = engine.text_runs(doc, 1).err().unwrap();
     assert_eq!(error_name(past_end), "PageIndexOutOfBounds");
@@ -339,7 +339,7 @@ async fn refresh_preview_renders_the_edited_pages() {
         .unwrap();
     engine.refresh_preview(doc).unwrap();
 
-    let page = engine.render_page(doc, 0, 72, false).unwrap();
+    let page = engine.render_page(doc, 0, 72, false, None).unwrap();
     assert_eq!(
         (page.width(), page.height()),
         (792, 612),
@@ -350,7 +350,7 @@ async fn refresh_preview_renders_the_edited_pages() {
     assert!(engine.undo(doc).unwrap());
     assert!(engine.undo(doc).unwrap());
     engine.refresh_preview(doc).unwrap();
-    let page = engine.render_page(doc, 0, 72, false).unwrap();
+    let page = engine.render_page(doc, 0, 72, false, None).unwrap();
     assert_eq!((page.width(), page.height()), (612, 792));
     assert_eq!(page_words(&mut engine, doc, &words), ["one", "two"]);
 }
@@ -369,7 +369,7 @@ async fn a_refresh_reopens_an_encrypted_document_with_its_password() {
         .apply_edit(doc, &EditCommand::rotate_pages(0, 1, 90))
         .unwrap();
     engine.refresh_preview(doc).unwrap();
-    let page = engine.render_page(doc, 0, 72, false).unwrap();
+    let page = engine.render_page(doc, 0, 72, false, None).unwrap();
     assert_eq!((page.width(), page.height()), (792, 612));
 }
 
@@ -392,14 +392,14 @@ async fn a_blank_page_is_inserted_rendered_blank_and_saved() {
     assert!(engine.preview_stale(doc).unwrap());
 
     engine.refresh_preview(doc).unwrap();
-    let mut blank = engine.render_page(doc, 1, 72, false).unwrap();
+    let mut blank = engine.render_page(doc, 1, 72, false, None).unwrap();
     assert_eq!((blank.width(), blank.height()), (595, 842));
     assert_eq!(
         inked_pixels(&blank.take_rgba()),
         0,
         "nothing is drawn on it"
     );
-    let side = engine.render_page(doc, 3, 72, false).unwrap();
+    let side = engine.render_page(doc, 3, 72, false, None).unwrap();
     assert_eq!((side.width(), side.height()), (842, 595));
 
     assert!(engine.undo(doc).unwrap());

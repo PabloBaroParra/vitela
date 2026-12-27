@@ -19,7 +19,7 @@ export async function handleRequest(engine: Engine, { id, request }: RequestEnve
           transfer: [],
         };
       case 'renderPage': {
-        const page = await engine.renderPage(request.document, request.pageIndex, request.dpi);
+        const page = await engine.renderPage(request.document, request.pageIndex, request.dpi, request.options);
         return { message: { type: 'result', id, value: page }, transfer: [page.rgba.buffer as ArrayBuffer] };
       }
       case 'close':

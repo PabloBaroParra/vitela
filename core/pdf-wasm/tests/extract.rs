@@ -30,7 +30,7 @@ async fn the_extracted_pdf_holds_the_pages_as_they_are_now() {
     let bytes = engine.extract_pages_to_bytes(doc, vec![0, 1]).unwrap();
     let extracted = engine.open(bytes, None).unwrap();
     assert_eq!(engine.page_count(extracted).unwrap(), 2);
-    let mut page = engine.render_page(extracted, 0, 36, false).unwrap();
+    let mut page = engine.render_page(extracted, 0, 36, false, None).unwrap();
     assert!(!page.take_rgba().is_empty());
 
     // Not an edit: the session still has its one step to undo, and its pages.

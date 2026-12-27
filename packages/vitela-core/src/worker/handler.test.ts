@@ -132,6 +132,20 @@ describe('handleRequest', () => {
     expect(reply.transfer).toEqual([page.rgba.buffer]);
   });
 
+  it('hands renderPage its options', async () => {
+    const asked: unknown[] = [];
+    const engine = fakeEngine({
+      renderPage: async (_document, _index, _dpi, options) => {
+        asked.push(options);
+        return page;
+      },
+    });
+    const request = { kind: 'renderPage', document: 5, pageIndex: 2, dpi: 96 } as const;
+    await handleRequest(engine, { id: 8, request });
+    await handleRequest(engine, { id: 9, request: { ...request, options: { hideAnnotations: true } } });
+    expect(asked).toEqual([undefined, { hideAnnotations: true }]);
+  });
+
   it('turns an engine failure into an error reply for that request', async () => {
     const engine = fakeEngine({
       open: async () => {

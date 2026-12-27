@@ -38,7 +38,7 @@ async fn the_copy_opens_with_either_password_and_carries_the_pending_edits() {
     );
     let by_open = engine.open(bytes.clone(), Some(OPEN.into())).unwrap();
     assert_eq!(engine.page_count(by_open).unwrap(), 2);
-    let mut page = engine.render_page(by_open, 0, 36, false).unwrap();
+    let mut page = engine.render_page(by_open, 0, 36, false, None).unwrap();
     assert!(!page.take_rgba().is_empty());
     let by_permissions = engine.open(bytes, Some(PERMISSIONS.into())).unwrap();
     assert_eq!(engine.page_count(by_permissions).unwrap(), 2);

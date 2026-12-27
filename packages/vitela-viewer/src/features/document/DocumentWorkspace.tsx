@@ -49,6 +49,7 @@ import { PropertiesControls } from '../properties/PropertiesControls';
 import { propertiesBusy, useDocumentProperties } from '../properties/useDocumentProperties';
 import { ContentClipContext, useClipStore } from '../content/clipStore';
 import { SignatureContext, useSignatureStore } from '../annotations/signatureStore';
+import { AnnotationVisibilityContext, useAnnotationVisibilityStore } from '../annotations/visibilityStore';
 import { useContentGate } from '../content/useContentMode';
 import { WatermarkControls } from '../watermark/WatermarkControls';
 import { useWatermark, watermarkBusy } from '../watermark/useWatermark';
@@ -339,6 +340,9 @@ export function DocumentWorkspace({
   // The last drawn signature, kept across documents for "Use last signature" (memory only).
   const ownSignatures = useSignatureStore();
   const signatures = useContext(SignatureContext) ?? ownSignatures;
+  // Whether the pages show annotations: kept over a trip to Organize and to the next document.
+  const ownVisibility = useAnnotationVisibilityStore();
+  const visibility = useContext(AnnotationVisibilityContext) ?? ownVisibility;
   // A compressed copy goes where saves go (a download, or the host's onSave)
   // and waits for the same queued edits.
   const compress = useCompress(engine, document, delivery ?? browserDelivery, save.settleEdits);
@@ -641,43 +645,45 @@ export function DocumentWorkspace({
               <SaveWaitsForEditsContext.Provider value={save.waitForEdits}>
                 <ContentClipContext.Provider value={clips}>
                   <SignatureContext.Provider value={signatures}>
-                    <LayoutSlotsContext.Provider value={slots}>
-                      {/* Each screen mounts afresh on a switch: the viewer then lays out the pages as they are now. */}
-                      {screen === 'view' ? (
-                        <ReportCurrentPageContext.Provider value={reportCurrentPage}>
-                          <DocumentViewer
+                    <AnnotationVisibilityContext.Provider value={visibility}>
+                      <LayoutSlotsContext.Provider value={slots}>
+                        {/* Each screen mounts afresh on a switch: the viewer then lays out the pages as they are now. */}
+                        {screen === 'view' ? (
+                          <ReportCurrentPageContext.Provider value={reportCurrentPage}>
+                            <DocumentViewer
+                              key={document.generation}
+                              engine={engine}
+                              document={document}
+                              onEdited={revise}
+                              onStampImage={keepStampImage}
+                              contentEditing={contentEditing}
+                              onContentEditingEnd={endContentEditing}
+                              signing={signing}
+                              onSigningEnd={endSigning}
+                              certificatePlacement={placingCertificate ? certificatePlacement : null}
+                              mode={mode as ViewerMode}
+                              tools={
+                                <WorkspaceTools
+                                  mode={mode as ViewerMode}
+                                  tools={modeTools(mode as ViewerMode)}
+                                  onTrigger={noteTrigger}
+                                  hint={mode === 'edit' && contentEditing ? t('document.editContentHint') : undefined}
+                                />
+                              }
+                            />
+                          </ReportCurrentPageContext.Provider>
+                        ) : (
+                          <OrganizeScreen
                             key={document.generation}
                             engine={engine}
                             document={document}
                             onEdited={revise}
-                            onStampImage={keepStampImage}
-                            contentEditing={contentEditing}
-                            onContentEditingEnd={endContentEditing}
-                            signing={signing}
-                            onSigningEnd={endSigning}
-                            certificatePlacement={placingCertificate ? certificatePlacement : null}
-                            mode={mode as ViewerMode}
-                            tools={
-                              <WorkspaceTools
-                                mode={mode as ViewerMode}
-                                tools={modeTools(mode as ViewerMode)}
-                                onTrigger={noteTrigger}
-                                hint={mode === 'edit' && contentEditing ? t('document.editContentHint') : undefined}
-                              />
-                            }
+                            onSourcesNamed={nameSources}
+                            pageTools={pageTools}
                           />
-                        </ReportCurrentPageContext.Provider>
-                      ) : (
-                        <OrganizeScreen
-                          key={document.generation}
-                          engine={engine}
-                          document={document}
-                          onEdited={revise}
-                          onSourcesNamed={nameSources}
-                          pageTools={pageTools}
-                        />
-                      )}
-                    </LayoutSlotsContext.Provider>
+                        )}
+                      </LayoutSlotsContext.Provider>
+                    </AnnotationVisibilityContext.Provider>
                   </SignatureContext.Provider>
                 </ContentClipContext.Provider>
               </SaveWaitsForEditsContext.Provider>

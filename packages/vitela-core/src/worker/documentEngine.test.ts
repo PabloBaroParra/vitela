@@ -969,6 +969,22 @@ describe('documentEngine', () => {
     expect((await engine.renderPage(b.handle, 0, 72)).rgba[0]).toBe(20);
   });
 
+  it('draws the file annotations unless a render asks to leave them out', async () => {
+    const { core, edits } = fakeCore();
+    const hidden: unknown[] = [];
+    const renderPage = core.renderPage.bind(core);
+    core.renderPage = (doc, index, dpi, invert, hide) => {
+      hidden.push(hide);
+      return renderPage(doc, index, dpi, invert, hide);
+    };
+    const engine = documentEngine(core, geometry, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    await engine.renderPage(handle, 0, 72);
+    await engine.renderPage(handle, 0, 72, {});
+    await engine.renderPage(handle, 0, 72, { hideAnnotations: true });
+    expect(hidden).toEqual([false, false, true]);
+  });
+
   it('saves the document its handle names, passing the signature acknowledgement', async () => {
     const { core, edits, saves } = fakeCore();
     const engine = documentEngine(core, geometry, edits);

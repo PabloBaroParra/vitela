@@ -67,6 +67,10 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   `prepareImport`, `discardImport`, `importPrepared`, `search`, `selectText`,
   `selectWord`, `annotations`, `comments`, `formFields`, `freeTextLayout`,
   `stampPlacement`, `holdsEncryptedContent`.
+  `renderPage(document, pageIndex, dpi, options?)` draws a page whole;
+  `{ hideAnnotations: true }` leaves out the annotations the file carries, for
+  a reading view (form fields are still drawn). Only that picture changes:
+  saves, exports and prints keep them.
   `holdsEncryptedContent(document)` is the core's rule for whether a
   document holds anything from an encrypted PDF (the document itself, pages
   imported from one, content pasted from one): a host must never write such a

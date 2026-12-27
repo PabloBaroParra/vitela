@@ -13,6 +13,8 @@ export interface PageSpec {
   readonly lines?: readonly string[];
   /** Text annotations (sticky notes) the file itself carries. */
   readonly notes?: readonly NoteSpec[];
+  /** Yellow `/Highlight` annotations the file itself carries, each left, bottom, right, top in PDF space. */
+  readonly highlights?: readonly (readonly [number, number, number, number])[];
   /** AcroForm text fields on the page, in `/Fields` order after those of earlier pages. */
   readonly fields?: readonly TextFieldSpec[];
   /**
@@ -123,7 +125,8 @@ export function buildPdf(pages: readonly PageSpec[], options: PdfOptions = {}): 
     const notes = (page.notes ?? []).map((note) => add((text) => noteBody(note, text)));
     const pageFields = (page.fields ?? []).map((field) => add((text) => textFieldBody(field, text)));
     fields.push(...pageFields);
-    const annots = [...notes, ...pageFields];
+    const highlights = (page.highlights ?? []).map((rect) => add(highlightBody(rect)));
+    const annots = [...notes, ...highlights, ...pageFields];
     const pageNumber = objects.length + 1;
     kids.push(pageNumber);
     add(
@@ -183,6 +186,13 @@ function noteBody({ rect, contents, author, date }: NoteSpec, text: (value: stri
   return (
     `<< /Type /Annot /Subtype /Text /Rect [${rect.join(' ')}] /Contents ${text(contents)}` +
     `${author ? ` /T ${text(author)}` : ''}${date ? ` /M ${text(date)}` : ''} >>`
+  );
+}
+
+function highlightBody([left, bottom, right, top]: readonly [number, number, number, number]): string {
+  return (
+    `<< /Type /Annot /Subtype /Highlight /F 4 /C [1 0.86 0] /Rect [${left} ${bottom} ${right} ${top}]` +
+    ` /QuadPoints [${left} ${top} ${right} ${top} ${left} ${bottom} ${right} ${bottom}] >>`
   );
 }
 

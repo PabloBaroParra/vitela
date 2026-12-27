@@ -33,7 +33,10 @@ async fn a_text_stamp_is_undoable_refreshes_the_preview_and_is_saved() {
         .open(pdfs::text_document(&["one", "two"]), None)
         .unwrap();
     assert!(engine.watermark_refusal(doc).unwrap().is_none());
-    let before = engine.render_page(doc, 0, 36, false).unwrap().take_rgba();
+    let before = engine
+        .render_page(doc, 0, 36, false, None)
+        .unwrap()
+        .take_rgba();
 
     assert_eq!(engine.paint_revision(doc).unwrap(), 0.0);
     engine.apply_edit(doc, &draft(vec![0, 1], "DRAFT")).unwrap();
@@ -41,7 +44,10 @@ async fn a_text_stamp_is_undoable_refreshes_the_preview_and_is_saved() {
     assert!(engine.can_undo(doc).unwrap());
     assert!(engine.preview_stale(doc).unwrap());
     engine.refresh_preview(doc).unwrap();
-    let stamped = engine.render_page(doc, 0, 36, false).unwrap().take_rgba();
+    let stamped = engine
+        .render_page(doc, 0, 36, false, None)
+        .unwrap()
+        .take_rgba();
     assert_ne!(before, stamped, "the preview shows the stamp");
 
     let saved = engine.save_to_bytes(doc, false).unwrap();

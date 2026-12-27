@@ -41,7 +41,7 @@ async fn a_scan_compresses_smaller_and_the_copy_opens() {
 
     let copy = engine.open(bytes, None).expect("the copy opens");
     assert_eq!(engine.page_count(copy).unwrap(), 1);
-    let mut page = engine.render_page(copy, 0, 36, false).unwrap();
+    let mut page = engine.render_page(copy, 0, 36, false, None).unwrap();
     assert!(!page.take_rgba().is_empty());
 }
 

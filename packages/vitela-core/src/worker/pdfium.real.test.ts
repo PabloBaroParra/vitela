@@ -330,6 +330,11 @@ describe('real pdfium chromium/7763 + core/pdf-wasm', () => {
     // Reopened, it is the file's own: pdfium paints it, and no session holds it.
     expect(yellowPixels(await engine.renderPage(reopened.handle, 0, 72), band)).toBeGreaterThan(100);
     expect(await engine.annotations(reopened.handle)).toEqual([]);
+    // Left out for a reading view, form fields still drawn; only that picture changes.
+    const unmarked = await engine.renderPage(reopened.handle, 0, 72, { hideAnnotations: true });
+    expect(unmarked.rgba).toEqual((await engine.renderPage(handle, 0, 72)).rgba);
+    expect(yellowPixels(await engine.renderPage(reopened.handle, 0, 72), band)).toBeGreaterThan(100);
+    expect(highlights(await engine.saveToBytes(reopened.handle, false))).toBe(1);
     await engine.close(reopened.handle);
 
     const undone = await engine.undo(handle);

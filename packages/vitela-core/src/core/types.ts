@@ -871,6 +871,16 @@ export interface ImageExport {
   readonly pageCount: number;
 }
 
+/** How `Engine.renderPage` draws a page; left out, a page is drawn whole. */
+export interface RenderPageOptions {
+  /**
+   * Leaves out the annotations the file carries, for a reading view. Form
+   * fields are form data and are drawn either way. Only the picture changes:
+   * the document, and what a save or an export writes, keep them.
+   */
+  readonly hideAnnotations?: boolean;
+}
+
 /** What the UI may ask the engine to do. */
 export interface Engine {
   /**
@@ -882,7 +892,7 @@ export interface Engine {
    * Renders a whole page of `document` at `dpi` (72 = one pixel per PDF
    * point). Rejects (`DocumentNotFound`) once that document was closed.
    */
-  renderPage(document: DocumentHandle, pageIndex: number, dpi: number): Promise<RenderedPage>;
+  renderPage(document: DocumentHandle, pageIndex: number, dpi: number, options?: RenderPageOptions): Promise<RenderedPage>;
   /** Closes `document`; closing one that is not open does nothing. */
   close(document: DocumentHandle): Promise<void>;
   /**
