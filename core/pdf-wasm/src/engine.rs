@@ -49,6 +49,7 @@ mod import;
 mod metadata;
 mod path;
 mod protect;
+mod restack;
 mod selection;
 mod sign;
 mod signatures;

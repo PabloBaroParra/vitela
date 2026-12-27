@@ -114,7 +114,8 @@ function requestOf(edits: CoreTextStyleEdits, { sizePt, color }: TextStyleChange
   return request;
 }
 
-function members(entry: CoreContentMembers | null | undefined): ContentMembers | null {
+/** Copies the members of a selection into plain values, and frees them. */
+export function members(entry: CoreContentMembers | null | undefined): ContentMembers | null {
   if (!entry) return null;
   try {
     return { runIds: Array.from(entry.runIds), imageIds: Array.from(entry.imageIds), pathIds: Array.from(entry.pathIds) };

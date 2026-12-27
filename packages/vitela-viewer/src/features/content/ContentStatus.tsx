@@ -9,7 +9,8 @@
 // the content mode's own actions that need no selection; and Copy, Cut and
 // Paste (T-262), enabled while there is something selected or a clip; and
 // Duplicate: several items have no toolbar of their own over the page. How the
-// selected text looks (`TextLookControls`) goes under the status line.
+// selected text looks (`TextLookControls`) and the order of what is selected
+// (`OrderControls`) go under the status line.
 
 import type { ReactNode } from 'react';
 import { useT } from '../../i18n/LocaleContext';
@@ -22,6 +23,8 @@ interface ContentStatusProps {
   readonly onDone: () => void;
   /** The size and the colour of the selected text; absent without any. */
   readonly textLook?: ReactNode;
+  /** What is painted over what of the selected content; absent without any. */
+  readonly order?: ReactNode;
   /** Arms the next press on a page to open a new line of text there (T-261); pressed again, disarms. */
   readonly onInsertText?: () => void;
   /** Whether Insert text waits for a press on a page. */
@@ -51,6 +54,7 @@ export function ContentStatus({
   status,
   onDone,
   textLook,
+  order,
   onInsertText,
   insertingText = false,
   onInsertImage,
@@ -67,6 +71,7 @@ export function ContentStatus({
         {status}
       </p>
       {textLook}
+      {order}
       {onInsertText && (
         <button type="button" className="content-status__insert" aria-pressed={insertingText} onClick={onInsertText}>
           {t('content.insertText')}

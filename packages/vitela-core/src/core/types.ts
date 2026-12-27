@@ -13,6 +13,8 @@ import type {
   ContentClip,
   ContentMembers,
   SelectionEdit,
+  RestackEdit,
+  RestackOffer,
   TextOffer,
   TextStyleEdit,
 } from './content.js';
@@ -39,6 +41,10 @@ export type {
   ContentClip,
   ContentMembers,
   SelectionEdit,
+  RestackEdit,
+  RestackOffer,
+  RestackRefusal,
+  RestackTo,
   TextOffer,
   TextRunOffer,
   TextStyleChange,
@@ -247,6 +253,8 @@ export interface EditedDocument {
    * of them cannot be told.
    */
   readonly styledMembers?: ContentMembers | null;
+  /** After a `restackContent` edit only: its members, the same way. */
+  readonly restackedMembers?: ContentMembers | null;
 }
 
 /** A colour, each channel 0-255. */
@@ -484,7 +492,8 @@ export type Edit =
   | ImageEdit
   | PathEdit
   | SelectionEdit
-  | TextStyleEdit;
+  | TextStyleEdit
+  | RestackEdit;
 
 /** One laid-out line of a free-text box. */
 export interface FreeTextLine {
@@ -1182,6 +1191,13 @@ export interface Engine {
    * id the page does not hold now.
    */
   textOffer(document: DocumentHandle, pageIndex: number, runIds: readonly number[]): Promise<TextOffer | null>;
+  /**
+   * Which ways `members` of a page can go in the order it paints things,
+   * every pending edit included; `null` when the page cannot say without
+   * trying. Rejects as `readPageContent`, then with `UnsupportedOperation`
+   * for an empty selection or an item the page does not hold now.
+   */
+  restackOffer(document: DocumentHandle, pageIndex: number, members: ContentMembers): Promise<RestackOffer | null>;
   /**
    * Whether image `imageId` on a page could be replaced now: ask before
    * opening a file picker. Rejects with `EditNotPermitted` when the

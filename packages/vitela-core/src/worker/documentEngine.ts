@@ -139,6 +139,7 @@ import {
   type CoreTextRunLook,
   type CoreTextRunStyle,
 } from './content.js';
+import { restackContent, restackOffer, type CoreRestacks } from './restack.js';
 import { setTextStyle, textOffer, type CoreTextStyleEdits, type CoreTextStyles } from './textStyle.js';
 import {
   certificateInfo,
@@ -186,7 +187,7 @@ export interface CoreFunctions extends CoreGeometry, CoreExportFunctions, CoreSp
 }
 
 /** The slice of core/pdf-wasm's `Engine` this module uses. */
-export interface CoreEngine extends CoreText, CoreTextStyles {
+export interface CoreEngine extends CoreText, CoreTextStyles, CoreRestacks {
   open(bytes: Uint8Array, password?: string): number;
   close(doc: number): boolean;
   pageCount(doc: number): number;
@@ -537,6 +538,10 @@ export function documentEngine(core: CoreEngine, functions: CoreFunctions, edits
       pageOf(document, pageIndex);
       return textOffer(core.textOffer(document, pageIndex, Float64Array.from(runIds)));
     },
+    async restackOffer(document: DocumentHandle, pageIndex: number, members: ContentMembers) {
+      pageOf(document, pageIndex);
+      return restackOffer(core.restackOffer(document, pageIndex, ...memberIds(members)));
+    },
     async checkImageReplacement(document: DocumentHandle, pageIndex: number, imageId: number) {
       // The core asks its permission before the page: no `pageOf` first.
       assertOpen(document);
@@ -702,6 +707,18 @@ export function documentEngine(core: CoreEngine, functions: CoreFunctions, edits
           () => void core.undo(document),
         );
         return { ...edited, styledMembers };
+      }
+      if (edit.kind === 'restackContent') {
+        let restackedMembers: ContentMembers | null = null;
+        const edited = step(
+          document,
+          () => {
+            restackedMembers = restackContent(core, document, edit);
+            return { recorded: true };
+          },
+          () => void core.undo(document),
+        );
+        return { ...edited, restackedMembers };
       }
       return step(
         document,

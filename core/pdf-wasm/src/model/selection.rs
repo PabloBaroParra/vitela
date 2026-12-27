@@ -15,7 +15,7 @@
 //! - **A pending paste** (T-209): a selection that is exactly what one
 //!   pending paste added moves the paste itself
 //!   (`pdf_save::move_pending_paste`), so pasting and then nudging it into
-//!   place is still one step; part of one is refused
+//!   place is still one step, unless a restack since names it where it is; part of one is refused
 //!   (`pdf_save::part_of_paste`) until a save writes it. Removing all of one
 //!   goes through a checkpoint, refused where the session may not take one
 //!   (`pdf_save::paste_not_deletable`).
@@ -103,10 +103,15 @@ impl DocumentModel {
             return Ok(());
         }
         if let PastedMembers::Whole(index) = self.pasted_members(&selection)? {
-            return self.track_content_step(true, true, |model| {
+            let moved = self.track_content_step(true, true, |model| {
                 pdf_save::move_pending_paste(&mut model.document, index, dx, dy)
                     .map_err(EngineError::from)
             });
+            if moved.is_ok() {
+                return moved;
+            }
+            // Refused once a restack names the paste where it is: moved as any
+            // selection instead, through a checkpoint that writes the paste.
         }
         let command = pdf_edit::move_selection(&selection, dx, dy)
             .ok_or_else(|| unsupported("The selection is empty."))?;

@@ -1297,6 +1297,40 @@ commits it as ever; while a copy, a cut or a duplicate is read nothing is
 asked. Text the core cannot change (invisible, outlined, drawn by its own
 font…) says why under the controls.
 
+**Order** (`useContentOrder`, `OrderControls`; the Linux shell's
+`content_edit/restack`): with anything selected, the mode's block in the tools
+panel has Bring to front, Bring forward, Send backward and Send to back, each
+one undo step (`restackContent`). Forward is over the next item that overlaps
+the selection and backward under the next one, by the core's rule; several
+items go together and keep their order among themselves. A way that would
+change nothing, or an item that cannot be painted elsewhere (drawn inside a
+form object, tagged, clipped by text…), is off (`restackOffer`): its tooltip
+and, once pressed, the status line say why, and a reason that holds for all
+four is written under them. Where the page cannot say beforehand all four are
+offered and the core's answer is said. What was selected is selected again by
+the ids the step answers (`restackedMembers`), never by its place: things that
+overlap may be in the very same one. Pressed again before the page is read
+anew it is another step on the same items, by those ids; after an undo or a
+page change in between it is refused and nothing changes. A size or a colour
+still held for the text goes in first, and the look's controls then wait for the order's
+step too: it gives the text other ids. Nothing is asked while text is being
+typed, while a copy, a cut or a duplicate is read, while another edit runs or
+with the pointer down on the content. The focus stays on the button used, or
+goes to the pages when the buttons go with the selection. An item with an
+unsaved edit that only the saved file can tell from another says to save and
+open the saved file.
+
+The keys are Linux's: Ctrl+] and Ctrl+[, with Shift to the front and to the
+back, on every platform; taken only while something is selected, never where
+text is typed. ⌘ is left to the browser, whose ⌘[ and ⌘] are Back and Forward
+and, with Shift, change tab. They are read by the character typed, so a
+keyboard that types brackets with AltGr or Option (Spanish, German) has the
+buttons only: the key in their place there is often the plus of the browser's
+zoom. Three limits: text moved after it was sent back is on top again, as the
+core paints any text it moves; a click still picks the smallest item under it,
+whatever the order; and the page's list of items keeps the order it had until
+the change is written into the session's file or saved.
+
 The toolbar over an item (`ItemToolbar`) always ends on the page: it moves
 left when the item is near the right edge, and wraps to a second row on a
 phone.
@@ -1386,6 +1420,13 @@ pastes what was copied before; on a page turned 90° whose box starts at 9,9
 the copy goes right and down as drawn and stays on the page; at 360 px, in
 English and Spanish, the toolbar over a paragraph's line fits the screen and
 a finger duplicates from it.
+
+E2E (`e2e/content-order.spec.ts`, all three browsers): of two overlapping
+images the one in front is sent to the back and the other is seen over it, it
+stays selected and the focus on the button, one undo takes it back, redone it
+is in the saved file, read back; at an end a button is off and says why; an
+image and a line go to the back and forward with the keys, a step each, still
+selected; at 360 px, in English and Spanish, a finger reaches the four.
 
 E2E (`e2e/text-look.spec.ts`, all three browsers): a line takes another size
 and two colours, one from the palette and one from the picker, each undone

@@ -165,12 +165,20 @@ field or a point at a time, the colour from the palette or the browser's own
 picker. Text whose look cannot be changed says why. A document whose
 permissions withhold content changes does not offer the mode.
 
+## What is painted over what
+
+In "Edit content" the tools panel's Order buttons bring the selected text,
+image, shape or several items to the front, forward, backward or to the back,
+one undo step each. "Forward" is over the next item that overlaps it. A button
+that would change nothing is off, and says why when pressed.
+
 ## Keys and drops
 
 With the default `eventScope: 'editor'`:
 
 - The editor's keys (Ctrl/⌘+Z and Ctrl/⌘+Y, Ctrl/⌘+C, Ctrl/⌘+P, Escape, and
-  Ctrl/⌘+D while an annotation, or content in "Edit content", is selected)
+  Ctrl/⌘+D while an annotation, or content in "Edit content", is selected; and Ctrl+], Ctrl+[ and the same with
+  Shift, never ⌘, while content is selected there)
   act only when
   the focus is inside the editor, or, when nothing has the focus, when the
   user's last click, focus or drop was inside it. Keys elsewhere on your

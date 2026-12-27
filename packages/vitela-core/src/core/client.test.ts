@@ -365,6 +365,15 @@ describe('EngineClient', () => {
     await expect(program).resolves.toEqual(bytes);
   });
 
+  it('asks which ways a selection can go and resolves with the reply', async () => {
+    const { port, sent, reply } = fakePort();
+    const members = { runIds: [7], imageIds: [], pathIds: [8] };
+    const offer = new EngineClient(port).restackOffer(4, 1, members);
+    expect(sent.map(({ message }) => message.request)).toEqual([{ kind: 'restackOffer', document: 4, pageIndex: 1, members }]);
+    reply({ type: 'result', id: sent[0]!.message.id, value: null });
+    await expect(offer).resolves.toBeNull();
+  });
+
   it('asks how text looks and resolves with the reply', async () => {
     const { port, sent, reply } = fakePort();
     const offer = new EngineClient(port).textOffer(4, 1, [7, 8]);

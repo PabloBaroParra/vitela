@@ -105,6 +105,7 @@ function fakeEngine(overrides: Partial<Engine> = {}): Engine {
     textRunLook: async () => null,
     textRunFontProgram: async () => null,
     textOffer: async () => null,
+    restackOffer: async () => null,
     checkImageReplacement: async () => {},
     copyContentSelection: async () => ({ pdf: new Uint8Array(), bbox: [0, 0, 0, 0], rect: { left: 0, top: 0, width: 0, height: 0 }, fromEncrypted: false }),
     ...overrides,
@@ -371,6 +372,18 @@ describe('handleRequest', () => {
       transfer: [],
     });
     expect(calls).toEqual([[5, 1, [3]]]);
+  });
+
+  it('answers which ways a selection can go, copied', async () => {
+    const calls: unknown[] = [];
+    const offer = { forward: null, backward: 'RestackNothingBelow', toFront: null, toBack: 'RestackAlreadyBack' } as const;
+    const engine = fakeEngine({ restackOffer: async (...args) => (calls.push(args), offer) });
+    const members = { runIds: [], imageIds: [2], pathIds: [3] };
+    expect(await handleRequest(engine, { id: 1, request: { kind: 'restackOffer', document: 5, pageIndex: 1, members } })).toEqual({
+      message: { type: 'result', id: 1, value: offer },
+      transfer: [],
+    });
+    expect(calls).toEqual([[5, 1, members]]);
   });
 
   it("answers a run's look copied and its font program's bytes transferred", async () => {

@@ -297,17 +297,17 @@ export function useContentMode({
     [keyAt],
   );
   /**
-   * Selects again the text run `item` of page `pageIndex`, once that has been
+   * Selects again `item` of page `pageIndex`, once that has been
    * edited and read anew, by what the edit answers in `slot` (nothing when it cannot be
    * told). Call it with the edit, before the step lands; again with the same
    * slot for an edit that follows it.
    */
   const followAnswered = useCallback(
-    (pageIndex: number, { rect }: ContentItem, slot: AnswerSlot) => {
+    (pageIndex: number, { kind, rect }: ContentItem, slot: AnswerSlot) => {
       const fromKey = keyAt(pageIndex);
       setFollowing((waiting) => {
         if (waiting?.sought.kind === 'answered' && waiting.sought.slot === slot) return { ...waiting, seenPending: false };
-        return fromKey === undefined ? null : { kind: 'run', pageIndex, fromKey, sought: { kind: 'answered', expected: rect, slot }, seenPending: false };
+        return fromKey === undefined ? null : { kind, pageIndex, fromKey, sought: { kind: 'answered', expected: rect, slot }, seenPending: false };
       });
     },
     [keyAt],

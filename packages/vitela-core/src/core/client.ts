@@ -53,6 +53,7 @@ import type {
   TextSelection,
   ContentClip,
   ContentMembers,
+  RestackOffer,
   TextOffer,
 } from './types.js';
 
@@ -238,6 +239,10 @@ export class EngineClient implements Engine {
 
   textOffer(document: DocumentHandle, pageIndex: number, runIds: readonly number[]): Promise<TextOffer | null> {
     return this.send({ kind: 'textOffer', document, pageIndex, runIds });
+  }
+
+  restackOffer(document: DocumentHandle, pageIndex: number, members: ContentMembers): Promise<RestackOffer | null> {
+    return this.send({ kind: 'restackOffer', document, pageIndex, members });
   }
 
   checkImageReplacement(document: DocumentHandle, pageIndex: number, imageId: number): Promise<void> {
