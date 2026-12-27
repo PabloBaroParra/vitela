@@ -553,6 +553,10 @@ comments-read-title = Comment — page { $page }
 comments-close = Close
 # $count (Number) - comments in the document.
 comments-title = Comments ({ $count })
+comments-search = Search comments
+# $shown (Number), $count (Number) - comments found and in the document.
+comments-search-count = { $shown } of { $count }
+comments-search-empty = No comments match your search.
 comments-resolved = Resolved
 comments-locked = Locked against accidental changes
 comments-resolve = Resolve

@@ -495,7 +495,9 @@ text, author, date and replies. Click the text to reveal its rectangle and read 
 whole, which works without annotation-edit permission. With it, a card resolves or
 reopens the thread, replies, edits or copies the text, locks it against accidental
 changes and deletes the thread, each as one undo step. Comments from an added PDF
-are read-only. Deleting a comment the file carried redraws its page, since the page
+are read-only. The search above the cards keeps those holding every word typed, in the
+comment, its replies or their authors, whatever the case and accents
+(`Viewer/CommentSearch.cs`). Deleting a comment the file carried redraws its page, since the page
 itself paints it. `Tests/CommentCardsSmoke.targets` covers the cards.
 
 Edit now shows an **Edit PDF** heading, an availability notice and separate

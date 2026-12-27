@@ -167,6 +167,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ,("marks text in the chosen colour and keeps the recent ones", MarkupColorsTests.RunAsync)
     ,("puts a duplicated annotation one step down and right, on its page", AnnotationDuplicateTests.RunAsync)
     ,("words a comment's date as the reader's day", CommentTests.WordsDatesAsync)
+    ,("finds comments by their words, replies and authors", CommentTests.SearchesAsync)
     ,("redraws the page after deleting a comment the file carried", CommentTests.RemovesFileCommentAsync)
     ,("remembers the drawing styles and recent colours between runs", DrawingPresetStoreTests.RunAsync)
     ,("sets the opacity, width and dash of an annotation", AnnotationStyleTests.RunAsync)

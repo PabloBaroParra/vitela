@@ -40,6 +40,23 @@ internal static class CommentTests
         Check(!(await facade.RemoveFileCommentAsync("gone", 9, 0)).IsSuccess, "a closed document cannot change");
     }
 
+    public static Task SearchesAsync()
+    {
+        static Comment Said(string? author, string text) => new(0, new(0, 0, 1, 1), text, author, null, 1);
+        var haystack = CommentSearch.Haystack(new(Said("Zoë", "Revisión del\rcontrato"), [Said(null, "Firmado YA"), Said("Ana", "ok")]));
+        foreach (var (query, found) in new[]
+        {
+            ("", true), ("   ", true), ("revision", true), ("CONTRATO revisión", true), ("zoe firmado", true), ("ana", true),
+            ("contrato perdido", false),
+            // The end of one field and the start of the next are not a word.
+            ("zoerevision", false), ("yaana", false),
+        })
+            Check(CommentSearch.Matches(haystack, query) == found, $"\"{query}\" should {(found ? "" : "not ")}find the thread");
+        // An accent written apart from its letter.
+        Check(CommentSearch.Matches(haystack, "revisio\u0301n") && CommentSearch.Matches(CommentSearch.Haystack(new(Said(null, "Revisio\u0301n"), [])), "revisión"), "a separate accent hides the word");
+        return Task.CompletedTask;
+    }
+
     private static void Check(bool value, string message)
     {
         if (!value) throw new InvalidOperationException(message);

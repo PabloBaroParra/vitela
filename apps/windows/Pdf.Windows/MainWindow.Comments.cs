@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Pdf.Windows.Facade;
 using Pdf.Windows.Localization;
+using Pdf.Windows.Viewer;
 
 namespace Pdf.Windows;
 
@@ -19,6 +20,7 @@ public sealed partial class MainWindow
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(_commentsHeading, "CommentsHeading");
         var page = _toolPages[Viewer.ShellModes.AnnotatePage];
         page.Children.Add(_commentsHeading);
+        BuildCommentSearch(page);
         page.Children.Add(_commentsList);
         UpdateCommentsPanel(null);
     }
@@ -32,13 +34,22 @@ public sealed partial class MainWindow
             _commentsHeading.Text = I18n.T("comments-title", ("count", comments.Count));
             _commentsList.Children.Clear();
             _commentButtons.Clear();
+            _commentCards.Clear();
             if (comments.Count == 0)
                 _commentsList.Children.Add(new TextBlock { Text = I18n.T("comments-empty"), TextWrapping = TextWrapping.Wrap });
             foreach (var page in comments.GroupBy(thread => thread.Root.PageIndex).OrderBy(group => group.Key))
             {
-                _commentsList.Children.Add(new TextBlock { Text = I18n.T("comments-page", ("page", page.Key + 1)), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-                foreach (var thread in page) _commentsList.Children.Add(CommentCard(state!, thread));
+                var heading = new TextBlock { Text = I18n.T("comments-page", ("page", page.Key + 1)), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
+                _commentsList.Children.Add(heading);
+                foreach (var thread in page)
+                {
+                    var card = CommentCard(state!, thread);
+                    _commentsList.Children.Add(card);
+                    _commentCards.Add((CommentSearch.Haystack(thread), card, heading));
+                }
             }
+            KeepCommentSearchFor(state?.SessionId);
+            ApplyCommentSearch();
         }
         // A thread's own buttons also know their thread: see CommentCard.
         var ready = _session is not null && !_isBusy && !_organizing && !_dialogOpen;
