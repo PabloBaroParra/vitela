@@ -54,6 +54,7 @@ function fakeEngine(overrides: Partial<Engine> = {}): Engine {
     importPrepared: async () => ({ ...edited, sourceIds: [1] }),
     annotations: async () => [],
     comments: async () => [],
+    commentThreads: async () => [],
     formFields: async () => [],
     freeTextLayout: async () => ({ fontSizePt: 12, lines: [], overflow: false }),
     stampPlacement: async () => ({ left: 0, top: 0, width: 144, height: 144 }),

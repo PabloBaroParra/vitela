@@ -938,7 +938,17 @@ function fakeCore(
           color: 0xffe600,
           resolved: true,
           replies: [{ contents: 'Fixed', author: 'Ben', date: undefined, free: () => freed.push('reply') }],
-          listed: [{ contents: 'Completed set by Ben', author: 'Ben', date: undefined, free: () => freed.push('listed') }],
+          listed: [
+            {
+              page: 0,
+              rect: new Float64Array([40, 600, 20, 20]),
+              contents: 'Completed set by Ben',
+              author: 'Ben',
+              date: undefined,
+              annotationId: undefined,
+              free: () => freed.push('listed'),
+            },
+          ],
           free: () => freed.push('thread'),
         },
       ];

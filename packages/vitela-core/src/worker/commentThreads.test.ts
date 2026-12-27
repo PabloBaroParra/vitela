@@ -28,7 +28,15 @@ describe('commentThreads', () => {
       ...over,
     });
     const reply = { contents: 'Fixed', author: 'Ben', date: undefined, free: () => freed.push('reply') };
-    const state = { contents: 'Completed set by Ben', author: undefined, date: 'D:2026', free: () => freed.push('listed') };
+    const state = {
+      page: 0,
+      rect: new Float64Array([40, 600, 20, 20]),
+      contents: 'Completed set by Ben',
+      author: undefined,
+      date: 'D:2026',
+      annotationId: undefined,
+      free: () => freed.push('listed'),
+    };
     const threads = commentThreads(
       [
         entry({ subtype: 'Highlight', author: 'Ana', date: 'D:20261210090500Z', color: 0xffe600, resolved: true, replies: [reply], listed: [state] }),
