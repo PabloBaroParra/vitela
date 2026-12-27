@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Pdf.Windows.Facade;
+using Pdf.Windows.Viewer;
 
 namespace Pdf.Windows;
 
@@ -29,7 +30,7 @@ public partial class App : Application
         try
         {
             await _window.AnnotationStyleSmokeAsync();
-            File.AppendAllText(log, "PASS each menu changes the selected shape as one undo step, marks what it has and redraws it; the page draws the width, dash and opacity; text markup offers only opacity, a note none; a saved file keeps the style.");
+            File.AppendAllText(log, "PASS each menu changes the selected shape as one undo step, marks what it has and redraws it; the page draws the width, dash and opacity; text markup offers only opacity, a note none; an armed tool draws in the style chosen for it, each tool its own; a saved file keeps the style.");
         }
         catch (Exception error) { File.AppendAllText(log, "FAIL " + error); }
         finally { _window.CloseAfterAnnotationStyleSmoke(); }
@@ -74,10 +75,10 @@ public sealed partial class MainWindow
             await Wait(() => menu.IsOpen, $"{button.Content} did not open");
             var items = menu.Items.OfType<RadioMenuFlyoutItem>().ToList();
             Check(items.Where(item => item.IsChecked).Select(item => item.Text).SequenceEqual([was]), $"{button.Content} does not mark {was}");
-            var before = Selected().Style;
+            var before = CurrentStyle;
             var chosen = items.Single(item => item.Text == label);
             new MenuFlyoutItemAutomationPeer(chosen).Invoke();
-            await Wait(() => !_isBusy && Selected().Style != before, $"{label} changed nothing");
+            await Wait(() => !_isBusy && CurrentStyle != before, $"{label} changed nothing");
             menu.Hide();
             await Task.Delay(300);
         }
@@ -102,6 +103,27 @@ public sealed partial class MainWindow
         await Choose(_opacityButton, "100%", "25%");
         await Add(PdfCoreAnnotationKind.TextNote, 480);
         Check(!_strokeWidthButton.IsEnabled && !_opacityButton.IsEnabled && !_dashButton.IsEnabled, "A note offers a style");
+
+        var drawnBefore = _annotationState!.Annotations.Count;
+        Arm(AnnotationKind.Shape);
+        await Choose(_strokeWidthButton, "1 pt", "8 pt");
+        await Choose(_dashButton, "Solid", "Dashed");
+        Arm(AnnotationKind.Ink);
+        await Choose(_opacityButton, "100%", "75%");
+        Check(_drawingStyles.For(AnnotationKind.Shape) == new AnnotationStyle(100, new(8, DashPattern.Dashed)), "The ink tool changed the shape tool");
+        Arm(AnnotationKind.Highlight);
+        Check(!_strokeWidthButton.IsEnabled && !_opacityButton.IsEnabled && !_dashButton.IsEnabled, "A markup tool offers a style");
+        Check(_annotationState.Annotations.Count == drawnBefore && _annotationState.Annotations.All(annotation => annotation.Style?.Stroke?.WidthPt != 8), "Choosing a tool's style changed the page");
+        // What a drag with each tool leaves when the button comes up.
+        await CommitPlacementAsync(0, AnnotationKind.Shape, new PointerDrag(0, new(300, 300), null, AnnotationKind.Shape, null) { Current = new(400, 360) });
+        Check(_annotationState.Annotations.Last().Style == _drawingStyles.For(AnnotationKind.Shape), "The shape was not drawn in its tool's style");
+        var trace = new InkPointerTrace(new AnnotationPoint(300, 200));
+        trace.Append(new AnnotationPoint(350, 220));
+        await CommitPlacementAsync(0, AnnotationKind.Ink, new PointerDrag(0, new(300, 200), null, AnnotationKind.Ink, null) { Current = new(350, 220), Trace = trace });
+        Check(_annotationState.Annotations.Last().Style == new AnnotationStyle(75, new(1, DashPattern.Solid)), "The ink was not drawn in its tool's style");
+        await ApplyHistoryAndMetadataAsync(true);
+        Check(_annotationState!.Annotations.Count == drawnBefore + 1, "A styled stroke is more than one undo step");
+        Arm(null);
 
         var saved = await _facade.ShareBytesAsync(_session!.SessionId);
         Check(saved.IsSuccess, "The document was not written");

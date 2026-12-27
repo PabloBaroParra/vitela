@@ -15,6 +15,11 @@ internal static class AnnotationStyleTests
         Check(AnnotationStyles.Thickness(line, 0.25, selected: false) == 1 && AnnotationStyles.Thickness(null, 0.25, selected: false) == 1, "a thin line stays visible");
         Check(AnnotationStyles.DashUnits(line) is null && AnnotationStyles.DashUnits(wide)!.SequenceEqual([1.0, 2.0]), "dash lengths");
 
+        var tools = new DrawingStyles();
+        Check(tools.For(AnnotationKind.Ink) == line && tools.For(AnnotationKind.Shape) == line, "tools draw 1 pt, opaque and solid, as before");
+        Check(tools.Set(AnnotationKind.Ink, wide) && tools.For(AnnotationKind.Ink) == wide && tools.For(AnnotationKind.Shape) == line, "each tool keeps its own style");
+        Check(tools.For(null) is null && tools.For(AnnotationKind.Highlight) is null && !tools.Set(AnnotationKind.Highlight, wide), "only drawing tools have one");
+
         var core = new FakeCore();
         using var facade = new PdfDocumentFacade(core, new RecordingLogger());
         var session = (await facade.OpenAsync(new DocumentSource("style.pdf", [1]))).Value!;

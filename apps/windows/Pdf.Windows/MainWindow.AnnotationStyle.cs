@@ -10,12 +10,14 @@ using Pdf.Windows.Viewer;
 namespace Pdf.Windows;
 
 /// <summary>
-/// The width, opacity and line style of the selected annotation (GTK #821,
-/// #825, #829, #832): three menus of presets beside Restyle, each choice one
-/// undo step.
+/// The width, opacity and line style of annotations (GTK #821 to #834): three
+/// menus of presets beside Restyle. While the ink or shape tool is armed they
+/// set what it draws next; otherwise they change the selected annotation, each
+/// choice one undo step.
 /// </summary>
 public sealed partial class MainWindow
 {
+    private readonly DrawingStyles _drawingStyles = new();
     private readonly DropDownButton _strokeWidthButton = new();
     private readonly DropDownButton _opacityButton = new();
     private readonly DropDownButton _dashButton = new();
@@ -37,7 +39,7 @@ public sealed partial class MainWindow
         _ => "annotate-dash-solid",
     });
 
-    /// <summary>One menu of presets; the one the selected annotation has is marked when it opens.</summary>
+    /// <summary>One menu of presets; the current one is marked when it opens.</summary>
     private void BuildStyleMenu<T>(DropDownButton button, string name, IReadOnlyList<T> presets, Func<T, string> label,
         Func<AnnotationStyle, T?> read, Func<AnnotationStyle, T, AnnotationStyle?> change) where T : struct
     {
@@ -48,12 +50,12 @@ public sealed partial class MainWindow
         foreach (var preset in presets)
         {
             var item = new RadioMenuFlyoutItem { Text = label(preset), GroupName = name, Tag = preset };
-            item.Click += async (_, _) => await ChangeSelectedStyleAsync(style => change(style, preset));
+            item.Click += async (_, _) => await ChangeStyleAsync(style => change(style, preset));
             menu.Items.Add(item);
         }
         menu.Opening += (_, _) =>
         {
-            var current = SelectedStyled()?.Style is { } style ? read(style) : null;
+            var current = CurrentStyle is { } style ? read(style) : null;
             foreach (var item in menu.Items.OfType<RadioMenuFlyoutItem>()) item.IsChecked = current is { } value && value.Equals(item.Tag);
         };
         button.Flyout = menu;
@@ -62,11 +64,21 @@ public sealed partial class MainWindow
     private Annotation? SelectedStyled() =>
         _annotationState?.Annotations.SingleOrDefault(annotation => annotation.Id == _selectedAnnotationId && annotation.Style is not null);
 
-    private void UpdateAnnotationStyleMenus(bool editable)
+    /// <summary>What the menus show and change: the armed drawing tool's style, or else the selected annotation's.</summary>
+    private AnnotationStyle? CurrentStyle => _armedAnnotation is null ? SelectedStyled()?.Style : _drawingStyles.For(_armedAnnotation);
+
+    private void UpdateAnnotationStyleMenus()
     {
-        var style = editable ? SelectedStyled()?.Style : null;
+        var editable = _annotationState?.EditingAllowed == true && !_organizing && !_isBusy;
+        var style = editable ? CurrentStyle : null;
         _opacityButton.IsEnabled = style is not null;
         _strokeWidthButton.IsEnabled = _dashButton.IsEnabled = style?.Stroke is not null;
+    }
+
+    private async Task ChangeStyleAsync(Func<AnnotationStyle, AnnotationStyle?> change)
+    {
+        if (_armedAnnotation is not { } tool) await ChangeSelectedStyleAsync(change);
+        else if (_drawingStyles.For(tool) is { } current && change(current) is { } style) _drawingStyles.Set(tool, style);
     }
 
     private async Task ChangeSelectedStyleAsync(Func<AnnotationStyle, AnnotationStyle?> change)
