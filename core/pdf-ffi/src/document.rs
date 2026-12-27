@@ -388,6 +388,16 @@ impl DocumentState {
                 return self
                     .change_annotation(annotation_id, AnnotationChange::Restyle(color.into()))
             }
+            FfiEditCommand::SetAnnotationStyle {
+                annotation_id,
+                style,
+            } => {
+                return crate::annotation_style::set_style(
+                    &self.document.annotations,
+                    annotation_id,
+                    style,
+                )
+            }
             FfiEditCommand::ReplaceTextRunContent { item, after } => {
                 Command::ReplaceTextRunContent {
                     item: self.text_run(item)?,
@@ -905,6 +915,7 @@ fn is_annotation_command(command: &FfiEditCommand) -> bool {
         | FfiEditCommand::MoveAnnotation { .. }
         | FfiEditCommand::ResizeAnnotation { .. }
         | FfiEditCommand::RestyleAnnotation { .. }
+        | FfiEditCommand::SetAnnotationStyle { .. }
         // Bit 6 is the floor for every form command, filling one in included.
         | FfiEditCommand::AddTextField { .. }
         | FfiEditCommand::AddCheckbox { .. }
@@ -995,6 +1006,7 @@ fn ffi_annotation(snapshot: pdf_annotate::AnnotationSnapshot<'_>) -> Option<FfiA
     Some(FfiAnnotation {
         id: annotation.id.0,
         page: snapshot.page as u32,
+        style: crate::annotation_style::style_of(&annotation.kind),
         kind,
     })
 }
@@ -1538,6 +1550,28 @@ mod tests {
         assert!(handle.form_field_editing_allowed());
         apply_edit(&handle, a_checkbox()).expect("placing should be allowed");
         assert_eq!(handle.list_form_fields().len(), 1);
+    }
+
+    /// How an annotation is drawn needs the permission to annotate, as its
+    /// colour does.
+    #[test]
+    fn changing_the_look_of_an_annotation_is_an_annotation_command() {
+        let annotation_id = 1;
+        for command in [
+            FfiEditCommand::RestyleAnnotation {
+                annotation_id,
+                color: crate::types::FfiColor { r: 1, g: 2, b: 3 },
+            },
+            FfiEditCommand::SetAnnotationStyle {
+                annotation_id,
+                style: crate::FfiAnnotationStyle {
+                    opacity_percent: 50,
+                    stroke: None,
+                },
+            },
+        ] {
+            assert!(is_annotation_command(&command), "{command:?}");
+        }
     }
 
     /// The modify-contents bit alone is not enough either: every form
