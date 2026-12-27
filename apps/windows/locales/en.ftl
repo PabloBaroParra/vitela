@@ -1033,6 +1033,11 @@ write-signature-share-proceed = Share anyway
 selection-copy-select-first = Select text on a page before copying.
 selection-text-copied = Text copied.
 selection-copy-failed = Could not copy the selected text.
+# Accessible name of the bar that floats beside selected text.
+selection-actions = Selected text actions
+# The bar's last button, which opens Find in document and Edit text.
+selection-more = More
+selection-find-in-document = Find in document
 
 ## Viewer: dropping and pasting files
 

@@ -320,6 +320,15 @@ right. Leave the desktop alone while it runs.
 `Tests/SelectedTextMenuSmoke.targets` runs the selected text's entries without
 injecting input or taking the focus, and writes `selected-text-menu-smoke.log`.
 
+Once a drag has selected text, a bar floats beside it with Copy, the three marks,
+Note and, under **⋯**, Find in document and Edit text
+(`MainWindow.SelectionBar.cs`). Find needs a selection on one line, because
+search does not match across line breaks. The bar follows scrolling and zoom,
+stacks where one row does not fit, and Escape hides it without losing the
+selection. `Viewer/SelectionBar.cs` holds its rules, covered by the facade
+suite; `Tests/SelectionBarSmoke.targets` drives it without injecting input or
+touching the clipboard, and writes `selection-bar-smoke.log`.
+
 ## Deep zoom
 
 Past the point where a whole page no longer fits the per-page pixel budget, the

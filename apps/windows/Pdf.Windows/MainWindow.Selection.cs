@@ -74,6 +74,7 @@ public sealed partial class MainWindow
         _textSelection = drag with { Focus = point };
         slot.Annotations.ReleasePointerCapture(args.Pointer);
         RedrawSelection();
+        OfferSelectionBar();
     }
 
     /// <summary>
@@ -193,6 +194,7 @@ public sealed partial class MainWindow
     private void RedrawSelection()
     {
         foreach (var slot in _slots) slot.Selection.Children.Clear();
+        ScheduleSelectionBar();
         if (_textSelection is not { } drag) return;
         if (_session is null || drag.PageIndex >= _slots.Count || drag.PageIndex >= _session.Pages.Count) return;
         if (ResolveCaretRange(drag) is not (var characters, var anchor, var focus)) return;

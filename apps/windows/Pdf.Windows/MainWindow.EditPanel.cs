@@ -42,6 +42,7 @@ public sealed partial class MainWindow
         DeleteTextButton.AllowFocusOnInteraction = false;
         WireTextBlockKeys();
         BuildQuickActions();
+        BuildSelectionBar();
         ToolbarIcon(InsertImageButton, ShellIcon.Image, I18n.T("edit-insert-image"), I18n.T("edit-insert-image-tooltip"),
             I18n.T("edit-insert-image"), EditIconSize, IconTint.Accent);
         ToolbarIcon(ReplaceImageButton, ShellIcon.Image, I18n.T("edit-replace-image"), I18n.T("edit-replace-image-tooltip"),

@@ -141,6 +141,7 @@ public sealed partial class MainWindow
     private void SyncAnnotationToolButtons()
     {
         if (_armedAnnotation != AnnotationKind.Stamp) _armedStampImage = null;
+        ScheduleSelectionBar();
         HighlightButton.IsChecked = _armedAnnotation == AnnotationKind.Highlight;
         UnderlineButton.IsChecked = _armedAnnotation == AnnotationKind.Underline;
         StrikeoutButton.IsChecked = _armedAnnotation == AnnotationKind.Strikeout;

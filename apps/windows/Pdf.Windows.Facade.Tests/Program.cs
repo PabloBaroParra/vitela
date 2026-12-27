@@ -163,6 +163,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ,("keys page thumbnails by page identity, renders the rail rows near the viewport and never cancels a page render", PageThumbnailsTests.RunAsync)
     ,("offers right-click menus whose entries are disabled, never hidden, when not allowed", ContextMenuTests.RunAsync)
     ,("places the marks, the note and the editor of selected text", SelectedTextMarksTests.RunAsync)
+    ,("floats a bar beside selected text only while reading", SelectionBarTests.RunAsync)
     ,("keeps samples out of release, names Open PDF… and Save as…, and never defaults to a destructive answer", UsabilityDialogsTests.RunAsync)
     ,("derives the checked mode-bar mode from the screen and the tools page", ShellModeTests.RunAsync)
     ,("keeps document tabs in strip order and routes opens, closes and drops between them", DocumentTabsTests.RunAsync)

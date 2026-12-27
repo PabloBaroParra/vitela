@@ -300,7 +300,14 @@ public sealed partial class MainWindow
         var deselect = new KeyboardAccelerator { Key = global::Windows.System.VirtualKey.Escape };
         deselect.Invoked += (_, args) =>
         {
-            if (TextInputHasFocus() || IsPaletteOpen || _contentSelection is null) return;
+            if (TextInputHasFocus() || IsPaletteOpen) return;
+            // The bar goes first and leaves the text selected.
+            if (DismissSelectionBar())
+            {
+                args.Handled = true;
+                return;
+            }
+            if (_contentSelection is null) return;
             args.Handled = true;
             ClearContentSelection();
             AnnotationStatus.Text = I18n.T("edit-multi-cleared");
