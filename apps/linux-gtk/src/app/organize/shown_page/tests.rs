@@ -23,15 +23,14 @@ fn page_origins(session: &DocumentSession) -> Vec<PageOrigin> {
         .collect()
 }
 
-/// The text every page of `session` shows once it is saved and reopened.
-fn saved_texts(session: &DocumentSession) -> Vec<String> {
+fn saved_bytes(session: &DocumentSession) -> Vec<u8> {
     let backing = session.save_backing.as_ref().expect("a backing");
     let sources: Vec<_> = session
         .imported_sources
         .iter()
         .map(|source| (source.id, &source.document))
         .collect();
-    let bytes = pdf_save::save_document(pdf_save::SaveInput {
+    pdf_save::save_document(pdf_save::SaveInput {
         document: session.document_model.as_ref().expect("a model"),
         base: &backing.base,
         original_bytes: None,
@@ -39,8 +38,12 @@ fn saved_texts(session: &DocumentSession) -> Vec<String> {
         signatures: pdf_save::SignatureAcknowledgement::Unacknowledged,
         imported_sources: pdf_save::ImportedSources::new(&sources),
     })
-    .expect("the duplicate saves");
-    let saved = lopdf::Document::load_mem(&bytes).expect("the output reloads");
+    .expect("the duplicate saves")
+}
+
+/// The text every page of `session` shows once it is saved and reopened.
+fn saved_texts(session: &DocumentSession) -> Vec<String> {
+    let saved = lopdf::Document::load_mem(&saved_bytes(session)).expect("the output reloads");
     (0..saved.get_pages().len() as u32)
         .map(|page| {
             pdf_edit::read_page_content(&saved, PageId(page))
@@ -150,6 +153,30 @@ fn the_copy_keeps_the_page_s_turn() {
 
     let model = session.document_model.as_ref().expect("a model");
     assert_eq!(model.pages[1].rotation, Rotation::Clockwise90);
+}
+
+/// The page has no turn of its own: the page tree turns it.
+#[test]
+fn the_copy_keeps_a_turn_the_page_inherits() {
+    let mut file = gen_fixtures::build_multi_page_document(2, "base");
+    let page = file.get_pages()[&1];
+    let parent = file
+        .get_dictionary(page)
+        .and_then(|page| page.get(b"Parent"))
+        .and_then(lopdf::Object::as_reference)
+        .expect("a parent");
+    file.get_dictionary_mut(parent).unwrap().set("Rotate", 90);
+    let mut session = opened_session(file);
+
+    duplicate_page(&mut session, PageId(0)).expect("the page is copied");
+
+    let saved = lopdf::Document::load_mem(&saved_bytes(&session)).expect("reloads");
+    let turns: Vec<_> = saved
+        .get_pages()
+        .into_values()
+        .map(|page| pdf_edit::page_rotation(&saved, page))
+        .collect();
+    assert_eq!(turns, [90, 90, 90]);
 }
 
 #[test]

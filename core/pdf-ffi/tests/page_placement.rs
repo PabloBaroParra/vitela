@@ -105,6 +105,47 @@ fn a_rotation_saved_into_the_file_is_reported_after_reopening() {
     );
 }
 
+/// The turn may stand on the page tree above the page instead of on the page.
+#[test]
+fn an_inherited_rotation_is_reported_and_turned_on_from() {
+    let blank = create_document_with_blank_page(FfiPageSize::A4, FfiOrientation::Portrait)
+        .expect("blank document");
+    let save = |handle| {
+        save_to_bytes(
+            handle,
+            FfiSaveIntent::Default,
+            FfiSignatureAcknowledgement::Unacknowledged,
+        )
+        .expect("save")
+    };
+    let mut file = lopdf::Document::load_mem(&save(&blank)).expect("parses");
+    let page = file.get_pages()[&1];
+    let parent = file.get_dictionary(page).unwrap().get(b"Parent");
+    let parent = parent.and_then(lopdf::Object::as_reference).unwrap();
+    file.get_dictionary_mut(page).unwrap().remove(b"Rotate");
+    file.get_dictionary_mut(parent).unwrap().set("Rotate", 90);
+    let mut bytes = Vec::new();
+    file.save_to(&mut bytes).unwrap();
+
+    let handle = open_from_bytes(bytes, None).expect("open");
+    let shown = |handle: &std::sync::Arc<pdf_ffi::DocumentHandle>| {
+        let page = handle.page_dimensions()[0];
+        (page.rotation, page.width_pt.round(), page.height_pt.round())
+    };
+    assert_eq!(shown(&handle), (FfiPageRotation::Clockwise90, 842.0, 595.0));
+
+    let turn = FfiEditCommand::RotatePage {
+        page: 0,
+        delta_degrees: 90,
+    };
+    apply_edit(&handle, turn).expect("rotate");
+
+    let turned = (FfiPageRotation::Clockwise180, 595.0, 842.0);
+    assert_eq!(shown(&handle), turned);
+    let reopened = open_from_bytes(save(&handle), None).expect("reopen");
+    assert_eq!(shown(&reopened), turned);
+}
+
 #[test]
 fn an_upright_rect_is_only_flipped_and_scaled() {
     let placed = place_rect(

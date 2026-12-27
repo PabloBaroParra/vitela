@@ -44,6 +44,25 @@ fn rotate_page_normalizes_modulo_360() {
     assert_eq!(rotate_value(&rotated, 1), 90);
 }
 
+/// The first page inherits 90 from the root, the second 180 from its
+/// branch: the turn adds to what the page is shown at.
+#[test]
+fn rotate_page_turns_on_from_an_inherited_rotate() {
+    let raw = support::pdf_with_a_nested_page_tree(&["P1", "P2"]);
+    let doc = LopdfDocument::from_lopdf(raw);
+    let shown = |doc: &LopdfDocument, page_number: u32| {
+        let page = doc.as_lopdf().get_pages()[&page_number];
+        i64::from(pdf_manip::page_rotation_degrees(doc.as_lopdf(), page))
+    };
+    let (first, second) = (shown(&doc, 1), shown(&doc, 2));
+    assert_eq!((first, second), (90, 180));
+
+    let turned = rotate_page(&doc, 2, 90).expect("rotate should succeed");
+
+    assert_eq!(rotate_value(&turned, 2), 270);
+    assert_eq!(shown(&turned, 1), first, "the other page keeps its turn");
+}
+
 #[test]
 fn rotate_page_rejects_out_of_range_page_number() {
     let doc = LopdfDocument::from_lopdf(support::build_pdf_with_pages(&["P1"]));

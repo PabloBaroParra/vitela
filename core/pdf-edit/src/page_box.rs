@@ -61,10 +61,15 @@ fn corners(document: &Document, object: &Object) -> Option<[f64; 4]> {
 }
 
 /// The page's `/Rotate`, normalised to `0..360`. A value that is not a
-/// multiple of 90 is invalid per the spec and read as no rotation.
+/// multiple of 90 is invalid per the spec and read as no rotation. The same
+/// turn `pdf_manip::page_rotation_degrees`, which this crate cannot call,
+/// gives the document model.
 pub fn page_rotation(document: &Document, page_object: ObjectId) -> i64 {
     let degrees = inherited(document, page_object, b"Rotate")
-        .and_then(|object| object.as_i64().ok())
+        .and_then(|object| match object {
+            Object::Reference(id) => document.get_object(id).and_then(Object::as_i64).ok(),
+            direct => direct.as_i64().ok(),
+        })
         .unwrap_or(0)
         .rem_euclid(360);
     if degrees % 90 == 0 {
@@ -163,5 +168,8 @@ mod tests {
         assert_eq!(page_rotation(&document, page), 90);
         dict(&mut document, page, "Rotate", 0.into());
         assert_eq!(page_rotation(&document, page), 0);
+        let indirect = document.add_object(270);
+        dict(&mut document, page, "Rotate", indirect.into());
+        assert_eq!(page_rotation(&document, page), 270);
     }
 }

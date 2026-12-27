@@ -171,7 +171,7 @@ pub use record::{
     record_text_format, restack_offer_of, restack_refusal, selection_offer_of, target,
     text_style_refusal, transform_refusal, RecordError, SelectionOffer, Target,
 };
-pub use repeat::{record_repeat, saved_rotation, RepeatError, RepeatRefusal};
+pub use repeat::{record_repeat, RepeatError, RepeatRefusal};
 pub use rewrite::{full_rewrite_blocker, RewriteBlocker};
 pub use run_look::pending_text_run_look_of;
 pub use security::{apply_encryption_for_full_rewrite, build_encryption_state, SaveIntent};

@@ -12,12 +12,14 @@ use std::collections::{BTreeMap, HashSet};
 
 use lopdf::{Object, ObjectId};
 
-use crate::document::LopdfDocument;
+use crate::document::{page_rotation_degrees, LopdfDocument};
 use crate::error::ManipError;
 
 /// Rotates page `page_number` (1-indexed) clockwise by `delta_degrees`
-/// (accumulates with, and is normalized modulo 360 against, any existing
-/// `/Rotate` value — mirrors `pdf_document::Rotation::rotated_by`).
+/// (accumulates with, and is normalized modulo 360 against, the turn the page
+/// is shown at, inherited from the page tree or its own — mirrors
+/// `pdf_document::Rotation::rotated_by`). The result is written on the page
+/// itself, so the pages beside it keep theirs.
 pub fn rotate_page(
     document: &LopdfDocument,
     page_number: u32,
@@ -29,10 +31,9 @@ pub fn rotate_page(
         .get(&page_number)
         .ok_or(ManipError::InvalidPageNumber(page_number))?;
 
-    let dict = doc.get_dictionary_mut(page_id)?;
-    let current = dict.get(b"Rotate").and_then(|o| o.as_i64()).unwrap_or(0);
-    let updated = (current + i64::from(delta_degrees)).rem_euclid(360);
-    dict.set("Rotate", updated);
+    let current = page_rotation_degrees(&doc, page_id);
+    let updated = (i64::from(current) + i64::from(delta_degrees)).rem_euclid(360);
+    doc.get_dictionary_mut(page_id)?.set("Rotate", updated);
 
     Ok(LopdfDocument(doc))
 }

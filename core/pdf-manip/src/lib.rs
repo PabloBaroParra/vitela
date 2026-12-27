@@ -36,7 +36,7 @@ mod text_string;
 
 pub use comments::PdfComment;
 pub use create_blank::{create_blank_document, insert_blank_page, remove_page};
-pub use document::{DocumentInfo, LopdfDocument, PageDimensions};
+pub use document::{page_rotation_degrees, DocumentInfo, LopdfDocument, PageDimensions};
 pub use error::ManipError;
 pub use graft::graft_pages;
 pub use import_source::open_import_source_from_bytes;

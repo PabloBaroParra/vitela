@@ -11,13 +11,12 @@
 //! reads the sizes and takes the turns from the model.
 //!
 //! Only where the model's turn is certainly the one pdfium will report,
-//! though ([`preview_page_turns`]). The model reads a page's own `/Rotate`
-//! as an integer and keeps it only when it is a whole quarter turn; pdfium
-//! also inherits one from the page tree, resolves an indirect one, reads a
-//! real number and truncates any other value to a quarter turn. Every page
-//! where those could differ is loaded and read from pdfium, exactly as
-//! before, so the result is always what `PdfiumRenderer::page_geometry`
-//! would have returned.
+//! though ([`preview_page_turns`]). The model keeps a `/Rotate` only when it
+//! is an integer and a whole quarter turn; pdfium reads a real number too and
+//! truncates any other value to a quarter turn, and each walks a page tree
+//! its own way. Every page where those could differ is loaded and read from
+//! pdfium, exactly as before, so the result is always what
+//! `PdfiumRenderer::page_geometry` would have returned.
 //!
 //! Where a page's box starts in page space is the third thing pdfium reports
 //! only for a loaded page, and it is settled the same way: read from the
@@ -46,12 +45,11 @@ use crate::bridge::ImportedSources;
 /// absent with nothing above the page to inherit one from:
 ///
 /// - **No `/Rotate` anywhere in the base's page tree above a page.** One
-///   there reaches every page under it that does not override it — base
-///   pages the model reads as upright, and pages a save inserts or grafts
-///   under that node. Any such entry gives up on the whole document.
+///   there reaches every page under it that does not override it, pages a
+///   save inserts included, and the two may walk a broken tree differently.
+///   Any such entry gives up on the whole document.
 /// - **A base page's own `/Rotate`** is absent or a direct integer multiple
-///   of 90. A turn made in the session is written as the old value plus the
-///   model's delta, so it stays a quarter turn the model agrees with.
+///   of 90. A turn made in the session is written as the model has it.
 /// - **An imported page** satisfies the same in its source, and its source
 ///   has no `/Rotate` above it either (a graft copies an inherited one onto
 ///   the page).
@@ -382,7 +380,7 @@ fn node_turns(document: &lopdf::Document, node_id: ObjectId) -> bool {
 }
 
 /// Whether page `page_id`'s own `/Rotate` is one pdfium and the model read
-/// alike: absent, or a direct integer multiple of 90 (pdfium normalizes
+/// certainly alike: absent, or a direct integer multiple of 90 (pdfium normalizes
 /// `-90` and `450` the way `Rotation::rotated_by` does).
 fn own_turn_is_plain(document: &lopdf::Document, page_id: ObjectId) -> bool {
     let Ok(page) = document.get_dictionary(page_id) else {

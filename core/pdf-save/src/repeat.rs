@@ -135,7 +135,7 @@ fn places(
         let turned = rotations.get(&page).copied().unwrap_or(Rotation::None);
         Ok(Frame {
             visible: pdf_edit::visible_page_box(document.as_lopdf(), object),
-            degrees: saved_rotation(document, object, turned, !std::ptr::eq(document, base)),
+            degrees: i64::from(rotation_degrees(turned)),
             document,
             object,
         })
@@ -209,31 +209,4 @@ fn overhang(bbox: Rect, visible: Rect) -> [f64; 4] {
         top(bbox) - top(visible),
     ]
     .map(|past| past.max(0.0))
-}
-
-/// The `/Rotate` the save leaves on a page the model has `turned`.
-///
-/// The model reads only what the page itself says, not what it takes from the
-/// tree above, and the save writes the model's turn over a page only where
-/// the two differ (`crate::bridge::replay_page_ops`). So a page the reader
-/// never turned keeps what it inherits. An imported page is the exception:
-/// the graft writes what it inherited onto the page itself, which the model's
-/// turn then replaces.
-pub fn saved_rotation(
-    document: &LopdfDocument,
-    object: ObjectId,
-    turned: Rotation,
-    imported: bool,
-) -> i64 {
-    let raw = document.as_lopdf();
-    let own = raw
-        .get_dictionary(object)
-        .and_then(|page| page.get(b"Rotate"))
-        .and_then(|value| value.as_i64())
-        .unwrap_or(0) as i32;
-    if !imported && Rotation::None.rotated_by(own) == turned {
-        pdf_edit::page_rotation(raw, object)
-    } else {
-        i64::from(rotation_degrees(turned))
-    }
 }
