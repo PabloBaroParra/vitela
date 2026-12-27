@@ -969,6 +969,11 @@ pub enum FfiEditCommand {
         annotation_id: u64,
         contents: String,
     },
+    /// Removes every thread these ids root, replies included, as one step.
+    /// The locked ones stay; with nothing else named it records no step.
+    RemoveCommentThreads {
+        annotation_ids: Vec<u64>,
+    },
     /// Locks the thread `annotation_id` roots, or unlocks it. A locked
     /// thread refuses every other change.
     SetCommentLocked {

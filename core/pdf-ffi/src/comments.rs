@@ -5,7 +5,7 @@ use pdf_annotate::AnnotateError;
 use pdf_document::{Document, ReviewStatus};
 use pdf_save::{CommentThread, ThreadComment};
 
-use crate::types::FfiRect;
+use crate::types::{FfiColor, FfiRect};
 
 /// A saved comment or a pending session note, addressed by current page position.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -43,11 +43,18 @@ pub struct FfiThreadComment {
 pub struct FfiCommentThread {
     pub page: u32,
     pub rect: FfiRect,
+    /// The PDF `/Subtype` of the annotation that carries the root (`Text`,
+    /// `Highlight`, ...).
+    pub subtype: String,
+    /// That annotation's own colour. A note Vitela writes has none.
+    pub color: Option<FfiColor>,
     pub root: FfiThreadComment,
     pub replies: Vec<FfiThreadComment>,
     pub resolved: bool,
     /// The whole thread refuses every change but unlocking it.
     pub locked: bool,
+    /// The file carried it and is certified against changing its comments.
+    pub certified: bool,
 }
 
 /// `thread` as a shell reads it. `document` holds it, and says which texts
@@ -66,6 +73,13 @@ pub(crate) fn ffi_thread(document: &Document, thread: CommentThread) -> FfiComme
         replies: replies.collect(),
         resolved: thread.state.is_some_and(|state| state.status.is_resolved()),
         locked: thread.root.meta.locked,
+        certified: document.file_annotations.certified_unchangeable()
+            && thread
+                .root
+                .annotation
+                .is_some_and(|id| document.file_annotations.contains(id)),
+        subtype: thread.root.subtype.clone(),
+        color: thread.root.color.map(Into::into),
         root: ffi_comment(document, thread.root),
     }
 }

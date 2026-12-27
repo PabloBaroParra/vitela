@@ -24,6 +24,7 @@ fn fixture() -> Vec<u8> {
         // 0x80 is a bullet in PDFDocEncoding, not the Latin-1 control.
         "Contents" => Object::String(vec![0x80, b' ', b'A'], StringFormat::Literal),
         "CreationDate" => Object::string_literal("D:20261008"),
+        "C" => vec![0.into(), 0.into(), 1.into()],
     };
     let cycle = doc.new_object_id();
     doc.objects.insert(cycle, Object::Reference(cycle));
@@ -292,6 +293,72 @@ fn a_certified_file_refuses_removing_its_comments_unless_docmdp_permits_annotati
     .unwrap();
 }
 
+/// Threads go together as one step, the locked ones stay, and a comment the
+/// file is certified to keep refuses the step and says so beforehand.
+#[test]
+fn threads_are_removed_together_but_for_the_locked_ones() {
+    let handle = open_from_bytes(certified(2), None).unwrap();
+    for x in [10.0, 40.0, 70.0] {
+        let rect = FfiRect {
+            x,
+            y: 10.0,
+            width: 20.0,
+            height: 20.0,
+        };
+        let contents = x.to_string();
+        apply_edit(
+            &handle,
+            FfiEditCommand::AddTextNote {
+                page: 0,
+                rect,
+                contents,
+            },
+        )
+        .unwrap();
+    }
+    let ids = |certified| -> Vec<u64> {
+        let threads = handle.comment_threads().into_iter();
+        threads
+            .filter(|thread| thread.certified == certified)
+            .filter_map(|thread| thread.root.annotation_id)
+            .collect()
+    };
+    let (of_the_file, own) = (ids(true), ids(false));
+    assert_eq!((of_the_file.is_empty(), own.len()), (false, 3));
+    let remove = |annotation_ids: &[u64]| {
+        let annotation_ids = annotation_ids.to_vec();
+        apply_edit(
+            &handle,
+            FfiEditCommand::RemoveCommentThreads { annotation_ids },
+        )
+    };
+
+    apply_edit(
+        &handle,
+        FfiEditCommand::AddCommentReply {
+            annotation_id: own[0],
+            contents: "goes too".into(),
+        },
+    )
+    .unwrap();
+    apply_edit(
+        &handle,
+        FfiEditCommand::SetCommentLocked {
+            annotation_id: own[1],
+            locked: true,
+        },
+    )
+    .unwrap();
+    assert!(remove(&[own[0], of_the_file[0]]).is_err());
+    assert_eq!(ids(false), own, "a refused step removes nothing");
+    remove(&own).unwrap();
+    assert_eq!(ids(false), [own[1]]);
+    remove(&[own[1]]).unwrap();
+    assert!(undo(&handle));
+    assert_eq!(ids(false), own, "one step, and the locked alone was none");
+    assert_eq!(ids(true), of_the_file);
+}
+
 fn only_thread(handle: &pdf_ffi::DocumentHandle) -> FfiCommentThread {
     let mut threads = handle.comment_threads();
     assert_eq!(threads.len(), 1);
@@ -410,6 +477,12 @@ fn a_file_comment_is_a_thread_that_says_whether_it_can_be_edited() {
         .find(|thread| thread.root.annotation_id.is_none())
         .expect("an inline comment");
     assert!(!inline.root.text_editable);
+    assert_eq!(
+        (note.subtype.as_str(), inline.subtype.as_str()),
+        ("Text", "Highlight")
+    );
+    let blue = pdf_ffi::FfiColor { r: 0, g: 0, b: 255 };
+    assert_eq!((note.color, inline.color), (None, Some(blue)));
 
     let annotation_id = note.root.annotation_id.unwrap();
     let contents = "reply".to_string();

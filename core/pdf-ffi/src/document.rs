@@ -456,6 +456,14 @@ impl DocumentState {
                     None,
                 )?);
             }
+            FfiEditCommand::RemoveCommentThreads { annotation_ids } => {
+                let roots: Vec<_> = annotation_ids.into_iter().map(AnnotationId).collect();
+                return Ok(pdf_annotate::remove_comment_threads(
+                    &self.document.annotations,
+                    &roots,
+                )?
+                .command);
+            }
             FfiEditCommand::SetCommentLocked {
                 annotation_id,
                 locked,
@@ -1010,6 +1018,7 @@ fn is_annotation_command(command: &FfiEditCommand) -> bool {
         | FfiEditCommand::AddCommentReply { .. }
         | FfiEditCommand::SetCommentResolved { .. }
         | FfiEditCommand::SetCommentText { .. }
+        | FfiEditCommand::RemoveCommentThreads { .. }
         | FfiEditCommand::SetCommentLocked { .. }
         | FfiEditCommand::ResizeAnnotation { .. }
         | FfiEditCommand::RestyleAnnotation { .. }
@@ -1706,6 +1715,9 @@ mod tests {
             FfiEditCommand::SetCommentText {
                 annotation_id,
                 contents: String::new(),
+            },
+            FfiEditCommand::RemoveCommentThreads {
+                annotation_ids: vec![annotation_id],
             },
             FfiEditCommand::SetCommentLocked {
                 annotation_id,
