@@ -1801,7 +1801,8 @@ public sealed partial class PdfDocumentFacade : IDisposable
                 annotation.Color is null ? null : new AnnotationColor(annotation.Color.R, annotation.Color.G, annotation.Color.B),
                 [.. annotation.Points.Select(point => new AnnotationPoint(point.X, point.Y))],
                 annotation.Contents,
-                annotation.Layout))],
+                annotation.Layout,
+                annotation.Style))],
             core.AnnotationEditingAllowed(Document),
             core.CanUndo(Document),
             core.CanRedo(Document))

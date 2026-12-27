@@ -278,6 +278,12 @@ annotate-grow = Agrandar
 annotate-restyle = Cambiar estilo
 annotate-delete = Eliminar
 annotate-color-title = Elegir el color de la anotación
+annotate-stroke-width = Grosor de trazo
+annotate-opacity = Opacidad
+annotate-dash = Estilo de línea
+annotate-dash-solid = Continua
+annotate-dash-dashed = Discontinua
+annotate-dash-dotted = Punteada
 
 ## Annotate: status messages and refusals
 
@@ -1014,6 +1020,7 @@ metadata-component-not-number = el campo «{ $field }» no es un número
 refusal-text-forbidden = Este documento no permite copiar ni extraer su texto.
 refusal-print-forbidden = Este documento no permite imprimirlo.
 annotate-color-stale = La selección de color ya no está vigente.
+annotate-style-stale = La anotación ha cambiado desde que se eligió su estilo.
 edit-text-moved-unsaved = Este texto se movió y aún no se ha guardado: guarda y vuelve a abrir el documento antes de reescribirlo.
 extract-no-pages = Este documento no tiene páginas que extraer.
 extract-empty-selection = Escribe qué páginas quieres extraer, por ejemplo 1-3,7.
