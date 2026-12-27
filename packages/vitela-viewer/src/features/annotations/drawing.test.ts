@@ -20,6 +20,7 @@ import {
   tracedRect,
   usesColor,
 } from './drawing';
+import { DEFAULT_STROKE } from './stroke';
 
 const LETTER: PageSize = { widthPt: 612, heightPt: 792, rotationDegrees: 0 };
 /** A Letter page with `/Rotate 90`: drawn landscape. */
@@ -143,21 +144,22 @@ describe('finishGesture', () => {
   });
 
   it('only a stamp gesture is a point: no other tool makes an edit of it', () => {
-    expect(drawnEdit('shape', 0, { kind: 'point', point: press }, YELLOW)).toBeNull();
-    expect(drawnEdit('ink', 0, { kind: 'point', point: press }, YELLOW)).toBeNull();
+    expect(drawnEdit('shape', 0, { kind: 'point', point: press }, YELLOW, DEFAULT_STROKE)).toBeNull();
+    expect(drawnEdit('ink', 0, { kind: 'point', point: press }, YELLOW, DEFAULT_STROKE)).toBeNull();
   });
 });
 
 describe('edits', () => {
-  it('a stroke is one addInk and a box one addShape, in the chosen colour', () => {
+  it('a stroke is one addInk and a box one addShape, in the chosen colour and stroke', () => {
+    const stroke = { widthPt: 4, opacityPercent: 50, dash: 'dotted' } as const;
     const points = [
       { x: 1, y: 2 },
       { x: 3, y: 4 },
     ];
     const rect = { left: 1, top: 2, width: 3, height: 4 };
-    expect(drawnEdit('ink', 2, { kind: 'stroke', points }, YELLOW)).toEqual({ kind: 'addInk', page: 2, points, color: YELLOW });
-    expect(drawnEdit('shape', 0, { kind: 'box', rect }, YELLOW)).toEqual({ kind: 'addShape', page: 0, rect, color: YELLOW });
-    expect(drawnEdit('ink', 0, { kind: 'box', rect }, YELLOW)).toBeNull();
+    expect(drawnEdit('ink', 2, { kind: 'stroke', points }, YELLOW, stroke)).toEqual({ kind: 'addInk', page: 2, points, color: YELLOW, stroke });
+    expect(drawnEdit('shape', 0, { kind: 'box', rect }, YELLOW, stroke)).toEqual({ kind: 'addShape', page: 0, rect, color: YELLOW, stroke });
+    expect(drawnEdit('ink', 0, { kind: 'box', rect }, YELLOW, stroke)).toBeNull();
   });
 
   it('a note and a text box carry their text', () => {

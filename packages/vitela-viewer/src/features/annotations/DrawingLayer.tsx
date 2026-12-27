@@ -12,10 +12,10 @@
 // the rest is `drawing.ts`.
 
 import { memo, useRef, useState, type PointerEvent } from 'react';
-import type { PagePoint, PageSize, Rgb } from '@vitela/core';
+import type { PagePoint, PageSize, Rgb, StrokeStyle } from '@vitela/core';
 import { toPagePoint } from '../text/pageRects';
 import { extendStroke, finishGesture, type ArmedTool, type Gesture } from './drawing';
-import { colorCss } from './geometry';
+import { DEFAULT_STROKE, lineProps, strokedBox } from './stroke';
 
 interface DrawingLayerProps {
   readonly pageIndex: number;
@@ -27,6 +27,8 @@ interface DrawingLayerProps {
   readonly scale: number;
   readonly tool: ArmedTool;
   readonly color: Rgb;
+  /** The line `tool` draws; `null` when it draws none. */
+  readonly stroke: StrokeStyle | null;
   /** A new gesture cannot start: a step is running, or annotating is not allowed. */
   readonly busy: boolean;
   readonly onGesture: (pageIndex: number, pageKey: string, tool: ArmedTool, gesture: Gesture) => void;
@@ -40,6 +42,7 @@ interface Stroke {
 
 export const DrawingLayer = memo(function DrawingLayer(props: DrawingLayerProps) {
   const { pageIndex, page, pageKey, scale, tool, color, busy, onGesture } = props;
+  const line = props.stroke ?? DEFAULT_STROKE;
   const [stroke, setStroke] = useState<Stroke | null>(null);
   // The gesture's own copy: moves in one frame must not read a stale state.
   const current = useRef<Stroke | null>(null);
@@ -101,23 +104,21 @@ export const DrawingLayer = memo(function DrawingLayer(props: DrawingLayerProps)
           {tool === 'ink' ? (
             <polyline
               points={stroke.points.map(({ x, y }) => `${x},${y}`).join(' ')}
-              fill="none"
-              stroke={colorCss(color)}
-              strokeWidth={1}
-              strokeLinecap="round"
-              strokeLinejoin="round"
+              {...lineProps(line, color)}
             />
           ) : (
-            preview?.kind === 'box' && (
+            preview?.kind === 'box' &&
+            (tool === 'shape' ? (
+              <rect {...lineProps(line, color)} {...strokedBox(preview.rect, line.widthPt)} />
+            ) : (
               <rect
-                className={`drawing-layer__box drawing-layer__box--${tool}`}
+                className="drawing-layer__box"
                 x={preview.rect.left}
                 y={preview.rect.top}
                 width={preview.rect.width}
                 height={preview.rect.height}
-                stroke={tool === 'shape' ? colorCss(color) : undefined}
               />
-            )
+            ))
           )}
         </svg>
       )}

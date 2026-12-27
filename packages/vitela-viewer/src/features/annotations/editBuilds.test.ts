@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Annotation, PageSize } from '@vitela/core';
-import { dragBuild, moveBy, moveTo, recolor, remove, resizeBy, resizeTo, retext } from './editBuilds';
+import { dragBuild, moveBy, moveTo, recolor, remove, resizeBy, resizeTo, restroke, retext } from './editBuilds';
+import { DEFAULT_STROKE } from './stroke';
 
 const LETTER: PageSize = { widthPt: 612, heightPt: 792, rotationDegrees: 0 };
 const RED = { r: 220, g: 40, b: 40 };
 const box = { left: 100, top: 200, width: 80, height: 40 };
-const shape: Annotation = { id: 3, pageIndex: 0, kind: 'shape', rect: box, color: RED };
+const shape: Annotation = { id: 3, pageIndex: 0, kind: 'shape', rect: box, color: RED, stroke: DEFAULT_STROKE };
 const stamp: Annotation = { id: 6, pageIndex: 0, kind: 'stamp', rect: box };
 const note: Annotation = { id: 5, pageIndex: 0, kind: 'note', rect: box, contents: 'n' };
 const ink: Annotation = {
@@ -17,6 +18,7 @@ const ink: Annotation = {
     { x: 30, y: 40 },
   ],
   color: RED,
+  stroke: DEFAULT_STROKE,
 };
 const text: Annotation = {
   id: 7,
@@ -92,6 +94,13 @@ describe('recolor, retext and remove', () => {
     expect(recolor(blue)(shape, LETTER)).toEqual({ kind: 'recolorAnnotation', id: 3, color: blue });
     expect(recolor(RED)(shape, LETTER)).toBeNull();
     expect(recolor(blue)(stamp, LETTER)).toBeNull();
+  });
+
+  it('restrokes only a shape or ink, and only into another line', () => {
+    expect(restroke({ widthPt: 4 })(shape, LETTER)).toEqual({ kind: 'restrokeAnnotation', id: 3, stroke: { widthPt: 4 } });
+    expect(restroke({ dash: 'dotted' })(ink, LETTER)).toEqual({ kind: 'restrokeAnnotation', id: 4, stroke: { dash: 'dotted' } });
+    expect(restroke({ widthPt: 1, opacityPercent: 100 })(shape, LETTER)).toBeNull();
+    expect(restroke({ widthPt: 4 })(stamp, LETTER)).toBeNull();
   });
 
   it('retypes only a text box, and only to another text', () => {

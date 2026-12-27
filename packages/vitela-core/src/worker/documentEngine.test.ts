@@ -120,6 +120,8 @@ interface FakeAnnotation {
   readonly rect: number[];
   readonly points: number[];
   readonly color: number | undefined;
+  /** Width, opacity and dash; only for a shape and ink. */
+  readonly stroke?: readonly [number, number, string];
   readonly contents: string;
 }
 
@@ -293,6 +295,7 @@ function fakeCore(
     moveAnnotation: annotation('moveAnnotation'),
     resizeAnnotation: annotation('resizeAnnotation'),
     recolorAnnotation: annotation('recolorAnnotation'),
+    restrokeAnnotation: annotation('restrokeAnnotation'),
     retextAnnotation: annotation('retextAnnotation'),
     removeAnnotation: annotation('removeAnnotation'),
     setFieldText: (id, value) => command({ kind: 'fill', op: 'setFieldText', id, value }),
@@ -336,6 +339,9 @@ function fakeCore(
     if (!fits) throw named('UnsupportedOperation', 'unsupported operation for this field kind: set_value');
     return entry.fields.map((field) => (field === target ? { ...field, value: edit.value as string | boolean } : field));
   };
+  /** The stroke `[width, opacity, dash]` asks for, what it leaves out taken from `current`. */
+  const strokeOf = (args: unknown[], current: readonly [number, number, string] = [1, 100, 'solid']) =>
+    current.map((value, i) => args[i] ?? value) as unknown as readonly [number, number, string];
   /** What a fake annotation edit leaves, or the error the core would give. */
   const annotate = (entry: Doc, op: string, args: unknown[]): { next: FakeAnnotation[]; added?: number } => {
     if (options.annotate === false) throw named('EditNotPermitted', 'annotation editing is not permitted');
@@ -358,12 +364,21 @@ function fakeCore(
       const numbers = (from: number) => (args.slice(from, from + 4) as number[]).map(Number);
       const added: FakeAnnotation =
         kind === 'ink'
-          ? { id, pageId, kind, rect: [], points: Array.from(args[1] as Float64Array), color: args[2] as number, contents: '' }
+          ? { stroke: strokeOf(args.slice(3)), id, pageId, kind, rect: [], points: Array.from(args[1] as Float64Array), color: args[2] as number, contents: '' }
           : kind === 'stamp'
             ? { id, pageId, kind, rect: numbers(2), points: [], color: undefined, contents: '' }
             : kind === 'note' || kind === 'freeText'
               ? { id, pageId, kind, rect: numbers(1), points: [], color: undefined, contents: args[5] as string }
-              : { id, pageId, kind, rect: numbers(1), points: [], color: args[5] as number, contents: '' };
+              : {
+                  id,
+                  pageId,
+                  kind,
+                  rect: numbers(1),
+                  points: [],
+                  color: args[5] as number,
+                  stroke: kind === 'shape' ? strokeOf(args.slice(6)) : undefined,
+                  contents: '',
+                };
       return { next: [...entry.annotations, added], added: id };
     }
     const id = args[0] as number;
@@ -383,6 +398,8 @@ function fakeCore(
         return replace({ ...target, rect: (args.slice(1) as number[]).map(Number) });
       case 'recolorAnnotation':
         return replace({ ...target, color: args[1] as number });
+      case 'restrokeAnnotation':
+        return replace({ ...target, stroke: strokeOf(args.slice(1), target.stroke) });
       default:
         return replace({ ...target, contents: args[1] as string });
     }
@@ -852,6 +869,9 @@ function fakeCore(
           rect: new Float64Array(a.rect),
           points: new Float64Array(a.points),
           color: a.color,
+          strokeWidthPt: a.stroke?.[0],
+          strokeOpacityPercent: a.stroke?.[1],
+          strokeDash: a.stroke?.[2],
           contents: a.contents,
           layout: a.kind === 'freeText' ? fakeLayout(a.contents, () => freed.push('layout')) : undefined,
           free: () => freed.push(`annotation:${a.id}`),
@@ -1796,6 +1816,7 @@ describe('documentEngine annotations', () => {
     const engine = documentEngine(core, upright, edits);
     const { handle } = await engine.open(new Uint8Array([10]));
     const image = new Uint8Array([137, 80]);
+    const plain = { widthPt: 1, opacityPercent: 100, dash: 'solid' };
     const steps = [
       { kind: 'addShape', page: 0, rect: box, color: yellow },
       { kind: 'addInk', page: 0, points: [{ x: 10, y: 20 }, { x: 30, y: 50 }], color: yellow },
@@ -1807,15 +1828,16 @@ describe('documentEngine annotations', () => {
     for (const step of steps) last = await engine.applyEdit(handle, step);
 
     expect(applied.map((edit) => edit.kind === 'annotation' && edit.args)).toEqual([
-      [0, ...pdfBox, 0xffff00],
-      [0, new Float64Array([10, 772, 30, 742]), 0xffff00],
+      // No stroke asked for: the core's own default.
+      [0, ...pdfBox, 0xffff00, undefined, undefined, undefined],
+      [0, new Float64Array([10, 772, 30, 742]), 0xffff00, undefined, undefined, undefined],
       [0, ...pdfBox, 'Call back'],
       [0, ...pdfBox, 'Hello box'],
       [0, image, ...pdfBox],
     ]);
     expect(last!.annotations).toEqual([
-      { kind: 'shape', id: 0, pageIndex: 0, rect: box, color: yellow },
-      { kind: 'ink', id: 1, pageIndex: 0, points: [{ x: 10, y: 20 }, { x: 30, y: 50 }], color: yellow },
+      { kind: 'shape', id: 0, pageIndex: 0, rect: box, color: yellow, stroke: plain },
+      { kind: 'ink', id: 1, pageIndex: 0, points: [{ x: 10, y: 20 }, { x: 30, y: 50 }], color: yellow, stroke: plain },
       { kind: 'note', id: 2, pageIndex: 0, rect: box, contents: 'Call back' },
       {
         kind: 'freeText',
@@ -1853,6 +1875,31 @@ describe('documentEngine annotations', () => {
     const resized = await engine.applyEdit(handle, { kind: 'resizeAnnotation', id: 0, rect: bigger });
     expect(applied.at(-1)).toMatchObject({ op: 'resizeAnnotation', args: [0, 10, 672, 200, 100] });
     expect(resized.annotations[0]).toMatchObject({ rect: bigger });
+  });
+
+  it('adds a shape and ink with a stroke, and changes the parts of it that are named', async () => {
+    const { core, edits, applied } = fakeCore();
+    const engine = documentEngine(core, upright, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    const stroke = { widthPt: 4, opacityPercent: 50, dash: 'dashed' } as const;
+    await engine.applyEdit(handle, { kind: 'addShape', page: 0, rect: box, color: yellow, stroke });
+    await engine.applyEdit(handle, {
+      kind: 'addInk',
+      page: 0,
+      points: [{ x: 10, y: 20 }, { x: 30, y: 50 }],
+      color: yellow,
+      stroke: { dash: 'dotted' },
+    });
+    const { annotations } = await engine.applyEdit(handle, { kind: 'restrokeAnnotation', id: 0, stroke: { opacityPercent: 25 } });
+    expect(applied.map((edit) => edit.kind === 'annotation' && edit.args.slice(-3))).toEqual([
+      [4, 50, 'dashed'],
+      [undefined, undefined, 'dotted'],
+      [undefined, 25, undefined],
+    ]);
+    expect(annotations).toMatchObject([
+      { stroke: { widthPt: 4, opacityPercent: 25, dash: 'dashed' } },
+      { stroke: { widthPt: 1, opacityPercent: 100, dash: 'dotted' } },
+    ]);
   });
 
   it('passes recolour, retext and removal through by id', async () => {

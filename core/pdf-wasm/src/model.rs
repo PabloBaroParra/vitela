@@ -200,7 +200,8 @@ mod text_run;
 mod watermark;
 
 pub use annotation::{
-    free_text_layout, stamp_placement, AnnotationEdit, AnnotationShape, AnnotationView,
+    free_text_layout, stamp_placement, AnnotationEdit, AnnotationShape, AnnotationView, Stroke,
+    StrokeChange,
 };
 pub use compress::{
     compress_presets, preset_from_name, preset_name, CompressRefusal, CompressedCopy,

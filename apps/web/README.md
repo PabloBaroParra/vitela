@@ -180,7 +180,7 @@ watch build (`scripts/dev.mjs`) alongside Vite, so edits inside
   points on the page as drawn) goes in as it is and the zoom is only the SVG's
   CSS size. It draws every kind the snapshot carries: markup (highlight at
   45 % with `multiply`, underline/strikeout as a 1.5 pt rule), shape and ink
-  (1 pt), a note icon (its text as the tooltip), free text from the core's
+  (each with its own width, opacity and dash, see **Stroke**), a note icon (its text as the tooltip), free text from the core's
   layout (Helvetica, the box's own frame turned with the page) and a dashed
   placeholder box for a stamp (the engine hands no image back). The session's
   annotations are not in pdfium's bitmap until a save writes them; the file's
@@ -198,7 +198,8 @@ watch build (`scripts/dev.mjs`) alongside Vite, so edits inside
   Colour: the native shells' default (255, 220, 0).
 - **Undo / Redo** in the viewer's toolbar, and Ctrl/⌘+Z, Ctrl/⌘+Shift+Z and
   (not on a Mac, where ⌘+Y is History) Ctrl+Y anywhere on the page except in
-  a text field or behind a modal dialog (`useUndoKeys`; Organize reads the
+  a text field (a dropdown is none: it has no undo of its own) or behind a
+  modal dialog (`useUndoKeys`; Organize reads the
   same keys through the shared `document/historyKeys.ts`). They
   go through the engine (`undo`/`redo`), which refreshes the preview only for
   a page step, and take back any step — also a page edit made in Organize.
@@ -245,6 +246,20 @@ watch build (`scripts/dev.mjs`) alongside Vite, so edits inside
   other failure closes it and shows in the viewer. The tools are
   `aria-disabled` (Select excepted) while a step runs and, with a note saying
   why, when the document forbids annotations.
+- **Stroke** (`StrokeControls`, `stroke.ts`): width, opacity and line style of
+  ink and shapes, three dropdowns with Linux's presets (1, 2, 3, 4, 6, 8 and
+  12 pt; 10, 25, 50, 75, 90 and 100 %; solid, dashed, dotted) and its default
+  (1 pt, opaque, solid). They are in the `Draw` toolbar while Ink or Shape is
+  armed — each keeps its own while the viewer is open — and in the selected
+  annotation's toolbar, where each choice is one undo step
+  (`restrokeAnnotation`; a dropdown, unlike a slider, asks once per choice). A
+  choice shows at once and gives way to what the annotation has when its
+  change ends, so a refused one goes back (`usePending`, shared with the
+  forms). A value that is no preset is listed too, so an annotation always
+  shows its own. The layer and the live preview draw the line as pdfium
+  paints the saved one: square ends, mitred corners, dashes that grow with
+  the width, and a shape's line wholly inside its box (`strokedBox`). Only
+  where a rectangle's dashes start may differ.
 - **Image stamps** (T-239): **Image** in the `Draw` toolbar opens a PNG/JPEG
   picker (a hidden `<input type=file>` labelled "Stamp image"); once the file
   reads it arms the `stamp` tool, and each click on a page stamps that image
@@ -312,7 +327,7 @@ watch build (`scripts/dev.mjs`) alongside Vite, so edits inside
   them still selects text and lets go). Drag moves it, its corner handles
   resize it (a stamp in proportion; ink cannot be resized), and the floating
   `Annotation` toolbar has Move to…, Resize…, Edit text… (text boxes), the
-  palette (markup, shapes, ink) and Delete. From the keyboard: Tab reaches it,
+  palette (markup, shapes, ink), the stroke (shapes, ink) and Delete. From the keyboard: Tab reaches it,
   Enter selects, arrows move by 1 pt (Shift 12), Alt+arrows resize, Delete
   removes, Escape lets go; on a focused handle the arrows move that corner.
   The keys belong to the selected annotation's own elements, so the arrows

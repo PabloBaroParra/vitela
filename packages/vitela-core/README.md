@@ -85,8 +85,14 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   `applyEdit` takes a page edit (`move`/`rotate`/`remove`, or `insertBlank`: one
   A4 page, `portrait` or `landscape`, at a position) or an annotation
   edit (`AnnotationEdit`: add markup, a shape, ink, a note, free text or an
-  image stamp; move, resize, recolour, retext or remove one by id), each one
-  undo step. Annotation edits change no pixels — the preview leaves the
+  image stamp; move, resize, recolour, restroke, retext or remove one by
+  id), each one undo step. A shape and ink take an optional `stroke`
+  (`StrokeStyle`: `widthPt`, a whole number from 1 to 255; `opacityPercent`,
+  1 to 100; `dash`, `solid`, `dashed` or `dotted`), each part of it 1 pt,
+  opaque and solid when left out; `restrokeAnnotation` changes the parts it
+  names of one already there, and the snapshot says what each has
+  (`Annotation.stroke`). A value out of range rejects with
+  `UnsupportedOperation`. Annotation edits change no pixels — the preview leaves the
   session's annotations out — so the UI draws them itself from
   `EditedDocument.annotations` (the same list `annotations(handle)` answers),
   and they cost no preview refresh. One markup box is one annotation: mark up

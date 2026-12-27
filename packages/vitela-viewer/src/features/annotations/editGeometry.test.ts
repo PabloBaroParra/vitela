@@ -20,6 +20,7 @@ import {
 } from './editGeometry';
 import { viewerCatalogs } from '../../i18n/catalog';
 import { createTranslator } from '../../i18n/translate';
+import { DEFAULT_STROKE } from './stroke';
 
 const t = createTranslator(viewerCatalogs, 'en');
 
@@ -29,7 +30,7 @@ const box = { left: 100, top: 200, width: 80, height: 40 };
 
 const highlight: Annotation = { id: 1, pageIndex: 0, kind: 'highlight', rect: box, color: RED };
 const underline: Annotation = { id: 2, pageIndex: 0, kind: 'underline', rect: box, color: RED };
-const shape: Annotation = { id: 3, pageIndex: 0, kind: 'shape', rect: box, color: RED };
+const shape: Annotation = { id: 3, pageIndex: 0, kind: 'shape', rect: box, color: RED, stroke: DEFAULT_STROKE };
 const ink: Annotation = {
   id: 4,
   pageIndex: 0,
@@ -40,6 +41,7 @@ const ink: Annotation = {
     { x: 30, y: 70 },
   ],
   color: RED,
+  stroke: DEFAULT_STROKE,
 };
 const note: Annotation = { id: 5, pageIndex: 0, kind: 'note', rect: box, contents: 'n' };
 const stamp: Annotation = { id: 6, pageIndex: 0, kind: 'stamp', rect: box };
@@ -69,6 +71,8 @@ describe('hitArea', () => {
       height: 40 + 2 * HIT_SLOP_PT,
     });
     expect(hitArea(ink).left).toBe(10 - HIT_SLOP_PT);
+    // A thick stroke is grabbed anywhere it is painted.
+    expect(hitArea({ ...ink, stroke: { ...DEFAULT_STROKE, widthPt: 12 } } as Annotation).left).toBe(10 - 6);
   });
 });
 

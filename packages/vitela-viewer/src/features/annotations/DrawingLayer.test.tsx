@@ -6,6 +6,7 @@ import type { ArmedTool } from './drawing';
 
 const LETTER: PageSize = { widthPt: 612, heightPt: 792, rotationDegrees: 0 };
 const YELLOW = { r: 255, g: 220, b: 0 };
+const STROKE = { widthPt: 4, opacityPercent: 50, dash: 'dashed' } as const;
 /** 150 % zoom: CSS px per point (4/3 × 1.5). */
 const SCALE = 2;
 
@@ -21,6 +22,7 @@ function layer(tool: ArmedTool, busy = false) {
       scale={SCALE}
       tool={tool}
       color={YELLOW}
+      stroke={STROKE}
       busy={busy}
       onGesture={onGesture}
     />,
@@ -32,12 +34,16 @@ function layer(tool: ArmedTool, busy = false) {
 /** A pointer event at (`x`, `y`) points on the page. */
 const at = (x: number, y: number) => ({ pointerId: 1, button: 0, isPrimary: true, clientX: x * SCALE, clientY: y * SCALE });
 
+const line = (mark: Element | null) =>
+  ['stroke-width', 'stroke-opacity', 'stroke-dasharray'].map((name) => mark?.getAttribute(name));
+
 describe('DrawingLayer', () => {
   it('hands a stroke in drawn points to the viewer with the page it began on, previewing it meanwhile', () => {
     const { surface, onGesture, container } = layer('ink');
     fireEvent.pointerDown(surface, at(10, 20));
     fireEvent.pointerMove(surface, at(30, 40));
     expect(container.querySelector('polyline')?.getAttribute('points')).toBe('10,20 30,40');
+    expect(line(container.querySelector('polyline'))).toEqual(['4', '0.5', '12 12']);
     fireEvent.pointerUp(surface, at(50, 40));
 
     expect(onGesture).toHaveBeenCalledWith(3, '9/0', 'ink', {
@@ -56,7 +62,8 @@ describe('DrawingLayer', () => {
     fireEvent.pointerDown(surface, at(100, 100));
     fireEvent.pointerMove(surface, at(160, 140));
     const preview = container.querySelector('rect');
-    expect([preview?.getAttribute('width'), preview?.getAttribute('height')]).toEqual(['60', '40']);
+    expect([preview?.getAttribute('width'), preview?.getAttribute('height')]).toEqual(['56', '36']);
+    expect(line(preview)).toEqual(['4', '0.5', '12 12']);
     fireEvent.pointerUp(surface, at(180, 150));
     expect(onGesture).toHaveBeenCalledWith(3, '9/0', 'shape', {
       kind: 'box',

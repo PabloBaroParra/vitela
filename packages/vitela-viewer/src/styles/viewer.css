@@ -345,10 +345,6 @@
   stroke-dasharray: 4 3;
 }
 
-.drawing-layer__box--shape {
-  stroke-dasharray: none;
-}
-
 /* Drawing toolbar: tools and colour swatches. */
 .draw-toolbar__tools,
 .draw-toolbar__colors {
@@ -375,6 +371,59 @@
 .draw-color[aria-pressed='true'] {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* A line's width, opacity and dash: labelled dropdowns, one per row in the
+   tools panel; bare ones in the selected annotation's toolbar, which floats
+   over the page and says what each is by its value and its tooltip. */
+.stroke-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.stroke-controls__choice {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.stroke-controls select {
+  min-width: 7em;
+  padding: 4px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--control-bg);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.annotation-toolbar .stroke-controls {
+  flex-direction: row;
+  width: auto;
+}
+
+.annotation-toolbar .stroke-controls select {
+  min-width: 0;
+}
+
+.annotation-toolbar .stroke-controls__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .stroke-controls select {
+    min-height: 40px;
+  }
 }
 
 /* Text toolbar: find and copy. */

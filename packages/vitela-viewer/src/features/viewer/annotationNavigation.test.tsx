@@ -9,6 +9,7 @@ import { fakeEngine } from '../../test/fakeEngine';
 import type { OpenDocument } from '../document/useDocument';
 import { MarkDirtyContext } from '../save/MarkDirtyContext';
 import { DocumentViewer } from './DocumentViewer';
+import { DEFAULT_STROKE } from '../annotations/stroke';
 
 const bitmap: RenderedPage = { width: 1, height: 1, rgba: new Uint8ClampedArray(4) };
 const pages: PageSize[] = [
@@ -18,7 +19,7 @@ const pages: PageSize[] = [
 ];
 const RED = { r: 220, g: 40, b: 40 };
 const box = { left: 100, top: 50, width: 80, height: 40 };
-const shape: Annotation = { id: 3, pageIndex: 0, kind: 'shape', rect: box, color: RED };
+const shape: Annotation = { id: 3, pageIndex: 0, kind: 'shape', rect: box, color: RED, stroke: DEFAULT_STROKE };
 const note: Annotation = { id: 5, pageIndex: 2, kind: 'note', rect: { ...box, top: 600 }, contents: 'my note\nsecond line' };
 const fileComment: Comment = {
   pageIndex: 1,

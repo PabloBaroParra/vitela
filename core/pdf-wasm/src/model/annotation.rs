@@ -29,6 +29,10 @@ use pdf_save::{Comment, EditClass};
 use super::DocumentModel;
 use crate::error::{EngineError, ErrorKind};
 
+mod stroke;
+
+pub use stroke::{Stroke, StrokeChange};
+
 /// An annotation edit the web shell can ask for — `pdf-ffi`'s annotation
 /// `FfiEditCommand`s plus `insert_image_stamp`, in core types. Pages are
 /// 0-based positions; geometry is in the page's unrotated PDF space.
@@ -39,6 +43,15 @@ pub enum AnnotationEdit {
         page: u32,
         annotation: NewAnnotation,
     },
+    /// Adds a shape or an ink stroke whose line is the core's default with
+    /// `stroke` applied to it.
+    AddStroked {
+        page: u32,
+        annotation: NewAnnotation,
+        stroke: StrokeChange,
+    },
+    /// Changes the line of shape or ink stroke `id`.
+    Restroke { id: u32, stroke: StrokeChange },
     /// Moves, resizes, recolours or retexts annotation `id`.
     Change { id: u32, change: AnnotationChange },
     /// Removes annotation `id`.
@@ -83,10 +96,12 @@ pub enum AnnotationShape {
     Shape {
         rect: Rect,
         color: Color,
+        stroke: Stroke,
     },
     Ink {
         points: Vec<(f64, f64)>,
         color: Color,
+        stroke: Stroke,
     },
     Note {
         rect: Rect,
@@ -110,13 +125,13 @@ impl DocumentModel {
     ///
     /// Answers the id of the annotation an `Add` created (`None` for a
     /// change or a removal). Nothing is recorded when any step refuses, nor
-    /// for a retext that leaves the text as it was. Refused with
+    /// for a retext or a restroke that leaves things as they were. Refused with
     /// `EditNotPermitted` when the document withholds the annotate
     /// permission (asked first), `PageIndexOutOfBounds`,
     /// `AnnotationNotFound`, `EncodingGap` (free text Helvetica cannot
     /// show), `InvalidImage` (a stamp that is no PNG/JPEG) or
     /// `UnsupportedOperation` (a change the kind cannot take, an unusable
-    /// box). Also `EditNotPermitted` for an edit of a comment the file
+    /// box, a stroke no line can have). Also `EditNotPermitted` for an edit of a comment the file
     /// carries when the file's certification forbids changing it
     /// (`pdf_save::check_file_comment_edit`, asked once the edit is built).
     pub fn apply_annotation_edit(
@@ -125,12 +140,32 @@ impl DocumentModel {
     ) -> Result<Option<u32>, EngineError> {
         pdf_save::check_edit(self.document.security.as_ref(), edit.class())?;
         let command = match edit {
-            AnnotationEdit::Add { page, annotation } => {
-                let page = self
+            AnnotationEdit::Add { page, annotation } => self.build_annotation(page, annotation)?,
+            AnnotationEdit::AddStroked {
+                page,
+                annotation,
+                stroke,
+            } => {
+                let mut command = self.build_annotation(page, annotation)?;
+                if let Command::AddAnnotation(added) = &mut command {
+                    stroke::restroke(&mut added.kind, &stroke)?;
+                }
+                command
+            }
+            AnnotationEdit::Restroke { id, stroke } => {
+                let id = core_id(id);
+                let mut after = self
                     .document
-                    .page_id_at(page as usize)
-                    .ok_or_else(|| EngineError::page_out_of_bounds(page))?;
-                pdf_annotate::add_annotation(&mut self.annotation_ids, page, annotation)?
+                    .annotations
+                    .get(id)
+                    .cloned()
+                    .ok_or(pdf_annotate::AnnotateError::AnnotationNotFound(id))?;
+                stroke::restroke(&mut after.kind, &stroke)?;
+                match pdf_annotate::replace_annotation(&self.document.annotations, after)? {
+                    Some(command) => command,
+                    // The line it already has: nothing to record.
+                    None => return Ok(None),
+                }
             }
             AnnotationEdit::Change { id, change } => {
                 let changed = pdf_annotate::change_annotation(
@@ -157,6 +192,23 @@ impl DocumentModel {
         Ok(added)
     }
 
+    /// The command that adds `annotation` on the page at position `page`.
+    fn build_annotation(
+        &mut self,
+        page: u32,
+        annotation: NewAnnotation,
+    ) -> Result<Command, EngineError> {
+        let page = self
+            .document
+            .page_id_at(page as usize)
+            .ok_or_else(|| EngineError::page_out_of_bounds(page))?;
+        Ok(pdf_annotate::add_annotation(
+            &mut self.annotation_ids,
+            page,
+            annotation,
+        )?)
+    }
+
     /// The session's annotations in paint order
     /// (`pdf_annotate::annotation_snapshot`): each with the position its page
     /// is at now. Read-only, so it answers however restricted the document
@@ -180,13 +232,35 @@ impl DocumentModel {
                         rect: *rect,
                         color: *color,
                     },
-                    AnnotationKind::Shape { rect, color, .. } => AnnotationShape::Shape {
+                    AnnotationKind::Shape {
+                        rect,
+                        color,
+                        width_pt,
+                        opacity,
+                        dash,
+                    } => AnnotationShape::Shape {
                         rect: *rect,
                         color: *color,
+                        stroke: Stroke {
+                            width_pt: *width_pt,
+                            opacity: *opacity,
+                            dash: *dash,
+                        },
                     },
-                    AnnotationKind::Ink { points, color, .. } => AnnotationShape::Ink {
+                    AnnotationKind::Ink {
+                        points,
+                        color,
+                        width_pt,
+                        opacity,
+                        dash,
+                    } => AnnotationShape::Ink {
                         points: points.clone(),
                         color: *color,
+                        stroke: Stroke {
+                            width_pt: *width_pt,
+                            opacity: *opacity,
+                            dash: *dash,
+                        },
                     },
                     AnnotationKind::TextNote { rect, contents, .. } => AnnotationShape::Note {
                         rect: *rect,

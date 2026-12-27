@@ -235,6 +235,19 @@ export interface PageRect {
 /** The text markup kinds: a band over, a line under, or a line through text. */
 export type MarkupKind = 'highlight' | 'underline' | 'strikeout';
 
+/** How a line is broken up: not at all, in dashes, or in dots (square, one line width long). */
+export type LineDash = 'solid' | 'dashed' | 'dotted';
+
+/** How the line of a shape or an ink stroke is drawn. */
+export interface StrokeStyle {
+  /** Its width in PDF points: a whole number from 1 to 255. */
+  readonly widthPt: number;
+  /** How opaque it is: a whole percentage from 1 to 100. */
+  readonly opacityPercent: number;
+  /** Its dashes and gaps grow with its width: 3 and 3 widths `dashed`, 1 and 2 `dotted`. */
+  readonly dash: LineDash;
+}
+
 /**
  * One annotation edit, recorded as one undo step. Geometry is on the page as
  * drawn (see `PageRect`); `page` is a position as it is now and `id` an
@@ -243,10 +256,26 @@ export type MarkupKind = 'highlight' | 'underline' | 'strikeout';
 export type AnnotationEdit =
   /** One box of markup is one annotation: a selection over three lines is three edits. */
   | { readonly kind: 'addMarkup'; readonly page: number; readonly markup: MarkupKind; readonly rect: PageRect; readonly color: Rgb }
-  /** A rectangle outline. */
-  | { readonly kind: 'addShape'; readonly page: number; readonly rect: PageRect; readonly color: Rgb }
-  /** One freehand stroke. */
-  | { readonly kind: 'addInk'; readonly page: number; readonly points: readonly PagePoint[]; readonly color: Rgb }
+  /**
+   * A rectangle outline. What `stroke` leaves out is the default (1 pt,
+   * opaque, solid); a value outside `StrokeStyle`'s ranges rejects with
+   * `UnsupportedOperation`.
+   */
+  | {
+      readonly kind: 'addShape';
+      readonly page: number;
+      readonly rect: PageRect;
+      readonly color: Rgb;
+      readonly stroke?: Partial<StrokeStyle>;
+    }
+  /** One freehand stroke. `stroke`: as for `addShape`. */
+  | {
+      readonly kind: 'addInk';
+      readonly page: number;
+      readonly points: readonly PagePoint[];
+      readonly color: Rgb;
+      readonly stroke?: Partial<StrokeStyle>;
+    }
   /** A sticky note. */
   | { readonly kind: 'addNote'; readonly page: number; readonly rect: PageRect; readonly contents: string }
   /** A visible text box; rejects with `EncodingGap` for text Helvetica cannot show. */
@@ -263,6 +292,11 @@ export type AnnotationEdit =
   | { readonly kind: 'resizeAnnotation'; readonly id: number; readonly rect: PageRect }
   /** Recolours markup, a shape or ink. */
   | { readonly kind: 'recolorAnnotation'; readonly id: number; readonly color: Rgb }
+  /**
+   * Changes the line of a shape or ink: what `stroke` names, the rest kept.
+   * The line it already has records nothing. Rejects as `addShape` does.
+   */
+  | { readonly kind: 'restrokeAnnotation'; readonly id: number; readonly stroke: Partial<StrokeStyle> }
   /** Retypes a free-text box; the same text records nothing. */
   | { readonly kind: 'retextAnnotation'; readonly id: number; readonly contents: string }
   | { readonly kind: 'removeAnnotation'; readonly id: number };
@@ -444,8 +478,15 @@ interface AnnotationBase {
 
 /** One annotation of this session, on the page as drawn. */
 export type Annotation =
-  | (AnnotationBase & { readonly kind: MarkupKind | 'shape'; readonly rect: PageRect; readonly color: Rgb })
-  | (AnnotationBase & { readonly kind: 'ink'; readonly points: readonly PagePoint[]; readonly color: Rgb })
+  | (AnnotationBase & { readonly kind: MarkupKind; readonly rect: PageRect; readonly color: Rgb })
+  /** The line is drawn inside `rect`: its outer edge is the box. */
+  | (AnnotationBase & { readonly kind: 'shape'; readonly rect: PageRect; readonly color: Rgb; readonly stroke: StrokeStyle })
+  | (AnnotationBase & {
+      readonly kind: 'ink';
+      readonly points: readonly PagePoint[];
+      readonly color: Rgb;
+      readonly stroke: StrokeStyle;
+    })
   | (AnnotationBase & { readonly kind: 'note'; readonly rect: PageRect; readonly contents: string })
   /** The engine keeps no image to hand back: the UI draws the one it added. */
   | (AnnotationBase & { readonly kind: 'stamp'; readonly rect: PageRect })

@@ -1,5 +1,5 @@
 // The drawing tools' state in the viewer: which tool is armed, the colour,
-// and the note or text box waiting for its text. Turns a finished gesture
+// the stroke of ink and of shapes (each keeps its own, as on Linux) and the note or text box waiting for its text. Turns a finished gesture
 // into an edit through the viewer's queue (`useAnnotationEdits.add`): ink
 // and shapes at once, notes and text boxes once their dialog is answered;
 // a stamp's click goes to the stamps' `place`, which owns the picked image.
@@ -19,12 +19,13 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ENCODING_GAP } from '@vitela/core';
-import type { PageRect, Rgb } from '@vitela/core';
+import type { PageRect, Rgb, StrokeStyle } from '@vitela/core';
 import { useT } from '../../i18n/LocaleContext';
 import { WHOLE_DOCUMENT, type EditorScope } from '../document/editorScope';
-import { isTextField } from '../document/historyKeys';
+import { isTyping } from '../document/historyKeys';
 import { drawnEdit, PALETTE, textEdit, type ArmedTool, type DrawTool, type Gesture, type Size } from './drawing';
 import { freeTextFrame } from './geometry';
+import { DEFAULT_STROKE } from './stroke';
 import type { AddOutcome, PendingEdit } from './useAnnotationEdits';
 import type { PickStamp, PlaceStamp } from './useStamps';
 
@@ -73,12 +74,22 @@ export function useDrawing(
   /** Counts the user's choices (a tool, Escape, a pick): a pick arms only if none came after it. */
   const choices = useRef(0);
   const [color, setColor] = useState<Rgb>(PALETTE[0]!.color);
+  const [strokes, setStrokes] = useState({ ink: DEFAULT_STROKE, shape: DEFAULT_STROKE });
   const [draft, setDraft] = useState<Draft | null>(null);
   /** Counts retypes: a refusal of text sent describes it only if none came after it. */
   const retypes = useRef(0);
   const { allowed, add, notify } = edits;
   // Forbidden after all (the core said so): back to Select, the draft goes.
   const tool: DrawTool = allowed ? chosen : 'select';
+  /** The armed tool, when what it draws is a line. */
+  const lineTool = tool === 'ink' || tool === 'shape' ? tool : null;
+  /** Changes the stroke of what the armed tool draws next. */
+  const setStroke = useCallback(
+    (change: Partial<StrokeStyle>) => {
+      if (lineTool) setStrokes((all) => ({ ...all, [lineTool]: { ...all[lineTool], ...change } }));
+    },
+    [lineTool],
+  );
   useEffect(() => {
     if (!allowed) setDraft(null);
   }, [allowed]);
@@ -98,7 +109,7 @@ export function useDrawing(
   useEffect(() => {
     const listener = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
-      if (!scope.ownsEvent(event.target) || isTextField(event.target) || scope.modalOpen()) return;
+      if (!scope.ownsEvent(event.target) || isTyping(event.target) || scope.modalOpen()) return;
       choices.current += 1;
       setChosen('select');
     };
@@ -125,7 +136,7 @@ export function useDrawing(
         return;
       }
       if (armed === 'ink' || armed === 'shape') {
-        const edit = drawnEdit(armed, pageIndex, gesture, color);
+        const edit = drawnEdit(armed, pageIndex, gesture, color, strokes[armed]);
         // A refusal leaves no failure of its own: say the drawing went nowhere.
         if (edit) {
           void add(edit, pageIndex, pageKey).then((outcome) => {
@@ -138,7 +149,7 @@ export function useDrawing(
       const { width, height } = freeTextFrame(gesture.rect, rotationOf(pageIndex));
       setDraft({ tool: armed, pageIndex, pageKey, rect: gesture.rect, frame: { width, height }, busy: false, error: null });
     },
-    [add, color, notify, place, rotationOf, t],
+    [add, color, notify, place, rotationOf, strokes, t],
   );
 
   const submit = useCallback(
@@ -169,5 +180,19 @@ export function useDrawing(
     setDraft((shown) => (shown?.error ? { ...shown, error: null } : shown));
   }, []);
 
-  return { tool, choose, color, setColor, draft, onGesture, pickImage, submit, cancel, retyped };
+  return {
+    tool,
+    choose,
+    color,
+    setColor,
+    /** The stroke of what the armed tool draws; `null` when it draws no line. */
+    stroke: lineTool && strokes[lineTool],
+    setStroke,
+    draft,
+    onGesture,
+    pickImage,
+    submit,
+    cancel,
+    retyped,
+  };
 }

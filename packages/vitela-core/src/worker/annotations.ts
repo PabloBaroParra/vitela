@@ -18,27 +18,33 @@ import type {
   AnnotationEdit,
   Comment,
   FreeTextLayout,
+  LineDash,
   PagePoint,
   PageRect,
   PageSize,
   Rgb,
+  StrokeStyle,
 } from '../core/types.js';
 import { ANNOTATION_NOT_FOUND, EngineError } from '../core/errors.js';
 import { pageArguments, type CoreGeometry, type Owned } from './pageText.js';
+
+/** A `StrokeStyle` as the core takes it: width in points, opacity in percent, dash. Unchecked: the core refuses. */
+type StrokeArguments = [widthPt: number | undefined, opacityPercent: number | undefined, dash: string | undefined];
 
 /** core/pdf-wasm's annotation `EditCommand` constructors. Geometry in PDF space; colour `0xRRGGBB`. */
 export interface CoreAnnotationEdits {
   addHighlight(page: number, x: number, y: number, width: number, height: number, rgb: number): Owned;
   addUnderline(page: number, x: number, y: number, width: number, height: number, rgb: number): Owned;
   addStrikeout(page: number, x: number, y: number, width: number, height: number, rgb: number): Owned;
-  addShape(page: number, x: number, y: number, width: number, height: number, rgb: number): Owned;
-  addInk(page: number, points: Float64Array, rgb: number): Owned;
+  addShape(page: number, x: number, y: number, width: number, height: number, rgb: number, ...stroke: StrokeArguments): Owned;
+  addInk(page: number, points: Float64Array, rgb: number, ...stroke: StrokeArguments): Owned;
   addNote(page: number, x: number, y: number, width: number, height: number, contents: string): Owned;
   addFreeText(page: number, x: number, y: number, width: number, height: number, contents: string): Owned;
   addStamp(page: number, image: Uint8Array, x: number, y: number, width: number, height: number): Owned;
   moveAnnotation(id: number, dx: number, dy: number): Owned;
   resizeAnnotation(id: number, x: number, y: number, width: number, height: number): Owned;
   recolorAnnotation(id: number, rgb: number): Owned;
+  restrokeAnnotation(id: number, ...stroke: StrokeArguments): Owned;
   retextAnnotation(id: number, contents: string): Owned;
   removeAnnotation(id: number): Owned;
 }
@@ -62,6 +68,10 @@ export interface CoreAnnotation extends Owned {
   /** `x0, y0, x1, y1, ...`; only for ink. */
   readonly points: Float64Array;
   readonly color: number | undefined;
+  /** The line's width, opacity and dash; only for a shape and ink. */
+  readonly strokeWidthPt: number | undefined;
+  readonly strokeOpacityPercent: number | undefined;
+  readonly strokeDash: string | undefined;
   readonly contents: string;
   readonly layout: CoreFreeTextLines | undefined;
 }
@@ -138,6 +148,11 @@ export function unpackRgb(rgb: number): Rgb {
   return { r: (rgb >> 16) & 0xff, g: (rgb >> 8) & 0xff, b: rgb & 0xff };
 }
 
+/** What `stroke` leaves out crosses as absent: the default for a new line, unchanged for one there is. */
+function strokeArguments(stroke: Partial<StrokeStyle> = {}): StrokeArguments {
+  return [stroke.widthPt, stroke.opacityPercent, stroke.dash];
+}
+
 /**
  * The core command for `edit`. `frameOf` gives the frame of a page by
  * position, `pageOf` the position of an annotation's page in the snapshot,
@@ -181,13 +196,13 @@ export function annotationCommand(
     }
     case 'addShape': {
       const [x, y, width, height] = box(edit.page, edit.rect);
-      return edits.addShape(edit.page, x, y, width, height, packRgb(edit.color));
+      return edits.addShape(edit.page, x, y, width, height, packRgb(edit.color), ...strokeArguments(edit.stroke));
     }
     case 'addInk': {
       const frame = frameOf(edit.page);
       const flat = new Float64Array(edit.points.length * 2);
       edit.points.forEach((point, i) => flat.set(frame?.pointToPdf(point) ?? [point.x, point.y], i * 2));
-      return edits.addInk(edit.page, flat, packRgb(edit.color));
+      return edits.addInk(edit.page, flat, packRgb(edit.color), ...strokeArguments(edit.stroke));
     }
     case 'addNote': {
       const [x, y, width, height] = box(edit.page, edit.rect);
@@ -212,6 +227,8 @@ export function annotationCommand(
     }
     case 'recolorAnnotation':
       return edits.recolorAnnotation(edit.id, packRgb(edit.color));
+    case 'restrokeAnnotation':
+      return edits.restrokeAnnotation(edit.id, ...strokeArguments(edit.stroke));
     case 'retextAnnotation':
       return edits.retextAnnotation(edit.id, edit.contents);
     case 'removeAnnotation':
@@ -252,8 +269,9 @@ function decodeAnnotation(entry: CoreAnnotation, frame: PageFrame): Annotation |
   const base = { id: entry.id, pageIndex: entry.page };
   const kind = entry.kind;
   if (kind === 'ink') {
-    if (entry.color === undefined) return null;
-    return { ...base, kind, points: frame.pointsFromPdf(entry.points), color: unpackRgb(entry.color) };
+    const stroke = decodeStroke(entry);
+    if (entry.color === undefined || !stroke) return null;
+    return { ...base, kind, points: frame.pointsFromPdf(entry.points), color: unpackRgb(entry.color), stroke };
   }
   if (entry.rect.length !== 4) return null;
   const rect = frame.rectFromPdf(entry.rect);
@@ -261,8 +279,11 @@ function decodeAnnotation(entry: CoreAnnotation, frame: PageFrame): Annotation |
     case 'highlight':
     case 'underline':
     case 'strikeout':
-    case 'shape':
       return entry.color === undefined ? null : { ...base, kind, rect, color: unpackRgb(entry.color) };
+    case 'shape': {
+      const stroke = decodeStroke(entry);
+      return entry.color === undefined || !stroke ? null : { ...base, kind, rect, color: unpackRgb(entry.color), stroke };
+    }
     case 'note':
       return { ...base, kind, rect, contents: entry.contents };
     case 'stamp':
@@ -279,6 +300,14 @@ function decodeAnnotation(entry: CoreAnnotation, frame: PageFrame): Annotation |
     default:
       return null;
   }
+}
+
+const DASHES: readonly LineDash[] = ['solid', 'dashed', 'dotted'];
+
+function decodeStroke({ strokeWidthPt, strokeOpacityPercent, strokeDash }: CoreAnnotation): StrokeStyle | null {
+  const dash = DASHES.find((known) => known === strokeDash);
+  if (strokeWidthPt === undefined || strokeOpacityPercent === undefined || !dash) return null;
+  return { widthPt: strokeWidthPt, opacityPercent: strokeOpacityPercent, dash };
 }
 
 /** Copies the core's comments into plain ones on the page as drawn and frees them. */

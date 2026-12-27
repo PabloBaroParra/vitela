@@ -1,16 +1,17 @@
 // The selected annotation's toolbar: what it is and where, Move to, Resize,
-// Edit text and the colours — only those its kind takes — and Delete. Floats
+// Edit text, the colours and the stroke — only those its kind takes — and Delete. Floats
 // over the pages so selecting never moves them under the pointer.
 // Presentational.
 
 import type { CSSProperties, RefObject } from 'react';
-import type { Annotation, Rgb } from '@vitela/core';
+import type { Annotation, Rgb, StrokeStyle } from '@vitela/core';
 import { useT } from '../../i18n/LocaleContext';
 import { PALETTE } from './drawing';
 import { formatPt } from './editDialogs';
 import { annotationBounds, canRecolor, canResize, canRetext, kindName } from './editGeometry';
 import { focusing } from './focusing';
 import { colorCss } from './geometry';
+import { StrokeControls } from './StrokeControls';
 import type { DialogKind } from './useAnnotationEditing';
 import { useKeepFocus } from './useKeepFocus';
 
@@ -19,6 +20,8 @@ interface AnnotationToolbarProps {
   readonly annotation: Annotation;
   readonly onDialog: (kind: DialogKind) => void;
   readonly onColor: (color: Rgb) => void;
+  /** Ends once the change has, made or refused. */
+  readonly onStroke: (change: Partial<StrokeStyle>) => void | Promise<unknown>;
   /** Shows the text of a note. */
   readonly onRead: () => void;
   readonly onRemove: () => void;
@@ -26,7 +29,8 @@ interface AnnotationToolbarProps {
   readonly onFocusLost: () => void;
 }
 
-export function AnnotationToolbar({ toolbar, annotation, onDialog, onColor, onRead, onRemove, onFocusLost }: AnnotationToolbarProps) {
+export function AnnotationToolbar(props: AnnotationToolbarProps) {
+  const { toolbar, annotation, onDialog, onColor, onStroke, onRead, onRemove, onFocusLost } = props;
   const t = useT();
   useKeepFocus(toolbar, onFocusLost);
   const { left, top, width, height } = annotationBounds(annotation);
@@ -75,6 +79,15 @@ export function AnnotationToolbar({ toolbar, annotation, onDialog, onColor, onRe
             />
           ))}
         </span>
+      )}
+      {'stroke' in annotation && (
+        // Keyed: a choice on its way for one annotation is never shown for another.
+        <StrokeControls
+          key={annotation.id}
+          label={t('annotations.selectedStrokeGroup')}
+          stroke={annotation.stroke}
+          onChange={onStroke}
+        />
       )}
       <button type="button" aria-keyshortcuts="Delete Backspace" onClick={focusing(onRemove)}>
         {t('annotations.delete')}

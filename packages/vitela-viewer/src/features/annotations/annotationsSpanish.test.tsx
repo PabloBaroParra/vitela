@@ -18,6 +18,7 @@ import { PALETTE } from './drawing';
 import { parseMove, parseResize } from './editDialogs';
 import { annotationLabel } from './editGeometry';
 import { SignatureDialog } from './SignatureDialog';
+import { DEFAULT_STROKE } from './stroke';
 import { readStampImage, useStamps } from './useStamps';
 
 beforeAll(() => {
@@ -35,18 +36,22 @@ const es = createTranslator(viewerCatalogs, 'es');
 
 const LETTER: PageSize = { widthPt: 612, heightPt: 792, rotationDegrees: 0 };
 const box = { left: 100, top: 200, width: 80, height: 40 };
-const shape: Annotation = { id: 3, pageIndex: 1, kind: 'shape', rect: box, color: PALETTE[0]!.color };
+const shape: Annotation = { id: 3, pageIndex: 1, kind: 'shape', rect: box, color: PALETTE[0]!.color, stroke: DEFAULT_STROKE };
 
 describe('the annotation tools in Spanish', () => {
   it('names the drawing tools, the colours and why they are off', () => {
-    const { getByRole } = render(
-      <DrawToolbar tool="ink" onTool={vi.fn()} color={PALETTE[0]!.color} onColor={vi.fn()} onImage={vi.fn()} allowed={false} ready />,
+    const { getByRole, getByLabelText } = render(
+      <DrawToolbar tool="ink" onTool={vi.fn()} color={PALETTE[0]!.color} onColor={vi.fn()} stroke={DEFAULT_STROKE} onStroke={vi.fn()} onImage={vi.fn()} allowed={false} ready />,
       { wrapper: spanish },
     );
     expect(getByRole('toolbar', { name: 'Dibujar' })).toBeTruthy();
     for (const name of ['Seleccionar', 'Tinta', 'Forma', 'Nota', 'Texto libre', 'Imagen', 'Amarillo', 'Azul']) {
       expect(getByRole('button', { name })).toBeTruthy();
     }
+    expect(getByRole('group', { name: 'Trazo' })).toBeTruthy();
+    expect(getByLabelText('Grosor del trazo').textContent).toContain('12 pt');
+    expect(getByLabelText('Opacidad').textContent).toContain('50 %');
+    expect(getByLabelText('Estilo de línea').textContent).toBe('ContinuaDiscontinuaPunteada');
     const note = document.getElementById(getByRole('button', { name: 'Tinta' }).getAttribute('aria-describedby')!);
     expect(note?.textContent).toBe(
       'Este PDF no permite anotaciones, así que Tinta, Forma, Nota, Texto libre e Imagen están desactivadas.',
@@ -61,6 +66,7 @@ describe('the annotation tools in Spanish', () => {
         annotation={shape}
         onDialog={vi.fn()}
         onColor={vi.fn()}
+        onStroke={vi.fn()}
         onRead={vi.fn()}
         onRemove={vi.fn()}
         onFocusLost={vi.fn()}
@@ -69,6 +75,7 @@ describe('the annotation tools in Spanish', () => {
     );
     expect(getByRole('toolbar', { name: 'Anotación' })).toBeTruthy();
     expect(getByText('Forma en 100, 200 pt, 80 × 40 pt')).toBeTruthy();
+    expect(getByRole('group', { name: 'Trazo de la anotación' })).toBeTruthy();
     for (const name of ['Mover a…', 'Redimensionar…', 'Eliminar', 'Rojo']) expect(getByRole('button', { name })).toBeTruthy();
     expect(annotationLabel(shape, es)).toBe('Forma en la página 2');
   });

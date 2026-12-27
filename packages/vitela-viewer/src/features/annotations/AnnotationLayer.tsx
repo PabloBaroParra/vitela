@@ -11,11 +11,10 @@
 import { memo, useId } from 'react';
 import type { Annotation, PageSize } from '@vitela/core';
 import { colorCss, freeTextFrame, markupRule, RULE_PT } from './geometry';
+import { lineProps, strokedBox } from './stroke';
 
-/** How opaque markup, shapes and ink are drawn, as the native shells draw them. */
+/** How opaque a highlight is drawn, as the native shells draw it. */
 export const ANNOTATION_OPACITY = 0.45;
-/** Outline of a shape and the width of an ink stroke, in points (the saved default border). */
-const STROKE_PT = 1;
 
 interface AnnotationLayerProps {
   /** The page as drawn: its size in points and its turn. */
@@ -94,20 +93,8 @@ function Mark({ annotation, rotation, clipId, image }: MarkProps) {
       );
     }
     case 'shape': {
-      const { left, top, width, height } = annotation.rect;
-      return (
-        <rect
-          {...tag}
-          className="annotation-mark"
-          x={left}
-          y={top}
-          width={width}
-          height={height}
-          fill="none"
-          stroke={colorCss(annotation.color)}
-          strokeWidth={STROKE_PT}
-        />
-      );
+      const { stroke, color, rect } = annotation;
+      return <rect {...tag} className="annotation-mark" {...lineProps(stroke, color)} {...strokedBox(rect, stroke.widthPt)} />;
     }
     case 'ink':
       return (
@@ -115,11 +102,7 @@ function Mark({ annotation, rotation, clipId, image }: MarkProps) {
           {...tag}
           className="annotation-mark"
           points={annotation.points.map(({ x, y }) => `${x},${y}`).join(' ')}
-          fill="none"
-          stroke={colorCss(annotation.color)}
-          strokeWidth={STROKE_PT}
-          strokeLinecap="round"
-          strokeLinejoin="round"
+          {...lineProps(annotation.stroke, annotation.color)}
         />
       );
     case 'note': {

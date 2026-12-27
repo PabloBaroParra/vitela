@@ -3,10 +3,10 @@
 // (`useAnnotationEdits.change`): a key pressed twice builds its second move
 // from where the first one left the annotation. `null` asks for nothing, so
 // nothing is recorded: a drag back to where it began, a nudge against the
-// page's edge, the colour or text it already has, or an edit the kind does
+// page's edge, the colour, line or text it already has, or an edit the kind does
 // not take (the core refuses those). Pure.
 
-import type { Annotation, AnnotationEdit, PageRect, PageSize, Rgb } from '@vitela/core';
+import type { Annotation, AnnotationEdit, PageRect, PageSize, Rgb, StrokeStyle } from '@vitela/core';
 import {
   annotationBounds,
   canRecolor,
@@ -90,6 +90,17 @@ export function recolor(color: Rgb): EditBuild {
     const { r, g, b } = current.color;
     if (r === color.r && g === color.g && b === color.b) return null;
     return { kind: 'recolorAnnotation', id: current.id, color };
+  };
+}
+
+/** Changes what `change` names of the line of a shape or ink. */
+export function restroke(change: Partial<StrokeStyle>): EditBuild {
+  return (current) => {
+    if (!('stroke' in current)) return null;
+    const next = { ...current.stroke, ...change };
+    const { widthPt, opacityPercent, dash } = current.stroke;
+    if (next.widthPt === widthPt && next.opacityPercent === opacityPercent && next.dash === dash) return null;
+    return { kind: 'restrokeAnnotation', id: current.id, stroke: change };
   };
 }
 

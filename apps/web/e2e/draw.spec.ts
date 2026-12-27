@@ -4,11 +4,13 @@
 // dialog open with the core's error for a character Helvetica (WinAnsi)
 // cannot show. Saved, the download carries `/Ink`, `/Square`, `/Text` and
 // `/FreeText`, and reopens with pdfium painting them. A shape on a page
-// turned 90° lands in the file where it was drawn.
+// turned 90° lands in the file where it was drawn. Ink and a shape take a
+// width, an opacity and a dash, before drawing and once selected, and the
+// download's /BS and /CA hold them.
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { saveAsDownload } from './organize';
-import { annotationRects } from './pdfObjects';
+import { annotationRects, subtypeDictionaries } from './pdfObjects';
 import { buildPdf, type PageSpec } from './pdf';
 import { expectPagePainted, inkedPixelCount, loadApp, openBytes, pageSlot } from './support';
 
@@ -133,6 +135,77 @@ test('draws ink, a shape, a note and a text box, and saves /Ink /Square /Text /F
   await expectPagePainted(page, 1);
   await expect(page.locator('.annotation-layer [data-annotation-id]')).toHaveCount(0);
   expect((await inkedPixelCount(page, 1)).inked).toBeGreaterThan(blank + 200);
+});
+
+test('draws ink and a shape with a chosen stroke, changes and undoes it, and saves /BS and /CA', async ({ page }) => {
+  await loadApp(page);
+  await openBytes(page, 'stroke.pdf', buildPdf([LETTER]));
+  await expectPagePainted(page, 1);
+  const blank = (await inkedPixelCount(page, 1)).inked;
+  const draw = page.getByRole('toolbar', { name: 'Draw' });
+  await expect(draw.getByRole('group', { name: 'Stroke' })).toHaveCount(0);
+
+  // Ink: 4 pt, dashed. The line being drawn already has it.
+  await draw.getByRole('button', { name: 'Blue' }).click();
+  await button(page, 'Ink').click();
+  await draw.getByLabel('Stroke width').selectOption('4 pt');
+  await draw.getByLabel('Line style').selectOption('Dashed');
+  const start = await onPage(page, 80, 300);
+  const end = await onPage(page, 300, 340);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(end.x, end.y, { steps: 6 });
+  const preview = page.locator('.drawing-layer__preview polyline');
+  await expect(preview).toHaveAttribute('stroke-width', '4');
+  await expect(preview).toHaveAttribute('stroke-dasharray', '12 12');
+  await page.mouse.up();
+  await expect(marks(page, 'ink')).toHaveAttribute('stroke-dasharray', '12 12');
+
+  // A shape keeps a stroke of its own: 6 pt at 50%.
+  await button(page, 'Shape').click();
+  await expect(draw.getByLabel('Stroke width')).toHaveValue('1');
+  await draw.getByLabel('Stroke width').selectOption('6 pt');
+  await draw.getByLabel('Opacity').selectOption('50%');
+  await stroke(page, [100, 100], [200, 150], [300, 200]);
+  const shape = marks(page, 'shape');
+  await expect(shape).toHaveAttribute('stroke-width', '6');
+  await expect(shape).toHaveAttribute('stroke-opacity', '0.5');
+
+  // Escape from a choice lets the tool go; the focus is not lost with it.
+  await draw.getByLabel('Opacity').focus();
+  await page.keyboard.press('Escape');
+  await expect(button(page, 'Select')).toBeFocused();
+
+  // Selected, its own toolbar shows what it has; each choice is one step.
+  const pressed = await onPage(page, 200, 150);
+  await page.mouse.click(pressed.x, pressed.y);
+  const bar = page.getByRole('toolbar', { name: 'Annotation', exact: true });
+  await expect(bar.getByLabel('Stroke width')).toHaveValue('6');
+  await expect(bar.getByLabel('Opacity')).toHaveValue('50');
+  await bar.getByLabel('Line style').selectOption('Dotted');
+  await expect(shape).toHaveAttribute('stroke-dasharray', '6 12');
+  await bar.getByLabel('Stroke width').selectOption('12 pt');
+  await expect(shape).toHaveAttribute('stroke-width', '12');
+  await bar.getByLabel('Stroke width').focus();
+  await page.keyboard.press('Control+z');
+  await expect(shape).toHaveAttribute('stroke-width', '6');
+  await expect(shape).toHaveAttribute('stroke-dasharray', '6 12');
+  await expect(bar.getByLabel('Stroke width')).toHaveValue('6');
+
+  const { bytes } = await saveAsDownload(page);
+  const [square] = subtypeDictionaries(bytes, 'Square');
+  expect(square).toMatch(/\/CA\s+0?\.5\b/);
+  expect(square).toMatch(/\/W\s+6\b/);
+  expect(square).toMatch(/\/D\s*\[\s*6\s+12\s*\]/);
+  const [ink] = subtypeDictionaries(bytes, 'Ink');
+  expect(ink).not.toContain('/CA');
+  expect(ink).toMatch(/\/W\s+4\b/);
+  expect(ink).toMatch(/\/D\s*\[\s*12\s+12\s*\]/);
+
+  // Reopened, pdfium paints them.
+  await openBytes(page, 'stroked.pdf', bytes);
+  await expectPagePainted(page, 1);
+  expect((await inkedPixelCount(page, 1)).inked).toBeGreaterThan(blank + 1000);
 });
 
 test('a shape on a page turned 90° lands in the file where it was drawn', async ({ page }) => {

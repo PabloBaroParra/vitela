@@ -22,7 +22,7 @@ import { AnnotationToolbar } from '../annotations/AnnotationToolbar';
 import { DraftDialog } from '../annotations/DraftDialog';
 import { DrawToolbar } from '../annotations/DrawToolbar';
 import { SignatureDialog } from '../annotations/SignatureDialog';
-import { recolor } from '../annotations/editBuilds';
+import { recolor, restroke } from '../annotations/editBuilds';
 import { useAnnotationEditing } from '../annotations/useAnnotationEditing';
 import { pageKey, useAnnotationEdits } from '../annotations/useAnnotationEdits';
 import { useDrawing } from '../annotations/useDrawing';
@@ -225,8 +225,8 @@ export function DocumentViewer({
     if (armed) clearSelection();
   }, [armed, clearSelection]);
   const drawingInput = useMemo<DrawingInput | null>(
-    () => armed && { tool: armed, color: drawing.color, busy: editing.pending, onGesture: drawing.onGesture },
-    [armed, drawing.color, editing.pending, drawing.onGesture],
+    () => armed && { tool: armed, color: drawing.color, stroke: drawing.stroke, busy: editing.pending, onGesture: drawing.onGesture },
+    [armed, drawing.color, drawing.stroke, editing.pending, drawing.onGesture],
   );
 
   // Select also picks annotations: one selection at a time, text or annotation.
@@ -664,7 +664,8 @@ export function DocumentViewer({
               toolbar={annotationToolbar}
               annotation={selected}
               onDialog={annotating.openDialog}
-              onColor={(color) => annotating.changeSelected(recolor(color))}
+              onColor={(color) => void annotating.changeSelected(recolor(color))}
+              onStroke={(change) => annotating.changeSelected(restroke(change))}
               onRead={() => selected.kind === 'note' && setReading({ ...selected, author: null, date: null })}
               onRemove={annotating.removeSelected}
               onFocusLost={focusPages}
@@ -724,6 +725,8 @@ export function DocumentViewer({
                 onTool={drawing.choose}
                 color={drawing.color}
                 onColor={drawing.setColor}
+                stroke={drawing.stroke}
+                onStroke={drawing.setStroke}
                 onImage={drawing.pickImage}
                 allowed={editing.allowed}
                 ready={!editing.pending}

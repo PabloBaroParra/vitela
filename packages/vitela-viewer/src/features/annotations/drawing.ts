@@ -7,7 +7,7 @@
 // by the zoom (`toPagePoint`), and the core turns the result into PDF space
 // whatever the page's `/Rotate`. Sizes and thresholds are the native shells'.
 
-import type { AnnotationEdit, PagePoint, PageRect, PageSize, Rgb } from '@vitela/core';
+import type { AnnotationEdit, PagePoint, PageRect, PageSize, Rgb, StrokeStyle } from '@vitela/core';
 import type { en } from '../../i18n/messages/annotations';
 import type { ParamsOf } from '../../i18n/translate';
 import { isSideways } from './geometry';
@@ -173,10 +173,16 @@ export function finishGesture(tool: ArmedTool, points: readonly PagePoint[], pag
   }
 }
 
-/** The edit a stroke or a shape makes on `page`, in `color`. Notes and free text wait for their text. */
-export function drawnEdit(tool: 'ink' | 'shape', page: number, gesture: Gesture, color: Rgb): AnnotationEdit | null {
-  if (tool === 'ink') return gesture.kind === 'stroke' ? { kind: 'addInk', page, points: gesture.points, color } : null;
-  return gesture.kind === 'box' ? { kind: 'addShape', page, rect: gesture.rect, color } : null;
+/** The edit a stroke or a shape makes on `page`, in `color`, its line drawn as `stroke`. Notes and free text wait for their text. */
+export function drawnEdit(
+  tool: 'ink' | 'shape',
+  page: number,
+  gesture: Gesture,
+  color: Rgb,
+  stroke: StrokeStyle,
+): AnnotationEdit | null {
+  if (tool === 'ink') return gesture.kind === 'stroke' ? { kind: 'addInk', page, points: gesture.points, color, stroke } : null;
+  return gesture.kind === 'box' ? { kind: 'addShape', page, rect: gesture.rect, color, stroke } : null;
 }
 
 /** The edit a note or text box makes once its text is typed. */
