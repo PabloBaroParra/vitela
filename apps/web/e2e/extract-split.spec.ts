@@ -31,7 +31,9 @@ async function downloadsOf(page: Page, confirm: Locator, count: number): Promise
   });
   await confirm.click();
   await all;
-  return Promise.all(downloads.map(async (download) => ({ name: download.suggestedFilename(), bytes: readFileSync(await download.path()) })));
+  const files = await Promise.all(downloads.map(async (download) => ({ name: download.suggestedFilename(), bytes: readFileSync(await download.path()) })));
+  // By name: the browser may announce downloads that start together in any order.
+  return files.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 test('extracts pages 2-3 to a PDF holding exactly those pages, which opens', async ({ page }) => {

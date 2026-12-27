@@ -31,6 +31,21 @@ async function scrollOffset(page: Page): Promise<{ left: number; top: number }> 
   return scroller(page).evaluate((node) => ({ left: node.scrollLeft, top: node.scrollTop }));
 }
 
+/** The scroll once it is at rest: the browser goes on settling a swipe for a few frames after the finger lifts. */
+async function restingOffset(page: Page): Promise<{ left: number; top: number }> {
+  return scroller(page).evaluate(async (node) => {
+    const frame = () => new Promise((done) => requestAnimationFrame(done));
+    let last = { left: node.scrollLeft, top: node.scrollTop };
+    for (let still = 0; still < 10; ) {
+      await frame();
+      const now = { left: node.scrollLeft, top: node.scrollTop };
+      still = now.left === last.left && now.top === last.top ? still + 1 : 0;
+      last = now;
+    }
+    return last;
+  });
+}
+
 /**
  * A one-finger drag from (x, y) by (dx, dy) CSS px, sent as raw touch input: the browser decides,
  * as on a phone, whether it scrolls (by the touch-action where it lands) or goes to the page.
@@ -73,7 +88,7 @@ test('in Edit content a finger scrolls the page both ways from an item, a tap se
   await expect(selectedOutline(page)).toHaveAttribute('data-kind', 'image');
 
   // Now a finger on it drags the image, not the page.
-  const held = await scrollOffset(page);
+  const held = await restingOffset(page);
   const box = (await selectedOutline(page).boundingBox())!;
   await swipe(page, middle.x, middle.y, -60, -60);
   await expect.poll(async () => (await selectedOutline(page).boundingBox({ timeout: 1_000 }).catch(() => null))?.x ?? box.x, { timeout: 30_000 }).not.toBe(box.x);
