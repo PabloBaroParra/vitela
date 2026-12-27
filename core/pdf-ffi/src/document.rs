@@ -337,6 +337,30 @@ impl DocumentState {
                     color: color.into(),
                 },
             )?,
+            FfiEditCommand::AddStyledShape {
+                page,
+                rect,
+                color,
+                style,
+            } => {
+                let shape = NewAnnotation::Shape {
+                    rect: rect.into(),
+                    color: color.into(),
+                };
+                crate::annotation_style::styled(self.add_annotation(page, shape)?, style)?
+            }
+            FfiEditCommand::AddStyledInk {
+                page,
+                points,
+                color,
+                style,
+            } => {
+                let ink = NewAnnotation::Ink {
+                    points: points.into_iter().map(|p| (p.x, p.y)).collect(),
+                    color: color.into(),
+                };
+                crate::annotation_style::styled(self.add_annotation(page, ink)?, style)?
+            }
             FfiEditCommand::AddTextNote {
                 page,
                 rect,
@@ -908,6 +932,8 @@ fn is_annotation_command(command: &FfiEditCommand) -> bool {
         | FfiEditCommand::AddStrikeout { .. }
         | FfiEditCommand::AddShape { .. }
         | FfiEditCommand::AddInk { .. }
+        | FfiEditCommand::AddStyledShape { .. }
+        | FfiEditCommand::AddStyledInk { .. }
         | FfiEditCommand::AddTextNote { .. }
         | FfiEditCommand::AddFreeText { .. }
         | FfiEditCommand::SetAnnotationContents { .. }
@@ -1555,19 +1581,38 @@ mod tests {
     /// How an annotation is drawn needs the permission to annotate, as its
     /// colour does.
     #[test]
-    fn changing_the_look_of_an_annotation_is_an_annotation_command() {
+    fn choosing_the_look_of_an_annotation_is_an_annotation_command() {
         let annotation_id = 1;
+        let color = crate::types::FfiColor { r: 1, g: 2, b: 3 };
+        let style = crate::FfiAnnotationStyle {
+            opacity_percent: 50,
+            stroke: None,
+        };
         for command in [
             FfiEditCommand::RestyleAnnotation {
                 annotation_id,
-                color: crate::types::FfiColor { r: 1, g: 2, b: 3 },
+                color,
             },
             FfiEditCommand::SetAnnotationStyle {
                 annotation_id,
-                style: crate::FfiAnnotationStyle {
-                    opacity_percent: 50,
-                    stroke: None,
+                style,
+            },
+            FfiEditCommand::AddStyledShape {
+                page: 0,
+                rect: FfiRect {
+                    x: 1.0,
+                    y: 1.0,
+                    width: 9.0,
+                    height: 9.0,
                 },
+                color,
+                style,
+            },
+            FfiEditCommand::AddStyledInk {
+                page: 0,
+                points: vec![],
+                color,
+                style,
             },
         ] {
             assert!(is_annotation_command(&command), "{command:?}");

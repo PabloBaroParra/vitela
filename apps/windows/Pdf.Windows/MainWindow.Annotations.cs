@@ -150,6 +150,7 @@ public sealed partial class MainWindow
         NoteButton.IsChecked = _armedAnnotation == AnnotationKind.TextNote;
         FreeTextButton.IsChecked = _armedAnnotation == AnnotationKind.FreeText;
         StampButton.IsChecked = _armedAnnotation == AnnotationKind.Stamp;
+        UpdateAnnotationStyleMenus();
     }
 
     private void ConnectAnnotationPointer(PageSlot slot, int pageIndex)
@@ -380,7 +381,7 @@ public sealed partial class MainWindow
                 return;
             }
             var color = new PdfCoreColor(DefaultAnnotationColor.R, DefaultAnnotationColor.G, DefaultAnnotationColor.B);
-            await ApplyEditAsync(new PdfCoreEdit.Add(PdfCoreAnnotationKind.Ink, (uint)pageIndex, new PdfCoreRect(0, 0, 0, 0), color, [.. points.Select(p => new PdfCorePoint(p.X, p.Y))]));
+            await ApplyEditAsync(new PdfCoreEdit.Add(PdfCoreAnnotationKind.Ink, (uint)pageIndex, new PdfCoreRect(0, 0, 0, 0), color, [.. points.Select(p => new PdfCorePoint(p.X, p.Y))], Style: _drawingStyles.For(tool)));
             return;
         }
         var rect = NormalizedRect(completed.Origin, completed.Current, tool);
@@ -402,7 +403,7 @@ public sealed partial class MainWindow
             await PlaceFreeTextAsync((uint)pageIndex, completed.Origin, completed.Current);
             return;
         }
-        await ApplyEditAsync(new PdfCoreEdit.Add((PdfCoreAnnotationKind)tool, (uint)pageIndex, rect, CoreColorFor(tool)));
+        await ApplyEditAsync(new PdfCoreEdit.Add((PdfCoreAnnotationKind)tool, (uint)pageIndex, rect, CoreColorFor(tool), Style: _drawingStyles.For(tool)));
     }
 
     /// <summary>
@@ -591,7 +592,7 @@ public sealed partial class MainWindow
         ResizeAnnotationButton.IsEnabled = GrowButton.IsEnabled && !_isBusy;
         var restyleEnabled = enabled && selected is not null && SupportsRestyle(selected.Kind);
         AnnotationColorButton.IsEnabled = restyleEnabled;
-        UpdateAnnotationStyleMenus(enabled && !_isBusy);
+        UpdateAnnotationStyleMenus();
         UpdateFormToolbar();
         UpdateSigningControls();
         UpdateDrawSignatureControls();
@@ -736,7 +737,7 @@ public sealed partial class MainWindow
             var slot = _slots[toolDrag.PageIndex];
             if (tool == AnnotationKind.Ink && toolDrag.Trace?.Points is { Count: > 0 } points)
             {
-                DrawInkStroke(slot, (uint)toolDrag.PageIndex, points, GoldenrodAnnotationColor, style: null, selected: false);
+                DrawInkStroke(slot, (uint)toolDrag.PageIndex, points, GoldenrodAnnotationColor, _drawingStyles.For(tool), selected: false);
             }
             else
             {
@@ -745,8 +746,10 @@ public sealed partial class MainWindow
                 // The default yellow is hard to see as an outline, so it is previewed darker.
                 var chosen = _markupColors.For(tool);
                 if (chosen == DefaultAnnotationColor) chosen = GoldenrodAnnotationColor;
-                var brush = new SolidColorBrush(global::Windows.UI.Color.FromArgb(255, chosen.R, chosen.G, chosen.B));
-                var preview = new Rectangle { Stroke = isRule ? null : brush, Fill = isRule ? brush : null, StrokeThickness = 2 };
+                var style = _drawingStyles.For(tool);
+                var brush = new SolidColorBrush(global::Windows.UI.Color.FromArgb(AnnotationStyles.Alpha(255, style), chosen.R, chosen.G, chosen.B));
+                var preview = new Rectangle { Stroke = isRule ? null : brush, Fill = isRule ? brush : null, StrokeThickness = style is null ? 2 : AnnotationStyles.Thickness(style, slot.Scale, selected: false) };
+                ApplyDash(preview, style);
                 PlaceOverPage(preview, slot, toolDrag.PageIndex, SelectedTextMarks.Painted(tool, new AnnotationRect(rect.X, rect.Y, rect.Width, rect.Height)), minSide: 2);
                 slot.Annotations.Children.Add(preview);
             }

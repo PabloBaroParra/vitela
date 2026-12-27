@@ -533,7 +533,7 @@ internal enum PdfCoreAnnotationKind { Highlight, Underline, Strikeout, Ink, Shap
 internal sealed record PdfCoreAnnotation(ulong Id, uint PageIndex, PdfCoreAnnotationKind Kind, PdfCoreRect? Rect, PdfCoreColor? Color, IReadOnlyList<PdfCorePoint> Points, string? Contents = null, FreeTextLayout? Layout = null, AnnotationStyle? Style = null);
 internal abstract record PdfCoreEdit
 {
-    public sealed record Add(PdfCoreAnnotationKind Kind, uint PageIndex, PdfCoreRect Rect, PdfCoreColor Color, IReadOnlyList<PdfCorePoint>? Points = null, string? Contents = null) : PdfCoreEdit;
+    public sealed record Add(PdfCoreAnnotationKind Kind, uint PageIndex, PdfCoreRect Rect, PdfCoreColor Color, IReadOnlyList<PdfCorePoint>? Points = null, string? Contents = null, AnnotationStyle? Style = null) : PdfCoreEdit;
     public sealed record Remove(ulong AnnotationId) : PdfCoreEdit;
     public sealed record Move(ulong AnnotationId, double Dx, double Dy) : PdfCoreEdit;
     public sealed record Resize(ulong AnnotationId, PdfCoreRect Rect) : PdfCoreEdit;

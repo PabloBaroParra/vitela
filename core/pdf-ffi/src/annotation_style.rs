@@ -107,6 +107,14 @@ pub(crate) fn set_style(
     Ok(pdf_annotate::replace_annotation(annotations, after)?)
 }
 
+/// `add`, a command that adds an annotation, with that annotation in `style`.
+pub(crate) fn styled(mut add: Command, style: FfiAnnotationStyle) -> Result<Command, FfiError> {
+    if let Command::AddAnnotation(annotation) = &mut add {
+        apply(annotation, style)?;
+    }
+    Ok(add)
+}
+
 fn apply(annotation: &mut Annotation, style: FfiAnnotationStyle) -> Result<(), FfiError> {
     let new_opacity = Opacity::from_percent(style.opacity_percent)
         .ok_or_else(|| refused("an opacity is a percentage from 1 to 100"))?;

@@ -138,3 +138,39 @@ fn a_style_the_annotation_cannot_have_is_refused_and_changes_nothing() {
     ));
     assert_eq!(styles(&handle), before);
 }
+
+#[test]
+fn a_shape_and_an_ink_stroke_are_added_in_a_chosen_style_as_one_step() {
+    let handle = drawn();
+    let (page, rect, color) = (0, RECT, COLOR);
+    let points = vec![FfiPoint { x: 1.0, y: 1.0 }, FfiPoint { x: 9.0, y: 9.0 }];
+    let add = |style| {
+        [
+            FfiEditCommand::AddStyledShape {
+                page,
+                rect,
+                color,
+                style,
+            },
+            FfiEditCommand::AddStyledInk {
+                page,
+                points: points.clone(),
+                color,
+                style,
+            },
+        ]
+    };
+
+    let style = line(25, 6, FfiDashPattern::Dotted);
+    for command in add(style) {
+        apply_edit(&handle, command).expect("add");
+        assert_eq!(styles(&handle).last(), Some(&Some(style)));
+        assert!(undo(&handle));
+        assert_eq!(handle.annotations().len(), 4, "one step");
+    }
+
+    for command in add(line(0, 6, FfiDashPattern::Solid)) {
+        assert!(apply_edit(&handle, command).is_err());
+        assert_eq!(handle.annotations().len(), 4);
+    }
+}

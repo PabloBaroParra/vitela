@@ -906,6 +906,20 @@ pub enum FfiEditCommand {
         points: Vec<FfiPoint>,
         color: FfiColor,
     },
+    /// `AddShape` in a style chosen beforehand, as one undo step.
+    AddStyledShape {
+        page: u32,
+        rect: FfiRect,
+        color: FfiColor,
+        style: FfiAnnotationStyle,
+    },
+    /// `AddInk` in a style chosen beforehand, as one undo step.
+    AddStyledInk {
+        page: u32,
+        points: Vec<FfiPoint>,
+        color: FfiColor,
+        style: FfiAnnotationStyle,
+    },
     AddTextNote {
         page: u32,
         rect: FfiRect,
