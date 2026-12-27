@@ -165,6 +165,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ,("places the marks, the note and the editor of selected text", SelectedTextMarksTests.RunAsync)
     ,("floats a bar beside selected text only while reading", SelectionBarTests.RunAsync)
     ,("marks text in the chosen colour and keeps the recent ones", MarkupColorsTests.RunAsync)
+    ,("sets the opacity, width and dash of an annotation", AnnotationStyleTests.RunAsync)
     ,("keeps samples out of release, names Open PDF… and Save as…, and never defaults to a destructive answer", UsabilityDialogsTests.RunAsync)
     ,("derives the checked mode-bar mode from the screen and the tools page", ShellModeTests.RunAsync)
     ,("keeps document tabs in strip order and routes opens, closes and drops between them", DocumentTabsTests.RunAsync)
@@ -5021,6 +5022,10 @@ sealed partial class FakeDocument(uint pageCount, double widthPt = 595, double h
                 var ids = _ids.GetRange((int)move.From, (int)move.Count);
                 _ids.RemoveRange((int)move.From, (int)move.Count);
                 _ids.InsertRange((int)move.To, ids);
+                break;
+            case PdfCoreEdit.SetStyle styled:
+                var at = Annotations.FindIndex(annotation => annotation.Id == styled.AnnotationId);
+                Annotations[at] = Annotations[at] with { Style = styled.Style };
                 break;
             case PdfCoreEdit.Restyle restyle:
                 var index = Annotations.FindIndex(annotation => annotation.Id == restyle.AnnotationId);

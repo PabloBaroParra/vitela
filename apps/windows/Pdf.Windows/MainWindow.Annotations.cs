@@ -591,6 +591,7 @@ public sealed partial class MainWindow
         ResizeAnnotationButton.IsEnabled = GrowButton.IsEnabled && !_isBusy;
         var restyleEnabled = enabled && selected is not null && SupportsRestyle(selected.Kind);
         AnnotationColorButton.IsEnabled = restyleEnabled;
+        UpdateAnnotationStyleMenus(enabled && !_isBusy);
         UpdateFormToolbar();
         UpdateSigningControls();
         UpdateDrawSignatureControls();
@@ -699,7 +700,7 @@ public sealed partial class MainWindow
             var slot = _slots[(int)annotation.PageIndex];
             if (annotation.Kind == AnnotationKind.Ink)
             {
-                DrawInkStroke(slot, annotation.PageIndex, annotation.Points, ResolveDisplayColor(annotation), selected: _selectedAnnotationId == annotation.Id);
+                DrawInkStroke(slot, annotation.PageIndex, annotation.Points, ResolveDisplayColor(annotation), annotation.Style, selected: _selectedAnnotationId == annotation.Id);
             }
             else if (annotation.Rect is not null)
             {
@@ -714,7 +715,7 @@ public sealed partial class MainWindow
             if (dragging.Kind == AnnotationKind.Ink)
             {
                 var moved = dragging.Points.Select(point => new AnnotationPoint(point.X + dx, point.Y + dy)).ToList();
-                DrawInkStroke(_slots[move.PageIndex], (uint)move.PageIndex, moved, ResolveDisplayColor(dragging), selected: true);
+                DrawInkStroke(_slots[move.PageIndex], (uint)move.PageIndex, moved, ResolveDisplayColor(dragging), dragging.Style, selected: true);
             }
             else if (dragging.Rect is { } bounds)
             {
@@ -735,7 +736,7 @@ public sealed partial class MainWindow
             var slot = _slots[toolDrag.PageIndex];
             if (tool == AnnotationKind.Ink && toolDrag.Trace?.Points is { Count: > 0 } points)
             {
-                DrawInkStroke(slot, (uint)toolDrag.PageIndex, points, GoldenrodAnnotationColor, selected: false);
+                DrawInkStroke(slot, (uint)toolDrag.PageIndex, points, GoldenrodAnnotationColor, style: null, selected: false);
             }
             else
             {
@@ -781,25 +782,28 @@ public sealed partial class MainWindow
             return;
         }
         var isRule = annotation.Kind is AnnotationKind.Underline or AnnotationKind.Strikeout;
-        var brush = new SolidColorBrush(global::Windows.UI.Color.FromArgb(220, color.R, color.G, color.B));
-        var shape = new Rectangle { Stroke = isRule ? null : brush, Fill = annotation.Kind == AnnotationKind.Highlight ? new SolidColorBrush(global::Windows.UI.Color.FromArgb(100, color.R, color.G, color.B)) : isRule ? brush : null, StrokeThickness = selected ? 3 : 2 };
+        var brush = new SolidColorBrush(global::Windows.UI.Color.FromArgb(AnnotationStyles.Alpha(220, annotation.Style), color.R, color.G, color.B));
+        var shape = new Rectangle { Stroke = isRule ? null : brush, Fill = annotation.Kind == AnnotationKind.Highlight ? new SolidColorBrush(global::Windows.UI.Color.FromArgb(AnnotationStyles.Alpha(100, annotation.Style), color.R, color.G, color.B)) : isRule ? brush : null };
+        shape.StrokeThickness = annotation.Style?.Stroke is null ? (selected ? 3 : 2) : AnnotationStyles.Thickness(annotation.Style, slot.Scale, selected);
+        ApplyDash(shape, annotation.Style);
         PlaceOverPage(shape, slot, (int)pageIndex, SelectedTextMarks.Painted(annotation.Kind, rect), minSide: 2);
         AttachNoteTooltip(shape, annotation);
         slot.Annotations.Children.Add(shape);
     }
 
     /// <summary>A freehand stroke as a polyline — <c>Ink</c> has no rect, only the traced points.</summary>
-    private void DrawInkStroke(PageSlot slot, uint pageIndex, IReadOnlyList<AnnotationPoint> points, AnnotationColor color, bool selected)
+    private void DrawInkStroke(PageSlot slot, uint pageIndex, IReadOnlyList<AnnotationPoint> points, AnnotationColor color, AnnotationStyle? style, bool selected)
     {
         if (points.Count < 2) return;
         var polyline = new Polyline
         {
-            Stroke = new SolidColorBrush(global::Windows.UI.Color.FromArgb(220, color.R, color.G, color.B)),
-            StrokeThickness = selected ? 3 : 2,
+            Stroke = new SolidColorBrush(global::Windows.UI.Color.FromArgb(AnnotationStyles.Alpha(220, style), color.R, color.G, color.B)),
+            StrokeThickness = AnnotationStyles.Thickness(style, slot.Scale, selected),
             StrokeLineJoin = PenLineJoin.Round,
             StrokeStartLineCap = PenLineCap.Round,
             StrokeEndLineCap = PenLineCap.Round,
         };
+        ApplyDash(polyline, style);
         foreach (var point in points)
         {
             var placed = PlaceOnPage(slot, (int)pageIndex, point);

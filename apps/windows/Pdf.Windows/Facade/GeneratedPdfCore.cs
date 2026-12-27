@@ -492,17 +492,24 @@ internal sealed partial class GeneratedPdfCore : IPdfCore
 
     private static PdfCoreAnnotation ConvertAnnotation(FfiAnnotation annotation) => annotation.Kind switch
     {
-        FfiAnnotationKind.Highlight value => new(annotation.Id, annotation.Page, PdfCoreAnnotationKind.Highlight, Rect(value.Rect), Color(value.Color), []),
-        FfiAnnotationKind.Underline value => new(annotation.Id, annotation.Page, PdfCoreAnnotationKind.Underline, Rect(value.Rect), Color(value.Color), []),
-        FfiAnnotationKind.Strikeout value => new(annotation.Id, annotation.Page, PdfCoreAnnotationKind.Strikeout, Rect(value.Rect), Color(value.Color), []),
-        FfiAnnotationKind.Ink value => new(annotation.Id, annotation.Page, PdfCoreAnnotationKind.Ink, null, Color(value.Color), [.. value.Points.Select(point => new PdfCorePoint(point.X, point.Y))]),
-        FfiAnnotationKind.Shape value => new(annotation.Id, annotation.Page, PdfCoreAnnotationKind.Shape, Rect(value.Rect), Color(value.Color), []),
+        FfiAnnotationKind.Highlight value => new(annotation.Id, annotation.Page, PdfCoreAnnotationKind.Highlight, Rect(value.Rect), Color(value.Color), [], Style: Style(annotation.Style)),
+        FfiAnnotationKind.Underline value => new(annotation.Id, annotation.Page, PdfCoreAnnotationKind.Underline, Rect(value.Rect), Color(value.Color), [], Style: Style(annotation.Style)),
+        FfiAnnotationKind.Strikeout value => new(annotation.Id, annotation.Page, PdfCoreAnnotationKind.Strikeout, Rect(value.Rect), Color(value.Color), [], Style: Style(annotation.Style)),
+        FfiAnnotationKind.Ink value => new(annotation.Id, annotation.Page, PdfCoreAnnotationKind.Ink, null, Color(value.Color), [.. value.Points.Select(point => new PdfCorePoint(point.X, point.Y))], Style: Style(annotation.Style)),
+        FfiAnnotationKind.Shape value => new(annotation.Id, annotation.Page, PdfCoreAnnotationKind.Shape, Rect(value.Rect), Color(value.Color), [], Style: Style(annotation.Style)),
         FfiAnnotationKind.TextNote value => new(annotation.Id, annotation.Page, PdfCoreAnnotationKind.TextNote, Rect(value.Rect), null, [], value.Contents),
         FfiAnnotationKind.Stamp value => new(annotation.Id, annotation.Page, PdfCoreAnnotationKind.Stamp, Rect(value.Rect), null, []),
         FfiAnnotationKind.FreeText value => new(annotation.Id, annotation.Page, PdfCoreAnnotationKind.FreeText, Rect(value.Rect), null, [], value.Contents,
             new FreeTextLayout(value.FontSizePt, [.. value.Lines.Select(line => new FreeTextLine(line.Text, line.XPt, line.BaselineFromTopPt))], Overflow: false)),
         _ => throw new InvalidOperationException("Unsupported annotation kind."),
     };
+
+    // DashPattern lists the core's patterns in the core's order.
+    private static AnnotationStyle? Style(FfiAnnotationStyle? style) => style is null ? null
+        : new(style.OpacityPercent, style.Stroke is { } stroke ? new AnnotationStroke(stroke.WidthPt, (DashPattern)stroke.Dash) : null);
+
+    private static FfiAnnotationStyle Style(AnnotationStyle style) =>
+        new(style.OpacityPercent, style.Stroke is { } stroke ? new FfiStroke(stroke.WidthPt, (FfiDashPattern)stroke.Dash) : null);
 
     private static FfiEditCommand ConvertEdit(PdfCoreEdit edit) => edit switch
     {
@@ -518,6 +525,7 @@ internal sealed partial class GeneratedPdfCore : IPdfCore
         PdfCoreEdit.Move value => new FfiEditCommand.MoveAnnotation(value.AnnotationId, value.Dx, value.Dy),
         PdfCoreEdit.Resize value => new FfiEditCommand.ResizeAnnotation(value.AnnotationId, Rect(value.Rect)),
         PdfCoreEdit.Restyle value => new FfiEditCommand.RestyleAnnotation(value.AnnotationId, Color(value.Color)),
+        PdfCoreEdit.SetStyle value => new FfiEditCommand.SetAnnotationStyle(value.AnnotationId, Style(value.Style)),
         PdfCoreEdit.SetDocumentInfo value => new FfiEditCommand.SetDocumentInfo(new FfiDocumentInfo(
             value.After.Title,
             value.After.Author,

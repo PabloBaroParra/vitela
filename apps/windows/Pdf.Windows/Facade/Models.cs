@@ -321,7 +321,7 @@ public sealed record FreeTextLine(string Text, double XPt, double BaselineFromTo
 /// <summary>The core's layout of a FreeText box — what the saved file will paint.</summary>
 public sealed record FreeTextLayout(double FontSizePt, IReadOnlyList<FreeTextLine> Lines, bool Overflow);
 
-public sealed record Annotation(ulong Id, uint PageIndex, AnnotationKind Kind, AnnotationRect? Rect, AnnotationColor? Color, IReadOnlyList<AnnotationPoint> Points, string? Contents = null, FreeTextLayout? Layout = null);
+public sealed record Annotation(ulong Id, uint PageIndex, AnnotationKind Kind, AnnotationRect? Rect, AnnotationColor? Color, IReadOnlyList<AnnotationPoint> Points, string? Contents = null, FreeTextLayout? Layout = null, AnnotationStyle? Style = null);
 public sealed record Comment(uint PageIndex, AnnotationRect Rect, string Contents, string? Author, string? Date, ulong? AnnotationId);
 
 public sealed record AnnotationState(string SessionId, IReadOnlyList<Annotation> Annotations, bool EditingAllowed, bool CanUndo, bool CanRedo)
