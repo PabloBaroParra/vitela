@@ -166,6 +166,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ,("floats a bar beside selected text only while reading", SelectionBarTests.RunAsync)
     ,("marks text in the chosen colour and keeps the recent ones", MarkupColorsTests.RunAsync)
     ,("puts a duplicated annotation one step down and right, on its page", AnnotationDuplicateTests.RunAsync)
+    ,("words a comment's date as the reader's day", CommentTests.WordsDatesAsync)
     ,("remembers the drawing styles and recent colours between runs", DrawingPresetStoreTests.RunAsync)
     ,("sets the opacity, width and dash of an annotation", AnnotationStyleTests.RunAsync)
     ,("keeps samples out of release, names Open PDF… and Save as…, and never defaults to a destructive answer", UsabilityDialogsTests.RunAsync)
@@ -1341,7 +1342,7 @@ static async Task PreservesNoteContentsAsync()
     var session = (await facade.OpenAsync(new DocumentSource("notes.pdf", [1]))).Value!;
     var document = core.LastDocument!;
     document.EditingAllowed = false;
-    document.Comments.Add(new Comment(0, new AnnotationRect(10, 20, 30, 40), "Saved — 日本語", "Zoë", "D:20261008", null));
+    document.Comments.Add(new CommentThread(new Comment(0, new AnnotationRect(10, 20, 30, 40), "Saved — 日本語", "Zoë", "D:20261008", null), []));
     document.Annotations.Add(new PdfCoreAnnotation(7, 0, PdfCoreAnnotationKind.TextNote,
         new PdfCoreRect(10, 20, 30, 40), null, [], "  First line\rSecond line — 日本語  "));
     document.Annotations.Add(new PdfCoreAnnotation(8, 0, PdfCoreAnnotationKind.TextNote,
@@ -4412,7 +4413,7 @@ sealed partial class FakeCore : IPdfCore
     }
 
     public IReadOnlyList<PdfCoreAnnotation> Annotations(IPdfCoreDocument document) => ((FakeDocument)document).Annotations;
-    public IReadOnlyList<Comment> Comments(IPdfCoreDocument document) => ((FakeDocument)document).Comments;
+    public IReadOnlyList<CommentThread> Comments(IPdfCoreDocument document) => ((FakeDocument)document).Comments;
 
     /// <summary>The runs <see cref="ReadPageContent"/> reports, on every page.</summary>
     public IReadOnlyList<PdfCoreContentTextRun> PageTextRuns { get; init; } =
@@ -4965,7 +4966,7 @@ sealed partial class FakeDocument(uint pageCount, double widthPt = 595, double h
     /// </summary>
     public bool FullRewriteAllowed { get; set; } = true;
     public List<PdfCoreAnnotation> Annotations { get; } = [];
-    public List<Comment> Comments { get; } = [];
+    public List<CommentThread> Comments { get; } = [];
     public bool CanUndo { get; private set; }
     public bool CanRedo { get; private set; }
     private ulong _nextAnnotationId;

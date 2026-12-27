@@ -134,12 +134,12 @@ public sealed partial class MainWindow
         await OpenDocumentAsync("Saved comments", await File.ReadAllBytesAsync(Path.Combine(output, "note-history-fixture.pdf")));
         await RefreshAnnotationStateAsync();
         SelectToolPage("Annotate"); // Comments is a section of Annotate.
-        var savedComment = _annotationState!.Comments.Single(comment => comment.Contents == "  First line\rSecond line  ");
+        var savedComment = _annotationState!.Comments.Select(thread => thread.Root).Single(comment => comment.Contents == "  First line\rSecond line  ");
         // The core lifts a saved comment into its model (it has an id an edit
         // can name), but the canvas lists no annotation for it: pdfium draws it.
         if (savedComment.AnnotationId is null || _annotationState.Annotations.Count != 0)
             throw new Exception("Saved comment is not lifted with an id, or became a canvas annotation.");
-        var commentButton = _commentsList.Children.OfType<Button>().Single(button => Equals(button.Tag, savedComment));
+        var commentButton = _commentsList.Children.OfType<StackPanel>().Single(card => ((CommentThread)card.Tag).Root == savedComment).Children.OfType<Button>().First();
         if (!commentButton.IsEnabled) throw new Exception("Saved comment list entry disabled.");
         var invoke = (IInvokeProvider)new ButtonAutomationPeer(commentButton).GetPattern(PatternInterface.Invoke);
         invoke.Invoke();

@@ -88,7 +88,7 @@ internal interface IPdfCore
 
     IReadOnlyList<PdfCoreAnnotation> Annotations(IPdfCoreDocument document);
 
-    IReadOnlyList<Comment> Comments(IPdfCoreDocument document);
+    IReadOnlyList<CommentThread> Comments(IPdfCoreDocument document);
 
     PdfCoreDocumentInfo ReadDocumentInfo(IPdfCoreDocument document);
 

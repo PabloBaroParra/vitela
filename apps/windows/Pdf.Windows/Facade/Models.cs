@@ -324,9 +324,16 @@ public sealed record FreeTextLayout(double FontSizePt, IReadOnlyList<FreeTextLin
 public sealed record Annotation(ulong Id, uint PageIndex, AnnotationKind Kind, AnnotationRect? Rect, AnnotationColor? Color, IReadOnlyList<AnnotationPoint> Points, string? Contents = null, FreeTextLayout? Layout = null, AnnotationStyle? Style = null);
 public sealed record Comment(uint PageIndex, AnnotationRect Rect, string Contents, string? Author, string? Date, ulong? AnnotationId);
 
+/// <summary>
+/// A comment and its replies. <paramref name="TextEditable"/> is the core's
+/// answer for the root's text while the thread is unlocked; a locked thread
+/// refuses everything but unlocking it.
+/// </summary>
+public sealed record CommentThread(Comment Root, IReadOnlyList<Comment> Replies, bool Resolved = false, bool Locked = false, bool TextEditable = false);
+
 public sealed record AnnotationState(string SessionId, IReadOnlyList<Annotation> Annotations, bool EditingAllowed, bool CanUndo, bool CanRedo)
 {
-    public IReadOnlyList<Comment> Comments { get; init; } = [];
+    public IReadOnlyList<CommentThread> Comments { get; init; } = [];
 
     /// <summary>
     /// The annotation reading <paramref name="comment"/> selects: its id when

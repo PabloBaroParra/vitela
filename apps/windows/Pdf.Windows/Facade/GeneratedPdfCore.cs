@@ -199,10 +199,13 @@ internal sealed partial class GeneratedPdfCore : IPdfCore
         catch (FfiException error) { throw Translate(error); }
     }
 
-    public IReadOnlyList<Comment> Comments(IPdfCoreDocument document) =>
-        [.. ((GeneratedDocument)document).Handle.Comments().Select(comment => new Comment(
-            comment.Page, new AnnotationRect(comment.Rect.X, comment.Rect.Y, comment.Rect.Width, comment.Rect.Height),
-            comment.Contents, comment.Author, comment.Date, comment.AnnotationId))];
+    public IReadOnlyList<CommentThread> Comments(IPdfCoreDocument document) =>
+        [.. ((GeneratedDocument)document).Handle.CommentThreads().Select(thread =>
+        {
+            var rect = new AnnotationRect(thread.Rect.X, thread.Rect.Y, thread.Rect.Width, thread.Rect.Height);
+            Comment Convert(FfiThreadComment comment) => new(thread.Page, rect, comment.Contents, comment.Author, comment.Date, comment.AnnotationId);
+            return new CommentThread(Convert(thread.Root), [.. thread.Replies.Select(Convert)], thread.Resolved, thread.Locked, thread.Root.TextEditable);
+        })];
 
     public PdfCoreDocumentInfo ReadDocumentInfo(IPdfCoreDocument document)
     {

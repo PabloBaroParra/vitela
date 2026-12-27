@@ -504,6 +504,54 @@ comments-empty = Este documento no tiene comentarios.
 comments-page = Página { $page }
 comments-read-title = Comentario — página { $page }
 comments-close = Cerrar
+# $count (Number) - comments in the document.
+comments-title = Comentarios ({ $count })
+comments-resolved = Resuelto
+comments-locked = Bloqueado para evitar cambios accidentales
+comments-resolve = Resolver
+comments-reopen = Reabrir
+comments-more = Más acciones
+comments-edit = Editar
+comments-copy = Copiar texto
+comments-lock = Bloquear
+comments-unlock = Desbloquear
+comments-delete-thread = Eliminar hilo
+comments-reply = Responder
+comments-save = Guardar
+comments-cancel = Cancelar
+comments-read-only = Los comentarios de un PDF añadido no se pueden cambiar.
+comments-did-resolve = Comentario resuelto.
+comments-did-reopen = Comentario reabierto.
+comments-did-reply = Respuesta añadida.
+comments-did-edit = Comentario editado.
+comments-did-lock = Comentario bloqueado.
+comments-did-unlock = Comentario desbloqueado.
+comments-did-delete = Hilo de comentarios eliminado.
+comments-did-copy = Texto del comentario copiado.
+comments-copy-failed = No se pudo copiar el texto del comentario.
+# $time (String) - hours and minutes.
+comments-date-today = Hoy, { $time }
+comments-date-yesterday = Ayer
+# $day (Number), $month (String) - the short month name.
+comments-date-day = { $day } { $month }
+# $day (Number), $month (String), $year (String).
+comments-date-day-year = { $day } { $month } { $year }
+# $month (Number) - 1 to 12.
+comments-month =
+    { $month ->
+        [1] ene
+        [2] feb
+        [3] mar
+        [4] abr
+        [5] may
+        [6] jun
+        [7] jul
+        [8] ago
+        [9] sept
+        [10] oct
+        [11] nov
+       *[12] dic
+    }
 
 ## Forms: toolbar, field kinds and fill panel
 
