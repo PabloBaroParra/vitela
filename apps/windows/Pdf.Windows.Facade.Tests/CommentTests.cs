@@ -50,6 +50,63 @@ internal static class CommentTests
         return Task.CompletedTask;
     }
 
+    public static Task SummarizesAsync()
+    {
+        static Comment By(string? author, string text, string? date = null, uint page = 0) => new(page, new(0, 0, 1, 1), text, author, date, 1);
+        CommentThread mark = new(By("Ana", "Check the totals", "D:20261210090500Z"), [By("Ben", "Fixed", "D:20261211090500+01'00'"), By(null, "Thanks\rsee page 4")], Resolved: true)
+            { Subtype = "Highlight", Color = new(255, 230, 0) };
+        CommentThread[] threads = [mark, new(By("*Eve*", "First\r\n\r\n# Third"), []), new(By("Ana", "  ", "D:20261212090500-05'30'", 2), [])];
+        void Same(string expected, string actual) => Check(expected == actual, $"wrote\n{actual}\nnot\n{expected}");
+
+        Same("""
+            # Comments on my\\_report.pdf
+
+            3 of 12 comments: the ones the search and filters show.
+
+            ## Page 1
+
+            ### 1. Highlight · Ana · 2026-12-10 09:05 UTC · Resolved
+
+            Color: #FFE600
+
+            > Check the totals
+
+            - **Ben** · 2026-12-11 09:05 +01:00: Fixed
+            - **No author**: Thanks
+              see page 4
+
+            ### 2. Note · \\*Eve\\* · Open
+
+            > First
+            >
+            > \\# Third
+
+            ## Page 3
+
+            ### 3. Note · Ana · 2026-12-12 09:05 -05:30 · Open
+
+            > *(no text)*
+
+            """.ReplaceLineEndings("\n").Replace("\\\\", "\\"), new CommentSummary("my_report.pdf", threads, 12).Markdown());
+        Same("\uFEFFThread,Page,Type,Entry,Author,Date,Color,Status,Text\r\n"
+            + "1,1,Highlight,Comment,Ana,2026-12-10 09:05 UTC,#FFE600,Resolved,Check the totals\r\n"
+            + "1,1,Highlight,Reply,Ben,2026-12-11 09:05 +01:00,#FFE600,Resolved,Fixed\r\n"
+            + "1,1,Highlight,Reply,No author,,#FFE600,Resolved,\"Thanks\nsee page 4\"\r\n"
+            + "2,1,Note,Comment,*Eve*,,,Open,\"First\n\n# Third\"\r\n"
+            + "3,3,Note,Comment,Ana,2026-12-12 09:05 -05:30,,Open,\r\n", new CommentSummary("a.pdf", threads, 3).Csv());
+        Same("# Comments on a.pdf\n\n0 comments.\n", new CommentSummary("a.pdf", [], 0).Markdown());
+        foreach (var (line, escaped) in new[] { ("- item", "\\- item"), ("1. first", "1\\. first"), ("[link](x) <b>", "\\[link\\](x) \\<b\\>"), ("  code", "&#32;&#32;code"), ("2024 total. Done!", "2024 total. Done!"), ("&lt;b&gt; & co", "\\&lt;b\\&gt; \\& co") })
+            Same(escaped, CommentSummary.Escape(line));
+        foreach (var (field, written) in new[] { ("a, b", "\"a, b\""), ("say \"hi\"", "\"say \"\"hi\"\"\""), ("=HYPERLINK(\"x\")", "\"'=HYPERLINK(\"\"x\"\")\""), ("+1", "'+1"), ("-1", "'-1"), ("@SUM(A1)", "'@SUM(A1)"),
+            // A ";" ends a cell where that is the list separator.
+            ("ok;=1+1", "ok;'=1+1"), ("ok; \"=1", "\"ok; \"\"'=1\""), ("a\n\t@x", "\"a\n\t'@x\""), ("a-b; c = d", "a-b; c = d") })
+            Same(written, CommentSummary.Field(field));
+        // A name cannot start a heading of its own.
+        var forged = new CommentSummary("a.pdf", [new(By("Ana\r\n\n# Approved", "x"), [By("Ben\r## Page 9", "y")])], 1).Markdown();
+        Check(forged.Contains("\n### 1. Note · Ana # Approved · Open\n") && forged.Contains("\n- **Ben ## Page 9**: y\n"), forged);
+        return Task.CompletedTask;
+    }
+
     public static Task SearchesAsync()
     {
         static Comment Said(string? author, string text) => new(0, new(0, 0, 1, 1), text, author, null, 1);

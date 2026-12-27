@@ -112,6 +112,10 @@ public sealed partial class MainWindow
             case PaletteCommand.Dropdown: return ArmPaletteToggle("Sign", PlaceDropdownButton, PlaceDropdownButton_Click);
 
             case PaletteCommand.ExportImages: return ClickIfEnabled(ExportImagesButton, ExportImagesButton_Click);
+            case PaletteCommand.ExportCommentsMarkdown or PaletteCommand.ExportCommentsCsv:
+                ShowPaletteToolsPage("Annotate");
+                await ExportCommentsAsync(command == PaletteCommand.ExportCommentsCsv ? ".csv" : ".md");
+                return true;
             case PaletteCommand.Watermark:
                 ShowPaletteToolsPage("Edit");
                 return ClickIfEnabled(AddWatermarkButton, AddWatermarkButton_Click);

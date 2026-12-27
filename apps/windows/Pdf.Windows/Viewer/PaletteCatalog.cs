@@ -15,7 +15,7 @@ internal enum PaletteCommand
     GoToPage, PageField, TogglePagesPanel, ToggleToolsPanel, ShowAnnotations,
     Highlight, Underline, Strikeout, Ink, Note, TextBox, Shape, Stamp,
     TextField, Checkbox, RadioGroup, Dropdown,
-    ExportImages, Watermark, Compress,
+    ExportImages, Watermark, Compress, ExportCommentsMarkdown, ExportCommentsCsv,
     AddPdfs, Extract, Split,
     SignWithFile, SignWithToken, SignWithSystemCertificate, DrawSignature,
 }
@@ -191,6 +191,10 @@ internal static class PaletteCatalog
 
         new("document.export-images", PaletteCommand.ExportImages, PaletteCategory.Document, "Export images", null,
             "png jpeg jpg picture convert", "Exportar imágenes", "exportar imagen imágenes png jpeg foto convertir"),
+        new("document.export-comments-markdown", PaletteCommand.ExportCommentsMarkdown, PaletteCategory.Document, "Export comment summary as Markdown", null,
+            "review notes report md", "Exportar resumen de comentarios como Markdown", "revisión notas md"),
+        new("document.export-comments-csv", PaletteCommand.ExportCommentsCsv, PaletteCategory.Document, "Export comment summary as CSV", null,
+            "review notes report spreadsheet", "Exportar resumen de comentarios como CSV", "revisión notas hoja de cálculo"),
         new("document.watermark", PaletteCommand.Watermark, PaletteCategory.Document, "Add watermark", null,
             "stamp logo overlay background", "Añadir marca de agua", "marca agua sello logo fondo"),
         new("document.compress", PaletteCommand.Compress, PaletteCategory.Document, "Compress", null,
@@ -258,6 +262,7 @@ internal static class PaletteCatalog
                 true => null,
             },
         PaletteCommand.ExportImages => Pages(context, "Open a PDF before exporting it."),
+        PaletteCommand.ExportCommentsMarkdown or PaletteCommand.ExportCommentsCsv => Pages(context, "Open a PDF before exporting it.") ?? context.TextExtractionRefusal,
         // AddWatermarkButton follows ContentEditButton: the annotation snapshot
         // must have arrived, then the session's content permission.
         PaletteCommand.Watermark => Pages(context, "Open a PDF before adding a watermark.")

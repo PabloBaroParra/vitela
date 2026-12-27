@@ -263,6 +263,7 @@ internal static class PaletteCatalogTests
             (PaletteCommand.Highlight, "Open a PDF before annotating."),
             (PaletteCommand.TextField, "Open a PDF before adding form fields."),
             (PaletteCommand.ExportImages, "Open a PDF before exporting it."),
+            (PaletteCommand.ExportCommentsCsv, "Open a PDF before exporting it."),
             (PaletteCommand.Watermark, "Open a PDF before adding a watermark."),
             (PaletteCommand.AddPdfs, "Open a PDF before organizing its pages."),
             (PaletteCommand.Extract, "Open a PDF before extracting pages."),

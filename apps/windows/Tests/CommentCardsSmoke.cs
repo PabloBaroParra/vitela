@@ -29,7 +29,7 @@ public partial class App : Application
         try
         {
             await _window.CommentCardsSmokeAsync();
-            File.AppendAllText(log, "PASS a card resolves, reopens, answers, retypes, locks, unlocks and deletes its thread; a locked thread offers only its unlocking; searching and filtering hide the other cards and survive an edit but not another document; a page heading goes to its page; deleting the shown comments asks, keeps the locked one and is one step; annotations hide and come back when one is read, selected or about to be drawn; a comment the file carried leaves the page when deleted and undo brings it back.");
+            File.AppendAllText(log, "PASS a card resolves, reopens, answers, retypes, locks, unlocks and deletes its thread; a locked thread offers only its unlocking; searching and filtering hide the other cards and survive an edit but not another document; a page heading goes to its page; deleting the shown comments asks, keeps the locked one and is one step; exporting asks which comments and writes them; annotations hide and come back when one is read, selected or about to be drawn; a comment the file carried leaves the page when deleted and undo brings it back.");
         }
         catch (Exception error) { File.AppendAllText(log, "FAIL " + error); }
         finally { _window.CloseAfterCommentCardsSmoke(); }
@@ -181,6 +181,26 @@ public sealed partial class MainWindow
         await Wait(() => _firstVisiblePage == 1, "The heading did not go to its page");
         await ApplyEditAsync(new PdfCoreEdit.SetCommentLocked(kept.Root.AnnotationId!.Value, true));
         RestoreAnnotationControls();
+        // The export asks which comments only while some are hidden; its file picker stays out of this.
+        Check((await AskCommentSummaryAsync("a.pdf"))!.Threads.Count == 3, "Exporting everything asks first");
+        _commentSearch.Text = "elsewhere";
+        await Wait(() => Shown().SequenceEqual([false, false, true]), "The search did not narrow the cards");
+        var asking = AskCommentSummaryAsync("a.pdf");
+        await Confirm(await Dialog());
+        var summary = (await asking)!;
+        Check(summary.Threads.Single().Root.Contents == "elsewhere" && summary.Total == 3, "The shown comments are not what is exported");
+        var file = Path.Combine(Environment.GetEnvironmentVariable("VITELA_SMOKE_OUTPUT")!, "summary.csv");
+        Check(await WriteCommentSummaryAsync(summary, file) == "Summary of 1 comment saved to summary.csv." && await File.ReadAllTextAsync(file) == summary.Csv()[1..], "The summary was not written");
+        Check((await File.ReadAllBytesAsync(file))[..3].SequenceEqual(new byte[] { 0xEF, 0xBB, 0xBF }), "The spreadsheet has no byte order mark, or two");
+        var refused = false;
+        using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            try { await WriteCommentSummaryAsync(summary with { Document = "b.pdf", Threads = [] }, file); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { refused = true; }
+        }
+        Check(refused && await File.ReadAllTextAsync(file) == summary.Csv()[1..] && Directory.GetFiles(Path.GetDirectoryName(file)!, "*.tmp").Length == 0, "A failed write lost the summary that was there, or left its own behind");
+        _commentSearch.Text = "";
+        await Wait(() => Shown().SequenceEqual([true, true, true]), "Clearing the search left cards hidden");
         Press(_deleteShownComments);
         var asks = await Dialog();
         Check(asks.Title.Equals("Delete 2 comments?") && ((TextBlock)asks.Content).Text.EndsWith("1 comment that cannot be deleted will be kept.", StringComparison.Ordinal), $"It asks {asks.Title}");

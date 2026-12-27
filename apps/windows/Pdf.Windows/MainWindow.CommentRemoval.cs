@@ -12,13 +12,17 @@ public sealed partial class MainWindow
 {
     private readonly Button _deleteShownComments = new();
 
-    /// <summary>The comments' heading, with the button that deletes the shown ones at its end.</summary>
+    /// <summary>The comments' heading, with the export menu and the button that deletes the shown ones at its end.</summary>
     private Grid CommentsHeader()
     {
         var header = new Grid { ColumnSpacing = 4 };
         header.ColumnDefinitions.Add(new());
         header.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        Grid.SetColumn(_deleteShownComments, 1);
+        header.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        var export = BuildCommentExport();
+        Grid.SetColumn(export, 1);
+        header.Children.Add(export);
+        Grid.SetColumn(_deleteShownComments, 2);
         header.Children.Add(_commentsHeading);
         header.Children.Add(_deleteShownComments);
         ToolbarIcon(_deleteShownComments, ShellIcon.Delete, I18n.T("comments-bulk-delete-all"));
@@ -39,6 +43,7 @@ public sealed partial class MainWindow
         _deleteShownComments.Visibility = _commentCards.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         // Pressing it says why when every shown comment has to stay.
         _deleteShownComments.IsEnabled = shown > 0 && _session is { } session && CommentsReady(session.SessionId);
+        UpdateCommentExport();
     }
 
     private async Task DeleteShownCommentsAsync()
