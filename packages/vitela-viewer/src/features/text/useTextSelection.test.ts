@@ -151,6 +151,36 @@ describe('useTextSelection', () => {
     expect(result.current.settled).toBe(true);
   });
 
+  it('drops what a cancelled drag selected, and any answer still coming for it', async () => {
+    const answers: ReturnType<typeof deferred<TextSelection>>[] = [];
+    const engine = fakeEngine({
+      selectText: () => {
+        const answer = deferred<TextSelection>();
+        answers.push(answer);
+        return answer.promise;
+      },
+    });
+    const { result } = renderHook(() => useTextSelection(engine, 4, () => {}));
+    act(() => result.current.input.start(0, { x: 0, y: 0 }));
+    act(() => result.current.input.extend({ x: 1, y: 0 }));
+    await act(async () => answers[0]!.resolve(selected('a')));
+    act(() => result.current.input.extend({ x: 2, y: 0 }));
+    act(() => result.current.input.cancel());
+    expect(result.current.selection).toBeNull();
+    expect(result.current.settled).toBe(true);
+    await act(async () => answers[1]!.resolve(selected('ab')));
+    expect(result.current.selection).toBeNull();
+  });
+
+  it('cancels only a drag: a selection already made stays', async () => {
+    const engine = fakeEngine({ selectWord: async () => selected('word') });
+    const { result } = renderHook(() => useTextSelection(engine, 4, () => {}));
+    act(() => result.current.input.selectWord(0, { x: 5, y: 5 }));
+    await waitFor(() => expect(result.current.settled).toBe(true));
+    act(() => result.current.input.cancel());
+    expect(result.current.selection?.text).toBe('word');
+  });
+
   it('is settled once a double-clicked word is in', async () => {
     const word = deferred<TextSelection>();
     const engine = fakeEngine({ selectWord: () => word.promise });

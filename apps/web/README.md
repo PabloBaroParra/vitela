@@ -169,6 +169,23 @@ watch build (`scripts/dev.mjs`) alongside Vite, so edits inside
   stays after a copy and goes with the selection, with something armed, in
   Edit content, or while the selection is scrolled out of view. The first
   Escape puts it away and keeps the selection; the next one drops that.
+  A touch the browser takes for a scroll (`pointercancel`) selects nothing,
+  and a page scrolled away under a drag ends the drag.
+- **Right-click menu:** a right click on the selected lines (Ctrl+click on a
+  Mac, a long press on a touch screen), or the Menu key / Shift+F10 with the
+  focus on the pages and the selection in view, opens `SelectionMenu`: Copy,
+  Highlight, Underline and Strikeout, the same actions again, also after
+  Escape put the toolbar away. Anywhere else the browser's own menu is left
+  alone. As on Linux the markup is listed but off when the PDF forbids
+  annotations (the reason is read out); it is off too while an edit runs. The
+  toolbar hides while the menu is open. Escape closes only the menu; so do
+  Tab, a press outside, a scroll, a zoom, a resize, leaving the window and the
+  selection going, and the focus goes back to the pages, before the action
+  runs. `ui/ContextMenu` is a popover (the browser's top layer), so nothing a
+  host page does to an ancestor clips or moves it, and `placeMenu` (pure)
+  keeps it inside the viewport; its list, `ui/MenuList`, is `MenuButton`'s.
+  A finger on the selected lines starts no new selection until it travels or
+  taps, so the long press finds the selection still there.
 
 ## Annotations
 

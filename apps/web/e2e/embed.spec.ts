@@ -8,7 +8,7 @@
 
 import { expect, test, type Page } from '@playwright/test';
 import { HOST_PORT } from './host/vite.config';
-import { buildPdf } from './pdf';
+import { buildPdf, lineBaseline } from './pdf';
 import { buildPng } from './png';
 import {
   dropFileAt,
@@ -18,11 +18,14 @@ import {
   openBytes,
   openFixture,
   pageSlot,
+  selectionMenu,
 } from './support';
 
 type Box = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
 
 const HOST = `http://127.0.0.1:${HOST_PORT}/`;
+/** Down to the middle of the first line `buildPdf` writes on a Letter page, in points. */
+const LINE_TOP_PT = 792 - lineBaseline({ widthPt: 612, heightPt: 792 }, 0) - 6;
 const RED_PNG = { name: 'red.png', mimeType: 'image/png', buffer: buildPng(200, 100, [220, 30, 30]) };
 
 /** Loads the host page and waits until the editor can open documents. */
@@ -291,3 +294,34 @@ test('undoes a stamp dropped on the editor without a click first', async ({ page
   await expect(stamps).toHaveCount(0);
 });
 
+test('opens the selected text’s menu at the pointer inside a host that moves, scales and clips the editor, and takes its keys', async ({ page }) => {
+  await loadHost(page);
+  await openBytes(page, 'menu.pdf', buildPdf([{ widthPt: 612, heightPt: 792, lines: ['Hello Vitela'] }]));
+  await page.locator('#host-frame').evaluate((frame) => {
+    Object.assign(frame.style, { transform: 'translate(30px, 10px) scale(0.9)', overflow: 'hidden', height: '420px' });
+    const scope = window as unknown as { keys: string[] };
+    scope.keys = [];
+    window.addEventListener('keydown', (event) => scope.keys.push(event.key));
+  });
+  const selection = pageSlot(page, 1).locator('.text-selection');
+  const slot = (await pageSlot(page, 1).boundingBox())!;
+  // The first line, a little over an inch down; the page as the host scaled it.
+  const line = { x: slot.x + (95 * slot.width) / 612, y: slot.y + (LINE_TOP_PT * slot.width) / 612 };
+  await page.mouse.dblclick(line.x, line.y);
+  await expect(selection).toHaveCount(1);
+  const text = (await selection.boundingBox())!;
+  const at = { x: text.x + text.width / 2, y: text.y + text.height / 2 };
+  await page.mouse.click(at.x, at.y, { button: 'right' });
+  const menu = selectionMenu(page);
+  await expect(menu.getByRole('menuitem', { name: 'Copy' })).toBeFocused();
+  const box = (await menu.boundingBox())!;
+  expect(Math.abs(box.x - at.x)).toBeLessThan(3);
+  expect(Math.abs(box.y - at.y)).toBeLessThan(3);
+  // The editor's look, not the host's.
+  expect(await styleOf(page, '.context-menu', ['background-color', 'font-size'])).toEqual({ 'background-color': EDITOR_SURFACE, 'font-size': '14px' });
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(selection).toHaveCount(1);
+  expect(await page.evaluate(() => (window as unknown as { keys: string[] }).keys)).toEqual([]);
+});

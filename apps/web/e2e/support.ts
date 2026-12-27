@@ -139,6 +139,11 @@ export function selectionToolbar(page: Page): Locator {
   return page.getByRole('toolbar', { name: 'Selection actions' });
 }
 
+/** The right-click menu of the selected text. */
+export function selectionMenu(page: Page): Locator {
+  return page.getByRole('menu', { name: 'Selection actions' });
+}
+
 /** The Copy of the toolbar above the pages, not the floating one's. */
 export function copyButton(page: Page): Locator {
   return page.getByRole('toolbar', { name: 'Text', exact: true }).getByRole('button', { name: 'Copy', exact: true });

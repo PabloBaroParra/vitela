@@ -1,6 +1,6 @@
 // Container: the open document as one vertically scrolling, virtualized
 // column of pages, with zoom, search, text selection (and the toolbar
-// floating by it), the session's
+// floating by it, and its right-click menu), the session's
 // annotations, markup over the selection, the drawing tools, image stamps
 // (picked or dropped on a page) and drawn signatures, selecting and editing
 // an annotation, going from one annotation to the next, the comments,
@@ -49,9 +49,11 @@ import { currentHit, hitsByPage, hitsOf } from '../search/searchState';
 import { useSearch } from '../search/useSearch';
 import { Signatures } from '../signatures/Signatures';
 import { SignaturesToggle } from '../signatures/SignaturesToggle';
+import { SelectionMenu } from '../text/SelectionMenu';
 import { SelectionToolbar } from '../text/SelectionToolbar';
 import { TextToolbar } from '../text/TextToolbar';
 import { useCopy } from '../text/useCopy';
+import { useSelectionMenu } from '../text/useSelectionMenu';
 import { useSelectionToolbar } from '../text/useSelectionToolbar';
 import { useTextSelection } from '../text/useTextSelection';
 import { HistoryControls } from './HistoryControls';
@@ -449,7 +451,9 @@ export function DocumentViewer({
   const active = useContext(WorkspaceActiveContext);
   const view = { left: pendingScroll?.x ?? metrics.left, top, width: metrics.width, height: metrics.height };
   const selectable = textAllowed && active && settled && !content.active && !armed && !fieldPlacement;
-  const selectionBar = useSelectionToolbar({ selection: selectable ? selection : null, slots: layout.slots, view, scale, scope });
+  const usable = selectable ? selection : null;
+  const selectionMenu = useSelectionMenu(usable, `${scale} ${metrics.width}x${metrics.height}`);
+  const selectionBar = useSelectionToolbar({ selection: usable, slots: layout.slots, view, scale, scope });
   const slots = [];
   if (range && metrics.height > 0 && active) {
     for (let index = range.first; index <= range.last; index++) {
@@ -624,16 +628,22 @@ export function DocumentViewer({
             data-tool={drawing.tool}
             data-field-armed={certificatePlacement ? 'place' : fieldArmed?.mode}
             data-certificate-armed={certificatePlacement ? true : undefined}
+            onContextMenu={selectionMenu.pages.onContextMenu}
+            onPointerDownCapture={selectionMenu.pages.onPointerDown}
             onKeyDown={(event) => {
+              selectionMenu.pages.onKeyDown(event);
               // The selected item's keys, pressed on the pages themselves (not on its toolbar).
               if (content.active && event.target === event.currentTarget && contentEdits.onKey(event.key, event.shiftKey)) {
                 event.preventDefault();
                 return;
               }
               if (event.key !== 'Escape') return;
-              // The first Escape only puts the selection's toolbar away.
+              // The first Escape only puts the selection's toolbar away, and
+              // lets go of an image still being read: taking the key hides it
+              // from the drawing tools, which would have.
               if (selectionBar.shown) {
                 event.preventDefault();
+                chooseTool('select');
                 selectionBar.dismiss();
                 return;
               }
@@ -653,12 +663,22 @@ export function DocumentViewer({
           >
             <div className="viewer__content" style={{ width: layout.width, height: layout.height + footRoom }}>
               {/* Ahead of the pages: Tab from them reaches it first. */}
-              {selectionBar.shown && (
+              {selectionBar.shown && !selectionMenu.anchor && (
                 <SelectionToolbar lines={selectionBar.lines} view={view} onCopy={copy.copy} markup={markup} onFocusLost={focusPages} />
               )}
               {slots}
             </div>
           </div>
+          {selectionMenu.anchor && (
+            <SelectionMenu
+              anchor={selectionMenu.anchor}
+              over={scroller}
+              onCopy={copy.copy}
+              markup={markup}
+              onReturnFocus={focusPages}
+              onClose={selectionMenu.close}
+            />
+          )}
           {selected && (
             <AnnotationToolbar
               toolbar={annotationToolbar}
