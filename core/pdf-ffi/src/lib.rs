@@ -90,7 +90,7 @@ mod watermark;
 pub use annotation_style::{FfiAnnotationStyle, FfiDashPattern, FfiStroke};
 pub use bitmap::BitmapHandle;
 pub use blocks::{document_blocks, FfiBlockSource, FfiDocumentBlock};
-pub use comments::FfiComment;
+pub use comments::{FfiComment, FfiCommentThread, FfiThreadComment};
 pub use compress::{
     compress_presets, compressed_save_will_invalidate_signatures, compression_refusal,
     save_compressed_to_bytes, save_compressed_to_path, FfiCompressOutcome, FfiCompressPreset,

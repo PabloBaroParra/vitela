@@ -37,7 +37,9 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use pdf_document::{AnnotationId, AnnotationKind, Command, Document, ImageItem, PageId, TextRun};
+use pdf_document::{
+    AnnotationId, AnnotationKind, Command, CommentMeta, Document, ImageItem, PageId, TextRun,
+};
 use pdf_manip::LopdfDocument;
 
 use crate::error::FfiError;
@@ -399,6 +401,61 @@ impl DocumentState {
                 dx,
                 dy,
             } => return self.change_annotation(annotation_id, AnnotationChange::Move { dx, dy }),
+            FfiEditCommand::AddCommentReply {
+                annotation_id,
+                contents,
+            } => pdf_annotate::add_reply(
+                &mut self.annotation_ids,
+                &self.document.annotations,
+                AnnotationId(annotation_id),
+                contents,
+                CommentMeta::default(),
+            )?,
+            FfiEditCommand::SetCommentResolved {
+                annotation_id,
+                resolved,
+            } => {
+                let id = AnnotationId(annotation_id);
+                let command = pdf_annotate::set_review_state(
+                    &mut self.annotation_ids,
+                    &self.document.annotations,
+                    id,
+                    crate::comments::review_status(resolved),
+                    CommentMeta::default(),
+                )?;
+                // What the thread already is records no step.
+                let was = pdf_save::comment_threads(&self.document, &self.base, &self.imported)
+                    .into_iter()
+                    .find(|thread| thread.root.annotation == Some(id))
+                    .and_then(|thread| thread.state)
+                    .is_some_and(|state| state.status.is_resolved());
+                if was == resolved {
+                    return Ok(None);
+                }
+                command
+            }
+            FfiEditCommand::SetCommentText {
+                annotation_id,
+                contents,
+            } => {
+                let id = AnnotationId(annotation_id);
+                return Ok(pdf_annotate::edit_comment_text(
+                    &self.document,
+                    id,
+                    &contents,
+                    None,
+                )?);
+            }
+            FfiEditCommand::SetCommentLocked {
+                annotation_id,
+                locked,
+            } => {
+                return Ok(pdf_annotate::set_comment_locked(
+                    &self.document.annotations,
+                    AnnotationId(annotation_id),
+                    locked,
+                )?)
+            }
             FfiEditCommand::ResizeAnnotation {
                 annotation_id,
                 rect,
@@ -939,6 +996,10 @@ fn is_annotation_command(command: &FfiEditCommand) -> bool {
         | FfiEditCommand::SetAnnotationContents { .. }
         | FfiEditCommand::RemoveAnnotation { .. }
         | FfiEditCommand::MoveAnnotation { .. }
+        | FfiEditCommand::AddCommentReply { .. }
+        | FfiEditCommand::SetCommentResolved { .. }
+        | FfiEditCommand::SetCommentText { .. }
+        | FfiEditCommand::SetCommentLocked { .. }
         | FfiEditCommand::ResizeAnnotation { .. }
         | FfiEditCommand::RestyleAnnotation { .. }
         | FfiEditCommand::SetAnnotationStyle { .. }
@@ -1140,6 +1201,16 @@ impl DocumentHandle {
                 date: comment.date,
                 annotation_id: comment.annotation.map(|id| id.0),
             })
+            .collect()
+    }
+
+    /// [`Self::comments`] with each comment's replies under it, and whether
+    /// the thread is resolved and locked (`pdf_save::comment_threads`).
+    pub fn comment_threads(&self) -> Vec<crate::FfiCommentThread> {
+        let state = self.lock();
+        pdf_save::comment_threads(&state.document, &state.base, &state.imported)
+            .into_iter()
+            .map(|thread| crate::comments::ffi_thread(&state.document, thread))
             .collect()
     }
 
@@ -1607,6 +1678,22 @@ mod tests {
                 },
                 color,
                 style,
+            },
+            FfiEditCommand::AddCommentReply {
+                annotation_id,
+                contents: String::new(),
+            },
+            FfiEditCommand::SetCommentResolved {
+                annotation_id,
+                resolved: true,
+            },
+            FfiEditCommand::SetCommentText {
+                annotation_id,
+                contents: String::new(),
+            },
+            FfiEditCommand::SetCommentLocked {
+                annotation_id,
+                locked: true,
             },
             FfiEditCommand::AddStyledInk {
                 page: 0,
