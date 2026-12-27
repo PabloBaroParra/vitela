@@ -533,6 +533,26 @@ async fn an_import_is_one_undo_step_whose_block_moves_and_saves() {
 }
 
 #[wasm_bindgen_test]
+async fn a_duplicated_page_is_rendered_at_once_and_is_one_step() {
+    let mut engine = engine().await;
+    let doc = engine
+        .open(pdfs::text_document(&["one", "two"]), None)
+        .unwrap();
+    assert!(engine.duplicate_pages(doc, 0, 1).unwrap().is_empty());
+    let blocks = engine.document_blocks(doc).unwrap();
+    assert_eq!(blocks[1].copy_of().as_deref(), Some("base"));
+    engine.refresh_preview(doc).unwrap();
+    let words = ["one", "two"];
+    assert_eq!(page_words(&mut engine, doc, &words), ["one", "one", "two"]);
+    assert!(engine.undo(doc).unwrap());
+    assert!(!engine.can_undo(doc).unwrap());
+
+    let signed = engine.open(pdfs::SIGNED.to_vec(), None).unwrap();
+    let err = engine.duplicate_pages(signed, 0, 1).unwrap_err();
+    assert_eq!(error_name(err), "UnsupportedOperation");
+}
+
+#[wasm_bindgen_test]
 async fn an_encrypted_import_source_names_what_it_needs() {
     let mut engine = engine().await;
     let doc = engine.open(pdfs::text_document(&["one"]), None).unwrap();

@@ -304,6 +304,27 @@ describe('real pdfium chromium/7763 + core/pdf-wasm', () => {
     await engine.close(handle);
   });
 
+  it('duplicates a page with its unsaved highlight through the real core, drawn at once', async () => {
+    expect(core.initialize_pdfium_render(pdfium, coreExports, false)).toBe(true);
+    const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);
+    const { handle } = await engine.open(readFileSync(fixture));
+    const band = { left: 72, top: 30, width: 200, height: 20 };
+    const yellow = { r: 255, g: 255, b: 0 };
+    await engine.applyEdit(handle, { kind: 'addMarkup', page: 0, markup: 'highlight', rect: band, color: yellow });
+
+    const duplicated = await engine.duplicatePages(handle, 0, 1);
+    expect(duplicated.info.pageCount).toBe(2);
+    expect(duplicated.info.blocks[1]!.source).toMatchObject({ kind: 'imported', copyOf: { kind: 'base' } });
+    // The session draws the original's highlight; the copy's is on its page.
+    expect(duplicated.annotations).toHaveLength(1);
+    expect(yellowPixels(await engine.renderPage(handle, 0, 72), band)).toBe(0);
+    expect(yellowPixels(await engine.renderPage(handle, 1, 72), band)).toBeGreaterThan(0);
+    expect(highlights(await engine.saveToBytes(handle, false))).toBe(2);
+
+    expect((await engine.undo(handle)).info.pageCount).toBe(1);
+    await engine.close(handle);
+  });
+
   it('highlights through the real core: no refresh, saved as /Highlight, painted on reopen, taken out by undo', async () => {
     expect(core.initialize_pdfium_render(pdfium, coreExports, false)).toBe(true);
     const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);

@@ -8,6 +8,8 @@
 //! materialized by a save tomorrow, and every registration gets a fresh
 //! [`ImportedDocumentId`] nothing else in the session could already be using.
 
+use std::sync::Arc;
+
 use pdf_document::{ImportedDocumentId, SecurityContext};
 use pdf_manip::LopdfDocument;
 
@@ -17,7 +19,9 @@ use crate::error::SaveError;
 /// freshly assigned, unique [`ImportedDocumentId`].
 #[derive(Debug, Clone, Default)]
 pub struct ImportedSourceRegistry {
-    sources: Vec<(ImportedDocumentId, LopdfDocument)>,
+    sources: Vec<(ImportedDocumentId, Arc<LopdfDocument>)>,
+    /// The highest id ever handed out, those of [`Self::forget`] included.
+    last_id: Option<ImportedDocumentId>,
 }
 
 impl ImportedSourceRegistry {
@@ -58,26 +62,53 @@ impl ImportedSourceRegistry {
         if !pdf_manip::text_extraction_is_allowed(security) {
             return Err(SaveError::SourceForbidsImport);
         }
+        self.register_own_pages(Arc::new(document))
+    }
+
+    /// Registers a copy of the session's **own** document, for a duplicated
+    /// page: no copy permission to ask, since the pages never leave it.
+    ///
+    /// Shared, so that one copy can stand under several ids: pages that came
+    /// from different PDFs are told apart by their source
+    /// ([`pdf_document::derive_blocks`]), also once they are copied out of
+    /// the same document.
+    pub fn register_own_pages(
+        &mut self,
+        document: Arc<LopdfDocument>,
+    ) -> Result<ImportedDocumentId, SaveError> {
         let id = self.next_id().ok_or(SaveError::InvalidSaveRequest(
             "imported document id space is exhausted",
         ))?;
-        self.sources.push((id, document));
+        self.keep(id, document);
         Ok(id)
     }
 
-    /// One past the highest id already registered, or `0` for an empty
-    /// registry — same convention as this codebase's other id allocators
+    /// Lets go of a source, whose id is never handed out again.
+    ///
+    /// Only for one that nothing can bring back: no page of the document
+    /// names it, and no command an undo or a redo could step
+    /// (`pdf_document::EditLog::names_imported_source`). A save refuses a
+    /// page whose source is not here.
+    pub fn forget(&mut self, id: ImportedDocumentId) {
+        self.sources.retain(|(held, _)| *held != id);
+    }
+
+    fn keep(&mut self, id: ImportedDocumentId, document: Arc<LopdfDocument>) {
+        self.last_id = self.last_id.max(Some(id));
+        self.sources.push((id, document));
+    }
+
+    /// One past the highest id ever registered, or `0` for a registry that
+    /// never had one — same convention as this codebase's other id allocators
     /// (e.g. the Linux shell's `next_form_field_id`), so a fresh registry
     /// only ever grows. `None` once the id space is exhausted.
     ///
-    /// Never an id freed by an undo: the registry keeps every source for the
-    /// session's life, because a redo needs it back under the same id.
+    /// Never an id freed by an undo: the registry keeps an imported PDF for
+    /// the session's life, because a redo needs it back under the same id.
+    /// Nor the id of a source it forgot, which a shell may still hold.
     pub fn next_id(&self) -> Option<ImportedDocumentId> {
-        self.sources
-            .iter()
-            .map(|(id, _)| id.0)
-            .max()
-            .map_or(Some(0), |max| max.checked_add(1))
+        self.last_id
+            .map_or(Some(0), |last| last.0.checked_add(1))
             .map(ImportedDocumentId)
     }
 
@@ -92,7 +123,7 @@ impl ImportedSourceRegistry {
             self.sources.iter().all(|(taken, _)| *taken != id),
             "an imported document id is handed out once"
         );
-        self.sources.push((id, document));
+        self.keep(id, Arc::new(document));
     }
 
     /// Every registered source as `(id, &document)` pairs, ready for the
@@ -101,7 +132,10 @@ impl ImportedSourceRegistry {
     /// [`ImportedSources::new`](crate::bridge::ImportedSources::new) itself
     /// documents.
     pub fn pairs(&self) -> Vec<(ImportedDocumentId, &LopdfDocument)> {
-        self.sources.iter().map(|(id, doc)| (*id, doc)).collect()
+        self.sources
+            .iter()
+            .map(|(id, doc)| (*id, doc.as_ref()))
+            .collect()
     }
 
     /// Whether no PDF has been registered yet.
@@ -187,6 +221,32 @@ mod tests {
         assert!(sources.get(first).is_some());
         assert!(sources.get(second).is_some());
         assert!(sources.get(ImportedDocumentId(99)).is_none());
+    }
+
+    #[test]
+    fn a_forgotten_source_is_gone_and_its_id_is_never_handed_out_again() {
+        let mut registry = ImportedSourceRegistry::new();
+        let first = register(&mut registry);
+        let second = register(&mut registry);
+
+        registry.forget(second);
+
+        let held: Vec<_> = registry.pairs().into_iter().map(|(id, _)| id).collect();
+        assert_eq!(held, [first]);
+        assert_eq!(register(&mut registry), ImportedDocumentId(2));
+    }
+
+    #[test]
+    fn one_copy_of_the_session_s_document_stands_under_several_ids() {
+        let mut registry = ImportedSourceRegistry::new();
+        let copy = Arc::new(a_document());
+
+        let first = registry.register_own_pages(copy.clone()).unwrap();
+        let second = registry.register_own_pages(copy).unwrap();
+
+        assert_ne!(first, second);
+        let pairs = registry.pairs();
+        assert!(std::ptr::eq(pairs[0].1, pairs[1].1), "held once");
     }
 
     /// `/P` bit 5 withheld: the PDF may be read, and its pages may not be

@@ -1,8 +1,8 @@
-//! The `Engine`'s import surface ("Add PDFs") and the Documents view's
-//! blocks (B26 T-227).
+//! The `Engine`'s import surface ("Add PDFs"), duplicating pages (an import
+//! of the document's own pages) and the Documents view's blocks (B26 T-227).
 //!
-//! The rules live in [`crate::model`]'s import module, over the core; this is
-//! the JavaScript boundary. As with every page edit, an import changes the
+//! The rules live in [`crate::model`]'s import and duplicate modules, over the
+//! core; this is the JavaScript boundary. As with every page edit, an import changes the
 //! model at once (`pageCount`, `pageIds`, `documentBlocks`) but not the
 //! pixels: call `refreshPreview` after it before rendering again.
 
@@ -67,6 +67,30 @@ impl Engine {
         open.model
             .import_prepared(&mut self.prepared, &ids, index)
             .map(Into::into)
+            .map_err(js_error)
+    }
+
+    /// Puts a copy of the `count` pages starting at `from` right after them,
+    /// as ONE undoable edit, with the unsaved edits drawn on them. Answers
+    /// what the copies do not have as the originals do: `"links"` (to other
+    /// pages), `"tags"` (accessibility), `"fields"` (renamed).
+    ///
+    /// Refused with `EditNotPermitted` when the document withholds the
+    /// assembly permission (asked first), `PageIndexOutOfBounds`,
+    /// `UnsavedPageEdits` when the document is protected and an edit on its
+    /// pages is not saved yet, or `UnsupportedOperation` for an encryption
+    /// that cannot survive the rewrite or a page that cannot be copied (a
+    /// signature, an XFA form, layers).
+    #[wasm_bindgen(js_name = duplicatePages)]
+    pub fn duplicate_pages(
+        &mut self,
+        doc: u32,
+        from: u32,
+        count: u32,
+    ) -> Result<Vec<String>, JsValue> {
+        self.document_mut(doc)
+            .and_then(|open| open.model.duplicate_pages(from, count))
+            .map(|notes| notes.iter().map(|note| note.name().to_string()).collect())
             .map_err(js_error)
     }
 

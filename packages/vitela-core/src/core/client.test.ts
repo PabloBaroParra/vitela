@@ -595,6 +595,12 @@ describe('EngineClient', () => {
     await expect(prepared).rejects.toMatchObject({ name: 'WrongPassword' });
   });
 
+  it('names the document and the run of pages it duplicates', () => {
+    const { port, sent } = fakePort();
+    void new EngineClient(port).duplicatePages(4, 1, 2);
+    expect(sent.map((s) => s.message.request)).toEqual([{ kind: 'duplicatePages', document: 4, from: 1, count: 2 }]);
+  });
+
   it('sends an annotation edit and its stamp image as they are, copied rather than transferred', () => {
     const { port, sent } = fakePort();
     const client = new EngineClient(port);

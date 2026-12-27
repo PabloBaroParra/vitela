@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import { EngineError } from '@vitela/core';
-import type { DocumentBlock, DocumentInfo, EditedDocument, Engine, PageEdit, RenderedPage } from '@vitela/core';
+import type { CopiedSource, DocumentBlock, DocumentInfo, DuplicateNote, EditedDocument, Engine, PageEdit, RenderedPage } from '@vitela/core';
 import { fakeEngine } from '../../test/fakeEngine';
 import type { OpenDocument } from '../document/useDocument';
 import { LocaleProvider } from '../../i18n/LocaleContext';
@@ -19,6 +19,7 @@ interface FakePage {
   readonly id: number;
   readonly turn: number;
   readonly source: number;
+  readonly copyOf?: CopiedSource;
 }
 
 function info(pages: readonly FakePage[], allowed = true, importRefusal: string | null = null): DocumentInfo {
@@ -26,7 +27,7 @@ function info(pages: readonly FakePage[], allowed = true, importRefusal: string 
   pages.forEach((page, index) => {
     const last = blocks.at(-1);
     const source: DocumentBlock['source'] =
-      page.source === 0 ? { kind: 'base' } : page.source === -1 ? { kind: 'blank' } : { kind: 'imported', id: page.source };
+      page.source === 0 ? { kind: 'base' } : page.source === -1 ? { kind: 'blank' } : { kind: 'imported', id: page.source, copyOf: page.copyOf };
     const same = last && index > 0 && pages[index - 1]!.source === page.source;
     if (same) blocks[blocks.length - 1] = { ...last, count: last.count + 1 };
     else blocks.push({ source, part: null, start: index, count: 1 });
@@ -57,6 +58,9 @@ function pagesEngine(count: number, allowed = true, importRefusal: string | null
   const edits: PageEdit[] = [];
   const prepared = new Map<number, number>();
   const imports: [readonly number[], number][] = [];
+  const duplicates: [number, number][] = [];
+  /** What the next duplicate answers its copies lack, or the refusal it meets. */
+  const duplicate: { notes: DuplicateNote[]; refusal: Error | null } = { notes: [], refusal: null };
   let nextPrepared = 1;
   let nextSource = 1;
   let nextPageId = 100;
@@ -122,6 +126,25 @@ function pagesEngine(count: number, allowed = true, importRefusal: string | null
       record(next);
       return { ...answer(), sourceIds };
     },
+    // As the core does with an edit unsaved: out of a copy of the document, one source per PDF the pages are from.
+    duplicatePages: async (_handle, from, count) => {
+      duplicates.push([from, count]);
+      if (held) await held;
+      if (duplicate.refusal) throw duplicate.refusal;
+      const taken = pages.slice(from, from + count);
+      const sources = new Map<number, number>();
+      const copyOf = (page: FakePage): CopiedSource =>
+        page.copyOf ??
+        (page.source === 0 ? { kind: 'base' } : page.source === -1 ? { kind: 'blank' } : { kind: 'imported', id: page.source });
+      const next = [...pages];
+      const copies = taken.map((page) => {
+        if (!sources.has(page.source)) sources.set(page.source, nextSource++);
+        return { ...page, id: nextPageId++, source: sources.get(page.source)!, copyOf: copyOf(page) };
+      });
+      next.splice(from + count, 0, ...copies);
+      record(next);
+      return { ...answer(), notes: duplicate.notes };
+    },
   });
   /** Holds page edits in flight until the returned release is called. */
   const holdEdits = () => {
@@ -132,7 +155,7 @@ function pagesEngine(count: number, allowed = true, importRefusal: string | null
       release();
     };
   };
-  return { engine, edits, imports, prepared, opened: answer().info, holdEdits };
+  return { engine, edits, imports, duplicates, duplicate, prepared, opened: answer().info, holdEdits };
 }
 
 function Harness({
@@ -192,6 +215,11 @@ const pdf = (name: string, pages = 1, first = 1) =>
     type: 'application/pdf',
   });
 
+async function addBlank(orientation: 'Portrait A4' | 'Landscape A4') {
+  fireEvent.click(button('Add blank page'));
+  await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: orientation })));
+}
+
 async function addPdfs(files: File[]) {
   await act(async () => fireEvent.change(screen.getByLabelText('Add PDFs'), { target: { files } }));
 }
@@ -232,7 +260,7 @@ describe('OrganizeScreen', () => {
     expect(screen.getByRole('toolbar', { name: 'Organizar' })).toBeTruthy();
     expect(screen.getByText('Página 1 de 2 seleccionada')).toBeTruthy();
     expect(screen.getByRole('option', { name: 'Página 1' })).toBeTruthy();
-    for (const name of ['Girar izquierda', 'Girar derecha', 'Eliminar', 'Deshacer', 'Rehacer', 'Página en blanco']) {
+    for (const name of ['Girar izquierda', 'Girar derecha', 'Duplicar', 'Eliminar', 'Deshacer', 'Rehacer', 'Página en blanco']) {
       expect(screen.getByRole('button', { name })).toBeTruthy();
     }
     await act(async () => fireEvent.change(screen.getByLabelText('Añadir PDF'), { target: { files: [pdf('b.pdf', 3)] } }));
@@ -578,12 +606,98 @@ describe('OrganizeScreen', () => {
     // Looking around still works.
     fireEvent.keyDown(grid(), { key: 'ArrowRight' });
   });
-  describe('Add blank page', () => {
-    async function addBlank(orientation: 'Portrait A4' | 'Landscape A4') {
-      fireEvent.click(button('Add blank page'));
-      await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: orientation })));
-    }
+  describe('Duplicate', () => {
+    const press = () => act(async () => fireEvent.click(button('Duplicate')));
 
+    it('copies the selected page after itself as one step, selects the copy and marks the document dirty', async () => {
+      const { duplicates, order, selected, markDirty } = setup(3);
+      button('Duplicate').focus();
+      await press();
+      expect(duplicates).toEqual([[0, 1]]);
+      expect(order()).toEqual([0, 100, 1, 2]);
+      expect(selected()).toEqual([1]);
+      expect(screen.getByText('Page 2 of 4 selected')).toBeTruthy();
+      expect(markDirty).toHaveBeenCalledTimes(1);
+      expect(document.activeElement).toBe(button('Duplicate'));
+      expect(screen.queryByRole('status')).toBeNull();
+
+      await act(async () => fireEvent.click(button('Undo')));
+      expect(order()).toEqual([0, 1, 2]);
+    });
+
+    it('copies a selected run as a run after its last page, and selects the copies', async () => {
+      const { duplicates, order, selected, grid } = setup(3);
+      fireEvent.keyDown(grid(), { key: 'ArrowRight', shiftKey: true });
+      await press();
+      expect(duplicates).toEqual([[0, 2]]);
+      expect(order()).toEqual([0, 1, 100, 101, 2]);
+      expect(selected()).toEqual([2, 3]);
+    });
+
+    it('in the Documents view, copies the block and names the copy after its file', async () => {
+      const { blocks, selected } = setup(2);
+      fireEvent.click(button('Documents'));
+      await press();
+      expect(blocks()).toEqual(['a.pdf, 2 pages', 'a.pdf, 2 pages']);
+      expect(selected()).toEqual([1]);
+    });
+
+    it('in the Documents view, names the copies of a mixed run after the file each is from', async () => {
+      const { blocks, grid } = setup(1);
+      await addPdfs([pdf('b.pdf')]);
+      await addBlank('Portrait A4');
+      fireEvent.click(button('Documents'));
+      fireEvent.keyDown(grid(), { key: 'Home' });
+      fireEvent.keyDown(grid(), { key: 'End', shiftKey: true });
+      await press();
+      const each = ['a.pdf, 1 page', 'b.pdf, 1 page', 'Blank pages, 1 page'];
+      expect(blocks()).toEqual([...each, ...each]);
+    });
+
+    it('says what the copy does not have, until the next step', async () => {
+      const { duplicate } = setup(1);
+      duplicate.notes = ['links', 'fields'];
+      await press();
+      expect(screen.getByRole('status').textContent).toBe(
+        'The copy is not identical: links to other pages do nothing in it; its form fields have new names.',
+      );
+      await act(async () => fireEvent.click(button('Undo')));
+      expect(screen.queryByRole('status')).toBeNull();
+    });
+
+    it('shows why a page is refused, in the words of the shell when it must be saved first', async () => {
+      const { duplicate, order, markDirty } = setup(1);
+      duplicate.refusal = new EngineError('UnsupportedOperation', 'page 1 carries a digital signature');
+      await press();
+      expect(screen.getByRole('alert').textContent).toBe('Could not change the pages: page 1 carries a digital signature');
+      duplicate.refusal = new EngineError('UnsavedPageEdits', 'core words');
+      await press();
+      expect(screen.getByRole('alert').textContent).toBe(
+        'Could not change the pages: This PDF is protected. To copy its unsaved edits too, save it and open the saved file.',
+      );
+      expect(order()).toEqual([0]);
+      expect(markDirty).not.toHaveBeenCalled();
+    });
+
+    it('is off while a step is in flight, and in a document that withholds page edits', async () => {
+      const { duplicates, holdEdits, order } = setup(2);
+      const release = holdEdits();
+      await press();
+      expect(button('Duplicate').getAttribute('aria-disabled')).toBe('true');
+      await press();
+      await act(async () => release());
+      expect(duplicates).toEqual([[0, 1]]);
+      expect(order()).toEqual([0, 100, 1]);
+      cleanup();
+
+      const blocked = setup(2, false);
+      expect(button('Duplicate').getAttribute('aria-disabled')).toBe('true');
+      await press();
+      expect(blocked.duplicates).toEqual([]);
+    });
+  });
+
+  describe('Add blank page', () => {
     it('inserts an A4 page after the selected page as one edit, selects it and marks the document dirty', async () => {
       const { edits, order, selected, markDirty } = setup(3);
       expect(button('Add blank page').getAttribute('aria-haspopup')).toBe('menu');

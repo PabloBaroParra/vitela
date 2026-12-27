@@ -124,7 +124,16 @@ export type BlockSource =
   | { readonly kind: 'base' }
   /** Inserted blank pages. */
   | { readonly kind: 'blank' }
-  /** A PDF added by `importPrepared`; `id` is one of its `sourceIds`. */
+  /**
+   * A PDF added by `importPrepared`, `id` being one of its `sourceIds`; or,
+   * with `copyOf`, pages `duplicatePages` copied out of the document itself.
+   */
+  | { readonly kind: 'imported'; readonly id: number; readonly copyOf?: CopiedSource };
+
+/** Where the originals of duplicated pages are from: never a copy itself. */
+export type CopiedSource =
+  | { readonly kind: 'base' }
+  | { readonly kind: 'blank' }
   | { readonly kind: 'imported'; readonly id: number };
 
 /** One contiguous run of pages from one PDF. Positions are current until the next edit. */
@@ -146,6 +155,20 @@ export interface PreparedImport {
   readonly pageCount: number;
   /** What its pages will not bring across exactly as they are, one line each. */
   readonly warnings: readonly string[];
+}
+
+/** What duplicated pages do not have as the originals do. */
+export type DuplicateNote =
+  /** Links to other pages do nothing in the copy, also when those pages were duplicated with it. */
+  | 'links'
+  /** The accessibility tags stay with the original. */
+  | 'tags'
+  /** The form fields are fields of their own, renamed. */
+  | 'fields';
+
+/** The document after `duplicatePages`. */
+export interface DuplicatedDocument extends EditedDocument {
+  readonly notes: readonly DuplicateNote[];
 }
 
 /** The document after an import, plus the block source id of each imported PDF, in pick order. */
@@ -994,6 +1017,15 @@ export interface Engine {
    * or `PageIndexOutOfBounds` leaving every source prepared.
    */
   importPrepared(document: DocumentHandle, ids: readonly number[], index: number): Promise<ImportedDocument>;
+  /**
+   * Puts a copy of the `count` pages starting at `from` right after them, as
+   * ONE undo step, with the unsaved edits drawn on them. Rejects with
+   * `EditNotPermitted`, `PageIndexOutOfBounds`, `UnsavedPageEdits` (a
+   * protected document has edits on its pages that are not saved yet) or
+   * `UnsupportedOperation` (a page that cannot be copied: a signature, an
+   * XFA form, layers), leaving the document as it was.
+   */
+  duplicatePages(document: DocumentHandle, from: number, count: number): Promise<DuplicatedDocument>;
   /**
    * Every exact, case-sensitive match of `query` (the core's search), in page
    * order. An empty query matches nothing. Rejects with `TextExtractionDenied`

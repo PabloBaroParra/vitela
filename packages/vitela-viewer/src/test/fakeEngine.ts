@@ -21,6 +21,7 @@ export function fakeEngine(overrides: Partial<Engine> = {}): Engine {
     prepareImport: unused('prepareImport'),
     discardImport: unused('discardImport'),
     importPrepared: unused('importPrepared'),
+    duplicatePages: unused('duplicatePages'),
     annotations: unused('annotations'),
     comments: unused('comments'),
     commentThreads: unused('commentThreads'),

@@ -17,7 +17,7 @@ use crate::content::{
     TextRun, TextRunLook, TransformItem,
 };
 use crate::document::PageId;
-use crate::document::{Document, Orientation, Page, PageSize};
+use crate::document::{Document, ImportedDocumentId, Orientation, Page, PageOrigin, PageSize};
 use crate::form::{FieldValue, FormField, FormFieldId, FormFieldKind, TextStyle};
 use crate::metadata::DocumentInfo;
 use crate::watermark::Watermark;
@@ -916,6 +916,76 @@ impl Command {
             | Command::RenameFormField { .. }
             | Command::SetDocumentInfo { .. } => false,
         }
+    }
+
+    /// Whether this command holds a page of the imported PDF `source`.
+    ///
+    /// Every command is listed, as in [`Self::names_items`]: one that holds
+    /// pages and does not say so here would let a session drop a PDF that an
+    /// undo still needs.
+    pub fn names_imported_source(&self, source: ImportedDocumentId) -> bool {
+        let pages = match self {
+            Command::InsertPage { page, .. } | Command::RemovePage { page, .. } => {
+                std::slice::from_ref(page)
+            }
+            Command::ImportPages { pages, .. }
+            | Command::RemoveImportedPages { pages, .. }
+            | Command::RemovePages { pages, .. }
+            | Command::InsertPages { pages, .. } => pages,
+            Command::Batch(children) => {
+                return children
+                    .iter()
+                    .any(|child| child.names_imported_source(source))
+            }
+            Command::ReplaceTextRunContent { .. }
+            | Command::ReplaceTextRunWithInsertedFont { .. }
+            | Command::InsertTextRunLike { .. }
+            | Command::RemoveTextRun(_)
+            | Command::MoveTextRun { .. }
+            | Command::RestyleTextRun { .. }
+            | Command::RemoveImage { .. }
+            | Command::MoveImage { .. }
+            | Command::ResizeImage { .. }
+            | Command::CropImage { .. }
+            | Command::ReplaceImageSource { .. }
+            | Command::MovePath { .. }
+            | Command::ResizePath { .. }
+            | Command::RemovePath(_)
+            | Command::RestackContent { .. }
+            | Command::TransformContent { .. }
+            | Command::SetTextStyle { .. }
+            | Command::AddAnnotation(_)
+            | Command::RemoveAnnotation(_)
+            | Command::ReplaceAnnotation { .. }
+            | Command::RemoveAnnotations(_)
+            | Command::RestoreAnnotations(_)
+            | Command::RestackAnnotation { .. }
+            | Command::RotatePage { .. }
+            | Command::RotatePages { .. }
+            | Command::MovePage { .. }
+            | Command::MovePages { .. }
+            | Command::InsertTextRun(_)
+            | Command::InsertPaintedText { .. }
+            | Command::InsertImage { .. }
+            | Command::RestorePath(_)
+            | Command::PasteContent { .. }
+            | Command::RemovePastedContent { .. }
+            | Command::RepeatContent { .. }
+            | Command::RemoveRepeatedContent { .. }
+            | Command::AddWatermark(_)
+            | Command::RemoveWatermark(_)
+            | Command::AddFormField(_)
+            | Command::RemoveFormField(_)
+            | Command::MoveFormField { .. }
+            | Command::ResizeFormField { .. }
+            | Command::RestyleFormField { .. }
+            | Command::SetFieldValue { .. }
+            | Command::RenameFormField { .. }
+            | Command::SetDocumentInfo { .. } => return false,
+        };
+        pages.iter().any(|page| {
+            matches!(page.origin, PageOrigin::Imported { source: held, .. } if held == source)
+        })
     }
 
     /// Whether `self` may be a child of a [`Command::Batch`]: an edit of one
@@ -1968,6 +2038,20 @@ impl EditLog {
     /// Whether any recorded paste holds content from an encrypted PDF.
     /// Undone ones count while a redo can still bring them back.
     pub fn holds_encrypted_paste(&self) -> bool {
+        self.recorded().any(Command::holds_encrypted_paste)
+    }
+
+    /// Whether any recorded command holds a page of the imported PDF
+    /// `source`, undone ones included: while one does, an undo or a redo can
+    /// put that page back, so the PDF must be kept.
+    pub fn names_imported_source(&self, source: ImportedDocumentId) -> bool {
+        self.recorded()
+            .any(|command| command.names_imported_source(source))
+    }
+
+    /// Every command this log still holds: the queue, what a redo can bring
+    /// back, and what undoing an amendment would.
+    fn recorded(&self) -> impl Iterator<Item = &Command> {
         self.entries
             .iter()
             .chain(self.redo_stack.iter().map(|redo| match redo {
@@ -1977,7 +2061,6 @@ impl EditLog {
                 Step::Amended { previous, .. } => Some(previous.as_ref()),
                 Step::Applied => None,
             }))
-            .any(Command::holds_encrypted_paste)
     }
 
     /// The command a call to [`Self::undo`] would step right now, without
@@ -2013,6 +2096,9 @@ mod text_style_tests;
 
 #[cfg(test)]
 mod restyle_tests;
+
+#[cfg(test)]
+mod source_tests;
 
 #[cfg(test)]
 mod tests {

@@ -59,6 +59,9 @@ pub enum ErrorKind {
     /// The two passwords of a new protection cannot be used: one is missing,
     /// or both are the same. The message is the core's.
     InvalidPasswords,
+    /// Pages of a protected document hold unsaved edits, which a copy
+    /// can only have once the saved file is opened.
+    UnsavedPageEdits,
 }
 
 impl ErrorKind {
@@ -84,6 +87,7 @@ impl ErrorKind {
             Self::FormFieldNotFound => "FormFieldNotFound",
             Self::InvalidPageSelection => "InvalidPageSelection",
             Self::InvalidPasswords => "InvalidPasswords",
+            Self::UnsavedPageEdits => "UnsavedPageEdits",
         }
     }
 }

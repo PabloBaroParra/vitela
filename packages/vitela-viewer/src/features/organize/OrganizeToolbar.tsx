@@ -76,6 +76,7 @@ interface OrganizeToolbarProps {
   readonly onSplit?: () => void;
   readonly onRotateLeft: () => void;
   readonly onRotateRight: () => void;
+  readonly onDuplicate: () => void;
   readonly onDelete: () => void;
   readonly onMoveEarlier: () => void;
   readonly onMoveLater: () => void;
@@ -112,6 +113,7 @@ export function OrganizeToolbar(props: OrganizeToolbarProps) {
       />
       <ToolButton label={t('organize.rotateLeft')} enabled={canEdit} onPress={props.onRotateLeft} />
       <ToolButton label={t('organize.rotateRight')} enabled={canEdit} onPress={props.onRotateRight} />
+      <ToolButton label={t('organize.duplicate')} enabled={canEdit} onPress={props.onDuplicate} />
       <ToolButton label={t('organize.delete')} shortcut="Delete" enabled={canEdit} onPress={props.onDelete} />
       {props.onExtract && <ToolButton label={t('organize.extract')} enabled={props.canExtract ?? false} onPress={props.onExtract} opensDialog />}
       {props.onSplit && <ToolButton label={t('organize.split')} enabled={props.canSplit ?? false} onPress={props.onSplit} opensDialog />}

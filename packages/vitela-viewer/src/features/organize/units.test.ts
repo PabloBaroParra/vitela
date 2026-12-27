@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { DocumentBlock } from '@vitela/core';
+import type { CopiedSource, DocumentBlock } from '@vitela/core';
 import { viewerCatalogs } from '../../i18n/catalog';
 import { createTranslator } from '../../i18n/translate';
 import { blockLabel, blockUnits, pageUnits, reselect } from './units';
@@ -61,6 +61,14 @@ describe('blockLabel', () => {
     expect(blockLabel(block(0, 1), 'main.pdf', names, t)).toBe('main.pdf');
     expect(blockLabel(block(0, 1, { kind: 'imported', id: 1 }), 'main.pdf', names, t)).toBe('added.pdf');
     expect(blockLabel(block(0, 1, { kind: 'blank' }), 'main.pdf', names, t)).toBe('Blank pages');
+  });
+
+  it('names duplicated pages after what they are copies of', () => {
+    const copy = (copyOf: CopiedSource) => blockLabel(block(0, 1, { kind: 'imported', id: 7, copyOf }), 'main.pdf', names, t);
+    expect(copy({ kind: 'base' })).toBe('main.pdf');
+    expect(copy({ kind: 'imported', id: 1 })).toBe('added.pdf');
+    expect(copy({ kind: 'imported', id: 9 })).toBe('Added PDF');
+    expect(copy({ kind: 'blank' })).toBe('Blank pages');
   });
 
   it('numbers the parts of a PDF split across blocks', () => {

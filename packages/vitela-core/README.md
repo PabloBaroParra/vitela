@@ -64,7 +64,7 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
     take before the engine fails (default `60000`).
 - `EngineClient` — what `createEngine` returns; implements `Engine`: `ready`,
   `open`, `renderPage`, `close`, `saveToBytes`, `applyEdit`, `undo`, `redo`,
-  `prepareImport`, `discardImport`, `importPrepared`, `search`, `selectText`,
+  `prepareImport`, `discardImport`, `importPrepared`, `duplicatePages`, `search`, `selectText`,
   `selectWord`, `annotations`, `comments`, `commentThreads`, `formFields`,
   `freeTextLayout`, `stampPlacement`, `holdsEncryptedContent`.
   `renderPage(document, pageIndex, dpi, options?)` draws a page whole;
@@ -161,6 +161,16 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   every prepared source at once as one undo step (`ImportedDocument`: the
   edited document plus each source's block id); `discardImport` drops a
   source a pick abandoned.
+  `duplicatePages(handle, from, count)` puts a copy of a run of pages right
+  after it as one undo step, unsaved edits included, and answers a
+  `DuplicatedDocument`: the edited document and `notes`, what the copies lack
+  (`links` to other pages, duplicated with them or not, accessibility
+  `tags`, the names of form `fields`). In `info.blocks`, copies listed apart
+  from their originals say what those are from (`source.copyOf`). A page with a
+  signature, an XFA form or layers rejects with `UnsupportedOperation`; a
+  protected document with unsaved edits on its pages with `UnsavedPageEdits`
+  (`UNSAVED_PAGE_EDITS`), until the saved file is opened: a save alone does
+  not clear the edits.
   Compress: `compressPresets()` lists the presets (`lossless`, `balanced`,
   `small`, the core's own order); `compressionRefusal(handle)` says why a
   document cannot be compressed (`CompressRefusal`: today only
@@ -436,7 +446,7 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   `FormField`,
   `RadioButton`, `FreeTextLayout`, `FreeTextLine`, `Rgb`,
   `PageRect`, `DocumentBlock`, `BlockSource`, `PreparedImport`,
-  `ImportedDocument`, `PageSize`, `PagePoint`, `PageRects`, `RenderedPage`,
+  `ImportedDocument`, `DuplicatedDocument`, `DuplicateNote`, `PageSize`, `PagePoint`, `PageRects`, `RenderedPage`,
   `SearchHit`, `TextSelection`, and the protocol types `MessagePortLike`,
   `RequestEnvelope`, `WorkerMessage`.
 

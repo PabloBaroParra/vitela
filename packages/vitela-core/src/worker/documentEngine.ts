@@ -39,7 +39,6 @@
 
 import type {
   Annotation,
-  BlockSource,
   CompressPreset,
   DocumentBlock,
   DocumentHandle,
@@ -54,6 +53,9 @@ import type {
   MetadataEdit,
   WatermarkEdit,
   FormField,
+  DuplicateNote,
+  CopiedSource,
+  DuplicatedDocument,
   ImportedDocument,
   OpenedDocument,
   PageEdit,
@@ -304,11 +306,15 @@ export interface CoreEngine extends CoreText {
     readonly pageCount: number;
     readonly sourceIds: Uint32Array;
   };
+  /** Answers the `DuplicateNote`s, by the core's names. */
+  duplicatePages(doc: number, from: number, count: number): string[];
   /** `undefined` (wasm-bindgen's `None`) when the document refuses no import. */
   importRefusal(doc: number): string | null | undefined;
   documentBlocks(doc: number): (Owned & {
     readonly source: string;
     readonly sourceId: number | undefined;
+    readonly copyOf: string | undefined;
+    readonly copyOfId: number | undefined;
     readonly part: number | undefined;
     readonly start: number;
     readonly count: number;
@@ -761,6 +767,18 @@ export function documentEngine(core: CoreEngine, functions: CoreFunctions, edits
       );
       return { ...edited, sourceIds };
     },
+    async duplicatePages(document: DocumentHandle, from: number, count: number): Promise<DuplicatedDocument> {
+      let notes: readonly DuplicateNote[] = [];
+      const edited = step(
+        document,
+        () => {
+          notes = core.duplicatePages(document, from, count) as DuplicateNote[];
+          return { recorded: true };
+        },
+        () => void core.undo(document),
+      );
+      return { ...edited, notes };
+    },
     async search(document: DocumentHandle, query: string) {
       return text.search(document, pagesOf(document), query);
     },
@@ -922,14 +940,21 @@ function documentInfo(core: CoreEngine, doc: number): DocumentInfo {
 function documentBlocks(core: CoreEngine, doc: number): DocumentBlock[] {
   return core.documentBlocks(doc).map((block) => {
     try {
-      return { source: blockSource(block.source, block.sourceId), part: block.part ?? null, start: block.start, count: block.count };
+      const { start, count } = block;
+      const from = plainSource(block.source, block.sourceId);
+      const source =
+        from.kind === 'imported' && block.copyOf !== undefined
+          ? { ...from, copyOf: plainSource(block.copyOf, block.copyOfId) }
+          : from;
+      return { source, part: block.part ?? null, start, count };
     } finally {
       block.free();
     }
   });
 }
 
-function blockSource(kind: string, id: number | undefined): BlockSource {
+/** The core's name of a source, without what it may be a copy of. */
+function plainSource(kind: string, id: number | undefined): CopiedSource {
   if (kind === 'imported' && id !== undefined) return { kind: 'imported', id };
   return kind === 'blank' ? { kind: 'blank' } : { kind: 'base' };
 }
