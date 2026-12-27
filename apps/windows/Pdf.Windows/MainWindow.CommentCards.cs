@@ -73,7 +73,7 @@ public sealed partial class MainWindow
         Entry("comments-copy", true, () => { CopyCommentText(thread.Root.Contents); return Task.CompletedTask; });
         Entry(thread.Locked ? "comments-unlock" : "comments-lock", state.EditingAllowed, () =>
             EditCommentAsync(state.SessionId, new PdfCoreEdit.SetCommentLocked(id, !thread.Locked), thread.Locked ? "comments-did-unlock" : "comments-did-lock"));
-        Entry("comments-delete-thread", open, () => DeleteCommentThreadAsync(state.SessionId, thread.Root, id));
+        Entry("comments-delete-thread", open, () => RemoveCommentsAsync(state.SessionId, [thread], new PdfCoreEdit.Remove(id), I18n.T("comments-did-delete")));
         var more = new DropDownButton { Content = "⋯", Flyout = menu };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(more, I18n.T("comments-more"));
         ToolTipService.SetToolTip(more, I18n.T("comments-more"));
@@ -149,36 +149,6 @@ public sealed partial class MainWindow
         RestoreAnnotationControls();
         if (answer != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(box.Text)) return null;
         return box.Text == untouched ? text : box.Text;
-    }
-
-    private async Task DeleteCommentThreadAsync(string sessionId, Comment root, ulong id)
-    {
-        if (!CommentsReady(sessionId)) return;
-        // The canvas draws the session's own annotations; one it does not
-        // list came with the file, and the page's own picture shows it.
-        var drawnByPage = _annotationState!.SelectionFor(root) is null;
-        SetBusy(true);
-        try
-        {
-            if (drawnByPage)
-            {
-                var result = await _facade.RemoveFileCommentAsync(sessionId, id, root.PageIndex);
-                if (_session?.SessionId != sessionId) return;
-                if (!result.IsSuccess) { AnnotationStatus.Text = result.Error!.Message; return; }
-                _annotationState = result.Value!;
-                _filledFieldPages.Add(root.PageIndex);
-                InvalidatePageRender(root.PageIndex);
-            }
-            else if (!await ApplyEditAsync(new PdfCoreEdit.Remove(id))) return;
-            if (_selectedAnnotationId == id) _selectedAnnotationId = null;
-            RedrawAnnotations();
-            AnnotationStatus.Text = I18n.T("comments-did-delete");
-        }
-        finally
-        {
-            SetBusy(false);
-            RestoreAnnotationControls();
-        }
     }
 
     private void CopyCommentText(string text)

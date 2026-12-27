@@ -32,12 +32,22 @@ internal static class CommentTests
         var session = (await facade.OpenAsync(new DocumentSource("comments.pdf", [1]))).Value!.SessionId;
         core.LastDocument!.Comments.Add(new(new Comment(0, new(1, 2, 3, 4), "from the file", null, null, 9), []));
         var before = core.RefreshPreviewCalls;
-        var removed = await facade.RemoveFileCommentAsync(session, 9, 0);
+        var removed = await facade.RemoveFileCommentsAsync(session, new PdfCoreEdit.Remove(9));
         Check(removed.IsSuccess && removed.Value!.Comments.Count == 0 && removed.Value.CanUndo, "the comment was not removed as an edit");
         Check(core.RefreshPreviewCalls == before + 1, "the page still shows the comment");
         await facade.UndoAsync(session);
         Check(core.RefreshPreviewCalls == before + 2, "undoing left the page without the comment");
-        Check(!(await facade.RemoveFileCommentAsync("gone", 9, 0)).IsSuccess, "a closed document cannot change");
+        Check(!(await facade.RemoveFileCommentsAsync("gone", new PdfCoreEdit.Remove(9))).IsSuccess, "a closed document cannot change");
+    }
+
+    public static Task PlansRemovalAsync()
+    {
+        static CommentThread With(ulong? id, bool locked = false, bool certified = false) =>
+            new(new(0, new(0, 0, 1, 1), "text", null, null, id), [], Locked: locked) { Certified = certified };
+        var plan = CommentRemoval.Of([With(1), With(2, locked: true), With(null), With(3, certified: true), With(4), With(5, locked: true, certified: true)]);
+        Check(plan.Goes.Select(thread => thread.Root.AnnotationId).SequenceEqual([1ul, 4ul]), "the wrong threads go");
+        Check((plan.Locked, plan.Certified, plan.ReadOnly, plan.Kept) == (2, 1, 1, 4), $"kept {plan}");
+        return Task.CompletedTask;
     }
 
     public static Task SearchesAsync()

@@ -5,12 +5,12 @@ namespace Pdf.Windows.Facade;
 public sealed partial class PdfDocumentFacade
 {
     /// <summary>
-    /// Deletes a comment the opened file carried, its replies with it, as one
-    /// undo step. The page itself paints such a comment, so unlike an
-    /// annotation the shell draws, its preview has to be rebuilt — now and on
+    /// Runs <paramref name="edit"/>, which deletes comments the opened file
+    /// carried, as one undo step. Their pages paint such comments, so unlike an
+    /// annotation the shell draws, the preview has to be rebuilt — now and on
     /// every later history step.
     /// </summary>
-    public async Task<OperationResult<AnnotationState>> RemoveFileCommentAsync(string sessionId, ulong annotationId, uint pageIndex)
+    internal async Task<OperationResult<AnnotationState>> RemoveFileCommentsAsync(string sessionId, PdfCoreEdit edit)
     {
         const string operation = "comment_remove";
         await _documentChangeGate.WaitAsync().ConfigureAwait(false);
@@ -23,7 +23,7 @@ public sealed partial class PdfDocumentFacade
                     return OperationResult<AnnotationState>.Failure(CreateError(I18n.T("error-document-unavailable"), PdfCoreError.DocumentNotFound, operation, sessionId, null));
                 try
                 {
-                    _core.ApplyEdit(session.Document, new PdfCoreEdit.Remove(annotationId));
+                    _core.ApplyEdit(session.Document, edit);
                     session.EditRevision++;
                     session.HasRecordedPreviewEdit = true;
                 }
@@ -32,7 +32,7 @@ public sealed partial class PdfDocumentFacade
                     return OperationResult<AnnotationState>.Failure(MapError(error, operation, sessionId, null));
                 }
             }
-            return await RefreshPreviewAsync(session, operation, pageIndex).ConfigureAwait(false);
+            return await RefreshPreviewAsync(session, operation, null).ConfigureAwait(false);
         }
         finally { _documentChangeGate.Release(); }
     }

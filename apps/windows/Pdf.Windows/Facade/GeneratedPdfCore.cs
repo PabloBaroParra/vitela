@@ -207,6 +207,7 @@ internal sealed partial class GeneratedPdfCore : IPdfCore
             return new CommentThread(Convert(thread.Root), [.. thread.Replies.Select(Convert)], thread.Resolved, thread.Locked, thread.Root.TextEditable)
             {
                 Subtype = thread.Subtype,
+                Certified = thread.Certified,
                 Color = thread.Color is { } color ? new(color.R, color.G, color.B) : null,
             };
         })];
@@ -534,6 +535,7 @@ internal sealed partial class GeneratedPdfCore : IPdfCore
         PdfCoreEdit.AddCommentReply value => new FfiEditCommand.AddCommentReply(value.AnnotationId, value.Contents),
         PdfCoreEdit.SetCommentResolved value => new FfiEditCommand.SetCommentResolved(value.AnnotationId, value.Resolved),
         PdfCoreEdit.SetCommentText value => new FfiEditCommand.SetCommentText(value.AnnotationId, value.Contents),
+        PdfCoreEdit.RemoveComments value => new FfiEditCommand.RemoveCommentThreads([.. value.AnnotationIds]),
         PdfCoreEdit.SetCommentLocked value => new FfiEditCommand.SetCommentLocked(value.AnnotationId, value.Locked),
         PdfCoreEdit.Move value => new FfiEditCommand.MoveAnnotation(value.AnnotationId, value.Dx, value.Dy),
         PdfCoreEdit.Duplicate value => new FfiEditCommand.DuplicateAnnotation(value.AnnotationId, value.Dx, value.Dy),

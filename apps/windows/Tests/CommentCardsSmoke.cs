@@ -29,7 +29,7 @@ public partial class App : Application
         try
         {
             await _window.CommentCardsSmokeAsync();
-            File.AppendAllText(log, "PASS a card resolves, reopens, answers, retypes, locks, unlocks and deletes its thread; a locked thread offers only its unlocking; searching and filtering hide the other cards and survive an edit but not another document; a comment the file carried leaves the page when deleted and undo brings it back.");
+            File.AppendAllText(log, "PASS a card resolves, reopens, answers, retypes, locks, unlocks and deletes its thread; a locked thread offers only its unlocking; searching and filtering hide the other cards and survive an edit but not another document; a page heading goes to its page; deleting the shown comments asks, keeps the locked one and is one step; a comment the file carried leaves the page when deleted and undo brings it back.");
         }
         catch (Exception error) { File.AppendAllText(log, "FAIL " + error); }
         finally { _window.CloseAfterCommentCardsSmoke(); }
@@ -88,6 +88,10 @@ public sealed partial class MainWindow
             Check(box.Text == was, $"The dialog opens with {box.Text}");
             box.Text = text;
             await Wait(() => dialog.IsPrimaryButtonEnabled, "The text cannot be confirmed");
+            await Confirm(dialog);
+        }
+        async Task Confirm(ContentDialog dialog)
+        {
             Button? Find(DependencyObject at)
             {
                 if (at is Button { Name: "PrimaryButton" } found) return found;
@@ -170,6 +174,23 @@ public sealed partial class MainWindow
         Check(Shown().SequenceEqual([false]) && _commentSearch.Text == "nowhere", "An edit lost the search");
         _commentSearch.Text = "";
         await Wait(() => Shown().SequenceEqual([true]) && _commentSearchStatus.Visibility == Visibility.Collapsed, "Clearing the search left cards hidden");
+        var kept = Thread();
+        for (var i = 0; i < 2; i++) await ApplyHistoryAndMetadataAsync(false);
+        Check(_commentCards.Count == 3 && _commentCards[0].Heading.Content.Equals("Page 1 · 2 comments"), $"The heading says {_commentCards[0].Heading.Content}");
+        Press(_commentCards[2].Heading);
+        await Wait(() => _firstVisiblePage == 1, "The heading did not go to its page");
+        await ApplyEditAsync(new PdfCoreEdit.SetCommentLocked(kept.Root.AnnotationId!.Value, true));
+        RestoreAnnotationControls();
+        Press(_deleteShownComments);
+        var asks = await Dialog();
+        Check(asks.Title.Equals("Delete 2 comments?") && ((TextBlock)asks.Content).Text.EndsWith("1 comment that cannot be deleted will be kept.", StringComparison.Ordinal), $"It asks {asks.Title}");
+        await Confirm(asks);
+        Check(Thread().Locked && AnnotationStatus.Text == "2 comments deleted. 1 locked comment was not deleted.", $"Deleting says {AnnotationStatus.Text}");
+        Press(_deleteShownComments);
+        Check(AnnotationStatus.Text.StartsWith(I18n.T("comments-bulk-none"), StringComparison.Ordinal) && !_dialogOpen, "It asks with nothing to delete");
+        await ApplyHistoryAndMetadataAsync(true);
+        Check(_commentCards.Count == 3, "Deleting several took more than one step");
+        for (var i = 0; i < 3; i++) await ApplyHistoryAndMetadataAsync(true);
         await Menu("comments-lock");
         await Wait(() => !_isBusy && Thread().Locked, "The thread was not locked");
         Check(Buttons().Where(button => button is not DropDownButton).All(button => !button.IsEnabled), "A locked thread can still be changed");
@@ -201,7 +222,8 @@ public sealed partial class MainWindow
             return page.Value!.Rgba;
         }
         var with = await Page();
-        await Menu("comments-delete-thread");
+        Press(_deleteShownComments);
+        await Confirm(await Dialog());
         await Wait(() => !_isBusy && _annotationState!.Comments.Count == 0, "The file's thread was not deleted");
         Check(!with.SequenceEqual(await Page()), "The page still shows the deleted comment");
         await ApplyHistoryAndMetadataAsync(true);

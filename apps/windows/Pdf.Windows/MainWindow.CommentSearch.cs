@@ -13,7 +13,7 @@ public sealed partial class MainWindow
     private readonly TextBox _commentSearch = new();
     private readonly TextBlock _commentSearchStatus = new() { TextWrapping = TextWrapping.Wrap };
     /// <summary>Each card with its thread, what it is searched by and its page's heading.</summary>
-    private readonly List<(CommentThread Thread, string Haystack, FrameworkElement Card, FrameworkElement Heading)> _commentCards = [];
+    private readonly List<(CommentThread Thread, string Haystack, FrameworkElement Card, Button Heading)> _commentCards = [];
     private string? _commentSearchSession;
 
     private void BuildCommentSearch(StackPanel page)
@@ -65,10 +65,14 @@ public sealed partial class MainWindow
                 if (matches) onPage++;
             }
             page.Key.Visibility = Shown(onPage > 0);
+            (string, object)[] words = [("page", (uint)page.Key.Tag + 1), ("count", onPage)];
+            page.Key.Content = I18n.T("comments-page-heading", words);
+            AutomationProperties.SetName(page.Key, I18n.T("comments-page-heading-label", words));
             shown += onPage;
         }
         _commentSearch.Visibility = _commentFilterButton.Visibility = Shown(_commentCards.Count > 0);
         ShowCommentFilterState();
+        UpdateDeleteShownComments();
         _commentSearchStatus.Visibility = Shown(_commentCards.Count > 0 && (_commentFilters.Count > 0 || !string.IsNullOrWhiteSpace(query)));
         _commentSearchStatus.Text = shown == 0 ? I18n.T(_commentFilters.Count > 0 ? "comments-filter-empty" : "comments-search-empty") : I18n.T("comments-search-count", ("shown", shown), ("count", _commentCards.Count));
     }
