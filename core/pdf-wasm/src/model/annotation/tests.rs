@@ -55,6 +55,14 @@ fn change(id: u32, change: AnnotationChange) -> AnnotationEdit {
     AnnotationEdit::Change { id, change }
 }
 
+fn duplicate(id: u32) -> AnnotationEdit {
+    AnnotationEdit::Duplicate {
+        id,
+        dx: 10.0,
+        dy: -10.0,
+    }
+}
+
 /// Every annotation the saved bytes carry, as `(subtype, rect)`, read back
 /// with lopdf — independent of everything this crate does.
 fn saved_annotations(bytes: &[u8]) -> Vec<(String, Vec<f64>)> {
@@ -212,6 +220,7 @@ fn each_edit_classifies_like_the_command_it_builds() {
     for edit in [
         highlight_on(0),
         change(0, AnnotationChange::Move { dx: 1.0, dy: 1.0 }),
+        duplicate(0),
         AnnotationEdit::Remove { id: 0 },
     ] {
         let class = edit.class();
@@ -249,6 +258,7 @@ fn without_the_annotate_permission_every_annotation_edit_is_refused_first() {
         // The permission is asked before the position.
         highlight_on(9),
         change(0, AnnotationChange::Restyle(red())),
+        duplicate(0),
         AnnotationEdit::Remove { id: 0 },
     ] {
         let err = model.apply_annotation_edit(edit).expect_err("refused");
@@ -377,12 +387,109 @@ fn a_removal_is_one_step_and_its_undo_brings_the_same_id_back() {
     );
 }
 
+/// The model's own annotations are compared, not the snapshot, which leaves
+/// out a stamp's image and a comment's author.
+#[test]
+fn a_duplicate_is_one_step_and_differs_only_in_its_id_and_place() {
+    let mut png = Vec::new();
+    image::RgbImage::new(2, 1)
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let stroke = StrokeChange {
+        width_pt: Some(4.0),
+        opacity_percent: Some(50.0),
+        dash: Some("dashed".into()),
+    };
+    let originals = [
+        highlight_on(1),
+        AnnotationEdit::AddStroked {
+            page: 1,
+            annotation: NewAnnotation::Ink {
+                points: vec![(100.0, 100.0), (120.0, 130.0), (140.0, 90.0)],
+                color: red(),
+            },
+            stroke,
+        },
+        AnnotationEdit::Add {
+            page: 1,
+            annotation: NewAnnotation::TextNote {
+                rect: rect(),
+                contents: "Call back".into(),
+            },
+        },
+        free_text_on(1, "Two\nlines"),
+        AnnotationEdit::Add {
+            page: 1,
+            annotation: NewAnnotation::Stamp {
+                image: png,
+                rect: rect(),
+            },
+        },
+    ];
+    for original in originals {
+        let mut model = three_pages();
+        model.apply_annotation_edit(original).unwrap();
+        // An author, where the kind has one, is copied too.
+        let mut before = model.document.annotations.get(core_id(0)).unwrap().clone();
+        if let AnnotationKind::TextNote { meta, .. } = &mut before.kind {
+            meta.author = Some("Ada".into());
+            let after = before.clone();
+            let command = pdf_annotate::replace_annotation(&model.document.annotations, after)
+                .unwrap()
+                .unwrap();
+            model.record(command).unwrap();
+        }
+
+        let added = model.apply_annotation_edit(duplicate(0)).unwrap();
+
+        assert_eq!(added, Some(1));
+        assert_eq!(model.document.annotations.get(core_id(0)), Some(&before));
+        let mut expected = before.clone();
+        expected.id = core_id(1);
+        pdf_annotate::move_annotation(&mut expected, 10.0, -10.0).unwrap();
+        assert_eq!(model.document.annotations.get(core_id(1)), Some(&expected));
+
+        assert!(model.undo());
+        assert_eq!(model.annotations().len(), 1, "one step, only the copy");
+        assert_eq!(model.document.annotations.get(core_id(0)), Some(&before));
+        assert!(model.redo());
+        assert_eq!(model.annotations()[1].id, 1);
+    }
+}
+
+#[test]
+fn a_locked_comment_is_not_duplicated() {
+    let mut model = three_pages();
+    model
+        .apply_annotation_edit(AnnotationEdit::Add {
+            page: 0,
+            annotation: NewAnnotation::TextNote {
+                rect: rect(),
+                contents: "note".into(),
+            },
+        })
+        .unwrap();
+    let locked = pdf_annotate::set_comment_locked(&model.document.annotations, core_id(0), true)
+        .unwrap()
+        .expect("a change");
+    model.record(locked).unwrap();
+
+    let refused = model.apply_annotation_edit(duplicate(0)).unwrap_err();
+    let removal = model
+        .apply_annotation_edit(AnnotationEdit::Remove { id: 0 })
+        .unwrap_err();
+
+    assert_eq!(refused, removal, "refused as a removal is");
+    assert_eq!(model.annotations().len(), 1);
+}
+
 #[test]
 fn an_id_the_session_does_not_hold_is_annotation_not_found() {
     let mut model = three_pages();
     for edit in [
         AnnotationEdit::Remove { id: 4 },
         change(4, AnnotationChange::Move { dx: 1.0, dy: 1.0 }),
+        duplicate(4),
     ] {
         let err = model.apply_annotation_edit(edit).unwrap_err();
         assert_eq!(err.kind, ErrorKind::AnnotationNotFound);

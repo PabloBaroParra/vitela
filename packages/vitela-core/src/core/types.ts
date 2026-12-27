@@ -288,6 +288,8 @@ export type AnnotationEdit =
   | { readonly kind: 'addStamp'; readonly page: number; readonly rect: PageRect; readonly image: Uint8Array }
   /** Moves an annotation by (`dx`, `dy`) on the page as drawn. */
   | { readonly kind: 'moveAnnotation'; readonly id: number; readonly dx: number; readonly dy: number }
+  /** Adds a copy of an annotation, moved by (`dx`, `dy`) on the page as drawn; `addedAnnotationId` is the copy's. */
+  | { readonly kind: 'duplicateAnnotation'; readonly id: number; readonly dx: number; readonly dy: number }
   /** Gives an annotation a new box (ink has none). */
   | { readonly kind: 'resizeAnnotation'; readonly id: number; readonly rect: PageRect }
   /** Recolours markup, a shape or ink. */

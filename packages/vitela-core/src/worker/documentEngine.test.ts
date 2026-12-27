@@ -293,6 +293,7 @@ function fakeCore(
     addFreeText: annotation('addFreeText'),
     addStamp: annotation('addStamp'),
     moveAnnotation: annotation('moveAnnotation'),
+    duplicateAnnotation: annotation('duplicateAnnotation'),
     resizeAnnotation: annotation('resizeAnnotation'),
     recolorAnnotation: annotation('recolorAnnotation'),
     restrokeAnnotation: annotation('restrokeAnnotation'),
@@ -393,6 +394,12 @@ function fakeCore(
         const [dx, dy] = args.slice(1) as number[];
         const [x, y, w, h] = target.rect;
         return replace({ ...target, rect: [x! + dx!, y! + dy!, w!, h!] });
+      }
+      case 'duplicateAnnotation': {
+        const [dx, dy] = args.slice(1) as number[];
+        const [x, y, w, h] = target.rect;
+        const copy = { ...target, id: entry.nextAnnotation++, rect: [x! + dx!, y! + dy!, w!, h!] };
+        return { next: [...entry.annotations, copy], added: copy.id };
       }
       case 'resizeAnnotation':
         return replace({ ...target, rect: (args.slice(1) as number[]).map(Number) });
@@ -1966,6 +1973,22 @@ describe('documentEngine annotations', () => {
     expect(resized.annotations[0]).toMatchObject({ rect: bigger });
   });
 
+  it('duplicates by an offset on the page as drawn and names the copy', async () => {
+    const { core, edits, applied } = fakeCore();
+    const engine = documentEngine(core, upright, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    await engine.applyEdit(handle, { kind: 'addShape', page: 0, rect: box, color: yellow });
+
+    const copied = await engine.applyEdit(handle, { kind: 'duplicateAnnotation', id: 0, dx: 10, dy: 10 });
+
+    expect(applied.at(-1)).toMatchObject({ op: 'duplicateAnnotation', args: [0, 10, -10] });
+    expect(copied.addedAnnotationId).toBe(1);
+    expect(copied.annotations).toMatchObject([
+      { id: 0, rect: box },
+      { id: 1, rect: { ...box, left: box.left + 10, top: box.top + 10 } },
+    ]);
+  });
+
   it('adds a shape and ink with a stroke, and changes the parts of it that are named', async () => {
     const { core, edits, applied } = fakeCore();
     const engine = documentEngine(core, upright, edits);
@@ -2034,7 +2057,7 @@ describe('documentEngine annotations', () => {
     expect(applied.at(-1)).toMatchObject({ args: [9] });
   });
 
-  it('refuses to move or resize an annotation the snapshot does not hold: its drawn geometry has no page', async () => {
+  it('refuses to move, resize or duplicate an annotation the snapshot does not hold: its drawn geometry has no page', async () => {
     const { core, edits, applied } = fakeCore({ pages: 2 });
     const engine = documentEngine(core, upright, edits);
     const { handle } = await engine.open(new Uint8Array([10]));
@@ -2051,6 +2074,9 @@ describe('documentEngine annotations', () => {
       name: 'AnnotationNotFound',
     });
     await expect(engine.applyEdit(handle, { kind: 'moveAnnotation', id: 9, dx: 5, dy: 10 })).rejects.toMatchObject({
+      name: 'AnnotationNotFound',
+    });
+    await expect(engine.applyEdit(handle, { kind: 'duplicateAnnotation', id: 0, dx: 5, dy: 10 })).rejects.toMatchObject({
       name: 'AnnotationNotFound',
     });
     // Nothing reached the core, so nothing was recorded.

@@ -42,6 +42,7 @@ export interface CoreAnnotationEdits {
   addFreeText(page: number, x: number, y: number, width: number, height: number, contents: string): Owned;
   addStamp(page: number, image: Uint8Array, x: number, y: number, width: number, height: number): Owned;
   moveAnnotation(id: number, dx: number, dy: number): Owned;
+  duplicateAnnotation(id: number, dx: number, dy: number): Owned;
   resizeAnnotation(id: number, x: number, y: number, width: number, height: number): Owned;
   recolorAnnotation(id: number, rgb: number): Owned;
   restrokeAnnotation(id: number, ...stroke: StrokeArguments): Owned;
@@ -162,7 +163,7 @@ function strokeArguments(stroke: Partial<StrokeStyle> = {}): StrokeArguments {
  * untransformed and the core refuses it, so the order of refusals stays the
  * core's (the annotate permission first, then the page or the id).
  *
- * A move or resize is the exception: its geometry is on a drawn page, and an
+ * A move, duplicate or resize is the exception: its geometry is on a drawn page, and an
  * annotation the snapshot does not hold (an unknown id, or one whose page was
  * removed — the core keeps that one for an undo and would accept the change)
  * has no page to convert it on. Sent as is, the core would record a step with
@@ -216,9 +217,10 @@ export function annotationCommand(
       const [x, y, width, height] = box(edit.page, edit.rect);
       return edits.addStamp(edit.page, edit.image, x, y, width, height);
     }
-    case 'moveAnnotation': {
+    case 'moveAnnotation':
+    case 'duplicateAnnotation': {
       const [dx, dy] = frameOfAnnotation(edit.id)?.deltaToPdf(edit.dx, edit.dy) ?? [edit.dx, edit.dy];
-      return edits.moveAnnotation(edit.id, dx, dy);
+      return edits[edit.kind](edit.id, dx, dy);
     }
     case 'resizeAnnotation': {
       const { left, top, width, height } = edit.rect;

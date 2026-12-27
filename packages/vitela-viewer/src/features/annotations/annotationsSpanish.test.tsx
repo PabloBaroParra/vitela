@@ -64,6 +64,8 @@ describe('the annotation tools in Spanish', () => {
       <AnnotationToolbar
         toolbar={toolbar}
         annotation={shape}
+        duplicated
+        onDuplicate={vi.fn()}
         onDialog={vi.fn()}
         onColor={vi.fn()}
         onStroke={vi.fn()}
@@ -75,8 +77,9 @@ describe('the annotation tools in Spanish', () => {
     );
     expect(getByRole('toolbar', { name: 'Anotación' })).toBeTruthy();
     expect(getByText('Forma en 100, 200 pt, 80 × 40 pt')).toBeTruthy();
+    expect(getByText('Anotación duplicada.')).toBeTruthy();
     expect(getByRole('group', { name: 'Trazo de la anotación' })).toBeTruthy();
-    for (const name of ['Mover a…', 'Redimensionar…', 'Eliminar', 'Rojo']) expect(getByRole('button', { name })).toBeTruthy();
+    for (const name of ['Mover a…', 'Duplicar', 'Redimensionar…', 'Eliminar', 'Rojo']) expect(getByRole('button', { name })).toBeTruthy();
     expect(annotationLabel(shape, es)).toBe('Forma en la página 2');
   });
 

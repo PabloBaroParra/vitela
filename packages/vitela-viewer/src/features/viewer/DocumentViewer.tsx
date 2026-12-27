@@ -27,6 +27,7 @@ import { SignatureDialog } from '../annotations/SignatureDialog';
 import { recolor, restroke } from '../annotations/editBuilds';
 import { useAnnotationEditing } from '../annotations/useAnnotationEditing';
 import { pageKey, useAnnotationEdits } from '../annotations/useAnnotationEdits';
+import { useDuplicateKey } from '../annotations/useDuplicateKey';
 import { useDrawing } from '../annotations/useDrawing';
 import { useSignature } from '../annotations/useSignature';
 import { useStamps } from '../annotations/useStamps';
@@ -253,8 +254,21 @@ export function DocumentViewer({
   const annotations = document.annotations ?? NO_ANNOTATIONS;
   const focusPages = useCallback(() => scroller.current?.focus({ preventScroll: true }), []);
   const canSelect = editing.allowed && !armed;
-  const annotating = useAnnotationEditing(editing, annotations, keyOf, canSelect && annotationsShown, clearSelection, focusPages);
+  const annotating = useAnnotationEditing(editing, annotations, keyOf, canSelect && annotationsShown, clearSelection, focusPages, {
+    onCopied: (originalId, copyId) => {
+      const image = document.stampImages?.get(originalId);
+      if (image) onStampImage(handle, copyId, image);
+    },
+    focusCopy: (copyId) => {
+      const area = scroller.current;
+      const focused = area?.ownerDocument.activeElement;
+      // The focus stays on a control outside the pages (the toolbar's Duplicate).
+      if (!area || (focused && focused !== area.ownerDocument.body && !area.contains(focused))) return;
+      area.querySelector<HTMLElement>(`[data-target-id="${copyId}"]`)?.focus({ preventScroll: true });
+    },
+  });
   const { selected } = annotating;
+  useDuplicateKey(selected !== null, annotating.duplicateSelected, scope);
 
   // A new page list drops the selection once committed; until then a markup
   // checks the page the selection was made on (its `pageKey`).
@@ -720,7 +734,9 @@ export function DocumentViewer({
             <AnnotationToolbar
               toolbar={annotationToolbar}
               annotation={selected}
+              duplicated={annotating.duplicated}
               onDialog={annotating.openDialog}
+              onDuplicate={annotating.duplicateSelected}
               onColor={(color) => void annotating.changeSelected(recolor(color))}
               onStroke={(change) => annotating.changeSelected(restroke(change))}
               onRead={() => selected.kind === 'note' && setReading({ ...selected, author: null, date: null })}
