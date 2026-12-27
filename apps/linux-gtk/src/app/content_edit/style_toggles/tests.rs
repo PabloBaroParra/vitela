@@ -591,3 +591,47 @@ fn gtk_ui_a_partial_restyle_closes_a_one_line_editor() {
         .expect("the block stays selected");
     assert_eq!(selected.block.len(), 2);
 }
+
+/// The line under a text is a shape the reader can delete on its own: the
+/// button is off from then on, and another style does not draw it again (#979).
+#[gtk::test]
+fn gtk_ui_bold_does_not_bring_back_an_underline_deleted_as_a_shape() {
+    use crate::app::content_edit::tracked::testing;
+    use pdf_document::TextRunLook;
+
+    const WORD: (f64, f64) = (120.0, 604.0);
+    let page = testing::document_of(b"BT /F1 12 Tf 100 600 Td (Underlined) Tj ET");
+    let plain = Fixture::opened_document(page, PageRotation::None);
+    hold_refresh(plain.viewer());
+    testing::click(&plain, WORD);
+    toggle(plain.viewer(), Style::Underline);
+    let saved = |viewer: &Viewer| {
+        let bytes = testing::with_session(viewer, |session| {
+            crate::app::test_fixtures::saved_bytes(session)
+        });
+        lopdf::Document::load_mem(&bytes).expect("the file loads")
+    };
+    let fixture = Fixture::opened_document(saved(plain.viewer()), PageRotation::None);
+    let viewer = fixture.viewer();
+    hold_refresh(viewer);
+    testing::click(&fixture, WORD);
+    update(viewer);
+    assert!(viewer.style_toggles.underline.is_active());
+
+    let line = testing::shown(viewer).paths.remove(0);
+    testing::record(viewer, Command::RemovePath(line));
+    testing::click(&fixture, WORD);
+    update(viewer);
+    assert!(!viewer.style_toggles.underline.is_active());
+    toggle(viewer, Style::Bold);
+
+    let file = saved(viewer);
+    let content = pdf_edit::read_page_content(&file, pdf_document::PageId(0)).expect("reads");
+    assert!(content.paths.is_empty(), "no line was drawn");
+    let look = pdf_edit::text_run_look(&file, file.get_pages()[&1], &content.text_runs[0]);
+    let bold = TextRunLook {
+        bold: true,
+        ..TextRunLook::default()
+    };
+    assert_eq!(look.expect("a look").look, bold);
+}

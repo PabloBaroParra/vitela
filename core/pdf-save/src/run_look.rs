@@ -7,16 +7,18 @@
 //! off depends on who put it there: one this session added folds back out of
 //! the queue, one the file had needs the file's answer.
 
-use pdf_document::{Command, Document, TextRun, TextRunLook};
+use pdf_document::{Command, Document, PageId, TextRun, TextRunLook};
 use pdf_edit::RunLook;
 use pdf_manip::LopdfDocument;
 
 use crate::bridge::ImportedSources;
 use crate::error::SaveError;
-use crate::origin::text_run_look_of;
+use crate::origin::{on_pending_page, text_run_look_of};
+use crate::record::{targets, Target};
 
 /// How `run` looks with every pending edit in place: its last queued
-/// restyle (on its own or inside a batch) over the file's look.
+/// restyle (on its own or inside a batch) over the file's look, without an
+/// underline or strike that was moved or deleted as the shape it is.
 ///
 /// A run only a pending edit holds — an insertion, a paste — is in no file
 /// yet: it reads plain, with every style removable. `None` when the run's
@@ -39,7 +41,7 @@ pub fn pending_text_run_look_of(
         Ok(None) => return Ok(None),
         Err(error) => return Err(error),
     };
-    Ok(Some(match queued_restyle(document, run) {
+    let mut now = match queued_restyle(document, run) {
         // A style this session put on comes off by folding the restyle
         // back; one the file had needs the file's answer.
         Some((from, to)) => RunLook {
@@ -48,7 +50,30 @@ pub fn pending_text_run_look_of(
             can_remove_italic: !from.italic || file.can_remove_italic,
         },
         None => file,
-    }))
+    };
+    // Otherwise its lines go where the run does.
+    if pdf_edit::pending_log_index(run.id).is_none() && edits_a_shape(document, run.page) {
+        let look = on_pending_page(document, run.page, base, sources, |mut page| {
+            page.look_with_lines(run, now.look)
+        })?;
+        now.look = look.unwrap_or(now.look);
+    }
+    Ok(Some(now))
+}
+
+/// Whether the queue edits a shape of `page` on its own.
+fn edits_a_shape(document: &Document, page: PageId) -> bool {
+    let entries = document.pending_edits.entries().iter();
+    let mut entries = entries.flat_map(|entry| match entry {
+        Command::Batch(children) => children.as_slice(),
+        single => std::slice::from_ref(single),
+    });
+    // A text style takes the lines of its runs along.
+    entries.any(|entry| {
+        !matches!(entry, Command::SetTextStyle { .. })
+            && (targets(entry).iter())
+                .any(|target| matches!(target, Target::Path(_, at) if *at == page))
+    })
 }
 
 /// The look before and after the last restyle queued for `run`.

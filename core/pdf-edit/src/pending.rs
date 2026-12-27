@@ -23,7 +23,7 @@ use crate::restyle::decoration::Line;
 use geometry::{Geometry, Kind};
 use lopdf::{Document, ObjectId};
 use pdf_document::{
-    Command, ContentItemId, EditLog, PageContent, PageId, Rect, TextRun, TransformItem,
+    Command, ContentItemId, EditLog, PageContent, PageId, Rect, TextRun, TextRunLook, TransformItem,
 };
 
 /// The base [`overlay_pending_content`] adds a command's own position in the
@@ -133,6 +133,25 @@ impl<'a> PendingPage<'a> {
     pub fn image_frame(&mut self, id: ContentItemId) -> Option<ImageFrame> {
         self.content.image(id)?;
         self.geometry.image_frame(id)
+    }
+
+    /// Every underline and strike the file has, under a run or not.
+    pub fn lines(&mut self) -> Vec<ContentItemId> {
+        let lines = self.geometry.run_lines();
+        lines.map_or_else(Vec::new, |lines| lines.all().collect())
+    }
+
+    /// `look` with the underline and strike `run` has on this page: a line of
+    /// its own that the queue moved away or took off is not under it any more.
+    /// `None` when the page has no such run or it cannot be read.
+    pub fn look_with_lines(&mut self, run: &TextRun, look: TextRunLook) -> Option<TextRunLook> {
+        self.content.text_run(run.id)?;
+        let lines = self.geometry.run_lines()?;
+        Some(TextRunLook {
+            underline: lines.has(&self.content, run, Line::Underline),
+            strike: lines.has(&self.content, run, Line::Strike),
+            ..look
+        })
     }
 
     /// Whether the box `item` covers after any matrix can be told. Where it
@@ -390,6 +409,7 @@ fn overlay_command(
             texts,
             boxes,
             lines,
+            size,
             ..
         } => {
             // By where it is: a line the queue drew is not listed here, and
@@ -404,6 +424,12 @@ fn overlay_command(
                     Some((content.paths.iter().position(same)?, *bbox))
                 })
                 .collect();
+            let runs = texts.iter().flat_map(|text| text.runs());
+            let mut own = Vec::new();
+            for run in runs.filter(|run| !found.is_empty() && run.page == page) {
+                let lines = lines_of(content, run, geometry).into_iter();
+                own.extend(lines.map(|line| (run.id, line)));
+            }
             let mut redrawn = Vec::new();
             for (place, bbox) in found {
                 let existing = &mut content.paths[place];
@@ -415,15 +441,16 @@ fn overlay_command(
             for (run, bbox) in runs.zip(boxes).filter(|(run, _)| run.page == page) {
                 let mut shown = content.text_runs.iter_mut();
                 if let Some(existing) = shown.find(|existing| existing.id == run.id) {
+                    if let Some(lines) = size.and_then(|_| geometry.run_lines()) {
+                        lines.resized(run.id, existing.bbox, *bbox);
+                    }
                     existing.bbox = *bbox;
                 }
             }
             if !redrawn.is_empty() {
                 if let Some(lines) = geometry.run_lines() {
-                    let runs = texts.iter().flat_map(|text| text.runs());
-                    let of_page = runs.filter(|run| run.page == page);
-                    let runs: Vec<ContentItemId> = of_page.map(|run| run.id).collect();
-                    lines.redrawn(content, &runs, &redrawn);
+                    own.retain(|(_, line)| redrawn.contains(line));
+                    lines.redrawn(content, &own);
                 }
             }
         }

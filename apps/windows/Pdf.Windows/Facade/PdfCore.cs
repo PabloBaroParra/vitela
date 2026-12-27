@@ -530,7 +530,7 @@ internal sealed record PdfCoreContentClip(byte[] Pdf, PdfCoreRect Bbox, bool Fro
 internal sealed record PdfCoreColor(byte R, byte G, byte B);
 internal sealed record PdfCorePoint(double X, double Y);
 internal enum PdfCoreAnnotationKind { Highlight, Underline, Strikeout, Ink, Shape, TextNote, Stamp, FreeText }
-internal sealed record PdfCoreAnnotation(ulong Id, uint PageIndex, PdfCoreAnnotationKind Kind, PdfCoreRect? Rect, PdfCoreColor? Color, IReadOnlyList<PdfCorePoint> Points, string? Contents = null, FreeTextLayout? Layout = null);
+internal sealed record PdfCoreAnnotation(ulong Id, uint PageIndex, PdfCoreAnnotationKind Kind, PdfCoreRect? Rect, PdfCoreColor? Color, IReadOnlyList<PdfCorePoint> Points, string? Contents = null, FreeTextLayout? Layout = null, AnnotationStyle? Style = null);
 internal abstract record PdfCoreEdit
 {
     public sealed record Add(PdfCoreAnnotationKind Kind, uint PageIndex, PdfCoreRect Rect, PdfCoreColor Color, IReadOnlyList<PdfCorePoint>? Points = null, string? Contents = null) : PdfCoreEdit;
@@ -538,6 +538,7 @@ internal abstract record PdfCoreEdit
     public sealed record Move(ulong AnnotationId, double Dx, double Dy) : PdfCoreEdit;
     public sealed record Resize(ulong AnnotationId, PdfCoreRect Rect) : PdfCoreEdit;
     public sealed record Restyle(ulong AnnotationId, PdfCoreColor Color) : PdfCoreEdit;
+    public sealed record SetStyle(ulong AnnotationId, AnnotationStyle Style) : PdfCoreEdit;
     /// <summary>Retypes a FreeText box; the core validates the text and records one undo step.</summary>
     public sealed record SetContents(ulong AnnotationId, string Contents) : PdfCoreEdit;
 

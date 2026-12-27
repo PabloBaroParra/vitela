@@ -422,6 +422,10 @@ Selection actions follow the current annotation and document permissions;
 Previous annotation requires a selection, matching Linux. Windows' additional
 Pointer, Next annotation, Read note and numeric move/resize commands remain
 available below the primary row. Document properties follow these controls.
+Stroke width, Opacity and Line style beside Restyle change the selected annotation
+from a menu of presets, one undo step each (`MainWindow.AnnotationStyle.cs`). Text
+markup has only an opacity; notes, stamps and text boxes have none of the three.
+`Tests/AnnotationStyleSmoke.targets` drives them without injecting input.
 Restyle uses **Choose annotation color**, a native RGB-only Choose/Cancel dialog.
 Cancellation or an unchanged choice adds no history. A chosen color commits once
 against the captured annotation under the facade mutation gate; a changed,

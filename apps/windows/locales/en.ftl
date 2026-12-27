@@ -308,6 +308,12 @@ annotate-grow = Grow
 annotate-restyle = Restyle
 annotate-delete = Delete
 annotate-color-title = Choose annotation color
+annotate-stroke-width = Stroke width
+annotate-opacity = Opacity
+annotate-dash = Line style
+annotate-dash-solid = Solid
+annotate-dash-dashed = Dashed
+annotate-dash-dotted = Dotted
 
 ## Annotate: status messages and refusals
 
@@ -1127,6 +1133,7 @@ metadata-component-not-number = { $field } is not a number
 refusal-text-forbidden = This document does not permit copying or extracting its text.
 refusal-print-forbidden = This document does not permit printing.
 annotate-color-stale = Color selection is no longer current.
+annotate-style-stale = The annotation has changed since its style was chosen.
 edit-text-moved-unsaved = This text was moved and not yet saved — save and reopen before retyping it.
 extract-no-pages = This document has no pages to extract.
 # Keep "1-3,7" as typed: it is an example of the accepted page-range syntax.

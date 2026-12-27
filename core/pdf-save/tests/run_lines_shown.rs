@@ -292,6 +292,7 @@ fn a_line_edited_first_does_not_ask_for_a_save() {
 enum Step {
     MoveWord,
     MoveLine,
+    PutLineBack,
     ResizeLine,
     MoveBoth,
     RemoveWord,
@@ -302,9 +303,10 @@ enum Step {
     Bold,
 }
 
-const STEPS: [Step; 10] = [
+const STEPS: [Step; 11] = [
     Step::MoveWord,
     Step::MoveLine,
+    Step::PutLineBack,
     Step::ResizeLine,
     Step::MoveBoth,
     Step::RemoveWord,
@@ -350,6 +352,21 @@ fn command(session: &Session, step: Step) -> Option<Command> {
                 ..line.bbox
             },
         }),
+        // To where the other word has its own, for a word of this size.
+        Step::PutLineBack => line.zip(word).map(|(line, word)| {
+            let other = run(session, "world").bbox;
+            let mut lines = page.paths.iter().map(|path| path.bbox);
+            let under = lines.find(|line| line.height < 12.0 && (line.y - other.y).abs() < 5.0);
+            let down = under.expect("its line").y - other.y;
+            Command::MovePath {
+                item: line.clone(),
+                to: Rect {
+                    x: word.bbox.x,
+                    y: word.bbox.y + down * word.bbox.height / other.height,
+                    ..line.bbox
+                },
+            }
+        }),
         Step::ResizeLine => line.map(|line| Command::ResizePath {
             item: line.clone(),
             to: Rect {
@@ -363,10 +380,7 @@ fn command(session: &Session, step: Step) -> Option<Command> {
         Step::RemoveLine => paths.first().cloned().map(Command::RemovePath),
         Step::TakeOff | Step::Bold => {
             let item = runs.first()?.clone();
-            let sources = pdf_save::ImportedSources::none();
-            let (document, base) = (&session.document, &session.base);
-            let look = pdf_save::pending_text_run_look_of(document, base, sources, &item);
-            let from = look.unwrap()?.look;
+            let from = look(session, &item);
             let mut to = from;
             if step == Step::Bold {
                 to.bold = true;
@@ -389,6 +403,189 @@ fn command(session: &Session, step: Step) -> Option<Command> {
             word_spacings: Vec::new(),
             lines: Vec::new(),
         }),
+    }
+}
+
+/// What the underline button shows for the word; `None` once it is gone.
+fn underlined(session: &Session) -> Option<bool> {
+    let runs = session.read().text_runs;
+    let word = runs.iter().find(|run| run.text.starts_with("Hello"))?;
+    Some(look(session, word).underline)
+}
+
+fn look(session: &Session, run: &TextRun) -> TextRunLook {
+    let sources = pdf_save::ImportedSources::none();
+    let (document, base) = (&session.document, &session.base);
+    let look = pdf_save::pending_text_run_look_of(document, base, sources, run);
+    look.unwrap().expect("a look").look
+}
+
+fn underline(session: &Session, on: bool) -> Command {
+    let item = run(session, "Hello");
+    let from = look(session, &item);
+    let to = TextRunLook {
+        underline: on,
+        ..from
+    };
+    Command::RestyleTextRun { item, from, to }
+}
+
+fn bold(session: &Session) -> Command {
+    let item = run(session, "Hello");
+    let from = look(session, &item);
+    let to = TextRunLook { bold: true, ..from };
+    Command::RestyleTextRun { item, from, to }
+}
+
+/// The underline of the first word: the lower of its two lines.
+fn underline_of(session: &Session) -> PathItem {
+    let mut lines = lines_of(session, "Hello");
+    lines.sort_by(|a, b| a.bbox.y.total_cmp(&b.bbox.y));
+    lines.remove(0)
+}
+
+fn saved_look(session: &Session) -> TextRunLook {
+    let saved = Session::open(session.save());
+    look(&saved, &run(&saved, "Hello"))
+}
+
+/// Only the line that was deleted is off, and only of its word.
+#[test]
+fn a_look_keeps_the_line_that_was_not_deleted() {
+    let mut session = lined();
+    session.record(Command::RemovePath(underline_of(&session)));
+    let strike = TextRunLook {
+        strike: true,
+        ..PLAIN
+    };
+    assert_eq!(look(&session, &run(&session, "Hello")), strike);
+    assert_eq!(look(&session, &run(&session, "world")), BOTH);
+    session.undo();
+    assert_eq!(look(&session, &run(&session, "Hello")), BOTH);
+}
+
+/// The underline goes on again whichever way it came off, and stays on when
+/// the old line, by then a shape like any other, is edited again.
+#[test]
+fn an_underline_put_on_again_is_drawn_and_shown_as_on() {
+    let raised = |line: PathItem| Command::MovePath {
+        to: Rect {
+            y: line.bbox.y + 60.0,
+            ..line.bbox
+        },
+        item: line,
+    };
+    let edits: [&dyn Fn(PathItem) -> Command; 2] = [&Command::RemovePath, &raised];
+    for bold_first in [false, true] {
+        for edit in edits {
+            let mut session = lined();
+            if bold_first {
+                session.record(bold(&session));
+            }
+            let line = underline_of(&session);
+            session.record(edit(line.clone()));
+            assert!(!look(&session, &run(&session, "Hello")).underline);
+
+            session.try_record(underline(&session, true)).unwrap();
+
+            let on = |session: &Session| look(session, &run(session, "Hello")).underline;
+            assert!(on(&session) && saved_look(&session).underline);
+            let old = session.read().paths;
+            if let Some(old) = old
+                .into_iter()
+                .find(|path| path.bbox.y > line.bbox.y + 50.0)
+            {
+                session.try_record(raised(old)).unwrap();
+                assert!(on(&session) && saved_look(&session).underline);
+            }
+            session.try_record(underline(&session, false)).unwrap();
+            assert!(!on(&session) && !saved_look(&session).underline);
+        }
+    }
+}
+
+/// The same for several words given a look at once.
+#[test]
+fn a_look_of_several_words_does_not_bring_a_deleted_line_back() {
+    let mut session = lined();
+    let bolder = TextRunLook { bold: true, ..BOTH };
+    session.record(restyled(&session, BOTH, bolder));
+    session.record(Command::RemovePath(underline_of(&session)));
+    let words = ["Hello", "world"].map(|word| {
+        let item = run(&session, word);
+        let from = look(&session, &item);
+        let to = TextRunLook {
+            italic: true,
+            ..from
+        };
+        Command::RestyleTextRun { item, from, to }
+    });
+    session.record(Command::Batch(words.to_vec()));
+    assert_eq!(count(&session), 4);
+    let now = saved_look(&session);
+    assert!(now.bold && now.italic && now.strike && !now.underline);
+}
+
+/// Moves the word and its lines together, twice, with a look between: no save
+/// is asked for, as each line stays under its word.
+#[test]
+fn a_bold_word_moved_again_with_its_lines_does_not_ask_for_a_save() {
+    let mut session = lined();
+    let both = |session: &Session| {
+        let selection = Selection {
+            runs: vec![run(session, "Hello")],
+            paths: lines_of(session, "Hello"),
+            ..Selection::default()
+        };
+        pdf_edit::move_selection(&selection, 30.0, -100.0).unwrap()
+    };
+    for bolder in [true, false] {
+        let block = both(&session);
+        session.record_in_the_queue(block).expect("moves");
+        if bolder {
+            let look = bold(&session);
+            session.record_in_the_queue(look).expect("restyles");
+        }
+        session.assert_saved_as_shown();
+    }
+    assert_eq!(lines_of(&session, "Hello").len(), 2);
+    assert_eq!(count(&session), 5);
+}
+
+/// Every order of taking the underline away and putting it back with looks
+/// between keeps it, whether the queue was written on the way or not.
+#[test]
+fn an_underline_put_back_in_its_place_is_the_words_again() {
+    for written in [false, true] {
+        let mut session = lined();
+        let line = underline_of(&session);
+        let there = line.bbox;
+        let away = Rect {
+            y: there.y + 60.0,
+            ..there
+        };
+        session.record(Command::MovePath {
+            item: line.clone(),
+            to: away,
+        });
+        if written {
+            session = Session::open(session.save());
+        }
+        session.record(bold(&session));
+        let item = (session.read().paths.into_iter())
+            .find(|path| (path.bbox.y - away.y).abs() < 0.1)
+            .expect("the line");
+        session.record(Command::MovePath { item, to: there });
+        assert!(look(&session, &run(&session, "Hello")).underline);
+        let item = run(&session, "Hello");
+        let from = look(&session, &item);
+        let to = TextRunLook {
+            italic: true,
+            ..from
+        };
+        session.record(Command::RestyleTextRun { item, from, to });
+        assert_eq!(count(&session), 5);
+        assert_eq!(saved_look(&session), to);
     }
 }
 
@@ -424,13 +621,6 @@ fn no_order_of_edits_leaves_a_line_behind() {
         for second in STEPS {
             for third in STEPS {
                 let steps = [first, second, third];
-                // The look Bold is given still has the underline whose line was
-                // edited on its own, and draws it again: another bug.
-                let alone =
-                    |step| matches!(step, Step::MoveLine | Step::ResizeLine | Step::RemoveLine);
-                if steps.contains(&Step::Bold) && steps.into_iter().any(alone) {
-                    continue;
-                }
                 let mut queued = Session::open(file.clone());
                 let mut saved = Session::open(file.clone());
                 for (at, step) in steps.into_iter().enumerate() {
@@ -450,9 +640,10 @@ fn no_order_of_edits_leaves_a_line_behind() {
                     let written = std::panic::catch_unwind(std::panic::AssertUnwindSafe(save));
                     let written = written.map(|written| boxes(&written) == expected);
                     let written = written.map_err(|_| "does not save");
-                    if !shown || written != Ok(true) {
+                    let look = underlined(&queued) == underlined(&saved);
+                    if !shown || !look || written != Ok(true) {
                         wrong.push(format!(
-                            "{:?}: shown {shown}, written {written:?}",
+                            "{:?}: shown {shown}, look {look}, written {written:?}",
                             &steps[..=at]
                         ));
                         break;
