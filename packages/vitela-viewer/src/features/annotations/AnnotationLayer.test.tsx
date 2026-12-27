@@ -71,6 +71,11 @@ describe('AnnotationLayer', () => {
     expect(underline.getAttribute('stroke')).toBe('rgb(200 10 10)');
     expect(Number(underline.getAttribute('y1'))).toBeCloseTo(148 - 0.75);
 
+    // Ink is cut where the saved file cuts it: a width past its points.
+    const clip = container.querySelector('[data-annotation-id="5"]')!.getAttribute('clip-path')!.slice(5, -1);
+    const cut = container.querySelector(`clipPath[id="${clip}"] rect`)!;
+    expect(['x', 'y', 'width', 'height'].map((name) => cut.getAttribute(name))).toEqual(['8', '8', '34', '24']);
+
     const attributes = (id: number, ...names: string[]) =>
       names.map((name) => container.querySelector(`[data-annotation-id="${id}"]`)!.getAttribute(name));
     // The whole line inside the box, as the saved file paints it.

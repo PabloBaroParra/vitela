@@ -1,12 +1,12 @@
 // The line of a shape or an ink stroke: the widths, opacities and dashes
-// offered (the native shells' presets) and how one is drawn in an SVG whose
+// offered (Linux's presets) and how one is drawn in an SVG whose
 // units are the page's points, the way the saved file paints it. Pure.
 
-import type { LineDash, PageRect, Rgb, StrokeStyle } from '@vitela/core';
+import type { LineDash, PagePoint, PageRect, Rgb, StrokeStyle } from '@vitela/core';
 import type { AnnotationsMessage } from './drawing';
 import { colorCss } from './geometry';
 
-/** The core's own default line, and the native shells'. */
+/** The core's own default line, and Linux's. */
 export const DEFAULT_STROKE: StrokeStyle = { widthPt: 1, opacityPercent: 100, dash: 'solid' };
 
 /** In points (Linux's `WIDTH_PRESETS`). */
@@ -51,16 +51,34 @@ export function lineProps(stroke: StrokeStyle, color: Rgb) {
 
 /**
  * Where the outline of a shape on `rect` runs: half a width inside it, so the
- * line's outer edge is the box, as a `/Square` is painted. A box under two
- * widths across is all line: a thinner one covers it without leaving it.
+ * line's outer edge is the box, as a `/Square` is painted. A box under one
+ * width across is all line: one as thin as the box covers it without leaving it.
  */
 export function strokedBox(rect: PageRect, widthPt: number) {
-  const strokeWidth = Math.min(widthPt, rect.width / 2, rect.height / 2);
+  const strokeWidth = Math.min(widthPt, rect.width, rect.height);
   return {
     x: rect.left + strokeWidth / 2,
     y: rect.top + strokeWidth / 2,
-    width: rect.width - strokeWidth,
-    height: rect.height - strokeWidth,
+    // Never 0: an SVG rectangle without a width or a height is not drawn.
+    width: Math.max(rect.width - strokeWidth, 0.01),
+    height: Math.max(rect.height - strokeWidth, 0.01),
     strokeWidth,
   };
 }
+
+/**
+ * How far an ink stroke is painted: the saved file cuts it to its `/Rect`
+ * (half a width past the points, none for a 1 pt line), which pdfium grows by
+ * half a width more. Only the points of sharp corners reach further.
+ */
+export function inkExtent(points: readonly PagePoint[], widthPt: number) {
+  const past = widthPt === 1 ? 0.5 : widthPt;
+  const xs = points.map(({ x }) => x);
+  const ys = points.map(({ y }) => y);
+  const [x, y] = [min(xs) - past, min(ys) - past];
+  return { x, y, width: max(xs) + past - x, height: max(ys) + past - y };
+}
+
+// Not spread into `Math.min`: a long stroke has more points than a call takes arguments.
+const min = (values: readonly number[]) => values.reduce((a, b) => Math.min(a, b));
+const max = (values: readonly number[]) => values.reduce((a, b) => Math.max(a, b));

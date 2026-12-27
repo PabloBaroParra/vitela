@@ -328,6 +328,29 @@ test('a right click on the selected text, or the keyboard, opens its menu; off i
   await expect(toolbar).toHaveCount(0);
 });
 
+test('without popovers the menu still opens at the pointer, though the viewer places a fixed box', async ({ page }) => {
+  await page.addInitScript(() => {
+    delete (HTMLElement.prototype as Partial<HTMLElement>).showPopover;
+  });
+  await loadApp(page);
+  const spec: PageSpec = { ...LETTER, lines: ['Hello Vitela menu test'] };
+  await openBytes(page, 'menu.pdf', buildPdf([spec]));
+  // What its `container` did in the browsers this stands for; today's no longer do.
+  await page.locator('.viewer').evaluate((viewer: HTMLElement) => (viewer.style.contain = 'layout'));
+  const slot = await box(pageSlot(page, 1));
+  const at = { x: slot.x + 140 * SCALE, y: slot.y + (792 - lineBaseline(spec, 0) - 6) * SCALE };
+  await page.mouse.dblclick(at.x, at.y);
+  await expect(selectionToolbar(page)).toBeVisible();
+  await page.mouse.click(at.x, at.y, { button: 'right' });
+  const menu = selectionMenu(page);
+  await expect(menu.getByRole('menuitem', { name: 'Copy' })).toBeFocused();
+  const opened = await box(menu);
+  expect(Math.abs(opened.x - at.x)).toBeLessThan(3);
+  expect(Math.abs(opened.y - at.y)).toBeLessThan(3);
+  await menu.getByRole('menuitem', { name: 'Highlight' }).click();
+  await expect(page.locator('.annotation-layer [data-kind="highlight"]')).toHaveCount(1);
+});
+
 test('a PDF that withholds its text opens, but search and selection are off and say why', async ({ page }) => {
   await loadApp(page);
   const spec: PageSpec = { ...LETTER, lines: ['Hello Vitela'] };

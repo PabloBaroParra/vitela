@@ -4,9 +4,9 @@
 // Container logic only.
 //
 // The selection is an id checked against the snapshot: once an undo, a
-// delete or a removed page takes the annotation away (or a tool is armed, or
-// annotating turns out to be forbidden) nothing is selected any more, and a
-// redo that brings it back does not select it again.
+// delete or a removed page takes the annotation away (or a tool is armed, the
+// annotations are hidden, or annotating turns out to be forbidden) nothing is
+// selected any more, and a redo that brings it back does not select it again.
 
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { ENCODING_GAP } from '@vitela/core';

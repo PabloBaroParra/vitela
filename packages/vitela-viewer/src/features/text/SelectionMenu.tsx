@@ -1,5 +1,5 @@
 // The selected text's right-click menu: Copy, Highlight, Underline and
-// Strikeout, in the order of the native shells. As there, what is not possible
+// Strikeout, in Linux's order. As there, what is not possible
 // now is listed but off; a PDF that forbids annotations says so. Presentational.
 
 import type { RefObject } from 'react';

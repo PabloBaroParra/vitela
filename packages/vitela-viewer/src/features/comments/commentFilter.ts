@@ -22,6 +22,8 @@ const SPELLED: Readonly<Record<string, string>> = {
   ł: 'l',
   ŀ: 'l',
   ŧ: 't',
+  // Not spelled out, but the same letter: Greek writes it so at the end of a word.
+  ς: 'σ',
 };
 
 /** `text` without case or accents: `Página`, `PÁGINA` and `pagina` are one. */
@@ -31,7 +33,7 @@ export function foldText(text: string): string {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .normalize('NFC')
-    .replace(/[æœßøđħıłŀŧ]/g, (letter) => SPELLED[letter]!);
+    .replace(/[æœßøđħıłŀŧς]/g, (letter) => SPELLED[letter]!);
 }
 
 /** The words of `query`, folded; none for a blank one, which matches everything. */

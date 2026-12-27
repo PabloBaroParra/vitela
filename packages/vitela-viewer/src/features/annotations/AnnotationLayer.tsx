@@ -11,6 +11,7 @@
 import { memo, useId } from 'react';
 import type { Annotation, PageSize } from '@vitela/core';
 import { colorCss, freeTextFrame, markupRule, RULE_PT } from './geometry';
+import { InkLine } from './InkLine';
 import { lineProps, strokedBox } from './stroke';
 
 /** How opaque a highlight is drawn, as the native shells draw it. */
@@ -98,11 +99,11 @@ function Mark({ annotation, rotation, clipId, image }: MarkProps) {
     }
     case 'ink':
       return (
-        <polyline
-          {...tag}
-          className="annotation-mark"
-          points={annotation.points.map(({ x, y }) => `${x},${y}`).join(' ')}
-          {...lineProps(annotation.stroke, annotation.color)}
+        <InkLine
+          points={annotation.points}
+          stroke={annotation.stroke}
+          color={annotation.color}
+          mark={{ ...tag, className: 'annotation-mark' }}
         />
       );
     case 'note': {

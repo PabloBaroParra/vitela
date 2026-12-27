@@ -5,12 +5,15 @@
 // It is a popover, so it sits in the browser's top layer: whatever clips,
 // scrolls or transforms an ancestor (the page the editor is embedded in, say)
 // neither cuts nor moves it, while it stays inside the editor's root for its
-// styles and keys.
+// styles and keys. A browser without popovers gets a fixed box, which an
+// ancestor can place from its own corner: where it landed is measured and
+// made up for.
 //
 // Escape, Tab, choosing an item, a press outside, a scroll of what it was
 // opened over, a resize and leaving the window close it. The focus goes back
-// (`onReturnFocus`) unless it already went somewhere else; for an item or a
-// Tab, before the action runs or the browser moves on.
+// (`onReturnFocus`) unless it already went somewhere else, or the window was
+// left from inside a frame; for an item or a Tab, before the action runs or
+// the browser moves on.
 
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { MenuList, type MenuTool } from './MenuList';
@@ -61,19 +64,32 @@ export function ContextMenu({ label, tools, anchor, over, onReturnFocus, onClose
     };
   }, []);
 
+  const viewport = visibleViewport();
+  const { x, y } = placeMenu(anchor, size, viewport);
+
   // After every commit, before paint: its labels decide its size.
   useLayoutEffect(() => {
-    const { offsetWidth: width, offsetHeight: height } = root.current!;
+    const menu = root.current!;
+    const { offsetWidth: width, offsetHeight: height } = menu;
+    if (typeof menu.showPopover !== 'function') {
+      // An ancestor with a `transform` or, in some browsers, a `container` (the viewer's own) places a fixed box.
+      menu.style.transform = '';
+      const landed = menu.getBoundingClientRect();
+      const scale = landed.width / width || 1;
+      menu.style.transform = `translate(${(x - landed.left) / scale}px, ${(y - landed.top) / scale}px)`;
+    }
     setSize((prior) => (prior.width === width && prior.height === height ? prior : { width, height }));
   });
 
   useEffect(() => {
     const closeNow = () => latest.current.close();
+    // An event sent to the window itself has no node to look in: it is the document's.
+    const nodeOf = ({ target }: Event) => (target instanceof Node ? target : document);
     const pressed = (event: Event) => {
-      if (!root.current?.contains(event.target as Node)) closeNow();
+      if (!root.current?.contains(nodeOf(event))) closeNow();
     };
     const scrolled = (event: Event) => {
-      if (over.current && (event.target as Node).contains(over.current)) closeNow();
+      if (over.current && nodeOf(event).contains(over.current)) closeNow();
     };
     const left = () => {
       // Inside a frame, giving the focus back would take it from the page around it.
@@ -96,8 +112,6 @@ export function ContextMenu({ label, tools, anchor, over, onReturnFocus, onClose
     };
   }, [over]);
 
-  const viewport = visibleViewport();
-  const { x, y } = placeMenu(anchor, size, viewport);
   return (
     <div
       ref={root}

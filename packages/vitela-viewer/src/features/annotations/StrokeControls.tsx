@@ -1,5 +1,5 @@
 // How a line is drawn: its width, its opacity and its dash, each a choice
-// among the native shells' presets. The same three before drawing (the Draw
+// among Linux's presets. The same three before drawing (the Draw
 // toolbar) and for the selected shape or ink (its toolbar). A choice shows at
 // once and, once its change has ended, what the line has: the old value again
 // if the core refused it. Presentational.

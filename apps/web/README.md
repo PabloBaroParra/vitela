@@ -128,7 +128,8 @@ watch build (`scripts/dev.mjs`) alongside Vite, so edits inside
   (already turned by `/Rotate`), and only the pages within one viewport of the
   visible area are mounted and rendered. Far-away pages hold no canvas.
 - **Status bar:** the page in view, its size as drawn in whole millimetres
-  (`pageSize.ts`), and the zoom.
+  (`pageSize.ts`), and the zoom. While the annotations are hidden it says so
+  too; in a window 600 px wide or less, in the page size's place.
 - **Zoom:** 25%–400%. 100% is physical size (96 CSS px per inch). +/- step
   through presets, "Fit width" fits the widest page, and Ctrl/⌘+wheel zooms
   around the pointer (a plain wheel scrolls). Pages re-render at
@@ -181,11 +182,16 @@ watch build (`scripts/dev.mjs`) alongside Vite, so edits inside
   toolbar hides while the menu is open. Escape closes only the menu; so do
   Tab, a press outside, a scroll, a zoom, a resize, leaving the window and the
   selection going, and the focus goes back to the pages, before the action
-  runs. `ui/ContextMenu` is a popover (the browser's top layer), so nothing a
-  host page does to an ancestor clips or moves it, and `placeMenu` (pure)
-  keeps it inside the viewport; its list, `ui/MenuList`, is `MenuButton`'s.
+  runs (but not on leaving the window from inside a frame: that would take it
+  from the page around it). `ui/ContextMenu` is a popover (the browser's top
+  layer), so nothing a host page does to an ancestor clips or moves it; a
+  browser without popovers gets a fixed box, moved to where it was asked for
+  if an ancestor displaces it. `placeMenu` (pure) keeps it inside the
+  viewport; its list, `ui/MenuList`, is `MenuButton`'s.
   A finger on the selected lines starts no new selection until it travels or
-  taps, so the long press finds the selection still there.
+  taps, so the long press finds the selection still there. Safari on iPhone
+  and iPad sends no `contextmenu` for a long press: no menu is expected there,
+  only the floating toolbar.
 
 ## Annotations
 
@@ -274,9 +280,11 @@ watch build (`scripts/dev.mjs`) alongside Vite, so edits inside
   change ends, so a refused one goes back (`usePending`, shared with the
   forms). A value that is no preset is listed too, so an annotation always
   shows its own. The layer and the live preview draw the line as pdfium
-  paints the saved one: square ends, mitred corners, dashes that grow with
-  the width, and a shape's line wholly inside its box (`strokedBox`). Only
-  where a rectangle's dashes start may differ.
+  paints the saved one: square ends, mitred corners cut a width past the
+  points of ink (`inkExtent`), dashes that grow with the width, and a shape's
+  line wholly inside its box (`strokedBox`). Known limits: where a
+  rectangle's dashes start may differ, and so may the ends of a line thicker
+  than its box.
 - **Show annotations** (`visibilityStore.ts`; Linux's zoom-menu check item): a
   toggle (`aria-pressed`) in the Annotate panel, after **Comments** (the bar
   above the pages has no room for it in Spanish at 1280 px), takes every

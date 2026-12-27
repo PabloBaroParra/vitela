@@ -92,6 +92,8 @@ describe('ContextMenu', () => {
     ['a press outside', () => fireEvent.pointerDown(screen.getByRole('button', { name: 'Outside' }))],
     ['a scroll of the area', () => fireEvent.scroll(screen.getByTestId('area'))],
     ['a scroll of what is around it', () => fireEvent.scroll(screen.getByTestId('around'))],
+    ['a scroll sent to the window itself', () => fireEvent.scroll(window)],
+    ['a press sent to the window itself', () => fireEvent.pointerDown(window)],
     ['a resize', () => fireEvent(window, new Event('resize'))],
     ['leaving the window', () => fireEvent(window, new Event('blur'))],
   ])('closes on %s, the focus back', (_name, happen) => {
@@ -116,6 +118,20 @@ describe('ContextMenu', () => {
     fireEvent.scroll(menu().parentElement!);
     fireEvent.scroll(screen.getByRole('button', { name: 'Outside' }));
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('makes up for an ancestor that a browser without popovers places it from, moved and scaled', () => {
+    // Where the box lands: 30, 20 from the corner, everything at half size.
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const at = (side: string) => parseFloat(side) / 2;
+      return new DOMRect(30 + at(this.style.left), 20 + at(this.style.top), 60, 50);
+    });
+    const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(120);
+    setup();
+    rect.mockRestore();
+    width.mockRestore();
+    // Lands at 50, 45; asked for at 40, 50.
+    expect(menu().parentElement!.style.transform).toBe('translate(-20px, 10px)');
   });
 
   it('shows no other menu over itself', () => {

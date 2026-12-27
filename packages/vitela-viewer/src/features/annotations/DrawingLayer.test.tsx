@@ -44,6 +44,7 @@ describe('DrawingLayer', () => {
     fireEvent.pointerMove(surface, at(30, 40));
     expect(container.querySelector('polyline')?.getAttribute('points')).toBe('10,20 30,40');
     expect(line(container.querySelector('polyline'))).toEqual(['4', '0.5', '12 12']);
+    expect(container.querySelector('polyline')?.getAttribute('clip-path')).toMatch(/^url\(#/);
     fireEvent.pointerUp(surface, at(50, 40));
 
     expect(onGesture).toHaveBeenCalledWith(3, '9/0', 'ink', {

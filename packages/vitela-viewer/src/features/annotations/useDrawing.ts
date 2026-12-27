@@ -122,6 +122,14 @@ export function useDrawing(
     return () => window.removeEventListener('keydown', listener);
   }, [scope]);
 
+  // An image still loading as the viewer goes (a switch to Organize) arms nothing.
+  useEffect(
+    () => () => {
+      choices.current += 1;
+    },
+    [],
+  );
+
   const { place, pick } = stamps;
   /** Image: reads `file` and arms the stamp tool with it, if it is still the latest choice. */
   const pickImage = useCallback(
