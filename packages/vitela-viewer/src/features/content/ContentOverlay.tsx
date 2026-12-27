@@ -69,7 +69,11 @@ export function ContentOverlay({ editing, pageIndex, scale, pages, focusPages }:
 
 /** The selected item's views over page `pageIndex`: the run's editor or toolbar, or the image's or path's handles. */
 function SelectedItemOverlay({ editing, pageIndex, scale, pages, focusPages }: ContentOverlayProps) {
-  const { textRuns, paragraphs, images, paths, openImagePicker } = editing;
+  const { textRuns, paragraphs, images, paths, duplicate, openImagePicker } = editing;
+  const onDuplicate = () => {
+    duplicate.duplicateByButton();
+    focusPages();
+  };
   if (textRunOverlayPage(textRuns) === pageIndex) {
     return (
       <TextRunOverlay
@@ -78,6 +82,7 @@ function SelectedItemOverlay({ editing, pageIndex, scale, pages, focusPages }: C
         pages={pages}
         focusPages={focusPages}
         onEditParagraph={paragraphs.paragraph ? paragraphs.open : undefined}
+        onDuplicate={onDuplicate}
       />
     );
   }
@@ -91,6 +96,7 @@ function SelectedItemOverlay({ editing, pageIndex, scale, pages, focusPages }: C
           paths.resize(rect);
           focusPages();
         }}
+        onDuplicate={onDuplicate}
         onRemove={() => {
           paths.remove();
           focusPages();
@@ -111,6 +117,7 @@ function SelectedItemOverlay({ editing, pageIndex, scale, pages, focusPages }: C
         focusPages();
       }}
       onReplace={() => images.replace(openImagePicker)}
+      onDuplicate={onDuplicate}
       onRemove={() => {
         images.remove();
         focusPages();

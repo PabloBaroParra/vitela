@@ -23,10 +23,23 @@ export interface ContentGroup {
   readonly items: readonly ContentItem[];
 }
 
+/** What is selected now, on one page: the group (`grouped`), or the one item. */
+export interface Held {
+  readonly pageIndex: number;
+  readonly items: readonly ContentItem[];
+  readonly grouped: boolean;
+}
+
+/** What to select instead of a copy, if it is `inUse` (being dragged) by the time the copy is read. */
+export interface Unless {
+  readonly shown: Held;
+  readonly inUse: () => boolean;
+}
+
 /** What an edit of the group leaves to select again once its page is read anew. */
 type Target =
-  | { readonly kind: 'moved'; readonly sought: readonly Sought[] }
-  | { readonly kind: 'pasted'; readonly landed: PageRect; readonly before: PageContent | null };
+  | { readonly kind: 'moved'; readonly sought: readonly Sought[]; readonly grouped: boolean }
+  | { readonly kind: 'pasted'; readonly landed: PageRect; readonly before: PageContent | null; readonly unless?: Unless };
 
 interface GroupFollow {
   readonly pageIndex: number;
@@ -130,18 +143,27 @@ export function useContentGroup({ content, paused }: ContentGroupInput) {
   /** Selects the group again where a move by `dx, dy` puts it. Call it with the edit, before the step lands. */
   const followMoved = useCallback(
     (moved: ContentGroup, dx: number, dy: number) => {
-      setFollow({ pageIndex: moved.pageIndex, fromKey: moved.key, target: { kind: 'moved', sought: soughtOf(moved.items, dx, dy) }, seenPending: false });
+      setFollow({ pageIndex: moved.pageIndex, fromKey: moved.key, target: { kind: 'moved', sought: soughtOf(moved.items, dx, dy), grouped: true }, seenPending: false });
     },
     [],
   );
-  /** Selects what a paste added at `landed` on page `pageIndex`, once it is read. Call it with the paste. */
+  /** Selects again, where it is, what is selected while a step that leaves it alone runs. Call it with that step. */
+  const followKept = useCallback(
+    ({ pageIndex, items, grouped }: Held) => {
+      const fromKey = keyAt(pageIndex);
+      if (fromKey === undefined) return;
+      setFollow({ pageIndex, fromKey, target: { kind: 'moved', sought: soughtOf(items, 0, 0), grouped }, seenPending: false });
+    },
+    [keyAt],
+  );
+  /** Selects what a paste added at `landed` on page `pageIndex`, once it is read (see `Unless`). Call it with the paste. */
   const followPasted = useCallback(
-    (pageIndex: number, landed: PageRect) => {
+    (pageIndex: number, landed: PageRect, unless?: Unless) => {
       const fromKey = keyAt(pageIndex);
       // What was pending before it, so only what the paste itself added is selected.
       const state = stateAt(pageIndex);
       const before = state?.status === 'ready' ? state.content : null;
-      setFollow(fromKey === undefined ? null : { pageIndex, fromKey, target: { kind: 'pasted', landed, before }, seenPending: false });
+      setFollow(fromKey === undefined ? null : { pageIndex, fromKey, target: { kind: 'pasted', landed, before, unless }, seenPending: false });
     },
     [keyAt, stateAt],
   );
@@ -167,7 +189,12 @@ export function useContentGroup({ content, paused }: ContentGroupInput) {
     const { target } = follow;
     if (target.kind === 'moved') {
       // A group stays one, even of one item: dragging it again moves a paste as a whole.
-      settle(follow.pageIndex, key, followGroup(state.content, target.sought), true);
+      settle(follow.pageIndex, key, followGroup(state.content, target.sought), target.grouped);
+      return;
+    }
+    if (target.unless?.inUse()) {
+      const { items, grouped } = target.unless.shown;
+      settle(follow.pageIndex, key, followGroup(state.content, soughtOf(items, 0, 0)), grouped);
       return;
     }
     const pasted = pastedItems(state.content, target.landed, target.before);
@@ -184,6 +211,7 @@ export function useContentGroup({ content, paused }: ContentGroupInput) {
     gather,
     clear,
     followMoved,
+    followKept,
     followPasted,
   };
 }

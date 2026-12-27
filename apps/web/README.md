@@ -1161,7 +1161,8 @@ commits; it is closed a turn later, never inside its own blur. The arrow keys
 nudge the run 1 pt (Shift: 10 pt) and a drag of its outline moves it; presses
 that come while the step runs add up into one move. Delete or Backspace
 removes it. A small toolbar over the run has **Edit text**, **B** / **I** /
-**U** (pressed as the core reads the run's look) and **Delete**. Every edit is
+**U** (pressed as the core reads the run's look), **Duplicate** and
+**Delete**. Every edit is
 one undo step, marks the document dirty, and is what Save writes; the run is
 found again by place once its page is read anew. A run whose font does not
 say what its characters are says it cannot be retyped. While any step runs no
@@ -1173,8 +1174,8 @@ corner resizes it keeping its proportions (Shift frees them; the native
 shells resize from four free corners), a side changes one dimension, and
 the box it would take is drawn while a handle is dragged. A drag of its body
 moves it, the arrow keys nudge it 1 pt (Shift: 10 pt), Delete or Backspace
-removes it. A toolbar over it has **Replace** and **Delete**: the core is
-asked whether the image can be replaced (`checkImageReplacement`) as soon as
+removes it. A toolbar over it has **Replace**, **Duplicate** and **Delete**: the
+core is asked whether the image can be replaced (`checkImageReplacement`) as soon as
 it is selected, and Replace opens the file picker only when it said yes
 (else it says why); the file is checked like a stamp's (PNG or JPEG, at most
 `MAX_STAMP_BYTES`). **Insert image**, in the mode's status row, picks a file
@@ -1226,7 +1227,8 @@ in a text field or one of its dialogs; a copy or cut with nothing selected,
 and a paste with no clip, are left to the browser). They work on the group
 or the one item selected. A copy (`copyContentSelection`) records nothing;
 a cut is the copy for a cut (its own permission first) and then the removal
-as one step, and keeps the clip only once the removal is in. The clip is the
+as one step, and keeps the clip only once the removal is in; a save asked
+for meanwhile waits for both. The clip is the
 session's (`clipStore`, held by the workspace above its viewers, as the
 native shells keep it on the session), so it pastes onto any page — and into
 any document opened after it. A paste is one step (`pasteContent`): with the
@@ -1237,6 +1239,34 @@ page is read again (the items that read `pending` where it landed: a group,
 or one image alone as a click selects it), so a drag moves the whole paste
 and it stays one step. Every refusal is the core's sentence.
 
+**Duplicate** (`useContentDuplicate`, the Linux shell's Ctrl+D): Ctrl/⌘+D
+while something is selected (`useDuplicateKey`, shared with the annotations:
+in this mode the key is the content's), the icon in the toolbar over a run, an
+image or a shape, or the status row's button, which is also a group's. It is
+the clipboard's copy and paste over a clip of its own, one undo step: neither
+the session's clip nor the system clipboard changes. The copy lands 10 pt
+right and down as the page is drawn, kept on the page (`duplicateLanding`;
+content already over an edge never jumps more than the step, and a scan that
+fills its page is copied right on top), and is selected as a paste is, so
+pressing again moves on from it; the status line says "Duplicated 1 item.".
+Asked again before the copy is in (or by a click begun before it), with the
+pointer down on the content (a drag, a handle, a marquee) or while something
+is being typed, it does nothing. A save asked for meanwhile waits for the
+copy, and nothing is said once the mode was left. A press on the
+pages meanwhile keeps what it selected, and an original being dragged when the
+copy lands stays the selection. The key stays the browser's with nothing
+selected, in a text field and behind a dialog. The focus stays on a control
+outside the pages it was asked from; from a toolbar over the item it goes to
+the pages, as with that toolbar's other buttons. The copy asks for text
+extraction, which Linux does not ask for a duplicate: the mode itself needs
+that permission here, so nothing more is refused. A copied run or shape is
+held as a paste (a group of one), so its toolbar shows only once it is
+pressed: until then the key and the status row's button go on with it.
+
+The toolbar over an item (`ItemToolbar`) always ends on the page: it moves
+left when the item is near the right edge, and wraps to a second row on a
+phone.
+
 **Shapes (T-263).** A filled shape is hit anywhere inside it, an outline (a
 stroked path, a table frame) only within 3 pt of its edges — further in is
 its cell, as the native shells decide it. With a shape selected, eight
@@ -1244,10 +1274,10 @@ handles sit on its box and resize it freely (Shift keeps the proportions;
 the line width is kept, the core rewrites the coordinates); a rule gets only
 the two handles at its ends and stays flat. A drag of its body moves it, the
 arrow keys nudge it 1 pt (Shift: 10 pt), Delete or Backspace removes it, and
-its toolbar has **Delete**. Each edit is one undo step (`movePath`,
+its toolbar has **Duplicate** and **Delete**. Each edit is one undo step (`movePath`,
 `resizePath`, `removePath`; a second move or resize of the same shape folds
 into its queued edit, which the save replays once, but is still undone on its
-own) and the shape is found again by its box once its page is read anew. While a cut is being read nothing is asked of the selected item (its
+own) and the shape is found again by its box once its page is read anew. While a copy, a cut or a duplicate is running nothing is asked of the selected item (its
 toolbar and handles are busy, a double-click opens nothing) and only Delete,
 Backspace and the arrows are taken by the pages, doing nothing.
 
@@ -1313,6 +1343,15 @@ two Shift+Down move the group 20 pt as one step, Delete removes a marqueed
 group as one step, saved and read back; a clip copied in one PDF pastes into
 the next one opened, and Ctrl/⌘+V in the search box pastes nothing on the
 page.
+
+E2E (`e2e/duplicate-content.spec.ts`, all three browsers): Ctrl/⌘+D copies a
+line and the image's button an image, each one step 10 pt right and down
+(undone and redone), again on from the copy, and the reopened file has both
+copies; the run's, the shape's and the status row's buttons; Ctrl/⌘+V still
+pastes what was copied before; on a page turned 90° whose box starts at 9,9
+the copy goes right and down as drawn and stays on the page; at 360 px, in
+English and Spanish, the toolbar over a paragraph's line fits the screen and
+a finger duplicates from it.
 
 E2E (`e2e/edit-paths.spec.ts`, all three browsers): a filled box moves by
 two Shift+Down and a drag of its body, three steps (undone one at a time

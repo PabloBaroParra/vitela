@@ -1106,6 +1106,25 @@ describe('real pdfium chromium/7763 + core/pdf-wasm', () => {
     await engine.close(scan);
   });
 
+  it('pastes a copy beside its original on a turned page: the point is the clip’s own top-left corner, turned with the page', async () => {
+    expect(core.initialize_pdfium_render(pdfium, coreExports, false)).toBe(true);
+    const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);
+    const { handle } = await engine.open(readFileSync(resolve(here, '../../../../tests/fixtures/compress/scan_200dpi.pdf')));
+    await engine.applyEdit(handle, { kind: 'rotate', from: 0, count: 1, degrees: 90 });
+    const [original] = (await engine.readPageContent(handle, 0)).images;
+    const clip = await engine.copyContentSelection(handle, 0, { runIds: [], imageIds: [original!.id], pathIds: [] });
+    // Turned 90° clockwise, that corner is drawn top right.
+    const { left, top, width } = clip.rect;
+    await engine.applyEdit(handle, { kind: 'pasteContent', page: 0, clip, at: { x: left + width + 10, y: top + 10 } });
+    const copy = (await engine.readPageContent(handle, 0)).images.find(({ pending }) => pending);
+    expect(copy!.rect.left).toBeCloseTo(original!.rect.left + 10, 1);
+    expect(copy!.rect.top).toBeCloseTo(original!.rect.top + 10, 1);
+    expect(copy!.rect.width).toBeCloseTo(original!.rect.width, 1);
+    await engine.undo(handle);
+    expect((await engine.readPageContent(handle, 0)).images).toHaveLength(1);
+    await engine.close(handle);
+  });
+
   it('signs with a real .pfx through the wasm core: a visible box pdfium paints, a /ByteRange, the file kept', async () => {
     // The signing clock and the RSA blinding RNG are the parts that only
     // break on wasm32 (SystemTime::now panics; getrandom 0.2 needs `js`).

@@ -3,7 +3,8 @@
 // top-left corner stays), Shift takes the large step, Delete or Backspace
 // removes it and Escape lets it go. Ctrl/⌘ combinations are left to the
 // browser and to the history keys, except Ctrl/⌘+D, which duplicates the
-// selected annotation from anywhere in the editor (`useDuplicateKey`). Pure.
+// selected annotation (or content) from anywhere in the editor
+// (`useDuplicateKey`). Pure.
 
 /** One arrow press, in points. */
 export const NUDGE_PT = 1;
@@ -48,7 +49,7 @@ export function editKey(event: KeyPress): EditKey | null {
   return null;
 }
 
-/** Whether a key press asks for a copy of the selected annotation (the Linux shell's Ctrl+D). */
+/** Whether a key press asks for a copy of what is selected (the Linux shell's Ctrl+D). */
 export function isDuplicateKey(event: KeyPress): boolean {
   return (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'd';
 }

@@ -7,9 +7,12 @@
 // to select, in a polite live region, and has the one way out on the page
 // itself: Done. Insert text (T-261) and Insert image (T-260) sit beside it:
 // the content mode's own actions that need no selection; and Copy, Cut and
-// Paste (T-262), enabled while there is something selected or a clip.
+// Paste (T-262), enabled while there is something selected or a clip; and
+// Duplicate: several items have no toolbar of their own over the page.
 
 import { useT } from '../../i18n/LocaleContext';
+import { duplicateShortcut } from '../annotations/editKeys';
+import { isApplePlatform } from '../document/historyKeys';
 
 interface ContentStatusProps {
   /** `null` while the mode is off. */
@@ -25,6 +28,10 @@ interface ContentStatusProps {
   readonly inserting?: boolean;
   /** The content clipboard's buttons (T-262); absent: none. */
   readonly clipboard?: ClipboardButtons;
+  /** Copies what is selected beside it; absent: no button. */
+  readonly onDuplicate?: () => void;
+  /** Whether it may be pressed now. */
+  readonly canDuplicate?: boolean;
 }
 
 /** What the Copy, Cut and Paste buttons do, and whether each may be pressed now. */
@@ -36,7 +43,17 @@ export interface ClipboardButtons {
   readonly onPaste: () => void;
 }
 
-export function ContentStatus({ status, onDone, onInsertText, insertingText = false, onInsertImage, inserting = false, clipboard }: ContentStatusProps) {
+export function ContentStatus({
+  status,
+  onDone,
+  onInsertText,
+  insertingText = false,
+  onInsertImage,
+  inserting = false,
+  clipboard,
+  onDuplicate,
+  canDuplicate = false,
+}: ContentStatusProps) {
   const t = useT();
   if (status === null) return null;
   return (
@@ -66,6 +83,20 @@ export function ContentStatus({ status, onDone, onInsertText, insertingText = fa
             {t('content.paste')}
           </button>
         </div>
+      )}
+      {onDuplicate && (
+        <button
+          type="button"
+          className="content-status__duplicate"
+          // Not `disabled`: off while the copy is made, it would lose the focus.
+          aria-disabled={canDuplicate ? undefined : 'true'}
+          aria-keyshortcuts={duplicateShortcut(isApplePlatform())}
+          onClick={() => {
+            if (canDuplicate) onDuplicate();
+          }}
+        >
+          {t('content.duplicate')}
+        </button>
       )}
       <button type="button" className="content-status__done" onClick={onDone}>
         {t('content.done')}

@@ -1,11 +1,13 @@
 // The small toolbar by the selected text run (B26 T-259): Edit text, Edit
 // paragraph when the run is part of one (T-261), the bold / italic / underline toggles (pressed when the run looks that way,
-// a queued restyle included) and Delete. A style the core cannot take off
+// a queued restyle included), Duplicate and Delete. A style the core cannot take off
 // (a bold font whose page has no regular sibling) is not offered off.
 // Presentational.
 
 import type { ContentRun, TextRunLookState } from '@vitela/core';
 import { useT } from '../../i18n/LocaleContext';
+import { DuplicateButton } from './DuplicateButton';
+import { ItemToolbar } from './ItemToolbar';
 import type { FaceToggle } from './textRuns';
 
 interface TextRunToolbarProps {
@@ -20,13 +22,10 @@ interface TextRunToolbarProps {
   /** Opens the editor over the run's whole paragraph; absent for a run on one line. */
   readonly onEditParagraph?: () => void;
   readonly onToggle: (face: FaceToggle) => void;
+  /** Copies it beside itself; absent: no button. */
+  readonly onDuplicate?: () => void;
   readonly onRemove: () => void;
 }
-
-/** How far above the run the toolbar sits, in CSS px. */
-const GAP_PX = 6;
-/** Its height, to put it under the run when there is no room above. */
-const HEIGHT_PX = 34;
 
 const FACES: readonly { readonly face: FaceToggle; readonly label: 'content.bold' | 'content.italic' | 'content.underline'; readonly glyph: string }[] = [
   { face: 'bold', label: 'content.bold', glyph: 'B' },
@@ -34,23 +33,12 @@ const FACES: readonly { readonly face: FaceToggle; readonly label: 'content.bold
   { face: 'underline', label: 'content.underline', glyph: 'U' },
 ];
 
-export function TextRunToolbar({ run, scale, look, busy, onEdit, onEditParagraph, onToggle, onRemove }: TextRunToolbarProps) {
+export function TextRunToolbar({ run, scale, look, busy, onEdit, onEditParagraph, onToggle, onDuplicate, onRemove }: TextRunToolbarProps) {
   const t = useT();
-  const { left, top, height } = run.rect;
-  const above = top * scale - GAP_PX - HEIGHT_PX;
-  const style = { left: Math.max(0, left * scale), top: above >= 0 ? above : (top + height) * scale + GAP_PX };
   const removable = (face: FaceToggle) =>
     !look || !look[face] || (face === 'bold' ? look.canRemoveBold : face === 'italic' ? look.canRemoveItalic : true);
   return (
-    <div
-      className="text-run-toolbar"
-      role="toolbar"
-      aria-label={t('content.textRun')}
-      style={style}
-      // The toolbar is not the page: a press on it selects nothing.
-      onPointerDown={(event) => event.stopPropagation()}
-      onDoubleClick={(event) => event.stopPropagation()}
-    >
+    <ItemToolbar label={t('content.textRun')} rect={run.rect} scale={scale}>
       <button type="button" disabled={busy || !run.editable} onClick={onEdit}>
         {t('content.editText')}
       </button>
@@ -73,9 +61,10 @@ export function TextRunToolbar({ run, scale, look, busy, onEdit, onEditParagraph
           {glyph}
         </button>
       ))}
+      {onDuplicate && <DuplicateButton busy={busy} onDuplicate={onDuplicate} />}
       <button type="button" disabled={busy} onClick={onRemove}>
         {t('content.delete')}
       </button>
-    </div>
+    </ItemToolbar>
   );
 }
