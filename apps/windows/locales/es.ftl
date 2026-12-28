@@ -515,6 +515,17 @@ edit-inspector-align-middle = Centrar verticalmente
 edit-inspector-align-bottom = Alinear bordes inferiores
 edit-inspector-aligned = Selección alineada.
 edit-inspector-already-aligned = La selección ya está alineada así.
+edit-inspector-distribute = Repartir
+edit-inspector-distribute-horizontal = Repartir en horizontal con huecos iguales
+edit-inspector-distribute-vertical = Repartir en vertical con huecos iguales
+edit-inspector-distributed = Selección repartida.
+edit-inspector-already-distributed = La selección ya está repartida así.
+edit-inspector-match = Igualar tamaño
+edit-inspector-match-width = Igualar ancho: las imágenes y formas toman el ancho de la más ancha (el texto no cambia)
+edit-inspector-match-height = Igualar alto: las imágenes y formas toman el alto de la más alta (el texto no cambia)
+edit-inspector-matched = Tamaños igualados.
+edit-inspector-already-matched = Las imágenes y formas ya tienen ese tamaño.
+edit-inspector-match-too-small = El elemento más grande no llega al tamaño mínimo de un elemento, así que no se ha cambiado nada.
 drag-cancelled = Arrastre cancelado.
 edit-clipboard-duplicated =
     { $count ->

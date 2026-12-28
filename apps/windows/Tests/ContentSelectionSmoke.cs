@@ -30,7 +30,7 @@ public partial class App : Application
                 + "save reopens with every member moved; a marquee over the page and Delete empty it in one undo step; "
                 + "a click on empty page selects nothing; Ctrl+D copies the selection a step down and right, selects the "
                 + "copy and cascades, one undo step each, and duplicates a lone image as an image; Ctrl+drag drops a copy of an image, a shape, a text "
-                + "or several items and leaves the original, and Escape cancels it; the position and size fields read and type a selection's box; its buttons center and align it.");
+                + "or several items and leaves the original, and Escape cancels it; the position and size fields read and type a selection's box; its buttons center, align and space it and match sizes.");
         }
         catch (Exception error) { File.WriteAllText(Path.Combine(output, "content-selection-smoke.log"), "FAIL " + error); }
         finally { _window.Close(); }
@@ -354,6 +354,22 @@ public sealed partial class MainWindow
         await Press(2, "The selection is already aligned that way.");
         await ApplyHistoryAsync(true);
         RequireShifted(original, await PageSnapshotAsync(), dx: 0, dy: 0, footerMoves: false, "after undoing the alignment");
+
+        // Spaced across, so the two lines stay two blocks; then the logo made as wide as the frame.
+        await MarqueeAsync(new AnnotationPoint(60, 787), new AnnotationPoint(520, 590));
+        await Press(8, "Selection distributed.");
+        now = await PageSnapshotAsync();
+        var across = new[] { now.Cliente, now.Domingo, now.Logo, now.Frame }.OrderBy(box => box.X).ToArray();
+        var gaps = across.Zip(across.Skip(1), (left, right) => right.X - (left.X + left.Width)).ToArray();
+        if (gaps.Any(gap => Math.Abs(gap - gaps[0]) > 0.05)) throw new Exception($"The spaced gaps are {string.Join("; ", gaps)}");
+        await Press(8, "The selection is already evenly spaced that way.");
+        await Press(10, "Sizes matched.");
+        var wide = await PageSnapshotAsync();
+        if (Math.Abs(wide.Logo.Width - original.Frame.Width) > 0.05 || Math.Abs(wide.Logo.X - now.Logo.X) > 0.05 || Math.Abs(wide.Logo.Height - now.Logo.Height) > 0.05 || wide.Cliente != now.Cliente)
+            throw new Exception($"With one width, the page reads {wide}");
+        await Press(10, "The images and shapes already have that size.");
+        for (var step = 0; step < 5 && UndoButton.IsEnabled; step++) await ApplyHistoryAsync(true);
+        RequireShifted(original, await PageSnapshotAsync(), dx: 0, dy: 0, footerMoves: false, "after undoing the spacing and the size");
     }
 
     private async Task RequireDraggedCopyAsync(string what, PageSnapshot original, int items)
