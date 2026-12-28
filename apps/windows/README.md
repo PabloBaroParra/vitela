@@ -470,9 +470,9 @@ field rows remain. Arming content editing or an annotation tool disarms Edit for
 **Delete field** (or the Delete key) removes the selected field and its widgets
 as one undoable step; Undo brings it back with its name, style and value. A
 field the file already had is taken out of the saved PDF too, not just the
-panel. Selecting a field on the page focuses its fill box, where Delete edits
-the value instead — use the button there. Deleting needs the same structural
-permission as placing a field.
+panel. A field pressed on the page leaves the focus on the page, so Delete and the
+arrow keys are the field's; in its fill box, Delete edits the value. Deleting
+needs the same structural permission as placing a field.
 
 **Fill fields** records text and editable-dropdown values as they change, without
 replacing the row or its keyboard focus. Checkboxes, radio export values and
@@ -481,7 +481,7 @@ edited in place: click and type. Enter or focus loss accepts a rename; Escape
 restores the original name. Filling and renaming retain the core's distinct
 permission checks. Unsupported kinds explicitly say **Unsupported field**, and
 empty documents explain how to open or place fields. Clicking a field on the
-canvas in Edit forms focuses its fill control. Undo/Redo refreshes the rows.
+canvas in Edit forms brings its row into view. Undo/Redo refreshes the rows.
 
 Native regression checks: after opening the unchanged built-in sample, run
 `powershell -File apps/windows/test-metadata.ps1` to exercise Properties text,
@@ -1363,6 +1363,13 @@ suite. `Tests/CanvasFocusSmoke.targets` clicks the blank canvas and the page
 text and the keyboard. `Tests/CanvasPagesSmoke.targets` checks the accessible
 names, injects Tab and Shift+Tab around the canvas and Alt+Page Down/Up at 200%
 with the page scrolled sideways, and writes `canvas-pages-smoke.log`.
+
+The arrow keys move the selection by 1 pt as the page is drawn, 10 pt with
+Shift (GTK #898): the page content in Edit content, the field in Edit forms,
+and otherwise the annotation, through the same door as its drag. Presses made
+while one is being recorded add up. A text field, a list, a menu or a dialog
+keeps the arrows, and with nothing selected they scroll. The rule is
+`Viewer/SelectionNudge.cs`.
 
 ## Packaging and signing
 

@@ -11,9 +11,9 @@ public sealed partial class MainWindow
 
     /// <summary>
     /// Delete removes the selected field, the same key that removes a selected
-    /// annotation. Selecting a field on the page focuses its fill box, and
-    /// Delete there edits the value: a text input with focus keeps the key,
-    /// and the button stays the way to delete from it.
+    /// annotation. A field pressed on the page leaves the focus there; in its
+    /// fill box, or any text input, Delete edits the text and the button stays
+    /// the way to delete the field.
     /// </summary>
     private async void DeleteFormField_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {

@@ -81,6 +81,7 @@
     <Compile Include="..\Pdf.Windows\Viewer\SaveState.cs" Link="Viewer\SaveState.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\PageSizeText.cs" Link="Viewer\PageSizeText.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\SelectionArrange.cs" Link="Viewer\SelectionArrange.cs" />
+    <Compile Include="..\Pdf.Windows\Viewer\SelectionNudge.cs" Link="Viewer\SelectionNudge.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\BoxFrame.cs" Link="Viewer\BoxFrame.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\MeasureUnit.cs" Link="Viewer\MeasureUnit.cs" />
     <Compile Include="..\Pdf.Windows\Facade\DrawingPresetStore.cs" Link="Facade\DrawingPresetStore.cs" />

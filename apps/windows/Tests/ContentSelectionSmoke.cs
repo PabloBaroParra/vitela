@@ -311,6 +311,30 @@ public sealed partial class MainWindow
         for (var step = 0; step < 20 && UndoButton.IsEnabled; step++) await ApplyHistoryAsync(true);
         RequireShifted(original, await PageSnapshotAsync(), dx: 0, dy: 0, footerMoves: false, "after undoing the typed values");
         await ArrangeSmokeAsync(original);
+
+        // The arrows: presses made while one lands add up, and the last bit of the logo stays on the page.
+        await BeginContentGestureAsync(_slots[0], 0, new AnnotationPoint(130, 640), null!);
+        await CompleteContentImageDragAsync(new AnnotationPoint(130, 640));
+        FocusPageView();
+        if (!NudgeHasKeys() || SelectedForNudge() is null) throw new Exception("The arrows do not reach the logo.");
+        var nudging = NudgeAsync((1, 0));
+        _ = NudgeAsync((1, 0));
+        _ = NudgeAsync((0, 10));
+        await nudging;
+        logo = (await PageSnapshotAsync()).Logo;
+        if (Math.Abs(logo.X - original.Logo.X - 2) > 0.01 || Math.Abs(logo.Y - original.Logo.Y + 10) > 0.01) throw new Exception($"The nudged logo is at {logo}");
+        await NudgeAsync((-200, 0));
+        if (AnnotationStatus.Text != "The selection cannot leave the page." || (await PageSnapshotAsync()).Logo != logo) throw new Exception($"Nudged off the page: {AnnotationStatus.Text}");
+        if (!PageField.Focus(FocusState.Programmatic)) throw new Exception("The page field did not take the focus.");
+        if (NudgeHasKeys()) throw new Exception("The arrows were taken from a text field.");
+        if (!UndoButton.Focus(FocusState.Programmatic)) throw new Exception("Undo did not take the focus.");
+        if (!NudgeHasKeys()) throw new Exception("A focused button keeps the arrows from the selection.");
+        ShowHomeView();
+        if (NudgeHasKeys()) throw new Exception("The arrows move a selection behind Home.");
+        ShowEditorView();
+        await Task.Delay(100);
+        if (!FocusPageView() || !NudgeHasKeys()) throw new Exception("Back from Home the arrows are gone.");
+        for (var step = 0; step < 5 && UndoButton.IsEnabled; step++) await ApplyHistoryAsync(true);
         ChooseMeasureUnit(MeasureUnit.Mm);
         File.Delete(unitFile);
     }

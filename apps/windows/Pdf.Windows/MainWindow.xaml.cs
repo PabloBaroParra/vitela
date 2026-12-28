@@ -81,6 +81,7 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         InitializeWheelZoom();
         InitializePan();
+        InitializeNudge();
         ConnectPageScrollerContextMenu();
         ConnectOrganizePageContextMenu();
         // Built here rather than in a field initializer because both of its

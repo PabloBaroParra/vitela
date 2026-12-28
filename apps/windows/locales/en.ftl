@@ -566,6 +566,7 @@ edit-inspector-match-height = Match height: make images and shapes as tall as th
 edit-inspector-matched = Sizes matched.
 edit-inspector-already-matched = The images and shapes already have that size.
 edit-inspector-match-too-small = The largest item is under the smallest size an item can take, so nothing was resized.
+nudge-off-page = The selection cannot leave the page.
 drag-cancelled = Drag cancelled.
 # $count (Number) - items the duplicate copied.
 edit-clipboard-duplicated =

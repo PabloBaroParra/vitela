@@ -28,7 +28,10 @@ public sealed partial class MainWindow
         SelectFormField(hit.Id);
         // Moving focus can submit a pending fill/name edit. The facade rechecks
         // the captured geometry and permission before committing the gesture.
-        if (_formFocusTargets.TryGetValue(hit.Id, out var target)) target.Focus(FocusState.Programmatic);
+        // It goes to the page, not to the field's own box, which would keep the
+        // arrows and Delete from the field itself.
+        if (_formFocusTargets.TryGetValue(hit.Id, out var target)) target.StartBringIntoView();
+        FocusPageSlot(pageIndex, FocusState.Programmatic);
         _formGeometryDrag = new(_session.SessionId, hit, point, point, ReferenceEquals(hit, selected) ? corner : null);
         RedrawAnnotations();
         return true;
@@ -61,16 +64,22 @@ public sealed partial class MainWindow
             || _dialogOpen || _selectedFormFieldId != drag.Field.Id || drag.Field.Rect is not { } before) return;
         var after = FormDragRect(drag);
         if (before == after) return;
+        await MoveFieldAsync(drag.SessionId, drag.Field, before, after, drag.Corner is not null);
+    }
+
+    /// <summary>Records <paramref name="field"/> at a new box, dragged or nudged there. False when it stayed.</summary>
+    private async Task<bool> MoveFieldAsync(string sessionId, FormField field, AnnotationRect before, AnnotationRect after, bool corner)
+    {
         SetBusy(true);
         try
         {
             await _formFillTail;
-            if (_session?.SessionId != drag.SessionId || !_formEditMode || _selectedFormFieldId != drag.Field.Id) return;
-            var result = drag.Corner is null
-                ? await _facade.MoveFormFieldAsync(drag.SessionId, drag.Field.Id, before, after.X, after.Y)
-                : await _facade.ResizeFormFieldAsync(drag.SessionId, drag.Field.Id, before, after);
-            await ShowFieldStyleResultAsync(drag.SessionId, drag.Field, result,
-                drag.Corner is null ? I18n.T("forms-moved") : I18n.T("forms-resized"));
+            if (_session?.SessionId != sessionId || !_formEditMode || _selectedFormFieldId != field.Id) return false;
+            var result = corner
+                ? await _facade.ResizeFormFieldAsync(sessionId, field.Id, before, after)
+                : await _facade.MoveFormFieldAsync(sessionId, field.Id, before, after.X, after.Y);
+            await ShowFieldStyleResultAsync(sessionId, field, result, corner ? I18n.T("forms-resized") : I18n.T("forms-moved"));
+            return result.IsSuccess;
         }
         finally { SetBusy(false); RedrawAnnotations(); }
     }
