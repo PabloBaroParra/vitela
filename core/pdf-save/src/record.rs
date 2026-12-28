@@ -10,7 +10,9 @@
 //! Each entry point leaves the document untouched when it refuses, so a
 //! caller can retry after rewriting the base (`pdf-ffi`'s checkpoint).
 
-use pdf_document::{Command, ContentItemId, Document, PageId, Rect, TextRun, TransformItem};
+use pdf_document::{
+    Command, ContentItemId, Document, EditLog, PageId, Rect, TextRun, TransformItem,
+};
 use pdf_manip::LopdfDocument;
 
 use crate::as_written::{AsWritten, Traced};
@@ -23,7 +25,8 @@ use crate::content::{
 use crate::error::SaveError;
 use crate::inserted_text;
 use crate::measured_text::pushes_a_line;
-use crate::origin::{on_pending_page, run_lines_of};
+use crate::origin::on_pending_page;
+use crate::run_look::edits_a_shape;
 
 mod blank_page;
 mod pushed;
@@ -82,16 +85,18 @@ pub fn record_content_command(
     if must_be_written_first(document, base, sources, &command) {
         return Err(save_first());
     }
-    blank_page::record(document, command, |document, command| {
-        pushed::checked(document, base, sources, command, |document, command| {
-            // A mirror, and any edit of an item with one queued, is never
-            // folded, and is held to the whole queue already (see
-            // `transform`).
-            if let Some(recorded) = transform::record(document, base, sources, &command) {
-                return recorded;
-            }
-            keeping_the_queue(document, base, sources, command, |document, command| {
-                record_single(document, base, sources, command)
+    keeping_the_lines(document, base, sources, command, |document, command| {
+        blank_page::record(document, command, |document, command| {
+            pushed::checked(document, base, sources, command, |document, command| {
+                // A mirror, and any edit of an item with one queued, is never
+                // folded, and is held to the whole queue already (see
+                // `transform`).
+                if let Some(recorded) = transform::record(document, base, sources, &command) {
+                    return recorded;
+                }
+                keeping_the_queue(document, base, sources, command, |document, command| {
+                    record_single(document, base, sources, command)
+                })
             })
         })
     })
@@ -106,148 +111,93 @@ fn must_be_written_first(
     sources: ImportedSources<'_, '_>,
     command: &Command,
 ) -> bool {
-    edits_a_repeated_copy(document, command)
-        || leaves_its_line_behind(document, base, sources, command)
-        || goes_before_the_look_that_has_it(document, base, sources, command)
-        || names_a_twin(document, base, sources, command)
+    edits_a_repeated_copy(document, command) || names_a_twin(document, base, sources, command)
 }
 
-/// Whether `command` edits the underline or strike of a run on its own by
-/// changing an edit queued before a look the run was given: that look would
-/// find the line gone and draw another, or find it back and take it off.
-fn goes_before_the_look_that_has_it(
+/// Records `command` through `record`, and takes it back when it was folded into
+/// an earlier entry and the underlines and strikes of its page are not the ones
+/// it would leave at the end of the queue, or a later edit of one cannot be
+/// written any more.
+///
+/// A line is no part of its run: it is the run's while it lies under it, and an
+/// edit of either finds or misses it by where both are when that edit is
+/// written. In an earlier place that may be somewhere else, under this run or
+/// another: the line stays behind, or goes along when it should not, or a look
+/// draws one that is there or takes off one that is not.
+fn keeping_the_lines(
+    document: &mut Document,
+    base: &LopdfDocument,
+    sources: ImportedSources<'_, '_>,
+    command: Command,
+    record: impl FnOnce(&mut Document, Command) -> Result<(), RecordError>,
+) -> Result<(), RecordError> {
+    let mut pages: Vec<PageId> = (children(&command).iter().flat_map(targets))
+        .map(|target| target_page(&target))
+        .collect();
+    pages.sort_unstable();
+    pages.dedup();
+    // Otherwise each line goes where its run does.
+    pages.retain(|page| edits_a_shape(document, *page));
+    if pages.is_empty() {
+        return record(document, command);
+    }
+    let before = document.pending_edits.clone();
+    record(document, command.clone())?;
+    if has_lines_as_in_order(document, base, sources, &before, command, &pages) {
+        return Ok(());
+    }
+    document.pending_edits = before;
+    Err(save_first())
+}
+
+/// Whether `pages` have the lines that `command` leaves after everything queued
+/// `before` it, now that it is recorded, and still can be written: an edit after
+/// the entry it was folded into names a line where that was.
+fn has_lines_as_in_order(
     document: &Document,
     base: &LopdfDocument,
     sources: ImportedSources<'_, '_>,
-    command: &Command,
+    before: &EditLog,
+    command: Command,
+    pages: &[PageId],
 ) -> bool {
     let entries = document.pending_edits.entries();
-    children(command).iter().any(|child| {
-        let Some(Target::Path(line, page)) = target(child) else {
-            return false;
-        };
-        let names_it =
-            |entry: &Command| (children(entry).iter()).any(|it| target(it) == target(child));
-        let Some(changed) = entries.iter().position(names_it) else {
-            return false;
-        };
-        let given: Vec<ContentItemId> = (entries[changed + 1..].iter().flat_map(children))
-            .filter_map(|queued| match queued {
-                Command::RestyleTextRun { item, .. } if item.page == page => Some(item.id),
-                _ => None,
-            })
-            // A run that goes the same way still has its line where it was.
-            .filter(|run| !goes_along(command, child, (*run, page)))
-            .collect();
-        !given.is_empty()
-            && (lines_on(document, base, sources, page).iter())
-                .any(|(run, own)| *own == line && run.is_none_or(|run| given.contains(&run)))
-    })
-}
+    if entries.len() > before.entries().len() {
+        // It went to the end of the queue.
+        return true;
+    }
+    let as_before = entries.iter().zip(before.entries());
+    let folded_into = as_before.take_while(|(now, before)| now == before).count();
+    // Empty as well when the entry it was folded into already said the same.
+    let after_it = entries.get(folded_into + 1..).unwrap_or_default();
 
-/// Whether `command` does to `run` what its child `line` does to a shape:
-/// takes both off the page, or moves both as far.
-fn goes_along(command: &Command, line: &Command, (id, page): (ContentItemId, PageId)) -> bool {
-    children(command).iter().any(|child| match (child, line) {
-        (Command::RemoveTextRun(run), Command::RemovePath(_)) => (run.id, run.page) == (id, page),
-        (
-            Command::MoveTextRun { item, to },
-            Command::MovePath {
-                item: path,
-                to: there,
-            },
-        ) => {
-            let near = |a: f64, b: f64| (a - b).abs() < 1e-3;
-            (item.id, item.page) == (id, page)
-                && near(to.x - item.bbox.x, there.x - path.bbox.x)
-                && near(to.y - item.bbox.y, there.y - path.bbox.y)
+    let lines_of = |document: &Document, page| {
+        on_pending_page(document, page, base, sources, |mut page| page.lines()).ok()
+    };
+    let mut in_order = None;
+    pages.iter().all(|&page| {
+        let Some(now) = lines_of(document, page) else {
+            return false;
+        };
+        // Those the queue draws are with their runs wherever these go.
+        if !now.any_of_file() {
+            return true;
         }
-        _ => false,
-    })
-}
-
-/// An underline or strike, after the run it is under in the file.
-type OwnedLine = (Option<ContentItemId>, ContentItemId);
-
-/// The underlines and strikes `page` has in the file, each with the run it is
-/// under there. One that is under none may have been put back under any since.
-/// None for a page that does not read, which later checks refuse.
-fn lines_on(
-    document: &Document,
-    base: &LopdfDocument,
-    sources: ImportedSources<'_, '_>,
-    page: PageId,
-) -> Vec<OwnedLine> {
-    let own = run_lines_of(document, page, base, sources).unwrap_or_default();
-    let all = on_pending_page(document, page, base, sources, |mut page| page.lines());
-    let mut lines = all.unwrap_or_default();
-    lines.retain(|line| own.iter().all(|(_, other)| other != line));
-    let own = own.into_iter().map(|(run, line)| (Some(run), line));
-    own.chain(lines.into_iter().map(|line| (None, line)))
-        .collect()
-}
-
-/// Whether `command` moves, removes or restyles a run by changing an edit queued
-/// before, while an edit after that one, or in the same step, names the run's
-/// underline or strike on its own. A line goes with its run from where it is
-/// when the run's edit is written: in that earlier place it may still be
-/// somewhere else, and stay on the page, or be taken off before the edit that
-/// names it. A look would be given to the run before its line was edited, and
-/// say nothing of the one it has or lacks since.
-fn leaves_its_line_behind(
-    document: &Document,
-    base: &LopdfDocument,
-    sources: ImportedSources<'_, '_>,
-    command: &Command,
-) -> bool {
-    let entries = document.pending_edits.entries();
-    let own: Vec<Target> = children(command).iter().flat_map(targets).collect();
-    let mut pages: Vec<(PageId, Vec<OwnedLine>)> = Vec::new();
-    children(command).iter().any(|child| {
-        let (run, removes) = match child {
-            Command::RemoveTextRun(run) => (run, true),
-            Command::MoveTextRun { item, .. } => (item, false),
-            // A format is never folded, nor is anything into one.
-            Command::RestyleTextRun { item, .. } if !command.is_text_format() => (item, false),
-            _ => return false,
-        };
-        let named = target(child);
-        let restyles = matches!(child, Command::RestyleTextRun { .. });
-        let changed = entries.iter().position(|entry| match entry {
-            _ if restyles => {
-                let looks = |queued: &Command| {
-                    matches!(queued, Command::RestyleTextRun { .. }) && target(queued) == named
-                };
-                !entry.is_text_format() && children(entry).iter().any(looks)
-            }
-            Command::Batch(children) => children.iter().any(|child| target(child) == named),
-            Command::ReplaceTextRunContent { .. }
-            | Command::ReplaceTextRunWithInsertedFont { .. } => removes && target(entry) == named,
-            _ => false,
+        let in_order = in_order.get_or_insert_with(|| {
+            let mut in_order = document.clone();
+            in_order.pending_edits = before.clone();
+            append(&mut in_order, command.clone()).map(|()| in_order)
         });
-        let Some(changed) = changed else {
+        let Ok(in_order) = in_order else {
             return false;
         };
-        // A text style takes the lines of its runs along, wherever they are.
-        let apart: Vec<ContentItemId> = (entries[changed..].iter().flat_map(children))
-            .filter(|queued| !matches!(queued, Command::SetTextStyle { .. }))
+        if !lines_of(in_order, page).is_some_and(|wanted| now.matches(&wanted)) {
+            return false;
+        }
+        let named_later = (after_it.iter().flat_map(children))
             .flat_map(targets)
-            .filter(|target| !own.contains(target))
-            .filter_map(|target| match target {
-                Target::Path(id, page) if page == run.page => Some(id),
-                _ => None,
-            })
-            .collect();
-        if apart.is_empty() {
-            return false;
-        }
-        let at = pages.iter().position(|(page, _)| *page == run.page);
-        let at = at.unwrap_or_else(|| {
-            pages.push((run.page, lines_on(document, base, sources, run.page)));
-            pages.len() - 1
-        });
-        let mut lines = pages[at].1.iter();
-        lines.any(|(of, line)| of.is_none_or(|of| of == run.id) && apart.contains(line))
+            .any(|target| matches!(target, Target::Path(id, on) if on == page && now.has(id)));
+        !named_later || page_after_pending(document, base, sources, page).is_ok()
     })
 }
 
@@ -908,10 +858,12 @@ pub fn record_content_batch(
     if must_be_written_first(document, base, sources, &command) {
         return Err(save_first());
     }
-    blank_page::record(document, command, |document, command| {
-        pushed::checked(document, base, sources, command, |document, command| {
-            keeping_the_queue(document, base, sources, command, |document, command| {
-                record_batch(document, base, sources, command)
+    keeping_the_lines(document, base, sources, command, |document, command| {
+        blank_page::record(document, command, |document, command| {
+            pushed::checked(document, base, sources, command, |document, command| {
+                keeping_the_queue(document, base, sources, command, |document, command| {
+                    record_batch(document, base, sources, command)
+                })
             })
         })
     })

@@ -62,7 +62,7 @@ pub fn pending_text_run_look_of(
 }
 
 /// Whether the queue edits a shape of `page` on its own.
-fn edits_a_shape(document: &Document, page: PageId) -> bool {
+pub(crate) fn edits_a_shape(document: &Document, page: PageId) -> bool {
     let entries = document.pending_edits.entries().iter();
     let mut entries = entries.flat_map(|entry| match entry {
         Command::Batch(children) => children.as_slice(),

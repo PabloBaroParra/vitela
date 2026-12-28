@@ -60,7 +60,7 @@ use std::collections::HashMap;
 
 use pdf_document::{
     Command, ContentClip, Document, EditLog, ImageItem, PageContent, PageId, PathItem, Rect,
-    StyledText, TextRun, TransformItem,
+    StyledText, TextRun, TextRunLook, TransformItem,
 };
 use pdf_edit::Selection;
 use pdf_manip::LopdfDocument;
@@ -992,27 +992,95 @@ fn shown_twins<S: CheckpointSession>(session: &S, command: &Command) -> Twins {
 /// cannot be told apart is left as it was, and the edit then fails
 /// validation instead of landing on the wrong item. `None` where it might
 /// not fail: a pending item left as it was goes by the name of its twin.
+///
+/// Looks are changed for the lines their runs lost on the way
+/// ([`asking_for_no_lost_line`]), before a run becomes several: only the first
+/// of them is where its line would be.
 fn rebind_against(
     document: &Document,
     base: &LopdfDocument,
     twins: &Twins,
     command: Command,
 ) -> Option<(Command, Vec<(Item, Item)>)> {
-    rebind_with(command, twins, page_reader(document, base))
+    let mut content = page_reader(document, base);
+    let (command, mut aliases) = rebind_targets(command, twins, &mut content)?;
+    let command = asking_for_no_lost_line(command, document, base, &mut content);
+    let command = split::spread_split_runs(command, &mut content, &mut aliases);
+    Some((command, aliases))
 }
 
-/// [`rebind_against`] the pages `content` reads.
+/// `command` with each look in it asking for an underline or strike only where
+/// it is new, or the run has it on `base`.
+///
+/// It says how the run looked before the queue was written. A wider word before
+/// it may have pushed the run off its line since, and a look that keeps the line
+/// would have the save draw another, with the first still on the page.
+///
+/// A run written as several is on no page under its name, which may be that of
+/// another run by now: the first of them, where the run starts, tells for all.
+fn asking_for_no_lost_line(
+    command: Command,
+    document: &Document,
+    base: &LopdfDocument,
+    content: &mut impl FnMut(PageId) -> Option<PageContent>,
+) -> Command {
+    match command {
+        Command::Batch(children) => Command::Batch(
+            (children.into_iter())
+                .map(|child| asking_for_no_lost_line(child, document, base, content))
+                .collect(),
+        ),
+        Command::RestyleTextRun { item, from, to } => {
+            let runs = content(item.page).map_or(Vec::new(), |page| page.text_runs);
+            let first = split::split_line(&runs, &item).map(|line| line[0].clone());
+            let Some(written) = first.or_else(|| runs.contains(&item).then(|| item.clone())) else {
+                return Command::RestyleTextRun { item, from, to };
+            };
+            let sources = ImportedSources::none();
+            let now = crate::origin::text_run_look_of(document, base, sources, &written);
+            let now = now.ok().flatten().map_or(from, |now| now.look);
+            let lost_underline = from.underline && to.underline && !now.underline;
+            let lost_strike = from.strike && to.strike && !now.strike;
+            let without = |look: TextRunLook| TextRunLook {
+                underline: look.underline && !lost_underline,
+                strike: look.strike && !lost_strike,
+                ..look
+            };
+            Command::RestyleTextRun {
+                item,
+                from: without(from),
+                to: without(to),
+            }
+        }
+        other => other,
+    }
+}
+
+/// [`rebind_against`] the pages `content` reads, with the looks as they are:
+/// `command` is what the queue already holds, or is made for that very page.
 fn rebind_with(
     command: Command,
     twins: &Twins,
     mut content: impl FnMut(PageId) -> Option<PageContent>,
+) -> Option<(Command, Vec<(Item, Item)>)> {
+    let (command, mut aliases) = rebind_targets(command, twins, &mut content)?;
+    let command = split::spread_split_runs(command, &mut content, &mut aliases);
+    Some((command, aliases))
+}
+
+/// `command` naming its items as the pages `content` reads have them, a run
+/// written as several still as the one it was.
+fn rebind_targets(
+    command: Command,
+    twins: &Twins,
+    content: &mut impl FnMut(PageId) -> Option<PageContent>,
 ) -> Option<(Command, Vec<(Item, Item)>)> {
     let mut aliases = Vec::new();
     let mut lost = false;
     let command = map_targets(command, &mut |held| {
         let rebound = match twins.tell(&held, content(held.page()).as_ref()) {
             Told::As(item) => item,
-            Told::Alone => rebind_item(held.clone(), &mut content),
+            Told::Alone => rebind_item(held.clone(), content),
             Told::Pushed => {
                 lost = true;
                 held.clone()
@@ -1021,7 +1089,7 @@ fn rebind_with(
                 // One of the file keeps its name, which may still tell it.
                 lost |= pdf_edit::pending_log_index(held.id()).is_some()
                     || content(held.page()).is_some_and(|page| twins::is_ambiguous(&held, &page));
-                rebind_item(held.clone(), &mut content)
+                rebind_item(held.clone(), content)
             }
         };
         if rebound != held {
@@ -1029,7 +1097,6 @@ fn rebind_with(
         }
         rebound
     });
-    let command = split::spread_split_runs(command, &mut content, &mut aliases);
     (!lost).then_some((command, aliases))
 }
 

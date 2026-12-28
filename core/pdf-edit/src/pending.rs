@@ -25,6 +25,7 @@ use lopdf::{Document, ObjectId};
 use pdf_document::{
     Command, ContentItemId, EditLog, PageContent, PageId, Rect, TextRun, TextRunLook, TransformItem,
 };
+pub use run_lines::PageLines;
 
 /// The base [`overlay_pending_content`] adds a command's own position in the
 /// `EditLog` to when it hands an id to an item that exists only because of
@@ -135,10 +136,10 @@ impl<'a> PendingPage<'a> {
         self.geometry.image_frame(id)
     }
 
-    /// Every underline and strike the file has, under a run or not.
-    pub fn lines(&mut self) -> Vec<ContentItemId> {
+    /// The underlines and strikes of the page, under a run or not.
+    pub fn lines(&mut self) -> PageLines {
         let lines = self.geometry.run_lines();
-        lines.map_or_else(Vec::new, |lines| lines.all().collect())
+        lines.map_or_else(PageLines::default, |lines| lines.on(&self.content))
     }
 
     /// `look` with the underline and strike `run` has on this page: a line of
