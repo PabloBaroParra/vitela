@@ -71,8 +71,7 @@ public sealed partial class MainWindow
         }
         Entry("comments-edit", open && thread.TextEditable, () => RetypeCommentAsync(state.SessionId, thread.Root, id));
         Entry("comments-copy", true, () => { CopyCommentText(thread.Root.Contents); return Task.CompletedTask; });
-        Entry(thread.Locked ? "comments-unlock" : "comments-lock", state.EditingAllowed, () =>
-            EditCommentAsync(state.SessionId, new PdfCoreEdit.SetCommentLocked(id, !thread.Locked), thread.Locked ? "comments-did-unlock" : "comments-did-lock"));
+        Entry(thread.Locked ? "comments-unlock" : "comments-lock", state.EditingAllowed, () => SetCommentLockedAsync(state.SessionId, id, !thread.Locked));
         Entry("comments-delete-thread", open, () => RemoveCommentsAsync(state.SessionId, [thread], new PdfCoreEdit.Remove(id), I18n.T("comments-did-delete")));
         var more = new DropDownButton { Content = "⋯", Flyout = menu };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(more, I18n.T("comments-more"));
@@ -98,6 +97,9 @@ public sealed partial class MainWindow
             RestoreAnnotationControls();
         }
     }
+
+    private Task SetCommentLockedAsync(string sessionId, ulong id, bool locked) =>
+        EditCommentAsync(sessionId, new PdfCoreEdit.SetCommentLocked(id, locked), locked ? "comments-did-lock" : "comments-did-unlock");
 
     private bool CommentsReady(string sessionId) =>
         _session?.SessionId == sessionId && !_isBusy && !_organizing && !_dialogOpen && _annotationState?.EditingAllowed == true;

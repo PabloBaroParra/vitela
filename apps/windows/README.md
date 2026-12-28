@@ -309,8 +309,8 @@ Right-click menus open the same way everywhere (`MainWindow.ContextMenus.cs`):
 a right-click, or the Menu key / Shift+F10 on the focused element, through
 WinUI's `ContextRequested`. Tabs offer Save, Close and Close other tabs; page
 cards Move page earlier/later, the two turns and Delete page; block cards their
-row's five controls; an annotation (selected by the right-click) Edit text box,
-Restyle and Delete; the page canvas Copy, then Highlight, Underline, Strikeout,
+row's five controls; an annotation (selected by the right-click) Edit,
+Recolor, Reply, Duplicate, Lock or Unlock, and Delete; the page canvas Copy, then Highlight, Underline, Strikeout,
 Add note and Edit text when that page has selected text, Rotate page left/right for the page
 under the pointer (from the keyboard, the page on screen), Export as images and
 Organize pages. An entry that cannot run now is disabled, never hidden.

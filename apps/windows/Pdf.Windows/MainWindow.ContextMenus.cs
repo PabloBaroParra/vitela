@@ -142,16 +142,38 @@ public sealed partial class MainWindow
     private IReadOnlyList<IReadOnlyList<ContextMenuEntry>> CanvasMenuSections(CanvasMenuTarget target) =>
         target.Kind == CanvasMenuKind.Annotation ? AnnotationMenuSections() : PageMenuSections(target.PageIndex);
 
-    /// <summary>The selected annotation's menu: the toolbar's Edit text box and Delete, its colours, and Duplicate.</summary>
-    private IReadOnlyList<IReadOnlyList<ContextMenuEntry>> AnnotationMenuSections() =>
-    [
+    /// <summary>
+    /// The selected annotation's menu (GTK #919): Edit, Recolor and Reply;
+    /// Duplicate and the lock; Delete. A comment's entries are its card's.
+    /// </summary>
+    private IReadOnlyList<IReadOnlyList<ContextMenuEntry>> AnnotationMenuSections()
+    {
+        var selected = SelectedAnnotation;
+        var thread = selected is null ? null : _commentCards.Select(card => card.Thread).FirstOrDefault(thread => thread.Root.AnnotationId == selected.Id);
+        var textBox = selected?.Kind == AnnotationKind.FreeText;
+        var may = AnnotationMenuEntries.For(CanDuplicateAnnotation, textBox, thread);
+        var session = _session?.SessionId ?? "";
+        ContextMenuEntry OnThread(string label, bool enabled, Func<CommentThread, ulong, Task> run) => new(I18n.T(label), enabled, async () =>
+        {
+            if (thread?.Root.AnnotationId is { } id) await run(thread, id);
+        });
+        ContextMenuEntry Unlocked(ContextMenuEntry entry) => entry with { Enabled = entry.Enabled && may.Change };
+        return
         [
-            ButtonEntry(I18n.T("annotate-edit-text-box"), EditFreeTextButton, EditFreeTextButton_Click),
-            RecolorEntry(),
-        ],
-        [new(I18n.T("annotate-menu-duplicate"), CanDuplicateAnnotation, async () => await DuplicateSelectedAnnotationAsync(), "Ctrl+D")],
-        [ButtonEntry(I18n.T("annotate-delete"), DeleteAnnotationButton, DeleteAnnotationButton_Click, "Delete")],
-    ];
+            [
+                textBox
+                    ? Unlocked(ButtonEntry(I18n.T("comments-edit"), EditFreeTextButton, EditFreeTextButton_Click))
+                    : OnThread("comments-edit", may.Edit, (on, id) => RetypeCommentAsync(session, on.Root, id)),
+                Unlocked(RecolorEntry()),
+                OnThread("comments-reply", may.Reply, (on, id) => ReplyToCommentAsync(session, on.Root, id)),
+            ],
+            [
+                new(I18n.T("annotate-menu-duplicate"), may.Change, async () => await DuplicateSelectedAnnotationAsync(), "Ctrl+D"),
+                OnThread(thread?.Locked == true ? "comments-unlock" : "comments-lock", may.Lock, (on, id) => SetCommentLockedAsync(session, id, !on.Locked)),
+            ],
+            [Unlocked(ButtonEntry(I18n.T("annotate-delete"), DeleteAnnotationButton, DeleteAnnotationButton_Click, "Delete"))],
+        ];
+    }
 
     /// <summary>Recolor and its submenu (GTK #919): the presets, the other recent colours, and Restyle's dialog.</summary>
     private ContextMenuEntry RecolorEntry()

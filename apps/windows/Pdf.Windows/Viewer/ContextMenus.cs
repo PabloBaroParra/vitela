@@ -34,6 +34,23 @@ internal static class ContextMenuLayout
     }
 }
 
+/// <summary>
+/// Which of the selected annotation's entries may run (GTK
+/// <c>annotations/menu.rs</c>). A lock leaves only Unlock, and only a
+/// comment's thread takes replies and locks.
+/// </summary>
+internal readonly record struct AnnotationMenuEntries(bool Edit, bool Change, bool Reply, bool Lock)
+{
+    /// <param name="ready">Whether annotations may be edited now at all.</param>
+    /// <param name="textBox">Whether it is a text box, which Edit retypes in its own dialog.</param>
+    /// <param name="thread">The comment thread the annotation starts, if any.</param>
+    public static AnnotationMenuEntries For(bool ready, bool textBox, CommentThread? thread)
+    {
+        var change = ready && thread?.Locked != true;
+        return new(change && (textBox || thread?.TextEditable == true), change, change && thread is not null, ready && thread is not null);
+    }
+}
+
 /// <summary>Which of a tab menu's entries may run (GTK <c>tabs/menu.rs</c>).</summary>
 internal readonly record struct TabMenuEntries(bool Save, bool Close, bool CloseOthers, bool ShowKeys);
 
