@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fittingMargins, revealScroll } from './reveal';
+import { fittingMargins, keepAcross, revealScroll } from './reveal';
 
 const VIEW = { left: 0, top: 1000, width: 800, height: 600 };
 
@@ -45,5 +45,17 @@ describe('fittingMargins', () => {
     const view = { width: 100, height: 50 };
     expect(fittingMargins(view, { width: 90, height: 40 }, { x: 16, y: 80 })).toEqual({ x: 5, y: 5 });
     expect(fittingMargins(view, { width: 300, height: 10 }, { x: 16, y: 15 })).toEqual({ x: 0, y: 15 });
+  });
+});
+
+describe('keepAcross', () => {
+  const page = { left: 100, width: 1000 };
+
+  it('keeps the place across a page wider than the viewport, held to its edges', () => {
+    expect([0, 84, 300, 900].map((left) => keepAcross(left, 800, page, 16))).toEqual([84, 84, 300, 316]);
+  });
+
+  it('has none to keep for a page that fits', () => {
+    expect(keepAcross(300, 1032, page, 16)).toBeNull();
   });
 });

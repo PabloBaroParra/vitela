@@ -1,4 +1,5 @@
-// A right-click menu: a `MenuList` at a point of the viewport, open for as
+// A right-click menu, or one whose button sits where a list would be clipped
+// (the zoom's): a `MenuList` at a box of the viewport, open for as
 // long as it is mounted, its first item focused. Generic: what is in it, and
 // when it opens, are the caller's.
 //

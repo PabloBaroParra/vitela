@@ -131,10 +131,52 @@ watch build (`scripts/dev.mjs`) alongside Vite, so edits inside
   (`pageSize.ts`), and the zoom. While the annotations are hidden it says so
   too; in a window 600 px wide or less, in the page size's place.
 - **Zoom:** 25%–400%. 100% is physical size (96 CSS px per inch). +/- step
-  through presets, "Fit width" fits the widest page, and Ctrl/⌘+wheel zooms
-  around the pointer (a plain wheel scrolls). Pages re-render at
+  through presets, and Ctrl/⌘+wheel zooms around the pointer (a plain wheel
+  scrolls). The zoom shown is a menu button (`ZoomMenu.tsx`, as on Linux): Fit
+  width, Fit page and seven fixed zooms, the one in use checked. Pages re-render at
   `round(96 × zoom × devicePixelRatio)` dpi, capped at 12 Mpx per page, 150 ms
   after the zoom stops changing; until then the previous bitmap is scaled.
+- **Fits** (`fitZoom`, `useKeepFit`): the document has one zoom, so Fit width
+  goes by its widest page and Fit page also by its tallest (Linux fits each page
+  by itself): any page then fits. Fit page brings the page in view to the middle.
+  As on Linux a fit stays on: resizing the window or a panel, or a page changing
+  size, fits again about the middle of the view, until another zoom is chosen. What
+  it keeps there is a place on a page, never a scroll offset, which means nothing
+  at another zoom or size. A
+  document that opens at its width (a page wider than the window) has not chosen
+  a fit, and keeps its zoom. Opening Organize loses both the zoom and the fit:
+  the pages come back at the zoom the document opened at.
+- **Zoom keys** (`zoomKeys.ts`, `useZoomKeys.ts`): Ctrl++ (or Ctrl+=), Ctrl+- and
+  Ctrl+0 (100%), as on Linux; ⌘ on a Mac. They are the browser's zoom keys too,
+  and people who need bigger text use them on the whole page. The editor takes
+  them because someone reading a page who presses them wants the page bigger,
+  and the browser's zoom would grow the toolbars and leave the pages less
+  room; but only with the focus really in the editor (here too, where undo works
+  from anywhere on the page), never in a text field, and never behind a dialog.
+  The way out: with the focus on the mode bar, in the find box or in the page
+  field the same keys zoom the browser, and its own menu does always. Until
+  something in the editor is pressed or focused they are the browser's as well.
+  Linux's Ctrl+1, Ctrl+2 (the fits) and Ctrl+L (the page field) are not taken:
+  in a browser they change tabs and go to the address bar.
+- **Page field** (`PageField.tsx`, Linux's `page_field.rs`): the number of the page in
+  view can be typed over. Enter goes to the page and gives the pages the focus;
+  Escape puts the number back and does the same; leaving the field any other way
+  puts it back. What is no page of the document goes nowhere: the number is put
+  back, selected, and an alert over the pages says which numbers there are. The
+  number follows the scroll except while the field has the focus. A page taller
+  than the view is shown from its top, one that fits is shown whole, and one
+  wider than the view at the same place across it (the thumbnails too). It is then
+  the current page until the pages scroll (`useCurrentPage.ts`): a short one, or
+  the last, may not reach the middle, which is what decides otherwise. The field
+  asks a phone for the whole keyboard: an iPhone's number pad has no Enter.
+
+E2E (`e2e/zoom-page.spec.ts`; the fits beside classic scrollbars, in Chromium
+only, in `e2e/zoom-scrollbars.spec.ts`): each zoom by the page's box, a fit kept through a
+resize and a closed panel and 100% left alone, the keys about the middle of the
+view and left to the browser in a field, outside the editor and in a host page,
+the field over 60 pages (good, past the end, not a number, scrolled while typed,
+Escape), pages of other sizes and a turned one, and the menu and the field by
+touch at 360 px and in one row at 1280 px, in both languages.
 
 ## Search and text selection
 

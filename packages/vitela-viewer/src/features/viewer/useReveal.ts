@@ -18,11 +18,14 @@ function covered(element: Element, foot: Element | null | undefined): number {
   return Math.max(0, element.getBoundingClientRect().bottom - foot.getBoundingClientRect().top);
 }
 
-/** The same function for the viewer's life: it reads the layout and zoom of when it is called. */
-export function useReveal(scroller: RefObject<HTMLElement | null>, layout: Layout, scale: number): Reveal {
-  const view = useRef({ layout, scale });
+/**
+ * The same function for the viewer's life: it reads the layout and zoom of
+ * when it is called. `onScrolled` is told of every scroll it makes.
+ */
+export function useReveal(scroller: RefObject<HTMLElement | null>, layout: Layout, scale: number, onScrolled: () => void): Reveal {
+  const view = useRef({ layout, scale, onScrolled });
   useLayoutEffect(() => {
-    view.current = { layout, scale };
+    view.current = { layout, scale, onScrolled };
   });
   return useCallback(
     (pageIndex, box, margin, foot) => {
@@ -46,6 +49,7 @@ export function useReveal(scroller: RefObject<HTMLElement | null>, layout: Layou
       if (!scroll) return;
       element.scrollLeft = scroll.x;
       element.scrollTop = scroll.y;
+      view.current.onScrolled();
     },
     [scroller],
   );

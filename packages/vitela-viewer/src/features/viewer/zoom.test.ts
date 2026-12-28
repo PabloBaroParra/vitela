@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PageSize } from '@vitela/core';
 import { layoutPages, type Layout } from './layout';
-import { MAX_ZOOM, MIN_ZOOM, clampZoom, fitWidthZoom, initialZoom, wheelZoom, zoomAround, zoomIn, zoomOut } from './zoom';
+import { MAX_ZOOM, MIN_ZOOM, clampZoom, fitWidthZoom, initialZoom, fitZoom, centreOf, centredOn, wheelZoom, zoomAround, zoomIn, zoomOut } from './zoom';
 
 const letter: PageSize = { widthPt: 612, heightPt: 792, rotationDegrees: 0 };
 
@@ -62,6 +62,51 @@ describe('fitWidthZoom', () => {
 
   it('falls back to 100% for an empty document', () => {
     expect(fitWidthZoom([], 1000)).toBe(1);
+  });
+});
+
+describe('fitZoom', () => {
+  const viewport = { width: 1000, height: 600 };
+  const portrait: PageSize = { widthPt: 612, heightPt: 792, rotationDegrees: 0 };
+  // Turned by /Rotate: the core hands the size as drawn.
+  const landscape: PageSize = { widthPt: 792, heightPt: 612, rotationDegrees: 90 };
+
+  it('fits a page whole, inside the padding', () => {
+    const slot = layoutPages([portrait], fitZoom('page', [portrait], viewport), viewport.width).slots[0]!;
+    expect(slot.height).toBeCloseTo(viewport.height - 32, 6);
+  });
+
+  it('is limited by the width in a narrow viewport, and by the biggest page of each axis', () => {
+    expect(fitZoom('page', [portrait], { width: 360, height: 600 })).toBe(fitZoom('width', [portrait], { width: 360, height: 600 }));
+    const both = fitZoom('page', [portrait, landscape], { width: 700, height: 2000 });
+    expect(both).toBe(fitWidthZoom([landscape], 700));
+  });
+
+  it('is 100% for no pages and stays in the supported range', () => {
+    expect(fitZoom('page', [], viewport)).toBe(1);
+    expect(fitZoom('page', [{ ...portrait, heightPt: 14_400 }], viewport)).toBe(MIN_ZOOM);
+  });
+});
+
+describe('centreOf and centredOn', () => {
+  const pages: PageSize[] = Array(5).fill({ widthPt: 612, heightPt: 792, rotationDegrees: 0 });
+  const viewport = { width: 1000, height: 600 };
+
+  it('gives the place in the middle of the view, and puts it in the middle of another', () => {
+    const place = centreOf(pages, { width: 1000, height: 800 }, { zoom: 1, scroll: { x: 0, y: 2000 } })!;
+    const next = centredOn(pages, { width: 700, height: 500 }, 0.5, place);
+    const now = centreOf(pages, { width: 700, height: 500 }, next)!;
+    expect(now.page).toBe(place.page);
+    expect(now.y).toBeCloseTo(place.y, 6);
+  });
+
+  it('puts a page in the middle of the viewport, the last one for a page that is gone', () => {
+    const zoom = fitZoom('page', pages, viewport);
+    const { slots } = layoutPages(pages, zoom, viewport.width);
+    for (const [page, shown] of [[2, 2], [7, 4]] as const) {
+      expect(slots[shown]!.top - centredOn(pages, viewport, zoom, { page, x: 0.5, y: 0.5 }).scroll.y).toBeCloseTo(16, 6);
+    }
+    expect(centredOn([], viewport, 1, { page: 0, x: 0.5, y: 0.5 }).scroll).toEqual({ x: 0, y: 0 });
   });
 });
 
