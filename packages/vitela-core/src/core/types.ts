@@ -349,8 +349,22 @@ export type AnnotationEdit =
     }
   /** A sticky note. */
   | { readonly kind: 'addNote'; readonly page: number; readonly rect: PageRect; readonly contents: string }
-  /** A visible text box; rejects with `EncodingGap` for text Helvetica cannot show. */
-  | { readonly kind: 'addFreeText'; readonly page: number; readonly rect: PageRect; readonly contents: string }
+  /**
+   * A visible text box; rejects with `EncodingGap` for text its font cannot
+   * show. What `style` leaves out is the default (black 12 pt Helvetica); a
+   * value `FreeTextStyle` does not take rejects with `UnsupportedOperation`.
+   * One with a `style` also rejects with `TextBoxTooNarrow` when a letter is
+   * wider than `rect`, and with `TextBoxNoRoom` when the page ends before the
+   * text does, however far down the box went; text that only runs past `rect`
+   * is added as it is (`FreeTextLayout.overflow`).
+   */
+  | {
+      readonly kind: 'addFreeText';
+      readonly page: number;
+      readonly rect: PageRect;
+      readonly contents: string;
+      readonly style?: Partial<FreeTextStyle>;
+    }
   /**
    * An image stamp from PNG/JPEG bytes, copied to the engine (not
    * transferred: the caller keeps them to draw it). Rejects with
@@ -370,6 +384,15 @@ export type AnnotationEdit =
    * The line it already has records nothing. Rejects as `addShape` does.
    */
   | { readonly kind: 'restrokeAnnotation'; readonly id: number; readonly stroke: Partial<StrokeStyle> }
+  /**
+   * Changes the look of a text box: what `style` names, the rest kept. The
+   * look it already has records nothing. A box whose text no longer fits grows
+   * down in the same step. Rejects with `TextBoxNoRoom` when the page ends
+   * first, `TextBoxTooNarrow` when a letter would be wider than the box,
+   * `UnsupportedOperation` for a value `FreeTextStyle` does not take or an
+   * annotation that is no text box, and `AnnotationNotFound`.
+   */
+  | { readonly kind: 'restyleFreeText'; readonly id: number; readonly style: Partial<FreeTextStyle> }
   /** Retypes a free-text box; the same text records nothing. */
   | { readonly kind: 'retextAnnotation'; readonly id: number; readonly contents: string }
   | { readonly kind: 'removeAnnotation'; readonly id: number }
@@ -566,6 +589,17 @@ interface AnnotationBase {
   readonly pageIndex: number;
 }
 
+/** The fonts a text box can have: Helvetica, Times or Courier, which no PDF has to carry. */
+export type FreeTextFont = 'helvetica' | 'timesRoman' | 'courier';
+
+/** The look of a text box's text. */
+export interface FreeTextStyle {
+  readonly font: FreeTextFont;
+  /** In points, from 4 to 400. */
+  readonly sizePt: number;
+  readonly color: Rgb;
+}
+
 /** One annotation of this session, on the page as drawn. */
 export type Annotation =
   | (AnnotationBase & { readonly kind: MarkupKind; readonly rect: PageRect; readonly color: Rgb })
@@ -584,6 +618,7 @@ export type Annotation =
       readonly kind: 'freeText';
       readonly rect: PageRect;
       readonly contents: string;
+      readonly style: FreeTextStyle;
       readonly layout: FreeTextLayout;
     });
 
@@ -1154,9 +1189,10 @@ export interface Engine {
   /**
    * How `contents` lays out in a free-text box `widthPt` x `heightPt` (the
    * box's own frame): what the box will look like once added. Empty text is
-   * fine; rejects with `EncodingGap` for a character Helvetica cannot show.
+   * fine; rejects with `EncodingGap` for a character its font cannot show.
+   * `style`: as for `addFreeText`.
    */
-  freeTextLayout(contents: string, widthPt: number, heightPt: number): Promise<FreeTextLayout>;
+  freeTextLayout(contents: string, widthPt: number, heightPt: number, style?: Partial<FreeTextStyle>): Promise<FreeTextLayout>;
   /**
    * The box the core gives an image stamp dropped or pasted at `anchor` on a
    * page: the image's own proportions, its longest side two inches, the

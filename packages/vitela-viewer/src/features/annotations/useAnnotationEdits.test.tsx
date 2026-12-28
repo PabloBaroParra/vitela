@@ -502,7 +502,7 @@ describe('useAnnotationEdits.add', () => {
 
   it('returns an error the caller shows itself without making it the viewer failure', async () => {
     const engine = fakeEngine({
-      applyEdit: () => Promise.reject(new EngineError(ENCODING_GAP, "'日' cannot be shown in Helvetica (WinAnsi)")),
+      applyEdit: () => Promise.reject(new EngineError(ENCODING_GAP, "'日' cannot be shown in this font (WinAnsi)")),
     });
     const { result } = renderHook(() => useAnnotationEdits(engine, doc(), vi.fn()));
 
@@ -510,7 +510,7 @@ describe('useAnnotationEdits.add', () => {
     await act(async () => {
       outcome = await result.current.add(freeText, 0, PAGE_0, [ENCODING_GAP]);
     });
-    expect(outcome).toEqual({ status: 'failed', kind: ENCODING_GAP, message: "'日' cannot be shown in Helvetica (WinAnsi)" });
+    expect(outcome).toEqual({ status: 'failed', kind: ENCODING_GAP, message: "'日' cannot be shown in this font (WinAnsi)" });
     expect(result.current.failure).toBeNull();
 
     // Not one the caller shows: the viewer shows it.

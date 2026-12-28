@@ -147,7 +147,17 @@ async fn changes_are_steps_and_failures_are_named() {
     engine
         .apply_edit(
             doc,
-            &EditCommand::add_free_text(0, 72.0, 600.0, 120.0, 40.0, "Hello box".into()),
+            &EditCommand::add_free_text(
+                0,
+                72.0,
+                600.0,
+                120.0,
+                40.0,
+                "Hello box".into(),
+                None,
+                None,
+                None,
+            ),
         )
         .unwrap();
     engine
@@ -168,7 +178,8 @@ async fn changes_are_steps_and_failures_are_named() {
     assert_eq!(entry.kind(), "freeText");
     assert_eq!(entry.rect(), [82.0, 580.0, 120.0, 40.0]);
     assert_eq!(entry.contents(), "Bye");
-    assert_eq!(entry.color(), None);
+    // The colour of its text: black, unless it is given another.
+    assert_eq!(entry.color(), Some(0));
     let layout = entry.layout().expect("a free-text box has its layout");
     assert_eq!(layout.texts(), ["Bye"]);
 
@@ -183,7 +194,17 @@ async fn changes_are_steps_and_failures_are_named() {
             "UnsupportedOperation",
         ),
         (
-            EditCommand::add_free_text(0, 72.0, 600.0, 120.0, 40.0, "日本".into()),
+            EditCommand::add_free_text(
+                0,
+                72.0,
+                600.0,
+                120.0,
+                40.0,
+                "日本".into(),
+                None,
+                None,
+                None,
+            ),
             "EncodingGap",
         ),
         (
@@ -264,12 +285,12 @@ async fn comments_list_the_files_notes_then_the_sessions() {
 
 #[wasm_bindgen_test]
 fn the_free_text_and_stamp_geometry_is_the_cores() {
-    let layout = free_text_layout("Hello box", 120.0, 30.0).unwrap();
+    let layout = free_text_layout("Hello box", 120.0, 30.0, None, None).unwrap();
     assert_eq!(layout.texts(), ["Hello box"]);
     assert!(layout.font_size_pt() > 0.0);
     assert!(!layout.overflow());
     assert_eq!(
-        error_name(free_text_layout("日", 120.0, 30.0).unwrap_err()),
+        error_name(free_text_layout("日", 120.0, 30.0, None, None).unwrap_err()),
         "EncodingGap"
     );
 
@@ -325,6 +346,46 @@ async fn a_stroke_style_crosses_both_ways_and_bad_numbers_are_refused() {
     let entry = &engine.annotations(doc).unwrap()[1];
     assert_eq!(entry.stroke_width_pt(), None);
     assert_eq!(entry.stroke_dash(), None);
+}
+
+#[wasm_bindgen_test]
+async fn the_look_of_a_text_box_crosses_both_ways_and_a_bad_one_is_refused() {
+    let mut engine = engine().await;
+    let doc = open_text(&mut engine);
+    let text_box = |font: Option<&str>, size, rgb| {
+        let (font, text) = (font.map(String::from), "Hello".to_string());
+        EditCommand::add_free_text(0, 72.0, 600.0, 120.0, 40.0, text, font, size, rgb)
+    };
+    engine
+        .apply_edit(doc, &text_box(Some("courier"), Some(18.0), Some(0x1280fe)))
+        .unwrap();
+    engine
+        .apply_edit(
+            doc,
+            &EditCommand::restyle_free_text(0, None, Some(20.5), None),
+        )
+        .unwrap();
+    let entry = &engine.annotations(doc).unwrap()[0];
+    assert_eq!(entry.font(), Some("courier".to_string()));
+    assert_eq!(entry.text_size_pt(), Some(20.5));
+    assert_eq!(entry.color(), Some(0x1280fe));
+
+    for (edit, name) in [
+        (text_box(Some("wavy"), None, None), "UnsupportedOperation"),
+        (text_box(None, Some(f64::NAN), None), "UnsupportedOperation"),
+        (
+            EditCommand::restyle_free_text(0, None, Some(400.0), None),
+            "TextBoxTooNarrow",
+        ),
+        (
+            EditCommand::restyle_free_text(0, None, Some(116.0), None),
+            "TextBoxNoRoom",
+        ),
+        (text_box(None, Some(400.0), None), "TextBoxTooNarrow"),
+    ] {
+        let err = engine.apply_edit(doc, &edit).unwrap_err();
+        assert_eq!(error_name(err), name);
+    }
 }
 
 /// Pixels that are strongly yellow (blue well below red and green).

@@ -21,6 +21,7 @@ import {
   usesColor,
 } from './drawing';
 import { DEFAULT_STROKE } from './stroke';
+import { DEFAULT_TEXT_STYLE } from './textBoxStyle';
 
 const LETTER: PageSize = { widthPt: 612, heightPt: 792, rotationDegrees: 0 };
 /** A Letter page with `/Rotate 90`: drawn landscape. */
@@ -136,6 +137,17 @@ describe('finishGesture', () => {
     });
   });
 
+  it('a text box has room for the size its text will be: a sentence at a click, a line at least when traced', () => {
+    expect(finishGesture('freeText', click, LETTER, 24)).toEqual({ kind: 'box', rect: { left: 100, top: 100, width: 400, height: 100 } });
+    // Smaller text leaves it as it is; the largest gets the whole page.
+    expect(finishGesture('freeText', click, LETTER, 6)).toEqual(finishGesture('freeText', click, LETTER));
+    expect(finishGesture('freeText', click, LETTER, 400)).toEqual({ kind: 'box', rect: { left: 0, top: 0, width: 612, height: 792 } });
+    expect(finishGesture('freeText', [press, { x: 110, y: 102 }], LETTER, 40)).toEqual({
+      kind: 'box',
+      rect: { left: 100, top: 100, width: 44, height: 50 },
+    });
+  });
+
   it('a stamp is the press, on the page: the anchor the core places the image at', () => {
     expect(finishGesture('stamp', click, LETTER)).toEqual({ kind: 'point', point: press });
     expect(finishGesture('stamp', drag, LETTER)).toEqual({ kind: 'point', point: press });
@@ -164,8 +176,8 @@ describe('edits', () => {
 
   it('a note and a text box carry their text', () => {
     const rect = { left: 1, top: 2, width: 3, height: 4 };
-    expect(textEdit('note', 1, rect, 'hi')).toEqual({ kind: 'addNote', page: 1, rect, contents: 'hi' });
-    expect(textEdit('freeText', 1, rect, 'hi')).toEqual({ kind: 'addFreeText', page: 1, rect, contents: 'hi' });
+    expect(textEdit('note', 1, rect, 'hi', DEFAULT_TEXT_STYLE)).toEqual({ kind: 'addNote', page: 1, rect, contents: 'hi' });
+    expect(textEdit('freeText', 1, rect, 'hi', DEFAULT_TEXT_STYLE)).toEqual({ kind: 'addFreeText', page: 1, rect, contents: 'hi', style: DEFAULT_TEXT_STYLE });
   });
 
   it('blank text is refused; colour is only for ink and shapes; the palette starts at the core default', () => {

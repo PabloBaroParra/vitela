@@ -9,11 +9,12 @@
 //! [`crate::convert::annotation`]).
 
 use pdf_annotate::FreeTextLayout;
+use pdf_document::TextStyle;
 use pdf_save::Comment;
 use wasm_bindgen::prelude::*;
 
 use crate::convert::annotation::{flatten_points, pack_rgb, rect_values};
-use crate::model::{AnnotationShape, AnnotationView, Stroke};
+use crate::model::{font_name, AnnotationShape, AnnotationView, Stroke};
 
 /// One annotation of the session, as `Engine.annotations` lists it.
 #[wasm_bindgen]
@@ -27,6 +28,7 @@ pub struct AnnotationEntry {
     color: Option<u32>,
     stroke: Option<Stroke>,
     contents: String,
+    style: Option<TextStyle>,
     layout: Option<FreeTextLines>,
 }
 
@@ -41,6 +43,7 @@ impl From<AnnotationView> for AnnotationEntry {
             color: None,
             stroke: None,
             contents: String::new(),
+            style: None,
             layout: None,
         };
         match view.shape {
@@ -91,11 +94,14 @@ impl From<AnnotationView> for AnnotationEntry {
             AnnotationShape::FreeText {
                 rect,
                 contents,
+                style,
                 layout,
             } => {
                 entry.kind = "freeText";
                 entry.rect = rect_values(rect);
                 entry.contents = contents;
+                entry.color = Some(pack_rgb(style.color));
+                entry.style = Some(style);
                 entry.layout = Some(layout.into());
             }
         }
@@ -136,7 +142,8 @@ impl AnnotationEntry {
         self.points.clone()
     }
 
-    /// `0xRRGGBB` for the kinds that have a colour (markup, shape, ink).
+    /// `0xRRGGBB` for the kinds that have a colour (markup, shape, ink, and
+    /// a text box, whose text it is of).
     #[wasm_bindgen(getter)]
     pub fn color(&self) -> Option<u32> {
         self.color
@@ -164,6 +171,18 @@ impl AnnotationEntry {
     #[wasm_bindgen(getter)]
     pub fn contents(&self) -> String {
         self.contents.clone()
+    }
+
+    /// The font of a free-text box: `helvetica`, `timesRoman` or `courier`.
+    #[wasm_bindgen(getter)]
+    pub fn font(&self) -> Option<String> {
+        self.style.map(|style| font_name(style.font).to_string())
+    }
+
+    /// The size of its text, in points.
+    #[wasm_bindgen(getter, js_name = textSizePt)]
+    pub fn text_size_pt(&self) -> Option<f64> {
+        self.style.map(|style| style.size_pt)
     }
 
     /// How a free-text box's text lays out in its rect — the layout its

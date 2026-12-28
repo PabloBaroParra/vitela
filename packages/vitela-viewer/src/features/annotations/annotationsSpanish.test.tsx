@@ -19,6 +19,7 @@ import { parseMove, parseResize } from './editDialogs';
 import { annotationLabel } from './editGeometry';
 import { SignatureDialog } from './SignatureDialog';
 import { DEFAULT_STROKE } from './stroke';
+import { DEFAULT_TEXT_STYLE } from './textBoxStyle';
 import { readStampImage, useStamps } from './useStamps';
 
 beforeAll(() => {
@@ -41,7 +42,7 @@ const shape: Annotation = { id: 3, pageIndex: 1, kind: 'shape', rect: box, color
 describe('the annotation tools in Spanish', () => {
   it('names the drawing tools, the colours and why they are off', () => {
     const { getByRole, getByLabelText } = render(
-      <DrawToolbar tool="ink" onTool={vi.fn()} color={PALETTE[0]!.color} recentColors={[{ r: 18, g: 171, b: 52 }]} onColor={vi.fn()} stroke={DEFAULT_STROKE} onStroke={vi.fn()} onImage={vi.fn()} allowed={false} ready />,
+      <DrawToolbar tool="ink" onTool={vi.fn()} color={PALETTE[0]!.color} recentColors={[{ r: 18, g: 171, b: 52 }]} onColor={vi.fn()} stroke={DEFAULT_STROKE} onStroke={vi.fn()} textStyle={DEFAULT_TEXT_STYLE} onTextStyle={vi.fn()} onInvalidSize={vi.fn()} onImage={vi.fn()} allowed={false} ready />,
       { wrapper: spanish },
     );
     expect(getByRole('toolbar', { name: 'Dibujar' })).toBeTruthy();
@@ -52,6 +53,8 @@ describe('the annotation tools in Spanish', () => {
     expect(getByLabelText('Otro color: #FFDC00')).toBeTruthy();
     expect(getByRole('group', { name: 'Trazo' })).toBeTruthy();
     expect(getByLabelText('Grosor del trazo').textContent).toContain('12 pt');
+    expect(getByLabelText('Fuente').textContent).toBe('HelveticaTimes RomanCourier');
+    expect(getByLabelText('Tamaño del texto, en puntos')).toHaveProperty('value', '12');
     expect(getByLabelText('Opacidad').textContent).toContain('50 %');
     expect(getByLabelText('Estilo de línea').textContent).toBe('ContinuaDiscontinuaPunteada');
     const note = document.getElementById(getByRole('button', { name: 'Tinta' }).getAttribute('aria-describedby')!);
@@ -72,6 +75,8 @@ describe('the annotation tools in Spanish', () => {
         onDialog={vi.fn()}
         onColor={vi.fn()}
         onStroke={vi.fn()}
+        onTextStyle={vi.fn()}
+        onInvalidSize={vi.fn()}
         onRead={vi.fn()}
         onRemove={vi.fn()}
         onFocusLost={vi.fn()}
@@ -117,11 +122,12 @@ describe('the annotation tools in Spanish', () => {
       pageKey: '0/0',
       rect: box,
       frame: { width: 80, height: 40 },
+      style: DEFAULT_TEXT_STYLE,
       busy: false,
       error: null,
     };
     const { getByRole, getByLabelText } = render(
-      <DraftDialog engine={fakeEngine()} draft={draft} onChange={vi.fn()} onSubmit={vi.fn()} onCancel={vi.fn()} />,
+      <DraftDialog engine={fakeEngine()} page={{ widthPt: 612, heightPt: 792, rotationDegrees: 0 }} draft={draft} onChange={vi.fn()} onSubmit={vi.fn()} onCancel={vi.fn()} />,
       { wrapper: spanish },
     );
     expect(getByRole('dialog', { name: 'Añadir una nota' })).toBeTruthy();

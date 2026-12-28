@@ -4,9 +4,9 @@
 // the core's rules (`pdf_annotate::ops`), so the UI never offers one the
 // core would refuse. Pure; points on the page as drawn, like the snapshot.
 
-import type { Annotation, AnnotationEdit, PagePoint, PageRect, PageSize } from '@vitela/core';
+import type { Annotation, AnnotationEdit, PagePoint, PageRect, PageSize, Rgb } from '@vitela/core';
 import type { ViewerT } from '../../i18n/catalog';
-import { drawnSize, FREE_TEXT_MIN_SIZE, type AnnotationsMessage, type Size } from './drawing';
+import { drawnSize, freeTextMinSize, type AnnotationsMessage, type Size } from './drawing';
 
 /** How far a thin mark (a rule, an ink stroke) can be grabbed from, in points. */
 export const HIT_SLOP_PT = 3;
@@ -53,9 +53,10 @@ export function canResize(annotation: Annotation): boolean {
   return annotation.kind !== 'ink';
 }
 
-/** Notes, stamps and free text carry no colour in the core (`restyle_annotation`). */
-export function canRecolor(annotation: Annotation): boolean {
-  return annotation.kind !== 'note' && annotation.kind !== 'stamp' && annotation.kind !== 'freeText';
+/** Notes and stamps carry no colour in the core; a text box's is its text's. */
+export function colorOf(annotation: Annotation): Rgb | null {
+  if (annotation.kind === 'freeText') return annotation.style.color;
+  return 'color' in annotation ? annotation.color : null;
 }
 
 /** Only a text box's text can be retyped (`set_annotation_contents`). */
@@ -79,7 +80,7 @@ export function keepsProportions(annotation: Annotation): boolean {
  */
 export function resizeFloor(annotation: Annotation, rotationDegrees: number): Size {
   if (annotation.kind === 'freeText') {
-    const { width, height } = FREE_TEXT_MIN_SIZE;
+    const { width, height } = freeTextMinSize(annotation.style.sizePt);
     return drawnSize({ width: width + FLOOR_MARGIN_PT, height: height + FLOOR_MARGIN_PT }, rotationDegrees);
   }
   const { width, height } = annotationBounds(annotation);
@@ -188,6 +189,15 @@ export function sameGeometry(a: Annotation, b: Annotation): boolean {
   }
   const [p, q] = [a.rect, b.rect];
   return near(p.left, q.left) && near(p.top, q.top) && near(p.width, q.width) && near(p.height, q.height);
+}
+
+/** Whether `b` is the text box `a` as another font or size of its text left it: the edge it grows at may have moved, no other. */
+export function grewWithText(a: Annotation, b: Annotation): boolean {
+  if (a.kind !== 'freeText' || b.kind !== 'freeText') return false;
+  if (a.style.font === b.style.font && a.style.sizePt === b.style.sizePt) return false;
+  const edges = ({ left, top, width, height }: PageRect) => [left, top, left + width, top + height];
+  const after = edges(b.rect);
+  return edges(a.rect).filter((edge, index) => !near(edge, after[index]!)).length <= 1;
 }
 
 const KIND_NAMES: Record<Annotation['kind'], AnnotationsMessage> = {

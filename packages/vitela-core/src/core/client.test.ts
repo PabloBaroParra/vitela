@@ -708,12 +708,12 @@ describe('EngineClient', () => {
     const listed = client.annotations(7);
     void client.comments(7);
     void client.commentThreads(7);
-    const layout = client.freeTextLayout('Hello', 120, 30);
+    const layout = client.freeTextLayout('Hello', 120, 30, { font: 'courier', sizePt: 20 });
     expect(sent.map((s) => s.message.request)).toEqual([
       { kind: 'annotations', document: 7 },
       { kind: 'comments', document: 7 },
       { kind: 'commentThreads', document: 7 },
-      { kind: 'freeTextLayout', contents: 'Hello', widthPt: 120, heightPt: 30 },
+      { kind: 'freeTextLayout', contents: 'Hello', widthPt: 120, heightPt: 30, style: { font: 'courier', sizePt: 20 } },
     ]);
     reply({ type: 'error', id: sent[3]!.message.id, name: 'EncodingGap', message: "'日' cannot be shown" });
     reply({ type: 'result', id: sent[0]!.message.id, value: [] });

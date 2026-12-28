@@ -7,7 +7,7 @@
 // by the zoom (`toPagePoint`), and the core turns the result into PDF space
 // whatever the page's `/Rotate`. Sizes and thresholds are the native shells'.
 
-import type { AnnotationEdit, PagePoint, PageRect, PageSize, Rgb, StrokeStyle } from '@vitela/core';
+import type { AnnotationEdit, FreeTextStyle, PagePoint, PageRect, PageSize, Rgb, StrokeStyle } from '@vitela/core';
 import type { en } from '../../i18n/messages/annotations';
 import type { ParamsOf } from '../../i18n/translate';
 import { isSideways } from './geometry';
@@ -48,7 +48,7 @@ export const PALETTE: readonly { readonly name: string; readonly label: Annotati
   { name: 'Black', label: 'annotations.colorBlack', color: { r: 0, g: 0, b: 0 } },
 ];
 
-/** Whether `tool` draws with the chosen colour (notes and free text have none in the core). */
+/** Whether `tool` draws with the chosen colour (a note has none in the core, and a text box one of its own). */
 export function usesColor(tool: DrawTool): boolean {
   return tool === 'ink' || tool === 'shape';
 }
@@ -67,11 +67,16 @@ export const NOTE_SIZE: Size = { width: 24, height: 24 };
  * frame: on a quarter-turned page the drawn box has it sideways (`drawnSize`).
  */
 export const FREE_TEXT_CLICK_SIZE: Size = { width: 200, height: 50 };
+/** The size those boxes are for, and a text box begins with. */
+const FREE_TEXT_SIZE_PT = 12;
 /**
- * The smallest text box the core accepts for its default 12 pt Helvetica:
- * one glyph wide and one line high, padding included (`min_free_text_size`).
+ * The smallest text box the core accepts for text of `sizePt`: one glyph
+ * wide and one line high, padding included (`min_free_text_size`).
  */
-export const FREE_TEXT_MIN_SIZE: Size = { width: 16, height: 17.8 };
+export function freeTextMinSize(sizePt: number): Size {
+  return { width: sizePt + 4, height: 1.15 * sizePt + 4 };
+}
+export const FREE_TEXT_MIN_SIZE: Size = freeTextMinSize(FREE_TEXT_SIZE_PT);
 /** Ink points closer than this to the last one kept add nothing to the stroke. */
 const INK_STEP_PT = 0.5;
 
@@ -143,9 +148,15 @@ export function extendStroke(points: readonly PagePoint[], point: PagePoint, pag
  * the traced box (or the default one for a click), a note the default box
  * at the click, a stamp the press itself (the core sizes it). A text box's
  * minimum and default sizes are its text frame's, so they turn with the
- * page. `null` when the gesture makes nothing.
+ * page, and grow with `textSizePt`, the size its text will be. `null` when
+ * the gesture makes nothing.
  */
-export function finishGesture(tool: ArmedTool, points: readonly PagePoint[], page: PageSize): Gesture | null {
+export function finishGesture(
+  tool: ArmedTool,
+  points: readonly PagePoint[],
+  page: PageSize,
+  textSizePt = FREE_TEXT_SIZE_PT,
+): Gesture | null {
   const start = points[0];
   const end = points[points.length - 1];
   if (!start || !end) return null;
@@ -163,13 +174,16 @@ export function finishGesture(tool: ArmedTool, points: readonly PagePoint[], pag
           ? tracedRect(start, end, { width: MIN_SHAPE_PT, height: MIN_SHAPE_PT }, page)
           : clickRect(clampPoint(start, page), SHAPE_CLICK_SIZE, page),
       };
-    case 'freeText':
+    case 'freeText': {
+      const grown = Math.max(1, textSizePt / FREE_TEXT_SIZE_PT);
+      const clicked = { width: FREE_TEXT_CLICK_SIZE.width * grown, height: FREE_TEXT_CLICK_SIZE.height * grown };
       return {
         kind: 'box',
         rect: isDrag(start, end)
-          ? tracedRect(start, end, drawnSize(FREE_TEXT_MIN_SIZE, page.rotationDegrees), page)
-          : clickRect(clampPoint(start, page), drawnSize(FREE_TEXT_CLICK_SIZE, page.rotationDegrees), page),
+          ? tracedRect(start, end, drawnSize(freeTextMinSize(textSizePt), page.rotationDegrees), page)
+          : clickRect(clampPoint(start, page), drawnSize(clicked, page.rotationDegrees), page),
       };
+    }
   }
 }
 
@@ -185,11 +199,17 @@ export function drawnEdit(
   return gesture.kind === 'box' ? { kind: 'addShape', page, rect: gesture.rect, color, stroke } : null;
 }
 
-/** The edit a note or text box makes once its text is typed. */
-export function textEdit(tool: 'note' | 'freeText', page: number, rect: PageRect, contents: string): AnnotationEdit {
+/** The edit a note, or a text box in `style`, makes once its text is typed. */
+export function textEdit(
+  tool: 'note' | 'freeText',
+  page: number,
+  rect: PageRect,
+  contents: string,
+  style: FreeTextStyle,
+): AnnotationEdit {
   return tool === 'note'
     ? { kind: 'addNote', page, rect, contents }
-    : { kind: 'addFreeText', page, rect, contents };
+    : { kind: 'addFreeText', page, rect, contents, style };
 }
 
 /**

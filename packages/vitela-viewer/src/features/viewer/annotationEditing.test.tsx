@@ -6,7 +6,7 @@
 import { act, cleanup, createEvent, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EngineError, ENCODING_GAP } from '@vitela/core';
+import { EngineError, ENCODING_GAP, TEXT_BOX_NO_ROOM, TEXT_BOX_TOO_NARROW } from '@vitela/core';
 import type { Annotation, AnnotationEdit, Edit, EditedDocument, Engine, PageSize, RenderedPage } from '@vitela/core';
 import { fakeEngine } from '../../test/fakeEngine';
 import { previewEdit } from '../annotations/editGeometry';
@@ -16,6 +16,7 @@ import { DocumentViewer } from './DocumentViewer';
 import { RECENT_COLORS_KEY } from '../annotations/recentColors';
 import { DEFAULT_STROKE } from '../annotations/stroke';
 import { LayoutStorageContext } from './useSideColumns';
+import { DEFAULT_TEXT_STYLE } from '../annotations/textBoxStyle';
 
 const VIEWPORT = { width: 1000, height: 600 };
 const bitmap: RenderedPage = { width: 1, height: 1, rgba: new Uint8ClampedArray(4) };
@@ -42,6 +43,7 @@ const textBox: Annotation = {
   kind: 'freeText',
   rect: box,
   contents: 'Total',
+  style: DEFAULT_TEXT_STYLE,
   layout: { fontSizePt: 12, lines: [], overflow: false },
 };
 
@@ -86,6 +88,9 @@ function session(initial: readonly Annotation[], overrides: Partial<Engine> = {}
     if (edit.kind === 'recolorAnnotation') return [{ ...annotation, color: edit.color } as Annotation];
     if (edit.kind === 'restrokeAnnotation') {
       return 'stroke' in annotation ? [{ ...annotation, stroke: { ...annotation.stroke, ...edit.stroke } }] : [annotation];
+    }
+    if (edit.kind === 'restyleFreeText') {
+      return 'style' in annotation ? [{ ...annotation, style: { ...annotation.style, ...edit.style } }] : [annotation];
     }
     if (edit.kind === 'retextAnnotation') return [{ ...annotation, contents: edit.contents } as Annotation];
     return [previewEdit(annotation, edit)];
@@ -421,6 +426,128 @@ describe('dragging', () => {
     expect((await findByRole('alert')).textContent).toMatch(/changed while it was being dragged/);
   });
 
+  /** A core whose text boxes grow down 30 pt with their text, each edit answered by `answer`. */
+  function growing(initial: Annotation) {
+    const answers: (() => void)[] = [];
+    const edits: AnnotationEdit[] = [];
+    let now = initial;
+    const applyEdit = async (_handle: number, edit: Edit): Promise<EditedDocument> => {
+      await new Promise<void>((resolve) => answers.push(resolve));
+      edits.push(edit as AnnotationEdit);
+      if (now.kind === 'freeText' && edit.kind === 'restyleFreeText') {
+        now = { ...now, style: { ...now.style, ...edit.style }, rect: { ...now.rect, height: now.rect.height + 30 } };
+      } else now = previewEdit(now, edit as AnnotationEdit);
+      return { info: openDocument([]).info, canUndo: true, canRedo: false, annotations: [now], addedAnnotationId: null, formFields: [] };
+    };
+    const answer = async (nth: number) => {
+      await waitFor(() => expect(answers).toHaveLength(nth));
+      await act(async () => answers[nth - 1]!());
+    };
+    return { applyEdit, edits, answer };
+  }
+  const typeSize = (field: HTMLElement, value: string) => {
+    field.focus();
+    fireEvent.change(field, { target: { value } });
+  };
+
+  it.each([
+    ['before', 'the box'],
+    ['after', 'the box'],
+    ['before', 'its corner'],
+    ['after', 'its corner'],
+  ])('takes a size typed and not entered, then a drag that ends %s it has landed, of %s', async (when, what) => {
+    const { applyEdit, edits, answer } = growing(textBox);
+    const { target, getByRole, queryByRole } = open([textBox], { applyEdit });
+    press(target('Text box on page 1'));
+    typeSize(getByRole('textbox', { name: 'Text size, in points' }), '20');
+    const grip = what === 'the box' ? target('Text box on page 1') : getByRole('button', { name: 'Resize from the bottom right' });
+    fireEvent.pointerDown(grip, at(110, 210));
+    fireEvent.pointerMove(grip, at(120, 215));
+    if (when === 'after') await answer(1);
+    fireEvent.pointerMove(grip, at(150, 230));
+    const shown = target('Text box on page 1').style;
+    const place = [shown.left, shown.top, shown.width, shown.height];
+    await act(async () => {
+      fireEvent.pointerUp(grip, at(150, 230));
+    });
+    if (when === 'before') await answer(1);
+    await answer(2);
+    expect(queryByRole('alert')).toBeNull();
+    const grown = when === 'after' ? 70 : 40;
+    expect(edits.map(rounded)).toEqual([
+      { kind: 'restyleFreeText', id: 7, style: { sizePt: 20 } },
+      what === 'the box'
+        ? { kind: 'moveAnnotation', id: 7, dx: 40, dy: 20 }
+        : { kind: 'resizeAnnotation', id: 7, rect: { left: 100, top: 200, width: 120, height: grown + 20 } },
+    ]);
+    const left = target('Text box on page 1').style;
+    expect([left.left, left.top, left.width]).toEqual(place.slice(0, 3));
+    // Moved before the text had grown, it still grows.
+    if (what !== 'the box' || when === 'after') expect(left.height).toBe(place[3]);
+  });
+
+  it.each([
+    ['20', 'before', /no room/],
+    ['20', 'after', /no room/],
+    ['3', 'after', /from 4 to 400/],
+  ])('keeps saying why a typed size (%s) was not taken when the drag that sent it is let go %s the answer', async (size, when, words) => {
+    const base = session([textBox]);
+    let refuse = () => {};
+    const { target, getByRole, queryByRole } = open([textBox], {
+      applyEdit: async (handle, edit) => {
+        if (edit.kind !== 'restyleFreeText') return base.engine.applyEdit(handle, edit);
+        await new Promise<void>((resolve) => (refuse = resolve));
+        throw new EngineError(TEXT_BOX_NO_ROOM, 'invalid rect');
+      },
+    });
+    press(target('Text box on page 1'));
+    typeSize(getByRole('textbox', { name: 'Text size, in points' }), size);
+    const body = target('Text box on page 1');
+    fireEvent.pointerDown(body, at(110, 210));
+    fireEvent.pointerMove(body, at(130, 220));
+    await act(async () => {});
+    if (when === 'after') await act(async () => refuse());
+    await act(async () => {
+      fireEvent.pointerUp(body, at(150, 230));
+    });
+    if (when === 'before') await act(async () => refuse());
+    await waitFor(() => expect(base.edits.map(rounded)).toEqual([{ kind: 'moveAnnotation', id: 7, dx: 40, dy: 20 }]));
+    await act(async () => {});
+    expect(getByRole('alert').textContent).toMatch(words);
+    // The next drag was not behind it.
+    await drag(target('Text box on page 1'), 10, 0);
+    await waitFor(() => expect(queryByRole('alert')).toBeNull());
+  });
+
+  it('opens Resize once the size asked for has landed, with the box as it is then', async () => {
+    const { applyEdit, edits, answer } = growing(textBox);
+    const { target, getByRole, queryByRole, inToolbar } = open([textBox], { applyEdit });
+    press(target('Text box on page 1'));
+    typeSize(getByRole('textbox', { name: 'Text size, in points' }), '20');
+    // Focuses the button, which takes the size.
+    fireEvent.click(inToolbar('Resize…'));
+    expect(queryByRole('dialog')).toBeNull();
+    await answer(1);
+    const dialog = getByRole('dialog', { name: 'Resize' });
+    expect(within(dialog).getByLabelText('Height (pt)')).toHaveProperty('value', '70');
+    const width = within(dialog).getByLabelText('Width (pt)') as HTMLInputElement;
+    fireEvent.change(width, { target: { value: '100' } });
+    fireEvent.submit(width.form!);
+    await answer(2);
+    expect(edits[1]).toEqual({ kind: 'resizeAnnotation', id: 7, rect: { ...box, width: 100, height: 70 } });
+  });
+
+  it('opens no dialog for an annotation let go of while it waited', async () => {
+    const { applyEdit, answer } = growing(textBox);
+    const { target, getByRole, queryByRole, inToolbar } = open([textBox], { applyEdit });
+    press(target('Text box on page 1'));
+    typeSize(getByRole('textbox', { name: 'Text size, in points' }), '20');
+    fireEvent.click(inToolbar('Resize…'));
+    await key(target('Text box on page 1'), { key: 'Escape' });
+    await answer(1);
+    expect(queryByRole('dialog')).toBeNull();
+  });
+
   it('resizes by a corner, the opposite one staying', async () => {
     const { target, edits, getByRole } = open([shape]);
     press(target('Shape on page 1'));
@@ -672,6 +799,56 @@ describe('the annotation toolbar', () => {
     expect(getByRole('alert').textContent).toContain('no such line');
   });
 
+  it('changes the font, the size and the colour of a text box, says so, and remembers the colour', async () => {
+    const { target, edits, getByRole, getByText, inToolbar, container } = open([textBox, stamp]);
+    press(target('Text box on page 1'));
+    const settle = (change: () => void) => act(async () => change());
+    await settle(() => fireEvent.change(getByRole('combobox', { name: 'Font' }), { target: { value: 'courier' } }));
+    // Two quick presses: the second goes on from the first.
+    fireEvent.click(inToolbar('Larger text'));
+    fireEvent.click(inToolbar('Larger text'));
+    await settle(() => {});
+    await settle(() => fireEvent.click(inToolbar('Red')));
+    const RED_SWATCH = { r: 220, g: 40, b: 40 };
+    expect(edits).toEqual([
+      { kind: 'restyleFreeText', id: 7, style: { font: 'courier' } },
+      { kind: 'restyleFreeText', id: 7, style: { sizePt: 13 } },
+      { kind: 'restyleFreeText', id: 7, style: { sizePt: 14 } },
+      { kind: 'restyleFreeText', id: 7, style: { color: RED_SWATCH } },
+    ]);
+    expect(getByText('Text: Courier, 14 pt, #DC2828.').closest('[aria-live="polite"]')).toBeTruthy();
+    expect(getByRole('textbox', { name: 'Text size, in points' })).toHaveProperty('value', '14');
+    press(target('Image stamp on page 1'));
+    expect(container.querySelector('.annotation-toolbar .text-box-look')).toBeNull();
+  });
+
+  it('gives a size still being typed to the box it was typed for when another is pressed', async () => {
+    const other: Annotation = { ...textBox, id: 8, rect: { ...box, top: 400 }, contents: 'Other' };
+    const { target, edits, getByRole, getAllByRole } = open([textBox, other]);
+    press(getAllByRole('button', { name: 'Text box on page 1' })[0]!);
+    expect(target).toBeTruthy();
+    fireEvent.change(getByRole('textbox', { name: 'Text size, in points' }), { target: { value: '20' } });
+    await act(async () => press(getAllByRole('button', { name: 'Text box on page 1' })[1]!));
+    expect(edits).toEqual([{ kind: 'restyleFreeText', id: 7, style: { sizePt: 20 } }]);
+    expect(getByRole('textbox', { name: 'Text size, in points' })).toHaveProperty('value', '12');
+  });
+
+  it.each([
+    [TEXT_BOX_NO_ROOM, /no room/],
+    [TEXT_BOX_TOO_NARROW, /letter .*wider than the box/],
+  ])('puts the size back, and says why in the words of the interface, on %s', async (kind, words) => {
+    const { target, getByRole, inToolbar, queryByText } = open([textBox], {
+      applyEdit: async () => {
+        throw new EngineError(kind, 'invalid rect');
+      },
+    });
+    press(target('Text box on page 1'));
+    await act(async () => fireEvent.click(inToolbar('Larger text')));
+    expect(getByRole('alert').textContent).toMatch(words);
+    expect(getByRole('textbox', { name: 'Text size, in points' })).toHaveProperty('value', '12');
+    expect(queryByText(/^Text: /)).toBeNull();
+  });
+
   it('deletes, the focus handed to the pages even where a click focuses no button (Safari)', async () => {
     const { target, edits, inToolbar, getByLabelText } = open([shape]);
     press(target('Shape on page 1'));
@@ -818,5 +995,33 @@ describe('the annotation toolbar', () => {
     fireEvent.click(inToolbar('Resize…'));
     fireEvent(getByRole('dialog'), new Event('cancel', { cancelable: true }));
     expect(queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('a text box waiting for its text when its page goes', () => {
+  it('keeps the dialog and what was typed, and is refused when added', async () => {
+    const { engine, edits } = session([]);
+    const whole = openDocument([]);
+    const view = (document: OpenDocument) => (
+      <MarkDirtyContext.Provider value={() => {}}>
+        <DocumentViewer engine={engine} document={document} onEdited={() => true} onStampImage={() => {}} />
+      </MarkDirtyContext.Provider>
+    );
+    const { container, getByRole, queryByRole, rerender } = render(view(whole));
+    fireEvent.click(getByRole('button', { name: 'Free text' }));
+    const layer = container.querySelector('[data-page="2"] .drawing-layer')!;
+    fireEvent.pointerDown(layer, at(100, 100));
+    fireEvent.pointerUp(layer, at(100, 100));
+    const field = () => within(getByRole('dialog', { name: 'Add a text box' })).getByRole('textbox') as HTMLTextAreaElement;
+    fireEvent.change(field(), { target: { value: 'Typed' } });
+
+    rerender(view({ ...whole, info: { ...whole.info, pageCount: 1, pages: pages.slice(0, 1), pageIds: [0] } }));
+    expect(field().value).toBe('Typed');
+    await act(async () => {
+      fireEvent.submit(field().form!);
+    });
+    expect(edits).toEqual([]);
+    expect(queryByRole('dialog')).toBeNull();
+    expect(getByRole('alert').textContent).toMatch(/page changed/i);
   });
 });

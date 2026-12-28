@@ -87,6 +87,8 @@ export interface DrawingInput {
   readonly color: Rgb;
   /** The line it draws; `null` when it draws none. */
   readonly stroke: StrokeStyle | null;
+  /** The size of the text of the box it places. */
+  readonly textSizePt?: number;
   readonly busy: boolean;
   readonly onGesture: (pageIndex: number, pageKey: string, tool: ArmedTool, gesture: Gesture) => void;
 }
@@ -153,6 +155,7 @@ export const PageSlot = memo(function PageSlot(props: PageSlotProps) {
           tool={drawing.tool}
           color={drawing.color}
           stroke={drawing.stroke}
+          textSizePt={drawing.textSizePt}
           busy={drawing.busy}
           onGesture={drawing.onGesture}
         />

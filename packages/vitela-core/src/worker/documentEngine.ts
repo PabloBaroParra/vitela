@@ -47,6 +47,7 @@ import type {
   ImagesToPdfOptions,
   Edit,
   EditedDocument,
+  FreeTextStyle,
   Engine,
   FormAuthoringEdit,
   FormEdit,
@@ -181,7 +182,7 @@ export interface CoreEdits
 
 /** core/pdf-wasm's free functions: placement, and the geometry asked before an annotation exists. */
 export interface CoreFunctions extends CoreGeometry, CoreExportFunctions, CoreSplitFunctions, CoreImagesToPdfFunctions {
-  freeTextLayout(contents: string, widthPt: number, heightPt: number): CoreFreeTextLines;
+  freeTextLayout(contents: string, widthPt: number, heightPt: number, font?: string, sizePt?: number): CoreFreeTextLines;
   /** `x, y, width, height` in PDF space. */
   stampPlacement(image: Uint8Array, anchorX: number, anchorY: number): Float64Array;
   /** The core's preset names, strongest-preserving first. */
@@ -883,8 +884,8 @@ export function documentEngine(core: CoreEngine, functions: CoreFunctions, edits
       assertOpen(document);
       return fields(document);
     },
-    async freeTextLayout(contents: string, widthPt: number, heightPt: number) {
-      const lines = functions.freeTextLayout(contents, widthPt, heightPt);
+    async freeTextLayout(contents: string, widthPt: number, heightPt: number, style?: Partial<FreeTextStyle>) {
+      const lines = functions.freeTextLayout(contents, widthPt, heightPt, style?.font, style?.sizePt);
       try {
         return freeTextLayout(lines);
       } finally {

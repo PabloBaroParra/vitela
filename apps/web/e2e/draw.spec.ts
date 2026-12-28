@@ -94,10 +94,10 @@ test('draws ink, a shape, a note and a text box, and saves /Ink /Square /Text /F
   const field = textDialog.getByRole('textbox');
   await expect(field).toBeFocused();
   await field.fill('Total 日本');
-  await expect(textDialog.getByRole('alert')).toContainText('cannot be shown in Helvetica (WinAnsi)');
+  await expect(textDialog.getByRole('alert')).toContainText('cannot be shown in this font (WinAnsi)');
   await textDialog.getByRole('button', { name: 'Add text box' }).click();
   await expect(textDialog).toBeVisible();
-  await expect(textDialog.getByRole('alert')).toContainText("'日' cannot be shown in Helvetica (WinAnsi)");
+  await expect(textDialog.getByRole('alert')).toContainText("'日' cannot be shown in this font (WinAnsi)");
   await expect(marks(page, 'freeText')).toHaveCount(0);
   await field.fill('Total checked');
   await expect(textDialog.getByRole('alert')).toHaveCount(0);

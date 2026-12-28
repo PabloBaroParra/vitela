@@ -38,6 +38,20 @@ const line = (mark: Element | null) =>
   ['stroke-width', 'stroke-opacity', 'stroke-dasharray'].map((name) => mark?.getAttribute(name));
 
 describe('DrawingLayer', () => {
+  it('takes a size still being typed before the box it is for: a press on the page moves no focus', () => {
+    const left = vi.fn();
+    const { getByRole } = render(
+      <div className="vitela">
+        <input type="text" onBlur={left} />
+      </div>,
+    );
+    getByRole('textbox').focus();
+    fireEvent.pointerDown(layer('ink').surface, at(10, 20));
+    expect(left).not.toHaveBeenCalled();
+    fireEvent.pointerDown(layer('freeText').surface, at(10, 20));
+    expect(left).toHaveBeenCalledTimes(1);
+  });
+
   it('hands a stroke in drawn points to the viewer with the page it began on, previewing it meanwhile', () => {
     const { surface, onGesture, container } = layer('ink');
     fireEvent.pointerDown(surface, at(10, 20));
