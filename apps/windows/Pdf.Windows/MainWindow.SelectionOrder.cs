@@ -12,7 +12,8 @@ namespace Pdf.Windows;
 
 /// <summary>
 /// Bring forward, Send backward, Bring to front and Send to back for the
-/// selected content (GTK #935): the position card's Order row and four keys.
+/// selection (GTK #935), by four keys: the content while it is edited, from the
+/// position card's Order row too, else the annotation, from its menu too.
 /// Always offered: the page is asked when one is pressed, and the status line
 /// says why nothing changed. The selection stays, so a press can be repeated.
 /// </summary>
@@ -53,9 +54,9 @@ public sealed partial class MainWindow
             var accelerator = new KeyboardAccelerator { Key = (VirtualKey)key, Modifiers = (VirtualKeyModifiers)held };
             accelerator.Invoked += async (_, args) =>
             {
-                if (TextInputHasFocus() || IsPaletteOpen || !QuickChangesAllowed || !CanDuplicateContent) return;
+                if (TextInputHasFocus() || IsPaletteOpen || !(QuickChangesAllowed && CanDuplicateContent || CanDuplicateAnnotation)) return;
                 args.Handled = true;
-                await RestackSelectionAsync(to);
+                await (CanDuplicateContent ? RestackSelectionAsync(to) : RestackSelectedAnnotationAsync(to));
             };
             ShellRoot.KeyboardAccelerators.Add(accelerator);
         }
@@ -86,6 +87,34 @@ public sealed partial class MainWindow
         }
         finally { SetBusy(false); }
     }
+
+    private async Task RestackSelectedAnnotationAsync(ContentRestack to)
+    {
+        if (!CanDuplicateAnnotation || _session is not { } session || SelectedAnnotation is not { } selected) return;
+        SetBusy(true);
+        try
+        {
+            var result = await _facade.RestackAnnotationAsync(session.SessionId, selected.Id, to);
+            if (_session?.SessionId != session.SessionId) return;
+            if (result.Value?.State is { } state)
+            {
+                _annotationState = state;
+                RedrawAnnotations();
+            }
+            AnnotationStatus.Text = !result.IsSuccess ? result.Error!.Message
+                : I18n.T(result.Value!.Refusal is { } refusal ? SelectionOrder.RefusalKey(refusal) : SelectionOrder.DoneKey(to));
+        }
+        finally
+        {
+            SetBusy(false);
+            RestoreAnnotationControls();
+        }
+    }
+
+    /// <summary>The four ways as entries of the annotation's menu.</summary>
+    private ContextMenuEntry[] AnnotationOrderEntries(bool enabled) =>
+        [.. Enum.GetValues<ContentRestack>().Select(to => new ContextMenuEntry(I18n.T(SelectionOrder.LabelKey(to)), enabled,
+            async () => await RestackSelectedAnnotationAsync(to), SelectionOrder.ShortcutLabel(to, PrintedKey)))];
 
     /// <summary>Selects <paramref name="members"/>: one alone as a click on it would, unless it was gathered.</summary>
     private void SelectContent(ContentSelection members, bool several)

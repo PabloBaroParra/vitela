@@ -200,6 +200,21 @@ public sealed partial class MainWindow
         await ApplyHistoryAndMetadataAsync(true);
         Check(_annotationState!.Annotations.Single(annotation => annotation.Id == source.Id).Rect == source.Rect, "An arrow press must be one undo step");
 
+        // The order: a copy half over the original goes under it, and only its place among the annotations changes.
+        await DuplicateAnnotationAsync(_annotationState.Annotations.Single(annotation => annotation.Id == source.Id), 10, 0);
+        var over = Selected();
+        ulong[] Order() => [.. _annotationState!.Annotations.Select(annotation => annotation.Id)];
+        var before = Order();
+        Check(AnnotationMenuSections().SelectMany(section => section).Count(entry => entry.Enabled && entry.Shortcut is not null) >= 5, "The annotation's menu does not offer the order");
+        await RestackSelectedAnnotationAsync(ContentRestack.ToFront);
+        Check(AnnotationStatus.Text == "It is already in front." && Order().SequenceEqual(before), $"The front copy went further: {AnnotationStatus.Text}");
+        await RestackSelectedAnnotationAsync(ContentRestack.Backward);
+        Check(AnnotationStatus.Text == "Sent backward." && Array.IndexOf(Order(), over.Id) < Array.IndexOf(Order(), source.Id) && Selected().Id == over.Id && Selected().Rect == over.Rect, $"The copy {over.Id} is not under its original {source.Id}: {string.Join(' ', before)} became {string.Join(' ', Order())}, selected {Selected()} was {over}");
+        await ApplyHistoryAndMetadataAsync(true);
+        Check(Order().SequenceEqual(before), "An order must be one undo step");
+        await ApplyHistoryAndMetadataAsync(true);
+        _selectedAnnotationId = source.Id;
+
         _selectedAnnotationId = source.Id;
         SetContentEditMode(true);
         Check(!CanDuplicateAnnotation, "Ctrl+D acts on an annotation while the page's content is edited");

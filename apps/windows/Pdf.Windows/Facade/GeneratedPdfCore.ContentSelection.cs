@@ -9,18 +9,39 @@ internal sealed partial class GeneratedPdfCore
         [.. edit.Images.Select(image => new FfiContentImageItem(image.Id, image.PageIndex, Rect(image.Bbox), image.ResourceXObjectName))],
         [.. edit.Paths.Select(ContentPath)]);
 
-    public PdfCoreRestackOutcome RestackContentSelection(IPdfCoreDocument document, PdfCoreContentSelectionEdit.Restack edit)
+    private static FfiRestack Way(ContentRestack to) => to switch
     {
-        var to = edit.To switch
-        {
-            ContentRestack.Forward => FfiRestack.Forward,
-            ContentRestack.Backward => FfiRestack.Backward,
-            ContentRestack.ToFront => FfiRestack.ToFront,
-            _ => FfiRestack.ToBack,
-        };
+        ContentRestack.Forward => FfiRestack.Forward,
+        ContentRestack.Backward => FfiRestack.Backward,
+        ContentRestack.ToFront => FfiRestack.ToFront,
+        _ => FfiRestack.ToBack,
+    };
+
+    public AnnotationRestackRefusal? RestackAnnotation(IPdfCoreDocument document, ulong annotationId, ContentRestack to)
+    {
         try
         {
-            return PdfFfiMethods.RestackContentSelection(((GeneratedDocument)document).Handle, Members(edit), to) switch
+            return PdfFfiMethods.RestackAnnotation(((GeneratedDocument)document).Handle, annotationId, Way(to)) switch
+            {
+                null => null,
+                FfiAnnotationRestackRefusal.NotFound => AnnotationRestackRefusal.NotFound,
+                FfiAnnotationRestackRefusal.FromFile => AnnotationRestackRefusal.FromFile,
+                FfiAnnotationRestackRefusal.NotPainted => AnnotationRestackRefusal.NotPainted,
+                FfiAnnotationRestackRefusal.Locked => AnnotationRestackRefusal.Locked,
+                FfiAnnotationRestackRefusal.NothingAbove => AnnotationRestackRefusal.NothingAbove,
+                FfiAnnotationRestackRefusal.NothingBelow => AnnotationRestackRefusal.NothingBelow,
+                FfiAnnotationRestackRefusal.AlreadyFront => AnnotationRestackRefusal.AlreadyFront,
+                _ => AnnotationRestackRefusal.AlreadyBack,
+            };
+        }
+        catch (FfiException error) { throw Translate(error); }
+    }
+
+    public PdfCoreRestackOutcome RestackContentSelection(IPdfCoreDocument document, PdfCoreContentSelectionEdit.Restack edit)
+    {
+        try
+        {
+            return PdfFfiMethods.RestackContentSelection(((GeneratedDocument)document).Handle, Members(edit), Way(edit.To)) switch
             {
                 FfiRestackOutcome.Done done => new(null, done.Runs, done.Images, done.Paths),
                 FfiRestackOutcome.Refused refused => PdfCoreRestackOutcome.Refused(refused.Refusal switch

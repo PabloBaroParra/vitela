@@ -163,6 +163,15 @@ sealed partial class FakeCore
     public string? ContentSelectionRefusal { get; set; }
     public PdfCoreRestackOutcome RestackOutcome { get; set; } = new(null, [], [], []);
 
+    public AnnotationRestackRefusal? AnnotationRestackRefusal { get; set; }
+    public List<(ulong Id, ContentRestack To)> AnnotationRestacks { get; } = [];
+
+    public AnnotationRestackRefusal? RestackAnnotation(IPdfCoreDocument document, ulong annotationId, ContentRestack to)
+    {
+        AnnotationRestacks.Add((annotationId, to));
+        return AnnotationRestackRefusal;
+    }
+
     public PdfCoreRestackOutcome RestackContentSelection(IPdfCoreDocument document, PdfCoreContentSelectionEdit.Restack edit)
     {
         if (RestackOutcome.Refusal is null || ContentSelectionRefusal is not null) ApplyContentSelectionEdit(document, edit);

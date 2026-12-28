@@ -58,4 +58,16 @@ internal static class SelectionOrder
         ContentRestackRefusal.TextClip => "restack-text-clip",
         _ => "restack-spacing-operator",
     };
+
+    public static string RefusalKey(AnnotationRestackRefusal refusal) => refusal switch
+    {
+        AnnotationRestackRefusal.NotFound => "annotate-selection-gone",
+        AnnotationRestackRefusal.FromFile => "restack-file-annotation",
+        AnnotationRestackRefusal.NotPainted => "restack-not-painted",
+        AnnotationRestackRefusal.Locked => "annotate-comment-locked-change",
+        AnnotationRestackRefusal.NothingAbove => "restack-nothing-above",
+        AnnotationRestackRefusal.NothingBelow => "restack-nothing-below",
+        AnnotationRestackRefusal.AlreadyFront => "restack-already-front",
+        _ => "restack-already-back",
+    };
 }

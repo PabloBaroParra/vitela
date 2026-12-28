@@ -235,7 +235,7 @@ public sealed partial class MainWindow
         Check(MenuOffers(noted) == "Unlock", $"The menu of a locked comment offers {MenuOffers(noted)}");
         OnCanvas(noted).Single(entry => entry.Label == "Unlock").Run();
         await Wait(() => !_isBusy && !Thread().Locked, "The menu did not unlock the comment");
-        Check(MenuOffers(noted) == "Edit, Reply, Duplicate, Lock, Delete", $"The menu of a comment offers {MenuOffers(noted)}");
+        Check(MenuOffers(noted) == "Edit, Reply, Duplicate, Bring forward, Send backward, Bring to front, Send to back, Lock, Delete", $"The menu of a comment offers {MenuOffers(noted)}");
         foreach (var (label, text) in new[] { ("Edit", Thread().Root.Contents), ("Reply", "") })
         {
             OnCanvas(noted).Single(entry => entry.Label == label).Run();
@@ -288,7 +288,7 @@ public sealed partial class MainWindow
         await ApplyEditAsync(new PdfCoreEdit.Add(PdfCoreAnnotationKind.Highlight, 0, new(60, 300, 100, 40), new(200, 30, 30)));
         var drawn = _annotationState!.Annotations.Single();
         Check(HitTest(0, new(100, 320)) == drawn && _slots[0].Annotations.Children.Count > 0, "The new annotation is not drawn");
-        Check(MenuOffers(drawn.Id) == "Recolor, Duplicate, Delete", $"The menu of a plain highlight offers {MenuOffers(drawn.Id)}");
+        Check(MenuOffers(drawn.Id) == "Recolor, Duplicate, Bring forward, Send backward, Bring to front, Send to back, Delete", $"The menu of a plain highlight offers {MenuOffers(drawn.Id)}");
         ToggleAnnotationsShown();
         Check(HitTest(0, new(100, 320)) is null && _slots[0].Annotations.Children.Count == 0, "A hidden annotation can still be picked");
         NavigateAnnotation(forward: true);

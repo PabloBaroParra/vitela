@@ -161,6 +161,9 @@ internal interface IPdfCore
     /// </summary>
     void ApplyContentSelectionEdit(IPdfCoreDocument document, PdfCoreContentSelectionEdit edit);
 
+    /// <summary>Sends an annotation elsewhere among the ones drawn on its page, as one undo step; the reason when it cannot go.</summary>
+    AnnotationRestackRefusal? RestackAnnotation(IPdfCoreDocument document, ulong annotationId, ContentRestack to);
+
     /// <summary>Sends a selection elsewhere in what its page paints over what, as one undo step.</summary>
     PdfCoreRestackOutcome RestackContentSelection(IPdfCoreDocument document, PdfCoreContentSelectionEdit.Restack edit);
 

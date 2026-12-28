@@ -656,7 +656,21 @@ public sealed partial class PdfDocumentFacade : IDisposable
         }
     }
 
-    internal async Task<OperationResult<AnnotationState>> EditAnnotationAsync(string sessionId, PdfCoreEdit edit)
+    internal Task<OperationResult<AnnotationState>> EditAnnotationAsync(string sessionId, PdfCoreEdit edit) =>
+        WriteAnnotationAsync(sessionId, document => { _core.ApplyEdit(document, edit); return true; });
+
+    /// <summary>Sends an annotation elsewhere among the ones drawn on its page. A refusal is a successful answer: nothing was recorded.</summary>
+    public async Task<OperationResult<AnnotationRestacked>> RestackAnnotationAsync(string sessionId, ulong annotationId, ContentRestack to)
+    {
+        AnnotationRestackRefusal? refusal = null;
+        var result = await WriteAnnotationAsync(sessionId, document => (refusal = _core.RestackAnnotation(document, annotationId, to)) is null).ConfigureAwait(false);
+        return result.IsSuccess
+            ? OperationResult<AnnotationRestacked>.Success(new(refusal, refusal is null ? result.Value : null))
+            : OperationResult<AnnotationRestacked>.Failure(result.Error!);
+    }
+
+    /// <summary>Runs one annotation edit; <paramref name="apply"/> answers whether it recorded anything.</summary>
+    private async Task<OperationResult<AnnotationState>> WriteAnnotationAsync(string sessionId, Func<IPdfCoreDocument, bool> apply)
     {
         await _documentChangeGate.WaitAsync().ConfigureAwait(false);
         try
@@ -669,8 +683,7 @@ public sealed partial class PdfDocumentFacade : IDisposable
                 }
                 try
                 {
-                    _core.ApplyEdit(session.Document, edit);
-                    session.EditRevision++;
+                    if (apply(session.Document)) session.EditRevision++;
                     return OperationResult<AnnotationState>.Success(session.AnnotationState(_core));
                 }
                 catch (PdfCoreException error)

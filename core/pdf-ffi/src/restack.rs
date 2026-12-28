@@ -1,15 +1,16 @@
-//! Bring forward, Send backward, Bring to front and Send to back for page
-//! content (#935): `pdf_save::record_restack` through this session's
-//! checkpoints, gated like every multi-item content edit.
+//! Bring forward, Send backward, Bring to front and Send to back (#935). For
+//! page content, `pdf_save::record_restack` through this session's
+//! checkpoints, gated like every multi-item content edit; for annotations,
+//! `pdf_annotate::restack_annotation`, gated like every annotation edit.
 //!
 //! What cannot go the way asked is an answer rather than an error, so a shell
 //! says why in the reader's language.
 
-use pdf_document::{Command, Restack};
+use pdf_document::{AnnotationId, Command, Restack};
 use pdf_edit::RestackRefusal;
 
 use crate::content_selection::{core_selection, FfiContentSelection};
-use crate::document::{DocumentHandle, DocumentState};
+use crate::document::{apply_command, DocumentHandle, DocumentState};
 use crate::error::FfiError;
 
 /// Where in the order its page paints things a selection goes.
@@ -92,6 +93,67 @@ pub fn restack_content_selection(
         (Ok(()), _) => Ok(done(&state)),
         (Err(_), Some(refusal)) => Ok(refused(refusal)),
         (Err(error), None) => Err(error),
+    }
+}
+
+/// Why an annotation cannot go the way asked: `pdf_annotate::RestackRefusal`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiAnnotationRestackRefusal {
+    /// The document holds no annotation with that id.
+    NotFound,
+    /// It came with the file, whose annotations keep their order.
+    FromFile,
+    /// A reply or a review state: it paints nothing of its own.
+    NotPainted,
+    Locked,
+    NothingAbove,
+    NothingBelow,
+    AlreadyFront,
+    AlreadyBack,
+}
+
+/// Sends an annotation this session drew `to` another place among the others
+/// it drew on that page, as one undo step. `None` once it is recorded; the
+/// reason, with nothing recorded, when it cannot go there.
+#[uniffi::export]
+pub fn restack_annotation(
+    handle: &DocumentHandle,
+    annotation_id: u64,
+    to: FfiRestack,
+) -> Result<Option<FfiAnnotationRestackRefusal>, FfiError> {
+    let mut state = handle.lock();
+    let class = pdf_save::EditClass {
+        annotation: true,
+        ..Default::default()
+    };
+    pdf_save::check_edit(state.document().security.as_ref(), class)?;
+    let id = AnnotationId(annotation_id);
+    let command = match pdf_annotate::restack_annotation(state.document(), id, to.into()) {
+        Ok(command) => command,
+        Err(refusal) => return Ok(Some(refusal.into())),
+    };
+    pdf_save::check_file_comment_edit(state.document(), &command)?;
+    if !apply_command(state.document_mut(), command) {
+        return Err(FfiError::UnsupportedOperation {
+            detail: "The order was rejected against the open document.".to_string(),
+        });
+    }
+    Ok(None)
+}
+
+impl From<pdf_annotate::RestackRefusal> for FfiAnnotationRestackRefusal {
+    fn from(refusal: pdf_annotate::RestackRefusal) -> Self {
+        use pdf_annotate::RestackRefusal as R;
+        match refusal {
+            R::NotFound => Self::NotFound,
+            R::FromFile => Self::FromFile,
+            R::NotPainted => Self::NotPainted,
+            R::Locked => Self::Locked,
+            R::NothingAbove => Self::NothingAbove,
+            R::NothingBelow => Self::NothingBelow,
+            R::AlreadyFront => Self::AlreadyFront,
+            R::AlreadyBack => Self::AlreadyBack,
+        }
     }
 }
 
