@@ -290,7 +290,7 @@ export function DocumentWorkspace({
   active = true,
   ref,
 }: DocumentWorkspaceProps) {
-  const { state, open, close, submitPassword, cancelPassword, revise, becomeFile, nameSources, keepStampImage, pageCountNow } =
+  const { state, open, close, submitPassword, cancelPassword, revise, becomeFile, nameSources, keepStampImage, pageCountNow, landed } =
     useDocument(engine);
   const { document, activity } = state;
   const t = useT();
@@ -396,7 +396,7 @@ export function DocumentWorkspace({
   useEffect(() => {
     onDocumentChange?.(documentId);
   }, [documentId, onDocumentChange]);
-  const outliving = useOutlivingSteps(save.waitForEdits, document?.handle ?? null);
+  const outliving = useOutlivingSteps(save.waitForEdits, document?.handle ?? null, landed);
   // The content clipboard's clip is the session's: it outlives each document's viewer.
   // Inside an `EditorSession` the session is the host's, shared with its other workspaces.
   const ownClips = useClipStore();
@@ -508,13 +508,14 @@ export function DocumentWorkspace({
   );
   const certificate = useCertificateSigning(engine, document, out, {
     settleEdits: save.settleEdits,
+    steps: outliving,
     reopen: reopenSigned,
   });
   // Its placement is a click on a page of the viewer, with nothing else armed.
   const placingCertificate = certificate.activity.kind === 'placing';
   const { place: placeCertificate, cancelPlacing: cancelCertificate } = certificate;
   const certificatePlacement = useMemo(
-    () => ({ onPlace: (pageIndex: number, rect: PageRect) => void placeCertificate(pageIndex, rect), onCancel: cancelCertificate }),
+    () => ({ onPlace: (pageKey: string, rect: PageRect) => void placeCertificate(pageKey, rect), onCancel: cancelCertificate }),
     [placeCertificate, cancelCertificate],
   );
   useEffect(() => {
@@ -533,6 +534,7 @@ export function DocumentWorkspace({
     }),
     [pageToolsBusy, openExtract, openSplit],
   );
+  const openOrganize = useCallback(() => changeMode('organize'), [changeMode]);
   const settleQueued = save.settleQueued;
   const snapshot = useCallback(async (): Promise<WorkspaceSnapshot> => {
     const taken = latest.current.document;
@@ -707,7 +709,7 @@ export function DocumentWorkspace({
               <CertificateControls session={certificate} documentName={document.name} pendingEdits={dirty} trigger={toolsButton} />
               <WatermarkControls session={watermark} trigger={toolsButton} />
               <PropertiesControls session={properties} trigger={toolsButton} />
-              {/* Extract and Split are opened from Organize: here are their status lines and dialogs. */}
+              {/* Extract and Split are opened from Organize (Extract from a page's menu too): here are their status lines and dialogs. */}
               <ExtractControls session={extract} pageCount={document.info.pageCount} />
               <SplitControls session={split} pageCount={document.info.pageCount} />
               {/* Opened from the comments panel. */}
@@ -749,6 +751,8 @@ export function DocumentWorkspace({
                                   certificatePlacement={placingCertificate ? certificatePlacement : null}
                                   commentExport={commentExport}
                                   mode={mode as ViewerMode}
+                                  pageTools={pageTools}
+                                  onOrganize={openOrganize}
                                   tools={
                                     <WorkspaceTools
                                       mode={mode as ViewerMode}

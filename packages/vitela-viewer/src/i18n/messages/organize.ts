@@ -25,6 +25,7 @@ export const en = {
   'organize.blocked':
     'This PDF does not allow its pages to be added, moved, rotated or deleted. Open it with its owner password to organize it.',
   'organize.changeFailed': 'Could not change the pages: {reason}',
+  'organize.pagesGone': 'The pages are no longer there as they were selected. Nothing was changed.',
   'organize.duplicateUnsaved': 'This PDF is protected. To copy its unsaved edits too, save it and open the saved file.',
   'organize.duplicateNotes': 'The copy is not identical: {notes}.',
   'organize.duplicateNote.links': 'links to other pages do nothing in it',
@@ -85,6 +86,7 @@ export const es: Translation<typeof en> = {
   'organize.blocked':
     'Este PDF no permite añadir, mover, girar ni eliminar sus páginas. Ábrelo con su contraseña de propietario para organizarlo.',
   'organize.changeFailed': 'No se pudieron cambiar las páginas: {reason}',
+  'organize.pagesGone': 'Las páginas ya no están como se seleccionaron. No se cambió nada.',
   'organize.duplicateUnsaved':
     'Este PDF está protegido. Para copiar también los cambios sin guardar, guárdalo y abre el archivo guardado.',
   'organize.duplicateNotes': 'La copia no es idéntica: {notes}.',

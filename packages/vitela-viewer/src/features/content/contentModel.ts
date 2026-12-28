@@ -170,7 +170,7 @@ function overlaps(a: PageRect, b: PageRect): boolean {
   return a.left <= b.left + b.width && b.left <= a.left + a.width && a.top <= b.top + b.height && b.top <= a.top + a.height;
 }
 
-function holds(rect: PageRect, point: PagePoint, slop: number): boolean {
+export function holds(rect: PageRect, point: PagePoint, slop: number): boolean {
   return (
     point.x >= rect.left - slop &&
     point.x <= rect.left + rect.width + slop &&

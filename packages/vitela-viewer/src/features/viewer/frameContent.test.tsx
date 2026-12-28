@@ -642,4 +642,21 @@ describe('the position and size of the selected content', () => {
       }
     });
   }
+
+  it('a step of the page menu waiting behind what was typed leaves on show why that was refused', async () => {
+    const fake = movingEngine({ rewrites: false, oblique: false, more: [] });
+    let refuse = () => {};
+    const refused = new Promise<never>((_, reject) => (refuse = () => reject(new EngineError('UnsupportedOperation', 'the core cannot move it'))));
+    const page = await open({ overrides: { applyEdit: (handle, edit) => (edit.kind === 'rotate' ? fake.engine.applyEdit(handle, edit) : refused) } });
+    page.click(120, 220);
+    await waitFor(() => expect(page.card() && page.field('X').readOnly).toBe(false));
+    page.typeIn('X', '100');
+    const layer = page.container.querySelector('.content-layer')!;
+    fireEvent.pointerDown(layer, { pointerId: 1, button: 2, isPrimary: true, clientX: 700, clientY: 60 });
+    fireEvent.contextMenu(layer, { button: 2, clientX: 700, clientY: 60 });
+    await act(async () => void fireEvent.click(page.getByRole('menuitem', { name: 'Rotate page right' })));
+    await act(async () => refuse());
+    expect(await page.findByText('Page 1 rotated.')).toBeTruthy();
+    expect(page.getByRole('alert').textContent).toMatch(/the core cannot move it/i);
+  });
 });

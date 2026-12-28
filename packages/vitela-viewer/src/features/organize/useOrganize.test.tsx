@@ -255,7 +255,8 @@ describe('useOrganize', () => {
   ])('undoes a paste still going in from the viewer, never the step before it (refused: $refusal)', async ({ refusal, undone }) => {
     const paste = deferred<readonly (string | null)[]>();
     let ended = false;
-    const steps = { add: () => {}, pending: () => (ended ? null : paste.promise) };
+    const landed: EditedDocument = { info: info(3), canUndo: true, canRedo: false, annotations: [], addedAnnotationId: null, formFields: [] };
+    const steps = { add: () => {}, pending: () => (ended ? null : paste.promise), landed: () => (refusal === null ? landed : null) };
     const wrapper = ({ children }: { children: ReactNode }) => <OutlivingStepsContext.Provider value={steps}>{children}</OutlivingStepsContext.Provider>;
     let undos = 0;
     const engine = fakeEngine({ undo: async () => (undos++, { info: info(3), canUndo: false, canRedo: true, annotations: [], addedAnnotationId: null, formFields: [] }) });

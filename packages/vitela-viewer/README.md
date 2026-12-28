@@ -98,7 +98,7 @@ What reaches `onSave`, told apart by name and `type`:
 | Compress | `<name>-compressed.pdf` | `application/pdf` | no |
 | Flatten annotations | `<name>-flattened.pdf` (`-aplanado` in Spanish; protected when the document is) | `application/pdf` | no |
 | Protect | `<name>-protected.pdf` (encrypted: it needs the open password chosen in the dialog) | `application/pdf` | no |
-| Extract (Organize) | `<name>-extract.pdf` (protected when the document is) | `application/pdf` | no |
+| Extract (Organize, or a page's right-click menu) | `<name>-extract.pdf` (protected when the document is) | `application/pdf` | no |
 | Split (Organize) | one call per part, named by the engine: `<name>-part<n>.pdf`, `n` zero-padded to the number of parts | `application/pdf` | no |
 | Export images | one call per page, named by the engine: `<name>-<page>.png` or `.jpg`, the page number zero-padded to the page count (`report-03.jpg`) | `image/png` or `image/jpeg` | no |
 | Export summary (comments) | `<name>-comments.md` or `.csv` (`-comentarios` in Spanish) | `text/markdown` or `text/csv` | no |

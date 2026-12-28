@@ -17,6 +17,7 @@ import * as extract from './messages/extract';
 import * as flatten from './messages/flatten';
 import * as forms from './messages/forms';
 import * as organize from './messages/organize';
+import * as pageMenu from './messages/pageMenu';
 import * as print from './messages/print';
 import * as properties from './messages/properties';
 import * as protect from './messages/protect';
@@ -41,6 +42,7 @@ const SOURCES = [
   flatten,
   forms,
   organize,
+  pageMenu,
   print,
   properties,
   protect,

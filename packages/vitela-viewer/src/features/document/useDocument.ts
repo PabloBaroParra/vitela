@@ -127,6 +127,8 @@ export function useDocument(engine: Engine) {
   const shown = useRef<DocumentHandle | null>(null);
   /** The page count of the document on screen as of its last edit, set before any render shows it. */
   const pageCount = useRef(0);
+  /** The last edit's answer, and its document: ahead of the render that shows it. */
+  const lastEdit = useRef<{ readonly handle: DocumentHandle; readonly edited: EditedDocument } | null>(null);
   const release = useCallback(
     // Nothing to recover if a close fails: the handle is never used again.
     (handle: DocumentHandle) => void engine.close(handle).catch(() => {}),
@@ -249,6 +251,7 @@ export function useDocument(engine: Engine) {
   const revise = useCallback((handle: DocumentHandle, edited: EditedDocument): boolean => {
     if (shown.current !== handle) return false;
     pageCount.current = edited.info.pageCount;
+    lastEdit.current = { handle, edited };
     setState((s) =>
       s.document?.handle === handle
         ? {
@@ -299,6 +302,7 @@ export function useDocument(engine: Engine) {
    * before a render has brought it (what a tool that waited for the edits reads).
    */
   const pageCountNow = useCallback(() => pageCount.current, []);
+  const landed = useCallback((handle: DocumentHandle) => (lastEdit.current?.handle === handle ? lastEdit.current.edited : null), []);
 
-  return { state, open, close, submitPassword, cancelPassword, revise, becomeFile, nameSources, keepStampImage, pageCountNow };
+  return { state, open, close, submitPassword, cancelPassword, revise, becomeFile, nameSources, keepStampImage, pageCountNow, landed };
 }

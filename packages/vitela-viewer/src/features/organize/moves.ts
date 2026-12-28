@@ -26,11 +26,6 @@ export function moveBy(run: PageRun, delta: number, pageCount: number): MoveEdit
   return to === run.from ? null : { kind: 'move', from: run.from, count: run.count, to };
 }
 
-/** Where the moved pages are once the move is applied. */
-export function runAfterMove(move: MoveEdit): PageRun {
-  return { from: move.to, count: move.count };
-}
-
 /**
  * The move that puts the units of `run` in front of unit `slot`
  * (`0..units.count`), as the page move the core takes; `null` when that

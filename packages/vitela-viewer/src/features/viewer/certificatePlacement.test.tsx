@@ -63,8 +63,8 @@ async function show(placement: CertificatePlacement) {
 
 describe('a certificate placement on the pages', () => {
   it('hands the signature box a click on a page places to the workspace', async () => {
-    const placed: [number, PageRect][] = [];
-    const view = await show({ onPlace: (pageIndex, rect) => placed.push([pageIndex, rect]), onCancel: () => {} });
+    const placed: [string, PageRect][] = [];
+    const view = await show({ onPlace: (pageKey, rect) => placed.push([pageKey, rect]), onCancel: () => {} });
     expect(view.scroller.getAttribute('data-certificate-armed')).toBe('true');
     const layer = view.container.querySelector('.page-slot[data-page="2"] .field-placement-layer')!;
     expect(layer).not.toBeNull();
@@ -73,7 +73,7 @@ describe('a certificate placement on the pages', () => {
       fireEvent.pointerUp(layer, pointer);
     });
     expect(placed).toHaveLength(1);
-    expect(placed[0]![0]).toBe(1);
+    expect(placed[0]![0]).toBe('1/0');
     expect(placed[0]![1]).toMatchObject(SIGNATURE_BOX);
   });
 

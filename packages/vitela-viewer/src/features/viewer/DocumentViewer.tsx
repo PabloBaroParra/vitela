@@ -8,7 +8,8 @@
 // the digital signatures and the certificates trusted to vouch for their
 // signers, filling in form fields and creating, moving, resizing, renaming and
 // deleting them (armed from the forms panel: the next click on a page places
-// or moves the field), undo/redo, and the "Edit content" mode (outline and
+// or moves the field), a page's own right-click menu (turn, duplicate, delete
+// it…), undo/redo, and the "Edit content" mode (outline and
 // select a text run, an image or a shape, or several at once; retype, move,
 // restyle and delete a run; move, resize, replace and delete an image, or
 // insert one; move and delete several together; copy, cut and paste them
@@ -39,6 +40,7 @@ import { NavigationToolbar } from '../comments/NavigationToolbar';
 import { NoteDialog, type ReadableNote } from '../comments/NoteDialog';
 import { commentEntries } from '../comments/stops';
 import { ContentOverlay, ContentToolbar, useContentEditing } from '../content/ContentEditing';
+import { holds, itemAt } from '../content/contentModel';
 import { useAnnotationNavigation } from '../comments/useAnnotationNavigation';
 import { useCommentFilter } from '../comments/useCommentFilter';
 import { useComments } from '../comments/useComments';
@@ -51,6 +53,9 @@ import type { FieldPlacementInput } from '../forms/FieldPlacementLayer';
 import { FormsToggle } from '../forms/FormsToggle';
 import { useForms } from '../forms/useForms';
 import { middleSeen } from '../paste/pastedPicture';
+import { PageMenu, type PageMenuDoors } from '../pageMenu/PageMenu';
+import { usePageMenu } from '../pageMenu/usePageMenu';
+import { usePageSteps } from '../pageMenu/usePageSteps';
 import { usePastePicture } from '../paste/usePastePicture';
 import { useMarkDirty } from '../save/MarkDirtyContext';
 import { currentHit, hitsByPage, hitsOf } from '../search/searchState';
@@ -113,7 +118,7 @@ const PANEL_MODE: Readonly<Record<Exclude<SidePanel, null>, ViewerMode>> = {
   signatures: 'sign',
 };
 
-interface DocumentViewerProps {
+interface DocumentViewerProps extends PageMenuDoors {
   readonly engine: Engine;
   readonly document: OpenDocument;
   /**
@@ -149,7 +154,8 @@ interface DocumentViewerProps {
 
 /** Where a click places a certificate signature, and how its placement is cancelled. */
 export interface CertificatePlacement {
-  readonly onPlace: (pageIndex: number, rect: PageRect) => void;
+  /** `pageKey`: what page it was on, and how it was turned (see `pageKey`). */
+  readonly onPlace: (pageKey: string, rect: PageRect) => void;
   readonly onCancel: () => void;
 }
 
@@ -176,6 +182,8 @@ export function DocumentViewer({
   commentExport,
   mode = 'annotate',
   tools,
+  pageTools,
+  onOrganize,
 }: DocumentViewerProps) {
   const t = useT();
   const layoutSlots = useLayoutSlots();
@@ -365,15 +373,15 @@ export function DocumentViewer({
   // A look on its way in (a colour just picked) goes in first: it is the newest step.
   const { undo: undoStep, redo: redoStep } = editing;
   const { commitForUndo } = contentEdits;
-  /** A picture pasted during a cut waits for it outside the queue: an undo or a redo goes behind it. */
+  /** A picture pasted during a cut waits for it outside the queue: an undo, a redo or a step on a page goes behind it. */
   const pasteWaiting = useRef<Promise<unknown> | null>(null);
   const undo = useCallback(() => {
     commitForUndo();
-    return pasteWaiting.current ? pasteWaiting.current.then(undoStep) : undoStep();
+    return undoStep(pasteWaiting.current);
   }, [commitForUndo, undoStep]);
   const redo = useCallback(() => {
     commitForUndo();
-    return pasteWaiting.current ? pasteWaiting.current.then(redoStep) : redoStep();
+    return redoStep(pasteWaiting.current);
   }, [commitForUndo, redoStep]);
   useUndoKeys(undo, redo, scope);
   useZoomKeys((key) => (key === 'in' ? stepIn() : key === 'out' ? stepOut() : zoomTo(1)), scope);
@@ -516,6 +524,25 @@ export function DocumentViewer({
     },
     [reveal, arrived, layout, jumped],
   );
+  /** Goes to a page that a step on it, or on the one before it, left out of view: neither its top nor half of what fits shows. */
+  const keepInView = useCallback(
+    (pageIndex: number) => {
+      const element = scroller.current;
+      const slot = layout.slots[pageIndex];
+      if (!element || !slot) return;
+      const { scrollTop, clientHeight } = element;
+      if (slot.top >= scrollTop && slot.top < scrollTop + clientHeight) return;
+      const seen = Math.min(slot.top + slot.height, scrollTop + clientHeight) - Math.max(slot.top, scrollTop);
+      if (seen < Math.min(slot.height, clientHeight) / 2) goToPage(pageIndex);
+    },
+    [layout, goToPage],
+  );
+  const { fieldsRefused } = contentEdits;
+  const commitForPage = useCallback(() => {
+    commitForUndo();
+    return fieldsRefused();
+  }, [commitForUndo, fieldsRefused]);
+  const pageSteps = usePageSteps({ engine, handle, info: document.info, queue: editing, waiting: pasteWaiting, commit: commitForPage, keepInView });
   /** What was typed in the page field that is no page of this document. */
   const [noPage, setNoPage] = useState<string | null>(null);
   const noPageId = useId();
@@ -560,6 +587,7 @@ export function DocumentViewer({
     deselectAnnotation();
     disarmField();
   }, [certificatePlacement, clearSelection, chooseTool, deselectAnnotation, disarmField]);
+  const { notify: notifyStep } = editing;
   const fieldPlacement = useMemo<FieldPlacementInput | null>(
     () =>
       certificatePlacement
@@ -567,9 +595,11 @@ export function DocumentViewer({
             mode: 'place',
             pageIndex: null,
             busy: false,
-            onClick: (pageIndex, _key, point) => {
+            onClick: (pageIndex, key, point) => {
               const page = shownPages.current[pageIndex];
-              if (page) certificatePlacement.onPlace(pageIndex, signatureBox(point, page));
+              // Another page came under the press: where it was let go says nothing of the first.
+              if (!page || shownKeys.current[pageIndex] !== key) return notifyStep(t('certificate.pageChanged'));
+              certificatePlacement.onPlace(key, signatureBox(point, page));
             },
           }
         : fieldArmed && {
@@ -578,7 +608,7 @@ export function DocumentViewer({
             busy: editing.pending,
             onClick: (pageIndex, key, point) => void fieldClick(pageIndex, key, point),
           },
-    [certificatePlacement, fieldArmed, editing.pending, fieldClick],
+    [certificatePlacement, fieldArmed, editing.pending, fieldClick, notifyStep, t],
   );
   useLayoutEffect(() => {
     inUse.current = { taken: content.active || armed !== null || fieldPlacement !== null, text: selection };
@@ -597,6 +627,17 @@ export function DocumentViewer({
   const selectable = textAllowed && active && settled && !content.active && !armed && !fieldPlacement;
   const usable = selectable ? selection : null;
   const selectionMenu = useSelectionMenu(usable, `${scale} ${metrics.width}x${metrics.height}`);
+  const pageMenu = usePageMenu({
+    layoutKey: active ? `${scale} ${metrics.width}x${metrics.height} ${structure}` : null,
+    scale,
+    current: current - 1,
+    // An item in Edit content (any may be there while its page is being read), and a form field out of it.
+    isTaken: (pageIndex, point) => {
+      if (!content.active) return forms.state.fields.some((field) => field.pageIndex === pageIndex && holds(field.rect, point, 0));
+      const state = content.stateAt(pageIndex);
+      return state?.status === 'ready' ? itemAt(state.content, point) !== null : state?.status !== 'failed';
+    },
+  });
   const selectionBar = useSelectionToolbar({ selection: usable, slots: layout.slots, view, scale, scope });
   const slots = [];
   if (range && metrics.height > 0 && active) {
@@ -772,6 +813,14 @@ export function DocumentViewer({
               {editing.failure}
             </p>
           )}
+          {/* Always there, as the one below. */}
+          <div role="status">
+            {pageSteps.said?.lacks && (
+              <p key={pageSteps.said.key} className="viewer__notice">
+                {pageSteps.said.lacks}
+              </p>
+            )}
+          </div>
           {noPage !== null && (
             <p id={noPageId} className="viewer__no-page" role="alert">
               {pages.length === 1
@@ -786,6 +835,7 @@ export function DocumentViewer({
             {stampSaid && annotations.some(({ id }) => id === stampSaid.id) && (
               <span key={stampSaid.id}>{t('annotations.pasted', { page: stampSaid.pageIndex + 1 })}</span>
             )}
+            {pageSteps.said && <span key={`page ${pageSteps.said.key}`}>{pageSteps.said.done}</span>}
           </span>
           {/* Focusable so the keyboard can scroll it (and Escape drops a selection). */}
           <div
@@ -797,10 +847,17 @@ export function DocumentViewer({
             data-tool={drawing.tool}
             data-field-armed={certificatePlacement ? 'place' : fieldArmed?.mode}
             data-certificate-armed={certificatePlacement ? true : undefined}
-            onContextMenu={selectionMenu.pages.onContextMenu}
-            onPointerDownCapture={selectionMenu.pages.onPointerDown}
+            onContextMenu={(event) => {
+              selectionMenu.pages.onContextMenu(event);
+              pageMenu.pages.onContextMenu(event);
+            }}
+            onPointerDownCapture={(event) => {
+              selectionMenu.pages.onPointerDown();
+              pageMenu.pages.onPointerDown(event);
+            }}
             onKeyDown={(event) => {
               selectionMenu.pages.onKeyDown(event);
+              pageMenu.pages.onKeyDown(event);
               // The selected item's keys, pressed on the pages themselves (not on its toolbar).
               if (content.active && event.target === event.currentTarget && contentEdits.onKey(event.key, event.shiftKey, event.repeat)) {
                 event.preventDefault();
@@ -847,6 +904,21 @@ export function DocumentViewer({
               markup={markup}
               onReturnFocus={focusPages}
               onClose={selectionMenu.close}
+            />
+          )}
+          {pageMenu.open && (
+            <PageMenu
+              anchor={pageMenu.open.anchor}
+              over={scroller}
+              page={pageMenu.open.pageIndex + 1}
+              pageId={pageIds[pageMenu.open.pageIndex]!}
+              pageCount={pages.length}
+              allowed={document.info.documentAssemblyAllowed}
+              steps={pageSteps}
+              pageTools={pageTools}
+              onOrganize={onOrganize}
+              onReturnFocus={focusPages}
+              onClose={pageMenu.close}
             />
           )}
           {selected && (

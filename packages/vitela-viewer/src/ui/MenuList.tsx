@@ -10,9 +10,10 @@
 // An item that turns something on and off (`checked`) is a
 // `menuitemcheckbox`; one of several choices of which one holds (`radio` too)
 // is a `menuitemradio`. An item may show the `keys` that do the same, and
-// carry a `description` (why it is off, say), read out after its name.
+// carry a `description`, read out after its name; on one that is off it is why,
+// shown to the pointer too.
 
-import { useEffect, useId, useRef, type KeyboardEvent } from 'react';
+import { Fragment, useEffect, useId, useRef, type KeyboardEvent } from 'react';
 
 export interface MenuTool {
   readonly label: string;
@@ -26,6 +27,8 @@ export interface MenuTool {
   readonly keys?: { readonly aria: string; readonly shown: string };
   /** Read after the label (`aria-describedby`): why it is disabled, say. */
   readonly description?: string;
+  /** A line sets it, and what follows, apart from the items before it. */
+  readonly startsGroup?: boolean;
   readonly onSelect: () => void;
 }
 
@@ -98,28 +101,31 @@ export function MenuList({ id, label, labelledBy, tools, active, onActive, onClo
     <>
       <ul id={id} className="menu-button__list" role="menu" aria-label={label} aria-labelledby={labelledBy} onKeyDown={onKeyDown}>
         {tools.map((tool, index) => (
-          <li
-            key={tool.label}
-            ref={(element) => {
-              items.current[index] = element;
-            }}
-            role={tool.checked === undefined ? 'menuitem' : tool.radio ? 'menuitemradio' : 'menuitemcheckbox'}
-            aria-checked={tool.checked}
-            tabIndex={-1}
-            aria-keyshortcuts={tool.keys?.aria}
-            aria-disabled={tool.disabled || undefined}
-            aria-describedby={tool.description ? `${descriptionId}-${index}` : undefined}
-            className="menu-button__item"
-            onClick={() => choose(tool)}
-            onPointerMove={() => listening.current && onActive(index)}
-          >
-            {tool.label}
-            {tool.keys && (
-              <span className="menu-button__keys" aria-hidden="true">
-                {tool.keys.shown}
-              </span>
-            )}
-          </li>
+          <Fragment key={tool.label}>
+            {tool.startsGroup && <li role="separator" className="menu-button__separator" />}
+            <li
+              ref={(element) => {
+                items.current[index] = element;
+              }}
+              role={tool.checked === undefined ? 'menuitem' : tool.radio ? 'menuitemradio' : 'menuitemcheckbox'}
+              aria-checked={tool.checked}
+              tabIndex={-1}
+              aria-keyshortcuts={tool.keys?.aria}
+              aria-disabled={tool.disabled || undefined}
+              aria-describedby={tool.description ? `${descriptionId}-${index}` : undefined}
+              title={tool.disabled ? tool.description : undefined}
+              className="menu-button__item"
+              onClick={() => choose(tool)}
+              onPointerMove={() => listening.current && onActive(index)}
+            >
+              {tool.label}
+              {tool.keys && (
+                <span className="menu-button__keys" aria-hidden="true">
+                  {tool.keys.shown}
+                </span>
+              )}
+            </li>
+          </Fragment>
         ))}
       </ul>
       {tools.map(

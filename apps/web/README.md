@@ -238,8 +238,8 @@ touch at 360 px and in one row at 1280 px, in both languages.
   focus on the pages and the selection in view, opens `SelectionMenu`: Copy,
   Highlight, Underline and Strikeout, the toolbar's actions again, and, only
   here, Find in document (searches for the selected words at once, from the
-  first match). It opens also after Escape put the toolbar away. Anywhere else the browser's own menu is left
-  alone. As on Linux the markup is listed but off when the PDF forbids
+  first match). It opens also after Escape put the toolbar away. Anywhere else
+  the page's own menu may open (**Page menu**, below). As on Linux the markup is listed but off when the PDF forbids
   annotations (the reason is read out); it is off too while an edit runs. The
   toolbar hides while the menu is open. Escape closes only the menu; so do
   Tab, a press outside, a scroll, a zoom, a resize, leaving the window and the
@@ -254,6 +254,50 @@ touch at 360 px and in one row at 1280 px, in both languages.
   taps, so the long press finds the selection still there. Safari on iPhone
   and iPad sends no `contextmenu` for a long press: no menu is expected there,
   only the floating toolbar.
+- **Page menu** (`features/pageMenu/`): a right click on the bare page,
+  in any mode, or the Menu key / Shift+F10 with the focus on the pages (for the
+  page in view), opens Linux's page section in its
+  order: Insert blank page before / after (a submenu there), Duplicate page,
+  Extract page…, Rotate page left / right, Delete page; then Organize pages.
+  On a Mac Ctrl+click opens it too, but not in Edit content, nor with a drawing
+  tool, a form field or a certificate waiting to be placed: there it is a press.
+  Linux's other entries (Copy, Paste, Insert text or image, Add note, Export)
+  have their own places here.
+  - **What keeps its right click:** the selected text (its own menu), and,
+    left to the browser, an annotation of this session, a form field, an item
+    in Edit content (and any page still being read there), whatever floats over
+    the page, and a page's surroundings. An armed tool stays armed. Only the
+    right button opens it: a finger selects text and grabs annotations, so on
+    a touch screen these steps are Organize's.
+  - **Steps** (`usePageSteps`): Organize's own edits, one undo step each, in
+    the viewer's queue (`useAnnotationEdits.run`), so a save or an undo waits
+    for them, and what is typed goes in first. The page is kept by its id: the
+    step looks up where it is when its turn comes, and says so when it is gone.
+    Why something typed just before it was refused stays on show after it.
+    Asked for just before a trip to Organize, it still goes in, and so does one
+    of Organize's on the way back. Meanwhile the screen shown may still have
+    the pages as they were: `OutlivingSteps` holds every step that can move
+    pages (these, Organize's, undo and redo) and the document as the last one
+    left it, and what is asked for next, an Organize edit (`followPages`), an
+    Extract or a certificate's click, is for the pages it was asked for,
+    wherever they are by then, or is refused with the reason; and an undo
+    pressed for a step that is then refused takes nothing back, on either
+    screen. A redo pressed on one screen for an undo still running on the other
+    has that step to redo. A picture pasted behind a cut still being read goes
+    in before the step. The blank page
+    is Organize's A4, standing as the page does (Linux copies its size).
+  - **Greyed with the reason** (read out, and the entry's tooltip): every step
+    where the PDF forbids changing its pages, and Delete on the only page. What
+    only the core knows (a signature on a page to copy, an encryption that a
+    rewrite cannot keep, a protected PDF's unsaved edits) is said over the
+    pages when tried, as in Organize. Unsaved edits otherwise go with the copy,
+    where Linux asks to save first; what a copy lacks is said until the next
+    step. A signed PDF asks at Save, but for a turn, which leaves the signed
+    bytes as they were.
+  - **View:** the scroll stays, as on Linux, so a blank page put before takes
+    the page's place and a copy is below. If the turned page, or the one that
+    takes a deleted one's place, is left out of view, it is brought into it.
+  - E2E: `e2e/page-menu.spec.ts`.
 
 ## Annotations
 

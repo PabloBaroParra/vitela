@@ -410,7 +410,7 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
     () => clipboard.say(t('content.leftParagraph')),
   );
 
-  return { content, group, insertion, painter, order, frame, transform, input, pasting, onKey, clear, imageFile, openImagePicker, commitForUndo, ...buttons };
+  return { content, group, insertion, painter, order, frame, transform, input, pasting, onKey, clear, imageFile, openImagePicker, commitForUndo, fieldsRefused, ...buttons };
 }
 
 export type ContentEditing = ReturnType<typeof useContentEditing>;

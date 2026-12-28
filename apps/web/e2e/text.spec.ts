@@ -243,7 +243,7 @@ test('a toolbar floats by a finished selection in any mode: it copies, marks up,
   await expect(toolbar).toHaveCount(0);
 });
 
-test('a right click on the selected text, or the keyboard, opens its menu; off it the browser’s own is left alone', async ({
+test('a right click on the selected text, or the keyboard, opens its menu; off it the page’s opens', async ({
   page,
   context,
   browserName,
@@ -271,15 +271,17 @@ test('a right click on the selected text, or the keyboard, opens its menu; off i
   await expect(toolbar).toBeVisible();
   const selected = await box(selection);
 
-  // Beside the selection: not ours.
+  // Beside the selection: the page's own menu.
   await page.mouse.click(at(450), y, { button: 'right' });
-  await expect.poll(taken).toEqual([false]);
+  await expect.poll(taken).toEqual([true]);
   await expect(menu).toHaveCount(0);
+  await expect(page.getByRole('menu', { name: 'Page 1 actions' })).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(selection).toHaveCount(1);
 
   // On it: at the pointer, in the toolbar's place, the selection as it was.
   await page.mouse.click(at(140), y, { button: 'right' });
-  await expect.poll(taken).toEqual([false, true]);
+  await expect.poll(taken).toEqual([true, true]);
   await expect(menu.getByRole('menuitem')).toHaveText(['Copy', 'Find in document', 'Highlight', 'Underline', 'Strikeout']);
   await expect(menu.getByRole('menuitem', { name: 'Copy' })).toBeFocused();
   await expect(toolbar).toHaveCount(0);

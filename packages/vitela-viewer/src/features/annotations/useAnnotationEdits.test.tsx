@@ -54,7 +54,7 @@ describe('useAnnotationEdits', () => {
     let undos = 0;
     const engine = fakeEngine({ undo: async () => (undos++, edited(true)) });
     const { result } = renderHook(() => useAnnotationEdits(engine, doc({ canUndo: refusal !== null }), () => {}), {
-      wrapper: ({ children }) => <OutlivingStepsContext.Provider value={{ add: () => {}, pending: () => paste }}>{children}</OutlivingStepsContext.Provider>,
+      wrapper: ({ children }) => <OutlivingStepsContext.Provider value={{ add: () => {}, pending: () => paste, landed: () => (refusal === null ? edited(true) : null) }}>{children}</OutlivingStepsContext.Provider>,
     });
     let running!: Promise<unknown>;
     act(() => void (running = result.current.undo()));
@@ -78,7 +78,7 @@ describe('useAnnotationEdits', () => {
     let undos = 0;
     const engine = fakeEngine({ undo: async () => (undos++, edited(true)) });
     const { result, unmount } = renderHook(() => useAnnotationEdits(engine, doc({ canUndo: refusal !== null }), () => {}), {
-      wrapper: ({ children }) => <OutlivingStepsContext.Provider value={{ add: () => {}, pending: () => paste }}>{children}</OutlivingStepsContext.Provider>,
+      wrapper: ({ children }) => <OutlivingStepsContext.Provider value={{ add: () => {}, pending: () => paste, landed: () => (refusal === null ? edited(true) : null) }}>{children}</OutlivingStepsContext.Provider>,
     });
     let running!: Promise<unknown>;
     act(() => void (running = result.current.undo()));
