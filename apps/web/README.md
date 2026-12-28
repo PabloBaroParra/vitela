@@ -1770,6 +1770,40 @@ own) and the shape is found again by its box once its page is read anew. While a
 toolbar and handles are busy, a double-click opens nothing) and only Delete,
 Backspace and the arrows are taken by the pages, doing nothing.
 
+**Snapping and the straight drag** (`snapping.ts`, pure; `dragTravel.ts`). What
+is dragged — a run, an image, a shape or a group — goes to the nearest line
+within 8 px of the screen at any zoom (12 for a finger), each axis by itself:
+any of its edges to any edge of another item or of the page, its centre to
+another's or to the page's. The rule is Linux's "Snap to content edges", with
+the page and the centres added; as near, an edge goes before a centre. A side
+or a corner dragged by a handle goes to edges only, and where the proportions
+are kept one side does, if the other then stays within the same reach of the
+pointer. Each line is drawn right across the page (`SnapGuides`, hidden from
+screen readers) until the pointer is let go. The step has the line's own
+place, not the pixel's. **Alt** held lets go of the lines, pressed before or
+during the drag (some Linux desktops take an Alt+press to move the window:
+there it is pressed after). Linux has no such key but a setting, off until it
+is turned on; here it is always on. Ctrl is left alone: on Linux it makes the
+drag a copy. **Shift** held keeps a move straight, across or down as the
+pointer is further from where it was pressed, decided at each move; the free
+way still snaps. A Shift press on what is selected takes it out of the
+selection only once it is let go without a drag (Linux takes it out at the
+press, so Shift is pressed later there). The arrows and the typed fields never
+snap, nor does a drag back where it began. The lines are gathered once, at the
+first move, from the read the mode already holds, and looked up in order: with
+5,000 items under 10 ms, then 2 µs a move. Only the
+pointer begins a drag, never a page that scrolls or is zoomed under it; once
+begun, what is dragged stays under the pointer through both. A drag does not
+scroll the page by itself. A value still typed for what is dragged goes in
+first, a step of its own, and the drop then ends where it was shown (`Place`):
+the part of the box on the line is on it, whatever the size typed; a side
+dragged by its handle leaves the very box shown, over a place typed. Annotations and form fields do not snap to edges, as on
+Linux.
+
+What was moved is selected again by its id where the page was not written anew
+(`foundAgain`), as two items of one size can now land in the very same place;
+where it was, by place, and nothing is selected if it could be either.
+
 **Only the pages in view and one on each side are parsed** (the Linux shell
 froze parsing every page of a 1619-page file), each parse kept by page id,
 `paintRevision` and `contentBaseGeneration` and dropped once its page is out
@@ -1869,6 +1903,15 @@ no number or off the page is said and put back; on a turned page, of a turned
 image and of one that leans it is as seen; at 360 px, in English and Spanish, a
 finger does it. Delete, Duplicate, Cut, Replace, Crop, a handle and a colour
 pressed with a value still typed come after it.
+
+E2E (`e2e/content-snap.spec.ts`, all three browsers; the finger in Chromium
+only): an image let go near a shape is flush with it on both axes, to a
+hundredth of a point in the saved file and as one step; the middle of the page
+takes it, and Alt or going on lets it go; Shift goes straight across and down,
+and pressed without a drag takes the image out of the selection; a side
+dragged by its handle, a page turned 90°, a page scrolled during the drag, and
+a finger; with a place or a size typed it lands on the line shown; dropped right
+on another image of its size, Delete takes the one that was dropped.
 
 E2E (`e2e/content-transform.spec.ts`, all three browsers): an image with a
 colour in each corner is mirrored both ways and turned, the pixels read after

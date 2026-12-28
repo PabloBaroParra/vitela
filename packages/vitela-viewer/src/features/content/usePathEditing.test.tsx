@@ -44,7 +44,7 @@ describe('usePathEditing', () => {
     act(() => void (used = hook.result.current.onKey('ArrowLeft', true)));
     expect(used).toBe(true);
     expect(applied).toEqual([{ kind: 'movePath', page: 0, pathId: 4, dx: -10, dy: 0 }]);
-    expect(follows).toEqual([[0, { ...shape.rect, left: 90 }]]);
+    expect(follows).toEqual([[0, { ...shape.rect, left: 90 }, 4]]);
     expect(hook.result.current.onKey('Enter', false)).toBe(false);
   });
 
@@ -64,7 +64,7 @@ describe('usePathEditing', () => {
     const rect = { left: 100, top: 200, width: 300, height: 150 };
     act(() => hook.result.current.resize(rect));
     expect(applied).toEqual([{ kind: 'resizePath', page: 0, pathId: 4, rect }]);
-    expect(follows).toEqual([[0, rect]]);
+    expect(follows).toEqual([[0, rect, 4]]);
     act(() => hook.result.current.resize(shape.rect));
     expect(applied).toHaveLength(1);
   });

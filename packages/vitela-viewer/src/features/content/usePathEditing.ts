@@ -47,7 +47,8 @@ export function usePathEditing({ info, content, queue, clipping = false }: PathE
   /** Records `edit` as a step, selecting again the path now at `expected` (`null`: none). */
   const submit = useCallback(
     (pageIndex: number, expectedPageKey: string, edit: Edit, expected: PageRect | null) => {
-      followPath(pageIndex, expected);
+      if (expected && 'pathId' in edit) followPath(pageIndex, expected, edit.pathId);
+      else followPath(pageIndex, expected);
       guarded(pageIndex, expectedPageKey, edit);
     },
     [followPath, guarded],
@@ -66,7 +67,7 @@ export function usePathEditing({ info, content, queue, clipping = false }: PathE
     },
     [path, currentPageKey, submit],
   );
-  const move = useHeldMove(busy, !!path || content.followingKind === 'path', path, send);
+  const move = useHeldMove(busy, !!path || content.followingKind === 'path', path?.rect ?? null, send);
 
   const resize = useCallback(
     (rect: PageRect) => {

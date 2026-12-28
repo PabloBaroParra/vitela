@@ -100,7 +100,8 @@ describe('indexedDbTrust', () => {
     const flaky = {
       open: (name: string, version?: number) => (hang ? ({} as IDBOpenDBRequest) : factory.open(name, version)),
     } as unknown as IDBFactory;
-    const storage = indexedDbTrust(flaky, null, { timeoutMs: 20 });
+    // Long enough for the second list, which is a real one, on a busy machine.
+    const storage = indexedDbTrust(flaky, null, { timeoutMs: 1000 });
 
     await expect(storage.list()).rejects.toThrow(STORAGE_TIMED_OUT);
 

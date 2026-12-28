@@ -84,7 +84,7 @@ export function useTextRunEditing({ engine, handle, info, content, queue, focusP
   const submit = useCallback(
     (target: ContentRun, expectedPageKey: string, edit: Edit, text: string | null, dx = 0, dy = 0) => {
       const { rect } = target;
-      follow(target.pageIndex, { ...rect, left: rect.left + dx, top: rect.top + dy }, text);
+      follow(target.pageIndex, { ...rect, left: rect.left + dx, top: rect.top + dy }, text, target.id);
       guarded(target.pageIndex, expectedPageKey, edit);
     },
     [follow, guarded],
@@ -99,7 +99,7 @@ export function useTextRunEditing({ engine, handle, info, content, queue, focusP
     },
     [run, currentPageKey, submit],
   );
-  const move = useHeldMove(busy, !!run || content.followingKind === 'run', run, send);
+  const move = useHeldMove(busy, !!run || content.followingKind === 'run', run?.rect ?? null, send);
 
   const remove = useCallback(() => {
     if (!run || currentPageKey === null || busy) return;

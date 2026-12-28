@@ -144,7 +144,8 @@ describe('the size of the selected text', () => {
     type('14');
     pull([110, 105], [130, 115]);
     await waitFor(() => expect(edits.at(-1)).toMatchObject({ kind: 'moveTextRun', runId: 11 }));
-    expect(edits.at(-1)).toMatchObject({ dx: expect.closeTo(20), dy: expect.closeTo(10) });
+    // Larger, its box began 10 higher by then: it goes down to where it was shown.
+    expect(edits.at(-1)).toMatchObject({ dx: expect.closeTo(20), dy: expect.closeTo(20) });
     expect(styles()).toEqual([{ runs: [1], sizePt: 14 }]);
     await shows('14');
     expect(chosen()).toEqual(['Hello']);

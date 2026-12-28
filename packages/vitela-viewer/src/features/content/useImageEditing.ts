@@ -96,10 +96,11 @@ export function useImageEditing({ engine, handle, info, content, queue, focusPag
   const pageChanged = t('content.imagePageChanged');
   const guarded = useGuardedApply(queue, pageChanged);
   const { followImage } = content;
-  /** Records `edit` as a step, selecting again the image now at `expected` (`null`: none). */
+  /** Records `edit` as a step, selecting again the image now at `expected` (`null`: none), the one it was about if that has an id. */
   const submit = useCallback(
     (pageIndex: number, expectedPageKey: string, edit: Edit, expected: PageRect | null) => {
-      followImage(pageIndex, expected);
+      if (expected && 'imageId' in edit) followImage(pageIndex, expected, edit.imageId);
+      else followImage(pageIndex, expected);
       guarded(pageIndex, expectedPageKey, edit);
     },
     [followImage, guarded],
@@ -118,7 +119,7 @@ export function useImageEditing({ engine, handle, info, content, queue, focusPag
     },
     [image, currentPageKey, submit],
   );
-  const move = useHeldMove(busy, !!image || content.followingKind === 'image', image, send);
+  const move = useHeldMove(busy, !!image || content.followingKind === 'image', image?.rect ?? null, send);
 
   const resize = useCallback(
     (rect: PageRect) => {

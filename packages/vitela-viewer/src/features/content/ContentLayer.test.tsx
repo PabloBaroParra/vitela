@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ContentImage, ContentPath, ContentRun, PageContent } from '@vitela/core';
 import { ContentLayer, type ContentInput } from './ContentLayer';
@@ -21,6 +21,8 @@ const rule: ContentPath = { kind: 'path', id: 4, pageIndex: 0, rect: { left: 50,
 const frame: ContentPath = { kind: 'path', id: 5, pageIndex: 0, rect: { left: 50, top: 400, width: 200, height: 100 }, paint: 'stroke', pending: false };
 const content: PageContent = { runs: [hello], images: [photo], paths: [rule, frame] };
 
+const PAGE = { widthPt: 612, heightPt: 792 };
+
 function setup(props: Partial<Parameters<typeof ContentLayer>[0]> = {}) {
   const calls: unknown[][] = [];
   const input: ContentInput = {
@@ -29,16 +31,16 @@ function setup(props: Partial<Parameters<typeof ContentLayer>[0]> = {}) {
     onToggle: (...args) => void calls.push(['toggle', ...args]),
     onGather: (...args) => void calls.push(['gather', ...args]),
     onOpen: () => {},
-    onDrag: (...args) => void calls.push(['drag', ...args]),
+    onDrag: (page, dx, dy) => void calls.push(['drag', page, dx, dy]),
   };
   const view = render(
-    <ContentLayer pageIndex={0} scale={1} state={{ status: 'ready', content }} hovered={null} selected={null} input={input} {...props} />,
+    <ContentLayer pageIndex={0} page={PAGE} scale={1} state={{ status: 'ready', content }} hovered={null} selected={null} input={input} {...props} />,
   );
   const layer = view.container.querySelector('.content-layer')!;
   const press = (x: number, y: number, init: object = {}) =>
     fireEvent.pointerDown(layer, { button: 0, isPrimary: true, pointerId: 1, clientX: x, clientY: y, ...init });
-  const move = (x: number, y: number) => fireEvent.pointerMove(layer, { pointerId: 1, clientX: x, clientY: y });
-  const release = (x: number, y: number) => fireEvent.pointerUp(layer, { pointerId: 1, clientX: x, clientY: y });
+  const move = (x: number, y: number, init: object = {}) => fireEvent.pointerMove(layer, { pointerId: 1, clientX: x, clientY: y, ...init });
+  const release = (x: number, y: number, init: object = {}) => fireEvent.pointerUp(layer, { pointerId: 1, clientX: x, clientY: y, ...init });
   return { calls, layer, press, move, release, view };
 }
 
@@ -128,6 +130,165 @@ describe('ContentLayer', () => {
     release(150, 450);
     expect(calls).toEqual([['select', 0, { x: 150, y: 450 }]]);
   });
+
+  // The photo, 200 to 300 across and 100 to 150 down, dragged beside the word, 100 to 140 and 100 to 112.
+  describe('snapping what is dragged', () => {
+    const guides = (layer: Element) => [...layer.querySelectorAll<HTMLElement>('.snap-guide')];
+
+    it('brings it to the edge of another item, drawn there with a line that nobody reads', () => {
+      const { calls, layer, press, move, release } = setup({ selected: photo });
+      press(210, 110);
+      move(153, 150);
+      expect(layer.querySelector<HTMLElement>('.content-outline--selected')!.style.transform).toBe('translate(-60px, 40px)');
+      const [line, ...more] = guides(layer);
+      expect(more).toEqual([]);
+      expect([line!.dataset.axis, line!.style.left, line!.getAttribute('aria-hidden')]).toEqual(['x', '140px', 'true']);
+      release(153, 150);
+      expect(calls).toEqual([['drag', 0, -60, 40]]);
+      expect(guides(layer)).toEqual([]);
+    });
+
+    it('reaches as far on the screen at any zoom, and further for a finger', () => {
+      const { calls, press, move, release } = setup({ selected: photo, scale: 2 });
+      // 5 pt off is 10 px.
+      for (const [pointerType, dx] of [['mouse', -55], ['touch', -60]] as const) {
+        press(420, 220, { pointerType });
+        move(310, 300);
+        release(310, 300);
+        expect(calls.pop()).toEqual(['drag', 0, dx, 40]);
+      }
+    });
+
+    it('lets go while Alt is held, as soon as it is pressed, and snaps again after', () => {
+      const { calls, layer, press, move, release } = setup({ selected: photo });
+      press(210, 110);
+      move(153, 150);
+      expect(fireEvent.keyDown(window, { key: 'Alt', altKey: true })).toBe(false);
+      expect(guides(layer)).toEqual([]);
+      fireEvent.keyUp(window, { key: 'Alt' });
+      expect(guides(layer)).toHaveLength(1);
+      release(153, 150, { altKey: true });
+      expect(calls).toEqual([['drag', 0, -57, 40]]);
+      // No drag: the keys are the browser's.
+      expect(fireEvent.keyDown(window, { key: 'Alt', altKey: true })).toBe(true);
+    });
+
+    it('goes straight with Shift, across or down as the pointer goes further', () => {
+      const { calls, layer, press, move, release } = setup({ selected: photo });
+      const drawn = () => layer.querySelector<HTMLElement>('.content-outline--selected')!.style.transform;
+      press(210, 110);
+      move(250, 140);
+      fireEvent.keyDown(window, { key: 'Shift', shiftKey: true });
+      expect(drawn()).toBe('translate(40px)');
+      move(250, 200, { shiftKey: true });
+      expect(drawn()).toBe('translate(0px, 90px)');
+      release(250, 200, { shiftKey: true });
+      expect(calls).toEqual([['drag', 0, 0, 90]]);
+    });
+
+    it('a key pressed before the drag that has just begun is drawn counts', () => {
+      const { layer, press, move } = setup({ selected: photo });
+      press(210, 110);
+      act(() => {
+        // As a browser gives them, with nothing drawn between the two.
+        move(250, 140);
+        fireEvent.keyDown(window, { key: 'Shift', shiftKey: true });
+      });
+      expect(layer.querySelector<HTMLElement>('.content-outline--selected')!.style.transform).toBe('translate(40px)');
+    });
+
+    it('Shift held from the press drags what is selected straight; without a drag it still takes it out', () => {
+      const { calls, press, move, release } = setup({ group: [hello, photo] });
+      press(210, 110, { shiftKey: true });
+      expect(calls).toEqual([]);
+      release(211, 110, { shiftKey: true });
+      expect(calls).toEqual([['toggle', 0, { x: 210, y: 110 }]]);
+      calls.length = 0;
+      press(210, 110, { shiftKey: true });
+      move(250, 120, { shiftKey: true });
+      release(250, 120, { shiftKey: true });
+      expect(calls).toEqual([['drag', 0, 40, 0]]);
+      calls.length = 0;
+      // Between its items there is nothing to take out: a marquee that adds, as before.
+      press(170, 120, { shiftKey: true });
+      move(250, 160, { shiftKey: true });
+      release(250, 160, { shiftKey: true });
+      expect(calls.map(([kind]) => kind)).toEqual(['gather']);
+    });
+
+    it('leaves it where it was when it is let go where it was pressed, however near a line', () => {
+      const { calls, press, move, release } = setup({ selected: { ...photo, rect: { ...photo.rect, left: 143 } } });
+      press(160, 110);
+      move(200, 200);
+      release(161, 110);
+      expect(calls).toEqual([['drag', 0, 0, 0]]);
+    });
+
+    it('draws no line once the drag is cancelled, or Escape let go of what is dragged', () => {
+      const { layer, press, move, view } = setup({ selected: photo });
+      press(210, 110);
+      move(153, 150);
+      fireEvent.pointerCancel(layer, { pointerId: 1 });
+      expect(guides(layer)).toEqual([]);
+      press(210, 110);
+      move(153, 150);
+      expect(guides(layer)).toHaveLength(1);
+      const none = { onHover: () => {}, onSelect: () => {}, onToggle: () => {}, onGather: () => {}, onOpen: () => {}, onDrag: () => {} };
+      view.rerender(<ContentLayer pageIndex={0} page={PAGE} scale={1} state={{ status: 'ready', content }} hovered={null} selected={null} input={none} />);
+      expect(guides(layer)).toEqual([]);
+    });
+
+    it('a click on it while the page glides under the pointer is no drag; one begun follows the page', () => {
+      const { calls, layer, press, move, release } = setup({ selected: photo });
+      press(210, 110);
+      layer.getBoundingClientRect = () => new DOMRect(0, -40, 612, 792);
+      move(211, 110);
+      expect(layer.getAttribute('data-dragging')).toBeNull();
+      release(211, 110);
+      expect(calls).toEqual([['select', 0, { x: 210, y: 110 }]]);
+    });
+
+    it('stays under the pointer when the zoom changes, and is no drag by that alone', () => {
+      const { calls, layer, press, move, release, view } = setup({ selected: photo });
+      const input: ContentInput = { onHover: () => {}, onSelect: () => void calls.push(['select']), onToggle: () => {}, onGather: () => {}, onOpen: () => {}, onDrag: (_page, dx, dy) => void calls.push(['drag', dx, dy]) };
+      const zoom = (scale: number) =>
+        view.rerender(<ContentLayer pageIndex={0} page={PAGE} scale={scale} state={{ status: 'ready', content }} hovered={null} selected={photo} input={input} />);
+      press(210, 110);
+      zoom(2);
+      release(210, 110);
+      expect(calls).toEqual([['select']]);
+      zoom(1);
+      press(210, 110);
+      move(220, 160);
+      zoom(2);
+      move(440, 320);
+      expect(layer.querySelector<HTMLElement>('.content-outline--selected')!.style.transform).toBe('translate(20px, 100px)');
+      release(440, 320);
+      expect(calls.at(-1)).toEqual(['drag', 10, 50]);
+    });
+
+    it('ends for good when the next press is taken for something else', () => {
+      const { layer, press, move, view } = setup({ selected: photo });
+      press(210, 110);
+      move(153, 150);
+      const none = { onHover: () => {}, onSelect: () => {}, onToggle: () => {}, onGather: () => {}, onOpen: () => {}, onDrag: () => {} };
+      for (const armed of [true, false]) {
+        view.rerender(<ContentLayer pageIndex={0} page={PAGE} scale={1} state={{ status: 'ready', content }} hovered={null} selected={photo} input={none} armed={armed} />);
+        expect(guides(layer)).toEqual([]);
+        expect(layer.getAttribute('data-dragging')).toBeNull();
+      }
+    });
+
+    it('follows the pointer over a page that scrolls under it', () => {
+      const { calls, layer, press, move, release } = setup({ selected: photo });
+      press(210, 110);
+      move(220, 110);
+      layer.getBoundingClientRect = () => new DOMRect(0, -200, 612, 792);
+      release(220, 110);
+      expect(calls).toEqual([['drag', 0, 10, 200]]);
+    });
+  });
+
   // A finger pans the page (the layer lets the browser scroll it), so a touch
   // selects only once it is lifted without the browser having taken it, and
   // only the selection's box takes the finger for a drag.
@@ -164,10 +325,10 @@ describe('ContentLayer', () => {
     it('a finger on the selected item drags it', () => {
       const { calls, layer, press, move, release } = setup({ selected: photo });
       press(210, 110, touch);
-      move(240, 120);
+      move(240, 150);
       expect(layer.getAttribute('data-dragging')).toBe('true');
-      release(240, 120);
-      expect(calls).toEqual([['drag', 0, 30, 10]]);
+      release(240, 150);
+      expect(calls).toEqual([['drag', 0, 30, 40]]);
     });
 
     it('only the selection has a box that keeps the finger from panning', () => {
