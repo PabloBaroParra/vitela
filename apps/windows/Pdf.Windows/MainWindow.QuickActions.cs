@@ -104,6 +104,7 @@ public sealed partial class MainWindow
             _quickActionsScheduled = false;
             RefreshQuickActions();
             RefreshSelectionBar();
+            RefreshGeometryCard();
         });
     }
 

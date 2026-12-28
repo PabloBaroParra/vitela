@@ -211,12 +211,19 @@ public sealed partial class MainWindow
         }
         if (await DropContentCopyAsync(selection, completed.Origin, completed.Current)) return;
 
+        await MoveSelectionAsync(completed.SessionId, selection, dx, dy);
+    }
+
+    /// <summary>Moves <paramref name="selection"/> by a drag or a typed position. False when it stayed.</summary>
+    private async Task<bool> MoveSelectionAsync(string sessionId, ContentSelection selection, double dx, double dy)
+    {
         SetBusy(true);
         try
         {
-            var result = await _facade.MoveContentSelectionAsync(completed.SessionId, selection, dx, dy);
-            if (_session?.SessionId != completed.SessionId) return;
+            var result = await _facade.MoveContentSelectionAsync(sessionId, selection, dx, dy);
+            if (_session?.SessionId != sessionId) return false;
             await AfterContentSelectionEditAsync(selection, result, I18n.T("edit-selection-moved-save"), keep: true);
+            return result.IsSuccess;
         }
         finally
         {

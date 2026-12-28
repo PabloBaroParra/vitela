@@ -157,44 +157,51 @@ public sealed partial class MainWindow
             RedrawContentImageSelection();
             return;
         }
+        await RecordImageBoundsAsync(completed.SessionId, completed.Image, after, completed.Corner is not null);
+    }
+
+    /// <summary>Records <paramref name="edited"/> at a new box, dragged or typed there. False when it stayed.</summary>
+    private async Task<bool> RecordImageBoundsAsync(string sessionId, ContentImage edited, AnnotationRect after, bool resize)
+    {
         SetBusy(true);
         try
         {
             // The handle may predate an edit on another page; see CurrentContentImageAsync.
-            if (await CurrentContentImageAsync(completed.SessionId, completed.Image) is not { } current)
+            if (await CurrentContentImageAsync(sessionId, edited) is not { } current)
             {
-                return;
+                return false;
             }
-            var result = await _facade.SetImageBoundsAsync(completed.SessionId, current, after);
-            if (_session?.SessionId != completed.SessionId)
+            var result = await _facade.SetImageBoundsAsync(sessionId, current, after);
+            if (_session?.SessionId != sessionId)
             {
-                return;
+                return false;
             }
 
             // The facade records exactly one ResizeImage command for bounds
             // changes, including a corner drag that moved the origin.
-            _contentEditedPages.Add(completed.Image.PageIndex);
-            AfterImageEdit(completed.Image.PageIndex);
+            _contentEditedPages.Add(edited.PageIndex);
+            AfterImageEdit(edited.PageIndex);
             if (!result.IsSuccess)
             {
                 await RefreshAnnotationStateAsync();
                 AnnotationStatus.Text = result.Error!.Message;
-                return;
+                return false;
             }
 
-            _pendingImageEdits.Add((completed.Image.PageIndex, completed.Image.Id));
+            _pendingImageEdits.Add((edited.PageIndex, edited.Id));
             _annotationState = result.Value;
             UpdateAnnotationControls(_annotationState);
-            AnnotationStatus.Text = completed.Corner is null ? I18n.T("edit-image-moved-save")
+            AnnotationStatus.Text = !resize ? I18n.T("edit-image-moved-save")
                 : I18n.T("edit-image-resized-save");
             // The selection frame follows the image: re-read the page and
             // select the same image where it now is, so the next drag starts
             // from what is painted.
-            if (await EnsurePageContentAsync(completed.Image.PageIndex) is { } content
-                && ReferenceEquals(_selectedContentImage, completed.Image))
+            if (await EnsurePageContentAsync(edited.PageIndex) is { } content
+                && ReferenceEquals(_selectedContentImage, edited))
             {
-                _selectedContentImage = content.Images.FirstOrDefault(image => image.Id == completed.Image.Id);
+                _selectedContentImage = content.Images.FirstOrDefault(image => image.Id == edited.Id);
             }
+            return true;
         }
         finally
         {

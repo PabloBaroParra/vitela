@@ -35,6 +35,7 @@ public sealed partial class MainWindow
         _measureUnit = unit;
         _measureUnitStore.Save(unit);
         ShowPageSize(_firstVisiblePage);
+        RefreshGeometryCard();
     }
 
     /// <summary>The size of the first page on screen, as it is turned. A page without one leaves nothing to click.</summary>

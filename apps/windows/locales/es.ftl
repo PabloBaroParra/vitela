@@ -488,6 +488,20 @@ edit-clipboard-pasted-count =
         [one] { $count } elemento pegado: arrástralo dentro del recuadro discontinuo para colocarlo.
        *[other] { $count } elementos pegados: arrástralos dentro del recuadro discontinuo para colocarlos.
     }
+edit-inspector-text = Texto · Página { $page }
+edit-inspector-image = Imagen · Página { $page }
+edit-inspector-shape = Forma · Página { $page }
+edit-inspector-group = Selección · Página { $page }
+edit-inspector-x = X
+edit-inspector-y = Y
+edit-inspector-width = An
+edit-inspector-height = Al
+edit-inspector-x-name = Posición X desde el borde izquierdo de la página, en { $unit }
+edit-inspector-y-name = Posición Y desde el borde superior de la página, en { $unit }
+edit-inspector-width-name = Ancho, en { $unit }
+edit-inspector-height-name = Alto, en { $unit }
+edit-inspector-lock = Mantener proporciones
+edit-inspector-invalid = Ese valor dejaría la selección fuera de la página o demasiado pequeña. Se ha restaurado el campo.
 drag-cancelled = Arrastre cancelado.
 edit-clipboard-duplicated =
     { $count ->

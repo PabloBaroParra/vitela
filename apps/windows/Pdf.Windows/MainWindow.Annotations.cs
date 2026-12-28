@@ -24,7 +24,7 @@ public sealed partial class MainWindow
     /// <summary>How much Grow enlarges the selection — matches the Linux shell's RESIZE_FACTOR.</summary>
     private const double GrowFactor = 1.25;
     /// <summary>Floor for each side of a dragged rect — matches the Linux shell's MIN_TRACED_PT.</summary>
-    private const double MinTracedPt = 4.0;
+    private const double MinTracedPt = BoxFrame.MinSidePt;
     /// <summary>Corner-handle size and grab radius in screen pixels — matches the Linux shell's HANDLE_PX.</summary>
     private const double HandleReachPx = 8.0;
 
@@ -493,6 +493,7 @@ public sealed partial class MainWindow
         var result = await (undo ? _facade.UndoAsync(_session.SessionId) : _facade.RedoAsync(_session.SessionId));
         if (!result.IsSuccess) { AnnotationStatus.Text = result.Error!.Message; return; }
         var state = result.Value!;
+        var contentBase = _contentBaseGeneration;
         _annotationState = state;
         if (_selectedAnnotationId is { } id && !state.Annotations.Any(annotation => annotation.Id == id)) _selectedAnnotationId = null;
         // An image only a pending edit added — a paste — is named by that
@@ -528,12 +529,40 @@ public sealed partial class MainWindow
         {
             ForgetPendingContentText();
             InvalidateContentEditedPages();
+            await FollowSelectionAfterHistoryAsync(contentBase);
         }
 
         // A filled field is painted by the PDF too, so the same holds for it.
         if (_filledFieldPages.Count > 0)
         {
             InvalidateFilledFieldPages();
+        }
+    }
+
+    /// <summary>
+    /// The image or shape selected before an undo or redo, where the page now
+    /// shows it (GTK <c>follow_selection_after_step</c>). A step that renumbered
+    /// the page, or took the item away, leaves nothing selected.
+    /// </summary>
+    private async Task FollowSelectionAfterHistoryAsync(ulong baseBefore)
+    {
+        if (_session is not { } session) return;
+        var (image, path) = (_selectedContentImage, _selectedContentPath);
+        if ((image?.PageIndex ?? path?.PageIndex) is not { } page) return;
+        var renumbered = _contentBaseGeneration != baseBefore;
+        var content = renumbered ? null : await EnsurePageContentAsync(page);
+        // Another step forgot the page while it was read: that one follows.
+        if (_session?.SessionId != session.SessionId || (content is null && !renumbered)) return;
+        // Something else may have been selected while the page was read.
+        if (image is not null && ReferenceEquals(_selectedContentImage, image))
+        {
+            _selectedContentImage = content?.Images.FirstOrDefault(now => now.Id == image.Id);
+            RedrawContentImageSelection();
+        }
+        if (path is not null && ReferenceEquals(_selectedContentPath, path))
+        {
+            _selectedContentPath = ContentSelection.IsPendingId(path.Id) ? null : content?.Paths.FirstOrDefault(now => now.Id == path.Id);
+            RedrawContentPathSelection();
         }
     }
 

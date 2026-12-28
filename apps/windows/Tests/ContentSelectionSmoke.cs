@@ -1,6 +1,7 @@
 using System.Text;
 using Microsoft.UI.Xaml;
 using Pdf.Windows.Facade;
+using Pdf.Windows.Viewer;
 
 namespace Pdf.Windows;
 
@@ -29,7 +30,7 @@ public partial class App : Application
                 + "save reopens with every member moved; a marquee over the page and Delete empty it in one undo step; "
                 + "a click on empty page selects nothing; Ctrl+D copies the selection a step down and right, selects the "
                 + "copy and cascades, one undo step each, and duplicates a lone image as an image; Ctrl+drag drops a copy of an image, a shape, a text "
-                + "or several items and leaves the original, and Escape cancels it.");
+                + "or several items and leaves the original, and Escape cancels it; the position and size fields read and type a selection's box.");
         }
         catch (Exception error) { File.WriteAllText(Path.Combine(output, "content-selection-smoke.log"), "FAIL " + error); }
         finally { _window.Close(); }
@@ -130,6 +131,7 @@ public sealed partial class MainWindow
             throw new Exception($"The copied logo is not selected. Status: {AnnotationStatus.Text}");
         if (AnnotationStatus.Text != "Duplicated 1 item. Changes are pending save.") throw new Exception($"Ctrl+D says {AnnotationStatus.Text}");
         await DragCopySmokeAsync(original);
+        await GeometrySmokeAsync(original);
     }
 
     /// <summary>Ctrl+drag of an image, a shape, a text and several items: the original stays, the copy lands at the release, one undo step each.</summary>
@@ -187,6 +189,129 @@ public sealed partial class MainWindow
         }
         _dragCopies = false;
         if (_annotationState!.CanUndo) throw new Exception("A cancelled drag or a click recorded something.");
+    }
+
+    /// <summary>The position and size fields: read in the chosen unit, one undo step each, and refused where a drag would be.</summary>
+    private async Task GeometrySmokeAsync(PageSnapshot original)
+    {
+        // Nothing here may change the reader's own unit.
+        var unitFile = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"vitela-unit-{Guid.NewGuid():N}");
+        _measureUnitStore = new(unitFile);
+        ChooseMeasureUnit(MeasureUnit.Pt);
+        await OpenSelectionSmokeAsync(TablePdf());
+        SetContentEditMode(true);
+        string Fields() => string.Join(" ", _geometryFields.Select(box => box.IsEnabled ? box.Text : $"({box.Text})"));
+        async Task Reads(string expected, string when)
+        {
+            for (var attempt = 0; Fields() != expected && attempt < 60; attempt++) await Task.Delay(50);
+            if (Fields() != expected) throw new Exception($"The fields read {Fields()} {when}, not {expected}. Status: {AnnotationStatus.Text}");
+        }
+        async Task Type(BoxField field, string text)
+        {
+            _geometryFields[(int)field].Text = text;
+            await CommitGeometryAsync(field);
+        }
+        await Task.Delay(200);
+        if (_geometryCard!.Visibility != Visibility.Collapsed) throw new Exception("The card shows with nothing selected.");
+
+        // The logo: 100, 620, 60 by 40 on a 792 pt page. Its proportion is kept, and its top-left corner.
+        await BeginContentGestureAsync(_slots[0], 0, new AnnotationPoint(130, 640), null!);
+        await CompleteContentImageDragAsync(new AnnotationPoint(130, 640));
+        await Reads("100.0 132.0 60.0 40.0", "on the logo");
+        if (_geometryCard.Visibility != Visibility.Visible || _geometryLock.IsChecked != true || _geometryTitle.Text != "Image · Page 1") throw new Exception($"The logo's card is {_geometryTitle.Text}");
+        await Type(BoxField.X, "150,5");
+        await Reads("150.5 132.0 60.0 40.0", "after typing X");
+        await Type(BoxField.Width, "90");
+        await Reads("150.5 132.0 90.0 60.0", "after typing the width");
+        var logo = (await _facade.PageContentAsync(_session!.SessionId, 0)).Value!.Images.Single().Bounds;
+        if (Math.Abs(logo.X - 150.5) > 0.01 || Math.Abs(logo.Y - 600) > 0.01 || Math.Abs(logo.Width - 90) > 0.01) throw new Exception($"The typed logo is at {logo}");
+        foreach (var wrong in new[] { "abc", "3", "" })
+        {
+            await Type(BoxField.Height, wrong);
+            await Reads("150.5 132.0 90.0 60.0", $"after typing '{wrong}'");
+            if (AnnotationStatus.Text != "That value would leave the selection off the page or too small. The field was put back.") throw new Exception($"'{wrong}' says {AnnotationStatus.Text}");
+        }
+
+        // Undo and redo: the fields follow the logo, and type on from where it is.
+        await ApplyHistoryAsync(true);
+        await Reads("150.5 132.0 60.0 40.0", "after undoing the width");
+        await ApplyHistoryAsync(true);
+        await Reads("100.0 132.0 60.0 40.0", "after undoing X");
+        await ApplyHistoryAsync(false);
+        await Reads("150.5 132.0 60.0 40.0", "after redoing X");
+        await Type(BoxField.Y, "140");
+        await Reads("150.5 140.0 60.0 40.0", "after typing on from a redo");
+
+        // Written or left without Enter, a typed value is recorded first, and the window stays busy for the caller.
+        _geometryFields[3].Text = "20";
+        SetBusy(true);
+        if (!await PrepareDocumentLifecycleAsync() || !_isBusy) throw new Exception("Settling the typed value released the window.");
+        SetBusy(false);
+        await Reads("150.5 140.0 30.0 20.0", "after settling before a save");
+
+        // A refused one stops the save, and says why.
+        _geometryFields[3].Text = "3";
+        if (await PrepareDocumentLifecycleAsync() || AnnotationStatus.Text != "That value would leave the selection off the page or too small. The field was put back.")
+            throw new Exception($"A refused value let the save go on: {AnnotationStatus.Text}");
+        await Reads("150.5 140.0 30.0 20.0", "after a value refused before a save");
+        _geometryFields[3].Text = "3";
+        if (await SettleActiveTabAsync() || AnnotationStatus.Text != "That value would leave the selection off the page or too small. The field was put back.")
+            throw new Exception($"A refused value let the tab go: {AnnotationStatus.Text}");
+
+        // One typed in an earlier field while a later one is settled is settled too.
+        _geometryFields[1].Text = "141";
+        var settling = PrepareDocumentLifecycleAsync();
+        _geometryFields[0].Text = "151.5";
+        if (!await settling) throw new Exception("A good value stopped the save.");
+        await Reads("151.5 141.0 30.0 20.0", "after typing while a save settles");
+
+        // Tabbing on while a value is recorded: the next one waits its turn, and one still being typed is left alone.
+        _geometryFields[0].Text = "160";
+        var first = CommitGeometryAsync(BoxField.X);
+        if (first.IsCompleted) throw new Exception("Nothing was left to wait for.");
+        _geometryFields[1].Text = "150";
+        var second = CommitGeometryAsync(BoxField.Y);
+        _geometryFields[2].Text = "4";
+        await first;
+        await second;
+        await Task.Delay(200);
+        await Reads("160.0 150.0 4 20.0", "after two values in a row and half a third");
+        _geometryFields[2].Text = "45";
+        await CommitGeometryAsync(BoxField.Width);
+        await Reads("160.0 150.0 45.0 30.0", "after the third");
+
+        // A value half typed for one selection never lands on the next one.
+        _geometryFields[0].Text = "300";
+        await BeginContentGestureAsync(_slots[0], 0, new AnnotationPoint(300, 640), null!);
+        await CompleteContentPathDragAsync(new AnnotationPoint(300, 640));
+        await CommitGeometryAsync(BoxField.X);
+        await Reads("300.0 112.0 200.0 80.0", "on the frame");
+        if (_geometryLock.IsChecked != false) throw new Exception("A shape starts with its proportions locked.");
+        await Type(BoxField.Height, "50");
+        await Reads("300.0 112.0 200.0 50.0", "after typing the frame's height");
+
+        // Text and several items move; their size is not theirs to type.
+        ChooseMeasureUnit(MeasureUnit.In);
+        _contentPointerDown = true;
+        await BeginContentGestureAsync(_slots[0], 0, new AnnotationPoint(312, 653), null!);
+        _contentPointerDown = false;
+        await CompleteTextBlockGestureAsync(new AnnotationPoint(312, 653), dragging: false);
+        await Task.Delay(200);
+        if (!_geometryFields[0].IsEnabled || _geometryFields[2].IsEnabled || _geometryLock.IsEnabled || _geometryUnits[0].Text != "in") throw new Exception($"A text offers {Fields()}");
+        await Type(BoxField.X, "1");
+        var text = (await PageSnapshotAsync()).Cliente;
+        if (Math.Abs(text.X - 72) > 0.05 || Math.Abs(text.Y - original.Cliente.Y) > 0.05) throw new Exception($"The typed text is at {text}");
+        await MarqueeAsync(new AnnotationPoint(60, 787), new AnnotationPoint(520, 590));
+        await Task.Delay(200);
+        if (!_geometryFields[1].IsEnabled || _geometryFields[3].IsEnabled) throw new Exception($"Several items offer {Fields()}");
+        await Type(BoxField.X, "2");
+        text = (await PageSnapshotAsync()).Cliente;
+        if (Math.Abs(text.X - 144) > 0.05) throw new Exception($"Several items were typed to {text}");
+
+        for (var step = 0; step < 20 && UndoButton.IsEnabled; step++) await ApplyHistoryAsync(true);
+        RequireShifted(original, await PageSnapshotAsync(), dx: 0, dy: 0, footerMoves: false, "after undoing the typed values");
+        ChooseMeasureUnit(MeasureUnit.Mm);
+        File.Delete(unitFile);
     }
 
     private async Task RequireDraggedCopyAsync(string what, PageSnapshot original, int items)

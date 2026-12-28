@@ -29,6 +29,7 @@ public sealed partial class MainWindow
         _editAvailability.Style = NamedStyle("EditNoticeTextStyle");
         _editNotice = new Border { Child = _editAvailability, Style = NamedStyle("EditNoticeStyle") };
         page.Children.Add(_editNotice);
+        page.Children.Add(BuildGeometryCard());
 
         // Explicit collection removal also works before this hidden subtree loads.
         foreach (var control in row.Children.ToArray()) row.Children.Remove(control);
