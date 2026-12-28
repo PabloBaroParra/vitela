@@ -152,6 +152,11 @@ public sealed partial class MainWindow
             RedrawContentImageSelection();
             return;
         }
+        if (completed.Corner is null && await DropContentCopyAsync(ContentSelection.Empty(completed.Image.PageIndex).Toggle(completed.Image), completed.Origin, completed.Current))
+        {
+            RedrawContentImageSelection();
+            return;
+        }
         SetBusy(true);
         try
         {

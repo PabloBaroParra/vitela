@@ -105,7 +105,7 @@ public sealed partial class MainWindow
 
     private async Task FinishTextBlockGestureAsync(TextBlockDrag completed)
     {
-        if (!completed.Dragging)
+        if (!completed.Dragging || (_dragCopies && !Travelled(completed.Block.PageIndex, completed.Origin, completed.Current)))
         {
             SelectTextBlock(completed.Block);
             return;
@@ -119,6 +119,7 @@ public sealed partial class MainWindow
         {
             return;
         }
+        if (await DropContentCopyAsync(ContentSelection.Empty(completed.Block.PageIndex).Toggle(completed.Block), completed.Origin, completed.Current)) return;
 
         SetBusy(true);
         try
@@ -300,6 +301,13 @@ public sealed partial class MainWindow
         var deselect = new KeyboardAccelerator { Key = global::Windows.System.VirtualKey.Escape };
         deselect.Invoked += (_, args) =>
         {
+            // A drag in flight goes first, wherever the keyboard is: a press on
+            // text does not take the focus off a search box.
+            if (CancelObjectDrag())
+            {
+                args.Handled = true;
+                return;
+            }
             if (TextInputHasFocus() || IsPaletteOpen) return;
             // The bar goes first and leaves the text selected.
             if (DismissSelectionBar() || DisarmOnEscape())

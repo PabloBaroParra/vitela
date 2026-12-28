@@ -33,7 +33,13 @@ public sealed partial class MainWindow
         if (!CanDuplicateAnnotation || _session is not { } session || SelectedAnnotation is not { } original
             || AnnotationBounds(original) is not { } bounds || original.PageIndex >= session.Pages.Count) return;
         var (dx, dy) = AnnotationDuplicate.Offset(bounds, session.Pages[(int)original.PageIndex]);
-        var before = _annotationState!.Annotations.Select(annotation => annotation.Id).ToHashSet();
+        await DuplicateAnnotationAsync(original, dx, dy);
+    }
+
+    private async Task DuplicateAnnotationAsync(Annotation original, double dx, double dy)
+    {
+        if (_session is not { } session || _annotationState is null) return;
+        var before = _annotationState.Annotations.Select(annotation => annotation.Id).ToHashSet();
         // Holding the key repeats it: each copy waits for the one before.
         SetBusy(true);
         try

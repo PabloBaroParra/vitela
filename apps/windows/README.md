@@ -436,7 +436,7 @@ kept between runs in `%LOCALAPPDATA%\Vitela\drawing-presets.txt`
 (`Facade/DrawingPresetStore.cs`). Recolor in the
 annotation's right-click menu lists the preset colours, the other recent ones and the
 dialog. Ctrl+D, or Duplicate in the same menu, copies the selected annotation a step down and
-right and selects the copy. Keep tool selected leaves the annotation tool
+right and selects the copy; dragging it with Ctrl held drops a copy where the drag ends, and Escape cancels a drag. Keep tool selected leaves the annotation tool
 armed after each placement; Escape releases it. Text markup has only an opacity; notes, stamps and text boxes have none of the three.
 `Tests/AnnotationStyleSmoke.targets` drives them without injecting input.
 Restyle uses **Choose annotation color**, a native RGB-only Choose/Cancel dialog.
@@ -1194,7 +1194,9 @@ clip held, Ctrl+C copies page text and Ctrl+V pastes a bitmap as before.
 
 Ctrl+D duplicates the selection a step down and right on its own page, as one
 undo step, and selects the copy (`MainWindow.DuplicateContent.cs`). It leaves both
-clipboards alone. `Tests/ContentSelectionSmoke.targets` covers it.
+clipboards alone. Dragging with Ctrl held drops the copy where the drag ends
+instead (`MainWindow.DragCopy.cs`); Ctrl is read again at the release, and Escape
+cancels the drag. `Tests/ContentSelectionSmoke.targets` covers both.
 
 Until the save, pasted content moves only as a whole: editing part of it,
 deleting it (undo takes a paste back) or copying it again is refused with a

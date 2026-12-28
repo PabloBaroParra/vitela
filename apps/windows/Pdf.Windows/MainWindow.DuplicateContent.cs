@@ -19,6 +19,13 @@ public sealed partial class MainWindow
     {
         if (!CanDuplicateContent || _session is not { } session || ClipboardSelection() is not { } selection
             || selection.PageIndex >= session.Pages.Count) return;
+        await DuplicateContentAsync(selection, box => AnnotationDuplicate.Offset(box, session.Pages[(int)selection.PageIndex]));
+    }
+
+    /// <summary>Copies <paramref name="selection"/> on its own page, moved by what <paramref name="offset"/> answers for the copy's box.</summary>
+    private async Task DuplicateContentAsync(ContentSelection selection, Func<AnnotationRect, (double Dx, double Dy)> offset)
+    {
+        if (_session is not { } session) return;
         // Holding the key repeats it: each copy waits for the one before.
         SetBusy(true);
         try
@@ -34,7 +41,7 @@ public sealed partial class MainWindow
                 return;
             }
             var box = copied.Value!.Bounds;
-            var (dx, dy) = AnnotationDuplicate.Offset(box, session.Pages[(int)selection.PageIndex]);
+            var (dx, dy) = offset(box);
             var result = await _facade.PasteContentAsync(session.SessionId, selection.PageIndex, copied.Value, box.X + dx, box.Y + box.Height + dy);
             if (_session?.SessionId != session.SessionId) return;
             await AfterContentPasteAsync(selection.PageIndex, before, result);
