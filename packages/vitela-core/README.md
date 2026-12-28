@@ -116,7 +116,14 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   missing or not a valid date) and `fileDate` (the file's own string, of the
   last change first, to show it no more precise than it is), their `status` (`Accepted`, `Rejected`,
   `Completed` or `null`), whether that makes them `resolved`, and the
-  `annotationId` `comments` gives them. It is not
+  `annotationId` `comments` gives them. By that id four annotation edits change
+  a thread, of the file or of the session: `addCommentReply` (no author, no
+  date), `setCommentResolved` (or reopened), `setCommentText` (its author stays)
+  and `removeCommentThread` (with its replies; one the file carries is painted
+  by the pages, so its removal does refresh the preview). `frozen` says why a
+  thread takes none of them (`readOnly`, `locked`, `certified`; `null` when it
+  does), and `textEditable` whether its text can be retyped: not a text box the
+  file drew. A locked thread rejects with `UnsupportedOperation`. The list is not
   refused for permissions: check `textExtractionAllowed` before taking the text
   out of the document. `freeTextLayout` lays text out the way
   a free-text box will draw it; `stampPlacement` sizes a dropped image. A

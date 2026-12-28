@@ -113,12 +113,12 @@ describe('the replies of a comment', () => {
     expect(replies()).toHaveLength(3);
   });
 
-  it('hand the focus to the panel when an undo takes them away', () => {
+  it('hand the focus to the next comment when an undo takes theirs away, and to the panel when only they go', () => {
     const next = { ...two[1]!, pageIndex: 1 };
-    const { toggle, show, getByRole } = open([talk, next]);
+    const { toggle, show, rows, getByRole } = open([talk, next]);
     toggle(FIRST).focus();
     show([next]);
-    expect(document.activeElement).toBe(getByRole('complementary'));
+    expect(document.activeElement).toBe(rows()[0]!.querySelector('.comment-row__go'));
     toggle('1 reply to: Typo').focus();
     show([{ ...next, replies: [] }]);
     expect(document.activeElement).toBe(getByRole('complementary'));

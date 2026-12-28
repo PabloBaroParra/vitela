@@ -111,6 +111,50 @@ pub fn set_review_state(
     }))
 }
 
+/// The command that resolves the thread `root` roots, or reopens it (see
+/// [`set_review_state`]); `None` when that is how it is already.
+pub fn set_comment_resolved(
+    ids: &mut AnnotationIdCursor,
+    annotations: &AnnotationSet,
+    root: AnnotationId,
+    resolved: bool,
+    meta: CommentMeta,
+) -> Result<Option<Command>, AnnotateError> {
+    unlocked(annotations, root)?;
+    thread_root(annotations, root)?;
+    if is_resolved(annotations, root) == resolved {
+        return Ok(None);
+    }
+    let status = if resolved {
+        ReviewStatus::Completed
+    } else {
+        ReviewStatus::None
+    };
+    set_review_state(ids, annotations, root, status, meta).map(Some)
+}
+
+/// Whether the latest review state in the thread `root` roots settles it. A
+/// state set on one of its replies counts, as it does in the thread shown.
+fn is_resolved(annotations: &AnnotationSet, root: AnnotationId) -> bool {
+    let states = annotations.iter().filter_map(|state| match state.kind {
+        AnnotationKind::ReviewState { status, .. } => Some((state.id, status)),
+        _ => None,
+    });
+    states
+        .filter(|(id, _)| thread_root_of(annotations, *id).is_some_and(|top| top.id == root))
+        .last()
+        .is_some_and(|(_, status)| status.is_resolved())
+}
+
+/// Whether [`edit_comment_text`] can retype comment `id` while its thread is
+/// unlocked: not one whose words its own appearance draws.
+pub fn comment_text_editable(document: &Document, id: AnnotationId) -> bool {
+    !matches!(
+        edit_comment_text(document, id, "", None),
+        Err(AnnotateError::UnsupportedOperation(_))
+    )
+}
+
 /// The `ReplaceAnnotation` command that retypes comment `id` (a note, a
 /// highlight's comment, a reply or a comment the file carried), or `None`
 /// when the text is unchanged.
@@ -537,6 +581,66 @@ mod tests {
         );
         assert!(log.undo(&mut document));
         assert_eq!(ids_of(&document), vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn resolving_a_thread_that_already_is_changes_nothing_and_spends_no_id() {
+        let (mut document, mut log, mut ids) = session();
+        let next = |document: &Document, ids: &mut AnnotationIdCursor, resolved| {
+            set_comment_resolved(
+                ids,
+                &document.annotations,
+                AnnotationId(0),
+                resolved,
+                CommentMeta::default(),
+            )
+            .expect("the note is a comment")
+        };
+        assert_eq!(next(&document, &mut ids, false), None);
+        for resolved in [true, false, true] {
+            let command = next(&document, &mut ids, resolved).expect("a change");
+            apply(&mut document, &mut log, command);
+            assert_eq!(next(&document, &mut ids, resolved), None);
+        }
+        assert_eq!(ids_of(&document), vec![0, 1, 2, 3, 4]);
+        // The other thread is still open.
+        assert!(!is_resolved(&document.annotations, AnnotationId(1)));
+    }
+
+    #[test]
+    fn a_locked_or_missing_thread_refuses_being_resolved_even_to_what_it_is() {
+        let (mut document, mut log, mut ids) = session();
+        let lock = set_comment_locked(&document.annotations, AnnotationId(0), true)
+            .unwrap()
+            .unwrap();
+        apply(&mut document, &mut log, lock);
+        for (id, refusal) in [
+            (0, AnnotateError::Locked(AnnotationId(0))),
+            (9, AnnotateError::AnnotationNotFound(AnnotationId(9))),
+        ] {
+            assert_eq!(
+                set_comment_resolved(
+                    &mut ids,
+                    &document.annotations,
+                    AnnotationId(id),
+                    false,
+                    CommentMeta::default()
+                ),
+                Err(refusal)
+            );
+        }
+    }
+
+    #[test]
+    fn a_text_is_editable_locked_or_not_unless_its_own_appearance_draws_it() {
+        let (mut document, mut log, _) = session();
+        document.annotations.insert(file_comment(3, "FreeText"));
+        let lock = set_comment_locked(&document.annotations, AnnotationId(0), true)
+            .unwrap()
+            .unwrap();
+        apply(&mut document, &mut log, lock);
+        let editable = |id| comment_text_editable(&document, AnnotationId(id));
+        assert_eq!([0, 1, 3].map(editable), [true, true, false]);
     }
 
     #[test]

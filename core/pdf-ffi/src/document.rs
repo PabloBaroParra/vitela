@@ -425,24 +425,13 @@ impl DocumentState {
                 annotation_id,
                 resolved,
             } => {
-                let id = AnnotationId(annotation_id);
-                let command = pdf_annotate::set_review_state(
+                return Ok(pdf_annotate::set_comment_resolved(
                     &mut self.annotation_ids,
                     &self.document.annotations,
-                    id,
-                    crate::comments::review_status(resolved),
+                    AnnotationId(annotation_id),
+                    resolved,
                     CommentMeta::default(),
-                )?;
-                // What the thread already is records no step.
-                let was = pdf_save::comment_threads(&self.document, &self.base, &self.imported)
-                    .into_iter()
-                    .find(|thread| thread.root.annotation == Some(id))
-                    .and_then(|thread| thread.state)
-                    .is_some_and(|state| state.status.is_resolved());
-                if was == resolved {
-                    return Ok(None);
-                }
-                command
+                )?)
             }
             FfiEditCommand::SetCommentText {
                 annotation_id,

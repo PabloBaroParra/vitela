@@ -320,53 +320,14 @@ impl LiftedObjects {
             return Ok(resolved);
         }
 
-        // What leaves with a removed annotation, on whichever page lists it:
-        // whatever names it as `/IRT` or `/Parent` (children the model did
-        // not lift, such as a `/Marked` state, and its pop-up), and the
-        // pop-up its `/Popup` names, to a fixed point. A lifted annotation
-        // the model still holds stays, whatever it names or whatever names
-        // it.
         let kept: HashSet<ObjectId> = resolved.objects.values().copied().collect();
         let mut listed: Vec<(PageId, Vec<ObjectId>)> = page_objects
             .iter()
-            .map(|(&page, &object)| {
-                let entries = annots(written, object)
-                    .iter()
-                    .filter_map(|entry| entry.as_reference().ok())
-                    .collect();
-                (page, entries)
-            })
+            .map(|(&page, &object)| (page, listed_objects(written, object)))
             .collect();
         listed.sort_by_key(|(page, _)| *page);
-        let removed = &mut resolved.removed;
-        loop {
-            let before = removed.len();
-            for entry in listed.iter().flat_map(|(_, entries)| entries) {
-                if removed.contains(entry) || kept.contains(entry) {
-                    continue;
-                }
-                let Ok(dict) = written.get_dictionary(*entry) else {
-                    continue;
-                };
-                let names_removed = [b"IRT".as_slice(), b"Parent"].iter().any(|key| {
-                    dict.get(key)
-                        .and_then(Object::as_reference)
-                        .is_ok_and(|named| removed.contains(&named))
-                });
-                if names_removed {
-                    removed.insert(*entry);
-                }
-            }
-            let popups: Vec<ObjectId> = removed
-                .iter()
-                .filter_map(|&id| owned_popup(written, id))
-                .filter(|popup| !kept.contains(popup))
-                .collect();
-            removed.extend(popups);
-            if removed.len() == before {
-                break;
-            }
-        }
+        take_along(written, &listed, &mut resolved.removed, &kept);
+        let removed = &resolved.removed;
         resolved.pages = listed
             .into_iter()
             .filter(|(_, entries)| entries.iter().any(|entry| removed.contains(entry)))
@@ -389,6 +350,88 @@ impl LiftedObjects {
     pub(crate) fn pages_with_removals(&self) -> impl Iterator<Item = PageId> + '_ {
         self.pages.iter().copied()
     }
+}
+
+/// The objects the `/Annots` of `page` list.
+fn listed_objects(doc: &lopdf::Document, page: ObjectId) -> Vec<ObjectId> {
+    annots(doc, page)
+        .iter()
+        .filter_map(|entry| entry.as_reference().ok())
+        .collect()
+}
+
+/// Adds to `removed` what leaves with it, on whichever page lists it:
+/// whatever names one of them as `/IRT` or `/Parent` (children the model did
+/// not lift, such as a `/Marked` state or a `/RT /Group` member, and its
+/// pop-up), and the pop-up its `/Popup` names, to a fixed point. `kept`, the
+/// lifted annotations the model still holds, stay, whatever they name or
+/// whatever names them.
+fn take_along(
+    doc: &lopdf::Document,
+    listed: &[(PageId, Vec<ObjectId>)],
+    removed: &mut HashSet<ObjectId>,
+    kept: &HashSet<ObjectId>,
+) {
+    loop {
+        let before = removed.len();
+        for entry in listed.iter().flat_map(|(_, entries)| entries) {
+            if removed.contains(entry) || kept.contains(entry) {
+                continue;
+            }
+            let Ok(dict) = doc.get_dictionary(*entry) else {
+                continue;
+            };
+            let names_removed = [b"IRT".as_slice(), b"Parent"].iter().any(|key| {
+                dict.get(key)
+                    .and_then(Object::as_reference)
+                    .is_ok_and(|named| removed.contains(&named))
+            });
+            if names_removed {
+                removed.insert(*entry);
+            }
+        }
+        let popups: Vec<ObjectId> = removed
+            .iter()
+            .filter_map(|&id| owned_popup(doc, id))
+            .filter(|popup| !kept.contains(popup))
+            .collect();
+        removed.extend(popups);
+        if removed.len() == before {
+            break;
+        }
+    }
+}
+
+/// The objects of `base` a save of `document` leaves out: the comments the
+/// session removed and what goes with them ([`take_along`]).
+pub(crate) fn leaving(document: &Document, base: &LopdfDocument) -> HashSet<ObjectId> {
+    let pages = base.as_lopdf().get_pages();
+    let listed: Vec<(PageId, Vec<ObjectId>)> = document
+        .pages
+        .iter()
+        .filter_map(|page| match page.origin {
+            PageOrigin::Base { page_index } => Some((
+                page.id,
+                listed_objects(base.as_lopdf(), *pages.get(&(page_index + 1))?),
+            )),
+            _ => None,
+        })
+        .collect();
+    let present: HashSet<ObjectId> = listed.iter().flat_map(|(_, ids)| ids).copied().collect();
+    let (mut kept, mut removed) = (HashSet::new(), HashSet::new());
+    for entry in document.file_annotations.iter() {
+        let object = object_id(entry.object);
+        if !present.contains(&object) {
+            continue;
+        }
+        let held = document.annotations.get(entry.lifted.id).is_some();
+        if held { &mut kept } else { &mut removed }.insert(object);
+    }
+    if removed.is_empty() {
+        return removed;
+    }
+    take_along(base.as_lopdf(), &listed, &mut removed, &kept);
+    removed
 }
 
 /// The pop-up annotation `id`'s `/Popup` names, when it really is its own:

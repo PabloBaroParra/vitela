@@ -1,8 +1,7 @@
 //! Read-only comment vocabulary, separate from editable session annotations.
 //! Threads are changed through `apply_edit`, by the ids listed here.
 
-use pdf_annotate::AnnotateError;
-use pdf_document::{Document, ReviewStatus};
+use pdf_document::Document;
 use pdf_save::{CommentThread, ThreadComment};
 
 use crate::types::{FfiColor, FfiRect};
@@ -87,25 +86,12 @@ pub(crate) fn ffi_thread(document: &Document, thread: CommentThread) -> FfiComme
 fn ffi_comment(document: &Document, comment: ThreadComment) -> FfiThreadComment {
     let date = comment.meta.created.or(comment.meta.modified);
     FfiThreadComment {
-        // The core's own rule, whatever kind of annotation carries it.
-        text_editable: comment.annotation.is_some_and(|id| {
-            !matches!(
-                pdf_annotate::edit_comment_text(document, id, "", None),
-                Err(AnnotateError::UnsupportedOperation(_))
-            )
-        }),
+        text_editable: comment
+            .annotation
+            .is_some_and(|id| pdf_annotate::comment_text_editable(document, id)),
         contents: comment.contents,
         author: comment.meta.author,
         date: date.map(|date| date.to_pdf_string()),
         annotation_id: comment.annotation.map(|id| id.0),
-    }
-}
-
-/// The review state that resolves a thread, or reopens it.
-pub(crate) fn review_status(resolved: bool) -> ReviewStatus {
-    if resolved {
-        ReviewStatus::Completed
-    } else {
-        ReviewStatus::None
     }
 }

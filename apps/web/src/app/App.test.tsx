@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DocumentInfo, EngineClient, RenderedPage } from '@vitela/core';
+import type { CommentThread, DocumentInfo, EngineClient, RenderedPage } from '@vitela/core';
 import { fakeEngine } from '../test/fakeEngine';
 import { watchLaunches, type LaunchConsumer, type LaunchedFile, type LaunchFileHandle } from '../features/launch/launchQueue';
 import { createRecents, memoryStorage, type RecentHandle } from '../features/recent/recents';
@@ -65,10 +65,15 @@ function editingEngine({ encrypted = false }: { encrypted?: boolean } = {}): Eng
 type Queries = ReturnType<typeof render>;
 
 /** Opens a PDF through the page's Open action, then edits its title: the document now has unsaved edits. */
-async function openAndEdit({ getByLabelText, getByRole, findByRole, findByText }: Queries) {
+async function openAndEdit(queries: Queries) {
+  const { getByLabelText, getByRole } = queries;
   const pdf = new File([new Uint8Array([37, 80, 68, 70])], 'edited.pdf', { type: 'application/pdf' });
   fireEvent.change(await waitFor(() => getByLabelText('Open PDF')), { target: { files: [pdf] } });
   await waitFor(() => getByRole('complementary', { name: 'Annotate tools' }));
+  await editTitle(queries);
+}
+
+async function editTitle({ getByLabelText, getByRole, findByRole, findByText }: Queries) {
   fireEvent.click(within(getByRole('navigation', { name: 'Modes' })).getByRole('link', { name: 'Protect' }));
   fireEvent.click(await waitFor(() => within(getByRole('complementary', { name: 'Protect tools' })).getByRole('button', { name: 'Document properties' })));
   const dialog = await findByRole('dialog', { name: 'Document properties' });
@@ -898,6 +903,61 @@ describe('App', () => {
       fireEvent.click(queries.getByRole('button', { name: 'Close edited.pdf' }));
       fireEvent.click(await queries.findByRole('button', { name: 'Discard' }));
       await waitFor(async () => expect(await storage.list()).toEqual([]));
+    });
+
+    it('deletes the copy with the save, though a refused text of a comment keeps the tab unsaved', async () => {
+      const { storage, recovery } = recoveryOf();
+      const engine = editingEngine();
+      const { applyEdit } = engine;
+      const thread: CommentThread = {
+        pageIndex: 0,
+        rect: { left: 0, top: 0, width: 10, height: 10 },
+        subtype: 'Text',
+        contents: 'Check it',
+        author: null,
+        date: null,
+        color: null,
+        resolved: false,
+        status: null,
+        annotationId: 1,
+        frozen: null,
+        textEditable: true,
+        replies: [],
+        listed: [],
+      };
+      engine.commentThreads = async () => [thread];
+      engine.applyEdit = async (handle, edit) => {
+        if (edit.kind === 'addCommentReply') throw new Error('refused');
+        return applyEdit(handle, edit);
+      };
+      const wrote = vi.fn(async () => {});
+      const warnOnUnload = vi.fn();
+      const file = new File([new Uint8Array([37, 80, 68, 70])], 'edited.pdf', { type: 'application/pdf' });
+      const handle = {
+        kind: 'file',
+        name: 'edited.pdf',
+        getFile: async () => file,
+        createWritable: async () => ({ write: async () => {}, close: wrote }),
+        isSameEntry: async () => true,
+        queryPermission: async () => 'granted',
+      } as unknown as LaunchedFile['handle'];
+      let launched: LaunchedFile | null = { file, handle, stamp: { lastModified: file.lastModified, size: file.size } };
+      const launches = { subscribe: () => () => {}, pending: () => launched, take: () => ((launched = null), true) };
+      const queries = render(<App engine={engine} pathname="/" launches={launches} recovery={recovery} warnOnUnload={warnOnUnload} />);
+      await queries.findByText('edited.pdf — 1 page');
+      await editTitle(queries);
+      await waitFor(async () => expect(await storage.list()).toHaveLength(1));
+
+      fireEvent.click(within(queries.getByRole('navigation', { name: 'Modes' })).getByRole('link', { name: 'Annotate' }));
+      fireEvent.click(await queries.findByRole('button', { name: 'Comments' }));
+      fireEvent.click(await queries.findByRole('button', { name: 'Reply to Check it' }));
+      fireEvent.change(queries.getByRole('textbox', { name: 'Reply to Check it' }), { target: { value: 'half' } });
+      fireEvent.click(queries.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(wrote).toHaveBeenCalled());
+      await waitFor(async () => expect(await storage.list()).toEqual([]));
+      // Closing it still warns, and the text is still there.
+      expect(warnOnUnload).toHaveBeenLastCalledWith(true);
+      expect((queries.getByRole('textbox', { name: 'Reply to Check it' }) as HTMLTextAreaElement).value).toBe('half');
     });
 
     it('never keeps a copy of a document that holds encrypted content', async () => {

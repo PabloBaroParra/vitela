@@ -132,7 +132,8 @@ impl DocumentModel {
     /// rejection, recording nothing. Shared by every kind of edit.
     pub(super) fn record(&mut self, command: Command) -> Result<(), EngineError> {
         let shows = pdf_save::shows_in_session_preview(&command);
-        let paints_in_place = command.is_content_edit();
+        // A comment of the file taken off its page is an annotation edit the preview shows.
+        let paints_in_place = command.is_content_edit() || command.is_annotation_edit();
         if !step_log(&mut self.document, |log, document| {
             log.apply(document, command)
         }) {

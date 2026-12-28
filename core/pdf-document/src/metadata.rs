@@ -130,8 +130,17 @@ fn take_two_digit_component(
     Ok(Some(value))
 }
 
+/// Steps over the apostrophe that closes an offset: PDF 1.7 writes one, PDF
+/// 2.0 does not.
+fn skip_last_apostrophe(bytes: &[u8], pos: &mut usize) {
+    if bytes.get(*pos) == Some(&b'\'') {
+        *pos += 1;
+    }
+}
+
 impl PdfDate {
-    /// Parses a PDF date string per PDF 32000-1:2008 §7.9.4.
+    /// Parses a PDF date string per PDF 32000-1:2008 §7.9.4, or as PDF 2.0
+    /// writes it, without the apostrophe after the offset's minutes.
     ///
     /// Every component after the year defaults per the spec when absent —
     /// month/day default to `1`, hour/minute/second default to `0` — and a
@@ -159,6 +168,11 @@ impl PdfDate {
             None => PdfDateOffset::Utc,
             Some(b'Z') => {
                 pos += 1;
+                // macOS repeats that it is UT: `Z00'00'`.
+                if rest[pos..].starts_with("00'00") {
+                    pos += "00'00".len();
+                    skip_last_apostrophe(bytes, &mut pos);
+                }
                 PdfDateOffset::Utc
             }
             Some(sign @ (b'+' | b'-')) => {
@@ -172,10 +186,7 @@ impl PdfDate {
                 pos += 1;
                 let minutes = take_two_digit_component(rest, &mut pos, 0, 59, "offset minute")?
                     .ok_or(PdfDateParseError::InvalidOffset)?;
-                if bytes.get(pos) != Some(&b'\'') {
-                    return Err(PdfDateParseError::InvalidOffset);
-                }
-                pos += 1;
+                skip_last_apostrophe(bytes, &mut pos);
                 if sign == b'+' {
                     PdfDateOffset::Plus { hours, minutes }
                 } else {
@@ -289,6 +300,35 @@ mod tests {
             }
         );
         assert_eq!(parsed.to_pdf_string(), "D:20260713153045-08'00'");
+    }
+
+    #[test]
+    fn parses_an_offset_without_its_last_apostrophe() {
+        // PDF 2.0 (ISO 32000-2 §7.9.4) writes none.
+        let plus = PdfDate::parse("D:20260102030405+01'00").unwrap();
+        assert_eq!(plus.to_pdf_string(), "D:20260102030405+01'00'");
+        let minus = PdfDate::parse("D:20260102030405-03'30").unwrap();
+        assert_eq!(minus.to_pdf_string(), "D:20260102030405-03'30'");
+    }
+
+    #[test]
+    fn parses_a_z_followed_by_a_zero_offset() {
+        // As macOS writes every date.
+        for raw in ["D:20260102030405Z00'00'", "D:20260102030405Z00'00"] {
+            assert_eq!(
+                PdfDate::parse(raw).unwrap().to_pdf_string(),
+                "D:20260102030405Z"
+            );
+        }
+        for raw in [
+            "D:20260102030405Z01'00'",
+            "D:20260102030405Z00",
+            "D:20260102030405Z00'00''",
+            "D:20260102030405+01'00''",
+            "D:20260102030405+01'",
+        ] {
+            assert!(PdfDate::parse(raw).is_err(), "{raw}");
+        }
     }
 
     #[test]

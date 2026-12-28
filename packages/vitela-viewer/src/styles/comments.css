@@ -345,6 +345,60 @@
   font-size: calc(0.88 * var(--font-size));
 }
 
+/* The row wraps them: no wider than the narrowest panel, in Spanish too. */
+.comment-row__action {
+  padding: 2px 10px 8px;
+  border: 0;
+  background: none;
+  font-size: calc(0.88 * var(--font-size));
+}
+
+.comment-row__action[aria-expanded='true'] {
+  font-weight: 600;
+}
+
+.comment-row__frozen {
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  max-width: 100%;
+  margin: 0;
+  padding: 0 10px 8px;
+  color: var(--text-muted);
+  font-size: calc(0.85 * var(--font-size));
+}
+
+.comment-composer {
+  display: flex;
+  flex: 1 0 100%;
+  flex-direction: column;
+  gap: 6px;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 10px 10px;
+  /* Clear of the head, which stays over the list. */
+  scroll-margin-top: 56px;
+}
+
+.comment-composer textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.comment-composer__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
 .comment-row__toggle::before {
   content: '▸';
   display: inline-block;

@@ -4,8 +4,8 @@
 
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 
-/** Calls `onLost` when the element of `ref` goes away while the focus is in it. */
-export function useKeepFocus(ref: RefObject<Element | null>, onLost: () => void): void {
+/** Calls `onLost` with the element of `ref`, still on the page, when it goes away while the focus is in it. */
+export function useKeepFocus<E extends Element>(ref: RefObject<E | null>, onLost: (element: E) => void): void {
   const lost = useRef(onLost);
   useLayoutEffect(() => {
     lost.current = onLost;
@@ -14,7 +14,7 @@ export function useKeepFocus(ref: RefObject<Element | null>, onLost: () => void)
     const element = ref.current;
     // A layout cleanup runs before the element leaves the page: the focus is still there to see.
     return () => {
-      if (element?.contains(element.ownerDocument.activeElement)) lost.current();
+      if (element?.contains(element.ownerDocument.activeElement)) lost.current(element);
     };
   }, [ref]);
 }

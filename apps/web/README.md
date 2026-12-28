@@ -568,7 +568,7 @@ touch at 360 px and in one row at 1280 px, in both languages.
   (`CommentReplies`): one level, in thread order, neither rows nor stops of
   their own. As in the Linux shell they are folded to "3 replies" until the
   comment is gone to; here a button unfolds them too, and so does a search or
-  an author that matches one of them. Reading only.
+  an author that matches one of them, and a reply just sent.
   Over the list, a search and (with two authors or more) an author filter leave
   out what does not match, by the Linux shell's rules (`commentFilter.ts`: every
   word, in the author or the text of the comment or its replies, no case or
@@ -578,9 +578,35 @@ touch at 360 px and in one row at 1280 px, in both languages.
   Export summary is under "Export a comment summary".
   `useComments` asks again after every edited document, one request at a time,
   and shows only the answer to the latest; a failure says why and offers Try
-  again, and marks the Comments button while the panel is closed. None of it needs
+  again, and marks the Comments button while the panel is closed. Reading needs no
   permission to annotate. A file's date is shown as written, in its own time
   zone and with the precision it has (`fileDate`: the last change's).
+- **Changing a comment** (`useCommentActions`, `CommentControls`): each row of the
+  panel has **Reply**, **Edit**, **Resolve**/**Reopen** and **Delete**, for the
+  file's comments and the session's alike. Each is one undo step of the viewer's
+  queue that names the comment by its id, by the Linux shell's rules: replies
+  and states carry no author and no date (the web asks for no name), Edit keeps
+  the comment's author, an empty text is taken by Edit but not by Reply, Delete
+  takes the replies too and does not ask (Undo brings them back), and a reply
+  takes no action of its own. One text is open at a time: Enter is a line break,
+  Ctrl/⌘+Enter sends, Escape or Cancel puts back. Leaving the field does nothing,
+  but what would lose or miss the text sends it: a save, an export or a print
+  (`useSave`'s `sendWithSave`), opening another text, closing the panel or going
+  to another mode. While it says something
+  the document counts as unsaved, so closing it asks; a crash-recovery copy
+  leaves it out, and goes with a save even if a refused text stays (`onDirtyChange`'s
+  second argument). A text that is refused opens again with the reason (behind
+  another one being typed, once that one is done), unless its comment is gone.
+  A text goes with its comment (deleted, undone,
+  or its page deleted), and Redo does not bring it back. Deleting a comment takes the comments grouped with it
+  (`/RT /Group`) that the list shows as their own: a save takes them off the
+  page too, on every shell. They leave the list in the same step, the message
+  counts them and Undo brings them back. A comment that takes no change says why in its row: locked
+  (there is no locking here), kept by the file's certification, or read straight
+  from its file (an added PDF's). So does the panel, once, when the document forbids
+  annotating. After a step the focus goes back to the button that opened the
+  text, or to the next comment when one goes, and the result is said in a live region.
+  E2E: `e2e/comments-edit.spec.ts`.
 - **Forms** (T-243, `features/forms/`): **Forms** (beside Comments; one side panel
   at a time) lists the AcroForm fields by page — text, checkbox, radio group and
   dropdown — from the core's `formFields` (asked once at open; after that every edited

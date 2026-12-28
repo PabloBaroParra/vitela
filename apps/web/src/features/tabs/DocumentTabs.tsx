@@ -449,10 +449,10 @@ function TabWorkspace({
   autosave,
 }: TabWorkspaceProps) {
   const onDirtyChange = useCallback(
-    (dirty: boolean) => {
+    (dirty: boolean, edited: boolean) => {
       tabs.dirtyChanged(tabKey, dirty);
-      // Saved (or a new document): nothing to recover.
-      if (!dirty) void autosave?.forget(tabKey);
+      // Saved (or a new document): nothing to recover, though a text not sent keeps the tab unsaved.
+      if (!edited) void autosave?.forget(tabKey);
     },
     [tabs, tabKey, autosave],
   );

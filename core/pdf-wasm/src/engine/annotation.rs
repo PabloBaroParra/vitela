@@ -268,10 +268,9 @@ impl Engine {
     pub fn comment_threads(&self, doc: u32) -> Result<Vec<CommentThreadEntry>, JsValue> {
         self.document(doc)
             .map(|open| {
-                open.model
-                    .comment_threads()
-                    .into_iter()
-                    .map(Into::into)
+                let threads = open.model.comment_threads().into_iter();
+                threads
+                    .map(|listed| CommentThreadEntry::new(&open.model, listed))
                     .collect()
             })
             .map_err(js_error)

@@ -80,6 +80,8 @@ export interface NoteSpec {
   readonly grouped?: boolean;
   /** A review state of the note it answers rather than a reply. */
   readonly state?: 'Accepted' | 'Rejected' | 'Completed' | 'None';
+  /** Its `/F` says Locked and LockedContents. */
+  readonly locked?: boolean;
 }
 
 export interface PdfOptions {
@@ -214,12 +216,12 @@ export function buildPdf(pages: readonly PageSpec[], options: PdfOptions = {}): 
 type Body = (text: (value: string) => string) => string;
 
 function noteBody(note: NoteSpec, text: (value: string) => string, parent: number | undefined): string {
-  const { rect, contents, author, date, subtype = 'Text', color, grouped, state } = note;
+  const { rect, contents, author, date, subtype = 'Text', color, grouped, state, locked } = note;
   return (
     `<< /Type /Annot /Subtype /${subtype} /Rect [${rect.join(' ')}] /Contents ${text(contents)}` +
     `${author ? ` /T ${text(author)}` : ''}${date ? ` /M ${text(date)}` : ''}` +
     `${color ? ` /C [${color.join(' ')}]` : ''}${parent ? ` /IRT ${parent} 0 R` : ''}${grouped ? ' /RT /Group' : ''}` +
-    `${state ? ` /StateModel /Review /State /${state}` : ''} >>`
+    `${state ? ` /StateModel /Review /State /${state}` : ''}${locked ? ' /F 640' : ''} >>`
   );
 }
 

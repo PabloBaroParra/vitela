@@ -47,6 +47,17 @@ impl FileComments {
         }
     }
 
+    /// Without those of the opened file a save of `document` leaves out.
+    pub(crate) fn kept_in(mut self, document: &Document, base: &LopdfDocument) -> Self {
+        let leaving = crate::file_comments::leaving(document, base);
+        if !leaving.is_empty() {
+            for entries in &mut self.base {
+                entries.retain(|entry| entry.object.is_none_or(|id| !leaving.contains(&id)));
+            }
+        }
+        self
+    }
+
     /// Those of the page `origin` names, in `/Annots` order; `None` for a
     /// page that came from no file.
     pub(crate) fn page(&self, origin: &PageOrigin) -> Option<&[PdfComment]> {

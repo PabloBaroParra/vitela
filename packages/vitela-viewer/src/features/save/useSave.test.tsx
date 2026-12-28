@@ -117,6 +117,30 @@ describe('useSave', () => {
     expect(result.current.dirty).toBe(false);
   });
 
+  it('sends the text open in a panel, wherever the focus is, before it waits; a recovery copy does not', async () => {
+    const { result } = renderHook(() => useSave(savingEngine().engine, document));
+    const order: string[] = [];
+    const stop = result.current.sendWithSave(() => void order.push('sent'), false);
+    result.current.waitForEdits(async () => order.push('waited'));
+    await result.current.settleQueued();
+    await result.current.settleEdits();
+    expect(order).toEqual(['waited', 'sent', 'waited']);
+    stop();
+    await result.current.settleEdits();
+    expect(order).toEqual(['waited', 'sent', 'waited', 'waited']);
+  });
+
+  it('counts the document as unsaved while a panel holds a text not sent, and as edited only for a real edit', () => {
+    const { result } = renderHook(() => useSave(savingEngine().engine, document));
+    let stop = () => {};
+    act(() => void (stop = result.current.sendWithSave(() => {}, true)));
+    expect([result.current.unsaved, result.current.dirty]).toEqual([true, false]);
+    act(() => stop());
+    expect(result.current.unsaved).toBe(false);
+    act(() => result.current.markDirty());
+    expect(result.current.unsaved).toBe(true);
+  });
+
   describe('with a field still being typed in', () => {
     /** A focused field in the editor (inside `within`), whose leaving is logged as its edit. */
     function typingIn(log: Log, within: 'div' | 'dialog' = 'div') {

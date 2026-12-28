@@ -6,7 +6,7 @@ import type { CommentEntry } from './stops';
 
 const reply = (contents: string, author: string | null = null): CommentReply => ({ contents, author, date: null });
 const comment = (contents: string, author: string | null = null, ...replies: CommentReply[]) => commentThread(contents, { author, replies });
-const entriesOf = (...comments: CommentThread[]): CommentEntry[] => comments.map((one, index) => ({ key: String(index), comment: one }));
+const entriesOf = (...comments: CommentThread[]): CommentEntry[] => comments.map((one, index) => ({ key: String(index), id: null, comment: one }));
 const finds = (query: string, one: CommentThread) => keeper(query, new Set())(one);
 
 describe('foldText', () => {
