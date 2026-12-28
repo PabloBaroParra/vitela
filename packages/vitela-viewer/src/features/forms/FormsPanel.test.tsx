@@ -183,6 +183,13 @@ describe('FormsPanel', () => {
     expect(onFocusField).toHaveBeenLastCalledWith(NAME, NAME.rect);
     fireEvent.blur(getByLabelText('full_name'));
     expect(onBlurField).toHaveBeenCalledTimes(1);
+
+    // Sent with the focus still in it (a save by its key): its ring stays.
+    const kept = getByLabelText('full_name');
+    act(() => kept.focus());
+    onBlurField.mockClear();
+    fireEvent.focusOut(kept);
+    expect(onBlurField).not.toHaveBeenCalled();
     fireEvent.focus(getByRole('radio', { name: 'basic' }));
     expect(onFocusField).toHaveBeenLastCalledWith(PLAN, { left: 72, top: 280, width: 14, height: 14 });
   });

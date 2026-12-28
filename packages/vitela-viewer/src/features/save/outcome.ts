@@ -10,6 +10,10 @@ export type FallbackReason = 'permission' | 'write' | 'unverified';
 export type SaveOutcome =
   /** Written over the file the document was opened from. */
   | { readonly how: 'wrote'; readonly name: string }
+  /** Save as: written to a file the user chose, which is now the document's own. */
+  | { readonly how: 'savedAs'; readonly name: string }
+  /** Save as could not write the file chosen; its bytes were downloaded instead. */
+  | { readonly how: 'rescued'; readonly name: string }
   /** Handed to the page the editor is embedded in (its `onSave`), which now has the edits. */
   | { readonly how: 'delivered'; readonly name: string }
   /** Downloaded as a new copy; the opened file is untouched. */

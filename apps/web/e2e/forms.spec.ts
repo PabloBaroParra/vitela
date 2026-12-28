@@ -59,6 +59,33 @@ test('fills every kind of field, paints the page with it, and saves values that 
   await expect(reopened.getByLabel('country')).toHaveValue('Chile');
 });
 
+test('Ctrl+S saves the field still being typed in, and leaves the focus in it', async ({ page }) => {
+  // Low enough to scroll the field off the screen.
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await loadApp(page);
+  await openFixture(page, ACROFORM);
+  const name = (await openForms(page)).getByLabel('full_name');
+  await expect(name).toHaveValue('Ada Lovelace');
+  await name.fill('Grace Hopper');
+  await expect(page.getByText('Unsaved changes.')).toHaveCount(0);
+  // The pages scrolled away from the field stay where they are, and its ring stays on it.
+  const ring = page.locator('.page-slot[data-page="1"] .annotation-ring');
+  await expect(ring).toHaveCount(1);
+  const pages = page.locator('.viewer__scroller');
+  const scrolled = await pages.evaluate((node) => ((node.scrollTop = node.scrollHeight), node.scrollTop));
+  expect(scrolled).toBeGreaterThan(200);
+  await expect(ring).not.toBeInViewport();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('ControlOrMeta+S')]);
+  await expect(page.getByText(/^Downloaded /)).toBeVisible();
+  expect(Math.abs((await pages.evaluate((node) => node.scrollTop)) - scrolled)).toBeLessThan(2);
+  await expect(ring).toHaveCount(1);
+  await expect(name).toBeFocused();
+  await expect(name).toHaveValue('Grace Hopper');
+
+  await openBytes(page, 'typed.pdf', readFileSync(await download.path()));
+  await expect((await openForms(page)).getByLabel('full_name')).toHaveValue('Grace Hopper');
+});
+
 test('Undo takes a fill back, in the panel and on the page', async ({ page }) => {
   await loadApp(page);
   await openFixture(page, ACROFORM);

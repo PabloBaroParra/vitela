@@ -59,6 +59,8 @@ import { useContentGate } from '../content/useContentMode';
 import { WatermarkControls } from '../watermark/WatermarkControls';
 import { useWatermark, watermarkBusy } from '../watermark/useWatermark';
 import { useSave } from '../save/useSave';
+import type { SaveAsEvents } from '../save/useSaveAs';
+import { tellHost } from '../save/tellHost';
 import { StatusLine } from '../../ui/StatusLine';
 import { useT } from '../../i18n/LocaleContext';
 import type { ViewerMode } from '../viewer/DocumentViewer';
@@ -129,6 +131,8 @@ export interface WorkspaceHandle {
   snapshot(): Promise<WorkspaceSnapshot>;
   /** Saves the open document as the Save button does; nothing when none is open. */
   save(): void;
+  /** Marks the open document unsaved: the file it was opened from no longer has it (another document was saved over it). */
+  markUnsaved(): void;
   /**
    * Closes the open document, back to the intro. Edits not saved are lost:
    * the host asks first (`onDirtyChange` tells it there are some).
@@ -208,6 +212,20 @@ interface DocumentWorkspaceProps {
    */
   readonly onOpened?: (opened: OpenedFile) => void;
   /**
+   * Told when Save as has made the open document another file: from now on
+   * that is its name and what Save writes over. The document, its id and its
+   * edit history stay.
+   */
+  readonly onSavedAs?: (saved: OpenedFile) => void;
+  /**
+   * Told whenever this workspace replaces what a file has: after Save (or a
+   * signature) wrote over it, and in Save as once it is chosen, before the
+   * write, and again once written. A host with that file open in another
+   * workspace marks that one unsaved (`markUnsaved`): its document is on disk
+   * no more. Never waited for, and the save goes on if it fails.
+   */
+  readonly onFileWritten?: (file: WritableFileHandle) => void | Promise<void>;
+  /**
    * Told which document is open, and again whenever that changes: an id
    * unique to each document opened in this workspace, or `null` once none is
    * (at first, and after `close`). A host app keys its page history on it;
@@ -262,13 +280,15 @@ export function DocumentWorkspace({
   onDirtyChange,
   onEdit,
   onOpened,
+  onSavedAs,
+  onFileWritten,
   onDocumentChange,
   onOpenRequest,
   onOpenAbandoned,
   active = true,
   ref,
 }: DocumentWorkspaceProps) {
-  const { state, open, close, submitPassword, cancelPassword, revise, nameSources, keepStampImage, pageCountNow } =
+  const { state, open, close, submitPassword, cancelPassword, revise, becomeFile, nameSources, keepStampImage, pageCountNow } =
     useDocument(engine);
   const { document, activity } = state;
   const t = useT();
@@ -313,7 +333,43 @@ export function DocumentWorkspace({
     }
   }, [activity, document?.generation]);
   // Owned here, above the viewer, so editing screens inside it can flag edits.
-  const save = useSave(engine, document, delivery, onEdit);
+  // Every save goes through `out`: a file written over is told to the host.
+  const reportWritten = useRef(onFileWritten);
+  useEffect(() => {
+    reportWritten.current = onFileWritten;
+  }, [onFileWritten]);
+  const fileWritten = useCallback((file: WritableFileHandle) => tellHost(() => reportWritten.current?.(file)), []);
+  const out = useMemo<Delivery>(() => {
+    const to = delivery ?? browserDelivery;
+    return {
+      prepare: (...asked) => to.prepare(...asked),
+      ...(to.chooseFile ? { chooseFile: (...asked) => to.chooseFile!(...asked) } : {}),
+      deliver: async (request) => {
+        const outcome = await to.deliver(request);
+        const { destination } = request;
+        if (outcome.how === 'wrote' && destination.kind === 'overwrite' && destination.handle) {
+          fileWritten(destination.handle);
+        }
+        return outcome;
+      },
+    };
+  }, [delivery, fileWritten]);
+  const activeNow = useRef(active);
+  useEffect(() => {
+    activeNow.current = active;
+  }, [active]);
+  // Save as makes the open document the file it wrote.
+  const saveAsEvents: SaveAsEvents = {
+    shown: () => activeNow.current,
+    taken: fileWritten,
+    saved: (fileHandle) => {
+      if (!document) return;
+      fileWritten(fileHandle);
+      becomeFile(document.handle, fileHandle);
+      tellHost(() => onSavedAs?.({ name: fileHandle.name, pageCount: pageCountNow(), fileHandle }));
+    },
+  };
+  const save = useSave(engine, document, out, onEdit, saveAsEvents);
   const dirty = save.dirty;
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -353,9 +409,9 @@ export function DocumentWorkspace({
   const visibility = useContext(AnnotationVisibilityContext) ?? ownVisibility;
   // A compressed copy goes where saves go (a download, or the host's onSave)
   // and waits for the same queued edits.
-  const compress = useCompress(engine, document, delivery ?? browserDelivery, save.settleEdits);
+  const compress = useCompress(engine, document, out, save.settleEdits);
   // So does a copy with its annotations flattened.
-  const flatten = useFlatten(engine, document, delivery ?? browserDelivery, save.settleEdits);
+  const flatten = useFlatten(engine, document, out, save.settleEdits);
   // The page the viewer last showed: Export images' "Current page", in either screen.
   const currentPage = useRef(0);
   const reportCurrentPage = useCallback((pageIndex: number) => void (currentPage.current = pageIndex), []);
@@ -368,7 +424,7 @@ export function DocumentWorkspace({
   const toolsButton = useRef<HTMLButtonElement | null>(null);
   const noteTrigger = useCallback((button: HTMLButtonElement) => void (toolsButton.current = button), []);
   // Page images go where a compressed copy goes, after the same queued edits.
-  const exportImages = useExportImages(engine, document, delivery ?? browserDelivery, save.settleEdits, readCurrentPage);
+  const exportImages = useExportImages(engine, document, out, save.settleEdits, readCurrentPage);
   // Print draws what a save would write, after the same queued edits, into a
   // frame inside the editor (never elsewhere on a host's page). Ctrl/⌘+P
   // prints it too while the key is the editor's. A document that withholds
@@ -379,14 +435,14 @@ export function DocumentWorkspace({
   const startPrint = print.print;
   usePrintKey(document ? () => void startPrint() : null, scope);
   // A protected copy goes where a compressed one goes, after the same queued edits.
-  const protect = useProtect(engine, document, delivery ?? browserDelivery, save.settleEdits);
+  const protect = useProtect(engine, document, out, save.settleEdits);
   // So does a copy without the password.
-  const unprotect = useUnprotect(engine, document, delivery ?? browserDelivery, save.settleEdits);
+  const unprotect = useUnprotect(engine, document, out, save.settleEdits);
   // An extracted PDF and a split's parts go there too, after the same queued edits.
-  const extract = useExtract(engine, document, delivery ?? browserDelivery, save.settleEdits, pageCountNow);
-  const split = useSplit(engine, document, delivery ?? browserDelivery, save.settleEdits, pageCountNow);
+  const extract = useExtract(engine, document, out, save.settleEdits, pageCountNow);
+  const split = useSplit(engine, document, out, save.settleEdits, pageCountNow);
   // So does a summary of the comments.
-  const commentExport = useCommentExport(engine, document, delivery ?? browserDelivery, save.settleEdits);
+  const commentExport = useCommentExport(engine, document, out, save.settleEdits);
   // A properties change is an edit: it waits for the queued ones, joins the
   // history, marks the document dirty and is waited for by Save.
   const properties = useDocumentProperties(engine, document, {
@@ -445,7 +501,7 @@ export function DocumentWorkspace({
       open({ name, arrayBuffer: async () => bytes.slice().buffer }, fileHandle),
     [open],
   );
-  const certificate = useCertificateSigning(engine, document, delivery ?? browserDelivery, {
+  const certificate = useCertificateSigning(engine, document, out, {
     settleEdits: save.settleEdits,
     reopen: reopenSigned,
   });
@@ -472,13 +528,14 @@ export function DocumentWorkspace({
     }),
     [pageToolsBusy, openExtract, openSplit],
   );
-  const settleEdits = save.settleEdits;
+  const settleQueued = save.settleQueued;
   const snapshot = useCallback(async (): Promise<WorkspaceSnapshot> => {
     const taken = latest.current.document;
     if (!taken) return { kind: 'clean' };
     const still = () => latest.current.document?.generation === taken.generation;
-    // The edits asked for so far go in, as they do for a save.
-    await settleEdits();
+    // The edits asked for so far go in, as they do for a save; a field being
+    // typed in is left alone, since the user asked for nothing.
+    await settleQueued();
     if (!still()) return { kind: 'busy' };
     if (!latest.current.dirty) return { kind: 'clean' };
     try {
@@ -501,7 +558,7 @@ export function DocumentWorkspace({
       if (!still()) return { kind: 'busy' };
       throw error;
     }
-  }, [engine, settleEdits, pageCountNow]);
+  }, [engine, settleQueued, pageCountNow]);
   const pick = useCallback(() => rootRef.current?.querySelector<HTMLInputElement>('.file-picker input[type="file"]')?.click(), [rootRef]);
   useImperativeHandle(
     ref,
@@ -509,14 +566,19 @@ export function DocumentWorkspace({
       open: (source, fileHandle, opened, recovered) => open(source, fileHandle, opened, recovered),
       snapshot,
       save: save.save,
+      markUnsaved: save.markDirty,
       close,
       pick,
     }),
-    [open, snapshot, save.save, close, pick],
+    [open, snapshot, save.save, save.markDirty, close, pick],
   );
 
   useWorkspaceKeys(
-    { save: document ? save.save : null, open: filePicker && !busy && standIn === undefined ? pick : null },
+    {
+      save: document ? save.save : null,
+      saveAs: save.saveAs && (document ? save.saveAs : null),
+      open: filePicker && !busy && standIn === undefined ? pick : null,
+    },
     scope,
     active,
   );

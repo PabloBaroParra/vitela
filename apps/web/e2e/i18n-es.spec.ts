@@ -79,6 +79,18 @@ test.describe('in Spanish', () => {
       [...node.children].filter((child) => child.getBoundingClientRect().width > 0).map((child) => child.getBoundingClientRect()),
     );
     expect(Math.max(...boxes.map((box) => box.top))).toBeLessThan(Math.min(...boxes.map((box) => box.bottom)));
+    // Zoom, search and Save as, each whole and on that row.
+    const middles: number[] = [];
+    for (const control of [
+      bar(page).getByRole('button', { name: 'Más formas de guardar', exact: true }),
+      bar(page).locator('.page-field__input'),
+      bar(page).getByRole('searchbox'),
+    ]) {
+      await expect(control).toBeInViewport({ ratio: 1 });
+      const box = (await control.boundingBox())!;
+      middles.push(box.y + box.height / 2);
+    }
+    expect(Math.max(...middles) - Math.min(...middles)).toBeLessThan(4);
     // The viewer's own toolbars are in that row too, and the Annotate tools in their panel.
     await expect(bar(page).getByRole('button', { name: 'Deshacer', exact: true })).toBeVisible();
     await expect(page.getByRole('complementary', { name: 'Herramientas: Anotar' })).toBeVisible();

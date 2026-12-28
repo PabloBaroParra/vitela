@@ -478,6 +478,56 @@ describe('App', () => {
         expect(tabNames(queries)).toEqual(['first.pdf', 'second.pdf']);
       });
 
+      it('saved over the file of another tab, a tab takes that file, and the other one is unsaved', async () => {
+        const { launches, launch } = launchQueue();
+        const recents = createRecents(memoryStorage());
+        const queries = render(<App engine={editingEngine()} pathname="/" launches={launches} recents={recents} />);
+        const first = launchHandle('first.pdf');
+        await launch(first);
+        await queries.findByText('first.pdf — 1 page');
+        await launch(launchHandle('second.pdf'));
+        await waitFor(() => expect(shown(queries.container).textContent).toContain('second.pdf — 1 page'));
+
+        vi.stubGlobal('showSaveFilePicker', async () => first);
+        fireEvent.keyDown(window, { key: 'S', ctrlKey: true, shiftKey: true });
+        await waitFor(() => expect(tabNames(queries)).toEqual(['•first.pdf', 'first.pdf']));
+        await waitFor(() => expect(recents.entries()![0]).toMatchObject({ name: 'first.pdf', handle: first }));
+
+        // The file is the second tab's now: opening it again goes there.
+        fireEvent.click(queries.getByRole('tab', { name: 'first.pdf, unsaved changes' }));
+        await launch(first);
+        await waitFor(() => expect(queries.getByRole('tab', { name: 'first.pdf' }).getAttribute('aria-selected')).toBe('true'));
+        expect(tabNames(queries)).toHaveLength(2);
+
+        // A Save as of the first tab that fails gives it nothing: the file is still the second's.
+        fireEvent.click(queries.getByRole('tab', { name: 'first.pdf, unsaved changes' }));
+        const full = { ...launchHandle('full.pdf'), createWritable: async () => Promise.reject(new Error('disk full')) };
+        vi.stubGlobal('showSaveFilePicker', async () => full);
+        fireEvent.keyDown(window, { key: 'S', ctrlKey: true, shiftKey: true });
+        const problem = await queries.findByRole('dialog', { name: 'Could not write full.pdf' });
+        fireEvent.click(within(problem).getByRole('button', { name: 'Close' }));
+        await launch(first);
+        await waitFor(() => expect(queries.getByRole('tab', { name: 'first.pdf' }).getAttribute('aria-selected')).toBe('true'));
+
+        // The first tab writes it back: the file is its own again, and now the second is unsaved.
+        fireEvent.click(queries.getByRole('tab', { name: 'first.pdf, unsaved changes' }));
+        const bar = within(shown(queries.container) as HTMLElement);
+        fireEvent.click(bar.getByRole('button', { name: 'Save' }));
+        await waitFor(() => expect(tabNames(queries)).toEqual(['first.pdf', '•first.pdf']));
+        fireEvent.click(queries.getByRole('tab', { name: 'first.pdf, unsaved changes' }));
+        await launch(first);
+        await waitFor(() => expect(queries.getByRole('tab', { name: 'first.pdf' }).getAttribute('aria-selected')).toBe('true'));
+
+        // Closing the other asks first; once this one is closed, the file still finds a tab.
+        fireEvent.click(queries.getAllByRole('button', { name: 'Close first.pdf' })[1]!);
+        fireEvent.click(await queries.findByRole('button', { name: 'Keep editing' }));
+        fireEvent.click(queries.getAllByRole('button', { name: 'Close first.pdf' })[0]!);
+        await waitFor(() => expect(queries.queryAllByRole('tab')).toHaveLength(0));
+        await launch(first);
+        await act(async () => {});
+        expect(queries.queryAllByRole('tab')).toHaveLength(0);
+      });
+
       it('holds a launch that comes while a dialog is open, and opens it once the dialog closes', async () => {
         const { launches, launch } = launchQueue();
         const queries = render(<App engine={editingEngine()} pathname="/" launches={launches} />);

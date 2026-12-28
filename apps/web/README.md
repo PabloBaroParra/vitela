@@ -580,11 +580,67 @@ anyway**, and retries with the acknowledgement. The copy carries the broken
 signature; the original, untouched, keeps its valid one. An encrypted document
 keeps its encryption (the core's default save intent).
 
+### Save as
+
+In a small menu joined to **Save** (`ui/MenuButton`; under 1400 px Save's icon
+gives it its place, so the bar grows no wider; under 600 px Save is its icon
+alone, which leaves the search field its room), and Ctrl/⌘+Shift+S. In
+`useSaveAs.ts`, as Linux's `write/save.rs` where a browser can follow it.
+
+- **With `showSaveFilePicker`** (Chromium, `platform/savePicker.ts`) the picker
+  opens on the document's name, beside its file. The document then **is** the
+  file chosen: its name, its tab, the Recent list, the recovery copy and the next
+  Save are that file's; the one it came from is not touched, and the edit
+  history stays (Linux reopens the document; here it goes on as it was).
+- **Without one** (Firefox, Safari, a frame the browser shows no picker in) a
+  dialog asks for the name and downloads a **copy**, and says so: the open
+  document keeps its name, its file and its unsaved mark.
+- **Names** typed there go through `fileName.ts`: `.pdf` once, `/ \ : * ? " < > |`
+  as `-`, no dots or spaces at the ends, no device names, at most 200 bytes
+  before the extension; an empty one is refused. The picker's own names are the
+  browser's business.
+- **Order: the bytes first.** Chromium empties the file it hands back, an
+  existing one included. So before the picker opens, a field still being typed
+  in is sent, the queued edits land, the engine makes the bytes, the signature
+  question is answered (any file may be chosen next, the signed one included,
+  and it says so) and the document must still be the one on screen. If any of
+  that fails, no file has been touched. After the picker there is only the
+  write; an edit that lands meanwhile is not in the file, and stays unsaved.
+- **A click gone stale** (`navigator.userActivation`, or the picker refusing for
+  lack of a gesture) opens "Ready: choose where to save", whose button is the
+  fresh click; the bytes are not made again.
+- **A write that fails** may leave the chosen file **empty**, and if it existed
+  its content is lost. It is never deleted: the app cannot know whether it was
+  there before. A dialog says so and keeps the bytes for **Try again** (the same
+  file) and **Save a copy** (a download); the document stays as it was, marked
+  unsaved whichever file it was. A crash (or a closed browser) between the pick
+  and the end of the write can leave the chosen file empty too, with nobody left
+  to say so.
+- **From the pick until the write ends** the document counts as unsaved, edited
+  or not, so closing the tab, a reload and an app update ask or wait.
+- **A file open in another tab** is refused by Linux before anything is
+  written. Here it is already empty by the time the app knows, so the save goes
+  on. Whenever a tab writes a file, with Save, Overwrite or Save as
+  (`onFileWritten`), every other tab on that file keeps its document, marked
+  unsaved; its Save asks first, as for any change on disk, and once it writes
+  the file it is the other tab that is unsaved. Opening the file again goes to
+  the tab that wrote it last, or to the one that is left. **Known limit:** a tab
+  whose file came without a handle (a plain file input) is not recognised as
+  having the file written, so it is not marked.
+- An encrypted document stays encrypted, as with Save.
+
+`e2e/save-as.spec.ts` covers both ways with a fake picker over the
+origin-private file system. **Not covered:** the real picker.
+
 The save state (`useSave`) lives in `DocumentWorkspace`, one per open document.
 It holds a `dirty` flag: editing screens (Organize, T-226) call `useMarkDirty()`
-after each applied edit. Only a save that **wrote over the opened file** clears
-it, and only if no edit came in while it ran; a download or a copy leaves the
-opened file without the edits, so the status says it still has unsaved changes.
+after each applied edit. Only a save that **wrote over the opened file** (or, with
+Save as, the file it became) clears it, and only if no edit came in while it
+ran; a download or a copy leaves the opened file without the edits, so the
+status says it still has unsaved changes.
+A field still being typed in when a save, a print or a copy is asked for with
+its key is sent first and keeps the focus (`commitOpenField.ts`); a recovery
+copy leaves it alone.
 An edit after a save turns "Saved over…" into "Unsaved changes."; nothing sets
 it yet. A hung engine worker is not handled (it would need a worker restart and
 a reopen). The Save

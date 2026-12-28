@@ -10,10 +10,13 @@
 import { checkFileStamp, readFileStamp, sameStamp, type FileStamp } from '../../platform/fileStamp';
 import { ensureWritePermission } from '../../platform/fileWrite';
 import type { WritableFileHandle } from '../../platform/fileHandle';
+import { pickSaveFile, type FileChoice } from '../../platform/savePicker';
 import { downloadBytes } from './download';
 import type { SaveOutcome } from './outcome';
 import { saveBytes } from './saveBytes';
 import { saveCopy } from './saveCopy';
+
+export type { FileChoice } from '../../platform/savePicker';
 
 /**
  * What the user asked for: write over the opened file, save a new copy, or
@@ -74,6 +77,15 @@ export interface Delivery {
     accepted?: FileStamp,
   ) => Promise<Destination | null>;
   readonly deliver: Deliver;
+  /**
+   * Save as: asks for a new file to write, suggesting a name, near the opened
+   * file. The bytes are made before it is called. `unavailable` where the
+   * browser has no picker: the editor asks for a name and delivers a `newFile`;
+   * `needsGesture` when it wants a fresh click: the editor asks for one. Left
+   * out by a delivery that decides itself where bytes go (a host's `onSave`):
+   * Save as is then not offered.
+   */
+  readonly chooseFile?: (suggestedName: string, near?: WritableFileHandle) => Promise<FileChoice>;
 }
 
 async function prepare(intent: SaveIntent, source: SaveSource, accepted?: FileStamp): Promise<Destination | null> {
@@ -132,4 +144,4 @@ async function deliver({ bytes, name, type, destination }: DeliverRequest): Prom
 }
 
 /** The delivery the app uses: the browser's file APIs and a download. */
-export const browserDelivery: Delivery = { prepare, deliver };
+export const browserDelivery: Delivery = { prepare, deliver, chooseFile: (name, near) => pickSaveFile(name, near) };

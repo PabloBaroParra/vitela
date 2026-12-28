@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EngineError, type DocumentInfo, type DocumentProperties, type RenderedPage } from '@vitela/core';
 import { fakeEngine } from '../../test/fakeEngine';
-import { createRef, type ReactNode } from 'react';
+import { createRef, type ComponentProps, type ReactNode } from 'react';
 import type { WritableFileHandle } from '../../platform/fileHandle';
 import { checkFileStamp } from '../../platform/fileStamp';
 import type { DeliverRequest, Delivery } from '../save/delivery';
@@ -855,7 +855,7 @@ describe('DocumentWorkspace', () => {
   describe('crash recovery', () => {
     const saved = new Uint8Array([37, 80, 68, 70, 9]);
     const source = { name: 'report.pdf', arrayBuffer: async () => new ArrayBuffer(4) };
-    function recovering(overrides: Parameters<typeof fakeEngine>[0] = {}) {
+    function recovering(overrides: Parameters<typeof fakeEngine>[0] = {}, props: Partial<ComponentProps<typeof DocumentWorkspace>> = {}) {
       const workspace = createRef<WorkspaceHandle>();
       const dirty: boolean[] = [];
       const view = render(
@@ -869,6 +869,7 @@ describe('DocumentWorkspace', () => {
           })}
           intro={(action) => action}
           onDirtyChange={(value) => dirty.push(value)}
+          {...props}
           ref={workspace}
         />,
       );
@@ -904,6 +905,59 @@ describe('DocumentWorkspace', () => {
         opened: { lastModified: 1000, size: 4 },
         breaksSignatures: false,
       });
+    });
+
+    it('saved as another file it is that file: its name, where Save writes, and what recovery keeps', async () => {
+      const writes: string[] = [];
+      const handleOf = (name: string): WritableFileHandle => ({
+        name,
+        createWritable: async () => ({ write: async () => void writes.push(name), close: async () => {} }),
+        getFile: async () => ({ lastModified: 1, size: 4 }),
+      });
+      const target = handleOf('final.pdf');
+      vi.stubGlobal('showSaveFilePicker', async () => target);
+      const told: unknown[] = [];
+      const { workspace, dirty, findByText, getByRole } = recovering({}, { onFileWritten: (h) => void told.push(h), onSavedAs: (s) => told.push(s) });
+      act(() => workspace.current!.open(source, handleOf('report.pdf'), undefined, { breaksSignatures: false }));
+      await findByText('Unsaved changes.');
+      fireEvent.keyDown(getByRole('button', { name: 'Save' }), { key: 'S', ctrlKey: true, shiftKey: true });
+      expect(await findByText('final.pdf — 2 pages')).toBeTruthy();
+      // Once as it is chosen (the browser empties it), once written.
+      expect(told).toEqual([target, target, { name: 'final.pdf', pageCount: 2, fileHandle: target }]);
+      expect(dirty.at(-1)).toBe(false);
+
+      act(() => workspace.current!.save());
+      await findByText('Saved over final.pdf.');
+      expect(writes).toEqual(['final.pdf', 'final.pdf']);
+      expect(told).toHaveLength(4);
+      act(() => workspace.current!.markUnsaved());
+      await findByText('Unsaved changes.');
+      expect(await workspace.current!.snapshot()).toMatchObject({ kind: 'document', name: 'final.pdf', fileHandle: target });
+    });
+
+    it.each([
+      ['throws', () => { throw new Error('host'); }],
+      ['rejects', () => Promise.reject(new Error('host'))],
+      ['never answers', () => new Promise<void>(() => {})],
+    ])('saves whatever the host does when told of the file written: it %s', async (_how, onFileWritten) => {
+      const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+      const writes: string[] = [];
+      const handleOf = (name: string): WritableFileHandle => ({
+        name,
+        createWritable: async () => ({ write: async () => void writes.push(name), close: async () => {} }),
+        getFile: async () => ({ lastModified: 1, size: 4 }),
+      });
+      vi.stubGlobal('showSaveFilePicker', async () => handleOf('final.pdf'));
+      const { workspace, dirty, findByText, getByRole } = recovering({}, { onFileWritten });
+      act(() => workspace.current!.open(source, handleOf('report.pdf'), undefined, { breaksSignatures: false }));
+      await findByText('Unsaved changes.');
+      fireEvent.keyDown(getByRole('button', { name: 'Save' }), { key: 'S', ctrlKey: true, shiftKey: true });
+      await findByText('Saved as final.pdf. It is now the open document.');
+      act(() => workspace.current!.save());
+      await findByText('Saved over final.pdf.');
+      expect(writes).toEqual(['final.pdf', 'final.pdf']);
+      expect(dirty.at(-1)).toBe(false);
+      debug.mockRestore();
     });
 
     it('never hands out the bytes of a document that holds encrypted content', async () => {

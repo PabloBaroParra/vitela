@@ -3,6 +3,7 @@
 // intent lands in the same place, the callback, so the destination is only a
 // placeholder `deliver` ignores. So does every other file the editor writes
 // (a compressed copy, exported page images, a comment summary): the media type tells them apart.
+// Names and places are the host's to decide, so there is no Save as.
 
 import type { Delivery } from './delivery';
 import { PDF_TYPE } from './download';
