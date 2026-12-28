@@ -110,9 +110,13 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   `AnnotationNotFound`. `comments(handle)` lists the file's own comments
   (read-only) and the session's notes; `commentThreads(handle)` lists them
   (`CommentThread`) with their `replies` under them, the entries of
-  `comments` that are part of them (`listed`), their `subtype`, `color`,
+  `comments` that are part of them (`listed`; an annotation with text grouped
+  with another, `/RT /Group`, is a thread of its own), their `subtype`, `color`,
   dates (`D:YYYYMMDDHHmmSS` and `Z` or `+HH'mm'`; `null` when the file's is
-  missing or not a valid date) and whether they are `resolved`. It is not
+  missing or not a valid date) and `fileDate` (the file's own string, of the
+  last change first, to show it no more precise than it is), their `status` (`Accepted`, `Rejected`,
+  `Completed` or `null`), whether that makes them `resolved`, and the
+  `annotationId` `comments` gives them. It is not
   refused for permissions: check `textExtractionAllowed` before taking the text
   out of the document. `freeTextLayout` lays text out the way
   a free-text box will draw it; `stampPlacement` sizes a dropped image. A
@@ -510,7 +514,7 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   `FieldValue`, `WatermarkEdit`, `WatermarkMark`, `WatermarkDefaults`,
   `PageContent`, `ContentItem`, `ContentRun`, `ContentImage`, `ContentPath`,
   `ContentFontKind`, `TextBlock`, `TextLine`, `TextRunStyle`,
-  `EditedDocument`, `Annotation`, `Comment`, `CommentReply`, `CommentThread`,
+  `EditedDocument`, `Annotation`, `Comment`, `CommentReply`, `CommentThread`, `ReviewStatus`,
   `FormField`,
   `RadioButton`, `FreeTextLayout`, `FreeTextLine`, `Rgb`,
   `PageRect`, `DocumentBlock`, `BlockSource`, `PreparedImport`,

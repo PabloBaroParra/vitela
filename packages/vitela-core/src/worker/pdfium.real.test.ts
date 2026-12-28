@@ -421,7 +421,7 @@ describe('real pdfium chromium/7763 + core/pdf-wasm', () => {
     const comments = await engine.comments(handle);
     expect(comments.at(-1)).toMatchObject({ contents: 'Mine', author: null, date: null, annotationId: 2 });
     const [thread] = await engine.commentThreads(handle);
-    expect(thread).toMatchObject({ pageIndex: 0, subtype: 'Text', contents: 'Mine', author: null, date: null, color: null, resolved: false, replies: [], listed: [{ contents: 'Mine', author: null }] });
+    expect(thread).toMatchObject({ pageIndex: 0, subtype: 'Text', contents: 'Mine', author: null, date: null, color: null, resolved: false, status: null, annotationId: 2, replies: [], listed: [{ contents: 'Mine', author: null }] });
     expectBox(thread!.rect, { left: 300, top: 300, width: 20, height: 20 });
     await expect(engine.freeTextLayout('日', 100, 40)).rejects.toMatchObject({ name: 'EncodingGap' });
     await engine.close(handle);

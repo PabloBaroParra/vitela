@@ -2,8 +2,9 @@
 //!
 //! [`crate::comments`] lists every annotation with text on its own row;
 //! [`crate::comment_threads`] keeps only what a thread shows, so a review
-//! state's text, a `/Marked` state and a `/RT /Group` member have a row but
-//! no place in a thread. A shell that shows the rows and then acts on whole
+//! state's text and a `/Marked` state have a row but no place in a thread.
+//! Nor has a `/RT /Group` member; one with text is a thread of its own here,
+//! as what it is grouped with may say nothing and not be listed. A shell that shows the rows and then acts on whole
 //! threads (exporting the ones its search left on screen) needs the link
 //! back. Reads only; neither of the two lists changes.
 
@@ -12,9 +13,10 @@ use std::collections::HashMap;
 use pdf_document::{Annotation, AnnotationId, Document, PageOrigin};
 use pdf_manip::{LopdfDocument, PdfComment};
 
+use crate::bridge::ImportedSources;
 use crate::comments::{
-    comment_threads, comments, file_roots, lifted_by_object, parent_indices, session_roots,
-    thread_roots, Comment, CommentThread,
+    comment_threads_of, comments_of, file_roots, lifted_by_object, parent_indices, session_roots,
+    thread_roots, Comment, CommentThread, FileComments, GroupMembers,
 };
 use crate::imported_sources::ImportedSourceRegistry;
 
@@ -27,10 +29,11 @@ pub struct ListedThread {
     pub listed: Vec<Comment>,
 }
 
-/// Every thread of [`comment_threads`], in its order, with the rows of
-/// [`comments`] it accounts for: its root, its replies, and every other
+/// Every thread of [`crate::comment_threads`], in its order, and one for each
+/// `/RT /Group` member with text among those read from its page's file; each
+/// with the rows of [`crate::comments`] it accounts for: its root, its replies, and every other
 /// annotation with text whose `/IRT` chain leads to one of them. A row
-/// belongs to the nearest thread up its chain. A state or a group member whose
+/// belongs to the nearest thread up its chain. A state whose
 /// chain leads nowhere (its target is gone) is in no thread at all; a reply
 /// left so is a thread of its own.
 pub fn listed_threads(
@@ -38,26 +41,22 @@ pub fn listed_threads(
     base: &LopdfDocument,
     imported: &ImportedSourceRegistry,
 ) -> Vec<ListedThread> {
-    let mut threads: Vec<ListedThread> = comment_threads(document, base, imported)
-        .into_iter()
-        .map(|thread| ListedThread {
-            thread,
-            listed: Vec::new(),
-        })
-        .collect();
+    let pairs = imported.pairs();
+    let files = FileComments::read(base, ImportedSources::new(&pairs));
+    let mut threads: Vec<ListedThread> =
+        comment_threads_of(document, &files, GroupMembers::Threads)
+            .into_iter()
+            .map(|thread| ListedThread {
+                thread,
+                listed: Vec::new(),
+            })
+            .collect();
     let opened = Source {
-        pages: base.comments(),
         lifted: lifted_by_object(document),
     };
-    let sources: HashMap<_, _> = imported
-        .pairs()
-        .into_iter()
-        .map(|(id, source)| {
-            let pages = source.comments();
-            let lifted = HashMap::new();
-            (id, Source { pages, lifted })
-        })
-        .collect();
+    let added = Source {
+        lifted: HashMap::new(),
+    };
 
     // Everywhere the model's own annotations lead, then page by page the
     // file's, which may lead to one of those.
@@ -71,17 +70,12 @@ pub fn listed_threads(
         }
     }
     for (position, page) in document.pages.iter().enumerate() {
-        let found = match page.origin {
-            PageOrigin::Base { page_index } => Some((&opened, page_index)),
-            PageOrigin::Imported { source, page_index } => {
-                sources.get(&source).map(|source| (source, page_index))
-            }
-            _ => None,
-        };
-        let Some((source, entries)) =
-            found.and_then(|(source, at)| Some((source, source.pages.get(at as usize)?)))
-        else {
+        let Some(entries) = files.page(&page.origin) else {
             continue;
+        };
+        let source = match page.origin {
+            PageOrigin::Base { .. } => &opened,
+            _ => &added,
         };
         let own = file_threads.remove(&position).unwrap_or_default();
         let threads_of = source.threads_of(entries, &own, &by_annotation);
@@ -104,7 +98,7 @@ pub fn listed_threads(
     // The rows without an id are a page's own entries that were not lifted
     // and have text, in the file's order: what `rows` holds.
     let mut unnamed: HashMap<usize, usize> = HashMap::new();
-    for row in comments(document, base, imported) {
+    for row in comments_of(document, &files) {
         let thread = match row.annotation {
             Some(id) => by_annotation.get(&id).copied(),
             None => {
@@ -141,10 +135,9 @@ fn model_threads(document: &Document, threads: &[ListedThread]) -> HashMap<Annot
         .collect()
 }
 
-/// One PDF's comments, page by page.
+/// What is known of the PDF a page came from.
 struct Source {
-    pages: Vec<Vec<PdfComment>>,
-    /// Those the model holds, by object: the opened file's.
+    /// Its comments the model holds, by object: the opened file's.
     lifted: HashMap<lopdf::ObjectId, AnnotationId>,
 }
 
@@ -166,13 +159,13 @@ impl Source {
             .iter()
             .map(|entry| self.annotation(entry).and_then(thread_of))
             .collect();
-        // `comment_threads` threads the entries that were not lifted among
+        // `comment_threads_of` threads the entries that were not lifted among
         // themselves: its nth such thread is the nth root found here.
         let unlifted: Vec<usize> = (0..entries.len())
             .filter(|&at| self.annotation(&entries[at]).is_none())
             .collect();
         let list: Vec<&PdfComment> = unlifted.iter().map(|&at| &entries[at]).collect();
-        let roots = file_roots(&list);
+        let roots = file_roots(&list, GroupMembers::Threads);
         let by_root: HashMap<usize, usize> = (0..list.len())
             .filter(|&at| roots[at] == Some(at))
             .zip(own.iter().copied())

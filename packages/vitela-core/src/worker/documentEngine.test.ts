@@ -1109,9 +1109,12 @@ function fakeCore(
           contents: 'Check this',
           author: 'Ana',
           date: 'D:20261210090500Z',
+          fileDate: 'D:20261210',
           color: 0xffe600,
           resolved: true,
-          replies: [{ contents: 'Fixed', author: 'Ben', date: undefined, free: () => freed.push('reply') }],
+          status: 'Completed',
+          annotationId: undefined,
+          replies: [{ contents: 'Fixed', author: 'Ben', date: undefined, fileDate: undefined, free: () => freed.push('reply') }],
           listed: [
             {
               page: 0,
@@ -2342,9 +2345,12 @@ describe('documentEngine annotations', () => {
         contents: 'Check this',
         author: 'Ana',
         date: 'D:20261210090500Z',
+        fileDate: 'D:20261210',
         color: { r: 255, g: 230, b: 0 },
         resolved: true,
-        replies: [{ contents: 'Fixed', author: 'Ben', date: null }],
+        status: 'Completed',
+        annotationId: null,
+        replies: [{ contents: 'Fixed', author: 'Ben', date: null, fileDate: null }],
         listed: [{ contents: 'Completed set by Ben', author: 'Ben' }],
       },
     ]);

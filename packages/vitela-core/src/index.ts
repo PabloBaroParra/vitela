@@ -39,6 +39,7 @@ export type {
   Comment,
   CommentReply,
   CommentThread,
+  ReviewStatus,
   CompressedDocument,
   CompressPreset,
   CompressRefusal,

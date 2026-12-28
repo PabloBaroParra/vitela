@@ -1,10 +1,11 @@
 // Which comments the panel's search and author filter leave listed, by the
 // Linux shell's rules (apps/linux-gtk/src/app/comments/filter.rs). A comment
-// is searched by its author and its text, whatever the case and accents, and
-// must hold every word of the query, in any order. Of the authors picked, any
-// will do. Both must keep a comment for it to be listed. Pure.
+// is searched by its author, its text and those of its replies, whatever the
+// case and accents, and must hold every word of the query, anywhere and in any
+// order. Of the authors picked, any will do, of the comment or of a reply.
+// Both must keep a comment for it to be listed. Pure.
 
-import type { Comment } from '@vitela/core';
+import type { CommentReply, CommentThread } from '@vitela/core';
 import type { CommentEntry } from './stops';
 
 /** Who wrote a comment; `null` when the file does not say. */
@@ -41,23 +42,33 @@ export function terms(query: string): string[] {
   return foldText(query).split(/\s+/).filter(Boolean);
 }
 
-export function authorOf({ author }: Pick<Comment, 'author'>): Author {
+export function authorOf({ author }: Pick<CommentReply, 'author'>): Author {
   return author?.trim() || null;
 }
 
-/** What a comment is searched by, folded: a line each, so no word is found across the two. */
-export function searchable(comment: Pick<Comment, 'author' | 'contents'>): string {
-  return foldText(`${authorOf(comment) ?? ''}\n${comment.contents}`);
+/** Authors and texts, folded: a line each, so no word is found across two. */
+function searchable(comments: readonly CommentReply[]): string {
+  return foldText(comments.map((comment) => `${authorOf(comment) ?? ''}\n${comment.contents}`).join('\n'));
 }
 
-/** Whether what `searchable` gave holds every one of the `terms`. */
-export function matches(text: string, words: readonly string[]): boolean {
-  return words.every((word) => text.includes(word));
+interface Searched {
+  readonly own: string;
+  readonly replies: string;
+}
+/** Folding them all takes longer than looking in them: once, not at each letter typed. */
+const folded = new WeakMap<CommentThread, Searched>();
+
+function searchedBy(thread: CommentThread): Searched {
+  const known = folded.get(thread);
+  if (known) return known;
+  const searched = { own: searchable([thread]), replies: searchable(thread.replies) };
+  folded.set(thread, searched);
+  return searched;
 }
 
 /** The authors there are, each once: alphabetically (folded), "no author" last. */
 export function authorsIn(entries: readonly CommentEntry[]): Author[] {
-  const authors = new Set(entries.map(({ comment }) => authorOf(comment)));
+  const authors = new Set(entries.flatMap(({ comment }) => [authorOf(comment), ...comment.replies.map(authorOf)]));
   const named = [...authors].filter((author) => author !== null).map((name) => ({ name, folded: foldText(name) }));
   named.sort((a, b) => order(a.folded, b.folded) || order(a.name, b.name));
   return [...named.map(({ name }) => name), ...(authors.has(null) ? [null] : [])];
@@ -83,9 +94,13 @@ export function keepPresent(picked: ReadonlySet<Author>, present: readonly Autho
 }
 
 /** Which comments the search and the filter both keep: the one rule for the rows and for what they export. */
-export function keeper(query: string, picked: ReadonlySet<Author>): (comment: Pick<Comment, 'author' | 'contents'>) => boolean {
+export function keeper(query: string, picked: ReadonlySet<Author>): (thread: CommentThread) => boolean {
   const words = terms(query);
-  return (comment) => (picked.size === 0 || picked.has(authorOf(comment))) && matches(searchable(comment), words);
+  return (thread) => {
+    if (picked.size > 0 && ![thread, ...thread.replies].some((comment) => picked.has(authorOf(comment)))) return false;
+    const { own, replies } = searchedBy(thread);
+    return words.every((word) => own.includes(word) || replies.includes(word));
+  };
 }
 
 /** The entries the search and the filter both keep, in their order. */
@@ -93,4 +108,14 @@ export function narrow(entries: readonly CommentEntry[], query: string, picked: 
   if (terms(query).length === 0 && picked.size === 0) return entries;
   const kept = keeper(query, picked);
   return entries.filter(({ comment }) => kept(comment));
+}
+
+/** The keys of the entries with a reply that holds one of the words, or by an author picked. */
+export function foundInReplies(entries: readonly CommentEntry[], query: string, picked: ReadonlySet<Author>): ReadonlySet<string> {
+  const words = terms(query);
+  const found = entries.filter(
+    ({ comment }) =>
+      words.some((word) => searchedBy(comment).replies.includes(word)) || comment.replies.some((reply) => picked.has(authorOf(reply))),
+  );
+  return new Set(found.map(({ key }) => key));
 }

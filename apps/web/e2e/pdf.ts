@@ -76,6 +76,8 @@ export interface NoteSpec {
   readonly color?: readonly [number, number, number];
   /** The note this one answers (`/IRT`): its place among the page's notes, before this one. */
   readonly replyTo?: number;
+  /** Grouped with the note it answers (`/RT /Group`) rather than a reply. */
+  readonly grouped?: boolean;
   /** A review state of the note it answers rather than a reply. */
   readonly state?: 'Accepted' | 'Rejected' | 'Completed' | 'None';
 }
@@ -212,11 +214,11 @@ export function buildPdf(pages: readonly PageSpec[], options: PdfOptions = {}): 
 type Body = (text: (value: string) => string) => string;
 
 function noteBody(note: NoteSpec, text: (value: string) => string, parent: number | undefined): string {
-  const { rect, contents, author, date, subtype = 'Text', color, state } = note;
+  const { rect, contents, author, date, subtype = 'Text', color, grouped, state } = note;
   return (
     `<< /Type /Annot /Subtype /${subtype} /Rect [${rect.join(' ')}] /Contents ${text(contents)}` +
     `${author ? ` /T ${text(author)}` : ''}${date ? ` /M ${text(date)}` : ''}` +
-    `${color ? ` /C [${color.join(' ')}]` : ''}${parent ? ` /IRT ${parent} 0 R` : ''}` +
+    `${color ? ` /C [${color.join(' ')}]` : ''}${parent ? ` /IRT ${parent} 0 R` : ''}${grouped ? ' /RT /Group' : ''}` +
     `${state ? ` /StateModel /Review /State /${state}` : ''} >>`
   );
 }

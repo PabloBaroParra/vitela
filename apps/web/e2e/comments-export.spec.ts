@@ -93,12 +93,13 @@ Color: #FFE600
   await expect(page.getByText('Unsaved changes.')).toHaveCount(0);
 });
 
-test('a review state with text brings its thread along when it is what the panel lists', async ({ page }) => {
+test('a comment whose reply the search finds is exported whole, a review state not as text but as its status', async ({ page }) => {
   await loadApp(page);
   const reviewed: PageSpec = {
     ...LETTER,
     notes: [
       { rect: at(700), contents: 'Check the total;=1+1', author: 'Ana' },
+      { rect: at(700), contents: 'Fixed', author: 'Ben', replyTo: 0 },
       { rect: at(700), contents: 'Completed set by Ben', author: 'Ben', replyTo: 0, state: 'Completed' },
       { rect: at(500), contents: 'Typo', author: 'Ana' },
     ],
@@ -106,12 +107,14 @@ test('a review state with text brings its thread along when it is what the panel
   await openBytes(page, 'report.pdf', buildPdf([reviewed]));
   await page.getByRole('button', { name: 'Comments', exact: true }).click();
   await panel(page).getByRole('searchbox').fill('completed set');
+  await expect(panel(page).getByText('No comments match.')).toBeVisible();
+  await panel(page).getByRole('searchbox').fill('fixed');
   await expect(panel(page).locator('.comment-row')).toHaveCount(1);
   await menu(page).click();
   await page.getByRole('menuitem', { name: 'CSV spreadsheet (.csv)' }).click();
   const csv = await downloaded(page, () => page.getByRole('button', { name: 'Shown (1)' }).click());
   expect(csv.text).toBe(
-    "\uFEFFThread,Page,Type,Entry,Author,Date,Color,Status,Text\r\n1,1,Note,Comment,Ana,,,Resolved,Check the total;'=1+1\r\n",
+    "\uFEFFThread,Page,Type,Entry,Author,Date,Color,Status,Text\r\n1,1,Note,Comment,Ana,,,Resolved,Check the total;'=1+1\r\n1,1,Note,Reply,Ben,,,Resolved,Fixed\r\n",
   );
 });
 

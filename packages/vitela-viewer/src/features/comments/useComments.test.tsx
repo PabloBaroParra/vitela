@@ -1,22 +1,14 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { Comment, Engine } from '@vitela/core';
+import type { CommentThread, Engine } from '@vitela/core';
+import { commentThread } from '../../test/commentThread';
 import { fakeEngine } from '../../test/fakeEngine';
 import { useComments } from './useComments';
 
-const comment = (contents: string): Comment => ({
-  pageIndex: 0,
-  rect: { left: 0, top: 0, width: 1, height: 1 },
-  contents,
-  author: null,
-  date: null,
-  annotationId: null,
-});
-
 function deferred() {
-  let resolve!: (value: Comment[]) => void;
+  let resolve!: (value: CommentThread[]) => void;
   let reject!: (error: unknown) => void;
-  const promise = new Promise<Comment[]>((yes, no) => {
+  const promise = new Promise<CommentThread[]>((yes, no) => {
     resolve = yes;
     reject = no;
   });
@@ -30,7 +22,7 @@ function setup() {
     asked.push(answer);
     return answer.promise;
   });
-  const engine: Engine = fakeEngine({ comments });
+  const engine: Engine = fakeEngine({ commentThreads: comments });
   const view = renderHook(({ revision, structure }) => useComments(engine, 1, revision, structure), {
     initialProps: { revision: {} as object, structure: 'p' },
   });
@@ -38,7 +30,7 @@ function setup() {
     const { state } = view.result.current;
     return [state.status, state.comments.map(({ contents }) => contents)];
   };
-  const settle = (index: number, ...texts: string[]) => act(async () => asked[index]!.resolve(texts.map(comment)));
+  const settle = (index: number, ...texts: string[]) => act(async () => asked[index]!.resolve(texts.map((text) => commentThread(text))));
   return { ...view, asked, shown, settle };
 }
 

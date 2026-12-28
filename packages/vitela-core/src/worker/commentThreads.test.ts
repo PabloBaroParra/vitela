@@ -20,14 +20,17 @@ describe('commentThreads', () => {
       contents: 'Hi',
       author: undefined,
       date: undefined,
+      fileDate: undefined,
       color: undefined,
       resolved: false,
+      status: undefined,
+      annotationId: undefined,
       replies: [],
       listed: [],
       free: () => freed.push('thread'),
       ...over,
     });
-    const reply = { contents: 'Fixed', author: 'Ben', date: undefined, free: () => freed.push('reply') };
+    const reply = { contents: 'Fixed', author: 'Ben', date: undefined, fileDate: 'last week', free: () => freed.push('reply') };
     const state = {
       page: 0,
       rect: new Float64Array([40, 600, 20, 20]),
@@ -39,7 +42,7 @@ describe('commentThreads', () => {
     };
     const threads = commentThreads(
       [
-        entry({ subtype: 'Highlight', author: 'Ana', date: 'D:20261210090500Z', color: 0xffe600, resolved: true, replies: [reply], listed: [state] }),
+        entry({ subtype: 'Highlight', author: 'Ana', date: 'D:20261210090500Z', fileDate: 'D:20261210', color: 0xffe600, resolved: true, status: 'Completed', annotationId: 4, replies: [reply], listed: [state] }),
         entry({}),
         // A page that is gone.
         entry({ page: 7 }),
@@ -55,12 +58,15 @@ describe('commentThreads', () => {
         contents: 'Hi',
         author: 'Ana',
         date: 'D:20261210090500Z',
+        fileDate: 'D:20261210',
         color: { r: 255, g: 230, b: 0 },
         resolved: true,
-        replies: [{ contents: 'Fixed', author: 'Ben', date: null }],
+        status: 'Completed',
+        annotationId: 4,
+        replies: [{ contents: 'Fixed', author: 'Ben', date: null, fileDate: 'last week' }],
         listed: [{ contents: 'Completed set by Ben', author: null }],
       },
-      { pageIndex: 0, rect, subtype: 'Text', contents: 'Hi', author: null, date: null, color: null, resolved: false, replies: [], listed: [] },
+      { pageIndex: 0, rect, subtype: 'Text', contents: 'Hi', author: null, date: null, fileDate: null, color: null, resolved: false, status: null, annotationId: null, replies: [], listed: [] },
     ]);
     expect(freed).toEqual(['reply', 'listed', 'thread', 'thread', 'thread']);
   });

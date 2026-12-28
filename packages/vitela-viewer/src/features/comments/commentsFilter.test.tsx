@@ -3,9 +3,10 @@
 
 import { cleanup, fireEvent, render, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Comment } from '@vitela/core';
+import type { CommentThread } from '@vitela/core';
 import { LocaleProvider } from '../../i18n/LocaleContext';
 import type { Locale } from '../../i18n/locale';
+import { commentThread } from '../../test/commentThread';
 import { CommentsPanel } from './CommentsPanel';
 import { commentEntries } from './stops';
 import { useCommentFilter } from './useCommentFilter';
@@ -13,16 +14,9 @@ import type { CommentsState } from './useComments';
 
 afterEach(cleanup);
 
-const comment = (contents: string, author: string | null, pageIndex = 0): Comment => ({
-  pageIndex,
-  rect: { left: 0, top: 0, width: 10, height: 10 },
-  contents,
-  author,
-  date: null,
-  annotationId: null,
-});
+const comment = (contents: string, author: string | null, pageIndex = 0) => commentThread(contents, { author, pageIndex });
 const three = [comment('Revisión del total', 'Ana'), comment('Check the title', 'Bea', 1), comment('Loose end', null, 2)];
-const ready = (comments: readonly Comment[]): CommentsState => ({ status: 'ready', comments });
+const ready = (comments: readonly CommentThread[]): CommentsState => ({ status: 'ready', comments });
 
 const onClose = vi.fn();
 
@@ -48,7 +42,7 @@ function Host({ state, shown = true, locale = 'en' }: { state: CommentsState; sh
   );
 }
 
-function open(comments: readonly Comment[] = three, locale?: Locale) {
+function open(comments: readonly CommentThread[] = three, locale?: Locale) {
   onClose.mockClear();
   const view = render(<Host state={ready(comments)} locale={locale} />);
   const panel = () => view.getByRole('complementary');
@@ -63,7 +57,7 @@ function open(comments: readonly Comment[] = three, locale?: Locale) {
     authors: () => [...panel().querySelectorAll('.comments-filter__author')].map((label) => label.textContent),
     said: () => panel().querySelector('.comments-filter__count')?.textContent,
     clear: () => view.queryByRole('button', { name: 'Clear search and filter' }),
-    show: (next: readonly Comment[]) => view.rerender(<Host state={ready(next)} locale={locale} />),
+    show: (next: readonly CommentThread[]) => view.rerender(<Host state={ready(next)} locale={locale} />),
     become: (state: CommentsState, shown = true) => view.rerender(<Host state={state} shown={shown} locale={locale} />),
   };
 }

@@ -1,4 +1,4 @@
-// Every comment of the document, asked of the core again after each edit
+// Every comment of the document, with its replies, asked of the core again after each edit
 // (they come back in its order, merged with the session's notes). One request
 // at a time: edits made while one is being answered are covered by a single
 // request after it, and only the answer to the latest is shown. The list of
@@ -6,11 +6,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorMessage } from '@vitela/core';
-import type { Comment, DocumentHandle, Engine } from '@vitela/core';
+import type { CommentThread, DocumentHandle, Engine } from '@vitela/core';
 
 export type CommentsState =
-  | { readonly status: 'loading' | 'ready'; readonly comments: readonly Comment[] }
-  | { readonly status: 'failed'; readonly comments: readonly Comment[]; readonly message: string };
+  | { readonly status: 'loading' | 'ready'; readonly comments: readonly CommentThread[] }
+  | { readonly status: 'failed'; readonly comments: readonly CommentThread[]; readonly message: string };
 
 const LOADING: CommentsState = { status: 'loading', comments: [] };
 
@@ -60,7 +60,7 @@ export function useComments(engine: Engine, handle: DocumentHandle, revision: un
 
 async function load({ engine, handle }: Request): Promise<CommentsState> {
   try {
-    return { status: 'ready', comments: await engine.comments(handle) };
+    return { status: 'ready', comments: await engine.commentThreads(handle) };
   } catch (error) {
     return { status: 'failed', comments: [], message: errorMessage(error) };
   }

@@ -1,18 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { Comment } from '@vitela/core';
-import { authorOf, authorsIn, foldText, keepPresent, matches, narrow, searchable, terms } from './commentFilter';
+import type { CommentReply, CommentThread } from '@vitela/core';
+import { commentThread } from '../../test/commentThread';
+import { authorOf, authorsIn, foldText, foundInReplies, keeper, keepPresent, narrow, terms } from './commentFilter';
 import type { CommentEntry } from './stops';
 
-const comment = (contents: string, author: string | null = null): Comment => ({
-  pageIndex: 0,
-  rect: { left: 0, top: 0, width: 10, height: 10 },
-  contents,
-  author,
-  date: null,
-  annotationId: null,
-});
-const entriesOf = (...comments: Comment[]): CommentEntry[] => comments.map((one, index) => ({ key: String(index), comment: one }));
-const finds = (query: string, one: Comment) => matches(searchable(one), terms(query));
+const reply = (contents: string, author: string | null = null): CommentReply => ({ contents, author, date: null });
+const comment = (contents: string, author: string | null = null, ...replies: CommentReply[]) => commentThread(contents, { author, replies });
+const entriesOf = (...comments: CommentThread[]): CommentEntry[] => comments.map((one, index) => ({ key: String(index), comment: one }));
+const finds = (query: string, one: CommentThread) => keeper(query, new Set())(one);
 
 describe('foldText', () => {
   it('lowers the case and drops the accents', () => {
@@ -70,12 +65,23 @@ describe('the search', () => {
     expect(finds('anabel', one)).toBe(false);
     expect(finds('ana bel', one)).toBe(true);
   });
+
+  it('searches the replies and who wrote them, for words anywhere in the conversation', () => {
+    const one = comment('Check the totals', 'Ana', reply('Corrección hecha', 'José'), reply(''));
+    for (const query of ['correccion', 'jose', 'totals hecha', 'ana jose']) expect(finds(query, one), query).toBe(true);
+    expect(finds('totals missing', one)).toBe(false);
+    expect(finds('hechajose', one)).toBe(false);
+  });
 });
 
 describe('the authors', () => {
   it('lists each once, alphabetically whatever the case and accents, none last', () => {
     const entries = entriesOf(comment('1'), comment('2', 'Zoe'), comment('3', 'álvaro'), comment('4', 'Bea'), comment('5', 'Zoe'));
     expect(authorsIn(entries)).toEqual(['álvaro', 'Bea', 'Zoe', null]);
+  });
+
+  it('lists the ones who only replied', () => {
+    expect(authorsIn(entriesOf(comment('1', 'Zoe', reply('a', 'Bea'), reply('b'))))).toEqual(['Bea', 'Zoe', null]);
   });
 
   it('reads a blank author as none, and drops the space around a name', () => {
@@ -111,5 +117,26 @@ describe('narrow', () => {
   it('wants both the search and the filter to keep it', () => {
     expect(shown('check', 'Ana')).toEqual(['0']);
     expect(shown('title', 'Ana')).toEqual([]);
+  });
+
+  it('takes a comment by an author who only replied', () => {
+    const talk = entriesOf(comment('One', 'Ana', reply('Two', 'Bea')), comment('Three', 'Ana'));
+    expect(narrow(talk, '', new Set(['Bea'])).map(({ key }) => key)).toEqual(['0']);
+  });
+});
+
+describe('what is found in the replies', () => {
+  const talk = entriesOf(comment('Total', 'Ana', reply('Fixed total', 'Bea')), comment('Total', 'Ana', reply('Thanks')), comment('Fixed', 'Bea'));
+  const found = (query: string, ...picked: (string | null)[]) => [...foundInReplies(talk, query, new Set(picked))];
+
+  it('is any of the words, or an author picked', () => {
+    expect(found('total')).toEqual(['0']);
+    expect(found('thanks total')).toEqual(['0', '1']);
+    expect(found('', 'Bea')).toEqual(['0']);
+    expect(found('', null)).toEqual(['1']);
+  });
+
+  it('is nothing with nothing asked', () => {
+    expect(found(' ')).toEqual([]);
   });
 });

@@ -96,7 +96,7 @@ async function open({ allowed = true, ...overrides }: Partial<Engine> & { allowe
   });
   const engine = fakeEngine({
     renderPage,
-    comments: async () => [],
+    commentThreads: async () => [],
     formFields: async () => [...fields],
     applyEdit,
     undo: async () => {

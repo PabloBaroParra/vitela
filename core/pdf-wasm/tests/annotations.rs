@@ -400,10 +400,13 @@ async fn comment_threads_carry_replies_colour_dates_and_whether_they_are_resolve
         panic!("{} threads", threads.len());
     };
     assert_eq!((reviewed.page(), reviewed.resolved()), (0, true));
+    assert_eq!(reviewed.status().as_deref(), Some("Completed"));
     assert_eq!(reviewed.rect(), [40.0, 600.0, 20.0, 20.0]);
     assert_eq!(reviewed.subtype(), "Highlight");
     assert_eq!(reviewed.contents(), "Check the totals");
     assert_eq!(reviewed.author().as_deref(), Some("Ana"));
+    // As the file writes it: its last change.
+    assert_eq!(reviewed.file_date().as_deref(), Some("D:20261213"));
     // When it was written, not when it was last changed.
     assert_eq!(reviewed.date().as_deref(), Some("D:20261210090500Z"));
     assert_eq!(reviewed.color(), Some(0xffe600));
@@ -411,6 +414,10 @@ async fn comment_threads_carry_replies_colour_dates_and_whether_they_are_resolve
     assert_eq!(replies.len(), 1, "the review state is no reply");
     assert_eq!(replies[0].contents(), "Fixed");
     assert_eq!(replies[0].author().as_deref(), Some("Ben"));
+    assert_eq!(
+        replies[0].file_date().as_deref(),
+        Some("D:20261211090500+01'00'")
+    );
     assert_eq!(
         replies[0].date().as_deref(),
         Some("D:20261211090500+01'00'")
@@ -424,6 +431,18 @@ async fn comment_threads_carry_replies_colour_dates_and_whether_they_are_resolve
     );
 
     assert_eq!((mine.page(), mine.resolved()), (1, false));
+    assert_eq!(mine.status(), None);
+    let ids: Vec<_> = engine
+        .comments(doc)
+        .unwrap()
+        .iter()
+        .map(|row| row.annotation_id())
+        .collect();
+    assert_eq!(
+        [reviewed.annotation_id(), mine.annotation_id()],
+        [ids[0], ids[ids.len() - 1]]
+    );
+    assert!(mine.annotation_id().is_some());
     assert_eq!((mine.subtype().as_str(), mine.color()), ("Text", None));
     assert_eq!((mine.author(), mine.date()), (None, None));
     assert!(mine.replies().is_empty());
