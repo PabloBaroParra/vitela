@@ -31,6 +31,24 @@ public sealed partial class PdfDocumentFacade
             document => _core.ApplyContentSelectionEdit(document, edit));
     }
 
+    /// <summary>
+    /// Sends <paramref name="selection"/> elsewhere in what its page paints over
+    /// what. A refusal is a successful answer: nothing was recorded, and it says why.
+    /// </summary>
+    public async Task<OperationResult<ContentRestacked>> RestackContentSelectionAsync(string sessionId, ContentSelection selection, ContentRestack to)
+    {
+        var edit = new PdfCoreContentSelectionEdit.Restack(selection.RunSources, selection.ImageSources, selection.PathSources, to);
+        PdfCoreRestackOutcome? outcome = null;
+        var result = await WriteContentBatchAsync(sessionId, selection.PageIndex, "restack_content_selection", document =>
+        {
+            outcome = _core.RestackContentSelection(document, edit);
+            // Leaves the session as unedited as the core did.
+            if (outcome.Refusal is { } refusal) throw new PdfCoreException(PdfCoreError.UnsupportedOperation, refusal.ToString());
+        }).ConfigureAwait(false);
+        if (outcome?.Refusal is not null) return OperationResult<ContentRestacked>.Success(new(outcome, state: null));
+        return result.IsSuccess ? OperationResult<ContentRestacked>.Success(new(outcome!, result.Value)) : OperationResult<ContentRestacked>.Failure(result.Error!);
+    }
+
     /// <summary>Removes every member of <paramref name="selection"/>.</summary>
     public Task<OperationResult<AnnotationState>> RemoveContentSelectionAsync(string sessionId, ContentSelection selection)
     {

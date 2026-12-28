@@ -11,7 +11,7 @@ use pdf_edit::Selection;
 use pdf_save::PastedMembers;
 
 use crate::content_clipboard::{move_pending_paste, pasted_members};
-use crate::document::DocumentHandle;
+use crate::document::{DocumentHandle, DocumentState};
 use crate::error::FfiError;
 use crate::text_blocks::apply_batch_edit;
 use crate::types::{FfiContentImageItem, FfiContentPathItem, FfiContentTextRun, FfiRect};
@@ -111,16 +111,25 @@ fn apply_selection_edit(
     build: impl FnOnce(&Selection) -> Option<pdf_document::Command>,
 ) -> Result<(), FfiError> {
     apply_batch_edit(handle, |state| {
-        let selection = Selection {
-            runs: collect(selection.runs, |run| state.text_run(run))?,
-            images: collect(selection.images, |image| state.image_item(image))?,
-            paths: collect(selection.paths, |path| state.path_item(path))?,
-        };
-        if !selection.is_on_one_page() {
-            return Err(unsupported("A selection edits one page at a time."));
-        }
+        let selection = core_selection(state, selection)?;
         build(&selection).ok_or_else(|| unsupported("The selection is empty."))
     })
+}
+
+/// `selection` as the core names it, refused when it spans pages.
+pub(crate) fn core_selection(
+    state: &DocumentState,
+    selection: FfiContentSelection,
+) -> Result<Selection, FfiError> {
+    let selection = Selection {
+        runs: collect(selection.runs, |run| state.text_run(run))?,
+        images: collect(selection.images, |image| state.image_item(image))?,
+        paths: collect(selection.paths, |path| state.path_item(path))?,
+    };
+    if !selection.is_on_one_page() {
+        return Err(unsupported("A selection edits one page at a time."));
+    }
+    Ok(selection)
 }
 
 fn collect<T, U>(

@@ -54,6 +54,8 @@ public sealed partial class MainWindow
         EditorView.Visibility = _organizing ? Visibility.Collapsed : Visibility.Visible;
         OrganizePanel.Visibility = _organizing ? Visibility.Visible : Visibility.Collapsed;
         UpdateTabStripVisibility();
+        // Refreshed behind Home, its buttons were all off.
+        ScheduleQuickActions();
     }
 
     private void ReturnToDocument_Click(object sender, RoutedEventArgs e)

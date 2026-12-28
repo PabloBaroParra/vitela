@@ -23,6 +23,8 @@ internal static class ContentSelectionParityTests
         await AMoveCarriesEverySnapshotAndTheOffsetAsync();
         await APlacementCarriesABoxForEveryMemberAsync();
         await ARemovalIsOneCoreCommandAsync();
+        await ARestackAnswersTheMembersByTheirNewIdsAsync();
+        await ARefusedRestackIsAnAnswerAndEditsNothingAsync();
         await ARefusalIsReportedAndRefreshesNothingAsync();
         await NonFiniteOffsetsNeverReachTheCoreAsync();
     }
@@ -106,6 +108,32 @@ internal static class ContentSelectionParityTests
             "every member goes in one command");
     }
 
+    private static async Task ARestackAnswersTheMembersByTheirNewIdsAsync()
+    {
+        var (core, facade, session, content) = await OpenAsync();
+        // As after a checkpoint: the page numbers its items anew.
+        core.RestackOutcome = new(null, [Footer.Id], [Logo.Id], [Rule.Id]);
+        var picked = ContentSelection.Gather(content, new AnnotationRect(150, 610, 170, 50), BlockBounds);
+        var result = await facade.RestackContentSelectionAsync(session, picked, ContentRestack.ToBack);
+        Assert(core.SelectionEdits.Single() is PdfCoreContentSelectionEdit.Restack { Runs.Count: 2, Images.Count: 1, Paths.Count: 1, To: ContentRestack.ToBack }, "every member goes in one command");
+        Assert(result is { IsSuccess: true, Value: { Refusal: null, State.CanUndo: true } }, "a restack is recorded");
+        var members = result.Value!.Members(content);
+        Assert(members.Blocks.Single().Text == "Pag 1" && members.Images.Single().Id == Logo.Id && members.Paths.Single().Id == Rule.Id, "the members are the ones the core answered");
+    }
+
+    private static async Task ARefusedRestackIsAnAnswerAndEditsNothingAsync()
+    {
+        var (core, facade, session, content) = await OpenAsync();
+        var logo = ContentSelection.Empty(0).Toggle(content.Images[0]);
+        core.RestackOutcome = PdfCoreRestackOutcome.Refused(ContentRestackRefusal.AlreadyFront);
+        var refused = await facade.RestackContentSelectionAsync(session, logo, ContentRestack.ToFront);
+        Assert(refused is { IsSuccess: true, Value: { Refusal: ContentRestackRefusal.AlreadyFront, State: null } }, "the reason is the answer");
+        Assert(core.RefreshPreviewCalls == 0 && !(await facade.AnnotationStateAsync(session)).Value!.CanUndo, "a refusal edits nothing");
+        core.ContentSelectionRefusal = "save first.";
+        var failed = await facade.RestackContentSelectionAsync(session, logo, ContentRestack.ToFront);
+        Assert(!failed.IsSuccess && failed.Error!.Message == "save first.", "any other failure is the core's sentence");
+    }
+
     private static async Task ARefusalIsReportedAndRefreshesNothingAsync()
     {
         var (core, facade, session, content) = await OpenAsync();
@@ -133,6 +161,13 @@ sealed partial class FakeCore
 {
     public List<PdfCoreContentSelectionEdit> SelectionEdits { get; } = [];
     public string? ContentSelectionRefusal { get; set; }
+    public PdfCoreRestackOutcome RestackOutcome { get; set; } = new(null, [], [], []);
+
+    public PdfCoreRestackOutcome RestackContentSelection(IPdfCoreDocument document, PdfCoreContentSelectionEdit.Restack edit)
+    {
+        if (RestackOutcome.Refusal is null || ContentSelectionRefusal is not null) ApplyContentSelectionEdit(document, edit);
+        return RestackOutcome;
+    }
 
     public void ApplyContentSelectionEdit(IPdfCoreDocument document, PdfCoreContentSelectionEdit edit)
     {

@@ -1,3 +1,4 @@
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
 using Pdf.Windows.Facade;
 using Pdf.Windows.Localization;
@@ -42,7 +43,7 @@ public sealed partial class MainWindow
         return null;
     }
 
-    private bool ContentClipboardReady => _contentEditMode && _session is not null && !_isBusy && !_dialogOpen && _pump.Box is null;
+    private bool ContentClipboardReady => EditorView.Visibility == Visibility.Visible && _contentEditMode && _session is not null && !_isBusy && !_dialogOpen && _pump.Box is null;
 
     /// <summary>CTRL+C in Edit content mode with something selected; false leaves the key to text copy.</summary>
     private bool TryCopyContent()

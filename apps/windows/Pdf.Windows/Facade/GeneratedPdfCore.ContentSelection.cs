@@ -4,13 +4,50 @@ namespace Pdf.Windows.Facade;
 
 internal sealed partial class GeneratedPdfCore
 {
+    private static FfiContentSelection Members(PdfCoreContentSelectionEdit edit) => new(
+        [.. edit.Runs.Select(ContentRun)],
+        [.. edit.Images.Select(image => new FfiContentImageItem(image.Id, image.PageIndex, Rect(image.Bbox), image.ResourceXObjectName))],
+        [.. edit.Paths.Select(ContentPath)]);
+
+    public PdfCoreRestackOutcome RestackContentSelection(IPdfCoreDocument document, PdfCoreContentSelectionEdit.Restack edit)
+    {
+        var to = edit.To switch
+        {
+            ContentRestack.Forward => FfiRestack.Forward,
+            ContentRestack.Backward => FfiRestack.Backward,
+            ContentRestack.ToFront => FfiRestack.ToFront,
+            _ => FfiRestack.ToBack,
+        };
+        try
+        {
+            return PdfFfiMethods.RestackContentSelection(((GeneratedDocument)document).Handle, Members(edit), to) switch
+            {
+                FfiRestackOutcome.Done done => new(null, done.Runs, done.Images, done.Paths),
+                FfiRestackOutcome.Refused refused => PdfCoreRestackOutcome.Refused(refused.Refusal switch
+                {
+                    FfiRestackRefusal.NothingAbove => ContentRestackRefusal.NothingAbove,
+                    FfiRestackRefusal.NothingBelow => ContentRestackRefusal.NothingBelow,
+                    FfiRestackRefusal.AlreadyFront => ContentRestackRefusal.AlreadyFront,
+                    FfiRestackRefusal.AlreadyBack => ContentRestackRefusal.AlreadyBack,
+                    FfiRestackRefusal.InForm => ContentRestackRefusal.InForm,
+                    FfiRestackRefusal.MarkedContent => ContentRestackRefusal.MarkedContent,
+                    FfiRestackRefusal.TextClip => ContentRestackRefusal.TextClip,
+                    _ => ContentRestackRefusal.SpacingOperator,
+                }),
+                _ => throw new InvalidOperationException("Unknown restack outcome."),
+            };
+        }
+        catch (FfiException.UnsupportedOperation refusal)
+        {
+            throw new PdfCoreException(PdfCoreError.UnsupportedOperation, nameof(FfiException.UnsupportedOperation), refusal.detail);
+        }
+        catch (FfiException error) { throw Translate(error); }
+    }
+
     public void ApplyContentSelectionEdit(IPdfCoreDocument document, PdfCoreContentSelectionEdit edit)
     {
         var handle = ((GeneratedDocument)document).Handle;
-        var selection = new FfiContentSelection(
-            [.. edit.Runs.Select(ContentRun)],
-            [.. edit.Images.Select(image => new FfiContentImageItem(image.Id, image.PageIndex, Rect(image.Bbox), image.ResourceXObjectName))],
-            [.. edit.Paths.Select(ContentPath)]);
+        var selection = Members(edit);
         try
         {
             switch (edit)

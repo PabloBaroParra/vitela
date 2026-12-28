@@ -36,6 +36,7 @@ public sealed partial class MainWindow
             (ShellIcon.MatchWidth, "edit-inspector-match-width", () => MatchSelectionAsync(width: true)),
             (ShellIcon.MatchHeight, "edit-inspector-match-height", () => MatchSelectionAsync(width: false)));
         (_matchWidth, _matchHeight) = (_arrangeButtons[^2], _arrangeButtons[^1]);
+        yield return new StackPanel { Spacing = 4, Children = { EditHint(I18n.T("restack-order")), BuildOrderButtons() } };
     }
 
     private StackPanel ArrangeRow(string caption, params (ShellIcon Icon, string Name, Func<Task> Run)[] actions)
@@ -43,18 +44,25 @@ public sealed partial class MainWindow
         var buttons = new ToolbarPanel();
         foreach (var (icon, name, run) in actions)
         {
-            var button = new Button { Style = NamedStyle("EditTileButtonStyle"), Padding = new Thickness(6), AllowFocusOnInteraction = false };
+            var button = new Button { Style = NamedStyle("EditTileButtonStyle"), Padding = new Thickness(6) };
             ToolbarIcon(button, icon, I18n.T(name), size: EditIconSize, tint: IconTint.Accent);
-            button.Click += async (_, _) =>
-            {
-                // The press leaves the focus in a field: what is typed there is taken, or refused, first. Never beside other work.
-                await _geometryCommit.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
-                if (QuickChangesAllowed && await SettleGeometryAsync() && QuickChangesAllowed) await run();
-            };
-            _arrangeButtons.Add(button);
+            RunOnPress(button, run);
             buttons.Children.Add(button);
         }
         return new StackPanel { Spacing = 4, Children = { EditHint(I18n.T(caption)), buttons } };
+    }
+
+    /// <summary>Makes <paramref name="button"/> one of the card's: it runs beside no other work, once what is typed in a field is taken.</summary>
+    private void RunOnPress(Button button, Func<Task> run)
+    {
+        // The press leaves the focus in the field, so a refused value stops it.
+        button.AllowFocusOnInteraction = false;
+        button.Click += async (_, _) =>
+        {
+            await _geometryCommit.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
+            if (QuickChangesAllowed && await SettleGeometryAsync() && QuickChangesAllowed) await run();
+        };
+        _arrangeButtons.Add(button);
     }
 
     private void RefreshArrangeRows(GeometrySubject subject, bool editable)
