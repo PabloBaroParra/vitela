@@ -138,7 +138,7 @@
 }
 
 .viewer__toolbars .text-toolbar__search input {
-  width: 12em;
+  width: calc(12em + 18px - var(--find-trim, 0px));
 }
 
 .viewer-toolbar__toggle {
@@ -466,7 +466,7 @@
 
 @media (max-width: 860px) {
   .viewer__toolbars .text-toolbar__search input {
-    width: 9em;
+    width: calc(9em + 18px - var(--find-trim, 0px));
   }
 
   .viewer-toolbar__fit .viewer-toolbar__label {
@@ -547,6 +547,38 @@
   .status-bar__view[data-annotations-hidden] .status-bar__zoom,
   .status-bar__view[data-annotations-hidden] .status-bar__zoom + span {
     display: none;
+  }
+}
+
+/* Touch: the search's controls are 44 px to the finger, and what the two steps
+   grow by comes off the field, so the bar is no wider. */
+@media (pointer: coarse) {
+  .text-toolbar__search {
+    --find-trim: 8px;
+  }
+
+  .text-toolbar__search input,
+  .text-toolbar__search button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .text-toolbar__search input {
+    padding-right: 46px;
+  }
+
+  .text-toolbar__search .text-toolbar__case {
+    top: 0;
+    right: 0;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* On a phone those 44 px take the bar's own padding: it stays slim. */
+@media (max-width: 600px) and (pointer: coarse) {
+  .workspace__bar:has(.text-toolbar__search) {
+    padding-block: 1px;
   }
 }
 

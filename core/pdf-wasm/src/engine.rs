@@ -257,16 +257,27 @@ impl Engine {
         )))
     }
 
-    /// Case-sensitive matches of `query` across the document, in page order.
-    /// Its whitespace matches any on the page, line breaks included. An empty query matches nothing. Same gate as `textRuns`.
-    pub fn search(&mut self, doc: u32, query: String) -> Result<Vec<SearchMatch>, JsValue> {
+    /// Matches of `query` across the document, in page order: case-sensitive
+    /// unless `match_case` is `false`. Its whitespace matches any on the page,
+    /// line breaks included. An empty query matches nothing. Same gate as
+    /// `textRuns`.
+    pub fn search(
+        &mut self,
+        doc: u32,
+        query: String,
+        match_case: Option<bool>,
+    ) -> Result<Vec<SearchMatch>, JsValue> {
         let render = self.text_handle(doc).map_err(js_error)?;
         if query.is_empty() {
             return Ok(Vec::new());
         }
+        let case = match match_case {
+            Some(false) => pdf_render::MatchCase::Insensitive,
+            _ => pdf_render::MatchCase::Sensitive,
+        };
         let found = self
             .renderer
-            .search(render, &query)
+            .search(render, &query, case)
             .map_err(|err| js_error(err.into()))?;
         Ok(found.into_iter().map(Into::into).collect())
     }

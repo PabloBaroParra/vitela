@@ -35,6 +35,7 @@ import type {
   RenderedPage,
   RenderPageOptions,
   SearchHit,
+  SearchOptions,
   SplitPart,
   ImagePageSize,
   ImageMargin,
@@ -77,7 +78,7 @@ export type EngineRequest =
       readonly index: number;
     }
   | { readonly kind: 'duplicatePages'; readonly document: DocumentHandle; readonly from: number; readonly count: number }
-  | { readonly kind: 'search'; readonly document: DocumentHandle; readonly query: string }
+  | { readonly kind: 'search'; readonly document: DocumentHandle; readonly query: string; readonly options?: SearchOptions }
   | {
       readonly kind: 'selectText';
       readonly document: DocumentHandle;

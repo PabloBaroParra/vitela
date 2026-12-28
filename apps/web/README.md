@@ -190,12 +190,30 @@ touch at 360 px and in one row at 1280 px, in both languages.
   `point_to_pdf` (exported by `core/pdf-wasm` as `placeRects` /
   `pointToPdf`). The UI only multiplies by `CSS_PX_PER_PT × zoom`. Highlights
   and the selection live in each page's `TextLayer`, inside its `PageSlot`.
-- **Search:** the core's search, case-sensitive, where a space also
+- **Search:** the core's search, where a space also
   matches a line break; nothing is matched
-  in TypeScript. Enter searches (Enter again or ↓ moves on, Shift+Enter or ↑
+  in TypeScript. Case is ignored until "Match case" (the "Aa" inside the
+  field, where it takes no room from the bar) is on; accents count either way:
+  "nino" is not "niño". Changing it searches again and goes on from the match
+  closest to the current one (`nearest`), not from the first as Linux does.
+  Enter searches (Enter again or ↓ moves on, Shift+Enter or ↑
   goes back, wrapping). Each match is one rect per line (`SearchMatch.lines`).
   Moving to a match scrolls it into view from the layout, so a page that is
-  not mounted yet works the same.
+  not mounted yet works the same. Emptying the field takes the matches away.
+- **Search keys** (`useFindKeys`, the Linux shell's): Ctrl+F (⌘F on a Mac)
+  goes to the field and selects what is in it, F3 and Shift+F3 go to the next
+  and the previous match, and Escape in the field goes back to the pages with
+  the text and the matches still there (a search still running is given up).
+  With one short line (up to 100 characters) selected in the document, Ctrl+F
+  puts it in the field, to be searched at Enter. They are the browser's find
+  keys too, and its find cannot see the pages, which are pictures. So they are
+  taken only with the focus really in the editor (after a press, a drop or a
+  focus in it), also from a text field or an open text editor, which keeps
+  what was typed; elsewhere, behind a dialog and where the PDF withholds its
+  text they stay the browser's. Ctrl+F in the field itself is the browser's as
+  well: pressed twice, it opens the browser's own find, for the app's other
+  text. In Organize, which has no search field, it is always the browser's.
+  E2E: `e2e/find.spec.ts`.
 - **Selection:** drag on a page (or double-click a word). The selection stays
   on the page the press landed on. The worker keeps the characters of the
   four most recently used pages; one request is in flight at a time and the
@@ -218,8 +236,9 @@ touch at 360 px and in one row at 1280 px, in both languages.
 - **Right-click menu:** a right click on the selected lines (Ctrl+click on a
   Mac, a long press on a touch screen), or the Menu key / Shift+F10 with the
   focus on the pages and the selection in view, opens `SelectionMenu`: Copy,
-  Highlight, Underline and Strikeout, the same actions again, also after
-  Escape put the toolbar away. Anywhere else the browser's own menu is left
+  Highlight, Underline and Strikeout, the toolbar's actions again, and, only
+  here, Find in document (searches for the selected words at once, from the
+  first match). It opens also after Escape put the toolbar away. Anywhere else the browser's own menu is left
   alone. As on Linux the markup is listed but off when the PDF forbids
   annotations (the reason is read out); it is off too while an edit runs. The
   toolbar hides while the menu is open. Escape closes only the menu; so do

@@ -96,6 +96,7 @@ describe('real pdfium chromium/7763 + core/pdf-wasm', () => {
     expect(top).toBeLessThan(60);
     expect(width).toBeGreaterThan(height!);
     expect(await engine.search(handle, 'acroform')).toEqual([]);
+    expect(await engine.search(handle, 'acroform', { matchCase: false })).toEqual([hit]);
 
     // The middle of that match is on the word, and dragging across it reads it.
     const middle = { x: left! + width! / 2, y: top! + height! / 2 };

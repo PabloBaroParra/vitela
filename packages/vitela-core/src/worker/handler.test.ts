@@ -235,7 +235,7 @@ describe('handleRequest', () => {
     });
     const a = { x: 1, y: 2 };
     const b = { x: 3, y: 4 };
-    expect((await handleRequest(engine, { id: 1, request: { kind: 'search', document: 5, query: 'beta' } })).message).toEqual({
+    expect((await handleRequest(engine, { id: 1, request: { kind: 'search', document: 5, query: 'beta', options: { matchCase: false } } })).message).toEqual({
       type: 'result',
       id: 1,
       value: hits,
@@ -247,7 +247,7 @@ describe('handleRequest', () => {
     expect(selected.message).toEqual({ type: 'result', id: 2, value: selection });
     await handleRequest(engine, { id: 3, request: { kind: 'selectWord', document: 5, pageIndex: 2, point: a } });
     expect(calls).toEqual([
-      ['search', 5, 'beta'],
+      ['search', 5, 'beta', { matchCase: false }],
       ['selectText', 5, 1, a, b],
       ['selectWord', 5, 2, a],
     ]);

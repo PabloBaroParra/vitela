@@ -5,7 +5,8 @@ import type { Translation } from '../translate';
 export const en = {
   'text.toolbar': 'Text',
   'text.find': 'Find in document',
-  'text.findPlaceholder': 'Find (exact, case-sensitive)',
+  'text.findPlaceholder': 'Find',
+  'text.matchCase': 'Match case',
   'text.previousMatch': 'Previous match',
   'text.nextMatch': 'Next match',
   'text.results': 'Search results',
@@ -24,7 +25,8 @@ export const en = {
 export const es: Translation<typeof en> = {
   'text.toolbar': 'Texto',
   'text.find': 'Buscar en el documento',
-  'text.findPlaceholder': 'Buscar (exacto, con mayúsculas)',
+  'text.findPlaceholder': 'Buscar',
+  'text.matchCase': 'Distinguir mayúsculas',
   'text.previousMatch': 'Coincidencia anterior',
   'text.nextMatch': 'Coincidencia siguiente',
   'text.results': 'Resultados de la búsqueda',

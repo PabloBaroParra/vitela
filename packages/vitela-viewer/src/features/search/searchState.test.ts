@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { SearchHit } from '@vitela/core';
 import { viewerCatalogs } from '../../i18n/catalog';
 import { createTranslator } from '../../i18n/translate';
-import { IDLE, currentHit, hitsByPage, hitsOf, step, summary, type SearchState } from './searchState';
+import { IDLE, currentHit, hitsByPage, hitsOf, nearest, selectedLine, selectionQuery, step, summary, type SearchState } from './searchState';
 
 const t = createTranslator(viewerCatalogs, 'en');
 
@@ -44,6 +44,36 @@ describe('currentHit', () => {
     expect(currentHit(found(2, 1))?.pageIndex).toBe(1);
     expect(currentHit(found(0))).toBeNull();
     expect(currentHit({ kind: 'searching', query: 'beta' })).toBeNull();
+  });
+});
+
+describe('nearest', () => {
+  const at = (pageIndex: number, top: number, left = 0): SearchHit => ({ pageIndex, rects: new Float32Array([left, top, 30, 10]) });
+
+  it('is the same match where it is still one', () => {
+    const hits = [at(0, 700), at(2, 100), at(2, 100, 80), at(2, 130)];
+    expect(nearest(hits, at(2, 100, 80))).toBe(2);
+  });
+
+  it('is else the closest down the document: on the page, then on the pages around it', () => {
+    expect(nearest([at(1, 700), at(2, 90), at(2, 400)], at(2, 300))).toBe(2);
+    expect(nearest([at(0, 5), at(1, 700), at(3, 600)], at(2, 100))).toBe(1);
+    expect(nearest([at(1, 10), at(3, 20), at(3, 600)], at(2, 700))).toBe(1);
+    expect(nearest([], at(2, 700))).toBe(0);
+  });
+});
+
+describe('the query of selected text', () => {
+  it('is its words, whatever set them apart', () => {
+    expect(selectionQuery('  Bottom\r\nline\t two \n')).toBe('Bottom line two');
+    expect(selectionQuery(' \n\t')).toBe('');
+  });
+
+  it('is offered to Ctrl+F from one short line only', () => {
+    expect(selectedLine(' una niña \r\n')).toBe('una niña');
+    expect(selectedLine('two\nlines')).toBe('');
+    expect(selectedLine('x'.repeat(101))).toBe('');
+    expect(selectedLine(undefined)).toBe('');
   });
 });
 
