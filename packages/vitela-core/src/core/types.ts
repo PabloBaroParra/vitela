@@ -689,7 +689,16 @@ export interface PagePoint {
  */
 export type PageRects = Float32Array;
 
-/** One exact match of a search: its page and one rect per line it spans. */
+/** How `Engine.search` matches; left out, exactly as written. */
+export interface SearchOptions {
+  /**
+   * `false` finds a letter whatever its case: "vitela" also finds "Vitela".
+   * Default `true`. An accent counts either way: "a" never finds "á".
+   */
+  readonly matchCase?: boolean;
+}
+
+/** One match of a search: its page and one rect per line it spans. */
 export interface SearchHit {
   readonly pageIndex: number;
   readonly rects: PageRects;
@@ -1080,11 +1089,11 @@ export interface Engine {
    */
   duplicatePages(document: DocumentHandle, from: number, count: number): Promise<DuplicatedDocument>;
   /**
-   * Every exact, case-sensitive match of `query` (the core's search), in page
-   * order. An empty query matches nothing. Rejects with `TextExtractionDenied`
+   * Every match of `query` (the core's search), in page order: case-sensitive
+   * unless `options` says otherwise. An empty query matches nothing. Rejects with `TextExtractionDenied`
    * when the document withholds its text.
    */
-  search(document: DocumentHandle, query: string): Promise<SearchHit[]>;
+  search(document: DocumentHandle, query: string, options?: SearchOptions): Promise<SearchHit[]>;
   /**
    * The text between the characters nearest `anchor` and `focus` on one
    * page, in either order; empty when they meet or the page has no text.

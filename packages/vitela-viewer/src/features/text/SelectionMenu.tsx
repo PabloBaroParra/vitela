@@ -1,4 +1,5 @@
-// The selected text's right-click menu: Copy, Highlight, Underline and
+// The selected text's right-click menu: Copy, Find in document (which Linux
+// keeps in its selection toolbar's More menu), Highlight, Underline and
 // Strikeout, in Linux's order. As there, what is not possible
 // now is listed but off; a PDF that forbids annotations says so. Presentational.
 
@@ -14,12 +15,13 @@ interface SelectionMenuProps {
   /** The scrolling pages. */
   readonly over: RefObject<Element | null>;
   readonly onCopy: () => void;
+  readonly onFind: () => void;
   readonly markup: MarkupControls;
   readonly onReturnFocus: () => void;
   readonly onClose: () => void;
 }
 
-export function SelectionMenu({ anchor, over, onCopy, markup, onReturnFocus, onClose }: SelectionMenuProps) {
+export function SelectionMenu({ anchor, over, onCopy, onFind, markup, onReturnFocus, onClose }: SelectionMenuProps) {
   const t = useT();
   const { allowed, canMark, onMark } = markup;
   const marks = MARKUP.map(({ kind, label }) => ({
@@ -31,7 +33,7 @@ export function SelectionMenu({ anchor, over, onCopy, markup, onReturnFocus, onC
   return (
     <ContextMenu
       label={t('text.selectionToolbar')}
-      tools={[{ label: t('text.copy'), onSelect: onCopy }, ...marks]}
+      tools={[{ label: t('text.copy'), onSelect: onCopy }, { label: t('text.find'), onSelect: onFind }, ...marks]}
       anchor={anchor}
       over={over}
       onReturnFocus={onReturnFocus}

@@ -71,6 +71,9 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   `{ hideAnnotations: true }` leaves out the annotations the file carries, for
   a reading view (form fields are still drawn). Only that picture changes:
   saves, exports and prints keep them.
+  `search(document, query, options?)` is case-sensitive unless
+  `{ matchCase: false }` says otherwise (`SearchOptions`): leaving it out keeps
+  what the call did before the option existed. Accents count either way.
   `holdsEncryptedContent(document)` is the core's rule for whether a
   document holds anything from an encrypted PDF (the document itself, pages
   imported from one, content pasted from one): a host must never write such a
@@ -512,7 +515,7 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   `RadioButton`, `FreeTextLayout`, `FreeTextLine`, `Rgb`,
   `PageRect`, `DocumentBlock`, `BlockSource`, `PreparedImport`,
   `ImportedDocument`, `DuplicatedDocument`, `DuplicateNote`, `PageSize`, `PagePoint`, `PageRects`, `RenderedPage`,
-  `SearchHit`, `TextSelection`, and the protocol types `MessagePortLike`,
+  `SearchHit`, `SearchOptions`, `TextSelection`, and the protocol types `MessagePortLike`,
   `RequestEnvelope`, `WorkerMessage`.
 
 All geometry is in PDF points on the page as drawn (top-left origin,

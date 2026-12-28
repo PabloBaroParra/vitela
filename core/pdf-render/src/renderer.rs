@@ -344,7 +344,7 @@ impl PdfiumRenderer {
     ) -> JobHandle<Vec<TextMatch>> {
         match global_actor() {
             Ok(actor) => actor.submit(priority, move |state: &mut PdfiumState| {
-                search_job(state, doc, &query)
+                search_job(state, doc, &query, MatchCase::Sensitive)
             }),
             Err(error) => JobHandle::failed(error),
         }

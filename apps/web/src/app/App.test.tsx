@@ -747,6 +747,13 @@ describe('App', () => {
       return self;
     }
 
+    /** Presses a recent file once it can be: it is off until the engine is ready, and a press before that is lost. */
+    async function openRecent(findByRole: ReturnType<typeof render>['findByRole'], name: string) {
+      const button = await findByRole('button', { name });
+      await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+      fireEvent.click(button);
+    }
+
     it('remembers a file opened with a handle, with its size, modified time and page count', async () => {
       const recents = createRecents(memoryStorage());
       const handle = fileHandle('launched.pdf');
@@ -779,7 +786,7 @@ describe('App', () => {
       const recents = createRecents(memoryStorage());
       await recents.remember({ handle: fileHandle('again.pdf'), name: 'again.pdf', size: 4, lastModified: 5, pageCount: 1 });
       const { findByRole, findByText } = render(<App engine={editingEngine()} pathname="/" recents={recents} />);
-      fireEvent.click(await findByRole('button', { name: 'Open again.pdf' }));
+      await openRecent(findByRole, 'Open again.pdf');
       expect(await findByText('again.pdf — 1 page')).toBeTruthy();
     });
 
@@ -791,7 +798,7 @@ describe('App', () => {
         const recents = createRecents(memoryStorage());
         await recents.remember({ handle: fileHandle('again.pdf'), name: 'again.pdf', size: 4, lastModified: 5, pageCount: 1 });
         const { findByRole, findByText } = render(<App engine={editingEngine()} pathname="/" recents={recents} history={history} />);
-        fireEvent.click(await findByRole('button', { name: 'Open again.pdf' }));
+        await openRecent(findByRole, 'Open again.pdf');
         await findByText('again.pdf — 1 page');
         expect(window.location.hash).toBe('#document');
 

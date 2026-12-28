@@ -51,6 +51,7 @@ import { FormsToggle } from '../forms/FormsToggle';
 import { useForms } from '../forms/useForms';
 import { useMarkDirty } from '../save/MarkDirtyContext';
 import { currentHit, hitsByPage, hitsOf } from '../search/searchState';
+import { useFind } from '../search/useFind';
 import { useSearch } from '../search/useSearch';
 import { Signatures } from '../signatures/Signatures';
 import { SignaturesToggle } from '../signatures/SignaturesToggle';
@@ -206,6 +207,7 @@ export function DocumentViewer({
   const { selection, settled, input, clear: clearSelection } = useTextSelection(engine, document.handle, denyText, keyOf);
   const scope = useContext(EditorScopeContext);
   const copy = useCopy(textAllowed ? (selection?.text ?? null) : null, scope);
+  const find = useFind(search, selection?.text, textAllowed, scope);
 
   const markDirty = useMarkDirty();
   const { handle } = document;
@@ -628,11 +630,9 @@ export function DocumentViewer({
       <TextToolbar
         part="search"
         allowed={textAllowed}
-        search={search.state}
-        onSubmit={search.submit}
-        onNext={search.next}
-        onPrevious={search.previous}
-        onClear={search.clear}
+        search={search}
+        searchField={find.field}
+        onLeaveSearch={focusPages}
         canCopy={!!selection}
         onCopy={copy.copy}
         copyStatus={copy.status}
@@ -779,6 +779,7 @@ export function DocumentViewer({
               anchor={selectionMenu.anchor}
               over={scroller}
               onCopy={copy.copy}
+              onFind={find.findSelected}
               markup={markup}
               onReturnFocus={focusPages}
               onClose={selectionMenu.close}
@@ -837,11 +838,7 @@ export function DocumentViewer({
               <TextToolbar
                 part="markup"
                 allowed={textAllowed}
-                search={search.state}
-                onSubmit={search.submit}
-                onNext={search.next}
-                onPrevious={search.previous}
-                onClear={search.clear}
+                search={search}
                 canCopy={!!selection}
                 onCopy={copy.copy}
                 copyStatus={copy.status}

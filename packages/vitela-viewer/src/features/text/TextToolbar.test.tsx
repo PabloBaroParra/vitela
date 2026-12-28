@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { IDLE } from '../search/searchState';
+import { fakeSearch } from '../../test/fakeSearch';
 import type { MarkupControls } from './MarkupButtons';
 import { TextToolbar } from './TextToolbar';
 
@@ -11,11 +11,7 @@ function toolbar(markup: Partial<MarkupControls> = {}) {
   const view = render(
     <TextToolbar
       allowed
-      search={IDLE}
-      onSubmit={() => {}}
-      onNext={() => {}}
-      onPrevious={() => {}}
-      onClear={() => {}}
+      search={fakeSearch()}
       canCopy
       onCopy={() => {}}
       copyStatus="idle"

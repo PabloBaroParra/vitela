@@ -101,6 +101,7 @@ export type {
   RenderPageOptions,
   Rgb,
   SearchHit,
+  SearchOptions,
   SplitPart,
   TextSelection,
 } from './core/types.js';

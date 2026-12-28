@@ -27,7 +27,7 @@ use crate::jobs::{
 use crate::options::{Rect, RenderOptions, Tile};
 use crate::selection::PageGeometry;
 use crate::state::{DocHandle, PdfiumState};
-use crate::text::{TextMatch, TextRun};
+use crate::text::{MatchCase, TextMatch, TextRun};
 
 thread_local! {
     // A wasm32-unknown-unknown module runs on one thread, so a thread_local
@@ -141,10 +141,15 @@ impl SyncRenderer {
         text_runs_job(&mut self.state, doc, page_index)
     }
 
-    /// Exact, case-sensitive matches of `query` across the document. Enforces
-    /// no permissions, like the native `search`: policy stays at the shell
-    /// boundary.
-    pub fn search(&mut self, doc: DocHandle, query: &str) -> Result<Vec<TextMatch>, RenderError> {
-        search_job(&mut self.state, doc, query)
+    /// The matches of `query` across the document, exact or regardless of case
+    /// (`case`). Enforces no permissions, like the native `search`: policy
+    /// stays at the shell boundary.
+    pub fn search(
+        &mut self,
+        doc: DocHandle,
+        query: &str,
+        case: MatchCase,
+    ) -> Result<Vec<TextMatch>, RenderError> {
+        search_job(&mut self.state, doc, query, case)
     }
 }

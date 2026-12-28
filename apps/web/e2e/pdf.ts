@@ -92,6 +92,8 @@ export interface PdfOptions {
    * unrestricted — a known core gap, see docs/batch-web.md (T-222).
    */
   readonly encrypt?: { readonly permissions: number; readonly userPassword: string };
+  /** Names the font's encoding (WinAnsi), so `lines` may hold accented letters. */
+  readonly accents?: boolean;
 }
 
 /** `/P` granting everything but bit 5, copying or extracting text. */
@@ -122,7 +124,7 @@ export function buildPdf(pages: readonly PageSpec[], options: PdfOptions = {}): 
   // 1: catalog, 2: page tree, 3: font; each page's notes, then the page and its contents.
   add('<< /Type /Catalog /Pages 2 0 R >>');
   add(''); // the page tree, filled once the kids are known
-  add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+  add(`<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica ${options.accents ? '/Encoding /WinAnsiEncoding ' : ''}>>`);
   const kids: number[] = [];
   const fields: number[] = [];
   pages.forEach((page, index) => {

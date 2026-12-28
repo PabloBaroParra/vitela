@@ -208,6 +208,8 @@ function fakeCore(
   const open = new Map<number, Doc>();
   const closed: number[] = [];
   const freed: string[] = [];
+  /** What each search was told about case. */
+  const searched: (boolean | undefined)[] = [];
   const saves: [number, boolean][] = [];
   /** Every compressed save the core ran: document, preset, acknowledgement. */
   const compressions: [number, string, boolean][] = [];
@@ -1125,8 +1127,9 @@ function fakeCore(
         },
       ];
     },
-    search: (doc, query) => {
+    search: (doc, query, matchCase) => {
       readable(doc);
+      searched.push(matchCase);
       return [{ pageIndex: 0, lines: new Float32Array([query.length, 0, 0, 0]), free: () => freed.push('match') }];
     },
     pageCharacters: (doc, page): CorePageCharacters => {
@@ -1141,7 +1144,7 @@ function fakeCore(
       };
     },
   };
-  return { core, edits, closed, freed, saves, refreshed, prepared, applied, styled, formatted, restacked, transformed, cropped, compressions, protections, unprotections, signings, certificates, extractions, exports };
+  return { core, edits, closed, freed, searched, saves, refreshed, prepared, applied, styled, formatted, restacked, transformed, cropped, compressions, protections, unprotections, signings, certificates, extractions, exports };
 }
 
 describe('documentEngine', () => {
@@ -1677,6 +1680,17 @@ describe('documentEngine', () => {
     const hits = await engine.search(handle, 'beta');
     expect(hits).toEqual([{ pageIndex: 0, rects: new Float32Array([1004, 1000, 1000, 1000]) }]);
     expect(freed).toEqual(['match']);
+  });
+
+  it('searches as told about case, and with case where nothing was said', async () => {
+    const { core, edits, searched } = fakeCore();
+    const engine = documentEngine(core, geometry, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    await engine.search(handle, 'beta');
+    await engine.search(handle, 'beta', {});
+    await engine.search(handle, 'beta', { matchCase: true });
+    await engine.search(handle, 'beta', { matchCase: false });
+    expect(searched).toEqual([true, true, true, false]);
   });
 
   it('selects the text between two points and the word under one', async () => {

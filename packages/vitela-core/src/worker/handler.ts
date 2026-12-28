@@ -51,7 +51,7 @@ export async function handleRequest(engine: Engine, { id, request }: RequestEnve
       // Text replies are small (a few rects per line or match): copied, not
       // transferred.
       case 'search':
-        return result(id, await engine.search(request.document, request.query));
+        return result(id, await engine.search(request.document, request.query, request.options));
       case 'selectText': {
         const { document, pageIndex, anchor, focus } = request;
         return result(id, await engine.selectText(document, pageIndex, anchor, focus));

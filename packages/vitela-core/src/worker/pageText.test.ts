@@ -79,7 +79,7 @@ describe('PageText', () => {
         throw new Error('unused');
       },
     };
-    expect(() => new PageText(text, recordingGeometry().geometry).search(1, [LETTER], 'x')).toThrow(
+    expect(() => new PageText(text, recordingGeometry().geometry).search(1, [LETTER], 'x', true)).toThrow(
       'past the last page',
     );
     expect(freed).toBe(1);
