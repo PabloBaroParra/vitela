@@ -1,6 +1,6 @@
 // Why some text cannot be changed as asked, in the reader's words.
 
-import type { TextStyleRefusal } from '@vitela/core';
+import { errorKind, textFormatRefusal, textStyleRefusal, type TextFormatRefusal, type TextStyleRefusal } from '@vitela/core';
 import type { ViewerT } from '../../i18n/catalog';
 
 const REFUSALS = {
@@ -28,6 +28,25 @@ const REFUSALS = {
   other: 'content.lookOther',
 } as const satisfies Record<TextStyleRefusal, string>;
 
+/** Why a format is not copied, or not given. */
+const FORMAT_REFUSALS = {
+  FormatMixed: 'content.formatMixed',
+  FormatUnreadable: 'content.formatUnreadable',
+  FormatBoldFixed: 'content.formatBoldFixed',
+  FormatItalicFixed: 'content.formatItalicFixed',
+} as const satisfies Record<TextFormatRefusal, string>;
+
 export function refusalText(refusal: TextStyleRefusal, t: ViewerT): string {
   return t(REFUSALS[refusal]);
+}
+
+/** Why copying a format, or giving it, failed with `error`; `null` for no reason of its own. */
+export function formatRefusalText(error: unknown, t: ViewerT): string | null {
+  const refusal = textFormatRefusal(errorKind(error) ?? null);
+  if (refusal) return t(FORMAT_REFUSALS[refusal]);
+  const style = textStyleRefusal(error);
+  // Of the value that was copied: no field was put back.
+  if (style === 'sizeOutOfRange') return t('content.formatSizeOutOfRange');
+  if (style === 'letterSpacingOutOfRange') return t('content.formatLettersOutOfRange');
+  return style && refusalText(style, t);
 }

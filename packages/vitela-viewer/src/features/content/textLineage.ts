@@ -56,7 +56,7 @@ export function withParagraph(named: Named, paragraph: ParagraphRuns | null): Na
 /** What `named` is called once a change of `to`, itself or its paragraph, has answered `edited`; `null` when that cannot be told. */
 export function namedAfter(named: Named, to: ContentMembers, edited: EditedDocument): Named | null {
   const key = keyOf(edited, named.pageIndex);
-  const now = edited.styledMembers;
+  const now = edited.styledMembers ?? edited.formatGiven?.members;
   if (key === null || !now) return null;
   if (to === named.members) return { ...named, key, members: now, paragraph: null };
   const runIds = named.members.runIds.map((id) => now.runIds[to.runIds.indexOf(id)]).filter((id) => id !== undefined);

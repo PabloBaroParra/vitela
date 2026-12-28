@@ -1187,6 +1187,42 @@ describe('real pdfium chromium/7763 + core/pdf-wasm', () => {
     await engine.close(handle);
   });
 
+  it('gives the format of one text to a paragraph through the real core: told again, saved, read back and undone', async () => {
+    expect(core.initialize_pdfium_render(pdfium, coreExports, false)).toBe(true);
+    const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);
+    const { handle } = await engine.open(
+      readFileSync(resolve(here, '../../../../tests/fixtures/content-edit/reportlab_quote_paragraph.pdf')),
+    );
+    const longest = async (doc: number) =>
+      (await engine.readParagraphBlocks(doc, 0)).reduce((most, block) => (block.runIds.length > most.runIds.length ? block : most));
+    const paragraph = await longest(handle);
+    const source = (await engine.readPageContent(handle, 0)).runs.find(({ id }) => !paragraph.runIds.includes(id))!.id;
+    const change = { sizePt: 8.5, letterSpacingPt: 0.25, color: { r: 200, g: 30, b: 30 } };
+    const styled = await engine.applyEdit(handle, { kind: 'setTextStyle', page: 0, members: { runIds: [source], imageIds: [], pathIds: [] }, change });
+    const format = await engine.copyTextFormat(handle, 0, styled.styledMembers!.runIds);
+    expect(format).toMatchObject(change);
+    expect(typeof format.bold).toBe('boolean');
+
+    const members = { runIds: (await longest(handle)).runIds, imageIds: [], pathIds: [] };
+    const given = (await engine.applyEdit(handle, { kind: 'giveTextFormat', page: 0, members, format })).formatGiven!;
+    expect(given.changed).toBe(true);
+    expect(await engine.copyTextFormat(handle, 0, given.members!.runIds)).toEqual(format);
+    const again = await engine.applyEdit(handle, { kind: 'giveTextFormat', page: 0, members: given.members!, format });
+    expect(again.formatGiven).toEqual({ changed: false, members: given.members });
+
+    const reopened = await engine.open(await engine.saveToBytes(handle, false));
+    const saved = await longest(reopened.handle);
+    expect(saved.text).toBe(paragraph.text);
+    expect(await engine.copyTextFormat(reopened.handle, 0, saved.runIds)).toEqual(format);
+    await engine.close(reopened.handle);
+
+    expect((await engine.undo(handle)).canUndo).toBe(true);
+    expect((await engine.undo(handle)).canUndo).toBe(false);
+    const tooWide = { kind: 'giveTextFormat', page: 0, members: { runIds: [source], imageIds: [], pathIds: [] }, format: { letterSpacingPt: 500 } } as const;
+    await expect(engine.applyEdit(handle, tooWide)).rejects.toMatchObject({ name: 'UnsupportedOperation', reason: 'letterSpacingOutOfRange' });
+    await engine.close(handle);
+  });
+
   it('mirrors and turns an image through the real core: painted, told again, saved, read back and undone', async () => {
     expect(core.initialize_pdfium_render(pdfium, coreExports, false)).toBe(true);
     const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);

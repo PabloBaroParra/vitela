@@ -123,6 +123,8 @@ export async function handleRequest(engine: Engine, { id, request }: RequestEnve
       }
       case 'textOffer':
         return result(id, await engine.textOffer(request.document, request.pageIndex, request.runIds));
+      case 'copyTextFormat':
+        return result(id, await engine.copyTextFormat(request.document, request.pageIndex, request.runIds));
       case 'restackOffer':
         return result(id, await engine.restackOffer(request.document, request.pageIndex, request.members));
       case 'transformOffer':

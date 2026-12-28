@@ -72,6 +72,7 @@ export function fakeEngine(overrides: Partial<Engine> = {}): Engine {
     textRunLook: unused('textRunLook'),
     textRunFontProgram: unused('textRunFontProgram'),
     textOffer: unused('textOffer'),
+    copyTextFormat: unused('copyTextFormat'),
     restackOffer: unused('restackOffer'),
     transformOffer: unused('transformOffer'),
     cropOffer: unused('cropOffer'),

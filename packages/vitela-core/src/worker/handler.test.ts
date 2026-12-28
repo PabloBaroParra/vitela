@@ -105,6 +105,7 @@ function fakeEngine(overrides: Partial<Engine> = {}): Engine {
     textRunLook: async () => null,
     textRunFontProgram: async () => null,
     textOffer: async () => null,
+    copyTextFormat: async () => ({}),
     restackOffer: async () => null,
     transformOffer: async () => ({ refusal: null, angle: null, oblique: false }),
     cropOffer: async () => ({ refusal: null, hidden: { left: 0, top: 0, right: 0, bottom: 0 }, corners: null, least: 0.01 }),
@@ -372,6 +373,17 @@ describe('handleRequest', () => {
     const engine = fakeEngine({ textOffer: async (...args) => (calls.push(args), offer) });
     expect(await handleRequest(engine, { id: 1, request: { kind: 'textOffer', document: 5, pageIndex: 1, runIds: [3] } })).toEqual({
       message: { type: 'result', id: 1, value: offer },
+      transfer: [],
+    });
+    expect(calls).toEqual([[5, 1, [3]]]);
+  });
+
+  it('answers the format of a text, copied', async () => {
+    const calls: unknown[] = [];
+    const format = { sizePt: 12, color: { r: 1, g: 2, b: 3 }, italic: false };
+    const engine = fakeEngine({ copyTextFormat: async (...args) => (calls.push(args), format) });
+    expect(await handleRequest(engine, { id: 1, request: { kind: 'copyTextFormat', document: 5, pageIndex: 1, runIds: [3] } })).toEqual({
+      message: { type: 'result', id: 1, value: format },
       transfer: [],
     });
     expect(calls).toEqual([[5, 1, [3]]]);

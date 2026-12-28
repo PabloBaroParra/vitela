@@ -9,9 +9,10 @@
 // the content mode's own actions that need no selection; and Copy, Cut and
 // Paste (T-262), enabled while there is something selected or a clip; and
 // Duplicate: several items have no toolbar of their own over the page. How the
-// selected text looks (`TextLookControls`), the order of what is selected
-// (`OrderControls`), mirroring and turning it (`TransformControls`) and
-// cropping it (`CropControls`) go over the status line: a sentence longer or shorter moves none of them from
+// selected text looks (`TextLookControls`), giving that to another
+// (`FormatControls`), the order of what is selected (`OrderControls`),
+// mirroring and turning it (`TransformControls`) and cropping it
+// (`CropControls`) go over the status line: a sentence longer or shorter moves none of them from
 // under a finger.
 
 import type { ReactNode } from 'react';
@@ -25,6 +26,8 @@ interface ContentStatusProps {
   readonly onDone: () => void;
   /** The size and the colour of the selected text; absent without any. */
   readonly textLook?: ReactNode;
+  /** Copy format; absent without a text to copy it from. */
+  readonly format?: ReactNode;
   /** What is painted over what of the selected content; absent without any. */
   readonly order?: ReactNode;
   /** Mirroring and turning the selected content; absent without any. */
@@ -60,6 +63,7 @@ export function ContentStatus({
   status,
   onDone,
   textLook,
+  format,
   order,
   transform,
   crop,
@@ -76,6 +80,7 @@ export function ContentStatus({
   return (
     <div className="content-status" role="group" aria-label={t('content.mode')}>
       {textLook}
+      {format}
       {order}
       {transform}
       {crop}

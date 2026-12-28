@@ -17,6 +17,9 @@ import type {
   RestackOffer,
   CropEdit,
   CropOffer,
+  FormatGiven,
+  TextFormat,
+  TextFormatEdit,
   TextOffer,
   TextStyleEdit,
   TransformEdit,
@@ -59,6 +62,10 @@ export type {
   TransformEdit,
   TransformOffer,
   TransformRefusal,
+  FormatGiven,
+  TextFormat,
+  TextFormatEdit,
+  TextFormatRefusal,
   TextOffer,
   TextRunOffer,
   TextStyleChange,
@@ -273,6 +280,8 @@ export interface EditedDocument {
   readonly transformedMembers?: ContentMembers | null;
   /** After a `cropImage` edit only: its image, the same way. */
   readonly croppedMembers?: ContentMembers | null;
+  /** After a `giveTextFormat` edit only: whether it changed anything, and its members, the same way. */
+  readonly formatGiven?: FormatGiven;
 }
 
 /** A colour, each channel 0-255. */
@@ -511,6 +520,7 @@ export type Edit =
   | PathEdit
   | SelectionEdit
   | TextStyleEdit
+  | TextFormatEdit
   | RestackEdit
   | TransformEdit
   | CropEdit;
@@ -1211,6 +1221,13 @@ export interface Engine {
    * id the page does not hold now.
    */
   textOffer(document: DocumentHandle, pageIndex: number, runIds: readonly number[]): Promise<TextOffer | null>;
+  /**
+   * The format of the runs `runIds` of a page, every pending edit included,
+   * to give to other text (`giveTextFormat`). It only reads. Rejects as
+   * `textOffer`, then with `FormatMixed` when nothing about them is the same
+   * and `FormatUnreadable` when the page cannot say.
+   */
+  copyTextFormat(document: DocumentHandle, pageIndex: number, runIds: readonly number[]): Promise<TextFormat>;
   /**
    * Which ways `members` of a page can go in the order it paints things,
    * every pending edit included; `null` when the page cannot say without

@@ -3,9 +3,9 @@
 // how a page and the tools panel's card are used.
 
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
-import { useState } from 'react';
+import { useState, type ComponentType, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
-import type { ContentImage, ContentMembers, ContentRun, Edit, EditedDocument, Engine, PageContent, ParagraphOffer, Rgb, TextBlock, TextRunOffer, TextStyleChange, TextStyleEdit } from '@vitela/core';
+import type { ContentImage, ContentMembers, ContentRun, Edit, EditedDocument, Engine, PageContent, ParagraphOffer, Rgb, TextBlock, TextFormat, TextFormatEdit, TextRunOffer, TextStyleChange, TextStyleEdit } from '@vitela/core';
 import { EngineError } from '@vitela/core';
 import { fakeEngine } from './fakeEngine';
 import { LocaleProvider } from '../i18n/LocaleContext';
@@ -16,7 +16,8 @@ import { DocumentViewer } from '../features/viewer/DocumentViewer';
 export const SCALE = 96 / 72;
 export const BLACK: Rgb = { r: 0, g: 0, b: 0 };
 export const RED: Rgb = { r: 220, g: 40, b: 40 };
-export type Styled = ContentRun & { readonly offer: TextRunOffer };
+/** `bold`: its font is bold itself, with no regular one beside it. */
+export type Styled = ContentRun & { readonly offer: TextRunOffer; readonly bold?: boolean };
 const at = (left: number, top: number, width: number, height: number) => ({ pageIndex: 0, pending: false, rect: { left, top, width, height } });
 export const text = (id: number, words: string, top: number, offer: Partial<TextRunOffer> = {}): Styled => ({
   kind: 'run',
@@ -110,20 +111,52 @@ export function stylingEngine(initial: readonly (Styled | ContentImage)[], { ren
     const styledMembers: ContentMembers = { runIds: renamed(members.runIds), imageIds: renamed(members.imageIds), pathIds: [] };
     return answer({ styledMembers });
   };
+  const runsOf = (ids: readonly number[]) => ids.map((id) => now().find((item): item is Styled => item.kind === 'run' && item.id === id)!);
+  /** The format `ids` share, as the core copies it: nothing of what differs. */
+  const formatOf = (ids: readonly number[]): TextFormat => {
+    const runs = runsOf(ids);
+    const shared = <T,>(of: (run: Styled) => T) => (runs.every((run) => JSON.stringify(of(run)) === JSON.stringify(of(runs[0]!))) ? of(runs[0]!) : undefined);
+    const [sizePt, letterSpacingPt, color, bold] = [shared((run) => run.offer.sizePt), shared((run) => run.offer.letterSpacingPt), shared((run) => run.offer.color), shared((run) => !!run.bold)];
+    return { ...(sizePt !== undefined && { sizePt }), ...(letterSpacingPt !== undefined && { letterSpacingPt }), ...(color && { color }), ...(bold !== undefined && { bold }) };
+  };
+  const give = ({ page, members, format }: TextFormatEdit): EditedDocument => {
+    const { sizePt, letterSpacingPt, color, bold } = format;
+    if (bold === false && runsOf(members.runIds).some((run) => run.bold)) throw new EngineError('FormatBoldFixed', "the core's words for a bold font");
+    const has: TextFormat = formatOf(members.runIds);
+    const changed = (['sizePt', 'letterSpacingPt', 'color'] as const).some((field) => format[field] !== undefined && JSON.stringify(format[field]) !== JSON.stringify(has[field]));
+    // Not one repaint more: nothing was done.
+    if (!changed) return answer({ paintRevision: revision, formatGiven: { changed, members } });
+    const { styledMembers, ...edited } = style({ kind: 'setTextStyle', page, members, change: { sizePt, letterSpacingPt, color } as TextStyleChange });
+    return { ...edited, formatGiven: { changed, members: styledMembers ?? null } };
+  };
   const engine = {
     renderPage: async () => ({ width: 1, height: 1, rgba: new Uint8ClampedArray(4) }),
-    readPageContent: async (): Promise<PageContent> => ({
-      runs: now().filter((item) => item.kind === 'run'),
-      images: now().filter((item) => item.kind === 'image'),
+    readPageContent: async (_handle = 1, page = 0): Promise<PageContent> => ({
+      runs: now().filter((item) => item.kind === 'run' && item.pageIndex === page) as Styled[],
+      images: now().filter((item) => item.kind === 'image' && item.pageIndex === page) as ContentImage[],
       paths: [],
     }),
-    readParagraphBlocks: async (): Promise<TextBlock[]> => {
-      const lines = paragraph();
-      if (lines.length === 0) return [];
-      const [rect, runIds] = [lines[0]!.rect, lines.map(({ id }) => id)];
-      return [
-        { pageIndex: 0, runIds, rect, text: lines.map((line) => line.text).join('\n'), lines: lines.map((line) => ({ runIds: [line.id], rect: line.rect, text: line.text })), leadingPt: 14, alignment: 'left' } as unknown as TextBlock,
-      ];
+    // Every run is of one: those that end in "line" of the same, each other of its own.
+    readParagraphBlocks: async (_handle = 1, page = 0): Promise<TextBlock[]> => {
+      const stacked = paragraph();
+      const all = now().filter((item): item is Styled => item.kind === 'run' && item.pageIndex === page);
+      const alone = all.filter((run) => !stacked.includes(run)).map((run) => [run]);
+      const lines = stacked.filter((run) => run.pageIndex === page);
+      const block = (runs: readonly Styled[]) => ({
+        pageIndex: page,
+        runIds: runs.map(({ id }) => id),
+        rect: runs[0]!.rect,
+        text: runs.map((run) => run.text).join('\n'),
+        lines: runs.map((run) => ({ runIds: [run.id], rect: run.rect, text: run.text })),
+        leadingPt: 14,
+        alignment: 'left',
+      });
+      return [...alone, ...(lines.length > 0 ? [lines] : [])].map(block) as unknown as TextBlock[];
+    },
+    copyTextFormat: async (_handle: number, _page: number, runIds: readonly number[]) => {
+      const format = formatOf(runIds);
+      if (Object.keys(format).length === 0) throw new EngineError('FormatMixed', "the core's words for nothing in common");
+      return format;
     },
     textRunLook: async () => null,
     textRunStyle: async () => null,
@@ -136,6 +169,7 @@ export function stylingEngine(initial: readonly (Styled | ContentImage)[], { ren
     applyEdit: async (_handle: number, edit: Edit) => {
       edits.push(edit);
       if (edit.kind === 'setTextStyle') return style(edit);
+      if (edit.kind === 'giveTextFormat') return give(edit);
       if (edit.kind === 'moveTextRun' || edit.kind === 'moveContentSelection') {
         const ids = edit.kind === 'moveTextRun' ? [edit.runId] : [...edit.members.runIds, ...edit.members.imageIds];
         for (const id of ids) if (!now().some((item) => item.id === id)) throw new Error('the page has nothing with that id now');
@@ -152,7 +186,8 @@ export function stylingEngine(initial: readonly (Styled | ContentImage)[], { ren
     },
   } satisfies Partial<Engine>;
   const styles = () => edits.filter((edit) => edit.kind === 'setTextStyle').map(({ members, change }) => ({ runs: members.runIds, ...change }));
-  return { engine, edits, styles, offers, now, lines: () => arranged.at(-1)! };
+  const given = () => edits.filter((edit) => edit.kind === 'giveTextFormat').map(({ page, members, format }) => ({ page, runs: members.runIds, format }));
+  return { engine, edits, styles, given, offers, now, lines: () => arranged.at(-1)! };
 }
 
 let settled: () => Promise<unknown> = async () => {};
@@ -186,12 +221,13 @@ function Host({ engine, initial = {} }: { engine: Engine; initial?: Partial<Open
   );
 }
 
-export async function open(items: readonly (Styled | ContentImage)[], overrides: Partial<Engine> = {}, options: { renames?: boolean; lines?: Partial<ParagraphOffer>; resized?: Partial<ParagraphOffer>; locale?: 'en' | 'es'; initial?: Partial<OpenDocument> } = {}) {
+export async function open(items: readonly (Styled | ContentImage)[], overrides: Partial<Engine> = {}, options: { renames?: boolean; lines?: Partial<ParagraphOffer>; resized?: Partial<ParagraphOffer>; locale?: 'en' | 'es'; initial?: Partial<OpenDocument>; around?: ComponentType<{ readonly children: ReactNode }> } = {}) {
   const fake = stylingEngine(items, options);
   const view = render(
     <LocaleProvider locale={options.locale ?? 'en'}>
       <Host engine={fakeEngine({ ...fake.engine, ...overrides })} initial={options.initial} />
     </LocaleProvider>,
+    { wrapper: options.around },
   );
   const layer = () => view.container.querySelector<HTMLElement>('.content-layer')!;
   await waitFor(() => expect(layer().dataset.state).toBe('ready'));
@@ -202,9 +238,10 @@ export async function open(items: readonly (Styled | ContentImage)[], overrides:
     fireEvent.pointerMove(layer(), point(...to, 1));
     fireEvent.pointerUp(layer(), point(...to, 0));
   };
-  const click = (x: number, y: number, more = {}) => {
-    fireEvent.pointerDown(layer(), point(x, y, 1, more));
-    fireEvent.pointerUp(layer(), point(x, y, 0, more));
+  const click = (x: number, y: number, more = {}, page = 0) => {
+    const on = view.container.querySelectorAll<HTMLElement>('.content-layer')[page]!;
+    fireEvent.pointerDown(on, point(x, y, 1, more));
+    fireEvent.pointerUp(on, point(x, y, 0, more));
   };
   /** Drags a marquee from one point to another; `middle` runs between the press and the rest. */
   const marquee = async (from: readonly [number, number], to: readonly [number, number], more = {}, middle: () => Promise<void> = async () => {}) => {

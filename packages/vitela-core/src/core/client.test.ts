@@ -408,6 +408,15 @@ describe('EngineClient', () => {
     await expect(offer).resolves.toEqual(value);
   });
 
+  it('copies the format of a text and resolves with the reply', async () => {
+    const { port, sent, reply } = fakePort();
+    const copied = new EngineClient(port).copyTextFormat(4, 1, [7, 8]);
+    expect(sent.map(({ message }) => message.request)).toEqual([{ kind: 'copyTextFormat', document: 4, pageIndex: 1, runIds: [7, 8] }]);
+    const value = { sizePt: 12, bold: true };
+    reply({ type: 'result', id: sent[0]!.message.id, value });
+    await expect(copied).resolves.toEqual(value);
+  });
+
   it('rejects with the reason the core gave for text that cannot be changed, when there is one', async () => {
     const { port, sent, reply } = fakePort();
     const client = new EngineClient(port);

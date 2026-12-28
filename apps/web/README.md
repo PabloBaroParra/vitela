@@ -1343,6 +1343,40 @@ the way, off the page, a spacing out of range) are said in the reader's
 language too, by the code the core gives (`textStyleRefusal`,
 `textRefusals`), not in its English.
 
+**Copy format** (`useFormatPainter`, `FormatControls`; the Linux shell's
+`content_edit/format_painter`): with text selected, the button under its look
+copies its format and waits: the next text pressed, on any page, is given it
+as one undo step, stays selected, and the button lets go. The format is the
+size, the letter spacing, the colour, bold, italic and underline, each only
+where it is the same all along the source (`copyTextFormat`,
+`giveTextFormat`); the font itself, the alignment and the line spacing are no
+part of it, as on Linux. It is copied from what the look's controls are for
+(the selected run, all of a selection, or the paragraph with **Whole
+paragraph** checked), with what is still typed for it taken first; a wrong
+value there copies nothing. It is given to the whole block under the press, a
+line or a paragraph, whatever is painted over it. A press where no text is
+says so, and one on a text that cannot take it selects that and says why: both
+leave it waiting. A text that has the format already records nothing. While it
+waits a press drags, gathers, adds and opens nothing, a slip of the mouse
+counts where it began, a finger that scrolls does nothing and a double click
+is one press. The button again, Escape, an insert, a crop begun, an editor
+opened, leaving the mode or another tab let go of it, and it lets go of an
+insert and ends a crop; a save, an undo, a change of order, a turn and another
+page do not.
+Ctrl+Alt+C copies without waiting and Ctrl+Alt+V gives it to all that is
+selected, as often as wanted (Control and Option on a Mac; with AltGr the key
+is the letter it types). The format is the session's (`formatStore`), so it
+goes from one document to another. By keyboard, while it waits, the arrows
+select the text before or after, over the pages, and Enter gives it; on Linux
+the arrows go on moving the selected text then. The button's tip names both
+keys. What is asked for waits its turn behind whatever runs, and a save made
+after the press waits for it (`heldFormat`): it is for that text, or that place
+of that page as it was read, and is dropped, never given to another, once that
+is gone (an undo, a page moved or scrolled out of reach, anything else
+selected). Enter after an arrow waits for the text the arrow goes to. An
+open editor whose text was not changed is copied from and closed; one that was
+says to finish first.
+
 **Order** (`useContentOrder`, `OrderControls`; the Linux shell's
 `content_edit/restack`): with anything selected, the mode's block in the tools
 panel has Bring to front, Bring forward, Send backward and Send to back, each
@@ -1427,11 +1461,10 @@ nothing the fields would show is no step.
   hundredth of the image in sight, is put back and said when the field is left
   or the crop applied, and then nothing is applied.
 - A crop belongs to the image it was begun on. Another selection, another step
-  (an undo too), a copy being read, text being typed, an insert being armed or
-  the end of the mode ends it with nothing written, and a drag ends with it;
-  beginning one disarms an insert. Applied while a pointer is down on the page,
-  it stays as it is. While it lasts a
-  press on the image does nothing, and the pages take the arrows and Delete. A
+  (an undo too), a copy being read, text being typed, an insert or a copied
+  format being armed or the end of the mode ends it with nothing written, and a
+  drag ends with it; beginning one disarms both. Applied while a pointer is
+  down on the page, it stays as it is. While it lasts a press on the image does nothing, and the pages take the arrows and Delete. A
   save takes the page as it is, without a crop that was not applied.
 - An image written in the page's own operators, or inside a form object, says
   why it cannot be cropped.
@@ -1553,6 +1586,15 @@ turned image and of one that leans the sides are as seen; a cropped image is
 moved, resized, mirrored, turned, duplicated and replaced, its crop kept; at 360 px, in
 English and Spanish, a finger does it all (it drags a handle in Chromium only,
 the one browser Playwright can send a moving finger to).
+
+E2E (`e2e/copy-format.spec.ts`, all three browsers): a line's size, colour and
+letter spacing go to another line, to a whole paragraph and, after a save made
+while it waits, to a line of the next page, the panel and the pixels read
+after each, still selected, each undone once, and read back from the saved
+file; a press where no text is leaves it waiting; Ctrl+Alt+V gives it again;
+the button, the arrows and Enter do it without a pointer and Escape lets go;
+at 360 px, in English and Spanish, a finger copies and gives it, and the
+button never moves.
 
 E2E (`e2e/text-look.spec.ts`, all three browsers): a line takes another size
 and two colours, one from the palette and one from the picker, each undone

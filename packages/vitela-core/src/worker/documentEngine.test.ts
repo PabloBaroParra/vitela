@@ -229,6 +229,7 @@ function fakeCore(
   const applied: FakeEdit[] = [];
   /** Every text style the core recorded: page, the members' ids by kind, what it asked for. */
   const styled: unknown[][] = [];
+  const formatted: unknown[][] = [];
   const restacked: unknown[][] = [];
   const transformed: unknown[][] = [];
   const cropped: number[][] = [];
@@ -357,6 +358,24 @@ function fakeCore(
         setLeading: (points: number) => void (asked.leading = points),
         free: () => freed.push('textStyleRequest'),
       };
+    },
+    textFormat: () => {
+      const format = {
+        size: undefined,
+        letterSpacing: undefined,
+        fill: undefined as Uint8Array | undefined,
+        bold: undefined,
+        italic: undefined,
+        underline: undefined,
+        setFill: (r: number, g: number, b: number) => void (format.fill = new Uint8Array([r, g, b])),
+        /** What of it is said. */
+        asked: () => {
+          const { size, letterSpacing, fill, bold, italic, underline } = format;
+          return JSON.parse(JSON.stringify({ size, letterSpacing, fill: fill && Array.from(fill), bold, italic, underline })) as object;
+        },
+        free: () => freed.push('format'),
+      };
+      return format;
     },
   };
   /** The fields after a fake fill, or the error the core would give, in the core's order. */
@@ -661,6 +680,23 @@ function fakeCore(
       if (runIds.includes(9)) return undefined;
       const renamed = (ids: Float64Array) => Float64Array.from(ids, (id) => id + 100);
       return { runIds: renamed(runIds), imageIds: renamed(imageIds), pathIds: renamed(pathIds), free: () => freed.push('members') };
+    },
+    copyTextFormat: (doc, _page, runIds) => {
+      readable(doc);
+      if (runIds.length > 1) throw named('FormatMixed', 'the texts have no format in common');
+      const nothing = { size: undefined, letterSpacing: undefined, fill: undefined, bold: undefined, italic: undefined, underline: undefined };
+      const all = { size: 12.5, letterSpacing: 0, fill: new Uint8Array([1, 2, 3]), bold: false, italic: true, underline: false };
+      return { ...(runIds[0] === 9 ? { ...nothing, bold: true } : all), setFill: () => {}, free: () => freed.push('format') };
+    },
+    giveTextFormat: (doc, page, runIds, imageIds, pathIds, format) => {
+      const entry = known(doc);
+      if (options.restricted) throw named('EditNotPermitted', 'content editing is not permitted');
+      formatted.push([page, Array.from(runIds), Array.from(imageIds), Array.from(pathIds), (format as unknown as { asked: () => object }).asked()]);
+      const changed = format.size !== 12;
+      if (changed) record(entry, entry, true, true);
+      const renamed = (ids: Float64Array) => Float64Array.from(ids, (id) => id + 100);
+      const members = { runIds: renamed(runIds), imageIds: renamed(imageIds), pathIds: renamed(pathIds), free: () => freed.push('members') };
+      return { changed, takeMembers: () => (runIds.includes(9) ? undefined : members), free: () => freed.push('given') };
     },
     restackOffer: (doc, _page, runIds) => {
       readable(doc);
@@ -1105,7 +1141,7 @@ function fakeCore(
       };
     },
   };
-  return { core, edits, closed, freed, saves, refreshed, prepared, applied, styled, restacked, transformed, cropped, compressions, protections, unprotections, signings, certificates, extractions, exports };
+  return { core, edits, closed, freed, saves, refreshed, prepared, applied, styled, formatted, restacked, transformed, cropped, compressions, protections, unprotections, signings, certificates, extractions, exports };
 }
 
 describe('documentEngine', () => {
@@ -2793,6 +2829,74 @@ describe('documentEngine forms', () => {
     const edit = { kind: 'setTextStyle', page: 0, members: { runIds: [0], imageIds: [], pathIds: [] }, change: { sizePt: 9 } } as const;
     await expect(refusing.applyEdit(opened.handle, edit)).rejects.toMatchObject({ name: 'EditNotPermitted' });
     expect(restricted.freed).toContain('textStyleRequest');
+
+    const { core, edits } = fakeCore({ failRefresh: true });
+    const engine = documentEngine(core, upright, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    await expect(engine.applyEdit(handle, edit)).rejects.toThrow();
+    expect(core.canUndo(handle)).toBe(false);
+  });
+
+  it('copies the format of a text, saying only what it has all along, and frees it', async () => {
+    const { core, edits, freed } = fakeCore();
+    const engine = documentEngine(core, upright, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    expect(await engine.copyTextFormat(handle, 0, [0])).toEqual({
+      sizePt: 12.5,
+      letterSpacingPt: 0,
+      color: { r: 1, g: 2, b: 3 },
+      bold: false,
+      italic: true,
+      underline: false,
+    });
+    expect(freed).toEqual(['format']);
+    expect(Object.keys(await engine.copyTextFormat(handle, 0, [9]))).toEqual(['bold']);
+    await expect(engine.copyTextFormat(handle, 0, [0, 1])).rejects.toMatchObject({ name: 'FormatMixed' });
+    await expect(engine.copyTextFormat(handle, 4, [0])).rejects.toMatchObject({ name: 'PageIndexOutOfBounds' });
+    await expect(engine.copyTextFormat(99, 0, [0])).rejects.toMatchObject({ name: 'DocumentNotFound' });
+  });
+
+  it('gives a format as one repainting step that says what the selection is called now', async () => {
+    const { core, edits, formatted, freed, refreshed } = fakeCore();
+    const engine = documentEngine(core, upright, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    const members = { runIds: [4, 2], imageIds: [1], pathIds: [] };
+    const format = { sizePt: 18, letterSpacingPt: -0.5, color: { r: 1, g: 2, b: 3 }, bold: true, italic: false, underline: false };
+    const edited = await engine.applyEdit(handle, { kind: 'giveTextFormat', page: 0, members, format });
+    expect(formatted).toEqual([[0, [4, 2], [1], [], { size: 18, letterSpacing: -0.5, fill: [1, 2, 3], bold: true, italic: false, underline: false }]]);
+    expect(edited).toMatchObject({
+      canUndo: true,
+      addedAnnotationId: null,
+      formatGiven: { changed: true, members: { runIds: [104, 102], imageIds: [101], pathIds: [] } },
+    });
+    expect(edited.paintRevision).toBeGreaterThan(0);
+    expect(refreshed).toEqual([handle]);
+    expect(freed).toEqual(expect.arrayContaining(['format', 'members', 'given']));
+
+    // What the format does not say is not said, and a selection that cannot be told is `null`.
+    const lost = await engine.applyEdit(handle, { kind: 'giveTextFormat', page: 0, members: { ...members, runIds: [9] }, format: { bold: false } });
+    expect(formatted.at(-1)!.at(-1)).toEqual({ bold: false });
+    expect(lost.formatGiven).toEqual({ changed: true, members: null });
+    expect((await engine.undo(handle)).formatGiven).toBeUndefined();
+  });
+
+  it('says when a text has the format already, which is no step and draws nothing again', async () => {
+    const { core, edits, refreshed } = fakeCore();
+    const engine = documentEngine(core, upright, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    const members = { runIds: [4], imageIds: [], pathIds: [] };
+    const same = await engine.applyEdit(handle, { kind: 'giveTextFormat', page: 0, members, format: { sizePt: 12 } });
+    expect(same).toMatchObject({ canUndo: false, formatGiven: { changed: false } });
+    expect(refreshed).toEqual([]);
+  });
+
+  it('frees a format the core refuses to give, and takes back one that cannot be drawn', async () => {
+    const edit = { kind: 'giveTextFormat', page: 0, members: { runIds: [0], imageIds: [], pathIds: [] }, format: { sizePt: 9 } } as const;
+    const restricted = fakeCore({ restricted: true });
+    const refusing = documentEngine(restricted.core, upright, restricted.edits);
+    const opened = await refusing.open(new Uint8Array([10]));
+    await expect(refusing.applyEdit(opened.handle, edit)).rejects.toMatchObject({ name: 'EditNotPermitted' });
+    expect(restricted.freed).toContain('format');
 
     const { core, edits } = fakeCore({ failRefresh: true });
     const engine = documentEngine(core, upright, edits);

@@ -43,6 +43,7 @@ import type {
   ContentClip,
   ContentMembers,
   RestackOffer,
+  TextFormat,
   TextOffer,
   TransformOffer,
   CropOffer,
@@ -140,6 +141,12 @@ export type EngineRequest =
     }
   | {
       readonly kind: 'textOffer';
+      readonly document: DocumentHandle;
+      readonly pageIndex: number;
+      readonly runIds: readonly number[];
+    }
+  | {
+      readonly kind: 'copyTextFormat';
       readonly document: DocumentHandle;
       readonly pageIndex: number;
       readonly runIds: readonly number[];
@@ -290,6 +297,7 @@ export interface EngineResults {
   contentBaseGeneration: number;
   textRunLook: TextRunLookState | null;
   textOffer: TextOffer | null;
+  copyTextFormat: TextFormat;
   restackOffer: RestackOffer | null;
   transformOffer: TransformOffer;
   cropOffer: CropOffer;

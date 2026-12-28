@@ -358,7 +358,8 @@ export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdi
             if (!mounted.current) return null;
             const edited = edit && (await engine.applyEdit(handle, edit));
             if (edited) onApplied?.(edited);
-            return edited;
+            // The text had the format already: no step for an undo to take back.
+            return edited?.formatGiven?.changed === false ? null : edited;
           },
         ],
         shownByCaller,

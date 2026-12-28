@@ -316,6 +316,7 @@ export function DocumentViewer({
   // The pages on screen, without overscan: the content mode parses only
   // these and one on each side.
   const onScreen = metrics.height > 0 ? visiblePages(layout, top, metrics.height, 0) : null;
+  const reveal = useReveal(scroller, layout, scale);
   const contentEdits = useContentEditing({
     engine,
     handle,
@@ -323,6 +324,7 @@ export function DocumentViewer({
     active: contentEditing,
     queue: editing,
     visible: onScreen,
+    reveal,
     focusPages,
   });
   const { content, input: contentInput } = contentEdits;
@@ -374,7 +376,6 @@ export function DocumentViewer({
   const shownHit = currentHit(search.state);
 
   const annotationToolbar = useRef<HTMLDivElement>(null);
-  const reveal = useReveal(scroller, layout, scale);
   useRevealMatch(reveal, search.state);
 
   // Reading what is annotated: nothing here depends on what may be edited.
@@ -556,6 +557,7 @@ export function DocumentViewer({
           contentSelected={content.selected?.pageIndex === index ? content.selected.item : null}
           contentGroup={contentEdits.group.group?.pageIndex === index ? contentEdits.group.group.items : null}
           contentOverlay={<ContentOverlay editing={contentEdits} pageIndex={index} scale={scale} pages={pages} focusPages={focusPages} renderWhole={renderWhole} />}
+          contentArmed={contentEdits.painter.armed}
           fieldPlacement={fieldPlacement}
         />,
       );

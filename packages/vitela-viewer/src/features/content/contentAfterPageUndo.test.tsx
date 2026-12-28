@@ -76,7 +76,7 @@ function setup(initial: readonly number[]) {
   const still = { document: documentOf({ pageIds: initial }), queue: queueOf(false), last: initial.length - 1 };
   const hook = renderHook(
     ({ document, queue, last }: typeof still) =>
-      useContentEditing({ engine, handle: 1, document, active: true, queue, visible: { first: 0, last }, focusPages: () => {} }),
+      useContentEditing({ engine, handle: 1, document, active: true, queue, visible: { first: 0, last }, reveal: () => {}, focusPages: () => {} }),
     { initialProps: still },
   );
   const show = (shown: Shown) => {

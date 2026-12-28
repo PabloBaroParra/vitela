@@ -167,6 +167,13 @@ justified — and its line spacing set. Text whose look cannot be changed says
 why. A document whose
 permissions withhold content changes does not offer the mode.
 
+Copy format takes the size, the letter spacing, the colour, bold, italic and
+underline of the selected text and gives them to the next text pressed, a line
+or a whole paragraph on any page, as one undo step; Escape lets go of it. By
+keyboard the arrows choose that text and Enter gives it. Ctrl+Alt+C and
+Ctrl+Alt+V copy and give without waiting for a press. The format is kept for
+other documents of the same `EditorSession`.
+
 ## What is painted over what
 
 In "Edit content" the tools panel's Order buttons bring the selected text,
@@ -191,7 +198,8 @@ With the default `eventScope: 'editor'`:
 
 - The editor's keys (Ctrl/⌘+Z and Ctrl/⌘+Y, Ctrl/⌘+C, Ctrl/⌘+P, Escape, and
   Ctrl/⌘+D while an annotation, or content in "Edit content", is selected; and Ctrl+], Ctrl+[ and the same with
-  Shift, never ⌘, while content is selected there)
+  Shift, never ⌘, while content is selected there; and Ctrl+Alt+C and
+  Ctrl+Alt+V while text is)
   act only when
   the focus is inside the editor, or, when nothing has the focus, when the
   user's last click, focus or drop was inside it. Keys elsewhere on your

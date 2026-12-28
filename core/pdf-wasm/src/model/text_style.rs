@@ -69,6 +69,13 @@ pub struct TextOffer {
     pub paragraph: Option<ParagraphOffer>,
 }
 
+/// The queue before a step, to tell what the step did to it.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct QueueMark {
+    generation: u64,
+    entries: usize,
+}
+
 impl DocumentModel {
     /// How the runs `run_ids` of page `page_index` look now, every pending
     /// edit included, and what of it can be changed. `None` when the page
@@ -144,28 +151,46 @@ impl DocumentModel {
             word_spacings: Vec::new(),
             lines: Vec::new(),
         };
-        let generation = self.content_base_generation();
+        let before = self.queue_mark();
         self.record_content(command)?;
-        let same_base = self.content_base_generation() == generation;
-        Ok(self.members_after_style(page, &held, same_base))
+        Ok(self.members_after_style(page, &held, before))
     }
 
-    /// Where `held`, a selection of `page` made before the text style just
-    /// recorded, is after it.
+    /// What [`Self::members_after_style`] has to know of the queue before the
+    /// step.
+    pub(super) fn queue_mark(&self) -> QueueMark {
+        QueueMark {
+            generation: self.content_base_generation(),
+            entries: self.document.pending_edits.entries().len(),
+        }
+    }
+
+    /// Where `held`, a selection of `page` made before the text style or the
+    /// format just recorded, is after it.
     ///
-    /// The runs are read off the queue, which knows what became of each. The
-    /// images and shapes go by their ids or, once a checkpoint gave them
-    /// others, by where they are: a line under the text went along with it.
-    fn members_after_style(
+    /// The runs are read off the queue, which knows what became of each. A
+    /// format that is bold, italic or an underline alone moves nothing and may
+    /// have gone into an older entry: then they go by their ids or, once a
+    /// checkpoint gave them others, by what they say and where. So do the
+    /// images and shapes: a line under the text went along with it.
+    pub(super) fn members_after_style(
         &self,
         page: PageId,
         held: &Selection,
-        same_base: bool,
+        before: QueueMark,
     ) -> Option<ContentMembers> {
-        let Command::SetTextStyle { texts, lines, .. } =
-            self.document.pending_edits.entries().last()?
-        else {
-            return None;
+        let same_base = self.content_base_generation() == before.generation;
+        let entries = self.document.pending_edits.entries();
+        let folded = same_base && entries.len() == before.entries;
+        let last = match entries.last()? {
+            Command::Batch(parts) => parts.last()?,
+            single => single,
+        };
+        let queued: Option<(Vec<&TextRun>, _)> = match last {
+            Command::SetTextStyle { texts, lines, .. } if !folded => {
+                Some((texts.iter().flat_map(StyledText::runs).collect(), lines))
+            }
+            _ => None,
         };
         let sources = self.imported.pairs();
         let content = pdf_save::read_pending_page_content_of(
@@ -175,8 +200,22 @@ impl DocumentModel {
             ImportedSources::new(&sources),
         )
         .ok()?;
-        let queued: Vec<&TextRun> = texts.iter().flat_map(StyledText::runs).collect();
-        let runs = in_the_order_of(&held.runs, queued, same_base)?;
+        let (runs, lines) = match queued {
+            Some((queued, lines)) => {
+                let runs = in_the_order_of(&held.runs, queued, same_base)?;
+                let now = runs.into_iter().map(|run| content.text_run(run.id));
+                (now.collect::<Option<Vec<_>>>()?, &lines[..])
+            }
+            None => {
+                let now = held.runs.iter().map(|run| {
+                    if same_base {
+                        return content.text_run(run.id);
+                    }
+                    only((content.text_runs.iter()).filter(|now| is_same(now, run)))
+                });
+                (now.collect::<Option<_>>()?, &[][..])
+            }
+        };
         let images = held.images.iter().map(|item| {
             if same_base {
                 return content.image(item.id).map(|now| now.id.0);
@@ -188,9 +227,7 @@ impl DocumentModel {
             .iter()
             .map(|item| path_after(&content, item, lines, same_base));
         Some(ContentMembers {
-            runs: (runs.into_iter())
-                .map(|run| content.text_run(run.id).map(|now| now.id.0))
-                .collect::<Option<_>>()?,
+            runs: runs.into_iter().map(|run| run.id.0).collect(),
             images: images.collect::<Option<_>>()?,
             paths: paths.collect::<Option<_>>()?,
         })
@@ -206,12 +243,11 @@ fn in_the_order_of<'a>(
     mut queued: Vec<&'a TextRun>,
     same_base: bool,
 ) -> Option<Vec<&'a TextRun>> {
-    let near = |a: f64, b: f64| (a - b).abs() < 1e-3;
     let is_it = |run: &TextRun, asked: &TextRun| {
         if same_base {
             return run.id == asked.id;
         }
-        run.text == asked.text && near(run.bbox.x, asked.bbox.x) && near(run.bbox.y, asked.bbox.y)
+        is_same(run, asked)
     };
     // One alone needs no telling.
     if let ([_], [only]) = (asked, &queued[..]) {
@@ -223,6 +259,12 @@ fn in_the_order_of<'a>(
             Some(queued.remove(at))
         })
         .collect()
+}
+
+/// Whether `now` says what `run` does, where it does.
+fn is_same(now: &TextRun, run: &TextRun) -> bool {
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-3;
+    now.text == run.text && near(now.bbox.x, run.bbox.x) && near(now.bbox.y, run.bbox.y)
 }
 
 fn path_after(
