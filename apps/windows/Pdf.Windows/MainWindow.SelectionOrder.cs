@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Pdf.Windows.Facade;
@@ -19,28 +20,34 @@ namespace Pdf.Windows;
 /// </summary>
 public sealed partial class MainWindow
 {
-    private Grid BuildOrderButtons()
+    private Grid BuildOrderButtons() => TextButtons(Enum.GetValues<ContentRestack>().Select(to =>
+    {
+        var name = I18n.T(SelectionOrder.LabelKey(to));
+        var tip = SelectionOrder.ShortcutLabel(to, PrintedKey) is { } key ? $"{name} ({key})" : name;
+        return (name, name, tip, (Func<Task>)(() => RestackSelectionAsync(to)));
+    }));
+
+    /// <summary>Two buttons to a line, in words: they fit the narrowest tools panel and need no icon.</summary>
+    private Grid TextButtons(IEnumerable<(string Label, string Name, string Tip, Func<Task> Run)> actions)
     {
         var grid = new Grid { ColumnSpacing = 4, RowSpacing = 4 };
-        for (var half = 0; half < 2; half++)
+        for (var half = 0; half < 2; half++) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        foreach (var (label, name, tip, run) in actions)
         {
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        }
-        foreach (var to in Enum.GetValues<ContentRestack>())
-        {
-            var name = I18n.T(SelectionOrder.LabelKey(to));
+            var (column, row) = (grid.Children.Count % 2, grid.Children.Count / 2);
+            if (column == 0) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             var button = new Button
             {
                 Style = NamedStyle("EditTileButtonStyle"),
                 Padding = new Thickness(6),
                 HorizontalAlignment = HorizontalAlignment.Stretch,
-                Content = new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis },
+                Content = new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis },
             };
-            ToolTipService.SetToolTip(button, SelectionOrder.ShortcutLabel(to, PrintedKey) is { } key ? $"{name} ({key})" : name);
-            RunOnPress(button, () => RestackSelectionAsync(to));
-            Grid.SetColumn(button, (int)to % 2);
-            Grid.SetRow(button, (int)to / 2);
+            AutomationProperties.SetName(button, name);
+            ToolTipService.SetToolTip(button, tip);
+            RunOnPress(button, run);
+            Grid.SetColumn(button, column);
+            Grid.SetRow(button, row);
             grid.Children.Add(button);
         }
         return grid;
@@ -62,27 +69,37 @@ public sealed partial class MainWindow
         }
     }
 
-    private async Task RestackSelectionAsync(ContentRestack to)
+    private Task RestackSelectionAsync(ContentRestack to) => ChangeSelectionAsync(
+        (session, selection) => _facade.RestackContentSelectionAsync(session, selection, to), SelectionOrder.RefusalKey, SelectionOrder.DoneKey(to));
+
+    /// <summary>
+    /// Records a change of the selection that may be refused, and selects the same items where they are after it.
+    /// With <paramref name="editsImages"/> its images cannot be replaced until it is saved.
+    /// </summary>
+    private async Task ChangeSelectionAsync<TRefusal>(Func<string, ContentSelection, Task<OperationResult<ContentChange<TRefusal>>>> change,
+        Func<TRefusal, string> refusalKey, string doneKey, bool editsImages = false) where TRefusal : struct, Enum
     {
         if (_session is not { } session || ClipboardSelection() is not { } selection) return;
         var several = _contentSelection is not null;
         SetBusy(true);
         try
         {
-            var result = await _facade.RestackContentSelectionAsync(session.SessionId, selection, to);
+            var result = await change(session.SessionId, selection);
             if (_session?.SessionId != session.SessionId) return;
             if (result.Value?.Refusal is { } refusal)
             {
-                AnnotationStatus.Text = I18n.T(SelectionOrder.RefusalKey(refusal));
+                AnnotationStatus.Text = I18n.T(refusalKey(refusal));
                 return;
             }
             ClearSingleContentSelection();
-            var done = I18n.T(SelectionOrder.DoneKey(to));
+            var done = I18n.T(doneKey);
             await AfterContentSelectionEditAsync(selection,
                 result.IsSuccess ? OperationResult<AnnotationState>.Success(result.Value!.State!) : OperationResult<AnnotationState>.Failure(result.Error!), done, keep: false);
             if (!result.IsSuccess || _session?.SessionId != session.SessionId
                 || !_pageContent.TryGetValue(selection.PageIndex, out var state) || state.Content is not { } content) return;
-            SelectContent(result.Value!.Members(content), several);
+            var members = result.Value!.Members(content);
+            if (editsImages) _pendingImageEdits.UnionWith(members.Images.Select(image => (image.PageIndex, image.Id)));
+            SelectContent(members, several);
             AnnotationStatus.Text = done;
         }
         finally { SetBusy(false); }

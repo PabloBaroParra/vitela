@@ -1,4 +1,5 @@
 using Pdf.Windows.Facade;
+using Pdf.Windows.Viewer;
 
 /// <summary>
 /// Multi-item selections through the facade (B25 T-208): a marquee gathers
@@ -25,6 +26,7 @@ internal static class ContentSelectionParityTests
         await ARemovalIsOneCoreCommandAsync();
         await ARestackAnswersTheMembersByTheirNewIdsAsync();
         await ARefusedRestackIsAnAnswerAndEditsNothingAsync();
+        await ATransformAnswersTheMembersOrItsRefusalAsync();
         await ARefusalIsReportedAndRefreshesNothingAsync();
         await NonFiniteOffsetsNeverReachTheCoreAsync();
     }
@@ -125,13 +127,34 @@ internal static class ContentSelectionParityTests
     {
         var (core, facade, session, content) = await OpenAsync();
         var logo = ContentSelection.Empty(0).Toggle(content.Images[0]);
-        core.RestackOutcome = PdfCoreRestackOutcome.Refused(ContentRestackRefusal.AlreadyFront);
+        core.RestackOutcome = PdfCoreContentOutcome<ContentRestackRefusal>.Refused(ContentRestackRefusal.AlreadyFront);
         var refused = await facade.RestackContentSelectionAsync(session, logo, ContentRestack.ToFront);
         Assert(refused is { IsSuccess: true, Value: { Refusal: ContentRestackRefusal.AlreadyFront, State: null } }, "the reason is the answer");
         Assert(core.RefreshPreviewCalls == 0 && !(await facade.AnnotationStateAsync(session)).Value!.CanUndo, "a refusal edits nothing");
         core.ContentSelectionRefusal = "save first.";
         var failed = await facade.RestackContentSelectionAsync(session, logo, ContentRestack.ToFront);
         Assert(!failed.IsSuccess && failed.Error!.Message == "save first.", "any other failure is the core's sentence");
+    }
+
+    private static async Task ATransformAnswersTheMembersOrItsRefusalAsync()
+    {
+        var (core, facade, session, content) = await OpenAsync();
+        var logo = ContentSelection.Empty(0).Toggle(content.Images[0]);
+        var left = SelectionTransform.Buttons[2].Change;
+        core.TransformOutcome = new(null, [], [Logo.Id], []);
+        var turned = await facade.TransformContentSelectionAsync(session, logo, left);
+        Assert(core.SelectionEdits.Single() is PdfCoreContentSelectionEdit.Transform { Images.Count: 1, Change: { Kind: ContentTransformKind.Turn, Degrees: -90 } }, "a quarter to the left");
+        Assert(turned.Value is { Refusal: null, State.CanUndo: true } done && done.Members(content).LoneImage?.Id == Logo.Id, "the image is the one the core answered");
+        core.TransformOutcome = PdfCoreContentOutcome<ContentTransformRefusal>.Refused(ContentTransformRefusal.Text);
+        var refused = await facade.TransformContentSelectionAsync(session, logo, left);
+        Assert(refused is { IsSuccess: true, Value: { Refusal: ContentTransformRefusal.Text, State: null } } && core.SelectionEdits.Count == 1, "a refusal is an answer and edits nothing");
+        Assert(SelectionTransform.Buttons.Select(button => (button.Name, button.Change.Kind, button.Change.Degrees)).SequenceEqual(
+        [
+            ("mirror-horizontal", ContentTransformKind.MirrorHorizontally, 0), ("mirror-vertical", ContentTransformKind.MirrorVertically, 0),
+            ("rotate-left", ContentTransformKind.Turn, -90), ("rotate-right", ContentTransformKind.Turn, 90),
+        ]), "each button does what it says");
+        var texts = SelectionTransform.Buttons.SelectMany(button => Enum.GetValues<ContentTransformRefusal>().Select(refusal => SelectionTransform.RefusalKey(button.Change, refusal))).Distinct();
+        Assert(texts.Count() == 7 && SelectionTransform.Buttons.Select(button => SelectionTransform.DoneKey(button.Change)).Distinct().Count() == 3, "mirroring and turning each say it their way");
     }
 
     private static async Task ARefusalIsReportedAndRefreshesNothingAsync()
@@ -161,7 +184,7 @@ sealed partial class FakeCore
 {
     public List<PdfCoreContentSelectionEdit> SelectionEdits { get; } = [];
     public string? ContentSelectionRefusal { get; set; }
-    public PdfCoreRestackOutcome RestackOutcome { get; set; } = new(null, [], [], []);
+    public PdfCoreContentOutcome<ContentRestackRefusal> RestackOutcome { get; set; } = new(null, [], [], []);
 
     public AnnotationRestackRefusal? AnnotationRestackRefusal { get; set; }
     public List<(ulong Id, ContentRestack To)> AnnotationRestacks { get; } = [];
@@ -172,7 +195,15 @@ sealed partial class FakeCore
         return AnnotationRestackRefusal;
     }
 
-    public PdfCoreRestackOutcome RestackContentSelection(IPdfCoreDocument document, PdfCoreContentSelectionEdit.Restack edit)
+    public PdfCoreContentOutcome<ContentTransformRefusal> TransformOutcome { get; set; } = new(null, [], [], []);
+
+    public PdfCoreContentOutcome<ContentTransformRefusal> TransformContentSelection(IPdfCoreDocument document, PdfCoreContentSelectionEdit.Transform edit)
+    {
+        if (TransformOutcome.Refusal is null) ApplyContentSelectionEdit(document, edit);
+        return TransformOutcome;
+    }
+
+    public PdfCoreContentOutcome<ContentRestackRefusal> RestackContentSelection(IPdfCoreDocument document, PdfCoreContentSelectionEdit.Restack edit)
     {
         if (RestackOutcome.Refusal is null || ContentSelectionRefusal is not null) ApplyContentSelectionEdit(document, edit);
         return RestackOutcome;

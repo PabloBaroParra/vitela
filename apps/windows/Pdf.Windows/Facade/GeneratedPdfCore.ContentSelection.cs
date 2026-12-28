@@ -37,14 +37,14 @@ internal sealed partial class GeneratedPdfCore
         catch (FfiException error) { throw Translate(error); }
     }
 
-    public PdfCoreRestackOutcome RestackContentSelection(IPdfCoreDocument document, PdfCoreContentSelectionEdit.Restack edit)
+    public PdfCoreContentOutcome<ContentRestackRefusal> RestackContentSelection(IPdfCoreDocument document, PdfCoreContentSelectionEdit.Restack edit)
     {
         try
         {
             return PdfFfiMethods.RestackContentSelection(((GeneratedDocument)document).Handle, Members(edit), Way(edit.To)) switch
             {
                 FfiRestackOutcome.Done done => new(null, done.Runs, done.Images, done.Paths),
-                FfiRestackOutcome.Refused refused => PdfCoreRestackOutcome.Refused(refused.Refusal switch
+                FfiRestackOutcome.Refused refused => PdfCoreContentOutcome<ContentRestackRefusal>.Refused(refused.Refusal switch
                 {
                     FfiRestackRefusal.NothingAbove => ContentRestackRefusal.NothingAbove,
                     FfiRestackRefusal.NothingBelow => ContentRestackRefusal.NothingBelow,
@@ -56,6 +56,36 @@ internal sealed partial class GeneratedPdfCore
                     _ => ContentRestackRefusal.SpacingOperator,
                 }),
                 _ => throw new InvalidOperationException("Unknown restack outcome."),
+            };
+        }
+        catch (FfiException.UnsupportedOperation refusal)
+        {
+            throw new PdfCoreException(PdfCoreError.UnsupportedOperation, nameof(FfiException.UnsupportedOperation), refusal.detail);
+        }
+        catch (FfiException error) { throw Translate(error); }
+    }
+
+    public PdfCoreContentOutcome<ContentTransformRefusal> TransformContentSelection(IPdfCoreDocument document, PdfCoreContentSelectionEdit.Transform edit)
+    {
+        FfiContentTransform change = edit.Change.Kind switch
+        {
+            ContentTransformKind.MirrorHorizontally => new FfiContentTransform.MirrorHorizontally(),
+            ContentTransformKind.MirrorVertically => new FfiContentTransform.MirrorVertically(),
+            _ => new FfiContentTransform.Turn(edit.Change.Degrees),
+        };
+        try
+        {
+            return PdfFfiMethods.TransformContentSelection(((GeneratedDocument)document).Handle, Members(edit), change) switch
+            {
+                FfiTransformOutcome.Done done => new(null, [], done.Images, done.Paths),
+                FfiTransformOutcome.Refused refused => PdfCoreContentOutcome<ContentTransformRefusal>.Refused(refused.Refusal switch
+                {
+                    FfiTransformRefusal.Text => ContentTransformRefusal.Text,
+                    FfiTransformRefusal.DrawnAgain => ContentTransformRefusal.DrawnAgain,
+                    FfiTransformRefusal.Collapses => ContentTransformRefusal.Collapses,
+                    _ => ContentTransformRefusal.Unmeasured,
+                }),
+                _ => throw new InvalidOperationException("Unknown transform outcome."),
             };
         }
         catch (FfiException.UnsupportedOperation refusal)

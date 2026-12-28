@@ -165,7 +165,10 @@ internal interface IPdfCore
     AnnotationRestackRefusal? RestackAnnotation(IPdfCoreDocument document, ulong annotationId, ContentRestack to);
 
     /// <summary>Sends a selection elsewhere in what its page paints over what, as one undo step.</summary>
-    PdfCoreRestackOutcome RestackContentSelection(IPdfCoreDocument document, PdfCoreContentSelectionEdit.Restack edit);
+    PdfCoreContentOutcome<ContentRestackRefusal> RestackContentSelection(IPdfCoreDocument document, PdfCoreContentSelectionEdit.Restack edit);
+
+    /// <summary>Mirrors or turns the images and shapes of a selection about its middle, as one undo step.</summary>
+    PdfCoreContentOutcome<ContentTransformRefusal> TransformContentSelection(IPdfCoreDocument document, PdfCoreContentSelectionEdit.Transform edit);
 
     /// <summary>
     /// Copies a selection's members into a self-contained clip (B25 T-209);

@@ -37,6 +37,7 @@ public sealed partial class MainWindow
             (ShellIcon.MatchHeight, "edit-inspector-match-height", () => MatchSelectionAsync(width: false)));
         (_matchWidth, _matchHeight) = (_arrangeButtons[^2], _arrangeButtons[^1]);
         yield return new StackPanel { Spacing = 4, Children = { EditHint(I18n.T("restack-order")), BuildOrderButtons() } };
+        yield return BuildTransformRow();
     }
 
     private StackPanel ArrangeRow(string caption, params (ShellIcon Icon, string Name, Func<Task> Run)[] actions)
@@ -73,6 +74,7 @@ public sealed partial class MainWindow
         _alignRow!.Visibility = several?.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         _distributeRow!.Visibility = several?.Count > 2 ? Visibility.Visible : Visibility.Collapsed;
         _matchRow!.Visibility = width is not null || height is not null ? Visibility.Visible : Visibility.Collapsed;
+        RefreshTransformRow();
         foreach (var button in _arrangeButtons) button.IsEnabled = editable;
         _matchWidth!.IsEnabled = editable && width is not null;
         _matchHeight!.IsEnabled = editable && height is not null;
