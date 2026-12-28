@@ -149,6 +149,27 @@ describe('document tabs', () => {
     expect(tabs.state()).toBe(before);
   });
 
+  it('takes the new file of a tab saved as another one', () => {
+    const tabs = withOpen('a.pdf', 'b.pdf');
+    const [first] = tabs.state().tabs;
+    tabs.fileChanged(first!.key, file('c.pdf'));
+    expect(names(tabs)).toEqual(['c.pdf', 'b.pdf']);
+    expect(activeName(tabs)).toBe('b.pdf');
+    expect(tabs.state().tabs[0]!.documentId).toBe(first!.documentId);
+  });
+
+  it('knows which of two tabs on one file wrote it last', () => {
+    const tabs = withOpen('a.pdf', 'b.pdf');
+    const [first, second] = tabs.state().tabs;
+    tabs.fileWritten(second!.key, [first!.key, second!.key]);
+    expect(tabs.state().tabs.map((tab) => [tab.displaced, tab.dirty])).toEqual([[true, true], [false, false]]);
+    // Another file it writes (Save as, before the tab becomes it) does not give it this one back.
+    tabs.fileWritten(first!.key, []);
+    expect(tabs.state().tabs[0]!.displaced).toBe(true);
+    tabs.fileWritten(first!.key, [first!.key, second!.key]);
+    expect(tabs.state().tabs.map((tab) => tab.displaced)).toEqual([false, true]);
+  });
+
   it('tells its listeners of every change, and only of changes', () => {
     const tabs = withOpen('a.pdf');
     const listener = vi.fn();

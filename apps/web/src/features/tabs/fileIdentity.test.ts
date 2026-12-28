@@ -59,6 +59,10 @@ describe('the same file', () => {
       { key: 3, file: { name: 'b.pdf', size: 1, lastModified: 1 } },
     ];
     expect(await findOpen(tabs, { name: 'b.pdf', size: 1, lastModified: 1 })).toBe(3);
+    // Of two tabs on one file, the one that wrote it last; the other while it is the only one.
+    const again = { ...tabs[2]!, key: 4 };
+    expect(await findOpen([{ ...tabs[2]!, displaced: true }, again], tabs[2]!.file!)).toBe(4);
+    expect(await findOpen([{ ...tabs[2]!, displaced: true }], tabs[2]!.file!)).toBe(3);
     expect(await findOpen(tabs, { name: 'c.pdf', size: 1, lastModified: 1 })).toBeNull();
   });
 });

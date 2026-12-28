@@ -1,5 +1,6 @@
 // Asks what to do about saving a signed document: cancel, save a copy (the
-// opened file stays as it is), or save over it anyway. Presentational: it
+// opened file stays as it is), or save over it anyway. For Save as, only
+// whether to go on: any file may be chosen next, the signed one included. Presentational: it
 // reports the answer. The wording follows the other shells'
 // `write-signature-*` strings, shortened to one statement and one hint.
 
@@ -9,6 +10,8 @@ import { WarningDialog } from './WarningDialog';
 interface SignatureDialogProps {
   /** The save is already a copy: the dialog must not offer anything that writes over the opened file. */
   readonly forCopy: boolean;
+  /** Save as was asked: go on to choose a file. The only answer offered besides Cancel. */
+  readonly onSaveAs?: () => void;
   /** Save over the opened file, breaking the signature. */
   readonly onSaveAnyway: () => void;
   /** Save to a new file; the opened one, and its signature, are untouched. */
@@ -16,7 +19,7 @@ interface SignatureDialogProps {
   readonly onCancel: () => void;
 }
 
-export function SignatureDialog({ forCopy, onSaveAnyway, onSaveCopy, onCancel }: SignatureDialogProps) {
+export function SignatureDialog({ forCopy, onSaveAs, onSaveAnyway, onSaveCopy, onCancel }: SignatureDialogProps) {
   const t = useT();
   return (
     <WarningDialog
@@ -29,7 +32,11 @@ export function SignatureDialog({ forCopy, onSaveAnyway, onSaveCopy, onCancel }:
           <button type="button" autoFocus onClick={onCancel}>
             {t('common.cancel')}
           </button>
-          {forCopy ? (
+          {onSaveAs ? (
+            <button type="button" className="button--primary" onClick={onSaveAs}>
+              {t('save.asAnyway')}
+            </button>
+          ) : forCopy ? (
             <button type="button" className="button--primary" onClick={onSaveCopy}>
               {t('save.saveCopyAnyway')}
             </button>
@@ -46,9 +53,9 @@ export function SignatureDialog({ forCopy, onSaveAnyway, onSaveCopy, onCancel }:
         </>
       }
     >
-      <p>{t('save.signatureBody')}</p>
+      <p>{t(onSaveAs ? 'save.asSignatureBody' : 'save.signatureBody')}</p>
       <p className="dialog__hint">
-        {forCopy ? t('save.signatureHintCopy') : t('save.signatureHint')}
+        {t(onSaveAs ? 'save.asSignatureHint' : forCopy ? 'save.signatureHintCopy' : 'save.signatureHint')}
       </p>
     </WarningDialog>
   );

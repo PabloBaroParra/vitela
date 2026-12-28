@@ -20,8 +20,14 @@ describe('workspaceKey', () => {
     expect(workspaceKey(press('s', { ctrlKey: true }), true)).toBeNull();
   });
 
+  it('reads Ctrl+Shift+S (⌘⇧S) as Save as', () => {
+    expect(workspaceKey(press('S', { ctrlKey: true, shiftKey: true }), false)).toBe('saveAs');
+    expect(workspaceKey(press('S', { metaKey: true, shiftKey: true }), true)).toBe('saveAs');
+    expect(workspaceKey(press('S', { ctrlKey: true, shiftKey: true, altKey: true }), false)).toBeNull();
+  });
+
   it('leaves the keys with other modifiers, and other keys, alone', () => {
-    expect(workspaceKey(press('s', { ctrlKey: true, shiftKey: true }), false)).toBeNull();
+    expect(workspaceKey(press('o', { ctrlKey: true, shiftKey: true }), false)).toBeNull();
     expect(workspaceKey(press('o', { ctrlKey: true, altKey: true }), false)).toBeNull();
     expect(workspaceKey(press('p', { ctrlKey: true }), false)).toBeNull();
     expect(workspaceKey(press('s'), false)).toBeNull();

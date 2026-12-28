@@ -117,6 +117,66 @@ describe('useSave', () => {
     expect(result.current.dirty).toBe(false);
   });
 
+  describe('with a field still being typed in', () => {
+    /** A focused field in the editor (inside `within`), whose leaving is logged as its edit. */
+    function typingIn(log: Log, within: 'div' | 'dialog' = 'div') {
+      const editor = globalThis.document.createElement('div');
+      editor.className = 'vitela';
+      const around = globalThis.document.createElement(within);
+      if (within === 'dialog') around.setAttribute('open', '');
+      const field = globalThis.document.createElement('input');
+      field.addEventListener('focusout', () => log.push('field sent'));
+      field.addEventListener('focus', () => log.push('focused'));
+      around.append(field);
+      editor.append(around);
+      globalThis.document.body.append(editor);
+      field.focus();
+      log.length = 0;
+      return { field, remove: () => editor.remove() };
+    }
+
+    it('Save sends it before asking for the bytes, and leaves the focus in it', async () => {
+      const log: Log = [];
+      const { result } = renderHook(() => useSave(savingEngine(log).engine, document, deliveries(log).delivery));
+      const { field, remove } = typingIn(log);
+      act(() => result.current.save());
+      await waitFor(() => expect(result.current.activity.kind).toBe('done'));
+      expect(log).toEqual(['prepare overwrite', 'field sent', 'engine', 'deliver']);
+      expect(globalThis.document.activeElement).toBe(field);
+      remove();
+    });
+
+    it('so does whatever else waits for the edits (Print, a copy), but never a recovery copy', async () => {
+      const log: Log = [];
+      const { result } = renderHook(() => useSave(savingEngine().engine, document, deliveries().delivery));
+      const { remove } = typingIn(log);
+      await act(() => result.current.settleQueued());
+      expect(log).toEqual([]);
+      await act(() => result.current.settleEdits());
+      expect(log).toEqual(['field sent']);
+      remove();
+    });
+
+    it('leaves the page number alone: it goes nowhere until Enter', async () => {
+      const log: Log = [];
+      const { result } = renderHook(() => useSave(savingEngine().engine, document, deliveries().delivery));
+      const { field, remove } = typingIn(log);
+      field.className = 'page-field__input';
+      await act(() => result.current.settleEdits());
+      expect(log).toEqual([]);
+      remove();
+    });
+
+    it("leaves a dialog's own field alone: its buttons say what to do with it", async () => {
+      const log: Log = [];
+      const { result } = renderHook(() => useSave(savingEngine().engine, document, deliveries().delivery));
+      const { remove } = typingIn(log, 'dialog');
+      await act(() => result.current.settleEdits());
+      expect(log).toEqual([]);
+      remove();
+    });
+  });
+
   it('lends the wait for the edits to others (a compressed copy), settled at once with no screen', async () => {
     const { engine } = savingEngine([]);
     const { delivery } = deliveries([]);

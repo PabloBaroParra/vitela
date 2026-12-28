@@ -23,6 +23,12 @@
 // app (`onModeChange`). While Home is over the open documents (`paused`)
 // every workspace is inactive, as a hidden tab is.
 //
+// Save as makes a tab's document another file: the tab takes its name and
+// identity. Two tabs can then have one file: whenever one writes it, with Save
+// or Save as, every other is marked unsaved (the file no longer holds its
+// document; its Save asks before replacing it), and opening the file goes to
+// the tab that wrote it last.
+//
 // Crash recovery (T-275, ../recovery/autosave.ts): each tab tells autosave of
 // its edits, and autosave takes the tab's copy from its workspace. A tab with
 // nothing unsaved left (saved), or closed (Discard included), has its copy
@@ -59,7 +65,7 @@ import { DiscardDialog } from '../history/DiscardDialog';
 import type { DocumentHistory } from '../history/documentHistory';
 import type { Autosave, AutosaveStatus, ClaimedCopy } from '../recovery/autosave';
 import { useAppT } from '../../i18n/catalog';
-import { fileOf, findOpen } from './fileIdentity';
+import { fileOf, findOpen, sameFile } from './fileIdentity';
 import { dialogOpen, tabStep } from './tabKeys';
 import { activeTab, anyDirty, createTabs, documentsOpen, showsStrip, viewKey, type Tabs } from './tabs';
 import { TabStrip } from './TabStrip';
@@ -219,6 +225,27 @@ export function DocumentTabs({
     },
     [tabs, autosave],
   );
+  const fileWritten = useCallback(
+    async (key: number, handle: WritableFileHandle) => {
+      const written = { name: handle.name, handle };
+      const holders: number[] = [];
+      for (const tab of tabs.state().tabs) {
+        if (tab.file && (await sameFile(tab.file, written))) holders.push(tab.key);
+      }
+      for (const holder of holders) if (holder !== key) handles.current.get(holder)?.markUnsaved();
+      tabs.fileWritten(key, holders);
+    },
+    [tabs],
+  );
+  const savedAs = useCallback(
+    (key: number, saved: OpenedFile) => {
+      tabs.fileChanged(key, { name: saved.name, handle: saved.fileHandle });
+      // A copy kept from before names the old file: with edits still unsaved, one that names this file replaces it.
+      autosave?.edited(key);
+      onOpened?.(saved);
+    },
+    [tabs, autosave, onOpened],
+  );
   const abandoned = useCallback(
     (key: number, reason: AbandonedOpen | null) => {
       const tab = tabs.state().tabs.find((each) => each.key === key);
@@ -359,6 +386,8 @@ export function DocumentTabs({
               attach={attach}
               abandoned={abandoned}
               documentChanged={documentChanged}
+              savedAs={savedAs}
+              fileWritten={fileWritten}
               autosave={autosave}
             />
           ))}
@@ -395,6 +424,8 @@ interface TabWorkspaceProps {
   readonly attach: (key: number, handle: WorkspaceHandle | null) => void;
   readonly abandoned: (key: number, reason: AbandonedOpen | null) => void;
   readonly documentChanged: (key: number, id: number | null) => void;
+  readonly savedAs: (key: number, saved: OpenedFile) => void;
+  readonly fileWritten: (key: number, handle: WritableFileHandle) => Promise<void>;
   readonly autosave?: Autosave;
 }
 
@@ -413,6 +444,8 @@ function TabWorkspace({
   attach,
   abandoned,
   documentChanged,
+  savedAs,
+  fileWritten,
   autosave,
 }: TabWorkspaceProps) {
   const onDirtyChange = useCallback(
@@ -430,6 +463,8 @@ function TabWorkspace({
     [request, tabKey],
   );
   const onOpenAbandoned = useCallback((reason: AbandonedOpen | null) => abandoned(tabKey, reason), [abandoned, tabKey]);
+  const onSavedAs = useCallback((saved: OpenedFile) => savedAs(tabKey, saved), [savedAs, tabKey]);
+  const onFileWritten = useCallback((handle: WritableFileHandle) => fileWritten(tabKey, handle), [fileWritten, tabKey]);
   const ref = useCallback((handle: WorkspaceHandle | null) => attach(tabKey, handle), [attach, tabKey]);
   return (
     <DocumentWorkspace
@@ -444,6 +479,8 @@ function TabWorkspace({
       onDirtyChange={onDirtyChange}
       onEdit={onEdit}
       onOpened={onOpened}
+      onSavedAs={onSavedAs}
+      onFileWritten={onFileWritten}
       onDocumentChange={onDocumentChange}
       onOpenRequest={onOpenRequest}
       onOpenAbandoned={onOpenAbandoned}

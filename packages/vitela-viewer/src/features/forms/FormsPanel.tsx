@@ -33,9 +33,13 @@ interface FormsPanelProps {
 }
 
 export function FormsPanel(props: FormsPanelProps) {
-  const { id, state, allowed, onRetry, onClose, authoring } = props;
+  const { id, state, allowed, onRetry, onClose, onBlurField, authoring } = props;
   const t = useT();
   const panel = useRef<HTMLElement>(null);
+  // A field sent with the focus still in it (a save by its key) keeps its ring.
+  const blurField = () => {
+    if (!panel.current?.contains(document.activeElement)) onBlurField();
+  };
   const focusPanel = () => panel.current?.focus({ preventScroll: true });
   return (
     <aside
@@ -72,7 +76,7 @@ export function FormsPanel(props: FormsPanelProps) {
           <h3 className="forms-panel__page">{t('forms.page', { page: pageIndex + 1 })}</h3>
           <ul className="forms-panel__list">
             {onPage.map((field) => (
-              <FieldRow key={field.id} {...props} field={field} onFocusLost={focusPanel} />
+              <FieldRow key={field.id} {...props} onBlurField={blurField} field={field} onFocusLost={focusPanel} />
             ))}
           </ul>
         </section>

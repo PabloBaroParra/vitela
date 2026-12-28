@@ -252,6 +252,44 @@
   margin: 12px 0 0;
 }
 
+/* Save as, where the browser has no picker: the copy's name. */
+.save-as-dialog {
+  width: min(420px, calc(100vw - 32px));
+  box-sizing: border-box;
+}
+
+.save-as-dialog__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.save-as-dialog__field input {
+  font: inherit;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--control-bg);
+  color: var(--text);
+}
+
+.save-as-dialog__error {
+  color: var(--error);
+  margin: 6px 0 0;
+}
+
+.save-as-dialog__hint {
+  color: var(--text-muted);
+  margin: 8px 0 12px;
+}
+
+@media (pointer: coarse) {
+  .save-as-dialog input,
+  .save-as-dialog button {
+    min-height: 44px;
+  }
+}
+
 /* Sign with a certificate: the file, its password, the reason and location. */
 .certificate-dialog {
   width: min(420px, calc(100vw - 32px));

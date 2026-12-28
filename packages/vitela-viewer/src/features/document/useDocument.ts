@@ -269,6 +269,13 @@ export function useDocument(engine: Engine) {
     return true;
   }, []);
 
+  /** The document on screen is now the file `fileHandle` (Save as): its name, and where Save writes. */
+  const becomeFile = useCallback((handle: DocumentHandle, fileHandle: WritableFileHandle) => {
+    setState((s) =>
+      s.document?.handle === handle ? { ...s, document: { ...s.document, name: fileHandle.name, fileHandle } } : s,
+    );
+  }, []);
+
   /** Records which file each imported PDF came from, for the document still on screen. */
   const nameSources = useCallback((handle: DocumentHandle, names: readonly (readonly [number, string])[]) => {
     setState((s) =>
@@ -293,5 +300,5 @@ export function useDocument(engine: Engine) {
    */
   const pageCountNow = useCallback(() => pageCount.current, []);
 
-  return { state, open, close, submitPassword, cancelPassword, revise, nameSources, keepStampImage, pageCountNow };
+  return { state, open, close, submitPassword, cancelPassword, revise, becomeFile, nameSources, keepStampImage, pageCountNow };
 }

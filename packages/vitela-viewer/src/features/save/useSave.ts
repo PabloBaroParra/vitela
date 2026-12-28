@@ -12,23 +12,34 @@
 // An editing screen queues its edits and sends each to the engine only once
 // the ones before it have ended, so a save waits for the edits asked for so
 // far (`waitForEdits`) before it asks for the bytes: a fill the user made
-// just before clicking Save is in the file.
+// just before clicking Save is in the file. A field still being typed in (the
+// save asked for with its key) is sent first, and keeps the focus.
+//
+// Save as shares this state, so that one save at a time runs: see useSaveAs.ts.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { EngineError, SIGNATURES_WOULD_BE_INVALIDATED, errorKind, errorMessage } from '@vitela/core';
 import type { FileStamp } from '../../platform/fileStamp';
 import type { Engine } from '@vitela/core';
 import type { OpenDocument } from '../document/useDocument';
+import { commitOpenField } from './commitOpenField';
 import { browserDelivery, type Delivery, type SaveIntent } from './delivery';
 import type { SaveOutcome } from './outcome';
+import { useSaveAs, type SaveAsEvents } from './useSaveAs';
 
 export type SaveActivity =
   | { readonly kind: 'idle' }
   | { readonly kind: 'saving' }
   /** The save would break a signature; waiting for the user's answer. */
-  | { readonly kind: 'confirmSignatures'; readonly forCopy: boolean }
+  | { readonly kind: 'confirmSignatures'; readonly forCopy: boolean; readonly saveAs?: true }
   /** The opened file changed on disk; waiting for the user's answer. */
   | { readonly kind: 'confirmChangedOnDisk' }
+  /** Save as, its bytes made: waiting for the fresh click the browser's picker needs. */
+  | { readonly kind: 'ready' }
+  /** Save as without a picker: waiting for the copy's name. */
+  | { readonly kind: 'naming' }
+  /** Save as could not write the file chosen, which may be empty now: waiting for what to do. */
+  | { readonly kind: 'notWritten'; readonly name: string }
   | { readonly kind: 'done'; readonly outcome: SaveOutcome }
   | { readonly kind: 'failed'; readonly message: string };
 
@@ -46,6 +57,7 @@ export function useSave(
   document: OpenDocument | null,
   delivery: Delivery = browserDelivery,
   onEdit?: () => void,
+  saveAsEvents?: SaveAsEvents,
 ) {
   const generation = document?.generation;
   const [activity, setActivity] = useState<SaveActivity>(IDLE);
@@ -62,11 +74,13 @@ export function useSave(
   const accepted = useRef<FileStamp | undefined>(undefined);
   /** Each settles once every edit its owner (the editing screen, the properties dialog) has asked for so far has ended. */
   const editsSettled = useRef(new Set<() => Promise<unknown>>());
-  /** Settles once the edits asked for so far have ended: what a compressed copy waits for too. */
-  const settleEdits = useCallback(
+  /** Settles once the edits asked for so far have ended. For work the user did not ask for: it disturbs no field. */
+  const settleQueued = useCallback(
     () => Promise.all([...editsSettled.current].map((settled) => settled())).then(() => undefined),
     [],
   );
+  /** The same with the field still being typed in sent first: what a save, a print or a copy asked for waits for. */
+  const settleEdits = useCallback(() => (commitOpenField(), settleQueued()), [settleQueued]);
 
   // A new document starts with a clean slate (adjusting state while rendering
   // is React's way to reset state when an input changes), unless it was
@@ -84,6 +98,14 @@ export function useSave(
     shown.current = generation;
     edits.current = 0;
   }, [generation]);
+
+  const markDirty = useCallback(() => {
+    edits.current++;
+    setDirty(true);
+    // "Saved over x" no longer describes the document.
+    setActivity((a) => (a.kind === 'done' ? IDLE : a));
+    reportEdit.current?.();
+  }, []);
 
   const run = useCallback(
     async (intent: SaveIntent, invalidateSignatures: boolean) => {
@@ -144,6 +166,18 @@ export function useSave(
     [engine, document, delivery, settleEdits],
   );
 
+  /** Unsaved, though no edit was made: the file chosen for the document is being written. */
+  const holdUnsaved = useCallback(() => {
+    setDirty(true);
+    reportEdit.current?.();
+  }, []);
+  const setSaved = useCallback(() => setDirty(false), []);
+  const saveAsState = useMemo(
+    () => ({ running, edits, shown, settleEdits, setActivity, holdUnsaved, setSaved }),
+    [settleEdits, holdUnsaved, setSaved],
+  );
+  const savingAs = useSaveAs(engine, document, delivery, saveAsState, saveAsEvents);
+
   const save = useCallback(() => ((accepted.current = undefined), void run('overwrite', false)), [run]);
   /** "Save anyway": over the opened file, breaking its signature. */
   const confirmSignatures = useCallback(() => void run('overwrite', true), [run]);
@@ -155,13 +189,6 @@ export function useSave(
   /** "Save a copy": a download; the changed file is left as it is. */
   const saveChangedCopy = useCallback(() => void run('copy', false), [run]);
   const cancelChanged = useCallback(() => setActivity(IDLE), []);
-  const markDirty = useCallback(() => {
-    edits.current++;
-    setDirty(true);
-    // "Saved over x" no longer describes the document.
-    setActivity((a) => (a.kind === 'done' ? IDLE : a));
-    reportEdit.current?.();
-  }, []);
 
   /**
    * An editing screen (or the properties dialog) hands over its queue; the
@@ -177,6 +204,7 @@ export function useSave(
     activity,
     dirty,
     settleEdits,
+    settleQueued,
     save,
     confirmSignatures,
     saveSignedCopy,
@@ -184,6 +212,7 @@ export function useSave(
     overwriteChanged,
     saveChangedCopy,
     cancelChanged,
+    ...savingAs,
     markDirty,
     waitForEdits,
   };

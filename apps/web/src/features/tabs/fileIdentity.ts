@@ -55,12 +55,12 @@ export async function sameFile(a: TabFile, b: TabFile): Promise<boolean> {
   );
 }
 
-/** The key of the first tab holding `file`, or `null`. */
+/** The key of the tab holding `file`, or `null`: of two, the one that wrote it last. */
 export async function findOpen(
-  tabs: readonly { readonly key: number; readonly file: TabFile | null }[],
+  tabs: readonly { readonly key: number; readonly file: TabFile | null; readonly displaced?: boolean }[],
   file: TabFile,
 ): Promise<number | null> {
-  for (const tab of tabs) {
+  for (const tab of [...tabs].sort((a, b) => Number(a.displaced ?? false) - Number(b.displaced ?? false))) {
     if (tab.file && (await sameFile(tab.file, file))) return tab.key;
   }
   return null;

@@ -14,6 +14,7 @@ export function ShortcutsCard() {
   const rows: readonly (readonly [readonly string[], ShortcutKey])[] = [
     [[mod, 'O'], 'home.shortcutOpen'],
     [[mod, 'S'], 'home.shortcutSave'],
+    [[mod, 'Shift', 'S'], 'home.shortcutSaveAs'],
     [[mod, 'Z'], 'home.shortcutUndo'],
     [[mod, 'P'], 'home.shortcutPrint'],
     [['Alt', 'Shift', '1–6'], 'home.shortcutModes'],

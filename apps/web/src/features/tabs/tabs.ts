@@ -31,6 +31,8 @@ export interface Tab {
   readonly documentId: number | null;
   /** Whether its document has unsaved edits. */
   readonly dirty: boolean;
+  /** Another tab wrote its file since: opening that file goes to the other one, while it is open. */
+  readonly displaced: boolean;
   /** The tab that was active when this one was made for a file; `null` for the home tab. */
   readonly origin: number | null;
 }
@@ -58,11 +60,19 @@ export interface Tabs {
   /** Tab `key`'s document opened (its id), or closed (`null`). */
   documentChanged(key: number, documentId: number | null): void;
   dirtyChanged(key: number, dirty: boolean): void;
+  /**
+   * Tab `key` wrote a file, or is about to (Save as). `holders` are the tabs
+   * whose file it is: `key`, if among them, is the one that has it now; it no
+   * longer holds the documents of the others, which are unsaved.
+   */
+  fileWritten(key: number, holders: readonly number[]): void;
+  /** Tab `key`'s document is another file now (Save as). */
+  fileChanged(key: number, file: TabFile): void;
   /** An open in tab `key` ended without a document (see the top of this file). */
   abandoned(key: number): void;
 }
 
-const emptyTab = (key: number): Tab => ({ key, file: null, documentId: null, dirty: false, origin: null });
+const emptyTab = (key: number): Tab => ({ key, file: null, documentId: null, dirty: false, displaced: false, origin: null });
 
 /** The active tab. */
 export function activeTab(state: TabsState): Tab {
@@ -163,6 +173,13 @@ export function createTabs(): Tabs {
     dirtyChanged(key, dirty) {
       update(key, (tab) => (tab.dirty === dirty ? tab : { ...tab, dirty }));
     },
+    fileWritten(key, holders) {
+      for (const holder of holders) {
+        if (holder !== key) update(holder, (tab) => ({ ...tab, displaced: true, dirty: true }));
+        else update(key, (tab) => (tab.displaced ? { ...tab, displaced: false } : tab));
+      }
+    },
+    fileChanged: (key, file) => update(key, (tab) => ({ ...tab, file, displaced: false })),
     abandoned(key) {
       const tab = state.tabs.find((each) => each.key === key);
       if (!tab || tab.documentId !== null) return;

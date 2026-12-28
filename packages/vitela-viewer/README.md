@@ -78,7 +78,7 @@ viewer.destroy();           // unmounts, closes the document, stops the editor's
 | `name` | the URL's file name, else `document.pdf` | The document's name (status line, and the name `onSave` receives). A `File` keeps its own unless you give one. |
 | `engine` | none | An engine you started with `createEngine()` from `@vitela/core`. It keeps running after the editor unmounts (the editor only closes its document). Passing a different engine closes the open document in the old one, drops its unsaved edits, and reopens the latest `source`/`open()` in the new one once it is ready. |
 | `engineOptions` | `{}` | Options for the engine the editor starts itself when given no `engine` (see `createEngine` in `@vitela/core`: `assetBaseUrl`, `workerUrl`, `loadTimeoutMs`). Read once, at mount. That engine is terminated when the editor unmounts. |
-| `onSave` | none | `(bytes, name, type) => void \| Promise<void>`: receives every file the editor writes — every save, and the other files below — with its media type. A rejection fails that write and the editor says so; once a save resolves the editor counts the edits as saved. Without it, a save writes over the opened file when the browser allows it (Chromium's file handles), else downloads, and every other file downloads. |
+| `onSave` | none | `(bytes, name, type) => void \| Promise<void>`: receives every file the editor writes — every save, and the other files below — with its media type. A rejection fails that write and the editor says so; once a save resolves the editor counts the edits as saved. Without it, a save writes over the opened file when the browser allows it (Chromium's file handles), else downloads, and every other file downloads; **Save as** (a menu on Save, Ctrl/⌘+Shift+S) is offered only then, see [Save as](#save-as). |
 | `filePicker` | `true` | Whether the editor offers its "Open PDF" button. Dropping a PDF on the editor still opens it. |
 | `initialScreen` | `'view'` | The screen every document opens in: `'view'` or `'organize'`. |
 | `eventScope` | `'editor'` | Which page events the editor takes; see [Keys and drops](#keys-and-drops). `'window'` is for a page that is all editor. |
@@ -101,6 +101,29 @@ What reaches `onSave`, told apart by name and `type`:
 | Split (Organize) | one call per part, named by the engine: `<name>-part<n>.pdf`, `n` zero-padded to the number of parts | `application/pdf` | no |
 | Export images | one call per page, named by the engine: `<name>-<page>.png` or `.jpg`, the page number zero-padded to the page count (`report-03.jpg`) | `image/png` or `image/jpeg` | no |
 | Export summary (comments) | `<name>-comments.md` or `.csv` (`-comentarios` in Spanish) | `text/markdown` or `text/csv` | no |
+
+### Save as
+
+Without `onSave`, a menu on the Save button (and Ctrl/⌘+Shift+S) saves the
+document under another name: to a file chosen in the browser's picker, which
+becomes the open document's file (Chromium), or as a downloaded copy under a
+name the editor asks for (elsewhere, and in a cross-origin frame). With
+`onSave` the names and places are yours, so there is no Save as and the key is
+left to the page: offer your own, and `save()` for the bytes.
+
+The bytes are made before the picker opens, because Chromium empties the file
+chosen there: an engine error or a cancelled question touches no file. Only the
+write can fail after it. It then may leave the chosen file empty (what it had is
+lost if it existed; the editor never deletes it), and the editor says so, keeps
+the bytes to try again or download, and marks the document unsaved. A crash
+before the write ends can leave that file empty too. The document
+also counts as unsaved from the pick until the write ends (`onDirtyChange`).
+
+`DocumentWorkspace` hosts are told with `onSavedAs` (the document's new name and
+handle) and `onFileWritten` (a file replaced by any save, or about to be: call
+`markUnsaved()` on another workspace that has it open). Neither is waited for,
+and a save goes on if one fails. A custom `delivery`
+offers Save as by having `chooseFile`.
 
 ### Language
 
@@ -196,11 +219,11 @@ part stays in the file: cropping is not redaction, and the panel says so.
 
 With the default `eventScope: 'editor'`:
 
-- The editor's keys (Ctrl/⌘+Z and Ctrl/⌘+Y, Ctrl/⌘+C, Ctrl/⌘+P, Escape, and
-  Ctrl/⌘+D while an annotation, or content in "Edit content", is selected; and Ctrl+], Ctrl+[ and the same with
-  Shift, never ⌘, while content is selected there; and Ctrl+Alt+C and
-  Ctrl+Alt+V while text is)
-  act only when
+- The editor's keys (Ctrl/⌘+S, Ctrl/⌘+Shift+S for Save as unless you take the
+  bytes with `onSave`, Ctrl/⌘+O, Ctrl/⌘+Z and Ctrl/⌘+Y, Ctrl/⌘+C, Ctrl/⌘+P,
+  Escape, and Ctrl/⌘+D while an annotation, or content in "Edit content", is
+  selected; and Ctrl+], Ctrl+[ and the same with Shift, never ⌘, while content
+  is selected there; and Ctrl+Alt+C and Ctrl+Alt+V while text is) act only when
   the focus is inside the editor, or, when nothing has the focus, when the
   user's last click, focus or drop was inside it. Keys elsewhere on your
   page are yours.
