@@ -108,6 +108,7 @@ pub(crate) use save::{save, save_as, save_then};
 pub(crate) use sign::{begin_sign, SignRequest};
 pub(crate) use snapshot::{snapshot_for_output, OutputSource};
 pub(crate) use split::begin_split;
+pub(crate) use worker::atomic_write;
 /// The temporary file a write to `destination` goes through — for tests
 /// that put something in its way.
 #[cfg(test)]

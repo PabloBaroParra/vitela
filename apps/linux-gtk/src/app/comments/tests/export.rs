@@ -253,10 +253,19 @@ fn gtk_ui_an_existing_file_is_replaced_only_when_confirmed() {
     window.press(&tr("write-replace-cancel"));
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "keep me");
 
+    // A second name for the old file: it keeps the old text when the summary
+    // takes the file's place, and would show the new one had it been
+    // written over the old, where a failure half way loses both.
+    let old = path.with_extension("old");
+    let _ = std::fs::remove_file(&old);
+    std::fs::hard_link(&path, &old).unwrap();
     write();
     window.press(&tr("write-replace"));
     let written = std::fs::read_to_string(&path).unwrap();
+    let kept = std::fs::read_to_string(&old).unwrap();
     let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(&old);
+    assert_eq!(kept, "keep me");
     assert!(written.starts_with("\u{FEFF}Thread,Page,"), "{written}");
     assert!(
         written.contains("1,1,Note,Reply,No author,,,Open,Done\r\n"),

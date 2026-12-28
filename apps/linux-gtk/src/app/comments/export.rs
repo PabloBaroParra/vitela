@@ -279,8 +279,10 @@ pub(super) fn confirm_and_write(
     }
 }
 
+/// All of the summary or none of it: a write that fails leaves the file
+/// that was there.
 fn write(viewer: &Viewer, path: &Path, format: Format, summary: &Summary) {
-    match std::fs::write(path, format.write(summary)) {
+    match crate::app::write::atomic_write(path, format.write(summary).as_bytes()) {
         Ok(()) => viewer.info(&tr_args(
             "comments-export-did",
             &[
@@ -288,7 +290,7 @@ fn write(viewer: &Viewer, path: &Path, format: Format, summary: &Summary) {
                 ("file", file_name(path).into()),
             ],
         )),
-        Err(error) => viewer.fail(&failed(path, &error.to_string())),
+        Err(error) => viewer.fail(&failed(path, &error)),
     }
 }
 

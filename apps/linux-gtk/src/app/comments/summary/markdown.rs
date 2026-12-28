@@ -83,13 +83,15 @@ fn body(text: &str) -> Vec<String> {
     if text.is_empty() {
         return vec![format!("*{}*", escape_line(&tr("comments-export-no-text")))];
     }
-    text.lines()
+    // A PDF may end a line with a lone carriage return, which `lines` keeps.
+    text.replace("\r\n", "\n")
+        .split(['\n', '\r'])
         .map(|line| escape_line(line.trim_end()))
         .collect()
 }
 
 /// `line` with every character Markdown would read as markup escaped:
-/// inline markup anywhere, block markers (`#`, `>`, list bullets and
+/// inline markup and entities anywhere, block markers (`#`, `>`, list bullets and
 /// numbers) at its start.
 pub(super) fn escape_line(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
@@ -104,7 +106,7 @@ pub(super) fn escape_line(line: &str) -> String {
         if block_marker
             || matches!(
                 character,
-                '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '|' | '~'
+                '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '|' | '~' | '&'
             )
         {
             out.push('\\');

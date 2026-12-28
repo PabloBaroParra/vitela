@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 /// it, so a document its owner kept private does not come back readable by
 /// whatever the umask allows. See [`create_temporary`] for how the temporary
 /// file avoids being wider than either on the way.
-pub(in super::super) fn atomic_write(destination: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn atomic_write(destination: &Path, bytes: &[u8]) -> Result<(), String> {
     let temporary = temporary_beside(destination)?;
     // Read before anything is created; `None` for a file that is new.
     let replaced = fs::metadata(destination)
