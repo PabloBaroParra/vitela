@@ -262,7 +262,7 @@ fn the_locked_items_are_remembered_until_something_changes() {
     page.lock(&[&[key(1)]]);
     let first = page.tracked.locked_on(PAGE_ID, &page.log);
     let again = page.tracked.locked_on(PAGE_ID, &page.log);
-    assert!(std::rc::Rc::ptr_eq(&first, &again));
+    assert!(std::sync::Arc::ptr_eq(&first, &again));
 
     page.group(&[key(1), key(2)]);
     assert_eq!(page.locks(), HashSet::from([key(1), key(2)]), "whole");
@@ -277,4 +277,13 @@ fn the_locked_items_are_remembered_until_something_changes() {
     assert_eq!(page.locks(), HashSet::from([key(1)]));
     page.unlock(&[key(1)]);
     assert_eq!(page.locks(), HashSet::new());
+}
+
+/// The FFI keeps its session behind a mutex, which only what can go to
+/// another thread may be in.
+#[test]
+fn the_sets_can_go_to_another_thread() {
+    fn sent<T: Send>() {}
+    sent::<Tracked>();
+    sent::<super::Watch>();
 }

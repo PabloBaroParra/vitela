@@ -15,8 +15,7 @@
 //! which leaves grouped items as they are.
 //!
 //! - `super::tracked` is which items a group holds, however their ids change
-//!   across edits, undo and redo, and saves.
-//! - [`view`] reads the groups off a page.
+//!   across edits, undo and redo, and saves, and reads the groups off a page.
 //! - [`pick`] makes a press, a Shift press, a marquee and a right click
 //!   take whole groups.
 //! - [`clip`] gives a copy of a group a group of its own.
@@ -26,24 +25,23 @@ pub(crate) mod act;
 mod clip;
 mod pick;
 mod units;
-mod view;
 
 #[cfg(test)]
 mod tests;
 
 use pdf_edit::Selection;
 
+use super::tracked::View;
 use crate::app::state::DocumentSession;
 
 pub(crate) use clip::{group_pasted, in_clip, ClipGroups, HeldClip};
 pub(crate) use pick::{expand, press, promote, select_at, selected_claim, take, Claim};
 pub(crate) use units::{loose, units, Unit};
 
-fn view(session: &DocumentSession) -> Option<view::View<'_>> {
-    Some(view::View {
-        tracked: &session.content_tracked,
-        log: &session.document_model.as_ref()?.pending_edits,
-    })
+/// The groups as the live queue leaves them, to ask about a page's items.
+fn view(session: &DocumentSession) -> Option<View<'_>> {
+    let document = session.document_model.as_ref()?;
+    Some(View::new(&session.content_tracked, &document.pending_edits))
 }
 
 /// The groups in `selection`, each as the items of it that are grouped.
