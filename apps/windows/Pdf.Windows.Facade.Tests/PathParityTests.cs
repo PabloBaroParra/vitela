@@ -119,6 +119,15 @@ sealed partial class FakeCore
     public IReadOnlyList<PdfCoreContentPath> PagePaths { get; init; } = [];
     public List<PdfCoreEdit> PathEdits { get; } = [];
 
+    public Dictionary<ulong, ContentImageTurn> ImageTurns { get; } = [];
+    public int ImageTurnReads { get; private set; }
+
+    public IReadOnlyDictionary<ulong, ContentImageTurn> ReadImageTurns(IPdfCoreDocument document, uint pageIndex)
+    {
+        ImageTurnReads++;
+        return ImageTurns;
+    }
+
     public IReadOnlyList<PdfCoreContentPath> ReadPagePaths(IPdfCoreDocument document, uint pageIndex) =>
         [.. PagePaths.Select(path => path with { PageIndex = pageIndex })];
 

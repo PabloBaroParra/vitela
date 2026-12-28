@@ -88,6 +88,14 @@ public static class SelectionArrange
         return forward ? sized : Shifted(sized, x, -grow);
     }
 
+    /// <summary><see cref="Matched"/> with the other side in proportion, for an image any other would slant.</summary>
+    public static AnnotationRect MatchedInProportion(AnnotationRect item, double side, bool width, PageRotation rotation)
+    {
+        var (x, _) = PdfAxis(width, rotation);
+        var matched = Matched(item, side, width, rotation);
+        return matched == item ? item : Matched(matched, Side(item, !x) * side / Side(item, x), !width, rotation);
+    }
+
     private static double Side(AnnotationRect box, bool x) => x ? box.Width : box.Height;
 
     /// <summary><paramref name="box"/> in the middle of <paramref name="page"/> along one displayed axis; null when it already is.</summary>

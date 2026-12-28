@@ -191,6 +191,71 @@ public sealed partial class MainWindow
         if (_annotationState!.CanUndo) throw new Exception("A cancelled drag or a click recorded something.");
     }
 
+    /// <summary>One image is turned to what is typed and then keeps its proportions; a shape is turned by it, and the field reads 0 again.</summary>
+    private async Task TypedAngleSmokeAsync(PageSnapshot original)
+    {
+        async Task Type(string text, string reads, string status)
+        {
+            await Task.Delay(200);
+            AnnotationStatus.Text = "";
+            _angleField.Text = text;
+            await CommitAngleAsync();
+            if (_angleField.Text != reads || AnnotationStatus.Text != status) throw new Exception($"Typed {text}: reads {_angleField.Text}. Status: {AnnotationStatus.Text}");
+        }
+        ClearSingleContentSelection();
+        await BeginContentGestureAsync(_slots[0], 0, new AnnotationPoint(130, 640), null!);
+        await CompleteContentImageDragAsync(new AnnotationPoint(130, 640));
+        await Task.Delay(200);
+        _geometryLock.IsChecked = false;
+        await Type("30°", "30", "Rotated.");
+        if (_selectedContentImage is not { Oblique: true } leaning || _geometryLock.IsEnabled || _geometryLock.IsChecked != true || _obliqueHint!.Visibility != Visibility.Visible)
+            throw new Exception("An image at an odd angle does not keep its proportions.");
+        await Type("30", "30", "");
+        await Type("askew", "30", "That is not an angle. Type degrees, such as 45 or -12.5. The field was put back.");
+        var box = leaning.Bounds;
+        // A click on the handle, some way off its corner, is no drag.
+        await BeginContentGestureAsync(_slots[0], 0, new AnnotationPoint(box.X + box.Width - 3, box.Y + 1), null!);
+        if (_contentImageDrag?.Corner is null) throw new Exception("The press missed the handle.");
+        await CompleteContentImageDragAsync(new AnnotationPoint(box.X + box.Width - 3, box.Y + 1));
+        if (_selectedContentImage?.Bounds != box) throw new Exception($"A click on a handle took the image from {box} to {_selectedContentImage?.Bounds}");
+        await BeginContentGestureAsync(_slots[0], 0, new AnnotationPoint(box.X + box.Width, box.Y), null!);
+        await CompleteContentImageDragAsync(new AnnotationPoint(box.X + 2 * box.Width, box.Y));
+        if (_selectedContentImage is not { } grown || Math.Abs(grown.Bounds.Width - 2 * box.Width) > 0.05 || Math.Abs(grown.Bounds.Height - 2 * box.Height) > 0.05)
+            throw new Exception($"Pulled out of proportion: {box} became {_selectedContentImage?.Bounds}");
+        // The dialog has one side follow the other. Cancelled: it is asked only for what it offers.
+        var editing = EditImageAsync(ImageAction.Resize);
+        Microsoft.UI.Xaml.Controls.ContentDialog? dialog = null;
+        for (var attempt = 0; dialog is null && attempt < 100; attempt++)
+        {
+            await Task.Delay(50);
+            dialog = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(Content.XamlRoot).Select(popup => popup.Child).OfType<Microsoft.UI.Xaml.Controls.ContentDialog>().FirstOrDefault();
+        }
+        if (dialog?.Content is not Microsoft.UI.Xaml.Controls.StackPanel fields) throw new Exception("The resize dialog did not open.");
+        var sides = fields.Children.OfType<Microsoft.UI.Xaml.Controls.NumberBox>().ToArray();
+        var (wide, high) = (sides[0].Value, sides[1].Value);
+        sides[0].Value = wide * 2;
+        var followed = sides[1].Value;
+        sides[1].Value = high / 2;
+        var back = sides[0].Value;
+        dialog.Hide();
+        await editing;
+        if (Math.Abs(followed - 2 * high) > 0.01 || Math.Abs(back - wide / 2) > 0.01) throw new Exception($"{wide} by {high}: the height became {followed}, then the width {back}");
+        await Type("0", "0", "Rotated.");
+        if (_obliqueHint.Visibility != Visibility.Collapsed || !_geometryLock.IsEnabled || _geometryLock.IsChecked != false) throw new Exception("An upright image does not get its unlocked proportions back.");
+        for (var step = 0; step < 3; step++) await ApplyHistoryAsync(true);
+
+        ClearSingleContentSelection();
+        for (var attempt = 0; _pageContent[0].Content is null && attempt < 100; attempt++) await Task.Delay(50);
+        SelectContent(ContentSelection.Empty(0).Toggle(_pageContent[0].Content!.Paths[0]), several: false);
+        await Type("90", "0", "Rotated.");
+        // Typed and not entered: a button of the card takes it first.
+        _angleField.Text = "-90";
+        if (!await SettleGeometryAsync() || _angleField.Text != "0") throw new Exception($"The typed turn was not taken: {_angleField.Text}");
+        RequireShifted(original, await PageSnapshotAsync(), dx: 0, dy: 0, footerMoves: false, "after turning the frame and back");
+        for (var step = 0; step < 2; step++) await ApplyHistoryAsync(true);
+        if (UndoButton.IsEnabled) throw new Exception("Each typed turn must be one undo step.");
+    }
+
     /// <summary>The position and size fields: read in the chosen unit, one undo step each, and refused where a drag would be.</summary>
     private async Task GeometrySmokeAsync(PageSnapshot original)
     {
@@ -430,6 +495,7 @@ public sealed partial class MainWindow
             await ApplyHistoryAsync(true);
             if (UndoButton.IsEnabled) throw new Exception($"Button {button} was more than one undo step.");
         }
+        await TypedAngleSmokeAsync(original);
         await MarqueeAsync(new AnnotationPoint(60, 787), new AnnotationPoint(520, 590));
         await Press(17, "Text cannot be mirrored. Select only images and shapes.");
         RequireSelection("after a refused mirror", blocks: 2, images: 1, paths: 1);

@@ -855,7 +855,7 @@ impl DocumentState {
 
     /// Refuses unless this document permits text extraction — the gate in
     /// front of every text read, applied by `pdf-manip`.
-    fn ensure_text_extraction_allowed(&self) -> Result<(), FfiError> {
+    pub(crate) fn ensure_text_extraction_allowed(&self) -> Result<(), FfiError> {
         pdf_manip::ensure_text_extraction_allowed(self.document.security.as_ref())
             .map_err(Into::into)
     }

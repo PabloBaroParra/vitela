@@ -605,6 +605,12 @@ rotate-text = Text cannot be rotated. Select only images and shapes.
 rotate-drawn-again = The selection includes something the page draws in more than one place, so it cannot be rotated.
 rotate-collapses = The position of the selection cannot be read, so it cannot be rotated.
 rotate-unmeasured = The exact outline of the selection cannot be read, so it can only be rotated by multiples of 90°.
+edit-inspector-lock-oblique = The sides of this image do not run along the page's, so it always keeps its proportions. Any others would distort it.
+rotate-angle = Angle
+rotate-angle-name = Angle of the image, in degrees clockwise
+rotate-by = Rotate by
+rotate-by-name = Degrees to rotate the selection by, clockwise
+rotate-invalid = That is not an angle. Type degrees, such as 45 or -12.5. The field was put back.
 drag-cancelled = Drag cancelled.
 # $count (Number) - items the duplicate copied.
 edit-clipboard-duplicated =

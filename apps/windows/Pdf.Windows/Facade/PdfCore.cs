@@ -130,6 +130,12 @@ internal interface IPdfCore
     IReadOnlyList<PdfCoreContentPath> ReadPagePaths(IPdfCoreDocument document, uint pageIndex);
 
     /// <summary>
+    /// How the page's images lie on it, by id; without those that cannot be
+    /// read. It parses the page again, so not for a page without images.
+    /// </summary>
+    IReadOnlyDictionary<ulong, ContentImageTurn> ReadImageTurns(IPdfCoreDocument document, uint pageIndex);
+
+    /// <summary>
     /// The page's text runs grouped into the blocks a reader sees — runs on
     /// one line, in one font, no more than a space apart (B25 T-207), and
     /// lines stacked a steady leading apart joined into a paragraph (PR #568;

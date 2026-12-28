@@ -74,33 +74,34 @@ public sealed partial class MainWindow
 
     /// <summary>
     /// Records a change of the selection that may be refused, and selects the same items where they are after it.
-    /// With <paramref name="editsImages"/> its images cannot be replaced until it is saved.
+    /// With <paramref name="editsImages"/> its images cannot be replaced until it is saved. False when it was refused or anything after it failed.
     /// </summary>
-    private async Task ChangeSelectionAsync<TRefusal>(Func<string, ContentSelection, Task<OperationResult<ContentChange<TRefusal>>>> change,
+    private async Task<bool> ChangeSelectionAsync<TRefusal>(Func<string, ContentSelection, Task<OperationResult<ContentChange<TRefusal>>>> change,
         Func<TRefusal, string> refusalKey, string doneKey, bool editsImages = false) where TRefusal : struct, Enum
     {
-        if (_session is not { } session || ClipboardSelection() is not { } selection) return;
+        if (_session is not { } session || ClipboardSelection() is not { } selection) return false;
         var several = _contentSelection is not null;
         SetBusy(true);
         try
         {
             var result = await change(session.SessionId, selection);
-            if (_session?.SessionId != session.SessionId) return;
+            if (_session?.SessionId != session.SessionId) return false;
             if (result.Value?.Refusal is { } refusal)
             {
                 AnnotationStatus.Text = I18n.T(refusalKey(refusal));
-                return;
+                return false;
             }
             ClearSingleContentSelection();
             var done = I18n.T(doneKey);
             await AfterContentSelectionEditAsync(selection,
                 result.IsSuccess ? OperationResult<AnnotationState>.Success(result.Value!.State!) : OperationResult<AnnotationState>.Failure(result.Error!), done, keep: false);
             if (!result.IsSuccess || _session?.SessionId != session.SessionId
-                || !_pageContent.TryGetValue(selection.PageIndex, out var state) || state.Content is not { } content) return;
+                || !_pageContent.TryGetValue(selection.PageIndex, out var state) || state.Content is not { } content) return result.IsSuccess;
             var members = result.Value!.Members(content);
             if (editsImages) _pendingImageEdits.UnionWith(members.Images.Select(image => (image.PageIndex, image.Id)));
             SelectContent(members, several);
             AnnotationStatus.Text = done;
+            return true;
         }
         finally { SetBusy(false); }
     }

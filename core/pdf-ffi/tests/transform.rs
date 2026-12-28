@@ -6,9 +6,9 @@ use std::sync::Arc;
 use gen_fixtures::content_edit as gen_fixtures;
 use lopdf::{dictionary, Document, Object, Stream};
 use pdf_ffi::{
-    apply_edit, open_from_bytes, save_to_bytes, transform_content_selection, undo, DocumentHandle,
-    FfiContentSelection, FfiContentTransform, FfiEditCommand, FfiRect, FfiSaveIntent,
-    FfiSignatureAcknowledgement, FfiTransformOutcome, FfiTransformRefusal,
+    apply_edit, open_from_bytes, read_page_image_turns, save_to_bytes, transform_content_selection,
+    undo, DocumentHandle, FfiContentSelection, FfiContentTransform, FfiEditCommand, FfiRect,
+    FfiSaveIntent, FfiSignatureAcknowledgement, FfiTransformOutcome, FfiTransformRefusal,
 };
 
 /// A wide shape on the left, a tall one on the right and a word above them.
@@ -242,4 +242,33 @@ fn a_replaced_inline_image_is_turned_through_a_checkpoint() {
         before.bbox,
         "undo takes back the turn only"
     );
+}
+
+#[test]
+fn an_image_reads_the_angle_it_is_seen_at() {
+    let content = "q 40 0 0 20 300 300 cm BI /W 1 /H 1 /CS /RGB /BPC 8 ID abc EI Q";
+    for (rotate, upright) in [(0, 0.0), (90, 90.0), (180, 180.0), (270, -90.0)] {
+        let handle = open_page(rotate, content);
+        let read = || {
+            let turns = read_page_image_turns(&handle, 0).expect("turns");
+            let images = handle.read_page_content(0).expect("read").images;
+            assert_eq!((turns.len(), turns[0].id), (1, images[0].id));
+            let selection = FfiContentSelection {
+                images,
+                ..Default::default()
+            };
+            (turns[0], selection)
+        };
+        let (turn, selection) = read();
+        assert_eq!((turn.degrees, turn.oblique), (upright, false), "{rotate}");
+        let change = FfiContentTransform::Turn { degrees: 30.0 };
+        transform_content_selection(&handle, selection, change).expect("turn");
+        let (turn, _) = read();
+        let by = (turn.degrees - upright).rem_euclid(360.0);
+        assert!(
+            (by - 30.0).abs() < 1e-6 && turn.oblique,
+            "{rotate}: {turn:?}"
+        );
+    }
+    assert!(read_page_image_turns(&page(0), 7).is_err());
 }

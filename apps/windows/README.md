@@ -708,7 +708,8 @@ buttons, including when the panels are hidden.
 **Resize image** lists the content images on the page at the top of the viewport.
 Choose an image and enter its width and height in PDF points; its origin stays
 fixed. Resource images and inline images use the same Rust resize command.
-Dimensions must be finite and positive. The edit requires content-edit permission
+Dimensions must be finite and positive. At an odd angle one side follows the
+other. The edit requires content-edit permission
 and a document that can be fully rewritten; it refreshes the preview and supports
 undo/redo. Save to keep the change. Reopen the dialog after any intervening edit.
 
@@ -1382,7 +1383,9 @@ already is there, says why in the status line. The words and keys are
 
 The same card mirrors the selected images and shapes, left to right or top to
 bottom as the page is drawn, and turns them by a quarter (GTK #946, #948),
-several as one about the middle of their box. Text is refused.
+several as one about the middle of their box. Text is refused. A field shows
+and sets the angle of one image, and turns anything else by what is typed. An
+image at an odd angle keeps its proportions, since any others would slant it.
 
 ## Packaging and signing
 

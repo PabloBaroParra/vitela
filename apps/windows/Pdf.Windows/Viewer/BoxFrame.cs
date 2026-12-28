@@ -69,6 +69,21 @@ public static class BoxFrame
     }
 
     /// <summary>
+    /// <paramref name="rect"/> with a corner pulled to <paramref name="pointer"/>
+    /// in its own proportions, for an image any others would slant. The side
+    /// pulled further, for its length, sets the size, and the shorter one stops
+    /// at <see cref="MinSidePt"/>; one already smaller is not made larger.
+    /// </summary>
+    public static AnnotationRect PulledInProportion(AnnotationRect rect, AnnotationPoint anchor, AnnotationPoint pointer)
+    {
+        var (across, up) = (pointer.X - anchor.X, pointer.Y - anchor.Y);
+        var floor = Math.Min(1, MinSidePt / Math.Min(rect.Width, rect.Height));
+        var scale = Math.Max(floor, Math.Max(Math.Abs(across) / rect.Width, Math.Abs(up) / rect.Height));
+        var (width, height) = (rect.Width * scale, rect.Height * scale);
+        return new(across < 0 ? anchor.X - width : anchor.X, up < 0 ? anchor.Y - height : anchor.Y, width, height);
+    }
+
+    /// <summary>
     /// Whether the page can take <paramref name="now"/> in place of
     /// <paramref name="was"/>: no new side too small or too large, a flat side
     /// still flat, and the box still touching the page, where a pointer can

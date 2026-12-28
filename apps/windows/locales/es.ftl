@@ -565,6 +565,12 @@ rotate-text = El texto no se puede girar. Selecciona solo imágenes y formas.
 rotate-drawn-again = La selección incluye algo que la página dibuja en más de un lugar, así que no se puede girar.
 rotate-collapses = No se puede leer la posición de la selección, así que no se puede girar.
 rotate-unmeasured = No se puede leer el contorno exacto de la selección, así que solo se puede girar en múltiplos de 90°.
+edit-inspector-lock-oblique = Los lados de esta imagen no van en la dirección de los de la página, así que siempre mantiene sus proporciones. Con otras se deformaría.
+rotate-angle = Ángulo
+rotate-angle-name = Ángulo de la imagen, en grados hacia la derecha
+rotate-by = Girar
+rotate-by-name = Grados que se gira la selección, hacia la derecha
+rotate-invalid = Eso no es un ángulo. Escribe grados, por ejemplo 45 o -12,5. Se ha restaurado el campo.
 drag-cancelled = Arrastre cancelado.
 edit-clipboard-duplicated =
     { $count ->
