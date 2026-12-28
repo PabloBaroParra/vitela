@@ -111,10 +111,9 @@ export function useAnnotationEditing(
     [enabled, select, deselect, change, remove, hold, focusLost],
   );
 
-  /** A change of the selected annotation asked from its toolbar; ends once it is made or refused. */
-  const changeSelected = async (build: EditBuild) => {
-    if (selected) await change(selected, keyOf(selected.pageIndex), build);
-  };
+  /** A change of the selected annotation asked from its toolbar; ends once it is made or refused, and says which. */
+  const changeSelected = async (build: EditBuild): Promise<ChangeOutcome> =>
+    selected ? queue(selected.id, keyOf(selected.pageIndex), build) : { status: 'refused' };
   const removeSelected = () => {
     if (selected) remove(selected, keyOf(selected.pageIndex));
   };

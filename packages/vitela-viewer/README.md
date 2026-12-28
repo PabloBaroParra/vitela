@@ -311,8 +311,16 @@ workspace is hidden and inert, takes no key or drop, offers no picker and
 drops its page bitmaps, keeping its document, history, scroll, zoom and
 screen). Its handle gains `pick()`, which shows the "Open PDF" picker from a
 host's own button. Workspaces inside an `<EditorSession>` share one content
-clipboard, one last drawn signature and one "Show annotations" setting
-(otherwise each keeps its own).
+clipboard, one last drawn signature, one "Show annotations" setting and the
+recent annotation colours (otherwise each keeps its own).
+
+Ink, shapes and markup take any colour, from the palette, the browser's own
+picker or the last six chosen in it. Those are forgotten with the page unless
+the host provides a `localStorage`-like store (`getItem`, `setItem`) through
+`<LayoutStorageContext value={…}>`, where the side columns' layout is kept
+too; one that throws is as none. It goes outside the `<EditorSession>`, which
+is what holds the recent colours: inside it, they are not kept. The web app gives the origin's
+`localStorage`.
 
 The signatures panel's trust list (the certificates trusted to vouch for
 signers) is kept in memory unless the host hands the editor a

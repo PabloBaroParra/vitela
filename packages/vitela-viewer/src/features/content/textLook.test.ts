@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ParagraphOffer, Rgb, TextRunOffer } from '@vitela/core';
 import { answeredItems } from './selection';
-import { changedLook, FIELD_ORDER, hexOf, LOOK_FIELDS, lookAfter, lookOf, parseSize, rgbOf, sameLook, stepSize } from './textLook';
+import { hexOf, rgbOf } from '../annotations/geometry';
+import { changedLook, FIELD_ORDER, LOOK_FIELDS, lookAfter, lookOf, parseSize, sameLook, stepSize } from './textLook';
 
 const RED: Rgb = { r: 220, g: 40, b: 40 };
 const run = (more: Partial<TextRunOffer> = {}): TextRunOffer => ({ sizePt: 12, letterSpacingPt: 0, color: RED, sizeRefusal: null, colorRefusal: null, ...more });

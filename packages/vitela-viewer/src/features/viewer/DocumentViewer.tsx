@@ -17,7 +17,7 @@
 
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import type { Annotation, DocumentHandle, EditedDocument, Engine, MarkupKind, PageRect } from '@vitela/core';
+import type { Annotation, DocumentHandle, EditedDocument, Engine, MarkupKind, PageRect, Rgb } from '@vitela/core';
 import { AnnotationDialog } from '../annotations/AnnotationDialog';
 import { AnnotationToolbar } from '../annotations/AnnotationToolbar';
 import { AnnotationsHiddenNotice, AnnotationsToggle } from '../annotations/AnnotationVisibilityControls';
@@ -25,6 +25,7 @@ import { DraftDialog } from '../annotations/DraftDialog';
 import { DrawToolbar } from '../annotations/DrawToolbar';
 import { SignatureDialog } from '../annotations/SignatureDialog';
 import { recolor, restroke } from '../annotations/editBuilds';
+import { useRecentColors } from '../annotations/recentColors';
 import { useAnnotationEditing } from '../annotations/useAnnotationEditing';
 import { pageKey, useAnnotationEdits } from '../annotations/useAnnotationEdits';
 import { useDuplicateKey } from '../annotations/useDuplicateKey';
@@ -279,6 +280,21 @@ export function DocumentViewer({
     },
   });
   const { selected } = annotating;
+  const recentColors = useRecentColors();
+  const chooseColor = (color: Rgb) => {
+    drawing.setColor(color);
+    recentColors.remember(color);
+  };
+  /** One the document did not take, refused or never asked (the viewer went away), is not remembered. */
+  const recolorSelected = async (color: Rgb) => {
+    let asked = false;
+    const { status } = await annotating.changeSelected((current, page) => {
+      const edit = recolor(color)(current, page);
+      asked = edit !== null;
+      return edit;
+    });
+    if (asked && status === 'changed') recentColors.remember(color);
+  };
 
   // A new page list drops the selection once committed; until then a markup
   // checks the page the selection was made on (its `pageKey`).
@@ -840,7 +856,8 @@ export function DocumentViewer({
               duplicated={annotating.duplicated}
               onDialog={annotating.openDialog}
               onDuplicate={annotating.duplicateSelected}
-              onColor={(color) => void annotating.changeSelected(recolor(color))}
+              recentColors={recentColors.colors}
+              onColor={recolorSelected}
               onStroke={(change) => annotating.changeSelected(restroke(change))}
               onRead={() => selected.kind === 'note' && setReading({ ...selected, author: null, date: null })}
               onRemove={annotating.removeSelected}
@@ -896,7 +913,8 @@ export function DocumentViewer({
                 tool={drawing.tool}
                 onTool={drawing.choose}
                 color={drawing.color}
-                onColor={drawing.setColor}
+                recentColors={recentColors.colors}
+                onColor={chooseColor}
                 stroke={drawing.stroke}
                 onStroke={drawing.setStroke}
                 onImage={drawing.pickImage}

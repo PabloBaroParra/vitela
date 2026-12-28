@@ -477,13 +477,64 @@
   min-width: 24px;
   height: 24px;
   padding: 0;
+  /* An edge that shows round a colour as light as the panel, or as dark. */
+  border-color: var(--text-muted);
   border-radius: 50%;
-  background: var(--swatch);
+  /* Under the pointer too: a button's own hover colour would hide it. */
+  background: var(--swatch) !important;
 }
 
-.draw-color[aria-pressed='true'] {
+/* The mark is on the panel, clear of the colour: it shows round any. */
+.draw-color[aria-pressed='true'],
+.draw-picker[data-chosen] {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+.draw-picker {
+  box-sizing: border-box;
+  width: 36px;
+  height: 26px;
+  padding: 2px;
+}
+
+/* The recent colours: a row of their own in the tools panel. */
+.draw-recent {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.draw-recent__label {
+  flex: 1 0 100%;
+  color: var(--text-muted);
+  font-size: calc(0.88 * var(--font-size));
+}
+
+/* Floating, the colours wrap one by one among the other controls, so the
+   toolbar keeps to two rows (ANNOTATION_TOOLBAR_ROOM); the recent ones stay
+   together behind a line, and are said, not shown, to be recent. */
+.annotation-toolbar .draw-toolbar__colors {
+  display: contents;
+}
+
+.annotation-toolbar .draw-color,
+.annotation-toolbar .draw-picker {
+  flex: none;
+}
+
+.annotation-toolbar .draw-recent {
+  position: relative;
+  /* As wide as the row has room for: fewer than six, and they scroll sideways, the mark's ring with them. */
+  flex: 1 1 140px;
+  flex-wrap: nowrap;
+  min-width: 0;
+  max-width: max-content;
+  margin-block: -4px;
+  padding: 4px 4px 4px 8px;
+  border-left: 1px solid var(--border-strong);
+  overflow-x: auto;
 }
 
 /* A line's width, opacity and dash: labelled dropdowns, one per row in the
@@ -524,6 +575,7 @@
   min-width: 0;
 }
 
+.annotation-toolbar .draw-recent__label,
 .annotation-toolbar .stroke-controls__label {
   position: absolute;
   width: 1px;
@@ -536,6 +588,13 @@
 @media (pointer: coarse) {
   .stroke-controls select {
     min-height: 40px;
+  }
+
+  .draw-toolbar__colors .draw-color,
+  .draw-toolbar__colors .draw-picker {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
   }
 }
 

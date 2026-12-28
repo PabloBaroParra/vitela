@@ -41,13 +41,15 @@ const shape: Annotation = { id: 3, pageIndex: 1, kind: 'shape', rect: box, color
 describe('the annotation tools in Spanish', () => {
   it('names the drawing tools, the colours and why they are off', () => {
     const { getByRole, getByLabelText } = render(
-      <DrawToolbar tool="ink" onTool={vi.fn()} color={PALETTE[0]!.color} onColor={vi.fn()} stroke={DEFAULT_STROKE} onStroke={vi.fn()} onImage={vi.fn()} allowed={false} ready />,
+      <DrawToolbar tool="ink" onTool={vi.fn()} color={PALETTE[0]!.color} recentColors={[{ r: 18, g: 171, b: 52 }]} onColor={vi.fn()} stroke={DEFAULT_STROKE} onStroke={vi.fn()} onImage={vi.fn()} allowed={false} ready />,
       { wrapper: spanish },
     );
     expect(getByRole('toolbar', { name: 'Dibujar' })).toBeTruthy();
     for (const name of ['Seleccionar', 'Tinta', 'Forma', 'Nota', 'Texto libre', 'Imagen', 'Amarillo', 'Azul']) {
       expect(getByRole('button', { name })).toBeTruthy();
     }
+    expect(getByRole('group', { name: 'Colores recientes' })).toBeTruthy();
+    expect(getByLabelText('Otro color: #FFDC00')).toBeTruthy();
     expect(getByRole('group', { name: 'Trazo' })).toBeTruthy();
     expect(getByLabelText('Grosor del trazo').textContent).toContain('12 pt');
     expect(getByLabelText('Opacidad').textContent).toContain('50 %');
@@ -65,6 +67,7 @@ describe('the annotation tools in Spanish', () => {
         toolbar={toolbar}
         annotation={shape}
         duplicated
+        recentColors={[]}
         onDuplicate={vi.fn()}
         onDialog={vi.fn()}
         onColor={vi.fn()}

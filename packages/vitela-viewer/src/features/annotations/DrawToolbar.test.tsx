@@ -17,6 +17,7 @@ function toolbar(props: { tool?: DrawTool; allowed?: boolean; ready?: boolean; s
       tool={props.tool ?? 'select'}
       onTool={onTool}
       color={PALETTE[0]!.color}
+      recentColors={[]}
       onColor={onColor}
       stroke={props.stroke ?? null}
       onStroke={onStroke}
@@ -49,7 +50,7 @@ describe('DrawToolbar', () => {
   });
 
   it('offers the stroke only where there is one to draw, and hands its focus to Select when it goes', async () => {
-    const props = { onTool: vi.fn(), color: PALETTE[0]!.color, onColor: vi.fn(), onStroke: vi.fn(), onImage: vi.fn(), allowed: true, ready: true };
+    const props = { onTool: vi.fn(), color: PALETTE[0]!.color, recentColors: [], onColor: vi.fn(), onStroke: vi.fn(), onImage: vi.fn(), allowed: true, ready: true };
     const { getByLabelText, getByRole, queryByRole, rerender } = render(<DrawToolbar tool="select" stroke={null} {...props} />);
     expect(queryByRole('group', { name: 'Stroke' })).toBeNull();
     rerender(<DrawToolbar tool="ink" stroke={DEFAULT_STROKE} {...props} />);
@@ -104,7 +105,7 @@ describe('DrawToolbar', () => {
     expect(getByRole('button', { name: 'Image' }).getAttribute('aria-pressed')).toBe('false');
 
     rerender(
-      <DrawToolbar tool="stamp" onTool={vi.fn()} color={PALETTE[0]!.color} onColor={vi.fn()} stroke={null} onStroke={vi.fn()} onImage={onImage} allowed ready />,
+      <DrawToolbar tool="stamp" onTool={vi.fn()} color={PALETTE[0]!.color} recentColors={[]} onColor={vi.fn()} stroke={null} onStroke={vi.fn()} onImage={onImage} allowed ready />,
     );
     expect(getByRole('button', { name: 'Image' }).getAttribute('aria-pressed')).toBe('true');
   });

@@ -13,7 +13,9 @@ import { previewEdit } from '../annotations/editGeometry';
 import type { OpenDocument } from '../document/useDocument';
 import { MarkDirtyContext } from '../save/MarkDirtyContext';
 import { DocumentViewer } from './DocumentViewer';
+import { RECENT_COLORS_KEY } from '../annotations/recentColors';
 import { DEFAULT_STROKE } from '../annotations/stroke';
+import { LayoutStorageContext } from './useSideColumns';
 
 const VIEWPORT = { width: 1000, height: 600 };
 const bitmap: RenderedPage = { width: 1, height: 1, rgba: new Uint8ClampedArray(4) };
@@ -555,6 +557,72 @@ describe('the annotation toolbar', () => {
     press(target('Image stamp on page 1'));
     expect(within(toolbar()!).queryByRole('button', { name: 'Blue' })).toBeNull();
     expect(within(toolbar()!).queryByRole('button', { name: 'Edit text…' })).toBeNull();
+  });
+
+  it('takes any colour as one step, remembers it for the tools, and undoes it from the picker', async () => {
+    const { target, edits, inToolbar, toolbar, getByRole } = open([shape, ink]);
+    press(target('Shape on page 1'));
+    const picker = within(toolbar()!).getByLabelText('Other colour: #DC2828');
+    for (const value of ['#111111', '#222222']) fireEvent.input(picker, { target: { value } });
+    fireEvent.change(picker, { target: { value: '#12ab34' } });
+    await act(async () => void fireEvent.blur(picker));
+    expect(edits).toEqual([{ kind: 'recolorAnnotation', id: 3, color: { r: 18, g: 171, b: 52 } }]);
+    expect(inToolbar('#12AB34').getAttribute('aria-pressed')).toBe('true');
+    const drawing = within(getByRole('toolbar', { name: 'Draw' }));
+    expect(drawing.getByRole('button', { name: '#12AB34' }).getAttribute('aria-pressed')).toBe('false');
+
+    // Picked and taken back at once: the change goes in, and is what the undo undoes.
+    fireEvent.change(picker, { target: { value: '#304050' } });
+    await key(picker, { key: 'z', ctrlKey: true });
+    expect(edits).toHaveLength(2);
+    expect(inToolbar('#12AB34').getAttribute('aria-pressed')).toBe('true');
+
+    // Another annotation takes it from there.
+    press(target('Ink on page 1'));
+    await act(async () => void fireEvent.click(inToolbar('#12AB34')));
+    expect(edits.at(-1)).toEqual({ kind: 'recolorAnnotation', id: 4, color: { r: 18, g: 171, b: 52 } });
+  });
+
+  it('takes the colour of an open picker as a press on the page closes it', async () => {
+    const { target, edits, toolbar, getByLabelText } = open([shape]);
+    press(target('Shape on page 1'));
+    const picker = within(toolbar()!).getByLabelText('Other colour: #DC2828');
+    fireEvent.click(picker);
+    fireEvent.input(picker, { target: { value: '#12ab34' } });
+    await act(async () => press(getByLabelText('Pages').querySelector('.page-slot')!, 300, 500));
+    expect(toolbar()).toBeNull();
+    expect(edits).toEqual([{ kind: 'recolorAnnotation', id: 3, color: { r: 18, g: 171, b: 52 } }]);
+  });
+
+  it('remembers no colour of a change dropped as the viewer went away', async () => {
+    const items = new Map<string, string>();
+    const storage = { getItem: (key: string) => items.get(key) ?? null, setItem: (key: string, value: string) => void items.set(key, value) };
+    const { engine, edits } = session([shape]);
+    const view = render(
+      <LayoutStorageContext.Provider value={storage}>
+        <Host engine={engine} initial={openDocument([shape])} />
+      </LayoutStorageContext.Provider>,
+    );
+    press(view.getByRole('button', { name: 'Shape on page 1' }));
+    fireEvent.change(within(view.getByRole('toolbar', { name: 'Annotation' })).getByLabelText(/^Other colour/), { target: { value: '#12ab34' } });
+    await act(async () => view.unmount());
+    expect(edits).toEqual([]);
+    expect(items.has(RECENT_COLORS_KEY)).toBe(false);
+  });
+
+  it('remembers no colour the core refused', async () => {
+    const { target, inToolbar, toolbar } = open([shape], {
+      applyEdit: async () => {
+        throw new Error('locked');
+      },
+    });
+    press(target('Shape on page 1'));
+    const picker = within(toolbar()!).getByLabelText('Other colour: #DC2828') as HTMLInputElement;
+    fireEvent.change(picker, { target: { value: '#12ab34' } });
+    await act(async () => void fireEvent.blur(picker));
+    expect(within(toolbar()!).queryByRole('group', { name: 'Recent colours' })).toBeNull();
+    expect(inToolbar('Red').getAttribute('aria-pressed')).toBe('true');
+    expect(picker.value).toBe('#dc2828');
   });
 
   it('changes the line of a shape one choice at a time, and offers none for a stamp', async () => {

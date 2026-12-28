@@ -305,7 +305,7 @@ touch at 360 px and in one row at 1280 px, in both languages.
 - **Drawing tools** (`Draw` toolbar): Select (the default: the text layer has
   the pointer) / Ink / Shape / Note / Free text, `aria-pressed`, plus a colour
   for ink and shapes (a five-swatch palette starting at the core's default
-  yellow; notes and text boxes have no colour in the core). An armed tool
+  yellow, and any other: see **Colours**; notes and text boxes have no colour in the core). An armed tool
   mounts a `DrawingLayer` on top of every page slot that takes the pointer
   (pointer events, captured for the gesture; the text layer gets no input and
   the selection is dropped) and previews the stroke or box in page points; a
@@ -381,6 +381,34 @@ touch at 360 px and in one row at 1280 px, in both languages.
   unchanged, saved while hidden with both, a tool showing them again, the
   status bar's button from Edit and Sign, and the toggle, the notice and its
   button at 360 px in both languages.
+- **Colours** (`ColorChoice`, in the `Draw` toolbar and the selected
+  annotation's): the palette, the browser's own picker, named with the colour
+  in use, and **Recent colours**. The picker's choice is its `change`
+  (`usePickedColor`): one undo step, taken once the picker rests for 300 ms,
+  or before a press, a key, a save or the control going away. Chromium sends
+  the press that closes the picker to the page before the `change`, so that
+  press (or the control going away) takes the colour last shown: it goes to
+  the annotation it was for, and a stroke begun by the press has it. A swatch
+  pressed first takes its place; Escape, and closing without having moved,
+  change nothing; the picker is not written over while the user is on it.
+  Markup is still made yellow, and takes any colour once selected. The recent
+  colours (`recentColors.ts`) follow Linux: newest first, each once, six, one
+  the document refused not among them. Unlike Linux, a palette colour is not
+  one of them (it is always beside them), and neither are those of page text.
+  Every tool and tab shares them (`EditorSession`), and they are kept between
+  visits beside the column layout (`localStorage`, `vitela.recentColours.v1`,
+  a JSON list of `#rrggbb`), read again before each write so two windows add
+  to one list; refused or full, they last the visit. To a finger each colour
+  is 44 px; the selected annotation's toolbar keeps to the two rows there is
+  room for under the last page. The room it goes by is what the side columns
+  leave the pages (a container of its own): the recent colours narrow first
+  and scroll sideways, and where two rows would become three (690 px, 780 px
+  to a finger) it is one row that scrolls, Delete staying in view at its end. What scrolls shows a thin scrollbar
+  to a mouse, whose wheel does not go sideways. `e2e/annotation-colours.spec.ts`: each kind that
+  has a colour on the screen, in the file and reopened, one undo for a choice,
+  the recent ones over a reload and in two windows, storage refused and full,
+  Chromium's own picker opened and closed by a press on the page, the toolbar
+  from 1280 to 768 px by mouse and finger, and 360 px in both languages.
 - **Image stamps** (T-239): **Image** in the `Draw` toolbar opens a PNG/JPEG
   picker (a hidden `<input type=file>` labelled "Stamp image"); once the file
   reads it arms the `stamp` tool, and each click on a page stamps that image
@@ -449,7 +477,7 @@ touch at 360 px and in one row at 1280 px, in both languages.
   them still selects text and lets go). Drag moves it, its corner handles
   resize it (a stamp in proportion; ink cannot be resized), and the floating
   `Annotation` toolbar has Move to…, Duplicate, Resize…, Edit text… (text boxes), the
-  palette (markup, shapes, ink), the stroke (shapes, ink) and Delete. From the keyboard: Tab reaches it,
+  colours (the palette, any other and the recent ones: markup, shapes, ink), the stroke (shapes, ink) and Delete. From the keyboard: Tab reaches it,
   Enter selects, arrows move by 1 pt (Shift 12), Alt+arrows resize, Delete
   removes, Escape lets go; on a focused handle the arrows move that corner.
   The keys belong to the selected annotation's own elements, so the arrows
