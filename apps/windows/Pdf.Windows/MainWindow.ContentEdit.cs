@@ -139,6 +139,7 @@ public sealed partial class MainWindow
             _selectedTextBlock = null;
             _contentSelection = null;
             _selectionGesture = null;
+            _turnDrag = null;
             UpdateEditTextSelection();
             ClearContentEditVisuals();
             AnnotationStatus.Text = I18n.T("edit-content-editing-off");
@@ -323,6 +324,7 @@ public sealed partial class MainWindow
 
         DrawContentImageSelection(slot, pageIndex);
         DrawContentSelection(slot, pageIndex);
+        DrawTurnHandle(slot, pageIndex);
         // On top of everything else, where the pointer rests.
         if (_contentHover?.PageIndex == pageIndex) ShowContentHover();
         ScheduleQuickActions();
@@ -385,6 +387,7 @@ public sealed partial class MainWindow
         _pump.Reset();
         ResetContentImageGestureState();
         _textBlockDrag = null;
+        _turnDrag = null;
         _selectedTextBlock = null;
         _selectionGesture = null;
         _contentSelection = null;

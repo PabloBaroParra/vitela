@@ -201,6 +201,7 @@ public sealed partial class MainWindow
                 var point = ToPdf(slot, pageIndex, args.GetCurrentPoint(slot.Annotations).Position);
                 TrackContentPointer(pageIndex, point);
                 TrackDragCopy(args);
+                ContinueTurn(pageIndex, point, HeldShift(args));
                 ContinueContentImageGesture(pageIndex, point);
                 ContinueContentPathGesture(pageIndex, point);
                 ContinueTextBlockGesture(slot, pageIndex, point);
@@ -216,6 +217,7 @@ public sealed partial class MainWindow
             {
                 _contentPointerDown = false;
                 TrackDragCopy(args);
+                await EndTurnAsync(slot, pageIndex, args);
                 await EndContentImageGestureAsync(slot, pageIndex, args);
                 await EndContentPathGestureAsync(slot, pageIndex, args);
                 await EndTextBlockGestureAsync(slot, pageIndex, args);
@@ -251,6 +253,7 @@ public sealed partial class MainWindow
             RedrawAnnotations();
         }
         CancelFormGesture(pageIndex);
+        CancelTurn(pageIndex);
         CancelContentImageGesture(pageIndex);
         CancelContentPathGesture(pageIndex);
         CancelTextBlockGesture(pageIndex);
@@ -480,6 +483,8 @@ public sealed partial class MainWindow
     private async Task ApplyHistoryAsync(bool undo)
     {
         if (_session is null) return;
+        // It would turn what the step is about to move, from where that was.
+        if (_turnDrag is { } turning) CancelTurn((int)turning.PageIndex);
         await _formFillTail;
         if (_session is null) return;
         // The toolbar stays live while the inline editor has focus, so a

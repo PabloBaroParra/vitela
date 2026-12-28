@@ -70,7 +70,7 @@ public sealed partial class MainWindow
 
     /// <summary>Whether a press is being dragged: the drag paints its own live box, so the outline stands down.</summary>
     private bool ContentDragging =>
-        _textBlockDrag is not null || _contentImageDrag is not null || _contentPathDrag is not null || _selectionGesture is not null;
+        _textBlockDrag is not null || _contentImageDrag is not null || _contentPathDrag is not null || _selectionGesture is not null || _turnDrag is not null;
 
     /// <summary>Whether an inline editor sits over the page and owns the pointer.</summary>
     private bool ContentEditorOpen => _pump.Box is not null || _insertEditor is not null;
@@ -127,6 +127,11 @@ public sealed partial class MainWindow
             if (_contentHoverOutline.Parent is not null) ShowContentHover();
             return;
         }
+        if (IsOnTurnHandle(slot, page, point) != _overTurnHandle)
+        {
+            _overTurnHandle = !_overTurnHandle;
+            ShowContentHover();
+        }
         if (!_pageContent.TryGetValue(page, out var state) || state.Content is not { } content) return;
         var reach = HandleReachPx / slot.Scale;
         var hover = ContentHover.Resolve(page, at => ContentMemberAt(content, at, reach), _contentHover, point, slot.Scale, reach,
@@ -140,7 +145,7 @@ public sealed partial class MainWindow
     private void LeaveContentHover(uint pageIndex)
     {
         if (_contentHoverPointer?.Page == pageIndex) _contentHoverPointer = null;
-        if (_contentHover?.PageIndex == pageIndex) ClearContentHover();
+        if (_contentHover?.PageIndex == pageIndex || _overTurnHandle) ClearContentHover();
     }
 
     /// <summary>
@@ -186,6 +191,7 @@ public sealed partial class MainWindow
     private void ClearContentHover()
     {
         _contentHover = null;
+        _overTurnHandle = false;
         ShowContentHover();
     }
 
@@ -196,7 +202,7 @@ public sealed partial class MainWindow
     /// only thing drawn round its items, as on Linux.
     /// </summary>
     private ContentHoverState? ShownContentHover() =>
-        _contentHover is { } hover && _contentEditMode && hover.PageIndex < _slots.Count && _session is not null
+        !_overTurnHandle && _contentHover is { } hover && _contentEditMode && hover.PageIndex < _slots.Count && _session is not null
             && hover.PageIndex < _session.Pages.Count && !ContentEditorOpen
             && !ContentHover.InHeldGroup(_contentSelection, hover.PageIndex, hover.Member) && IsCurrent(hover)
             ? hover : null;

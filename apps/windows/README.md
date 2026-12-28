@@ -1384,7 +1384,9 @@ already is there, says why in the status line. The words and keys are
 The same card mirrors the selected images and shapes, left to right or top to
 bottom as the page is drawn, and turns them by a quarter (GTK #946, #948),
 several as one about the middle of their box. Text is refused. A field shows
-and sets the angle of one image, and turns anything else by what is typed. An
+and sets the angle of one image, and turns anything else by what is typed. A
+round handle over the selection turns it by dragging (GTK #950), with Shift in
+steps of 15 degrees; the outline turns and the release records one step. An
 image at an odd angle keeps its proportions, since any others would slant it.
 
 ## Packaging and signing

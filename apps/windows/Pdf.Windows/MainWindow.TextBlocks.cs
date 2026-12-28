@@ -225,6 +225,8 @@ public sealed partial class MainWindow
     private async Task OpenContentEditorOnDoubleTapAsync(uint pageIndex, AnnotationPoint point)
     {
         if (!_contentEditMode || _contentInsertKind is not null || _isBusy || _dialogOpen) return;
+        // Two clicks on the rotation handle are not on the text under it.
+        if (pageIndex < _slots.Count && IsOnTurnHandle(_slots[(int)pageIndex], pageIndex, point)) return;
         ClearTextBlockSelection();
         ClearContentSelection();
         await OpenContentEditorAsync(pageIndex, point);

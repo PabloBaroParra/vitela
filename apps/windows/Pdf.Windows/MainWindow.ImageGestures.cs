@@ -263,7 +263,7 @@ public sealed partial class MainWindow
 
     private void DrawContentImageSelection(PageSlot slot, uint pageIndex)
     {
-        if (_selectedContentImage is not { } image || image.PageIndex != pageIndex)
+        if (_selectedContentImage is not { } image || image.PageIndex != pageIndex || IsTurning(pageIndex))
         {
             return;
         }

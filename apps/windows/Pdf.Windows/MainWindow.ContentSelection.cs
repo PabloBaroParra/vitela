@@ -65,6 +65,8 @@ public sealed partial class MainWindow
             return false;
         }
 
+        if (BeginTurn(slot, page, sessionId, point, args)) return true;
+
         // The same hit-test the hover outline asks (MainWindow.ContentHover.cs).
         var hit = ContentMemberAt(content, point, reach);
 
@@ -375,7 +377,7 @@ public sealed partial class MainWindow
             slot.Content.Children.Add(area);
         }
 
-        if (_contentSelection is not { } selection || selection.PageIndex != pageIndex) return;
+        if (_contentSelection is not { } selection || selection.PageIndex != pageIndex || IsTurning(pageIndex)) return;
         var drag = _selectionGesture is { Kind: SelectionGestureKind.Drag, Dragging: true } moving && moving.PageIndex == pageIndex
             ? moving : null;
         AnnotationRect Placed(AnnotationRect box) => drag is null ? box : MovedRect(box, drag.Origin, drag.Current);
