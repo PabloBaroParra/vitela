@@ -284,6 +284,44 @@ impl ImageFrame {
         crop
     }
 
+    /// [`Self::hiding`] for the four sides at once, in [`SeenSide::ALL`]'s
+    /// order: nothing is left of what was hidden.
+    pub fn hiding_all(self, page: f64, points: [f64; 4]) -> ImageCrop {
+        let sides = SeenSide::ALL.into_iter().zip(points);
+        let hide = |frame: Self, (side, points)| Self {
+            crop: frame.hiding(side, page, points),
+            ..frame
+        };
+        sides.fold(self, hide).crop
+    }
+
+    /// The corners of the whole picture, what is hidden of it included, in
+    /// the page's own space: the one seen at the top left, on a page turned
+    /// clockwise by `page` degrees, and from it on clockwise. A crop's
+    /// lengths run between them.
+    pub fn corners(self, page: f64) -> [(f64, f64); 4] {
+        use SeenSide::{Bottom, Left, Right, Top};
+        let corner = |across, down| {
+            // One of the two says where on the rows, the other on which.
+            let (mut x, mut y) = (0.0, 0.0);
+            for side in [across, down] {
+                match self.own_side(side, page) {
+                    OwnSide::Left => x = 0.0,
+                    OwnSide::Right => x = 1.0,
+                    OwnSide::Bottom => y = 0.0,
+                    OwnSide::Top => y = 1.0,
+                }
+            }
+            self.placed.apply(x, y)
+        };
+        [
+            corner(Left, Top),
+            corner(Right, Top),
+            corner(Right, Bottom),
+            corner(Left, Bottom),
+        ]
+    }
+
     /// The length of the picture's edge that `side` hides a part of.
     fn length(self, side: OwnSide) -> f64 {
         let Matrix { a, b, c, d, .. } = self.placed;

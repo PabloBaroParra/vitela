@@ -179,6 +179,12 @@ turns them, by a quarter or by any angle typed, as the page is drawn
 (`transformOffer` and `transformContent` of `@vitela/core`); one image shows
 the angle it is at.
 
+In "Edit content" one selected image is cropped (`cropOffer` and `cropImage` of
+`@vitela/core`): Crop shows the whole of it with a handle on each side and
+corner, and four fields in the tools panel do the same from the keyboard.
+Nothing is written until Apply; Remove crop shows all of it again. The hidden
+part stays in the file: cropping is not redaction, and the panel says so.
+
 ## Keys and drops
 
 With the default `eventScope: 'editor'`:

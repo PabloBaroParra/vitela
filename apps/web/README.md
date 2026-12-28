@@ -1179,7 +1179,7 @@ an image that leans on its page (`transformOffer`'s `oblique`) has only the
 corners, which always keep its proportions: any other box would slant it, as
 on Linux. The box it would take is drawn while a handle is dragged. A drag of its body
 moves it, the arrow keys nudge it 1 pt (Shift: 10 pt), Delete or Backspace
-removes it. A toolbar over it has **Replace**, **Duplicate** and **Delete**: the
+removes it. A toolbar over it has **Replace**, **Crop**, **Duplicate** and **Delete**: the
 core is asked whether the image can be replaced (`checkImageReplacement`) as soon as
 it is selected, and Replace opens the file picker only when it said yes
 (else it says why); the file is checked like a stamp's (PNG or JPEG, at most
@@ -1402,6 +1402,43 @@ unsaved edit may need are as for the order: both are `useItemSteps`. Unlike
 Linux, leaving the field turns nothing, and there is no handle to turn with
 over the page: the field does it for a finger and for the keyboard.
 
+**Crop** (`useContentCrop`, `CropControls`, `CropOverlay`, `cropBox`; the
+Linux shell's `content_edit/crop` and `inspector/crop`): under mirroring and
+turning, and in the toolbar over the image, for one image alone. The image
+shows only the part inside its crop; the rest stays in the file, and the panel
+says so, as this is no way to take something out. Crop begins one: the whole
+image is seen, what would be hidden shaded, with a handle on each side and
+corner and a field for each side in points. Apply (or Enter) writes it as one
+undo step (`cropImage`), Cancel (or Escape) leaves everything as it was, and
+Remove crop shows the whole image again, a step too. A crop that changes
+nothing the fields would show is no step.
+
+- The sides are the image's own as it is seen (`cropOffer`'s `corners`): on a
+  turned page, of a turned image and of one that leans, a handle goes along
+  the image's edge and Left is what is seen on the left.
+- The pixels of a part hidden already come from the core
+  (`renderUncropped`), over the page and only inside the image; where the core
+  cannot draw them without saving first, only the shade shows how much is
+  hidden. An annotation over the image is under that picture meanwhile.
+- A handle's target is 44 px. On a small image they move outwards so that none
+  is over another, and a side with no room between its corners has none: its
+  corners and its field do it. They are for the pointer only.
+- What is typed shows at once. What is no length, or would leave less than a
+  hundredth of the image in sight, is put back and said when the field is left
+  or the crop applied, and then nothing is applied.
+- A crop belongs to the image it was begun on. Another selection, another step
+  (an undo too), a copy being read, text being typed, an insert being armed or
+  the end of the mode ends it with nothing written, and a drag ends with it;
+  beginning one disarms an insert. Applied while a pointer is down on the page,
+  it stays as it is. While it lasts a
+  press on the image does nothing, and the pages take the arrows and Delete. A
+  save takes the page as it is, without a crop that was not applied.
+- An image written in the page's own operators, or inside a form object, says
+  why it cannot be cropped.
+
+Unlike Linux, whose four fields are always there and write as each is left, a
+crop is begun and applied, as it is also dragged.
+
 The toolbar over an item (`ItemToolbar`) always ends on the page: it moves
 left when the item is near the right edge, and wraps to a second row on a
 phone.
@@ -1506,6 +1543,16 @@ goes to a typed angle, leaning it is resized only in proportion, and goes back
 to 0; a shape is turned by a quarter and by a typed angle; text says why it
 cannot be; on pages turned 90° and 270° left, right and clockwise are as
 drawn; at 360 px, in English and Spanish, a finger reaches the controls.
+
+E2E (`e2e/content-crop.spec.ts`, all three browsers): an image with a colour in
+each corner is cropped by a side, then by a corner with the hidden part seen
+again, then shown whole, the pixels read after each and each undone once; the
+keyboard alone does it, and the saved file keeps the hidden part for Remove
+crop; a crop left unfinished goes with its image; on a page turned 90°, of a
+turned image and of one that leans the sides are as seen; a cropped image is
+moved, resized, mirrored, turned, duplicated and replaced, its crop kept; at 360 px, in
+English and Spanish, a finger does it all (it drags a handle in Chromium only,
+the one browser Playwright can send a moving finger to).
 
 E2E (`e2e/text-look.spec.ts`, all three browsers): a line takes another size
 and two colours, one from the palette and one from the picker, each undone

@@ -460,6 +460,67 @@ export interface TransformEdit {
 }
 
 /**
+ * A length for each side of an image, in points along the image's own edge.
+ * The sides are as the page is drawn: `left` is what is seen on the left,
+ * though the page or the image is turned or mirrored.
+ */
+export interface CropSides {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+/**
+ * Why an image cannot be cropped: it is written in the page's own operators;
+ * it is drawn inside a form, which the file may use in more than one place;
+ * too little of it would stay in sight, or a side is no length (only of a
+ * crop asked for); or its place on the page cannot be read (the last two).
+ * Also the `name` of the error a refused `cropImage` rejects with
+ * (`cropRefusal`).
+ */
+export type CropRefusal = 'CropInline' | 'CropInForm' | 'CropOutOfRange' | 'CropCollapses' | 'CropUnmeasured';
+
+/** What a page says of cropping one of its images (`cropOffer`). */
+export interface CropOffer {
+  /** `null` where it can be. */
+  readonly refusal: CropRefusal | null;
+  /** How much of it is hidden now. */
+  readonly hidden: CropSides;
+  /**
+   * The corners of the whole image, hidden parts included, on the page as
+   * drawn: top left, top right, bottom right and bottom left as its sides are
+   * called. `null` where they cannot be told.
+   */
+  readonly corners: readonly [PagePoint, PagePoint, PagePoint, PagePoint] | null;
+  /** The part of its width, and of its height, that has to stay in sight. */
+  readonly least: number;
+}
+
+/**
+ * Hides `hidden` of the whole image `imageId` on page position `page`, in
+ * place of what was hidden before; nothing at all shows it whole. Page
+ * content: one undo step of its own that the pixels show at once and
+ * `paintRevision` moves for; what is hidden already records nothing.
+ * `EditedDocument.croppedMembers` says what the image is called after it.
+ *
+ * The hidden part stays in the file, and anyone can show it again: this is no
+ * way to take something out.
+ *
+ * Rejects as `contentEditingRefusal` says (`EditNotPermitted`, or
+ * `TextExtractionDenied`), then `PageIndexOutOfBounds`,
+ * `UnsupportedOperation` for an image the page does not hold now, a
+ * `CropRefusal`, or `SaveFirst` for an image with an unsaved edit that only
+ * the saved file can tell from another.
+ */
+export interface CropEdit {
+  readonly kind: 'cropImage';
+  readonly page: number;
+  readonly imageId: number;
+  readonly hidden: CropSides;
+}
+
+/**
  * Content copied out of a page (`copyContentSelection`): a self-contained
  * one-page PDF the session holds on to, so it outlives the page — and the
  * document — it came from. Hand it back unchanged to paste it.

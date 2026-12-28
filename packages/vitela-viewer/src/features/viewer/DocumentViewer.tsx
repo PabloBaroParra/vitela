@@ -326,6 +326,12 @@ export function DocumentViewer({
     focusPages,
   });
   const { content, input: contentInput } = contentEdits;
+  // What an image being cropped hides is drawn as its page is, at the same size.
+  const renderWhole = useCallback(
+    (index: number, imageId: number) =>
+      engine.renderUncropped(document.handle, index, imageId, renderDpi(pages[index]!, renderZoom, pixelRatio), { hideAnnotations: !annotationsShown }),
+    [engine, document.handle, pages, renderZoom, pixelRatio, annotationsShown],
+  );
   // A look on its way in (a colour just picked) goes in first: it is the newest step.
   const { undo: undoStep, redo: redoStep } = editing;
   const { commitOpen: commitLook } = contentEdits.textLook;
@@ -549,7 +555,7 @@ export function DocumentViewer({
           contentHovered={content.hovered?.pageIndex === index ? content.hovered.item : null}
           contentSelected={content.selected?.pageIndex === index ? content.selected.item : null}
           contentGroup={contentEdits.group.group?.pageIndex === index ? contentEdits.group.group.items : null}
-          contentOverlay={<ContentOverlay editing={contentEdits} pageIndex={index} scale={scale} pages={pages} focusPages={focusPages} />}
+          contentOverlay={<ContentOverlay editing={contentEdits} pageIndex={index} scale={scale} pages={pages} focusPages={focusPages} renderWhole={renderWhole} />}
           fieldPlacement={fieldPlacement}
         />,
       );
@@ -701,7 +707,7 @@ export function DocumentViewer({
             onKeyDown={(event) => {
               selectionMenu.pages.onKeyDown(event);
               // The selected item's keys, pressed on the pages themselves (not on its toolbar).
-              if (content.active && event.target === event.currentTarget && contentEdits.onKey(event.key, event.shiftKey)) {
+              if (content.active && event.target === event.currentTarget && contentEdits.onKey(event.key, event.shiftKey, event.repeat)) {
                 event.preventDefault();
                 return;
               }

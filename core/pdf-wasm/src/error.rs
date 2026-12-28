@@ -69,6 +69,9 @@ pub enum ErrorKind {
     /// Some content cannot be mirrored or turned, and why. Each reason has a
     /// name of its own, the one `Engine.transformOffer` says it by.
     TransformRefused(crate::model::TransformBlock),
+    /// An image cannot be cropped, or not that much, and why. Each reason has
+    /// a name of its own, the one `Engine.cropOffer` says it by.
+    CropRefused(pdf_edit::CropRefusal),
     /// The edit names an item with an unsaved edit that only the saved file
     /// can tell from another: it has to be saved, and that file opened.
     SaveFirst,
@@ -100,6 +103,7 @@ impl ErrorKind {
             Self::UnsavedPageEdits => "UnsavedPageEdits",
             Self::RestackRefused(refusal) => restack_refusal_name(refusal),
             Self::TransformRefused(block) => transform_block_name(block),
+            Self::CropRefused(refusal) => crop_refusal_name(refusal),
             Self::SaveFirst => "SaveFirst",
         }
     }
@@ -129,6 +133,18 @@ fn transform_block_name(block: crate::model::TransformBlock) -> &'static str {
         B::Page(R::DrawnAgain) => "TransformDrawnAgain",
         B::Page(R::Collapses) => "TransformCollapses",
         B::Page(R::Unmeasured) => "TransformUnmeasured",
+    }
+}
+
+/// `CropRefusal` in packages/vitela-core/src/core/content.ts lists them.
+fn crop_refusal_name(refusal: pdf_edit::CropRefusal) -> &'static str {
+    use pdf_edit::CropRefusal as R;
+    match refusal {
+        R::Inline => "CropInline",
+        R::InForm => "CropInForm",
+        R::OutOfRange => "CropOutOfRange",
+        R::Collapses => "CropCollapses",
+        R::Unmeasured => "CropUnmeasured",
     }
 }
 

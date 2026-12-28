@@ -127,6 +127,12 @@ export async function handleRequest(engine: Engine, { id, request }: RequestEnve
         return result(id, await engine.restackOffer(request.document, request.pageIndex, request.members));
       case 'transformOffer':
         return result(id, await engine.transformOffer(request.document, request.pageIndex, request.members));
+      case 'cropOffer':
+        return result(id, await engine.cropOffer(request.document, request.pageIndex, request.imageId));
+      case 'renderUncropped': {
+        const page = await engine.renderUncropped(request.document, request.pageIndex, request.imageId, request.dpi, request.options);
+        return { message: { type: 'result', id, value: page }, transfer: [page.rgba.buffer as ArrayBuffer] };
+      }
       case 'textRunFontProgram': {
         const { document, pageIndex, runId } = request;
         const program = await engine.textRunFontProgram(document, pageIndex, runId);

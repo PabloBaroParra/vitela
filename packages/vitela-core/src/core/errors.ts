@@ -2,7 +2,7 @@
 // (core/pdf-wasm/src/error.rs) and the worker forwards that name, so the UI
 // branches on `name` and shows `message` as is.
 
-import type { RestackRefusal, TransformRefusal } from './content.js';
+import type { CropRefusal, RestackRefusal, TransformRefusal } from './content.js';
 
 /** The failure kinds the UI branches on. Others are shown generically. */
 export const PASSWORD_REQUIRED = 'PasswordRequired';
@@ -53,6 +53,14 @@ export const TRANSFORM_REFUSALS: readonly TransformRefusal[] = ['TransformText',
 /** `kind` as a `TransformRefusal`, or `null` for any other. */
 export function transformRefusal(kind: string | null): TransformRefusal | null {
   return TRANSFORM_REFUSALS.find((refusal) => refusal === kind) ?? null;
+}
+
+/** Why an image cannot be cropped: each reason is a kind of its own. */
+export const CROP_REFUSALS: readonly CropRefusal[] = ['CropInline', 'CropInForm', 'CropOutOfRange', 'CropCollapses', 'CropUnmeasured'];
+
+/** `kind` as a `CropRefusal`, or `null` for any other. */
+export function cropRefusal(kind: string | null): CropRefusal | null {
+  return CROP_REFUSALS.find((refusal) => refusal === kind) ?? null;
 }
 
 /** A failure reported by the engine, carrying the core's kind as `name`. */

@@ -56,6 +56,7 @@ import type {
   RestackOffer,
   TextOffer,
   TransformOffer,
+  CropOffer,
 } from './types.js';
 
 interface Pending {
@@ -248,6 +249,14 @@ export class EngineClient implements Engine {
 
   transformOffer(document: DocumentHandle, pageIndex: number, members: ContentMembers): Promise<TransformOffer> {
     return this.send({ kind: 'transformOffer', document, pageIndex, members });
+  }
+
+  cropOffer(document: DocumentHandle, pageIndex: number, imageId: number): Promise<CropOffer> {
+    return this.send({ kind: 'cropOffer', document, pageIndex, imageId });
+  }
+
+  renderUncropped(document: DocumentHandle, pageIndex: number, imageId: number, dpi: number, options?: RenderPageOptions): Promise<RenderedPage> {
+    return this.send({ kind: 'renderUncropped', document, pageIndex, imageId, dpi, options });
   }
 
   checkImageReplacement(document: DocumentHandle, pageIndex: number, imageId: number): Promise<void> {

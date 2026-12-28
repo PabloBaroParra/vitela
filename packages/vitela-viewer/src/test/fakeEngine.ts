@@ -74,6 +74,8 @@ export function fakeEngine(overrides: Partial<Engine> = {}): Engine {
     textOffer: unused('textOffer'),
     restackOffer: unused('restackOffer'),
     transformOffer: unused('transformOffer'),
+    cropOffer: unused('cropOffer'),
+    renderUncropped: unused('renderUncropped'),
     checkImageReplacement: unused('checkImageReplacement'),
     copyContentSelection: unused('copyContentSelection'),
     watermarkDefaults: unused('watermarkDefaults'),

@@ -4,7 +4,7 @@
 // always keep them, for an image that leans on its page: any other box would
 // slant it, as the Linux shell has it — with the box it would take
 // drawn while a handle is dragged, and a small toolbar with Replace,
-// Duplicate and Delete. Presentational: the box a drag ends in is reported, what it
+// Crop, Duplicate and Delete. Presentational: the box a drag ends in is reported, what it
 // records is the container's (`useImageEditing`). Moving the image is a drag
 // of its body, which the content layer itself reports.
 
@@ -32,10 +32,16 @@ interface ImageOverlayProps {
   readonly onReplace: () => void;
   /** Copies it beside itself; absent: no button. */
   readonly onDuplicate?: () => void;
+  /** Begins a crop, or says why it cannot; absent: no button. */
+  readonly onCrop?: () => void;
+  /** Whether it cannot be cropped now. */
+  readonly cropOff?: boolean;
+  /** Why not, if it is known. */
+  readonly cropRefusal?: string | null;
   readonly onRemove: () => void;
 }
 
-export function ImageOverlay({ image, oblique, scale, busy, replaceable, replaceRefusal = null, onResize, onReplace, onDuplicate, onRemove }: ImageOverlayProps) {
+export function ImageOverlay({ image, oblique, scale, busy, replaceable, replaceRefusal = null, onResize, onReplace, onDuplicate, onCrop, cropOff = false, cropRefusal = null, onRemove }: ImageOverlayProps) {
   const t = useT();
   // A corner keeps the proportions; Shift frees them.
   const boxOf: BoxOf = (handle, dx, dy, shift) => {
@@ -64,6 +70,11 @@ export function ImageOverlay({ image, oblique, scale, busy, replaceable, replace
           >
             {t('content.replace')}
           </button>
+          {onCrop && (
+            <button type="button" aria-disabled={cropOff ? 'true' : undefined} title={cropRefusal ?? undefined} onClick={onCrop}>
+              {t('content.crop')}
+            </button>
+          )}
           {onDuplicate && <DuplicateButton busy={busy} onDuplicate={onDuplicate} />}
           <button type="button" aria-label={t('content.deleteImage')} disabled={busy} onClick={onRemove}>
             {t('content.delete')}
