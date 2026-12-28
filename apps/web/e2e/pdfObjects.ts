@@ -189,3 +189,34 @@ function decodeString(token: string): string {
   }
   return raw.toString('latin1');
 }
+
+/**
+ * Where the saved file paints each image that is not turned, in PDF points
+ * with every decimal it has: left, bottom, width, height. Reads the page
+ * contents' own `q`, `Q`, `cm` and `Do`, so none inside a form is found.
+ */
+export function paintedImages(bytes: Buffer): number[][] {
+  const boxes: number[][] = [];
+  for (const text of texts(bytes).slice(1)) boxes.push(...paintedIn(text));
+  // A stream that is not compressed is in the file itself.
+  for (const [, body] of texts(bytes)[0]!.matchAll(/stream\r?\n([^]*?)endstream/g)) boxes.push(...paintedIn(body!));
+  return boxes;
+}
+
+function paintedIn(contents: string): number[][] {
+  const boxes: number[][] = [];
+  type Matrix = [number, number, number, number, number, number];
+  const saved: Matrix[] = [];
+  let [a, b, c, d, e, f]: Matrix = [1, 0, 0, 1, 0, 0];
+  const operator = /(?<![\w/])(?:(q)|(Q)|((?:-?[\d.]+\s+){6})cm|\/\w+\s+(Do))(?!\w)/g;
+  for (const [, push, pop, matrix, painted] of contents.matchAll(operator)) {
+    if (push) saved.push([a, b, c, d, e, f]);
+    else if (pop) [a, b, c, d, e, f] = saved.pop() ?? [1, 0, 0, 1, 0, 0];
+    else if (painted) boxes.push([e, f, a, d]);
+    else if (matrix) {
+      const [ma, mb, mc, md, me, mf] = matrix.trim().split(/\s+/).map(Number) as Matrix;
+      [a, b, c, d, e, f] = [ma * a + mb * c, ma * b + mb * d, mc * a + md * c, mc * b + md * d, me * a + mf * c + e, me * b + mf * d + f];
+    }
+  }
+  return boxes;
+}

@@ -18,7 +18,7 @@ interface ContentOverlayProps {
   readonly editing: ContentEditing;
   readonly pageIndex: number;
   readonly scale: number;
-  readonly pages: readonly Pick<PageSize, 'rotationDegrees'>[];
+  readonly pages: readonly PageSize[];
   readonly focusPages: () => void;
   /** Draws a page as it is drawn there, with nothing of one image hidden. */
   readonly renderWhole: (pageIndex: number, imageId: number) => Promise<RenderedPage>;
@@ -72,11 +72,14 @@ export function ContentOverlay({ editing, pageIndex, scale, pages, focusPages, r
 
 /** The selected item's views over page `pageIndex`: the run's editor or toolbar, or the image's or path's handles. */
 function SelectedItemOverlay({ editing, pageIndex, scale, pages, focusPages, renderWhole }: ContentOverlayProps) {
-  const { textRuns, paragraphs, images, paths, duplicate, transform, crop, openImagePicker } = editing;
+  const { content, textRuns, paragraphs, images, paths, duplicate, transform, crop, openImagePicker } = editing;
   const onDuplicate = () => {
     duplicate.duplicateByButton();
     focusPages();
   };
+  const state = content.stateAt(pageIndex);
+  const page = pages[pageIndex];
+  const snapTo = page && { ...page, content: state?.status === 'ready' ? state.content : null };
   if (textRunOverlayPage(textRuns) === pageIndex) {
     return (
       <TextRunOverlay
@@ -94,6 +97,7 @@ function SelectedItemOverlay({ editing, pageIndex, scale, pages, focusPages, ren
       <PathOverlay
         path={paths.path}
         scale={scale}
+        snapTo={snapTo}
         busy={paths.busy}
         onResize={(rect) => {
           paths.resize(rect);
@@ -114,6 +118,7 @@ function SelectedItemOverlay({ editing, pageIndex, scale, pages, focusPages, ren
       oblique={transform.oblique}
       image={images.image}
       scale={scale}
+      snapTo={snapTo}
       busy={images.busy}
       replaceable={images.replaceable}
       replaceRefusal={images.replaceRefusal}

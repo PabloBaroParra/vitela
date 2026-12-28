@@ -1,15 +1,18 @@
 // The resize handles of a selected image or path in the "Edit content" mode
 // (B26 T-260, T-263): `useHandleDrag` follows a handle the pointer holds and
 // reports the box it is let go at; `ResizeHandles` draws the handles and the
-// box being dragged. Presentational: which box a drag means (an image keeps
+// box being dragged, whose sides snap to the edges on the page (`snapping`)
+// unless Alt is held. Presentational: which box a drag means (an image keeps
 // its proportions, a rule stays flat) is the caller's `boxOf`, and what it
 // records is the container's.
 
-import type { PageRect } from '@vitela/core';
+import type { ContentImage, ContentPath, PageRect } from '@vitela/core';
 import { useEffect, useState, type PointerEvent } from 'react';
 import { useT } from '../../i18n/LocaleContext';
-import { handleBox, IMAGE_HANDLES, type ImageHandle } from './images';
-import { isDrag } from './textRuns';
+import { gripOf, travelOf, useDragKeys, useSnapLines, type Grip } from './dragTravel';
+import { handleBox, type ImageHandle } from './images';
+import { SnapGuides } from './SnapGuides';
+import { NO_GUIDES, snapSize, type DragKeys, type Guides, type SnapPage } from './snapping';
 
 /** Each handle's label. */
 const HANDLE_LABELS = {
@@ -23,25 +26,37 @@ const HANDLE_LABELS = {
   w: 'content.resizeW',
 } as const satisfies Record<ImageHandle, string>;
 
-/** A handle being dragged: where its press started, in client px. */
+/** A handle being dragged. */
 interface Grab {
   /** The item it resizes. */
   readonly item: number;
   readonly handle: ImageHandle;
   readonly pointerId: number;
-  readonly x: number;
-  readonly y: number;
+  readonly grip: Grip;
 }
 
 /** The box `handle` dragged by `dx, dy` points gives, Shift held or not. */
 export type BoxOf = (handle: ImageHandle, dx: number, dy: number, shift: boolean) => PageRect;
 
-/** Follows the handle the pointer holds: the box it would give now (`preview`), and the box it is let go at (`onResize`). Once another `item` is selected, or the handle is not `offered`, the drag is over. */
-export function useHandleDrag(item: number, boxOf: BoxOf, scale: number, onResize: (rect: PageRect) => void, offered: readonly ImageHandle[] = IMAGE_HANDLES) {
+interface HandleDragInput {
+  readonly item: ContentImage | ContentPath;
+  readonly boxOf: BoxOf;
+  /** Whether that box keeps the item's proportions. */
+  readonly keeps: (handle: ImageHandle, shift: boolean) => boolean;
+  /** CSS px per PDF point. */
+  readonly scale: number;
+  readonly onResize: (rect: PageRect) => void;
+  readonly offered: readonly ImageHandle[];
+  /** The page it is on, whose edges a side snaps to; absent: to nothing. */
+  readonly snapTo?: SnapPage;
+}
+
+/** Follows the handle the pointer holds: the box it would give now (`preview`) and the edges that is on (`guides`), and the box it is let go at (`onResize`). Once another `item` is selected, or the handle is not `offered`, the drag is over. */
+export function useHandleDrag({ item, boxOf, keeps, scale, onResize, offered, snapTo }: HandleDragInput) {
   const [held, setGrab] = useState<Grab | null>(null);
-  const [box, setPreview] = useState<PageRect | null>(null);
-  const grab = held?.item === item && offered.includes(held.handle) ? held : null;
-  const preview = grab && box;
+  const [shown, setPreview] = useState<{ readonly rect: PageRect; readonly guides: Guides } | null>(null);
+  const grab = held?.item === item.id && offered.includes(held.handle) ? held : null;
+  const preview = grab && shown;
   const cut = held !== null && grab === null;
   useEffect(() => {
     if (!cut) return;
@@ -49,8 +64,17 @@ export function useHandleDrag(item: number, boxOf: BoxOf, scale: number, onResiz
     setGrab(null);
     setPreview(null);
   }, [cut]);
-  const at = (held: Grab, event: PointerEvent) => boxOf(held.handle, (event.clientX - held.x) / scale, (event.clientY - held.y) / scale, event.shiftKey);
-  const dragged = (held: Grab, event: PointerEvent) => preview !== null || isDrag(event.clientX - held.x, event.clientY - held.y);
+  const linesOf = useSnapLines(snapTo, item);
+  /** What the held handle gives now; `null` while it is still a press. */
+  const at = ({ handle, grip }: Grab, { shiftKey, altKey }: DragKeys) => {
+    const travel = travelOf(grip, scale, preview !== null);
+    if (!travel) return null;
+    if (travel.isBack && !altKey) return { rect: item.rect, guides: NO_GUIDES };
+    const rect = boxOf(handle, travel.dx, travel.dy, shiftKey);
+    const lines = altKey || rect === item.rect ? null : linesOf();
+    return lines ? snapSize(item.rect, rect, handle, lines, grip.reach / scale, keeps(handle, shiftKey)) : { rect, guides: NO_GUIDES };
+  };
+  useDragKeys(preview !== null, (keys) => grab && setPreview(at(grab, keys)));
   const handlers = (handle: ImageHandle) => ({
     onPointerDown: (event: PointerEvent<HTMLButtonElement>) => {
       // The handle is not the page: the press neither selects nor drags the item.
@@ -59,26 +83,29 @@ export function useHandleDrag(item: number, boxOf: BoxOf, scale: number, onResiz
       if (event.button !== 0 || !event.isPrimary) return;
       event.currentTarget.setPointerCapture?.(event.pointerId);
       setPreview(null);
-      setGrab({ item, handle, pointerId: event.pointerId, x: event.clientX, y: event.clientY });
+      setGrab({ item: item.id, handle, pointerId: event.pointerId, grip: gripOf(event, scale) });
     },
     onPointerMove: (event: PointerEvent<HTMLButtonElement>) => {
       event.stopPropagation();
       if (!grab || grab.pointerId !== event.pointerId) return;
-      if (dragged(grab, event)) setPreview(at(grab, event));
+      grab.grip.last = event;
+      setPreview(at(grab, event));
     },
     onPointerUp: (event: PointerEvent<HTMLButtonElement>) => {
       event.stopPropagation();
       if (!grab || grab.pointerId !== event.pointerId) return;
+      grab.grip.last = event;
+      const ended = at(grab, event);
       setGrab(null);
       setPreview(null);
-      if (dragged(grab, event)) onResize(at(grab, event));
+      if (ended) onResize(ended.rect);
     },
     onPointerCancel: () => {
       setGrab(null);
       setPreview(null);
     },
   });
-  return { preview, handlers };
+  return { preview: preview?.rect ?? null, guides: preview?.guides ?? NO_GUIDES, handlers };
 }
 
 export type HandleDrag = ReturnType<typeof useHandleDrag>;
@@ -95,7 +122,7 @@ interface ResizeHandlesProps {
 
 export function ResizeHandles({ rect, scale, handles, drag, busy }: ResizeHandlesProps) {
   const t = useT();
-  const { preview } = drag;
+  const { preview, guides } = drag;
   return (
     <>
       {preview && (
@@ -104,6 +131,7 @@ export function ResizeHandles({ rect, scale, handles, drag, busy }: ResizeHandle
           style={{ left: preview.left * scale, top: preview.top * scale, width: preview.width * scale, height: preview.height * scale }}
         />
       )}
+      <SnapGuides guides={guides} scale={scale} />
       {!busy &&
         handles.map((handle) => (
           <button

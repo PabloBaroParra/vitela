@@ -35,6 +35,7 @@ import { ContentStatus } from './ContentStatus';
 import { FormatControls } from './FormatControls';
 import { useSessionFormat } from './formatStore';
 import type { PagePointer } from './selection';
+import type { Place } from './snapping';
 import { nudgeOf } from './textRuns';
 import type { PasteIntoContent } from '../paste/usePastePicture';
 import { useContentClipboard } from './useContentClipboard';
@@ -267,11 +268,11 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
   const grouped = group.group !== null;
   /** Moves what is selected; `after`: once the size or the colour just asked for it has gone in. */
   const moveSelected = useCallback(
-    (dx: number, dy: number, after: boolean) => {
-      if (grouped) moveGroup(dx, dy, after);
-      else if (selectedKind === 'image') moveImage(dx, dy, after);
-      else if (selectedKind === 'path') movePath(dx, dy, after);
-      else moveRun(dx, dy, after);
+    (dx: number, dy: number, after: boolean, to: Place | null = null) => {
+      if (grouped) moveGroup(dx, dy, after, to);
+      else if (selectedKind === 'image') moveImage(dx, dy, after, to);
+      else if (selectedKind === 'path') movePath(dx, dy, after, to);
+      else moveRun(dx, dy, after, to);
     },
     [grouped, selectedKind, moveGroup, moveImage, movePath, moveRun],
   );
@@ -320,10 +321,10 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
             onOpen: (pageIndex, point) => {
               if (!clipping && !endsDoubleClick(pageIndex, point)) openRun();
             },
-            onDrag: (_pageIndex, dx, dy) => {
+            onDrag: (_pageIndex, dx, dy, to) => {
               if (clipping || duplicating) return;
-              // What is still typed or picked for it goes in first, by the names it has now.
-              moveSelected(dx, dy, commitFields() !== null);
+              // What is still typed or picked for it goes in first, by the names it has now; then it goes where it was shown.
+              moveSelected(dx, dy, commitFields() !== null, to);
               focusPages();
             },
           }

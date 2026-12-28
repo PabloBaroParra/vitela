@@ -78,7 +78,7 @@ describe('useImageEditing', () => {
     act(() => void (used = hook.result.current.onKey('ArrowDown', true)));
     expect(used).toBe(true);
     expect(applied).toEqual([{ kind: 'moveImage', page: 0, imageId: 3, dx: 0, dy: 10 }]);
-    expect(follows).toEqual([[0, { ...photo.rect, top: 210 }]]);
+    expect(follows).toEqual([[0, { ...photo.rect, top: 210 }, 3]]);
     expect(hook.result.current.onKey('Enter', false)).toBe(false);
   });
 
@@ -98,7 +98,7 @@ describe('useImageEditing', () => {
     const rect = { left: 100, top: 200, width: 300, height: 150 };
     act(() => hook.result.current.resize(rect));
     expect(applied).toEqual([{ kind: 'resizeImage', page: 0, imageId: 3, rect }]);
-    expect(follows).toEqual([[0, rect]]);
+    expect(follows).toEqual([[0, rect, 3]]);
     act(() => hook.result.current.resize(photo.rect));
     expect(applied).toHaveLength(1);
   });
@@ -151,7 +151,7 @@ describe('useImageEditing', () => {
     expect(opened).toHaveBeenCalled();
     await act(async () => hook.result.current.picked(pngFile()));
     expect(applied).toEqual([{ kind: 'replaceImage', page: 0, imageId: 3, bytes: PNG }]);
-    expect(follows).toEqual([[0, photo.rect]]);
+    expect(follows).toEqual([[0, photo.rect, 3]]);
   });
 
   it('refuses a picked file that is not a PNG or JPEG, or is too large, before the core sees it', async () => {
@@ -350,6 +350,29 @@ describe('ImageOverlay', () => {
     expect(onResize).toHaveBeenLastCalledWith({ left: 100, top: 200, width: 300, height: 105 });
   });
 
+  it('brings the side a handle moves to the edge of another item, but with Alt, and says nothing of the line', () => {
+    const onResize = vi.fn();
+    const other = { ...photo, id: photo.id + 1, rect: { left: 353, top: 500, width: 90, height: 40 } };
+    const snapTo = { content: { runs: [], images: [photo, other], paths: [] }, widthPt: 612, heightPt: 792 };
+    render(<ImageOverlay oblique={false} {...base} snapTo={snapTo} onResize={onResize} />);
+    const side = screen.getByRole('button', { name: 'Resize from the right side' });
+    // 100 px at scale 2 = 50 pt: 3 pt short of the edge.
+    const drag = (init: object) => {
+      fireEvent.pointerDown(side, { pointerId: 1, button: 0, isPrimary: true, clientX: 600, clientY: 500 });
+      fireEvent.pointerMove(side, { pointerId: 1, clientX: 700, clientY: 500, ...init });
+    };
+    drag({});
+    expect(document.querySelector<HTMLElement>('.snap-guide')!.style.left).toBe('706px');
+    fireEvent.pointerUp(side, { pointerId: 1, clientX: 700, clientY: 500 });
+    expect(onResize).toHaveBeenLastCalledWith({ left: 100, top: 200, width: 253, height: 100 });
+    expect(document.querySelector('.snap-guide')).toBeNull();
+    drag({});
+    fireEvent.keyDown(window, { key: 'Alt', altKey: true });
+    expect(document.querySelector('.snap-guide')).toBeNull();
+    fireEvent.pointerUp(side, { pointerId: 1, clientX: 700, clientY: 500, altKey: true });
+    expect(onResize).toHaveBeenLastCalledWith({ left: 100, top: 200, width: 250, height: 100 });
+  });
+
   it('asks for no resize for a press on a handle that does not travel', () => {
     const onResize = vi.fn();
     render(<ImageOverlay oblique={false} {...base} onResize={onResize} />);
@@ -357,6 +380,24 @@ describe('ImageOverlay', () => {
     fireEvent.pointerDown(edge, { pointerId: 1, button: 0, isPrimary: true, clientX: 600, clientY: 500 });
     fireEvent.pointerUp(edge, { pointerId: 1, clientX: 601, clientY: 500 });
     expect(onResize).not.toHaveBeenCalled();
+  });
+
+  it('a handle stays under the pointer when the zoom changes, and a page that glides is no drag', () => {
+    const onResize = vi.fn();
+    const at = (scale: number) => <div className="content-layer"><ImageOverlay oblique={false} {...base} scale={scale} onResize={onResize} /></div>;
+    const { rerender, container } = render(at(1));
+    const side = screen.getByRole('button', { name: 'Resize from the right side' });
+    fireEvent.pointerDown(side, { pointerId: 1, button: 0, isPrimary: true, clientX: 300, clientY: 250 });
+    const layer = container.querySelector('.content-layer')!;
+    layer.getBoundingClientRect = () => new DOMRect(0, -40, 612, 792);
+    fireEvent.pointerUp(side, { pointerId: 1, clientX: 301, clientY: 250 });
+    expect(onResize).not.toHaveBeenCalled();
+    layer.getBoundingClientRect = () => new DOMRect(0, 0, 612, 792);
+    fireEvent.pointerDown(side, { pointerId: 1, button: 0, isPrimary: true, clientX: 300, clientY: 250 });
+    rerender(at(2));
+    fireEvent.pointerMove(side, { pointerId: 1, clientX: 640, clientY: 500 });
+    fireEvent.pointerUp(side, { pointerId: 1, clientX: 640, clientY: 500 });
+    expect(onResize).toHaveBeenLastCalledWith({ left: 100, top: 200, width: 220, height: 100 });
   });
 
   it('offers nothing while a step runs, and no Replace the core refused', () => {

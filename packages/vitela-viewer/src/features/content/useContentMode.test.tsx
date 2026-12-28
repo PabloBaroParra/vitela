@@ -375,6 +375,33 @@ describe('useContentMode', () => {
     expect(result.current.selected).toBeNull();
   });
 
+  it('an image moved right onto another of its size is selected again, never the other; written anew, neither is', async () => {
+    const box = { left: 300, top: 600, width: 80, height: 40 };
+    let step = 0;
+    const engine: Engine = fakeEngine({
+      readPageContent: async (_document, pageIndex) => {
+        const content = contentOf(pageIndex);
+        const [image] = content.images;
+        return { ...content, images: [{ ...image!, id: 8, rect: box }, { ...image!, id: 9, rect: step ? box : { ...box, top: 100 } }] };
+      },
+    });
+    const { result, rerender } = mode(engine, { visible: { first: 2, last: 2 } });
+    await waitFor(() => expect(result.current.stateAt(2)?.status).toBe('ready'));
+    act(() => result.current.select(2, { x: 340, y: 120 }));
+    expect(result.current.selected?.item.id).toBe(9);
+    act(() => result.current.followImage(2, box, 9));
+    step = 1;
+    rerender({ visible: { first: 2, last: 2 }, paused: true });
+    rerender({ visible: { first: 2, last: 2 }, paused: false, paintRevision: 1 });
+    await waitFor(() => expect(result.current.selected?.item).toMatchObject({ kind: 'image', id: 9 }));
+
+    act(() => result.current.followImage(2, box, 9));
+    rerender({ visible: { first: 2, last: 2 }, paused: true, paintRevision: 1 });
+    rerender({ visible: { first: 2, last: 2 }, paused: false, paintRevision: 2, baseGeneration: 1 });
+    await waitFor(() => expect(result.current.following).toBe(false));
+    expect(result.current.selected).toBeNull();
+  });
+
   it('selects the edited path again by its new box once its page is read after the edit, a rule of no height included', async () => {
     let moved = false;
     const rule = { kind: 'path', id: 0, pageIndex: 2, rect: { left: 72, top: 500, width: 200, height: 0 }, paint: 'stroke', pending: false } as const;

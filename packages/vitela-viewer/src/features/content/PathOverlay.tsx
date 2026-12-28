@@ -10,13 +10,17 @@ import type { ContentPath, PageRect } from '@vitela/core';
 import { useT } from '../../i18n/LocaleContext';
 import { DuplicateButton } from './DuplicateButton';
 import { ItemToolbar } from './ItemToolbar';
+import { CORNER_HANDLES } from './images';
 import { pathHandles, resizedPathRect } from './paths';
 import { ResizeHandles, useHandleDrag } from './ResizeHandles';
+import type { SnapPage } from './snapping';
 
 interface PathOverlayProps {
   readonly path: ContentPath;
   /** CSS px per PDF point. */
   readonly scale: number;
+  /** Its page, whose edges a resize snaps to. */
+  readonly snapTo?: SnapPage;
   /** Another step is still running, or a cut is being read: nothing can be asked for yet. */
   readonly busy: boolean;
   /** A handle was dragged and let go: the box the path is to take, on the page as drawn. */
@@ -26,10 +30,18 @@ interface PathOverlayProps {
   readonly onRemove: () => void;
 }
 
-export function PathOverlay({ path, scale, busy, onResize, onDuplicate, onRemove }: PathOverlayProps) {
+export function PathOverlay({ path, scale, snapTo, busy, onResize, onDuplicate, onRemove }: PathOverlayProps) {
   const t = useT();
   const handles = pathHandles(path.rect);
-  const drag = useHandleDrag(path.id, (handle, dx, dy, shift) => resizedPathRect(path.rect, handle, dx, dy, shift), scale, onResize, busy ? [] : handles);
+  const drag = useHandleDrag({
+    item: path,
+    boxOf: (handle, dx, dy, shift) => resizedPathRect(path.rect, handle, dx, dy, shift),
+    keeps: (handle, shift) => shift && CORNER_HANDLES.includes(handle),
+    scale,
+    onResize,
+    offered: busy ? [] : handles,
+    snapTo,
+  });
   return (
     <>
       <ResizeHandles rect={path.rect} scale={scale} handles={handles} drag={drag} busy={busy} />

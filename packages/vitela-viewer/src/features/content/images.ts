@@ -31,7 +31,7 @@ export const MIN_IMAGE_PT = 4;
 export const HANDLE_PX = 10;
 
 /** Which sides a handle moves: -1 the left (top), 1 the right (bottom), 0 neither. */
-function sidesOf(handle: ImageHandle): { readonly x: -1 | 0 | 1; readonly y: -1 | 0 | 1 } {
+export function sidesOf(handle: ImageHandle): { readonly x: -1 | 0 | 1; readonly y: -1 | 0 | 1 } {
   return {
     x: handle.includes('w') ? -1 : handle.includes('e') ? 1 : 0,
     y: handle.startsWith('n') ? -1 : handle.startsWith('s') ? 1 : 0,
@@ -60,6 +60,11 @@ export function resizedRect(rect: PageRect, handle: ImageHandle, dx: number, dy:
     width = Math.max(width, MIN_IMAGE_PT);
     height = Math.max(height, MIN_IMAGE_PT);
   }
+  return resizedFrom(rect, sides, width, height);
+}
+
+/** `rect` made `width` by `height`, the sides across from those that move (`sidesOf`) staying where they are. */
+export function resizedFrom(rect: PageRect, sides: ReturnType<typeof sidesOf>, width: number, height: number): PageRect {
   const right = rect.left + rect.width;
   const bottom = rect.top + rect.height;
   return {

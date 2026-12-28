@@ -336,8 +336,8 @@ test('a button over the image, or in the panel, pressed with a value still typed
   await page.mouse.down();
   await page.mouse.move(corner.x + corner.width / 2 - 50 * SCALE, corner.y + corner.height / 2, { steps: 5 });
   await page.mouse.up();
-  await outlined(page, [40, 192, 150, 100]);
-  await drawn(page, [40, 192, 150, 100]);
+  await outlined(page, [300, 192, 150, 100]);
+  await drawn(page, [300, 192, 150, 100]);
   await undoTo(page, [moved, PICTURE]);
 });
 

@@ -12,8 +12,9 @@ import type { ContentImage, PageRect } from '@vitela/core';
 import { useT } from '../../i18n/LocaleContext';
 import { DuplicateButton } from './DuplicateButton';
 import { ItemToolbar } from './ItemToolbar';
-import { CORNER_HANDLES, IMAGE_HANDLES, resizedRect } from './images';
+import { CORNER_HANDLES, IMAGE_HANDLES, resizedRect, type ImageHandle } from './images';
 import { ResizeHandles, useHandleDrag, type BoxOf } from './ResizeHandles';
+import type { SnapPage } from './snapping';
 
 interface ImageOverlayProps {
   readonly image: ContentImage;
@@ -21,6 +22,8 @@ interface ImageOverlayProps {
   readonly oblique: boolean | null;
   /** CSS px per PDF point. */
   readonly scale: number;
+  /** Its page, whose edges a resize snaps to. */
+  readonly snapTo?: SnapPage;
   /** Another step is still running: nothing can be asked for yet. */
   readonly busy: boolean;
   /** Whether the core said the image can be replaced (`false` while it is asked, or refused). */
@@ -41,18 +44,19 @@ interface ImageOverlayProps {
   readonly onRemove: () => void;
 }
 
-export function ImageOverlay({ image, oblique, scale, busy, replaceable, replaceRefusal = null, onResize, onReplace, onDuplicate, onCrop, cropOff = false, cropRefusal = null, onRemove }: ImageOverlayProps) {
+export function ImageOverlay({ image, oblique, scale, snapTo, busy, replaceable, replaceRefusal = null, onResize, onReplace, onDuplicate, onCrop, cropOff = false, cropRefusal = null, onRemove }: ImageOverlayProps) {
   const t = useT();
   // A corner keeps the proportions; Shift frees them.
+  const keeps = (handle: ImageHandle, shift: boolean) => CORNER_HANDLES.includes(handle) && !(shift && oblique === false);
   const boxOf: BoxOf = (handle, dx, dy, shift) => {
     if (oblique !== false && !CORNER_HANDLES.includes(handle)) return image.rect;
-    return resizedRect(image.rect, handle, dx, dy, shift && oblique === false);
+    return resizedRect(image.rect, handle, dx, dy, !keeps(handle, shift));
   };
   const handles = oblique ? CORNER_HANDLES : IMAGE_HANDLES;
   const resized = (rect: PageRect) => {
     if (rect !== image.rect) onResize(rect);
   };
-  const drag = useHandleDrag(image.id, boxOf, scale, resized, busy ? [] : handles);
+  const drag = useHandleDrag({ item: image, boxOf, keeps, scale, onResize: resized, offered: busy ? [] : handles, snapTo });
   const { preview } = drag;
   return (
     <>
