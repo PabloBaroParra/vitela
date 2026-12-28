@@ -569,6 +569,7 @@ public sealed partial class MainWindow
             _selectedContentPath = ContentSelection.IsPendingId(path.Id) ? null : content?.Paths.FirstOrDefault(now => now.Id == path.Id);
             RedrawContentPathSelection();
         }
+        SelectWholeGroup();
     }
 
     private async Task RefreshAnnotationStateAsync()

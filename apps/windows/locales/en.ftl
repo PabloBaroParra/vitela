@@ -611,6 +611,22 @@ rotate-angle-name = Angle of the image, in degrees clockwise
 rotate-by = Rotate by
 rotate-by-name = Degrees to rotate the selection by, clockwise
 rotate-invalid = That is not an angle. Type degrees, such as 45 or -12.5. The field was put back.
+group-title = Group
+group-group = Group
+group-ungroup = Ungroup
+# $count (Number) - the items in the new group
+group-grouped =
+    { $count ->
+        [one] Grouped { $count } item. Groups last while the document is open.
+       *[other] Grouped { $count } items. Groups last while the document is open.
+    }
+group-ungrouped = Ungrouped.
+group-needs-items = Grouping needs two or more items on one page.
+group-already = These items are already one group.
+group-nothing-grouped = Nothing in the selection is grouped.
+group-align-needs-items = Aligning needs two or more items. A group counts as one.
+group-distribute-needs-items = Distributing needs three or more items. A group counts as one.
+group-match-needs-items = Matching sizes needs two or more images or shapes that are not grouped.
 drag-cancelled = Drag cancelled.
 # $count (Number) - items the duplicate copied.
 edit-clipboard-duplicated =

@@ -45,6 +45,8 @@
 //!   bytes. `pdf-sign`'s vocabulary, carried across like [`compress`]'s.
 //! - [`text_style`]: bold, italic and underline toggles on existing text —
 //!   the look a shell's buttons show and the restyles a press records.
+//! - [`groups`]: items of a page kept together while the document is open —
+//!   `pdf_save::tracked`, which follows them through every edit.
 //! - [`extract`]: extracting a subset of pages into a new PDF — the FFI twin
 //!   of the Linux shell's `write::extract` chain, sharing its cut
 //!   (`pdf_document::prune::prune_to`) rather than reimplementing it.
@@ -75,6 +77,7 @@ mod extract;
 mod flatten;
 mod form;
 mod freetext;
+mod groups;
 mod import;
 mod output;
 mod page_ids;
@@ -123,6 +126,10 @@ pub use form::{
     FfiTextStyle,
 };
 pub use freetext::freetext_layout;
+pub use groups::{
+    carry_tracked_items, group_content_selection, read_page_groups, ungroup_content_selection,
+    FfiContentGroup,
+};
 pub use import::{
     import_pdf, import_prepared, import_refusal, prepare_import, FfiBatchImportReport,
     FfiImportReport, PreparedImport,

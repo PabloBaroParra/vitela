@@ -571,6 +571,21 @@ rotate-angle-name = Ángulo de la imagen, en grados hacia la derecha
 rotate-by = Girar
 rotate-by-name = Grados que se gira la selección, hacia la derecha
 rotate-invalid = Eso no es un ángulo. Escribe grados, por ejemplo 45 o -12,5. Se ha restaurado el campo.
+group-title = Grupo
+group-group = Agrupar
+group-ungroup = Desagrupar
+group-grouped =
+    { $count ->
+        [one] Se agrupó { $count } elemento. Los grupos duran mientras el documento está abierto.
+       *[other] Se agruparon { $count } elementos. Los grupos duran mientras el documento está abierto.
+    }
+group-ungrouped = Se deshizo el grupo.
+group-needs-items = Para agrupar hacen falta dos o más elementos en una misma página.
+group-already = Estos elementos ya forman un solo grupo.
+group-nothing-grouped = No hay nada agrupado en la selección.
+group-align-needs-items = Para alinear hacen falta dos o más elementos. Un grupo cuenta como uno.
+group-distribute-needs-items = Para repartir hacen falta tres o más elementos. Un grupo cuenta como uno.
+group-match-needs-items = Para igualar tamaños hacen falta dos o más imágenes o formas sin agrupar.
 drag-cancelled = Arrastre cancelado.
 edit-clipboard-duplicated =
     { $count ->

@@ -13,6 +13,9 @@ internal sealed record ContextMenuEntry(string Label, bool Enabled, Action Run, 
     /// <summary>The colour the entry stands for, shown beside its label.</summary>
     public AnnotationColor? Color { get; init; }
 
+    /// <summary>Why it is disabled, for a screen reader: a disabled entry shows no tooltip.</summary>
+    public string? Reason { get; init; }
+
     /// <summary>The sections of the submenu it opens instead of running anything, or null.</summary>
     public IReadOnlyList<IReadOnlyList<ContextMenuEntry>>? Submenu { get; init; }
 }

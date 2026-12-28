@@ -808,14 +808,15 @@ public sealed partial class PdfDocumentFacade : IDisposable
             // One dispatch for both: the fonts are only useful joined to the
             // runs that name them, and asking twice would parse the page's
             // resources on two different threads for one answer.
-            var (content, fonts, paths, blocks, turns) = await Task.Run(() =>
+            var (content, fonts, paths, blocks, turns, groups) = await Task.Run(() =>
             {
                 var content = _core.ReadPageContent(session.Document, pageIndex);
                 return (content,
                     _core.PageFontFamilies(session.Document, pageIndex),
                     _core.ReadPagePaths(session.Document, pageIndex),
                     _core.ReadPageParagraphBlocks(session.Document, pageIndex),
-                    content.Images.Count == 0 ? null : _core.ReadImageTurns(session.Document, pageIndex));
+                    content.Images.Count == 0 ? null : _core.ReadImageTurns(session.Document, pageIndex),
+                    _core.ReadPageGroups(session.Document, pageIndex));
             }).ConfigureAwait(false);
             lock (_gate)
             {
@@ -829,14 +830,14 @@ public sealed partial class PdfDocumentFacade : IDisposable
             }
 
             ContentTextRun[] runs = [.. content.TextRuns.Select(run => new ContentTextRun(run, fonts.GetValueOrDefault(run.ResourceFontName)))];
-            return OperationResult<PageContent>.Success(new PageContent(
+            return OperationResult<PageContent>.Success(WithGroups(new PageContent(
                 pageIndex,
                 runs,
                 [.. content.Images.Select(image => new ContentImage(image, sessionId, session.EditRevision, turns?.GetValueOrDefault(image.Id)))],
                 [.. paths.Select(path => new ContentPath(path, sessionId, session.EditRevision))])
             {
                 TextBlocks = TextBlocksOf(blocks, runs),
-            });
+            }, groups));
         }
         catch (PdfCoreException error)
         {
@@ -1237,17 +1238,23 @@ public sealed partial class PdfDocumentFacade : IDisposable
         string permissionsPassword)
     {
         await _documentChangeGate.WaitAsync().ConfigureAwait(false);
+        SessionEntry source;
         try
         {
             lock (_gate)
             {
-                if (!TryGetCurrentSession(sessionId, out _))
+                if (!TryGetCurrentSession(sessionId, out source))
                 {
                     return OperationResult<DocumentSession>.Failure(CreateError(I18n.T("error-document-unavailable"), PdfCoreError.DocumentNotFound, "reopen_protected", sessionId, null));
                 }
             }
 
-            var document = await Task.Run(() => _core.OpenWithPasswordsFromBytes(bytes, openPassword, permissionsPassword)).ConfigureAwait(false);
+            var document = await Task.Run(() =>
+            {
+                var reopened = _core.OpenWithPasswordsFromBytes(bytes, openPassword, permissionsPassword);
+                _core.CarryTrackedItems(source.Document, reopened);
+                return reopened;
+            }).ConfigureAwait(false);
             var session = new SessionEntry(Guid.NewGuid().ToString("N"), displayName, document, _core.ContentEditingAllowed(document), _core.PrintingAllowed(document), (ulong)bytes.LongLength);
             lock (_gate)
             {

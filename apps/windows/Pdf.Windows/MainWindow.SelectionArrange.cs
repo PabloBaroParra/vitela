@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Pdf.Windows.Facade;
 using Pdf.Windows.Localization;
@@ -9,7 +10,7 @@ namespace Pdf.Windows;
 /// <summary>
 /// The position card's buttons (GTK #887, #889, #892, #894): center the selection
 /// on the page; line several items up, space them evenly and make them one size. A press is one undo step, which the next
-/// one on the same unsaved selection folds into, as a second drag does.
+/// one on the same unsaved selection folds into, as a second drag does. A group is one item, and its sizes are left alone.
 /// </summary>
 public sealed partial class MainWindow
 {
@@ -38,6 +39,7 @@ public sealed partial class MainWindow
         (_matchWidth, _matchHeight) = (_arrangeButtons[^2], _arrangeButtons[^1]);
         yield return new StackPanel { Spacing = 4, Children = { EditHint(I18n.T("restack-order")), BuildOrderButtons() } };
         yield return BuildTransformRow();
+        yield return BuildGroupRow();
     }
 
     private StackPanel ArrangeRow(string caption, params (ShellIcon Icon, string Name, Func<Task> Run)[] actions)
@@ -50,7 +52,7 @@ public sealed partial class MainWindow
             RunOnPress(button, run);
             buttons.Children.Add(button);
         }
-        return new StackPanel { Spacing = 4, Children = { EditHint(I18n.T(caption)), buttons } };
+        return new StackPanel { Spacing = 4, Children = { EditHint(I18n.T(caption)), buttons, ReasonHint() } };
     }
 
     /// <summary>Makes <paramref name="button"/> one of the card's: it runs beside no other work, once what is typed in a field is taken.</summary>
@@ -70,19 +72,53 @@ public sealed partial class MainWindow
     {
         var several = subject.Kind == QuickActionsSelection.Several ? _contentSelection : null;
         var rotation = _session!.Pages[(int)subject.PageIndex].Rotation;
-        var (width, height) = (LargestSide(several, width: true, rotation), LargestSide(several, width: false, rotation));
+        var units = several is null ? null : UnitsOf(several);
+        var (width, height) = (LargestSide(units, width: true, rotation), LargestSide(units, width: false, rotation));
         _alignRow!.Visibility = several?.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         _distributeRow!.Visibility = several?.Count > 2 ? Visibility.Visible : Visibility.Collapsed;
-        _matchRow!.Visibility = width is not null || height is not null ? Visibility.Visible : Visibility.Collapsed;
+        _matchRow!.Visibility = several is not null && MatchesOnceUngrouped(several, rotation) ? Visibility.Visible : Visibility.Collapsed;
         RefreshTransformRow(editable, same);
         foreach (var button in _arrangeButtons) button.IsEnabled = editable;
         _matchWidth!.IsEnabled = editable && width is not null;
         _matchHeight!.IsEnabled = editable && height is not null;
+        ShowReason(_alignRow, units?.AlignRefusalKey);
+        ShowReason(_distributeRow, units?.DistributeRefusalKey);
+        ShowReason(_matchRow, width is null && height is null ? "group-match-needs-items" : null);
+        RefreshGroupRow(editable);
     }
 
-    /// <summary>Of its images and shapes: a text's size is its font's.</summary>
-    private static double? LargestSide(ContentSelection? selection, bool width, PageRotation rotation) =>
-        selection is null ? null : SelectionArrange.LargestSide(selection.Boxes.Skip(selection.Blocks.Count), width, rotation);
+    /// <summary>Whether the row would have something to match with every group taken apart.</summary>
+    private static bool MatchesOnceUngrouped(ContentSelection several, PageRotation rotation)
+    {
+        AnnotationRect[] sized = [.. several.Boxes.Skip(several.Blocks.Count)];
+        return SelectionArrange.LargestSide(sized, width: true, rotation) is not null || SelectionArrange.LargestSide(sized, width: false, rotation) is not null;
+    }
+
+    private static TextBlock ReasonHint()
+    {
+        var hint = EditHint("");
+        hint.TextWrapping = TextWrapping.Wrap;
+        hint.Visibility = Visibility.Collapsed;
+        return hint;
+    }
+
+    /// <summary>Greys an arrange row and says why under it, where a disabled button shows no tooltip; null leaves it as it is.</summary>
+    private static void ShowReason(StackPanel row, string? key)
+    {
+        var (buttons, hint) = ((ToolbarPanel)row.Children[1], (TextBlock)row.Children[2]);
+        hint.Text = key is null ? "" : I18n.T(key);
+        hint.Visibility = key is null ? Visibility.Collapsed : Visibility.Visible;
+        foreach (var button in buttons.Children.Cast<Button>())
+        {
+            if (key is not null) button.IsEnabled = false;
+            AutomationProperties.SetHelpText(button, hint.Text);
+        }
+    }
+
+    private ContentUnits UnitsOf(ContentSelection selection) => new(selection, GroupsOn(selection.PageIndex));
+
+    private static double? LargestSide(ContentUnits? units, bool width, PageRotation rotation) =>
+        units is null ? null : SelectionArrange.LargestSide(units.Resizable, width, rotation);
 
     private async Task CenterSelectionAsync(bool horizontal)
     {
@@ -94,7 +130,9 @@ public sealed partial class MainWindow
     private async Task AlignSelectionAsync(AlignEdge edge)
     {
         if (SelectedGeometry() is not { Kind: QuickActionsSelection.Several } subject || _contentSelection is not { Count: > 1 } selection) return;
-        if (SelectionArrange.Aligned(selection.Boxes, edge, _session!.Pages[(int)subject.PageIndex].Rotation) is { } to)
+        var units = UnitsOf(selection);
+        if (units.AlignRefusalKey is not null) return;
+        if (units.Placed(boxes => SelectionArrange.Aligned(boxes, edge, _session!.Pages[(int)subject.PageIndex].Rotation)) is { } to)
             await PlaceSelectionAsync(subject.SessionId, selection, to, I18n.T("edit-inspector-aligned"));
         else AnnotationStatus.Text = I18n.T("edit-inspector-already-aligned");
     }
@@ -102,7 +140,9 @@ public sealed partial class MainWindow
     private async Task DistributeSelectionAsync(bool horizontal)
     {
         if (SelectedGeometry() is not { Kind: QuickActionsSelection.Several } subject || _contentSelection is not { Count: > 2 } selection) return;
-        if (SelectionArrange.Distributed(selection.Boxes, horizontal, _session!.Pages[(int)subject.PageIndex].Rotation) is { } to)
+        var units = UnitsOf(selection);
+        if (units.DistributeRefusalKey is not null) return;
+        if (units.Placed(boxes => SelectionArrange.Distributed(boxes, horizontal, _session!.Pages[(int)subject.PageIndex].Rotation)) is { } to)
             await PlaceSelectionAsync(subject.SessionId, selection, to, I18n.T("edit-inspector-distributed"));
         else AnnotationStatus.Text = I18n.T("edit-inspector-already-distributed");
     }
@@ -111,9 +151,10 @@ public sealed partial class MainWindow
     {
         if (SelectedGeometry() is not { Kind: QuickActionsSelection.Several } subject || _contentSelection is not { } selection) return;
         var rotation = _session!.Pages[(int)subject.PageIndex].Rotation;
-        if (LargestSide(selection, width, rotation) is not { } side) return;
+        var units = UnitsOf(selection);
+        if (LargestSide(units, width, rotation) is not { } side) return;
         var boxes = selection.Boxes;
-        AnnotationRect[] to = [.. boxes.Select((box, at) => at < selection.Blocks.Count ? box
+        AnnotationRect[] to = [.. boxes.Select((box, at) => at < selection.Blocks.Count || !units.IsLoose(at) ? box
             : selection.Images.ElementAtOrDefault(at - selection.Blocks.Count) is { Oblique: true } ? SelectionArrange.MatchedInProportion(box, side, width, rotation)
             : SelectionArrange.Matched(box, side, width, rotation))];
         if (to.SequenceEqual(boxes)) AnnotationStatus.Text = I18n.T("edit-inspector-already-matched");

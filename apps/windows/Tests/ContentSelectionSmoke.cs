@@ -30,7 +30,8 @@ public partial class App : Application
                 + "save reopens with every member moved; a marquee over the page and Delete empty it in one undo step; "
                 + "a click on empty page selects nothing; Ctrl+D copies the selection a step down and right, selects the "
                 + "copy and cascades, one undo step each, and duplicates a lone image as an image; Ctrl+drag drops a copy of an image, a shape, a text "
-                + "or several items and leaves the original, and Escape cancels it; the position and size fields read and type a selection's box; its buttons center, align and space it and match sizes.");
+                + "or several items and leaves the original, and Escape cancels it; the position and size fields read and type a selection's box; its buttons center, align and space it and match sizes; "
+                + "a group is picked whole by a press, SHIFT, a marquee and a right click, moves as one, is aligned as one, outlives an undo and is let go of, none of it an edit, and a double click still opens its text.");
         }
         catch (Exception error) { File.WriteAllText(Path.Combine(output, "content-selection-smoke.log"), "FAIL " + error); }
         finally { _window.Close(); }
@@ -132,6 +133,7 @@ public sealed partial class MainWindow
         if (AnnotationStatus.Text != "Duplicated 1 item. Changes are pending save.") throw new Exception($"Ctrl+D says {AnnotationStatus.Text}");
         await DragCopySmokeAsync(original);
         await GeometrySmokeAsync(original);
+        await GroupSmokeAsync(original);
     }
 
     /// <summary>Ctrl+drag of an image, a shape, a text and several items: the original stays, the copy lands at the release, one undo step each.</summary>
@@ -485,15 +487,7 @@ public sealed partial class MainWindow
 
     private async Task ArrangeSmokeAsync(PageSnapshot original)
     {
-        async Task Press(int button, string status)
-        {
-            await Task.Delay(200);
-            if (!_arrangeButtons[button].IsEnabled) throw new Exception($"Arrange button {button} is not offered.");
-            AnnotationStatus.Text = "";
-            new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(_arrangeButtons[button]).Invoke();
-            for (var attempt = 0; attempt < 2 || ((AnnotationStatus.Text != status || (_isBusy && status != "")) && attempt < 60); attempt++) await Task.Delay(50);
-            if (AnnotationStatus.Text != status) throw new Exception($"Arrange button {button} says {AnnotationStatus.Text}, not {status}");
-        }
+        Task Press(int button, string status) => PressArrangeAsync(button, status);
         // One image: only centering is offered. The page is 612 by 792.
         await BeginContentGestureAsync(_slots[0], 0, new AnnotationPoint(130, 640), null!);
         await CompleteContentImageDragAsync(new AnnotationPoint(130, 640));
@@ -607,6 +601,94 @@ public sealed partial class MainWindow
         await Press(10, "The images and shapes already have that size.");
         for (var step = 0; step < 5 && UndoButton.IsEnabled; step++) await ApplyHistoryAsync(true);
         RequireShifted(original, await PageSnapshotAsync(), dx: 0, dy: 0, footerMoves: false, "after undoing the spacing and the size");
+    }
+
+    private async Task PressArrangeAsync(int button, string status)
+    {
+        await Task.Delay(200);
+        if (!_arrangeButtons[button].IsEnabled) throw new Exception($"Arrange button {button} is not offered.");
+        AnnotationStatus.Text = "";
+        new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(_arrangeButtons[button]).Invoke();
+        for (var attempt = 0; attempt < 2 || ((AnnotationStatus.Text != status || (_isBusy && status != "")) && attempt < 60); attempt++) await Task.Delay(50);
+        if (AnnotationStatus.Text != status) throw new Exception($"Arrange button {button} says {AnnotationStatus.Text}, not {status}");
+    }
+
+    /// <summary>A group: every way to pick takes all of it, a drag moves it, undo leaves it, and Ungroup lets go. None of it is an edit.</summary>
+    private async Task GroupSmokeAsync(PageSnapshot original)
+    {
+        const int group = 20, ungroup = 21;
+        AnnotationPoint onText = new(312, 653), onLogo = new(130, 640);
+        async Task ShiftPress(AnnotationPoint at)
+        {
+            _contentPressShift = true;
+            await BeginContentGestureAsync(_slots[0], 0, at, null!);
+            _contentPressShift = false;
+        }
+        await OpenSelectionSmokeAsync(TablePdf());
+        SetContentEditMode(true);
+        await BeginContentGestureAsync(_slots[0], 0, onLogo, null!);
+        await CompleteContentImageDragAsync(onLogo);
+        await Task.Delay(200);
+        if (_arrangeButtons[group].IsEnabled || _groupReason!.Text != "Grouping needs two or more items on one page.") throw new Exception($"One image may be grouped: {_groupReason!.Text}");
+
+        await MarqueeAsync(EmptyAboveTable, new AnnotationPoint(520, 590));
+        await PressArrangeAsync(group, "Grouped 3 items. Groups last while the document is open.");
+        RequireSelection("after grouping", blocks: 2, images: 0, paths: 1);
+        if (_annotationState!.CanUndo) throw new Exception("Grouping recorded a step.");
+        await Task.Delay(200);
+        if (_arrangeButtons[group].IsEnabled || _groupReason.Text != "These items are already one group.") throw new Exception("One group may be grouped again.");
+        if (_arrangeButtons[2].IsEnabled || ((Microsoft.UI.Xaml.Controls.TextBlock)_alignRow!.Children[2]).Text != "Aligning needs two or more items. A group counts as one.") throw new Exception("A lone group may be aligned.");
+
+        ClearContentSelection();
+        SelectGroupAt(_slots[0], 0, onLogo);
+        if (_contentSelection is not null) throw new Exception("A right click on the loose logo selected a group.");
+        SelectGroupAt(_slots[0], 0, onText);
+        RequireSelection("after a right click on the text", blocks: 2, images: 0, paths: 1);
+        if (GroupEntries() is not [{ Enabled: false, Reason: not null }, { Enabled: true, Reason: null }]) throw new Exception("The menu does not offer to ungroup, and only that.");
+
+        await OpenContentEditorOnDoubleTapAsync(0, onText);
+        if (_pump.Box?.Box.Text != "Cliente") throw new Exception($"A double click on a grouped text opens {_pump.Box?.Box.Text ?? "nothing"}. Status: {AnnotationStatus.Text}");
+        CancelContentEditor();
+
+        ClearContentSelection();
+        await DragSelectionAsync(onText, new AnnotationPoint(onText.X + 20, onText.Y - 200));
+        RequireSelection("after dragging one item of the group", blocks: 2, images: 0, paths: 1);
+        var moved = await PageSnapshotAsync();
+        RequireShifted(original with { Logo = moved.Logo }, moved with { Logo = new(moved.Logo.X + 20, moved.Logo.Y - 200, moved.Logo.Width, moved.Logo.Height) }, dx: 20, dy: -200, footerMoves: false, "after dragging the group");
+        if (moved.Logo != original.Logo) throw new Exception($"The logo went with the group, to {moved.Logo}.");
+        await ApplyHistoryAsync(true);
+        RequireShifted(original, await PageSnapshotAsync(), dx: 0, dy: 0, footerMoves: false, "after undoing the group's move");
+        if (UndoButton.IsEnabled) throw new Exception("Moving a group was more than one undo step.");
+
+        await ShiftPress(onLogo);
+        await ShiftPress(onText);
+        RequireSelection("after SHIFT+click on the logo and the group", blocks: 2, images: 1, paths: 1);
+        await ShiftPress(new AnnotationPoint(300, 640));
+        RequireSelection("after SHIFT+click on the group's frame", blocks: 0, images: 1, paths: 0);
+        // Only the frame's right side is under it.
+        await MarqueeAsync(new AnnotationPoint(520, 700), new AnnotationPoint(495, 590));
+        RequireSelection("after a marquee over one side of the group", blocks: 2, images: 0, paths: 1);
+
+        // Left with the logo: the group goes there as it is, in one step.
+        await ShiftPress(onLogo);
+        await PressArrangeAsync(2, "Selection aligned.");
+        RequireSelection("after aligning the group", blocks: 2, images: 1, paths: 1);
+        moved = await PageSnapshotAsync();
+        var by = original.Logo.X - original.Frame.X;
+        RequireShifted(original with { Logo = moved.Logo }, moved with { Logo = moved.Logo with { X = moved.Logo.X + by } }, dx: by, dy: 0, footerMoves: false, "after aligning the group");
+        if (moved.Logo != original.Logo) throw new Exception($"The logo set the edge and went to {moved.Logo}.");
+        await ApplyHistoryAsync(true);
+        if (UndoButton.IsEnabled) throw new Exception("Aligning a group was more than one undo step.");
+
+        await MarqueeAsync(new AnnotationPoint(520, 700), new AnnotationPoint(495, 590));
+        await PressArrangeAsync(ungroup, "Ungrouped.");
+        ClearContentSelection();
+        _contentPointerDown = true;
+        await BeginContentGestureAsync(_slots[0], 0, onText, null!);
+        _contentPointerDown = false;
+        await CompleteTextBlockGestureAsync(onText, dragging: false);
+        if (_contentSelection is not null || _selectedTextBlock?.Text != "Cliente") throw new Exception($"Ungrouped, a click on the text selects {_contentSelection?.Count} items.");
+        if (_annotationState.CanUndo) throw new Exception("Ungrouping recorded a step.");
     }
 
     private async Task RequireDraggedCopyAsync(string what, PageSnapshot original, int items)

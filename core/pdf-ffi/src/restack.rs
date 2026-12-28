@@ -82,13 +82,12 @@ pub fn restack_content_selection(
     // What the core says of the restack itself, also when only the try after
     // a checkpoint got that far.
     let mut why = None;
-    let recorded =
-        pdf_save::content_edit::record_content(&mut *state, command, |state, command| {
-            state.record(|document, base, sources| {
-                pdf_save::record_restack(document, base, sources, command)
-                    .inspect_err(|error| why = pdf_save::restack_refusal(error).or(why))
-            })
-        });
+    let recorded = state.record_with_checkpoint(command, |state, command| {
+        state.record(|document, base, sources| {
+            pdf_save::record_restack(document, base, sources, command)
+                .inspect_err(|error| why = pdf_save::restack_refusal(error).or(why))
+        })
+    });
     match (recorded, why) {
         (Ok(()), _) => Ok(done(&state)),
         (Err(_), Some(refusal)) => Ok(refused(refusal)),

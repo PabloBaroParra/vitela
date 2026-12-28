@@ -1389,6 +1389,15 @@ round handle over the selection turns it by dragging (GTK #950), with Shift in
 steps of 15 degrees; the outline turns and the release records one step. An
 image at an odd angle keeps its proportions, since any others would slant it.
 
+**Group** and **Ungroup** (GTK #940) keep items together while the document is
+open: in that card, in the page's right-click menu while something is selected
+in Edit content, and on Ctrl+Alt+G and Ctrl+Alt+Shift+G. A press, a Shift press,
+a marquee or a right click on one item then takes them all; a double click still
+opens the text. A group is not saved and is no undo step. The core keeps it on
+its items through edits, undo, signing and protecting (`core/pdf-ffi/src/groups.rs`);
+the rules here are `Viewer/ContentGroups.cs`. Align and Distribute count a group
+as one item and Match size leaves it as it is (`Viewer/ContentUnits.cs`).
+
 ## Packaging and signing
 
 The distribution is a self-contained zip: the shell, the .NET and Windows App

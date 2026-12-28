@@ -83,6 +83,7 @@ public sealed partial class MainWindow : Window
         InitializePan();
         InitializeNudge();
         InitializeOrderKeys();
+        InitializeGroupKeys();
         ConnectPageScrollerContextMenu();
         ConnectOrganizePageContextMenu();
         // Built here rather than in a field initializer because both of its
