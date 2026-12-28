@@ -231,6 +231,10 @@ fn page_size_from_dimensions(width: f64, height: f64) -> PageSize {
 /// own page-number order. This assignment is a load-bearing convention: the
 /// rest of this module (and `replay_page_ops`) depends on `PageId`s from a
 /// fresh population always matching that same 0-indexed order.
+///
+/// A page's rotation is the one it is shown at, its own or inherited from the
+/// page tree, so that a turn made in the session starts from what the reader
+/// sees.
 pub fn populate_document(lopdf: &LopdfDocument) -> Result<Vec<Page>, SaveError> {
     let raw = lopdf.as_lopdf();
     let pages_map = raw.get_pages();
@@ -246,12 +250,8 @@ pub fn populate_document(lopdf: &LopdfDocument) -> Result<Vec<Page>, SaveError> 
                 Orientation::Portrait
             };
             let size = page_size_from_dimensions(width, height);
-            let rotate_degrees = raw
-                .get_dictionary(object_id)?
-                .get(b"Rotate")
-                .and_then(|o| o.as_i64())
-                .unwrap_or(0) as i32;
-            let rotation = Rotation::None.rotated_by(rotate_degrees);
+            let rotation =
+                Rotation::None.rotated_by(pdf_manip::page_rotation_degrees(raw, object_id));
 
             Ok(Page::base(
                 PageId(index as u32),
@@ -305,40 +305,28 @@ pub fn document_from_lopdf(
 /// `Command::ImportPages` is what spends the run. Never a number the caller
 /// derived from the pages it can see: a deleted page's id is still owned by
 /// the base PDF, and reusing it makes the session unsaveable.
-///
-/// A page the source's page tree turns carries that turn here, unlike a base
-/// page ([`populate_document`] reads only a page's own `/Rotate`): the graft
-/// writes what a page inherits onto the page, and the replay then turns it to
-/// what the model says, so a model that said "upright" would undo it.
 pub fn imported_pages_from_lopdf(
     lopdf: &LopdfDocument,
     source: ImportedDocumentId,
     first_page_id: PageId,
 ) -> Result<Vec<Page>, SaveError> {
-    let raw = lopdf.as_lopdf();
     populate_document(lopdf)?
         .into_iter()
-        .zip(raw.get_pages().into_values())
         .enumerate()
-        .map(|(index, (page, object_id))| {
+        .map(|(index, page)| {
             let offset = u32::try_from(index)
                 .map_err(|_| SaveError::InvalidSaveRequest("imported PDF has too many pages"))?;
             let id = first_page_id
                 .0
                 .checked_add(offset)
                 .ok_or(SaveError::InvalidSaveRequest("page id space is exhausted"))?;
-            let rotation = if raw.get_dictionary(object_id)?.has(b"Rotate") {
-                page.rotation
-            } else {
-                Rotation::None.rotated_by(pdf_edit::page_rotation(raw, object_id) as i32)
-            };
             Ok(Page::imported(
                 PageId(id),
                 source,
                 index as u32,
                 page.size,
                 page.orientation,
-                rotation,
+                page.rotation,
             ))
         })
         .collect()
@@ -596,9 +584,7 @@ pub fn replay_page_ops(
             .find(|p| p.id == current_page.id)
             .expect("a kept page's id must be present in `original`");
         if original_page.rotation != current_page.rotation {
-            let delta =
-                rotation_degrees(current_page.rotation) - rotation_degrees(original_page.rotation);
-            working = pdf_manip::rotate_page(&working, survivor_number, delta)?;
+            working = turn_page_to(working, survivor_number, current_page.rotation)?;
         }
     }
 
@@ -634,16 +620,9 @@ pub fn replay_page_ops(
                 ));
             }
         }
-        // `rotate_page` applies a *delta*, and a grafted page arrives with the
-        // source's own `/Rotate` already on it (a blank one arrives at zero).
-        // The model's rotation is absolute, so close the gap rather than add
-        // to it — adding would turn an imported page that was already at 90
-        // and is modelled at 90 into 180.
-        let delta = rotation_degrees(current_page.rotation)
-            - page_rotation_degrees(&working, (position + 1) as u32);
-        if delta != 0 {
-            working = pdf_manip::rotate_page(&working, (position + 1) as u32, delta)?;
-        }
+        // A grafted page arrives with the turn it had in its source, and a
+        // blank one is shown at that of the page tree node it was put under.
+        working = turn_page_to(working, (position + 1) as u32, current_page.rotation)?;
     }
 
     // Resolved here, where the invariant it rests on is established: every
@@ -679,23 +658,26 @@ pub struct ReplayOutcome {
     pub graft_warnings: Vec<pdf_manip::GraftWarning>,
 }
 
-/// The `/Rotate` a 1-indexed page currently carries, or `0` when it has none
-/// and nothing in its `/Parent` chain supplies one.
+/// Turns the 1-indexed page `page_number` to `rotation`, whatever it is shown
+/// at now.
 ///
-/// Only ever compared against a model rotation, so an unreadable page reports
-/// zero rather than failing the whole save: the worst outcome is a rotation
-/// applied as if from square, which is what the old blank-page-only path did
-/// unconditionally.
-fn page_rotation_degrees(document: &LopdfDocument, page_number: u32) -> i32 {
+/// `rotate_page` applies a *delta* and the model's rotation is absolute, so
+/// this closes the gap rather than add to it: adding would turn a page that
+/// is at 90 and is modelled at 90 into 180.
+fn turn_page_to(
+    document: LopdfDocument,
+    page_number: u32,
+    rotation: Rotation,
+) -> Result<LopdfDocument, SaveError> {
     let lopdf = document.as_lopdf();
-    lopdf
-        .get_pages()
-        .get(&page_number)
-        .and_then(|&page_id| lopdf.get_dictionary(page_id).ok())
-        .and_then(|dict| dict.get(b"Rotate").ok())
-        .and_then(|value| value.as_i64().ok())
-        .map(|degrees| (degrees as i32).rem_euclid(360))
-        .unwrap_or(0)
+    let shown = lopdf.get_pages().get(&page_number).map_or(0, |&page_id| {
+        pdf_manip::page_rotation_degrees(lopdf, page_id)
+    });
+    let delta = rotation_degrees(rotation) - shown;
+    if delta == 0 {
+        return Ok(document);
+    }
+    Ok(pdf_manip::rotate_page(&document, page_number, delta)?)
 }
 
 /// Maps `pages`' stable ids to the corresponding page objects in `lopdf`.

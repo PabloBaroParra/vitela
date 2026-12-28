@@ -186,9 +186,8 @@ fn a_page_without_rotate_anywhere_is_upright_from_the_model() {
     assert_eq!(turns, [Some(NONE), Some(NONE)]);
 }
 
-/// The model reads a page's own `/Rotate` only; pdfium inherits one from the
-/// page tree. Any `/Rotate` above the pages could reach a page the model
-/// thinks is upright — inserted and imported ones too — so none is trusted.
+/// A `/Rotate` above the pages is found by a walk up the page tree, which
+/// pdfium does its own way: no page of such a file is taken from the model.
 #[test]
 fn an_inherited_rotate_is_read_from_pdfium() {
     let session = Session::open(pdf_with_turns(
@@ -204,9 +203,8 @@ fn an_inherited_rotate_is_read_from_pdfium() {
 }
 
 /// pdfium truncates `/Rotate` to quarter turns (`135` is a quarter turn,
-/// `-135` three), resolves an indirect one and reads a real number; the
-/// model does none of that. Those pages are read from pdfium, the plain one
-/// beside them is not.
+/// `-135` three) and reads a real number; the model takes whole quarter turns
+/// only. Those pages are read from pdfium, the plain one beside them is not.
 #[test]
 fn a_rotate_the_model_does_not_read_as_pdfium_does_is_read_from_pdfium() {
     let mut raw_turns = integers(&[135, -135, -45, 90]);

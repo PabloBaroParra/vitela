@@ -189,10 +189,7 @@ const INHERITANCE_DEPTH_LIMIT: usize = 64;
 fn page_dimensions_for(doc: &lopdf::Document, page_id: ObjectId) -> PageDimensions {
     let [left, bottom, right, top] = visible_box(doc, page_id);
     let (width_pt, height_pt) = (right - left, top - bottom);
-    let rotation = inherited_attribute(doc, page_id, b"Rotate")
-        .and_then(|object| resolve(doc, object).as_i64().ok())
-        .unwrap_or(0)
-        .rem_euclid(360);
+    let rotation = page_rotation_degrees(doc, page_id);
     if rotation == 90 || rotation == 270 {
         PageDimensions {
             width_pt: height_pt,
@@ -208,6 +205,15 @@ fn page_dimensions_for(doc: &lopdf::Document, page_id: ObjectId) -> PageDimensio
             origin_y_pt: bottom,
         }
     }
+}
+
+/// The `/Rotate` page `page_id` is shown at, in `0..360`: its own, or the
+/// nearest one above it in the page tree, or `0` when neither is there or can
+/// be read. A value that is no whole quarter turn is returned as it stands.
+pub fn page_rotation_degrees(doc: &lopdf::Document, page_id: ObjectId) -> i32 {
+    inherited_attribute(doc, page_id, b"Rotate")
+        .and_then(|object| resolve(doc, object).as_i64().ok())
+        .map_or(0, |degrees| degrees.rem_euclid(360) as i32)
 }
 
 /// The box of the page a reader sees, unturned, as `[left, bottom, right,

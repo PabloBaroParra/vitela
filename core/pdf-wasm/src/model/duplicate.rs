@@ -27,7 +27,7 @@
 //! an XFA form or layers; asked here, before anything is recorded. What it
 //! only leaves behind is reported ([`CopyNote`]), for the shell to say.
 
-use pdf_document::{BlockSource, Command, Page, PageId, PageOrigin, Rotation};
+use pdf_document::{BlockSource, Command, Page, PageId, PageOrigin};
 use pdf_manip::{GraftWarning, LopdfDocument, ManipError};
 use pdf_save::EditClass;
 
@@ -93,7 +93,6 @@ impl DocumentModel {
         let places = self.places_to_copy_from(&run)?;
         let notes = self.copy_notes(&run, &places, from)?;
         let origins = self.origins_of_copies(&run, &places)?;
-        let turns = self.turns_shown(&run);
         let first = self
             .document
             .allocate_page_ids(run.len())
@@ -101,12 +100,10 @@ impl DocumentModel {
         let pages = run
             .into_iter()
             .zip(origins)
-            .zip(turns)
             .zip(first.0..)
-            .map(|(((page, origin), rotation), id)| Page {
+            .map(|((page, origin), id)| Page {
                 id: PageId(id),
                 origin,
-                rotation,
                 ..page
             })
             .collect();
@@ -169,28 +166,6 @@ impl DocumentModel {
                     },
                     None => page.origin,
                 })
-            })
-            .collect()
-    }
-
-    /// The turn each page of `run` is shown at. The model's own, except for a
-    /// page of the opened file turned by its page tree alone: the model reads
-    /// that one as upright, and a copy, which brings along what the page
-    /// inherits, says it itself (`pdf_save::saved_rotation`).
-    fn turns_shown(&self, run: &[Page]) -> Vec<Rotation> {
-        let base_pages = self.base.as_lopdf().get_pages();
-        run.iter()
-            .map(|page| match page.origin {
-                PageOrigin::Base { page_index } => {
-                    base_pages
-                        .get(&(page_index + 1))
-                        .map_or(page.rotation, |&object| {
-                            let degrees =
-                                pdf_save::saved_rotation(&self.base, object, page.rotation, false);
-                            Rotation::None.rotated_by(degrees as i32)
-                        })
-                }
-                _ => page.rotation,
             })
             .collect()
     }
