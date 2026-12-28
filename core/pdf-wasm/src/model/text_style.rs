@@ -1,14 +1,14 @@
-//! The size and the colour of text already on a page, and how the lines of a
-//! paragraph are aligned and spaced: how it looks now and what of that can be
-//! changed, and the change itself. The Linux shell's text card
-//! (`apps/linux-gtk`, `content_edit/text_look`) over the same core.
+//! The size, the colour and the letter spacing of text already on a page, and
+//! how the lines of a paragraph are aligned and spaced: how it looks now and
+//! what of that can be changed, and the change itself. The Linux shell's text
+//! card (`apps/linux-gtk`, `content_edit/text_look`) over the same core.
 //!
 //! Every rule is the core's:
 //!
 //! - **What it looks like** is `pdf_save::selection_offer_of`, asked of the
 //!   page as the reader sees it, pending edits and all, run by run; each run
-//!   says why it cannot take another size or colour
-//!   (`pdf_edit::TextStyleRefusal`). Of runs that are exactly one paragraph
+//!   says why it cannot take another size or letter spacing (one reason for
+//!   both), or colour (`pdf_edit::TextStyleRefusal`). Of runs that are exactly one paragraph
 //!   of several lines it says how those are arranged too
 //!   (`pdf_edit::ParagraphOffer`).
 //! - **The change** is one `Command::SetTextStyle` over every run, through
@@ -23,8 +23,9 @@
 //! each run, as Linux does (`text_look::shown_now`): text that grew may be
 //! anywhere and cover other text, so its place would find the wrong one.
 //!
-//! The letter spacing is a field of the same command: [`TextStyleChange`] and
-//! [`TextOffer`] are where it goes.
+//! A size leaves the letter spacing as it is, in points. A paragraph that is
+//! justified is so again in the same step when all of it takes another size
+//! or letter spacing; one line of it spaced alone is not justified any more.
 
 use pdf_document::{
     Arrange, Command, LineAlign, PageContent, PageId, PathItem, Rect, StyledText, TextRun,
@@ -42,6 +43,8 @@ pub struct TextStyleChange {
     pub size: Option<f64>,
     /// RGB, each `0..=255`.
     pub fill: Option<[u8; 3]>,
+    /// What is added after each letter, in points; may be less than nothing.
+    pub letter_spacing: Option<f64>,
     /// Where the lines go; only for exactly one paragraph of several lines.
     pub align: Option<LineAlign>,
     /// From one baseline to the next, in points; as `align`.
@@ -106,7 +109,8 @@ impl DocumentModel {
     /// content cannot be edited; `TextExtractionDenied` when its text cannot
     /// be read; `PageIndexOutOfBounds`; `UnsupportedOperation` for members
     /// with no text or an id the page does not hold now, a size outside
-    /// `pdf_edit::TEXT_SIZES_PT`, or text that cannot take the change
+    /// `pdf_edit::TEXT_SIZES_PT`, a letter spacing outside
+    /// `pdf_edit::LETTER_SPACINGS_EM`, or text that cannot take the change
     /// ([`Self::text_offer`] says so beforehand, but for what is known only
     /// by trying): `EngineError::text_style` names the reason.
     pub fn set_text_style(
@@ -134,7 +138,7 @@ impl DocumentModel {
             fill: change
                 .fill
                 .map(|rgb| rgb.map(|channel| f64::from(channel) / 255.0)),
-            letter_spacing: None,
+            letter_spacing: change.letter_spacing,
             arrange: change.arrange(),
             boxes: Vec::new(),
             word_spacings: Vec::new(),

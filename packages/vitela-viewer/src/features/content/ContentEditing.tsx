@@ -102,7 +102,7 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
   const typing = !!(textRuns.editor ?? paragraphs.editor ?? insertion.editor);
   // While a change of order is on its way in the look waits as for a copy: its ids are about to change.
   const [orderRow, setOrderRow] = useState<OrderRow | null>(null);
-  const lookClipboard = orderRow && clipboard.busy ? { ...clipboard, clipping: true } : clipboard;
+  const lookClipboard = orderRow && !orderRow.over && clipboard.busy ? { ...clipboard, clipping: true } : clipboard;
   const textLook = useTextLook({ engine, handle, content, group, queue, clipboard: lookClipboard, paragraph: paragraphs.paragraph, paragraphRead: paragraphs.paragraphRead, typing });
   const duplicate = useContentDuplicate({
     engine,

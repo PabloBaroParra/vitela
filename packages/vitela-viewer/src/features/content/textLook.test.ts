@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { ParagraphOffer, Rgb, TextRunOffer } from '@vitela/core';
 import { answeredItems } from './selection';
-import { changedLook, hexOf, LOOK_FIELDS, lookAfter, lookOf, parseSize, rgbOf, sameLook, stepSize } from './textLook';
+import { changedLook, FIELD_ORDER, hexOf, LOOK_FIELDS, lookAfter, lookOf, parseSize, rgbOf, sameLook, stepSize } from './textLook';
 
 const RED: Rgb = { r: 220, g: 40, b: 40 };
-const run = (more: Partial<TextRunOffer> = {}): TextRunOffer => ({ sizePt: 12, color: RED, sizeRefusal: null, colorRefusal: null, ...more });
+const run = (more: Partial<TextRunOffer> = {}): TextRunOffer => ({ sizePt: 12, letterSpacingPt: 0, color: RED, sizeRefusal: null, colorRefusal: null, ...more });
 
 describe('how several runs look as one', () => {
   it('is what they share, rounded as it is shown', () => {
-    expect(lookOf([run({ sizePt: 11.9999 }), run()])).toEqual({ size: 12, color: RED, sizeRefusal: null, colorRefusal: null, lines: null });
+    expect(lookOf([run({ sizePt: 11.9999 }), run()])).toEqual({ size: 12, leastSize: 11.9999, letters: 0, color: RED, sizeRefusal: null, colorRefusal: null, lines: null });
     expect(lookOf([run({ sizePt: 10.126 })])?.size).toBe(10.13);
     expect(lookOf([])).toBeNull();
   });
@@ -51,6 +51,71 @@ describe('a typed size', () => {
     expect(stepSize(1.4, -1)).toBe(1);
     expect(stepSize(1000, 1)).toBe(1000);
   });
+});
+
+describe('a letter spacing', () => {
+  const letters = LOOK_FIELDS.letters;
+
+  it('is what the runs share, never less than nothing by a rounding, or mixed', () => {
+    expect(lookOf([run({ letterSpacingPt: -0.0001 }), run()])?.letters).toBe(0);
+    expect(lookOf([run({ letterSpacingPt: -0.126 })])?.letters).toBe(-0.13);
+    expect(lookOf([run({ letterSpacingPt: 1 }), run()])?.letters).toBe('mixed');
+    expect(letters.of(lookOf([run({ letterSpacingPt: 1 }), run()])!)).toBeNull();
+  });
+
+  it.each([
+    ['1,5 pt', 1.5],
+    ['0', 0],
+    ['-0.5', -0.5],
+    ['−0,5', -0.5],
+    ['-.5', -0.5],
+    ['+2', 2],
+    ['0.126', 0.13],
+    ['-0.126', -0.13],
+    ['-0.001', 0],
+    ['', null],
+    ['-', null],
+    ['--1', null],
+    ['1,2.3', null],
+    ['wide', null],
+  ])('typed as %j is read as %j', (text, points) => expect(letters.parse(text)).toBe(points));
+
+  it('is no number past all of them', () => expect(letters.parse('9'.repeat(400))).toBeNull());
+
+  it('steps by a tenth of a point, over nothing too, without noise', () => {
+    const look = lookOf([run()]);
+    const seen: number[] = [];
+    for (let at = 0.3; at > -0.3; ) seen.push((at = letters.step(at, -1, look)));
+    expect(seen).toEqual([0.2, 0.1, 0, -0.1, -0.2, -0.3]);
+    seen.length = 0;
+    for (let at = -0.2; at < 0.2; ) seen.push((at = letters.step(at, 1, look)));
+    expect(seen).toEqual([-0.1, 0, 0.1, 0.2]);
+    expect(letters.step(0.05, -1, look)).toBe(-0.05);
+  });
+
+  it('steps no further than the smallest of the texts takes, by its true size', () => {
+    const look = lookOf([run({ sizePt: 20 }), run({ sizePt: 10.126 })]);
+    // A fifth of 10.126, and all of it: rounded, both would be out of range.
+    expect(letters.step(-2, -1, look)).toBe(-2.02);
+    expect(letters.step(-2.02, -1, look)).toBe(-2.02);
+    expect(letters.step(10.1, 1, look)).toBe(10.12);
+    expect(letters.step(11.9, 1, lookOf([run()]))).toBe(12);
+    expect(letters.step(-2.8, -1, lookOf([run({ sizePt: 14.4 })]))).toBe(-2.88);
+    // Left too wide by a smaller size: closer is back in range, wider is nowhere.
+    const small = changedLook(lookOf([run({ letterSpacingPt: 10 })])!, { sizePt: 5 });
+    expect(letters.step(10, 1, small)).toBe(10);
+    expect(letters.step(10, -1, small)).toBe(5);
+  });
+
+  it('is there already or not, and stays in another size', () => {
+    const look = lookOf([run({ letterSpacingPt: 0.499 })])!;
+    expect(sameLook(look, { letterSpacingPt: 0.5 })).toBe(true);
+    expect(sameLook(look, { letterSpacingPt: 0 })).toBe(false);
+    expect(sameLook({ ...look, letters: 'mixed' }, { letterSpacingPt: 0.5 })).toBe(false);
+    expect(lookAfter(look, [{ letterSpacingPt: -1 }, { sizePt: 24 }])).toMatchObject({ size: 24, letters: -1 });
+  });
+
+  it('goes in after the size and before the line spacing', () => expect(FIELD_ORDER).toEqual(['size', 'letters', 'leading']));
 });
 
 it('writes a colour as a picker does, and reads it back', () => {
@@ -106,8 +171,8 @@ describe('the lines of a paragraph', () => {
   ])('have a spacing typed as %j read as %j', (text, spacing) => expect(LOOK_FIELDS.leading.parse(text)).toBe(spacing));
 
   it('step by a point and stay more than nothing apart', () => {
-    expect(LOOK_FIELDS.leading.step(14.4, -1)).toBe(13.4);
-    expect(LOOK_FIELDS.leading.step(0.5, -1)).toBe(0.01);
+    expect(LOOK_FIELDS.leading.step(14.4, -1, null)).toBe(13.4);
+    expect(LOOK_FIELDS.leading.step(0.5, -1, null)).toBe(0.01);
   });
 });
 

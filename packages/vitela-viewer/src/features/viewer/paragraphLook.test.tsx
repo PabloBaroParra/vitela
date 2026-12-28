@@ -16,6 +16,7 @@ const RIGHT = 'Align the lines to the right';
 const JUSTIFY = 'Justify the lines, from edge to edge but for the last one';
 const HINT = 'Tick “Whole paragraph” to align its lines or change their spacing.';
 const SPACING_INVALID = 'Line spacing is a number of points from 0.9 to 2.4 times the text size. The field was put back.';
+const UNREAD = 'How this text looks now could not be read, so nothing was changed. Try again.';
 const isOff = (button: HTMLElement) => button.getAttribute('aria-disabled') === 'true';
 
 describe('who gets the controls of the lines', () => {
@@ -233,6 +234,62 @@ describe('the line spacing of a paragraph', () => {
     expect(styles()).toHaveLength(4);
   });
 
+  it.each([
+    ['while the size goes in', false],
+    ['once it is in, and not read back', true],
+  ])('steps on from what another size leaves it as, the presses adding up: %s', async (_how, landed) => {
+    const { pickParagraph, spaced, spacing, type, enter, swatch, styles } = await open(PARAGRAPH);
+    await pickParagraph();
+    await spaced('14');
+    type('18');
+    enter();
+    if (landed) await waitFor(() => expect(styles()).toHaveLength(1), { interval: 1 });
+    expect(isOff(swatch('Lines further apart'))).toBe(false);
+    for (let press = 0; press < 3; press++) fireEvent.click(swatch('Lines further apart'));
+    fireEvent.click(swatch('Lines closer together'));
+    await act(() => settle());
+    await spaced('23');
+    expect(styles()[0]).toEqual({ runs: [3, 4], sizePt: 18 });
+    expect(styles().at(-1)).toMatchObject({ leadingPt: 23 });
+    expect(spacing().value).toBe('23');
+  });
+
+  it.each(['a save', 'an undo'])('has the presses held behind another size in before %s', async (what) => {
+    const { pickParagraph, spaced, type, enter, swatch, styles, lines, getByRole } = await open(PARAGRAPH, {}, { initial: { canUndo: true } });
+    await pickParagraph();
+    await spaced('14');
+    type('18');
+    enter();
+    fireEvent.click(swatch('Lines further apart'));
+    fireEvent.click(swatch('Lines further apart'));
+    if (what === 'an undo') fireEvent.click(getByRole('button', { name: 'Undo' }));
+    await act(() => settle());
+    expect(styles()).toEqual([{ runs: [3, 4], sizePt: 18 }, { runs: [13, 14], leadingPt: 23 }]);
+    expect(lines().leadingPt).toBe(what === 'an undo' ? 21 : 23);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(styles()).toHaveLength(2);
+  });
+
+  it('drops the presses held behind another size that leaves no paragraph, and never gives them to one line', async () => {
+    const fake = stylingEngine(PARAGRAPH);
+    const isNone = () => fake.edits.length > 0;
+    const { pickParagraph, spaced, type, enter, swatch, size } = await open(PARAGRAPH, {
+      ...fake.engine,
+      readParagraphBlocks: async () => (isNone() ? [] : fake.engine.readParagraphBlocks()),
+      textOffer: async (...args) => ({ ...(await fake.engine.textOffer(...args)), ...(isNone() ? { paragraph: null } : {}) }),
+    });
+    await pickParagraph();
+    await spaced('14');
+    type('18');
+    enter();
+    fireEvent.click(swatch('Lines further apart'));
+    fireEvent.click(swatch('Lines further apart'));
+    await act(() => settle());
+    await waitFor(() => expect(size().readOnly).toBe(false));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(fake.styles()).toEqual([{ runs: [3, 4], sizePt: 18 }]);
+  });
+
   it('evens uneven lines out when their average is entered, not when the field is only left', async () => {
     const { pickParagraph, spaced, typeSpacing, enterSpacing, spacing, styles } = await open(PARAGRAPH, {}, { lines: { leadingPt: 14.5, evenlySpaced: false } });
     await pickParagraph();
@@ -397,6 +454,27 @@ describe('lines that cannot be moved', () => {
     await findByText('Only the lines of one whole paragraph, with all of its text selected, can be moved.');
     expect(isOff(swatch(CENTER))).toBe(true);
   });
+});
+
+it.each([
+  ['cannot be read', async () => Promise.reject(new Error('the core’s words'))],
+  ['is not known to the page', async () => null],
+])('says why when the average entered goes in after a size, and the look it is worked out from %s', async (_how, unread) => {
+  const fake = stylingEngine(PARAGRAPH, { lines: { leadingPt: 14.5, evenlySpaced: false } });
+  let refused = 0;
+  const { pickParagraph, spaced, type, enter, enterSpacing, findByText, container } = await open(PARAGRAPH, {
+    ...fake.engine,
+    textOffer: async (...args) => (args[2].includes(13) && refused++ === 0 ? unread() : fake.engine.textOffer(...args)),
+  });
+  await pickParagraph();
+  await spaced('14.5');
+  type('18');
+  enter();
+  enterSpacing();
+  await findByText(UNREAD);
+  expect(container.textContent).not.toContain('the core’s words');
+  expect(fake.styles()).toEqual([{ runs: [3, 4], sizePt: 18 }]);
+  await spaced('21.75');
 });
 
 it('asks nothing of the lines while the content is copied or the text retyped', async () => {

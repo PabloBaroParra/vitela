@@ -43,7 +43,15 @@ async function undoOnce(page: Page): Promise<void> {
   await pickParagraph(page);
 }
 
-const box = async (page: Page) => (await selected(page).boundingBox())!;
+type Box = { readonly x: number; readonly width: number };
+
+/** Waits until the selected line is where `holds` wants it, and answers where: the page is read again after its look is shown. */
+async function box(page: Page, holds: (at: Box) => boolean = () => true): Promise<Box> {
+  let at: Box | null = null;
+  const read = async () => (at = await selected(page).boundingBox()) !== null && holds(at);
+  await expect.poll(read, { timeout: 30_000 }).toBe(true);
+  return at!;
+}
 
 test.describe('the lines of a paragraph on the page', () => {
   test.beforeEach(async ({ page }) => {
@@ -67,13 +75,11 @@ test.describe('the lines of a paragraph on the page', () => {
     await expect(to(page, 'Centre')).toBeFocused();
     await expect(whole(page)).toBeChecked();
     await expect(selected(page)).toHaveCount(1);
-    expect((await box(page)).x).toBeGreaterThan(before.x + 10);
+    await box(page, ({ x }) => x > before.x + 10);
 
     await to(page, 'Justify').click();
     await arranged(page, 'Justify', '30');
-    const filled = await box(page);
-    expect(Math.abs(filled.x - before.x)).toBeLessThan(1);
-    expect(filled.width).toBeGreaterThan(before.width + 20);
+    await box(page, ({ x, width }) => Math.abs(x - before.x) < 1 && width > before.width + 20);
 
     await spacing(page).fill('24,5');
     await spacing(page).press('Enter');
@@ -86,7 +92,7 @@ test.describe('the lines of a paragraph on the page', () => {
     // From the file too, they go back to how they were.
     await to(page, 'left').click();
     await arranged(page, 'left', '24.5');
-    expect(Math.abs((await box(page)).width - before.width)).toBeLessThan(1);
+    await box(page, ({ width }) => Math.abs(width - before.width) < 1);
   });
 
   test('take each change back with one undo', async ({ page }) => {

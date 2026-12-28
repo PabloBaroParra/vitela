@@ -230,8 +230,9 @@ export interface ContentMembers {
  * (`invisible`), the page paints through it (`clips`), only its outline is
  * drawn (`outlineOnly`), its font draws its letters itself (`drawnGlyphs`),
  * the page draws it more than once (`drawnAgain`), it is drawn with no size at
- * all (`noSize`), its colour comes from outside it (`borrowedColor`), or the
- * size asked for is none it can have (`sizeOutOfRange`).
+ * all (`noSize`), its colour comes from outside it (`borrowedColor`), the
+ * size asked for is none it can have (`sizeOutOfRange`), or the letter spacing
+ * is not -0.2 to 1 times its size (`letterSpacingOutOfRange`).
  *
  * Of the lines of a paragraph: they are not the whole of one
  * (`notOneParagraph`), a line has other text next to it (`sharedLine`), the
@@ -266,6 +267,7 @@ export type TextStyleRefusal =
   | 'inForm'
   | 'clipped'
   | 'spacingOutOfRange'
+  | 'letterSpacingOutOfRange'
   | 'noSpaces'
   | 'gapsTooWide'
   | 'wordsPutApart'
@@ -296,8 +298,11 @@ export interface ParagraphOffer {
 export interface TextRunOffer {
   /** The size a reader sees, in points. */
   readonly sizePt: number;
+  /** What is added after each letter in points; less than nothing where they are drawn together. */
+  readonly letterSpacingPt: number;
   /** `null` for a colour that cannot be read (a pattern, a separation), which is not black. */
   readonly color: Rgb | null;
+  /** Of the size and of the letter spacing: both change the room it takes. */
   readonly sizeRefusal: TextStyleRefusal | null;
   readonly colorRefusal: TextStyleRefusal | null;
 }
@@ -315,6 +320,12 @@ export interface TextStyleChange {
   /** 1–1000 points, as the reader sees them. */
   readonly sizePt?: number;
   readonly color?: Rgb;
+  /**
+   * What is added after each letter in points, -0.2 to 1 times the text size
+   * (the one asked for with it, else the one it has). Another size alone
+   * leaves it as it is.
+   */
+  readonly letterSpacingPt?: number;
   /** Where the lines go: only for all of one paragraph of several lines. */
   readonly alignment?: TextAlignment;
   /** From one baseline to the next in points, 0.9 to 2.4 times the text size; as `alignment`. */
@@ -333,7 +344,7 @@ export interface TextStyleChange {
  * Rejects as `contentEditingRefusal` says (`EditNotPermitted`, or
  * `TextExtractionDenied`), then `PageIndexOutOfBounds`, or
  * `UnsupportedOperation` for members with no text, an item the page does not
- * hold now, a size out of range or text that cannot take the change (ask
+ * hold now, a size or a spacing out of range or text that cannot take the change (ask
  * `textOffer` first; `textStyleRefusal` names the reason, some of which are
  * known only by trying).
  */

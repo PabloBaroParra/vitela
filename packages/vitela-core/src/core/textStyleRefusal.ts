@@ -23,6 +23,7 @@ const REFUSALS: readonly string[] = [
   'inForm',
   'clipped',
   'spacingOutOfRange',
+  'letterSpacingOutOfRange',
   'noSpaces',
   'gapsTooWide',
   'wordsPutApart',

@@ -26,7 +26,7 @@ export const text = (id: number, words: string, top: number, offer: Partial<Text
   fontKind: 'standard14',
   text: words,
   editable: true,
-  offer: { sizePt: 12, color: BLACK, sizeRefusal: null, colorRefusal: null, ...offer },
+  offer: { sizePt: 12, letterSpacingPt: 0, color: BLACK, sizeRefusal: null, colorRefusal: null, ...offer },
 });
 export const hello = text(1, 'Hello', 100);
 export const other = text(2, 'Other', 150, { sizePt: 20, color: RED });
@@ -57,7 +57,8 @@ export const refusal = (reason: string) => new EngineError('UnsupportedOperation
  * Changes looks as the core does: the text grows (and moves), and a change
  * may give every item another id. The runs that end in "line" are one
  * paragraph, arranged as `lines` says; `resized` is what else becomes of them
- * in another size, where lines nearly as wide as each other may part.
+ * in another size, where lines nearly as wide as each other may part. A line
+ * of it with other letters than the rest is not justified with them any more.
  */
 export function stylingEngine(initial: readonly (Styled | ContentImage)[], { renames = true, lines = {}, resized = {} }: { renames?: boolean; lines?: Partial<ParagraphOffer>; resized?: Partial<ParagraphOffer> } = {}) {
   let history: (readonly (Styled | ContentImage)[])[] = [initial];
@@ -88,7 +89,13 @@ export function stylingEngine(initial: readonly (Styled | ContentImage)[], { ren
     const rename = (id: number) => (renames ? id + 10 : id);
     for (const id of members.runIds) if (!now().some((item) => item.kind === 'run' && item.id === id)) throw new Error('the page has no text run with that id now');
     if ((change.alignment || change.leadingPt !== undefined) && !isParagraph(members.runIds)) throw refusal('notOneParagraph');
-    arranged = [...arranged, isParagraph(members.runIds) ? arrange(change) : arranged.at(-1)!];
+    const { letterSpacingPt } = change;
+    const styled = now().filter((item): item is Styled => item.kind === 'run' && members.runIds.includes(item.id));
+    const fits = ({ offer }: Styled) => letterSpacingPt === undefined || (letterSpacingPt >= -0.2 * (change.sizePt ?? offer.sizePt) && letterSpacingPt <= (change.sizePt ?? offer.sizePt));
+    if (!styled.every(fits)) throw refusal('letterSpacingOutOfRange');
+    const was = arranged.at(-1)!;
+    const breaks = letterSpacingPt !== undefined && was.alignedAs.includes('justified') && paragraph().some(({ id }) => members.runIds.includes(id));
+    arranged = [...arranged, isParagraph(members.runIds) ? arrange(change) : breaks ? { ...was, alignedAs: ['left'] } : was];
     history = [
       ...history,
       now().map((item) => {
@@ -96,7 +103,7 @@ export function stylingEngine(initial: readonly (Styled | ContentImage)[], { ren
         const sizePt = change.sizePt ?? item.offer.sizePt;
         // It grows over its neighbours: where it was finds nothing for sure.
         const rect = { ...item.rect, top: item.rect.top - (sizePt - item.offer.sizePt) * 5, height: sizePt };
-        return { ...item, id: rename(item.id), rect, offer: { ...item.offer, sizePt, color: change.color ?? item.offer.color } };
+        return { ...item, id: rename(item.id), rect, offer: { ...item.offer, sizePt, letterSpacingPt: letterSpacingPt ?? item.offer.letterSpacingPt, color: change.color ?? item.offer.color } };
       }),
     ];
     const renamed = (ids: readonly number[]) => ids.map(rename);
@@ -229,6 +236,19 @@ export async function open(items: readonly (Styled | ContentImage)[], overrides:
     fireEvent.change(size(), { target: { value } });
   };
   const enter = () => fireEvent.keyDown(size(), { key: 'Enter' });
+  // The space between the letters.
+  const letters = () => card()!.querySelector<HTMLInputElement>('.text-look__letters input')!;
+  /** Waits until the card shows `value` as the letter spacing, ready to change. */
+  const lettered = (value: string) =>
+    waitFor(() => {
+      expect(letters().value).toBe(value);
+      expect(letters().readOnly).toBe(false);
+    });
+  const typeLetters = (value: string) => {
+    act(() => letters().focus());
+    fireEvent.change(letters(), { target: { value } });
+  };
+  const enterLetters = () => fireEvent.keyDown(letters(), { key: 'Enter' });
   // How the lines of a paragraph are arranged.
   const spacing = () => card()!.querySelector<HTMLInputElement>('.text-look__spacing input')!;
   const aligned = () => [...card()!.querySelectorAll('.text-look__align [aria-pressed="true"]')].map((button) => button.getAttribute('aria-label'));
@@ -256,7 +276,7 @@ export async function open(items: readonly (Styled | ContentImage)[], overrides:
     for (const hex of hexes) fireEvent.input(picker(), { target: { value: hex } });
   };
   const letGo = () => fireEvent(picker(), new Event('change', { bubbles: true }));
-  return { ...view, ...fake, layer, click, pull, marquee, chosen, card, size, picker, colour, swatch, shows, type, enter, spacing, aligned, pickParagraph, spaced, typeSpacing, enterSpacing, selected, drag, letGo };
+  return { ...view, ...fake, layer, click, pull, marquee, chosen, card, size, picker, colour, swatch, shows, type, enter, letters, lettered, typeLetters, enterLetters, spacing, aligned, pickParagraph, spaced, typeSpacing, enterSpacing, selected, drag, letGo };
 }
 
 /** Gives the pages a size and a canvas in every test of the file that calls it. */

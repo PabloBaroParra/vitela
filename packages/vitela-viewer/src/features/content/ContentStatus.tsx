@@ -10,7 +10,8 @@
 // Paste (T-262), enabled while there is something selected or a clip; and
 // Duplicate: several items have no toolbar of their own over the page. How the
 // selected text looks (`TextLookControls`) and the order of what is selected
-// (`OrderControls`) go under the status line.
+// (`OrderControls`) go over the status line: that changes height as a step
+// ends, and would move their buttons from under a finger.
 
 import type { ReactNode } from 'react';
 import { useT } from '../../i18n/LocaleContext';
@@ -67,11 +68,11 @@ export function ContentStatus({
   if (status === null) return null;
   return (
     <div className="content-status" role="group" aria-label={t('content.mode')}>
+      {textLook}
+      {order}
       <p className="content-status__text" role="status" aria-live="polite">
         {status}
       </p>
-      {textLook}
-      {order}
       {onInsertText && (
         <button type="button" className="content-status__insert" aria-pressed={insertingText} onClick={onInsertText}>
           {t('content.insertText')}

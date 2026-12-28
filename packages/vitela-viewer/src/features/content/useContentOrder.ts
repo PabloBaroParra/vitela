@@ -76,6 +76,8 @@ export interface OrderRow {
   readonly pressed: number;
   /** The `signatureOf` they had then: the ways read for it are shown while the steps run. */
   readonly from: string;
+  /** Whether they have all ended, and only what the items can do now is still to be read: what runs then is no step of the order. */
+  readonly over?: boolean;
 }
 
 interface ContentOrderInput {
@@ -141,6 +143,7 @@ export function useContentOrder({ engine, handle, content, group, queue, clipboa
     // What is selected has its new names: the next step starts from them.
     chain.current = null;
     if (!held || ready) setRow(null);
+    else if (!row.over) setRow({ ...row, over: true });
   }, [row, busy, held, ready, setRow]);
 
   const press = useContentPress(active);
@@ -230,7 +233,7 @@ export function useContentOrder({ engine, handle, content, group, queue, clipboa
   // asked for. Never those of another selection: not once something else was pressed, or is selected.
   const named = row?.names.current;
   const same = signature === null || signature === row?.from || (!!named && signature === signatureOf({ ...named, pageIndex: row.pageIndex }));
-  const carried = row !== null && same && row.pressed === touches() && read?.signature === row.from;
+  const carried = row !== null && !(row.over && busy) && same && row.pressed === touches() && read?.signature === row.from;
   const known = read && !clipping && (carried || (ready && !busy)) ? read.offer : null;
   const view: OrderView | null = shown ? { off: typing ? WAIT : (known ?? WAIT), typing } : null;
   return { view, restack: restackByButton };

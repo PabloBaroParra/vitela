@@ -46,15 +46,13 @@ export function LinesControls({ view, editing, whyId }: LinesControlsProps) {
       </div>
       <PointsField
         className="text-look__spacing"
+        editing={editing}
+        field="leading"
         view={view.spacing}
         caption={t('content.spacing')}
         name={t('content.spacingName')}
         less={t('content.spacingDown')}
         more={t('content.spacingUp')}
-        onType={(text) => editing.type('leading', text)}
-        onCommit={(entered) => editing.commitField('leading', entered)}
-        onCancel={() => editing.cancelField('leading')}
-        onStep={(by) => editing.step('leading', by)}
       />
     </>
   );

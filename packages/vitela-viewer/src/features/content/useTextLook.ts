@@ -1,7 +1,7 @@
 // Container of the look of the text selected in the "Edit content" mode: the
-// size and the colour of the selected run, of every run of a group (the value
-// goes to all of them, whatever else is among them), or of the whole
-// paragraph the run is part of; and of such a whole paragraph, however it was
+// size, the colour and the letter spacing of the selected run, of every run of
+// a group (the value goes to all of them, whatever else is among them), or of
+// the whole paragraph the run is part of; and of such a whole paragraph, however it was
 // selected, where its lines are aligned and how far apart they are. Each
 // change is one undo step through the viewer's edit queue.
 //
@@ -22,6 +22,11 @@
 //   reader's words all the same (`textRefusals`).
 // - While something else runs, a copy is read or text is being typed,
 //   nothing is asked; what the editor holds is not touched.
+// - A press made while a change of the same text runs is not lost: it is asked
+//   for behind it (`useLookDrafts`), and the controls stay where they are, as
+//   one that moved from under a finger would lose it. Once anything else is
+//   asked for (a move, an order, an undo, a save), what is held goes in before that and
+//   the controls are off until all of it has ended.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { textStyleRefusal, type ContentMembers, type DocumentHandle, type Engine, type TextAlignment, type TextStyleChange, type TextStyleRefusal } from '@vitela/core';
@@ -29,7 +34,7 @@ import { useT } from '../../i18n/LocaleContext';
 import { changed, refusedWith, type ContentQueue } from './contentEdits';
 import { membersOf, type AnswerSlot } from './selection';
 import { keyOf, namedAfter, signatureOf, withParagraph, type For, type Lineage } from './textLineage';
-import { changedLook, lookAfter, lookOf, sameLook, refusalsOf, type LookField, type TextLook } from './textLook';
+import { changedLook, LOOK_FIELDS, lookAfter, lookOf, sameLook, refusalsOf, type LookField, type TextLook } from './textLook';
 import { refusalText } from './textRefusals';
 import type { ContentClipboard } from './useContentClipboard';
 import type { ContentGroupState } from './useContentGroup';
@@ -73,13 +78,24 @@ export interface LinesView {
 export interface TextLookView {
   readonly look: TextLook | null;
   readonly size: FieldView;
+  readonly letters: FieldView;
   readonly canColor: boolean;
-  /** `null` for text that is no paragraph of several lines, nor part of one. */
+  /**
+   * `null` for text that is no paragraph of several lines, nor part of one.
+   * While it is not known yet whether the text is, the rows shown before are
+   * kept, with nothing in them that may be used.
+   */
   readonly lines: LinesView | null;
   readonly typing: boolean;
   readonly refusals: readonly TextStyleRefusal[];
-  /** Whether the whole paragraph is changed; `null` when the text is not part of one. */
-  readonly whole: boolean | null;
+  /**
+   * Whether the whole paragraph is changed; `null` when the text is not part
+   * of one, `gone` when a change made it so (its room is kept). While that is
+   * not known yet, what was shown before: the text may turn out to be in none.
+   */
+  readonly whole: boolean | 'gone' | null;
+  /** Whether the whole paragraph may be asked for, or let go of, now. */
+  readonly canWhole: boolean;
 }
 
 /** A change, or what makes it of how the text looks when its turn comes (`null`: nothing to do). */
@@ -123,12 +139,14 @@ export function useTextLook({ engine, handle, content, group, queue, clipboard, 
     // The signature says all of what is selected.
   }, [signature]);
 
-  /** Whether the step running is a change made here: another may be asked for after it. */
-  const [changing, setChanging] = useState(false);
+  /** Whether the step running is a change made here; `last` once something else may be asked for behind it. */
+  const [changing, setChanging] = useState<boolean | 'last'>(false);
   useEffect(() => {
     if (!busy) setChanging(false);
   }, [busy]);
-  const mine = changing && busy;
+  const mine = changing !== false && busy;
+  /** Whether another change may be asked for behind the one running: nothing else can come between them. */
+  const goesOn = changing === true && busy;
   /** The text the controls are for: the one selected, or being selected again. */
   const subject = lineage ?? (mine ? last.current : null);
 
@@ -138,7 +156,14 @@ export function useTextLook({ engine, handle, content, group, queue, clipboard, 
   const named = subject?.current;
   const paragraphIds = named?.paragraph ?? paragraph?.runIds ?? null;
   const paragraphKey = named?.paragraph ? named.key : heldKey;
-  const isPart = (paragraphIds !== null || whole) && named?.members.runIds.length === 1 && !held?.grouped;
+  const isAlone = named?.members.runIds.length === 1 && !held?.grouped;
+  /** The text last known to be part of a paragraph: it still is until its page's paragraphs are read again. */
+  const partOf = useRef<Lineage | null>(null);
+  const wasPart = subject !== null && partOf.current === subject;
+  const isPart = isAlone && (paragraphIds !== null || whole || (wasPart && !(lineage && paragraphRead)));
+  useLayoutEffect(() => {
+    if (isPart) partOf.current = subject;
+  });
   const noParagraph = whole && lineage !== null && paragraphRead && paragraphIds === null;
   useEffect(() => {
     // A line changed alone may be part of none after it.
@@ -205,6 +230,7 @@ export function useTextLook({ engine, handle, content, group, queue, clipboard, 
   const { apply, notify } = queue;
   const pageChanged = t('content.textPageChanged');
   const textChanged = t('content.textChanged');
+  const lookUnread = t('content.lookUnread');
   /** The selected text the last `commitOpen` asked a change for. */
   const submitted = useRef<Lineage | null>(null);
   const explain = useCallback(
@@ -267,6 +293,8 @@ export function useTextLook({ engine, handle, content, group, queue, clipboard, 
             // A look that cannot be read stops no change: the core says what is wrong with it.
             const offer = await engine.textOffer(handle, edit.page, edit.members.runIds).catch(() => null);
             const looks = offer && lookOf(offer.runs, offer.paragraph);
+            // But one worked out from the look is not known without it.
+            if (!looks && typeof wanted === 'function') throw new Error(lookUnread);
             const change = typeof wanted === 'function' ? looks && wanted(looks) : wanted;
             return !change || (looks && sameLook(looks, change)) ? null : { ...edit, change };
           },
@@ -277,17 +305,19 @@ export function useTextLook({ engine, handle, content, group, queue, clipboard, 
         return refusedWith(outcome);
       });
     },
-    [held, followGroup, follow, followRun, pageChanged, textChanged, touches, apply, say, ask, drop, explain, engine, handle],
+    [held, followGroup, follow, followRun, pageChanged, textChanged, lookUnread, touches, apply, say, ask, drop, explain, engine, handle],
   );
 
   // After a change made here its text is on while its new look is read: a colour still being dragged is not lost.
   const isKnown = ready || (known !== null && read?.lineage === subject);
   // Just ticked, or not any more: what is read is how the other one looks.
   const isFor = read?.whole === whole;
-  const idle = !typing && !clipping && target !== null && isFor && (mine || (!busy && isKnown));
+  const idle = !typing && !clipping && target !== null && isFor && (goesOn || (!busy && isKnown));
   const lines = isFor && look ? look.lines : null;
   const can = {
     size: idle && !!look && look.sizeRefusal === null,
+    // Both change the room the letters take: the text takes both or none.
+    letters: idle && !!look && look.sizeRefusal === null,
     leading: idle && !!lines && lines.spacingRefusal === null,
   };
   const canEdge = idle && !!lines && lines.edgeRefusal === null;
@@ -301,7 +331,7 @@ export function useTextLook({ engine, handle, content, group, queue, clipboard, 
     can,
     canColor,
     busy,
-    blocked: clipping || (busy && !mine),
+    blocked: clipping || (busy && !goesOn),
     submit,
     notify,
   });
@@ -309,12 +339,14 @@ export function useTextLook({ engine, handle, content, group, queue, clipboard, 
   const refused = useRef<Promise<string | null>>(Promise.resolve(null));
   /**
    * Takes what is typed and the colour picked, if any (before a save, an undo
-   * or a press on a page). Answers where the change of what is selected leaves
-   * its new names, or `null` when none was asked for.
+   * or a press on a page), and no more until all that runs has ended: it would
+   * go in behind what this is asked for. Answers where the change of what is
+   * selected leaves its new names, or `null` when none was asked for.
    */
   const commitOpen = useCallback((): AnswerSlot | null => {
     submitted.current = null;
     refused.current = settleDrafts();
+    setChanging((now) => now && 'last');
     return submitted.current;
   }, [settleDrafts]);
   /** Why something the last `commitOpen` took was refused, once it is known, or `null`. */
@@ -332,35 +364,52 @@ export function useTextLook({ engine, handle, content, group, queue, clipboard, 
     mounted.current = shown;
   });
 
+  // What stands under the paragraph's rows (the order's buttons, too) stays where it is: whatever
+  // step runs, the rows do until the text it leaves selected is known to be part of no paragraph.
+  const wholeKnown = isPart ? whole : isAlone && wasPart ? 'gone' : null;
+  const rows = useRef<{ readonly whole: boolean | 'gone'; readonly lines: boolean } | null>(null);
+  const isUntold = held ? !held.grouped && lineage !== null && !paragraphRead : busy;
+  const kept = isUntold && wholeKnown === null ? rows.current : null;
+  useLayoutEffect(() => {
+    if (!shown) rows.current = null;
+    else if (!kept) rows.current = wholeKnown === null ? null : { whole: wholeKnown, lines: linesView !== null };
+  });
+  const wholeShown = kept ? (kept.whole === true && subject ? false : kept.whole) : wholeKnown;
+
+  // Ticked while a step that is no change of the look runs, it would be for a text about to have other names.
+  const canWhole = subject !== null && !typing && !clipping && (goesOn || !busy);
+
   const shownLook = look && picked && picked.lineage === subject ? changedLook(look, { color: picked.color }) : look;
   /** `field`, whose value is `now`, and `shown` while that is not known. */
   const fieldView = (field: LookField, now: number | null, shown = now): FieldView => {
     const text = textOf(field);
-    return { text: text ?? (shown === null ? '' : String(shown)), canChange: can[field], canStep: can[field] && (now !== null || text !== null) };
+    return { text: text ?? (shown === null ? '' : String(shown)), canChange: can[field], canStep: can[field] && (shown !== null || text !== null) };
   };
   // What was ticked as a paragraph and is none to the core: its lines are held, not hidden from under the reader.
   const isNone = whole && ready && look !== null && !look.lines;
   const askedLeadings = asked?.lineage === subject ? valuesOf(asked).flatMap(({ leadingPt }) => leadingPt ?? []) : [];
   const lastLeading = askedLeadings.at(-1) ?? known?.lines?.leading;
   const linesView: LinesView | null =
-    isPart || lines
+    isPart || lines || kept?.lines
       ? {
           alignedAs: lines?.alignedAs ?? [],
           canAlign,
           spacing: fieldView('leading', lines?.leading ?? null, lines && (lines.leading ?? lastLeading)),
-          needsWhole: isPart && !whole,
+          needsWhole: (isPart || !!kept) && wholeShown === false,
         }
       : null;
   const refusals = look ? refusalsOf(look) : [];
   const view: TextLookView | null = shown
     ? {
         look: shownLook,
-        size: fieldView('size', typeof look?.size === 'number' ? look.size : null),
+        size: fieldView('size', look && LOOK_FIELDS.size.of(look)),
+        letters: fieldView('letters', look && LOOK_FIELDS.letters.of(look)),
         canColor,
         lines: linesView,
         typing,
         refusals: typing ? [] : isNone && !refusals.includes('notOneParagraph') ? [...refusals, 'notOneParagraph'] : refusals,
-        whole: isPart ? whole : null,
+        whole: wholeShown,
+        canWhole,
       }
     : null;
 
@@ -381,7 +430,7 @@ export function useTextLook({ engine, handle, content, group, queue, clipboard, 
     commitPicked: drafts.commitPicked,
     /** Whether changes go to the whole paragraph the text is part of. */
     setWhole: (on: boolean) => {
-      if (!subject || typing) return;
+      if (!canWhole) return;
       // What is typed is for what was ticked until now, and its field may go.
       commitDrafts();
       setWholeOf(on ? subject : null);
