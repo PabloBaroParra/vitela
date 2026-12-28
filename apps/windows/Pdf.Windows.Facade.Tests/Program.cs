@@ -158,7 +158,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ,("goes to a typed page, puts the current one back otherwise, and offers zoom presets", PageFieldTests.RunAsync)
     ,("shows the size of the page on screen in the chosen unit", PageSizeTextTests.RunAsync)
     ,("reads and types a selection's exact position and size", BoxFrameTests.RunAsync)
-    ,("aligns and centers a selection as the reader sees the page", SelectionArrangeTests.RunAsync)
+    ,("aligns, centers, spaces and matches a selection as the reader sees the page", SelectionArrangeTests.RunAsync)
     ,("writes lengths in the chosen unit and remembers it", MeasureUnitTests.RunAsync)
     ,("says whether the document matches its file, clean again once undone back to it", SaveStateTests.RunAsync)
     ,("names the canvas pages, keeps the page on screen the single Tab stop and turns pages with Alt+Page Down/Up", CanvasPagesTests.RunAsync)

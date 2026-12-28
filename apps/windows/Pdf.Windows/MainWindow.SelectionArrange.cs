@@ -7,13 +7,14 @@ using Pdf.Windows.Viewer;
 namespace Pdf.Windows;
 
 /// <summary>
-/// The position card's buttons (GTK #887, #889): center the selection on the
-/// page, and line several items up. A press is one undo step, which the next
+/// The position card's buttons (GTK #887, #889, #892, #894): center the selection
+/// on the page; line several items up, space them evenly and make them one size. A press is one undo step, which the next
 /// one on the same unsaved selection folds into, as a second drag does.
 /// </summary>
 public sealed partial class MainWindow
 {
-    private StackPanel? _alignRow;
+    private StackPanel? _alignRow, _distributeRow, _matchRow;
+    private Button? _matchWidth, _matchHeight;
     private readonly List<Button> _arrangeButtons = [];
 
     private IEnumerable<UIElement> BuildArrangeRows()
@@ -28,6 +29,13 @@ public sealed partial class MainWindow
             (ShellIcon.AlignTop, "edit-inspector-align-top", () => AlignSelectionAsync(AlignEdge.Top)),
             (ShellIcon.AlignMiddle, "edit-inspector-align-middle", () => AlignSelectionAsync(AlignEdge.Middle)),
             (ShellIcon.AlignBottom, "edit-inspector-align-bottom", () => AlignSelectionAsync(AlignEdge.Bottom)));
+        yield return _distributeRow = ArrangeRow("edit-inspector-distribute",
+            (ShellIcon.DistributeHorizontal, "edit-inspector-distribute-horizontal", () => DistributeSelectionAsync(horizontal: true)),
+            (ShellIcon.DistributeVertical, "edit-inspector-distribute-vertical", () => DistributeSelectionAsync(horizontal: false)));
+        yield return _matchRow = ArrangeRow("edit-inspector-match",
+            (ShellIcon.MatchWidth, "edit-inspector-match-width", () => MatchSelectionAsync(width: true)),
+            (ShellIcon.MatchHeight, "edit-inspector-match-height", () => MatchSelectionAsync(width: false)));
+        (_matchWidth, _matchHeight) = (_arrangeButtons[^2], _arrangeButtons[^1]);
     }
 
     private StackPanel ArrangeRow(string caption, params (ShellIcon Icon, string Name, Func<Task> Run)[] actions)
@@ -51,9 +59,20 @@ public sealed partial class MainWindow
 
     private void RefreshArrangeRows(GeometrySubject subject, bool editable)
     {
-        _alignRow!.Visibility = subject.Kind == QuickActionsSelection.Several && _contentSelection!.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        var several = subject.Kind == QuickActionsSelection.Several ? _contentSelection : null;
+        var rotation = _session!.Pages[(int)subject.PageIndex].Rotation;
+        var (width, height) = (LargestSide(several, width: true, rotation), LargestSide(several, width: false, rotation));
+        _alignRow!.Visibility = several?.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        _distributeRow!.Visibility = several?.Count > 2 ? Visibility.Visible : Visibility.Collapsed;
+        _matchRow!.Visibility = width is not null || height is not null ? Visibility.Visible : Visibility.Collapsed;
         foreach (var button in _arrangeButtons) button.IsEnabled = editable;
+        _matchWidth!.IsEnabled = editable && width is not null;
+        _matchHeight!.IsEnabled = editable && height is not null;
     }
+
+    /// <summary>Of its images and shapes: a text's size is its font's.</summary>
+    private static double? LargestSide(ContentSelection? selection, bool width, PageRotation rotation) =>
+        selection is null ? null : SelectionArrange.LargestSide(selection.Boxes.Skip(selection.Blocks.Count), width, rotation);
 
     private async Task CenterSelectionAsync(bool horizontal)
     {
@@ -68,6 +87,26 @@ public sealed partial class MainWindow
         if (SelectionArrange.Aligned(selection.Boxes, edge, _session!.Pages[(int)subject.PageIndex].Rotation) is { } to)
             await PlaceSelectionAsync(subject.SessionId, selection, to, I18n.T("edit-inspector-aligned"));
         else AnnotationStatus.Text = I18n.T("edit-inspector-already-aligned");
+    }
+
+    private async Task DistributeSelectionAsync(bool horizontal)
+    {
+        if (SelectedGeometry() is not { Kind: QuickActionsSelection.Several } subject || _contentSelection is not { Count: > 2 } selection) return;
+        if (SelectionArrange.Distributed(selection.Boxes, horizontal, _session!.Pages[(int)subject.PageIndex].Rotation) is { } to)
+            await PlaceSelectionAsync(subject.SessionId, selection, to, I18n.T("edit-inspector-distributed"));
+        else AnnotationStatus.Text = I18n.T("edit-inspector-already-distributed");
+    }
+
+    private async Task MatchSelectionAsync(bool width)
+    {
+        if (SelectedGeometry() is not { Kind: QuickActionsSelection.Several } subject || _contentSelection is not { } selection) return;
+        var rotation = _session!.Pages[(int)subject.PageIndex].Rotation;
+        if (LargestSide(selection, width, rotation) is not { } side) return;
+        var boxes = selection.Boxes;
+        AnnotationRect[] to = [.. boxes.Select((box, at) => at < selection.Blocks.Count ? box : SelectionArrange.Matched(box, side, width, rotation))];
+        if (to.SequenceEqual(boxes)) AnnotationStatus.Text = I18n.T("edit-inspector-already-matched");
+        else if (side < BoxFrame.MinSidePt) AnnotationStatus.Text = I18n.T("edit-inspector-match-too-small");
+        else await PlaceSelectionAsync(subject.SessionId, selection, to, I18n.T("edit-inspector-matched"));
     }
 
     private async Task PlaceSelectionAsync(string sessionId, ContentSelection selection, IReadOnlyList<AnnotationRect> to, string done)

@@ -1203,8 +1203,9 @@ The card at the top of the Edit panel gives the selection's exact X, Y, W and H 
 the unit chosen in the status bar, from the displayed page's top-left corner
 (`Viewer/BoxFrame.cs`). Enter or leaving a field records what a drag would; a value
 the page cannot take is put back. Text and several items only move. The lock keeps
-the proportion. Its buttons center the selection on the page and line several
-items up (`Viewer/SelectionArrange.cs`). Like two drags of one selection, presses on
+the proportion. Its buttons center the selection on the page, line several items
+up, space three or more evenly between the outermost two, and give images and
+shapes the largest one's width or height (`Viewer/SelectionArrange.cs`). Like two drags of one selection, presses on
 the same unsaved selection fold into one undo step.
 `Tests/ContentSelectionSmoke.targets` covers these too.
 

@@ -6,7 +6,8 @@ namespace Pdf.Windows.Viewer;
 public enum AlignEdge { Left, Center, Right, Top, Middle, Bottom }
 
 /// <summary>
-/// Where aligning and centering put a selection (GTK #887, #889). Edges are
+/// Where aligning, centering, spacing evenly and matching sizes put a
+/// selection (GTK #887, #889, #892, #894). Edges are
 /// the ones the reader sees, on a turned page too, and an item moves along one
 /// PDF axis only: the other stays exactly as it was.
 /// </summary>
@@ -41,6 +42,53 @@ public static class SelectionArrange
             ? (low + high) / 2 - (span.Low + span.High) / 2 : toLow ? low - span.Low : high - span.High).ToArray();
         return offsets.All(offset => Math.Abs(offset) < InPlacePt) ? null : [.. items.Select((item, at) => Shifted(item, x, offsets[at]))];
     }
+
+    /// <summary>
+    /// <paramref name="items"/> with equal gaps along one displayed axis, in
+    /// the same order: the two outermost stay, and items that overlap get
+    /// equal overlaps. Null when they already are. Three items or more. As in
+    /// the GTK shell, one that spans the others (a frame and what it holds) has
+    /// no even spacing: those may change places, and move again on each press.
+    /// </summary>
+    public static IReadOnlyList<AnnotationRect>? Distributed(IReadOnlyList<AnnotationRect> items, bool horizontal, PageRotation rotation)
+    {
+        var (x, forward) = PdfAxis(horizontal, rotation);
+        // As displayed: along an axis the turn runs backwards, an item starts at its high edge.
+        var spans = items.Select(item => Span(item, x) is var span && forward ? span : (Low: -span.High, High: -span.Low)).ToArray();
+        var order = Enumerable.Range(0, items.Count).OrderBy(at => spans[at].Low).ThenBy(at => spans[at].High).ThenBy(at => Span(items[at], !x).Low).ToArray();
+        var gap = (spans[order[^1]].High - spans[order[0]].Low - spans.Sum(span => span.High - span.Low)) / (items.Count - 1);
+        var offsets = new double[items.Count];
+        var next = spans[order[0]].High + gap;
+        foreach (var at in order[1..^1])
+        {
+            offsets[at] = (next - spans[at].Low) * (forward ? 1 : -1);
+            next += spans[at].High - spans[at].Low + gap;
+        }
+        return offsets.All(offset => Math.Abs(offset) < InPlacePt) ? null : [.. items.Select((item, at) => Shifted(item, x, offsets[at]))];
+    }
+
+    /// <summary>The largest displayed width (or height) among <paramref name="items"/>; null unless two can take one.</summary>
+    public static double? LargestSide(IEnumerable<AnnotationRect> items, bool width, PageRotation rotation)
+    {
+        var sides = items.Select(item => Side(item, PdfAxis(width, rotation).X)).Where(side => !BoxFrame.IsFlat(side)).ToArray();
+        return sides.Length < 2 ? null : sides.Max();
+    }
+
+    /// <summary>
+    /// <paramref name="item"/> with its displayed width (or height) made
+    /// <paramref name="side"/>, from its displayed top-left corner. A side with
+    /// no extent, a rule's thickness, stays as it is.
+    /// </summary>
+    public static AnnotationRect Matched(AnnotationRect item, double side, bool width, PageRotation rotation)
+    {
+        var (x, forward) = PdfAxis(width, rotation);
+        var grow = side - Side(item, x);
+        if (BoxFrame.IsFlat(Side(item, x)) || Math.Abs(grow) < InPlacePt) return item;
+        var sized = x ? item with { Width = side } : item with { Height = side };
+        return forward ? sized : Shifted(sized, x, -grow);
+    }
+
+    private static double Side(AnnotationRect box, bool x) => x ? box.Width : box.Height;
 
     /// <summary><paramref name="box"/> in the middle of <paramref name="page"/> along one displayed axis; null when it already is.</summary>
     public static AnnotationRect? Centered(AnnotationRect box, bool horizontal, PageDimensions page)
