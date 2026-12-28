@@ -6,13 +6,13 @@
 // page's edge, the colour, line or text it already has, or an edit the kind does
 // not take (the core refuses those). Pure.
 
-import type { Annotation, AnnotationEdit, PageRect, PageSize, Rgb, StrokeStyle } from '@vitela/core';
+import type { Annotation, AnnotationEdit, FreeTextStyle, PageRect, PageSize, Rgb, StrokeStyle } from '@vitela/core';
 import {
   annotationBounds,
-  canRecolor,
   canResize,
   canRetext,
   clampMove,
+  colorOf,
   cornerPoint,
   keepsProportions,
   resizedBy,
@@ -20,6 +20,7 @@ import {
   resizeFloor,
   type Corner,
 } from './editGeometry';
+import { sameColor } from './geometry';
 
 /** Builds an edit of `current` on `page` (its page as drawn); `null` for nothing to do. */
 export type EditBuild = (current: Annotation, page: PageSize) => AnnotationEdit | null;
@@ -94,11 +95,19 @@ export function dragBuild(corner: Corner | null, dx: number, dy: number): EditBu
     });
 }
 
+/** Leaves the box where a drag of `corner` showed it, `shown`, or as near as the text it has by then allows. */
+export function resizeAsShown(corner: Corner, shown: PageRect): EditBuild {
+  return (current, page) => {
+    const floor = resizeFloor(current, page.rotationDegrees);
+    return resizeEdit(current, () => resizedRect(shown, corner, cornerPoint(shown, corner), floor, page, false));
+  };
+}
+
 export function recolor(color: Rgb): EditBuild {
-  return (current) => {
-    if (!canRecolor(current) || !('color' in current)) return null;
-    const { r, g, b } = current.color;
-    if (r === color.r && g === color.g && b === color.b) return null;
+  return (current, page) => {
+    if (current.kind === 'freeText') return restyleText({ color })(current, page);
+    const before = colorOf(current);
+    if (!before || sameColor(before, color)) return null;
     return { kind: 'recolorAnnotation', id: current.id, color };
   };
 }
@@ -111,6 +120,16 @@ export function restroke(change: Partial<StrokeStyle>): EditBuild {
     const { widthPt, opacityPercent, dash } = current.stroke;
     if (next.widthPt === widthPt && next.opacityPercent === opacityPercent && next.dash === dash) return null;
     return { kind: 'restrokeAnnotation', id: current.id, stroke: change };
+  };
+}
+
+/** Changes what `change` names of the look of a text box's text. */
+export function restyleText(change: Partial<FreeTextStyle>): EditBuild {
+  return (current) => {
+    if (current.kind !== 'freeText') return null;
+    const { font, sizePt, color } = { ...current.style, ...change };
+    if (font === current.style.font && sizePt === current.style.sizePt && sameColor(color, current.style.color)) return null;
+    return { kind: 'restyleFreeText', id: current.id, style: change };
   };
 }
 

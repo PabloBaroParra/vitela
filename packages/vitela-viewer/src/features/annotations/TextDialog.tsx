@@ -1,7 +1,7 @@
 // Asks for the text of a note or a text box. A modal form whose text area
 // takes the focus. Presentational: the caller adds (or retypes) the
 // annotation and keeps the dialog open with `error` when the core refuses
-// the text (a character Helvetica cannot show, for a text box).
+// the text (for a text box: a character its font cannot show, or no room for it).
 
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { isBlank } from './drawing';

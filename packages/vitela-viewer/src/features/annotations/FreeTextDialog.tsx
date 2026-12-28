@@ -3,7 +3,7 @@
 // preview (it asks the engine); the rest is `TextDialog`.
 
 import { useState } from 'react';
-import type { Engine } from '@vitela/core';
+import type { Engine, FreeTextStyle } from '@vitela/core';
 import { useT } from '../../i18n/LocaleContext';
 import type { Size } from './drawing';
 import { FreeTextPreview } from './FreeTextPreview';
@@ -17,6 +17,10 @@ interface FreeTextDialogProps {
   readonly initialText?: string;
   /** The box's own frame (sides swapped on a quarter-turned page). */
   readonly frame: Size;
+  /** The page left under the box, when it is a new one (see `useFreeTextPreview`). */
+  readonly roomPt?: number;
+  /** The look of the text. */
+  readonly style: FreeTextStyle;
   readonly busy: boolean;
   /** The core's refusal of the text sent. */
   readonly error: string | null;
@@ -26,10 +30,10 @@ interface FreeTextDialogProps {
 }
 
 export function FreeTextDialog(props: FreeTextDialogProps) {
-  const { engine, title, submit, initialText = '', frame, busy, error, onChange, onSubmit, onCancel } = props;
+  const { engine, title, submit, initialText = '', frame, roomPt, style, busy, error, onChange, onSubmit, onCancel } = props;
   const t = useT();
   const [text, setText] = useState(initialText);
-  const preview = useFreeTextPreview(engine, text, frame.width, frame.height);
+  const preview = useFreeTextPreview(engine, text, frame.width, frame.height, style, roomPt);
   return (
     <TextDialog
       title={title}
@@ -46,7 +50,7 @@ export function FreeTextDialog(props: FreeTextDialogProps) {
       onSubmit={onSubmit}
       onCancel={onCancel}
     >
-      <FreeTextPreview frame={frame} layout={preview.layout} />
+      <FreeTextPreview frame={frame} style={style} layout={preview.layout} refusal={preview.refusal} />
     </TextDialog>
   );
 }

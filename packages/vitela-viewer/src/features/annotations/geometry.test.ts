@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MarkupKind } from '@vitela/core';
-import { colorCss, freeTextFrame, markupEdits, markupRule, RULE_PT } from './geometry';
+import { colorCss, freeTextFrame, markupEdits, markupRule, roomUnderText, RULE_PT } from './geometry';
 
 const RECT = { left: 100, top: 200, width: 60, height: 20 };
 const HALF = RULE_PT / 2;
@@ -43,6 +43,14 @@ describe('freeTextFrame', () => {
     // Drawn 20 wide and 60 tall: the box's own frame is 60 by 20, turned 90°.
     const rect = { left: 100, top: 200, width: 20, height: 60 };
     expect(freeTextFrame(rect, 90)).toEqual({ width: 60, height: 20, transform: 'translate(110 230) rotate(90) translate(-30 -10)' });
+  });
+});
+
+describe('roomUnderText', () => {
+  it('is the page left the way the lines of the box stack, at each turn', () => {
+    const rect = { left: 10, top: 20, width: 100, height: 50 };
+    const room = [0, 90, 180, 270].map((rotationDegrees) => roomUnderText(rect, { widthPt: 600, heightPt: 800, rotationDegrees }));
+    expect(room).toEqual([730, 10, 20, 490]);
   });
 });
 

@@ -1,7 +1,7 @@
 import { StrictMode } from 'react';
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ENCODING_GAP } from '@vitela/core';
+import { ENCODING_GAP, TEXT_BOX_NO_ROOM, TEXT_BOX_TOO_NARROW } from '@vitela/core';
 import { NOTE_SIZE, PALETTE } from './drawing';
 import type { AddOutcome, PendingEdit } from './useAnnotationEdits';
 import type { EditorScope } from '../document/editorScope';
@@ -208,12 +208,12 @@ describe('useDrawing', () => {
     expect(result.current.draft).toMatchObject({ tool: 'note', pageIndex: 0, rect, busy: false, error: null });
 
     await act(() => result.current.submit('Remember this'));
-    expect(add).toHaveBeenCalledWith({ kind: 'addNote', page: 0, rect, contents: 'Remember this' }, 0, '0/0', [ENCODING_GAP]);
+    expect(add).toHaveBeenCalledWith({ kind: 'addNote', page: 0, rect, contents: 'Remember this' }, 0, '0/0', [ENCODING_GAP, TEXT_BOX_NO_ROOM, TEXT_BOX_TOO_NARROW]);
     expect(result.current.draft).toBeNull();
   });
 
   it('keeps a text box open with the core’s message when it cannot show a character', async () => {
-    const message = "'\u{1F600}' cannot be shown in Helvetica (WinAnsi)";
+    const message = "'\u{1F600}' cannot be shown in this font (WinAnsi)";
     const { result } = drawing({ status: 'failed', kind: ENCODING_GAP, message });
     act(() => result.current.onGesture(0, '0/0', 'freeText', { kind: 'box', rect: BOX }));
     await act(() => result.current.submit('smile \u{1F600}'));
@@ -223,8 +223,19 @@ describe('useDrawing', () => {
     expect(result.current.draft?.error).toBeNull();
   });
 
+  it.each([
+    [TEXT_BOX_NO_ROOM, /no room on the page/],
+    [TEXT_BOX_TOO_NARROW, /wider than the box/],
+  ])('keeps the text and the dialog of a box that cannot hold it (%s), and says why', async (kind, words) => {
+    const { result } = drawing({ status: 'failed', kind, message: 'raw' });
+    act(() => result.current.onGesture(0, '0/0', 'freeText', { kind: 'box', rect: BOX }));
+    await act(() => result.current.submit('hello'));
+    expect(result.current.draft).toMatchObject({ tool: 'freeText', busy: false });
+    expect(result.current.draft?.error).toMatch(words);
+  });
+
   it('drops the core’s refusal of text sent when the text was retyped before it answered', async () => {
-    const message = "'\u{65E5}' cannot be shown in Helvetica (WinAnsi)";
+    const message = "'\u{65E5}' cannot be shown in this font (WinAnsi)";
     let answer: (outcome: AddOutcome) => void = () => {};
     const { result } = drawing(new Promise<AddOutcome>((resolve) => (answer = resolve)));
     act(() => result.current.onGesture(0, '0/0', 'freeText', { kind: 'box', rect: BOX }));
@@ -251,6 +262,25 @@ describe('useDrawing', () => {
     act(() => result.current.onGesture(0, '0/0', 'note', { kind: 'box', rect: BOX }));
     act(() => result.current.cancel());
     expect(result.current.draft).toBeNull();
+  });
+
+  it('keeps a colour of its own for text boxes, and adds each in the look it was placed with', async () => {
+    const { result, add } = drawing();
+    act(() => result.current.setColor(BLUE));
+    act(() => result.current.choose('freeText'));
+    expect(result.current.color).toEqual({ r: 0, g: 0, b: 0 });
+    act(() => result.current.setColor(PALETTE[1]!.color));
+    act(() => result.current.setTextStyle({ font: 'courier', sizePt: 20 }));
+    act(() => result.current.onGesture(0, '0/0', 'freeText', { kind: 'box', rect: BOX }));
+    await act(() => result.current.submit('hello'));
+    const style = { font: 'courier', sizePt: 20, color: PALETTE[1]!.color };
+    expect(add.mock.calls[0]![0]).toEqual({ kind: 'addFreeText', page: 0, rect: BOX, contents: 'hello', style });
+
+    act(() => result.current.choose('ink'));
+    expect([result.current.color, result.current.textStyle]).toEqual([BLUE, null]);
+    // The next one begins as the last.
+    act(() => result.current.choose('freeText'));
+    expect(result.current.textStyle).toEqual(style);
   });
 
   it('lays a text box out in its own frame: sides swapped on a quarter-turned page', () => {

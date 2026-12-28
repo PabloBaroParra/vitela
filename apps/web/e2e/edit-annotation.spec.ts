@@ -218,7 +218,7 @@ test('retypes a text box, keeping the dialog open for a character it cannot show
   await expect(field).toHaveValue('First draft');
   await field.fill('日本');
   await dialog.getByRole('button', { name: 'Save text' }).click();
-  await expect(dialog.getByRole('alert')).toContainText("'日' cannot be shown in Helvetica (WinAnsi)");
+  await expect(dialog.getByRole('alert')).toContainText("'日' cannot be shown in this font (WinAnsi)");
   await field.fill('Final text');
   await expect(dialog.locator('.free-text-preview text')).toHaveText('Final text');
   await dialog.getByRole('button', { name: 'Save text' }).click();

@@ -717,7 +717,8 @@ fn comment_threads_carry_replies_and_review_states_and_the_sessions_notes() {
 
 #[test]
 fn a_free_text_layout_is_the_one_the_snapshot_carries() {
-    let layout = free_text_layout("Hello box", 120.0, 30.0).expect("lays out");
+    let layout =
+        free_text_layout("Hello box", 120.0, 30.0, &BoxStyleChange::default()).expect("lays out");
     let mut model = three_pages();
     model
         .apply_annotation_edit(free_text_on(0, "Hello box"))
@@ -727,9 +728,14 @@ fn a_free_text_layout_is_the_one_the_snapshot_carries() {
     };
     assert_eq!(&layout, stored);
 
-    assert!(free_text_layout("", 120.0, 30.0).is_ok(), "an empty dialog");
+    assert!(
+        free_text_layout("", 120.0, 30.0, &BoxStyleChange::default()).is_ok(),
+        "an empty dialog"
+    );
     assert_eq!(
-        free_text_layout("日", 120.0, 30.0).unwrap_err().kind,
+        free_text_layout("日", 120.0, 30.0, &BoxStyleChange::default())
+            .unwrap_err()
+            .kind,
         ErrorKind::EncodingGap
     );
 }
@@ -943,4 +949,307 @@ fn only_a_shape_or_ink_the_session_holds_takes_a_stroke() {
         let kind = restricted.apply_annotation_edit(edit).unwrap_err().kind;
         assert_eq!(kind, ErrorKind::EditNotPermitted);
     }
+}
+
+fn looks(font: &str, size_pt: f64, color: Color) -> BoxStyleChange {
+    BoxStyleChange {
+        font: Some(font.to_string()),
+        size_pt: Some(size_pt),
+        color: Some(color),
+    }
+}
+
+fn sized(size_pt: f64) -> BoxStyleChange {
+    BoxStyleChange {
+        size_pt: Some(size_pt),
+        ..Default::default()
+    }
+}
+
+fn text_box(contents: &str, style: BoxStyleChange) -> AnnotationEdit {
+    AnnotationEdit::AddFreeText {
+        page: 0,
+        rect: rect(),
+        contents: contents.to_string(),
+        style,
+    }
+}
+
+fn restyle(style: BoxStyleChange) -> AnnotationEdit {
+    AnnotationEdit::RestyleText { id: 0, style }
+}
+
+/// The box, the style (font, size, colour) and the lines of the first annotation.
+fn first_box(model: &DocumentModel) -> (Rect, (&'static str, f64, Color), FreeTextLayout) {
+    match &model.annotations()[0].shape {
+        AnnotationShape::FreeText {
+            rect,
+            style,
+            layout,
+            ..
+        } => (
+            *rect,
+            (font_name(style.font), style.size_pt, style.color),
+            layout.clone(),
+        ),
+        other => panic!("not a text box: {other:?}"),
+    }
+}
+
+#[test]
+fn a_text_box_is_added_in_the_style_asked_for_as_one_step_and_saved_with_it() {
+    let mut model = three_pages();
+    model
+        .apply_annotation_edit(text_box(
+            "Hello box and more",
+            looks("courier", 14.5, red()),
+        ))
+        .unwrap();
+
+    let (placed, style, layout) = first_box(&model);
+    assert_eq!((placed, style), (rect(), ("courier", 14.5, red())));
+    let asked = free_text_layout(
+        "Hello box and more",
+        rect().width,
+        rect().height,
+        &looks("courier", 14.5, red()),
+    );
+    assert_eq!(
+        asked.unwrap(),
+        layout,
+        "what a preview shows is what it has"
+    );
+
+    let saved = model.save_to_bytes(false).unwrap();
+    let document = lopdf::Document::load_mem(&saved).unwrap();
+    let appearance = document
+        .objects
+        .values()
+        .filter_map(|object| object.as_dict().ok())
+        .find_map(|dict| dict.get(b"DA").ok()?.as_str().ok())
+        .map(|da| String::from_utf8_lossy(da).into_owned())
+        .expect("a /DA");
+    assert!(appearance.contains("/Cour 14.5 Tf"), "{appearance}");
+    assert!(model.undo());
+    assert!(!model.can_undo());
+}
+
+#[test]
+fn a_text_box_left_without_a_style_has_the_cores_default() {
+    let mut model = three_pages();
+    model
+        .apply_annotation_edit(text_box("Hello", BoxStyleChange::default()))
+        .unwrap();
+    let default = pdf_annotate::default_free_text_style();
+    assert_eq!(
+        first_box(&model).1,
+        (font_name(default.font), default.size_pt, default.color)
+    );
+}
+
+#[test]
+fn a_restyle_changes_only_what_it_names_and_what_it_has_records_nothing() {
+    let mut model = three_pages();
+    model
+        .apply_annotation_edit(text_box("Hello", looks("timesRoman", 10.0, red())))
+        .unwrap();
+    model.apply_annotation_edit(restyle(sized(11.0))).unwrap();
+    model.apply_annotation_edit(restyle(sized(11.0))).unwrap();
+    model
+        .apply_annotation_edit(restyle(BoxStyleChange::default()))
+        .unwrap();
+    assert_eq!(first_box(&model).1, ("timesRoman", 11.0, red()));
+
+    assert!(model.undo(), "the one restyle");
+    assert_eq!(first_box(&model).1, ("timesRoman", 10.0, red()));
+    assert!(model.undo(), "the box");
+    assert!(!model.can_undo());
+}
+
+/// The growth is the core's (`restyle_free_text`); here, that it is given the
+/// page under the box and goes in and out with the size.
+#[test]
+fn a_box_grows_down_with_its_text_in_the_same_step_and_no_further_than_the_page() {
+    let mut model = three_pages();
+    let contents = "words and more words to fill the box";
+    model
+        .apply_annotation_edit(text_box(contents, BoxStyleChange::default()))
+        .unwrap();
+    model.apply_annotation_edit(restyle(sized(30.0))).unwrap();
+    let (grown, _, layout) = first_box(&model);
+    assert!(grown.height > rect().height);
+    assert!((grown.y + grown.height - (rect().y + rect().height)).abs() < 1e-6);
+    assert!(!layout.overflow);
+    assert!(model.undo());
+    assert_eq!(first_box(&model).0, rect());
+
+    let to_the_foot = AnnotationChange::Move {
+        dx: 0.0,
+        dy: 5.0 - rect().y,
+    };
+    model.apply_annotation_edit(change(0, to_the_foot)).unwrap();
+    let before = first_box(&model);
+    let refused = model.apply_annotation_edit(restyle(sized(30.0)));
+    assert_eq!(refused.unwrap_err().kind, ErrorKind::TextBoxNoRoom);
+    assert_eq!(first_box(&model), before);
+}
+
+#[test]
+fn a_style_no_text_box_can_have_is_refused_and_records_nothing() {
+    let mut model = three_pages();
+    let font = |name: &str| BoxStyleChange {
+        font: Some(name.to_string()),
+        ..Default::default()
+    };
+    let bad = [
+        sized(3.9),
+        sized(400.1),
+        sized(f64::NAN),
+        sized(f64::INFINITY),
+        font("Comic Sans"),
+        font(""),
+    ];
+    for style in &bad {
+        let refused = model.apply_annotation_edit(text_box("Hello", style.clone()));
+        assert_eq!(refused.unwrap_err().kind, ErrorKind::UnsupportedOperation);
+        let refused = free_text_layout("Hello", 100.0, 40.0, style);
+        assert_eq!(refused.unwrap_err().kind, ErrorKind::UnsupportedOperation);
+    }
+    assert!(!model.can_undo());
+    model
+        .apply_annotation_edit(text_box("Hello", sized(4.0)))
+        .unwrap();
+    for style in bad {
+        let refused = model.apply_annotation_edit(restyle(style));
+        assert_eq!(refused.unwrap_err().kind, ErrorKind::UnsupportedOperation);
+    }
+}
+
+#[test]
+fn only_a_text_box_the_session_holds_takes_a_style_and_only_when_allowed() {
+    let mut model = three_pages();
+    model.apply_annotation_edit(highlight_on(0)).unwrap();
+    let refused = model.apply_annotation_edit(restyle(sized(14.0)));
+    assert_eq!(refused.unwrap_err().kind, ErrorKind::UnsupportedOperation);
+    let missing = AnnotationEdit::RestyleText {
+        id: 9,
+        style: sized(14.0),
+    };
+    let refused = model.apply_annotation_edit(missing);
+    assert_eq!(refused.unwrap_err().kind, ErrorKind::AnnotationNotFound);
+
+    let mut restricted = user_open_of_the_restricted_document();
+    for edit in [
+        restyle(sized(14.0)),
+        text_box("Hello", BoxStyleChange::default()),
+    ] {
+        let refused = restricted.apply_annotation_edit(edit);
+        assert_eq!(refused.unwrap_err().kind, ErrorKind::EditNotPermitted);
+    }
+}
+
+/// The bytes of a one-page document whose page is drawn from `drawn` (its
+/// `/CropBox`, inside a larger `/MediaBox`) and turned by `rotation`.
+fn page_drawn_from(drawn: [i64; 4], rotation: i64) -> Vec<u8> {
+    let mut document = lopdf::Document::load_mem(&pdfs::rotated_document(rotation)).unwrap();
+    let page = document.page_iter().next().unwrap();
+    let page = document.get_dictionary_mut(page).unwrap();
+    let [left, bottom, right, top] = drawn;
+    let media = [left - 50, bottom - 50, right + 50, top + 50];
+    let array = |sides: [i64; 4]| lopdf::Object::Array(sides.map(Into::into).to_vec());
+    page.set("MediaBox", array(media));
+    page.set("CropBox", array(drawn));
+    let mut bytes = Vec::new();
+    document.save_to(&mut bytes).unwrap();
+    bytes
+}
+
+/// The room under a box ends at the page's own lower edge, wherever its box
+/// begins and however it is turned (the text of a box stacks towards smaller
+/// y at every turn).
+#[test]
+fn a_box_grows_to_the_lower_edge_of_a_page_that_does_not_begin_at_zero() {
+    for (bottom, rotation) in [
+        (300, 0),
+        (300, 90),
+        (300, 180),
+        (300, 270),
+        (-400, 0),
+        (-400, 90),
+    ] {
+        let edge = bottom as f64;
+        let height = 30.0;
+        for (room, fits) in [(120.0, true), (10.0, false)] {
+            let mut model = open(&page_drawn_from([100, bottom, 500, bottom + 600], rotation));
+            let placed = Rect {
+                x: 150.0,
+                y: edge + room,
+                width: 120.0,
+                height,
+            };
+            model
+                .apply_annotation_edit(AnnotationEdit::AddFreeText {
+                    page: 0,
+                    rect: placed,
+                    contents: "words and more words".to_string(),
+                    style: sized(12.0),
+                })
+                .unwrap();
+            let outcome = model.apply_annotation_edit(restyle(sized(30.0)));
+            let after = first_box(&model).0;
+            let at = format!("from {bottom}, turned {rotation}, {room} pt under it");
+            if fits {
+                outcome.expect(&at);
+                assert!(after.height > height && after.y >= edge, "{at}: {after:?}");
+                assert!((after.y + after.height - placed.y - height).abs() < 1e-6);
+            } else {
+                let refused = outcome.expect_err(&at);
+                assert_eq!(refused.kind, ErrorKind::TextBoxNoRoom, "{at}");
+                assert_eq!(after, placed);
+            }
+        }
+    }
+}
+
+/// A new box is held to what a placed one is: the letters have to fit across
+/// it and the text on the page under its top. Text that only runs past the
+/// box as it was drawn is added, as typing into a placed one allows.
+#[test]
+fn a_new_box_whose_text_cannot_fit_the_page_is_refused_as_a_placed_one_is() {
+    let add = |rect: Rect, contents: &str, size_pt: f64| {
+        let mut model = three_pages();
+        let outcome = model.apply_annotation_edit(AnnotationEdit::AddFreeText {
+            page: 0,
+            rect,
+            contents: contents.to_string(),
+            style: sized(size_pt),
+        });
+        assert_eq!(model.can_undo(), outcome.is_ok());
+        outcome.map_err(|error| error.kind)
+    };
+    let low = Rect { y: 20.0, ..rect() };
+    let words = "words and more words to fill the box";
+    assert_eq!(
+        add(rect(), "Hello", 400.0),
+        Err(ErrorKind::TextBoxTooNarrow)
+    );
+    assert_eq!(add(low, words, 30.0), Err(ErrorKind::TextBoxNoRoom));
+    assert_eq!(add(rect(), words, 30.0), Ok(Some(0)), "clipped, with room");
+    assert_eq!(add(low, "Hello", 12.0), Ok(Some(0)));
+    // Traced as narrow as a shell lets it, less what its geometry rounds.
+    let narrow = Rect {
+        width: 28.0 - 1e-5,
+        ..rect()
+    };
+    assert_eq!(add(narrow, "Hi", 24.0), Ok(Some(0)));
+}
+
+#[test]
+fn a_letter_wider_than_the_box_is_told_apart_from_a_page_with_no_room() {
+    let mut model = three_pages();
+    model
+        .apply_annotation_edit(text_box("Hello", sized(12.0)))
+        .unwrap();
+    let refused = model.apply_annotation_edit(restyle(sized(200.0)));
+    assert_eq!(refused.unwrap_err().kind, ErrorKind::TextBoxTooNarrow);
 }

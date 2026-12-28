@@ -22,9 +22,9 @@ pub enum AnnotateError {
     /// Image bytes passed to an image-based builder or appearance-stream
     /// function could not be decoded as a supported format (PNG/JPEG).
     InvalidImage(String),
-    /// Free text contains a character WinAnsi (and so Helvetica) cannot
-    /// show. Refused rather than substituted: a `?` the user never typed
-    /// is worse than being told.
+    /// Free text contains a character WinAnsi (and so any font a text box
+    /// can have) cannot show. Refused rather than substituted: a `?` the
+    /// user never typed is worse than being told.
     EncodingGap { character: char },
     /// The rect is not a usable box (zero, negative or non-finite size, or
     /// smaller than the minimum a text box may shrink to).
@@ -50,7 +50,7 @@ impl fmt::Display for AnnotateError {
                 write!(f, "comment {} is locked; unlock it first", id.0)
             }
             AnnotateError::EncodingGap { character } => {
-                write!(f, "'{character}' cannot be shown in Helvetica (WinAnsi)")
+                write!(f, "'{character}' cannot be shown in this font (WinAnsi)")
             }
         }
     }

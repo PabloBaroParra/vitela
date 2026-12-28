@@ -4,6 +4,7 @@ import { DrawToolbar } from './DrawToolbar';
 import type { StrokeStyle } from '@vitela/core';
 import { DEFAULT_STROKE } from './stroke';
 import { PALETTE, type DrawTool } from './drawing';
+import { DEFAULT_TEXT_STYLE } from './textBoxStyle';
 
 afterEach(cleanup);
 
@@ -21,6 +22,9 @@ function toolbar(props: { tool?: DrawTool; allowed?: boolean; ready?: boolean; s
       onColor={onColor}
       stroke={props.stroke ?? null}
       onStroke={onStroke}
+      textStyle={null}
+      onTextStyle={vi.fn()}
+      onInvalidSize={vi.fn()}
       onImage={onImage}
       allowed={props.allowed ?? true}
       ready={props.ready ?? true}
@@ -50,7 +54,7 @@ describe('DrawToolbar', () => {
   });
 
   it('offers the stroke only where there is one to draw, and hands its focus to Select when it goes', async () => {
-    const props = { onTool: vi.fn(), color: PALETTE[0]!.color, recentColors: [], onColor: vi.fn(), onStroke: vi.fn(), onImage: vi.fn(), allowed: true, ready: true };
+    const props = { onTool: vi.fn(), color: PALETTE[0]!.color, recentColors: [], onColor: vi.fn(), onStroke: vi.fn(), textStyle: null, onTextStyle: vi.fn(), onInvalidSize: vi.fn(), onImage: vi.fn(), allowed: true, ready: true };
     const { getByLabelText, getByRole, queryByRole, rerender } = render(<DrawToolbar tool="select" stroke={null} {...props} />);
     expect(queryByRole('group', { name: 'Stroke' })).toBeNull();
     rerender(<DrawToolbar tool="ink" stroke={DEFAULT_STROKE} {...props} />);
@@ -62,6 +66,17 @@ describe('DrawToolbar', () => {
     expect(props.onStroke).toHaveBeenCalledWith({ widthPt: 6 });
     rerender(<DrawToolbar tool="select" stroke={null} {...props} />);
     expect(document.activeElement).toBe(getByRole('button', { name: 'Select' }));
+  });
+
+  it('offers the look of the next text box where there is one, named, and changes it', () => {
+    const onTextStyle = vi.fn();
+    const props = { onTool: vi.fn(), color: PALETTE[4]!.color, recentColors: [], onColor: vi.fn(), stroke: null, onStroke: vi.fn(), onTextStyle, onInvalidSize: vi.fn(), onImage: vi.fn(), allowed: true, ready: true };
+    const { getByRole, queryByRole, rerender } = render(<DrawToolbar tool="select" textStyle={null} {...props} />);
+    expect(queryByRole('group', { name: 'Text' })).toBeNull();
+    rerender(<DrawToolbar tool="freeText" textStyle={DEFAULT_TEXT_STYLE} {...props} />);
+    expect(getByRole('group', { name: 'Text' })).toBeTruthy();
+    fireEvent.click(getByRole('button', { name: 'Larger text' }));
+    expect(onTextStyle).toHaveBeenCalledWith({ sizePt: 13 });
   });
 
   it('keeps the tools focusable but off while a step runs; Select still works', () => {
@@ -105,7 +120,7 @@ describe('DrawToolbar', () => {
     expect(getByRole('button', { name: 'Image' }).getAttribute('aria-pressed')).toBe('false');
 
     rerender(
-      <DrawToolbar tool="stamp" onTool={vi.fn()} color={PALETTE[0]!.color} recentColors={[]} onColor={vi.fn()} stroke={null} onStroke={vi.fn()} onImage={onImage} allowed ready />,
+      <DrawToolbar tool="stamp" onTool={vi.fn()} color={PALETTE[0]!.color} recentColors={[]} onColor={vi.fn()} stroke={null} onStroke={vi.fn()} textStyle={null} onTextStyle={vi.fn()} onInvalidSize={vi.fn()} onImage={onImage} allowed ready />,
     );
     expect(getByRole('button', { name: 'Image' }).getAttribute('aria-pressed')).toBe('true');
   });

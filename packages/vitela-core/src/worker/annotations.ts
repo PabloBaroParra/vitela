@@ -17,7 +17,9 @@ import type {
   Annotation,
   AnnotationEdit,
   Comment,
+  FreeTextFont,
   FreeTextLayout,
+  FreeTextStyle,
   LineDash,
   PagePoint,
   PageRect,
@@ -31,6 +33,9 @@ import { pageArguments, type CoreGeometry, type Owned } from './pageText.js';
 /** A `StrokeStyle` as the core takes it: width in points, opacity in percent, dash. Unchecked: the core refuses. */
 type StrokeArguments = [widthPt: number | undefined, opacityPercent: number | undefined, dash: string | undefined];
 
+/** A `FreeTextStyle` as the core takes it: font, size in points, colour. Unchecked too. */
+type TextStyleArguments = [font: string | undefined, sizePt: number | undefined, rgb: number | undefined];
+
 /** core/pdf-wasm's annotation `EditCommand` constructors. Geometry in PDF space; colour `0xRRGGBB`. */
 export interface CoreAnnotationEdits {
   addHighlight(page: number, x: number, y: number, width: number, height: number, rgb: number): Owned;
@@ -39,7 +44,8 @@ export interface CoreAnnotationEdits {
   addShape(page: number, x: number, y: number, width: number, height: number, rgb: number, ...stroke: StrokeArguments): Owned;
   addInk(page: number, points: Float64Array, rgb: number, ...stroke: StrokeArguments): Owned;
   addNote(page: number, x: number, y: number, width: number, height: number, contents: string): Owned;
-  addFreeText(page: number, x: number, y: number, width: number, height: number, contents: string): Owned;
+  addFreeText(page: number, x: number, y: number, width: number, height: number, contents: string, ...style: TextStyleArguments): Owned;
+  restyleFreeText(id: number, ...style: TextStyleArguments): Owned;
   addStamp(page: number, image: Uint8Array, x: number, y: number, width: number, height: number): Owned;
   moveAnnotation(id: number, dx: number, dy: number): Owned;
   duplicateAnnotation(id: number, dx: number, dy: number): Owned;
@@ -77,6 +83,9 @@ export interface CoreAnnotation extends Owned {
   readonly strokeWidthPt: number | undefined;
   readonly strokeOpacityPercent: number | undefined;
   readonly strokeDash: string | undefined;
+  /** The font and size of its text; only for `freeText`, whose `color` is the text's. */
+  readonly font: string | undefined;
+  readonly textSizePt: number | undefined;
   readonly contents: string;
   readonly layout: CoreFreeTextLines | undefined;
 }
@@ -158,6 +167,11 @@ function strokeArguments(stroke: Partial<StrokeStyle> = {}): StrokeArguments {
   return [stroke.widthPt, stroke.opacityPercent, stroke.dash];
 }
 
+/** What `style` leaves out crosses as absent, as a stroke's does. */
+function textStyleArguments(style: Partial<FreeTextStyle> = {}): TextStyleArguments {
+  return [style.font, style.sizePt, style.color && packRgb(style.color)];
+}
+
 /**
  * The core command for `edit`. `frameOf` gives the frame of a page by
  * position, `pageOf` the position of an annotation's page in the snapshot,
@@ -215,7 +229,7 @@ export function annotationCommand(
     }
     case 'addFreeText': {
       const [x, y, width, height] = box(edit.page, edit.rect);
-      return edits.addFreeText(edit.page, x, y, width, height, edit.contents);
+      return edits.addFreeText(edit.page, x, y, width, height, edit.contents, ...textStyleArguments(edit.style));
     }
     case 'addStamp': {
       const [x, y, width, height] = box(edit.page, edit.rect);
@@ -235,6 +249,8 @@ export function annotationCommand(
       return edits.recolorAnnotation(edit.id, packRgb(edit.color));
     case 'restrokeAnnotation':
       return edits.restrokeAnnotation(edit.id, ...strokeArguments(edit.stroke));
+    case 'restyleFreeText':
+      return edits.restyleFreeText(edit.id, ...textStyleArguments(edit.style));
     case 'retextAnnotation':
       return edits.retextAnnotation(edit.id, edit.contents);
     case 'removeAnnotation':
@@ -306,7 +322,8 @@ function decodeAnnotation(entry: CoreAnnotation, frame: PageFrame): Annotation |
       const layout = entry.layout;
       if (!layout) return null;
       try {
-        return { ...base, kind, rect, contents: entry.contents, layout: freeTextLayout(layout) };
+        const style = decodeTextStyle(entry);
+        return style && { ...base, kind, rect, contents: entry.contents, style, layout: freeTextLayout(layout) };
       } finally {
         layout.free();
       }
@@ -322,6 +339,14 @@ function decodeStroke({ strokeWidthPt, strokeOpacityPercent, strokeDash }: CoreA
   const dash = DASHES.find((known) => known === strokeDash);
   if (strokeWidthPt === undefined || strokeOpacityPercent === undefined || !dash) return null;
   return { widthPt: strokeWidthPt, opacityPercent: strokeOpacityPercent, dash };
+}
+
+const FONTS: readonly FreeTextFont[] = ['helvetica', 'timesRoman', 'courier'];
+
+function decodeTextStyle({ font, textSizePt, color }: CoreAnnotation): FreeTextStyle | null {
+  const known = FONTS.find((name) => name === font);
+  if (!known || textSizePt === undefined || color === undefined) return null;
+  return { font: known, sizePt: textSizePt, color: unpackRgb(color) };
 }
 
 /** Copies the core's comments into plain ones on the page as drawn and frees them. */

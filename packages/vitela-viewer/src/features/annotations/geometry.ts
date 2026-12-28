@@ -4,7 +4,7 @@
 // Pure: the layer draws in an SVG whose units are those same points, so no
 // zoom math lives here.
 
-import type { AnnotationEdit, MarkupKind, PageRect, PageRects, Rgb } from '@vitela/core';
+import type { AnnotationEdit, MarkupKind, PageRect, PageRects, PageSize, Rgb } from '@vitela/core';
 
 /** How thick an underline or strikeout is drawn, in points. */
 export const RULE_PT = 1.5;
@@ -81,6 +81,20 @@ export function freeTextFrame(rect: PageRect, rotationDegrees: number): TextFram
   const cx = rect.left + rect.width / 2;
   const cy = rect.top + rect.height / 2;
   return { width, height, transform: `translate(${cx} ${cy}) rotate(${turn}) translate(${-width / 2} ${-height / 2})` };
+}
+
+/** The page left, in points, beyond the edge of a text box its lines stack towards, which turns with the page. */
+export function roomUnderText(rect: PageRect, page: PageSize): number {
+  switch (quarterTurn(page.rotationDegrees)) {
+    case 0:
+      return page.heightPt - rect.top - rect.height;
+    case 90:
+      return rect.left;
+    case 180:
+      return rect.top;
+    case 270:
+      return page.widthPt - rect.left - rect.width;
+  }
 }
 
 /** Floats per rect in a `PageRects` buffer: left, top, width, height. */

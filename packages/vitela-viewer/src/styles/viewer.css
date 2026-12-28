@@ -336,9 +336,8 @@
   stroke-dasharray: 4 3;
 }
 
+/* Its font and colour are the box's own (`textCss`). */
 .annotation-mark--free-text text {
-  font-family: Helvetica, Arial, sans-serif;
-  fill: #000;
   white-space: pre;
 }
 
@@ -582,7 +581,8 @@
 }
 
 .annotation-toolbar .draw-recent__label,
-.annotation-toolbar .stroke-controls__label {
+.annotation-toolbar .stroke-controls__label,
+.annotation-toolbar .text-look__points label {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -591,9 +591,31 @@
   white-space: nowrap;
 }
 
+/* The font and the size of a text box go side by side in its toolbar. */
+.annotation-toolbar .text-box-look {
+  align-items: center;
+}
+
+.text-box-look .text-look__stepper input {
+  width: 4.5em;
+  padding: 4px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--control-bg);
+  color: var(--text);
+  font: inherit;
+}
+
 @media (pointer: coarse) {
   .stroke-controls select {
     min-height: 40px;
+  }
+
+  .text-box-look select,
+  .text-box-look button,
+  .text-box-look input {
+    min-width: 44px;
+    min-height: 44px;
   }
 
   .draw-toolbar__colors .draw-color,

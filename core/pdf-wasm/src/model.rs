@@ -213,8 +213,8 @@ mod transform;
 mod watermark;
 
 pub use annotation::{
-    free_text_layout, stamp_placement, AnnotationEdit, AnnotationShape, AnnotationView, Stroke,
-    StrokeChange,
+    font_name, free_text_layout, stamp_placement, AnnotationEdit, AnnotationShape, AnnotationView,
+    BoxStyleChange, Stroke, StrokeChange,
 };
 pub use comment::{CommentEdit, CommentFreeze};
 pub use compress::{

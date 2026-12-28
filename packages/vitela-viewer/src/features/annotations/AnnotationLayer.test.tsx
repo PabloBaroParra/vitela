@@ -34,6 +34,7 @@ describe('AnnotationLayer', () => {
         kind: 'freeText',
         rect: { left: 100, top: 600, width: 200, height: 40 },
         contents: 'Hello\nworld',
+        style: { font: 'helvetica', sizePt: 12, color: { r: 0, g: 0, b: 0 } },
         layout: {
           fontSizePt: 12,
           overflow: false,
@@ -101,12 +102,16 @@ describe('AnnotationLayer', () => {
       kind: 'freeText',
       rect: { left: 100, top: 200, width: 20, height: 60 },
       contents: 'Hi',
+      style: { font: 'courier', sizePt: 12, color: { r: 1, g: 2, b: 3 } },
       layout: { fontSizePt: 12, overflow: false, lines: [{ text: 'Hi', xPt: 0, baselineFromTopPt: 12 }] },
     };
     const { container } = render(<AnnotationLayer page={turned} annotations={[annotation]} />);
     expect(container.querySelector('[data-annotation-id="1"]')!.getAttribute('transform')).toBe(
       'translate(110 230) rotate(90) translate(-30 -10)',
     );
+    const text = container.querySelector('text')!;
+    expect(text.style.fontFamily).toContain('Courier');
+    expect(text.style.fill).toBe('rgb(1, 2, 3)');
   });
 
   it('draws a stamp with the image kept for its id, else the placeholder box', () => {

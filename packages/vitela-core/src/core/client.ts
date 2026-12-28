@@ -26,6 +26,7 @@ import type {
   FlattenedDocument,
   FormField,
   FreeTextLayout,
+  FreeTextStyle,
   DuplicatedDocument,
   ImportedDocument,
   OpenedDocument,
@@ -164,8 +165,8 @@ export class EngineClient implements Engine {
     return this.send({ kind: 'formFields', document });
   }
 
-  freeTextLayout(contents: string, widthPt: number, heightPt: number): Promise<FreeTextLayout> {
-    return this.send({ kind: 'freeTextLayout', contents, widthPt, heightPt });
+  freeTextLayout(contents: string, widthPt: number, heightPt: number, style?: Partial<FreeTextStyle>): Promise<FreeTextLayout> {
+    return this.send({ kind: 'freeTextLayout', contents, widthPt, heightPt, ...(style && { style }) });
   }
 
   stampPlacement(document: DocumentHandle, pageIndex: number, image: Uint8Array, anchor: PagePoint): Promise<PageRect> {

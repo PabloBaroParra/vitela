@@ -11,6 +11,7 @@
 import { memo, useId } from 'react';
 import type { Annotation, PageSize } from '@vitela/core';
 import { colorCss, freeTextFrame, markupRule, RULE_PT } from './geometry';
+import { textCss } from './textBoxStyle';
 import { InkLine } from './InkLine';
 import { lineProps, strokedBox } from './stroke';
 
@@ -148,6 +149,7 @@ function Mark({ annotation, rotation, clipId, image }: MarkProps) {
       // The core's layout, in the box's own frame; opaque, like the saved appearance.
       const frame = freeTextFrame(annotation.rect, rotation);
       const { layout } = annotation;
+      const css = textCss(annotation.style);
       return (
         <g {...tag} className="annotation-mark annotation-mark--free-text" transform={frame.transform}>
           <clipPath id={clipId}>
@@ -155,7 +157,7 @@ function Mark({ annotation, rotation, clipId, image }: MarkProps) {
           </clipPath>
           <g clipPath={`url(#${clipId})`}>
             {layout.lines.map((line, index) => (
-              <text key={index} x={line.xPt} y={line.baselineFromTopPt} fontSize={layout.fontSizePt}>
+              <text key={index} x={line.xPt} y={line.baselineFromTopPt} fontSize={layout.fontSizePt} style={css}>
                 {line.text}
               </text>
             ))}

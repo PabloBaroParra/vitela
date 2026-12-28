@@ -10,9 +10,14 @@
 import type { ParagraphOffer, Rgb, TextAlignment, TextRunOffer, TextStyleChange, TextStyleRefusal } from '@vitela/core';
 import { sameColor } from '../annotations/geometry';
 
+/** The smallest and the largest size a text takes, in points. */
+export interface SizeRange {
+  readonly min: number;
+  readonly max: number;
+}
+
 /** The sizes the core takes (`pdf_edit::TEXT_SIZES_PT`), in points. */
-const MIN_SIZE_PT = 1;
-const MAX_SIZE_PT = 1000;
+const TEXT_SIZES: SizeRange = { min: 1, max: 1000 };
 /** Which line spacings a paragraph takes goes by its size, and is the core's to say: here, more than nothing. */
 const MIN_LEADING_PT = 0.01;
 /**
@@ -149,8 +154,8 @@ interface FieldRule {
 
 export const LOOK_FIELDS: Record<LookField, FieldRule> = {
   size: {
-    parse: parseSize,
-    step: stepSize,
+    parse: (text) => parseSize(text),
+    step: (size, by) => stepSize(size, by),
     of: ({ size }) => (size === 'mixed' ? null : size),
     change: (sizePt) => ({ sizePt }),
     invalid: 'content.sizeInvalid',
@@ -180,14 +185,14 @@ export const LOOK_FIELDS: Record<LookField, FieldRule> = {
 export const FIELD_ORDER: readonly LookField[] = ['size', 'letters', 'leading'];
 
 /** The size typed as `text`, or `null` for what is none, or out of range. */
-export function parseSize(text: string): number | null {
+export function parseSize(text: string, { min, max }: SizeRange = TEXT_SIZES): number | null {
   const size = parsePoints(text);
-  return size !== null && size >= MIN_SIZE_PT && size <= MAX_SIZE_PT ? size : null;
+  return size !== null && size >= min && size <= max ? size : null;
 }
 
 /** `size` a step of `by` points on, within the range. */
-export function stepSize(size: number, by: number): number {
-  return rounded(Math.min(MAX_SIZE_PT, Math.max(MIN_SIZE_PT, size + by)));
+export function stepSize(size: number, by: number, { min, max }: SizeRange = TEXT_SIZES): number {
+  return rounded(Math.min(max, Math.max(min, size + by)));
 }
 
 /** The letter spacing typed as `text`, none and less than that too, or `null` for what is no number. */

@@ -12,8 +12,12 @@ export const SIGNATURES_WOULD_BE_INVALIDATED = 'SignaturesWouldBeInvalidated';
 export const EDIT_NOT_PERMITTED = 'EditNotPermitted';
 /** The core cannot do this to this document (for Remove password: it has no password). */
 export const UNSUPPORTED_OPERATION = 'UnsupportedOperation';
-/** Free text holds a character the box's font (Helvetica) cannot show; the message names it. */
+/** Free text holds a character no font of a text box can show; the message names it. */
 export const ENCODING_GAP = 'EncodingGap';
+/** The page ends before the text of a text box does, in the font or size asked for, however far down the box grew. */
+export const TEXT_BOX_NO_ROOM = 'TextBoxNoRoom';
+/** One letter of a text box, in the font or size asked for, would be wider than the box. */
+export const TEXT_BOX_TOO_NARROW = 'TextBoxTooNarrow';
 /** No annotation of this session has that id (removed, or undone away). */
 export const ANNOTATION_NOT_FOUND = 'AnnotationNotFound';
 /** A stamp's bytes are not a PNG or JPEG the engine can decode. */

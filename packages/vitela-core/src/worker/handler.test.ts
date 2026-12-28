@@ -965,7 +965,7 @@ describe('handleRequest', () => {
     const replies = [
       await handleRequest(engine, { id: 1, request: { kind: 'annotations', document: 5 } }),
       await handleRequest(engine, { id: 2, request: { kind: 'comments', document: 5 } }),
-      await handleRequest(engine, { id: 3, request: { kind: 'freeTextLayout', contents: 'Hi', widthPt: 50, heightPt: 20 } }),
+      await handleRequest(engine, { id: 3, request: { kind: 'freeTextLayout', contents: 'Hi', widthPt: 50, heightPt: 20, style: { sizePt: 9 } } }),
       await handleRequest(engine, {
         id: 4,
         request: { kind: 'stampPlacement', document: 5, pageIndex: 1, image, anchor: { x: 5, y: 6 } },
@@ -982,7 +982,7 @@ describe('handleRequest', () => {
     expect(calls).toEqual([
       ['annotations', 5],
       ['comments', 5],
-      ['freeTextLayout', 'Hi', 50, 20],
+      ['freeTextLayout', 'Hi', 50, 20, { sizePt: 9 }],
       ['stampPlacement', 5, 1, image, { x: 5, y: 6 }],
       ['commentThreads', 5],
     ]);
@@ -1020,7 +1020,7 @@ describe('handleRequest', () => {
   });
 
   it('forwards EncodingGap by name, so a dialog can stay open', async () => {
-    const failure = new Error("'日' cannot be shown in Helvetica (WinAnsi)");
+    const failure = new Error("'日' cannot be shown in this font (WinAnsi)");
     failure.name = 'EncodingGap';
     const engine = fakeEngine({
       freeTextLayout: async () => {

@@ -1,10 +1,11 @@
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { EngineError, ENCODING_GAP } from '@vitela/core';
-import type { FreeTextLayout } from '@vitela/core';
+import type { Engine, FreeTextLayout, PageSize } from '@vitela/core';
 import { fakeEngine } from '../../test/fakeEngine';
 import { DraftDialog } from './DraftDialog';
 import type { Draft } from './useDrawing';
+import { DEFAULT_TEXT_STYLE } from './textBoxStyle';
 
 // jsdom has no modal <dialog>: model just enough of it for the component.
 beforeAll(() => {
@@ -23,10 +24,13 @@ const draft = (overrides: Partial<Draft> = {}): Draft => ({
   pageKey: '0/0',
   rect: { left: 10, top: 10, width: 200, height: 50 },
   frame: { width: 200, height: 50 },
+  style: { ...DEFAULT_TEXT_STYLE, font: 'timesRoman', sizePt: 16 },
   busy: false,
   error: null,
   ...overrides,
 });
+
+const LETTER: PageSize = { widthPt: 612, heightPt: 792, rotationDegrees: 0 };
 
 const LAYOUT: FreeTextLayout = {
   fontSizePt: 12,
@@ -34,7 +38,7 @@ const LAYOUT: FreeTextLayout = {
   overflow: false,
 };
 
-function dialog(shown: Draft, freeTextLayout = vi.fn(async () => LAYOUT)) {
+function dialog(shown: Draft, freeTextLayout: Engine['freeTextLayout'] = vi.fn(async () => LAYOUT), page = LETTER) {
   const onSubmit = vi.fn();
   const onCancel = vi.fn();
   const onChange = vi.fn();
@@ -42,6 +46,7 @@ function dialog(shown: Draft, freeTextLayout = vi.fn(async () => LAYOUT)) {
     <DraftDialog
       engine={fakeEngine({ freeTextLayout })}
       draft={shown}
+      page={page}
       onChange={onChange}
       onSubmit={onSubmit}
       onCancel={onCancel}
@@ -84,15 +89,36 @@ describe('DraftDialog', () => {
     expect(getByRole('dialog', { name: 'Add a text box' })).toBeTruthy();
     fireEvent.change(field, { target: { value: 'Hello there' } });
     await waitFor(() => expect(container.querySelector('.free-text-preview text')?.textContent).toBe('Hello there'));
-    expect(freeTextLayout).toHaveBeenLastCalledWith('Hello there', 50, 200);
+    expect(freeTextLayout).toHaveBeenLastCalledWith('Hello there', 50, 200, { ...DEFAULT_TEXT_STYLE, font: 'timesRoman', sizePt: 16 });
     expect(getByRole('img', { name: 'Text box preview' }).getAttribute('viewBox')).toBe('0 0 50 200');
   });
 
+  it('says before it is sent that a letter is wider than the box, or that the page has no room for the text', async () => {
+    // The core's answer for text 100 pt high.
+    const layout = vi.fn(async (_text: string, _width: number, height: number) => ({ ...LAYOUT, overflow: height < 100 }));
+    const box = { left: 10, top: 700, width: 200, height: 50 };
+    const caption = async (shown: Partial<Draft>, page = LETTER) => {
+      const view = dialog(draft({ tool: 'freeText', rect: box, ...shown }), layout, page);
+      fireEvent.change(view.field, { target: { value: 'Hello' } });
+      await waitFor(() => expect(view.container.querySelector('.free-text-preview text')).toBeTruthy());
+      const said = view.container.querySelector('figcaption')!.textContent;
+      view.unmount();
+      return said;
+    };
+    expect(await caption({ frame: { width: 15, height: 50 } })).toMatch(/wider than the box/);
+    expect(await caption({})).toMatch(/no room on the page/);
+    expect(await caption({ rect: { ...box, top: 600 } })).toMatch(/will be cut off/);
+    // A quarter turn: the text stacks towards the left of the page as drawn.
+    const turned = { ...LETTER, rotationDegrees: 90 };
+    expect(await caption({ rect: { ...box, left: 10, top: 100 } }, turned)).toMatch(/no room on the page/);
+    expect(await caption({ rect: { ...box, left: 60, top: 100 } }, turned)).toMatch(/will be cut off/);
+  });
+
   it('shows at once a character the core will not lay out', async () => {
-    const gap = vi.fn(() => Promise.reject(new EngineError(ENCODING_GAP, "'日' cannot be shown in Helvetica (WinAnsi)")));
+    const gap = vi.fn(() => Promise.reject(new EngineError(ENCODING_GAP, "'日' cannot be shown in this font (WinAnsi)")));
     const { field, findByRole } = dialog(draft({ tool: 'freeText' }), gap);
     fireEvent.change(field, { target: { value: '日' } });
-    expect((await findByRole('alert')).textContent).toBe("'日' cannot be shown in Helvetica (WinAnsi)");
+    expect((await findByRole('alert')).textContent).toBe("'日' cannot be shown in this font (WinAnsi)");
     expect(field.getAttribute('aria-invalid')).toBe('true');
   });
 

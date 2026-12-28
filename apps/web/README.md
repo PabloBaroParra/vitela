@@ -310,7 +310,7 @@ touch at 360 px and in one row at 1280 px, in both languages.
   CSS size. It draws every kind the snapshot carries: markup (highlight at
   45 % with `multiply`, underline/strikeout as a 1.5 pt rule), shape and ink
   (each with its own width, opacity and dash, see **Stroke**), a note icon (its text as the tooltip), free text from the core's
-  layout (Helvetica, the box's own frame turned with the page) and a dashed
+  layout (in the box's own font and colour, its frame turned with the page) and a dashed
   placeholder box for a stamp (the engine hands no image back). The session's
   annotations are not in pdfium's bitmap until a save writes them; the file's
   own annotations are, so a freshly opened document has an empty layer.
@@ -349,7 +349,8 @@ touch at 360 px and in one row at 1280 px, in both languages.
 - **Drawing tools** (`Draw` toolbar): Select (the default: the text layer has
   the pointer) / Ink / Shape / Note / Free text, `aria-pressed`, plus a colour
   for ink and shapes (a five-swatch palette starting at the core's default
-  yellow, and any other: see **Colours**; notes and text boxes have no colour in the core). An armed tool
+  yellow, and any other: see **Colours**; a note has no colour in the core, a text box one of its own: see
+  **Text of a box**). An armed tool
   mounts a `DrawingLayer` on top of every page slot that takes the pointer
   (pointer events, captured for the gesture; the text layer gets no input and
   the selection is dropped) and previews the stroke or box in page points; a
@@ -361,20 +362,23 @@ touch at 360 px and in one row at 1280 px, in both languages.
   space whatever the `/Rotate`. Ink is one `addInk` per stroke (points closer
   than 0.5 pt dropped, kept on the page); a shape is the traced box, or a
   144 × 36 pt box for a click; a note is a 24 pt box at the click; a text box
-  is the traced box (at least the core's 16 × 17.8 pt minimum) or 200 × 50 pt
+  is the traced box (at least the core's minimum, one letter by one line: 16 ×
+  17.8 pt at 12 pt, less under it) or 200 × 50 pt
   for a click — the native shells' sizes, with an 8 pt drag threshold. Both
-  text-box sizes are the box's own text frame, so on a `/Rotate 90`/`270` page
+  text-box sizes grow with text over 12 pt (the traced one's minimum also shrinks
+  under it), and are the box's own text frame, so on a `/Rotate 90`/`270` page
   the drawn box has them sideways (`drawnSize`). Note and Free text open a
   modal dialog (`TextDialog`, its text area focused; Ctrl/⌘+Enter adds;
   Cancel and Escape wait while Add is in flight, since the edit is already
   queued, and a dialog the browser closes on its own — Chromium's second
   Escape in a row — opens again while its draft is shown); the text box's dialog previews the core's layout
   (`freeTextLayout`, asked when typing pauses, in the box's own frame) and
-  shows at once a character Helvetica cannot show. Every drawn annotation is
+  shows at once a character its font cannot show. Every drawn annotation is
   one undo step through `useAnnotationEdits.add`: refused while a step runs
   (a stroke or shape refused that way says so in the viewer's notice, via
   `notify`), and checked against the page the gesture began on (`pageKey`). An
-  `EncodingGap` from the core keeps the dialog open with its message; any
+  `EncodingGap` from the core keeps the dialog open with its message, and so
+  does a text box that cannot hold its text (see Text of a box); any
   other failure closes it and shows in the viewer. The tools are
   `aria-disabled` (Select excepted) while a step runs and, with a note saying
   why, when the document forbids annotations.
@@ -394,6 +398,29 @@ touch at 360 px and in one row at 1280 px, in both languages.
   line wholly inside its box (`strokedBox`). Known limits: where a
   rectangle's dashes start may differ, and so may the ends of a line thicker
   than its box.
+- **Text of a box** (`TextBoxControls`, `useTextSize`, `textBoxStyle.ts`): the
+  font (Helvetica, Times Roman or Courier), the size (4 to 400 pt, two
+  decimals, a comma or a dot) and the colour of a text box, as Linux's
+  Appearance card has them. In the `Draw` toolbar while Free text is armed,
+  where Linux has none: the next box takes them, and the one after, while the
+  viewer is open; the colour is the text's own (black at first), not that of ink
+  and shapes. And in the selected box's toolbar, where each is one undo step
+  (`restyleFreeText`). The size field is Edit content's (`PointsField`): it goes
+  in with Enter, as it is left, with Save, and with the press that places the
+  box; one still being typed as another box is selected goes to its own. What is
+  no size puts the field back and says so. Typed and not entered before a drag of
+  the same box, it goes in with the press as its own step, and the drag still ends
+  where it was shown (a size refused is still explained once the drag lands); a dialog of the box (Resize…) asked for meanwhile opens once
+  it has landed, with the box as it is then. A box whose text no longer fits grows
+  down in the same step (the core's `restyle_free_text`; one whose text already
+  ran past it, only if it would run further); with no room left on the page, or
+  one letter wider than the box, nothing changes and the notice says which. A new box is held to
+  the same: text no box from its top to the page's edge would hold is refused, its
+  dialog kept, and the preview says so first; text that only runs past the box is
+  added cut off, with the preview's warning. The preview, the page and the file
+  have the core's own lines; the letters are the system's face for that font. What a change leaves is said
+  in the viewer's live region. A text box the file carries is its own, as on
+  Linux: it is not selected, so not changed. E2E: `e2e/text-box-style.spec.ts`.
 - **Show annotations** (`visibilityStore.ts`; Linux's zoom-menu check item): a
   toggle (`aria-pressed`) in the Annotate panel, after **Comments** (the bar
   above the pages has no room for it in Spanish at 1280 px), takes every
@@ -521,7 +548,7 @@ touch at 360 px and in one row at 1280 px, in both languages.
   them still selects text and lets go). Drag moves it, its corner handles
   resize it (a stamp in proportion; ink cannot be resized), and the floating
   `Annotation` toolbar has Move to…, Duplicate, Resize…, Edit text… (text boxes), the
-  colours (the palette, any other and the recent ones: markup, shapes, ink), the stroke (shapes, ink) and Delete. From the keyboard: Tab reaches it,
+  colours (the palette, any other and the recent ones: markup, shapes, ink, text boxes), the stroke (shapes, ink), the font and size (text boxes) and Delete. From the keyboard: Tab reaches it,
   Enter selects, arrows move by 1 pt (Shift 12), Alt+arrows resize, Delete
   removes, Escape lets go; on a focused handle the arrows move that corner.
   The keys belong to the selected annotation's own elements, so the arrows

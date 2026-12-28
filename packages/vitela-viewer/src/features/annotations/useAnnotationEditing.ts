@@ -17,14 +17,21 @@ import type { ChangeOptions, ChangeOutcome } from './useAnnotationEdits';
 /** The slice of `useAnnotationEdits` this needs. */
 interface AnnotationChanges {
   readonly change: (id: number, expectedKey: string, build: EditBuild, options?: ChangeOptions) => Promise<ChangeOutcome>;
+  readonly noticed: () => number;
 }
 
 /** What the annotations on a page call: the same object for every page. */
 export interface AnnotationInput {
   readonly select: (id: number) => void;
   readonly deselect: () => void;
-  /** `grabbed`: as in `ChangeOptions`. */
-  readonly change: (annotation: Annotation, pageKey: string, build: EditBuild, grabbed?: Annotation) => Promise<void>;
+  readonly change: (
+    annotation: Annotation,
+    pageKey: string,
+    build: EditBuild,
+    drag?: Pick<ChangeOptions, 'grabbed' | 'noticedBefore'>,
+  ) => Promise<void>;
+  /** How many messages the viewer has shown so far. */
+  readonly noticed: () => number;
   readonly remove: (annotation: Annotation, pageKey: string) => void;
   /** A press, drag or resize of annotation `id` is under way until what this answers is called: the selection stays on it. */
   readonly hold: (id: number) => () => void;
@@ -74,7 +81,7 @@ export function useAnnotationEditing(
   if (selectedId !== null && !selected) setSelectedId(null);
   if (dialog && dialog.id !== selected?.id) setDialog(null);
 
-  const { change: queue } = edits;
+  const { change: queue, noticed } = edits;
   const select = useCallback(
     (id: number) => {
       setSelectedId(id);
@@ -84,8 +91,8 @@ export function useAnnotationEditing(
   );
   const deselect = useCallback(() => setSelectedId(null), []);
   const change = useCallback(
-    async (annotation: Annotation, pageKey: string, build: EditBuild, grabbed?: Annotation) => {
-      await queue(annotation.id, pageKey, build, { grabbed });
+    async (annotation: Annotation, pageKey: string, build: EditBuild, drag?: ChangeOptions) => {
+      await queue(annotation.id, pageKey, build, drag);
     },
     [queue],
   );
@@ -107,13 +114,21 @@ export function useAnnotationEditing(
     return () => void holds.current.delete(held);
   }, []);
   const input = useMemo<AnnotationInput | null>(
-    () => (enabled ? { select, deselect, change, remove, hold, focusLost } : null),
-    [enabled, select, deselect, change, remove, hold, focusLost],
+    () => (enabled ? { select, deselect, change, noticed, remove, hold, focusLost } : null),
+    [enabled, select, deselect, change, noticed, remove, hold, focusLost],
   );
 
+  /** The last change asked from the toolbar, until it ends. */
+  const changing = useRef<Promise<unknown> | null>(null);
   /** A change of the selected annotation asked from its toolbar; ends once it is made or refused, and says which. */
-  const changeSelected = async (build: EditBuild): Promise<ChangeOutcome> =>
-    selected ? queue(selected.id, keyOf(selected.pageIndex), build) : { status: 'refused' };
+  const changeSelected = async (build: EditBuild, options?: ChangeOptions): Promise<ChangeOutcome> => {
+    if (!selected) return { status: 'refused' };
+    const asked = queue(selected.id, keyOf(selected.pageIndex), build, options);
+    changing.current = asked;
+    const outcome = await asked;
+    if (changing.current === asked) changing.current = null;
+    return outcome;
+  };
   const removeSelected = () => {
     if (selected) remove(selected, keyOf(selected.pageIndex));
   };
@@ -172,8 +187,15 @@ export function useAnnotationEditing(
     });
   };
 
+  /** Once what its toolbar asked for has landed (its text may have grown the box): the dialog starts from the annotation as it is then, if still selected. */
   const openDialog = (kind: DialogKind) => {
-    if (selected) setDialog({ kind, id: selected.id, busy: false, error: null });
+    if (!selected) return;
+    const { id } = selected;
+    const open = () => {
+      if (changing.current) void changing.current.then(open);
+      else setDialog((shown) => shown ?? { kind, id, busy: false, error: null });
+    };
+    open();
   };
   const cancelDialog = useCallback(() => setDialog((shown) => (shown?.busy ? shown : null)), []);
   /** What was typed changed: the core's last refusal no longer describes it. */
