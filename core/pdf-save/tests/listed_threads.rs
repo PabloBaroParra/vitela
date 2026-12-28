@@ -286,3 +286,54 @@ fn an_imported_pages_rows_go_with_its_own_threads() {
         ]
     );
 }
+
+/// A save takes a removed comment's `/RT /Group` members off the page with
+/// it: the threads listed are the ones a save keeps.
+#[test]
+fn what_leaves_the_file_with_a_removed_comment_is_no_longer_listed() {
+    let (base, mut document) = open(&page_of(&[
+        ("Check", None, Dictionary::new()),
+        ("Say it better", Some(0), grouped()),
+        ("", Some(0), grouped()),
+        ("Through one without text", Some(2), grouped()),
+        ("An answer to a member", Some(1), Dictionary::new()),
+        ("Other", None, Dictionary::new()),
+        ("Stays", Some(5), grouped()),
+    ]));
+    let imported = ImportedSourceRegistry::new();
+    let whole = rows(&base, &document);
+    assert_eq!(whole.len(), 6);
+    let root = comment_threads(&document, &base, &imported)
+        .into_iter()
+        .find(|thread| thread.root.contents == "Check")
+        .and_then(|thread| thread.root.annotation)
+        .expect("lifted");
+    let removal = pdf_annotate::remove_comment_thread(&document.annotations, root).unwrap();
+    let mut log = pdf_document::EditLog::new();
+    assert!(log.apply(&mut document, removal));
+
+    let roots = |document: &Document, base: &LopdfDocument| -> Vec<String> {
+        let mut roots: Vec<_> = listed_threads(document, base, &imported)
+            .into_iter()
+            .map(|entry| entry.thread.root.contents)
+            .collect();
+        roots.sort();
+        roots
+    };
+    let left = roots(&document, &base);
+    assert_eq!(left, ["An answer to a member", "Other", "Stays"]);
+    let written = pdf_save::save_document(pdf_save::SaveInput {
+        document: &document,
+        base: &base,
+        original_bytes: None,
+        intent: pdf_save::SaveIntent::Default,
+        signatures: pdf_save::SignatureAcknowledgement::Unacknowledged,
+        imported_sources: pdf_save::ImportedSources::none(),
+    })
+    .expect("saves");
+    let (saved_base, saved) = open(&written);
+    assert_eq!(roots(&saved, &saved_base), left);
+
+    assert!(log.undo(&mut document));
+    assert_eq!(rows(&base, &document), whole);
+}

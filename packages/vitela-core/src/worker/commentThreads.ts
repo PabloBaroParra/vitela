@@ -22,6 +22,8 @@ export interface CoreCommentThread extends CoreCommentReply {
   readonly resolved: boolean;
   readonly status: string | undefined;
   readonly annotationId: number | undefined;
+  readonly frozen: string | undefined;
+  readonly textEditable: boolean;
   /** Copies, each to be freed on its own. */
   readonly replies: CoreCommentReply[];
   /** Rows of the flat list; copies too. */
@@ -45,6 +47,9 @@ export function commentThreads(entries: CoreCommentThread[], frameOf: (page: num
         // One of these names, or none: the core's `status`.
         status: (entry.status as ReviewStatus | undefined) ?? null,
         annotationId: entry.annotationId ?? null,
+        // As `status`: one of the core's names.
+        frozen: (entry.frozen as CommentThread['frozen']) ?? null,
+        textEditable: entry.textEditable,
         replies: entry.replies.map(freed(written)),
         listed: entry.listed.map(freed(({ contents, author }: CoreComment) => ({ contents, author: author ?? null }))),
       });

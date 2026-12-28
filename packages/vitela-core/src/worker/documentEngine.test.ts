@@ -318,6 +318,10 @@ function fakeCore(
     restrokeAnnotation: annotation('restrokeAnnotation'),
     retextAnnotation: annotation('retextAnnotation'),
     removeAnnotation: annotation('removeAnnotation'),
+    addCommentReply: annotation('addCommentReply'),
+    setCommentResolved: annotation('setCommentResolved'),
+    setCommentText: annotation('setCommentText'),
+    removeCommentThread: annotation('removeCommentThread'),
     setFieldText: (id, value) => command({ kind: 'fill', op: 'setFieldText', id, value }),
     setFieldChecked: (id, value) => command({ kind: 'fill', op: 'setFieldChecked', id, value }),
     setFieldChoice: (id, value) => command({ kind: 'fill', op: 'setFieldChoice', id, value }),
@@ -438,7 +442,13 @@ function fakeCore(
     const replace = (changed: FakeAnnotation) => ({ next: entry.annotations.map((a) => (a === target ? changed : a)) });
     switch (op) {
       case 'removeAnnotation':
+      case 'removeCommentThread':
         return { next: others };
+      case 'addCommentReply':
+      case 'setCommentResolved':
+        return { next: entry.annotations };
+      case 'setCommentText':
+        return replace({ ...target, contents: args[1] as string });
       case 'moveAnnotation': {
         const [dx, dy] = args.slice(1) as number[];
         const [x, y, w, h] = target.rect;
@@ -1114,6 +1124,8 @@ function fakeCore(
           resolved: true,
           status: 'Completed',
           annotationId: undefined,
+          frozen: 'readOnly',
+          textEditable: false,
           replies: [{ contents: 'Fixed', author: 'Ben', date: undefined, fileDate: undefined, free: () => freed.push('reply') }],
           listed: [
             {
@@ -2243,6 +2255,24 @@ describe('documentEngine annotations', () => {
     expect(removed.annotations).toEqual([]);
   });
 
+  it('passes what is done to a comment thread through by the id of its comment', async () => {
+    const { core, edits, applied } = fakeCore();
+    const engine = documentEngine(core, upright, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    await engine.applyEdit(handle, { kind: 'addNote', page: 0, rect: box, contents: 'old' });
+    await engine.applyEdit(handle, { kind: 'addCommentReply', id: 0, contents: 'Yes\nand no' });
+    await engine.applyEdit(handle, { kind: 'setCommentResolved', id: 0, resolved: true });
+    const { annotations } = await engine.applyEdit(handle, { kind: 'setCommentText', id: 0, contents: 'new' });
+    expect(annotations).toMatchObject([{ kind: 'note', contents: 'new' }]);
+    await engine.applyEdit(handle, { kind: 'removeCommentThread', id: 0 });
+    expect(applied.slice(1).map((edit) => edit.kind === 'annotation' && [edit.op, ...edit.args])).toEqual([
+      ['addCommentReply', 0, 'Yes\nand no'],
+      ['setCommentResolved', 0, true],
+      ['setCommentText', 0, 'new'],
+      ['removeCommentThread', 0],
+    ]);
+  });
+
   it("leaves the order of refusals to the core: the permission before the page or the id", async () => {
     const { core, edits, freed, applied, refreshed } = fakeCore({ annotate: false });
     const engine = documentEngine(core, upright, edits);
@@ -2350,6 +2380,8 @@ describe('documentEngine annotations', () => {
         resolved: true,
         status: 'Completed',
         annotationId: null,
+        frozen: 'readOnly',
+        textEditable: false,
         replies: [{ contents: 'Fixed', author: 'Ben', date: null, fileDate: null }],
         listed: [{ contents: 'Completed set by Ben', author: 'Ben' }],
       },

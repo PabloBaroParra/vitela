@@ -26,3 +26,19 @@ export function useSaveWaitsFor(settled: () => Promise<unknown>): void {
   const waitForEdits = useContext(SaveWaitsForEditsContext);
   useEffect(() => waitForEdits?.(settled), [waitForEdits, settled]);
 }
+
+/**
+ * How a panel hands over the text open in it, to be sent when a save (or a
+ * print, a copy...) is asked for: unlike a field sent when it is left, it
+ * stays open wherever the focus goes (see `useSave`'s `sendWithSave`).
+ */
+export const SaveSendsTextContext = createContext<((send: () => void, unsent: boolean) => () => void) | null>(null);
+
+/**
+ * Makes each save send what `send` sends, while the screen is mounted.
+ * `unsent`: it holds words of the user's now, so the document counts as unsaved.
+ */
+export function useSaveSends(send: () => void, unsent: boolean): void {
+  const sendWithSave = useContext(SaveSendsTextContext);
+  useEffect(() => sendWithSave?.(send, unsent), [sendWithSave, send, unsent]);
+}

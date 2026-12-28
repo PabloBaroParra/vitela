@@ -20,8 +20,8 @@ use wasm_bindgen::prelude::*;
 
 use super::{js_error, Engine};
 use crate::model::{
-    AnnotationEdit, DocumentProperties, FieldAuthoring, FieldFill, ImageEdit, PageEdit, PathEdit,
-    SelectionEdit, TextBlockEdit, TextRunEdit, WatermarkRequest,
+    AnnotationEdit, CommentEdit, DocumentProperties, FieldAuthoring, FieldFill, ImageEdit,
+    PageEdit, PathEdit, SelectionEdit, TextBlockEdit, TextRunEdit, WatermarkRequest,
 };
 
 /// What an `EditCommand` carries: a page edit, an annotation edit, a form
@@ -32,6 +32,7 @@ use crate::model::{
 pub(super) enum Edit {
     Page(PageEdit),
     Annotation(AnnotationEdit),
+    Comment(CommentEdit),
     Form(FieldFill),
     FormAuthoring(FieldAuthoring),
     Metadata(DocumentProperties),
@@ -50,7 +51,8 @@ pub(super) enum Edit {
 }
 
 /// One edit for `Engine.applyEdit`: a page edit (here), an annotation edit
-/// (`engine/annotation.rs`), a form fill (`engine/form.rs`) or a change of
+/// (`engine/annotation.rs`), a change to a comment thread
+/// (`engine/comment.rs`), a form fill (`engine/form.rs`) or a change of
 /// the document's properties (`engine/metadata.rs`) or a watermark
 /// (`engine/watermark.rs`) or an edit of a page's text runs
 /// (`engine/text_run.rs`), text blocks (`engine/text_block.rs`), images
@@ -116,7 +118,8 @@ impl Engine {
     /// the document withholds the annotate permission (asked first), then
     /// `PageIndexOutOfBounds`, `AnnotationNotFound`, `EncodingGap`,
     /// `InvalidImage` or `UnsupportedOperation`; a retext to the text a box
-    /// already has records nothing. A form fill is refused with
+    /// already has records nothing. A change to a comment thread is refused
+    /// the same way, with `UnsupportedOperation` for a locked one. A form fill is refused with
     /// `EditNotPermitted` when the document withholds the annotate-or-fill
     /// permission (asked first), then `FormFieldNotFound` or
     /// `UnsupportedOperation` (a value the field cannot hold); unlike an
@@ -160,6 +163,7 @@ impl Engine {
                 Edit::Annotation(annotation) => {
                     open.model.apply_annotation_edit(annotation.clone())
                 }
+                Edit::Comment(edit) => open.model.apply_comment_edit(edit.clone()).map(|()| None),
                 Edit::Form(fill) => open.model.fill_form_field(fill.clone()).map(|()| None),
                 Edit::FormAuthoring(edit) => {
                     open.model.author_form_field(edit.clone()).map(|()| None)
@@ -249,7 +253,8 @@ impl Engine {
     }
 
     /// Which repaint of the pages in place the history stands at: the
-    /// newest page-content step still applied (a watermark), 0 for the file
+    /// newest page-content step still applied (a watermark, a comment of the
+    /// file removed), 0 for the file
     /// as opened. A page whose id and turn are unchanged shows the same
     /// pixels at the same revision; a page move, a rotation or an annotation
     /// leaves it as it is. A number, not a `BigInt`: it counts steps.
@@ -264,7 +269,8 @@ impl Engine {
     /// as of the last `refreshPreview` (or the open), do not show — when the
     /// shell has to call `refreshPreview` before rendering again. Exact:
     /// undoing a page step that was never shown leaves it `false` again.
-    /// Annotation edits never make it `true`.
+    /// Annotation edits never make it `true`, but for the removal of a comment
+    /// thread the file carries.
     #[wasm_bindgen(js_name = previewStale)]
     pub fn preview_stale(&self, doc: u32) -> Result<bool, JsValue> {
         self.document(doc)

@@ -36,6 +36,7 @@ use crate::error::EngineError;
 use crate::model::{DocumentModel, PreparedSources};
 
 mod annotation;
+mod comment;
 mod compress;
 mod content;
 mod crop;

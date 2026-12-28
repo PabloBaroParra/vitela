@@ -184,6 +184,7 @@ fn degrees(rotation: Rotation) -> u32 {
 mod annotation;
 mod checkpoint;
 mod clipboard;
+mod comment;
 mod compress;
 mod content;
 mod crop;
@@ -215,6 +216,7 @@ pub use annotation::{
     free_text_layout, stamp_placement, AnnotationEdit, AnnotationShape, AnnotationView, Stroke,
     StrokeChange,
 };
+pub use comment::{CommentEdit, CommentFreeze};
 pub use compress::{
     compress_presets, preset_from_name, preset_name, CompressRefusal, CompressedCopy,
 };

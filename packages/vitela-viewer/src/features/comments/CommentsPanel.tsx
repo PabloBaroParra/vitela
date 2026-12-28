@@ -1,7 +1,7 @@
 // The comments of the document by page: those the file carries and the
 // session's notes, or those the search and the author filter leave. Each one
-// has its status and its replies (`CommentReplies`), and can be gone to or
-// read; none is edited here. All of them, or the ones listed, can be exported
+// has its status and its replies (`CommentReplies`), and can be gone to,
+// read, answered and changed (`CommentControls`). All of them, or the ones listed, can be exported
 // as a summary (`useCommentExport`).
 // Presentational.
 
@@ -11,6 +11,7 @@ import { Icon } from '../../ui/Icon';
 import { MenuButton } from '../../ui/MenuButton';
 import { focusing } from '../annotations/focusing';
 import { useKeepFocus } from '../annotations/useKeepFocus';
+import { CommentControls } from './CommentControls';
 import { CommentReplies } from './CommentReplies';
 import { CommentsFilterBar } from './CommentsFilterBar';
 import { excerpt } from './commentText';
@@ -18,6 +19,7 @@ import { CommentByline, CommentText } from './CommentWords';
 import type { ReadableNote } from './NoteDialog';
 import type { CommentEntry } from './stops';
 import type { SummaryFormat } from './summary';
+import type { CommentActions } from './useCommentActions';
 import type { CommentFilter } from './useCommentFilter';
 import type { CommentsState } from './useComments';
 
@@ -45,13 +47,23 @@ interface CommentsPanelProps {
   readonly onClose: () => void;
   /** Not offered without it. */
   readonly summary?: CommentsExport;
+  /** Reading only without it. */
+  readonly actions?: CommentActions;
 }
 
-export function CommentsPanel({ id, state, entries, filter, currentKey, onGo, onRead, onRetry, onClose, summary }: CommentsPanelProps) {
+export function CommentsPanel({ id, state, entries, filter, currentKey, onGo, onRead, onRetry, onClose, summary, actions }: CommentsPanelProps) {
   const t = useT();
   const panel = useRef<HTMLElement>(null);
   const whyId = useId();
   const focusPanel = () => panel.current?.focus({ preventScroll: true });
+  /** `row` goes, with the focus in it: the next one takes it, else the one before. */
+  const focusNear = (row: HTMLElement) => {
+    const rows = [...(panel.current?.querySelectorAll<HTMLElement>('.comment-row__go') ?? [])];
+    const at = rows.findIndex((go) => row.contains(go));
+    const near = rows[at + 1] ?? rows[at - 1];
+    if (near) near.focus();
+    else focusPanel();
+  };
   return (
     <aside
       ref={panel}
@@ -92,6 +104,11 @@ export function CommentsPanel({ id, state, entries, filter, currentKey, onGo, on
       )}
       {state.status === 'failed' && <Failure message={state.message} onRetry={onRetry} onFocusLost={focusPanel} />}
       {state.status === 'ready' && entries.length === 0 && <p className="comments-panel__note">{t('comments.none')}</p>}
+      {actions && !actions.allowed && entries.length > 0 && (
+        <p className="comments-panel__note" role="note">
+          {t('comments.notAllowed')}
+        </p>
+      )}
       {entries.length > 0 && <CommentsFilterBar filter={filter} total={entries.length} onFocusLost={focusPanel} />}
       {entries.length > 0 && filter.shown.length === 0 && <p className="comments-panel__note">{t('comments.noMatch')}</p>}
       {byPage(filter.shown).map(([pageIndex, onPage]) => (
@@ -106,6 +123,8 @@ export function CommentsPanel({ id, state, entries, filter, currentKey, onGo, on
                 found={filter.inReplies.has(entry.key) ? filter.asked : ''}
                 onGo={onGo}
                 onRead={onRead}
+                actions={actions}
+                onGone={focusNear}
                 onFocusLost={focusPanel}
               />
             ))}
@@ -148,11 +167,13 @@ function ExportMenu({ summary: { allowed, busy, onExport }, empty, whyId }: Expo
   );
 }
 
-interface RowProps extends Pick<CommentsPanelProps, 'onGo' | 'onRead'> {
+interface RowProps extends Pick<CommentsPanelProps, 'onGo' | 'onRead' | 'actions'> {
   readonly entry: CommentEntry;
   readonly current: boolean;
   /** What was asked for and found in its replies; empty when nothing was. */
   readonly found: string;
+  /** The row went away while it had the focus. */
+  readonly onGone: (row: HTMLElement) => void;
   readonly onFocusLost: () => void;
 }
 
@@ -163,11 +184,13 @@ const STATUSES = {
   Completed: 'comments.statusCompleted',
 } as const;
 
-function Row({ entry: { key, comment }, current, found, onGo, onRead, onFocusLost }: RowProps) {
+function Row({ entry, current, found, onGo, onRead, actions, onGone, onFocusLost }: RowProps) {
+  const { key, id, comment } = entry;
   const t = useT();
   const row = useRef<HTMLLIElement>(null);
-  useKeepFocus(row, onFocusLost);
+  useKeepFocus(row, onGone);
   const start = excerpt(comment.contents);
+  const replied = id !== null && actions?.replied?.id === id ? `replied ${actions.replied.times}` : '';
   return (
     <li ref={row} className="comment-row comment-row--thread">
       <button type="button" className="comment-row__go" aria-current={current || undefined} onClick={focusing(() => onGo(key))}>
@@ -183,11 +206,12 @@ function Row({ entry: { key, comment }, current, found, onGo, onRead, onFocusLos
       >
         {t('comments.readNote')}
       </button>
+      {actions && <CommentControls entry={entry} actions={actions} />}
       {comment.replies.length > 0 && (
         <CommentReplies
           replies={comment.replies}
           excerpt={start}
-          unfoldedBy={`${current ? 'current' : ''}${found}`}
+          unfoldedBy={`${current ? 'current' : ''}${found}${replied}`}
           onFocusLost={onFocusLost}
         />
       )}

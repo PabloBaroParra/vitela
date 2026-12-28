@@ -372,7 +372,19 @@ export type AnnotationEdit =
   | { readonly kind: 'restrokeAnnotation'; readonly id: number; readonly stroke: Partial<StrokeStyle> }
   /** Retypes a free-text box; the same text records nothing. */
   | { readonly kind: 'retextAnnotation'; readonly id: number; readonly contents: string }
-  | { readonly kind: 'removeAnnotation'; readonly id: number };
+  | { readonly kind: 'removeAnnotation'; readonly id: number }
+  /**
+   * What is done to a comment thread. `id` is its `CommentThread.annotationId`,
+   * of a comment of the file too. Rejects with `AnnotationNotFound` for one that is
+   * gone, and with `UnsupportedOperation` for a locked one. A reply has no author and no date.
+   */
+  | { readonly kind: 'addCommentReply'; readonly id: number; readonly contents: string }
+  /** Resolves the thread, or reopens it; what it already is records nothing. */
+  | { readonly kind: 'setCommentResolved'; readonly id: number; readonly resolved: boolean }
+  /** Retypes the comment, whose author stays; the same text records nothing. */
+  | { readonly kind: 'setCommentText'; readonly id: number; readonly contents: string }
+  /** Removes the comment with its replies. */
+  | { readonly kind: 'removeCommentThread'; readonly id: number };
 
 /**
  * What a form field is filled in with. A field's kind decides which one it
@@ -627,8 +639,16 @@ export interface CommentThread extends CommentReply {
   readonly resolved: boolean;
   /** Its latest review state; null when none was set, or it was taken back. */
   readonly status: ReviewStatus | null;
-  /** As `Comment.annotationId`. */
+  /** As `Comment.annotationId`. The comment edits (`addCommentReply`...) name the thread by it. */
   readonly annotationId: number | null;
+  /**
+   * Why the thread takes none of those edits: `readOnly` (it is read straight
+   * from its file: an imported PDF's), `locked`, or `certified` (the file's
+   * certification keeps its comments). Null when it takes them.
+   */
+  readonly frozen?: 'readOnly' | 'locked' | 'certified' | null;
+  /** Whether `setCommentText` can retype it: not a text box the file drew itself. */
+  readonly textEditable?: boolean;
   /** In thread order: a reply to a reply comes among them. */
   readonly replies: readonly CommentReply[];
   /**

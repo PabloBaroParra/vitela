@@ -53,7 +53,7 @@ test('the replies and the status are under their comment, unfolded from the keyb
     /^TypoAna$/,
     'Loose end',
   ]);
-  await expect(rows(page).locator('[aria-expanded]')).toHaveText(['3 replies', '1 reply']);
+  await expect(rows(page).locator('.comment-row__toggle')).toHaveText(['3 replies', '1 reply']);
   await expect(replies(page)).toHaveCount(0);
 
   const toggle = button(page, TOTAL);

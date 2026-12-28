@@ -41,6 +41,7 @@ import { NoteDialog, type ReadableNote } from '../comments/NoteDialog';
 import { commentEntries } from '../comments/stops';
 import { ContentOverlay, ContentToolbar, useContentEditing } from '../content/ContentEditing';
 import { holds, itemAt } from '../content/contentModel';
+import { useCommentActions } from '../comments/useCommentActions';
 import { useAnnotationNavigation } from '../comments/useAnnotationNavigation';
 import { useCommentFilter } from '../comments/useCommentFilter';
 import { useComments } from '../comments/useComments';
@@ -490,7 +491,12 @@ export function DocumentViewer({
   const commentsShown = panel === 'comments';
   const formsShown = panel === 'forms';
   const togglePanel = (which: Exclude<SidePanel, null>) => setPanel((shown) => (shown === which ? null : which));
-  const [reading, setReading] = useState<ReadableNote | null>(null);
+  const commentsReady = comments.state.status === 'ready';
+  const commentIds = useMemo(() => (commentsReady ? new Set(entries.flatMap(({ id }) => id ?? [])) : null), [commentsReady, entries]);
+  const commentActions = useCommentActions(editing, engine, handle, commentsShown, commentIds);
+  const [reading, setReading] = useState<{ readonly note: ReadableNote; readonly key?: string } | null>(null);
+  /** As it reads now: an edit of it may land with the reader open. */
+  const read = reading && (entries.find(({ key }) => key === reading.key)?.comment ?? reading.note);
   const commentsToggle = useRef<HTMLButtonElement>(null);
   const commentsId = useId();
   const closeComments = () => {
@@ -836,6 +842,7 @@ export function DocumentViewer({
               <span key={stampSaid.id}>{t('annotations.pasted', { page: stampSaid.pageIndex + 1 })}</span>
             )}
             {pageSteps.said && <span key={`page ${pageSteps.said.key}`}>{pageSteps.said.done}</span>}
+            {commentActions.said && <span key={`comment ${commentActions.said.key}`}>{commentActions.said.text}</span>}
           </span>
           {/* Focusable so the keyboard can scroll it (and Escape drops a selection). */}
           <div
@@ -931,7 +938,7 @@ export function DocumentViewer({
               recentColors={recentColors.colors}
               onColor={recolorSelected}
               onStroke={(change) => annotating.changeSelected(restroke(change))}
-              onRead={() => selected.kind === 'note' && setReading({ ...selected, author: null, date: null })}
+              onRead={() => selected.kind === 'note' && setReading({ note: { ...selected, author: null, date: null } })}
               onRemove={annotating.removeSelected}
               onFocusLost={focusPages}
             />
@@ -1026,7 +1033,8 @@ export function DocumentViewer({
               filter={commentFilter}
               currentKey={navigation.current?.key ?? null}
               onGo={navigation.visitKey}
-              onRead={setReading}
+              onRead={(note) => setReading({ note, key: entries.find(({ comment }) => comment === note)?.key })}
+              actions={commentActions}
               onRetry={comments.retry}
               onClose={closeComments}
               summary={
@@ -1085,7 +1093,7 @@ export function DocumentViewer({
           onCancel={annotating.cancelDialog}
         />
       )}
-      {reading && <NoteDialog note={reading} onClose={() => setReading(null)} />}
+      {read && <NoteDialog note={read} onClose={() => setReading(null)} />}
       {drawing.draft && (
         <DraftDialog
           engine={engine}

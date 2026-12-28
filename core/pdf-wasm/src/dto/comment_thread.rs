@@ -8,6 +8,7 @@ use wasm_bindgen::prelude::*;
 
 use crate::convert::annotation::{pack_rgb, rect_values};
 use crate::dto::CommentEntry;
+use crate::model::{CommentFreeze, DocumentModel};
 
 /// One comment and its replies.
 #[wasm_bindgen]
@@ -15,11 +16,22 @@ use crate::dto::CommentEntry;
 pub struct CommentThreadEntry {
     thread: CommentThread,
     listed: Vec<Comment>,
+    freeze: Option<CommentFreeze>,
+    text_editable: bool,
 }
 
-impl From<ListedThread> for CommentThreadEntry {
-    fn from(ListedThread { thread, listed }: ListedThread) -> Self {
-        CommentThreadEntry { thread, listed }
+impl CommentThreadEntry {
+    /// `model` holds `thread`, and says what can be changed of it.
+    pub(crate) fn new(
+        model: &DocumentModel,
+        ListedThread { thread, listed }: ListedThread,
+    ) -> Self {
+        CommentThreadEntry {
+            freeze: model.comment_freeze(&thread.root),
+            text_editable: model.comment_text_editable(&thread.root),
+            thread,
+            listed,
+        }
     }
 }
 
@@ -103,6 +115,26 @@ impl CommentThreadEntry {
             .root
             .annotation
             .and_then(|id| u32::try_from(id.0).ok())
+    }
+
+    /// Why its thread takes no change: `readOnly` (read straight from its
+    /// file: an imported PDF's, or one written inline), `locked` or
+    /// `certified` (the file's certification keeps it). Absent when it does.
+    #[wasm_bindgen(getter)]
+    pub fn frozen(&self) -> Option<String> {
+        let name = match self.freeze? {
+            CommentFreeze::ReadOnly => "readOnly",
+            CommentFreeze::Locked => "locked",
+            CommentFreeze::Certified => "certified",
+        };
+        Some(name.to_string())
+    }
+
+    /// Whether its text can be retyped while the thread takes changes: not a
+    /// text box the file drew itself.
+    #[wasm_bindgen(getter, js_name = textEditable)]
+    pub fn text_editable(&self) -> bool {
+        self.text_editable
     }
 
     /// Its replies, in thread order.

@@ -25,6 +25,8 @@ describe('commentThreads', () => {
       resolved: false,
       status: undefined,
       annotationId: undefined,
+      frozen: undefined,
+      textEditable: false,
       replies: [],
       listed: [],
       free: () => freed.push('thread'),
@@ -42,7 +44,7 @@ describe('commentThreads', () => {
     };
     const threads = commentThreads(
       [
-        entry({ subtype: 'Highlight', author: 'Ana', date: 'D:20261210090500Z', fileDate: 'D:20261210', color: 0xffe600, resolved: true, status: 'Completed', annotationId: 4, replies: [reply], listed: [state] }),
+        entry({ subtype: 'Highlight', author: 'Ana', date: 'D:20261210090500Z', fileDate: 'D:20261210', color: 0xffe600, resolved: true, status: 'Completed', annotationId: 4, frozen: 'locked', textEditable: true, replies: [reply], listed: [state] }),
         entry({}),
         // A page that is gone.
         entry({ page: 7 }),
@@ -63,10 +65,12 @@ describe('commentThreads', () => {
         resolved: true,
         status: 'Completed',
         annotationId: 4,
+        frozen: 'locked',
+        textEditable: true,
         replies: [{ contents: 'Fixed', author: 'Ben', date: null, fileDate: 'last week' }],
         listed: [{ contents: 'Completed set by Ben', author: null }],
       },
-      { pageIndex: 0, rect, subtype: 'Text', contents: 'Hi', author: null, date: null, fileDate: null, color: null, resolved: false, status: null, annotationId: null, replies: [], listed: [] },
+      { pageIndex: 0, rect, subtype: 'Text', contents: 'Hi', author: null, date: null, fileDate: null, color: null, resolved: false, status: null, annotationId: null, frozen: null, textEditable: false, replies: [], listed: [] },
     ]);
     expect(freed).toEqual(['reply', 'listed', 'thread', 'thread', 'thread']);
   });

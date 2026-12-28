@@ -1,7 +1,8 @@
 // The stops of Previous/Next annotation, and what names each one. The
-// session's annotations have ids; a comment the file carries is named by its
-// page (the `pageKey`: it follows a moved page, but turning the page changes
-// it) and its place among that page's own. Pure.
+// session's annotations have ids, and so does a comment the file carries, but
+// for one that can only be read: that one is named by its page (the `pageKey`:
+// it follows a moved page, but turning the page changes it) and its place
+// among that page's own. Pure.
 
 import type { Annotation, CommentThread, PageRect, PageSize } from '@vitela/core';
 import type { ViewerT } from '../../i18n/catalog';
@@ -9,6 +10,8 @@ import { annotationBounds, kindNameOf } from '../annotations/editGeometry';
 
 export interface CommentEntry {
   readonly key: string;
+  /** What an edit of its thread names it by, of the session or of the file; `null` when it can only be read. */
+  readonly id: number | null;
   /** With its replies: they are no entries, nor stops, of their own. */
   readonly comment: CommentThread;
 }
@@ -43,13 +46,13 @@ export function commentEntries(
   const session = new Set(annotations.map(({ id }) => id));
   const seen = new Map<number, number>();
   return comments.map((comment) => {
-    if (comment.annotationId !== null && session.has(comment.annotationId)) {
-      return { key: sessionKey(comment.annotationId), comment };
+    const { annotationId: id } = comment;
+    if (id !== null) {
+      return session.has(id) ? { key: sessionKey(id), id, comment } : { key: `file:${id}`, id, comment: { ...comment, annotationId: null } };
     }
     const place = seen.get(comment.pageIndex) ?? 0;
     seen.set(comment.pageIndex, place + 1);
-    const file = comment.annotationId === null ? comment : { ...comment, annotationId: null };
-    return { key: `file:${keyOf(comment.pageIndex)}:${place}`, comment: file };
+    return { key: `file:${keyOf(comment.pageIndex)}:${place}`, id, comment };
   });
 }
 

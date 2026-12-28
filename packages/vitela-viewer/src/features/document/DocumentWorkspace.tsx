@@ -24,7 +24,7 @@ import { SIGNATURES_WOULD_BE_INVALIDATED, errorKind, type Engine, type PageRect 
 import { FilePicker } from '../../ui/FilePicker';
 import { canPickWithHandle, pickPdfWithHandle, type WritableFileHandle } from '../../platform/fileHandle';
 import { recordedFileStamp, type FileStamp } from '../../platform/fileStamp';
-import { MarkDirtyContext, SaveWaitsForEditsContext } from '../save/MarkDirtyContext';
+import { MarkDirtyContext, SaveSendsTextContext, SaveWaitsForEditsContext } from '../save/MarkDirtyContext';
 import { OutlivingStepsContext, useOutlivingSteps } from '../save/outlivingSteps';
 import { SaveControls } from '../save/SaveControls';
 import { browserDelivery, type Delivery } from '../save/delivery';
@@ -198,9 +198,11 @@ interface DocumentWorkspaceProps {
   /**
    * Told whether the open document has edits the opened file does not have
    * (the "Unsaved changes." flag), and again on every change. A host uses it
-   * to hold back whatever would lose them, such as reloading the page.
+   * to hold back whatever would lose them, such as reloading the page. A
+   * comment's text not sent counts too; `edited` leaves it out: false, a
+   * `snapshot` has nothing to keep.
    */
-  readonly onDirtyChange?: (dirty: boolean) => void;
+  readonly onDirtyChange?: (dirty: boolean, edited: boolean) => void;
   /**
    * Told after every edit the open document records (an edit, an undo, a
    * redo). A host that keeps a crash-recovery copy takes one (`snapshot`)
@@ -372,10 +374,10 @@ export function DocumentWorkspace({
     },
   };
   const save = useSave(engine, document, out, onEdit, saveAsEvents);
-  const dirty = save.dirty;
+  const { dirty, unsaved } = save;
   useEffect(() => {
-    onDirtyChange?.(dirty);
-  }, [dirty, onDirtyChange]);
+    onDirtyChange?.(unsaved, dirty);
+  }, [unsaved, dirty, onDirtyChange]);
   // What `snapshot` reads, as of the last render: it runs outside React.
   const latest = useRef<{ document: OpenDocument | null; dirty: boolean }>({ document, dirty });
   useEffect(() => {
@@ -728,6 +730,7 @@ export function DocumentWorkspace({
           {document && (
             <MarkDirtyContext.Provider value={save.markDirty}>
               <SaveWaitsForEditsContext.Provider value={save.waitForEdits}>
+                <SaveSendsTextContext.Provider value={save.sendWithSave}>
                 <OutlivingStepsContext.Provider value={outliving}>
                 <ContentClipContext.Provider value={clips}>
                   <TextFormatContext.Provider value={formats}>
@@ -780,6 +783,7 @@ export function DocumentWorkspace({
                   </TextFormatContext.Provider>
                 </ContentClipContext.Provider>
                 </OutlivingStepsContext.Provider>
+                </SaveSendsTextContext.Provider>
               </SaveWaitsForEditsContext.Provider>
             </MarkDirtyContext.Provider>
           )}

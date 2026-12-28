@@ -79,8 +79,15 @@ export function useSave(
     () => Promise.all([...editsSettled.current].map((settled) => settled())).then(() => undefined),
     [],
   );
-  /** The same with the field still being typed in sent first: what a save, a print or a copy asked for waits for. */
-  const settleEdits = useCallback(() => (commitOpenField(), settleQueued()), [settleQueued]);
+  /** Each sends the text left open in a panel, if any. */
+  const openTexts = useRef(new Set<() => void>());
+  const [unsentTexts, setUnsentTexts] = useState(0);
+  /** The same with what is still being typed sent first: what a save, a print or a copy asked for waits for. */
+  const settleEdits = useCallback(() => {
+    commitOpenField();
+    openTexts.current.forEach((send) => send());
+    return settleQueued();
+  }, [settleQueued]);
 
   // A new document starts with a clean slate (adjusting state while rendering
   // is React's way to reset state when an input changes), unless it was
@@ -200,9 +207,21 @@ export function useSave(
     return () => void editsSettled.current.delete(settled);
   }, []);
 
+  /** A panel hands over what sends its open text, and whether there is `unsent` text now; the result takes it back. */
+  const sendWithSave = useCallback((send: () => void, unsent: boolean) => {
+    openTexts.current.add(send);
+    if (unsent) setUnsentTexts((count) => count + 1);
+    return () => {
+      openTexts.current.delete(send);
+      if (unsent) setUnsentTexts((count) => count - 1);
+    };
+  }, []);
+
   return {
     activity,
     dirty,
+    /** Closing the document would lose something: an edit, or a text still open in a panel, which no recovery copy has. */
+    unsaved: dirty || unsentTexts > 0,
     settleEdits,
     settleQueued,
     save,
@@ -215,5 +234,6 @@ export function useSave(
     ...savingAs,
     markDirty,
     waitForEdits,
+    sendWithSave,
   };
 }

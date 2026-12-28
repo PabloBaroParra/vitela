@@ -43,8 +43,9 @@ pub use builders::{
     free_text, highlight, ink, shape, stamp_from_image_bytes, strikeout, text_note, underline,
 };
 pub use comments::{
-    add_reply, edit_comment_text, highlight_comment, is_thread_root, remove_comment_thread,
-    remove_comment_threads, set_comment_locked, set_review_state, ThreadRemoval,
+    add_reply, comment_text_editable, edit_comment_text, highlight_comment, is_thread_root,
+    remove_comment_thread, remove_comment_threads, set_comment_locked, set_comment_resolved,
+    set_review_state, ThreadRemoval,
 };
 pub use error::AnnotateError;
 pub use freetext::{

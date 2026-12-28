@@ -1,7 +1,7 @@
 // The replies of a comment, under it: folded to how many there are, as an
 // unfocused card of the Linux shell (apps/linux-gtk/src/app/comments/card.rs),
-// until the comment is gone to, the search or the filter finds something in
-// them, or the user unfolds them. In thread order, one level: a reply to a
+// until the comment is gone to or replied to, the search or the filter finds
+// something in them, or the user unfolds them. In thread order, one level: a reply to a
 // reply comes among them, as there. Read only.
 
 import { useId, useRef, useState } from 'react';

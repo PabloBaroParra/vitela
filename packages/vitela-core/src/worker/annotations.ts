@@ -48,6 +48,10 @@ export interface CoreAnnotationEdits {
   restrokeAnnotation(id: number, ...stroke: StrokeArguments): Owned;
   retextAnnotation(id: number, contents: string): Owned;
   removeAnnotation(id: number): Owned;
+  addCommentReply(id: number, contents: string): Owned;
+  setCommentResolved(id: number, resolved: boolean): Owned;
+  setCommentText(id: number, contents: string): Owned;
+  removeCommentThread(id: number): Owned;
 }
 
 /** core/pdf-wasm's `FreeTextLines`. */
@@ -235,6 +239,14 @@ export function annotationCommand(
       return edits.retextAnnotation(edit.id, edit.contents);
     case 'removeAnnotation':
       return edits.removeAnnotation(edit.id);
+    case 'addCommentReply':
+      return edits.addCommentReply(edit.id, edit.contents);
+    case 'setCommentResolved':
+      return edits.setCommentResolved(edit.id, edit.resolved);
+    case 'setCommentText':
+      return edits.setCommentText(edit.id, edit.contents);
+    case 'removeCommentThread':
+      return edits.removeCommentThread(edit.id);
   }
 }
 

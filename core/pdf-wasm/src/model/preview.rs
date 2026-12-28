@@ -16,7 +16,8 @@
 //!
 //! The same stacks answer a second question (B26 T-256): which repaint of
 //! the pages *in place* the history stands at. A page-content step (a
-//! watermark, and the text and image edits after it) changes what a page
+//! watermark, and the text and image edits after it), or the removal of a
+//! comment the file carries, changes what a page
 //! shows while the page keeps its id and its turn, so a shell that keys its
 //! bitmaps on those would keep showing the old pixels. Each such step gets a
 //! paint mark too, and [`PreviewMarks::paint_revision`] is the newest one

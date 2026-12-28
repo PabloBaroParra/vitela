@@ -35,14 +35,16 @@ pub struct ListedThread {
 /// annotation with text whose `/IRT` chain leads to one of them. A row
 /// belongs to the nearest thread up its chain. A state whose
 /// chain leads nowhere (its target is gone) is in no thread at all; a reply
-/// left so is a thread of its own.
+/// left so is a thread of its own. What a save takes off with a comment the
+/// session removed, such as the members grouped with it, is not listed: unlike
+/// in [`crate::comments`], where it stays until the file is opened again.
 pub fn listed_threads(
     document: &Document,
     base: &LopdfDocument,
     imported: &ImportedSourceRegistry,
 ) -> Vec<ListedThread> {
     let pairs = imported.pairs();
-    let files = FileComments::read(base, ImportedSources::new(&pairs));
+    let files = FileComments::read(base, ImportedSources::new(&pairs)).kept_in(document, base);
     let mut threads: Vec<ListedThread> =
         comment_threads_of(document, &files, GroupMembers::Threads)
             .into_iter()

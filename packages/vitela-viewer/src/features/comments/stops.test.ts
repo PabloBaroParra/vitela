@@ -24,9 +24,16 @@ describe('commentEntries', () => {
   });
 
   it('reads a comment the file carries as the file\'s, though the core gave it an id the session does not list', () => {
-    const entries = commentEntries([comment(0, 3), comment(0, 7), comment(1, 4)], keyOf, [note(7, 0)]);
-    expect(entries.map(({ key }) => key)).toEqual(['file:a:0', 'session:7', 'file:b:0']);
-    expect(entries.map(({ comment }) => comment.annotationId)).toEqual([null, 7, null]);
+    const entries = commentEntries([comment(0, 3), comment(0, 7), comment(1, 4), comment(1)], keyOf, [note(7, 0)]);
+    expect(entries.map(({ comment }) => comment.annotationId)).toEqual([null, 7, null, null]);
+    // The id is what an edit of the thread names it by.
+    expect(entries.map(({ id }) => id)).toEqual([3, 7, 4, null]);
+  });
+
+  it('names a file comment by its id where it has one: it is the same when the one before it goes', () => {
+    const named = (comments: CommentThread[]) => commentEntries(comments, keyOf, []).map(({ key }) => key);
+    expect(named([comment(0, 3), comment(0, 4), comment(0)])).toEqual(['file:3', 'file:4', 'file:a:0']);
+    expect(named([comment(0, 4), comment(0)])).toEqual(['file:4', 'file:a:0']);
   });
 
   it('keeps the name of a file comment whose page moved', () => {
@@ -53,7 +60,7 @@ describe('stopsOf', () => {
   it('stops at a comment the file carries, with its lifted id, without selecting it', () => {
     const stops = stopsOf([shape(1, 0)], commentEntries([comment(0, 5)], keyOf, [shape(1, 0)]));
     expect(stops.map(({ key, annotationId }) => [key, annotationId])).toEqual([
-      ['file:a:0', null],
+      ['file:5', null],
       ['session:1', 1],
     ]);
   });
