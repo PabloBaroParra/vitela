@@ -13,12 +13,12 @@
 // presses meanwhile add up into one move — and each step checks, when its
 // turn comes, that the page is still the one the group was selected on.
 
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useT } from '../../i18n/LocaleContext';
 import { pageKey } from '../annotations/useAnnotationEdits';
 import type { DocumentInfo } from '@vitela/core';
 import { useGuardedApply, useHeldMove, type ContentQueue } from './contentEdits';
-import { membersOf } from './selection';
+import { boundsOf, membersOf } from './selection';
 import { nudgeOf } from './textRuns';
 import type { ContentGroupState } from './useContentGroup';
 
@@ -45,7 +45,8 @@ export function useGroupEditing({ info, group: selection, queue, clipping = fals
     },
     [group, followMoved, guarded, info],
   );
-  const move = useHeldMove(busy, !!group || selection.following, group, send);
+  const box = useMemo(() => group && boundsOf(group.items), [group]);
+  const move = useHeldMove(busy, !!group || selection.following, box, send);
 
   const remove = useCallback(() => {
     if (!group || busy) return;

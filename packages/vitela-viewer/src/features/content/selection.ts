@@ -11,7 +11,7 @@
 import type { ContentClip, ContentItem, ContentMembers, PageContent, PagePoint, PageRect } from '@vitela/core';
 import type { ViewerT } from '../../i18n/catalog';
 import { isTextField } from '../document/historyKeys';
-import { sameItem } from './contentModel';
+import { contentItems, sameItem } from './contentModel';
 import { followImage } from './images';
 import { followRun } from './textRuns';
 
@@ -92,16 +92,16 @@ export function boundsOf(items: readonly ContentItem[]): PageRect | null {
   return { left, top, width: right - left, height: bottom - top };
 }
 
-/** One moved item to find again: its kind, where it should be now, and a run's text. */
+/** One moved item to find again: its kind, where it should be now, a run's text, and its id before the edit. */
 export type Sought =
-  | { readonly kind: 'run'; readonly rect: PageRect; readonly text: string }
-  | { readonly kind: 'image' | 'path'; readonly rect: PageRect };
+  | { readonly kind: 'run'; readonly rect: PageRect; readonly text: string; readonly id?: number }
+  | { readonly kind: 'image' | 'path'; readonly rect: PageRect; readonly id?: number };
 
 /** What to find again after `items` move by `dx, dy` (drawn points). */
 export function soughtOf(items: readonly ContentItem[], dx: number, dy: number): Sought[] {
   return items.map((item) => {
     const rect = { ...item.rect, left: item.rect.left + dx, top: item.rect.top + dy };
-    return item.kind === 'run' ? { kind: 'run', rect, text: item.text } : { kind: item.kind, rect };
+    return item.kind === 'run' ? { kind: 'run', rect, text: item.text, id: item.id } : { kind: item.kind, rect, id: item.id };
   });
 }
 
@@ -129,8 +129,33 @@ export function followGroup(content: PageContent, sought: readonly Sought[]): Co
 /** `items` in a page written anew that left them where they are; `null` when one is not there, or another just like it is in its very place. */
 export function foundForCertain(content: PageContent, items: readonly ContentItem[]): ContentItem[] | null {
   const found = followGroup(content, soughtOf(items, 0, 0));
-  const others = [...content.runs, ...content.images, ...content.paths].filter((item) => !found.some((taken) => sameItem(taken, item)));
-  return found.length === items.length && !others.some((other) => found.some((item) => alike(item, other))) ? found : null;
+  return found.length === items.length && !hasTwin(content, found) ? found : null;
+}
+
+/** Whether another item of `content` just like one of `found` is in its very place. */
+function hasTwin(content: PageContent, found: readonly ContentItem[]): boolean {
+  const others = contentItems(content).filter((item) => !found.some((taken) => sameItem(taken, item)));
+  return others.some((other) => found.some((item) => alike(item, other)));
+}
+
+/**
+ * What `sought` is in a page read after an edit of it: by the ids it had, if
+ * those still hold (`idsHold`: the page was not written anew) and name
+ * something there; else by place, what is not found left out, and nothing at
+ * all where another just like one of them is in its very place: it could be
+ * either.
+ */
+export function foundAgain(content: PageContent, sought: readonly Sought[], idsHold: boolean): ContentItem[] {
+  if (idsHold) {
+    const byId = new Map(contentItems(content).map((item) => [`${item.kind}:${item.id}`, item]));
+    const named = sought.flatMap(({ kind, id, rect }) => {
+      const item = id === undefined ? undefined : byId.get(`${kind}:${id}`);
+      return item && touches(item.rect, rect) ? [item] : [];
+    });
+    if (named.length === sought.length) return named;
+  }
+  const found = followGroup(content, sought);
+  return hasTwin(content, found) ? [] : found;
 }
 
 /**

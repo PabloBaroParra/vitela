@@ -329,7 +329,7 @@ describe('the position and size of the selected content', () => {
     expect(rects()[2]).toEqual({ left: 300, top: 250, width: 60, height: 60 });
   });
 
-  it('moves several items by what was typed when one of others is pressed, and drags from where a value put them', async () => {
+  it('moves several items by what was typed when one of others is pressed, and drops where it was shown, whatever value was typed', async () => {
     const { click, type, ready, edits, container } = await open();
     click(140, 225);
     click(330, 230, { shiftKey: true });
@@ -344,8 +344,8 @@ describe('the position and size of the selected content', () => {
     fireEvent.pointerDown(layer, point(110, 1));
     fireEvent.pointerMove(layer, point(140, 1));
     await act(async () => void fireEvent.pointerUp(layer, point(140, 0)));
-    await ready('80 100 40 12');
-    expect(edits.slice(1).map((edit) => 'dx' in edit && Math.round(edit.dx))).toEqual([-50, 30]);
+    await ready('130 100 40 12');
+    expect(edits.slice(1).map((edit) => 'dx' in edit && Math.round(edit.dx))).toEqual([-50, 80]);
   });
 
   it('takes what is typed before a save, an undo, an order and the end of the mode', async () => {
@@ -412,11 +412,11 @@ describe('the position and size of the selected content', () => {
     await refusing.says('Finish typing to move or resize.');
   });
 
-  for (const [item, at, shown, handle, typed, kinds, box] of [
-    ['an image', [140, 225], '90 200 100 50', /the right side/, '50 200 100 50', ['moveImage', 'resizeImage'], { left: 50, top: 200, width: 130, height: 50 }],
-    ['a shape', [330, 230], '300 200 60 60', /the right side/, '50 200 60 60', ['movePath', 'resizePath'], { left: 50, top: 200, width: 90, height: 60 }],
+  for (const [item, at, shown, handle, kinds, box] of [
+    ['an image', [140, 225], '90 200 100 50', /the right side/, ['moveImage', 'resizeImage'], { left: 90, top: 200, width: 130, height: 50 }],
+    ['a shape', [330, 230], '300 200 60 60', /the right side/, ['movePath', 'resizePath'], { left: 300, top: 200, width: 90, height: 60 }],
   ] as const) {
-    it(`takes what is typed before a handle of ${item} is let go, and resizes it from there`, async () => {
+    it(`takes what is typed before a handle of ${item} is let go, and leaves the box that was shown`, async () => {
       const { click, typeIn, ready, edits, rects, getByRole, selected } = await open();
       click(at[0], at[1]);
       await ready(shown);
@@ -428,7 +428,7 @@ describe('the position and size of the selected content', () => {
       await act(async () => void fireEvent.pointerUp(side, point(30)));
       await waitFor(() => expect(edits.map(({ kind }) => kind)).toEqual(kinds));
       expect(rects().some((rect) => JSON.stringify(rect) === JSON.stringify(box))).toBe(true);
-      await ready(typed.replace(/(\d+) (\d+)$/, `${box.width} ${box.height}`));
+      await ready(`${box.left} ${box.top} ${box.width} ${box.height}`);
       expect(selected()).toBe(1);
     });
   }

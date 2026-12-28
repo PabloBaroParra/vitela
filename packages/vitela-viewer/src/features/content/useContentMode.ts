@@ -17,11 +17,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { errorMessage, type ContentItem, type DocumentHandle, type Engine, type PagePoint, type PageRect } from '@vitela/core';
 import { useT } from '../../i18n/LocaleContext';
 import { sentence } from '../../ui/text';
-import { followImage } from './images';
-import { followPath } from './paths';
 import { holdPress, settlePress, type PendingPress, type PressKind } from './pendingPress';
-import { answeredItems, type AnswerSlot } from './selection';
-import { followRun } from './textRuns';
+import { answeredItems, foundAgain, type AnswerSlot } from './selection';
 import {
   contentKey,
   describeItem,
@@ -29,6 +26,7 @@ import {
   keepWanted,
   pagesToParse,
   readsToSend,
+  sameBase,
   sameItem,
   samePage,
   sameRect,
@@ -43,11 +41,11 @@ export interface Picked {
   readonly item: ContentItem;
 }
 
-/** What an edit leaves to select again: a run where it is now and what it shows, an image, a path, or nothing. */
+/** What an edit leaves to select again: a run where it is now and what it shows, an image, a path (each by the id it had, if it had one), or nothing. */
 type Sought =
-  | { readonly kind: 'run'; readonly expected: PageRect; readonly text: string }
-  | { readonly kind: 'image'; readonly expected: PageRect }
-  | { readonly kind: 'path'; readonly expected: PageRect }
+  | { readonly kind: 'run'; readonly expected: PageRect; readonly text: string; readonly id?: number }
+  | { readonly kind: 'image'; readonly expected: PageRect; readonly id?: number }
+  | { readonly kind: 'path'; readonly expected: PageRect; readonly id?: number }
   /** The edit itself says what the item, at `expected` before it, is called after it. */
   | { readonly kind: 'answered'; readonly expected: PageRect; readonly slot: AnswerSlot }
   /** The edit removed it: select nothing once the page is read anew. */
@@ -286,12 +284,13 @@ export function useContentMode({
   /**
    * Selects again, once page `index` has been edited and read anew, the run
    * now at `expected` showing `text` (`null`: it was removed, select
-   * nothing). Call it with the edit, before the step lands.
+   * nothing); `id` is the one it had, by which it is told from another just
+   * like it. Call it with the edit, before the step lands.
    */
   const follow = useCallback(
-    (index: number, expected: PageRect, text: string | null) => {
+    (index: number, expected: PageRect, text: string | null, id?: number) => {
       const fromKey = keyAt(index);
-      const sought: Sought = text === null ? { kind: 'removed' } : { kind: 'run', expected, text };
+      const sought: Sought = text === null ? { kind: 'removed' } : { kind: 'run', expected, text, id };
       setFollowing(fromKey === undefined ? null : { kind: 'run', pageIndex: index, fromKey, sought, seenPending: false });
     },
     [keyAt],
@@ -328,15 +327,15 @@ export function useContentMode({
    * nothing). Call it with the edit, before the step lands.
    */
   const followBox = useCallback(
-    (kind: 'image' | 'path', index: number, expected: PageRect | null) => {
+    (kind: 'image' | 'path', index: number, expected: PageRect | null, id?: number) => {
       const fromKey = keyAt(index);
-      const sought: Sought = expected === null ? { kind: 'removed' } : { kind, expected };
+      const sought: Sought = expected === null ? { kind: 'removed' } : { kind, expected, id };
       setFollowing(fromKey === undefined ? null : { kind, pageIndex: index, fromKey, sought, seenPending: false });
     },
     [keyAt],
   );
-  const followImageAt = useCallback((index: number, expected: PageRect | null) => followBox('image', index, expected), [followBox]);
-  const followPathAt = useCallback((index: number, expected: PageRect | null) => followBox('path', index, expected), [followBox]);
+  const followImageAt = useCallback((index: number, expected: PageRect | null, id?: number) => followBox('image', index, expected, id), [followBox]);
+  const followPathAt = useCallback((index: number, expected: PageRect | null, id?: number) => followBox('path', index, expected, id), [followBox]);
   useEffect(() => {
     if (!following) return;
     if (!active) return void setFollowing(null);
@@ -369,11 +368,7 @@ export function useContentMode({
         ? null
         : sought.kind === 'answered'
           ? (answeredItems(state.content, key, sought.slot.current)[0] ?? null)
-          : sought.kind === 'image'
-            ? followImage(state.content, sought.expected)
-            : sought.kind === 'path'
-              ? followPath(state.content, sought.expected)
-              : followRun(state.content, sought.expected, sought.text);
+          : (foundAgain(state.content, [{ ...sought, rect: sought.expected }], sameBase(key, following.fromKey))[0] ?? null);
     setSelected(found && { pageIndex: following.pageIndex, key, item: found });
   }, [following, active, paused, keyAt, held, wanted, visible]);
 
@@ -449,11 +444,11 @@ export type ContentMode = ReturnType<typeof useContentMode>;
 function soughtFor(item: ContentItem): Sought {
   switch (item.kind) {
     case 'run':
-      return { kind: 'run', expected: item.rect, text: item.text };
+      return { kind: 'run', expected: item.rect, text: item.text, id: item.id };
     case 'image':
-      return { kind: 'image', expected: item.rect };
+      return { kind: 'image', expected: item.rect, id: item.id };
     case 'path':
-      return { kind: 'path', expected: item.rect };
+      return { kind: 'path', expected: item.rect, id: item.id };
   }
 }
 

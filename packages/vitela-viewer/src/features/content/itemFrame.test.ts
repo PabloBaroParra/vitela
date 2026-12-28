@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ContentImage, ContentPath, ContentRun, PageRect } from '@vitela/core';
-import { centredBox, editedBox, frameEdit, movedItems, refusalOf, resizedAs } from './itemFrame';
+import { centredBox, editedBox, frameEdit, movedItems, refusalOf } from './itemFrame';
 import { parseSigned } from './turnAngle';
 
 const page = { widthPt: 600, heightPt: 800 };
@@ -10,16 +10,6 @@ const image: ContentImage = { ...base, kind: 'image', id: 2, inline: false, rect
 const path: ContentPath = { ...base, kind: 'path', id: 3, paint: 'fill', rect: box };
 const run: ContentRun = { ...base, kind: 'run', id: 1, rect: box, fontName: 'F1', fontKind: 'standard14', text: 'Hi', editable: true };
 const members = { runIds: [], imageIds: [2], pathIds: [] };
-
-describe('resizedAs', () => {
-  it('does to the box as it is now what a handle did to the one it was taken on', () => {
-    const to = { left: 30, top: 20, width: 60, height: 40 };
-    expect(resizedAs(box, to, box)).toBe(to);
-    expect(resizedAs(box, to, { ...box, left: 110 })).toEqual({ left: 130, top: 20, width: 60, height: 40 });
-    expect(resizedAs(box, to, { ...box, width: 160, height: 80 })).toEqual({ left: 50, top: 20, width: 120, height: 80 });
-    expect(resizedAs({ ...box, height: 0 }, { ...to, height: 0 }, { ...box, top: 5, height: 0 })).toEqual({ ...to, top: 5, height: 0 });
-  });
-});
 
 describe('the box a typed value makes', () => {
   it('moves by its own axis alone and resizes from the top left corner', () => {

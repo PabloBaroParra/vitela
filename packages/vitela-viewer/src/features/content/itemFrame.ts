@@ -54,14 +54,6 @@ export function centredBox(box: PageRect, way: CentreWay, page: Sides): PageRect
   return across ? { ...box, left: box.left + by } : { ...box, top: box.top + by };
 }
 
-/** `now` changed as a drag of a handle changed `was` into `to`: its sides in the same proportion. */
-export function resizedAs(was: PageRect, to: PageRect, now: PageRect): PageRect {
-  const across = isFlat(was.width) ? 1 : now.width / was.width;
-  const down = isFlat(was.height) ? 1 : now.height / was.height;
-  if (now.left === was.left && now.top === was.top && across === 1 && down === 1) return to;
-  return { left: now.left + (to.left - was.left) * across, top: now.top + (to.top - was.top) * down, width: to.width * across, height: to.height * down };
-}
-
 /** The box around `items`: the very box of one alone. */
 export const boxOf = (items: readonly ContentItem[]): PageRect | null => (items.length === 1 ? items[0]!.rect : boundsOf(items));
 

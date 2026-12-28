@@ -12,11 +12,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ContentItem, PageContent, PagePoint, PageRect } from '@vitela/core';
-import { itemAt, samePage } from './contentModel';
+import { itemAt, sameBase, samePage } from './contentModel';
 import type { Lineage } from './textLineage';
 import type { ContentMode } from './useContentMode';
 import { useT } from '../../i18n/LocaleContext';
-import { answeredItems, describeGroup, followGroup, gathered, membersOf, pastedItems, regathered, soughtOf, toggled, type AnswerSlot, type Sought } from './selection';
+import { answeredItems, describeGroup, foundAgain, gathered, membersOf, pastedItems, regathered, soughtOf, toggled, type AnswerSlot, type Sought } from './selection';
 
 /** Several items of one page, with the read they were found in. */
 export interface ContentGroup {
@@ -286,7 +286,7 @@ export function useContentGroup({ content, paused }: ContentGroupInput) {
     const { target } = follow;
     if (target.kind === 'moved') {
       // A group stays one, even of one item: dragging it again moves a paste as a whole.
-      settle(follow.pageIndex, key, followGroup(state.content, target.sought), target.grouped);
+      settle(follow.pageIndex, key, foundAgain(state.content, target.sought, sameBase(key, follow.fromKey)), target.grouped);
       return;
     }
     if (target.kind === 'regathered') {
@@ -298,7 +298,7 @@ export function useContentGroup({ content, paused }: ContentGroupInput) {
     if (target.kind === 'answered') return settle(follow.pageIndex, key, answeredItems(state.content, key, target.slot.current), true);
     if (target.unless?.inUse()) {
       const { items, grouped } = target.unless.shown;
-      settle(follow.pageIndex, key, followGroup(state.content, soughtOf(items, 0, 0)), grouped);
+      settle(follow.pageIndex, key, foundAgain(state.content, soughtOf(items, 0, 0), sameBase(key, follow.fromKey)), grouped);
       return;
     }
     const pasted = pastedItems(state.content, target.landed, target.before);

@@ -7,6 +7,7 @@ import {
   clipboardAction,
   describeGroup,
   followGroup,
+  foundAgain,
   foundForCertain,
   gathered,
   marqueeRect,
@@ -95,9 +96,9 @@ describe('followGroup', () => {
   it('finds each moved item again by kind and place, never the same one twice', () => {
     const moved = soughtOf([run(1, 100, 100), run(2, 100, 120, 'World'), image(3, 300, 300)], 10, 5);
     expect(moved).toEqual([
-      { kind: 'run', rect: { left: 110, top: 105, width: 40, height: 12 }, text: 'Hello' },
-      { kind: 'run', rect: { left: 110, top: 125, width: 40, height: 12 }, text: 'World' },
-      { kind: 'image', rect: { left: 310, top: 305, width: 100, height: 50 } },
+      { kind: 'run', rect: { left: 110, top: 105, width: 40, height: 12 }, text: 'Hello', id: 1 },
+      { kind: 'run', rect: { left: 110, top: 125, width: 40, height: 12 }, text: 'World', id: 2 },
+      { kind: 'image', rect: { left: 310, top: 305, width: 100, height: 50 }, id: 3 },
     ]);
     const after = page({ runs: [run(7, 110.2, 105), run(8, 110, 125, 'World'), run(9, 400, 400)], images: [image(5, 310, 305)] });
     expect(followGroup(after, moved).map((item) => item.id)).toEqual([7, 8, 5]);
@@ -106,6 +107,24 @@ describe('followGroup', () => {
   it('leaves out what it cannot find', () => {
     const moved = soughtOf([image(3, 300, 300), rule(4, 50, 50)], 0, 0);
     expect(followGroup(page({ paths: [rule(9, 50, 50)] }), moved).map((item) => item.id)).toEqual([9]);
+  });
+});
+
+describe('foundAgain', () => {
+  const beneath = image(2, 310, 305);
+  const moved = soughtOf([image(3, 300, 300)], 10, 5);
+
+  it('tells what was moved right onto another just like it by its number, while numbers hold', () => {
+    const after = page({ images: [beneath, image(3, 310, 305)] });
+    expect(foundAgain(after, moved, true)).toEqual([after.images[1]]);
+    // Written anew, it could be either.
+    expect(foundAgain(after, moved, false)).toEqual([]);
+  });
+
+  it('goes by its place when its number is gone, or is that of something elsewhere', () => {
+    expect(foundAgain(page({ images: [image(7, 310, 305)] }), moved, true).map(({ id }) => id)).toEqual([7]);
+    expect(foundAgain(page({ images: [image(3, 10, 10), image(7, 310, 305)] }), moved, true).map(({ id }) => id)).toEqual([7]);
+    expect(foundAgain(page({ images: [image(7, 310, 305)] }), moved, false).map(({ id }) => id)).toEqual([7]);
   });
 });
 

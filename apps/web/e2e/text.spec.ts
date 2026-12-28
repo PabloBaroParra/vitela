@@ -317,7 +317,10 @@ test('a right click on the selected text, or the keyboard, opens its menu; off i
   await page.setViewportSize({ width: 360, height: 640 });
   await expect(toolbar).toBeVisible();
   // The pages are still being laid out for the new size, which closes a menu: press again if it did.
+  // Or the press fell beside the text: the page's menu it opened covers it, and goes first.
+  const pageMenu = page.getByRole('menu', { name: 'Page 1 actions' });
   await expect(async () => {
+    if (await pageMenu.isVisible()) await pageMenu.press('Escape');
     const line = await box(selection);
     await page.mouse.click(Math.min(line.x + line.width, 360) - 2, line.y + line.height / 2, { button: 'right' });
     const narrow = (await menu.boundingBox({ timeout: 500 }))!;

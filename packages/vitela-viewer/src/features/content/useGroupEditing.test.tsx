@@ -70,6 +70,18 @@ describe('useGroupEditing', () => {
     expect(applied).toEqual([{ kind: 'moveContentSelection', page: 0, members, dx: 1, dy: 2 }]);
   });
 
+  it('a drop held for a step before it ends where it was shown, whatever that step made of the box', () => {
+    const { hook, applied } = setup();
+    // The right side of the box, 100 to 300, on a line at 350, and its top at 140.
+    act(() => hook.result.current.move(50, 40, true, { x: 350, y: 140, atX: 1, atY: 0 }));
+    expect(applied).toEqual([]);
+    const wider = { ...photo, rect: { left: 220, top: 110, width: 120, height: 50 } };
+    hook.rerender({ running: true, shown: null, isFollowing: true });
+    act(() => hook.result.current.move(0, 1));
+    hook.rerender({ running: false, shown: { ...both, items: [hello, wider] }, isFollowing: false });
+    expect(applied).toEqual([{ kind: 'moveContentSelection', page: 0, members, dx: 10, dy: 41 }]);
+  });
+
   it('deletes the group on Delete as one step, and lets it go', () => {
     const { hook, applied, cleared } = setup();
     act(() => void hook.result.current.onKey('Delete', false));

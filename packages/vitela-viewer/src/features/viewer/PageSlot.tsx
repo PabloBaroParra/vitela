@@ -161,6 +161,7 @@ export const PageSlot = memo(function PageSlot(props: PageSlotProps) {
       {content && (
         <ContentLayer
           pageIndex={index}
+          page={page}
           scale={scale}
           state={contentState}
           hovered={contentHovered}
