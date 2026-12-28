@@ -116,6 +116,7 @@ public sealed partial class MainWindow
                 ShowPaletteToolsPage("Annotate");
                 await ExportCommentsAsync(command == PaletteCommand.ExportCommentsCsv ? ".csv" : ".md");
                 return true;
+            case PaletteCommand.FlattenAnnotations: await FlattenAnnotationsAsync(); return true;
             case PaletteCommand.Watermark:
                 ShowPaletteToolsPage("Edit");
                 return ClickIfEnabled(AddWatermarkButton, AddWatermarkButton_Click);

@@ -25,6 +25,10 @@ public sealed partial class MainWindow
             item.Click += async (_, _) => await ExportCommentsAsync(extension);
             menu.Items.Add(item);
         }
+        var flatten = new MenuFlyoutItem { Text = I18n.T("comments-flatten") };
+        flatten.Click += async (_, _) => await FlattenAnnotationsAsync();
+        menu.Items.Add(new MenuFlyoutSeparator());
+        menu.Items.Add(flatten);
         _exportComments.Flyout = menu;
         return _exportComments;
     }

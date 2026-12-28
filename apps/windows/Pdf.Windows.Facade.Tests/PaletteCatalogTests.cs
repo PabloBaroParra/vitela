@@ -264,6 +264,7 @@ internal static class PaletteCatalogTests
             (PaletteCommand.TextField, "Open a PDF before adding form fields."),
             (PaletteCommand.ExportImages, "Open a PDF before exporting it."),
             (PaletteCommand.ExportCommentsCsv, "Open a PDF before exporting it."),
+            (PaletteCommand.FlattenAnnotations, "Open a PDF before flattening its annotations."),
             (PaletteCommand.Watermark, "Open a PDF before adding a watermark."),
             (PaletteCommand.AddPdfs, "Open a PDF before organizing its pages."),
             (PaletteCommand.Extract, "Open a PDF before extracting pages."),
@@ -285,6 +286,8 @@ internal static class PaletteCatalogTests
         var forbidden = Allowed() with { AnnotationEditingAllowed = false };
         foreach (var command in AnnotationTools.Append(PaletteCommand.DrawSignature))
             Equal(PaletteCatalog.AnnotationRefusal, Refusal(command, forbidden), command.ToString());
+        Equal(PaletteCatalog.AnnotationRefusal, Refusal(PaletteCommand.FlattenAnnotations, forbidden), "flattening changes the annotations");
+        Equal(null, Refusal(PaletteCommand.FlattenAnnotations, Allowed() with { ContentEditingAllowed = false }), "the command says whether it is the permission or the encryption");
         Equal(null, Refusal(PaletteCommand.ModeAnnotate, forbidden), "navigation is never refused: the page states it");
     }
 

@@ -253,6 +253,17 @@ impl From<pdf_save::ExtractError> for FfiError {
     }
 }
 
+impl From<pdf_save::FlattenError> for FfiError {
+    fn from(err: pdf_save::FlattenError) -> Self {
+        match err {
+            pdf_save::FlattenError::Save(err) => err.into(),
+            refused => FfiError::UnsupportedOperation {
+                detail: refused.to_string(),
+            },
+        }
+    }
+}
+
 impl From<pdf_save::SaveError> for FfiError {
     fn from(err: pdf_save::SaveError) -> Self {
         use pdf_save::SaveError as E;

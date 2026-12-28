@@ -29,7 +29,7 @@ public partial class App : Application
         try
         {
             await _window.CommentCardsSmokeAsync();
-            File.AppendAllText(log, "PASS a card resolves, reopens, answers, retypes, locks, unlocks and deletes its thread; a locked thread offers only its unlocking; searching and filtering hide the other cards and survive an edit but not another document; a page heading goes to its page; deleting the shown comments asks, keeps the locked one and is one step; exporting asks which comments and writes them; annotations hide and come back when one is read, selected or about to be drawn; a comment the file carried leaves the page when deleted and undo brings it back.");
+            File.AppendAllText(log, "PASS a card resolves, reopens, answers, retypes, locks, unlocks and deletes its thread; a locked thread offers only its unlocking; searching and filtering hide the other cards and survive an edit but not another document; a page heading goes to its page; deleting the shown comments asks, keeps the locked one and is one step; exporting asks which comments and writes them; a flattened copy is written beside the document; annotations hide and come back when one is read, selected or about to be drawn; a comment the file carried leaves the page when deleted and undo brings it back.");
         }
         catch (Exception error) { File.AppendAllText(log, "FAIL " + error); }
         finally { _window.CloseAfterCommentCardsSmoke(); }
@@ -201,6 +201,13 @@ public sealed partial class MainWindow
         Check(refused && await File.ReadAllTextAsync(file) == summary.Csv()[1..] && Directory.GetFiles(Path.GetDirectoryName(file)!, "*.tmp").Length == 0, "A failed write lost the summary that was there, or left its own behind");
         _commentSearch.Text = "";
         await Wait(() => Shown().SequenceEqual([true, true, true]), "Clearing the search left cards hidden");
+        // The flattened copy replaces the file picked and leaves the session alone.
+        var folder = await global::Windows.Storage.StorageFolder.GetFolderFromPathAsync(Environment.GetEnvironmentVariable("VITELA_SMOKE_OUTPUT")!);
+        var flat = await folder.CreateFileAsync("flat.pdf", global::Windows.Storage.CreationCollisionOption.ReplaceExisting);
+        await WriteFlattenedCopyAsync(_session!.SessionId, flat);
+        Check(AnnotationStatus.Text == $"Flattened 3 annotations into {Path.Combine(folder.Path, "flat.pdf")}.", AnnotationStatus.Text);
+        Check((await File.ReadAllBytesAsync(Path.Combine(folder.Path, "flat.pdf")))[..4].SequenceEqual("%PDF"u8.ToArray()), "The copy is not a PDF");
+        Check(Directory.GetFiles(folder.Path, ".flat*").Length == 0 && Shown().Length == 3, "The copy left something behind or changed the document");
         Press(_deleteShownComments);
         var asks = await Dialog();
         Check(asks.Title.Equals("Delete 2 comments?") && ((TextBlock)asks.Content).Text.EndsWith("1 comment that cannot be deleted will be kept.", StringComparison.Ordinal), $"It asks {asks.Title}");

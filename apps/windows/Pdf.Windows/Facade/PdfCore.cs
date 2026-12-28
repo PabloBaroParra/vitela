@@ -444,6 +444,12 @@ internal interface IPdfCore
     /// </summary>
     bool ExtractSourceIsSigned(IPdfCoreDocument document);
 
+    /// <summary>
+    /// The document, unsaved edits included, as a new PDF whose annotations
+    /// are part of the pages. The live document is not changed.
+    /// </summary>
+    FlattenedCopy FlattenedCopy(IPdfCoreDocument document);
+
     /// <summary>Shared split boundaries and safe file names from the Rust core.</summary>
     IReadOnlyList<SplitPart> PlanSplit(string cuts, uint totalPages, string documentName);
 }

@@ -1027,6 +1027,27 @@ extract-summary =
     }
 extract-signed-note = The original document is signed, so the extracted PDF's signature no longer verifies.
 
+## Flattening the annotations into a copy: $stem is a file name without its
+## extension, $path (String) the file written, $count (Number) annotations.
+
+comments-flatten = Flatten annotations into a copy…
+flatten-file-name = { $stem }-flattened
+flatten-summary =
+    { $count ->
+        [one] Flattened { $count } annotation into { $path }.
+       *[other] Flattened { $count } annotations into { $path }.
+    }
+flatten-summary-none = There were no annotations to flatten. The copy was written to { $path }.
+flatten-kept-without-appearance =
+    { $count ->
+        [one] { $count } annotation without an appearance was kept.
+       *[other] { $count } annotations without an appearance were kept.
+    }
+flatten-signed-note = The original document is signed, so the flattened PDF's signature no longer verifies.
+flatten-cancelled = Flattening cancelled.
+flatten-busy = Flattening annotations...
+flatten-rewrite-blocked = Flattening rewrites the whole file, which this document's encryption or available credentials do not allow.
+
 ## Export images: dialog, folder and results
 # Page-range parsing errors come from the facade and stay English.
 
