@@ -1380,6 +1380,10 @@ the way; the tooltip prints what this keyboard has there. What cannot move, or
 already is there, says why in the status line. The words and keys are
 `Viewer/SelectionOrder.cs`.
 
+The same card mirrors the selected images and shapes, left to right or top to
+bottom as the page is drawn, and turns them by a quarter (GTK #946, #948),
+several as one about the middle of their box. Text is refused.
+
 ## Packaging and signing
 
 The distribution is a self-contained zip: the shell, the .NET and Windows App

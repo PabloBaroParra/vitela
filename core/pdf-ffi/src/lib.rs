@@ -86,6 +86,7 @@ mod sign_sources;
 mod split;
 mod text_blocks;
 mod text_style;
+mod transform;
 mod types;
 mod watermark;
 
@@ -151,6 +152,9 @@ pub use text_blocks::{
 };
 pub use text_style::{
     restyle_text_runs, text_run_look, FfiTextRunLook, FfiTextRunLookState, FfiTextRunRestyle,
+};
+pub use transform::{
+    transform_content_selection, FfiContentTransform, FfiTransformOutcome, FfiTransformRefusal,
 };
 pub use types::{
     FfiAnnotation, FfiAnnotationKind, FfiColor, FfiContentImageItem, FfiContentPathItem,

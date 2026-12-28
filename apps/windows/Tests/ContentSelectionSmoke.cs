@@ -382,9 +382,57 @@ public sealed partial class MainWindow
         await Press(13, "Sent backward.");
         if (_selectedTextBlock?.Text.StartsWith("Cliente") != true) throw new Exception($"The text sent backward is not selected: {_selectedTextBlock?.Text}");
         await Press(13, "Nothing below it overlaps it.");
+        if (_selectedTextBlock is null || _transformRow!.Visibility != Visibility.Collapsed) throw new Exception("Text alone offers to be mirrored.");
         RequireShifted(original, await PageSnapshotAsync(), dx: 0, dy: 0, footerMoves: false, "after sending the text backward");
         await ApplyHistoryAsync(true);
         if (UndoButton.IsEnabled) throw new Exception("An order was more than one undo step.");
+        // Turned by a quarter about its middle and back; mirrored it stays in its box. Text among others is refused.
+        ClearSingleContentSelection();
+        await BeginContentGestureAsync(_slots[0], 0, new AnnotationPoint(130, 640), null!);
+        await CompleteContentImageDragAsync(new AnnotationPoint(130, 640));
+        await Task.Delay(200);
+        if (_transformRow.Visibility != Visibility.Visible) throw new Exception("An image does not offer to be mirrored.");
+        await Press(19, "Rotated.");
+        var turned = (await PageSnapshotAsync()).Logo;
+        if (Math.Abs(turned.Width - original.Logo.Height) > 0.05 || Math.Abs(turned.X + turned.Width / 2 - original.Logo.X - original.Logo.Width / 2) > 0.05 || _selectedContentImage?.Bounds != turned)
+            throw new Exception($"The turned logo is at {turned}, selected {_selectedContentImage?.Bounds}");
+        await Press(18, "Rotated.");
+        await Press(16, "Mirrored horizontally.");
+        RequireShifted(original, await PageSnapshotAsync(), dx: 0, dy: 0, footerMoves: false, "after turning back and mirroring");
+        if (!_pendingImageEdits.Contains((0, _selectedContentImage!.Id))) throw new Exception("A turned image is offered to be replaced before it is saved.");
+        for (var step = 0; step < 3; step++)
+        {
+            if (!UndoButton.IsEnabled) throw new Exception($"Only {step} of three changes were recorded.");
+            await ApplyHistoryAsync(true);
+        }
+        if (UndoButton.IsEnabled) throw new Exception("Each turn must be one undo step.");
+        // The logo and the frame beside it, as one: where the logo lands tells left from right and over from across.
+        var (left, bottom) = (Math.Min(original.Logo.X, original.Frame.X), Math.Min(original.Logo.Y, original.Frame.Y));
+        var middleX = (left + Math.Max(original.Logo.X + original.Logo.Width, original.Frame.X + original.Frame.Width)) / 2;
+        var middleY = (bottom + Math.Max(original.Logo.Y + original.Logo.Height, original.Frame.Y + original.Frame.Height)) / 2;
+        var (awayX, awayY) = (original.Logo.X + original.Logo.Width / 2 - middleX, original.Logo.Y + original.Logo.Height / 2 - middleY);
+        if (Math.Abs(awayX) < 1) throw new Exception("The logo is not to one side of the middle, so nothing would tell the four apart.");
+        foreach (var (button, status, x, y) in new[]
+        {
+            (16, "Mirrored horizontally.", -awayX, awayY), (17, "Mirrored vertically.", awayX, -awayY),
+            (18, "Rotated.", -awayY, awayX), (19, "Rotated.", awayY, -awayX),
+        })
+        {
+            ClearSingleContentSelection();
+            // The undo before has the page read again.
+            for (var attempt = 0; _pageContent[0].Content is null && attempt < 100; attempt++) await Task.Delay(50);
+            var read = _pageContent[0].Content ?? throw new Exception("The page was not read again after an undo.");
+            SelectContent(ContentSelection.Empty(0).Toggle(read.Images[0]).Toggle(read.Paths[0]), several: true);
+            await Press(button, status);
+            var turnedLogo = (await PageSnapshotAsync()).Logo;
+            if (Math.Abs(turnedLogo.X + turnedLogo.Width / 2 - middleX - x) > 0.05 || Math.Abs(turnedLogo.Y + turnedLogo.Height / 2 - middleY - y) > 0.05)
+                throw new Exception($"Button {button} took the logo to {turnedLogo}, not ({x}, {y}) from ({middleX}, {middleY}).");
+            await ApplyHistoryAsync(true);
+            if (UndoButton.IsEnabled) throw new Exception($"Button {button} was more than one undo step.");
+        }
+        await MarqueeAsync(new AnnotationPoint(60, 787), new AnnotationPoint(520, 590));
+        await Press(17, "Text cannot be mirrored. Select only images and shapes.");
+        RequireSelection("after a refused mirror", blocks: 2, images: 1, paths: 1);
         // Two texts, the logo and the frame: the logo sets the left edge.
         await MarqueeAsync(new AnnotationPoint(60, 787), new AnnotationPoint(520, 590));
         await Press(2, "Selection aligned.");

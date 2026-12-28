@@ -19,6 +19,9 @@ internal abstract record PdfCoreContentSelectionEdit(
     public sealed record Restack(IReadOnlyList<PdfCoreContentTextRun> Runs, IReadOnlyList<PdfCoreContentImage> Images,
         IReadOnlyList<PdfCoreContentPath> Paths, ContentRestack To) : PdfCoreContentSelectionEdit(Runs, Images, Paths);
 
+    public sealed record Transform(IReadOnlyList<PdfCoreContentTextRun> Runs, IReadOnlyList<PdfCoreContentImage> Images,
+        IReadOnlyList<PdfCoreContentPath> Paths, ContentTransform Change) : PdfCoreContentSelectionEdit(Runs, Images, Paths);
+
     public sealed record Remove(IReadOnlyList<PdfCoreContentTextRun> Runs, IReadOnlyList<PdfCoreContentImage> Images,
         IReadOnlyList<PdfCoreContentPath> Paths) : PdfCoreContentSelectionEdit(Runs, Images, Paths);
 }
