@@ -530,6 +530,21 @@ describe('OrganizeScreen', () => {
     expect(screen.getByText('Pages 3–5 of 5 selected')).toBeTruthy();
   });
 
+  it('keeps a block selected when a redo splits the one before it, though its pages stay where they were', async () => {
+    const view = setup(2);
+    await addPdfs([pdf('b.pdf')]);
+    await addPdfs([pdf('c.pdf')]);
+    fireEvent.click(view.cards()[2]!);
+    await act(async () => fireEvent.click(button('Move earlier')));
+    await act(async () => fireEvent.click(button('Undo')));
+    fireEvent.click(button('Documents'));
+    expect(view.cards()).toHaveLength(3);
+    fireEvent.click(view.cards()[2]!);
+    await act(async () => fireEvent.click(button('Redo')));
+    expect(view.cards()).toHaveLength(4);
+    expect(view.selected()).toEqual([3]);
+  });
+
   it('switches a selection spanning blocks to every block that holds it', async () => {
     const { cards } = setup(2);
     await addPdfs([pdf('b.pdf', 3)]);

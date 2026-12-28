@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { moveBy, moveToSlot, moveUnitsBy, moveUnitsToSlot, runAfterMove } from './moves';
+import { moveBy, moveToSlot, moveUnitsBy, moveUnitsToSlot } from './moves';
 import { blockUnits, pageUnits } from './units';
 
 describe('moveToSlot', () => {
@@ -31,12 +31,6 @@ describe('moveBy', () => {
     expect(moveBy({ from: 0, count: 2 }, -1, 6)).toBeNull();
     expect(moveBy({ from: 4, count: 2 }, 1, 6)).toBeNull();
     expect(moveBy({ from: 1, count: 1 }, -4, 6)).toEqual({ kind: 'move', from: 1, count: 1, to: 0 });
-  });
-});
-
-describe('runAfterMove', () => {
-  it('is where the moved pages ended up', () => {
-    expect(runAfterMove({ kind: 'move', from: 1, count: 2, to: 3 })).toEqual({ from: 3, count: 2 });
   });
 });
 

@@ -111,7 +111,7 @@ describe('the selection menu', () => {
     expect(view.selected()).toBe(1);
   });
 
-  it('leaves the browser’s menu alone anywhere else', async () => {
+  it('is not for anywhere else', async () => {
     const view = show();
     expect(view.rightClick()).toBe(true);
     await view.selectWord();
@@ -140,10 +140,12 @@ describe('the selection menu', () => {
       fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
       expect(document.activeElement).toBe(view.pages());
     }
-    // A key whose menu never came is forgotten at the next press.
+    // A key whose menu never came is forgotten at the next press: beside the selection the menu is the page's.
     fireEvent.keyDown(view.pages(), { key: 'F10', shiftKey: true });
     fireEvent.pointerDown(view.layer(), { button: 2, pointerId: 1 });
-    expect(view.rightClick({ button: 2, clientX: 400, clientY: 150 })).toBe(true);
+    expect(view.rightClick({ button: 2, clientX: 400, clientY: 150 })).toBe(false);
+    expect(view.menu()).toBeNull();
+    expect(view.getByRole('menu', { name: 'Page 1 actions' })).toBeTruthy();
   });
 
   it('copies through the viewer’s own copy, and keeps the selection', async () => {

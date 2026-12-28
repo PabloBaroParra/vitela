@@ -8,7 +8,7 @@ it('makes a save wait for the pastes of the document on screen only', async () =
     settled = each;
     return () => {};
   };
-  const { result, rerender } = renderHook(({ handle }) => useOutlivingSteps(waitForEdits, handle), { initialProps: { handle: 1 } });
+  const { result, rerender } = renderHook(({ handle }) => useOutlivingSteps(waitForEdits, handle, () => null), { initialProps: { handle: 1 } });
   let land: () => void = () => {};
   result.current.add(1, new Promise((resolve) => (land = () => resolve(null))));
   let saved = 0;

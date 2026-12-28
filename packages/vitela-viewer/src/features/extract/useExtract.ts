@@ -104,7 +104,8 @@ export function useExtract(
   /** Opens the dialog, its field holding `initialRange` (an Organize selection as `"2-3"`). */
   const open = useCallback(
     async (initialRange = '') => {
-      if (!document || busy.current) return;
+      // Asked for on a document that is no longer the one open (it waited for a step): let go.
+      if (!document || busy.current || shown.current !== document.generation) return;
       busy.current = true;
       const asking = document.generation;
       setActivity({ kind: 'checking' });

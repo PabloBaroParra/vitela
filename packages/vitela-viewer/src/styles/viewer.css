@@ -99,6 +99,12 @@
   cursor: default;
 }
 
+.menu-button__separator {
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--border);
+}
+
 /* The choice in use has a tick, and every choice the room for it. */
 .menu-button__item[role='menuitemradio'] {
   position: relative;
@@ -670,6 +676,11 @@
   flex: none;
   margin: 0 0 6px;
   color: var(--error);
+}
+
+.viewer__notice {
+  flex: none;
+  margin: 0 0 6px;
 }
 
 .text-toolbar__blocked {

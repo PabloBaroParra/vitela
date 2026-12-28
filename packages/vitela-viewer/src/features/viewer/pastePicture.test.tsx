@@ -389,6 +389,29 @@ describe('a picture and a content clip', () => {
     await waitFor(() => expect(now().images).toEqual([]));
   });
 
+  it('goes in before a step on the page chosen after it, with a cut still being read', async () => {
+    const reading = gate();
+    const { edits, scroller, ready, container, getByRole } = open({
+      editing: true,
+      overrides: { copyContentSelection: async () => (await reading.wait(), clip) },
+    });
+    await ready();
+    const layer = container.querySelector('.content-layer')!;
+    const at = { pointerId: 1, button: 0, buttons: 1, isPrimary: true, clientX: 50, clientY: 50 };
+    fireEvent.pointerDown(layer, at);
+    fireEvent.pointerUp(layer, { ...at, buttons: 0 });
+    await waitFor(() => expect(container.querySelector('.content-outline[data-state="selected"]')).not.toBeNull());
+    fireEvent.keyDown(scroller(), { key: 'x', ctrlKey: true });
+    await paste(scroller(), png());
+    const off = { button: 2, pointerId: 1, isPrimary: true, clientX: 400, clientY: 400 };
+    fireEvent.pointerDown(layer, off);
+    fireEvent.contextMenu(layer, off);
+    await act(async () => void fireEvent.click(getByRole('menuitem', { name: 'Rotate page right' })));
+    expect(edits).toEqual([]);
+    await reading.open();
+    await waitFor(() => expect(edits.map(({ kind }) => kind)).toEqual(['removeContentSelection', 'insertImage', 'rotate']));
+  });
+
   it('is a stamp outside "Edit content", whatever the clip', async () => {
     const { edits, scroller } = open({ held: clip });
     await press(scroller(), png());

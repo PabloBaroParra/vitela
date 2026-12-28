@@ -6,10 +6,10 @@
 // contiguous run of pages, so each operation is one core command and one undo
 // step in either view. The rules (permission, positions, what an import may
 // carry) are the core's; this screen keeps the selection in step with what an
-// edit did.
+// edit did, and on its pages when a step from elsewhere moves them.
 
 import { useCallback, useContext, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
-import type { DocumentHandle, EditedDocument, Engine, ImportedDocument, PageEdit, PageOrientation } from '@vitela/core';
+import type { DocumentHandle, DocumentInfo, EditedDocument, Engine, ImportedDocument, PageEdit, PageOrientation } from '@vitela/core';
 import type { ViewerT } from '../../i18n/catalog';
 import { useT } from '../../i18n/LocaleContext';
 import { StatusLine } from '../../ui/StatusLine';
@@ -22,8 +22,9 @@ import { useMarkDirty } from '../save/MarkDirtyContext';
 import { BlockCard, blockCardId } from './BlockCard';
 import type { CardPage } from './CardThumbnail';
 import type { GridKeyAction } from './gridKeys';
+import { pagesOf, runNow } from './followPages';
 import { ImportStatus } from './ImportStatus';
-import { moveUnitsBy, moveUnitsToSlot, runAfterMove, type MoveEdit } from './moves';
+import { moveUnitsBy, moveUnitsToSlot, type MoveEdit } from './moves';
 import { OrganizeToolbar } from './OrganizeToolbar';
 import { cardId, PageCard } from './PageCard';
 import {
@@ -70,6 +71,26 @@ export interface PageTools {
 
 const NO_NAMES: ReadonlyMap<number, string> = new Map();
 
+/** What was selected, in the cards of the view, and the document it was selected in. */
+interface Chosen {
+  readonly of: DocumentInfo;
+  readonly selection: Selection | null;
+}
+
+/** The selection in the document as it is on screen: the same pages, or the same place when they are gone. */
+function selectionNow({ of, selection }: Chosen, view: OrganizeView, info: DocumentInfo): Selection | null {
+  const units = unitsOf(view, info);
+  const was = unitsOf(view, of);
+  const held = of === info ? null : clampSelection(selection, was.count);
+  const pages = held && was.pageRun(runOf(held));
+  const now = pages && runNow(pagesOf(of, pages), info);
+  const cards = now && units.covering(now);
+  if (!held || !cards) return clampSelection(selection, units.count);
+  // On the same cards it keeps its two ends.
+  const { from, count } = runOf(held);
+  return cards.from === from && cards.count === count ? held : selectRun(cards);
+}
+
 export function OrganizeScreen({ engine, document, onEdited, onSourcesNamed, pageTools }: OrganizeScreenProps) {
   const t = useT();
   const markDirty = useMarkDirty();
@@ -93,8 +114,10 @@ export function OrganizeScreen({ engine, document, onEdited, onSourcesNamed, pag
   const viewNow = useRef(view);
   viewNow.current = view;
   const units = unitsOf(view, info);
-  const [chosen, setChosen] = useState<Selection | null>(() => (info.pageCount > 0 ? selectOnly(0) : null));
-  const selection = clampSelection(chosen, units.count);
+  // The selection is of the pages of `of`: once they are others, or elsewhere,
+  // it is where its own went (`selectionNow`).
+  const [chosen, setChosen] = useState<Chosen>(() => ({ of: info, selection: info.pageCount > 0 ? selectOnly(0) : null }));
+  const selection = selectionNow(chosen, view, info);
   const run = selection && runOf(selection);
   const pages = run && units.pageRun(run);
   const canEdit = organize.allowed && !organize.pending && pages !== null;
@@ -114,7 +137,10 @@ export function OrganizeScreen({ engine, document, onEdited, onSourcesNamed, pag
       const before = unitsOf(startedIn, edited.info);
       const chosenThen = next(edited, before);
       const now = viewNow.current;
-      setChosen(chosenThen && now !== startedIn ? reselect(chosenThen, before, unitsOf(now, edited.info)) : chosenThen);
+      setChosen({
+        of: edited.info,
+        selection: chosenThen && now !== startedIn ? reselect(chosenThen, before, unitsOf(now, edited.info)) : chosenThen,
+      });
     },
     [view],
   );
@@ -131,7 +157,9 @@ export function OrganizeScreen({ engine, document, onEdited, onSourcesNamed, pag
       // The added pages are the last ones: select them.
       const count = sources.reduce((sum, source) => sum + source.pageCount, 0);
       const added = { from: imported.info.pageCount - count, count };
-      if (count > 0 && added.from >= 0) setChosen(selectRun(unitsOf(viewNow.current, imported.info).covering(added)));
+      if (count > 0 && added.from >= 0) {
+        setChosen({ of: imported.info, selection: selectRun(unitsOf(viewNow.current, imported.info).covering(added)) });
+      }
       return true;
     },
     [organize, onSourcesNamed, handle],
@@ -142,8 +170,14 @@ export function OrganizeScreen({ engine, document, onEdited, onSourcesNamed, pag
     if (addRefusal === null && !adding.busy) void adding.add(files);
   };
 
+  /** Selects, once edited, `count` pages from `further` past the first of the pages `ids`, wherever those are then. */
+  const select = (ids: readonly number[], further = 0, count = ids.length) => (edited: EditedDocument, after: Units) => {
+    const run = runNow(ids, edited.info);
+    return run && selectRun(after.covering({ from: run.from + further, count }));
+  };
   const rotate = (degrees: number) => {
-    if (canEdit && pages) void edit({ kind: 'rotate', ...pages, degrees }, () => selection);
+    // They stay selected as they are: the selection follows them by itself.
+    if (canEdit && pages) void organize.apply({ kind: 'rotate', ...pages, degrees });
   };
   /**
    * A copy of the selected pages goes in right after them, in their order,
@@ -151,15 +185,17 @@ export function OrganizeScreen({ engine, document, onEdited, onSourcesNamed, pag
    */
   const duplicate = () => {
     if (!canEdit || !pages) return;
-    const copies = { from: pages.from + pages.count, count: pages.count };
-    void settle(organize.duplicate(pages), (_edited, after) => selectRun(after.covering(copies)));
+    void settle(organize.duplicate(pages), select(pagesOf(info, pages), pages.count));
   };
   const remove = () => {
     if (!canEdit || !pages || !run) return;
     // The card after the removed run takes its place, or the new last card.
-    void edit({ kind: 'remove', ...pages }, (_edited, after) =>
-      after.count > 0 ? selectOnly(Math.min(run.from, after.count - 1)) : null,
-    );
+    const next = info.pageIds[pages.from + pages.count];
+    void edit({ kind: 'remove', ...pages }, (edited, after) => {
+      if (after.count === 0) return null;
+      const at = next === undefined ? -1 : edited.info.pageIds.indexOf(next);
+      return selectOnly(at < 0 ? after.count - 1 : after.covering({ from: at, count: 1 }).from);
+    });
   };
   /**
    * A blank page goes in after the selected pages (the last page of the
@@ -169,12 +205,11 @@ export function OrganizeScreen({ engine, document, onEdited, onSourcesNamed, pag
   const insertBlank = (orientation: PageOrientation) => {
     if (!canInsert) return;
     const at = pages ? pages.from + pages.count : info.pageCount;
-    void edit({ kind: 'insertBlank', at, orientation }, (_edited, after) =>
-      selectRun(after.covering({ from: at, count: 1 })),
-    );
+    const before = info.pageIds.slice(at - 1, at);
+    void edit({ kind: 'insertBlank', at, orientation }, before.length > 0 ? select(before, 1, 1) : () => selectOnly(0));
   };
   const move = (pageEdit: MoveEdit | null) => {
-    if (canEdit && pageEdit) void edit(pageEdit, (_edited, after) => selectRun(after.covering(runAfterMove(pageEdit))));
+    if (canEdit && pageEdit) void edit(pageEdit, select(pagesOf(info, pageEdit)));
   };
   const moveSelectionBy = (delta: number) => run && move(moveUnitsBy(units, run, delta));
   const undo = () => void organize.undo();
@@ -183,18 +218,23 @@ export function OrganizeScreen({ engine, document, onEdited, onSourcesNamed, pag
   const switchView = (next: OrganizeView) => {
     if (next === view) return;
     // The same pages stay selected: as the cards of the other view that hold them.
-    setChosen(selection ? reselect(selection, units, unitsOf(next, info)) : chosen);
+    setChosen({ of: info, selection: selection && reselect(selection, units, unitsOf(next, info)) });
     setView(next);
   };
 
+  const choose = useCallback(
+    (next: (prior: Selection | null) => Selection) =>
+      setChosen((prior) => ({ of: info, selection: next(selectionNow(prior, view, info)) })),
+    [info, view],
+  );
   const onSelect = useCallback(
-    (index: number, extend: boolean) => setChosen((prior) => (extend && prior ? extendTo(prior, index) : selectOnly(index))),
-    [],
+    (index: number, extend: boolean) => choose((prior) => (extend && prior ? extendTo(prior, index) : selectOnly(index))),
+    [choose],
   );
   // Dragging an unselected card drags it alone.
   const onDragStart = useCallback(
-    (index: number) => setChosen((prior) => (prior && contains(prior, index) ? prior : selectOnly(index))),
-    [],
+    (index: number) => choose((prior) => (prior && contains(prior, index) ? prior : selectOnly(index))),
+    [choose],
   );
   // A fresh closure every render: at drop time it sees the selection the
   // drag's start may just have changed.
@@ -284,7 +324,7 @@ export function OrganizeScreen({ engine, document, onEdited, onSourcesNamed, pag
         // like Undo: the dialog would count the pages before it lands.
         canExtract={!!pageTools && !pageTools.busy && !organize.pending && pages !== null}
         canSplit={!!pageTools && !pageTools.busy && !organize.pending}
-        onExtract={pageTools && (() => pages && pageTools.extract(pages))}
+        onExtract={pageTools && (() => pages && void organize.extract(pages, pageTools.extract))}
         onSplit={pageTools?.split}
         onRotateLeft={() => rotate(-90)}
         onRotateRight={() => rotate(90)}
@@ -303,7 +343,11 @@ export function OrganizeScreen({ engine, document, onEdited, onSourcesNamed, pag
         onSubmitPassword={adding.submitPassword}
         onCancelPassword={adding.cancelPassword}
       />
-      {organize.failure && <StatusLine tone="error">{t('organize.changeFailed', { reason: organize.failure })}</StatusLine>}
+      {organize.failure && (
+        <StatusLine tone="error">
+          {organize.failureWhole ? organize.failure : t('organize.changeFailed', { reason: organize.failure })}
+        </StatusLine>
+      )}
       {organize.notes.length > 0 && (
         <StatusLine>
           {t('organize.duplicateNotes', {

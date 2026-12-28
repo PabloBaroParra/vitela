@@ -1,8 +1,8 @@
 // When the selected text's right-click menu is open, and where. It opens on a
 // `contextmenu` over the selected lines (a right click, Ctrl+click on a Mac, a
 // long press), or, with the focus on the pages, for the Menu key or Shift+F10,
-// by the last selected line in view. Anywhere else the browser's own menu is
-// left alone. It closes for good once the selection is another or gone, or the
+// by the last selected line in view. Anywhere else the event is left to
+// whoever is next (the page's own menu: `usePageMenu`). It closes for good once the selection is another or gone, or the
 // pages are laid out anew (`layoutKey`: a zoom, a resize). Container logic
 // only, no markup.
 //
@@ -22,7 +22,7 @@ interface OpenMenu {
 }
 
 /** Whether a key press asks for the context menu of what has the focus. */
-const asksForMenu = (event: KeyboardEvent) => event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey);
+export const asksForMenu = (event: KeyboardEvent) => event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey);
 
 /** `selection`: the finished one; `null` without one, or while something else has the pointer. */
 export function useSelectionMenu(selection: PageSelection | null, layoutKey: string) {

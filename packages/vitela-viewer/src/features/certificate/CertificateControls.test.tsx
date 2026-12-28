@@ -106,7 +106,7 @@ function Harness({
       <button ref={trigger} type="button" aria-disabled={busy} onClick={busy ? undefined : () => void session.open()}>
         Sign with certificate
       </button>
-      <button type="button" onClick={() => void session.place(0, BOX)}>
+      <button type="button" onClick={() => void session.place('0/0', BOX)}>
         Page 1
       </button>
       <CertificateControls session={session} documentName={document.name} pendingEdits={false} trigger={trigger} />

@@ -17,9 +17,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { WRONG_PASSWORD, errorKind, errorMessage, type Engine, type PageRect } from '@vitela/core';
 import { useLocale, useT } from '../../i18n/LocaleContext';
 import type { WritableFileHandle } from '../../platform/fileHandle';
+import { pageKey } from '../annotations/useAnnotationEdits';
 import type { OpenDocument } from '../document/useDocument';
 import type { Delivery, Placement } from '../save/delivery';
 import type { SaveOutcome } from '../save/outcome';
+import type { OutlivingSteps } from '../save/outlivingSteps';
 import { sentence } from '../../ui/text';
 import { signatureLines } from './certificateText';
 
@@ -80,13 +82,15 @@ export function useCertificateSigning(
   options: {
     /** Settles once the edits the editing screens have asked for so far have ended. */
     readonly settleEdits?: () => Promise<unknown>;
+    /** The steps that may move pages, and the pages as the last one left them. */
+    readonly steps?: Pick<OutlivingSteps, 'pending' | 'landed'>;
     /** Opens the signed bytes in place of the document, with the file they were written over (if they were). */
     readonly reopen: (name: string, bytes: Uint8Array, fileHandle?: WritableFileHandle) => void;
   },
 ) {
   const t = useT();
   const locale = useLocale();
-  const { settleEdits, reopen } = options;
+  const { settleEdits, steps, reopen } = options;
   const generation = document?.generation;
   const [activity, setActivity] = useState<CertificateActivity>(IDLE);
   const [forGeneration, setForGeneration] = useState(generation);
@@ -188,9 +192,12 @@ export function useCertificateSigning(
     setActivity({ kind: 'done', outcome: { how: 'cancelled' } });
   }, [activity.kind, release]);
 
-  /** Signs with the box `rect` (on the page as drawn) on page `pageIndex`. Call it from the click: Save's prompt needs it. */
+  /**
+   * Signs with the box `rect` on the page as drawn that was `key` (see `pageKey`) at the click, wherever
+   * it is by then: there is no undo. Refused if it went, or was turned. Call it from the click: Save's prompt needs it.
+   */
   const place = useCallback(
-    async (pageIndex: number, rect: PageRect) => {
+    async (key: string, rect: PageRect) => {
       const certificate = held.current;
       if (!document || activity.kind !== 'placing' || !certificate || certificate.generation !== document.generation) return;
       const signing = document.generation;
@@ -208,6 +215,11 @@ export function useCertificateSigning(
         let destination: Placement = prepared.kind === 'changedOnDisk' ? { kind: 'unverified' } : prepared;
         // The edits asked for before the click go in.
         await settleEdits?.();
+        // And any that may move pages asked for since: from here to the core nothing comes between.
+        for (let left = steps?.pending(document.handle); left; left = steps?.pending(document.handle)) await left;
+        const info = steps?.landed(document.handle)?.info ?? document.info;
+        const pageIndex = info.pageIds.findIndex((_, index) => pageKey(info, index) === key);
+        if (pageIndex < 0) throw new Error(t('certificate.pageChanged'));
         const lines = signatureLines(t, locale, {
           signerName: certificate.signerName,
           signedAt: new Date(),
@@ -247,7 +259,7 @@ export function useCertificateSigning(
         if (current()) busy.current = false;
       }
     },
-    [engine, document, delivery, settleEdits, reopen, activity.kind, release, t, locale],
+    [engine, document, delivery, settleEdits, steps, reopen, activity.kind, release, t, locale],
   );
 
   return { activity, open, cancel, unlock, cancelPlacing, place };
