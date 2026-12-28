@@ -103,6 +103,17 @@ describe('beginSystemText', () => {
     await expect(writes[0]).resolves.toBe('Hello');
   });
 
+  it('tells whether the text got there, with and without ClipboardItem', async () => {
+    vi.spyOn(console, 'debug').mockImplementation(() => {});
+    const { clipboard, Item } = promiseClipboard();
+    for (const item of [Item, undefined]) {
+      const [given, refused] = [beginSystemText(clipboard, item), beginSystemText(clipboard, item)];
+      given.resolve('Hello');
+      refused.reject(new Error('refused'));
+      expect([await given.written, await refused.written]).toEqual([true, false]);
+    }
+  });
+
   it('swallows a write the browser refuses at once (no user gesture) with a debug line only', async () => {
     const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
     const { Item } = promiseClipboard();

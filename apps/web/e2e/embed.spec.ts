@@ -18,6 +18,7 @@ import {
   openBytes,
   openFixture,
   pageSlot,
+  pasteFiles,
   selectionMenu,
 } from './support';
 
@@ -292,6 +293,22 @@ test('undoes a stamp dropped on the editor without a click first', async ({ page
   await expect(stamps).toHaveCount(1);
   await page.keyboard.press('ControlOrMeta+Z');
   await expect(stamps).toHaveCount(0);
+});
+
+test('takes a picture pasted in the editor, and leaves one pasted in the host page alone', async ({ page }) => {
+  await loadHost(page);
+  await openBytes(page, 'paste.pdf', buildPdf([{ widthPt: 612, heightPt: 792 }]));
+  await expectPagePainted(page, 1);
+  const stamps = page.locator('.annotation-layer [data-kind="stamp"]');
+
+  await page.locator('#host-button').click();
+  await expect(page.locator('#host-button')).toBeFocused();
+  expect(await pasteFiles(page, RED_PNG)).toBe(false);
+  await expect(stamps).toHaveCount(0);
+
+  await page.locator('.viewer__scroller').focus();
+  expect(await pasteFiles(page, RED_PNG)).toBe(true);
+  await expect(stamps).toHaveCount(1);
 });
 
 test('opens the selected text’s menu at the pointer inside a host that moves, scales and clips the editor, and takes its keys', async ({ page }) => {

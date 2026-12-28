@@ -25,6 +25,7 @@ import { FilePicker } from '../../ui/FilePicker';
 import { canPickWithHandle, pickPdfWithHandle, type WritableFileHandle } from '../../platform/fileHandle';
 import { recordedFileStamp, type FileStamp } from '../../platform/fileStamp';
 import { MarkDirtyContext, SaveWaitsForEditsContext } from '../save/MarkDirtyContext';
+import { OutlivingStepsContext, useOutlivingSteps } from '../save/outlivingSteps';
 import { SaveControls } from '../save/SaveControls';
 import { browserDelivery, type Delivery } from '../save/delivery';
 import { CommentExportControls } from '../comments/CommentExportControls';
@@ -394,6 +395,7 @@ export function DocumentWorkspace({
   useEffect(() => {
     onDocumentChange?.(documentId);
   }, [documentId, onDocumentChange]);
+  const outliving = useOutlivingSteps(save.waitForEdits, document?.handle ?? null);
   // The content clipboard's clip is the session's: it outlives each document's viewer.
   // Inside an `EditorSession` the session is the host's, shared with its other workspaces.
   const ownClips = useClipStore();
@@ -721,6 +723,7 @@ export function DocumentWorkspace({
           {document && (
             <MarkDirtyContext.Provider value={save.markDirty}>
               <SaveWaitsForEditsContext.Provider value={save.waitForEdits}>
+                <OutlivingStepsContext.Provider value={outliving}>
                 <ContentClipContext.Provider value={clips}>
                   <TextFormatContext.Provider value={formats}>
                     <SignatureContext.Provider value={signatures}>
@@ -767,6 +770,7 @@ export function DocumentWorkspace({
                     </SignatureContext.Provider>
                   </TextFormatContext.Provider>
                 </ContentClipContext.Provider>
+                </OutlivingStepsContext.Provider>
               </SaveWaitsForEditsContext.Provider>
             </MarkDirtyContext.Provider>
           )}

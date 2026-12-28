@@ -62,7 +62,7 @@ describe('Copy format', () => {
     await waitFor(() => expect(view.given()).toEqual([{ page: 0, runs: [1], format: FORMAT }]));
     await view.shows('20');
     await says('Format applied.');
-    expect(view.chosen()).toEqual(['Hello']);
+    await waitFor(() => expect(view.chosen()).toEqual(['Hello']));
     expect(isArmed()).toBe(false);
     expect(view.edits).toHaveLength(1);
     // The next press is any press.
@@ -138,7 +138,7 @@ describe('Copy format', () => {
     await waitFor(() => expect(view.chosen()).toEqual(['Heavy']));
     view.click(110, 105);
     await says('Format applied.');
-    expect(view.chosen()).toEqual(['Hello']);
+    await waitFor(() => expect(view.chosen()).toEqual(['Hello']));
   });
 
   it('says it of the size and of the letters without speaking of a field', async () => {
@@ -204,7 +204,8 @@ describe('Copy format', () => {
     expect(view.chosen()).toEqual(['Other']);
     view.click(110, 105, { shiftKey: true });
     await says('Format applied.');
-    expect(view.chosen()).toEqual(['Hello']);
+    // Selected again once the page has been read again.
+    await waitFor(() => expect(view.chosen()).toEqual(['Hello']));
   });
 
   it('takes a double click as one press', async () => {
@@ -484,7 +485,7 @@ describe('the format by keyboard', () => {
     keys('v');
     await waitFor(() => expect(view.given()).toEqual([{ page: 0, runs: [1, 3], format: FORMAT }]));
     await says('Format applied.');
-    expect(view.chosen()).toEqual(['Hello', 'First line']);
+    await waitFor(() => expect(view.chosen()).toEqual(['Hello', 'First line']));
     // As often as wanted.
     keys('v');
     await says('The text already has that format.');

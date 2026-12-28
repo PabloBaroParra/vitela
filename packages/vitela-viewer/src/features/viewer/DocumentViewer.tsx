@@ -2,7 +2,7 @@
 // column of pages, with zoom, search, text selection (and the toolbar
 // floating by it, and its right-click menu), the session's
 // annotations, markup over the selection, the drawing tools, image stamps
-// (picked or dropped on a page) and drawn signatures, selecting and editing
+// (picked, dropped on a page or pasted) and drawn signatures, selecting and editing
 // an annotation, hiding every annotation to read without them, going from
 // one annotation to the next, the comments,
 // the digital signatures and the certificates trusted to vouch for their
@@ -49,6 +49,8 @@ import { FormsPanel } from '../forms/FormsPanel';
 import type { FieldPlacementInput } from '../forms/FieldPlacementLayer';
 import { FormsToggle } from '../forms/FormsToggle';
 import { useForms } from '../forms/useForms';
+import { middleSeen } from '../paste/pastedPicture';
+import { usePastePicture } from '../paste/usePastePicture';
 import { useMarkDirty } from '../save/MarkDirtyContext';
 import { currentHit, hitsByPage, hitsOf } from '../search/searchState';
 import { useFind } from '../search/useFind';
@@ -218,6 +220,8 @@ export function DocumentViewer({
     [onEdited, handle, markDirty],
   );
   const editing = useAnnotationEdits(engine, document, report);
+  /** What a stamp landing late leaves alone: something else has the pointer, or text is selected. */
+  const inUse = useRef<{ taken: boolean; text: typeof selection }>({ taken: false, text: null });
   // Read through a ref: a markup's end must see the selection shown then.
   const shownSelection = useRef(selection);
   useLayoutEffect(() => {
@@ -236,7 +240,7 @@ export function DocumentViewer({
   // reach. What makes one, or leads to one, shows them again.
   const { shown: annotationsShown, setShown: setAnnotationsShown } = useAnnotationVisibility();
   const showAnnotations = useCallback(() => setAnnotationsShown(true), [setAnnotationsShown]);
-  // Told once a stamp is in, armed or dropped: a refused one shows nothing.
+  // Told once a stamp is in, armed, dropped or pasted: a refused one shows nothing.
   const keepStampImage = useCallback(
     (id: number, href: string) => {
       onStampImage(handle, id, href);
@@ -345,13 +349,15 @@ export function DocumentViewer({
   // A look on its way in (a colour just picked) goes in first: it is the newest step.
   const { undo: undoStep, redo: redoStep } = editing;
   const { commitOpen: commitLook } = contentEdits.textLook;
+  /** A picture pasted during a cut waits for it outside the queue: an undo or a redo goes behind it. */
+  const pasteWaiting = useRef<Promise<unknown> | null>(null);
   const undo = useCallback(() => {
     commitLook();
-    return undoStep();
+    return pasteWaiting.current ? pasteWaiting.current.then(undoStep) : undoStep();
   }, [commitLook, undoStep]);
   const redo = useCallback(() => {
     commitLook();
-    return redoStep();
+    return pasteWaiting.current ? pasteWaiting.current.then(redoStep) : redoStep();
   }, [commitLook, redoStep]);
   useUndoKeys(undo, redo, scope);
   useZoomKeys((key) => (key === 'in' ? stepIn() : key === 'out' ? stepOut() : zoomTo(1)), scope);
@@ -362,6 +368,39 @@ export function DocumentViewer({
     content.active ? contentDuplicate.duplicate : annotating.duplicateSelected,
     scope,
   );
+  /** The last stamp pasted: the next one takes the selection from it. */
+  const pastedStamp = useRef<number | null>(null);
+  /** The stamp said to be pasted, while it is there. */
+  const [stampSaid, setStampSaid] = useState<{ readonly id: number; readonly pageIndex: number } | null>(null);
+  usePastePicture({
+    engine,
+    handle,
+    queue: editing,
+    scope,
+    spot: () => {
+      const [page, slot] = [pages[current - 1], layout.slots[current - 1]];
+      if (!page || !slot || metrics.height === 0) return null;
+      const seen = { left: metrics.left, top, width: metrics.width, height: metrics.height };
+      return { pageIndex: current - 1, pageKey: keyOf(current - 1), middle: middleSeen(slot, seen, scale), page };
+    },
+    clipFirst: contentEdits.clipboard.comesFirst,
+    intoContent: content.active ? contentEdits.pasting : null,
+    waiting: pasteWaiting,
+    keep: keepStampImage,
+    onStamping: () => {
+      // Only Select shows what is selected.
+      drawing.choose('select');
+      const before = { annotation: selected?.id ?? null, text: selection };
+      return (id, pageIndex) => {
+        const over = [before.annotation, pastedStamp.current];
+        pastedStamp.current = id;
+        setStampSaid({ id, pageIndex });
+        // The user went on meanwhile: what is in use keeps the pointer and the selection.
+        const { taken, text } = inUse.current;
+        if (!taken && (!text || text === before.text)) annotating.selectAdded(id, over);
+      };
+    },
+  });
   // The mode takes the pointer: text, annotations and drawing let it go.
   const chooseTool = drawing.choose;
   const deselectAnnotation = annotating.deselect;
@@ -525,6 +564,9 @@ export function DocumentViewer({
           },
     [certificatePlacement, fieldArmed, editing.pending, fieldClick],
   );
+  useLayoutEffect(() => {
+    inUse.current = { taken: content.active || armed !== null || fieldPlacement !== null, text: selection };
+  });
   // A field focused in the panel is ringed on its page, unless an annotation already is.
   const ringed = marked ?? (formsShown ? forms.spot : null);
 
@@ -723,6 +765,12 @@ export function DocumentViewer({
                   : t('viewer.noPage', { typed: noPage.trim(), total: pages.length })}
             </p>
           )}
+          {/* Always there, so that what appears in it is read out. */}
+          <span className="visually-hidden" aria-live="polite">
+            {stampSaid && annotations.some(({ id }) => id === stampSaid.id) && (
+              <span key={stampSaid.id}>{t('annotations.pasted', { page: stampSaid.pageIndex + 1 })}</span>
+            )}
+          </span>
           {/* Focusable so the keyboard can scroll it (and Escape drops a selection). */}
           <div
             ref={scroller}

@@ -226,3 +226,22 @@ export function inkedPixelCount(page: Page, number = 1): Promise<{ width: number
       return { width: canvas.width, height: canvas.height, inked };
     });
 }
+
+/**
+ * Pastes `files` where the focus is, as a browser hands over a copied
+ * picture or files. Built in the page, so it is the same in every browser;
+ * one whose `ClipboardEvent` drops the data it is given gets it put back.
+ * Answers whether the page took the paste.
+ */
+export function pasteFiles(page: Page, ...files: readonly { readonly name: string; readonly mimeType: string; readonly buffer: Buffer }[]): Promise<boolean> {
+  return page.evaluate(
+    (files) => {
+      const clipboardData = new DataTransfer();
+      for (const { name, type, bytes } of files) clipboardData.items.add(new File([new Uint8Array(bytes)], name, { type }));
+      const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData });
+      if (event.clipboardData?.files.length !== files.length) Object.defineProperty(event, 'clipboardData', { value: clipboardData });
+      return !(document.activeElement ?? document.body).dispatchEvent(event);
+    },
+    files.map(({ name, mimeType, buffer }) => ({ name, type: mimeType, bytes: [...buffer] })),
+  );
+}
