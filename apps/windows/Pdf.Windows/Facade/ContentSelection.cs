@@ -16,6 +16,9 @@ internal abstract record PdfCoreContentSelectionEdit(
     public sealed record Place(IReadOnlyList<PdfCoreContentTextRun> Runs, IReadOnlyList<PdfCoreContentImage> Images,
         IReadOnlyList<PdfCoreContentPath> Paths, IReadOnlyList<PdfCoreRect> Boxes) : PdfCoreContentSelectionEdit(Runs, Images, Paths);
 
+    public sealed record Restack(IReadOnlyList<PdfCoreContentTextRun> Runs, IReadOnlyList<PdfCoreContentImage> Images,
+        IReadOnlyList<PdfCoreContentPath> Paths, ContentRestack To) : PdfCoreContentSelectionEdit(Runs, Images, Paths);
+
     public sealed record Remove(IReadOnlyList<PdfCoreContentTextRun> Runs, IReadOnlyList<PdfCoreContentImage> Images,
         IReadOnlyList<PdfCoreContentPath> Paths) : PdfCoreContentSelectionEdit(Runs, Images, Paths);
 }
@@ -139,10 +142,14 @@ public sealed class ContentSelection
     /// member the page no longer has drops out.
     /// </summary>
     public ContentSelection Reread(PageContent content) =>
-        new(PageIndex,
-            Keeping(content.TextBlocks, run => RunIds.Contains(run.Id)),
-            [.. content.Images.Where(Contains)],
-            [.. content.Paths.Where(Contains)]);
+        Named(content, RunIds, [.. Images.Select(image => image.Id)], [.. Paths.Select(path => path.Id)]);
+
+    /// <summary>What <paramref name="content"/> holds by these ids.</summary>
+    internal static ContentSelection Named(PageContent content, IReadOnlyCollection<ulong> runs, IReadOnlyCollection<ulong> images, IReadOnlyCollection<ulong> paths) =>
+        new(content.PageIndex,
+            Keeping(content.TextBlocks, run => runs.Contains(run.Id)),
+            [.. content.Images.Where(image => images.Contains(image.Id))],
+            [.. content.Paths.Where(path => paths.Contains(path.Id))]);
 
     private static ContentTextBlock[] Keeping(IEnumerable<ContentTextBlock> blocks, Func<ContentTextRun, bool> keep) =>
         [.. blocks.Select(block => block.Keeping(keep)).OfType<ContentTextBlock>()];

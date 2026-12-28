@@ -14,6 +14,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Pdf.Windows\Facade\ContentRestack.cs" Link="Facade\ContentRestack.cs" />
     <Compile Include="..\Pdf.Windows\Facade\PdfDocumentFacade.Selection.cs" Link="Facade\PdfDocumentFacade.Selection.cs" />
     <Compile Include="..\Pdf.Windows\Facade\PdfDocumentFacade.FormGeometry.cs" Link="Facade\PdfDocumentFacade.FormGeometry.cs" />
     <Compile Include="..\Pdf.Windows\Facade\PdfDocumentFacade.FormRemoval.cs" Link="Facade\PdfDocumentFacade.FormRemoval.cs" />
@@ -81,6 +82,7 @@
     <Compile Include="..\Pdf.Windows\Viewer\SaveState.cs" Link="Viewer\SaveState.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\PageSizeText.cs" Link="Viewer\PageSizeText.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\SelectionArrange.cs" Link="Viewer\SelectionArrange.cs" />
+    <Compile Include="..\Pdf.Windows\Viewer\SelectionOrder.cs" Link="Viewer\SelectionOrder.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\SelectionNudge.cs" Link="Viewer\SelectionNudge.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\BoxFrame.cs" Link="Viewer\BoxFrame.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\MeasureUnit.cs" Link="Viewer\MeasureUnit.cs" />

@@ -79,6 +79,7 @@ mod import;
 mod output;
 mod page_ids;
 mod placement;
+mod restack;
 mod selection;
 mod sign;
 mod sign_sources;
@@ -130,6 +131,7 @@ pub use page_ids::page_ids;
 pub use placement::{
     place_point, place_rect, point_to_pdf, FfiPagePlacement, FfiPageRotation, FfiPlacedRect,
 };
+pub use restack::{restack_content_selection, FfiRestack, FfiRestackOutcome, FfiRestackRefusal};
 pub use selection::{FfiCaretRange, FfiPageCharacters};
 pub use sign::{
     open_signing_certificate, reopen_signed_document, sign_to_bytes, signing_refusal,

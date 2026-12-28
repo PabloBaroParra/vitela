@@ -1371,6 +1371,14 @@ while one is being recorded add up. A text field, a list, a menu or a dialog
 keeps the arrows, and with nothing selected they scroll. The rule is
 `Viewer/SelectionNudge.cs`.
 
+**Bring forward**, **Send backward**, **Bring to front** and **Send to back**
+(GTK #935) sit in the position card in Edit content, for one item or several,
+one undo step each. Their keys are Ctrl and the two keys right of 0 and P on
+the number and letter rows (`[` and `]` on a US keyboard), with Shift for all
+the way; the tooltip prints what this keyboard has there. What cannot move, or
+already is there, says why in the status line. The words and keys are
+`Viewer/SelectionOrder.cs`.
+
 ## Packaging and signing
 
 The distribution is a self-contained zip: the shell, the .NET and Windows App

@@ -331,9 +331,12 @@ public sealed partial class MainWindow
         if (!NudgeHasKeys()) throw new Exception("A focused button keeps the arrows from the selection.");
         ShowHomeView();
         if (NudgeHasKeys()) throw new Exception("The arrows move a selection behind Home.");
+        if (CanDuplicateContent) throw new Exception("Ctrl+D copies a selection behind Home.");
+        RefreshQuickActions();
         ShowEditorView();
         await Task.Delay(100);
         if (!FocusPageView() || !NudgeHasKeys()) throw new Exception("Back from Home the arrows are gone.");
+        if (!_quickDelete.IsEnabled || !_quickCopy.IsEnabled) throw new Exception("Back from Home the selection's bar is off.");
         for (var step = 0; step < 5 && UndoButton.IsEnabled; step++) await ApplyHistoryAsync(true);
         ChooseMeasureUnit(MeasureUnit.Mm);
         File.Delete(unitFile);
@@ -367,11 +370,30 @@ public sealed partial class MainWindow
         SetBusy(false);
         await Press(0, "That value would leave the selection off the page or too small. The field was put back.");
         for (var step = 0; step < 2; step++) await ApplyHistoryAsync(true);
+        // The order: the logo overlaps nothing; the text goes under its frame and stays selected.
+        await Press(12, "Nothing above it overlaps it.");
+        if (_selectedContentImage is null || UndoButton.IsEnabled) throw new Exception("A refused order dropped the logo or recorded a step.");
+        await Press(14, "Brought to front.");
+        if (_selectedContentImage?.Bounds != original.Logo) throw new Exception("The logo brought to the front is not selected in its place.");
+        await Press(14, "It is already in front.");
+        await ApplyHistoryAsync(true);
+        ClearSingleContentSelection();
+        SelectTextBlock(_pageContent[0].Content!.TextBlocks.Single(block => block.Text.StartsWith("Cliente")));
+        await Press(13, "Sent backward.");
+        if (_selectedTextBlock?.Text.StartsWith("Cliente") != true) throw new Exception($"The text sent backward is not selected: {_selectedTextBlock?.Text}");
+        await Press(13, "Nothing below it overlaps it.");
+        RequireShifted(original, await PageSnapshotAsync(), dx: 0, dy: 0, footerMoves: false, "after sending the text backward");
+        await ApplyHistoryAsync(true);
+        if (UndoButton.IsEnabled) throw new Exception("An order was more than one undo step.");
         // Two texts, the logo and the frame: the logo sets the left edge.
         await MarqueeAsync(new AnnotationPoint(60, 787), new AnnotationPoint(520, 590));
         await Press(2, "Selection aligned.");
         if (_alignRow.Visibility != Visibility.Visible) throw new Exception("Several items cannot be aligned.");
         RequireSelection("after aligning", blocks: 2, images: 1, paths: 1);
+        await Press(15, "Sent to back.");
+        RequireSelection("after sending to the back", blocks: 2, images: 1, paths: 1);
+        await ApplyHistoryAsync(true);
+        await MarqueeAsync(new AnnotationPoint(60, 787), new AnnotationPoint(520, 590));
         var now = await PageSnapshotAsync();
         if (new[] { now.Cliente, now.Domingo, now.Logo, now.Frame }.Any(box => Math.Abs(box.X - original.Logo.X) > 0.05) || Math.Abs(now.Cliente.Y - original.Cliente.Y) > 0.05 || now.Footer != original.Footer)
             throw new Exception($"Aligned to the left, the page reads {now}");

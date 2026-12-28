@@ -161,6 +161,9 @@ internal interface IPdfCore
     /// </summary>
     void ApplyContentSelectionEdit(IPdfCoreDocument document, PdfCoreContentSelectionEdit edit);
 
+    /// <summary>Sends a selection elsewhere in what its page paints over what, as one undo step.</summary>
+    PdfCoreRestackOutcome RestackContentSelection(IPdfCoreDocument document, PdfCoreContentSelectionEdit.Restack edit);
+
     /// <summary>
     /// Copies a selection's members into a self-contained clip (B25 T-209);
     /// with <paramref name="cut"/> the members are removed too, as one undo
