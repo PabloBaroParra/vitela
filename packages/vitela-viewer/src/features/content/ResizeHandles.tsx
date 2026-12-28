@@ -6,9 +6,9 @@
 // records is the container's.
 
 import type { PageRect } from '@vitela/core';
-import { useState, type PointerEvent } from 'react';
+import { useEffect, useState, type PointerEvent } from 'react';
 import { useT } from '../../i18n/LocaleContext';
-import { handleBox, type ImageHandle } from './images';
+import { handleBox, IMAGE_HANDLES, type ImageHandle } from './images';
 import { isDrag } from './textRuns';
 
 /** Each handle's label. */
@@ -25,6 +25,8 @@ const HANDLE_LABELS = {
 
 /** A handle being dragged: where its press started, in client px. */
 interface Grab {
+  /** The item it resizes. */
+  readonly item: number;
   readonly handle: ImageHandle;
   readonly pointerId: number;
   readonly x: number;
@@ -34,10 +36,19 @@ interface Grab {
 /** The box `handle` dragged by `dx, dy` points gives, Shift held or not. */
 export type BoxOf = (handle: ImageHandle, dx: number, dy: number, shift: boolean) => PageRect;
 
-/** Follows the handle the pointer holds: the box it would give now (`preview`), and the box it is let go at (`onResize`). */
-export function useHandleDrag(boxOf: BoxOf, scale: number, onResize: (rect: PageRect) => void) {
-  const [grab, setGrab] = useState<Grab | null>(null);
-  const [preview, setPreview] = useState<PageRect | null>(null);
+/** Follows the handle the pointer holds: the box it would give now (`preview`), and the box it is let go at (`onResize`). Once another `item` is selected, or the handle is not `offered`, the drag is over. */
+export function useHandleDrag(item: number, boxOf: BoxOf, scale: number, onResize: (rect: PageRect) => void, offered: readonly ImageHandle[] = IMAGE_HANDLES) {
+  const [held, setGrab] = useState<Grab | null>(null);
+  const [box, setPreview] = useState<PageRect | null>(null);
+  const grab = held?.item === item && offered.includes(held.handle) ? held : null;
+  const preview = grab && box;
+  const cut = held !== null && grab === null;
+  useEffect(() => {
+    if (!cut) return;
+    // For good: it must not come back with the handle.
+    setGrab(null);
+    setPreview(null);
+  }, [cut]);
   const at = (held: Grab, event: PointerEvent) => boxOf(held.handle, (event.clientX - held.x) / scale, (event.clientY - held.y) / scale, event.shiftKey);
   const dragged = (held: Grab, event: PointerEvent) => preview !== null || isDrag(event.clientX - held.x, event.clientY - held.y);
   const handlers = (handle: ImageHandle) => ({
@@ -47,7 +58,8 @@ export function useHandleDrag(boxOf: BoxOf, scale: number, onResize: (rect: Page
       event.preventDefault();
       if (event.button !== 0 || !event.isPrimary) return;
       event.currentTarget.setPointerCapture?.(event.pointerId);
-      setGrab({ handle, pointerId: event.pointerId, x: event.clientX, y: event.clientY });
+      setPreview(null);
+      setGrab({ item, handle, pointerId: event.pointerId, x: event.clientX, y: event.clientY });
     },
     onPointerMove: (event: PointerEvent<HTMLButtonElement>) => {
       event.stopPropagation();

@@ -27,6 +27,7 @@ mod sign;
 mod signatures;
 mod text_run;
 mod text_style;
+mod transform;
 mod watermark;
 
 pub use annotation::{AnnotationEntry, CommentEntry, FreeTextLines};
@@ -49,6 +50,7 @@ pub use signatures::{CertificateDescription, SignatureEntry, SignaturesRead};
 pub use text_run::{FontProgramEntry, TextRunLookEntry};
 pub(crate) use text_style::{alignment_named, refusal_code};
 pub use text_style::{ContentMembersEntry, ParagraphOfferEntry, TextOfferEntry, TextRunOfferEntry};
+pub use transform::TransformOfferEntry;
 pub use watermark::WatermarkLook;
 
 /// One page's layout size in PDF points, the clockwise turn (0, 90, 180 or

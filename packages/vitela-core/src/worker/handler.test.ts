@@ -106,6 +106,7 @@ function fakeEngine(overrides: Partial<Engine> = {}): Engine {
     textRunFontProgram: async () => null,
     textOffer: async () => null,
     restackOffer: async () => null,
+    transformOffer: async () => ({ refusal: null, angle: null, oblique: false }),
     checkImageReplacement: async () => {},
     copyContentSelection: async () => ({ pdf: new Uint8Array(), bbox: [0, 0, 0, 0], rect: { left: 0, top: 0, width: 0, height: 0 }, fromEncrypted: false }),
     ...overrides,
@@ -396,6 +397,18 @@ describe('handleRequest', () => {
       message: 'other text is in the way',
       reason: 'inTheWay',
     });
+  });
+
+  it('answers whether a selection can be mirrored and turned, copied', async () => {
+    const calls: unknown[] = [];
+    const offer = { refusal: 'TransformText', angle: null, oblique: false } as const;
+    const engine = fakeEngine({ transformOffer: async (...args) => (calls.push(args), offer) });
+    const members = { runIds: [1], imageIds: [2], pathIds: [] };
+    expect(await handleRequest(engine, { id: 1, request: { kind: 'transformOffer', document: 5, pageIndex: 1, members } })).toEqual({
+      message: { type: 'result', id: 1, value: offer },
+      transfer: [],
+    });
+    expect(calls).toEqual([[5, 1, members]]);
   });
 
   it("answers a run's look copied and its font program's bytes transferred", async () => {

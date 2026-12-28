@@ -56,6 +56,7 @@ mod signatures;
 mod text_block;
 mod text_run;
 mod text_style;
+mod transform;
 mod watermark;
 
 pub use annotation::{free_text_layout, stamp_placement};

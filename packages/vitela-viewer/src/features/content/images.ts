@@ -21,6 +21,9 @@ export type ImageHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 
 export const IMAGE_HANDLES: readonly ImageHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 
+/** The handles of an image that leans, which has to keep its proportions. */
+export const CORNER_HANDLES: readonly ImageHandle[] = ['nw', 'ne', 'se', 'sw'];
+
 /** The smallest side a resize leaves, in points: an image of no size could never be grabbed again. */
 export const MIN_IMAGE_PT = 4;
 

@@ -206,6 +206,7 @@ mod signatures;
 mod text_block;
 mod text_run;
 mod text_style;
+mod transform;
 mod watermark;
 
 pub use annotation::{
@@ -248,6 +249,7 @@ pub use signatures::{
 pub use text_block::TextBlockEdit;
 pub use text_run::TextRunEdit;
 pub use text_style::{TextOffer, TextStyleChange};
+pub use transform::{Mirror, Transform, TransformBlock, TransformOffer};
 pub use watermark::{watermark_defaults, WatermarkDefaults, WatermarkRequest, WatermarkStamp};
 
 // Declared at file level, not inside `mod tests`: there the path would be

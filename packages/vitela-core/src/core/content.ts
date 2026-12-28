@@ -406,6 +406,60 @@ export interface RestackEdit {
 }
 
 /**
+ * What is done to a selection: turned over, `horizontal` swapping its left
+ * and right sides as the page is drawn and `vertical` its top and bottom, or
+ * turned by so many degrees, clockwise as the page is drawn (a turn may be
+ * negative, and any fraction).
+ */
+export type TransformChange = { readonly mirror: 'horizontal' | 'vertical' } | { readonly turn: number };
+
+/**
+ * Why a selection cannot be mirrored or turned: there is text in it; it
+ * includes something its page draws in more than one place; its place cannot
+ * be read; or, for a turn by anything but quarters, its exact outline cannot.
+ * Also the `name` of the error a refused `transformContent` rejects with
+ * (`transformRefusal`).
+ */
+export type TransformRefusal = 'TransformText' | 'TransformDrawnAgain' | 'TransformCollapses' | 'TransformUnmeasured';
+
+/** What a page says of mirroring and turning a selection (`transformOffer`). */
+export interface TransformOffer {
+  /** `null` where it can be, or where only trying tells. */
+  readonly refusal: TransformRefusal | null;
+  /**
+   * The angle one image alone is at, in degrees clockwise as the page is
+   * drawn, over -180 and up to 180; `null` for anything else, which has none.
+   * An upright image mirrored left to right is still at 0; mirrored top to
+   * bottom it is at 180.
+   */
+  readonly angle: number | null;
+  /** Whether that image's sides do not run along the page's: a `resizeImage` to other proportions would slant it. */
+  readonly oblique: boolean;
+}
+
+/**
+ * Mirrors or turns every one of `members`, images and shapes on page position
+ * `page`, about the middle of the box they cover together. Page content: one
+ * undo step of its own, never folded into another, that the pixels show at
+ * once and `paintRevision` moves for. A turn by none, or by whole ones,
+ * records nothing. `EditedDocument.transformedMembers` says what the members
+ * are called after it: two that changed places cannot be told by them.
+ *
+ * Rejects as `contentEditingRefusal` says (`EditNotPermitted`, or
+ * `TextExtractionDenied`), then `PageIndexOutOfBounds`,
+ * `UnsupportedOperation` for an empty selection, an item the page does not
+ * hold now or an angle that is not finite, a `TransformRefusal` (ask
+ * `transformOffer` first), or `SaveFirst` for an item with an unsaved edit
+ * that only the saved file can tell from another.
+ */
+export interface TransformEdit {
+  readonly kind: 'transformContent';
+  readonly page: number;
+  readonly members: ContentMembers;
+  readonly change: TransformChange;
+}
+
+/**
  * Content copied out of a page (`copyContentSelection`): a self-contained
  * one-page PDF the session holds on to, so it outlives the page — and the
  * document — it came from. Hand it back unchanged to paste it.

@@ -66,6 +66,9 @@ pub enum ErrorKind {
     /// reason has a name of its own, the one `Engine.restackOffer` says it
     /// by: the shell words it for the reader.
     RestackRefused(pdf_edit::RestackRefusal),
+    /// Some content cannot be mirrored or turned, and why. Each reason has a
+    /// name of its own, the one `Engine.transformOffer` says it by.
+    TransformRefused(crate::model::TransformBlock),
     /// The edit names an item with an unsaved edit that only the saved file
     /// can tell from another: it has to be saved, and that file opened.
     SaveFirst,
@@ -96,6 +99,7 @@ impl ErrorKind {
             Self::InvalidPasswords => "InvalidPasswords",
             Self::UnsavedPageEdits => "UnsavedPageEdits",
             Self::RestackRefused(refusal) => restack_refusal_name(refusal),
+            Self::TransformRefused(block) => transform_block_name(block),
             Self::SaveFirst => "SaveFirst",
         }
     }
@@ -113,6 +117,18 @@ fn restack_refusal_name(refusal: pdf_edit::RestackRefusal) -> &'static str {
         R::MarkedContent => "RestackMarkedContent",
         R::TextClip => "RestackTextClip",
         R::SpacingOperator => "RestackSpacingOperator",
+    }
+}
+
+/// `TransformRefusal` in packages/vitela-core/src/core/content.ts lists them.
+fn transform_block_name(block: crate::model::TransformBlock) -> &'static str {
+    use crate::model::TransformBlock as B;
+    use pdf_edit::TransformRefusal as R;
+    match block {
+        B::Text => "TransformText",
+        B::Page(R::DrawnAgain) => "TransformDrawnAgain",
+        B::Page(R::Collapses) => "TransformCollapses",
+        B::Page(R::Unmeasured) => "TransformUnmeasured",
     }
 }
 

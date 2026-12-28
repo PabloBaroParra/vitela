@@ -375,6 +375,16 @@ describe('EngineClient', () => {
     await expect(offer).resolves.toBeNull();
   });
 
+  it('asks whether a selection can be mirrored and turned and resolves with the reply', async () => {
+    const { port, sent, reply } = fakePort();
+    const members = { runIds: [], imageIds: [7], pathIds: [] };
+    const offer = new EngineClient(port).transformOffer(4, 1, members);
+    expect(sent.map(({ message }) => message.request)).toEqual([{ kind: 'transformOffer', document: 4, pageIndex: 1, members }]);
+    const value = { refusal: null, angle: 30, oblique: true };
+    reply({ type: 'result', id: sent[0]!.message.id, value });
+    await expect(offer).resolves.toEqual(value);
+  });
+
   it('asks how text looks and resolves with the reply', async () => {
     const { port, sent, reply } = fakePort();
     const offer = new EngineClient(port).textOffer(4, 1, [7, 8]);

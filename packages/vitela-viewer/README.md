@@ -174,6 +174,11 @@ image, shape or several items to the front, forward, backward or to the back,
 one undo step each. "Forward" is over the next item that overlaps it. A button
 that would change nothing is off, and says why when pressed.
 
+In "Edit content" the tools panel mirrors the selected images and shapes and
+turns them, by a quarter or by any angle typed, as the page is drawn
+(`transformOffer` and `transformContent` of `@vitela/core`); one image shows
+the angle it is at.
+
 ## Keys and drops
 
 With the default `eventScope: 'editor'`:

@@ -17,6 +17,8 @@ import type {
   RestackOffer,
   TextOffer,
   TextStyleEdit,
+  TransformEdit,
+  TransformOffer,
 } from './content.js';
 
 // Declared in `content.ts`; re-exported here for the worker and the client.
@@ -47,6 +49,10 @@ export type {
   RestackTo,
   ParagraphOffer,
   TextAlignment,
+  TransformChange,
+  TransformEdit,
+  TransformOffer,
+  TransformRefusal,
   TextOffer,
   TextRunOffer,
   TextStyleChange,
@@ -257,6 +263,8 @@ export interface EditedDocument {
   readonly styledMembers?: ContentMembers | null;
   /** After a `restackContent` edit only: its members, the same way. */
   readonly restackedMembers?: ContentMembers | null;
+  /** After a `transformContent` edit only: its members, the same way. */
+  readonly transformedMembers?: ContentMembers | null;
 }
 
 /** A colour, each channel 0-255. */
@@ -495,7 +503,8 @@ export type Edit =
   | PathEdit
   | SelectionEdit
   | TextStyleEdit
-  | RestackEdit;
+  | RestackEdit
+  | TransformEdit;
 
 /** One laid-out line of a free-text box. */
 export interface FreeTextLine {
@@ -1200,6 +1209,13 @@ export interface Engine {
    * for an empty selection or an item the page does not hold now.
    */
   restackOffer(document: DocumentHandle, pageIndex: number, members: ContentMembers): Promise<RestackOffer | null>;
+  /**
+   * Whether `members` of a page can be mirrored and turned, and the angle one
+   * image alone is at, every pending edit included. Rejects as
+   * `readPageContent`, then with `UnsupportedOperation` for an empty selection
+   * or an item the page does not hold now.
+   */
+  transformOffer(document: DocumentHandle, pageIndex: number, members: ContentMembers): Promise<TransformOffer>;
   /**
    * Whether image `imageId` on a page could be replaced now: ask before
    * opening a file picker. Rejects with `EditNotPermitted` when the

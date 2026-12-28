@@ -1175,7 +1175,9 @@ step is about to change.
 **Images (T-260).** With an image selected, eight handles sit on its box: a
 corner resizes it keeping its proportions (Shift frees them; the native
 shells resize from four free corners), a side changes one dimension, and
-the box it would take is drawn while a handle is dragged. A drag of its body
+an image that leans on its page (`transformOffer`'s `oblique`) has only the
+corners, which always keep its proportions: any other box would slant it, as
+on Linux. The box it would take is drawn while a handle is dragged. A drag of its body
 moves it, the arrow keys nudge it 1 pt (Shift: 10 pt), Delete or Backspace
 removes it. A toolbar over it has **Replace**, **Duplicate** and **Delete**: the
 core is asked whether the image can be replaced (`checkImageReplacement`) as soon as
@@ -1378,6 +1380,28 @@ core paints any text it moves; a click still picks the smallest item under it,
 whatever the order; and the page's list of items keeps the order it had until
 the change is written into the session's file or saved.
 
+**Mirror and rotate** (`useContentTransform`, `TransformControls`; the Linux
+shell's `content_edit/transform` and `turning`): under the order, for images
+and shapes, one or several, about the middle of the box they cover together.
+Mirror horizontally and vertically, Rotate 90° left and right, and a field for
+any angle, applied by Enter or its button, each one undo step
+(`transformContent`), never folded into another. All are as the page is drawn,
+on a turned page too. One image has an angle (`transformOffer`): the field
+shows it, and what is typed is where it goes. Mirroring an upright image
+vertically makes its angle 180; horizontally it stays 0. A shape, or several items, have
+none of their own: there the field is how far to turn, and goes back to 0. It
+takes any number of degrees clockwise, with a comma or a point, and shows it
+from over -180 to 180 with two decimals at most; what is no number is put back
+and said. With text in the selection, or something the page draws more than
+once, the controls are off and the reason is under them; that only quarters
+can be made of a shape whose outline cannot be measured is said when tried.
+The status line is under all these controls, so no sentence in it moves one from
+under a finger; while a turn runs the order's buttons are off, and the reverse.
+What is selected afterwards, quick presses, when nothing is asked and what an
+unsaved edit may need are as for the order: both are `useItemSteps`. Unlike
+Linux, leaving the field turns nothing, and there is no handle to turn with
+over the page: the field does it for a finger and for the keyboard.
+
 The toolbar over an item (`ItemToolbar`) always ends on the page: it moves
 left when the item is near the right edge, and wraps to a second row on a
 phone.
@@ -1474,6 +1498,14 @@ stays selected and the focus on the button, one undo takes it back, redone it
 is in the saved file, read back; at an end a button is off and says why; an
 image and a line go to the back and forward with the keys, a step each, still
 selected; at 360 px, in English and Spanish, a finger reaches the four.
+
+E2E (`e2e/content-transform.spec.ts`, all three browsers): an image with a
+colour in each corner is mirrored both ways and turned, the pixels read after
+each, still selected, undone one by one and read back from the saved file; it
+goes to a typed angle, leaning it is resized only in proportion, and goes back
+to 0; a shape is turned by a quarter and by a typed angle; text says why it
+cannot be; on pages turned 90° and 270° left, right and clockwise are as
+drawn; at 360 px, in English and Spanish, a finger reaches the controls.
 
 E2E (`e2e/text-look.spec.ts`, all three browsers): a line takes another size
 and two colours, one from the palette and one from the picker, each undone

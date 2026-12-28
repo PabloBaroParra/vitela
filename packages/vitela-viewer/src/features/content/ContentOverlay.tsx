@@ -69,7 +69,7 @@ export function ContentOverlay({ editing, pageIndex, scale, pages, focusPages }:
 
 /** The selected item's views over page `pageIndex`: the run's editor or toolbar, or the image's or path's handles. */
 function SelectedItemOverlay({ editing, pageIndex, scale, pages, focusPages }: ContentOverlayProps) {
-  const { textRuns, paragraphs, images, paths, duplicate, openImagePicker } = editing;
+  const { textRuns, paragraphs, images, paths, duplicate, transform, openImagePicker } = editing;
   const onDuplicate = () => {
     duplicate.duplicateByButton();
     focusPages();
@@ -107,6 +107,7 @@ function SelectedItemOverlay({ editing, pageIndex, scale, pages, focusPages }: C
   if (images.image?.pageIndex !== pageIndex) return null;
   return (
     <ImageOverlay
+      oblique={transform.oblique}
       image={images.image}
       scale={scale}
       busy={images.busy}

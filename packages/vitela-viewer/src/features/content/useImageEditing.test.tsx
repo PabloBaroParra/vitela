@@ -326,7 +326,7 @@ describe('ImageOverlay', () => {
   it('draws eight resize handles and a toolbar with Replace and Delete', () => {
     const onReplace = vi.fn();
     const onRemove = vi.fn();
-    render(<ImageOverlay {...base} onReplace={onReplace} onRemove={onRemove} />);
+    render(<ImageOverlay oblique={false} {...base} onReplace={onReplace} onRemove={onRemove} />);
     expect(screen.getAllByRole('button', { name: /^Resize/ })).toHaveLength(8);
     fireEvent.click(screen.getByRole('button', { name: 'Replace image' }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete image' }));
@@ -336,7 +336,7 @@ describe('ImageOverlay', () => {
 
   it('resizes from a corner keeping the proportions, and freely with Shift', () => {
     const onResize = vi.fn();
-    render(<ImageOverlay {...base} onResize={onResize} />);
+    render(<ImageOverlay oblique={false} {...base} onResize={onResize} />);
     const corner = screen.getByRole('button', { name: 'Resize from the bottom-right corner' });
     fireEvent.pointerDown(corner, { pointerId: 1, button: 0, isPrimary: true, clientX: 600, clientY: 600 });
     fireEvent.pointerMove(corner, { pointerId: 1, clientX: 800, clientY: 610 });
@@ -352,7 +352,7 @@ describe('ImageOverlay', () => {
 
   it('asks for no resize for a press on a handle that does not travel', () => {
     const onResize = vi.fn();
-    render(<ImageOverlay {...base} onResize={onResize} />);
+    render(<ImageOverlay oblique={false} {...base} onResize={onResize} />);
     const edge = screen.getByRole('button', { name: 'Resize from the right side' });
     fireEvent.pointerDown(edge, { pointerId: 1, button: 0, isPrimary: true, clientX: 600, clientY: 500 });
     fireEvent.pointerUp(edge, { pointerId: 1, clientX: 601, clientY: 500 });
@@ -360,10 +360,10 @@ describe('ImageOverlay', () => {
   });
 
   it('offers nothing while a step runs, and no Replace the core refused', () => {
-    const { rerender } = render(<ImageOverlay {...base} busy />);
+    const { rerender } = render(<ImageOverlay oblique={false} {...base} busy />);
     expect((screen.getByRole('button', { name: 'Delete image' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryAllByRole('button', { name: /^Resize/ })).toHaveLength(0);
-    rerender(<ImageOverlay {...base} replaceable={false} />);
+    rerender(<ImageOverlay oblique={false} {...base} replaceable={false} />);
     expect(screen.getByRole('button', { name: 'Replace image' }).getAttribute('aria-disabled')).toBe('true');
   });
 });

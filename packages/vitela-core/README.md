@@ -324,6 +324,17 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   `RestackRefusal` as its kind (`restackRefusal` tells one), or `SAVE_FIRST`
   for an item with an unsaved edit that only the saved file can tell from
   another.
+  Mirroring and turning images and shapes: `transformOffer(handle, pageIndex,
+  members)` reads why a selection cannot be (`refusal`, a `TransformRefusal`;
+  text never can, nor what holds some), the `angle` one image alone is at, and
+  whether it is `oblique`: a `resizeImage` to other proportions would slant
+  it. `applyEdit` with a `transformContent` (`page`, `members`, `change`: a
+  `{ mirror: 'horizontal' | 'vertical' }` or a `{ turn: degrees }`) does it
+  about the middle of the box they cover together, as one step. Both are as
+  the page is drawn, and a turn is clockwise, so set an image to an angle by
+  turning it by what is missing. Its answer has `transformedMembers`, as
+  `styledMembers` above; it rejects with the `TransformRefusal` as its kind
+  (`transformRefusal`), or `SAVE_FIRST`.
   Images (T-260) are edited through `applyEdit` with an `ImageEdit` naming an
   image by the id its page's last read handed out: `moveImage` (`dx, dy`
   points on the page as drawn), `resizeImage` (`rect`, the box on the page as

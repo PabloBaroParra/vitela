@@ -211,8 +211,12 @@ for (const { locale, modes, edit, whole: wholeName, group, center, spacingName, 
       const rows = await buttons.evaluateAll((all) => new Set(all.map((button) => Math.round(button.getBoundingClientRect().top))).size);
       expect(rows).toBe(1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+      const left = async () => (await selected(page).first().boundingBox())?.x ?? 0;
+      const before = await left();
       await card.getByRole('button', { name: center }).tap();
       await expect(card.getByRole('button', { name: center })).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 });
+      // The moved lines are outlined only once the step is over: a press while it ends does nothing.
+      await expect.poll(left, { timeout: 30_000 }).toBeGreaterThan(before + 2);
       await expect(field).toBeEditable({ timeout: 30_000 });
       await card.getByRole('button', { name: more }).tap();
       await expect(field).toHaveValue('31');

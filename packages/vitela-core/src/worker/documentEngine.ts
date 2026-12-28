@@ -140,6 +140,7 @@ import {
   type CoreTextRunStyle,
 } from './content.js';
 import { restackContent, restackOffer, type CoreRestacks } from './restack.js';
+import { transformContent, transformOffer, type CoreTransforms } from './transform.js';
 import { setTextStyle, textOffer, type CoreTextStyleEdits, type CoreTextStyles } from './textStyle.js';
 import {
   certificateInfo,
@@ -187,7 +188,7 @@ export interface CoreFunctions extends CoreGeometry, CoreExportFunctions, CoreSp
 }
 
 /** The slice of core/pdf-wasm's `Engine` this module uses. */
-export interface CoreEngine extends CoreText, CoreTextStyles, CoreRestacks {
+export interface CoreEngine extends CoreText, CoreTextStyles, CoreRestacks, CoreTransforms {
   open(bytes: Uint8Array, password?: string): number;
   close(doc: number): boolean;
   pageCount(doc: number): number;
@@ -542,6 +543,10 @@ export function documentEngine(core: CoreEngine, functions: CoreFunctions, edits
       pageOf(document, pageIndex);
       return restackOffer(core.restackOffer(document, pageIndex, ...memberIds(members)));
     },
+    async transformOffer(document: DocumentHandle, pageIndex: number, members: ContentMembers) {
+      pageOf(document, pageIndex);
+      return transformOffer(core.transformOffer(document, pageIndex, ...memberIds(members)));
+    },
     async checkImageReplacement(document: DocumentHandle, pageIndex: number, imageId: number) {
       // The core asks its permission before the page: no `pageOf` first.
       assertOpen(document);
@@ -719,6 +724,18 @@ export function documentEngine(core: CoreEngine, functions: CoreFunctions, edits
           () => void core.undo(document),
         );
         return { ...edited, restackedMembers };
+      }
+      if (edit.kind === 'transformContent') {
+        let transformedMembers: ContentMembers | null = null;
+        const edited = step(
+          document,
+          () => {
+            transformedMembers = transformContent(core, document, edit);
+            return { recorded: true };
+          },
+          () => void core.undo(document),
+        );
+        return { ...edited, transformedMembers };
       }
       return step(
         document,
