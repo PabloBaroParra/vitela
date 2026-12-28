@@ -141,10 +141,11 @@ public sealed partial class MainWindow
         SetBusy(true);
         try
         {
+            var before = await EnsurePageContentAsync(page);
+            if (_session?.SessionId != sessionId) return;
             var result = await _facade.PasteContentAsync(sessionId, page, clip, left, top);
             if (_session?.SessionId != sessionId) return;
-            var landed = new AnnotationRect(left, top - clip.Bounds.Height, clip.Bounds.Width, clip.Bounds.Height);
-            await AfterContentPasteAsync(page, landed, result);
+            await AfterContentPasteAsync(page, before, result);
         }
         finally
         {
@@ -153,10 +154,10 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Re-reads the page and selects what the paste added, so the next drag
+    /// Re-reads the page and selects what the page did not have <paramref name="before"/> the paste, so the next drag
     /// nudges the whole paste into place — still one undo step.
     /// </summary>
-    private async Task AfterContentPasteAsync(uint page, AnnotationRect landed, OperationResult<AnnotationState> result)
+    private async Task AfterContentPasteAsync(uint page, PageContent? before, OperationResult<AnnotationState> result)
     {
         if (!result.IsSuccess)
         {
@@ -168,7 +169,7 @@ public sealed partial class MainWindow
         await AfterContentSelectionEditAsync(ContentSelection.Empty(page), result,
             I18n.T("edit-clipboard-pasted-hint"), keep: false);
         if (_pageContent.TryGetValue(page, out var state) && state.Content is { } content
-            && ContentSelection.Gather(content, landed, DrawnBounds).OnlyPending() is { IsEmpty: false } pasted)
+            && before is not null && ContentSelection.AddedSince(before, content) is { IsEmpty: false } pasted)
         {
             // One image alone is selected the way a click selects it, so the
             // Images card offers Replace and Delete for it (GTK #598).

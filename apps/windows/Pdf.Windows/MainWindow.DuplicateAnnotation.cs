@@ -12,15 +12,16 @@ namespace Pdf.Windows;
 /// </summary>
 public sealed partial class MainWindow
 {
-    private async void DuplicateAnnotation_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    /// <summary>One key for both: the content while it is edited, else the annotation.</summary>
+    private async void Duplicate_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
-        if (TextInputHasFocus() || IsPaletteOpen || !CanDuplicateAnnotation)
+        if (TextInputHasFocus() || IsPaletteOpen || !(CanDuplicateContent || CanDuplicateAnnotation))
         {
             args.Handled = false;
             return;
         }
         args.Handled = true;
-        await DuplicateSelectedAnnotationAsync();
+        await (CanDuplicateContent ? DuplicateSelectedContentAsync() : DuplicateSelectedAnnotationAsync());
     }
 
     private Annotation? SelectedAnnotation => _annotationState?.Annotations.SingleOrDefault(annotation => annotation.Id == _selectedAnnotationId);

@@ -528,6 +528,12 @@ edit-clipboard-pasted-count =
         [one] Pasted { $count } item — drag inside the dashed box to place them.
        *[other] Pasted { $count } items — drag inside the dashed box to place them.
     }
+# $count (Number) - items the duplicate copied.
+edit-clipboard-duplicated =
+    { $count ->
+        [one] Duplicated { $count } item. Changes are pending save.
+       *[other] Duplicated { $count } items. Changes are pending save.
+    }
 edit-no-content-images = The visible page has no editable content images.
 edit-image-choice = Image
 # $index (Number) - one-based image number; $x, $y (String) - coordinates in points, already formatted.

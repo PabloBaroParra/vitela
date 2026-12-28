@@ -27,7 +27,8 @@ public partial class App : Application
                 + "SHIFT+click adds the logo and takes it out again; a drag inside the selection moves all of it, which "
                 + "stays selected where it landed; a second drag folds into the first, so one undo takes both back; the "
                 + "save reopens with every member moved; a marquee over the page and Delete empty it in one undo step; "
-                + "a click on empty page selects nothing.");
+                + "a click on empty page selects nothing; Ctrl+D copies the selection a step down and right, selects the "
+                + "copy and cascades, one undo step each, and duplicates a lone image as an image.");
         }
         catch (Exception error) { File.WriteAllText(Path.Combine(output, "content-selection-smoke.log"), "FAIL " + error); }
         finally { _window.Close(); }
@@ -98,6 +99,35 @@ public sealed partial class MainWindow
         _contentPointerDown = false;
         await CompleteContentSelectionGestureAsync(EmptyAboveTable, dragging: false);
         if (_contentSelection is not null) throw new Exception("A click on empty page selected something.");
+
+        // Ctrl+D: a copy one step down and right, selected, so a second one
+        // cascades; each is one undo step, and the clip Ctrl+C holds stays.
+        await DuplicateSelectedContentAsync();
+        if (_annotationState!.CanUndo) throw new Exception("With nothing selected Ctrl+D did something.");
+        await MarqueeAsync(new AnnotationPoint(90, 787), new AnnotationPoint(520, 590));
+        RequireSelection("before Ctrl+D", blocks: 2, images: 1, paths: 1);
+        for (var copy = 1; copy <= 2; copy++)
+        {
+            await DuplicateSelectedContentAsync();
+            RequireSelection($"after Ctrl+D number {copy}", blocks: 2, images: 1, paths: 1);
+            var (frame, logo) = (_contentSelection!.Paths[0].Bounds, _contentSelection.Images[0].Bounds);
+            if (Math.Abs(frame.X - (original.Frame.X + 10 * copy)) > 0.05 || Math.Abs(frame.Y - (original.Frame.Y - 10 * copy)) > 0.05
+                || Math.Abs(logo.X - (original.Logo.X + 10 * copy)) > 0.05)
+                throw new Exception($"Copy {copy} is at {frame} and {logo}.");
+            if (AnnotationStatus.Text != "Duplicated 4 items. Changes are pending save.") throw new Exception($"Ctrl+D says {AnnotationStatus.Text}");
+        }
+        if (_contentClip is not null) throw new Exception("Ctrl+D took the clip Ctrl+V pastes.");
+        await ApplyHistoryAsync(true);
+        if ((await _facade.PageContentAsync(_session!.SessionId, 0)).Value!.Paths.Count != 2) throw new Exception("One undo did not take back one copy.");
+        await ApplyHistoryAsync(true);
+        RequireShifted(original, await PageSnapshotAsync(), dx: 0, dy: 0, footerMoves: false, "after undoing both copies");
+
+        // One image alone stays an image selection, and is duplicated too.
+        await MarqueeAsync(new AnnotationPoint(90, 670), new AnnotationPoint(170, 610));
+        await DuplicateSelectedContentAsync();
+        if (_contentSelection is not null || _selectedContentImage is not { } twin || Math.Abs(twin.Bounds.X - original.Logo.X - 10) > 0.05)
+            throw new Exception($"The copied logo is not selected. Status: {AnnotationStatus.Text}");
+        if (AnnotationStatus.Text != "Duplicated 1 item. Changes are pending save.") throw new Exception($"Ctrl+D says {AnnotationStatus.Text}");
     }
 
     private async Task MarqueeAsync(AnnotationPoint from, AnnotationPoint to)
