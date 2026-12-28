@@ -535,6 +535,13 @@
   }
 }
 
+/* The zoom's 44 px targets take the bar's own padding: it stays slim. */
+@media (max-width: 600px) and (pointer: coarse) {
+  .workspace__bar:has(.zoom-controls) {
+    padding-block: 1px;
+  }
+}
+
 /* The narrowest: the zoom goes too, for the notice's button. */
 @media (max-width: 400px) {
   .status-bar__view[data-annotations-hidden] .status-bar__zoom,

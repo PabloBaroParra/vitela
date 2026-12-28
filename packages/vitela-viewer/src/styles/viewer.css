@@ -99,6 +99,25 @@
   cursor: default;
 }
 
+/* The choice in use has a tick, and every choice the room for it. */
+.menu-button__item[role='menuitemradio'] {
+  position: relative;
+  padding-left: 30px;
+}
+
+.menu-button__item[role='menuitemradio'][aria-checked='true']::before {
+  content: '✓';
+  content: '✓' / '';
+  position: absolute;
+  left: 11px;
+}
+
+.menu-button__keys {
+  float: right;
+  margin-left: 24px;
+  color: var(--text-muted);
+}
+
 /* A right-click menu: a popover, placed in the viewport by `placeMenu`. */
 .context-menu {
   inset: auto;
@@ -128,7 +147,18 @@
 @media (pointer: coarse) {
   .context-menu .menu-button__item {
     box-sizing: border-box;
-    min-height: 40px;
+    min-height: 44px;
+    align-content: center;
+  }
+
+  .menu-button__keys {
+    display: none;
+  }
+
+  .viewer-toolbar.zoom-controls button,
+  .viewer-toolbar.zoom-controls input {
+    min-width: 44px;
+    min-height: 44px;
   }
 }
 
@@ -172,9 +202,59 @@
 }
 
 .viewer-toolbar__zoom {
-  min-width: 4.5ch;
+  box-sizing: border-box;
+  min-width: calc(4ch + 10px);
+  padding-inline: 4px;
   text-align: center;
   font-variant-numeric: tabular-nums;
+}
+
+/* Its hidden live text scrolls with it on a phone, rather than widen the page. */
+.zoom-controls {
+  position: relative;
+}
+
+/* The page number, to type over, and how many there are. */
+.page-field {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.page-field__input {
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 4px 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: center;
+}
+
+/* Over the top of the pages: it moves nothing. */
+.viewer__no-page {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  z-index: 2;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  margin: 0;
+  padding: 8px 12px;
+  transform: translateX(-50%);
+  border: 1px solid var(--error);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--error);
+  overflow-wrap: anywhere;
+  pointer-events: none;
 }
 
 .viewer-toolbar__page {
@@ -534,6 +614,11 @@
     width: 8em;
     min-width: 0;
     /* 16px stops iOS Safari zooming the page when the field takes focus. */
+    font-size: 16px;
+  }
+
+  .page-field__input {
+    /* As above: iOS Safari. */
     font-size: 16px;
   }
 

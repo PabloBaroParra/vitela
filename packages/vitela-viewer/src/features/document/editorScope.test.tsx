@@ -1,6 +1,6 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { useEditorScope, WHOLE_DOCUMENT, type EventScope, type EditorScope } from './editorScope';
+import { useEditorScope, WHOLE_DOCUMENT, type EventScope, type WorkspaceScope } from './editorScope';
 
 afterEach(() => {
   cleanup();
@@ -9,7 +9,7 @@ afterEach(() => {
 
 /** Mounts an editor root (with a button and a plain page area) next to a host button. */
 function mount(eventScope: EventScope = 'editor') {
-  let scope: EditorScope = WHOLE_DOCUMENT;
+  let scope: WorkspaceScope = WHOLE_DOCUMENT;
   function Editor() {
     const editor = useEditorScope(eventScope);
     scope = editor.scope;
@@ -86,6 +86,17 @@ describe('useEditorScope', () => {
     press(hostButton);
     expect(scope().ownsEvent(hostButton)).toBe(true);
     expect(scope().ownsEvent(document.body)).toBe(true);
+  });
+
+  it('knows where the focus really is when taking the whole window', () => {
+    const { scope, hostButton, editorButton, pageArea, press } = mount('window');
+    expect(scope().holdsFocus(document.body)).toBe(false);
+    expect(scope().holdsFocus(editorButton)).toBe(true);
+    press(pageArea);
+    expect(scope().holdsFocus(document.body)).toBe(true);
+    press(hostButton);
+    expect(scope().holdsFocus(document.body)).toBe(false);
+    expect(scope().holdsFocus(hostButton)).toBe(false);
   });
 
   it('still sees only its own dialogs when taking the whole window', () => {

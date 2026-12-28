@@ -1,6 +1,6 @@
 // The open list of a menu (WAI-ARIA APG "menu" pattern): what a menu button
-// (`MenuButton`) and a right-click menu (`ContextMenu`) both show. Generic and
-// presentational: who opens it, where it goes and which item is `active` are
+// (`MenuButton`) and a menu placed in the viewport (`ContextMenu`: a right
+// click's, the zoom's) both show. Generic and presentational: who opens it, where it goes and which item is `active` are
 // the caller's; the focus follows `active`.
 //
 // Keyboard: Down/Up move (wrapping), Home/End jump; Enter or Space runs the
@@ -8,8 +8,9 @@
 // its action runs, so the caller has put the focus back by then.
 //
 // An item that turns something on and off (`checked`) is a
-// `menuitemcheckbox`; an item may carry a `description` (why it is off, say),
-// read out after its name.
+// `menuitemcheckbox`; one of several choices of which one holds (`radio` too)
+// is a `menuitemradio`. An item may show the `keys` that do the same, and
+// carry a `description` (why it is off, say), read out after its name.
 
 import { useEffect, useId, useRef, type KeyboardEvent } from 'react';
 
@@ -17,8 +18,12 @@ export interface MenuTool {
   readonly label: string;
   /** Busy or refused: listed, but choosing it does nothing. */
   readonly disabled?: boolean;
-  /** A toggle's state: the item is a `menuitemcheckbox`. Absent for an action. */
+  /** Whether it is on: a `menuitemcheckbox`, or a `menuitemradio` with `radio`. Absent for an action. */
   readonly checked?: boolean;
+  /** With `checked`: one of several choices, of which one holds. */
+  readonly radio?: boolean;
+  /** The keys that do the same: as `aria-keyshortcuts`, and as shown after the label. */
+  readonly keys?: { readonly aria: string; readonly shown: string };
   /** Read after the label (`aria-describedby`): why it is disabled, say. */
   readonly description?: string;
   readonly onSelect: () => void;
@@ -98,9 +103,10 @@ export function MenuList({ id, label, labelledBy, tools, active, onActive, onClo
             ref={(element) => {
               items.current[index] = element;
             }}
-            role={tool.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+            role={tool.checked === undefined ? 'menuitem' : tool.radio ? 'menuitemradio' : 'menuitemcheckbox'}
             aria-checked={tool.checked}
             tabIndex={-1}
+            aria-keyshortcuts={tool.keys?.aria}
             aria-disabled={tool.disabled || undefined}
             aria-describedby={tool.description ? `${descriptionId}-${index}` : undefined}
             className="menu-button__item"
@@ -108,6 +114,11 @@ export function MenuList({ id, label, labelledBy, tools, active, onActive, onClo
             onPointerMove={() => listening.current && onActive(index)}
           >
             {tool.label}
+            {tool.keys && (
+              <span className="menu-button__keys" aria-hidden="true">
+                {tool.keys.shown}
+              </span>
+            )}
           </li>
         ))}
       </ul>

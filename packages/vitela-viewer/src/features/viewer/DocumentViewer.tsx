@@ -62,17 +62,19 @@ import { useSelectionMenu } from '../text/useSelectionMenu';
 import { useSelectionToolbar } from '../text/useSelectionToolbar';
 import { useTextSelection } from '../text/useTextSelection';
 import { HistoryControls } from './HistoryControls';
-import { CSS_PX_PER_PT, layoutPages, pageAt, visiblePages } from './layout';
+import { CSS_PX_PER_PT, layoutPages, visiblePages } from './layout';
 import { PageSlot, type DrawingInput } from './PageSlot';
 import { pageSizeMm } from './pageSize';
 import { renderDpi } from './renderDpi';
+import { keepAcross } from './reveal';
+import { useCurrentPage } from './useCurrentPage';
 import { useReveal } from './useReveal';
 import { useRevealMatch } from './useRevealMatch';
 import { useScrollMetrics } from './useScrollMetrics';
 import { useSettled } from './useSettled';
 import { useUndoKeys } from './useUndoKeys';
-import { useViewerZoom } from './useViewerZoom';
-import { MAX_ZOOM, MIN_ZOOM, zoomIn, zoomOut } from './zoom';
+import { useKeepFit, useViewerZoom } from './useViewerZoom';
+import { useZoomKeys } from './useZoomKeys';
 import { ZoomControls } from './ZoomControls';
 import { ReportCurrentPageContext } from './CurrentPageContext';
 import { useT } from '../../i18n/LocaleContext';
@@ -88,6 +90,9 @@ const RENDER_SETTLE_MS = 150;
 
 /** The annotation toolbar over the foot of the pages, at two rows, in CSS px. */
 const ANNOTATION_TOOLBAR_ROOM = 112;
+
+/** Room kept around a page gone to, in CSS px. */
+const PAGE_MARGIN = 16;
 
 const NO_ANNOTATIONS: readonly Annotation[] = [];
 
@@ -176,8 +181,9 @@ export function DocumentViewer({
   const scroller = useRef<HTMLDivElement>(null);
   const { pages, pageIds } = document.info;
   // Zoom first: its layout effect must scroll before the metrics re-read.
-  const { zoom, pendingScroll, zoomTo, fitWidth } = useViewerZoom(scroller, pages);
+  const { zoom, fit, pendingScroll, zoomTo, stepIn, stepOut, fitTo, refit, jumped } = useViewerZoom(scroller, pages);
   const metrics = useScrollMetrics(scroller);
+  useKeepFit(refit, metrics, pages);
   const renderZoom = useSettled(zoom, RENDER_SETTLE_MS);
   const pixelRatio = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
   const scale = CSS_PX_PER_PT * zoom;
@@ -311,12 +317,12 @@ export function DocumentViewer({
   const top = pendingScroll?.y ?? metrics.top;
   // One viewport of overscan on each side keeps short scrolls painted.
   const range = visiblePages(layout, top, metrics.height, metrics.height);
-  const current = (pageAt(layout, top + metrics.height / 2) ?? 0) + 1;
+  const { current, arrived } = useCurrentPage(scroller, layout, top, metrics.height);
 
   // The pages on screen, without overscan: the content mode parses only
   // these and one on each side.
   const onScreen = metrics.height > 0 ? visiblePages(layout, top, metrics.height, 0) : null;
-  const reveal = useReveal(scroller, layout, scale);
+  const reveal = useReveal(scroller, layout, scale, jumped);
   const contentEdits = useContentEditing({
     engine,
     handle,
@@ -346,6 +352,7 @@ export function DocumentViewer({
     return redoStep();
   }, [commitLook, redoStep]);
   useUndoKeys(undo, redo, scope);
+  useZoomKeys((key) => (key === 'in' ? stepIn() : key === 'out' ? stepOut() : zoomTo(1)), scope);
   // One key, two selections: the mode decides which it duplicates.
   const { duplicate: contentDuplicate } = contentEdits;
   useDuplicateKey(
@@ -437,15 +444,24 @@ export function DocumentViewer({
   };
   const goToPage = useCallback(
     (pageIndex: number) => {
+      const element = scroller.current;
       const page = shownPages.current[pageIndex];
-      if (!page) return;
-      // The whole page as drawn: one taller than the view is shown from its top.
-      const turned = page.rotationDegrees % 180 !== 0;
-      const [width, height] = turned ? [page.heightPt, page.widthPt] : [page.widthPt, page.heightPt];
-      reveal(pageIndex, { left: 0, top: 0, width, height }, 16);
+      const slot = layout.slots[pageIndex];
+      if (!element || !page || !slot) return;
+      const across = keepAcross(element.scrollLeft, element.clientWidth, slot, PAGE_MARGIN);
+      // The whole page (its size is as drawn, turned): one taller than the view is shown from its top.
+      reveal(pageIndex, { left: 0, top: 0, width: page.widthPt, height: page.heightPt }, PAGE_MARGIN);
+      if (across !== null) {
+        element.scrollLeft = across;
+        jumped();
+      }
+      arrived(pageIndex);
     },
-    [reveal],
+    [reveal, arrived, layout, jumped],
   );
+  /** What was typed in the page field that is no page of this document. */
+  const [noPage, setNoPage] = useState<string | null>(null);
+  const noPageId = useId();
 
   const forms = useForms(engine, document, editing, reveal, annotationToolbar);
   const formsToggle = useRef<HTMLButtonElement>(null);
@@ -597,13 +613,17 @@ export function DocumentViewer({
       <HistoryControls canUndo={editing.canUndo} canRedo={editing.canRedo} onUndo={undo} onRedo={redo} />
       <ZoomControls
         zoom={zoom}
+        fit={fit}
+        onFit={(fit) => fitTo(fit, current - 1)}
+        onZoom={zoomTo}
+        onZoomIn={stepIn}
+        onZoomOut={stepOut}
         page={current}
         pageCount={pages.length}
-        onZoomIn={() => zoomTo(zoomIn(zoom))}
-        onZoomOut={() => zoomTo(zoomOut(zoom))}
-        onFitWidth={fitWidth}
-        canZoomIn={zoom < MAX_ZOOM}
-        canZoomOut={zoom > MIN_ZOOM}
+        onGo={goToPage}
+        onLeavePage={focusPages}
+        onPageRefused={setNoPage}
+        refusalId={noPage === null ? undefined : noPageId}
       />
       <TextToolbar
         part="search"
@@ -692,6 +712,15 @@ export function DocumentViewer({
           {editing.failure && (
             <p className="viewer__failure" role="alert">
               {editing.failure}
+            </p>
+          )}
+          {noPage !== null && (
+            <p id={noPageId} className="viewer__no-page" role="alert">
+              {pages.length === 1
+                ? t('viewer.onlyPage')
+                : noPage.trim() === ''
+                  ? t('viewer.typePage', { total: pages.length })
+                  : t('viewer.noPage', { typed: noPage.trim(), total: pages.length })}
             </p>
           )}
           {/* Focusable so the keyboard can scroll it (and Escape drops a selection). */}

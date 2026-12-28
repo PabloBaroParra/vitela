@@ -40,6 +40,18 @@ export function revealScroll(viewport: Viewport, target: Rect, margin: number | 
   return { x, y };
 }
 
+/**
+ * The scrollLeft that shows a page wider than the viewport at the place across
+ * it `left` was at, held to its edges and their `margin`; `null` for a page
+ * that fits, which has no place to keep.
+ */
+export function keepAcross(left: number, viewportWidth: number, page: Pick<Rect, 'left' | 'width'>, margin: number): number | null {
+  const furthest = page.left + page.width + margin - viewportWidth;
+  const nearest = page.left - margin;
+  if (furthest <= nearest) return null;
+  return Math.min(furthest, Math.max(nearest, left));
+}
+
 function axis(scroll: number, size: number, start: number, length: number, margin: number): number {
   const fits = start - margin >= scroll && start + length + margin <= scroll + size;
   if (fits) return scroll;
