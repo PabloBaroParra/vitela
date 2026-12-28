@@ -204,6 +204,10 @@ With the default `eventScope: 'editor'`:
   the focus is inside the editor, or, when nothing has the focus, when the
   user's last click, focus or drop was inside it. Keys elsewhere on your
   page are yours.
+- Ctrl++ (or Ctrl+=), Ctrl+- and Ctrl+0 (⌘ on a Mac) zoom the pages, not your
+  page, under the same rule, except where text is typed. With
+  `eventScope: 'window'` too they need the focus in the editor: they are how
+  people zoom the browser, and anywhere else on the page they still do.
 - Ctrl/⌘+P in the editor prints the editor's pages, not your page: they go
   into a hidden frame inside the editor's root, which prints itself, so your
   page's print styles are never involved. Pressed elsewhere on your page, the

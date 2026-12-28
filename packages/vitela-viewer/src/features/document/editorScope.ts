@@ -24,20 +24,27 @@ export interface EditorScope {
   readonly modalOpen: () => boolean;
 }
 
+/** The scope of a workspace, for keys the browser needs too (its zoom's). */
+export interface WorkspaceScope extends EditorScope {
+  /** Whether the focus is really in the editor, also on a page that is all editor (`'window'`). */
+  readonly holdsFocus: (target: EventTarget | null) => boolean;
+}
+
 /** Whether a modal dialog is open inside `within`. */
 export function modalOpenIn(within: ParentNode | null | undefined): boolean {
   return !!within?.querySelector('dialog[open], [aria-modal="true"]');
 }
 
 /** The whole page is the editor's: the scope of a hook used outside a workspace. */
-export const WHOLE_DOCUMENT: EditorScope = {
+export const WHOLE_DOCUMENT: WorkspaceScope = {
   ownsEvent: () => true,
+  holdsFocus: () => true,
   takesDrop: () => true,
   modalOpen: () => modalOpenIn(globalThis.document),
 };
 
 /** Provided by the workspace to the screens inside it. */
-export const EditorScopeContext = createContext<EditorScope>(WHOLE_DOCUMENT);
+export const EditorScopeContext = createContext<WorkspaceScope>(WHOLE_DOCUMENT);
 
 const contains = (root: Element | null, target: EventTarget | null) => !!root && target instanceof Node && root.contains(target);
 
@@ -61,7 +68,7 @@ export function useEditorScope(
   active = true,
 ): {
   readonly rootRef: RefObject<HTMLDivElement | null>;
-  readonly scope: EditorScope;
+  readonly scope: WorkspaceScope;
 } {
   const rootRef = useRef<HTMLDivElement | null>(null);
   /** Whether the user's last press, focus move or drop landed inside the root. */
@@ -84,12 +91,15 @@ export function useEditorScope(
     };
   }, []);
 
-  const [scope] = useState<EditorScope>(() => ({
-    ownsEvent: (target) =>
-      shown.current &&
-      (mode.current === 'window' || contains(rootRef.current, target) || (unfocused(target) && lastInside.current)),
-    takesDrop: (target) => shown.current && (mode.current === 'window' || contains(rootRef.current, target)),
-    modalOpen: () => modalOpenIn(rootRef.current),
-  }));
+  const [scope] = useState<WorkspaceScope>(() => {
+    const holdsFocus = (target: EventTarget | null) =>
+      shown.current && (contains(rootRef.current, target) || (unfocused(target) && lastInside.current));
+    return {
+      ownsEvent: (target) => shown.current && (mode.current === 'window' || holdsFocus(target)),
+      holdsFocus,
+      takesDrop: (target) => shown.current && (mode.current === 'window' || contains(rootRef.current, target)),
+      modalOpen: () => modalOpenIn(rootRef.current),
+    };
+  });
   return { rootRef, scope };
 }

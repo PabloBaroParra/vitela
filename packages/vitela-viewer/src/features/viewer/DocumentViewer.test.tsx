@@ -9,6 +9,7 @@ import { LocaleProvider } from '../../i18n/LocaleContext';
 import { MarkDirtyContext } from '../save/MarkDirtyContext';
 import { WorkspaceActiveContext } from '../document/workspaceActive';
 import { DocumentViewer } from './DocumentViewer';
+import { layoutPages } from './layout';
 
 // Wide enough for a Letter page at 100%, so documents open at 100% (see initialZoom).
 const VIEWPORT = { width: 1000, height: 600 };
@@ -134,7 +135,7 @@ describe('DocumentViewer', () => {
     expect(getByRole('button', { name: 'Alejar' })).toBeTruthy();
     expect(getByRole('button', { name: 'Acercar' })).toBeTruthy();
     expect(getByRole('button', { name: 'Ajustar ancho' })).toBeTruthy();
-    expect(getByLabelText('Nivel de zoom')).toBeTruthy();
+    expect(getByRole('button', { name: 'Nivel de zoom: 100%' })).toBeTruthy();
     expect(getByText('Página 1 de 40')).toBeTruthy();
     expect(getByRole('toolbar', { name: 'Historial' })).toBeTruthy();
     expect(getByRole('button', { name: 'Deshacer' })).toBeTruthy();
@@ -156,6 +157,114 @@ describe('DocumentViewer', () => {
     });
 
     await waitFor(() => expect(getByText(/^Page \d+ of 40$/).textContent).not.toBe('Page 1 of 40'));
+  });
+
+  it('goes to a typed page that is not mounted, turned or not, and gives the pages the focus', async () => {
+    // Page 20 is landscape: its size comes from the core as drawn.
+    const mixed = pages.map((each, index) => (index === 19 ? { widthPt: 792, heightPt: 400, rotationDegrees: 90 } : each));
+    const { container, getByRole, getByText } = render(<Viewer engine={engine} document={{ ...doc, info: { ...doc.info, pages: mixed } }} />);
+    const scroller = container.querySelector<HTMLElement>('.viewer__scroller')!;
+    const field = getByRole('textbox', { name: 'Go to page' }) as HTMLInputElement;
+    const go = (value: string) => {
+      act(() => field.focus());
+      fireEvent.change(field, { target: { value } });
+      fireEvent.keyDown(field, { key: 'Enter' });
+      act(() => void fireEvent.scroll(scroller));
+    };
+    go('20');
+    // It fits, as drawn: in the middle.
+    const { slots } = layoutPages(mixed, Number(scroller.dataset.zoom), VIEWPORT.width);
+    expect(scroller.scrollTop).toBeCloseTo(slots[19]!.top + slots[19]!.height / 2 - VIEWPORT.height / 2, 3);
+    expect(document.activeElement).toBe(scroller);
+    expect(getByText('Page 20 of 40')).toBeTruthy();
+    // Taller than the viewport: from its top.
+    go('30');
+    expect(scroller.scrollTop).toBeCloseTo(slots[29]!.top - 16, 3);
+    go('20');
+    go('41');
+    expect(getByRole('alert').textContent).toBe('There is no page “41”. Type a number from 1 to 40.');
+    expect(field.value).toBe('20');
+    // The number is a good one again; what was wrong is said beside it.
+    expect(field.hasAttribute('aria-invalid')).toBe(false);
+    expect(field.getAttribute('aria-describedby')).toBe(getByRole('alert').id);
+    go(' ');
+    expect(getByRole('alert').textContent).toBe('Type a page number from 1 to 40.');
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(document.activeElement).toBe(scroller);
+  });
+
+  it.each([
+    ['en', 'This document has only one page.'],
+    ['es', 'Este documento solo tiene una página.'],
+  ] as const)('says a one-page document has no other page (%s)', (locale, said) => {
+    const single = { ...doc, info: { ...doc.info, pageCount: 1, pages: pages.slice(0, 1), pageIds: [0] } };
+    const { container, getByRole } = render(
+      <LocaleProvider locale={locale}>
+        <Viewer engine={engine} document={single} />
+      </LocaleProvider>,
+    );
+    const field = container.querySelector<HTMLInputElement>('.page-field input')!;
+    act(() => field.focus());
+    fireEvent.change(field, { target: { value: '2' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(getByRole('alert').textContent).toBe(said);
+  });
+
+  it('keeps the place across a page wider than the viewport, going to another by its number or its thumbnail', async () => {
+    const { container, getByRole } = render(<Viewer engine={engine} document={doc} />);
+    const scroller = container.querySelector<HTMLElement>('.viewer__scroller')!;
+    fireEvent.click(getByRole('button', { name: /^Zoom level/ }));
+    fireEvent.click(getByRole('menuitemradio', { name: '200%' }));
+    act(() => {
+      scroller.scrollLeft = 300;
+      fireEvent.scroll(scroller);
+    });
+    const field = getByRole('textbox', { name: 'Go to page' });
+    act(() => field.focus());
+    fireEvent.change(field, { target: { value: '3' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(scroller.scrollTop).toBeCloseTo(2 * (792 * (96 / 72) * 2 + 16), 3);
+    expect(scroller.scrollLeft).toBe(300);
+    fireEvent.click(within(getByRole('navigation', { name: 'Page thumbnails' })).getByRole('button', { name: 'Page 2' }));
+    expect(scroller.scrollTop).toBeCloseTo(792 * (96 / 72) * 2 + 16, 3);
+    expect(scroller.scrollLeft).toBe(300);
+  });
+
+  it('shows the number asked for, when the page is in view but not in the middle', () => {
+    const { container, getByRole, getByText } = render(<Viewer engine={engine} document={doc} />);
+    const scroller = container.querySelector<HTMLElement>('.viewer__scroller')!;
+    act(() => void fireEvent.wheel(scroller, { deltaY: 5000, ctrlKey: true, clientX: 0, clientY: 0 }));
+    // At 25% a page is 264 px tall: the middle of the 600 px viewport is page 2.
+    expect(getByText('Page 2 of 40')).toBeTruthy();
+    const field = getByRole('textbox', { name: 'Go to page' });
+    act(() => field.focus());
+    fireEvent.change(field, { target: { value: '1' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(getByText('Page 1 of 40')).toBeTruthy();
+    // Scrolled away and back, it is the one in the middle again.
+    for (const top of [600, 0]) {
+      act(() => {
+        scroller.scrollTop = top;
+        fireEvent.scroll(scroller);
+      });
+    }
+    expect(getByText('Page 2 of 40')).toBeTruthy();
+    act(() => field.focus());
+    fireEvent.change(field, { target: { value: '1' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(getByText('Page 1 of 40')).toBeTruthy();
+    // Fit page is about that page too, not the one in the middle.
+    fireEvent.click(getByRole('button', { name: /^Zoom level/ }));
+    fireEvent.click(getByRole('menuitemradio', { name: 'Fit page' }));
+    expect(scroller.scrollTop).toBe(0);
+    expect(getByText('Page 1 of 40')).toBeTruthy();
+    fireEvent.click(getByRole('button', { name: /^Zoom level/ }));
+    fireEvent.click(getByRole('menuitemradio', { name: '50%' }));
+    act(() => {
+      scroller.scrollTop = 1500;
+      fireEvent.scroll(scroller);
+    });
+    expect(getByText('Page 4 of 40')).toBeTruthy();
   });
 
   it('keeps the page under the viewport mounted through a zoom deep in the document', async () => {
@@ -201,6 +310,31 @@ describe('DocumentViewer', () => {
       fireEvent.scroll(scroller);
     });
     await waitFor(() => expect(container.querySelector('[data-page="31"] .search-hit--current')).not.toBeNull());
+  });
+
+  it('at Fit page keeps the match, or the page, it goes to as the toolbar above takes room from the pages', async () => {
+    const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get');
+    height.mockReturnValue(600);
+    const search = vi.fn(async () => {
+      // Said in a longer toolbar, which wraps: in the same commit as the jump.
+      await new Promise((resolve) => setTimeout(resolve));
+      height.mockReturnValue(564);
+      return [{ pageIndex: 30, rects: new Float32Array([72, 400, 30, 12]) }];
+    });
+    const { getByLabelText, getByRole, getByText } = render(<Viewer engine={{ ...engine, search }} document={doc} />);
+    fireEvent.click(getByRole('button', { name: /^Zoom level/ }));
+    fireEvent.click(getByRole('menuitemradio', { name: 'Fit page' }));
+    fireEvent.change(getByLabelText('Find in document'), { target: { value: 'beta' } });
+    fireEvent.submit(getByLabelText('Find in document').closest('form')!);
+    await waitFor(() => expect(getByLabelText('Search results').textContent).toBe('1 of 1'));
+    expect(getByText('Page 31 of 40')).toBeTruthy();
+
+    height.mockReturnValue(500);
+    const field = getByRole('textbox', { name: 'Go to page' });
+    act(() => field.focus());
+    fireEvent.change(field, { target: { value: '12' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(getByText('Page 12 of 40')).toBeTruthy();
   });
 
   it('turns search and selection off for a document that withholds its text', () => {
