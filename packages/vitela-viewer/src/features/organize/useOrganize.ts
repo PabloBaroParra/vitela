@@ -16,13 +16,18 @@
 // click must not send two). An import is not: it is the end of a pick the
 // user may have typed passwords for, so it waits for the edit in flight and
 // then runs, after the pages that edit left.
+//
+// A step asked for in the viewer that is still to go in (a picture just pasted:
+// `OutlivingSteps`) goes first, and why it was refused is said here. An undo
+// pressed meanwhile is for it: refused, there is nothing of it to take back.
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { EDIT_NOT_PERMITTED, UNSAVED_PAGE_EDITS, errorKind, errorMessage } from '@vitela/core';
 import type { DuplicateNote, DuplicatedDocument, EditedDocument, Engine, ImportedDocument, PageEdit } from '@vitela/core';
 import { useT } from '../../i18n/LocaleContext';
 import type { OpenDocument } from '../document/useDocument';
 import { useSaveWaitsFor } from '../save/MarkDirtyContext';
+import { OutlivingStepsContext, lastRefusal, type Refusals } from '../save/outlivingSteps';
 import type { PageRun } from './selection';
 
 const NO_NOTES: readonly DuplicateNote[] = [];
@@ -51,6 +56,17 @@ export function useOrganize(engine: Engine, document: OpenDocument, onEdited: (e
   }, []);
   useSaveWaitsFor(settledNow);
   const { handle } = document;
+  const outliving = useContext(OutlivingStepsContext);
+  useEffect(() => {
+    let live = true;
+    void outliving.pending(handle)?.then((ended) => {
+      const refusal = lastRefusal(ended);
+      if (live && refusal !== null) setFailure(refusal);
+    });
+    return () => {
+      live = false;
+    };
+  }, [outliving, handle]);
   const allowed = document.info.documentAssemblyAllowed && !denied;
 
   /** The page count as of the last render: an import appends after the pages there are now. */
@@ -60,10 +76,11 @@ export function useOrganize(engine: Engine, document: OpenDocument, onEdited: (e
   /**
    * Runs `step` unless another is in flight. `clearFailure` is false for a
    * step that waited its turn: the failure of the one it waited for stays on
-   * show, as the user has not seen it yet.
+   * show, as the user has not seen it yet. `runsBehind` tells, with how the
+   * viewer's last steps ended, whether it still has anything to do.
    */
   const run = useCallback(
-    <Edited extends EditedDocument>(step: () => Promise<Edited>, clearFailure = true): Promise<Edited | null> => {
+    <Edited extends EditedDocument>(step: () => Promise<Edited>, clearFailure = true, runsBehind: (ended: Refusals) => boolean = () => true): Promise<Edited | null> => {
       if (busy.current) return Promise.resolve(null);
       busy.current = true;
       setPending(true);
@@ -71,6 +88,8 @@ export function useOrganize(engine: Engine, document: OpenDocument, onEdited: (e
       setNotes(NO_NOTES);
       const running = (async () => {
         try {
+          const before = outliving.pending(handle);
+          if (before && !runsBehind(await before)) return null;
           const edited = await step();
           // The next step may start before a render brings the new page list.
           pageCount.current = edited.info.pageCount;
@@ -88,7 +107,7 @@ export function useOrganize(engine: Engine, document: OpenDocument, onEdited: (e
       settled.current = running;
       return running;
     },
-    [onEdited, t],
+    [onEdited, outliving, handle, t],
   );
 
   /** Runs `step` once the step in flight, if any, has ended: never dropped. */
@@ -131,11 +150,12 @@ export function useOrganize(engine: Engine, document: OpenDocument, onEdited: (e
   const canUndo = !!document.canUndo;
   const canRedo = !!document.canRedo;
   const undo = useCallback(
-    () => (canUndo ? run(() => engine.undo(handle)) : Promise.resolve(null)),
-    [run, engine, handle, canUndo],
+    () => (canUndo || outliving.pending(handle) ? run(() => engine.undo(handle), true, (ended) => ended.at(-1) === null) : Promise.resolve(null)),
+    [run, engine, handle, canUndo, outliving],
   );
   const redo = useCallback(
-    () => (canRedo ? run(() => engine.redo(handle)) : Promise.resolve(null)),
+    () => // What goes in before it leaves nothing to redo.
+      canRedo ? run(() => engine.redo(handle), true, (ended) => !ended.includes(null)) : Promise.resolve(null),
     [run, engine, handle, canRedo],
   );
 

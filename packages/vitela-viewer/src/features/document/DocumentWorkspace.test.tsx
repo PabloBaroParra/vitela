@@ -641,6 +641,52 @@ describe('DocumentWorkspace', () => {
     await waitFor(() => expect(getByRole('button', { name: 'Split' }).getAttribute('aria-disabled')).toBe('false'));
   });
 
+  it('lands a picture pasted just before going to Organize, ahead of what is done there, and a save waits for it', async () => {
+    let read: () => void = () => {};
+    const steps: string[] = [];
+    const pasting = fakeEngine({
+      open: async () => ({ handle: 1, info }),
+      renderPage: async () => page,
+      stampPlacement: async () => ({ left: 0, top: 0, width: 144, height: 72 }),
+      applyEdit: async (_handle, edit) => {
+        steps.push(edit.kind);
+        return { info, canUndo: true, canRedo: false, annotations: [], formFields: [], addedAnnotationId: edit.kind === 'addStamp' ? 1 : null };
+      },
+      saveToBytes: async () => (steps.push('save'), new Uint8Array([1])),
+    });
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    const delivery: Delivery = { prepare: async () => ({ kind: 'copy' }), deliver: async (request) => ({ how: 'delivered', name: request.name }) };
+    const { getByLabelText, getByRole, findByRole, findByText } = render(<DocumentWorkspace engine={pasting} intro={(action) => action} delivery={delivery} />);
+    openPdf(getByLabelText);
+    /** Pastes a file that is read only when the test lets it, then goes to Organize. */
+    const pasteAndLeave = async (bytes: number[]) => {
+      const file = new File(['x'], 'image.png', { type: 'image/png' });
+      file.arrayBuffer = async () => {
+        await new Promise<void>((resolve) => (read = resolve));
+        return new Uint8Array(bytes).buffer;
+      };
+      const pages = await waitFor(() => getByLabelText('Pages'));
+      pages.focus();
+      await act(async () => void fireEvent.paste(pages, { clipboardData: { files: [file], getData: () => '' } }));
+      fireEvent.click(modeButton(getByRole, 'Organize'));
+    };
+    await pasteAndLeave([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    fireEvent.click(getByRole('button', { name: 'Add blank page' }));
+    fireEvent.click(await findByRole('menuitem', { name: 'Portrait A4' }));
+    fireEvent.click(getByRole('button', { name: 'Save' }));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(steps).toEqual([]);
+    await act(async () => read());
+    await waitFor(() => expect(steps).toEqual(['addStamp', 'insertBlank', 'save']));
+
+    // One refused there is said there.
+    fireEvent.click(modeButton(getByRole, 'Annotate'));
+    await pasteAndLeave([1, 2, 3]);
+    await act(async () => read());
+    await findByText(/Only PNG and JPEG images can be added to a page\./);
+  });
+
   it("puts each mode's document tools in its tools panel, and Open and Save first in the bar", async () => {
     HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
       this.setAttribute('open', '');

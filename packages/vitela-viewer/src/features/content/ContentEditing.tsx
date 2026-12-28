@@ -35,6 +35,7 @@ import { FormatControls } from './FormatControls';
 import { useSessionFormat } from './formatStore';
 import type { PagePointer } from './selection';
 import { nudgeOf } from './textRuns';
+import type { PasteIntoContent } from '../paste/usePastePicture';
 import { useContentClipboard } from './useContentClipboard';
 import { useContentCrop } from './useContentCrop';
 import { useContentDuplicate } from './useContentDuplicate';
@@ -320,6 +321,23 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
     ],
   );
 
+  /** A picture pasted in the page: like an insert by a press, it takes the selection. */
+  const { followImage } = content;
+  const pasting = useMemo<PasteIntoContent>(
+    () => ({
+      begin: () => {
+        commitForPress();
+        forget();
+        clearGroup();
+        dropPress();
+      },
+      // A cut under way goes first: it still has to remove what it named before the page changes.
+      after: clipping ? clipSettled() : null,
+      follow: followImage,
+    }),
+    [commitForPress, forget, clearGroup, dropPress, clipping, clipSettled, followImage],
+  );
+
   /** The keys the pages take for the selected item or group; `true` when one was used. */
   const onKey = useCallback(
     (key: string, shift: boolean, repeat = false) => {
@@ -350,7 +368,7 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
     dropGiven();
   }, [clearSingle, clearGroup, forget, dropGiven]);
 
-  return { content, group, textRuns, paragraphs, insertion, images, paths, clipboard, duplicate, textLook, painter, order, transform, crop, input, onKey, clear, imageFile, openImagePicker };
+  return { content, group, textRuns, paragraphs, insertion, images, paths, clipboard, duplicate, textLook, painter, order, transform, crop, input, pasting, onKey, clear, imageFile, openImagePicker };
 }
 
 export type ContentEditing = ReturnType<typeof useContentEditing>;

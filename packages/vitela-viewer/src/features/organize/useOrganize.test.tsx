@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { fakeEngine } from '../../test/fakeEngine';
 import type { OpenDocument } from '../document/useDocument';
 import { SaveWaitsForEditsContext } from '../save/MarkDirtyContext';
+import { OutlivingStepsContext } from '../save/outlivingSteps';
 import { useOrganize } from './useOrganize';
 
 function info(pageCount: number, documentAssemblyAllowed = true): DocumentInfo {
@@ -246,6 +247,29 @@ describe('useOrganize', () => {
     fail = false;
     await act(async () => void (await result.current.apply({ kind: 'remove', from: 0, count: 1 })));
     expect(result.current.failure).toBeNull();
+  });
+
+  it.each([
+    { refusal: null, undone: 1 },
+    { refusal: 'Not an image.', undone: 0 },
+  ])('undoes a paste still going in from the viewer, never the step before it (refused: $refusal)', async ({ refusal, undone }) => {
+    const paste = deferred<readonly (string | null)[]>();
+    let ended = false;
+    const steps = { add: () => {}, pending: () => (ended ? null : paste.promise) };
+    const wrapper = ({ children }: { children: ReactNode }) => <OutlivingStepsContext.Provider value={steps}>{children}</OutlivingStepsContext.Provider>;
+    let undos = 0;
+    const engine = fakeEngine({ undo: async () => (undos++, { info: info(3), canUndo: false, canRedo: true, annotations: [], addedAnnotationId: null, formFields: [] }) });
+    // Landing, it is the first step there is; refused, there is one before it.
+    const { result } = renderHook(() => useOrganize(engine, doc({ canUndo: refusal !== null }), () => {}), { wrapper });
+    let running!: Promise<unknown>;
+    act(() => void (running = result.current.undo()));
+    await act(async () => {
+      ended = true;
+      paste.resolve([refusal]);
+      await running;
+    });
+    expect(undos).toBe(undone);
+    expect(result.current.failure).toBe(refusal);
   });
 
   it('still reports an edit that lands after the screen went away: the core has it', async () => {

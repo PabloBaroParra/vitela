@@ -134,6 +134,19 @@ export function useAnnotationEditing(
   useLayoutEffect(() => {
     inDialog.current = dialog?.id ?? null;
   }, [dialog]);
+  /**
+   * Selects `id`, just added, in the place of one of `over` or of nothing.
+   * What is in use keeps the selection: a dialog open, a drag or a resize, or
+   * another annotation selected meanwhile.
+   */
+  const selectAdded = useCallback(
+    (id: number, over: readonly (number | null)[]) => {
+      if (inDialog.current !== null || holds.current.size > 0) return;
+      setSelectedId((shown) => (shown === null || over.includes(shown) ? id : shown));
+      onSelect();
+    },
+    [onSelect],
+  );
   /** Being duplicated: asked again before the copy lands, it would copy the original twice to one place. */
   const duplicating = useRef(new Set<number>());
   /**
@@ -188,6 +201,7 @@ export function useAnnotationEditing(
   return {
     selected,
     select,
+    selectAdded,
     deselect,
     input,
     changeSelected,

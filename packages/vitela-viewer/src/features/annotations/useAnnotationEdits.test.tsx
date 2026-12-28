@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { EngineError, EDIT_NOT_PERMITTED, ENCODING_GAP } from '@vitela/core';
 import type { Annotation, AnnotationEdit, Edit, EditedDocument, Engine, PageSize } from '@vitela/core';
 import { fakeEngine } from '../../test/fakeEngine';
+import { OutlivingStepsContext } from '../save/outlivingSteps';
 import type { OpenDocument } from '../document/useDocument';
 import { MARKUP_COLOR, useAnnotationEdits } from './useAnnotationEdits';
 import type { AddOutcome, ChangeOutcome, MarkupOutcome } from './useAnnotationEdits';
@@ -44,6 +45,49 @@ const PAGE_0 = '0/0';
 const LINES = new Float32Array([72, 100, 200, 18, 72, 130, 150, 18]);
 
 describe('useAnnotationEdits', () => {
+  it.each([
+    { refusal: null, undone: 1 },
+    { refusal: 'Not an image.', undone: 0 },
+  ])('undoes a paste still going in from the viewer before it, never the step before that (refused: $refusal)', async ({ refusal, undone }) => {
+    let land: (refusals: readonly (string | null)[]) => void = () => {};
+    const paste = new Promise<readonly (string | null)[]>((resolve) => (land = resolve));
+    let undos = 0;
+    const engine = fakeEngine({ undo: async () => (undos++, edited(true)) });
+    const { result } = renderHook(() => useAnnotationEdits(engine, doc({ canUndo: refusal !== null }), () => {}), {
+      wrapper: ({ children }) => <OutlivingStepsContext.Provider value={{ add: () => {}, pending: () => paste }}>{children}</OutlivingStepsContext.Provider>,
+    });
+    let running!: Promise<unknown>;
+    act(() => void (running = result.current.undo()));
+    await act(async () => {
+      land([refusal]);
+      await running;
+    });
+    expect(undos).toBe(undone);
+    expect(result.current.failure).toBe(refusal);
+    // Only that press was for the paste: the next one undoes as ever.
+    await act(async () => result.current.undo());
+    expect(undos).toBe(undone + 1);
+  });
+
+  it.each([
+    { refusal: null, undone: 1 },
+    { refusal: 'Not an image.', undone: 0 },
+  ])('judges that undo by how the paste ended though the viewer went away meanwhile (refused: $refusal)', async ({ refusal, undone }) => {
+    let land: (refusals: readonly (string | null)[]) => void = () => {};
+    const paste = new Promise<readonly (string | null)[]>((resolve) => (land = resolve));
+    let undos = 0;
+    const engine = fakeEngine({ undo: async () => (undos++, edited(true)) });
+    const { result, unmount } = renderHook(() => useAnnotationEdits(engine, doc({ canUndo: refusal !== null }), () => {}), {
+      wrapper: ({ children }) => <OutlivingStepsContext.Provider value={{ add: () => {}, pending: () => paste }}>{children}</OutlivingStepsContext.Provider>,
+    });
+    let running!: Promise<unknown>;
+    act(() => void (running = result.current.undo()));
+    unmount();
+    land([refusal]);
+    await running;
+    expect(undos).toBe(undone);
+  });
+
   it('marks up each selected line as its own edit, in order, reporting each', async () => {
     const applied: Edit[] = [];
     const engine = fakeEngine({

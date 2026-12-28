@@ -368,8 +368,8 @@ touch at 360 px and in one row at 1280 px, in both languages.
   annotation (a press selects text), and hiding lets go of the selected
   annotation, the armed tool or signature and a comment's ring. What makes an
   annotation or leads to one shows them again: arming a drawing tool, a stamp
-  or a signature, marking up the selection, an image dropped on a page (once
-  it is in), Previous / Next and going to a comment. Undo and redo do not, as
+  or a signature, marking up the selection, an image dropped on a page or
+  pasted (once it is in), Previous / Next and going to a comment. Undo and redo do not, as
   on Linux. Save, the recovery copy, Print, Export images and the thumbnails
   (the page rail's and Organize's) never read it: they keep every annotation
   they had. It is the session's (`EditorSession`: all document tabs share it,
@@ -409,7 +409,8 @@ touch at 360 px and in one row at 1280 px, in both languages.
   keeps its id; ids are never reused) and a switch to Organize and back. The
   layer draws it as an SVG `<image>` filling the box's own frame
   (`freeTextFrame`: turned with the page, like the saved appearance); a stamp
-  without a kept image keeps the dashed placeholder box. `InvalidImage`,
+  without a kept image keeps the dashed placeholder box. A copied picture or
+  a screenshot can also be pasted: see "Pasting a picture". `InvalidImage`,
   "not allowed" and "another step was running" show in the viewer's notice.
 - **Drawn signature** (T-269): **Draw signature** in the bar's `Tools` menu
   (off, described, when the PDF does not allow annotations) opens a signature
@@ -1368,6 +1369,39 @@ page is read again (the items that read `pending` where it landed: a group,
 or one image alone as a click selects it), so a drag moves the whole paste
 and it stays one step. Every refusal is the core's sentence.
 
+**Pasting a picture** (`features/paste/`): Ctrl/⌘+V with a screenshot or a
+copied image puts it on the page being read. It comes from the browser's
+`paste` event, which asks for no permission, while the focus is in the editor
+(embedded, only then), never in a text field or behind one of its dialogs;
+text on the clipboard is left to the browser. So is text that brings a picture
+of itself (cells from Excel, a paragraph from Word): that is not a screenshot. An
+image copied from a web page is one, its HTML being only an `<img>`, and so is a
+file copied in a file manager, which gives its name, its path or its `file://`
+address as text. It is a stamp, as on Linux, and
+in this mode a picture of the page, as Insert image makes: a stamp could not be
+selected here. The file is checked as a picked one (PNG or JPEG, at most
+`MAX_STAMP_BYTES`; anything else, a PDF too, is refused with the same notice; of
+several the first PNG or JPEG is taken), the core gives its size and turns it with
+the page, and it goes to the middle of what is seen of the page, kept on it, 10 pt
+further for each one pasted there before that is still in its place (forgotten on leaving for Organize and coming
+back: the next one goes to the middle again; Linux hangs
+its corner from the middle of the page, always the same). It is a step of the
+edit queue from the key on, its file read inside it: a save, a print or an export
+waits for it, an undo pressed after it takes it back (refused, that undo does
+nothing), also behind a cut still being read and in Organize; a file that does
+not answer in 10 s is refused, as it would hold all of that up; with the viewer gone
+(Organize) it still goes in, ahead of what is done there, or is refused there
+(`save/outlivingSteps.ts`). It is said and selected, and moves no focus; a stamp
+that lands late leaves a selection, a dialog, a drag or a tool taken up meanwhile
+as they are. A key held down pastes once.
+With a clip held in this mode the latest wins, as far as a browser tells
+(`clipStore`): a picture is newer when the clip's own text had been put on the
+system clipboard (it took the place of any older picture) or when the window
+was left since the copy; otherwise the clip is pasted. So after copying an
+image alone, leaving the window and coming back with an older picture still on
+the clipboard pastes that picture, and a screenshot taken without the window
+losing the focus is not noticed: the status row's Paste always pastes the clip.
+
 **Duplicate** (`useContentDuplicate`, the Linux shell's Ctrl+D): Ctrl/⌘+D
 while something is selected (`useDuplicateKey`, shared with the annotations:
 in this mode the key is the content's), the icon in the toolbar over a run, an
@@ -1676,6 +1710,17 @@ two Shift+Down move the group 20 pt as one step, Delete removes a marqueed
 group as one step, saved and read back; a clip copied in one PDF pastes into
 the next one opened, and Ctrl/⌘+V in the search box pastes nothing on the
 page.
+
+E2E (`e2e/paste-picture.spec.ts`, all three browsers; the `paste` event is
+built in the page): a picture is a stamp in the middle of what is seen, and in
+"Edit content" a picture of the page, each selected, one step undone and
+redone, and painted by the reopened file; on a page turned 90°; nothing in a
+text field or behind the password dialog; a WebP, a damaged PNG and a document
+that forbids annotations say why; only the tab on screen gets it; an image
+copied in Vitela wins over a picture until the window is left. In Chromium the
+order is also checked through the real system clipboard. Pasted and at once
+undone, saved or left for Organize, it is taken back, in the file and on the page. `embed.spec.ts` leaves
+one pasted in the host page alone.
 
 E2E (`e2e/duplicate-content.spec.ts`, all three browsers): Ctrl/⌘+D copies a
 line and the image's button an image, each one step 10 pt right and down

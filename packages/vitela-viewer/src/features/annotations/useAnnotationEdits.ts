@@ -21,7 +21,7 @@
 // The report (`onEdited`) is made even if the viewer went away meanwhile: the core has
 // the edit either way.
 
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
 import { EDIT_NOT_PERMITTED, errorKind, errorMessage } from '@vitela/core';
 import { useT } from '../../i18n/LocaleContext';
 import type {
@@ -37,6 +37,7 @@ import type {
   Rgb,
 } from '@vitela/core';
 import type { OpenDocument } from '../document/useDocument';
+import { OutlivingStepsContext, lastRefusal } from '../save/outlivingSteps';
 import type { EditBuild } from './editBuilds';
 import { sameGeometry } from './editGeometry';
 import { markupEdits } from './geometry';
@@ -106,6 +107,8 @@ export interface ApplyOptions {
   readonly explain?: Explain;
   /** Asks the core, in the step, what of the edit is left to do; `null` for nothing. */
   readonly refine?: (edit: Edit) => Promise<Edit | null>;
+  /** Goes in even when the viewer has gone away by its turn; the caller hands it to `OutlivingSteps`. */
+  readonly outlives?: boolean;
 }
 
 /** How a step that did not go in is told to its caller. */
@@ -171,6 +174,27 @@ export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdi
   }, [canUndo, canRedo, handle]);
   /** How the steps ended since the queue was last empty, oldest first (see `undoQueue`). */
   const ended = useRef<readonly Ended[]>([]);
+  // Behind what a viewer before this one still has to put in; an undo pressed meanwhile is for that.
+  const outliving = useContext(OutlivingStepsContext);
+  const isBehind = useRef(false);
+  useLayoutEffect(() => {
+    const before = outliving.pending(handle);
+    if (!before) return;
+    let live = true;
+    isBehind.current = true;
+    queue.current = Promise.all([queue.current, before]).then(([, refusals]) => {
+      isBehind.current = false;
+      // An undo asked for here runs even with the viewer gone: only the notice needs it.
+      const landed = refusals.at(-1) === null;
+      if (landed) history.current = { canUndo: true, canRedo: false };
+      if (runningNow.current > 0) ended.current = [{ press: 'change', end: landed ? 'recorded' : 'refused' }];
+      const refusal = lastRefusal(refusals);
+      if (live && refusal !== null) showFailure(refusal);
+    });
+    return () => {
+      live = false;
+    };
+  }, [outliving, handle, showFailure]);
   const allowed = document.info.annotationEditingAllowed && !denied;
 
   /**
@@ -346,16 +370,16 @@ export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdi
       build: (session: Session) => Edit | null,
       shownByCaller: readonly string[] = [],
       onApplied?: (edited: EditedDocument) => void,
-      { explain, refine }: ApplyOptions = {},
+      { explain, refine, outlives = false }: ApplyOptions = {},
     ): Promise<ChangeOutcome> => {
       const { complete, error } = await enqueue(
         [
           async () => {
-            if (!mounted.current) return null;
+            if (!mounted.current && !outlives) return null;
             const built = build(latest.current);
             const edit = built && refine ? await refine(built) : built;
             // Asking may have taken until the viewer went away.
-            if (!mounted.current) return null;
+            if (!mounted.current && !outlives) return null;
             const edited = edit && (await engine.applyEdit(handle, edit));
             if (edited) onApplied?.(edited);
             // The text had the format already: no step for an undo to take back.
@@ -378,7 +402,7 @@ export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdi
   const travel = useCallback(
     async (press: 'undo' | 'redo') => {
       // With nothing running it is known already.
-      if (runningNow.current === 0 && !runs(press, [], history.current)) return;
+      if (runningNow.current === 0 && !isBehind.current && !runs(press, [], history.current)) return;
       await enqueue([() => engine[press](handle)], [], press);
     },
     [enqueue, engine, handle],
