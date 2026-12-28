@@ -9,7 +9,9 @@
 //! spreadsheet apps need to read accented text as such. A text that starts
 //! like a formula (`=`, `+`, `-`, `@`, a tab or a carriage return) is
 //! prefixed with `'`: comments come from whoever wrote the PDF, and opening
-//! their summary must never run one (OWASP "CSV injection").
+//! their summary must never run one (OWASP "CSV injection"). So is a formula
+//! inside a text after a `;`, a tab or a line break: a spreadsheet whose
+//! list separator is `;`, as in Spanish, starts a cell there.
 
 use super::{author, color, date, kind, page_number, status, Summary};
 use crate::app::comments::model::CardModel;
@@ -92,17 +94,35 @@ fn push_row(out: &mut String, fields: &[String]) {
     out.push_str("\r\n");
 }
 
-/// One field: defused when it starts like a formula, quoted when it must
-/// be.
+/// One field: defused where a cell could start like a formula, quoted when
+/// it must be.
 pub(super) fn field_text(field: &str) -> String {
-    let defused = if field.starts_with(['=', '+', '-', '@', '\t', '\r']) {
-        format!("'{field}")
-    } else {
-        field.to_string()
-    };
+    let defused = defused(field);
     if defused.contains([',', '"', '\n', '\r']) {
         format!("\"{}\"", defused.replace('"', "\"\""))
     } else {
         defused
     }
+}
+
+/// `field` with a `'` before each formula mark a cell could start with,
+/// spaces and quotes before it aside.
+fn defused(field: &str) -> String {
+    let mut out = String::with_capacity(field.len() + 1);
+    if field.starts_with(['\t', '\r']) {
+        out.push('\'');
+    }
+    let mut starts = true;
+    for character in field.chars() {
+        if starts && matches!(character, '=' | '+' | '-' | '@') {
+            out.push('\'');
+        }
+        starts = match character {
+            ';' | '\t' | '\n' | '\r' => true,
+            ' ' | '"' => starts,
+            _ => false,
+        };
+        out.push(character);
+    }
+    out
 }

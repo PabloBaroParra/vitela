@@ -27,7 +27,7 @@ use super::preview::{restore_view_state, take_view_state};
 use super::WriteOperation;
 
 pub(super) use create_new::{create_new_file, CreateFailure};
-pub(super) use replace::atomic_write;
+pub(crate) use replace::atomic_write;
 #[cfg(test)]
 pub(crate) use replace::temporary_beside;
 pub(super) use validate::{reopened_matches_model, validate_written_bytes};

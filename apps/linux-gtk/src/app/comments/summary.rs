@@ -94,8 +94,14 @@ fn kind(thread: &CardModel) -> String {
     tr(thread.kind.label_key())
 }
 
+/// On one line: a name with a line break would start a heading of its own.
 fn author(author: Option<&str>) -> String {
-    author.map_or_else(|| tr("comments-filter-no-author"), str::to_string)
+    let words: Vec<&str> = author.unwrap_or_default().split_whitespace().collect();
+    if words.is_empty() {
+        tr("comments-filter-no-author")
+    } else {
+        words.join(" ")
+    }
 }
 
 fn status(thread: &CardModel) -> String {

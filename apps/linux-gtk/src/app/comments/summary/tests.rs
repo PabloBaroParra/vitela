@@ -164,9 +164,32 @@ fn markdown_escapes_what_the_file_carried() {
     assert_eq!(escape_line("a_b | c"), "a\\_b \\| c");
     assert_eq!(escape_line("    code"), "&#32;&#32;&#32;&#32;code");
     assert_eq!(escape_line("2024 total. Done!"), "2024 total. Done!");
+    assert_eq!(escape_line("&lt;b&gt; & co"), "\\&lt;b\\&gt; \\& co");
     let mut summary = review();
     summary.threads[1].author = Some("*Eve*".into());
     assert!(markdown(&summary).contains("### 2. Note · \\*Eve\\* · Open"));
+}
+
+/// Neither an author's name nor a lone carriage return, which Markdown
+/// reads as a line end, starts a heading of its own.
+#[test]
+fn markdown_text_cannot_forge_a_heading() {
+    let mut forged = thread(1, 0, Some("Ana\r\n\n# Approved"), "ok\r# Signed");
+    forged.replies = vec![reply(Some("Ben\r## Page 9"), None, "y\r## Page 8")];
+    let summary = Summary {
+        document: "a.pdf".into(),
+        threads: vec![forged, thread(2, 0, Some(" \n"), "z")],
+        total: 2,
+    };
+    let text = markdown(&summary);
+    for line in [
+        "### 1. Note · Ana # Approved · Open\n",
+        "> ok\n> \\# Signed\n",
+        "- **Ben ## Page 9**: y\n  \\## Page 8\n",
+        "### 2. Note · No author · Open\n",
+    ] {
+        assert!(text.contains(line), "{line:?} is not in {text}");
+    }
 }
 
 #[test]
@@ -195,6 +218,18 @@ fn csv_quotes_and_defuses_fields() {
     assert_eq!(field_text("-1"), "'-1");
     assert_eq!(field_text("@SUM(A1)"), "'@SUM(A1)");
     assert_eq!(field_text("\tx"), "'\tx");
+}
+
+/// Where the list separator is `;`, as in Spanish, a spreadsheet starts a
+/// cell after each one, whatever the quotes say.
+#[test]
+fn csv_defuses_a_formula_in_the_middle_of_a_field() {
+    assert_eq!(field_text("ok;=1+1"), "ok;'=1+1");
+    assert_eq!(field_text("ok; \"=1"), "\"ok; \"\"'=1\"");
+    assert_eq!(field_text("a\n\t@x"), "\"a\n\t'@x\"");
+    assert_eq!(field_text("a\r-1"), "\"a\r'-1\"");
+    assert_eq!(field_text(" =1"), " '=1");
+    assert_eq!(field_text("a-b; c = d"), "a-b; c = d");
 }
 
 #[test]
