@@ -47,6 +47,7 @@ import type {
   RenderedPage,
   RenderPageOptions,
   SearchHit,
+  SearchOptions,
   SplitPart,
   ImagesToPdfOptions,
   ImagesToPdfResult,
@@ -135,8 +136,8 @@ export class EngineClient implements Engine {
     return this.send({ kind: 'duplicatePages', document, from, count });
   }
 
-  search(document: DocumentHandle, query: string): Promise<SearchHit[]> {
-    return this.send({ kind: 'search', document, query });
+  search(document: DocumentHandle, query: string, options?: SearchOptions): Promise<SearchHit[]> {
+    return this.send({ kind: 'search', document, query, options });
   }
 
   selectText(document: DocumentHandle, pageIndex: number, anchor: PagePoint, focus: PagePoint): Promise<TextSelection> {

@@ -25,7 +25,7 @@ export interface CorePageCharacters extends Owned {
 
 /** The text slice of core/pdf-wasm's `Engine`. */
 export interface CoreText {
-  search(doc: number, query: string): (Owned & { readonly pageIndex: number; readonly lines: Float32Array })[];
+  search(doc: number, query: string, matchCase: boolean): (Owned & { readonly pageIndex: number; readonly lines: Float32Array })[];
   pageCharacters(doc: number, page: number): CorePageCharacters;
 }
 
@@ -57,8 +57,8 @@ export class PageText {
     private readonly geometry: CoreGeometry,
   ) {}
 
-  search(document: DocumentHandle, pages: readonly PageSize[], query: string): SearchHit[] {
-    const matches = this.core.search(document, query);
+  search(document: DocumentHandle, pages: readonly PageSize[], query: string, matchCase: boolean): SearchHit[] {
+    const matches = this.core.search(document, query, matchCase);
     try {
       return matches.map(({ pageIndex, lines }) => {
         const page = pages[pageIndex];

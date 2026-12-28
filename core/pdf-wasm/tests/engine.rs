@@ -83,7 +83,7 @@ async fn text_on_a_turned_page_is_placed_where_it_is_drawn() {
         size.origin_y_pt as f32,
     );
 
-    let found = engine.search(doc, "rotated".into()).unwrap();
+    let found = engine.search(doc, "rotated".into(), None).unwrap();
     let placed = pdf_wasm::place_rects(found[0].lines(), width, height, turn, x, y);
     let (left, top, line_width, line_height) = (placed[0], placed[1], placed[2], placed[3]);
     // Drawn at PDF (72, 700) on an upright page; a clockwise quarter turn
@@ -143,7 +143,7 @@ async fn search_finds_every_page_and_ignores_an_empty_query() {
         .open(pdfs::text_document(&["alpha beta", "beta"]), None)
         .unwrap();
 
-    let found = engine.search(doc, "beta".into()).unwrap();
+    let found = engine.search(doc, "beta".into(), None).unwrap();
     let pages: Vec<u32> = found.iter().map(|hit| hit.page_index()).collect();
     assert_eq!(pages, vec![0, 1]);
     for hit in &found {
@@ -151,8 +151,23 @@ async fn search_finds_every_page_and_ignores_an_empty_query() {
         assert_eq!(hit.bounds().len(), 4 * 4);
         assert_eq!(hit.lines().len(), 4, "one line rect for a one-line match");
     }
-    assert!(engine.search(doc, "Beta".into()).unwrap().is_empty());
-    assert!(engine.search(doc, String::new()).unwrap().is_empty());
+    assert!(engine.search(doc, "Beta".into(), None).unwrap().is_empty());
+    assert!(engine.search(doc, String::new(), None).unwrap().is_empty());
+}
+
+#[wasm_bindgen_test]
+async fn search_can_ignore_case_and_matches_it_unless_told() {
+    let mut engine = engine().await;
+    let doc = engine
+        .open(pdfs::text_document(&["Vitela vitela", "VITELA"]), None)
+        .unwrap();
+    let mut pages = |query: &str, match_case| -> Vec<u32> {
+        let found = engine.search(doc, query.into(), match_case).unwrap();
+        found.iter().map(|hit| hit.page_index()).collect()
+    };
+    assert_eq!(pages("vitela", Some(false)), vec![0, 0, 1]);
+    assert_eq!(pages("vitela", Some(true)), vec![0]);
+    assert_eq!(pages("vitela", None), vec![0], "case matters unless told");
 }
 
 #[wasm_bindgen_test]
@@ -189,7 +204,7 @@ async fn the_user_password_renders_but_withholds_text() {
     let refusals = [
         engine.text_runs(doc, 0).err(),
         engine.page_characters(doc, 0).err(),
-        engine.search(doc, "Hello".into()).err(),
+        engine.search(doc, "Hello".into(), None).err(),
     ];
     for refusal in refusals {
         assert_eq!(
@@ -212,7 +227,7 @@ async fn a_promptless_document_renders_but_withholds_text() {
     let refusals = [
         engine.text_runs(doc, 0).err(),
         engine.page_characters(doc, 0).err(),
-        engine.search(doc, "Hello".into()).err(),
+        engine.search(doc, "Hello".into(), None).err(),
     ];
     for refusal in refusals {
         assert_eq!(
@@ -233,7 +248,7 @@ async fn both_passwords_open_as_owner_with_text() {
         )
         .unwrap();
     assert!(engine.text_extraction_allowed(doc).unwrap());
-    assert_eq!(engine.search(doc, "Vitela".into()).unwrap().len(), 1);
+    assert_eq!(engine.search(doc, "Vitela".into(), None).unwrap().len(), 1);
 }
 
 #[wasm_bindgen_test]
@@ -263,7 +278,7 @@ fn page_words(engine: &mut Engine, doc: u32, words: &[&str]) -> Vec<String> {
     let count = engine.page_count(doc).unwrap() as usize;
     let mut order = vec![String::new(); count];
     for word in words {
-        for hit in engine.search(doc, (*word).into()).unwrap() {
+        for hit in engine.search(doc, (*word).into(), None).unwrap() {
             order[hit.page_index() as usize] = (*word).into();
         }
     }

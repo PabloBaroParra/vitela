@@ -214,6 +214,10 @@ With the default `eventScope: 'editor'`:
   key is the browser's and prints your page as usual. On a document whose
   permissions withhold printing the editor still takes the key there, and
   prints nothing.
+- Ctrl+F (⌘F on a Mac), F3 and Shift+F3 search the document, whose pages the
+  browser's own find cannot read, only with the focus in the editor, with
+  `eventScope: 'window'` too. Elsewhere on your page they are the browser's,
+  and so is a second Ctrl+F, pressed in the search field.
 - Only files dropped **on the editor** open in it. A file dropped anywhere
   else on your page is your page's business: the editor does not cancel the
   event, so unless your page handles it, the browser does what it does with

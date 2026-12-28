@@ -60,10 +60,11 @@ test('searches the document and moves between matches, scrolling each into view'
   const pages: PageSpec[] = Array.from({ length: 60 }, () => LETTER);
   pages[4] = { ...LETTER, lines: ['the first needle'] };
   pages[41] = { ...LETTER, lines: ['a needle far away'] };
-  // Exact and case-sensitive, like the core: this one is not a match.
+  // Not a match once case matters (find.spec.ts is about the default).
   pages[57] = { ...LETTER, lines: ['Needle'] };
   await openBytes(page, 'needles.pdf', buildPdf(pages));
 
+  await page.getByRole('button', { name: 'Match case' }).click();
   await findBox(page).fill('needle');
   await findBox(page).press('Enter');
   await expect(results(page)).toHaveText('1 of 2');
@@ -279,7 +280,7 @@ test('a right click on the selected text, or the keyboard, opens its menu; off i
   // On it: at the pointer, in the toolbar's place, the selection as it was.
   await page.mouse.click(at(140), y, { button: 'right' });
   await expect.poll(taken).toEqual([false, true]);
-  await expect(menu.getByRole('menuitem')).toHaveText(['Copy', 'Highlight', 'Underline', 'Strikeout']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['Copy', 'Find in document', 'Highlight', 'Underline', 'Strikeout']);
   await expect(menu.getByRole('menuitem', { name: 'Copy' })).toBeFocused();
   await expect(toolbar).toHaveCount(0);
   const opened = await box(menu);
@@ -301,7 +302,7 @@ test('a right click on the selected text, or the keyboard, opens its menu; off i
       await expect(menu.getByRole('menuitem', { name: 'Copy' })).toBeFocused();
       expect(Math.abs((await box(menu)).x - selected.x)).toBeLessThan(3);
       await page.keyboard.press('ArrowDown');
-      await expect(menu.getByRole('menuitem', { name: 'Highlight' })).toBeFocused();
+      await expect(menu.getByRole('menuitem', { name: 'Find in document' })).toBeFocused();
       await page.keyboard.press('Escape');
       await expect(menu).toHaveCount(0);
       await expect(toolbar).toBeVisible();

@@ -295,6 +295,8 @@ test('undoes a stamp dropped on the editor without a click first', async ({ page
 });
 
 test('opens the selected text’s menu at the pointer inside a host that moves, scales and clips the editor, and takes its keys', async ({ page }) => {
+  // Room for the whole menu under the pointer: without it, it opens upwards.
+  await page.setViewportSize({ width: 1600, height: 900 });
   await loadHost(page);
   await openBytes(page, 'menu.pdf', buildPdf([{ widthPt: 612, heightPt: 792, lines: ['Hello Vitela'] }]));
   await page.locator('#host-frame').evaluate((frame) => {

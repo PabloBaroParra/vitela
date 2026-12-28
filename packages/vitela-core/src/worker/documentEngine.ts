@@ -67,6 +67,7 @@ import type {
   SigningCertificate,
   RenderedPage,
   RenderPageOptions,
+  SearchOptions,
   TextRunEdit,
   TextBlockEdit,
   ImageEdit,
@@ -857,8 +858,8 @@ export function documentEngine(core: CoreEngine, functions: CoreFunctions, edits
       );
       return { ...edited, notes };
     },
-    async search(document: DocumentHandle, query: string) {
-      return text.search(document, pagesOf(document), query);
+    async search(document: DocumentHandle, query: string, options?: SearchOptions) {
+      return text.search(document, pagesOf(document), query, options?.matchCase ?? true);
     },
     async selectText(document: DocumentHandle, pageIndex: number, anchor: PagePoint, focus: PagePoint) {
       return text.selectText(document, pageIndex, pageOf(document, pageIndex), anchor, focus);

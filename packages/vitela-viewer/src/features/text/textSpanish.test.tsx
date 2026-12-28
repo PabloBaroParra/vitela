@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { viewerCatalogs } from '../../i18n/catalog';
 import { LocaleProvider } from '../../i18n/LocaleContext';
 import { createTranslator } from '../../i18n/translate';
+import { fakeSearch } from '../../test/fakeSearch';
 import { summary, type SearchState } from '../search/searchState';
 import { TextToolbar } from './TextToolbar';
 
@@ -21,11 +22,7 @@ describe('the text toolbar in Spanish', () => {
     const { getByRole, getByText } = render(
       <TextToolbar
         allowed={false}
-        search={NO_MATCHES}
-        onSubmit={vi.fn()}
-        onNext={vi.fn()}
-        onPrevious={vi.fn()}
-        onClear={vi.fn()}
+        search={fakeSearch({ state: NO_MATCHES })}
         canCopy
         onCopy={vi.fn()}
         copyStatus="failed"

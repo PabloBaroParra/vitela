@@ -161,10 +161,12 @@ describe('EngineClient', () => {
     const { port, sent, reply } = fakePort();
     const client = new EngineClient(port);
     const found = client.search(4, 'beta');
+    void client.search(4, 'beta', { matchCase: false });
     void client.selectText(4, 1, { x: 1, y: 2 }, { x: 3, y: 4 });
     void client.selectWord(4, 2, { x: 5, y: 6 });
     expect(sent.map((s) => s.message.request)).toEqual([
       { kind: 'search', document: 4, query: 'beta' },
+      { kind: 'search', document: 4, query: 'beta', options: { matchCase: false } },
       { kind: 'selectText', document: 4, pageIndex: 1, anchor: { x: 1, y: 2 }, focus: { x: 3, y: 4 } },
       { kind: 'selectWord', document: 4, pageIndex: 2, point: { x: 5, y: 6 } },
     ]);

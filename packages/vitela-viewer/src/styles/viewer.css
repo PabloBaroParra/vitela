@@ -549,11 +549,41 @@
 .text-toolbar__search input {
   font: inherit;
   color: inherit;
-  width: 16em;
-  padding: 4px 8px;
+  /* Its border and padding, "Match case" among them, are inside its width. */
+  box-sizing: border-box;
+  width: calc(16em + 18px);
+  padding: 4px 34px 4px 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--control-bg);
+}
+
+.text-toolbar__field {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+/* "Match case", at the end of the field. */
+.text-toolbar__field .text-toolbar__case {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  justify-content: center;
+  height: calc(100% - 4px);
+  min-width: 28px;
+  min-height: 0;
+  padding: 0 4px;
+  border-color: transparent;
+  border-radius: 4px;
+  background: transparent;
+  font-size: 0.86em;
+}
+
+.text-toolbar__field .text-toolbar__case[aria-pressed='true'] {
+  background: var(--checked);
+  border-color: var(--accent-border);
+  color: var(--accent);
 }
 
 .text-toolbar__search input:disabled {
@@ -611,7 +641,7 @@
 
   .text-toolbar__search input {
     flex: none;
-    width: 8em;
+    width: calc(8em + 18px);
     min-width: 0;
     /* 16px stops iOS Safari zooming the page when the field takes focus. */
     font-size: 16px;

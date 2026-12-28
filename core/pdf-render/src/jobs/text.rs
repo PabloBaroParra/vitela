@@ -27,6 +27,7 @@ pub(crate) fn search_job(
     state: &mut PdfiumState,
     doc: DocHandle,
     query: &str,
+    case: MatchCase,
 ) -> Result<Vec<TextMatch>, RenderError> {
     if query.is_empty() {
         return Ok(Vec::new());
@@ -43,15 +44,14 @@ pub(crate) fn search_job(
             &collect_text_runs(&text),
             query,
             page_index,
-            MatchCase::Sensitive,
+            case,
         ));
     }
     Ok(matches)
 }
 
 /// The matches on the pages in `pages`, in page order — what [`search_job`]
-/// finds there (or, with [`MatchCase::Insensitive`], what it would find
-/// ignoring case), read more cheaply ([`find_page_matches`]). A range reaching
+/// finds there, read more cheaply ([`find_page_matches`]). A range reaching
 /// past the last page is clamped to it, so a caller can plan fixed-size
 /// chunks without knowing whether the document lost pages since.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -107,6 +107,7 @@ mod tests {
                 for (query, case) in queries.into_iter().flat_map(|query| {
                     [MatchCase::Sensitive, MatchCase::Insensitive].map(|case| (query, case))
                 }) {
+                    let mut in_all = Vec::new();
                     for page_index in 0..4 {
                         let expected = {
                             let document = document(state, doc)?;
@@ -118,7 +119,13 @@ mod tests {
                             search_pages_job(state, doc, query, page_index..page_index + 1, case)?;
                         assert_eq!(found, expected, "{query:?} {case:?} on page {page_index}");
                         compared += found.len();
+                        in_all.extend(found);
                     }
+                    assert_eq!(
+                        search_job(state, doc, query, case)?,
+                        in_all,
+                        "{query:?} {case:?} in the whole document"
+                    );
                 }
                 Ok(compared)
             })

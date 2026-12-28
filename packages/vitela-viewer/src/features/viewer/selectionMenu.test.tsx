@@ -191,7 +191,7 @@ describe('the selection menu', () => {
     const locked = show({}, { ...doc, info: { ...doc.info, annotationEditingAllowed: false } });
     await locked.selectWord();
     locked.rightClick();
-    expect(locked.getAllByRole('menuitem').map((item) => item.getAttribute('aria-disabled'))).toEqual([null, 'true', 'true', 'true']);
+    expect(locked.getAllByRole('menuitem').map((item) => item.getAttribute('aria-disabled'))).toEqual([null, null, 'true', 'true', 'true']);
   });
 
   it('closes when something else takes the pointer, on a zoom, and with its workspace, for good', async () => {

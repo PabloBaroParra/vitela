@@ -302,7 +302,7 @@ describe('DocumentViewer', () => {
     fireEvent.submit(getByLabelText('Find in document').closest('form')!);
 
     await waitFor(() => expect(getByLabelText('Search results').textContent).toBe('1 of 1'));
-    expect(search).toHaveBeenCalledWith(1, 'beta');
+    expect(search).toHaveBeenCalledWith(1, 'beta', { matchCase: false });
     // The match (16 px padding + 30 pages + 400 pt) sits mid-viewport.
     const matchTop = 16 + 30 * PAGE_STEP + 400 * (96 / 72);
     expect(scroller.scrollTop).toBeCloseTo(matchTop + 8 - VIEWPORT.height / 2, 0);
