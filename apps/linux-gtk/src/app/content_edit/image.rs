@@ -642,15 +642,6 @@ fn image_at(session: &DocumentSession, page: PageId, bbox: Rect) -> Option<Image
 
 /// `page` as the canvas shows it: the live base with the queue applied.
 pub(super) fn pending_content(session: &DocumentSession, page: PageId) -> Option<PageContent> {
-    reading_pending(session, |pages| pages.read(page).ok())?
-}
-
-/// `read`s pages as [`pending_content`] does, many for the price of what
-/// they share.
-pub(super) fn reading_pending<T>(
-    session: &DocumentSession,
-    read: impl FnOnce(&mut pdf_save::PendingReader<'_, '_>) -> T,
-) -> Option<T> {
     let document = session.document_model.as_ref()?;
     let base = &session.save_backing.as_ref()?.base;
     let sources: Vec<_> = session
@@ -659,9 +650,7 @@ pub(super) fn reading_pending<T>(
         .map(|source| (source.id, &source.document))
         .collect();
     let sources = pdf_save::ImportedSources::new(&sources);
-    Some(read(&mut pdf_save::PendingReader::new(
-        document, base, sources,
-    )))
+    pdf_save::read_pending_page_content_of(document, page, base, sources).ok()
 }
 
 /// The PNG/JPEG filter every picture chooser in this shell opens with —

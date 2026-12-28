@@ -16,7 +16,7 @@
 //! this runs for every motion of the pointer.
 
 use std::collections::HashSet;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use pdf_document::{PageContent, TextRun};
 
@@ -112,10 +112,10 @@ pub(crate) fn at(
 }
 
 /// The locked items on the page at `page_index`.
-pub(super) fn keys_shown(viewer: &Viewer, page_index: usize) -> Rc<HashSet<Key>> {
+pub(super) fn keys_shown(viewer: &Viewer, page_index: usize) -> Arc<HashSet<Key>> {
     let state = viewer.state.borrow();
     let session = state.session.as_ref();
-    session.map_or_else(Rc::default, |session| keys_at(session, page_index))
+    session.map_or_else(Arc::default, |session| keys_at(session, page_index))
 }
 
 pub(super) fn area(member: &Member) -> f64 {

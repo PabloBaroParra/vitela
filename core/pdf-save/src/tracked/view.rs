@@ -4,20 +4,25 @@
 use pdf_document::{EditLog, PageContent};
 use pdf_edit::Selection;
 
-use crate::app::content_edit::multi;
-use crate::app::content_edit::tracked::{add_missing, all_of, keys, page_of, subset, Tracked};
+use super::items::{add_missing, all_of, item_count, keys, page_of, subset};
+use super::model::Tracked;
 
 /// The groups as the live queue leaves them, to ask about a page's items.
 #[derive(Clone, Copy)]
-pub(crate) struct View<'a> {
-    pub(super) tracked: &'a Tracked,
-    pub(super) log: &'a EditLog,
+pub struct View<'a> {
+    tracked: &'a Tracked,
+    log: &'a EditLog,
 }
 
-impl View<'_> {
+impl<'a> View<'a> {
+    /// The groups of `tracked` with `log`, the live queue, on top.
+    pub fn new(tracked: &'a Tracked, log: &'a EditLog) -> Self {
+        Self { tracked, log }
+    }
+
     /// The groups in `selection`, each as the part of it that is grouped.
     /// One left with a single item is no group while it is.
-    pub(crate) fn partition(&self, selection: &Selection) -> Vec<Selection> {
+    pub fn partition(&self, selection: &Selection) -> Vec<Selection> {
         let Some(page) = page_of(selection).filter(|_| self.tracked.has_groups()) else {
             return Vec::new();
         };
@@ -31,7 +36,7 @@ impl View<'_> {
 
     /// `selection` with the rest of every group it touches, from `content`,
     /// the page it is on.
-    pub(crate) fn whole(&self, content: &PageContent, mut selection: Selection) -> Selection {
+    pub fn whole(&self, content: &PageContent, mut selection: Selection) -> Selection {
         let Some(page) = page_of(&selection).filter(|_| self.tracked.has_groups()) else {
             return selection;
         };
@@ -51,5 +56,5 @@ impl View<'_> {
 }
 
 fn is_group(items: &Selection) -> bool {
-    multi::item_count(items) >= 2
+    item_count(items) >= 2
 }

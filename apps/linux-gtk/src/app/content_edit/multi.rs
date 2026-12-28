@@ -26,6 +26,7 @@ use crate::app::state::{ContentSelection, DocumentSession, SelectionGesture, Vie
 use crate::app::update_content_edit_controls;
 use crate::app::write::refresh_preview;
 
+pub(crate) use super::tracked::item_count;
 use super::tracked::{Key, Kind};
 use super::{block, command, editor, geometry, groups, locks, model, path, tracked};
 
@@ -241,13 +242,6 @@ pub(crate) fn translated(selection: &Selection, dx: f64, dy: f64) -> Selection {
             })
             .collect(),
     }
-}
-
-/// How many items a selection holds, counting a text block as one.
-pub(crate) fn item_count(selection: &Selection) -> usize {
-    pdf_edit::group_text_runs(&selection.runs).len()
-        + selection.images.len()
-        + selection.paths.len()
 }
 
 pub(super) fn selected_message(selection: &Selection) -> String {

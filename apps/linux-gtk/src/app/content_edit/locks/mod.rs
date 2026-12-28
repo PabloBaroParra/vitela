@@ -29,7 +29,7 @@ mod press;
 mod tests;
 
 use std::collections::HashSet;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use pdf_document::{PageId, TextRun};
 use pdf_edit::Selection;
@@ -53,11 +53,11 @@ pub(crate) const LINE_LOCKED: &str = "lock-refused-line";
 
 /// The locked items on `page`. A group with one of them in it is locked
 /// whole: it is picked, and changed, as one.
-pub(crate) fn keys_on(session: &DocumentSession, page: PageId) -> Rc<HashSet<Key>> {
+pub(crate) fn keys_on(session: &DocumentSession, page: PageId) -> Arc<HashSet<Key>> {
     let tracked = &session.content_tracked;
     match session.document_model.as_ref() {
         Some(document) if tracked.has_locks() => tracked.locked_on(page, &document.pending_edits),
-        _ => Rc::default(),
+        _ => Arc::default(),
     }
 }
 
@@ -67,7 +67,7 @@ pub(crate) fn is_locked(session: &DocumentSession, selection: &Selection) -> boo
     if !session.content_tracked.has_locks() {
         return false;
     }
-    let mut on: Option<(PageId, Rc<HashSet<Key>>)> = None;
+    let mut on: Option<(PageId, Arc<HashSet<Key>>)> = None;
     placed(selection).any(|item| {
         let (page, locked) = on.get_or_insert_with(|| (item.page, keys_on(session, item.page)));
         if *page != item.page {
@@ -78,8 +78,8 @@ pub(crate) fn is_locked(session: &DocumentSession, selection: &Selection) -> boo
 }
 
 /// The locked items on the page at canvas position `page_index`.
-pub(crate) fn keys_at(session: &DocumentSession, page_index: usize) -> Rc<HashSet<Key>> {
-    content_page(session, page_index).map_or_else(Rc::default, |page| keys_on(session, page))
+pub(crate) fn keys_at(session: &DocumentSession, page_index: usize) -> Arc<HashSet<Key>> {
+    content_page(session, page_index).map_or_else(Arc::default, |page| keys_on(session, page))
 }
 
 /// Why `selection` cannot change, when it cannot.

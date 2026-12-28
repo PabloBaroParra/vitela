@@ -10,27 +10,30 @@
 //!
 //! The policy is the core's, shared with every shell behind the FFI. What is
 //! here is only how this session's fields are lent to it: [`Live`] borrows
-//! the model, the backing and the checkpoints together, which a
-//! `DocumentSession` cannot do through methods of its own.
+//! the model, the backing, the checkpoints and the groups and locks
+//! together, which a `DocumentSession` cannot do through methods of its own.
 
 use std::sync::Arc;
 
 use pdf_document::Document;
 use pdf_manip::LopdfDocument;
+use pdf_save::tracked::{Saved, Tracked, TrackedSession};
 use pdf_save::{CheckpointSession, Checkpoints};
 
 use crate::app::state::{DocumentSession, ImportedSource, SaveBacking};
 
-/// The parts of a session a checkpoint reads and swaps.
+/// The parts of a session a checkpoint reads and swaps, and the groups and
+/// locks that follow their items across it.
 pub(crate) struct Live<'s> {
     document: &'s mut Document,
     backing: &'s mut SaveBacking,
     checkpoints: &'s mut Checkpoints<SaveBacking>,
     imported: &'s [ImportedSource],
+    tracked: &'s mut Tracked,
 }
 
 impl<'s> Live<'s> {
-    /// `session`'s model, backing and checkpoints, or `None` when it has no
+    /// `session`'s model, backing, checkpoints and tracked items, or `None` when it has no
     /// editable model or nothing to save it against.
     pub(crate) fn of(session: &'s mut DocumentSession) -> Option<Self> {
         let DocumentSession {
@@ -38,6 +41,7 @@ impl<'s> Live<'s> {
             save_backing,
             content_checkpoints,
             imported_sources,
+            content_tracked,
             ..
         } = session;
         Some(Live {
@@ -45,6 +49,7 @@ impl<'s> Live<'s> {
             backing: save_backing.as_mut()?,
             checkpoints: content_checkpoints,
             imported: imported_sources,
+            tracked: content_tracked,
         })
     }
 
@@ -88,6 +93,37 @@ impl<'s> Live<'s> {
             pdf_save::ImportedSources::new(&sources),
             selection,
         )
+    }
+
+    /// Lifts the groups and locks off the document, as a save wrote it.
+    pub(super) fn take_saved(&mut self) -> Saved {
+        let sources: Vec<_> = self
+            .imported
+            .iter()
+            .map(|source| (source.id, &source.document))
+            .collect();
+        pdf_save::tracked::take_saved(
+            self.document,
+            &self.backing.base,
+            pdf_save::ImportedSources::new(&sources),
+            self.tracked,
+        )
+    }
+
+    /// Puts what [`Self::take_saved`] lifted on the document reopened.
+    pub(super) fn restore_saved(&mut self, saved: Saved) {
+        let sources: Vec<_> = self
+            .imported
+            .iter()
+            .map(|source| (source.id, &source.document))
+            .collect();
+        pdf_save::tracked::restore_saved(
+            saved,
+            self.document,
+            &self.backing.base,
+            pdf_save::ImportedSources::new(&sources),
+            self.tracked,
+        );
     }
 }
 
@@ -138,6 +174,16 @@ impl CheckpointSession for Live<'_> {
 
     fn replace_base(&mut self, base: SaveBacking) -> SaveBacking {
         std::mem::replace(self.backing, base)
+    }
+}
+
+impl TrackedSession for Live<'_> {
+    fn shared_base(&self) -> Arc<LopdfDocument> {
+        self.backing.base.clone()
+    }
+
+    fn tracked_mut(&mut self) -> &mut Tracked {
+        self.tracked
     }
 }
 

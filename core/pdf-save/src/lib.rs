@@ -60,6 +60,8 @@
 //!   assembly §6).
 //! - [`preview`] (B26 T-223): the bytes a boundary reopens in pdfium to
 //!   show unsaved edits, minus the session's own annotations.
+//! - [`tracked`] (#940, #942): the groups and the locks of a session, kept on
+//!   their items across edits, undo and redo, checkpoints and saves.
 //! - [`error`]: [`SaveError`], the shared error type across this crate.
 
 pub mod annotations;
@@ -98,6 +100,7 @@ pub mod rewrite;
 pub mod run_look;
 pub mod security;
 pub mod strategy;
+pub mod tracked;
 
 pub use annotations::ObjectSink;
 pub use bridge::{

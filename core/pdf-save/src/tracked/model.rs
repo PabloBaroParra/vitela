@@ -29,19 +29,19 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
+use std::sync::Arc;
 
 use pdf_document::{Command, ContentItemId, EditLog, PageId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum Kind {
+pub enum Kind {
     Run,
     Image,
     Path,
 }
 
 /// An item of the live page: ids are numbered per kind.
-pub(crate) type Key = (Kind, ContentItemId);
+pub type Key = (Kind, ContentItemId);
 
 /// What an item is called in one frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -101,7 +101,7 @@ impl Frame {
 
 /// How the live base was swapped for another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Swap {
+pub(super) enum Swap {
     /// A checkpoint wrote the queue into a new base.
     Checkpoint,
     /// An undo stepped back to the base before.
@@ -112,12 +112,12 @@ pub(crate) enum Swap {
 
 /// What each item is in the other base: nothing for one that cannot be told
 /// there. An item the page does not show is left out.
-pub(crate) type Rebound = HashMap<Key, Vec<ContentItemId>>;
+pub(super) type Rebound = HashMap<Key, Vec<ContentItemId>>;
 
 /// The groups and the locks of one open document. Flat: an item is in one
 /// group at most, and has one lock.
 #[derive(Debug, Default)]
-pub(crate) struct Tracked {
+pub struct Tracked {
     groups: Vec<Set>,
     locks: Vec<Set>,
     live: Frame,
@@ -131,18 +131,18 @@ pub(crate) struct Tracked {
 }
 
 /// A page's locked items, and how long the queue was when they were told.
-type LockedOn = (usize, Rc<HashSet<Key>>);
+type LockedOn = (usize, Arc<HashSet<Key>>);
 
 impl Tracked {
-    pub(crate) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         !self.has_groups() && !self.has_locks()
     }
 
-    pub(crate) fn has_groups(&self) -> bool {
+    pub fn has_groups(&self) -> bool {
         !self.groups.is_empty()
     }
 
-    pub(crate) fn has_locks(&self) -> bool {
+    pub fn has_locks(&self) -> bool {
         !self.locks.is_empty()
     }
 
@@ -154,7 +154,7 @@ impl Tracked {
     /// Takes in the edits recorded since the queue was last looked at. Must
     /// run before a history step moves the queue, and before a group or a
     /// lock is made of anything those edits added.
-    pub(crate) fn note_edits(&mut self, log: &EditLog) {
+    pub fn note_edits(&mut self, log: &EditLog) {
         let entries = log.entries().len();
         if entries != self.live.entries {
             self.locked.get_mut().clear();
@@ -169,7 +169,7 @@ impl Tracked {
     }
 
     /// Takes in one undo or redo within the live base.
-    pub(crate) fn note_step(&mut self, log: &EditLog) {
+    pub(super) fn note_step(&mut self, log: &EditLog) {
         self.locked.get_mut().clear();
         let entries = log.entries().len();
         self.pad(entries);
@@ -188,7 +188,7 @@ impl Tracked {
     /// page; `rebind`, called once for each page, answers what items of the
     /// first are in the second. The caller notes the edit or step that came
     /// with the swap.
-    pub(crate) fn swap_base(
+    pub(super) fn swap_base(
         &mut self,
         swap: Swap,
         from: &EditLog,
@@ -241,22 +241,24 @@ impl Tracked {
     }
 
     /// Makes one group of `items`, taking in every group it touches: groups
-    /// do not nest.
-    pub(crate) fn group(&mut self, page: PageId, items: &HashSet<Key>) {
+    /// do not nest. An item an edit added is only taken in once that edit is
+    /// noted ([`Self::note_edits`]).
+    pub fn group(&mut self, page: PageId, items: &HashSet<Key>) {
         let set = Set::of(&mut self.groups, &self.live, page, items);
         self.groups.push(set);
         self.locked.get_mut().clear();
     }
 
     /// Releases every group `items` touches.
-    pub(crate) fn ungroup(&mut self, page: PageId, items: &HashSet<Key>) {
+    pub fn ungroup(&mut self, page: PageId, items: &HashSet<Key>) {
         take_touched(&mut self.groups, &self.live, page, items);
         self.locked.get_mut().clear();
     }
 
     /// Locks each of `items` — the keys of one text block, image or shape —
-    /// that is not locked yet. Returns how many that was.
-    pub(crate) fn lock(&mut self, page: PageId, items: &[HashSet<Key>]) -> usize {
+    /// that is not locked yet. Returns how many that was. An item an edit
+    /// added is only locked once that edit is noted ([`Self::note_edits`]).
+    pub fn lock(&mut self, page: PageId, items: &[HashSet<Key>]) -> usize {
         let live = &self.live;
         let on_page = self.locks.iter().filter(|set| set.page == page);
         let held: HashSet<Key> = on_page.flat_map(|set| set.keys(live)).collect();
@@ -279,7 +281,7 @@ impl Tracked {
 
     /// Unlocks `items`, and nothing beside them. Returns how many locks had
     /// one of them.
-    pub(crate) fn unlock(&mut self, page: PageId, items: &HashSet<Key>) -> usize {
+    pub fn unlock(&mut self, page: PageId, items: &HashSet<Key>) -> usize {
         let live = &self.live;
         let mut touched = 0;
         self.locks.retain_mut(|set| {
@@ -297,7 +299,7 @@ impl Tracked {
 
     /// What else the locks that have one of `items` hold, whether or not the
     /// page shows it.
-    pub(crate) fn locked_with(&self, page: PageId, items: &HashSet<Key>) -> HashSet<Key> {
+    pub fn locked_with(&self, page: PageId, items: &HashSet<Key>) -> HashSet<Key> {
         let on_page = self.locks.iter().filter(|set| set.page == page);
         on_page
             .filter(|set| set.keys(&self.live).any(|key| items.contains(&key)))
@@ -308,7 +310,7 @@ impl Tracked {
 
     /// Each group's items on `page` with `log` queued, a retype's added lines
     /// included.
-    pub(crate) fn groups_on(&self, page: PageId, log: &EditLog) -> Vec<HashSet<Key>> {
+    pub(super) fn groups_on(&self, page: PageId, log: &EditLog) -> Vec<HashSet<Key>> {
         let sets = self.groups.iter().filter(|set| set.page == page);
         sets.map(|set| {
             let mut items: HashSet<Key> = set.keys(&self.live).collect();
@@ -319,14 +321,14 @@ impl Tracked {
     }
 
     /// Each locked item on `page`.
-    pub(crate) fn locks_on(&self, page: PageId) -> Vec<HashSet<Key>> {
+    pub(super) fn locks_on(&self, page: PageId) -> Vec<HashSet<Key>> {
         let sets = self.locks.iter().filter(|set| set.page == page);
         sets.map(|set| set.keys(&self.live).collect()).collect()
     }
 
     /// Everything on `page` that is locked, with `log` queued: the locked
     /// items, and the rest of every group that has one.
-    pub(crate) fn locked_on(&self, page: PageId, log: &EditLog) -> Rc<HashSet<Key>> {
+    pub fn locked_on(&self, page: PageId, log: &EditLog) -> Arc<HashSet<Key>> {
         let entries = log.entries().len();
         if let Some((at, locked)) = self.locked.borrow().get(&page) {
             if *at == entries {
@@ -338,7 +340,7 @@ impl Tracked {
         if !locked.is_empty() {
             locked = self.with_groups(page, log, locked);
         }
-        let locked = Rc::new(locked);
+        let locked = Arc::new(locked);
         self.locked
             .borrow_mut()
             .insert(page, (entries, locked.clone()));
@@ -346,7 +348,7 @@ impl Tracked {
     }
 
     /// `items` with the rest of every group on `page` that has one of them.
-    pub(crate) fn with_groups(
+    pub fn with_groups(
         &self,
         page: PageId,
         log: &EditLog,

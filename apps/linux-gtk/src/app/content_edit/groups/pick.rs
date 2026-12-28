@@ -2,9 +2,8 @@
 
 use pdf_edit::Selection;
 
-use super::view::View;
 use crate::app::content_edit::multi::{self, Member};
-use crate::app::content_edit::tracked::{keys, page_of};
+use crate::app::content_edit::tracked::{keys, page_of, View};
 use crate::app::content_edit::{clear_selected_image, editor, geometry, hover, image, locks, path};
 use crate::app::state::{ContentSelection, DocumentSession, SelectionGesture, Viewer};
 

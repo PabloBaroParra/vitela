@@ -31,7 +31,7 @@
 //! corner there is [`Zone::Handle`], not border.
 
 use std::collections::HashSet;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use gtk::prelude::*;
 use gtk::{cairo, gdk, glib, DrawingArea, EventControllerMotion};
@@ -91,7 +91,7 @@ pub(crate) struct Handles {
     pub(crate) path: Option<ContentItemId>,
     /// The locked items there: what lies on one is found before it, and it
     /// has no handles.
-    pub(crate) locked: Rc<HashSet<Key>>,
+    pub(crate) locked: Arc<HashSet<Key>>,
 }
 
 impl Handles {

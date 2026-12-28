@@ -8,14 +8,14 @@ use pdf_edit::Selection;
 use super::model::{Key, Kind};
 
 /// An item as a page has it: where it is, and which it is there.
-pub(crate) struct Placed {
-    pub(crate) page: PageId,
-    pub(crate) key: Key,
-    pub(crate) bbox: Rect,
+pub struct Placed {
+    pub page: PageId,
+    pub key: Key,
+    pub bbox: Rect,
 }
 
 /// Every item of `selection`, by reference: nothing of it is copied.
-pub(crate) fn placed(selection: &Selection) -> impl Iterator<Item = Placed> + '_ {
+pub fn placed(selection: &Selection) -> impl Iterator<Item = Placed> + '_ {
     placed_items(&selection.runs, &selection.images, &selection.paths)
 }
 
@@ -35,17 +35,18 @@ fn placed_items<'a>(
 }
 
 /// The page `selection`'s items are on.
-pub(crate) fn page_of(selection: &Selection) -> Option<PageId> {
+pub fn page_of(selection: &Selection) -> Option<PageId> {
     placed(selection).next().map(|item| item.page)
 }
 
-pub(crate) fn keys(selection: &Selection) -> HashSet<Key> {
+/// The keys of `selection`'s items.
+pub fn keys(selection: &Selection) -> HashSet<Key> {
     placed(selection).map(|item| item.key).collect()
 }
 
 /// Whether `content` shows every item of `selection`, each under its id and
 /// where the selection has it.
-pub(crate) fn shows(content: &PageContent, selection: &Selection) -> bool {
+pub fn shows(content: &PageContent, selection: &Selection) -> bool {
     let shown = placed_items(&content.text_runs, &content.images, &content.paths);
     let shown: HashMap<Key, Rect> = shown.map(|item| (item.key, item.bbox)).collect();
     placed(selection).all(|item| {
@@ -57,7 +58,7 @@ pub(crate) fn shows(content: &PageContent, selection: &Selection) -> bool {
 
 /// What `content` shows of each of `sets`, no two of which share an item,
 /// in one pass over the page.
-pub(crate) fn shown_of(content: &PageContent, sets: &[HashSet<Key>]) -> Vec<Selection> {
+pub(super) fn shown_of(content: &PageContent, sets: &[HashSet<Key>]) -> Vec<Selection> {
     let mut of: HashMap<Key, usize> = HashMap::new();
     for (index, set) in sets.iter().enumerate() {
         for item in set {
@@ -83,7 +84,15 @@ pub(crate) fn shown_of(content: &PageContent, sets: &[HashSet<Key>]) -> Vec<Sele
     shown
 }
 
-pub(crate) fn all_of(content: &PageContent) -> Selection {
+/// How many items a selection holds, counting a text block as one.
+pub fn item_count(selection: &Selection) -> usize {
+    pdf_edit::group_text_runs(&selection.runs).len()
+        + selection.images.len()
+        + selection.paths.len()
+}
+
+/// Everything `content` shows, as a selection.
+pub fn all_of(content: &PageContent) -> Selection {
     Selection {
         runs: content.text_runs.clone(),
         images: content.images.clone(),
@@ -91,7 +100,8 @@ pub(crate) fn all_of(content: &PageContent) -> Selection {
     }
 }
 
-pub(crate) fn subset(selection: &Selection, items: &HashSet<Key>) -> Selection {
+/// What of `selection` is in `items`.
+pub fn subset(selection: &Selection, items: &HashSet<Key>) -> Selection {
     let mut part = selection.clone();
     part.runs.retain(|run| items.contains(&(Kind::Run, run.id)));
     part.images
@@ -102,7 +112,7 @@ pub(crate) fn subset(selection: &Selection, items: &HashSet<Key>) -> Selection {
 }
 
 /// Adds what `more` has that `selection` does not.
-pub(crate) fn add_missing(selection: &mut Selection, more: Selection) {
+pub fn add_missing(selection: &mut Selection, more: Selection) {
     let held = keys(selection);
     selection.runs.extend(
         more.runs
