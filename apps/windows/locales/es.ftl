@@ -544,6 +544,10 @@ restack-in-form = Lo dibujado dentro de un objeto de formulario aún no puede ca
 restack-marked-content = Lo que está dentro de contenido etiquetado (marcado) aún no puede cambiar de orden.
 restack-text-clip = Lo recortado por un texto no puede cambiar de orden.
 restack-spacing-operator = Este texto está dibujado de una forma que aún no puede cambiar de orden.
+restack-file-annotation = Las anotaciones que traía el archivo mantienen el orden del archivo.
+restack-not-painted = Las respuestas y los estados de revisión no tienen un lugar propio en el orden.
+annotate-selection-gone = La anotación seleccionada ya no existe.
+annotate-comment-locked-change = Este comentario está bloqueado. Desbloquéalo para cambiarlo.
 drag-cancelled = Arrastre cancelado.
 edit-clipboard-duplicated =
     { $count ->

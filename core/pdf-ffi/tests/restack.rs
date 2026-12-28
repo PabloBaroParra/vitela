@@ -6,10 +6,11 @@ use std::sync::Arc;
 
 use lopdf::{dictionary, Document, Object, Stream};
 use pdf_ffi::{
-    apply_edit, move_content_selection, open_from_bytes, restack_content_selection, save_to_bytes,
-    undo, DocumentHandle, FfiContentPathItem, FfiContentSelection, FfiContentTextRun,
-    FfiEditCommand, FfiFontKind, FfiRect, FfiRestack, FfiRestackOutcome, FfiRestackRefusal,
-    FfiSaveIntent, FfiSignatureAcknowledgement,
+    apply_edit, move_content_selection, open_from_bytes, restack_annotation,
+    restack_content_selection, save_to_bytes, undo, DocumentHandle, FfiAnnotationRestackRefusal,
+    FfiColor, FfiContentPathItem, FfiContentSelection, FfiContentTextRun, FfiEditCommand,
+    FfiFontKind, FfiRect, FfiRestack, FfiRestackOutcome, FfiRestackRefusal, FfiSaveIntent,
+    FfiSignatureAcknowledgement,
 };
 
 /// Squares at x 100, 120 and 140, each over the one before, and one apart at
@@ -202,4 +203,87 @@ fn unsaved_text_goes_back_through_a_checkpoint() {
     );
     assert!(undo(&handle));
     assert_eq!(runs().len(), 1, "undo takes back the order, not the text");
+}
+
+fn draw(handle: &DocumentHandle, x: f64) -> u64 {
+    let rect = FfiRect {
+        x,
+        y: 300.0,
+        width: 50.0,
+        height: 50.0,
+    };
+    let color = FfiColor { r: 255, g: 0, b: 0 };
+    let command = FfiEditCommand::AddHighlight {
+        page: 0,
+        rect,
+        color,
+    };
+    apply_edit(handle, command).expect("draw");
+    let drawn = handle.annotations();
+    drawn.last().expect("drawn").id
+}
+
+fn drawn(handle: &DocumentHandle) -> Vec<u64> {
+    handle.annotations().iter().map(|one| one.id).collect()
+}
+
+#[test]
+fn annotations_go_each_way_one_undo_step_at_a_time() {
+    let handle = page(("", ""));
+    let (a, b, c) = (
+        draw(&handle, 100.0),
+        draw(&handle, 120.0),
+        draw(&handle, 400.0),
+    );
+    for (id, to, expected) in [
+        (a, FfiRestack::Forward, [b, a, c]),
+        (b, FfiRestack::Backward, [b, a, c]),
+        (a, FfiRestack::ToFront, [b, c, a]),
+        (c, FfiRestack::ToBack, [c, a, b]),
+    ] {
+        assert_eq!(restack_annotation(&handle, id, to).expect("restack"), None);
+        assert_eq!(drawn(&handle), expected, "{to:?}");
+        assert!(undo(&handle));
+        assert_eq!(drawn(&handle), [a, b, c], "{to:?} undone");
+    }
+}
+
+#[test]
+fn an_annotation_that_cannot_go_is_answered_with_its_reason() {
+    let handle = page(("", ""));
+    let (first, apart) = (draw(&handle, 100.0), draw(&handle, 400.0));
+    for (id, to, expected) in [
+        (
+            first,
+            FfiRestack::Forward,
+            FfiAnnotationRestackRefusal::NothingAbove,
+        ),
+        (
+            apart,
+            FfiRestack::Backward,
+            FfiAnnotationRestackRefusal::NothingBelow,
+        ),
+        (
+            apart,
+            FfiRestack::ToFront,
+            FfiAnnotationRestackRefusal::AlreadyFront,
+        ),
+        (
+            first,
+            FfiRestack::ToBack,
+            FfiAnnotationRestackRefusal::AlreadyBack,
+        ),
+        (
+            999,
+            FfiRestack::ToBack,
+            FfiAnnotationRestackRefusal::NotFound,
+        ),
+    ] {
+        assert_eq!(
+            restack_annotation(&handle, id, to).expect("answer"),
+            Some(expected)
+        );
+    }
+    assert!(undo(&handle) && undo(&handle));
+    assert!(!undo(&handle), "a refusal recorded something");
 }

@@ -131,7 +131,10 @@ pub use page_ids::page_ids;
 pub use placement::{
     place_point, place_rect, point_to_pdf, FfiPagePlacement, FfiPageRotation, FfiPlacedRect,
 };
-pub use restack::{restack_content_selection, FfiRestack, FfiRestackOutcome, FfiRestackRefusal};
+pub use restack::{
+    restack_annotation, restack_content_selection, FfiAnnotationRestackRefusal, FfiRestack,
+    FfiRestackOutcome, FfiRestackRefusal,
+};
 pub use selection::{FfiCaretRange, FfiPageCharacters};
 pub use sign::{
     open_signing_certificate, reopen_signed_document, sign_to_bytes, signing_refusal,

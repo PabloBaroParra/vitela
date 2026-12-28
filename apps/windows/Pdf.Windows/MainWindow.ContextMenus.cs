@@ -134,7 +134,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>The canvas has a menu while a document's pages are on screen.</summary>
-    private bool CanvasMenuOpen => _session is not null && !_organizing && _slots.Count > 0;
+    private bool CanvasMenuOpen => EditorView.Visibility == Visibility.Visible && _session is not null && !_organizing && _slots.Count > 0;
 
     /// <summary>Whether a press picks annotations: not while content or forms editing owns the page, and only where they may be edited.</summary>
     private bool AnnotationsArePicked => !_contentEditMode && !_formEditMode && _annotationState?.EditingAllowed == true;
@@ -144,7 +144,7 @@ public sealed partial class MainWindow
 
     /// <summary>
     /// The selected annotation's menu (GTK #919): Edit, Recolor and Reply;
-    /// Duplicate and the lock; Delete. A comment's entries are its card's.
+    /// Duplicate, the order and the lock; Delete. A comment's entries are its card's.
     /// </summary>
     private IReadOnlyList<IReadOnlyList<ContextMenuEntry>> AnnotationMenuSections()
     {
@@ -169,6 +169,7 @@ public sealed partial class MainWindow
             ],
             [
                 new(I18n.T("annotate-menu-duplicate"), may.Change, async () => await DuplicateSelectedAnnotationAsync(), "Ctrl+D"),
+                .. AnnotationOrderEntries(may.Change),
                 OnThread(thread?.Locked == true ? "comments-unlock" : "comments-lock", may.Lock, (on, id) => SetCommentLockedAsync(session, id, !on.Locked)),
             ],
             [Unlocked(ButtonEntry(I18n.T("annotate-delete"), DeleteAnnotationButton, DeleteAnnotationButton_Click, "Delete"))],

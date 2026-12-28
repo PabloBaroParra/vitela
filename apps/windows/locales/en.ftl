@@ -584,6 +584,10 @@ restack-in-form = Items drawn inside a form object cannot change order yet.
 restack-marked-content = Items inside tagged (marked) content cannot change order yet.
 restack-text-clip = Items clipped by text cannot change order.
 restack-spacing-operator = This text is drawn in a way that cannot change order yet.
+restack-file-annotation = Annotations that came with the file keep the file's order.
+restack-not-painted = Replies and review states have no place in the order of their own.
+annotate-selection-gone = The selected annotation no longer exists.
+annotate-comment-locked-change = This comment is locked. Unlock it to change it.
 drag-cancelled = Drag cancelled.
 # $count (Number) - items the duplicate copied.
 edit-clipboard-duplicated =
