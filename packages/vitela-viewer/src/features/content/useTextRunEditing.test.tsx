@@ -79,7 +79,7 @@ describe('useTextRunEditing', () => {
     act(() => void (used = hook.result.current.onKey('ArrowRight', true)));
     expect(used).toBe(true);
     expect(applied).toEqual([{ kind: 'moveTextRun', page: 0, runId: 4, dx: 10, dy: 0 }]);
-    expect(follows).toEqual([[0, { ...hello.rect, left: 82 }, 'Hello']]);
+    expect(follows).toEqual([[0, { ...hello.rect, left: 82 }, 'Hello', 4]]);
     expect(hook.result.current.onKey('a', false)).toBe(false);
   });
 

@@ -81,10 +81,11 @@ test.describe('the look of text on the page', () => {
     const [x, y] = [slot.x + lineAt(0)[0] * SCALE, slot.y + lineAt(0)[1] * SCALE];
     await page.mouse.move(x, y);
     await page.mouse.down();
-    await page.mouse.move(x + 90, y + 200, { steps: 4 });
+    // Clear of the right side of the page's own text, which would hold this one's.
+    await page.mouse.move(x + 130, y + 200, { steps: 4 });
     await page.mouse.up();
     // Both landed: larger, and where it was dragged to.
-    await expect.poll(async () => (await selected(page).boundingBox())?.x ?? 0, { timeout: 30_000 }).toBeGreaterThan(before.x + 80);
+    await expect.poll(async () => (await selected(page).boundingBox())?.x ?? 0, { timeout: 30_000 }).toBeGreaterThan(before.x + 120);
     await shows(page, '24', '#333333');
     await expect(selected(page)).toHaveCount(1);
     await expect(status(page)).toHaveText('Text changed.');

@@ -4,8 +4,9 @@
 // step runs.
 
 import { useCallback, useEffect, useRef } from 'react';
-import type { Edit, EditedDocument } from '@vitela/core';
+import type { Edit, EditedDocument, PageRect } from '@vitela/core';
 import { pageKey, type ApplyOptions, type Session } from '../annotations/useAnnotationEdits';
+import { wayTo, type Place } from './snapping';
 
 /** What the content edits need of the viewer's edit queue (`useAnnotationEdits`). */
 export interface ContentQueue {
@@ -59,33 +60,41 @@ export function heldWhileClipping(key: string): boolean {
   return key === 'Delete' || key === 'Backspace' || key.startsWith('Arrow');
 }
 
-const STILL = { dx: 0, dy: 0 };
+/** A move held: to a place, if a drop is part of it, and by how much from there. */
+interface HeldMove {
+  readonly to: Place | null;
+  readonly dx: number;
+  readonly dy: number;
+}
+const STILL: HeldMove = { to: null, dx: 0, dy: 0 };
 
 /**
  * A move of the selected item by `send`, with the presses made while a step
  * runs (`busy`) held and added up when they are for the item (`holding`: it
  * is selected, or being found again), then sent as one move once nothing
- * runs — if the item was found again (`target`); a selection lost meanwhile
- * drops them. With `after`, a step for the item was asked for just before
- * (no render knows it yet): the move is held for that one too.
+ * runs — if the item was found again (`box`, the one it has now); a selection
+ * lost meanwhile drops them. With `after`, a step for the item was asked for
+ * just before (no render knows it yet): the move is held for that one too, and
+ * a drop shown at `to` ends there whatever that step makes of the box.
  */
-export function useHeldMove(busy: boolean, holding: boolean, target: unknown, send: (dx: number, dy: number) => void) {
+export function useHeldMove(busy: boolean, holding: boolean, box: PageRect | null, send: (dx: number, dy: number) => void) {
   const held = useRef(STILL);
   const move = useCallback(
-    (dx: number, dy: number, after = false) => {
+    (dx: number, dy: number, after = false, to: Place | null = null) => {
       if (!busy && !after) return send(dx, dy);
       // While the moved item is found again its old pick no longer holds,
       // but the presses meanwhile are still for it.
-      if (holding) held.current = { dx: held.current.dx + dx, dy: held.current.dy + dy };
+      if (holding) held.current = to ? { to, dx: 0, dy: 0 } : { ...held.current, dx: held.current.dx + dx, dy: held.current.dy + dy };
     },
     [busy, holding, send],
   );
   useEffect(() => {
-    if (busy) return;
-    const { dx, dy } = held.current;
-    if (dx === 0 && dy === 0) return;
+    if (busy || held.current === STILL) return;
+    const { to, dx, dy } = held.current;
     held.current = STILL;
-    if (target) send(dx, dy);
-  }, [busy, target, send]);
+    if (!box) return;
+    const way = to ? wayTo(to, box) : { dx: 0, dy: 0 };
+    if (way.dx + dx !== 0 || way.dy + dy !== 0) send(way.dx + dx, way.dy + dy);
+  }, [busy, box, send]);
   return move;
 }

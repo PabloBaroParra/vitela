@@ -4,7 +4,6 @@
 // wiring: which of them waits for what.
 
 import type { PageRect } from '@vitela/core';
-import { resizedAs } from './itemFrame';
 import type { SystemTextWrite } from './systemClipboard';
 import type { ContentClipboard } from './useContentClipboard';
 import type { ContentCrop } from './useContentCrop';
@@ -65,19 +64,14 @@ export function contentButtons(after: After, afterPlace: After, parts: ContentPa
     paragraphs: { ...paragraphs, open: () => after(({ paragraphs }) => paragraphs.open(), ({ paragraphs }) => paragraphs.paragraphRead) },
     images: {
       ...images,
-      resize: (rect: PageRect) => {
-        const was = images.image?.rect;
-        if (was) after(({ images }) => images.image && images.resize(resizedAs(was, rect, images.image.rect)), ({ images }) => !images.busy);
-      },
+      // To the box that was shown, whatever what is typed makes of it first.
+      resize: (rect: PageRect) => after(({ images }) => images.resize(rect), ({ images }) => !images.busy),
       remove: () => after(({ images }) => images.remove(), ({ images }) => !images.busy),
       replace: (open: () => void) => after(({ images }) => images.replace(open), ({ images }) => !images.busy && (images.replaceable || images.replaceRefusal !== null)),
     },
     paths: {
       ...paths,
-      resize: (rect: PageRect) => {
-        const was = paths.path?.rect;
-        if (was) after(({ paths }) => paths.path && paths.resize(resizedAs(was, rect, paths.path.rect)), ({ paths }) => !paths.busy);
-      },
+      resize: (rect: PageRect) => after(({ paths }) => paths.resize(rect), ({ paths }) => !paths.busy),
       remove: () => after(({ paths }) => paths.remove(), ({ paths }) => !paths.busy),
     },
     clipboard: {

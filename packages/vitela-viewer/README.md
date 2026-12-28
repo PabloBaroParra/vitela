@@ -211,6 +211,10 @@ is moved, one image or one shape is resized too, an image in proportion unless
 that is let go. Two buttons centre the selection on the page. A value goes in
 on Enter or when its field is left, and a save takes one still being typed.
 
+In "Edit content" what is dragged, or resized by a handle, snaps to the edges of
+the other items and of the page, and what is dragged to their centres too, with
+a line drawn there; Alt held lets go. Shift held keeps a drag straight.
+
 In "Edit content" the tools panel mirrors the selected images and shapes and
 turns them, by a quarter or by any angle typed, as the page is drawn
 (`transformOffer` and `transformContent` of `@vitela/core`); one image shows

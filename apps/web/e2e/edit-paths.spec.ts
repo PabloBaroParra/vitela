@@ -215,10 +215,11 @@ test('Delete removes the selected shape, the toolbar a rule; undo and redo, and 
 test('a shape on a page turned 90° moves and resizes as drawn, and is saved where it was left', async ({ page }) => {
   await loadApp(page);
   // Turned a quarter clockwise: 792 x 612 as drawn, the box's PDF
-  // (100, 550)–(200, 600) drawn 50 wide and 100 tall at (550, 100).
-  await openBytes(page, 'rotated-path.pdf', buildPdf([{ widthPt: 612, heightPt: 792, rotate: 90, paths: [{ box: [100, 550, 100, 50] }] }]));
+  // (130, 550)–(230, 600) drawn 50 wide and 100 tall at (550, 130), where no
+  // edge is near enough to snap to: the page's own text ends at 224.
+  await openBytes(page, 'rotated-path.pdf', buildPdf([{ widthPt: 612, heightPt: 792, rotate: 90, paths: [{ box: [130, 550, 100, 50] }] }]));
   await enterMode(page);
-  const drawn = { left: 550, top: 100, width: 50, height: 100 };
+  const drawn = { left: 550, top: 130, width: 50, height: 100 };
   await selectPath(page, drawn.left + 25, drawn.top + 50);
   await expectSelectedAt(page, drawn);
 
