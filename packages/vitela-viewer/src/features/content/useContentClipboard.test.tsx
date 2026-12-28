@@ -60,6 +60,7 @@ function setup({ selected = photo, group = null, clip = null, pending = false, p
       reject: () => {
         if (write.settled === 'pending') write.settled = 'rejected';
       },
+      written: Promise.resolve(false),
     };
   };
   const copies: [number, ContentMembers, boolean | undefined][] = [];
@@ -95,7 +96,7 @@ function setup({ selected = photo, group = null, clip = null, pending = false, p
     },
     notify: (message: string) => void notices.push(message),
   };
-  const store: ClipStore = { clip, keep: (next) => void kept.push(next) };
+  const store: ClipStore = { clip, keep: (next) => void kept.push(next), textWritten: () => {}, pictureIsNewer: () => false };
   const hook = renderHook(() =>
     useContentClipboard({ engine, handle: 1, info: shown, content, group: groupState, queue, store, pointer: () => pointer, visible: { first: 1, last: 1 }, beginWrite }),
   );
@@ -280,7 +281,7 @@ describe('useContentClipboard', () => {
         content,
         group,
         queue: { pending: false, apply: async () => ({ status: 'changed' }), notify: (message: string) => void notices.push(message) },
-        store: { clip: null, keep: (next) => void kept.push(next) },
+        store: { clip: null, keep: (next) => void kept.push(next), textWritten: () => {}, pictureIsNewer: () => false },
         pointer: () => null,
         visible: { first: 0, last: 0 },
         beginWrite: () =>

@@ -23,7 +23,11 @@
 //   only for the read they came from. A key pressed meanwhile is the browser's.
 // - Keys are the window's while the mode is on and focus is in the editor,
 //   never in a text field or one of its dialogs; a copy or cut with nothing
-//   selected, and a paste with no clip, are left to the browser.
+//   selected, and a paste with no clip, are left to the browser. So is a
+//   paste while a picture on the system clipboard would be newer than the
+//   clip (`ClipStore.pictureIsNewer`): its `paste` event, which comes before
+//   the key is let go, says whether there is one (`usePastePicture` takes it);
+//   if not, the clip is pasted.
 // - A copy or cut that lands also puts the copied text on the operating
 //   system's clipboard (`plainTextOf`, best effort through
 //   `beginSystemText`), so it pastes into other apps; a paste here still
@@ -36,6 +40,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorMessage, type DocumentHandle, type DocumentInfo, type Engine } from '@vitela/core';
 import { useT } from '../../i18n/LocaleContext';
 import { sentence } from '../../ui/text';
+import { holdsPicture } from '../paste/pastedPicture';
 import { pageKey } from '../annotations/useAnnotationEdits';
 import { WHOLE_DOCUMENT, type EditorScope } from '../document/editorScope';
 import type { ClipStore } from './clipStore';
@@ -93,7 +98,7 @@ export function useContentClipboard({ engine, handle, info, content, group, queu
     : content.selected
       ? { pageIndex: content.selected.pageIndex, items: [content.selected.item], grouped: false }
       : null;
-  const { clip, keep } = store;
+  const { clip, keep, textWritten, pictureIsNewer } = store;
   const { notify, apply } = queue;
   const [message, setMessage] = useState<string | null>(null);
   const canCopy = content.active && !!held && !busy;
@@ -109,6 +114,7 @@ export function useContentClipboard({ engine, handle, info, content, group, queu
       .then(
         (copied) => {
           keep(copied);
+          void system.written.then((there) => there && textWritten(copied));
           system.resolve(plainTextOf(items, info.pages[pageIndex]?.rotationDegrees));
           setMessage(t('content.copied', { count: items.length }));
         },
@@ -119,7 +125,7 @@ export function useContentClipboard({ engine, handle, info, content, group, queu
         system.reject(new Error('Nothing was copied.'));
         endClip();
       });
-  }, [canCopy, held, startClip, endClip, info, engine, handle, keep, beginWrite, notify, t]);
+  }, [canCopy, held, startClip, endClip, info, engine, handle, keep, textWritten, beginWrite, notify, t]);
 
   const { clear: clearSingle } = content;
   const { clear: clearGroup, followPasted } = group;
@@ -141,6 +147,7 @@ export function useContentClipboard({ engine, handle, info, content, group, queu
         });
         if (changed(outcome)) {
           keep(copied);
+          void system.written.then((there) => there && textWritten(copied));
           system.resolve(plainTextOf(items, info.pages[pageIndex]?.rotationDegrees));
           setMessage(t('content.cutDone', { count: items.length }));
         }
@@ -151,7 +158,7 @@ export function useContentClipboard({ engine, handle, info, content, group, queu
         system.reject(new Error('Nothing was cut.'));
         endClip();
       });
-  }, [canCopy, held, startClip, endClip, info, engine, handle, clearGroup, clearSingle, apply, keep, beginWrite, notify, t, pageChanged]);
+  }, [canCopy, held, startClip, endClip, info, engine, handle, clearGroup, clearSingle, apply, keep, textWritten, beginWrite, notify, t, pageChanged]);
 
   /** Pastes the clip: at the pointer over a page when `atPointer`, else where it was copied from on the first page in view. */
   const paste = useCallback(
@@ -181,19 +188,45 @@ export function useContentClipboard({ engine, handle, info, content, group, queu
   const { active } = content;
   useEffect(() => {
     if (!active) return;
+    /** A paste key was left to the browser, for its `paste` to say what there is. */
+    let asked = false;
+    const onAnswer = (event: Event) => {
+      if (!asked) return;
+      asked = false;
+      if (event.type === 'paste') {
+        if (event.defaultPrevented || holdsPicture((event as ClipboardEvent).clipboardData)) return;
+        event.preventDefault();
+      }
+      if (actions.current.canPaste) actions.current.paste(true);
+    };
     const onKey = (event: KeyboardEvent) => {
       if (!scope.ownsEvent(event.target) || scope.modalOpen()) return;
       const action = clipboardAction(event, window.getSelection());
       const now = actions.current;
       if (!action || (action === 'paste' ? !now.canPaste : !now.canCopy)) return;
+      if (action === 'paste' && pictureIsNewer()) {
+        asked = true;
+        return;
+      }
       event.preventDefault();
       if (action === 'copy') now.copy();
       else if (action === 'cut') now.cut();
       else now.paste(true);
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [active, scope]);
+    window.addEventListener('paste', onAnswer);
+    window.addEventListener('keyup', onAnswer);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('paste', onAnswer);
+      window.removeEventListener('keyup', onAnswer);
+    };
+  }, [active, scope, pictureIsNewer]);
+  /** Whether a paste bringing `data` is the clip's: there is one, and no newer picture. */
+  const comesFirst = useCallback(
+    (data: DataTransfer | null) => active && clip !== null && !(holdsPicture(data) && pictureIsNewer()),
+    [active, clip, pictureIsNewer],
+  );
 
   /** Counts the presses on the pages, and the mode turned on or off (each forgets what was said). */
   const pressCount = useRef(0);
@@ -218,6 +251,7 @@ export function useContentClipboard({ engine, handle, info, content, group, queu
     /** What the last copy, cut or paste said, until the next press on a page; `null` otherwise. */
     message,
     forget,
+    comesFirst,
     // What Duplicate (`useContentDuplicate`) shares with a copy: what is selected, when
     // nothing may be asked, the hold on the selection while it is read, and the line said.
     held,

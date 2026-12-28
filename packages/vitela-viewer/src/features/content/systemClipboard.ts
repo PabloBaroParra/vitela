@@ -25,6 +25,8 @@ export interface SystemTextWrite {
   resolve(text: string): void;
   /** Leaves the clipboard as it was: the copy was refused, failed or holds no text. */
   reject(reason?: unknown): void;
+  /** Whether the text got there, once known. */
+  readonly written: Promise<boolean>;
 }
 
 /** Begins a system clipboard write; called from the press itself, before anything is waited on. */
@@ -56,13 +58,19 @@ function textWriterOf(clipboard: ClipboardLike | undefined): SystemTextWriter | 
   return writeText ? (text) => writeText.call(clipboard, text) : null;
 }
 
-/** Writes `text` to the system clipboard without waiting on it or letting it fail. */
-export function writeSystemText(text: string, writer: SystemTextWriter | null = browserWriter()): void {
-  if (!text || !writer) return;
+/** Writes `text` to the system clipboard without letting it fail; answers whether it got there. */
+export function writeSystemText(text: string, writer: SystemTextWriter | null = browserWriter()): Promise<boolean> {
+  return text && writer ? landed(() => writer(text)) : Promise.resolve(false);
+}
+
+/** Whether `write` put its text there; a refusal is a debug line only. */
+async function landed(write: () => Promise<void>): Promise<boolean> {
   try {
-    writer(text).catch(skipped);
+    await write();
+    return true;
   } catch (error) {
     skipped(error);
+    return false;
   }
 }
 
@@ -78,28 +86,25 @@ export function beginSystemText(
   if (!clipboard?.write || !Item) {
     const writer = textWriterOf(clipboard);
     let settled = false;
-    return {
-      resolve: (text) => {
-        if (settled) return;
-        settled = true;
-        writeSystemText(text, writer);
-      },
-      reject: () => {
-        settled = true;
-      },
+    let answered: (there: boolean | Promise<boolean>) => void = () => {};
+    const written = new Promise<boolean>((resolve) => {
+      answered = resolve;
+    });
+    const settle = (text: string) => {
+      if (settled) return;
+      settled = true;
+      answered(writeSystemText(text, writer));
     };
+    return { resolve: settle, reject: () => settle(''), written };
   }
-  let answer: SystemTextWrite = { resolve: () => {}, reject: () => {} };
+  let answer: Pick<SystemTextWrite, 'resolve' | 'reject'> = { resolve: () => {}, reject: () => {} };
   const text = new Promise<string>((resolve, reject) => {
     answer = { resolve, reject };
   });
   const blob = text.then((value) => (value ? new Blob([value], { type: 'text/plain' }) : Promise.reject(new Error('The copy holds no text.'))));
   // The browser handles the item's rejection; this only keeps it from being reported as unhandled.
   blob.catch(() => {});
-  try {
-    clipboard.write([new Item({ 'text/plain': blob })]).catch(skipped);
-  } catch (error) {
-    skipped(error);
-  }
-  return answer;
+  // Called at once (`landed` waits for nothing before it): still inside the gesture.
+  const written = landed(() => clipboard.write!([new Item({ 'text/plain': blob })]));
+  return { ...answer, written };
 }

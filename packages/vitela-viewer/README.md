@@ -1,7 +1,8 @@
 # @vitela/viewer
 
 Vitela's PDF editor for any web page: view, organize (reorder, rotate,
-delete, add blank pages and pages from other PDFs), annotate, stamp, search, select text and
+delete, add blank pages and pages from other PDFs), annotate, stamp (a picture
+picked, dropped or pasted), search, select text and
 save, all in the browser on top of [`@vitela/core`](../vitela-core/README.md)
 (the engine, as WebAssembly in a Web Worker). No server: documents never
 leave the page.
@@ -241,6 +242,14 @@ With the default `eventScope: 'editor'`:
   browser's own find cannot read, only with the focus in the editor, with
   `eventScope: 'window'` too. Elsewhere on your page they are the browser's,
   and so is a second Ctrl+F, pressed in the search field.
+- Ctrl/⌘+V: the editor listens to the page's `paste` event under the same rule
+  as its keys. It takes one that brings a picture (a PNG or JPEG goes on the
+  page; any other file is refused with a notice), or that comes while content
+  copied in "Edit content" is held there, and cancels it (`preventDefault`).
+  It leaves to your page and the browser: text, also when a picture of it comes
+  along (Excel, Word); a paste in a text field, the editor's own included, or
+  behind one of its dialogs; one your page already cancelled; and every paste
+  made elsewhere on your page.
 - Only files dropped **on the editor** open in it. A file dropped anywhere
   else on your page is your page's business: the editor does not cancel the
   event, so unless your page handles it, the browser does what it does with

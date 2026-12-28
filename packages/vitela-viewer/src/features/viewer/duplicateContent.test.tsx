@@ -134,7 +134,7 @@ function Host({ engine, store }: { engine: Engine; store: ClipStore }) {
 
 async function open(items: readonly ContentItem[], overrides: Partial<Engine> = {}) {
   const { engine, edits, copies } = pastingEngine(items);
-  const store: ClipStore = { clip: null, keep: vi.fn() };
+  const store: ClipStore = { clip: null, keep: vi.fn(), textWritten: () => {}, pictureIsNewer: () => false };
   const view = render(<Host engine={fakeEngine({ ...engine, ...overrides })} store={store} />);
   const layer = () => view.container.querySelector<HTMLElement>('.content-layer')!;
   const ready = () => waitFor(() => expect(layer().dataset.state).toBe('ready'));
