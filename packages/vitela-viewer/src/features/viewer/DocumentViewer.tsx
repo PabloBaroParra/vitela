@@ -348,17 +348,17 @@ export function DocumentViewer({
   );
   // A look on its way in (a colour just picked) goes in first: it is the newest step.
   const { undo: undoStep, redo: redoStep } = editing;
-  const { commitOpen: commitLook } = contentEdits.textLook;
+  const { commitForUndo } = contentEdits;
   /** A picture pasted during a cut waits for it outside the queue: an undo or a redo goes behind it. */
   const pasteWaiting = useRef<Promise<unknown> | null>(null);
   const undo = useCallback(() => {
-    commitLook();
+    commitForUndo();
     return pasteWaiting.current ? pasteWaiting.current.then(undoStep) : undoStep();
-  }, [commitLook, undoStep]);
+  }, [commitForUndo, undoStep]);
   const redo = useCallback(() => {
-    commitLook();
+    commitForUndo();
     return pasteWaiting.current ? pasteWaiting.current.then(redoStep) : redoStep();
-  }, [commitLook, redoStep]);
+  }, [commitForUndo, redoStep]);
   useUndoKeys(undo, redo, scope);
   useZoomKeys((key) => (key === 'in' ? stepIn() : key === 'out' ? stepOut() : zoomTo(1)), scope);
   // One key, two selections: the mode decides which it duplicates.

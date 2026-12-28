@@ -153,7 +153,7 @@ test('the clipboard still pastes what was copied before', async ({ page }) => {
   await start(page, buildPdf([PAGE]));
   await select(page, LINE, 'Text “Copy me” selected on page 1.');
   await page.keyboard.press('ControlOrMeta+C');
-  await expect(status(page)).toHaveText('Copied 1 item.', { timeout: 30_000 });
+  await expect(status(page)).toHaveText(/^Copied 1 item\./, { timeout: 30_000 });
   await select(page, IMAGE, 'Image selected on page 1.');
   await page.keyboard.press('ControlOrMeta+D');
   await expect(status(page)).toHaveText(DONE, { timeout: 30_000 });

@@ -65,6 +65,7 @@ interface FormatPainterInput {
   readonly group: ContentGroupState;
   readonly queue: ContentQueue & { readonly settled: () => Promise<unknown> };
   readonly clipboard: ContentClipboard;
+  /** Its `commitOpen` and `refusedReason` are of all the panel's fields. */
   readonly textLook: TextLookEditing;
   readonly store: FormatStore;
   readonly editor: EditorState;
@@ -85,7 +86,7 @@ export function useFormatPainter(input: FormatPainterInput) {
   const { active, dropPress } = content;
   const { clipping, say, forget, touches } = clipboard;
   const { settled: queueSettled, notify } = queue;
-  const { commitOpen: commitLook, refusedReason, giveFormat, target, text, whole } = textLook;
+  const { commitOpen: commitFields, refusedReason, giveFormat, target, text, whole } = textLook;
 
   const [armed, setArmed] = useState(false);
   /** The text the arrows chose, for the status line. */
@@ -157,11 +158,11 @@ export function useFormatPainter(input: FormatPainterInput) {
       forget();
       // It has the text it opened with: closed, it records nothing.
       if (editor === 'same') commitForPress();
-      else commitLook();
+      else commitFields();
       refusedEarlier.current = refusedReason();
       want({ kind: 'copy', arms, pressed: touches() });
     },
-    [active, clipping, editor, textLook.view, say, t, forget, commitForPress, commitLook, refusedReason, want, touches],
+    [active, clipping, editor, textLook.view, say, t, forget, commitForPress, commitFields, refusedReason, want, touches],
   );
   const hasView = textLook.view !== null;
   const toggle = useCallback(() => {
@@ -178,13 +179,13 @@ export function useFormatPainter(input: FormatPainterInput) {
       if (!store.format) return say(t('content.formatNone', { keys: formatKeyLabel('copy', isApplePlatform()) }));
       if (editor !== 'none') return say(t('content.formatGiveEditing'));
       forget();
-      commitLook();
+      commitFields();
       refusedEarlier.current = refusedReason();
       const further = withGive(held.current, letsGo);
       if (further) amend(further);
       else want(text && { kind: 'give', text, whole, letsGo, seen });
     },
-    [active, clipping, store.format, say, t, editor, forget, commitLook, refusedReason, want, amend, text, whole, seen],
+    [active, clipping, store.format, say, t, editor, forget, commitFields, refusedReason, want, amend, text, whole, seen],
   );
 
   const { keyAt, stateAt, wants } = content;
@@ -419,7 +420,7 @@ export function useFormatPainter(input: FormatPainterInput) {
         if (by === 0) return false;
         if (clipping) return true;
         forget();
-        commitLook();
+        commitFields();
         const pageIndex = visible?.first ?? 0;
         const pageKey = keyAt(pageIndex);
         const origin: Origin | null = text ? { kind: 'text', text } : pageKey === undefined ? null : { kind: 'page', pageIndex, key: pageKey };
@@ -430,7 +431,7 @@ export function useFormatPainter(input: FormatPainterInput) {
       }
       return true;
     },
-    [armed, disarm, giveSelected, clipping, forget, commitLook, want, visible, keyAt, text, clipboard.busy, seen],
+    [armed, disarm, giveSelected, clipping, forget, commitFields, want, visible, keyAt, text, clipboard.busy, seen],
   );
 
   const hasText = active && (textLook.view !== null || editor === 'same' || editor === 'changed');

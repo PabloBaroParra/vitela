@@ -34,7 +34,8 @@
 //   pastes the clip, never that text. The write is begun in the press,
 //   before anything is waited on (Safari refuses one begun later), and given
 //   the text once the copy (and a cut's removal) is in, or failed. Every
-//   write begun is settled, so none is left waiting.
+//   write begun is settled, so none is left waiting. Text that did not get
+//   there is said to be pasted only here.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorMessage, type DocumentHandle, type DocumentInfo, type Engine } from '@vitela/core';
@@ -49,7 +50,7 @@ import { plainTextOf } from './plainText';
 import { clipboardAction, membersOf, pastedRect, pastePoint, type PagePointer } from './selection';
 import type { ContentGroupState, Held } from './useContentGroup';
 import type { ContentMode } from './useContentMode';
-import { beginSystemText, type SystemTextStarter } from './systemClipboard';
+import { beginSystemText, type SystemTextStarter, type SystemTextWrite } from './systemClipboard';
 
 interface ContentClipboardInput {
   readonly engine: Engine;
@@ -104,19 +105,31 @@ export function useContentClipboard({ engine, handle, info, content, group, queu
   const canCopy = content.active && !!held && !busy;
   const canPaste = content.active && !!clip && !busy;
 
-  const copy = useCallback(() => {
-    if (!canCopy || !held || !startClip()) return;
+  /** Gives `system` the `text` and says `done`, and once known that the text did not get there. */
+  const sayTaken = useCallback(
+    (done: string, system: SystemTextWrite, text: string) => {
+      system.resolve(text);
+      setMessage(done);
+      if (!text) return;
+      // Not over what was said since.
+      void system.written.then((there) => there || setMessage((said) => (said === done ? `${done} ${t('content.insideOnly')}` : said)));
+    },
+    [t],
+  );
+
+  /** `begun`: the system clipboard's write, if the press that asked for it is over. */
+  const copy = useCallback((begun?: SystemTextWrite) => {
+    if (!canCopy || !held || !startClip()) return begun?.reject(new Error('Nothing was asked for.'));
     const { pageIndex, items } = held;
     // Begun before anything is waited on: inside the key press or click.
-    const system = beginWrite();
+    const system = begun ?? beginWrite();
     engine
       .copyContentSelection(handle, pageIndex, membersOf(items))
       .then(
         (copied) => {
           keep(copied);
           void system.written.then((there) => there && textWritten(copied));
-          system.resolve(plainTextOf(items, info.pages[pageIndex]?.rotationDegrees));
-          setMessage(t('content.copied', { count: items.length }));
+          sayTaken(t('content.copied', { count: items.length }), system, plainTextOf(items, info.pages[pageIndex]?.rotationDegrees));
         },
         (error: unknown) => notify(sentence(errorMessage(error))),
       )
@@ -125,17 +138,17 @@ export function useContentClipboard({ engine, handle, info, content, group, queu
         system.reject(new Error('Nothing was copied.'));
         endClip();
       });
-  }, [canCopy, held, startClip, endClip, info, engine, handle, keep, textWritten, beginWrite, notify, t]);
+  }, [canCopy, held, startClip, endClip, info, engine, handle, keep, textWritten, beginWrite, notify, t, sayTaken]);
 
   const { clear: clearSingle } = content;
   const { clear: clearGroup, followPasted } = group;
-  const cut = useCallback(() => {
-    if (!canCopy || !held || !startClip()) return;
+  const cut = useCallback((begun?: SystemTextWrite) => {
+    if (!canCopy || !held || !startClip()) return begun?.reject(new Error('Nothing was asked for.'));
     const { pageIndex, items } = held;
     const expected = pageKey(info, pageIndex);
     const members = membersOf(items);
     // Begun before anything is waited on: inside the key press or click.
-    const system = beginWrite();
+    const system = begun ?? beginWrite();
     engine
       .copyContentSelection(handle, pageIndex, members, true)
       .then(async (copied) => {
@@ -148,8 +161,7 @@ export function useContentClipboard({ engine, handle, info, content, group, queu
         if (changed(outcome)) {
           keep(copied);
           void system.written.then((there) => there && textWritten(copied));
-          system.resolve(plainTextOf(items, info.pages[pageIndex]?.rotationDegrees));
-          setMessage(t('content.cutDone', { count: items.length }));
+          sayTaken(t('content.cutDone', { count: items.length }), system, plainTextOf(items, info.pages[pageIndex]?.rotationDegrees));
         }
       }, (error: unknown) => notify(sentence(errorMessage(error))))
       // Busy until the removal is in (or refused): a second cut would remove the same ids.
@@ -158,7 +170,7 @@ export function useContentClipboard({ engine, handle, info, content, group, queu
         system.reject(new Error('Nothing was cut.'));
         endClip();
       });
-  }, [canCopy, held, startClip, endClip, info, engine, handle, clearGroup, clearSingle, apply, keep, textWritten, beginWrite, notify, t, pageChanged]);
+  }, [canCopy, held, startClip, endClip, info, engine, handle, clearGroup, clearSingle, apply, keep, textWritten, beginWrite, notify, t, pageChanged, sayTaken]);
 
   /** Pastes the clip: at the pointer over a page when `atPointer`, else where it was copied from on the first page in view. */
   const paste = useCallback(
@@ -248,6 +260,8 @@ export function useContentClipboard({ engine, handle, info, content, group, queu
     copy,
     cut,
     paste,
+    /** Begins the system clipboard's write for a `copy` or a `cut` still to come; called in the press itself. */
+    beginText: beginWrite,
     /** What the last copy, cut or paste said, until the next press on a page; `null` otherwise. */
     message,
     forget,

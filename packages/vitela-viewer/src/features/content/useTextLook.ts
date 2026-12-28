@@ -38,6 +38,7 @@ import { keyOf, namedAfter, signatureOf, withParagraph, type For, type Lineage }
 import { changedLook, LOOK_FIELDS, lookAfter, lookOf, sameLook, refusalsOf, type LookField, type TextLook } from './textLook';
 import { formatRefusalText, refusalText } from './textRefusals';
 import type { ContentClipboard } from './useContentClipboard';
+import type { StepRow } from './useItemSteps';
 import type { ContentGroupState } from './useContentGroup';
 import type { ContentMode } from './useContentMode';
 import { useLookDrafts } from './useLookDrafts';
@@ -56,6 +57,8 @@ interface TextLookInput {
   readonly paragraphRead: boolean;
   /** Whether a run, a paragraph or a new line is being typed. */
   readonly typing: boolean;
+  /** The steps of the place and the size last asked for: a text they moved is the same text. */
+  readonly moves: StepRow | null;
 }
 
 /** What a field shows, and what it may do. */
@@ -127,7 +130,7 @@ function valuesOf({ changes }: Asked): TextStyleChange[] {
   return changes.filter((change) => typeof change !== 'function');
 }
 
-export function useTextLook({ engine, handle, content, group, queue, clipboard, paragraph, paragraphRead, typing }: TextLookInput) {
+export function useTextLook({ engine, handle, content, group, queue, clipboard, paragraph, paragraphRead, typing, moves }: TextLookInput) {
   const t = useT();
   const { held, busy, clipping, say, touches } = clipboard;
   const heldKey = held ? content.keyAt(held.pageIndex) : undefined;
@@ -138,10 +141,18 @@ export function useTextLook({ engine, handle, content, group, queue, clipboard, 
   const members = useMemo(() => (held ? membersOf(held.items) : null), [held?.items, held?.items[0]]);
   const signature =
     held && heldKey !== undefined && members?.runIds.length ? signatureOf({ pageIndex: held.pageIndex, key: heldKey, members }) : null;
+  /** The text of its paragraph, as last read; and as it was before a move, until it is read again. */
+  const paragraphText = useRef<string | null>(null);
+  const movedFrom = useRef<string | null>(null);
   const lineage = useMemo(() => {
     if (signature === null || !held || heldKey === undefined || !members) return null;
     const { current } = last.current;
-    if (!current || signatureOf(current) !== signature) {
+    const moved = current && moves?.names.current && moves.from === signatureOf(current) && signatureOf({ ...moves.names.current, pageIndex: moves.pageIndex }) === signature;
+    if (moved) {
+      last.current.current = { pageIndex: held.pageIndex, key: heldKey, members, paragraph: null };
+      movedFrom.current = paragraphText.current;
+    } else if (!current || signatureOf(current) !== signature) {
+      movedFrom.current = null;
       last.current = { current: { pageIndex: held.pageIndex, key: heldKey, members, paragraph: null } };
     }
     return last.current;
@@ -161,7 +172,15 @@ export function useTextLook({ engine, handle, content, group, queue, clipboard, 
 
   // The whole paragraph, by the ids the last change left it or as it reads now.
   const [wholeOf, setWholeOf] = useState<Lineage | null>(null);
-  const whole = subject !== null && wholeOf === subject;
+  /** Moved, it is part of another paragraph now, or of the same with its lines in another order: not the one that was ticked. */
+  const isElsewhere = lineage !== null && paragraphRead && movedFrom.current !== null && paragraph !== null && paragraph.text !== movedFrom.current;
+  const whole = subject !== null && wholeOf === subject && !isElsewhere;
+  useEffect(() => {
+    if (!lineage || !paragraphRead) return;
+    if (isElsewhere) setWholeOf(null);
+    movedFrom.current = null;
+    paragraphText.current = paragraph?.text ?? null;
+  }, [lineage, signature, paragraphRead, paragraph, isElsewhere]);
   const named = subject?.current;
   const paragraphIds = named?.paragraph ?? paragraph?.runIds ?? null;
   const paragraphKey = named?.paragraph ? named.key : heldKey;
@@ -486,6 +505,8 @@ export function useTextLook({ engine, handle, content, group, queue, clipboard, 
     /** Whether there is one, not told yet. */
     untold: subject !== null && target === null,
     giveFormat,
+    /** Whether what may be done with the text now is known. */
+    told: target !== null && isFor && isKnown && !busy && !clipping,
   };
 }
 

@@ -5,6 +5,7 @@
 
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { PageRect } from '@vitela/core';
+import { keepField } from './keepField';
 
 interface ItemToolbarProps {
   readonly label: string;
@@ -39,6 +40,7 @@ export function ItemToolbar({ label, rect, scale, children }: ItemToolbarProps) 
         // The toolbar is not the page: a press on it selects nothing.
         onPointerDown={(event) => event.stopPropagation()}
         onDoubleClick={(event) => event.stopPropagation()}
+        {...keepField('.content-status')}
       >
         {children}
       </div>

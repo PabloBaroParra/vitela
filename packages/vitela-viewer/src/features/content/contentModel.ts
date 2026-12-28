@@ -36,6 +36,12 @@ export function samePage(a: string, b: string): boolean {
   return page(a) === page(b);
 }
 
+/** Whether two `contentKey`s are of one base: an edit that keeps it keeps the ids of what is on the page. */
+export function sameBase(a: string, b: string): boolean {
+  const base = (key: string) => key.slice(key.lastIndexOf('/'));
+  return base(a) === base(b);
+}
+
 /**
  * The positions to parse: the visible ones and `margin` on each side, kept
  * inside the document. Empty when nothing is visible.

@@ -60,7 +60,7 @@ function setup({ selected = photo, group = null, clip = null, pending = false, p
       reject: () => {
         if (write.settled === 'pending') write.settled = 'rejected';
       },
-      written: Promise.resolve(false),
+      written: Promise.resolve(true),
     };
   };
   const copies: [number, ContentMembers, boolean | undefined][] = [];
@@ -267,7 +267,7 @@ describe('useContentClipboard', () => {
     expect(denied.begun).toEqual([{ settled: 'rejected' }]);
   });
 
-  it('keeps the in-app copy when the system clipboard refuses the text', async () => {
+  it('keeps the in-app copy when the system clipboard refuses the text, and says it is only there', async () => {
     const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
     const kept: ContentClip[] = [];
     const notices: string[] = [];
@@ -289,7 +289,7 @@ describe('useContentClipboard', () => {
       }),
     );
     act(() => hook.result.current.copy());
-    await waitFor(() => expect(hook.result.current.message).toBe('Copied 1 item.'));
+    await waitFor(() => expect(hook.result.current.message).toBe('Copied 1 item. The browser kept its text from the system clipboard: it can be pasted only in Vitela.'));
     expect(kept).toEqual([clipOf()]);
     await waitFor(() => expect(debug).toHaveBeenCalled());
     expect(notices).toEqual([]);

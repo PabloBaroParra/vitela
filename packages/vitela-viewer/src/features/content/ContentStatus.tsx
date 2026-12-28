@@ -10,15 +10,16 @@
 // Paste (T-262), enabled while there is something selected or a clip; and
 // Duplicate: several items have no toolbar of their own over the page. How the
 // selected text looks (`TextLookControls`), giving that to another
-// (`FormatControls`), the order of what is selected (`OrderControls`),
-// mirroring and turning it (`TransformControls`) and cropping it
-// (`CropControls`) go over the status line: a sentence longer or shorter moves none of them from
+// (`FormatControls`), the order of what is selected (`OrderControls`), where it
+// is and how large (`FrameControls`), mirroring and turning it
+// (`TransformControls`) and cropping it (`CropControls`) go over the status line: a sentence longer or shorter moves none of them from
 // under a finger.
 
 import type { ReactNode } from 'react';
 import { useT } from '../../i18n/LocaleContext';
 import { duplicateShortcut } from '../annotations/editKeys';
 import { isApplePlatform } from '../document/historyKeys';
+import { keepField } from './keepField';
 
 interface ContentStatusProps {
   /** `null` while the mode is off. */
@@ -30,6 +31,8 @@ interface ContentStatusProps {
   readonly format?: ReactNode;
   /** What is painted over what of the selected content; absent without any. */
   readonly order?: ReactNode;
+  /** Where the selected content is and how large; absent without any. */
+  readonly frame?: ReactNode;
   /** Mirroring and turning the selected content; absent without any. */
   readonly transform?: ReactNode;
   /** Cropping the selected image; absent without one. */
@@ -65,6 +68,7 @@ export function ContentStatus({
   textLook,
   format,
   order,
+  frame,
   transform,
   crop,
   onInsertText,
@@ -77,11 +81,13 @@ export function ContentStatus({
 }: ContentStatusProps) {
   const t = useT();
   if (status === null) return null;
+  const keep = keepField('.content-status');
   return (
     <div className="content-status" role="group" aria-label={t('content.mode')}>
       {textLook}
       {format}
       {order}
+      {frame}
       {transform}
       {crop}
       <p className="content-status__text" role="status" aria-live="polite">
@@ -98,7 +104,7 @@ export function ContentStatus({
         </button>
       )}
       {clipboard && (
-        <div className="content-status__clipboard" role="group" aria-label={t('content.clipboard')}>
+        <div className="content-status__clipboard" role="group" aria-label={t('content.clipboard')} {...keep}>
           <button type="button" disabled={!clipboard.canCopy} onClick={clipboard.onCopy}>
             {t('content.copy')}
           </button>
@@ -117,8 +123,10 @@ export function ContentStatus({
           // Not `disabled`: off while the copy is made, it would lose the focus.
           aria-disabled={canDuplicate ? undefined : 'true'}
           aria-keyshortcuts={duplicateShortcut(isApplePlatform())}
-          onClick={() => {
+          onMouseDown={keep.onMouseDown}
+          onClick={(event) => {
             if (canDuplicate) onDuplicate();
+            keep.onClick(event);
           }}
         >
           {t('content.duplicate')}

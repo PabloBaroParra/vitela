@@ -363,13 +363,13 @@ export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdi
    * and the core asks again. See `change` for `shownByCaller`.
    * `onApplied` gets the edited document in the same step, before it is
    * reported: what the caller reads off the answer is there by the time the
-   * pages are read again. See `ApplyOptions` for the rest.
+   * pages are read again. It must not fail: the edit is in. See `ApplyOptions` for the rest.
    */
   const apply = useCallback(
     async (
       build: (session: Session) => Edit | null,
       shownByCaller: readonly string[] = [],
-      onApplied?: (edited: EditedDocument) => void,
+      onApplied?: (edited: EditedDocument) => void | Promise<void>,
       { explain, refine, outlives = false }: ApplyOptions = {},
     ): Promise<ChangeOutcome> => {
       const { complete, error } = await enqueue(
@@ -381,7 +381,7 @@ export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdi
             // Asking may have taken until the viewer went away.
             if (!mounted.current && !outlives) return null;
             const edited = edit && (await engine.applyEdit(handle, edit));
-            if (edited) onApplied?.(edited);
+            if (edited) await onApplied?.(edited);
             // The text had the format already: no step for an undo to take back.
             return edited?.formatGiven?.changed === false ? null : edited;
           },

@@ -125,7 +125,8 @@ test('a marquee gathers a line and an image; copied with the keys and pasted on 
   await expect(layer(page, 1).locator('.content-group')).toHaveCount(1);
 
   await page.keyboard.press(`${modifier}+c`);
-  await expect(status(page)).toHaveText('Copied 2 items.', { timeout: 30_000 });
+  // Not every browser lets a test write to the system clipboard: then it says more.
+  await expect(status(page)).toHaveText(/^Copied 2 items\./, { timeout: 30_000 });
   await expect(clipboardButton(page, 'Paste')).toBeEnabled();
   // A copy changes nothing.
   await undoDisabled(page);

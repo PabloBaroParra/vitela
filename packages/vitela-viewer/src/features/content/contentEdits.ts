@@ -13,8 +13,8 @@ export interface ContentQueue {
   readonly apply: (
     build: (session: Session) => Edit | null,
     shownByCaller?: readonly string[],
-    /** Gets the edited document in the same step, before it is reported. */
-    onApplied?: (edited: EditedDocument) => void,
+    /** Gets the edited document in the same step, before it is reported; what it answers is waited for. */
+    onApplied?: (edited: EditedDocument) => void | Promise<void>,
     options?: ApplyOptions,
   ) => Promise<unknown>;
   readonly notify: (message: string) => void;

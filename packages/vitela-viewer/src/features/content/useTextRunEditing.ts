@@ -278,6 +278,8 @@ export function useTextRunEditing({ engine, handle, info, content, queue, focusP
   return {
     run,
     look: shownLook,
+    /** Whether that was read: with none then, the file cannot say. */
+    lookRead: runKey !== null && look?.key === runKey,
     busy,
     editor,
     open,

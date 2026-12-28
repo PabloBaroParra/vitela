@@ -205,6 +205,12 @@ image, shape or several items to the front, forward, backward or to the back,
 one undo step each. "Forward" is over the next item that overlaps it. A button
 that would change nothing is off, and says why when pressed.
 
+In "Edit content" the tools panel shows where the selection is and how large, in
+points from the top left of the page as drawn, and takes both typed: anything
+is moved, one image or one shape is resized too, an image in proportion unless
+that is let go. Two buttons centre the selection on the page. A value goes in
+on Enter or when its field is left, and a save takes one still being typed.
+
 In "Edit content" the tools panel mirrors the selected images and shapes and
 turns them, by a quarter or by any angle typed, as the page is drawn
 (`transformOffer` and `transformContent` of `@vitela/core`); one image shows

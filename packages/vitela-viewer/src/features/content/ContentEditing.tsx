@@ -10,7 +10,8 @@
 // Cut, Paste, Duplicate (`useContentDuplicate`) and the one image file picker
 // (a replacement or an insert), how the selected text looks
 // (`useTextLook`) and giving that to another text (`useFormatPainter`), what
-// is painted over what (`useContentOrder`), mirroring and turning
+// is painted over what (`useContentOrder`), where it is and how large
+// (`useItemFrame`), mirroring and turning
 // (`useContentTransform`) and cropping (`useContentCrop`).
 //
 // While a copy, a cut or a duplicate runs (`clipping`), no edit of the
@@ -46,10 +47,14 @@ import { useContentTransform } from './useContentTransform';
 import { useFormatPainter } from './useFormatPainter';
 import { useGroupEditing } from './useGroupEditing';
 import { useImageEditing } from './useImageEditing';
+import { useFieldsFirst } from './useFieldsFirst';
+import { useItemFrame, type ItemFrame } from './useItemFrame';
 import type { StepRow } from './useItemSteps';
 import { useParagraphEditing } from './useParagraphEditing';
 import { usePathEditing } from './usePathEditing';
+import { contentButtons } from './contentButtons';
 import { CropControls } from './CropControls';
+import { FrameControls } from './FrameControls';
 import { OrderControls } from './OrderControls';
 import { TextLookControls } from './TextLookControls';
 import { TransformControls } from './TransformControls';
@@ -118,7 +123,7 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
   // While a change of order (or a turn) is on its way in the look waits as for a copy: its ids are about to change.
   const [stepRow, setStepRow] = useState<StepRow | null>(null);
   const lookClipboard = stepRow && !stepRow.over && clipboard.busy ? { ...clipboard, clipping: true } : clipboard;
-  const textLook = useTextLook({ engine, handle, content, group, queue, clipboard: lookClipboard, paragraph: paragraphs.paragraph, paragraphRead: paragraphs.paragraphRead, typing });
+  const textLook = useTextLook({ engine, handle, content, group, queue, clipboard: lookClipboard, paragraph: paragraphs.paragraph, paragraphRead: paragraphs.paragraphRead, typing, moves: stepRow?.of === 'frame' ? stepRow : null });
   const duplicate = useContentDuplicate({
     engine,
     handle,
@@ -131,9 +136,26 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
     focusPages,
   });
 
-  const steps = { engine, handle, content, group, queue, clipboard, typing, commitLook: textLook.commitOpen, lookRefused: textLook.refusedReason, focusPages, row: stepRow, setRow: setStepRow };
+  const { commitOpen: commitLook, refusedReason: lookRefused } = textLook;
+  /** The frame's `commit` and `refusedReason`: it is made further on, of what the turn knows of an image. */
+  const frameNow = useRef<Pick<ItemFrame, 'commit' | 'refusedReason'> | null>(null);
+  /** Takes what is typed or picked in the panel's fields, if anything; answers where that leaves the new names of what is selected. */
+  const commitFields = useCallback(() => {
+    const placed = frameNow.current?.commit() ?? null;
+    return commitLook() ?? placed;
+  }, [commitLook]);
+  const fieldsRefused = useCallback(async () => {
+    const [placed, looks] = await Promise.all([frameNow.current?.refusedReason() ?? null, lookRefused()]);
+    return placed ?? looks;
+  }, [lookRefused]);
+  const steps = { engine, handle, content, group, queue, clipboard, typing, commitFields, fieldsRefused, focusPages, row: stepRow, setRow: setStepRow };
   const order = useContentOrder(steps);
   const transform = useContentTransform(steps);
+  const frame = useItemFrame({ ...steps, commitFields: commitLook, fieldsRefused: lookRefused }, pages, transform.oblique);
+  const { commit: commitFrame, refusedReason: frameRefused } = frame;
+  useLayoutEffect(() => {
+    frameNow.current = frame;
+  });
   // One thing waits for the pages at a time: an insert armed, a crop begun, or a copied format.
   const { disarm: disarmText } = insertion;
   const { disarm: disarmImage } = images;
@@ -159,18 +181,17 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
     input.click();
   }, []);
 
-  // A save, or a press beside it, takes what is typed in an open editor (or as a size) first. A save
+  // A save, or a press beside it, takes what is typed in an open editor (or in a field) first. A save
   // also waits for a cut or a duplicate still reading its copy: its step is queued only then.
   const { commitOpen: commitRun } = textRuns;
   const { commitOpen: commitParagraph } = paragraphs;
   const { commitOpen: commitInsertion } = insertion;
-  const { commitOpen: commitLook } = textLook;
   const commitOpen = useCallback(() => {
     commitRun();
     commitParagraph();
     commitInsertion();
-    return commitLook();
-  }, [commitRun, commitParagraph, commitInsertion, commitLook]);
+    return commitFields();
+  }, [commitRun, commitParagraph, commitInsertion, commitFields]);
 
   const { select: contentSelect, hover: contentHover, dropPress } = content;
   const { open: openRun, move: moveRun, onKey: runKey } = textRuns;
@@ -204,7 +225,8 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
     group,
     queue,
     clipboard,
-    textLook,
+    // The place and the size typed for a text go in as its look does.
+    textLook: { ...textLook, commitOpen: commitFields, refusedReason: fieldsRefused },
     store: useSessionFormat(),
     editor: !typing ? 'none' : isAsItWas ? 'same' : 'changed',
     commitForPress,
@@ -224,10 +246,19 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
   const { press: painterPress, drop: dropGiven, endsDoubleClick, onKey: painterKey, settled: painterSettled } = painter;
   const { settled } = queue;
   const { settled: clipSettled } = clipboard;
+  const parts = { images, paths, textRuns, paragraphs, duplicate, clipboard, textLook, crop };
+  const { first, drop: dropHeld, settled: heldSettled } = useFieldsFirst({ parts, clipboard, queue });
+  /** Before an undo or a redo: what is typed or picked is the newest step, and a press still held is let go. */
+  const commitForUndo = useCallback(() => {
+    dropHeld();
+    commitFields();
+  }, [dropHeld, commitFields]);
   const settleWithEditor = useCallback(() => {
     commitOpen();
-    return Promise.all([clipSettled(), painterSettled()]).then(settled);
-  }, [commitOpen, clipSettled, painterSettled, settled]);
+    return heldSettled()
+      .then(() => Promise.all([clipSettled(), painterSettled()]))
+      .then(settled);
+  }, [commitOpen, heldSettled, clipSettled, painterSettled, settled]);
   useSaveWaitsFor(settleWithEditor);
   const { move: moveGroup, onKey: groupKey } = groupEdits;
   const { forget } = clipboard;
@@ -291,8 +322,8 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
             },
             onDrag: (_pageIndex, dx, dy) => {
               if (clipping || duplicating) return;
-              // A size or a colour still held for it goes in first, by the names it has now.
-              moveSelected(dx, dy, commitLook() !== null);
+              // What is still typed or picked for it goes in first, by the names it has now.
+              moveSelected(dx, dy, commitFields() !== null);
               focusPages();
             },
           }
@@ -310,7 +341,7 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
       focusPages,
       openRun,
       moveSelected,
-      commitLook,
+      commitFields,
       placeText,
       placeImage,
       painterPress,
@@ -345,9 +376,9 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
       if (cropKey(key, repeat) || painterKey(key, repeat)) return true;
       // While `clipping`, a Delete or an arrow would edit what is being read: taken, and nothing done.
       if (clipping && heldWhileClipping(key)) return true;
-      // An arrow or a Delete goes by names a size or a colour still held is about to change: that goes in
+      // An arrow or a Delete goes by names what is still typed or picked is about to change: that goes in
       // first, the arrow after it; a Delete is dropped, as any pressed while a step runs.
-      if (heldWhileClipping(key) && commitLook()) {
+      if (heldWhileClipping(key) && commitFields()) {
         const nudge = nudgeOf(key, shift);
         if (nudge) moveSelected(nudge.dx, nudge.dy, true);
         return true;
@@ -356,7 +387,7 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
         insertKey(key) || paragraphKey(key, shift) || groupKey(key, shift) || runKey(key, shift) || imageKey(key, shift) || pathKey(key, shift)
       );
     },
-    [cropKey, painterKey, clipping, commitLook, moveSelected, insertKey, paragraphKey, groupKey, runKey, imageKey, pathKey],
+    [cropKey, painterKey, clipping, commitFields, moveSelected, insertKey, paragraphKey, groupKey, runKey, imageKey, pathKey],
   );
 
   /** Lets go of everything selected (Escape on the pages). */
@@ -368,7 +399,18 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
     dropGiven();
   }, [clearSingle, clearGroup, forget, dropGiven]);
 
-  return { content, group, textRuns, paragraphs, insertion, images, paths, clipboard, duplicate, textLook, painter, order, transform, crop, input, pasting, onKey, clear, imageFile, openImagePicker };
+  const lookAndPlace = { commit: commitFields, refusedReason: fieldsRefused };
+  const place = { commit: commitFrame, refusedReason: frameRefused };
+  const t = useT();
+  const buttons = contentButtons(
+    (act, isReady, more) => first(lookAndPlace, { act, isReady, ...more }),
+    (act, isReady, more) => first(place, { act, isReady, ...more }),
+    parts,
+    focusPages,
+    () => clipboard.say(t('content.leftParagraph')),
+  );
+
+  return { content, group, insertion, painter, order, frame, transform, input, pasting, onKey, clear, imageFile, openImagePicker, commitForUndo, ...buttons };
 }
 
 export type ContentEditing = ReturnType<typeof useContentEditing>;
@@ -393,6 +435,7 @@ export function ContentToolbar({ editing, onDone }: ContentToolbarProps) {
         textLook={<TextLookControls editing={editing.textLook} />}
         format={<FormatControls painter={painter} />}
         order={<OrderControls order={editing.order} />}
+        frame={<FrameControls editing={editing.frame} />}
         transform={<TransformControls editing={editing.transform} />}
         crop={<CropControls editing={editing.crop} />}
         insertingText={insertion.armed}
