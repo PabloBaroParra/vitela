@@ -71,8 +71,11 @@ public static class ContentQuickActions
     /// the selection when that would run off the canvas; above it — or below,
     /// with no room above — when neither side has room. Then clamped onto the
     /// canvas, so a selection running off an edge keeps its bar on screen.
+    /// <paramref name="clearance"/> is what sticks out of the box over and
+    /// under it, which a bar above or below stays off.
     /// </remarks>
-    public static (double X, double Y)? BarOrigin(PlacedRect anchor, double width, double height, double canvasWidth, double canvasHeight)
+    public static (double X, double Y)? BarOrigin(PlacedRect anchor, double width, double height, double canvasWidth, double canvasHeight,
+        (double Over, double Under) clearance = default)
     {
         var right = anchor.Left + anchor.Width;
         var bottom = anchor.Top + anchor.Height;
@@ -85,8 +88,8 @@ public static class ContentQuickActions
             if (x < 0)
             {
                 x = right - width;
-                y = anchor.Top - GapPx - height;
-                if (y < 0) y = bottom + GapPx;
+                y = anchor.Top - clearance.Over - GapPx - height;
+                if (y < 0) y = bottom + clearance.Under + GapPx;
             }
         }
         return (Math.Max(Math.Min(x, canvasWidth - width), 0), Math.Max(Math.Min(y, canvasHeight - height), 0));

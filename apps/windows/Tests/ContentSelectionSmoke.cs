@@ -191,6 +191,82 @@ public sealed partial class MainWindow
         if (_annotationState!.CanUndo) throw new Exception("A cancelled drag or a click recorded something.");
     }
 
+    /// <summary>The handle over the logo, and over it and the frame: a drag turns the outline and the release records one step; a click, Escape and text record none.</summary>
+    private async Task TurnHandleSmokeAsync(PageSnapshot original)
+    {
+        AnnotationPoint HandlePoint()
+        {
+            var bounds = Turnable()!.Value.Bounds;
+            var at = PlaceTurnHandle(_slots[0], 0, bounds).At;
+            return _facade.PointToPdf(at, PlacementOf(_slots[0], 0));
+        }
+        async Task Grab()
+        {
+            await Task.Delay(100);
+            await BeginContentGestureAsync(_slots[0], 0, HandlePoint(), null!);
+            if (_turnDrag is null) throw new Exception("A press on the handle does not take hold of it.");
+        }
+        int Handles() => _slots[0].Content.Children.OfType<Microsoft.UI.Xaml.Shapes.Rectangle>().Count(shape => shape.RadiusX == TurnHandle.RadiusPx);
+
+        ClearSingleContentSelection();
+        await BeginContentGestureAsync(_slots[0], 0, new AnnotationPoint(130, 640), null!);
+        await CompleteContentImageDragAsync(new AnnotationPoint(130, 640));
+        if (Handles() != 1) throw new Exception($"{Handles()} handles over the logo.");
+        // To its right, a little off: it clings to the quarter. The logo is not drawn where it lies meanwhile.
+        await Grab();
+        ContinueTurn(0, new AnnotationPoint(200, 641), steps: false);
+        if (_turnDrag is not { Moved: true, Turn: 90 } || _turnReading.Text != "90°" || _turnLabel!.Parent is null || !IsTurning(0))
+            throw new Exception($"The drag turns by {_turnDrag?.Turn} and reads {_turnReading.Text}.");
+        if (!CancelObjectDrag() || _turnDrag is not null || _turnLabel.Parent is not null || Handles() != 1) throw new Exception("Escape did not let go of the handle.");
+        // Armed, a press is for the insertion; two clicks on it open no editor; a drag does not outlive the document's state.
+        SetContentInsertMode(ContentInsertKind.Text);
+        if (Handles() != 0) throw new Exception("The handle shows while an insertion is armed.");
+        SetContentInsertMode(null);
+        if (Handles() != 1) throw new Exception("The handle does not come back once disarmed.");
+        await OpenContentEditorOnDoubleTapAsync(0, HandlePoint());
+        if (ContentEditorOpen || _selectedContentImage is null) throw new Exception("A double click on the handle was taken for one on the page.");
+        await Grab();
+        await CompleteTurnAsync();
+        if (UndoButton.IsEnabled) throw new Exception("A cancelled turn or a click on the handle recorded something.");
+        await Grab();
+        ContinueTurn(0, new AnnotationPoint(190, 700), steps: true);
+        AnnotationStatus.Text = "";
+        await CompleteTurnAsync();
+        if (AnnotationStatus.Text != "Rotated." || _selectedContentImage?.Turn is not { } turn || Math.Abs(turn.Degrees - 45) > 0.01)
+            throw new Exception($"The logo is at {_selectedContentImage?.Turn}. Status: {AnnotationStatus.Text}");
+        if (Handles() != 1) throw new Exception("The handle is gone after a turn.");
+        await ApplyHistoryAsync(true);
+
+        await MarqueeAsync(new AnnotationPoint(60, 787), new AnnotationPoint(520, 590));
+        if (Turnable() is not null || Handles() != 0) throw new Exception("A selection with text has a rotation handle.");
+        SetContentSelection(_contentSelection!.Blocks.Aggregate(_contentSelection, (all, block) => all.Toggle(block)));
+        RequireSelection("of the logo and the frame", blocks: 0, images: 1, paths: 1);
+        var middle = Turnable()!.Value.Bounds;
+        await Grab();
+        ContinueTurn(0, new AnnotationPoint(middle.X + middle.Width + 40, middle.Y + middle.Height / 2), steps: false);
+        AnnotationStatus.Text = "";
+        await CompleteTurnAsync();
+        RequireSelection("after turning them a quarter", blocks: 0, images: 1, paths: 1);
+        // The logo was on the left of them: a quarter clockwise has it at the top.
+        var above = (await PageSnapshotAsync()).Logo;
+        var (away, up) = (middle.X + middle.Width / 2 - original.Logo.X - original.Logo.Width / 2, above.Y + above.Height / 2 - middle.Y - middle.Height / 2);
+        if (AnnotationStatus.Text != "Rotated." || away < 1 || Math.Abs(up - away) > 0.05) throw new Exception($"The logo of the two went to {above}. Status: {AnnotationStatus.Text}");
+        // An undo lets go of the handle: the turn would be from where things no longer are.
+        await Grab();
+        ContinueTurn(0, HandlePoint() with { X = middle.X }, steps: false);
+        var undone = ApplyHistoryAsync(true);
+        if (_turnDrag is not null) throw new Exception("An undo leaves a turn under way.");
+        await undone;
+        RequireShifted(original, await PageSnapshotAsync(), dx: 0, dy: 0, footerMoves: false, "after undoing the turns");
+        if (UndoButton.IsEnabled) throw new Exception("Each drag of the handle must be one undo step.");
+        await EnsurePageContentAsync(0);
+        SelectContent(ContentSelection.Empty(0).Toggle(_pageContent[0].Content!.Images[0]), several: false);
+        await Grab();
+        ResetContentEditState();
+        if (ContentDragging) throw new Exception("A turn outlives what it was of.");
+        await EnsurePageContentAsync(0);
+    }
+
     /// <summary>One image is turned to what is typed and then keeps its proportions; a shape is turned by it, and the field reads 0 again.</summary>
     private async Task TypedAngleSmokeAsync(PageSnapshot original)
     {
@@ -496,6 +572,7 @@ public sealed partial class MainWindow
             if (UndoButton.IsEnabled) throw new Exception($"Button {button} was more than one undo step.");
         }
         await TypedAngleSmokeAsync(original);
+        await TurnHandleSmokeAsync(original);
         await MarqueeAsync(new AnnotationPoint(60, 787), new AnnotationPoint(520, 590));
         await Press(17, "Text cannot be mirrored. Select only images and shapes.");
         RequireSelection("after a refused mirror", blocks: 2, images: 1, paths: 1);

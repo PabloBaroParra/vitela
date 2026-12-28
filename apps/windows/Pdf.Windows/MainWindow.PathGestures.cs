@@ -320,7 +320,7 @@ public sealed partial class MainWindow
             slot.Content.Children.Add(outline);
         }
 
-        if (_selectedContentPath is not { } selected || selected.PageIndex != pageIndex) return;
+        if (_selectedContentPath is not { } selected || selected.PageIndex != pageIndex || IsTurning(pageIndex)) return;
         var bounds = _contentPathDrag is { } drag && ReferenceEquals(drag.Path, selected) ? PathDragRect(drag)
             : _pathEditPreview ?? selected.Bounds;
         var frame = new Rectangle { Stroke = HandleBrush, StrokeThickness = 2, IsHitTestVisible = false };

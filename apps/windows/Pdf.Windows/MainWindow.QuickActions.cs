@@ -156,7 +156,7 @@ public sealed partial class MainWindow
         _quickCopy.IsEnabled = offer.Copy;
         _quickDelete.IsEnabled = offer.Delete;
 
-        return BesideOnLayer(QuickActionsBar, selected.PageIndex, selected.Bounds);
+        return BesideOnLayer(QuickActionsBar, selected.PageIndex, selected.Bounds, turnable: true);
     }
 
     /// <summary>
@@ -164,7 +164,7 @@ public sealed partial class MainWindow
     /// the layer beside <paramref name="bounds"/> (PDF space) — or
     /// <c>null</c> when that box is out of view.
     /// </summary>
-    private (double X, double Y)? BesideOnLayer(Border bar, uint pageIndex, AnnotationRect bounds)
+    private (double X, double Y)? BesideOnLayer(Border bar, uint pageIndex, AnnotationRect bounds, bool turnable = false)
     {
         if (_session is null || pageIndex >= _slots.Count || pageIndex >= _session.Pages.Count) return null;
         var slot = _slots[(int)pageIndex];
@@ -183,6 +183,6 @@ public sealed partial class MainWindow
         bar.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
         var size = bar.DesiredSize;
         return ContentQuickActions.BarOrigin(placed with { Left = corner.X, Top = corner.Y }, size.Width, size.Height,
-            QuickActionsLayer.ActualWidth, QuickActionsLayer.ActualHeight);
+            QuickActionsLayer.ActualWidth, QuickActionsLayer.ActualHeight, turnable ? TurnHandleClearance(slot, pageIndex, placed) : default);
     }
 }

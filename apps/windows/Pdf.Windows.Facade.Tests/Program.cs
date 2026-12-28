@@ -159,6 +159,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ,("shows the size of the page on screen in the chosen unit", PageSizeTextTests.RunAsync)
     ,("reads and types a selection's exact position and size", BoxFrameTests.RunAsync)
     ,("reads and types the selection's angle", AngleFieldTests.RunAsync)
+    ,("places the rotation handle and settles its turn", TurnHandleTests.RunAsync)
     ,("aligns, centers, spaces and matches a selection as the reader sees the page", SelectionArrangeTests.RunAsync)
     ,("names and binds each way through the paint order", SelectionOrderTests.RunAsync)
     ,("moves the selection with the arrows as the reader sees the page", SelectionNudgeTests.RunAsync)

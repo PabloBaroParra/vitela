@@ -70,7 +70,7 @@ public sealed partial class MainWindow
     /// <summary>Escape while something on the page is dragged, copy or move: nothing is recorded. False when nothing is.</summary>
     private bool CancelObjectDrag()
     {
-        var page = _pointerDrag is { Tool: null } annotation ? (uint)annotation.PageIndex : _contentImageDrag?.Image.PageIndex ?? _contentPathDrag?.Path.PageIndex ?? _textBlockDrag?.Block.PageIndex
+        var page = _pointerDrag is { Tool: null } annotation ? (uint)annotation.PageIndex : _turnDrag?.PageIndex ?? _contentImageDrag?.Image.PageIndex ?? _contentPathDrag?.Path.PageIndex ?? _textBlockDrag?.Block.PageIndex
             ?? (_selectionGesture is { Kind: SelectionGestureKind.Drag } gesture ? gesture.PageIndex : null);
         if (page is not { } index) return false;
         CancelPagePointerGesture((int)index);
