@@ -75,6 +75,8 @@ interface PageSlotProps {
   readonly contentGroup?: readonly ContentItem[] | null;
   /** The selected run's toolbar and editor, on its page only. */
   readonly contentOverlay?: ReactNode;
+  /** Whether the next press on the content is for a copied format. */
+  readonly contentArmed?: boolean;
   /** A form field armed to be placed or moved (T-270): the next click on the page is it. */
   readonly fieldPlacement?: FieldPlacementInput | null;
 }
@@ -92,7 +94,7 @@ export interface DrawingInput {
 export const PageSlot = memo(function PageSlot(props: PageSlotProps) {
   const { engine, document, index, page, pageKey, paintKey, hideAnnotations, annotations, stampImages, slot, dpi, label, scale } = props;
   const { hits, currentHit, selection, textInput, drawing, editing, selectedId, marked, onImageDrop } = props;
-  const { content, contentState, contentHovered = null, contentSelected = null, contentGroup = null, contentOverlay = null } = props;
+  const { content, contentState, contentHovered = null, contentSelected = null, contentGroup = null, contentOverlay = null, contentArmed = false } = props;
   const { fieldPlacement = null } = props;
   const placing = fieldPlacement && (fieldPlacement.pageIndex === null || fieldPlacement.pageIndex === index) ? fieldPlacement : null;
   const t = useT();
@@ -165,6 +167,7 @@ export const PageSlot = memo(function PageSlot(props: PageSlotProps) {
           selected={contentSelected}
           group={contentGroup}
           input={content}
+          armed={contentArmed}
         >
           {contentOverlay}
         </ContentLayer>

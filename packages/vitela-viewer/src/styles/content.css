@@ -612,3 +612,19 @@
 .item-toolbar button[aria-disabled='true'] {
   opacity: 0.55;
 }
+
+/* Copy format: a button under the look of the text, pressed while the next
+   text pressed on the pages is given it. */
+.content-status__format {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.content-status__format[aria-pressed='true'] {
+  background: var(--tone-amber-bg, rgb(230 150 30 / 18%));
+  border-color: var(--tone-amber-fg);
+}
+
+.content-layer[data-armed='true'] {
+  cursor: text;
+}

@@ -72,6 +72,7 @@ import type {
   ImageEdit,
   PathEdit,
   ContentMembers,
+  FormatGiven,
   SelectionEdit,
 } from '../core/types.js';
 import {
@@ -142,6 +143,7 @@ import {
 import { restackContent, restackOffer, type CoreRestacks } from './restack.js';
 import { cropImage, cropOffer, renderedPage, type CoreCrops, type CoreRenderedPage } from './crop.js';
 import { transformContent, transformOffer, type CoreTransforms } from './transform.js';
+import { giveTextFormat, textFormat, type CoreTextFormatEdits, type CoreTextFormats } from './textFormat.js';
 import { setTextStyle, textOffer, type CoreTextStyleEdits, type CoreTextStyles } from './textStyle.js';
 import {
   certificateInfo,
@@ -165,6 +167,7 @@ export interface CoreEdits
     CoreWatermarkEdits,
     CoreTextRunEdits,
     CoreTextStyleEdits,
+    CoreTextFormatEdits,
     CoreTextBlockEdits,
     CoreImageEdits,
     CorePathEdits,
@@ -189,7 +192,7 @@ export interface CoreFunctions extends CoreGeometry, CoreExportFunctions, CoreSp
 }
 
 /** The slice of core/pdf-wasm's `Engine` this module uses. */
-export interface CoreEngine extends CoreText, CoreTextStyles, CoreRestacks, CoreTransforms, CoreCrops {
+export interface CoreEngine extends CoreText, CoreTextStyles, CoreTextFormats, CoreRestacks, CoreTransforms, CoreCrops {
   open(bytes: Uint8Array, password?: string): number;
   close(doc: number): boolean;
   pageCount(doc: number): number;
@@ -526,6 +529,10 @@ export function documentEngine(core: CoreEngine, functions: CoreFunctions, edits
       pageOf(document, pageIndex);
       return textOffer(core.textOffer(document, pageIndex, Float64Array.from(runIds)));
     },
+    async copyTextFormat(document: DocumentHandle, pageIndex: number, runIds: readonly number[]) {
+      pageOf(document, pageIndex);
+      return textFormat(core.copyTextFormat(document, pageIndex, Float64Array.from(runIds)));
+    },
     async restackOffer(document: DocumentHandle, pageIndex: number, members: ContentMembers) {
       pageOf(document, pageIndex);
       return restackOffer(core.restackOffer(document, pageIndex, ...memberIds(members)));
@@ -707,6 +714,18 @@ export function documentEngine(core: CoreEngine, functions: CoreFunctions, edits
           () => void core.undo(document),
         );
         return { ...edited, styledMembers };
+      }
+      if (edit.kind === 'giveTextFormat') {
+        let formatGiven: FormatGiven = { changed: false, members: null };
+        const edited = step(
+          document,
+          () => {
+            formatGiven = giveTextFormat(core, edits, document, edit);
+            return { recorded: formatGiven.changed };
+          },
+          () => void core.undo(document),
+        );
+        return { ...edited, formatGiven };
       }
       if (edit.kind === 'restackContent') {
         let restackedMembers: ContentMembers | null = null;

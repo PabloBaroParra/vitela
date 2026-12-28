@@ -165,7 +165,7 @@ impl DocumentModel {
         })
     }
 
-    fn look_of(&self, run: &TextRun) -> Result<Option<RunLook>, EngineError> {
+    pub(super) fn look_of(&self, run: &TextRun) -> Result<Option<RunLook>, EngineError> {
         let sources = self.imported.pairs();
         pdf_save::pending_text_run_look_of(
             &self.document,

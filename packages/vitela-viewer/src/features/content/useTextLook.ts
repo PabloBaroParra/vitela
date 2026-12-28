@@ -29,13 +29,14 @@
 //   the controls are off until all of it has ended.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { textStyleRefusal, type ContentMembers, type DocumentHandle, type Engine, type TextAlignment, type TextStyleChange, type TextStyleRefusal } from '@vitela/core';
+import { textStyleRefusal, type ContentMembers, type DocumentHandle, type Edit, type EditedDocument, type Engine, type TextAlignment, type TextFormat, type TextStyleChange, type TextStyleRefusal } from '@vitela/core';
 import { useT } from '../../i18n/LocaleContext';
+import type { ApplyOptions } from '../annotations/useAnnotationEdits';
 import { changed, refusedWith, type ContentQueue } from './contentEdits';
 import { membersOf, type AnswerSlot } from './selection';
 import { keyOf, namedAfter, signatureOf, withParagraph, type For, type Lineage } from './textLineage';
 import { changedLook, LOOK_FIELDS, lookAfter, lookOf, sameLook, refusalsOf, type LookField, type TextLook } from './textLook';
-import { refusalText } from './textRefusals';
+import { formatRefusalText, refusalText } from './textRefusals';
 import type { ContentClipboard } from './useContentClipboard';
 import type { ContentGroupState } from './useContentGroup';
 import type { ContentMode } from './useContentMode';
@@ -105,6 +106,14 @@ export type WantedChange = TextStyleChange | ((look: TextLook) => TextStyleChang
 export interface KnownLook {
   readonly look: TextLook;
   readonly certain: boolean;
+}
+
+/** What is asked of a text, once its names are known. */
+interface Step {
+  readonly edit: (page: number, members: ContentMembers) => Edit;
+  readonly options: ApplyOptions;
+  /** What to say once it is in. */
+  readonly done: (edited: EditedDocument) => string;
 }
 
 /** What was asked for a text and is not read back yet, in order: gone in, or on its way. */
@@ -225,12 +234,14 @@ export function useTextLook({ engine, handle, content, group, queue, clipboard, 
     return { look: lookAfter(read.look, valuesOf(current)), certain: ready && !busy && current.changes.length === 0 };
   };
 
-  const { followAnswered: followRun, follow } = content;
-  const { followAnswered: followGroup } = group;
+  const { followAnswered: followRun, follow, followEnded } = content;
+  const { followAnswered: followGroup, followEnded: groupEnded } = group;
   const { apply, notify } = queue;
   const pageChanged = t('content.textPageChanged');
   const textChanged = t('content.textChanged');
   const lookUnread = t('content.lookUnread');
+  /** Counts the steps: nothing asked for behind the last. */
+  const sent = useRef(0);
   /** The selected text the last `commitOpen` asked a change for. */
   const submitted = useRef<Lineage | null>(null);
   const explain = useCallback(
@@ -241,13 +252,12 @@ export function useTextLook({ engine, handle, content, group, queue, clipboard, 
     [t],
   );
   /**
-   * Records what is `wanted` for the text it is `of`, by the names it has
-   * when its turn comes, and selects it again. A text that, asked then, has
-   * it already is left alone: no step to undo. Answers why it was refused, or
-   * `null`.
+   * Records a step for the text it is `of`, by the names that has when its
+   * turn comes, and selects it again. `wanted` is what it makes of the look,
+   * shown until that is read. Answers why it was refused, or `null`.
    */
-  const submit = useCallback(
-    (of: For, wanted: WantedChange): Promise<string | null> => {
+  const record = useCallback(
+    (of: For, wanted: WantedChange, { edit, options, done }: Step): Promise<string | null> => {
       const { lineage: text } = of;
       const named = text.current;
       if (!named) {
@@ -266,27 +276,49 @@ export function useTextLook({ engine, handle, content, group, queue, clipboard, 
           follow(named.pageIndex, item!.rect, null);
         } else followRun(named.pageIndex, item!, text);
       }
+      const mine = ++sent.current;
       setChanging(true);
       const { current: waiting } = askedNow;
       ask({ lineage: text, changes: waiting?.lineage === text ? [...waiting.changes, wanted] : [wanted] });
       const pressed = touches();
       /** What the step was asked of. */
       let to: ContentMembers | null = null;
-      let recorded = false;
+      let went: EditedDocument | null = null;
       return apply(
         (session) => {
           const now = text.current;
           // A paragraph named in another read than its line: its other runs are not known.
           if (!now || keyOf(session, now.pageIndex) !== now.key || (of.paragraph && !now.paragraph)) throw new Error(pageChanged);
           to = of.paragraph && now.paragraph ? { runIds: now.paragraph, imageIds: [], pathIds: [] } : now.members;
-          return { kind: 'setTextStyle', page: now.pageIndex, members: to, change: typeof wanted === 'function' ? {} : wanted };
+          return edit(now.pageIndex, to);
         },
         [],
         (edited) => {
-          recorded = true;
+          went = edited;
           text.current = to && text.current && namedAfter(text.current, to, edited);
         },
-        {
+        options,
+      ).then((outcome) => {
+        if (sent.current === mine && (!went || went.formatGiven?.changed === false)) {
+          if (held?.grouped) {
+            groupEnded(text);
+            followEnded(null);
+          } else followEnded(text);
+        }
+        if (!went) drop(wanted);
+        else if (changed(outcome) && touches() === pressed) say(done(went));
+        return refusedWith(outcome);
+      });
+    },
+    [held, followGroup, follow, followRun, followEnded, groupEnded, pageChanged, touches, apply, say, ask, drop],
+  );
+  /** Records what is `wanted` for the text it is `of`. A text that, asked at its turn, has it already is left alone: no step to undo. */
+  const submit = useCallback(
+    (of: For, wanted: WantedChange): Promise<string | null> =>
+      record(of, wanted, {
+        edit: (page, members) => ({ kind: 'setTextStyle', page, members, change: typeof wanted === 'function' ? {} : wanted }),
+        done: () => textChanged,
+        options: {
           explain,
           refine: async (edit) => {
             if (edit.kind !== 'setTextStyle') return edit;
@@ -299,13 +331,21 @@ export function useTextLook({ engine, handle, content, group, queue, clipboard, 
             return !change || (looks && sameLook(looks, change)) ? null : { ...edit, change };
           },
         },
-      ).then((outcome) => {
-        if (!recorded) drop(wanted);
-        else if (changed(outcome) && touches() === pressed) say(textChanged);
-        return refusedWith(outcome);
+      }),
+    [record, textChanged, lookUnread, explain, engine, handle],
+  );
+  /** Gives the text it is `of` a copied format, as one step (`useFormatPainter`). */
+  const giveFormat = useCallback(
+    (of: For, format: TextFormat): Promise<string | null> => {
+      const { sizePt, letterSpacingPt, color } = format;
+      const shows: TextStyleChange = { ...(sizePt !== undefined && { sizePt }), ...(letterSpacingPt !== undefined && { letterSpacingPt }), ...(color && { color }) };
+      return record(of, shows, {
+        edit: (page, members) => ({ kind: 'giveTextFormat', page, members, format }),
+        done: ({ formatGiven }) => t(formatGiven?.changed === false ? 'content.formatSame' : 'content.formatDone'),
+        options: { explain: (error) => formatRefusalText(error, t) },
       });
     },
-    [held, followGroup, follow, followRun, pageChanged, textChanged, lookUnread, touches, apply, say, ask, drop, explain, engine, handle],
+    [record, t],
   );
 
   // After a change made here its text is on while its new look is read: a colour still being dragged is not lost.
@@ -437,6 +477,15 @@ export function useTextLook({ engine, handle, content, group, queue, clipboard, 
     },
     commitOpen,
     refusedReason,
+    /** The text the controls are for; `null` with none, or while its paragraph is not told. */
+    target,
+    /** The text itself, told or not; `null` with none. */
+    text: subject,
+    /** Whether the controls are for its whole paragraph. */
+    whole,
+    /** Whether there is one, not told yet. */
+    untold: subject !== null && target === null,
+    giveFormat,
   };
 }
 

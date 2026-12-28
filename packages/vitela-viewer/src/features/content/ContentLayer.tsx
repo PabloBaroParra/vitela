@@ -48,29 +48,36 @@ interface ContentLayerProps {
   /** The several items selected on this page, or `null`. */
   readonly group?: readonly ContentItem[] | null;
   readonly input: ContentInput;
+  /** Whether the next press is for something else than what lies there: it is reported as a press, and nothing is dragged, gathered or outlined under the pointer. */
+  readonly armed?: boolean;
   /** Drawn over the outlines: the selected run's toolbar and editor. */
   readonly children?: ReactNode;
 }
 
 /**
  * A press on what is selected, which a drag may follow, or on nothing, which a marquee may;
- * or a finger anywhere else, which is a press only if it is lifted where it landed.
+ * or a finger anywhere else, which is a press only if it is lifted where it landed;
+ * or, `armed`, any press, which counts where it began.
  */
 interface Press {
-  readonly kind: 'drag' | 'marquee' | 'tap';
+  readonly kind: 'drag' | 'marquee' | 'tap' | 'armed';
   readonly pointerId: number;
   readonly x: number;
   readonly y: number;
   readonly point: PagePoint;
   readonly additive: boolean;
+  /** Whether it began while `armed`: let go of since, it is no press. */
+  readonly armed: boolean;
 }
 
-export function ContentLayer({ pageIndex, scale, state, hovered, selected, group = null, input, children }: ContentLayerProps) {
+export function ContentLayer({ pageIndex, scale, state, hovered, selected, group = null, input, armed = false, children }: ContentLayerProps) {
   const pointOf = (event: MouseEvent<HTMLDivElement>): PagePoint => {
     const box = event.currentTarget.getBoundingClientRect();
     return toPagePoint(event.clientX - box.left, event.clientY - box.top, scale);
   };
   const press = useRef<Press | null>(null);
+  // What a drag had begun with is not let go of as one.
+  if (armed && (press.current?.kind === 'drag' || press.current?.kind === 'marquee')) press.current = null;
   /** How far the selection's outlines are dragged, in CSS px; `null` while they are not. */
   const [offset, setOffset] = useState<{ x: number; y: number } | null>(null);
   /** The marquee being dragged, in drawn points; `null` while there is none. */
@@ -101,13 +108,14 @@ export function ContentLayer({ pageIndex, scale, state, hovered, selected, group
     <div
       className="content-layer"
       data-state={state?.status ?? 'waiting'}
+      data-armed={armed ? 'true' : undefined}
       data-dragging={offset ? 'true' : undefined}
       data-marquee={marquee ? 'true' : undefined}
       onPointerMove={(event) => {
         const pressed = press.current;
         if (pressed && pressed.pointerId === event.pointerId) {
           const { x, y } = moved(event, pressed);
-          if (pressed.kind === 'tap') return;
+          if (pressed.kind === 'tap' || pressed.kind === 'armed') return;
           if (pressed.kind === 'drag') {
             if (offset || isDrag(x, y)) setOffset({ x, y });
           } else if (marquee || isDrag(x, y)) {
@@ -125,14 +133,15 @@ export function ContentLayer({ pageIndex, scale, state, hovered, selected, group
         const point = pointOf(event);
         const additive = event.shiftKey || event.ctrlKey || event.metaKey;
         const start = (kind: Press['kind']) => {
-          press.current = { kind, pointerId: event.pointerId, x: event.clientX, y: event.clientY, point, additive };
+          press.current = { kind, pointerId: event.pointerId, x: event.clientX, y: event.clientY, point, additive, armed };
           event.currentTarget.setPointerCapture?.(event.pointerId);
         };
-        if (!additive && onDraggable(point)) return start('drag');
+        if (armed && event.pointerType !== 'touch') return start('armed');
+        if (!armed && !additive && onDraggable(point)) return start('drag');
         // A finger here may be the start of a scroll: it waits to be lifted (the browser
         // cancels it if it pans), and is not captured, so the page scrolls under it.
         if (event.pointerType === 'touch') {
-          press.current = { kind: 'tap', pointerId: event.pointerId, x: event.clientX, y: event.clientY, point, additive };
+          press.current = { kind: 'tap', pointerId: event.pointerId, x: event.clientX, y: event.clientY, point, additive, armed };
           return;
         }
         // From where nothing is, a drag is a marquee.
@@ -142,7 +151,13 @@ export function ContentLayer({ pageIndex, scale, state, hovered, selected, group
         const pressed = press.current;
         if (!pressed || pressed.pointerId !== event.pointerId) return;
         press.current = null;
+        if (pressed.armed && !armed) return;
         const { x, y } = moved(event, pressed);
+        if (armed) {
+          // A slip of the mouse counts for where it began; a finger that moved was a scroll.
+          if (pressed.kind === 'armed' || !isDrag(x, y)) input.onSelect(pageIndex, pressed.point);
+          return;
+        }
         if (pressed.kind === 'tap') {
           if (!isDrag(x, y)) pressAt(pressed.point, pressed.additive);
           return;
@@ -163,15 +178,15 @@ export function ContentLayer({ pageIndex, scale, state, hovered, selected, group
       }}
       onDoubleClick={(event) => input.onOpen(pageIndex, pointOf(event))}
     >
-      {grabRect && <Box rect={grabRect} scale={scale} className="content-grab" />}
-      {hovered && !offset && !marquee && !sameBox(hovered, selected) && !group?.some((item) => sameBox(hovered, item)) && (
+      {grabRect && !armed && <Box rect={grabRect} scale={scale} className="content-grab" />}
+      {hovered && !armed && !offset && !marquee && !sameBox(hovered, selected) && !group?.some((item) => sameBox(hovered, item)) && (
         <Outline item={hovered} scale={scale} state="hover" />
       )}
       {selected && <Outline item={selected} scale={scale} state="selected" offset={offset} />}
       {group?.map((item) => <Outline key={`${item.kind}:${item.id}`} item={item} scale={scale} state="selected" offset={offset} />)}
       {groupBox && <Box rect={groupBox} scale={scale} className="content-group" offset={offset} />}
       {marquee && <Box rect={marquee} scale={scale} className="content-marquee" />}
-      {!offset && children}
+      {!offset && !armed && children}
     </div>
   );
 }

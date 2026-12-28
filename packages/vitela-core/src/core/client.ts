@@ -54,6 +54,7 @@ import type {
   ContentClip,
   ContentMembers,
   RestackOffer,
+  TextFormat,
   TextOffer,
   TransformOffer,
   CropOffer,
@@ -241,6 +242,10 @@ export class EngineClient implements Engine {
 
   textOffer(document: DocumentHandle, pageIndex: number, runIds: readonly number[]): Promise<TextOffer | null> {
     return this.send({ kind: 'textOffer', document, pageIndex, runIds });
+  }
+
+  copyTextFormat(document: DocumentHandle, pageIndex: number, runIds: readonly number[]): Promise<TextFormat> {
+    return this.send({ kind: 'copyTextFormat', document, pageIndex, runIds });
   }
 
   restackOffer(document: DocumentHandle, pageIndex: number, members: ContentMembers): Promise<RestackOffer | null> {

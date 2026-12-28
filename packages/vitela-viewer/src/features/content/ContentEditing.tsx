@@ -9,8 +9,9 @@
 // line being typed) and the status row with Insert text, Insert image, Copy,
 // Cut, Paste, Duplicate (`useContentDuplicate`) and the one image file picker
 // (a replacement or an insert), how the selected text looks
-// (`useTextLook`), what is painted over what (`useContentOrder`), mirroring
-// and turning (`useContentTransform`) and cropping (`useContentCrop`).
+// (`useTextLook`) and giving that to another text (`useFormatPainter`), what
+// is painted over what (`useContentOrder`), mirroring and turning
+// (`useContentTransform`) and cropping (`useContentCrop`).
 //
 // While a copy, a cut or a duplicate runs (`clipping`), no edit of the
 // selected item or group is asked for — every edit container counts it as
@@ -18,17 +19,20 @@
 // taken and do nothing: a cut removes the selection itself once it is read,
 // and a duplicate selects its copy instead. A save waits for it to end.
 
-import { useCallback, useContext, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { DocumentHandle, Engine } from '@vitela/core';
 import { useT } from '../../i18n/LocaleContext';
 import { STAMP_ACCEPT } from '../annotations/stamps';
 import type { OpenDocument } from '../document/useDocument';
 import { EditorScopeContext } from '../document/editorScope';
 import { useSaveWaitsFor } from '../save/MarkDirtyContext';
+import type { Reveal } from '../viewer/useReveal';
 import { useSessionClip } from './clipStore';
 import { heldWhileClipping, type ContentQueue } from './contentEdits';
 import type { ContentInput } from './ContentLayer';
 import { ContentStatus } from './ContentStatus';
+import { FormatControls } from './FormatControls';
+import { useSessionFormat } from './formatStore';
 import type { PagePointer } from './selection';
 import { nudgeOf } from './textRuns';
 import { useContentClipboard } from './useContentClipboard';
@@ -38,6 +42,7 @@ import { useContentGroup } from './useContentGroup';
 import { useContentOrder } from './useContentOrder';
 import { useContentMode } from './useContentMode';
 import { useContentTransform } from './useContentTransform';
+import { useFormatPainter } from './useFormatPainter';
 import { useGroupEditing } from './useGroupEditing';
 import { useImageEditing } from './useImageEditing';
 import type { StepRow } from './useItemSteps';
@@ -61,11 +66,13 @@ interface ContentEditingInput {
   readonly queue: ContentQueue & { readonly settled: () => Promise<unknown> };
   /** The positions on screen now (no overscan), or `null` before the first layout. */
   readonly visible: { readonly first: number; readonly last: number } | null;
+  /** Scrolls a box of a page into view. */
+  readonly reveal: Reveal;
   /** Gives the keyboard back to the pages. */
   readonly focusPages: () => void;
 }
 
-export function useContentEditing({ engine, handle, document, active, queue, visible, focusPages }: ContentEditingInput) {
+export function useContentEditing({ engine, handle, document, active, queue, visible, reveal, focusPages }: ContentEditingInput) {
   const { pages, pageIds } = document.info;
   const rotations = useMemo(() => pages.map((page) => page.rotationDegrees), [pages]);
   const content = useContentMode({
@@ -84,6 +91,7 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
   // Where the pointer is over a page: where a pasted key press puts the clip.
   const pointer = useRef<PagePointer | null>(null);
   const pointerNow = useCallback(() => pointer.current, []);
+  const scope = useContext(EditorScopeContext);
   const clipboard = useContentClipboard({
     engine,
     handle,
@@ -94,7 +102,7 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
     store: useSessionClip(),
     pointer: pointerNow,
     visible,
-    scope: useContext(EditorScopeContext),
+    scope,
   });
   // While a copy, a cut or a duplicate runs nothing else edits the selection.
   const { clipping } = clipboard;
@@ -125,14 +133,20 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
   const steps = { engine, handle, content, group, queue, clipboard, typing, commitLook: textLook.commitOpen, lookRefused: textLook.refusedReason, focusPages, row: stepRow, setRow: setStepRow };
   const order = useContentOrder(steps);
   const transform = useContentTransform(steps);
-  // One thing waits for the pages at a time: an insert armed, or a crop begun.
+  // One thing waits for the pages at a time: an insert armed, a crop begun, or a copied format.
   const { disarm: disarmText } = insertion;
   const { disarm: disarmImage } = images;
-  const disarm = useCallback(() => {
+  const disarmInserts = useCallback(() => {
     disarmText();
     disarmImage();
   }, [disarmText, disarmImage]);
-  const crop = useContentCrop(steps, { armed: insertion.armed || images.armed, disarm });
+  /** The painter's `disarm`: it is made further on, of what a crop is part of. */
+  const disarmPainter = useRef(() => {});
+  const disarmForCrop = useCallback(() => {
+    disarmInserts();
+    disarmPainter.current();
+  }, [disarmInserts]);
+  const crop = useContentCrop(steps, { armed: insertion.armed || images.armed, disarm: disarmForCrop });
 
   // The one file picker of the image edits: a replacement or an insert.
   const imageFile = useRef<HTMLInputElement>(null);
@@ -156,13 +170,6 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
     commitInsertion();
     return commitLook();
   }, [commitRun, commitParagraph, commitInsertion, commitLook]);
-  const { settled } = queue;
-  const { settled: clipSettled } = clipboard;
-  const settleWithEditor = useCallback(() => {
-    commitOpen();
-    return clipSettled().then(settled);
-  }, [commitOpen, clipSettled, settled]);
-  useSaveWaitsFor(settleWithEditor);
 
   const { select: contentSelect, hover: contentHover, dropPress } = content;
   const { open: openRun, move: moveRun, onKey: runKey } = textRuns;
@@ -179,6 +186,48 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
     const slot = commitOpen();
     if (slot) renaming(slot);
   }, [dropCrop, commitOpen, renaming]);
+
+  const disarmForPainter = useCallback(() => {
+    disarmInserts();
+    dropCrop();
+  }, [disarmInserts, dropCrop]);
+  const isAsItWas =
+    (!textRuns.editor || textRuns.editor.draft === textRuns.editor.run.text) &&
+    (!paragraphs.editor || paragraphs.editor.draft === paragraphs.editor.block.text) &&
+    (!insertion.editor || insertion.editor.draft.trim() === '');
+  const painter = useFormatPainter({
+    engine,
+    handle,
+    pageCount: pages.length,
+    content,
+    group,
+    queue,
+    clipboard,
+    textLook,
+    store: useSessionFormat(),
+    editor: !typing ? 'none' : isAsItWas ? 'same' : 'changed',
+    commitForPress,
+    disarmOthers: disarmForPainter,
+    visible,
+    reveal,
+    scope,
+    focusPages,
+  });
+  useLayoutEffect(() => {
+    disarmPainter.current = painter.disarm;
+  });
+  // An image picked is ready to be placed only once it is read: then it is the newest.
+  useEffect(() => {
+    if (images.armed) disarmPainter.current();
+  }, [images.armed]);
+  const { press: painterPress, drop: dropGiven, endsDoubleClick, onKey: painterKey, settled: painterSettled } = painter;
+  const { settled } = queue;
+  const { settled: clipSettled } = clipboard;
+  const settleWithEditor = useCallback(() => {
+    commitOpen();
+    return Promise.all([clipSettled(), painterSettled()]).then(settled);
+  }, [commitOpen, clipSettled, painterSettled, settled]);
+  useSaveWaitsFor(settleWithEditor);
   const { move: moveGroup, onKey: groupKey } = groupEdits;
   const { forget } = clipboard;
   const { duplicating } = duplicate;
@@ -203,6 +252,8 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
               contentHover(pageIndex, point);
             },
             onSelect: (pageIndex, point) => {
+              // Armed, the painter takes the press.
+              if (painterPress(pageIndex, point)) return;
               // A press beside an open editor commits it (the press keeps the focus where it is).
               commitForPress();
               forget();
@@ -219,6 +270,8 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
             onToggle: (pageIndex, point) => {
               commitForPress();
               forget();
+              // What the painter still had to do was for what was selected.
+              dropGiven();
               toggle(pageIndex, point);
               focusPages();
             },
@@ -227,12 +280,13 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
               forget();
               // A marquee dragged from a press still waiting for its page is not that press.
               dropPress();
+              dropGiven();
               gather(pageIndex, area, additive);
               focusPages();
             },
             // The press before it selected what is there; nothing opens while `clipping`.
-            onOpen: () => {
-              if (!clipping) openRun();
+            onOpen: (pageIndex, point) => {
+              if (!clipping && !endsDoubleClick(pageIndex, point)) openRun();
             },
             onDrag: (_pageIndex, dx, dy) => {
               if (clipping || duplicating) return;
@@ -258,6 +312,9 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
       commitLook,
       placeText,
       placeImage,
+      painterPress,
+      dropGiven,
+      endsDoubleClick,
       clipping,
       duplicating,
     ],
@@ -266,8 +323,8 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
   /** The keys the pages take for the selected item or group; `true` when one was used. */
   const onKey = useCallback(
     (key: string, shift: boolean, repeat = false) => {
-      // An image being cropped is not moved nor deleted: its keys are the crop's.
-      if (cropKey(key, repeat)) return true;
+      // An image being cropped is not moved nor deleted: its keys are the crop's. Never with the painter armed: each ends the other.
+      if (cropKey(key, repeat) || painterKey(key, repeat)) return true;
       // While `clipping`, a Delete or an arrow would edit what is being read: taken, and nothing done.
       if (clipping && heldWhileClipping(key)) return true;
       // An arrow or a Delete goes by names a size or a colour still held is about to change: that goes in
@@ -281,7 +338,7 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
         insertKey(key) || paragraphKey(key, shift) || groupKey(key, shift) || runKey(key, shift) || imageKey(key, shift) || pathKey(key, shift)
       );
     },
-    [cropKey, clipping, commitLook, moveSelected, insertKey, paragraphKey, groupKey, runKey, imageKey, pathKey],
+    [cropKey, painterKey, clipping, commitLook, moveSelected, insertKey, paragraphKey, groupKey, runKey, imageKey, pathKey],
   );
 
   /** Lets go of everything selected (Escape on the pages). */
@@ -290,9 +347,10 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
     clearSingle();
     clearGroup();
     forget();
-  }, [clearSingle, clearGroup, forget]);
+    dropGiven();
+  }, [clearSingle, clearGroup, forget, dropGiven]);
 
-  return { content, group, textRuns, paragraphs, insertion, images, paths, clipboard, duplicate, textLook, order, transform, crop, input, onKey, clear, imageFile, openImagePicker };
+  return { content, group, textRuns, paragraphs, insertion, images, paths, clipboard, duplicate, textLook, painter, order, transform, crop, input, onKey, clear, imageFile, openImagePicker };
 }
 
 export type ContentEditing = ReturnType<typeof useContentEditing>;
@@ -308,13 +366,14 @@ interface ContentToolbarProps {
 
 /** The mode's status row, with Insert text, Insert image and the image file picker; nothing while the mode is off. */
 export function ContentToolbar({ editing, onDone }: ContentToolbarProps) {
-  const { content, group, insertion, images, clipboard, duplicate, imageFile, openImagePicker } = editing;
+  const { content, group, insertion, images, clipboard, duplicate, painter, imageFile, openImagePicker } = editing;
   return (
     <>
       <ContentStatus
-        status={content.active ? (images.prompt ?? insertion.prompt ?? clipboard.message ?? editing.crop.prompt ?? group.status ?? content.status) : null}
+        status={content.active ? (images.prompt ?? insertion.prompt ?? clipboard.message ?? painter.prompt ?? editing.crop.prompt ?? group.status ?? content.status) : null}
         onDone={onDone}
         textLook={<TextLookControls editing={editing.textLook} />}
+        format={<FormatControls painter={painter} />}
         order={<OrderControls order={editing.order} />}
         transform={<TransformControls editing={editing.transform} />}
         crop={<CropControls editing={editing.crop} />}
@@ -323,12 +382,14 @@ export function ContentToolbar({ editing, onDone }: ContentToolbarProps) {
           if (insertion.armed) return insertion.disarm();
           // One insert armed at a time.
           images.disarm();
+          painter.disarm();
           insertion.arm();
         }}
         inserting={images.armed}
         onInsertImage={() => {
           if (images.armed) return images.disarm();
           insertion.disarm();
+          painter.disarm();
           images.insert(openImagePicker);
         }}
         clipboard={{

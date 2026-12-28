@@ -72,6 +72,9 @@ pub enum ErrorKind {
     /// An image cannot be cropped, or not that much, and why. Each reason has
     /// a name of its own, the one `Engine.cropOffer` says it by.
     CropRefused(pdf_edit::CropRefusal),
+    /// The format of a text cannot be copied, or given to another, and why.
+    /// Each reason has a name of its own.
+    FormatRefused(crate::model::FormatBlock),
     /// The edit names an item with an unsaved edit that only the saved file
     /// can tell from another: it has to be saved, and that file opened.
     SaveFirst,
@@ -104,6 +107,7 @@ impl ErrorKind {
             Self::RestackRefused(refusal) => restack_refusal_name(refusal),
             Self::TransformRefused(block) => transform_block_name(block),
             Self::CropRefused(refusal) => crop_refusal_name(refusal),
+            Self::FormatRefused(block) => format_block_name(block),
             Self::SaveFirst => "SaveFirst",
         }
     }
@@ -145,6 +149,17 @@ fn crop_refusal_name(refusal: pdf_edit::CropRefusal) -> &'static str {
         R::OutOfRange => "CropOutOfRange",
         R::Collapses => "CropCollapses",
         R::Unmeasured => "CropUnmeasured",
+    }
+}
+
+/// `TextFormatRefusal` in packages/vitela-core/src/core/content.ts lists them.
+fn format_block_name(block: crate::model::FormatBlock) -> &'static str {
+    use crate::model::FormatBlock as B;
+    match block {
+        B::Mixed => "FormatMixed",
+        B::Unreadable => "FormatUnreadable",
+        B::BoldFixed => "FormatBoldFixed",
+        B::ItalicFixed => "FormatItalicFixed",
     }
 }
 

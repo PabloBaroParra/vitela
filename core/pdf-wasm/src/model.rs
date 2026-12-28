@@ -205,6 +205,7 @@ mod selection;
 mod sign;
 mod signatures;
 mod text_block;
+mod text_format;
 mod text_run;
 mod text_style;
 mod transform;
@@ -249,6 +250,7 @@ pub use signatures::{
     split_certificates, SignaturesView,
 };
 pub use text_block::TextBlockEdit;
+pub use text_format::{FormatBlock, FormatGiven, TextFormat};
 pub use text_run::TextRunEdit;
 pub use text_style::{TextOffer, TextStyleChange};
 pub use transform::{Mirror, Transform, TransformBlock, TransformOffer};

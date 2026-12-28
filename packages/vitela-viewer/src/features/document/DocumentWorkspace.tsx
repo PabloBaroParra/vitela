@@ -52,6 +52,7 @@ import { unprotectBusy, useUnprotect } from '../protect/useUnprotect';
 import { PropertiesControls } from '../properties/PropertiesControls';
 import { propertiesBusy, useDocumentProperties } from '../properties/useDocumentProperties';
 import { ContentClipContext, useClipStore } from '../content/clipStore';
+import { TextFormatContext, useFormatStore } from '../content/formatStore';
 import { SignatureContext, useSignatureStore } from '../annotations/signatureStore';
 import { AnnotationVisibilityContext, useAnnotationVisibilityStore } from '../annotations/visibilityStore';
 import { useContentGate } from '../content/useContentMode';
@@ -341,6 +342,9 @@ export function DocumentWorkspace({
   // Inside an `EditorSession` the session is the host's, shared with its other workspaces.
   const ownClips = useClipStore();
   const clips = useContext(ContentClipContext) ?? ownClips;
+  // So does the last copied text format.
+  const ownFormats = useFormatStore();
+  const formats = useContext(TextFormatContext) ?? ownFormats;
   // The last drawn signature, kept across documents for "Use last signature" (memory only).
   const ownSignatures = useSignatureStore();
   const signatures = useContext(SignatureContext) ?? ownSignatures;
@@ -656,48 +660,50 @@ export function DocumentWorkspace({
             <MarkDirtyContext.Provider value={save.markDirty}>
               <SaveWaitsForEditsContext.Provider value={save.waitForEdits}>
                 <ContentClipContext.Provider value={clips}>
-                  <SignatureContext.Provider value={signatures}>
-                    <AnnotationVisibilityContext.Provider value={visibility}>
-                      <LayoutSlotsContext.Provider value={slots}>
-                        {/* Each screen mounts afresh on a switch: the viewer then lays out the pages as they are now. */}
-                        {screen === 'view' ? (
-                          <ReportCurrentPageContext.Provider value={reportCurrentPage}>
-                            <DocumentViewer
+                  <TextFormatContext.Provider value={formats}>
+                    <SignatureContext.Provider value={signatures}>
+                      <AnnotationVisibilityContext.Provider value={visibility}>
+                        <LayoutSlotsContext.Provider value={slots}>
+                          {/* Each screen mounts afresh on a switch: the viewer then lays out the pages as they are now. */}
+                          {screen === 'view' ? (
+                            <ReportCurrentPageContext.Provider value={reportCurrentPage}>
+                              <DocumentViewer
+                                key={document.generation}
+                                engine={engine}
+                                document={document}
+                                onEdited={revise}
+                                onStampImage={keepStampImage}
+                                contentEditing={contentEditing}
+                                onContentEditingEnd={endContentEditing}
+                                signing={signing}
+                                onSigningEnd={endSigning}
+                                certificatePlacement={placingCertificate ? certificatePlacement : null}
+                                commentExport={commentExport}
+                                mode={mode as ViewerMode}
+                                tools={
+                                  <WorkspaceTools
+                                    mode={mode as ViewerMode}
+                                    tools={modeTools(mode as ViewerMode)}
+                                    onTrigger={noteTrigger}
+                                    hint={mode === 'edit' && contentEditing ? t('document.editContentHint') : undefined}
+                                  />
+                                }
+                              />
+                            </ReportCurrentPageContext.Provider>
+                          ) : (
+                            <OrganizeScreen
                               key={document.generation}
                               engine={engine}
                               document={document}
                               onEdited={revise}
-                              onStampImage={keepStampImage}
-                              contentEditing={contentEditing}
-                              onContentEditingEnd={endContentEditing}
-                              signing={signing}
-                              onSigningEnd={endSigning}
-                              certificatePlacement={placingCertificate ? certificatePlacement : null}
-                              commentExport={commentExport}
-                              mode={mode as ViewerMode}
-                              tools={
-                                <WorkspaceTools
-                                  mode={mode as ViewerMode}
-                                  tools={modeTools(mode as ViewerMode)}
-                                  onTrigger={noteTrigger}
-                                  hint={mode === 'edit' && contentEditing ? t('document.editContentHint') : undefined}
-                                />
-                              }
+                              onSourcesNamed={nameSources}
+                              pageTools={pageTools}
                             />
-                          </ReportCurrentPageContext.Provider>
-                        ) : (
-                          <OrganizeScreen
-                            key={document.generation}
-                            engine={engine}
-                            document={document}
-                            onEdited={revise}
-                            onSourcesNamed={nameSources}
-                            pageTools={pageTools}
-                          />
-                        )}
-                      </LayoutSlotsContext.Provider>
-                    </AnnotationVisibilityContext.Provider>
-                  </SignatureContext.Provider>
+                          )}
+                        </LayoutSlotsContext.Provider>
+                      </AnnotationVisibilityContext.Provider>
+                    </SignatureContext.Provider>
+                  </TextFormatContext.Provider>
                 </ContentClipContext.Provider>
               </SaveWaitsForEditsContext.Provider>
             </MarkDirtyContext.Provider>

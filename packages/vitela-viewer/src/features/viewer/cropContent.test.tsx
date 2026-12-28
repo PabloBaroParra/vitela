@@ -6,7 +6,7 @@
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EngineError, type ContentImage, type ContentRun, type CropOffer, type CropSides, type Edit, type EditedDocument, type Engine, type PageContent } from '@vitela/core';
+import { EngineError, type ContentClip, type ContentImage, type ContentRun, type CropOffer, type CropSides, type Edit, type EditedDocument, type Engine, type PageContent, type TextFormat } from '@vitela/core';
 import { fakeEngine } from '../../test/fakeEngine';
 import { LocaleProvider } from '../../i18n/LocaleContext';
 import type { OpenDocument } from '../document/useDocument';
@@ -23,6 +23,7 @@ interface Photo {
   readonly top: number;
   readonly inline: boolean;
   readonly hidden: CropSides;
+  readonly pending?: boolean;
 }
 const WIDTH = 200;
 const HEIGHT = 100;
@@ -61,11 +62,11 @@ function croppingEngine(initial: readonly Photo[]) {
   const push = (photos: readonly Photo[]) => {
     states = [...states, { photos, revision: ++revision }];
   };
-  const imageOf = ({ id, left, top, inline, hidden }: Photo): ContentImage => ({
+  const imageOf = ({ id, left, top, inline, hidden, pending = false }: Photo): ContentImage => ({
     kind: 'image',
     id,
     pageIndex: 0,
-    pending: false,
+    pending,
     inline,
     rect: { left: left + hidden.left, top: top + hidden.top, width: WIDTH - hidden.left - hidden.right, height: HEIGHT - hidden.top - hidden.bottom },
   });
@@ -81,6 +82,8 @@ function croppingEngine(initial: readonly Photo[]) {
     textRunStyle: async () => null,
     textRunFontProgram: async () => null,
     checkImageReplacement: async () => {},
+    copyContentSelection: async (): Promise<ContentClip> => ({ pdf: new Uint8Array(), bbox: [0, 0, WIDTH, HEIGHT], rect: { left: 90, top: 550, width: WIDTH, height: HEIGHT }, fromEncrypted: false }),
+    copyTextFormat: async (): Promise<TextFormat> => ({ sizePt: 12 }),
     textOffer: async () => ({ runs: [{ sizePt: 12, color: { r: 0, g: 0, b: 0 }, letterSpacingPt: 0, sizeRefusal: null, colorRefusal: null }], paragraph: null }),
     restackOffer: async () => null,
     transformOffer: async () => ({ refusal: null, angle: 0, oblique: false }),
@@ -91,6 +94,10 @@ function croppingEngine(initial: readonly Photo[]) {
     },
     applyEdit: async (_handle: number, edit: Edit) => {
       edits.push(edit);
+      if (edit.kind === 'pasteContent') {
+        push([...now(), { ...photo, name: 'pasted', id: 9, left: edit.at.x, top: edit.at.y, pending: true }]);
+        return answer();
+      }
       if (edit.kind === 'transformContent') {
         push(now().map((photo) => ({ ...photo, id: photo.id + 10 })));
         return answer({ transformedMembers: { ...edit.members, imageIds: edit.members.imageIds.map((id) => id + 10) } });
@@ -519,6 +526,114 @@ describe('what ends a crop with nothing written', () => {
     expect(cropping()).toBe(true);
     expect(getByRole('button', { name: 'Insert image' }).getAttribute('aria-pressed')).toBe('false');
     expect(edits).toEqual([]);
+  });
+
+  it('a format copied and waiting for a text, which beginning a crop disarms', async () => {
+    const { start, click, press, ready, card, cropping, status, getByRole, queryByRole, getAllByRole, key, type, scroller, selected, edits, asked, layer } = await open();
+    const format = () => queryByRole('button', { name: 'Copy format' });
+    const isArmed = () => format()?.getAttribute('aria-pressed') === 'true';
+    const arm = async () => {
+      await waitFor(() => expect(format()).not.toBeNull());
+      await act(async () => void fireEvent.click(format()!));
+      await waitFor(() => expect(isArmed()).toBe(true));
+    };
+    await start();
+    // Of an image there is no format to copy; the press on the text ends the crop.
+    expect(format()).toBeNull();
+    type('left', '30');
+    click(110, 106);
+    await waitFor(() => expect(status()).toBe('Text “Hello” selected on page 1.'));
+    expect(cropping()).toBe(false);
+    await arm();
+    // The image is no text: nothing is selected, and no crop comes back.
+    click(190, 250);
+    await waitFor(() => expect(status()).toBe('There is no text there to edit.'));
+    expect(isArmed()).toBe(true);
+    // Escape and Enter are the format's.
+    await key(scroller(), 'Escape');
+    expect(isArmed()).toBe(false);
+    click(190, 270);
+    await ready();
+    expect(cropping()).toBe(false);
+
+    // An image can be the one selected while it waits: a pasted one.
+    await act(async () => void fireEvent.click(getAllByRole('button', { name: 'Copy' }).at(-1)!));
+    click(110, 106);
+    await arm();
+    await act(async () => void fireEvent.click(getByRole('button', { name: 'Paste' })));
+    await waitFor(() => expect(card()).not.toBeNull());
+    await ready();
+    expect(isArmed()).toBe(true);
+    await press('crop');
+    expect(cropping()).toBe(true);
+    expect(isArmed()).toBe(false);
+    expect(layer().dataset.armed).toBeUndefined();
+    expect(status()).toContain('Drag');
+    // Now they are the crop's.
+    await key(scroller(), 'Escape');
+    expect(cropping()).toBe(false);
+    expect(selected()).toBe(1);
+    await press('crop');
+    type('left', '20');
+    await key(scroller(), 'Enter');
+    await waitFor(() => expect(asked).toEqual(['pasted 20 0 0 0']));
+    expect(edits.map(({ kind }) => kind)).toEqual(['pasteContent', 'cropImage']);
+  });
+
+  it('a format waiting stays over a turn and a mirror, and an image picked for the page lets it go', async () => {
+    const { click, ready, card, getByRole, getAllByRole, queryByRole, edits, container } = await open();
+    const format = () => queryByRole('button', { name: 'Copy format' })?.getAttribute('aria-pressed');
+    click(190, 250);
+    await ready();
+    await act(async () => void fireEvent.click(getAllByRole('button', { name: 'Copy' }).at(-1)!));
+    click(110, 106);
+    await waitFor(() => expect(format()).toBe('false'));
+    await act(async () => void fireEvent.click(getByRole('button', { name: 'Copy format' })));
+    await waitFor(() => expect(format()).toBe('true'));
+    await act(async () => void fireEvent.click(getByRole('button', { name: 'Paste' })));
+    await waitFor(() => expect(card()).not.toBeNull());
+    for (const name of ['Rotate 90° left', 'Mirror horizontally']) {
+      await ready();
+      await act(async () => void fireEvent.click(getByRole('button', { name })));
+      await waitFor(() => expect(edits.at(-1)?.kind).toBe('transformContent'));
+      expect(format()).toBe('true');
+    }
+    expect(edits).toHaveLength(3);
+    const file = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], 'a.png', { type: 'image/png' });
+    await act(async () => void fireEvent.click(getByRole('button', { name: 'Insert image' })));
+    expect(format()).not.toBe('true');
+    // Copied again before the file is chosen: that is the newer then.
+    click(110, 106);
+    await waitFor(() => expect(format()).toBe('false'));
+    await act(async () => void fireEvent.click(getByRole('button', { name: 'Copy format' })));
+    await waitFor(() => expect(format()).toBe('true'));
+    await act(async () => void fireEvent.change(container.querySelector('.viewer__image-file')!, { target: { files: [file] } }));
+    await waitFor(() => expect(getByRole('button', { name: 'Insert image' }).getAttribute('aria-pressed')).toBe('true'));
+    expect(format()).not.toBe('true');
+  });
+
+  it('nothing of a format that was still being copied when it was begun', async () => {
+    const copy = gate();
+    const { click, press, ready, card, cropping, getByRole, getAllByRole, queryByRole } = await open(undefined, () => ({
+      copyTextFormat: async () => {
+        await copy.wait();
+        return { sizePt: 12 };
+      },
+    }));
+    click(190, 250);
+    await ready();
+    await act(async () => void fireEvent.click(getAllByRole('button', { name: 'Copy' }).at(-1)!));
+    click(110, 106);
+    await waitFor(() => expect(queryByRole('button', { name: 'Copy format' })).not.toBeNull());
+    await act(async () => void fireEvent.click(getByRole('button', { name: 'Copy format' })));
+    await waitFor(() => expect(copy.waiting()).toBe(1));
+    await act(async () => void fireEvent.click(getByRole('button', { name: 'Paste' })));
+    await waitFor(() => expect(card()).not.toBeNull());
+    await ready();
+    await press('crop');
+    await copy.land();
+    expect(cropping()).toBe(true);
+    expect(queryByRole('button', { name: 'Copy format' })).toBeNull();
   });
 
   it('a press elsewhere, which says what it selects and not that a field was put back', async () => {

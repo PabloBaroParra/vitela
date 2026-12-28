@@ -10,9 +10,9 @@
 //
 // - A crop begun belongs to one image of one read of its page (`signature`).
 //   Anything else selected, any other step, an undo, a copy being read, text
-//   being typed, an insert being armed or the end of the mode ends it, for good
+//   being typed, an insert or a copied format being armed or the end of the mode ends it, for good
 //   and with nothing written: it is never applied to another image. Beginning
-//   one disarms an insert.
+//   one disarms both.
 // - Applied while nothing may be asked for (a pointer is down on the page), it
 //   stays as it is.
 // - What is typed shows at once. What is no length, or would hide the image,
@@ -83,7 +83,7 @@ interface Draft {
 /** The keys the pages take while an image is cropped: any other step would be of what is not settled yet. */
 const TAKEN = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Delete', 'Backspace']);
 
-/** The inserts that wait for a press on a page. */
+/** What else waits for a press on a page: `armed`, an insert; `disarm` lets go of a copied format too. */
 interface Inserts {
   readonly armed: boolean;
   readonly disarm: () => void;

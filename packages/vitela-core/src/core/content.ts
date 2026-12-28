@@ -356,6 +356,61 @@ export interface TextStyleEdit {
 }
 
 /**
+ * The format of a text (`copyTextFormat`): what is the same all along it of
+ * these, and nothing of the rest. Its font, its alignment and its line
+ * spacing are no part of it. A plain value, of no document: keep it and give
+ * it to any text (`giveTextFormat`), where what it does not say stays.
+ */
+export interface TextFormat {
+  /** In points as the reader sees it, to two decimals. */
+  readonly sizePt?: number;
+  /** What is added after each letter, the same way. */
+  readonly letterSpacingPt?: number;
+  readonly color?: Rgb;
+  readonly bold?: boolean;
+  readonly italic?: boolean;
+  readonly underline?: boolean;
+}
+
+/**
+ * Why a format is not copied: the texts have nothing in common, or how they
+ * look cannot be read. And why one is not given: that too, or the text's own
+ * font is bold, or italic, and the page has no plain one to write it in.
+ * Each is the `name` of the error it rejects with (`textFormatRefusal`).
+ */
+export type TextFormatRefusal = 'FormatMixed' | 'FormatUnreadable' | 'FormatBoldFixed' | 'FormatItalicFixed';
+
+/**
+ * Gives `format` to every text run among `members`, on page position `page`.
+ * Page content: one undo step whatever changes, whole or not at all, that the
+ * pixels show at once and `paintRevision` moves for. What the text has
+ * already is left alone, and one that looks so in all of it records nothing.
+ * `EditedDocument.formatGiven` says which it was, and what the members are
+ * called after it.
+ *
+ * Rejects as `contentEditingRefusal` says (`EditNotPermitted`, or
+ * `TextExtractionDenied`), then `PageIndexOutOfBounds`,
+ * `UnsupportedOperation` for members with no text or an item the page does not
+ * hold now, a `TextFormatRefusal`, or as `setTextStyle` for text that cannot
+ * take the size, the letter spacing or the colour (`textStyleRefusal` names
+ * the reason).
+ */
+export interface TextFormatEdit {
+  readonly kind: 'giveTextFormat';
+  readonly page: number;
+  readonly members: ContentMembers;
+  readonly format: TextFormat;
+}
+
+/** What a `giveTextFormat` did. */
+export interface FormatGiven {
+  /** Whether it is a step: not when the text looked so already. */
+  readonly changed: boolean;
+  /** Its members by the ids their page has for them now, each kind in the order given; `null` when one cannot be told. */
+  readonly members: ContentMembers | null;
+}
+
+/**
  * Where a selection goes in the order its page paints things, later on top:
  * over the next item that overlaps it, under the next one, over everything or
  * under everything.

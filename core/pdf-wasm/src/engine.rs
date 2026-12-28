@@ -55,6 +55,7 @@ mod selection;
 mod sign;
 mod signatures;
 mod text_block;
+mod text_format;
 mod text_run;
 mod text_style;
 mod transform;

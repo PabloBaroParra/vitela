@@ -2,7 +2,7 @@
 // (core/pdf-wasm/src/error.rs) and the worker forwards that name, so the UI
 // branches on `name` and shows `message` as is.
 
-import type { CropRefusal, RestackRefusal, TransformRefusal } from './content.js';
+import type { CropRefusal, RestackRefusal, TextFormatRefusal, TransformRefusal } from './content.js';
 
 /** The failure kinds the UI branches on. Others are shown generically. */
 export const PASSWORD_REQUIRED = 'PasswordRequired';
@@ -61,6 +61,14 @@ export const CROP_REFUSALS: readonly CropRefusal[] = ['CropInline', 'CropInForm'
 /** `kind` as a `CropRefusal`, or `null` for any other. */
 export function cropRefusal(kind: string | null): CropRefusal | null {
   return CROP_REFUSALS.find((refusal) => refusal === kind) ?? null;
+}
+
+/** Why the format of a text is not copied, or given to another: each reason is a kind of its own. */
+export const TEXT_FORMAT_REFUSALS: readonly TextFormatRefusal[] = ['FormatMixed', 'FormatUnreadable', 'FormatBoldFixed', 'FormatItalicFixed'];
+
+/** `kind` as a `TextFormatRefusal`, or `null` for any other. */
+export function textFormatRefusal(kind: string | null): TextFormatRefusal | null {
+  return TEXT_FORMAT_REFUSALS.find((refusal) => refusal === kind) ?? null;
 }
 
 /** A failure reported by the engine, carrying the core's kind as `name`. */

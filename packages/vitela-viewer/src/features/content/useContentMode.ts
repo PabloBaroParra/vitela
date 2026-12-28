@@ -313,6 +313,16 @@ export function useContentMode({
     [keyAt],
   );
   /**
+   * Says that the edit of `slot` (`null`: of a group, beside it) has ended
+   * with nothing done: it may have been too quick for any render to see it run.
+   */
+  const followEnded = useCallback((slot: AnswerSlot | null) => {
+    setFollowing((waiting) => {
+      const isOf = slot ? waiting?.sought.kind === 'answered' && waiting.sought.slot === slot : waiting?.sought.kind === 'removed';
+      return waiting && isOf ? { ...waiting, seenPending: true } : waiting;
+    });
+  }, []);
+  /**
    * Selects again, once page `index` has been edited and read anew, the
    * image or path (`kind`) now at `expected` (`null`: it was removed, select
    * nothing). Call it with the edit, before the step lands.
@@ -418,6 +428,7 @@ export function useContentMode({
     wants,
     follow,
     followAnswered,
+    followEnded,
     followImage: followImageAt,
     followPath: followPathAt,
     /** Whether an edited run, image or path is still to be found again (its page not read yet). */

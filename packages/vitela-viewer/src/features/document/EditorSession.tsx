@@ -1,5 +1,5 @@
 // One editor session over several workspaces. A workspace keeps its own
-// session (the content clipboard's clip, the last drawn signature for "Use
+// session (the content clipboard's clip, the last copied text format, the last drawn signature for "Use
 // last signature", whether annotations are shown, all in memory only) unless it is inside an
 // `EditorSession`: then every workspace inside shares the one session, so a
 // host with one workspace per document (apps/web's document tabs) copies in
@@ -9,16 +9,20 @@ import type { ReactNode } from 'react';
 import { SignatureContext, useSignatureStore } from '../annotations/signatureStore';
 import { AnnotationVisibilityContext, useAnnotationVisibilityStore } from '../annotations/visibilityStore';
 import { ContentClipContext, useClipStore } from '../content/clipStore';
+import { TextFormatContext, useFormatStore } from '../content/formatStore';
 
 export function EditorSession({ children }: { readonly children: ReactNode }) {
   const clips = useClipStore();
+  const formats = useFormatStore();
   const signatures = useSignatureStore();
   const visibility = useAnnotationVisibilityStore();
   return (
     <ContentClipContext.Provider value={clips}>
-      <SignatureContext.Provider value={signatures}>
-        <AnnotationVisibilityContext.Provider value={visibility}>{children}</AnnotationVisibilityContext.Provider>
-      </SignatureContext.Provider>
+      <TextFormatContext.Provider value={formats}>
+        <SignatureContext.Provider value={signatures}>
+          <AnnotationVisibilityContext.Provider value={visibility}>{children}</AnnotationVisibilityContext.Provider>
+        </SignatureContext.Provider>
+      </TextFormatContext.Provider>
     </ContentClipContext.Provider>
   );
 }

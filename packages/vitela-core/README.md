@@ -313,6 +313,16 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   that changed may be anywhere, so do not look for it by its place. Some
   refusals are known only by trying: `textStyleRefusal(error)` reads the same
   `TextStyleRefusal` from what it rejects with, or `null`.
+  The format of one text given to another: `copyTextFormat(handle, pageIndex,
+  runIds)` answers a `TextFormat` — `sizePt`, `letterSpacingPt`, `color`,
+  `bold`, `italic`, `underline`, each only when it is the same all along the
+  runs. It is a plain value of no document: keep it and give it to any text
+  with a `giveTextFormat` edit (`page`, `members`, `format`), one step whole or
+  not at all. Its answer has `formatGiven`: `changed` (`false` when the text
+  looked so already, which records nothing) and `members`, as `styledMembers`
+  above. Both reject with a `TextFormatRefusal` as their kind
+  (`textFormatRefusal` tells one), and giving it also as `setTextStyle` does
+  (`textStyleRefusal`).
   What is painted over what: `restackOffer(handle, pageIndex, members)` reads
   which ways a selection can go — `forward` (over the next item that overlaps
   it), `backward`, `toFront`, `toBack`, each `null` when it can or a

@@ -37,7 +37,7 @@ function setup() {
     settled: async () => {},
   };
   const hook = renderHook(() =>
-    useContentEditing({ engine, handle: 1, document, active: true, queue, visible: { first: 0, last: 0 }, focusPages: () => {} }),
+    useContentEditing({ engine, handle: 1, document, active: true, queue, visible: { first: 0, last: 0 }, reveal: () => {}, focusPages: () => {} }),
   );
   const answer = async () => {
     await act(async () => answerCopy());
