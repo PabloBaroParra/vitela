@@ -121,12 +121,19 @@ public sealed partial class MainWindow
         }
         if (await DropContentCopyAsync(ContentSelection.Empty(completed.Block.PageIndex).Toggle(completed.Block), completed.Origin, completed.Current)) return;
 
+        await MoveTextBlockAsync(completed.SessionId, completed.Block, dx, dy);
+    }
+
+    /// <summary>Moves <paramref name="block"/> by a drag or a typed position. False when it stayed.</summary>
+    private async Task<bool> MoveTextBlockAsync(string sessionId, ContentTextBlock block, double dx, double dy)
+    {
         SetBusy(true);
         try
         {
-            var result = await _facade.MoveTextBlockAsync(completed.SessionId, completed.Block, dx, dy);
-            if (_session?.SessionId != completed.SessionId) return;
-            await AfterTextBlockEditAsync(completed.Block.PageIndex, result, I18n.T("edit-text-moved-save"), completed.Block);
+            var result = await _facade.MoveTextBlockAsync(sessionId, block, dx, dy);
+            if (_session?.SessionId != sessionId) return false;
+            await AfterTextBlockEditAsync(block.PageIndex, result, I18n.T("edit-text-moved-save"), block);
+            return result.IsSuccess;
         }
         finally
         {

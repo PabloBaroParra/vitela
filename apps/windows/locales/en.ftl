@@ -528,6 +528,20 @@ edit-clipboard-pasted-count =
         [one] Pasted { $count } item — drag inside the dashed box to place them.
        *[other] Pasted { $count } items — drag inside the dashed box to place them.
     }
+edit-inspector-text = Text · Page { $page }
+edit-inspector-image = Image · Page { $page }
+edit-inspector-shape = Shape · Page { $page }
+edit-inspector-group = Selection · Page { $page }
+edit-inspector-x = X
+edit-inspector-y = Y
+edit-inspector-width = W
+edit-inspector-height = H
+edit-inspector-x-name = X position from the page's left edge, in { $unit }
+edit-inspector-y-name = Y position from the page's top edge, in { $unit }
+edit-inspector-width-name = Width, in { $unit }
+edit-inspector-height-name = Height, in { $unit }
+edit-inspector-lock = Keep proportions
+edit-inspector-invalid = That value would leave the selection off the page or too small. The field was put back.
 drag-cancelled = Drag cancelled.
 # $count (Number) - items the duplicate copied.
 edit-clipboard-duplicated =

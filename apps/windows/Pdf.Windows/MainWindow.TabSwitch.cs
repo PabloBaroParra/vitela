@@ -110,7 +110,8 @@ public sealed partial class MainWindow
             SetBusy(false);
             RestoreAnnotationControls();
         }
-        if (!settled) AnnotationStatus.Text = I18n.T("tabs-finish-editing");
+        // A refused position or size says why itself.
+        if (!settled && _pump.Box is not null) AnnotationStatus.Text = I18n.T("tabs-finish-editing");
         return settled;
     }
 

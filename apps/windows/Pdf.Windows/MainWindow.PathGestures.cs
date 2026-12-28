@@ -170,19 +170,26 @@ public sealed partial class MainWindow
             return;
         }
 
+        await RecordPathBoundsAsync(completed.SessionId, completed.Path, after, completed.Corner is not null);
+    }
+
+    /// <summary>Records <paramref name="edited"/> at a new box, dragged or typed there. False when it stayed.</summary>
+    private async Task<bool> RecordPathBoundsAsync(string sessionId, ContentPath edited, AnnotationRect after, bool resize)
+    {
         _editingPath = true;
         _pathEditPreview = after;
         SetBusy(true);
         RedrawContentPathSelection();
         try
         {
-            if (await CurrentContentPathAsync(completed.SessionId, completed.Path) is not { } current) return;
-            var result = completed.Corner is null
-                ? await _facade.MovePathAsync(completed.SessionId, current, after.X, after.Y)
-                : await _facade.SetPathBoundsAsync(completed.SessionId, current, after);
-            if (_session?.SessionId != completed.SessionId) return;
-            await AfterPathEditAsync(completed.Path, result,
-                completed.Corner is null ? I18n.T("edit-shape-moved-save") : I18n.T("edit-shape-resized-save"));
+            if (await CurrentContentPathAsync(sessionId, edited) is not { } current) return false;
+            var result = !resize
+                ? await _facade.MovePathAsync(sessionId, current, after.X, after.Y)
+                : await _facade.SetPathBoundsAsync(sessionId, current, after);
+            if (_session?.SessionId != sessionId) return false;
+            await AfterPathEditAsync(edited, result,
+                !resize ? I18n.T("edit-shape-moved-save") : I18n.T("edit-shape-resized-save"));
+            return result.IsSuccess;
         }
         finally
         {

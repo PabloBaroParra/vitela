@@ -16,7 +16,9 @@ public sealed partial class MainWindow
         // History settling intentionally closes without sending the paused text.
         // Lifecycle writes/replacements must commit it instead, and keep a refused box.
         await CommitContentEditorAsync();
+        var geometrySettled = await SettleGeometryAsync();
         await _formFillTail;
+        if (!geometrySettled) return false;
         if (_pump.Box is null) return true;
         AnnotationStatus.Text = I18n.T("open-resolve-inline-edit");
         return false;

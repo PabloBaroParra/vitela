@@ -33,6 +33,16 @@ public static class MeasureUnits
         _ => points * 25.4 / 72.0,
     };
 
+    /// <summary><paramref name="value"/> of this unit in points.</summary>
+    public static double ToPoints(this MeasureUnit unit, double value) => value / unit.OfPoints(1);
+
+    /// <summary><paramref name="points"/> in this unit without its symbol, at the precision of a position; Spanish writes a comma.</summary>
+    public static string Coordinate(this MeasureUnit unit, double points, bool comma)
+    {
+        var text = unit.OfPoints(points).ToString(unit is MeasureUnit.Cm or MeasureUnit.In ? "F2" : "F1", System.Globalization.CultureInfo.InvariantCulture);
+        return comma ? text.Replace('.', ',') : text;
+    }
+
     /// <summary>The decimals a page size is written with.</summary>
     public static int SizeDecimals(this MeasureUnit unit) => unit switch
     {
