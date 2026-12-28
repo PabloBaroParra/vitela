@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace Pdf.Windows.Facade;
 
 /// <summary>
@@ -72,4 +74,38 @@ public sealed class ContentTextBlock
 
     /// <summary>Whether this is more than one run — the case the block commands exist for.</summary>
     public bool IsMultiRun => Runs.Count > 1;
+
+    /// <summary>pdf_edit's IMPLIED_SPACE: a wider gap, as a fraction of the height, is a space the file left out.</summary>
+    private const double ImpliedSpace = 0.15;
+
+    /// <summary>
+    /// This block with only the runs <paramref name="keep"/> takes; null when
+    /// that is none. Text landing close to other text reads as one block with
+    /// it, though only its own runs were pasted or moved.
+    /// </summary>
+    internal ContentTextBlock? Keeping(Func<ContentTextRun, bool> keep)
+    {
+        ContentTextRun[] runs = [.. Runs.Where(keep)];
+        if (runs.Length == Runs.Count) return this;
+        if (runs.Length == 0) return null;
+        var (text, lines) = (new StringBuilder(runs[0].Text), 1);
+        for (var at = 1; at < runs.Length; at++)
+        {
+            // Lines run from the top: one whose middle is below the last run starts another.
+            if (runs[at].Bounds.Y + runs[at].Bounds.Height / 2 < runs[at - 1].Bounds.Y)
+            {
+                text.Append('\n');
+                lines++;
+            }
+            else if (runs[at].Bounds.X - (runs[at - 1].Bounds.X + runs[at - 1].Bounds.Width) > ImpliedSpace * Math.Max(runs[at - 1].Bounds.Height, runs[at].Bounds.Height)
+                && !char.IsWhiteSpace(runs[at - 1].Text.LastOrDefault()) && !char.IsWhiteSpace(runs[at].Text.FirstOrDefault()))
+            {
+                text.Append(' ');
+            }
+            text.Append(runs[at].Text);
+        }
+        var (left, bottom) = (runs.Min(run => run.Bounds.X), runs.Min(run => run.Bounds.Y));
+        AnnotationRect bounds = new(left, bottom, runs.Max(run => run.Bounds.X + run.Bounds.Width) - left, runs.Max(run => run.Bounds.Y + run.Bounds.Height) - bottom);
+        return new(runs, bounds, text.ToString(), lines, lines > 1 ? Leading : null);
+    }
 }

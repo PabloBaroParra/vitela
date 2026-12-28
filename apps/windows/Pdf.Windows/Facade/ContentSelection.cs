@@ -75,13 +75,20 @@ public sealed class ContentSelection
         return new AnnotationRect(left, bottom, right - left, top - bottom);
     }
 
-    public bool Contains(ContentTextBlock block) => Blocks.Any(member => member.First.Id == block.First.Id);
+    /// <summary>
+    /// Whether all of <paramref name="block"/> is selected. By its runs: a
+    /// member can be only part of what the page reads as one block.
+    /// </summary>
+    public bool Contains(ContentTextBlock block) => block.Runs.All(run => RunIds.Contains(run.Id));
+
+    private HashSet<ulong> RunIds => _runIds ??= [.. Blocks.SelectMany(block => block.Runs).Select(run => run.Id)];
+    private HashSet<ulong>? _runIds;
     public bool Contains(ContentImage image) => Images.Any(member => member.Id == image.Id);
     public bool Contains(ContentPath path) => Paths.Any(member => member.Id == path.Id);
 
     public ContentSelection Toggle(ContentTextBlock block) => Contains(block)
-        ? new(PageIndex, [.. Blocks.Where(member => member.First.Id != block.First.Id)], Images, Paths)
-        : new(PageIndex, [.. Blocks, block], Images, Paths);
+        ? new(PageIndex, Without([block]), Images, Paths)
+        : new(PageIndex, [.. Without([block]), block], Images, Paths);
 
     public ContentSelection Toggle(ContentImage image) => Contains(image)
         ? new(PageIndex, Blocks, [.. Images.Where(member => member.Id != image.Id)], Paths)
@@ -91,6 +98,22 @@ public sealed class ContentSelection
         ? new(PageIndex, Blocks, Images, [.. Paths.Where(member => member.Id != path.Id)])
         : new(PageIndex, Blocks, Images, [.. Paths, path]);
 
+    /// <summary>These members and <paramref name="other"/>'s, each once; a block partly selected is then whole.</summary>
+    public ContentSelection With(ContentSelection other)
+    {
+        ContentTextBlock[] blocks = [.. other.Blocks.Where(block => !Contains(block))];
+        var (images, paths) = (Images.Select(image => image.Id).ToHashSet(), Paths.Select(path => path.Id).ToHashSet());
+        return new(PageIndex, [.. Without(blocks), .. blocks],
+            [.. Images, .. other.Images.Where(image => !images.Contains(image.Id))],
+            [.. Paths, .. other.Paths.Where(path => !paths.Contains(path.Id))]);
+    }
+
+    private ContentTextBlock[] Without(ContentTextBlock[] blocks)
+    {
+        var gone = blocks.SelectMany(block => block.Runs).Select(run => run.Id).ToHashSet();
+        return Keeping(Blocks, run => !gone.Contains(run.Id));
+    }
+
     /// <summary>
     /// The same members as <paramref name="content"/> reads them now, matched
     /// by id — what a moved selection becomes once the page is re-read. A
@@ -98,20 +121,26 @@ public sealed class ContentSelection
     /// </summary>
     public ContentSelection Reread(PageContent content) =>
         new(PageIndex,
-            [.. content.TextBlocks.Where(block => Blocks.Any(member => block.Runs.Any(run => run.Id == member.First.Id)))],
+            Keeping(content.TextBlocks, run => RunIds.Contains(run.Id)),
             [.. content.Images.Where(Contains)],
             [.. content.Paths.Where(Contains)]);
 
+    private static ContentTextBlock[] Keeping(IEnumerable<ContentTextBlock> blocks, Func<ContentTextRun, bool> keep) =>
+        [.. blocks.Select(block => block.Keeping(keep)).OfType<ContentTextBlock>()];
+
     /// <summary>
-    /// Only the members that exist because of a pending edit — what a paste
-    /// just added (B25 T-209), told apart from the page's own items by their
-    /// synthetic ids.
+    /// The pending members of <paramref name="now"/> that <paramref name="before"/>
+    /// did not have: what one paste added, even over an earlier one.
     /// </summary>
-    public ContentSelection OnlyPending() =>
-        new(PageIndex,
-            [.. Blocks.Where(block => block.Runs.All(run => IsPendingId(run.Id)))],
-            [.. Images.Where(image => IsPendingId(image.Id))],
-            [.. Paths.Where(path => IsPendingId(path.Id))]);
+    public static ContentSelection AddedSince(PageContent before, PageContent now)
+    {
+        var known = before.TextRuns.Select(run => run.Id).Concat(before.Images.Select(image => image.Id)).Concat(before.Paths.Select(path => path.Id)).ToHashSet();
+        bool Added(ulong id) => IsPendingId(id) && !known.Contains(id);
+        return new(now.PageIndex,
+            Keeping(now.TextBlocks, run => Added(run.Id)),
+            [.. now.Images.Where(image => Added(image.Id))],
+            [.. now.Paths.Where(path => Added(path.Id))]);
+    }
 
     /// <summary>
     /// Whether <paramref name="id"/> names an item only a pending edit adds.

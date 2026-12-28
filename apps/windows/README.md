@@ -1192,6 +1192,10 @@ survives opening another document and pastes there too; the copied text also
 goes on the system clipboard for other apps. Outside Edit content, or with no
 clip held, Ctrl+C copies page text and Ctrl+V pastes a bitmap as before.
 
+Ctrl+D duplicates the selection a step down and right on its own page, as one
+undo step, and selects the copy (`MainWindow.DuplicateContent.cs`). It leaves both
+clipboards alone. `Tests/ContentSelectionSmoke.targets` covers it.
+
 Until the save, pasted content moves only as a whole: editing part of it,
 deleting it (undo takes a paste back) or copying it again is refused with a
 sentence saying so. Content with an unsaved edit is not copied, because the

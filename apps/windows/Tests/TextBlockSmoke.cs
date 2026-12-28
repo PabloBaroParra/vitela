@@ -27,7 +27,7 @@ public partial class App : Application
                 + "double-click opens one editor over it; typing in two writes is one undo step; Delete on the "
                 + "selection, and Delete text in a block editor, remove the block and one undo restores it; the save "
                 + "reopens with the retyped block as one run; typed-in and retyped one-run text can be selected end to end and deleted before a save; an image dragged twice before a save keeps its frame on it and "
-                + "one undo puts it back.");
+                + "each drag undoes on its own.");
         }
         catch (Exception error) { File.WriteAllText(Path.Combine(output, "text-block-smoke.log"), "FAIL " + error); }
         finally { _window.Close(); }
@@ -144,7 +144,7 @@ public sealed partial class MainWindow
         await RequireBlocksAsync("after deleting retyped text", "PRESUPUESTO N 3.725/1");
 
         // An image dragged twice before a save: the frame follows it each
-        // time, the second drag is not refused, and one undo puts it back.
+        // time, the second drag is not refused, and each is its own undo step.
         await OpenTextBlockSmokeAsync(HeadingPdf());
         SetContentEditMode(true);
         await BeginContentGestureAsync(_slots[0], 0, new AnnotationPoint(430, 520), null!);
@@ -155,9 +155,12 @@ public sealed partial class MainWindow
         if (_contentImageDrag is null) throw new Exception($"The moved image could not be dragged again. Status: {AnnotationStatus.Text}");
         await CompleteContentImageDragAsync(new AnnotationPoint(460, 510));
         RequireImage(new AnnotationRect(430, 490, 60, 40), "after the second drag");
-        await ApplyHistoryAsync(true);
-        var restored = (await _facade.PageContentAsync(_session!.SessionId, 0)).Value!.Images.Single().Bounds;
-        if (!Near(restored, new AnnotationRect(400, 500, 60, 40))) throw new Exception($"One undo left the image at {restored}.");
+        foreach (var back in new AnnotationRect[] { new(420, 480, 60, 40), new(400, 500, 60, 40) })
+        {
+            await ApplyHistoryAsync(true);
+            var restored = (await _facade.PageContentAsync(_session!.SessionId, 0)).Value!.Images.Single().Bounds;
+            if (!Near(restored, back)) throw new Exception($"An undo left the image at {restored}, not {back}.");
+        }
 
         if (Environment.GetEnvironmentVariable("VITELA_SMOKE_KEYS") == "1") await RealDeleteKeyAsync(output);
     }

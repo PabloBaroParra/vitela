@@ -488,6 +488,11 @@ edit-clipboard-pasted-count =
         [one] { $count } elemento pegado: arrástralo dentro del recuadro discontinuo para colocarlo.
        *[other] { $count } elementos pegados: arrástralos dentro del recuadro discontinuo para colocarlos.
     }
+edit-clipboard-duplicated =
+    { $count ->
+        [one] { $count } elemento duplicado. Los cambios están pendientes de guardar.
+       *[other] { $count } elementos duplicados. Los cambios están pendientes de guardar.
+    }
 edit-no-content-images = La página visible no tiene imágenes de contenido editables.
 edit-image-choice = Imagen
 edit-image-choice-item = Imagen { $index }: X { $x }; Y { $y } pt

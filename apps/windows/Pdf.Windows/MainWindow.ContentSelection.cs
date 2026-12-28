@@ -239,10 +239,7 @@ public sealed partial class MainWindow
         }
 
         var gathered = ContentSelection.Gather(content, MarqueeRect(completed), DrawnBounds);
-        var selection = completed.Base ?? ContentSelection.Empty(completed.PageIndex);
-        foreach (var block in gathered.Blocks.Where(block => !selection.Contains(block))) selection = selection.Toggle(block);
-        foreach (var image in gathered.Images.Where(image => !selection.Contains(image))) selection = selection.Toggle(image);
-        foreach (var path in gathered.Paths.Where(path => !selection.Contains(path))) selection = selection.Toggle(path);
+        var selection = completed.Base?.With(gathered) ?? gathered;
         SetContentSelection(selection.IsEmpty ? null : selection);
         if (selection.IsEmpty)
         {

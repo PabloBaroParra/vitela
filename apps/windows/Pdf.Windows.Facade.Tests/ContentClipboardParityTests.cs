@@ -19,6 +19,7 @@ internal static class ContentClipboardParityTests
         await ARefusedCopyKeepsTheCoreSentenceAsync();
         await NonFiniteCornersNeverReachTheCoreAsync();
         await ALonePastedImageIsSelectedAsAnImageAsync();
+        await ASecondPasteIsToldApartFromTheFirstAsync();
     }
 
     private static async Task<(FakeCore Core, PdfDocumentFacade Facade, string Session, ContentSelection Selection)> OpenAsync()
@@ -94,12 +95,60 @@ internal static class ContentClipboardParityTests
         var content = (await facade.PageContentAsync(session.SessionId, 0)).Value!;
         var everything = ContentSelection.Gather(content, new AnnotationRect(0, 0, 612, 792), block => block.Bounds);
 
-        var pasted = everything.OnlyPending();
+        using var plain = new PdfDocumentFacade(new FakeCore { PageTextRuns = [Cliente], PageImages = [Logo], PagePaths = [Frame] }, new RecordingLogger());
+        var before = (await plain.PageContentAsync((await plain.OpenAsync(new DocumentSource("quote.pdf", [1]))).Value!.SessionId, 0)).Value!;
+        var pasted = ContentSelection.AddedSince(before, content);
         Assert(pasted.LoneImage is { } lone && lone.Id == pendingLogo.Id, "one pasted image alone is an image selection");
         Assert(everything.LoneImage is null, "an image among text and paths is not");
         Assert(ContentSelection.Empty(0).LoneImage is null, "nothing is not");
         Assert(ContentSelection.IsPendingId(pendingLogo.Id) && !ContentSelection.IsPendingId(Logo.Id),
             "pending ids are told apart from the file's own");
+    }
+
+    /// <summary>
+    /// A repeated Ctrl+D lands over the copy before it, and close enough to
+    /// its original to read as one block with it: only what the last one
+    /// added is selected, and stays so after a move.
+    /// </summary>
+    private static async Task ASecondPasteIsToldApartFromTheFirstAsync()
+    {
+        const ulong pending = 1UL << 40;
+        static async Task<PageContent> Read(FakeCore core)
+        {
+            using var facade = new PdfDocumentFacade(core, new RecordingLogger());
+            return (await facade.PageContentAsync((await facade.OpenAsync(new DocumentSource("quote.pdf", [1]))).Value!.SessionId, 0)).Value!;
+        }
+        PdfCoreContentTextRun first = Cliente with { Id = pending, Bbox = new(320, 640, 40, 12) }, second = Cliente with { Id = pending + 2, Bbox = new(330, 630, 40, 12) },
+            under = Cliente with { Id = pending + 5, Bbox = new(330, 616, 30, 12), Text = "Domingo" };
+        var before = await Read(new FakeCore { PageTextRuns = [Cliente, first], PageImages = [Logo], PagePaths = [Frame, Frame with { Id = pending + 1 }] });
+        Assert(ContentSelection.AddedSince(before, before).IsEmpty, "nothing was added yet");
+        var now = await Read(new FakeCore
+        {
+            PageTextRuns = [Cliente, first, second, under],
+            PageTextBlocks = [new([Cliente.Id, first.Id, second.Id, under.Id], new(310, 616, 60, 46), "Cliente\nCliente\nCliente\nDomingo", 4, 10)],
+            PageImages = [Logo, Logo with { Id = pending + 3 }],
+            PagePaths = [Frame, Frame with { Id = pending + 1 }, Frame with { Id = pending + 4 }],
+        });
+        var added = ContentSelection.AddedSince(before, now);
+        Assert(added.Images.Single().Id == pending + 3 && added.Paths.Single().Id == pending + 4, "only the second paste is new");
+        var block = added.Blocks.Single();
+        Assert(block.Runs.Select(run => run.Id).SequenceEqual([second.Id, under.Id]) && block.Text == "Cliente\nDomingo" && block.LineCount == 2
+            && block.Bounds == new AnnotationRect(330, 616, 40, 26), $"the copy's own lines are its block, not {block.Text} at {block.Bounds}");
+        Assert(added.Reread(now).RunSources.Select(run => run.Id).SequenceEqual([second.Id, under.Id]), "a move takes the original along");
+
+        // SHIFT over the block the page reads takes the rest of it in, each run once, and a second one lets go of it.
+        var all = ContentSelection.Gather(now, new AnnotationRect(0, 0, 612, 792), whole => whole.Bounds);
+        Assert(!added.Contains(now.TextBlocks[0]) && all.Contains(block), "part of a block passes for all of it");
+        foreach (var whole in new[] { added.Toggle(now.TextBlocks[0]), added.With(all) })
+            Assert(whole.RunSources.Select(run => run.Id).Order().SequenceEqual([Cliente.Id, first.Id, second.Id, under.Id]), "SHIFT leaves the original out or takes a run twice");
+        Assert(added.With(all).Images.Count == 2 && added.With(all).Paths.Count == 3, "an item is selected twice");
+        Assert(added.Toggle(now.TextBlocks[0]).Toggle(now.TextBlocks[0]).Blocks.Count == 0 && all.Toggle(block).RunSources.Select(run => run.Id).SequenceEqual([Cliente.Id, first.Id]), "a second SHIFT lets go of the wrong runs");
+
+        // Words the file left no space between keep the one their gap implies.
+        PdfCoreContentTextRun hello = Cliente with { Id = pending + 6, Bbox = new(100, 500, 25, 12), Text = "Hello" }, world = hello with { Id = pending + 7, Bbox = new(128, 500, 25, 12), Text = "World\u00A0" },
+            glued = hello with { Id = pending + 8, Bbox = new(158, 500, 10, 12), Text = "25" };
+        var line = await Read(new FakeCore { PageTextRuns = [Cliente, hello, world, glued], PageTextBlocks = [new([Cliente.Id, hello.Id, world.Id, glued.Id], new(100, 500, 250, 162), "x", 2, 14)] });
+        Assert(ContentSelection.AddedSince(before, line).Blocks.Single().Text == "Hello World\u00A025", $"the copied words read {ContentSelection.AddedSince(before, line).Blocks.Single().Text}");
     }
 
     private static void Assert(bool condition, string message)
