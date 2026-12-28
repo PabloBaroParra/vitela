@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { Annotation, Comment } from '@vitela/core';
+import type { Annotation, CommentThread } from '@vitela/core';
 import { viewerCatalogs } from '../../i18n/catalog';
 import { createTranslator } from '../../i18n/translate';
+import { commentThread } from '../../test/commentThread';
 import { commentEntries, stepStop, stopLabel, stopsOf } from './stops';
 import { DEFAULT_STROKE } from '../annotations/stroke';
 
@@ -11,16 +12,9 @@ const rect = { left: 10, top: 20, width: 30, height: 40 };
 const color = { r: 1, g: 2, b: 3 };
 const shape = (id: number, pageIndex: number): Annotation => ({ id, pageIndex, kind: 'shape', rect, color, stroke: DEFAULT_STROKE });
 const note = (id: number, pageIndex: number): Annotation => ({ id, pageIndex, kind: 'note', rect, contents: 'mine' });
-const comment = (pageIndex: number, annotationId: number | null = null): Comment => ({
-  pageIndex,
-  rect,
-  contents: 'text',
-  author: null,
-  date: null,
-  annotationId,
-});
+const comment = (pageIndex: number, annotationId: number | null = null) => commentThread('text', { pageIndex, rect, annotationId });
 const keyOf = (index: number) => ['a', 'b', 'c'][index]!;
-const keys = (annotations: Annotation[], comments: Comment[]) =>
+const keys = (annotations: Annotation[], comments: CommentThread[]) =>
   stopsOf(annotations, commentEntries(comments, keyOf, annotations)).map(({ key }) => key);
 
 describe('commentEntries', () => {

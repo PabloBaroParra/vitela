@@ -5,6 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { CommentThread } from '@vitela/core';
+import { commentThread } from '../../test/commentThread';
 import { viewerCatalogs } from '../../i18n/catalog';
 import { createTranslator } from '../../i18n/translate';
 import { dateText, kindText, readingOrder, shownThreads, summaryFileName, type Summary } from './summary';
@@ -14,20 +15,8 @@ import { escapeLine, summaryMarkdown } from './summaryMarkdown';
 const en = createTranslator(viewerCatalogs, 'en');
 const es = createTranslator(viewerCatalogs, 'es');
 
-const thread = (pageIndex: number, author: string | null, contents: string, over: Partial<CommentThread> = {}): CommentThread => ({
-  pageIndex,
-  rect: { left: 0, top: 0, width: 10, height: 10 },
-  subtype: 'Text',
-  contents,
-  author,
-  date: null,
-  color: null,
-  resolved: false,
-  replies: [],
-  // As the core lists them: a row each.
-  listed: [{ author, contents }, ...(over.replies ?? [])],
-  ...over,
-});
+const thread = (pageIndex: number, author: string | null, contents: string, over: Partial<CommentThread> = {}) =>
+  commentThread(contents, { pageIndex, author, ...over });
 
 const threads = [
   thread(0, 'Ana', 'Check the totals', {
@@ -233,24 +222,15 @@ it('reads each page from the top down, then across, whatever the order of the fi
 
 describe('the shown threads', () => {
   const found = (query: string, ...picked: (string | null)[]) => shownThreads(threads, { query, picked: new Set(picked) }).map(({ contents }) => contents);
-  it('are those with a comment or a reply the panel lists', () => {
+  it('are the panel’s: the ones that match, with their replies', () => {
     expect(found('TOTALS')).toEqual(['Check the totals']);
     expect(found('fixed')).toEqual(['Check the totals']);
     expect(found('', 'Ben')).toEqual(['Check the totals']);
     expect(found('', null)).toEqual(['Check the totals', 'Typo']);
     expect(found('figure', 'Ana')).toEqual(['Missing figure']);
-    // No single comment has both, so the panel lists none.
-    expect(found('totals ben')).toEqual([]);
-    expect(found('totals', 'Ben')).toEqual([]);
-  });
-
-  it('are those of every row the panel lists, a review state with text included', () => {
-    const settled = thread(0, 'Ana', 'Check', {
-      listed: [
-        { author: 'Ana', contents: 'Check' },
-        { author: 'Ben', contents: 'Completed set by Ben' },
-      ],
-    });
-    expect(shownThreads([settled, ...threads], { query: 'completed', picked: new Set(['Ben']) })).toEqual([settled]);
+    // Anywhere in the conversation.
+    expect(found('totals ben')).toEqual(['Check the totals']);
+    expect(found('totals', 'Ben')).toEqual(['Check the totals']);
+    expect(found('figure ben')).toEqual([]);
   });
 });

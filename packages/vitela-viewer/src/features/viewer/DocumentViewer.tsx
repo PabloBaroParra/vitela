@@ -895,7 +895,7 @@ export function DocumentViewer({
                 commentExport && {
                   allowed: textAllowed,
                   busy: commentExportBusy(commentExport.activity),
-                  onExport: (format) => void commentExport.start(format, commentFilter.active ? commentFilter : null),
+                  onExport: (format) => void commentExport.start(format, commentFilter),
                 }
               }
             />

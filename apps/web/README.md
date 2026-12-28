@@ -488,19 +488,26 @@ touch at 360 px and in one row at 1280 px, in both languages.
   a tool armed) gets a ring (`AnnotationRing`) until a press on a page or
   Escape there. **Comments** opens a panel (beside the pages; under them when
   the editor is narrower than 700px, a container query) with the core's
-  `comments`: each row goes to its comment, **Read note** shows all of it
+  `commentThreads`: each row goes to its comment, **Read note** shows all of it
   read-only, and so does "Read note…" in the `Annotation` toolbar of a note.
+  A row says the comment's review status in words ("Status: Completed"; the
+  core knows Accepted, Rejected and Completed) and holds its replies
+  (`CommentReplies`): one level, in thread order, neither rows nor stops of
+  their own. As in the Linux shell they are folded to "3 replies" until the
+  comment is gone to; here a button unfolds them too, and so does a search or
+  an author that matches one of them. Reading only.
   Over the list, a search and (with two authors or more) an author filter leave
   out what does not match, by the Linux shell's rules (`commentFilter.ts`: every
-  word, in the author or the text, no case or accents; any of the authors
-  picked). They only narrow the list: the arrows still stop everywhere. The
-  viewer keeps them (`useCommentFilter`), so they outlive an edit and the panel
+  word, in the author or the text of the comment or its replies, no case or
+  accents; any of the authors picked, who may only have replied). They only
+  narrow the list: the arrows still stop everywhere. The viewer keeps them (`useCommentFilter`), so they outlive an edit and the panel
   being closed, and go with the document or a switch to Organize. The panel's
   Export summary is under "Export a comment summary".
   `useComments` asks again after every edited document, one request at a time,
   and shows only the answer to the latest; a failure says why and offers Try
-  again, and marks the Comments button while the panel is closed. None of it needs permission to annotate. A file's date is shown as
-  written, in its own time zone.
+  again, and marks the Comments button while the panel is closed. None of it needs
+  permission to annotate. A file's date is shown as written, in its own time
+  zone and with the precision it has (`fileDate`: the last change's).
 - **Forms** (T-243, `features/forms/`): **Forms** (beside Comments; one side panel
   at a time) lists the AcroForm fields by page — text, checkbox, radio group and
   dropdown — from the core's `formFields` (asked once at open; after that every edited
@@ -773,19 +780,19 @@ untrusted text, could do more than be read:
 - **File name:** `Report.Pdf` gives `Report-comments.md`, the rule Compress,
   Extract, Flatten and Protect follow (`fileStem`); Linux only drops `.pdf` and `.PDF`.
 
-"Shown" exports, whole, each thread the panel lists something of: its comment,
-a reply, or the text of a review state or of an annotation grouped with it
-(`CommentThread.listed`). Linux instead looks for the words across the thread.
-The panel gives each of those a row, the summary counts threads, so the two
-totals can differ (the question says so for replies). A review state or a
-grouped annotation whose `/IRT` leads to nothing the file still has is part of
-no thread and is in no summary, as on Linux; a reply left so is a thread of its
-own. A date that is not a valid PDF date
-is left out.
+"Shown" exports, whole, each thread the panel lists: one rule (`keeper`), so
+the two totals agree. The text a file gives a review state ("Completed set by
+Ben") is in neither the panel nor the summary, as on Linux. A comment grouped
+with another annotation (`/RT /Group`) is a thread of its own in both, unlike
+on Linux, which leaves it out: what it is grouped with may have no text, and
+its own would be nowhere. A reply whose comment is gone is a thread of its own
+too. The summary's dates are the parsed ones: one that is not a valid PDF date
+is left out there, though the panel shows it.
 
 E2E (`e2e/comments-export.spec.ts`): the bytes of the shown comments as CSV and
-of all as Markdown, a review state with text, a document that forbids extraction, and the menu and the
-question in Spanish at 360 px.
+of all as Markdown, a comment found by its reply, a document that forbids
+extraction, and the menu and the question in Spanish at 360 px. The panel's
+replies and status are in `e2e/comments-replies.spec.ts`.
 
 ## Export images
 

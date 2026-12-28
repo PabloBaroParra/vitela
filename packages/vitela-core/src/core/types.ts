@@ -604,9 +604,18 @@ export interface CommentReply {
    * date, or one that is not a PDF date, and for a session note.
    */
   readonly date: string | null;
+  /**
+   * The file's own date string, unparsed, as `Comment.date`: of its last
+   * change, else of when it was written. To show it as precise as the file
+   * is, valid or not. Null when the file gives none and for a session note.
+   */
+  readonly fileDate?: string | null;
 }
 
-/** A comment with its replies, as a review summary lists it. */
+/** What a reviewer made of a comment. */
+export type ReviewStatus = 'Accepted' | 'Rejected' | 'Completed';
+
+/** A comment with its replies, as the comments panel and a review summary list it. */
 export interface CommentThread extends CommentReply {
   readonly pageIndex: number;
   readonly rect: PageRect;
@@ -616,12 +625,15 @@ export interface CommentThread extends CommentReply {
   readonly color: Rgb | null;
   /** Whether its latest review state settles it. */
   readonly resolved: boolean;
-  /** In thread order. */
+  /** Its latest review state; null when none was set, or it was taken back. */
+  readonly status: ReviewStatus | null;
+  /** As `Comment.annotationId`. */
+  readonly annotationId: number | null;
+  /** In thread order: a reply to a reply comes among them. */
   readonly replies: readonly CommentReply[];
   /**
    * The entries of `comments()` that are part of it: itself, its replies, and
-   * the text of its review states and of what is grouped with it, which is
-   * nowhere else here. Empty for one that list does not carry.
+   * the text of its review states, which is nowhere else here. Empty for one that list does not carry.
    */
   readonly listed: readonly Pick<Comment, 'author' | 'contents'>[];
 }

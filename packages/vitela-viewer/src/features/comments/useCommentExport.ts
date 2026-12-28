@@ -103,9 +103,9 @@ export function useCommentExport(
     [delivery, end, t],
   );
 
-  /** `narrowing`: the panel's search and filter, when they may hide comments. */
+  /** `narrowing`: the panel's search and filter. */
   const start = useCallback(
-    async (format: SummaryFormat, narrowing: Narrowing | null) => {
+    async (format: SummaryFormat, narrowing: Narrowing) => {
       if (!document || busy.current) return;
       busy.current = true;
       setActivity({ kind: 'exporting' });
@@ -114,7 +114,7 @@ export function useCommentExport(
       try {
         await settleEdits?.();
         all = readingOrder(await engine.commentThreads(document.handle));
-        shown = narrowing ? shownThreads(all, narrowing) : all;
+        shown = shownThreads(all, narrowing);
       } catch (error) {
         if (current.current === document.generation) end({ kind: 'failed', message: sentence(errorMessage(error)) });
         return;

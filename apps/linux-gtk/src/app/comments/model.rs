@@ -232,6 +232,7 @@ mod tests {
             rect: rect(100.0),
             contents: text.to_string(),
             meta,
+            file_date: None,
             annotation: id.map(AnnotationId),
             subtype: "Text".to_string(),
             color: None,

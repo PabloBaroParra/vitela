@@ -947,6 +947,8 @@ describe('handleRequest', () => {
       date: null,
       color: null,
       resolved: false,
+      status: null,
+      annotationId: null,
       replies: [],
       listed: [],
     };

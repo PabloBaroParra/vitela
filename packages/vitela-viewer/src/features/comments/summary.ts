@@ -43,10 +43,9 @@ export interface Narrowing {
   readonly picked: ReadonlySet<Author>;
 }
 
-/** The threads the panel lists something of: the comment, a reply, a review state's text... */
+/** The threads the panel lists: the same rule. */
 export function shownThreads(threads: readonly CommentThread[], { query, picked }: Narrowing): CommentThread[] {
-  const kept = keeper(query, picked);
-  return threads.filter(({ listed }) => listed.some(kept));
+  return threads.filter(keeper(query, picked));
 }
 
 /** The message that names each `/Subtype`; any other is `comments.kindOther`. */

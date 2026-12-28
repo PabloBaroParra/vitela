@@ -74,12 +74,15 @@ fn rect(x: f64) -> Rect {
 }
 
 /// Clears the ids: the reopened file's comments are lifted under ids of
-/// their own (`AnnotationIdCursor` order is not `/Annots` order).
+/// their own (`AnnotationIdCursor` order is not `/Annots` order). And the
+/// file's date string, which a session's own comments have none of.
 fn without_ids(mut threads: Vec<CommentThread>) -> Vec<CommentThread> {
     for thread in &mut threads {
         thread.root.annotation = None;
+        thread.root.file_date = None;
         for reply in &mut thread.replies {
             reply.annotation = None;
+            reply.file_date = None;
         }
         if let Some(state) = &mut thread.state {
             state.annotation = None;

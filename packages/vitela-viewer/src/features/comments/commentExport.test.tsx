@@ -6,6 +6,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { CommentThread, Engine } from '@vitela/core';
 import { LocaleProvider } from '../../i18n/LocaleContext';
 import type { Locale } from '../../i18n/locale';
+import { commentThread } from '../../test/commentThread';
 import { fakeEngine } from '../../test/fakeEngine';
 import type { OpenDocument } from '../document/useDocument';
 import { callbackDelivery } from '../save/callbackDelivery';
@@ -27,18 +28,8 @@ beforeAll(() => {
 });
 afterEach(cleanup);
 
-const thread = (contents: string, author: string | null, top: number, replies: CommentThread['replies'] = []): CommentThread => ({
-  pageIndex: 0,
-  rect: { left: 0, top, width: 10, height: 10 },
-  subtype: 'Text',
-  contents,
-  author,
-  date: null,
-  color: null,
-  resolved: false,
-  replies,
-  listed: [{ author, contents }, ...replies],
-});
+const thread = (contents: string, author: string | null, top: number, replies: CommentThread['replies'] = []) =>
+  commentThread(contents, { author, rect: { left: 0, top, width: 10, height: 10 }, replies });
 /** In the file's order, not the page's. */
 const three = [thread('Totals again', 'Bea', 300), thread('Totals', 'Ana', 100), thread('Typo', null, 200)];
 const answered = [thread('Totals', 'Ana', 100, [{ contents: 'Done', author: 'Bea', date: null }]), thread('Typo', null, 200)];
@@ -57,11 +48,7 @@ interface Options {
 function Host({ threads = three, allowed = true, delivery, settle, read, generation = 1, state }: Options & { delivery: Delivery }) {
   const engine = fakeEngine({ commentThreads: read ?? (async () => [...threads]) });
   const document = { name: 'report.pdf', handle: 7, generation } as OpenDocument;
-  // What the panel lists: each reply is a comment of its own.
-  const flat = threads.flatMap((root) =>
-    [root, ...root.replies].map(({ contents, author }) => ({ pageIndex: 0, rect: root.rect, contents, author, date: null, annotationId: null })),
-  );
-  const entries = commentEntries(flat, String, []);
+  const entries = commentEntries(threads, String, []);
   const filter = useCommentFilter(entries, true);
   const session = useCommentExport(engine, document, delivery, settle);
   return (
@@ -69,7 +56,7 @@ function Host({ threads = three, allowed = true, delivery, settle, read, generat
       <CommentExportControls session={session} />
       <CommentsPanel
         id="comments"
-        state={state ?? { status: 'ready', comments: flat }}
+        state={state ?? { status: 'ready', comments: threads }}
         entries={entries}
         filter={filter}
         currentKey={null}
@@ -77,7 +64,7 @@ function Host({ threads = three, allowed = true, delivery, settle, read, generat
         onRead={vi.fn()}
         onRetry={vi.fn()}
         onClose={vi.fn()}
-        summary={{ allowed, busy: commentExportBusy(session.activity), onExport: (format) => void session.start(format, filter.active ? filter : null) }}
+        summary={{ allowed, busy: commentExportBusy(session.activity), onExport: (format) => void session.start(format, filter) }}
       />
     </>
   );

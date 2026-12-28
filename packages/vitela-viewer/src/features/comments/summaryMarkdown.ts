@@ -51,7 +51,7 @@ function addReply(lines: string[], t: ViewerT, reply: CommentReply): void {
 /** A comment's text as escaped lines; "(no text)" in italics when it has none. */
 function textLines(t: ViewerT, { contents }: CommentReply): string[] {
   const text = contents.trim();
-  if (text === '') return [`*${escapeLine(t('comments.exportNoText'))}*`];
+  if (text === '') return [`*${escapeLine(t('comments.noText'))}*`];
   return text.split(/\r\n|\r|\n/).map((line) => escapeLine(line.trimEnd()));
 }
 

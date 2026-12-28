@@ -3,13 +3,14 @@
 // page (the `pageKey`: it follows a moved page, but turning the page changes
 // it) and its place among that page's own. Pure.
 
-import type { Annotation, Comment, PageRect, PageSize } from '@vitela/core';
+import type { Annotation, CommentThread, PageRect, PageSize } from '@vitela/core';
 import type { ViewerT } from '../../i18n/catalog';
 import { annotationBounds, kindNameOf } from '../annotations/editGeometry';
 
 export interface CommentEntry {
   readonly key: string;
-  readonly comment: Comment;
+  /** With its replies: they are no entries, nor stops, of their own. */
+  readonly comment: CommentThread;
 }
 
 /** Somewhere Previous/Next stops, on the page as drawn. */
@@ -35,7 +36,7 @@ export function sessionKey(id: number): string {
  * as the file's, with its `annotationId` cleared.
  */
 export function commentEntries(
-  comments: readonly Comment[],
+  comments: readonly CommentThread[],
   keyOf: (pageIndex: number) => string,
   annotations: readonly Pick<Annotation, 'id'>[],
 ): CommentEntry[] {

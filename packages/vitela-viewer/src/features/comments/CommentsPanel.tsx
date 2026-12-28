@@ -1,7 +1,8 @@
 // The comments of the document by page: those the file carries and the
 // session's notes, or those the search and the author filter leave. Each one
-// can be gone to or read; none is edited here. All of them, or the ones
-// listed, can be exported as a summary (`useCommentExport`).
+// has its status and its replies (`CommentReplies`), and can be gone to or
+// read; none is edited here. All of them, or the ones listed, can be exported
+// as a summary (`useCommentExport`).
 // Presentational.
 
 import { useId, useRef } from 'react';
@@ -10,8 +11,10 @@ import { Icon } from '../../ui/Icon';
 import { MenuButton } from '../../ui/MenuButton';
 import { focusing } from '../annotations/focusing';
 import { useKeepFocus } from '../annotations/useKeepFocus';
+import { CommentReplies } from './CommentReplies';
 import { CommentsFilterBar } from './CommentsFilterBar';
-import { commentByline } from './commentText';
+import { excerpt } from './commentText';
+import { CommentByline, CommentText } from './CommentWords';
 import type { ReadableNote } from './NoteDialog';
 import type { CommentEntry } from './stops';
 import type { SummaryFormat } from './summary';
@@ -100,6 +103,7 @@ export function CommentsPanel({ id, state, entries, filter, currentKey, onGo, on
                 key={entry.key}
                 entry={entry}
                 current={entry.key === currentKey}
+                found={filter.inReplies.has(entry.key) ? filter.asked : ''}
                 onGo={onGo}
                 onRead={onRead}
                 onFocusLost={focusPanel}
@@ -147,28 +151,46 @@ function ExportMenu({ summary: { allowed, busy, onExport }, empty, whyId }: Expo
 interface RowProps extends Pick<CommentsPanelProps, 'onGo' | 'onRead'> {
   readonly entry: CommentEntry;
   readonly current: boolean;
+  /** What was asked for and found in its replies; empty when nothing was. */
+  readonly found: string;
   readonly onFocusLost: () => void;
 }
 
-function Row({ entry: { key, comment }, current, onGo, onRead, onFocusLost }: RowProps) {
+/** The message that names each status. */
+const STATUSES = {
+  Accepted: 'comments.statusAccepted',
+  Rejected: 'comments.statusRejected',
+  Completed: 'comments.statusCompleted',
+} as const;
+
+function Row({ entry: { key, comment }, current, found, onGo, onRead, onFocusLost }: RowProps) {
   const t = useT();
   const row = useRef<HTMLLIElement>(null);
   useKeepFocus(row, onFocusLost);
-  const byline = commentByline(comment);
+  const start = excerpt(comment.contents);
   return (
-    <li ref={row} className="comment-row">
+    <li ref={row} className="comment-row comment-row--thread">
       <button type="button" className="comment-row__go" aria-current={current || undefined} onClick={focusing(() => onGo(key))}>
-        <span className="comment-row__text">{comment.contents}</span>
-        {byline && <span className="comment-row__byline">{byline}</span>}
+        <CommentText contents={comment.contents} className="comment-row__text" />
+        <CommentByline comment={comment} className="comment-row__byline" />
+        {comment.status && <span className="comment-row__status">{t(STATUSES[comment.status])}</span>}
       </button>
       <button
         type="button"
         className="comment-row__read"
-        aria-label={t('comments.readNoteLabel', { page: comment.pageIndex + 1, excerpt: excerpt(comment.contents) })}
+        aria-label={t('comments.readNoteLabel', { page: comment.pageIndex + 1, excerpt: start })}
         onClick={focusing(() => onRead(comment))}
       >
         {t('comments.readNote')}
       </button>
+      {comment.replies.length > 0 && (
+        <CommentReplies
+          replies={comment.replies}
+          excerpt={start}
+          unfoldedBy={`${current ? 'current' : ''}${found}`}
+          onFocusLost={onFocusLost}
+        />
+      )}
     </li>
   );
 }
@@ -191,14 +213,6 @@ function Failure({ message, onRetry, onFocusLost }: FailureProps) {
       </button>
     </div>
   );
-}
-
-const EXCERPT_LENGTH = 60;
-
-/** The start of a comment, on one line. */
-function excerpt(contents: string): string {
-  const line = contents.trim().replace(/\s+/g, ' ');
-  return line.length > EXCERPT_LENGTH ? `${line.slice(0, EXCERPT_LENGTH)}…` : line;
 }
 
 /** The entries of each page, in the order they come (the core's: by page). */

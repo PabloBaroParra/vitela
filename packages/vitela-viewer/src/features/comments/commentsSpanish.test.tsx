@@ -3,10 +3,10 @@
 import type { ReactNode } from 'react';
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { Comment } from '@vitela/core';
 import { viewerCatalogs } from '../../i18n/catalog';
 import { LocaleProvider } from '../../i18n/LocaleContext';
 import { createTranslator } from '../../i18n/translate';
+import { commentThread } from '../../test/commentThread';
 import { CommentsPanel } from './CommentsPanel';
 import { NavigationToolbar } from './NavigationToolbar';
 import { NoteDialog } from './NoteDialog';
@@ -26,14 +26,7 @@ afterEach(cleanup);
 const spanish = ({ children }: { children: ReactNode }) => <LocaleProvider locale="es">{children}</LocaleProvider>;
 const es = createTranslator(viewerCatalogs, 'es');
 
-const comment: Comment = {
-  pageIndex: 1,
-  rect: { left: 0, top: 0, width: 10, height: 10 },
-  contents: 'Revisar esta cifra',
-  author: null,
-  date: null,
-  annotationId: null,
-};
+const comment = commentThread('Revisar esta cifra', { pageIndex: 1 });
 const entries = commentEntries([comment], String, []);
 const unfiltered = (shown: readonly CommentEntry[]): CommentFilter => ({
   query: '',
@@ -41,6 +34,8 @@ const unfiltered = (shown: readonly CommentEntry[]): CommentFilter => ({
   picked: new Set(),
   shown,
   active: false,
+  inReplies: new Set(),
+  asked: '',
   onQuery: vi.fn(),
   onAuthor: vi.fn(),
   onClear: vi.fn(),

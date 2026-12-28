@@ -20,13 +20,44 @@
 use std::collections::{HashMap, HashSet};
 
 use pdf_document::{
-    Annotation, AnnotationId, AnnotationKind, Color, CommentMeta, Document, PageOrigin, PdfDate,
-    Rect, ReviewStatus,
+    Annotation, AnnotationId, AnnotationKind, Color, CommentMeta, Document, ImportedDocumentId,
+    PageOrigin, PdfDate, Rect, ReviewStatus,
 };
 use pdf_manip::{LopdfDocument, PdfComment};
 
 use crate::bridge::ImportedSources;
 use crate::imported_sources::ImportedSourceRegistry;
+
+/// The comments of every PDF the session holds, read once for all the views
+/// made of them.
+pub(crate) struct FileComments {
+    base: Vec<Vec<PdfComment>>,
+    imported: HashMap<ImportedDocumentId, Vec<Vec<PdfComment>>>,
+}
+
+impl FileComments {
+    pub(crate) fn read(base: &LopdfDocument, imported: ImportedSources<'_, '_>) -> Self {
+        FileComments {
+            base: base.comments(),
+            imported: imported
+                .pairs()
+                .iter()
+                .map(|(id, source)| (*id, source.comments()))
+                .collect(),
+        }
+    }
+
+    /// Those of the page `origin` names, in `/Annots` order; `None` for a
+    /// page that came from no file.
+    pub(crate) fn page(&self, origin: &PageOrigin) -> Option<&[PdfComment]> {
+        let (pages, page_index) = match origin {
+            PageOrigin::Base { page_index } => (&self.base, page_index),
+            PageOrigin::Imported { source, page_index } => (self.imported.get(source)?, page_index),
+            _ => return None,
+        };
+        pages.get(*page_index as usize).map(Vec::as_slice)
+    }
+}
 
 /// One comment, wherever it came from.
 #[derive(Debug, Clone, PartialEq)]
@@ -62,23 +93,25 @@ pub fn comments(
     base: &LopdfDocument,
     imported: &ImportedSourceRegistry,
 ) -> Vec<Comment> {
-    let base = base.comments();
-    let imported: HashMap<_, _> = imported
-        .pairs()
-        .into_iter()
-        .map(|(id, source)| (id, source.comments()))
-        .collect();
+    let pairs = imported.pairs();
+    comments_of(
+        document,
+        &FileComments::read(base, ImportedSources::new(&pairs)),
+    )
+}
+
+/// [`comments`], of files already read.
+pub(crate) fn comments_of(document: &Document, files: &FileComments) -> Vec<Comment> {
     let lifted = lifted_by_object(document);
+    let held: HashMap<_, _> = document
+        .annotations
+        .iter()
+        .map(|one| (one.id, one))
+        .collect();
     let mut listed_lifted = std::collections::HashSet::new();
     let mut result = Vec::new();
     for (position, page) in document.pages.iter().enumerate() {
-        let from_file = match page.origin {
-            PageOrigin::Base { page_index } => base.get(page_index as usize),
-            PageOrigin::Imported { source, page_index } => imported
-                .get(&source)
-                .and_then(|pages| pages.get(page_index as usize)),
-            _ => None,
-        };
+        let from_file = files.page(&page.origin);
         let is_base = matches!(page.origin, PageOrigin::Base { .. });
         for comment in from_file.into_iter().flatten() {
             let lifted = comment
@@ -88,9 +121,8 @@ pub fn comments(
             let listed = match lifted {
                 // Lifted where the file first lists it (`crate::file_comments`):
                 // listed there, once, however often the file repeats it.
-                Some(&id) => document
-                    .annotations
-                    .get(id)
+                Some(&id) => held
+                    .get(&id)
                     .filter(|annotation| annotation.page == page.id && listed_lifted.insert(id))
                     .and_then(|annotation| lifted_comment(document, annotation, comment, position)),
                 None => Some(Comment {
@@ -181,6 +213,10 @@ pub struct ThreadComment {
     /// Author, dates, name and lock. A file date that does not parse as a
     /// PDF date is left out rather than guessed.
     pub meta: CommentMeta,
+    /// The file's own date string, unparsed, as [`Comment::date`] has it:
+    /// its `/M`, or `/CreationDate` when there is none, whether or not it is
+    /// a valid date. `None` for a comment the session wrote.
+    pub file_date: Option<String>,
     /// The model annotation's id; `None` for a comment read straight from a
     /// file (an imported PDF's, or one written inline), which is read-only.
     pub annotation: Option<AnnotationId>,
@@ -242,15 +278,32 @@ pub fn comment_threads_in(
     base: &LopdfDocument,
     imported: ImportedSources<'_, '_>,
 ) -> Vec<CommentThread> {
-    let base = base.comments();
-    let imported: HashMap<_, _> = imported
-        .pairs()
-        .iter()
-        .map(|(id, source)| (*id, source.comments()))
-        .collect();
+    comment_threads_of(
+        document,
+        &FileComments::read(base, imported),
+        GroupMembers::LeftOut,
+    )
+}
+
+/// What becomes of a `/RT /Group` member with text.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum GroupMembers {
+    /// It is in no thread, whatever it says.
+    LeftOut,
+    /// It is a thread of its own, so its text is somewhere.
+    Threads,
+}
+
+/// [`comment_threads`], of files already read.
+pub(crate) fn comment_threads_of(
+    document: &Document,
+    files: &FileComments,
+    groups: GroupMembers,
+) -> Vec<CommentThread> {
     let lifted = lifted_by_object(document);
     // A lifted comment's colour is the file's: the model does not hold it.
-    let lifted_colors: HashMap<AnnotationId, Color> = base
+    let lifted_colors: HashMap<AnnotationId, Color> = files
+        .base
         .iter()
         .flatten()
         .filter_map(|entry| Some((*lifted.get(&entry.object?)?, entry.color?)))
@@ -258,14 +311,7 @@ pub fn comment_threads_in(
     let session = session_threads(document, &lifted_colors);
     let mut result = Vec::new();
     for (position, page) in document.pages.iter().enumerate() {
-        let from_file = match page.origin {
-            PageOrigin::Base { page_index } => base.get(page_index as usize),
-            PageOrigin::Imported { source, page_index } => imported
-                .get(&source)
-                .and_then(|pages| pages.get(page_index as usize)),
-            _ => None,
-        };
-        if let Some(entries) = from_file {
+        if let Some(entries) = files.page(&page.origin) {
             // A base page's lifted comments are the model's now, threaded
             // below with the session's; what is left of the file's own list
             // (comments written inline) is read as before.
@@ -279,9 +325,9 @@ pub fn comment_threads_in(
                     })
                     .cloned()
                     .collect(),
-                _ => entries.clone(),
+                _ => entries.to_vec(),
             };
-            result.extend(file_threads(position, &unlifted));
+            result.extend(file_threads(position, &unlifted, groups));
         }
         result.extend(
             session
@@ -385,7 +431,7 @@ fn has_text(entry: &PdfComment) -> bool {
 }
 
 /// The [`thread_roots`] of one file page's entries, in `/Annots` order.
-pub(crate) fn file_roots(entries: &[&PdfComment]) -> Vec<Option<usize>> {
+pub(crate) fn file_roots(entries: &[&PdfComment], groups: GroupMembers) -> Vec<Option<usize>> {
     let by_object: HashMap<_, _> = entries
         .iter()
         .enumerate()
@@ -393,20 +439,24 @@ pub(crate) fn file_roots(entries: &[&PdfComment]) -> Vec<Option<usize>> {
         .collect();
     thread_roots(
         entries.len(),
-        |at| by_object.get(&entries[at].in_reply_to?).copied(),
+        |at| {
+            let target = entries[at].in_reply_to.filter(|_| !entries[at].grouped)?;
+            by_object.get(&target).copied()
+        },
         |at| has_text(entries[at]) && entries[at].state_model.is_none(),
-        |at| !entries[at].grouped,
+        |at| !entries[at].grouped || (groups == GroupMembers::Threads && has_text(entries[at])),
     )
 }
 
 /// The threads of one file page, from its entries in `/Annots` order.
-fn file_threads(page: usize, entries: &[PdfComment]) -> Vec<CommentThread> {
-    let roots = file_roots(&entries.iter().collect::<Vec<_>>());
+fn file_threads(page: usize, entries: &[PdfComment], groups: GroupMembers) -> Vec<CommentThread> {
+    let roots = file_roots(&entries.iter().collect::<Vec<_>>(), groups);
     let comment = |at: usize| ThreadComment {
         page,
         rect: entries[at].rect,
         contents: entries[at].contents.clone(),
         meta: file_meta(&entries[at]),
+        file_date: entries[at].date.clone(),
         annotation: None,
         subtype: entries[at].subtype.clone(),
         color: entries[at].color,
@@ -446,33 +496,34 @@ fn assemble(
     comment: impl Fn(usize) -> ThreadComment,
     child: impl Fn(usize) -> Child,
 ) -> Vec<CommentThread> {
-    let mut threads: Vec<(usize, CommentThread)> = Vec::new();
+    let mut threads: Vec<CommentThread> = Vec::new();
+    // Where each root's thread is among them.
+    let mut thread_of: HashMap<usize, usize> = HashMap::new();
     for (at, root) in roots.iter().enumerate() {
         if *root == Some(at) {
-            threads.push((
-                at,
-                CommentThread {
-                    root: comment(at),
-                    replies: Vec::new(),
-                    state: None,
-                },
-            ));
+            thread_of.insert(at, threads.len());
+            threads.push(CommentThread {
+                root: comment(at),
+                replies: Vec::new(),
+                state: None,
+            });
         }
     }
     for (at, root) in roots.iter().enumerate() {
         let Some(root) = root.filter(|&root| root != at) else {
             continue;
         };
-        let Some((_, thread)) = threads.iter_mut().find(|(index, _)| *index == root) else {
+        let Some(&index) = thread_of.get(&root) else {
             continue;
         };
+        let thread = &mut threads[index];
         match child(at) {
             Child::Reply => thread.replies.push(comment(at)),
             Child::State(Some(state)) => thread.state = Some(state),
             Child::State(None) | Child::Ignored => {}
         }
     }
-    threads.into_iter().map(|(_, thread)| thread).collect()
+    threads
 }
 
 /// The place among `annotations` of the one each answers.
@@ -555,6 +606,7 @@ fn session_threads(
             rect: anchor(at),
             contents,
             meta: annotation.kind.comment_meta().cloned().unwrap_or_default(),
+            file_date: crate::file_comments::shown_date(&document.file_annotations, annotation),
             annotation: Some(annotation.id),
             subtype,
             color,

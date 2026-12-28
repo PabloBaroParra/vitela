@@ -5,12 +5,13 @@
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Annotation, Comment, EditedDocument, Engine, PageSize, RenderedPage, TextSelection } from '@vitela/core';
+import type { Annotation, EditedDocument, Engine, PageSize, RenderedPage, TextSelection } from '@vitela/core';
 import { DEFAULT_STROKE } from '../annotations/stroke';
 import { AnnotationVisibilityContext, useAnnotationVisibilityStore } from '../annotations/visibilityStore';
 import { LayoutSlotsContext } from '../document/layoutSlots';
 import type { OpenDocument } from '../document/useDocument';
 import { MarkDirtyContext } from '../save/MarkDirtyContext';
+import { commentThread } from '../../test/commentThread';
 import { fakeEngine } from '../../test/fakeEngine';
 import { DocumentViewer, type ViewerMode } from './DocumentViewer';
 
@@ -18,7 +19,7 @@ const bitmap: RenderedPage = { width: 1, height: 1, rgba: new Uint8ClampedArray(
 const pages: PageSize[] = [{ widthPt: 612, heightPt: 792, rotationDegrees: 0 }];
 const box = { left: 100, top: 50, width: 80, height: 40 };
 const shape: Annotation = { id: 3, pageIndex: 0, kind: 'shape', rect: box, color: { r: 220, g: 40, b: 40 }, stroke: DEFAULT_STROKE };
-const fileComment: Comment = { pageIndex: 0, rect: { ...box, top: 400 }, contents: 'from the file', author: null, date: null, annotationId: null };
+const fileComment = commentThread('from the file', { rect: { ...box, top: 400 } });
 const word: TextSelection = { text: 'word', rects: new Float32Array([72, 100, 40, 18]) };
 const PNG = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], 'a.png', { type: 'image/png' });
 
@@ -61,7 +62,7 @@ async function open(overrides: Partial<Engine> = {}) {
       if (options) renders.push(options.hideAnnotations);
       return bitmap;
     },
-    comments: async () => [fileComment],
+    commentThreads: async () => [fileComment],
     selectWord: async () => word,
     selectText: async () => word,
     stampPlacement: async () => box,

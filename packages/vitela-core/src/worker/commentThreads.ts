@@ -1,7 +1,7 @@
-// The core's comment threads as plain values on the page as drawn: what a
-// review summary lists. Pure but for freeing what the core handed over.
+// The core's comment threads as plain values on the page as drawn: what the
+// comments panel and a review summary list. Pure but for freeing what the core handed over.
 
-import type { CommentThread } from '../core/types.js';
+import type { CommentThread, ReviewStatus } from '../core/types.js';
 import { unpackRgb, type CoreComment, type PageFrame } from './annotations.js';
 import type { Owned } from './pageText.js';
 
@@ -10,6 +10,7 @@ export interface CoreCommentReply extends Owned {
   readonly contents: string;
   readonly author: string | null | undefined;
   readonly date: string | null | undefined;
+  readonly fileDate: string | null | undefined;
 }
 
 /** core/pdf-wasm's `CommentThreadEntry`. */
@@ -19,6 +20,8 @@ export interface CoreCommentThread extends CoreCommentReply {
   readonly subtype: string;
   readonly color: number | undefined;
   readonly resolved: boolean;
+  readonly status: string | undefined;
+  readonly annotationId: number | undefined;
   /** Copies, each to be freed on its own. */
   readonly replies: CoreCommentReply[];
   /** Rows of the flat list; copies too. */
@@ -39,6 +42,9 @@ export function commentThreads(entries: CoreCommentThread[], frameOf: (page: num
         ...written(entry),
         color: entry.color === undefined ? null : unpackRgb(entry.color),
         resolved: entry.resolved,
+        // One of these names, or none: the core's `status`.
+        status: (entry.status as ReviewStatus | undefined) ?? null,
+        annotationId: entry.annotationId ?? null,
         replies: entry.replies.map(freed(written)),
         listed: entry.listed.map(freed(({ contents, author }: CoreComment) => ({ contents, author: author ?? null }))),
       });
@@ -60,6 +66,6 @@ function freed<C extends Owned, T>(read: (entry: C) => T): (entry: C) => T {
   };
 }
 
-function written({ contents, author, date }: CoreCommentReply) {
-  return { contents, author: author ?? null, date: date ?? null };
+function written({ contents, author, date, fileDate }: CoreCommentReply) {
+  return { contents, author: author ?? null, date: date ?? null, fileDate: fileDate ?? null };
 }

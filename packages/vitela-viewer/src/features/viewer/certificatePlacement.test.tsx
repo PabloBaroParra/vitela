@@ -43,7 +43,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 async function show(placement: CertificatePlacement) {
-  const engine = fakeEngine({ renderPage: async () => bitmap, comments: async () => [], formFields: async () => [] });
+  const engine = fakeEngine({ renderPage: async () => bitmap, commentThreads: async () => [], formFields: async () => [] });
   const view = render(
     <SaveWaitsForEditsContext.Provider value={() => () => {}}>
       <MarkDirtyContext.Provider value={() => {}}>

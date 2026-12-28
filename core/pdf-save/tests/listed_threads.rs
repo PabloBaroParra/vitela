@@ -1,9 +1,10 @@
 //! `listed_threads` tells which thread each row of the flat `comments` list
 //! belongs to, also for the rows a thread leaves out: review states with
-//! text, `/Marked` states and `/RT /Group` members.
+//! text and `/Marked` states. A `/RT /Group` member with text is a thread of
+//! its own here, unlike in `comment_threads`.
 
 use lopdf::{dictionary, Dictionary, Object, ObjectId};
-use pdf_document::Document;
+use pdf_document::{Document, ReviewStatus};
 use pdf_manip::LopdfDocument;
 use pdf_save::{comment_threads, comments, listed_threads, ImportedSourceRegistry};
 
@@ -70,8 +71,11 @@ fn open(bytes: &[u8]) -> (LopdfDocument, Document) {
 fn rows(base: &LopdfDocument, document: &Document) -> Vec<(String, Vec<String>)> {
     let imported = ImportedSourceRegistry::new();
     let listed = listed_threads(document, base, &imported);
-    let threads: Vec<_> = listed.iter().map(|entry| entry.thread.clone()).collect();
-    assert_eq!(threads, comment_threads(document, base, &imported));
+    // Every thread of `comment_threads`, in its order; the group members come among them.
+    let plain = comment_threads(document, base, &imported);
+    let mut threads: Vec<_> = listed.iter().map(|entry| entry.thread.clone()).collect();
+    threads.retain(|thread| plain.contains(thread));
+    assert_eq!(threads, plain);
     let mut left = comments(document, base, &imported);
     for row in listed.iter().flat_map(|entry| &entry.listed) {
         let at = left.iter().position(|other| other == row);
@@ -116,6 +120,7 @@ fn states_and_group_members_with_text_are_listed_under_the_thread_they_belong_to
     assert_eq!(
         rows(&base, &document),
         owned(&[
+            ("Grouped", &["Grouped", "Marked, grouped"]),
             (
                 "Check",
                 &[
@@ -126,7 +131,7 @@ fn states_and_group_members_with_text_are_listed_under_the_thread_they_belong_to
                     "Marked set by Ben",
                 ],
             ),
-            ("Other", &["Other", "Grouped", "Marked, grouped"]),
+            ("Other", &["Other"]),
         ])
     );
 }
@@ -142,7 +147,8 @@ fn a_reply_to_a_group_member_is_a_thread_of_its_own_and_keeps_its_rows() {
     assert_eq!(
         rows(&base, &document),
         owned(&[
-            ("Root", &["Root", "Grouped"]),
+            ("Grouped", &["Grouped"]),
+            ("Root", &["Root"]),
             ("On the group", &["On the group", "Marked"]),
         ])
     );
@@ -166,7 +172,80 @@ fn a_row_that_answers_nothing_there_is_in_no_thread_and_a_loop_ends() {
             dict
         }),
     ]));
-    assert_eq!(rows(&base, &document), owned(&[("Root", &["Root"])]));
+    assert_eq!(
+        rows(&base, &document),
+        owned(&[
+            ("Lost group", &["Lost group"]),
+            ("Itself", &["Itself"]),
+            ("Root", &["Root"]),
+        ])
+    );
+}
+
+#[test]
+fn a_comment_grouped_with_an_annotation_without_text_is_a_thread_and_a_textless_member_is_not() {
+    let (base, document) = open(&page_of(&[
+        ("", None, Dictionary::new()),
+        ("The only text", Some(0), grouped()),
+        ("", Some(0), grouped()),
+        ("Accepted set by Ben", Some(1), state("Review", "Accepted")),
+    ]));
+    let threads = listed_threads(&document, &base, &ImportedSourceRegistry::new());
+    assert_eq!(threads.len(), 1);
+    let thread = &threads[0].thread;
+    assert_eq!(thread.root.contents, "The only text");
+    assert!(thread.replies.is_empty());
+    assert_eq!(
+        thread.state.as_ref().map(|state| state.status),
+        Some(ReviewStatus::Accepted)
+    );
+    assert!(comment_threads(&document, &base, &ImportedSourceRegistry::new()).is_empty());
+}
+
+#[test]
+fn a_thread_and_its_replies_carry_their_date_as_the_file_writes_it_the_last_change_first() {
+    let dated = |key: &str, date: &str| {
+        let mut dict = Dictionary::new();
+        dict.set(key, Object::string_literal(date));
+        dict
+    };
+    let mut both = dated("CreationDate", "D:20240101");
+    both.set("M", Object::string_literal("D:20240305"));
+    let bytes = page_of(&[
+        ("Changed", None, both),
+        ("Reply", Some(0), dated("M", "D:20240306101500+01'00")),
+        ("Made", None, dated("CreationDate", "last week")),
+        ("Undated", None, Dictionary::new()),
+    ]);
+    let (base, document) = open(&bytes);
+    let dates = |document: &Document, imported: &ImportedSourceRegistry| -> Vec<_> {
+        comment_threads(document, &base, imported)
+            .into_iter()
+            .flat_map(|thread| std::iter::once(thread.root).chain(thread.replies))
+            .map(|comment| comment.file_date)
+            .collect()
+    };
+    let expected: Vec<_> = [
+        Some("D:20240305"),
+        Some("D:20240306101500+01'00"),
+        Some("last week"),
+        None,
+    ]
+    .map(|date| date.map(str::to_string))
+    .into();
+    assert_eq!(dates(&document, &ImportedSourceRegistry::new()), expected);
+
+    // Read straight from an imported file, too.
+    let mut imported = ImportedSourceRegistry::new();
+    let lent = LopdfDocument::from_lopdf(lopdf::Document::load_mem(&bytes).unwrap());
+    let source = imported.register(lent, None).expect("importable");
+    let mut added = document.clone();
+    added.pages[0].id = pdf_document::PageId(900);
+    added.pages[0].origin = pdf_document::PageOrigin::Imported {
+        source,
+        page_index: 0,
+    };
+    assert_eq!(dates(&added, &imported), expected);
 }
 
 #[test]
@@ -201,8 +280,9 @@ fn an_imported_pages_rows_go_with_its_own_threads() {
         found,
         [
             vec!["Mine"],
-            vec!["Same", "Grouped"],
+            vec!["Same"],
             vec!["Same", "Completed set by Ben"],
+            vec!["Grouped"],
         ]
     );
 }

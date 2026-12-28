@@ -4,7 +4,8 @@
 import { act, cleanup, fireEvent, render, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Annotation, Comment, EditedDocument, Engine, PageSize, RenderedPage } from '@vitela/core';
+import type { Annotation, CommentThread, EditedDocument, Engine, PageSize, RenderedPage } from '@vitela/core';
+import { commentThread } from '../../test/commentThread';
 import { fakeEngine } from '../../test/fakeEngine';
 import type { OpenDocument } from '../document/useDocument';
 import { MarkDirtyContext } from '../save/MarkDirtyContext';
@@ -21,14 +22,12 @@ const RED = { r: 220, g: 40, b: 40 };
 const box = { left: 100, top: 50, width: 80, height: 40 };
 const shape: Annotation = { id: 3, pageIndex: 0, kind: 'shape', rect: box, color: RED, stroke: DEFAULT_STROKE };
 const note: Annotation = { id: 5, pageIndex: 2, kind: 'note', rect: { ...box, top: 600 }, contents: 'my note\nsecond line' };
-const fileComment: Comment = {
+const fileComment = commentThread('from the file', {
   pageIndex: 1,
   rect: { ...box, top: 400 },
-  contents: 'from the file',
   author: 'Ana',
   date: 'D:20240305143000Z',
-  annotationId: null,
-};
+});
 
 function openDocument(annotations: readonly Annotation[], allowed: boolean): OpenDocument {
   return {
@@ -53,7 +52,7 @@ function openDocument(annotations: readonly Annotation[], allowed: boolean): Ope
   };
 }
 
-const commentsOf = (annotations: readonly Annotation[]): Comment[] => [
+const commentsOf = (annotations: readonly Annotation[]): CommentThread[] => [
   fileComment,
   ...annotations.flatMap((annotation) =>
     annotation.kind === 'note'
@@ -90,7 +89,7 @@ async function open(initial: readonly Annotation[], { allowed = true, ...overrid
   });
   const engine = fakeEngine({
     renderPage: async () => bitmap,
-    comments: async () => commentsOf(annotations),
+    commentThreads: async () => commentsOf(annotations),
     applyEdit: async (_handle, edit) => {
       if (edit.kind === 'removeAnnotation') annotations = annotations.filter(({ id }) => id !== edit.id);
       return answer();
@@ -242,7 +241,7 @@ describe('Previous and Next annotation', () => {
     });
     // Drawn 800 to 853 px down page 1: in the bare viewport once centred, but under the toolbar.
     const low: Annotation = { ...shape, rect: { ...box, top: 600 } };
-    const { click, scroller } = await open([low], { comments: async () => [] });
+    const { click, scroller } = await open([low], { commentThreads: async () => [] });
     await click('Next annotation');
     const top = 16 + 600 * (96 / 72) - scroller.scrollTop;
     expect(top).toBeGreaterThanOrEqual(0);
@@ -251,8 +250,8 @@ describe('Previous and Next annotation', () => {
   });
 
   it('marks no more than the page for a file annotation that sticks out of it', async () => {
-    const huge: Comment = { ...fileComment, pageIndex: 0, rect: { left: -500, top: 700, width: 5000, height: 9000 } };
-    const { click, ring } = await open([], { comments: async () => [huge] });
+    const huge = { ...fileComment, pageIndex: 0, rect: { left: -500, top: 700, width: 5000, height: 9000 } };
+    const { click, ring } = await open([], { commentThreads: async () => [huge] });
     await click('Next annotation');
     const { left, top, width, height } = ring()!.style;
     const px = [left, top, width, height].map((length) => Math.round(parseFloat(length) * 0.75));
@@ -260,7 +259,7 @@ describe('Previous and Next annotation', () => {
   });
 
   it('does nothing with nothing to visit', async () => {
-    const { button, click, ring, status, scroller, queryByRole } = await open([], { comments: async () => [] });
+    const { button, click, ring, status, scroller, queryByRole } = await open([], { commentThreads: async () => [] });
     expect(button('Next annotation').getAttribute('aria-disabled')).toBe('true');
     expect(button('Previous annotation').getAttribute('aria-disabled')).toBe('true');
     await click('Next annotation');
@@ -333,14 +332,14 @@ describe('the comments panel', () => {
   });
 
   it('says so when there are none', async () => {
-    const { click, panel } = await open([], { comments: async () => [] });
+    const { click, panel } = await open([], { commentThreads: async () => [] });
     await click('Comments');
     expect(panel()!.textContent).toContain('no comments');
   });
 
   it('says why it failed, and tries again', async () => {
     const comments = vi.fn().mockRejectedValueOnce(new Error('broken')).mockResolvedValue([fileComment]);
-    const { click, panel, rows } = await open([], { comments });
+    const { click, panel, rows } = await open([], { commentThreads: comments });
     await click('Comments');
     expect(within(panel()!).getByRole('alert').textContent).toContain('broken');
     await click('Try again');
@@ -350,7 +349,7 @@ describe('the comments panel', () => {
 
   it('says beside its toggle that the comments failed while it is closed, and only then', async () => {
     const comments = vi.fn().mockRejectedValue(new Error('broken'));
-    const { click, button, container, queryAllByRole, panel } = await open([], { comments });
+    const { click, button, container, queryAllByRole, panel } = await open([], { commentThreads: comments });
     const notice = () => container.querySelector('.annotation-nav__failed')!.textContent;
     expect(notice()).toBe('Could not list the comments. Open Comments to try again.');
     expect(container.querySelector('.annotation-nav__failed')!.getAttribute('role')).toBe('status');

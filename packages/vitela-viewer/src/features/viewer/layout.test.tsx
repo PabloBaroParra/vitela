@@ -31,7 +31,7 @@ const doc: OpenDocument = {
   handle: 1,
   generation: 1,
 };
-const engine = fakeEngine({ renderPage: async () => page, comments: async () => [], formFields: async () => [] });
+const engine = fakeEngine({ renderPage: async () => page, commentThreads: async () => [], formFields: async () => [] });
 
 function memoryStorage(initial: Record<string, string> = {}): LayoutStorage & { readonly items: Record<string, string> } {
   const items = { ...initial };

@@ -1,8 +1,8 @@
-// How a comment's author and date read. The core hands the file's own date
+// How a comment's author and date read, and the start of its text. The core hands the file's own date
 // string over unparsed; what does not look like a PDF date is shown as it is.
 // Pure.
 
-import type { Comment } from '@vitela/core';
+import type { CommentReply } from '@vitela/core';
 
 const PDF_DATE = /^(?:D:)?(\d{4})(\d{2})?(\d{2})?(\d{2})?(\d{2})?(\d{2})?(?:[Zz+-][\d']*)?$/;
 
@@ -16,7 +16,15 @@ export function formatPdfDate(raw: string): string {
   return minute === undefined ? date : `${date} ${hour}:${minute}`;
 }
 
-/** Who wrote it and when, as far as the file says; empty for a session note. */
-export function commentByline({ author, date }: Pick<Comment, 'author' | 'date'>): string {
-  return [author?.trim(), date && formatPdfDate(date).trim()].filter(Boolean).join(' · ');
+/** When a comment says it was written, as precise as its file is; empty when it does not. */
+export function dateShown({ date, fileDate }: Pick<CommentReply, 'date' | 'fileDate'>): string {
+  return formatPdfDate(fileDate ?? date ?? '').trim();
+}
+
+const EXCERPT_LENGTH = 60;
+
+/** The start of a comment, on one line. */
+export function excerpt(contents: string): string {
+  const line = contents.trim().replace(/\s+/g, ' ');
+  return line.length > EXCERPT_LENGTH ? `${line.slice(0, EXCERPT_LENGTH)}…` : line;
 }

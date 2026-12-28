@@ -290,6 +290,18 @@
   white-space: pre-line;
 }
 
+.comment-row__text,
+.comment-reply__text {
+  /* Where its own text starts: at the right for one that runs right to left. */
+  text-align: start;
+}
+
+.comment-row__text[data-empty],
+.comment-reply__text[data-empty] {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
 .comment-row__byline {
   display: block;
   margin-top: 2px;
@@ -304,12 +316,79 @@
   text-decoration: underline;
 }
 
+/* What can be done with a comment, on one line where it fits, over its replies. */
+.comment-row--thread {
+  flex-flow: row wrap;
+}
+
+.comment-row--thread > .comment-row__go,
+.comment-replies {
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.comment-row__status {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  font-size: calc(0.85 * var(--font-size));
+}
+
+.comment-row__toggle {
+  padding: 2px 10px 8px;
+  border: 0;
+  background: none;
+  font-size: calc(0.88 * var(--font-size));
+}
+
+.comment-row__toggle::before {
+  content: '▸';
+  display: inline-block;
+  width: 1.2em;
+}
+
+.comment-row__toggle[aria-expanded='true']::before {
+  content: '▾';
+}
+
+.comment-replies {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0 10px 10px;
+  list-style: none;
+}
+
+.comment-reply {
+  padding-left: 8px;
+  border-left: 2px solid var(--border-strong);
+}
+
+.comment-reply__text {
+  display: block;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+@media (pointer: coarse) {
+  .comment-row--thread button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
 .note-dialog {
   width: min(420px, calc(100vw - 32px));
   box-sizing: border-box;
 }
 
 .note-dialog__byline {
+  display: block;
   margin: 0 0 8px;
   overflow-wrap: anywhere;
   color: var(--text-muted);

@@ -1,8 +1,8 @@
 //! The comment threads `Engine.commentThreads` hands to JavaScript: each
-//! comment with its replies and whether it is resolved, for a review summary.
-//! `Engine.comments` stays the flat list the panel shows.
+//! comment with its replies and its review status, for the comments panel and
+//! a review summary. `Engine.comments` stays the flat list.
 
-use pdf_document::CommentMeta;
+use pdf_document::{CommentMeta, ReviewStatus};
 use pdf_save::{Comment, CommentThread, ListedThread, ThreadComment};
 use wasm_bindgen::prelude::*;
 
@@ -60,6 +60,14 @@ impl CommentThreadEntry {
         written(&self.thread.root.meta)
     }
 
+    /// The file's own date string, unparsed: its last change (`/M`), else its
+    /// `/CreationDate`, as `CommentEntry.date` has it. Absent for a comment
+    /// the session wrote.
+    #[wasm_bindgen(getter, js_name = fileDate)]
+    pub fn file_date(&self) -> Option<String> {
+        self.thread.root.file_date.clone()
+    }
+
     /// The annotation's own colour, `0xRRGGBB`; absent when it has none.
     #[wasm_bindgen(getter)]
     pub fn color(&self) -> Option<u32> {
@@ -75,6 +83,28 @@ impl CommentThreadEntry {
             .is_some_and(|state| state.status.is_resolved())
     }
 
+    /// Its latest review state as the PDF names it (`Accepted`, `Rejected`,
+    /// `Completed`); absent for one never set or taken back.
+    #[wasm_bindgen(getter)]
+    pub fn status(&self) -> Option<String> {
+        let name = match self.thread.state.as_ref()?.status {
+            ReviewStatus::None => return None,
+            ReviewStatus::Accepted => "Accepted",
+            ReviewStatus::Rejected => "Rejected",
+            ReviewStatus::Completed => "Completed",
+        };
+        Some(name.to_string())
+    }
+
+    /// See [`CommentEntry::annotation_id`].
+    #[wasm_bindgen(getter, js_name = annotationId)]
+    pub fn annotation_id(&self) -> Option<u32> {
+        self.thread
+            .root
+            .annotation
+            .and_then(|id| u32::try_from(id.0).ok())
+    }
+
     /// Its replies, in thread order.
     #[wasm_bindgen(getter)]
     pub fn replies(&self) -> Vec<CommentReplyEntry> {
@@ -87,8 +117,7 @@ impl CommentThreadEntry {
     }
 
     /// The entries of `Engine.comments` that are part of it: itself, its
-    /// replies, and the review states and group members with text it shows
-    /// nowhere else.
+    /// replies, and the review states with text it shows nowhere else.
     #[wasm_bindgen(getter)]
     pub fn listed(&self) -> Vec<CommentEntry> {
         self.listed.iter().cloned().map(Into::into).collect()
@@ -124,6 +153,14 @@ impl CommentReplyEntry {
     #[wasm_bindgen(getter)]
     pub fn date(&self) -> Option<String> {
         written(&self.reply.meta)
+    }
+
+    /// The file's own date string, unparsed: its last change (`/M`), else its
+    /// `/CreationDate`, as `CommentEntry.date` has it. Absent for a comment
+    /// the session wrote.
+    #[wasm_bindgen(getter, js_name = fileDate)]
+    pub fn file_date(&self) -> Option<String> {
+        self.reply.file_date.clone()
     }
 }
 
