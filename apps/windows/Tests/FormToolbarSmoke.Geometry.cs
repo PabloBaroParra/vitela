@@ -43,6 +43,14 @@ public sealed partial class MainWindow
         check(_formFieldState!.Fields.Single(f => f.Id == fieldId).Rect == moved, "Undo must restore the pre-resize rect");
         await ApplyHistoryAndMetadataAsync(true);
         check(_formFieldState!.Fields.Single(f => f.Id == fieldId).Rect == start, "Undo must restore the pre-move rect");
+
+        SelectFormField(fieldId);
+        check(BeginFormGeometryDrag((int)SelectedFormField!.PageIndex, new(start.X + 5, start.Y + 5), _slots[(int)SelectedFormField.PageIndex].Scale), "Press on the field");
+        _formGeometryDrag = null;
+        check(NudgeHasKeys() && SelectedForNudge() is { Mode: "field" }, "After a click the arrows and Delete must be the field's");
+        await NudgeAsync((1, 10));
+        check(SelectedFormField?.Rect is { } nudged && Math.Abs(nudged.X - start.X - 1) < 0.01 && Math.Abs(nudged.Y - start.Y + 10) < 0.01, $"The arrows must move the field: {SelectedFormField?.Rect}");
+        await ApplyHistoryAndMetadataAsync(true);
         SelectFormField(fieldId);
     }
 }

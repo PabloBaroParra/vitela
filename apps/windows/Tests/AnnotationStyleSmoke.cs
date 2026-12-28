@@ -192,6 +192,14 @@ public sealed partial class MainWindow
         Check(_annotationState.Annotations.Count == held && _annotationState.Annotations.Single(annotation => annotation.Id == source.Id).Rect!.X == source.Rect.X + 60, "A plain drag does not move the annotation");
         await ApplyHistoryAndMetadataAsync(true);
 
+        // An arrow moves it as a drag does, right and down as displayed: PDF's y runs up.
+        _selectedAnnotationId = source.Id;
+        Check(SelectedForNudge() is { Mode: "annotation" }, "The arrows do not reach the annotation");
+        await NudgeAsync((1, 10));
+        Check(Selected().Rect == source.Rect with { X = source.Rect.X + 1, Y = source.Rect.Y - 10 }, $"The arrows moved it to {Selected().Rect}");
+        await ApplyHistoryAndMetadataAsync(true);
+        Check(_annotationState!.Annotations.Single(annotation => annotation.Id == source.Id).Rect == source.Rect, "An arrow press must be one undo step");
+
         _selectedAnnotationId = source.Id;
         SetContentEditMode(true);
         Check(!CanDuplicateAnnotation, "Ctrl+D acts on an annotation while the page's content is edited");

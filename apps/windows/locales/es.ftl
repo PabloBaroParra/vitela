@@ -526,6 +526,7 @@ edit-inspector-match-height = Igualar alto: las imágenes y formas toman el alto
 edit-inspector-matched = Tamaños igualados.
 edit-inspector-already-matched = Las imágenes y formas ya tienen ese tamaño.
 edit-inspector-match-too-small = El elemento más grande no llega al tamaño mínimo de un elemento, así que no se ha cambiado nada.
+nudge-off-page = La selección no puede salir de la página.
 drag-cancelled = Arrastre cancelado.
 edit-clipboard-duplicated =
     { $count ->
