@@ -27,6 +27,12 @@ export interface PageSpec {
    * space.
    */
   readonly images?: readonly (readonly [number, number, number, number])[];
+  /**
+   * Images with a colour of its own in each corner, painted after `images` and
+   * numbered on from them, each a 2 x 2 RGB XObject: red and blue over green
+   * and yellow. Boxes as those of `images`.
+   */
+  readonly quartered?: readonly (readonly [number, number, number, number])[];
   /** Vector paths the page paints after its images, in PDF space (`PathSpec`). */
   readonly paths?: readonly PathSpec[];
 }
@@ -128,13 +134,16 @@ export function buildPdf(pages: readonly PageSpec[], options: PdfOptions = {}): 
         (line, row) => `BT /F1 ${LINE_FONT_PT} Tf 72 ${lineBaseline(page, row)} Td (${escape(line)}) Tj ET`,
       ),
       ...(page.hiddenLine ? [`q BT 3 Tr /F1 ${LINE_FONT_PT} Tf 72 ${lineBaseline(page, (page.lines?.length ?? 0) + 1)} Td (${escape(page.hiddenLine)}) Tj ET Q`] : []),
-      ...(page.images ?? []).map(([x, y, w, h], at) => `q ${w} 0 0 ${h} ${x} ${y} cm /Im${at + 1} Do Q`),
+      ...[...(page.images ?? []), ...(page.quartered ?? [])].map(([x, y, w, h], at) => `q ${w} 0 0 ${h} ${x} ${y} cm /Im${at + 1} Do Q`),
       ...(page.paths ?? []).map(pathOperators),
     ].join('\n');
-    const images = (page.images ?? []).map(() =>
-      add('/Type /XObject /Subtype /Image /Width 2 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8', '\xff\x00\x00\x00\x00\xff'),
-    );
-    const xobjects = images.length ? ` /XObject << ${images.map((image, at) => `/Im${at + 1} ${image} 0 R`).join(' ')} >>` : '';
+    const image = (rows: number, pixels: string) =>
+      add(`/Type /XObject /Subtype /Image /Width 2 /Height ${rows} /ColorSpace /DeviceRGB /BitsPerComponent 8`, pixels);
+    const images = [
+      ...(page.images ?? []).map(() => image(1, '\xff\x00\x00\x00\x00\xff')),
+      ...(page.quartered ?? []).map(() => image(2, '\xff\x00\x00\x00\x00\xff\x00\xff\x00\xff\xff\x00')),
+    ];
+    const xobjects = images.length ? ` /XObject << ${images.map((number, at) => `/Im${at + 1} ${number} 0 R`).join(' ')} >>` : '';
     const notes: number[] = [];
     for (const note of page.notes ?? []) {
       const parent = note.replyTo === undefined ? undefined : notes[note.replyTo];

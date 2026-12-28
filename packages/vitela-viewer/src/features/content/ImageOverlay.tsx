@@ -1,6 +1,8 @@
 // What the "Edit content" mode lays over the selected image (B26 T-260):
 // eight resize handles on its box — a corner keeps the proportions, Shift
-// frees them, a side changes one dimension — with the box it would take
+// frees them, a side changes one dimension; the four corners alone, which
+// always keep them, for an image that leans on its page: any other box would
+// slant it, as the Linux shell has it — with the box it would take
 // drawn while a handle is dragged, and a small toolbar with Replace,
 // Duplicate and Delete. Presentational: the box a drag ends in is reported, what it
 // records is the container's (`useImageEditing`). Moving the image is a drag
@@ -10,11 +12,13 @@ import type { ContentImage, PageRect } from '@vitela/core';
 import { useT } from '../../i18n/LocaleContext';
 import { DuplicateButton } from './DuplicateButton';
 import { ItemToolbar } from './ItemToolbar';
-import { IMAGE_HANDLES, resizedRect } from './images';
-import { ResizeHandles, useHandleDrag } from './ResizeHandles';
+import { CORNER_HANDLES, IMAGE_HANDLES, resizedRect } from './images';
+import { ResizeHandles, useHandleDrag, type BoxOf } from './ResizeHandles';
 
 interface ImageOverlayProps {
   readonly image: ContentImage;
+  /** Whether its sides do not run along the page's; `null` until it is known: then nothing that would slant it is asked for. */
+  readonly oblique: boolean | null;
   /** CSS px per PDF point. */
   readonly scale: number;
   /** Another step is still running: nothing can be asked for yet. */
@@ -31,14 +35,22 @@ interface ImageOverlayProps {
   readonly onRemove: () => void;
 }
 
-export function ImageOverlay({ image, scale, busy, replaceable, replaceRefusal = null, onResize, onReplace, onDuplicate, onRemove }: ImageOverlayProps) {
+export function ImageOverlay({ image, oblique, scale, busy, replaceable, replaceRefusal = null, onResize, onReplace, onDuplicate, onRemove }: ImageOverlayProps) {
   const t = useT();
   // A corner keeps the proportions; Shift frees them.
-  const drag = useHandleDrag((handle, dx, dy, shift) => resizedRect(image.rect, handle, dx, dy, shift), scale, onResize);
+  const boxOf: BoxOf = (handle, dx, dy, shift) => {
+    if (oblique !== false && !CORNER_HANDLES.includes(handle)) return image.rect;
+    return resizedRect(image.rect, handle, dx, dy, shift && oblique === false);
+  };
+  const handles = oblique ? CORNER_HANDLES : IMAGE_HANDLES;
+  const resized = (rect: PageRect) => {
+    if (rect !== image.rect) onResize(rect);
+  };
+  const drag = useHandleDrag(image.id, boxOf, scale, resized, busy ? [] : handles);
   const { preview } = drag;
   return (
     <>
-      <ResizeHandles rect={image.rect} scale={scale} handles={IMAGE_HANDLES} drag={drag} busy={busy} />
+      <ResizeHandles rect={image.rect} scale={scale} handles={handles} drag={drag} busy={busy} />
       {!preview && (
         <ItemToolbar label={t('content.image')} rect={image.rect} scale={scale}>
           <button

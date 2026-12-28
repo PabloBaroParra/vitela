@@ -55,6 +55,7 @@ import type {
   ContentMembers,
   RestackOffer,
   TextOffer,
+  TransformOffer,
 } from './types.js';
 
 interface Pending {
@@ -243,6 +244,10 @@ export class EngineClient implements Engine {
 
   restackOffer(document: DocumentHandle, pageIndex: number, members: ContentMembers): Promise<RestackOffer | null> {
     return this.send({ kind: 'restackOffer', document, pageIndex, members });
+  }
+
+  transformOffer(document: DocumentHandle, pageIndex: number, members: ContentMembers): Promise<TransformOffer> {
+    return this.send({ kind: 'transformOffer', document, pageIndex, members });
   }
 
   checkImageReplacement(document: DocumentHandle, pageIndex: number, imageId: number): Promise<void> {

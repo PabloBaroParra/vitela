@@ -9,9 +9,10 @@
 // the content mode's own actions that need no selection; and Copy, Cut and
 // Paste (T-262), enabled while there is something selected or a clip; and
 // Duplicate: several items have no toolbar of their own over the page. How the
-// selected text looks (`TextLookControls`) and the order of what is selected
-// (`OrderControls`) go over the status line: that changes height as a step
-// ends, and would move their buttons from under a finger.
+// selected text looks (`TextLookControls`), the order of what is selected
+// (`OrderControls`) and mirroring and turning it (`TransformControls`) go
+// over the status line: a sentence longer or shorter moves none of them from
+// under a finger.
 
 import type { ReactNode } from 'react';
 import { useT } from '../../i18n/LocaleContext';
@@ -26,6 +27,8 @@ interface ContentStatusProps {
   readonly textLook?: ReactNode;
   /** What is painted over what of the selected content; absent without any. */
   readonly order?: ReactNode;
+  /** Mirroring and turning the selected content; absent without any. */
+  readonly transform?: ReactNode;
   /** Arms the next press on a page to open a new line of text there (T-261); pressed again, disarms. */
   readonly onInsertText?: () => void;
   /** Whether Insert text waits for a press on a page. */
@@ -56,6 +59,7 @@ export function ContentStatus({
   onDone,
   textLook,
   order,
+  transform,
   onInsertText,
   insertingText = false,
   onInsertImage,
@@ -70,6 +74,7 @@ export function ContentStatus({
     <div className="content-status" role="group" aria-label={t('content.mode')}>
       {textLook}
       {order}
+      {transform}
       <p className="content-status__text" role="status" aria-live="polite">
         {status}
       </p>

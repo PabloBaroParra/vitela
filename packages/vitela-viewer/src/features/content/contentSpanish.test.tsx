@@ -54,7 +54,7 @@ describe('the content mode in Spanish', () => {
     render(
       <>
         <TextRunToolbar run={run} scale={1} look={null} busy={false} onEdit={() => {}} onEditParagraph={() => {}} onToggle={() => {}} onDuplicate={() => {}} onRemove={() => {}} />
-        <ImageOverlay image={image} scale={1} busy={false} replaceable onResize={() => {}} onReplace={() => {}} onDuplicate={() => {}} onRemove={() => {}} />
+        <ImageOverlay oblique={false} image={image} scale={1} busy={false} replaceable onResize={() => {}} onReplace={() => {}} onDuplicate={() => {}} onRemove={() => {}} />
         <PathOverlay path={shape} scale={1} busy={false} onResize={() => {}} onDuplicate={() => {}} onRemove={() => {}} />
       </>,
       { wrapper: spanish },

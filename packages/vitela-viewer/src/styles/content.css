@@ -361,6 +361,58 @@
   overflow-wrap: anywhere;
 }
 
+/* Mirroring and turning: a row for the four icons and one for the angle. Each
+   wraps under its name where a long one leaves no room. */
+.content-transform {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.content-transform__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.content-transform__label {
+  flex: 1 1 auto;
+}
+
+.content-transform__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 8px;
+}
+
+.content-transform__button svg {
+  width: 18px;
+  height: 18px;
+}
+
+.content-transform input {
+  box-sizing: border-box;
+  width: 5.5em;
+  min-width: 0;
+  padding: 5px 8px;
+  font: inherit;
+  text-align: right;
+}
+
+.content-transform [aria-disabled='true'],
+.content-transform input[readonly] {
+  opacity: 0.55;
+}
+
+.content-transform__why {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.87em;
+  overflow-wrap: anywhere;
+}
+
 /* Duplicate: a row of its own in the status block, an icon over the item. */
 .content-status__duplicate[aria-disabled='true'] {
   opacity: 0.55;

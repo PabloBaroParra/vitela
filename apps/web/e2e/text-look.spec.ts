@@ -189,8 +189,12 @@ for (const { locale, modes, edit, sizeName, up, whole: wholeName, red, colorName
         expect(box.x + box.width).toBeLessThanOrEqual(360);
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+      const width = async () => (await selected(page).first().boundingBox())?.width ?? 0;
+      const before = await width();
       await card.getByRole('button', { name: up }).tap();
       await expect(field).toHaveValue('19');
+      // The larger text is outlined only once its step is over: a press while it ends does nothing.
+      await expect.poll(width, { timeout: 30_000 }).toBeGreaterThan(before * 1.02);
       await expect(field).toBeEditable({ timeout: 30_000 });
       await card.getByRole('button', { name: red, exact: true }).tap();
       await expect(card.getByRole('group', { name: `${colorName}: #DC2828` })).toBeVisible({ timeout: 30_000 });

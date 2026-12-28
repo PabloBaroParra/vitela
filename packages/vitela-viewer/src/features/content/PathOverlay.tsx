@@ -28,10 +28,11 @@ interface PathOverlayProps {
 
 export function PathOverlay({ path, scale, busy, onResize, onDuplicate, onRemove }: PathOverlayProps) {
   const t = useT();
-  const drag = useHandleDrag((handle, dx, dy, shift) => resizedPathRect(path.rect, handle, dx, dy, shift), scale, onResize);
+  const handles = pathHandles(path.rect);
+  const drag = useHandleDrag(path.id, (handle, dx, dy, shift) => resizedPathRect(path.rect, handle, dx, dy, shift), scale, onResize, busy ? [] : handles);
   return (
     <>
-      <ResizeHandles rect={path.rect} scale={scale} handles={pathHandles(path.rect)} drag={drag} busy={busy} />
+      <ResizeHandles rect={path.rect} scale={scale} handles={handles} drag={drag} busy={busy} />
       {!drag.preview && (
         <ItemToolbar label={t('content.shape')} rect={path.rect} scale={scale}>
           {onDuplicate && <DuplicateButton busy={busy} onDuplicate={onDuplicate} />}

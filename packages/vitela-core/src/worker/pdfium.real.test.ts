@@ -14,7 +14,7 @@ import { coreEdits, coreFunctions } from './engine.js';
 import { pageArguments } from './pageText.js';
 import { instantiatePdfium, type PdfiumModule } from './pdfium.js';
 import { FORM_FIELD_NOT_FOUND } from '../core/errors.js';
-import type { ContentMembers, FormField } from '../core/types.js';
+import type { ContentMembers, FormField, TransformChange } from '../core/types.js';
 import * as core from '../generated/engine/pdf_wasm.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -1184,6 +1184,36 @@ describe('real pdfium chromium/7763 + core/pdf-wasm', () => {
     expect((await engine.undo(handle)).canUndo).toBe(true);
     expect((await engine.undo(handle)).canUndo).toBe(false);
     expect(await letters(handle, await longest(handle))).toEqual(had);
+    await engine.close(handle);
+  });
+
+  it('mirrors and turns an image through the real core: painted, told again, saved, read back and undone', async () => {
+    expect(core.initialize_pdfium_render(pdfium, coreExports, false)).toBe(true);
+    const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);
+    const { handle } = await engine.open(readFileSync(resolve(here, '../../../../tests/fixtures/compress/scan_200dpi.pdf')));
+    const [scan] = (await engine.readPageContent(handle, 0)).images;
+    const before = scan!.rect;
+    let members: ContentMembers = { runIds: [], imageIds: [scan!.id], pathIds: [] };
+    expect(await engine.transformOffer(handle, 0, members)).toEqual({ refusal: null, angle: 0, oblique: false });
+    const change = async (change: TransformChange) => {
+      members = (await engine.applyEdit(handle, { kind: 'transformContent', page: 0, members, change })).transformedMembers!;
+      return (await engine.readPageContent(handle, 0)).images.find(({ id }) => id === members.imageIds[0])!.rect;
+    };
+    expect(await change({ mirror: 'horizontal' })).toEqual(before);
+    const quarter = await change({ turn: -90 });
+    expect([quarter.width, quarter.height]).toEqual([expect.closeTo(before.height, 3), expect.closeTo(before.width, 3)]);
+    expect(await engine.transformOffer(handle, 0, members)).toEqual({ refusal: null, angle: -90, oblique: false });
+    await change({ turn: 100 });
+    const leaning = await engine.transformOffer(handle, 0, members);
+    expect(leaning).toEqual({ refusal: null, angle: expect.closeTo(10, 6), oblique: true });
+
+    const reopened = await engine.open(await engine.saveToBytes(handle, false));
+    const [saved] = (await engine.readPageContent(reopened.handle, 0)).images;
+    expect(await engine.transformOffer(reopened.handle, 0, { ...members, imageIds: [saved!.id] })).toEqual({ refusal: null, angle: expect.closeTo(10, 3), oblique: true });
+    await engine.close(reopened.handle);
+    await engine.undo(handle);
+    await engine.undo(handle);
+    expect((await engine.undo(handle)).canUndo).toBe(false);
     await engine.close(handle);
   });
 

@@ -126,6 +126,17 @@ describe('PathOverlay', () => {
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Delete shape' }).disabled).toBe(true);
   });
 
+  it('forgets a drag that another step cuts short', () => {
+    const view = render(<PathOverlay path={shape} scale={1} busy={false} onResize={() => {}} onRemove={() => {}} />);
+    const point = (clientX: number) => ({ pointerId: 1, button: 0, isPrimary: true, clientX, clientY: 0 });
+    fireEvent.pointerDown(handles()[0]!, point(0));
+    fireEvent.pointerMove(handles()[0]!, point(50));
+    expect(view.container.querySelector('.image-edit__preview')).toBeTruthy();
+    for (const busy of [true, false]) view.rerender(<PathOverlay path={shape} scale={1} busy={busy} onResize={() => {}} onRemove={() => {}} />);
+    expect(view.container.querySelector('.image-edit__preview')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Delete shape' })).toBeTruthy();
+  });
+
   it('reports the box a corner is let go at, free unless Shift keeps the proportions', () => {
     const onResize = vi.fn();
     render(<PathOverlay path={shape} scale={2} busy={false} onResize={onResize} onRemove={() => {}} />);

@@ -2,7 +2,7 @@
 // (core/pdf-wasm/src/error.rs) and the worker forwards that name, so the UI
 // branches on `name` and shows `message` as is.
 
-import type { RestackRefusal } from './content.js';
+import type { RestackRefusal, TransformRefusal } from './content.js';
 
 /** The failure kinds the UI branches on. Others are shown generically. */
 export const PASSWORD_REQUIRED = 'PasswordRequired';
@@ -45,6 +45,14 @@ export const RESTACK_REFUSALS: readonly RestackRefusal[] = [
 /** `kind` as a `RestackRefusal`, or `null` for any other. */
 export function restackRefusal(kind: string | null): RestackRefusal | null {
   return RESTACK_REFUSALS.find((refusal) => refusal === kind) ?? null;
+}
+
+/** Why some content cannot be mirrored or turned: each reason is a kind of its own. */
+export const TRANSFORM_REFUSALS: readonly TransformRefusal[] = ['TransformText', 'TransformDrawnAgain', 'TransformCollapses', 'TransformUnmeasured'];
+
+/** `kind` as a `TransformRefusal`, or `null` for any other. */
+export function transformRefusal(kind: string | null): TransformRefusal | null {
+  return TRANSFORM_REFUSALS.find((refusal) => refusal === kind) ?? null;
 }
 
 /** A failure reported by the engine, carrying the core's kind as `name`. */

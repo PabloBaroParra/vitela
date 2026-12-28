@@ -9,7 +9,8 @@
 // line being typed) and the status row with Insert text, Insert image, Copy,
 // Cut, Paste, Duplicate (`useContentDuplicate`) and the one image file picker
 // (a replacement or an insert), how the selected text looks
-// (`useTextLook`) and what is painted over what (`useContentOrder`).
+// (`useTextLook`), what is painted over what (`useContentOrder`) and mirroring
+// and turning (`useContentTransform`).
 //
 // While a copy, a cut or a duplicate runs (`clipping`), no edit of the
 // selected item or group is asked for — every edit container counts it as
@@ -33,14 +34,17 @@ import { nudgeOf } from './textRuns';
 import { useContentClipboard } from './useContentClipboard';
 import { useContentDuplicate } from './useContentDuplicate';
 import { useContentGroup } from './useContentGroup';
-import { useContentOrder, type OrderRow } from './useContentOrder';
+import { useContentOrder } from './useContentOrder';
 import { useContentMode } from './useContentMode';
+import { useContentTransform } from './useContentTransform';
 import { useGroupEditing } from './useGroupEditing';
 import { useImageEditing } from './useImageEditing';
+import type { StepRow } from './useItemSteps';
 import { useParagraphEditing } from './useParagraphEditing';
 import { usePathEditing } from './usePathEditing';
 import { OrderControls } from './OrderControls';
 import { TextLookControls } from './TextLookControls';
+import { TransformControls } from './TransformControls';
 import { useTextInsertion } from './useTextInsertion';
 import { useTextLook } from './useTextLook';
 import { useTextRunEditing } from './useTextRunEditing';
@@ -100,9 +104,9 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
   const groupEdits = useGroupEditing({ info: document.info, group, queue, clipping });
 
   const typing = !!(textRuns.editor ?? paragraphs.editor ?? insertion.editor);
-  // While a change of order is on its way in the look waits as for a copy: its ids are about to change.
-  const [orderRow, setOrderRow] = useState<OrderRow | null>(null);
-  const lookClipboard = orderRow && !orderRow.over && clipboard.busy ? { ...clipboard, clipping: true } : clipboard;
+  // While a change of order (or a turn) is on its way in the look waits as for a copy: its ids are about to change.
+  const [stepRow, setStepRow] = useState<StepRow | null>(null);
+  const lookClipboard = stepRow && !stepRow.over && clipboard.busy ? { ...clipboard, clipping: true } : clipboard;
   const textLook = useTextLook({ engine, handle, content, group, queue, clipboard: lookClipboard, paragraph: paragraphs.paragraph, paragraphRead: paragraphs.paragraphRead, typing });
   const duplicate = useContentDuplicate({
     engine,
@@ -116,7 +120,9 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
     focusPages,
   });
 
-  const order = useContentOrder({ engine, handle, content, group, queue, clipboard, typing, commitLook: textLook.commitOpen, lookRefused: textLook.refusedReason, focusPages, row: orderRow, setRow: setOrderRow });
+  const steps = { engine, handle, content, group, queue, clipboard, typing, commitLook: textLook.commitOpen, lookRefused: textLook.refusedReason, focusPages, row: stepRow, setRow: setStepRow };
+  const order = useContentOrder(steps);
+  const transform = useContentTransform(steps);
 
   // The one file picker of the image edits: a replacement or an insert.
   const imageFile = useRef<HTMLInputElement>(null);
@@ -271,7 +277,7 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
     forget();
   }, [clearSingle, clearGroup, forget]);
 
-  return { content, group, textRuns, paragraphs, insertion, images, paths, clipboard, duplicate, textLook, order, input, onKey, clear, imageFile, openImagePicker };
+  return { content, group, textRuns, paragraphs, insertion, images, paths, clipboard, duplicate, textLook, order, transform, input, onKey, clear, imageFile, openImagePicker };
 }
 
 export type ContentEditing = ReturnType<typeof useContentEditing>;
@@ -295,6 +301,7 @@ export function ContentToolbar({ editing, onDone }: ContentToolbarProps) {
         onDone={onDone}
         textLook={<TextLookControls editing={editing.textLook} />}
         order={<OrderControls order={editing.order} />}
+        transform={<TransformControls editing={editing.transform} />}
         insertingText={insertion.armed}
         onInsertText={() => {
           if (insertion.armed) return insertion.disarm();

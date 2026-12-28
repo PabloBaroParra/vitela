@@ -230,6 +230,7 @@ function fakeCore(
   /** Every text style the core recorded: page, the members' ids by kind, what it asked for. */
   const styled: unknown[][] = [];
   const restacked: unknown[][] = [];
+  const transformed: unknown[][] = [];
   /** Prepared import sources: id -> page count. */
   const prepared = new Map<number, number>();
   let nextId = 0;
@@ -259,6 +260,15 @@ function fakeCore(
     entry.annotations = next.annotations;
     entry.fields = next.fields;
     entry.sticky ||= pixels;
+  };
+  /** A mirror or a turn: the members under other ids, as a checkpoint would leave them. */
+  const transform = (doc: number, page: number, ids: readonly [Float64Array, Float64Array, Float64Array], change: string | number) => {
+    const entry = known(doc);
+    if (ids[0].length > 0) throw named('TransformText', 'text cannot be mirrored or turned');
+    transformed.push([page, ...ids.map((kind) => Array.from(kind)), change]);
+    record(entry, entry, true, true);
+    const [runIds, imageIds, pathIds] = ids.map((kind) => Float64Array.from(kind, (id) => id + 100)) as [Float64Array, Float64Array, Float64Array];
+    return { runIds, imageIds, pathIds, free: () => freed.push('members') };
   };
   const step = (entry: Doc, from: FakeStep[], to: FakeStep[]) => {
     const taken = from.pop();
@@ -665,6 +675,13 @@ function fakeCore(
       const renamed = (ids: Float64Array) => Float64Array.from(ids, (id) => id + 100);
       return { runIds: renamed(runIds), imageIds: renamed(imageIds), pathIds: renamed(pathIds), free: () => freed.push('members') };
     },
+    transformOffer: (doc, _page, runIds, imageIds) => {
+      readable(doc);
+      const alone = runIds.length === 0 && imageIds.length === 1;
+      return { refusal: runIds.length > 0 ? 'TransformText' : undefined, angle: alone ? -12.5 : undefined, oblique: alone, free: () => freed.push('transformOffer') };
+    },
+    mirrorContent: (doc, page, runIds, imageIds, pathIds, horizontal) => transform(doc, page, [runIds, imageIds, pathIds], horizontal ? 'horizontal' : 'vertical'),
+    turnContent: (doc, page, runIds, imageIds, pathIds, degrees) => transform(doc, page, [runIds, imageIds, pathIds], degrees),
     textRunFontProgram: (doc, _page, runId) => {
       readable(doc);
       if (runId !== 1) return undefined;
@@ -1065,7 +1082,7 @@ function fakeCore(
       };
     },
   };
-  return { core, edits, closed, freed, saves, refreshed, prepared, applied, styled, restacked, compressions, protections, unprotections, signings, certificates, extractions, exports };
+  return { core, edits, closed, freed, saves, refreshed, prepared, applied, styled, restacked, transformed, compressions, protections, unprotections, signings, certificates, extractions, exports };
 }
 
 describe('documentEngine', () => {
@@ -2800,6 +2817,54 @@ describe('documentEngine forms', () => {
     const { handle } = await engine.open(new Uint8Array([10]));
     const members = { runIds: [], imageIds: [], pathIds: [1] };
     await expect(engine.applyEdit(handle, { kind: 'restackContent', page: 0, members, to: 'toFront' })).rejects.toThrow();
+    expect(core.canUndo(handle)).toBe(false);
+  });
+
+  it('reads whether a selection can be mirrored and turned, and how an image lies, freeing the answer', async () => {
+    const { core, edits, freed } = fakeCore();
+    const engine = documentEngine(core, upright, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    const image = { runIds: [], imageIds: [3], pathIds: [] };
+    expect(await engine.transformOffer(handle, 0, image)).toEqual({ refusal: null, angle: -12.5, oblique: true });
+    expect(freed).toContain('transformOffer');
+    expect(await engine.transformOffer(handle, 0, { ...image, runIds: [1] })).toEqual({ refusal: 'TransformText', angle: null, oblique: false });
+    await expect(engine.transformOffer(handle, 4, image)).rejects.toMatchObject({ name: 'PageIndexOutOfBounds' });
+    await expect(engine.transformOffer(99, 0, image)).rejects.toMatchObject({ name: 'DocumentNotFound' });
+  });
+
+  it('mirrors and turns as one repainting step each that says what the selection is called now', async () => {
+    const { core, edits, transformed, freed, refreshed } = fakeCore();
+    const engine = documentEngine(core, upright, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    const members = { runIds: [], imageIds: [1], pathIds: [7, 5] };
+    const edit = { kind: 'transformContent', page: 0, members } as const;
+    const edited = await engine.applyEdit(handle, { ...edit, change: { mirror: 'horizontal' } });
+    expect(edited).toMatchObject({ canUndo: true, addedAnnotationId: null, transformedMembers: { runIds: [], imageIds: [101], pathIds: [107, 105] } });
+    expect(refreshed).toEqual([handle]);
+    expect(freed).toContain('members');
+    const turned = await engine.applyEdit(handle, { ...edit, change: { turn: -12.5 } });
+    expect(turned.paintRevision).toBeGreaterThan(edited.paintRevision!);
+    await engine.applyEdit(handle, { ...edit, change: { mirror: 'vertical' } });
+    expect(transformed).toEqual([
+      [0, [], [1], [7, 5], 'horizontal'],
+      [0, [], [1], [7, 5], -12.5],
+      [0, [], [1], [7, 5], 'vertical'],
+    ]);
+    expect((await engine.undo(handle)).transformedMembers).toBeUndefined();
+
+    // The core's own name for why it cannot is what the caller goes by.
+    const text = { ...edit, members: { ...members, runIds: [4] }, change: { turn: 90 } } as const;
+    const refused = await engine.applyEdit(handle, text).catch((error: unknown) => error);
+    expect(refused).toMatchObject({ name: 'TransformText' });
+    expect(transformed).toHaveLength(3);
+  });
+
+  it('takes back a turn that cannot be drawn', async () => {
+    const { core, edits } = fakeCore({ failRefresh: true });
+    const engine = documentEngine(core, upright, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    const members = { runIds: [], imageIds: [], pathIds: [1] };
+    await expect(engine.applyEdit(handle, { kind: 'transformContent', page: 0, members, change: { turn: 90 } })).rejects.toThrow();
     expect(core.canUndo(handle)).toBe(false);
   });
 

@@ -44,6 +44,7 @@ import type {
   ContentMembers,
   RestackOffer,
   TextOffer,
+  TransformOffer,
   SignaturePlacement,
   SigningCertificate,
   CertificateInfo,
@@ -144,6 +145,12 @@ export type EngineRequest =
     }
   | {
       readonly kind: 'restackOffer';
+      readonly document: DocumentHandle;
+      readonly pageIndex: number;
+      readonly members: ContentMembers;
+    }
+  | {
+      readonly kind: 'transformOffer';
       readonly document: DocumentHandle;
       readonly pageIndex: number;
       readonly members: ContentMembers;
@@ -269,6 +276,7 @@ export interface EngineResults {
   textRunLook: TextRunLookState | null;
   textOffer: TextOffer | null;
   restackOffer: RestackOffer | null;
+  transformOffer: TransformOffer;
   textRunFontProgram: FontProgram | null;
   checkImageReplacement: void;
   copyContentSelection: ContentClip;
