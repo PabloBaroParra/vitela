@@ -125,7 +125,7 @@ impl<'a> Walker<'a> {
         let own_name = dictionary
             .get(b"T")
             .ok()
-            .and_then(|name| text(self.resolve(name)));
+            .and_then(|name| token(self.resolve(name)));
         let name = match (parent_name, own_name) {
             (Some(parent), Some(own)) => Some(format!("{parent}.{own}")),
             (Some(parent), None) => Some(parent.to_owned()),
@@ -212,7 +212,7 @@ impl<'a> Walker<'a> {
             name: entry(b"Name").and_then(text),
             reason: entry(b"Reason").and_then(text),
             location: entry(b"Location").and_then(text),
-            pdf_signing_time: entry(b"M").and_then(text),
+            pdf_signing_time: entry(b"M").and_then(token),
         }
     }
 }
@@ -238,10 +238,16 @@ fn is_widget(dictionary: &Dictionary) -> bool {
 
 fn text(object: &Object) -> Option<String> {
     match object {
-        Object::String(..) => lopdf::decode_text_string(object).ok(),
+        Object::String(..) => pdf_manip::decode_pdf_text(object),
         Object::Name(name) => Some(String::from_utf8_lossy(name).into_owned()),
         _ => None,
     }
+}
+
+/// A date or a field name: a tab or line break there is noise, and would
+/// make a date unreadable.
+fn token(object: &Object) -> Option<String> {
+    Some(text(object)?.replace(['\t', '\n', '\r'], ""))
 }
 
 #[cfg(test)]
@@ -332,6 +338,32 @@ mod tests {
         assert_eq!(fields[0].name, "form.approval");
         assert_eq!(fields[0].page_index, Some(1));
         assert_eq!(fields[0].value.reason.as_deref(), Some("nested"));
+    }
+
+    #[test]
+    fn a_reason_keeps_the_line_breaks_of_pdf_doc_encoding() {
+        let bytes = two_page_pdf(|document, _| {
+            let value = signature_value(document, "Approved\nwith changes");
+            document
+                .get_dictionary_mut(value)
+                .expect("signature")
+                .set("M", Object::string_literal("D:2026\n"));
+            let field = document.add_object(dictionary! {
+                "T" => Object::string_literal("Signature1\n"),
+                "FT" => "Sig",
+                "V" => value,
+            });
+            (vec![Object::Reference(field)], Vec::new())
+        });
+
+        let fields = signature_fields(&bytes).expect("readable");
+
+        assert_eq!(
+            fields[0].value.reason.as_deref(),
+            Some("Approved\nwith changes")
+        );
+        assert_eq!(fields[0].name, "Signature1");
+        assert_eq!(fields[0].value.pdf_signing_time.as_deref(), Some("D:2026"));
     }
 
     #[test]

@@ -304,6 +304,34 @@ fn an_untouched_save_rewrites_none_of_the_files_comments() {
     }
 }
 
+/// Reading a PDFDocEncoded comment of several lines is no edit: saving
+/// neither re-encodes it nor touches its dictionary.
+#[test]
+fn an_untouched_multiline_comment_is_read_whole_and_not_rewritten() {
+    let (original, thread) = fixture(1, false);
+    let original = rewritten(&original, |doc| {
+        doc.get_dictionary_mut(thread.highlight)
+            .unwrap()
+            .set("Contents", Object::string_literal("a\nb\rc\r\nd\te"));
+    });
+    let (base, document) = open(&original);
+    let root = the_root(&document);
+    let contents = document
+        .annotations
+        .iter()
+        .find(|annotation| annotation.id == root)
+        .map(|annotation| match &annotation.kind {
+            AnnotationKind::FileComment { contents, .. } => contents.as_str(),
+            other => panic!("not a file comment: {other:?}"),
+        });
+    assert_eq!(contents, Some("a\nb\rc\r\nd\te"));
+
+    let saved = save(&document, &base, &original);
+
+    let tail = appended(&saved, &original);
+    assert!(!writes_object(tail, thread.highlight), "it was rewritten");
+}
+
 /// A session note on the same page rewrites its `/Annots`: each file
 /// comment is still listed once, as the object it always was, unchanged.
 #[test]
