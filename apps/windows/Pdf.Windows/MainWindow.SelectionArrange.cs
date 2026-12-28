@@ -66,7 +66,7 @@ public sealed partial class MainWindow
         _arrangeButtons.Add(button);
     }
 
-    private void RefreshArrangeRows(GeometrySubject subject, bool editable)
+    private void RefreshArrangeRows(GeometrySubject subject, bool editable, bool same)
     {
         var several = subject.Kind == QuickActionsSelection.Several ? _contentSelection : null;
         var rotation = _session!.Pages[(int)subject.PageIndex].Rotation;
@@ -74,7 +74,7 @@ public sealed partial class MainWindow
         _alignRow!.Visibility = several?.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         _distributeRow!.Visibility = several?.Count > 2 ? Visibility.Visible : Visibility.Collapsed;
         _matchRow!.Visibility = width is not null || height is not null ? Visibility.Visible : Visibility.Collapsed;
-        RefreshTransformRow();
+        RefreshTransformRow(editable, same);
         foreach (var button in _arrangeButtons) button.IsEnabled = editable;
         _matchWidth!.IsEnabled = editable && width is not null;
         _matchHeight!.IsEnabled = editable && height is not null;
@@ -113,7 +113,9 @@ public sealed partial class MainWindow
         var rotation = _session!.Pages[(int)subject.PageIndex].Rotation;
         if (LargestSide(selection, width, rotation) is not { } side) return;
         var boxes = selection.Boxes;
-        AnnotationRect[] to = [.. boxes.Select((box, at) => at < selection.Blocks.Count ? box : SelectionArrange.Matched(box, side, width, rotation))];
+        AnnotationRect[] to = [.. boxes.Select((box, at) => at < selection.Blocks.Count ? box
+            : selection.Images.ElementAtOrDefault(at - selection.Blocks.Count) is { Oblique: true } ? SelectionArrange.MatchedInProportion(box, side, width, rotation)
+            : SelectionArrange.Matched(box, side, width, rotation))];
         if (to.SequenceEqual(boxes)) AnnotationStatus.Text = I18n.T("edit-inspector-already-matched");
         else if (side < BoxFrame.MinSidePt) AnnotationStatus.Text = I18n.T("edit-inspector-match-too-small");
         else await PlaceSelectionAsync(subject.SessionId, selection, to, I18n.T("edit-inspector-matched"));

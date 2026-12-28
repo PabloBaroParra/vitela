@@ -25,7 +25,7 @@ public sealed partial class MainWindow
             if (!await SettleContentEditorForHistoryAsync()) return;
             if (_session?.SessionId != sessionId) return;
             var pageIndex = (uint)_firstVisiblePage;
-            var images = await _facade.PageImagesAsync(sessionId, pageIndex);
+            var images = await _facade.PageImagesAsync(sessionId, pageIndex, withTurns: true);
             if (_session?.SessionId != sessionId) return;
             if (!images.IsSuccess)
             {
@@ -48,11 +48,8 @@ public sealed partial class MainWindow
             panel.Children.Add(choice);
             panel.Children.Add(first);
             panel.Children.Add(second);
-            panel.Children.Add(new TextBlock
-            {
-                Text = move ? I18n.T("edit-image-move-explanation") : I18n.T("edit-image-resize-explanation"),
-                TextWrapping = TextWrapping.Wrap,
-            });
+            var explanation = new TextBlock { TextWrapping = TextWrapping.Wrap };
+            panel.Children.Add(explanation);
             var dialog = new ContentDialog
             {
                 XamlRoot = PageScroller.XamlRoot,
@@ -76,10 +73,23 @@ public sealed partial class MainWindow
                 var image = images.Value[choice.SelectedIndex];
                 first.Value = move ? image.Bounds.X : image.Bounds.Width;
                 second.Value = move ? image.Bounds.Y : image.Bounds.Height;
+                explanation.Text = I18n.T(move ? "edit-image-move-explanation" : image.Oblique ? "edit-inspector-lock-oblique" : "edit-image-resize-explanation");
                 validate();
             };
-            first.ValueChanged += (_, _) => validate();
-            second.ValueChanged += (_, _) => validate();
+            // At an odd angle any other proportions would slant it, so one side follows the other.
+            var following = false;
+            void follow(NumberBox typed, NumberBox other, Func<AnnotationRect, double> side, Func<AnnotationRect, double> otherSide)
+            {
+                if (!following && !move && images.Value.ElementAtOrDefault(choice.SelectedIndex) is { Oblique: true, Bounds: var box } && double.IsFinite(typed.Value))
+                {
+                    following = true;
+                    other.Value = otherSide(box) * (typed.Value / side(box));
+                    following = false;
+                }
+                validate();
+            }
+            first.ValueChanged += (_, _) => follow(first, second, box => box.Width, box => box.Height);
+            second.ValueChanged += (_, _) => follow(second, first, box => box.Height, box => box.Width);
             choice.SelectedIndex = 0;
             if (await dialog.ShowAsync() != ContentDialogResult.Primary || _session?.SessionId != sessionId) return;
 

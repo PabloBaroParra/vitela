@@ -102,6 +102,52 @@ pub fn transform_content_selection(
     }
 }
 
+/// How an image lies on its page.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct FfiImageTurn {
+    pub id: u64,
+    /// Clockwise as the reader sees it, over -180 and up to 180.
+    pub degrees: f64,
+    /// Whether its sides do not run along the page's: a box of other
+    /// proportions would slant it.
+    pub oblique: bool,
+}
+
+/// How every image `page` shows lies on it, pending edits included, in no
+/// particular order. One whose angle cannot be read is left out.
+#[uniffi::export]
+pub fn read_page_image_turns(
+    handle: &DocumentHandle,
+    page: u32,
+) -> Result<Vec<FfiImageTurn>, FfiError> {
+    let state = handle.lock();
+    state.ensure_text_extraction_allowed()?;
+    let id = state.page_id(page)?;
+    let turned = match page_rotation(&state, id) {
+        Rotation::None => 0.0,
+        Rotation::Clockwise90 => 90.0,
+        Rotation::Clockwise180 => 180.0,
+        Rotation::Clockwise270 => 270.0,
+    };
+    let turns = state.with_imported_sources(|sources| {
+        pdf_save::image_turns_of(state.document(), id, state.base(), sources)
+    })?;
+    Ok(turns
+        .into_iter()
+        .map(|(id, turn)| FfiImageTurn {
+            id: id.0,
+            degrees: turn.clockwise(turned),
+            oblique: turn.is_oblique(),
+        })
+        .collect())
+}
+
+fn page_rotation(state: &DocumentState, page: PageId) -> Rotation {
+    let pages = &state.document().pages;
+    let page = pages.iter().find(|one| one.id == page);
+    page.map_or(Rotation::None, |page| page.rotation)
+}
+
 /// The file's axis that runs along the screen's on `page`.
 fn file_axis(state: &DocumentState, page: PageId, horizontal: bool) -> MirrorAxis {
     let pages = &state.document().pages;

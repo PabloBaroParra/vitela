@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Pdf.Windows.Facade;
 using Pdf.Windows.Localization;
+using Pdf.Windows.Viewer;
 
 namespace Pdf.Windows;
 
@@ -210,8 +211,11 @@ public sealed partial class MainWindow
         }
     }
 
-    private static AnnotationRect ImageDragRect(ContentImageDrag drag) => drag.Corner is { } corner
-        ? ResizedRect(drag.Image.Bounds, corner, drag.Current)
+    /// <summary>Where the drag has the image. A click has it where it was, though a handle takes one some way off its corner.</summary>
+    private static AnnotationRect ImageDragRect(ContentImageDrag drag) => drag.Current == drag.Origin ? drag.Image.Bounds
+        : drag.Corner is { } corner
+        ? drag.Image.Oblique ? BoxFrame.PulledInProportion(drag.Image.Bounds, CornerPoint(drag.Image.Bounds, Opposite(corner)), drag.Current)
+            : ResizedRect(drag.Image.Bounds, corner, drag.Current)
         : MovedRect(drag.Image.Bounds, drag.Origin, drag.Current);
 
     private void CancelContentImageGesture(int pageIndex)

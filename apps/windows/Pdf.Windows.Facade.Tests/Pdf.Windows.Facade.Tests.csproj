@@ -87,6 +87,7 @@
     <Compile Include="..\Pdf.Windows\Viewer\SelectionTransform.cs" Link="Viewer\SelectionTransform.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\SelectionOrder.cs" Link="Viewer\SelectionOrder.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\SelectionNudge.cs" Link="Viewer\SelectionNudge.cs" />
+    <Compile Include="..\Pdf.Windows\Viewer\AngleField.cs" Link="Viewer\AngleField.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\BoxFrame.cs" Link="Viewer\BoxFrame.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\MeasureUnit.cs" Link="Viewer\MeasureUnit.cs" />
     <Compile Include="..\Pdf.Windows\Facade\DrawingPresetStore.cs" Link="Facade\DrawingPresetStore.cs" />

@@ -230,6 +230,17 @@ internal sealed partial class GeneratedPdfCore : IPdfCore
         catch (FfiException error) { throw Translate(error); }
     }
 
+    /// <summary>None when they cannot be read: the images are there all the same, without an angle.</summary>
+    public IReadOnlyDictionary<ulong, ContentImageTurn> ReadImageTurns(IPdfCoreDocument document, uint pageIndex)
+    {
+        try
+        {
+            return PdfFfiMethods.ReadPageImageTurns(((GeneratedDocument)document).Handle, pageIndex)
+                .ToDictionary(turn => turn.Id, turn => new ContentImageTurn(turn.Degrees, turn.Oblique));
+        }
+        catch (FfiException) { return new Dictionary<ulong, ContentImageTurn>(); }
+    }
+
     public IReadOnlyList<PdfCoreContentPath> ReadPagePaths(IPdfCoreDocument document, uint pageIndex)
     {
         try

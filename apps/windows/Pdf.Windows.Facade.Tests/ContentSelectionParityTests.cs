@@ -27,6 +27,7 @@ internal static class ContentSelectionParityTests
         await ARestackAnswersTheMembersByTheirNewIdsAsync();
         await ARefusedRestackIsAnAnswerAndEditsNothingAsync();
         await ATransformAnswersTheMembersOrItsRefusalAsync();
+        await AnImageArrivesWithItsTurnAsync();
         await ARefusalIsReportedAndRefreshesNothingAsync();
         await NonFiniteOffsetsNeverReachTheCoreAsync();
     }
@@ -155,6 +156,18 @@ internal static class ContentSelectionParityTests
         ]), "each button does what it says");
         var texts = SelectionTransform.Buttons.SelectMany(button => Enum.GetValues<ContentTransformRefusal>().Select(refusal => SelectionTransform.RefusalKey(button.Change, refusal))).Distinct();
         Assert(texts.Count() == 7 && SelectionTransform.Buttons.Select(button => SelectionTransform.DoneKey(button.Change)).Distinct().Count() == 3, "mirroring and turning each say it their way");
+    }
+
+    private static async Task AnImageArrivesWithItsTurnAsync()
+    {
+        var (core, facade, session, content) = await OpenAsync();
+        Assert(core.ImageTurnReads == 1 && content.Images[0] is { Turn: null, Oblique: false }, "one that cannot be read has none");
+        core.ImageTurns[Logo.Id] = new(30, Oblique: true);
+        var turned = (await facade.PageContentAsync(session, 0)).Value!.Images[0];
+        Assert(turned is { Turn.Degrees: 30, Oblique: true }, "the image knows how it lies");
+        var reads = core.ImageTurnReads;
+        Assert((await facade.PageImagesAsync(session, 0, withTurns: true)).Value![0].Oblique, "and so does the resize dialog's");
+        Assert(!(await facade.PageImagesAsync(session, 0)).Value![0].Oblique && core.ImageTurnReads == reads + 1, "which nothing else pays for");
     }
 
     private static async Task ARefusalIsReportedAndRefreshesNothingAsync()

@@ -154,7 +154,8 @@ pub use text_style::{
     restyle_text_runs, text_run_look, FfiTextRunLook, FfiTextRunLookState, FfiTextRunRestyle,
 };
 pub use transform::{
-    transform_content_selection, FfiContentTransform, FfiTransformOutcome, FfiTransformRefusal,
+    read_page_image_turns, transform_content_selection, FfiContentTransform, FfiImageTurn,
+    FfiTransformOutcome, FfiTransformRefusal,
 };
 pub use types::{
     FfiAnnotation, FfiAnnotationKind, FfiColor, FfiContentImageItem, FfiContentPathItem,

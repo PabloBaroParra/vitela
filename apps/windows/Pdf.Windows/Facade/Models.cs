@@ -269,8 +269,9 @@ public sealed class TextInsertionTarget
 /// <summary>An image snapshot bound to the session and revision that parsed it.</summary>
 public sealed class ContentImage
 {
-    internal ContentImage(PdfCoreContentImage source, string sessionId, ulong revision)
+    internal ContentImage(PdfCoreContentImage source, string sessionId, ulong revision, ContentImageTurn? turn = null)
     {
+        Turn = turn;
         Source = source;
         SessionId = sessionId;
         Revision = revision;
@@ -282,7 +283,14 @@ public sealed class ContentImage
     public ulong Id => Source.Id;
     public uint PageIndex => Source.PageIndex;
     public AnnotationRect Bounds => new(Source.Bbox.X, Source.Bbox.Y, Source.Bbox.Width, Source.Bbox.Height);
+    /// <summary>Null when it cannot be read, or was not asked for: only <see cref="PageContent"/> brings it.</summary>
+    public ContentImageTurn? Turn { get; }
+    public bool Oblique => Turn is { Oblique: true };
 }
+
+/// <param name="Degrees">Clockwise as the page is drawn, over -180 and up to 180.</param>
+/// <param name="Oblique">Whether the image's sides do not run along the page's: a box of other proportions would slant it.</param>
+public sealed record ContentImageTurn(double Degrees, bool Oblique);
 
 /// <summary>
 /// A vector path (a table border, a rule, a shaded box) bound to the session

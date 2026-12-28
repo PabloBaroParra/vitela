@@ -7,7 +7,7 @@ public sealed partial class PdfDocumentFacade
     private enum ImageChange { Resize, Move, Bounds, Remove }
 
     /// <summary>Reads images with pending edits applied, serialized against document changes.</summary>
-    public async Task<OperationResult<IReadOnlyList<ContentImage>>> PageImagesAsync(string sessionId, uint pageIndex)
+    public async Task<OperationResult<IReadOnlyList<ContentImage>>> PageImagesAsync(string sessionId, uint pageIndex, bool withTurns = false)
     {
         await _documentChangeGate.WaitAsync().ConfigureAwait(false);
         try
@@ -21,9 +21,10 @@ public sealed partial class PdfDocumentFacade
                     return OperationResult<IReadOnlyList<ContentImage>>.Failure(CreateError(I18n.T("refusal-content-forbidden"), PdfCoreError.UnsupportedOperation, "page_images", sessionId, pageIndex));
             }
 
-            var content = await Task.Run(() => _core.ReadPageContent(session.Document, pageIndex)).ConfigureAwait(false);
+            var (content, turns) = await Task.Run(() => (_core.ReadPageContent(session.Document, pageIndex),
+                withTurns ? _core.ReadImageTurns(session.Document, pageIndex) : null)).ConfigureAwait(false);
             return OperationResult<IReadOnlyList<ContentImage>>.Success(
-                [.. content.Images.Select(image => new ContentImage(image, sessionId, session.EditRevision))]);
+                [.. content.Images.Select(image => new ContentImage(image, sessionId, session.EditRevision, turns?.GetValueOrDefault(image.Id)))]);
         }
         catch (PdfCoreException error)
         {

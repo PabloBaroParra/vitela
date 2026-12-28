@@ -25,6 +25,9 @@ public sealed partial class MainWindow
     private readonly TextBox[] _geometryFields = [new(), new(), new(), new()];
     private readonly TextBlock[] _geometryUnits = [new(), new()];
     private readonly ToggleButton _geometryLock = new();
+    private TextBlock? _obliqueHint;
+    /// <summary>What the lock was at before an image at an odd angle held it on.</summary>
+    private bool? _lockBeforeOblique;
     private GeometrySubject? _geometrySubject;
     private MeasureUnit _geometryUnit;
     /// <summary>What the fields were last written with, to tell one being typed in from a stale one.</summary>
@@ -81,6 +84,7 @@ public sealed partial class MainWindow
         var content = new StackPanel { Spacing = 8 };
         content.Children.Add(_geometryTitle);
         content.Children.Add(grid);
+        content.Children.Add(_obliqueHint = EditHint(I18n.T("edit-inspector-lock-oblique")));
         foreach (var row in BuildArrangeRows()) content.Children.Add(row);
         _geometryCard = EditCardBorder(content);
         _geometryCard.Visibility = Visibility.Collapsed;
@@ -130,12 +134,17 @@ public sealed partial class MainWindow
             AutomationProperties.SetName(box, I18n.T(field switch { BoxField.X => "edit-inspector-x-name", BoxField.Y => "edit-inspector-y-name", BoxField.Width => "edit-inspector-width-name", _ => "edit-inspector-height-name" },
                 ("unit", _measureUnit.Symbol())));
         }
-        RefreshArrangeRows(subject, editable);
+        RefreshArrangeRows(subject, editable, same);
         foreach (var unit in _geometryUnits) unit.Text = _measureUnit.Symbol();
         // A picture stretched by one typed side is almost never wanted; a shape often is.
-        if (_geometryLockKind != subject.Kind) _geometryLock.IsChecked = subject.Kind == QuickActionsSelection.Image;
+        if (_geometryLockKind != subject.Kind) (_geometryLock.IsChecked, _lockBeforeOblique) = (subject.Kind == QuickActionsSelection.Image, null);
         _geometryLockKind = subject.Kind;
-        _geometryLock.IsEnabled = editable && resizes && !BoxFrame.IsFlat(shown.Width) && !BoxFrame.IsFlat(shown.Height);
+        // In words under the fields: a disabled button shows no tooltip.
+        var oblique = subject.Kind == QuickActionsSelection.Image && _selectedContentImage is { Oblique: true };
+        _obliqueHint!.Visibility = oblique ? Visibility.Visible : Visibility.Collapsed;
+        if (oblique) (_lockBeforeOblique, _geometryLock.IsChecked) = (_lockBeforeOblique ?? _geometryLock.IsChecked, true);
+        else if (_lockBeforeOblique is { } chosen) (_geometryLock.IsChecked, _lockBeforeOblique) = (chosen, null);
+        _geometryLock.IsEnabled = editable && resizes && !oblique && !BoxFrame.IsFlat(shown.Width) && !BoxFrame.IsFlat(shown.Height);
     }
 
     private string Coordinate(double points) => _measureUnit.Coordinate(points, comma: I18n.Active == Language.Spanish);
@@ -144,7 +153,9 @@ public sealed partial class MainWindow
     /// Records what was typed into <paramref name="field"/>, or puts the field
     /// back; after the value typed before it, when that is still being recorded.
     /// </summary>
-    private Task CommitGeometryAsync(BoxField field)
+    private Task CommitGeometryAsync(BoxField field) => CommitTypedAsync(() => RecordGeometryAsync(field, settling: false));
+
+    private Task CommitTypedAsync(Func<Task<bool>> record)
     {
         return _geometryCommit = AfterAsync(_geometryCommit);
 
@@ -152,7 +163,7 @@ public sealed partial class MainWindow
         {
             // Its own caller hears of a fault; it does not stop this one.
             await earlier.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
-            await RecordGeometryAsync(field, settling: false);
+            await record();
         }
     }
 
@@ -166,10 +177,12 @@ public sealed partial class MainWindow
     {
         await _geometryCommit.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
         // Asked again each time: another field may be typed in while one is recorded.
-        while (_geometrySubject is not null && Enum.GetValues<BoxField>().Where(Typed).Take(1).ToArray() is [var field])
+        while (_geometrySubject is not null)
         {
+            var typed = Enum.GetValues<BoxField>().Where(Typed).Take(1).ToArray();
+            if (typed is [] && !AngleTyped) break;
             var busy = _isBusy;
-            var recording = RecordGeometryAsync(field, settling: true);
+            var recording = typed is [var field] ? RecordGeometryAsync(field, settling: true) : RecordAngleAsync(settling: true);
             _geometryCommit = recording;
             var taken = await recording;
             SetBusy(busy);
@@ -186,7 +199,7 @@ public sealed partial class MainWindow
         var (box, written) = (_geometryFields[(int)field], _geometryTexts[(int)field]);
         if (!box.IsEnabled || box.Text == written) return true;
         // The selection it was typed for is gone, or something else is under way.
-        if (_geometrySubject is not { } subject || subject != SelectedGeometry() || _geometryUnit != _measureUnit || !(settling ? _session!.ContentEditingAllowed && !ContentEditInFlight : QuickChangesAllowed))
+        if (_geometrySubject is not { } subject || subject != SelectedGeometry() || _geometryUnit != _measureUnit || !TypedChangesAllowed(settling))
         {
             box.Text = written;
             return true;
@@ -207,11 +220,20 @@ public sealed partial class MainWindow
             AnnotationStatus.Text = I18n.T("edit-inspector-invalid");
             return false;
         }
+        return await RecordTypedAsync(subject, box, written,
+            () => ApplyGeometryAsync(subject, BoxFrame.ToPdf(subject.Bounds, was, now, page.Rotation), BoxFrame.IsSize(field)));
+    }
+
+    private bool TypedChangesAllowed(bool settling) => settling ? _session!.ContentEditingAllowed && !ContentEditInFlight : QuickChangesAllowed;
+
+    /// <summary>Records what was typed into <paramref name="box"/> with the card held still, and then reads the page into it again.</summary>
+    private async Task<bool> RecordTypedAsync(GeometrySubject subject, TextBox box, string written, Func<Task<bool>> record)
+    {
         _committingGeometry = true;
         var (text, contentBase) = (box.Text, _contentBaseGeneration);
         try
         {
-            return await ApplyGeometryAsync(subject, BoxFrame.ToPdf(subject.Bounds, was, now, page.Rotation), BoxFrame.IsSize(field));
+            return await record();
         }
         finally
         {
