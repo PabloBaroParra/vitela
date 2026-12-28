@@ -21,6 +21,7 @@ internal static class ContentSelectionParityTests
         await AMarqueeCatchesAHairlineRuleAsync();
         await ShiftClickTogglesMembersAsync();
         await AMoveCarriesEverySnapshotAndTheOffsetAsync();
+        await APlacementCarriesABoxForEveryMemberAsync();
         await ARemovalIsOneCoreCommandAsync();
         await ARefusalIsReportedAndRefreshesNothingAsync();
         await NonFiniteOffsetsNeverReachTheCoreAsync();
@@ -81,6 +82,19 @@ internal static class ContentSelectionParityTests
         Assert(core.SelectionEdits.Single() is PdfCoreContentSelectionEdit.Move { Dx: 12, Dy: -40 } move
             && move.Runs.SequenceEqual([Cliente, Domingo]) && move.Images.SequenceEqual([Logo]) && move.Paths.SequenceEqual([Frame]),
             "the move carries every member's own snapshot and the offset");
+    }
+
+    private static async Task APlacementCarriesABoxForEveryMemberAsync()
+    {
+        var (core, facade, session, content) = await OpenAsync();
+        var selection = ContentSelection.Gather(content, new AnnotationRect(150, 610, 170, 50), BlockBounds);
+        // A block's runs travel together; an image and a path take the box they are given.
+        var to = selection.Boxes.Select((box, at) => at < selection.Blocks.Count ? box with { X = box.X - 5, Y = box.Y + 7 } : new AnnotationRect(at, 2, 30, 40)).ToArray();
+        Assert((await facade.PlaceContentSelectionAsync(session, selection, to)).IsSuccess, "a placement is accepted");
+        var place = (PdfCoreContentSelectionEdit.Place)core.SelectionEdits.Single();
+        var sent = place.Runs.Select(run => run.Bbox).Select(box => new PdfCoreRect(box.X - 5, box.Y + 7, box.Width, box.Height))
+            .Concat(Enumerable.Range(selection.Blocks.Count, 2).Select(at => new PdfCoreRect(at, 2, 30, 40)));
+        Assert(place.Runs.Count == 2 && place.Images.Count == 1 && place.Paths.Count == 1 && place.Boxes.SequenceEqual(sent), $"the core was sent {string.Join("; ", place.Boxes)}");
     }
 
     private static async Task ARemovalIsOneCoreCommandAsync()

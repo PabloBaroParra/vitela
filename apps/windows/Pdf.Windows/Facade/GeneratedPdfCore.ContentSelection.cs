@@ -18,6 +18,9 @@ internal sealed partial class GeneratedPdfCore
                 case PdfCoreContentSelectionEdit.Move move:
                     PdfFfiMethods.MoveContentSelection(handle, selection, move.Dx, move.Dy);
                     break;
+                case PdfCoreContentSelectionEdit.Place place:
+                    PdfFfiMethods.PlaceContentSelection(handle, selection, [.. place.Boxes.Select(box => new FfiRect(box.X, box.Y, box.Width, box.Height))]);
+                    break;
                 case PdfCoreContentSelectionEdit.Remove:
                     PdfFfiMethods.RemoveContentSelection(handle, selection);
                     break;
