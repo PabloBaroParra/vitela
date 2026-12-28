@@ -181,6 +181,7 @@ public sealed partial class MainWindow
             // the selection a Copy entry would copy.
             if (args.GetCurrentPoint(slot.Annotations).Properties.IsRightButtonPressed) return;
             if (_isBusy || _dialogOpen) return;
+            TrackDragCopy(args);
             if (BeginFormFieldPlacement(slot, pageIndex, args)) return;
             // Content editing is asked first, and answers for the whole
             // gesture when armed: it is a mode, not a tool competing for the
@@ -199,6 +200,7 @@ public sealed partial class MainWindow
             {
                 var point = ToPdf(slot, pageIndex, args.GetCurrentPoint(slot.Annotations).Position);
                 TrackContentPointer(pageIndex, point);
+                TrackDragCopy(args);
                 ContinueContentImageGesture(pageIndex, point);
                 ContinueContentPathGesture(pageIndex, point);
                 ContinueTextBlockGesture(slot, pageIndex, point);
@@ -213,6 +215,7 @@ public sealed partial class MainWindow
             if (_contentEditMode)
             {
                 _contentPointerDown = false;
+                TrackDragCopy(args);
                 await EndContentImageGestureAsync(slot, pageIndex, args);
                 await EndContentPathGestureAsync(slot, pageIndex, args);
                 await EndTextBlockGestureAsync(slot, pageIndex, args);
@@ -329,6 +332,7 @@ public sealed partial class MainWindow
     {
         if (_pointerDrag is not { PageIndex: var dragPage } drag || dragPage != pageIndex) return false;
         var point = ToPdf(slot, pageIndex, args.GetCurrentPoint(slot.Annotations).Position);
+        TrackDragCopy(args);
         _pointerDrag = drag with { Current = point };
         drag.Trace?.Append(point);
         RedrawAnnotations();
@@ -340,6 +344,7 @@ public sealed partial class MainWindow
     {
         if (_pointerDrag is not { PageIndex: var dragPage } drag || dragPage != pageIndex) return false;
         var point = ToPdf(slot, pageIndex, args.GetCurrentPoint(slot.Annotations).Position);
+        TrackDragCopy(args);
         drag.Trace?.Append(point);
         var completed = drag with { Current = point };
         // ReleasePointerCapture can synchronously raise PointerCaptureLost.
@@ -358,9 +363,7 @@ public sealed partial class MainWindow
         }
         else if (completed.Annotation is { } annotation)
         {
-            var dx = completed.Current.X - completed.Origin.X;
-            var dy = completed.Current.Y - completed.Origin.Y;
-            if (dx != 0 || dy != 0) await ApplyEditAsync(new PdfCoreEdit.Move(annotation.Id, dx, dy));
+            await DropAnnotationAsync(annotation, completed);
         }
         RedrawAnnotations();
         return true;
@@ -699,7 +702,7 @@ public sealed partial class MainWindow
         if (_annotationState is null) return;
         if (_annotationsHidden) { DrawFormFieldSelection(); return; }
 
-        var draggedId = _pointerDrag is { Tool: null, Annotation: { } dragged } ? dragged.Id : (ulong?)null;
+        var draggedId = _pointerDrag is { Tool: null, Annotation: { } dragged } held && !CopiesAnnotation(held) ? dragged.Id : (ulong?)null;
         foreach (var annotation in _annotationState.Annotations)
         {
             if (annotation.PageIndex >= _slots.Count || annotation.Id == draggedId) continue;
@@ -714,6 +717,7 @@ public sealed partial class MainWindow
             }
         }
 
+        // The original stays drawn above while a copy of it is dragged.
         if (_pointerDrag is { Tool: null, Annotation: { } dragging } move)
         {
             var dx = move.Current.X - move.Origin.X;

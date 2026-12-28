@@ -209,6 +209,7 @@ public sealed partial class MainWindow
         {
             return;
         }
+        if (await DropContentCopyAsync(selection, completed.Origin, completed.Current)) return;
 
         SetBusy(true);
         try
@@ -352,6 +353,7 @@ public sealed partial class MainWindow
     /// </summary>
     private void DrawContentSelection(PageSlot slot, uint pageIndex)
     {
+        DrawCopiedOriginal(slot, pageIndex);
         if (_selectionGesture is { Kind: SelectionGestureKind.Marquee, Dragging: true } marquee && marquee.PageIndex == pageIndex)
         {
             var area = new Rectangle

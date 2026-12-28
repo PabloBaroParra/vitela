@@ -164,6 +164,11 @@ public sealed partial class MainWindow
             RedrawContentPathSelection();
             return;
         }
+        if (completed.Corner is null && await DropContentCopyAsync(ContentSelection.Empty(completed.Path.PageIndex).Toggle(completed.Path), completed.Origin, completed.Current))
+        {
+            RedrawContentPathSelection();
+            return;
+        }
 
         _editingPath = true;
         _pathEditPreview = after;

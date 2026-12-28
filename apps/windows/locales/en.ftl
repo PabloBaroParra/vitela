@@ -528,6 +528,7 @@ edit-clipboard-pasted-count =
         [one] Pasted { $count } item — drag inside the dashed box to place them.
        *[other] Pasted { $count } items — drag inside the dashed box to place them.
     }
+drag-cancelled = Drag cancelled.
 # $count (Number) - items the duplicate copied.
 edit-clipboard-duplicated =
     { $count ->

@@ -28,7 +28,8 @@ public partial class App : Application
                 + "stays selected where it landed; a second drag folds into the first, so one undo takes both back; the "
                 + "save reopens with every member moved; a marquee over the page and Delete empty it in one undo step; "
                 + "a click on empty page selects nothing; Ctrl+D copies the selection a step down and right, selects the "
-                + "copy and cascades, one undo step each, and duplicates a lone image as an image.");
+                + "copy and cascades, one undo step each, and duplicates a lone image as an image; Ctrl+drag drops a copy of an image, a shape, a text "
+                + "or several items and leaves the original, and Escape cancels it.");
         }
         catch (Exception error) { File.WriteAllText(Path.Combine(output, "content-selection-smoke.log"), "FAIL " + error); }
         finally { _window.Close(); }
@@ -128,6 +129,76 @@ public sealed partial class MainWindow
         if (_contentSelection is not null || _selectedContentImage is not { } twin || Math.Abs(twin.Bounds.X - original.Logo.X - 10) > 0.05)
             throw new Exception($"The copied logo is not selected. Status: {AnnotationStatus.Text}");
         if (AnnotationStatus.Text != "Duplicated 1 item. Changes are pending save.") throw new Exception($"Ctrl+D says {AnnotationStatus.Text}");
+        await DragCopySmokeAsync(original);
+    }
+
+    /// <summary>Ctrl+drag of an image, a shape, a text and several items: the original stays, the copy lands at the release, one undo step each.</summary>
+    private async Task DragCopySmokeAsync(PageSnapshot original)
+    {
+        await OpenSelectionSmokeAsync(TablePdf());
+        SetContentEditMode(true);
+        AnnotationPoint onLogo = new(130, 640), onFrame = new(300, 640), onText = new(312, 653), onCell = new(450, 610);
+        static AnnotationPoint Moved(AnnotationPoint from) => new(from.X + 40, from.Y - 200);
+
+        foreach (var (what, from, release) in new (string, AnnotationPoint, Func<AnnotationPoint, Task>)[]
+        {
+            ("the logo", onLogo, CompleteContentImageDragAsync), ("the frame", onFrame, CompleteContentPathDragAsync),
+            ("a text", onText, to => CompleteTextBlockGestureAsync(to, dragging: true)),
+        })
+        {
+            _contentPointerDown = true;
+            await BeginContentGestureAsync(_slots[0], 0, from, null!);
+            _dragCopies = true;
+            _contentPointerDown = false;
+            await release(Moved(from));
+            _dragCopies = false;
+            await RequireDraggedCopyAsync(what, original, 1);
+            // The copy is picked up again and moved, not copied: still the same step.
+            if (what == "a text") await DragSelectionAsync(Moved(from), new AnnotationPoint(from.X + 60, from.Y - 200));
+            await ApplyHistoryAsync(true);
+            RequireShifted(original, await PageSnapshotAsync(), dx: 0, dy: 0, footerMoves: false, $"after undoing the copy of {what}");
+        }
+
+        await MarqueeAsync(new AnnotationPoint(90, 787), new AnnotationPoint(520, 590));
+        _dragCopies = true;
+        await DragSelectionAsync(onCell, Moved(onCell));
+        RequireSelection("after Ctrl+dragging four items", blocks: 2, images: 1, paths: 1);
+        await RequireDraggedCopyAsync("four items", original, 4);
+        await ApplyHistoryAsync(true);
+
+        // A Ctrl+click that barely moves, and a drag Escape cancels, record nothing.
+        await BeginContentGestureAsync(_slots[0], 0, onLogo, null!);
+        await CompleteContentImageDragAsync(new AnnotationPoint(onLogo.X + 0.5, onLogo.Y));
+        await BeginContentGestureAsync(_slots[0], 0, onLogo, null!);
+        ContinueContentImageGesture(0, Moved(onLogo));
+        if (CopiedOriginal(0) != original.Logo) throw new Exception("The original is not outlined while its copy is dragged.");
+        if (!CancelObjectDrag() || CancelObjectDrag() || AnnotationStatus.Text != "Drag cancelled.") throw new Exception($"Escape did not cancel the drag. Status: {AnnotationStatus.Text}");
+        await CompleteContentImageDragAsync(Moved(onLogo));
+        foreach (var cancel in new[] { false, true })
+        {
+            ClearTextBlockSelection();
+            _contentPointerDown = true;
+            await BeginContentGestureAsync(_slots[0], 0, onText, null!);
+            _contentPointerDown = false;
+            ContinueTextBlockGesture(_slots[0], 0, Moved(onText));
+            if (cancel && !CancelObjectDrag()) throw new Exception("Escape did not cancel the drag of a text.");
+            await CompleteTextBlockGestureAsync(cancel ? Moved(onText) : new AnnotationPoint(onText.X + 0.5, onText.Y), dragging: true);
+            if (_selectedTextBlock is null != cancel) throw new Exception("A text dragged back to where it was is not selected as a click selects it.");
+        }
+        _dragCopies = false;
+        if (_annotationState!.CanUndo) throw new Exception("A cancelled drag or a click recorded something.");
+    }
+
+    private async Task RequireDraggedCopyAsync(string what, PageSnapshot original, int items)
+    {
+        var content = (await _facade.PageContentAsync(_session!.SessionId, 0)).Value!;
+        var boxes = content.TextRuns.Select(run => run.Bounds).Concat(content.Images.Select(image => image.Bounds)).Concat(content.Paths.Select(path => path.Bounds)).ToArray();
+        var before = new[] { original.Cliente, original.Domingo, original.Footer, original.Logo, original.Frame };
+        bool Holds(AnnotationRect box) => boxes.Any(other => Math.Abs(other.X - box.X) < 0.05 && Math.Abs(other.Y - box.Y) < 0.05);
+        var landed = before.Count(box => Holds(new(box.X + 40, box.Y - 200, box.Width, box.Height)));
+        if (!before.All(Holds) || landed != items || boxes.Length != before.Length + items)
+            throw new Exception($"Ctrl+dragging {what} left {string.Join("; ", boxes.AsEnumerable())}. Status: {AnnotationStatus.Text}");
+        if (AnnotationStatus.Text != $"Duplicated {items} item{(items == 1 ? "" : "s")}. Changes are pending save.") throw new Exception($"Ctrl+dragging {what} says {AnnotationStatus.Text}");
     }
 
     private async Task MarqueeAsync(AnnotationPoint from, AnnotationPoint to)

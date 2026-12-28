@@ -30,7 +30,7 @@ public partial class App : Application
         try
         {
             await _window.AnnotationStyleSmokeAsync();
-            File.AppendAllText(log, "PASS each menu changes the selected shape as one undo step, marks what it has and redraws it; the page draws the width, dash and opacity; text markup offers only opacity, a note none; an armed tool draws in the style chosen for it, each tool its own, and the next run finds it; a duplicate is one step away and one undo step; Keep tool selected holds the tool until Escape; a saved file keeps the style.");
+            File.AppendAllText(log, "PASS each menu changes the selected shape as one undo step, marks what it has and redraws it; the page draws the width, dash and opacity; text markup offers only opacity, a note none; an armed tool draws in the style chosen for it, each tool its own, and the next run finds it; a duplicate is one step away and one undo step, and Ctrl+drag drops one where it ends; Keep tool selected holds the tool until Escape; a saved file keeps the style.");
         }
         catch (Exception error) { File.AppendAllText(log, "FAIL " + error); }
         finally { _window.CloseAfterAnnotationStyleSmoke(); }
@@ -168,6 +168,30 @@ public sealed partial class MainWindow
         await ApplyHistoryAndMetadataAsync(true);
         await ApplyHistoryAndMetadataAsync(true);
         Check(_annotationState!.Annotations.Count == held && !CanDuplicateAnnotation, "Each copy must be one undo step");
+
+        // Ctrl+drag: the original stays, drawn under its copy; without Ctrl it is a move, and Escape records neither.
+        PointerDrag Dragged(double dx, Corner? corner = null) => new(0, new(source.Rect.X + 5, source.Rect.Y + 5), source, null, corner) { Current = new(source.Rect.X + 5 + dx, source.Rect.Y + 5) };
+        int Drawn(PointerDrag drag, bool copies)
+        {
+            (_pointerDrag, _dragCopies) = (drag, copies);
+            RedrawAnnotations();
+            return _slots[0].Annotations.Children.Count;
+        }
+        _selectedAnnotationId = source.Id;
+        var moving = Drawn(Dragged(60), copies: false);
+        Check(Drawn(Dragged(60), copies: true) > moving && Drawn(Dragged(60, Corner.TopRight), copies: true) == moving, "The original is not drawn while its copy is dragged, or a resize copies");
+        Check(CancelObjectDrag() && _pointerDrag is null && !CancelObjectDrag() && _annotationState.Annotations.Count == held, "Escape did not cancel the drag of an annotation");
+        await DropAnnotationAsync(source, Dragged(0.5));
+        Check(_annotationState.Annotations.Count == held && Selected() is var kept && kept.Id == source.Id && kept.Rect == source.Rect, "A Ctrl+click made a copy");
+        await DropAnnotationAsync(source, Dragged(60));
+        Check(_annotationState.Annotations.Count == held + 1 && Selected().Rect == source.Rect with { X = source.Rect.X + 60 } && _annotationState.Annotations.Any(annotation => annotation.Id == source.Id && annotation.Rect == source.Rect), "Ctrl+drag did not leave the original and drop a copy where it ended");
+        await ApplyHistoryAndMetadataAsync(true);
+        Check(_annotationState!.Annotations.Count == held, "Ctrl+drag must be one undo step");
+        _dragCopies = false;
+        await DropAnnotationAsync(source, Dragged(60));
+        Check(_annotationState.Annotations.Count == held && _annotationState.Annotations.Single(annotation => annotation.Id == source.Id).Rect!.X == source.Rect.X + 60, "A plain drag does not move the annotation");
+        await ApplyHistoryAndMetadataAsync(true);
+
         _selectedAnnotationId = source.Id;
         SetContentEditMode(true);
         Check(!CanDuplicateAnnotation, "Ctrl+D acts on an annotation while the page's content is edited");
