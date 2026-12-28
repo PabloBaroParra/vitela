@@ -14,7 +14,7 @@ use super::{release_focus, AppearanceCard};
 use crate::app::annotations::update_annotation_controls;
 use crate::app::content_edit::test_support::Fixture;
 use crate::app::i18n::{has_message, speak, tr, Language};
-use crate::app::state::{AnnotationAccess, Tool, Viewer};
+use crate::app::state::{AnnotationAccess, PageFrame, Tool, Viewer};
 use crate::app::test_fixtures::{a_file_comment, a_highlight, saved_bytes};
 use crate::app::test_support::{accessible_label_mismatch, pump_for, wait_until, FileDocument};
 
@@ -43,6 +43,24 @@ fn page_at(rotation: PageRotation) -> Fixture {
 
 fn page() -> Fixture {
     page_at(PageRotation::None)
+}
+
+/// [`page_at`], its lower edge at y = `bottom` in page space.
+fn page_from(bottom: f32, rotation: PageRotation) -> Fixture {
+    let fixture = page_at(rotation);
+    fixture
+        .viewer()
+        .state
+        .borrow()
+        .session
+        .as_ref()
+        .expect("a session")
+        .pages[0]
+        .set_frame(PageFrame {
+            rotation,
+            origin_pt: (0.0, bottom),
+        });
+    fixture
 }
 
 fn card(viewer: &Viewer) -> &AppearanceCard {
@@ -418,6 +436,48 @@ fn gtk_ui_a_text_with_no_room_to_grow_is_refused_whole() {
         type_into(viewer, Field::Size, "9,5");
         assert_eq!(text_of(&held(viewer)).2.size_pt, 9.5, "smaller fits");
         assert_eq!(text_of(&held(viewer)).0, low, "and keeps the box");
+    }
+}
+
+/// A page need not start at y = 0: its `/CropBox` or `/MediaBox` may put the
+/// lower edge above that, and a box must not grow past it out of sight.
+#[gtk::test]
+fn gtk_ui_a_text_box_does_not_grow_off_a_page_that_starts_above_zero() {
+    let low = Rect { y: 201.0, ..AREA };
+    for rotation in TURNS {
+        let fixture = page_from(200.0, rotation);
+        let viewer = fixture.viewer();
+        select(viewer, text_box_in(low));
+        type_into(viewer, Field::Size, "24");
+        assert_eq!(held(viewer), text_box_in(low), "{rotation:?}");
+        assert_eq!(viewer.last_said(), tr("annotate-appearance-text-no-room"));
+        assert_eq!(steps(viewer), 0, "{rotation:?}");
+    }
+}
+
+/// And a page that starts below 0 has room there, down to its own edge.
+#[gtk::test]
+fn gtk_ui_a_text_box_grows_below_zero_on_a_page_that_starts_there() {
+    let at = |y: f64| text_box_in(Rect { y, ..AREA });
+    for rotation in TURNS {
+        let fixture = page_from(-300.0, rotation);
+        let viewer = fixture.viewer();
+        for y in [1.0, -150.0] {
+            select(viewer, at(y));
+            let before = steps(viewer);
+            type_into(viewer, Field::Size, "24");
+            let (rect, _, style) = text_of(&held(viewer));
+            assert_eq!(style.size_pt, 24.0, "{rotation:?}, y {y}");
+            assert!(rect.y < y && rect.y >= -300.0, "{rotation:?}, y {y}");
+            assert_eq!(steps(viewer), before + 1, "{rotation:?}, y {y}");
+        }
+
+        let before = steps(viewer);
+        select(viewer, at(-299.0));
+        type_into(viewer, Field::Size, "24");
+        assert_eq!(held(viewer), at(-299.0), "{rotation:?}");
+        assert_eq!(viewer.last_said(), tr("annotate-appearance-text-no-room"));
+        assert_eq!(steps(viewer), before, "{rotation:?}");
     }
 }
 
