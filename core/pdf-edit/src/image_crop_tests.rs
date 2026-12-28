@@ -348,3 +348,86 @@ fn a_strongly_slanted_picture_keeps_four_different_sides() {
         }
     }
 }
+
+/// The corners are the whole picture's, hidden parts included, from the one
+/// the reader sees at the top left on clockwise.
+#[test]
+fn the_corners_go_round_the_whole_picture_as_the_reader_sees_it() {
+    let hides = ImageCrop {
+        left: 0.5,
+        ..ImageCrop::NONE
+    };
+    let (low, high) = ((7.0, 9.0), (207.0, 109.0));
+    let upright = [
+        (low.0, high.1),
+        (high.0, high.1),
+        (high.0, low.1),
+        (low.0, low.1),
+    ];
+    // Mirrored in its own place, it has the same corners.
+    let mirrored = ImageFrame::new(
+        Matrix::new(-200.0, 0.0, 0.0, 100.0, 207.0, 9.0),
+        hides,
+        None,
+    );
+    for frame in [frame([200.0, 0.0, 0.0, 100.0], hides), mirrored] {
+        assert_eq!(frame.corners(0.0), upright);
+        // A page turned clockwise shows its lower left at the top left.
+        let mut turned = upright;
+        turned.rotate_right(1);
+        assert_eq!(frame.corners(90.0), turned);
+    }
+}
+
+/// Between the corners of a side lies what that side is measured along.
+#[test]
+fn the_corners_agree_with_the_sides() {
+    for page in [0.0, 90.0, 180.0, 270.0] {
+        for matrix in [
+            [160.0, 60.0, -30.0, 80.0],
+            [0.0, -200.0, 100.0, 0.0],
+            [100.0, 10.0, 100.0, 30.0],
+        ] {
+            let frame = frame(matrix, ImageCrop::NONE);
+            let [top_left, top_right, bottom_right, bottom_left] = frame.corners(page);
+            let long = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).hypot(a.1 - b.1);
+            for (side, along) in [
+                (SeenSide::Left, long(top_left, top_right)),
+                (SeenSide::Right, long(bottom_left, bottom_right)),
+                (SeenSide::Top, long(top_left, bottom_left)),
+                (SeenSide::Bottom, long(top_right, bottom_right)),
+            ] {
+                let all = frame.hiding(side, page, along);
+                let hidden = all.left + all.top + all.right + all.bottom;
+                assert!((hidden - 1.0).abs() < 1e-9, "{side:?} {matrix:?} {page}");
+            }
+        }
+    }
+}
+
+#[test]
+fn four_sides_are_hidden_at_once_as_one_by_one() {
+    let was = ImageCrop {
+        left: 0.1,
+        top: 0.2,
+        right: 0.3,
+        bottom: 0.4,
+    };
+    let frame = frame([160.0, 120.0, -60.0, 80.0], was);
+    // On a page turned a quarter, left is the picture's bottom, and so on.
+    let by = frame.hiding_all(90.0, [10.0, 20.0, 30.0, 40.0]);
+    let expected = ImageCrop {
+        left: 0.1,
+        top: 0.3,
+        right: 0.2,
+        bottom: 0.1,
+    };
+    let sides = |crop: ImageCrop| [crop.left, crop.top, crop.right, crop.bottom];
+    for (is, expected) in sides(by).into_iter().zip(sides(expected)) {
+        assert!((is - expected).abs() < 1e-9, "{by:?}");
+    }
+    let same = frame.hiding_all(90.0, SeenSide::ALL.map(|side| frame.hidden(side, 90.0)));
+    for (is, was) in sides(same).into_iter().zip(sides(was)) {
+        assert!((is - was).abs() < 1e-12);
+    }
+}

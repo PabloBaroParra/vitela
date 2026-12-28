@@ -335,6 +335,18 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   turning it by what is missing. Its answer has `transformedMembers`, as
   `styledMembers` above; it rejects with the `TransformRefusal` as its kind
   (`transformRefusal`), or `SAVE_FIRST`.
+  Cropping one image: `cropOffer(handle, pageIndex, imageId)` reads why it
+  cannot be (`refusal`, a `CropRefusal`), how much is `hidden` on each side,
+  the `corners` of the whole of it and the part that has to stay in sight
+  (`least`). `applyEdit` with a `cropImage` (`page`, `imageId`, `hidden`) hides
+  that much of the whole image, in place of any earlier crop, as one step; four
+  zeros show it whole. The sides are as the page is drawn and the lengths are
+  points along the image's own edges. Its answer has `croppedMembers`, as
+  `styledMembers` above; it rejects with the `CropRefusal` as its kind
+  (`cropRefusal`), or `SAVE_FIRST`. The hidden part stays in the file: this is
+  not redaction. `renderUncropped(handle, pageIndex, imageId, dpi, options?)`
+  is `renderPage` with nothing of that image hidden, to show what is being
+  cropped; it records nothing.
   Images (T-260) are edited through `applyEdit` with an `ImageEdit` naming an
   image by the id its page's last read handed out: `moveImage` (`dx, dy`
   points on the page as drawn), `resizeImage` (`rect`, the box on the page as

@@ -15,6 +15,8 @@ import type {
   SelectionEdit,
   RestackEdit,
   RestackOffer,
+  CropEdit,
+  CropOffer,
   TextOffer,
   TextStyleEdit,
   TransformEdit,
@@ -49,6 +51,10 @@ export type {
   RestackTo,
   ParagraphOffer,
   TextAlignment,
+  CropEdit,
+  CropOffer,
+  CropRefusal,
+  CropSides,
   TransformChange,
   TransformEdit,
   TransformOffer,
@@ -265,6 +271,8 @@ export interface EditedDocument {
   readonly restackedMembers?: ContentMembers | null;
   /** After a `transformContent` edit only: its members, the same way. */
   readonly transformedMembers?: ContentMembers | null;
+  /** After a `cropImage` edit only: its image, the same way. */
+  readonly croppedMembers?: ContentMembers | null;
 }
 
 /** A colour, each channel 0-255. */
@@ -504,7 +512,8 @@ export type Edit =
   | SelectionEdit
   | TextStyleEdit
   | RestackEdit
-  | TransformEdit;
+  | TransformEdit
+  | CropEdit;
 
 /** One laid-out line of a free-text box. */
 export interface FreeTextLine {
@@ -1216,6 +1225,19 @@ export interface Engine {
    * or an item the page does not hold now.
    */
   transformOffer(document: DocumentHandle, pageIndex: number, members: ContentMembers): Promise<TransformOffer>;
+  /**
+   * Whether image `imageId` on a page can be cropped, how much of it is hidden
+   * and where the whole of it is, every pending edit included. Rejects as
+   * `readPageContent`, then with `UnsupportedOperation` for an image the page
+   * does not hold now.
+   */
+  cropOffer(document: DocumentHandle, pageIndex: number, imageId: number): Promise<CropOffer>;
+  /**
+   * `renderPage` with nothing of image `imageId` hidden: what to show while it
+   * is being cropped. No edit, and as dear as one. Rejects as `cropOffer`, and
+   * where the crop could not be taken off without saving first.
+   */
+  renderUncropped(document: DocumentHandle, pageIndex: number, imageId: number, dpi: number, options?: RenderPageOptions): Promise<RenderedPage>;
   /**
    * Whether image `imageId` on a page could be replaced now: ask before
    * opening a file picker. Rejects with `EditNotPermitted` when the

@@ -1,5 +1,6 @@
 // What the edits of the selected content that answer its new ids share: the
-// order (`useContentOrder`), mirroring and turning (`useContentTransform`).
+// order (`useContentOrder`), mirroring and turning (`useContentTransform`),
+// cropping (`useContentCrop`).
 // Reads once per selection what its page offers, records each step through the
 // viewer's edit queue and selects the same items again.
 //
@@ -29,7 +30,7 @@ import { useContentPress } from './useContentPress';
 /** The steps asked for in a row, on the same items. */
 export interface StepRow {
   /** Which steps: only their own controls stay on while they run. */
-  readonly of: 'order' | 'transform';
+  readonly of: 'order' | 'transform' | 'crop';
   readonly pageIndex: number;
   /** The items as they were selected for the first step. */
   readonly items: readonly ContentItem[];
@@ -80,7 +81,7 @@ export interface ItemStepsInput {
   readonly lookRefused: () => Promise<string | null>;
   /** Gives the keyboard back to the pages. */
   readonly focusPages: () => void;
-  /** The steps last asked for, of either kind, until what the page offers after them is read: those of one kind end the other's. The caller's, for what has to wait for them. */
+  /** The steps last asked for, of any kind, until what the page offers after them is read: those of one kind end another's. The caller's, for what has to wait for them. */
   readonly row: StepRow | null;
   readonly setRow: (row: StepRow | null) => void;
 }
@@ -173,21 +174,31 @@ export function useItemSteps<Offer>(input: ItemStepsInput, { of, ask, free, kind
     [followGroup, follow, followOne, apply, notify, touches, say, kinds, pageChanged, saveFirst],
   );
 
-  /** Asks for `step` on what is selected, or says why not. */
+  /** Asks for `step` on what is selected, or says why not; whether it was asked for. */
   const run = useCallback(
-    (step: ItemStep<Offer>) => {
-      if (!active || clipping || press.onContent()) return;
-      if (typing) return say(whileTyping);
-      if (chain.current?.pressed === touches()) return send(chain.current, step, null, null);
-      if (busy || !held || !members || heldKey === undefined || signature === null) return;
+    (step: ItemStep<Offer>): boolean => {
+      if (!active || clipping || press.onContent()) return false;
+      if (typing) {
+        say(whileTyping);
+        return false;
+      }
+      if (chain.current?.pressed === touches()) {
+        send(chain.current, step, null, null);
+        return true;
+      }
+      if (busy || !held || !members || heldKey === undefined || signature === null) return false;
       // A press before the answer is there is not lost: the step itself says it then.
       const refusal = ready && read ? step.refusal(read.offer) : null;
-      if (refusal) return say(refusal);
+      if (refusal) {
+        say(refusal);
+        return false;
+      }
       const after = commitLook();
       const { pageIndex, items, grouped } = held;
       chain.current = { of, pageIndex, items, grouped, names: { current: { key: heldKey, members } }, pressed: touches(), from: signature };
       setRow(chain.current);
       send(chain.current, step, after, lookRefused());
+      return true;
     },
     [active, clipping, press, typing, say, whileTyping, touches, send, busy, held, members, heldKey, signature, ready, read, commitLook, lookRefused, of, setRow],
   );
@@ -206,7 +217,7 @@ export function useItemSteps<Offer>(input: ItemStepsInput, { of, ask, free, kind
   const runByControl = useCallback(
     (step: ItemStep<Offer>) => {
       used.current = true;
-      run(step);
+      return run(step);
     },
     [run],
   );

@@ -15,6 +15,7 @@ mod annotation;
 mod comment_thread;
 mod compress;
 mod content;
+mod crop;
 mod export;
 mod extract;
 mod flatten;
@@ -37,6 +38,7 @@ pub use content::{
     ContentClipEntry, ContentImageEntry, ContentPathEntry, ContentRunEntry, PageContentEntry,
     TextBlockEntry, TextLineEntry, TextRunStyleEntry,
 };
+pub use crop::CropOfferEntry;
 pub use export::OpenedImageExport;
 pub use extract::SplitPart;
 pub use flatten::FlattenedDocument;

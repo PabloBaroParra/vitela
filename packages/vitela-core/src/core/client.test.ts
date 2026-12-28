@@ -385,6 +385,20 @@ describe('EngineClient', () => {
     await expect(offer).resolves.toEqual(value);
   });
 
+  it('asks how an image is cropped, and for the page with the whole of it', async () => {
+    const { port, sent, reply } = fakePort();
+    const client = new EngineClient(port);
+    const offer = client.cropOffer(4, 1, 7);
+    void client.renderUncropped(4, 1, 7, 96, { hideAnnotations: true });
+    expect(sent.map(({ message }) => message.request)).toEqual([
+      { kind: 'cropOffer', document: 4, pageIndex: 1, imageId: 7 },
+      { kind: 'renderUncropped', document: 4, pageIndex: 1, imageId: 7, dpi: 96, options: { hideAnnotations: true } },
+    ]);
+    const value = { refusal: null, hidden: { left: 0, top: 0, right: 0, bottom: 0 }, corners: null, least: 0.01 };
+    reply({ type: 'result', id: sent[0]!.message.id, value });
+    await expect(offer).resolves.toEqual(value);
+  });
+
   it('asks how text looks and resolves with the reply', async () => {
     const { port, sent, reply } = fakePort();
     const offer = new EngineClient(port).textOffer(4, 1, [7, 8]);

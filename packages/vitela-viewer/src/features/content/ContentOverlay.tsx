@@ -1,12 +1,13 @@
 // What the "Edit content" mode draws over one page (B26 T-258b..T-263): a new
 // line being typed there, an open paragraph editor, else the selected item's
 // views — a run's editor or toolbar, an image's or a path's handles and
-// toolbar. Presentational wiring of `useContentEditing`'s containers onto
+// toolbar, or an image's crop. Presentational wiring of `useContentEditing`'s containers onto
 // their views; the viewer mounts it inside that page's slot. Every busy flag
 // it hands down already counts a cut being read (`clipping`).
 
-import type { PageSize } from '@vitela/core';
+import type { PageSize, RenderedPage } from '@vitela/core';
 import type { ContentEditing } from './ContentEditing';
+import { CropOverlay } from './CropOverlay';
 import { ImageOverlay } from './ImageOverlay';
 import { PathOverlay } from './PathOverlay';
 import { TextBlockEditor } from './TextBlockEditor';
@@ -19,6 +20,8 @@ interface ContentOverlayProps {
   readonly scale: number;
   readonly pages: readonly Pick<PageSize, 'rotationDegrees'>[];
   readonly focusPages: () => void;
+  /** Draws a page as it is drawn there, with nothing of one image hidden. */
+  readonly renderWhole: (pageIndex: number, imageId: number) => Promise<RenderedPage>;
 }
 
 /**
@@ -26,7 +29,7 @@ interface ContentOverlayProps {
  * open paragraph editor, else the selected item's run editor and toolbar, or
  * an image's or a path's handles and toolbar.
  */
-export function ContentOverlay({ editing, pageIndex, scale, pages, focusPages }: ContentOverlayProps) {
+export function ContentOverlay({ editing, pageIndex, scale, pages, focusPages, renderWhole }: ContentOverlayProps) {
   const { insertion, paragraphs } = editing;
   const rotationDegrees = pages[pageIndex]?.rotationDegrees ?? 0;
   const inserting = insertion.editor?.pageIndex === pageIndex ? insertion.editor : null;
@@ -61,15 +64,15 @@ export function ContentOverlay({ editing, pageIndex, scale, pages, focusPages }:
           />
         )
       ) : (
-        <SelectedItemOverlay editing={editing} pageIndex={pageIndex} scale={scale} pages={pages} focusPages={focusPages} />
+        <SelectedItemOverlay editing={editing} pageIndex={pageIndex} scale={scale} pages={pages} focusPages={focusPages} renderWhole={renderWhole} />
       )}
     </>
   );
 }
 
 /** The selected item's views over page `pageIndex`: the run's editor or toolbar, or the image's or path's handles. */
-function SelectedItemOverlay({ editing, pageIndex, scale, pages, focusPages }: ContentOverlayProps) {
-  const { textRuns, paragraphs, images, paths, duplicate, transform, openImagePicker } = editing;
+function SelectedItemOverlay({ editing, pageIndex, scale, pages, focusPages, renderWhole }: ContentOverlayProps) {
+  const { textRuns, paragraphs, images, paths, duplicate, transform, crop, openImagePicker } = editing;
   const onDuplicate = () => {
     duplicate.duplicateByButton();
     focusPages();
@@ -105,6 +108,7 @@ function SelectedItemOverlay({ editing, pageIndex, scale, pages, focusPages }: C
     );
   }
   if (images.image?.pageIndex !== pageIndex) return null;
+  if (crop.frame) return <CropOverlay crop={crop} frame={crop.frame} scale={scale} renderWhole={renderWhole} />;
   return (
     <ImageOverlay
       oblique={transform.oblique}
@@ -119,6 +123,9 @@ function SelectedItemOverlay({ editing, pageIndex, scale, pages, focusPages }: C
       }}
       onReplace={() => images.replace(openImagePicker)}
       onDuplicate={onDuplicate}
+      onCrop={crop.beside.start}
+      cropOff={crop.view?.off ?? true}
+      cropRefusal={crop.view?.why}
       onRemove={() => {
         images.remove();
         focusPages();

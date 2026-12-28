@@ -38,6 +38,7 @@ use crate::model::{DocumentModel, PreparedSources};
 mod annotation;
 mod compress;
 mod content;
+mod crop;
 mod edit;
 mod export;
 mod extract;

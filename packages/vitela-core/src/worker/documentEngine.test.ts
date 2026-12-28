@@ -231,6 +231,7 @@ function fakeCore(
   const styled: unknown[][] = [];
   const restacked: unknown[][] = [];
   const transformed: unknown[][] = [];
+  const cropped: number[][] = [];
   /** Prepared import sources: id -> page count. */
   const prepared = new Map<number, number>();
   let nextId = 0;
@@ -681,6 +682,28 @@ function fakeCore(
       return { refusal: runIds.length > 0 ? 'TransformText' : undefined, angle: alone ? -12.5 : undefined, oblique: alone, free: () => freed.push('transformOffer') };
     },
     mirrorContent: (doc, page, runIds, imageIds, pathIds, horizontal) => transform(doc, page, [runIds, imageIds, pathIds], horizontal ? 'horizontal' : 'vertical'),
+    cropOffer: (doc, _page, imageId) => {
+      readable(doc);
+      const inline = imageId === 4;
+      return {
+        refusal: inline ? 'CropInline' : undefined,
+        hidden: new Float64Array([10, 0, 5, 0]),
+        corners: inline ? undefined : new Float64Array([100, 700, 300, 700, 300, 600, 100, 600]),
+        least: 0.01,
+        free: () => freed.push('cropOffer'),
+      };
+    },
+    cropImage: (doc, page, imageId, left, top, right, bottom) => {
+      const entry = known(doc);
+      if (left >= 200) throw named('CropOutOfRange', 'at least one hundredth of it has to stay in sight');
+      cropped.push([page, imageId, left, top, right, bottom]);
+      record(entry, entry, true, true);
+      return { runIds: new Float64Array(), imageIds: new Float64Array([imageId + 100]), pathIds: new Float64Array(), free: () => freed.push('members') };
+    },
+    renderUncropped: (doc, page, imageId, dpi, hide) => {
+      known(doc);
+      return { width: 1, height: 1, takeRgba: () => new Uint8Array([page, imageId, dpi, hide ? 1 : 0]), free: () => freed.push('page') };
+    },
     turnContent: (doc, page, runIds, imageIds, pathIds, degrees) => transform(doc, page, [runIds, imageIds, pathIds], degrees),
     textRunFontProgram: (doc, _page, runId) => {
       readable(doc);
@@ -1082,7 +1105,7 @@ function fakeCore(
       };
     },
   };
-  return { core, edits, closed, freed, saves, refreshed, prepared, applied, styled, restacked, transformed, compressions, protections, unprotections, signings, certificates, extractions, exports };
+  return { core, edits, closed, freed, saves, refreshed, prepared, applied, styled, restacked, transformed, cropped, compressions, protections, unprotections, signings, certificates, extractions, exports };
 }
 
 describe('documentEngine', () => {
@@ -2857,6 +2880,59 @@ describe('documentEngine forms', () => {
     const refused = await engine.applyEdit(handle, text).catch((error: unknown) => error);
     expect(refused).toMatchObject({ name: 'TransformText' });
     expect(transformed).toHaveLength(3);
+  });
+
+  it('reads how an image is cropped, on the page as drawn, freeing the answer', async () => {
+    const { core, edits, freed } = fakeCore();
+    const engine = documentEngine(core, upright, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    const height = 792;
+    expect(await engine.cropOffer(handle, 0, 3)).toEqual({
+      refusal: null,
+      hidden: { left: 10, top: 0, right: 5, bottom: 0 },
+      corners: [{ x: 100, y: height - 700 }, { x: 300, y: height - 700 }, { x: 300, y: height - 600 }, { x: 100, y: height - 600 }],
+      least: 0.01,
+    });
+    expect(freed).toContain('cropOffer');
+    expect(await engine.cropOffer(handle, 0, 4)).toMatchObject({ refusal: 'CropInline', corners: null });
+    await expect(engine.cropOffer(handle, 4, 3)).rejects.toMatchObject({ name: 'PageIndexOutOfBounds' });
+    await expect(engine.cropOffer(99, 0, 3)).rejects.toMatchObject({ name: 'DocumentNotFound' });
+  });
+
+  it('crops as one repainting step that says what the image is called now', async () => {
+    const { core, edits, cropped, freed, refreshed } = fakeCore();
+    const engine = documentEngine(core, upright, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    const edit = { kind: 'cropImage', page: 0, imageId: 3, hidden: { left: 1, top: 2, right: 3, bottom: 4.5 } } as const;
+    const edited = await engine.applyEdit(handle, edit);
+    expect(edited).toMatchObject({ canUndo: true, croppedMembers: { runIds: [], imageIds: [103], pathIds: [] } });
+    expect(cropped).toEqual([[0, 3, 1, 2, 3, 4.5]]);
+    expect(refreshed).toEqual([handle]);
+    expect(freed).toContain('members');
+    expect((await engine.undo(handle)).croppedMembers).toBeUndefined();
+    await expect(engine.applyEdit(handle, { ...edit, hidden: { ...edit.hidden, left: 200 } })).rejects.toMatchObject({ name: 'CropOutOfRange' });
+    expect(core.canUndo(handle)).toBe(false);
+  });
+
+  it('takes back a crop that cannot be drawn', async () => {
+    const { core, edits } = fakeCore({ failRefresh: true });
+    const engine = documentEngine(core, upright, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    const hidden = { left: 1, top: 0, right: 0, bottom: 0 };
+    await expect(engine.applyEdit(handle, { kind: 'cropImage', page: 0, imageId: 3, hidden })).rejects.toThrow();
+    expect(core.canUndo(handle)).toBe(false);
+  });
+
+  it('draws the page with the whole image and leaves the preview alone', async () => {
+    const { core, edits, freed, refreshed } = fakeCore();
+    const engine = documentEngine(core, upright, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    const page = await engine.renderUncropped(handle, 0, 3, 96, { hideAnnotations: true });
+    expect([page.width, page.height, ...page.rgba]).toEqual([1, 1, 0, 3, 96, 1]);
+    expect([...(await engine.renderUncropped(handle, 0, 3, 72)).rgba]).toEqual([0, 3, 72, 0]);
+    expect(freed.filter((what) => what === 'page')).toHaveLength(2);
+    expect(refreshed).toEqual([]);
+    await expect(engine.renderUncropped(99, 0, 3, 72)).rejects.toMatchObject({ name: 'DocumentNotFound' });
   });
 
   it('takes back a turn that cannot be drawn', async () => {

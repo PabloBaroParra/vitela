@@ -140,6 +140,7 @@ import {
   type CoreTextRunStyle,
 } from './content.js';
 import { restackContent, restackOffer, type CoreRestacks } from './restack.js';
+import { cropImage, cropOffer, renderedPage, type CoreCrops, type CoreRenderedPage } from './crop.js';
 import { transformContent, transformOffer, type CoreTransforms } from './transform.js';
 import { setTextStyle, textOffer, type CoreTextStyleEdits, type CoreTextStyles } from './textStyle.js';
 import {
@@ -188,7 +189,7 @@ export interface CoreFunctions extends CoreGeometry, CoreExportFunctions, CoreSp
 }
 
 /** The slice of core/pdf-wasm's `Engine` this module uses. */
-export interface CoreEngine extends CoreText, CoreTextStyles, CoreRestacks, CoreTransforms {
+export interface CoreEngine extends CoreText, CoreTextStyles, CoreRestacks, CoreTransforms, CoreCrops {
   open(bytes: Uint8Array, password?: string): number;
   close(doc: number): boolean;
   pageCount(doc: number): number;
@@ -323,11 +324,7 @@ export interface CoreEngine extends CoreText, CoreTextStyles, CoreRestacks, Core
     readonly start: number;
     readonly count: number;
   })[];
-  renderPage(doc: number, page: number, dpi: number, invert: boolean, hideAnnotations?: boolean): Owned & {
-    readonly width: number;
-    readonly height: number;
-    takeRgba(): Uint8Array;
-  };
+  renderPage(doc: number, page: number, dpi: number, invert: boolean, hideAnnotations?: boolean): CoreRenderedPage;
 }
 
 export function documentEngine(core: CoreEngine, functions: CoreFunctions, edits: CoreEdits): Engine {
@@ -445,17 +442,7 @@ export function documentEngine(core: CoreEngine, functions: CoreFunctions, edits
       dpi: number,
       options?: RenderPageOptions,
     ): Promise<RenderedPage> {
-      const page = core.renderPage(document, pageIndex, dpi, false, options?.hideAnnotations ?? false);
-      try {
-        const rgba = page.takeRgba();
-        return {
-          width: page.width,
-          height: page.height,
-          rgba: new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength),
-        };
-      } finally {
-        page.free();
-      }
+      return renderedPage(core.renderPage(document, pageIndex, dpi, false, options?.hideAnnotations ?? false));
     },
     async close(document: DocumentHandle): Promise<void> {
       text.forget(document);
@@ -546,6 +533,14 @@ export function documentEngine(core: CoreEngine, functions: CoreFunctions, edits
     async transformOffer(document: DocumentHandle, pageIndex: number, members: ContentMembers) {
       pageOf(document, pageIndex);
       return transformOffer(core.transformOffer(document, pageIndex, ...memberIds(members)));
+    },
+    async cropOffer(document: DocumentHandle, pageIndex: number, imageId: number) {
+      const frame = new PageFrame(pageOf(document, pageIndex), functions);
+      return cropOffer(core.cropOffer(document, pageIndex, imageId), frame);
+    },
+    async renderUncropped(document: DocumentHandle, pageIndex: number, imageId: number, dpi: number, options?: RenderPageOptions) {
+      pageOf(document, pageIndex);
+      return renderedPage(core.renderUncropped(document, pageIndex, imageId, dpi, options?.hideAnnotations ?? false));
     },
     async checkImageReplacement(document: DocumentHandle, pageIndex: number, imageId: number) {
       // The core asks its permission before the page: no `pageOf` first.
@@ -736,6 +731,18 @@ export function documentEngine(core: CoreEngine, functions: CoreFunctions, edits
           () => void core.undo(document),
         );
         return { ...edited, transformedMembers };
+      }
+      if (edit.kind === 'cropImage') {
+        let croppedMembers: ContentMembers | null = null;
+        const edited = step(
+          document,
+          () => {
+            croppedMembers = cropImage(core, document, edit);
+            return { recorded: true };
+          },
+          () => void core.undo(document),
+        );
+        return { ...edited, croppedMembers };
       }
       return step(
         document,

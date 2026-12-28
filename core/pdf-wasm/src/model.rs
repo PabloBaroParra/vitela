@@ -186,6 +186,7 @@ mod checkpoint;
 mod clipboard;
 mod compress;
 mod content;
+mod crop;
 mod duplicate;
 mod edit;
 mod export;
@@ -220,6 +221,7 @@ pub use content::{
     ContentImageView, ContentPathView, ContentRunView, PageContentView, TextBlockView,
     TextLineView, TextRunStyleView,
 };
+pub use crop::CropOffer;
 pub use duplicate::CopyNote;
 pub use edit::PageEdit;
 pub use export::{
