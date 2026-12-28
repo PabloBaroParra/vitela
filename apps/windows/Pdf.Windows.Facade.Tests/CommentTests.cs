@@ -50,6 +50,20 @@ internal static class CommentTests
         return Task.CompletedTask;
     }
 
+    public static Task OffersAnAnnotationAsync()
+    {
+        CommentThread note = new(new(0, new(0, 0, 1, 1), "why", null, null, 1), [], TextEditable: true);
+        void Offers(AnnotationMenuEntries expected, bool ready, bool textBox, CommentThread? thread, string what) =>
+            Check(AnnotationMenuEntries.For(ready, textBox, thread) == expected, what);
+        Offers(new(Edit: true, Change: true, Reply: true, Lock: true), true, false, note, "a comment");
+        Offers(new(Edit: false, Change: true, Reply: true, Lock: true), true, false, note with { TextEditable = false }, "a comment whose text the file holds");
+        Offers(new(Edit: false, Change: false, Reply: false, Lock: true), true, false, note with { Locked = true }, "a locked one offers only Unlock");
+        Offers(new(Edit: true, Change: true, Reply: false, Lock: false), true, true, null, "a text box");
+        Offers(new(Edit: false, Change: true, Reply: false, Lock: false), true, false, null, "a mark without a comment");
+        Offers(default, false, false, note with { Locked = true }, "nothing while annotations cannot be edited, Unlock included");
+        return Task.CompletedTask;
+    }
+
     public static Task SummarizesAsync()
     {
         static Comment By(string? author, string text, string? date = null, uint page = 0) => new(page, new(0, 0, 1, 1), text, author, date, 1);
