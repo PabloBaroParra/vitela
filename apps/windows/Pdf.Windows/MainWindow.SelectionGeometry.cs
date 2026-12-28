@@ -81,6 +81,7 @@ public sealed partial class MainWindow
         var content = new StackPanel { Spacing = 8 };
         content.Children.Add(_geometryTitle);
         content.Children.Add(grid);
+        foreach (var row in BuildArrangeRows()) content.Children.Add(row);
         _geometryCard = EditCardBorder(content);
         _geometryCard.Visibility = Visibility.Collapsed;
         AutomationProperties.SetAutomationId(_geometryCard, "EditGeometryCard");
@@ -129,6 +130,7 @@ public sealed partial class MainWindow
             AutomationProperties.SetName(box, I18n.T(field switch { BoxField.X => "edit-inspector-x-name", BoxField.Y => "edit-inspector-y-name", BoxField.Width => "edit-inspector-width-name", _ => "edit-inspector-height-name" },
                 ("unit", _measureUnit.Symbol())));
         }
+        RefreshArrangeRows(subject, editable);
         foreach (var unit in _geometryUnits) unit.Text = _measureUnit.Symbol();
         // A picture stretched by one typed side is almost never wanted; a shape often is.
         if (_geometryLockKind != subject.Kind) _geometryLock.IsChecked = subject.Kind == QuickActionsSelection.Image;

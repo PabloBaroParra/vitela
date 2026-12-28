@@ -23,6 +23,14 @@ public sealed partial class PdfDocumentFacade
             document => _core.ApplyContentSelectionEdit(document, edit));
     }
 
+    /// <summary>Gives every member its own box, in the order of <see cref="ContentSelection.Boxes"/>, as one undo step.</summary>
+    public Task<OperationResult<AnnotationState>> PlaceContentSelectionAsync(string sessionId, ContentSelection selection, IReadOnlyList<AnnotationRect> to)
+    {
+        var edit = new PdfCoreContentSelectionEdit.Place(selection.RunSources, selection.ImageSources, selection.PathSources, selection.CoreBoxes(to));
+        return WriteContentBatchAsync(sessionId, selection.PageIndex, "place_content_selection",
+            document => _core.ApplyContentSelectionEdit(document, edit));
+    }
+
     /// <summary>Removes every member of <paramref name="selection"/>.</summary>
     public Task<OperationResult<AnnotationState>> RemoveContentSelectionAsync(string sessionId, ContentSelection selection)
     {

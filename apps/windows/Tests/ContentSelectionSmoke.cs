@@ -30,7 +30,7 @@ public partial class App : Application
                 + "save reopens with every member moved; a marquee over the page and Delete empty it in one undo step; "
                 + "a click on empty page selects nothing; Ctrl+D copies the selection a step down and right, selects the "
                 + "copy and cascades, one undo step each, and duplicates a lone image as an image; Ctrl+drag drops a copy of an image, a shape, a text "
-                + "or several items and leaves the original, and Escape cancels it; the position and size fields read and type a selection's box.");
+                + "or several items and leaves the original, and Escape cancels it; the position and size fields read and type a selection's box; its buttons center and align it.");
         }
         catch (Exception error) { File.WriteAllText(Path.Combine(output, "content-selection-smoke.log"), "FAIL " + error); }
         finally { _window.Close(); }
@@ -310,8 +310,50 @@ public sealed partial class MainWindow
 
         for (var step = 0; step < 20 && UndoButton.IsEnabled; step++) await ApplyHistoryAsync(true);
         RequireShifted(original, await PageSnapshotAsync(), dx: 0, dy: 0, footerMoves: false, "after undoing the typed values");
+        await ArrangeSmokeAsync(original);
         ChooseMeasureUnit(MeasureUnit.Mm);
         File.Delete(unitFile);
+    }
+
+    private async Task ArrangeSmokeAsync(PageSnapshot original)
+    {
+        async Task Press(int button, string status)
+        {
+            await Task.Delay(200);
+            if (!_arrangeButtons[button].IsEnabled) throw new Exception($"Arrange button {button} is not offered.");
+            AnnotationStatus.Text = "";
+            new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(_arrangeButtons[button]).Invoke();
+            for (var attempt = 0; attempt < 2 || ((AnnotationStatus.Text != status || (_isBusy && status != "")) && attempt < 60); attempt++) await Task.Delay(50);
+            if (AnnotationStatus.Text != status) throw new Exception($"Arrange button {button} says {AnnotationStatus.Text}, not {status}");
+        }
+        // One image: only centering is offered. The page is 612 by 792.
+        await BeginContentGestureAsync(_slots[0], 0, new AnnotationPoint(130, 640), null!);
+        await CompleteContentImageDragAsync(new AnnotationPoint(130, 640));
+        await Press(0, "Image moved. Save to keep the change.");
+        if (_alignRow!.Visibility != Visibility.Collapsed) throw new Exception("One image offers to be aligned.");
+        await Press(1, "Image moved. Save to keep the change.");
+        var logo = (await PageSnapshotAsync()).Logo;
+        if (Math.Abs(logo.X - 276) > 0.05 || Math.Abs(logo.Y - 376) > 0.05) throw new Exception($"The centered logo is at {logo}");
+        await Press(1, "The selection is already centered that way.");
+        if (_arrangeButtons.Any(button => button.AllowFocusOnInteraction)) throw new Exception("An arrange button takes the focus.");
+        _geometryFields[0].Text = "99999";
+        SetBusy(true);
+        await Press(0, "");
+        if (!_isBusy || _geometryFields[0].Text != "99999") throw new Exception("A button pressed while busy did something.");
+        SetBusy(false);
+        await Press(0, "That value would leave the selection off the page or too small. The field was put back.");
+        for (var step = 0; step < 2; step++) await ApplyHistoryAsync(true);
+        // Two texts, the logo and the frame: the logo sets the left edge.
+        await MarqueeAsync(new AnnotationPoint(60, 787), new AnnotationPoint(520, 590));
+        await Press(2, "Selection aligned.");
+        if (_alignRow.Visibility != Visibility.Visible) throw new Exception("Several items cannot be aligned.");
+        RequireSelection("after aligning", blocks: 2, images: 1, paths: 1);
+        var now = await PageSnapshotAsync();
+        if (new[] { now.Cliente, now.Domingo, now.Logo, now.Frame }.Any(box => Math.Abs(box.X - original.Logo.X) > 0.05) || Math.Abs(now.Cliente.Y - original.Cliente.Y) > 0.05 || now.Footer != original.Footer)
+            throw new Exception($"Aligned to the left, the page reads {now}");
+        await Press(2, "The selection is already aligned that way.");
+        await ApplyHistoryAsync(true);
+        RequireShifted(original, await PageSnapshotAsync(), dx: 0, dy: 0, footerMoves: false, "after undoing the alignment");
     }
 
     private async Task RequireDraggedCopyAsync(string what, PageSnapshot original, int items)

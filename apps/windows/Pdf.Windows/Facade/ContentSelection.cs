@@ -12,6 +12,10 @@ internal abstract record PdfCoreContentSelectionEdit(
     public sealed record Move(IReadOnlyList<PdfCoreContentTextRun> Runs, IReadOnlyList<PdfCoreContentImage> Images,
         IReadOnlyList<PdfCoreContentPath> Paths, double Dx, double Dy) : PdfCoreContentSelectionEdit(Runs, Images, Paths);
 
+    /// <summary>A box for every member: the runs', then the images', then the paths'.</summary>
+    public sealed record Place(IReadOnlyList<PdfCoreContentTextRun> Runs, IReadOnlyList<PdfCoreContentImage> Images,
+        IReadOnlyList<PdfCoreContentPath> Paths, IReadOnlyList<PdfCoreRect> Boxes) : PdfCoreContentSelectionEdit(Runs, Images, Paths);
+
     public sealed record Remove(IReadOnlyList<PdfCoreContentTextRun> Runs, IReadOnlyList<PdfCoreContentImage> Images,
         IReadOnlyList<PdfCoreContentPath> Paths) : PdfCoreContentSelectionEdit(Runs, Images, Paths);
 }
@@ -62,6 +66,21 @@ public sealed class ContentSelection
             [.. content.TextBlocks.Where(block => Touches(blockBounds(block), area))],
             [.. content.Images.Where(image => Touches(image.Bounds, area))],
             [.. content.Paths.Where(path => Touches(path.Bounds, area))]);
+
+    /// <summary>Every member's box, a text block's as one: the blocks', then the images', then the paths'.</summary>
+    public IReadOnlyList<AnnotationRect> Boxes =>
+        [.. Blocks.Select(block => block.Bounds), .. Images.Select(image => image.Bounds), .. Paths.Select(path => path.Bounds)];
+
+    /// <summary>
+    /// The core's boxes for members placed at <paramref name="to"/>, in the
+    /// order of <see cref="Boxes"/>. A block's runs travel together.
+    /// </summary>
+    internal IReadOnlyList<PdfCoreRect> CoreBoxes(IReadOnlyList<AnnotationRect> to)
+    {
+        var runs = Blocks.SelectMany((block, at) => block.Runs.Select(run =>
+            new PdfCoreRect(run.Bounds.X + (to[at].X - block.Bounds.X), run.Bounds.Y + (to[at].Y - block.Bounds.Y), run.Bounds.Width, run.Bounds.Height)));
+        return [.. runs, .. to.Skip(Blocks.Count).Select(box => new PdfCoreRect(box.X, box.Y, box.Width, box.Height))];
+    }
 
     /// <summary>The union of every member's box, PDF space; <c>null</c> when empty.</summary>
     public AnnotationRect? Bounds(Func<ContentTextBlock, AnnotationRect> blockBounds)

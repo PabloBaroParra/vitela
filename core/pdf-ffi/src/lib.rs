@@ -101,7 +101,7 @@ pub use content_clipboard::{
     copy_content_selection, cut_content_selection, paste_content, FfiContentClip,
 };
 pub use content_selection::{
-    move_content_selection, remove_content_selection, FfiContentSelection,
+    move_content_selection, place_content_selection, remove_content_selection, FfiContentSelection,
 };
 pub use document::{
     apply_edit, create_blank_document, create_document_with_blank_page, insert_image_stamp, open,

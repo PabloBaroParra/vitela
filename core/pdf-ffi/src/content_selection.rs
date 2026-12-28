@@ -14,7 +14,7 @@ use crate::content_clipboard::{move_pending_paste, pasted_members};
 use crate::document::DocumentHandle;
 use crate::error::FfiError;
 use crate::text_blocks::apply_batch_edit;
-use crate::types::{FfiContentImageItem, FfiContentPathItem, FfiContentTextRun};
+use crate::types::{FfiContentImageItem, FfiContentPathItem, FfiContentTextRun, FfiRect};
 
 /// The members of a selection, each exactly as `read_page_content` and
 /// `read_page_paths` read it. A text block is sent as its runs.
@@ -47,6 +47,39 @@ pub fn move_content_selection(
     }
     apply_selection_edit(handle, selection, |selection| {
         pdf_edit::move_selection(selection, dx, dy)
+    })
+}
+
+/// Gives every member of `selection` its own box in `boxes` — runs first, then
+/// images, then paths — as one undo step: what aligning a selection does. An
+/// image or a path whose box changes size is resized; a text run only moves.
+#[uniffi::export]
+pub fn place_content_selection(
+    handle: &DocumentHandle,
+    selection: FfiContentSelection,
+    boxes: Vec<FfiRect>,
+) -> Result<(), FfiError> {
+    let members = selection.runs.len() + selection.images.len() + selection.paths.len();
+    if boxes.len() != members {
+        return Err(unsupported("Every member of the selection needs a box."));
+    }
+    let finite = |rect: &FfiRect| {
+        [rect.x, rect.y, rect.width, rect.height]
+            .iter()
+            .all(|side| side.is_finite())
+    };
+    if !boxes.iter().all(finite) {
+        return Err(unsupported("Selection boxes must be finite."));
+    }
+    apply_selection_edit(handle, selection, |selection| {
+        let mut placed = selection.clone();
+        let runs = placed.runs.iter_mut().map(|run| &mut run.bbox);
+        let images = placed.images.iter_mut().map(|image| &mut image.bbox);
+        let paths = placed.paths.iter_mut().map(|path| &mut path.bbox);
+        for (bbox, to) in runs.chain(images).chain(paths).zip(boxes) {
+            *bbox = to.into();
+        }
+        pdf_edit::place_selection(selection, &placed)
     })
 }
 

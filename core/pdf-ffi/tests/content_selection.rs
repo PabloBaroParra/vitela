@@ -4,9 +4,9 @@
 
 use lopdf::{dictionary, Document, Object, Stream};
 use pdf_ffi::{
-    apply_edit, move_content_selection, open_from_bytes, read_page_text_blocks,
-    remove_content_selection, save_to_bytes, undo, DocumentHandle, FfiContentSelection,
-    FfiEditCommand, FfiRect, FfiSaveIntent, FfiSignatureAcknowledgement,
+    apply_edit, move_content_selection, open_from_bytes, place_content_selection,
+    read_page_text_blocks, remove_content_selection, save_to_bytes, undo, DocumentHandle,
+    FfiContentSelection, FfiEditCommand, FfiRect, FfiSaveIntent, FfiSignatureAcknowledgement,
 };
 
 /// A client box the way the reference quote paints it — a stroked `re` with
@@ -139,6 +139,40 @@ fn a_moved_selection_is_one_undo_step_and_saves_every_member_moved() {
     assert!(undo(&handle));
     assert!(!undo(&handle), "the whole selection moved in one step");
     assert_near(&origins(&everything(&handle)), &before);
+}
+
+/// Every member travels its own way, an image and a path to a new size too,
+/// and all of it is one undo step.
+#[test]
+fn a_placed_selection_is_one_undo_step_and_saves_every_member_at_its_box() {
+    let handle = open_from_bytes(table_page(), None).expect("open");
+    let before = everything(&handle);
+    let mut boxes: Vec<FfiRect> = before.runs.iter().map(|run| run.bbox).collect();
+    boxes.extend([before.images[0].bbox, before.paths[0].bbox]);
+    for (index, bbox) in boxes.iter_mut().enumerate() {
+        bbox.x = 50.0;
+        bbox.y -= 10.0 * index as f64;
+        if index >= 2 {
+            bbox.width = 120.0;
+        }
+    }
+    let expected: Vec<_> = boxes.iter().map(|bbox| (bbox.x, bbox.y)).collect();
+
+    place_content_selection(&handle, before.clone(), boxes.clone()).expect("place");
+
+    let after = everything(&reopened(&handle));
+    assert_near(&origins(&after), &expected);
+    assert!((after.images[0].bbox.width - 120.0).abs() < 0.05);
+    assert!((after.paths[0].bbox.width - 120.0).abs() < 0.05);
+    assert!(undo(&handle));
+    assert!(!undo(&handle), "the whole selection was placed in one step");
+    assert_near(&origins(&everything(&handle)), &origins(&before));
+
+    boxes[0].x = f64::NAN;
+    assert!(place_content_selection(&handle, before.clone(), boxes.clone()).is_err());
+    boxes.pop();
+    assert!(place_content_selection(&handle, before, boxes).is_err());
+    assert!(!undo(&handle), "a refused placement records nothing");
 }
 
 /// The T-206 trap for selections: the second drag names every member where
