@@ -19,6 +19,8 @@ export const en = {
   'annotations.colorBlue': 'Blue',
   'annotations.colorGreen': 'Green',
   'annotations.colorBlack': 'Black',
+  'annotations.otherColor': 'Other colour: {color}',
+  'annotations.recentColors': 'Recent colours',
   // The line of a shape or ink: before drawing it, and once it is selected.
   'annotations.strokeGroup': 'Stroke',
   'annotations.strokeWidth': 'Stroke width',
@@ -131,6 +133,8 @@ export const es: Translation<typeof en> = {
   'annotations.colorBlue': 'Azul',
   'annotations.colorGreen': 'Verde',
   'annotations.colorBlack': 'Negro',
+  'annotations.otherColor': 'Otro color: {color}',
+  'annotations.recentColors': 'Colores recientes',
   'annotations.strokeGroup': 'Trazo',
   'annotations.strokeWidth': 'Grosor del trazo',
   'annotations.strokeWidthValue': '{width} pt',

@@ -60,26 +60,36 @@
   cursor: nesw-resize;
 }
 
-/* Over the pages, not above them: selecting must not move the page under the pointer. */
-.annotation-toolbar {
+/* The room there is for the toolbar at the foot of the pages: what is left
+   beside the columns, whatever the editor's own width.
+   Over the pages, not above them: selecting must not move the page under the pointer. */
+.annotation-toolbar-room {
   position: absolute;
-  bottom: 12px;
-  left: 50%;
+  inset: auto 12px 12px;
   z-index: 2;
+  display: flex;
+  justify-content: center;
+  container: annotation-room / inline-size;
+  pointer-events: none;
+}
+
+.annotation-toolbar {
+  /* What it hides from the eye scrolls with it, and widens no page. */
+  position: relative;
+  pointer-events: auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 6px 10px;
   width: max-content;
-  max-width: calc(100% - 24px);
+  max-width: 100%;
   box-sizing: border-box;
   padding: 8px 12px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface);
   box-shadow: 0 2px 10px rgb(0 0 0 / 18%);
-  transform: translateX(-50%);
 }
 
 .annotation-toolbar__place {
@@ -100,18 +110,40 @@
   height: 1lh;
 }
 
-/* Narrow: one row, so it leaves the pages some height; it scrolls sideways. */
-@container vitela-viewer (max-width: 700px) {
+/* Delete, last. */
+.annotation-toolbar__end {
+  display: flex;
+  align-items: center;
+}
+
+/* Where its two rows would become three, one row that scrolls sideways: the
+   last page's foot goes no higher (ANNOTATION_TOOLBAR_ROOM), and Delete stays
+   at its end, in view. A finger's controls are wider, so they get there first. */
+@container annotation-room (max-width: 690px) {
   .annotation-toolbar {
     flex-wrap: nowrap;
     justify-content: flex-start;
     gap: 6px;
     padding: 5px 8px;
     overflow-x: auto;
-    scrollbar-width: none;
+    /* A control the focus goes to stops short of Delete. */
+    scroll-padding-inline: 8px 110px;
   }
 
-  .annotation-toolbar > * {
+  /* As wide as the gap before it and the toolbar's padding: what goes by behind it shows, and is pressed, on neither side. */
+  .annotation-toolbar__end {
+    position: sticky;
+    /* From the inside of the toolbar's padding. */
+    inset-inline-end: -8px;
+    z-index: 1;
+    align-self: stretch;
+    margin: -5px -8px -5px -6px;
+    padding: 5px 8px 5px 6px;
+    background: var(--surface);
+  }
+
+  .annotation-toolbar > *,
+  .annotation-toolbar .draw-toolbar__colors .draw-recent {
     flex: none;
   }
 
@@ -122,5 +154,59 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+}
+
+@media (pointer: coarse) {
+  @container annotation-room (max-width: 780px) {
+    .annotation-toolbar {
+      flex-wrap: nowrap;
+      justify-content: flex-start;
+      gap: 6px;
+      padding: 5px 8px;
+      overflow-x: auto;
+      /* A control the focus goes to stops short of Delete. */
+      scroll-padding-inline: 8px 110px;
+    }
+
+    /* As wide as the gap before it and the toolbar's padding: what goes by behind it shows, and is pressed, on neither side. */
+    .annotation-toolbar__end {
+      position: sticky;
+      /* From the inside of the toolbar's padding. */
+      inset-inline-end: -8px;
+      z-index: 1;
+      align-self: stretch;
+      margin: -5px -8px -5px -6px;
+      padding: 5px 8px 5px 6px;
+      background: var(--surface);
+    }
+
+    .annotation-toolbar > *,
+    .annotation-toolbar .draw-toolbar__colors .draw-recent {
+      flex: none;
+    }
+
+    .annotation-toolbar__place {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+}
+
+/* What scrolls sideways has a bar for a mouse, whose wheel only goes up and
+   down; a finger needs none. */
+.annotation-toolbar,
+.annotation-toolbar .draw-recent {
+  scrollbar-width: thin;
+}
+
+@media (pointer: coarse) {
+  .annotation-toolbar,
+  .annotation-toolbar .draw-recent {
+    scrollbar-width: none;
   }
 }

@@ -108,3 +108,14 @@ export function sameColor(a: Rgb, b: Rgb): boolean {
 export function colorCss({ r, g, b }: Rgb): string {
   return `rgb(${r} ${g} ${b})`;
 }
+
+/** `#rrggbb`, as `<input type="color">` holds it. */
+export function hexOf({ r, g, b }: Rgb): string {
+  return `#${[r, g, b].map((channel) => channel.toString(16).padStart(2, '0')).join('')}`;
+}
+
+export function rgbOf(hex: string): Rgb | null {
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) return null;
+  const channel = (from: number) => parseInt(hex.slice(from, from + 2), 16);
+  return { r: channel(1), g: channel(3), b: channel(5) };
+}

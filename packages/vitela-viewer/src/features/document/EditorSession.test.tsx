@@ -1,5 +1,6 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { useRecentColors, type RecentColors } from '../annotations/recentColors';
 import { useSessionSignature } from '../annotations/signatureStore';
 import { useAnnotationVisibility, type AnnotationVisibility } from '../annotations/visibilityStore';
 import { useSessionClip, type ClipStore } from '../content/clipStore';
@@ -45,6 +46,26 @@ describe('EditorSession', () => {
     );
     act(() => seen[0]!.setShown(false));
     expect(seen.map(({ shown }) => shown)).toEqual([false, false, true]);
+  });
+
+  it('offers a colour chosen in one editor in every editor inside', () => {
+    const seen: RecentColors[] = [];
+    function Editor({ index }: { readonly index: number }) {
+      seen[index] = useRecentColors();
+      return null;
+    }
+    render(
+      <>
+        <EditorSession>
+          <Editor index={0} />
+          <Editor index={1} />
+        </EditorSession>
+        <Editor index={2} />
+      </>,
+    );
+    const teal = { r: 18, g: 171, b: 52 };
+    act(() => seen[0]!.remember(teal));
+    expect(seen.map(({ colors }) => colors)).toEqual([[teal], [teal], []]);
   });
 
   it('leaves editors outside it a session each', () => {

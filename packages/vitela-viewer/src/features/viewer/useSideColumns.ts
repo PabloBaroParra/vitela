@@ -9,7 +9,7 @@
 import { createContext, useCallback, useContext, useState, useSyncExternalStore } from 'react';
 import { DEFAULT_COLUMNS, clampWidth, parseColumns, type SideColumnId, type SideColumnsState } from './sideColumns';
 
-/** Where the editor keeps its layout between visits: a `localStorage`-like store, or none. */
+/** Where the editor keeps its layout, and the recent annotation colours, between visits: a `localStorage`-like store, or none. */
 export interface LayoutStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;

@@ -25,12 +25,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Rgb, TextAlignment } from '@vitela/core';
 import { useT } from '../../i18n/LocaleContext';
+import { PICKER_REST_MS } from '../annotations/usePickedColor';
 import type { For, Lineage } from './textLineage';
 import { FIELD_ORDER, LOOK_FIELDS, sameLook, type LookField } from './textLook';
 import type { KnownLook, WantedChange } from './useTextLook';
-
-/** How long the browser's picker must rest before its colour goes in. */
-const PICKER_REST_MS = 300;
 
 const NO_OUTCOMES = { of: null, all: [] } as const;
 

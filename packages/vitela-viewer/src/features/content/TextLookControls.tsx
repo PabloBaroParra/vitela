@@ -6,14 +6,14 @@
 // `disabled`: it would lose the focus while a change runs. Why it may not is
 // said under them.
 
-import { useEffect, useId, useRef, type CSSProperties } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { useT } from '../../i18n/LocaleContext';
+import { ColorSwatch } from '../annotations/ColorSwatch';
 import { PALETTE } from '../annotations/drawing';
-import { colorCss, sameColor } from '../annotations/geometry';
+import { hexOf, rgbOf } from '../annotations/geometry';
 import { keepField } from './keepField';
 import { LinesControls } from './LinesControls';
 import { PointsField } from './PointsField';
-import { hexOf, rgbOf } from './textLook';
 import { refusalText } from './textRefusals';
 import type { TextLookEditing } from './useTextLook';
 
@@ -76,16 +76,7 @@ export function TextLookControls({ editing }: { readonly editing: TextLookEditin
         <span className="text-look__label">{t('content.color')}</span>
         <span className="text-look__value">{colorText}</span>
         {PALETTE.map(({ name, label, color: swatch }) => (
-          <button
-            key={name}
-            type="button"
-            className="draw-color"
-            aria-label={t(label)}
-            aria-pressed={color !== null && sameColor(color, swatch)}
-            aria-disabled={off(canColor)}
-            style={{ '--swatch': colorCss(swatch) } as CSSProperties}
-            onClick={() => editing.choose(swatch)}
-          />
+          <ColorSwatch key={name} name={t(label)} color={swatch} current={color} off={!canColor} onPress={() => editing.choose(swatch)} />
         ))}
         <input
           ref={picker}

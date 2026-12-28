@@ -7,12 +7,12 @@
 // button that turns disabled under the keyboard focus (while a step runs)
 // would drop the focus to the page. Select is always available.
 
-import { useId, useRef, type ChangeEvent, type CSSProperties } from 'react';
+import { useId, useRef, type ChangeEvent } from 'react';
 import type { Rgb, StrokeStyle } from '@vitela/core';
 import { useT } from '../../i18n/LocaleContext';
-import { DRAW_TOOLS, PALETTE, type DrawTool } from './drawing';
+import { ColorChoice } from './ColorChoice';
+import { DRAW_TOOLS, type DrawTool } from './drawing';
 import { STAMP_ACCEPT } from './stamps';
-import { colorCss, sameColor } from './geometry';
 import { StrokeControls } from './StrokeControls';
 import { useKeepFocus } from './useKeepFocus';
 
@@ -20,6 +20,8 @@ interface DrawToolbarProps {
   readonly tool: DrawTool;
   readonly onTool: (tool: DrawTool) => void;
   readonly color: Rgb;
+  /** The colours chosen before, newest first. */
+  readonly recentColors: readonly Rgb[];
   readonly onColor: (color: Rgb) => void;
   /** The line the armed tool draws; `null` when it draws none. */
   readonly stroke: StrokeStyle | null;
@@ -32,7 +34,7 @@ interface DrawToolbarProps {
   readonly ready: boolean;
 }
 
-export function DrawToolbar({ tool, onTool, color, onColor, stroke, onStroke, onImage, allowed, ready }: DrawToolbarProps) {
+export function DrawToolbar({ tool, onTool, color, recentColors, onColor, stroke, onStroke, onImage, allowed, ready }: DrawToolbarProps) {
   const t = useT();
   const blockedId = useId();
   const picker = useRef<HTMLInputElement>(null);
@@ -86,19 +88,7 @@ export function DrawToolbar({ tool, onTool, color, onColor, stroke, onStroke, on
           onChange={picked}
         />
       </span>
-      <span className="draw-toolbar__colors" role="group" aria-label={t('annotations.colorGroup')}>
-        {PALETTE.map(({ name, label, color: swatch }) => (
-          <button
-            key={name}
-            type="button"
-            className="draw-color"
-            aria-label={t(label)}
-            aria-pressed={sameColor(color, swatch)}
-            style={{ '--swatch': colorCss(swatch) } as CSSProperties}
-            onClick={() => onColor(swatch)}
-          />
-        ))}
-      </span>
+      <ColorChoice label={t('annotations.colorGroup')} color={color} recent={recentColors} onColor={onColor} />
       {stroke && <ArmedStroke stroke={stroke} onStroke={onStroke} onFocusLost={() => select.current?.focus({ preventScroll: true })} />}
       {!allowed && (
         <p id={blockedId} className="text-toolbar__blocked" role="note">

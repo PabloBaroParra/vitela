@@ -54,6 +54,7 @@ import { PropertiesControls } from '../properties/PropertiesControls';
 import { propertiesBusy, useDocumentProperties } from '../properties/useDocumentProperties';
 import { ContentClipContext, useClipStore } from '../content/clipStore';
 import { TextFormatContext, useFormatStore } from '../content/formatStore';
+import { RecentColorsContext, useRecentColorsStore } from '../annotations/recentColors';
 import { SignatureContext, useSignatureStore } from '../annotations/signatureStore';
 import { AnnotationVisibilityContext, useAnnotationVisibilityStore } from '../annotations/visibilityStore';
 import { useContentGate } from '../content/useContentMode';
@@ -409,6 +410,8 @@ export function DocumentWorkspace({
   // Whether the pages show annotations: kept over a trip to Organize and to the next document.
   const ownVisibility = useAnnotationVisibilityStore();
   const visibility = useContext(AnnotationVisibilityContext) ?? ownVisibility;
+  const ownRecentColors = useRecentColorsStore();
+  const recentColors = useContext(RecentColorsContext) ?? ownRecentColors;
   // A compressed copy goes where saves go (a download, or the host's onSave)
   // and waits for the same queued edits.
   const compress = useCompress(engine, document, out, save.settleEdits);
@@ -728,44 +731,46 @@ export function DocumentWorkspace({
                   <TextFormatContext.Provider value={formats}>
                     <SignatureContext.Provider value={signatures}>
                       <AnnotationVisibilityContext.Provider value={visibility}>
-                        <LayoutSlotsContext.Provider value={slots}>
-                          {/* Each screen mounts afresh on a switch: the viewer then lays out the pages as they are now. */}
-                          {screen === 'view' ? (
-                            <ReportCurrentPageContext.Provider value={reportCurrentPage}>
-                              <DocumentViewer
+                        <RecentColorsContext.Provider value={recentColors}>
+                          <LayoutSlotsContext.Provider value={slots}>
+                            {/* Each screen mounts afresh on a switch: the viewer then lays out the pages as they are now. */}
+                            {screen === 'view' ? (
+                              <ReportCurrentPageContext.Provider value={reportCurrentPage}>
+                                <DocumentViewer
+                                  key={document.generation}
+                                  engine={engine}
+                                  document={document}
+                                  onEdited={revise}
+                                  onStampImage={keepStampImage}
+                                  contentEditing={contentEditing}
+                                  onContentEditingEnd={endContentEditing}
+                                  signing={signing}
+                                  onSigningEnd={endSigning}
+                                  certificatePlacement={placingCertificate ? certificatePlacement : null}
+                                  commentExport={commentExport}
+                                  mode={mode as ViewerMode}
+                                  tools={
+                                    <WorkspaceTools
+                                      mode={mode as ViewerMode}
+                                      tools={modeTools(mode as ViewerMode)}
+                                      onTrigger={noteTrigger}
+                                      hint={mode === 'edit' && contentEditing ? t('document.editContentHint') : undefined}
+                                    />
+                                  }
+                                />
+                              </ReportCurrentPageContext.Provider>
+                            ) : (
+                              <OrganizeScreen
                                 key={document.generation}
                                 engine={engine}
                                 document={document}
                                 onEdited={revise}
-                                onStampImage={keepStampImage}
-                                contentEditing={contentEditing}
-                                onContentEditingEnd={endContentEditing}
-                                signing={signing}
-                                onSigningEnd={endSigning}
-                                certificatePlacement={placingCertificate ? certificatePlacement : null}
-                                commentExport={commentExport}
-                                mode={mode as ViewerMode}
-                                tools={
-                                  <WorkspaceTools
-                                    mode={mode as ViewerMode}
-                                    tools={modeTools(mode as ViewerMode)}
-                                    onTrigger={noteTrigger}
-                                    hint={mode === 'edit' && contentEditing ? t('document.editContentHint') : undefined}
-                                  />
-                                }
+                                onSourcesNamed={nameSources}
+                                pageTools={pageTools}
                               />
-                            </ReportCurrentPageContext.Provider>
-                          ) : (
-                            <OrganizeScreen
-                              key={document.generation}
-                              engine={engine}
-                              document={document}
-                              onEdited={revise}
-                              onSourcesNamed={nameSources}
-                              pageTools={pageTools}
-                            />
-                          )}
-                        </LayoutSlotsContext.Provider>
+                            )}
+                          </LayoutSlotsContext.Provider>
+                        </RecentColorsContext.Provider>
                       </AnnotationVisibilityContext.Provider>
                     </SignatureContext.Provider>
                   </TextFormatContext.Provider>
