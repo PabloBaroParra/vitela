@@ -45,6 +45,7 @@ import type {
   RestackOffer,
   TextOffer,
   TransformOffer,
+  CropOffer,
   SignaturePlacement,
   SigningCertificate,
   CertificateInfo,
@@ -154,6 +155,20 @@ export type EngineRequest =
       readonly document: DocumentHandle;
       readonly pageIndex: number;
       readonly members: ContentMembers;
+    }
+  | {
+      readonly kind: 'cropOffer';
+      readonly document: DocumentHandle;
+      readonly pageIndex: number;
+      readonly imageId: number;
+    }
+  | {
+      readonly kind: 'renderUncropped';
+      readonly document: DocumentHandle;
+      readonly pageIndex: number;
+      readonly imageId: number;
+      readonly dpi: number;
+      readonly options?: RenderPageOptions;
     }
   | {
       readonly kind: 'checkImageReplacement';
@@ -277,6 +292,8 @@ export interface EngineResults {
   textOffer: TextOffer | null;
   restackOffer: RestackOffer | null;
   transformOffer: TransformOffer;
+  cropOffer: CropOffer;
+  renderUncropped: RenderedPage;
   textRunFontProgram: FontProgram | null;
   checkImageReplacement: void;
   copyContentSelection: ContentClip;

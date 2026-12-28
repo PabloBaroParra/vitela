@@ -1217,6 +1217,41 @@ describe('real pdfium chromium/7763 + core/pdf-wasm', () => {
     await engine.close(handle);
   });
 
+  it('crops an image through the real core: hidden, shown whole without an edit, saved, read back, wider, whole and undone', async () => {
+    expect(core.initialize_pdfium_render(pdfium, coreExports, false)).toBe(true);
+    const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);
+    const { handle } = await engine.open(readFileSync(resolve(here, '../../../../tests/fixtures/compress/scan_200dpi.pdf')));
+    const image = async (of = handle) => (await engine.readPageContent(of, 0)).images[0]!;
+    const { id, rect } = await image();
+    const none = { left: 0, top: 0, right: 0, bottom: 0 };
+    const offer = await engine.cropOffer(handle, 0, id);
+    expect(offer).toMatchObject({ refusal: null, hidden: none, least: 0.01 });
+    const [over, , under] = offer.corners!;
+    expect([over!.x, over!.y, under!.x - over!.x, under!.y - over!.y].map(Math.round)).toEqual([rect.left, rect.top, rect.width, rect.height].map(Math.round));
+
+    const before = (await engine.renderPage(handle, 0, 36)).rgba;
+    const hidden = { left: rect.width / 2, top: 10, right: 0, bottom: 20 };
+    const { croppedMembers } = await engine.applyEdit(handle, { kind: 'cropImage', page: 0, imageId: id, hidden });
+    const now = await image();
+    expect(croppedMembers!.imageIds).toEqual([now.id]);
+    expect([now.rect.left, now.rect.top].map(Math.round)).toEqual([rect.left + rect.width / 2, rect.top + 10].map(Math.round));
+    const cropped = (await engine.renderPage(handle, 0, 36)).rgba;
+    expect(cropped).not.toEqual(before);
+    expect((await engine.renderUncropped(handle, 0, now.id, 36)).rgba).toEqual(before);
+    expect((await engine.renderPage(handle, 0, 36)).rgba).toEqual(cropped);
+
+    const reopened = await engine.open(await engine.saveToBytes(handle, false));
+    const saved = await image(reopened.handle);
+    expect((await engine.cropOffer(reopened.handle, 0, saved.id)).hidden.left).toBeCloseTo(hidden.left, 3);
+    const whole = await engine.applyEdit(reopened.handle, { kind: 'cropImage', page: 0, imageId: saved.id, hidden: none });
+    expect(whole.canUndo).toBe(true);
+    expect((await engine.renderPage(reopened.handle, 0, 36)).rgba).toEqual(before);
+    await engine.close(reopened.handle);
+    expect((await engine.undo(handle)).canUndo).toBe(false);
+    expect((await engine.renderPage(handle, 0, 36)).rgba).toEqual(before);
+    await engine.close(handle);
+  });
+
   it('copies, pastes onto a page inserted this session, nudges and cuts content through the real core: saved, read back and undone', async () => {
     expect(core.initialize_pdfium_render(pdfium, coreExports, false)).toBe(true);
     const engine = documentEngine(new core.Engine(), coreFunctions, coreEdits);

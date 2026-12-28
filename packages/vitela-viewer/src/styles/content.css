@@ -413,6 +413,120 @@
   overflow-wrap: anywhere;
 }
 
+/* Cropping: Crop (or Apply and Cancel) and Remove crop, and under them the
+   four sides, two to a row where they fit. */
+.content-crop {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.content-crop__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.content-crop__row button {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.content-crop__sides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5em), 1fr));
+  gap: 6px 12px;
+}
+
+.content-crop__side {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.content-crop__side label {
+  flex: 1 1 auto;
+}
+
+.content-crop__side input {
+  box-sizing: border-box;
+  width: 4.5em;
+  min-width: 0;
+  padding: 5px 6px;
+  font: inherit;
+  text-align: right;
+}
+
+.content-crop [aria-disabled='true'] {
+  opacity: 0.55;
+}
+
+.content-crop__why {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.87em;
+  overflow-wrap: anywhere;
+}
+
+/* Over the page: the whole image, what would be hidden shaded on it, and the
+   handles, whose targets are larger than what is drawn of them. */
+.crop-whole,
+.crop-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.crop-frame {
+  z-index: 2;
+  overflow: visible;
+}
+
+/* The outline of what was in sight before would be one box too many. */
+.content-layer:has(.crop-frame) .content-outline--selected {
+  visibility: hidden;
+}
+
+.crop-cover {
+  fill: transparent;
+  pointer-events: all;
+}
+
+.crop-shade {
+  fill: rgb(20 20 20 / 55%);
+}
+
+.crop-edge {
+  fill: none;
+  stroke: var(--tone-amber-fg);
+  stroke-width: 2px;
+}
+
+.crop-dot {
+  fill: var(--surface, #fff);
+  stroke: var(--tone-amber-fg);
+  stroke-width: 1.5px;
+}
+
+.crop-handle,
+.crop-handle:hover:not(:disabled):not([aria-disabled='true']) {
+  position: absolute;
+  z-index: 3;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  touch-action: none;
+}
+
 /* Duplicate: a row of its own in the status block, an icon over the item. */
 .content-status__duplicate[aria-disabled='true'] {
   opacity: 0.55;

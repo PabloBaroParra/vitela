@@ -80,7 +80,7 @@ pub struct TransformOffer {
     pub oblique: bool,
 }
 
-/// Why recording a transform failed.
+/// Why recording a change of an item failed.
 enum Failure {
     Record(RecordError),
     Gate(ContentEditRefusal),
@@ -187,15 +187,25 @@ impl DocumentModel {
             Transform::Turn(by) => pdf_edit::rotate_selection(&selection, by),
         };
         let command = command.ok_or_else(|| unsupported("The selection is empty."))?;
-        self.record_transform(command)?;
+        self.record_checked(command, pdf_save::transform_refusal, |refusal| {
+            blocked(TransformBlock::Page(refusal))
+        })?;
         Ok(self.transformed().unwrap_or_else(|| members.clone()))
     }
 
-    fn record_transform(&mut self, command: Command) -> Result<(), EngineError> {
+    /// Records `command` through this session's checkpoints as one step the
+    /// preview shows. Where the core refused it for a reason of its own that
+    /// `reason` knows, that is the error, `worded`.
+    pub(super) fn record_checked<R: Copy>(
+        &mut self,
+        command: Command,
+        reason: impl Fn(&RecordError) -> Option<R>,
+        worded: impl Fn(R) -> EngineError,
+    ) -> Result<(), EngineError> {
         let shows = pdf_save::shows_in_session_preview(&command);
         let paints_in_place = command.is_content_edit();
         self.track_content_step(shows, paints_in_place, |model| {
-            // What the core says of the transform itself, also when only the
+            // What the core says of the change itself, also when only the
             // try after a checkpoint got that far.
             let mut refused = None;
             let apply = |model: &mut Self, command| {
@@ -203,13 +213,13 @@ impl DocumentModel {
                 let sources = ImportedSources::new(&sources);
                 pdf_save::record_content_command(&mut model.document, &model.base, sources, command)
                     .inspect_err(|error| {
-                        refused = pdf_save::transform_refusal(error).or(refused);
+                        refused = reason(error).or(refused);
                     })
                     .map_err(Failure::Record)
             };
             let recorded = pdf_save::content_edit::record_content(model, command, apply);
             recorded.map_err(|failure| match refused {
-                Some(refusal) => blocked(TransformBlock::Page(refusal)),
+                Some(refusal) => worded(refusal),
                 None => failure.into(),
             })
         })
@@ -232,7 +242,7 @@ impl DocumentModel {
     }
 
     /// How far page `page_index` is turned, clockwise.
-    fn page_turn(&self, page_index: u32) -> Result<u32, EngineError> {
+    pub(super) fn page_turn(&self, page_index: u32) -> Result<u32, EngineError> {
         let page = self.document.pages.get(page_index as usize);
         page.map(|page| degrees(page.rotation))
             .ok_or_else(|| EngineError::page_out_of_bounds(page_index))

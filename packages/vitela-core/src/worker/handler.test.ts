@@ -107,6 +107,8 @@ function fakeEngine(overrides: Partial<Engine> = {}): Engine {
     textOffer: async () => null,
     restackOffer: async () => null,
     transformOffer: async () => ({ refusal: null, angle: null, oblique: false }),
+    cropOffer: async () => ({ refusal: null, hidden: { left: 0, top: 0, right: 0, bottom: 0 }, corners: null, least: 0.01 }),
+    renderUncropped: async () => page,
     checkImageReplacement: async () => {},
     copyContentSelection: async () => ({ pdf: new Uint8Array(), bbox: [0, 0, 0, 0], rect: { left: 0, top: 0, width: 0, height: 0 }, fromEncrypted: false }),
     ...overrides,
@@ -409,6 +411,23 @@ describe('handleRequest', () => {
       transfer: [],
     });
     expect(calls).toEqual([[5, 1, members]]);
+  });
+
+  it('answers how an image is cropped copied, and the page with the whole of it transferred', async () => {
+    const calls: unknown[] = [];
+    const offer = { refusal: 'CropInForm', hidden: { left: 1, top: 2, right: 3, bottom: 4 }, corners: null, least: 0.01 } as const;
+    const engine = fakeEngine({
+      cropOffer: async (...args) => (calls.push(args), offer),
+      renderUncropped: async (...args) => (calls.push(args), page),
+    });
+    expect(await handleRequest(engine, { id: 1, request: { kind: 'cropOffer', document: 5, pageIndex: 1, imageId: 7 } })).toEqual({
+      message: { type: 'result', id: 1, value: offer },
+      transfer: [],
+    });
+    const options = { hideAnnotations: true };
+    const drawn = await handleRequest(engine, { id: 2, request: { kind: 'renderUncropped', document: 5, pageIndex: 1, imageId: 7, dpi: 96, options } });
+    expect(drawn).toEqual({ message: { type: 'result', id: 2, value: page }, transfer: [page.rgba.buffer] });
+    expect(calls).toEqual([[5, 1, 7], [5, 1, 7, 96, options]]);
   });
 
   it("answers a run's look copied and its font program's bytes transferred", async () => {

@@ -9,8 +9,8 @@
 // line being typed) and the status row with Insert text, Insert image, Copy,
 // Cut, Paste, Duplicate (`useContentDuplicate`) and the one image file picker
 // (a replacement or an insert), how the selected text looks
-// (`useTextLook`), what is painted over what (`useContentOrder`) and mirroring
-// and turning (`useContentTransform`).
+// (`useTextLook`), what is painted over what (`useContentOrder`), mirroring
+// and turning (`useContentTransform`) and cropping (`useContentCrop`).
 //
 // While a copy, a cut or a duplicate runs (`clipping`), no edit of the
 // selected item or group is asked for — every edit container counts it as
@@ -32,6 +32,7 @@ import { ContentStatus } from './ContentStatus';
 import type { PagePointer } from './selection';
 import { nudgeOf } from './textRuns';
 import { useContentClipboard } from './useContentClipboard';
+import { useContentCrop } from './useContentCrop';
 import { useContentDuplicate } from './useContentDuplicate';
 import { useContentGroup } from './useContentGroup';
 import { useContentOrder } from './useContentOrder';
@@ -42,6 +43,7 @@ import { useImageEditing } from './useImageEditing';
 import type { StepRow } from './useItemSteps';
 import { useParagraphEditing } from './useParagraphEditing';
 import { usePathEditing } from './usePathEditing';
+import { CropControls } from './CropControls';
 import { OrderControls } from './OrderControls';
 import { TextLookControls } from './TextLookControls';
 import { TransformControls } from './TransformControls';
@@ -123,6 +125,14 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
   const steps = { engine, handle, content, group, queue, clipboard, typing, commitLook: textLook.commitOpen, lookRefused: textLook.refusedReason, focusPages, row: stepRow, setRow: setStepRow };
   const order = useContentOrder(steps);
   const transform = useContentTransform(steps);
+  // One thing waits for the pages at a time: an insert armed, or a crop begun.
+  const { disarm: disarmText } = insertion;
+  const { disarm: disarmImage } = images;
+  const disarm = useCallback(() => {
+    disarmText();
+    disarmImage();
+  }, [disarmText, disarmImage]);
+  const crop = useContentCrop(steps, { armed: insertion.armed || images.armed, disarm });
 
   // The one file picker of the image edits: a replacement or an insert.
   const imageFile = useRef<HTMLInputElement>(null);
@@ -161,11 +171,14 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
   const { place: placeText, onKey: insertKey } = insertion;
   const { onKey: paragraphKey } = paragraphs;
   const { toggle, gather, clear: clearGroup, renaming } = group;
+  const { onKey: cropKey, drop: dropCrop } = crop;
   // As `commitOpen`, for a press that selects: it goes by the page as it is before the change.
   const commitForPress = useCallback(() => {
+    // A crop begun goes with its image: what its field says is of no more use.
+    dropCrop();
     const slot = commitOpen();
     if (slot) renaming(slot);
-  }, [commitOpen, renaming]);
+  }, [dropCrop, commitOpen, renaming]);
   const { move: moveGroup, onKey: groupKey } = groupEdits;
   const { forget } = clipboard;
   const { duplicating } = duplicate;
@@ -252,7 +265,9 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
 
   /** The keys the pages take for the selected item or group; `true` when one was used. */
   const onKey = useCallback(
-    (key: string, shift: boolean) => {
+    (key: string, shift: boolean, repeat = false) => {
+      // An image being cropped is not moved nor deleted: its keys are the crop's.
+      if (cropKey(key, repeat)) return true;
       // While `clipping`, a Delete or an arrow would edit what is being read: taken, and nothing done.
       if (clipping && heldWhileClipping(key)) return true;
       // An arrow or a Delete goes by names a size or a colour still held is about to change: that goes in
@@ -266,7 +281,7 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
         insertKey(key) || paragraphKey(key, shift) || groupKey(key, shift) || runKey(key, shift) || imageKey(key, shift) || pathKey(key, shift)
       );
     },
-    [clipping, commitLook, moveSelected, insertKey, paragraphKey, groupKey, runKey, imageKey, pathKey],
+    [cropKey, clipping, commitLook, moveSelected, insertKey, paragraphKey, groupKey, runKey, imageKey, pathKey],
   );
 
   /** Lets go of everything selected (Escape on the pages). */
@@ -277,7 +292,7 @@ export function useContentEditing({ engine, handle, document, active, queue, vis
     forget();
   }, [clearSingle, clearGroup, forget]);
 
-  return { content, group, textRuns, paragraphs, insertion, images, paths, clipboard, duplicate, textLook, order, transform, input, onKey, clear, imageFile, openImagePicker };
+  return { content, group, textRuns, paragraphs, insertion, images, paths, clipboard, duplicate, textLook, order, transform, crop, input, onKey, clear, imageFile, openImagePicker };
 }
 
 export type ContentEditing = ReturnType<typeof useContentEditing>;
@@ -297,11 +312,12 @@ export function ContentToolbar({ editing, onDone }: ContentToolbarProps) {
   return (
     <>
       <ContentStatus
-        status={content.active ? (images.prompt ?? insertion.prompt ?? clipboard.message ?? group.status ?? content.status) : null}
+        status={content.active ? (images.prompt ?? insertion.prompt ?? clipboard.message ?? editing.crop.prompt ?? group.status ?? content.status) : null}
         onDone={onDone}
         textLook={<TextLookControls editing={editing.textLook} />}
         order={<OrderControls order={editing.order} />}
         transform={<TransformControls editing={editing.transform} />}
+        crop={<CropControls editing={editing.crop} />}
         insertingText={insertion.armed}
         onInsertText={() => {
           if (insertion.armed) return insertion.disarm();
