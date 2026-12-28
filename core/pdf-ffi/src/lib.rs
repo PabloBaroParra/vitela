@@ -72,6 +72,7 @@ mod document;
 mod error;
 mod export;
 mod extract;
+mod flatten;
 mod form;
 mod freetext;
 mod import;
@@ -114,6 +115,7 @@ pub use export::{
     FfiExportFormat,
 };
 pub use extract::{extract_pages_to_pdf, extract_source_is_signed};
+pub use flatten::{flattened_copy, FfiFlattenedCopy};
 pub use form::{
     FfiFieldOrigin, FfiFieldValue, FfiFontFamily, FfiFormField, FfiFormFieldKind, FfiRadioOption,
     FfiTextStyle,

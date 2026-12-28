@@ -508,7 +508,8 @@ cards and goes to the page. Delete in the header removes every shown thread as o
 step after asking, and says which it kept: locked, certified or read-only
 (`Viewer/CommentRemoval.cs`). Export writes a review summary, as Markdown or CSV, of all
 of them or the shown ones (`Viewer/CommentSummary.cs`); it needs the permission to copy
-text. Deleting a comment the file carried redraws its page, since the page itself
+text. Flatten annotations, in the same menu, saves a copy with them drawn into its
+pages. Deleting a comment the file carried redraws its page, since the page itself
 paints it. `Tests/CommentCardsSmoke.targets` covers the cards.
 
 Edit now shows an **Edit PDF** heading, an availability notice and separate

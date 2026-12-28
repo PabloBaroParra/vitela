@@ -96,6 +96,10 @@ fn saved_comments_are_readable_when_annotation_and_copy_permissions_are_withheld
     doc.save_to(&mut bytes).unwrap();
     let handle = open_from_bytes(bytes, Some("comments-user".into())).unwrap();
     assert!(!handle.annotation_editing_allowed());
+    assert!(matches!(
+        pdf_ffi::flattened_copy(&handle),
+        Err(pdf_ffi::FfiError::UnsupportedOperation { .. })
+    ));
     assert!(!handle.text_extraction_allowed());
     assert_eq!(
         handle.comments(),
@@ -383,6 +387,39 @@ fn a_page_renders_without_its_annotations() {
     assert!(shown.0 != hidden.0, "the page kept its annotations");
     assert!(shown.1 != hidden.1, "the tile kept its annotations");
     assert!(render(false) == shown, "hiding outlived its render");
+}
+
+/// The copy holds the file's annotations and the unsaved ones as page
+/// content, and the open document keeps them all.
+#[test]
+fn a_flattened_copy_draws_the_annotations_and_leaves_the_document_alone() {
+    let handle = open_from_bytes(fixture(), None).unwrap();
+    let rect = handle.comments()[0].rect;
+    let contents = "unsaved".into();
+    apply_edit(
+        &handle,
+        FfiEditCommand::AddTextNote {
+            page: 0,
+            rect,
+            contents,
+        },
+    )
+    .unwrap();
+    let before = handle.comments();
+
+    let copy = pdf_ffi::flattened_copy(&handle).unwrap();
+
+    // Both notes and the highlight. The ink has no strokes to draw, and the
+    // broken note, which no list shows, has no place on the page.
+    assert_eq!(
+        (copy.flattened, copy.kept_without_appearance, copy.signed),
+        (3, 2, false)
+    );
+    let left = open_from_bytes(copy.bytes, None).unwrap().comments();
+    let left: Vec<_> = left.iter().map(|it| it.contents.as_str()).collect();
+    assert_eq!(left, ["UTF-8 comment"]);
+    assert_eq!(handle.comments(), before);
+    assert!(undo(&handle), "the note is still the last step");
 }
 
 fn only_thread(handle: &pdf_ffi::DocumentHandle) -> FfiCommentThread {

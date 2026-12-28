@@ -241,6 +241,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ,("refuses an extraction once the session is retired", RefusesAnExtractionAfterSessionSwapAsync)
     ,("summarises an extraction in the singular and plural", SummarisesAnExtraction)
     ,("adds a signature note only when the source is signed", AddsASignatureNoteOnlyWhenTheSourceIsSigned)
+    ,("flattens the annotations into a copy, or says why not", FlattensIntoACopyAsync)
     ,("plans split files with core boundaries and source signature", PlansSplitPartsAsync)
     ,("refuses a split when copying or rewriting is forbidden", RefusesForbiddenSplitAsync)
     ,("refuses a split once the session is retired", RefusesSplitAfterSessionSwapAsync)
@@ -2200,6 +2201,34 @@ static async Task RefusesAnExtractionAfterSessionSwapAsync()
 
     Assert(!extracted.IsSuccess && extracted.Error!.Message == "The document is no longer available.", "a replaced session must not extract");
     Assert(core.LastExtractedPages is null, "nothing may be pruned for a replaced session");
+}
+
+static async Task FlattensIntoACopyAsync()
+{
+    static async Task<string?> Refusal(FakeCore core, Action<FakeDocument>? restrict = null)
+    {
+        using var facade = new PdfDocumentFacade(core, new RecordingLogger());
+        var session = (await facade.OpenAsync(new DocumentSource("report.pdf", [1]))).Value!;
+        restrict?.Invoke(core.LastDocument!);
+        return (await facade.FlattenRefusalAsync(session.SessionId)).Value;
+    }
+    Assert(await Refusal(new()) is null, "an ordinary document flattens");
+    Assert(await Refusal(new() { RewriteAllowed = false }) is { } blocked && blocked.StartsWith("Flattening rewrites the whole file"), "an encryption that cannot be rewritten");
+    Assert(await Refusal(new(), document => document.ContentEditingAllowed = false) == "This document does not permit content changes.", "the pages change");
+    Assert(await Refusal(new(), document => document.EditingAllowed = false) == "This document does not allow annotation edits.", "the annotations change");
+
+    var fake = new FakeCore();
+    using var facade = new PdfDocumentFacade(fake, new RecordingLogger());
+    var first = (await facade.OpenAsync(new DocumentSource("report.pdf", [1]))).Value!;
+    var copy = await facade.FlattenedCopyAsync(first.SessionId);
+    Assert(copy.IsSuccess && copy.Value == fake.Flattened, "the core's copy and counts must come back as they are");
+    await facade.OpenAsync(new DocumentSource("other.pdf", [2]));
+    Assert((await facade.FlattenedCopyAsync(first.SessionId)).Error?.Message == "The document is no longer available.", "a replaced session must not be flattened");
+
+    const string Path = @"C:\out\a.pdf";
+    Assert(fake.Flattened.Summary(Path) == $"Flattened 1 annotation into {Path}.", "singular");
+    Assert(new FlattenedCopy([], 3, 2, true).Summary(Path) == $"Flattened 3 annotations into {Path}. 2 annotations without an appearance were kept. The original document is signed, so the flattened PDF's signature no longer verifies.", "each a sentence");
+    Assert(new FlattenedCopy([], 0, 0, false).Summary(Path) == $"There were no annotations to flatten. The copy was written to {Path}.", "nothing to flatten still names the copy");
 }
 
 static Task SummarisesAnExtraction()
@@ -4933,6 +4962,8 @@ sealed partial class FakeCore : IPdfCore
     }
 
     public bool ExtractSourceIsSigned(IPdfCoreDocument document) => ExtractedSourceSigned;
+    public FlattenedCopy Flattened { get; } = new([5], 1, 0, false);
+    public FlattenedCopy FlattenedCopy(IPdfCoreDocument document) => Flattened;
 
     public (string Cuts, uint Total, string Name)? LastSplitRequest;
 

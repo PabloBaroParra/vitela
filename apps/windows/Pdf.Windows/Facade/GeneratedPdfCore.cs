@@ -470,6 +470,16 @@ internal sealed partial class GeneratedPdfCore : IPdfCore
         catch (FfiException error) { throw Translate(error); }
     }
 
+    public FlattenedCopy FlattenedCopy(IPdfCoreDocument document)
+    {
+        try
+        {
+            var copy = PdfFfiMethods.FlattenedCopy(((GeneratedDocument)document).Handle);
+            return new(copy.Bytes, copy.Flattened, copy.KeptWithoutAppearance, copy.Signed);
+        }
+        catch (FfiException error) { throw Translate(error); }
+    }
+
     public bool ExtractSourceIsSigned(IPdfCoreDocument document) =>
         PdfFfiMethods.ExtractSourceIsSigned(((GeneratedDocument)document).Handle);
 

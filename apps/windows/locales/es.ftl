@@ -953,6 +953,27 @@ extract-summary =
     }
 extract-signed-note = El documento original está firmado, así que la firma del PDF extraído ya no es válida.
 
+## Flattening the annotations into a copy: $stem is a file name without its
+## extension, $path (String) the file written, $count (Number) annotations.
+
+comments-flatten = Aplanar anotaciones en una copia…
+flatten-file-name = { $stem }-aplanado
+flatten-summary =
+    { $count ->
+        [one] Se ha aplanado { $count } anotación en { $path }.
+       *[other] Se han aplanado { $count } anotaciones en { $path }.
+    }
+flatten-summary-none = No había anotaciones que aplanar. La copia se ha guardado en { $path }.
+flatten-kept-without-appearance =
+    { $count ->
+        [one] Se ha conservado { $count } anotación sin apariencia.
+       *[other] Se han conservado { $count } anotaciones sin apariencia.
+    }
+flatten-signed-note = El documento original está firmado, así que la firma del PDF aplanado ya no es válida.
+flatten-cancelled = Aplanado cancelado.
+flatten-busy = Aplanando las anotaciones...
+flatten-rewrite-blocked = Aplanar reescribe todo el archivo, y el cifrado de este documento o las credenciales disponibles no lo permiten.
+
 ## Export images: dialog, folder and results
 
 export-dialog-title = Exportar páginas como imágenes

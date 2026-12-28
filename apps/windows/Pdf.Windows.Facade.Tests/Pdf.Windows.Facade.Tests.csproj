@@ -65,6 +65,7 @@
     <Compile Include="..\Pdf.Windows\Facade\PdfDocumentFacade.ImageExport.cs" Link="Facade\PdfDocumentFacade.ImageExport.cs" />
     <Compile Include="..\Pdf.Windows\Facade\ImageExport.cs" Link="Facade\ImageExport.cs" />
     <Compile Include="..\Pdf.Windows\Facade\PdfDocumentFacade.ExtractPages.cs" Link="Facade\PdfDocumentFacade.ExtractPages.cs" />
+    <Compile Include="..\Pdf.Windows\Facade\PdfDocumentFacade.Flatten.cs" Link="Facade\PdfDocumentFacade.Flatten.cs" />
     <Compile Include="..\Pdf.Windows\Facade\ExtractPages.cs" Link="Facade\ExtractPages.cs" />
     <Compile Include="..\Pdf.Windows\Facade\PdfDocumentFacade.SplitPages.cs" Link="Facade\PdfDocumentFacade.SplitPages.cs" />
     <Compile Include="..\Pdf.Windows\Facade\SplitPages.cs" Link="Facade\SplitPages.cs" />
