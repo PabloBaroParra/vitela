@@ -7,6 +7,7 @@ import {
   clipboardAction,
   describeGroup,
   followGroup,
+  foundForCertain,
   gathered,
   marqueeRect,
   membersOf,
@@ -105,6 +106,19 @@ describe('followGroup', () => {
   it('leaves out what it cannot find', () => {
     const moved = soughtOf([image(3, 300, 300), rule(4, 50, 50)], 0, 0);
     expect(followGroup(page({ paths: [rule(9, 50, 50)] }), moved).map((item) => item.id)).toEqual([9]);
+  });
+});
+
+describe('foundForCertain', () => {
+  it('finds what is there, both of two twins, but not one of them', () => {
+    const one: ContentImage = { kind: 'image', id: 1, pageIndex: 0, pending: false, inline: false, rect: { left: 5, top: 5, width: 20, height: 20 } };
+    const two = { ...one, id: 2 };
+    const near = { ...one, id: 3, rect: { ...one.rect, left: 6 } };
+    const read = (...images: ContentImage[]): PageContent => ({ runs: [], images, paths: [] });
+    expect(foundForCertain(read(one, near), [one])).toEqual([one]);
+    expect(foundForCertain(read(one, two), [one])).toBeNull();
+    expect(foundForCertain(read(one, two), [one, two])).toEqual([one, two]);
+    expect(foundForCertain(read(), [one])).toBeNull();
   });
 });
 

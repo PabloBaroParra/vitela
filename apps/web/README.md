@@ -1369,6 +1369,12 @@ page is read again (the items that read `pending` where it landed: a group,
 or one image alone as a click selects it), so a drag moves the whole paste
 and it stays one step. Every refusal is the core's sentence.
 
+The text of a copy or a cut goes to the system clipboard too. That write begins
+in the press itself, with its text to come (`beginSystemText`), also when the
+press has to wait for a value still typed: Safari refuses one begun later. When
+the browser refuses it, or has no clipboard to write to, the status line says
+that the copy can be pasted only in Vitela.
+
 **Pasting a picture** (`features/paste/`): Ctrl/⌘+V with a screenshot or a
 copied image puts it on the page being read. It comes from the browser's
 `paste` event, which asks for no permission, while the focus is in the editor
@@ -1550,7 +1556,7 @@ the ids the step answers (`restackedMembers`), never by its place: things that
 overlap may be in the very same one. Pressed again before the page is read
 anew it is another step on the same items, by those ids; after an undo or a
 page change in between it is refused and nothing changes. What is
-still typed or picked for the text's look goes in first; if it is refused the
+still typed or picked in the panel's fields goes in first; if it is refused the
 order changes all the same and the reason is said after it. The look's
 controls then wait for the order's step too: it gives the text other ids; and
 while a change of the look runs, and those held behind it, the order's buttons
@@ -1572,8 +1578,52 @@ core paints any text it moves; a click still picks the smallest item under it,
 whatever the order; and the page's list of items keeps the order it had until
 the change is written into the session's file or saved.
 
+**Position and size** (`useItemFrame`, `FrameControls`, `itemFrame`; the Linux
+shell's `inspector/frame` and `inspector/center`): between the order and
+mirroring, so that what changes where a thing is on the page is together, for
+anything selected. X and Y are the top left corner as the page is drawn, from
+its top left, turned page or not; several items go by the box around them, and
+a leaning image by the box that holds it. All are in points, shown with one
+decimal at most and read with a comma or a point. Only one image or one shape
+has a width and a height to type; for text and for several items they are
+read-only. The top left corner stays, and an image keeps its proportions
+unless Keep proportions is off (always, if it leans); a shape does not unless
+it is on. Two buttons centre what is selected on the page, several items as
+one; centred already, that is said and it is no step.
+
+- A value goes in on Enter and when its field is left; Escape puts it back.
+  Typed as it already reads, it is no step. A save, an undo, another control,
+  a press on the pages, a drag and the end of the mode take it first, always
+  for what was selected as it was typed. The arrows step nothing, as in the
+  crop's fields.
+- A handle, or a button over the selection or in the panel (Delete, Duplicate,
+  Replace, Crop, Copy, Cut, Paste, a colour, an alignment…), pressed with a
+  value still typed is not lost: it is held until that has gone in and the
+  selection is back, and then done (`useFieldsFirst`, `contentButtons`). A
+  handle then does to the box as it is what it did to the one it was taken on.
+  A save waits for it; an undo, or another press on the pages, lets it go. One
+  is held at a time: the others are off meanwhile, but for a second one of the
+  text's look, done right after it (+ pressed twice). “Whole paragraph” stays
+  ticked over the move of its line if that is still in the same paragraph; if
+  not, what was held for the whole of it is not done to the line alone, and
+  that is said. The same goes for a size typed for the text. The browser's own colour picker
+  cannot be held: with a place still typed the first press on it only takes that.
+- What is no number, would leave nothing on the page, or is no size from 4 (a
+  shape: 1) to 14400 pt is put back and said. A side already smaller than that
+  may stay as it is, or grow, but not shrink.
+- The edits are those of a drag and of a handle, so nothing is new in the core.
+  They answer no ids: those stay unless the page had to be written anew, and
+  then the items are found where the step put them; if another just like one is
+  in the very same place, nothing is selected. The rest is as for the order
+  (`useItemSteps`).
+- Two limits, both the core's and the same when dragged: a line of text, or the
+  same several items, moved again before anything else is done is one undo step
+  with the move before it; and text moved is painted on top.
+- Unlike Linux, points are the only unit, and a shape may be as small as 1 pt
+  (4 there), as with its handles here.
+
 **Mirror and rotate** (`useContentTransform`, `TransformControls`; the Linux
-shell's `content_edit/transform` and `turning`): under the order, for images
+shell's `content_edit/transform` and `turning`): under the position and size, for images
 and shapes, one or several, about the middle of the box they cover together.
 Mirror horizontally and vertically, Rotate 90° left and right, and a field for
 any angle, applied by Enter or its button, each one undo step
@@ -1737,6 +1787,16 @@ stays selected and the focus on the button, one undo takes it back, redone it
 is in the saved file, read back; at an end a button is off and says why; an
 image and a line go to the back and forward with the keys, a step each, still
 selected; at 360 px, in English and Spanish, a finger reaches the four.
+
+E2E (`e2e/content-frame.spec.ts`, all three browsers): each field moves or
+resizes an image with a colour in each corner, the pixels, the outline and the
+fields read after each, undone one by one; a value still typed when Save is
+pressed is in the saved file, read back; an image is centred both ways, then
+with a shape as one; a line of text is moved and centred, not resized; what is
+no number or off the page is said and put back; on a turned page, of a turned
+image and of one that leans it is as seen; at 360 px, in English and Spanish, a
+finger does it. Delete, Duplicate, Cut, Replace, Crop, a handle and a colour
+pressed with a value still typed come after it.
 
 E2E (`e2e/content-transform.spec.ts`, all three browsers): an image with a
 colour in each corner is mirrored both ways and turned, the pixels read after

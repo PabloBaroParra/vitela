@@ -361,6 +361,84 @@
   overflow-wrap: anywhere;
 }
 
+/* Where the selected content is and how large, two fields to a row where they
+   fit, whether its sides keep their proportion, and centring it on the page. */
+.content-frame {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.content-frame__fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5em), 1fr));
+  gap: 6px 12px;
+}
+
+.content-frame__field,
+.content-frame__keep,
+.content-frame__center {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.content-frame__center {
+  flex-wrap: wrap;
+}
+
+.content-frame__field {
+  gap: 4px;
+}
+
+.content-frame__field label,
+.content-frame__center .content-frame__label {
+  flex: 1 1 auto;
+}
+
+.content-frame__field input {
+  box-sizing: border-box;
+  width: 4.5em;
+  min-width: 0;
+  padding: 5px 6px;
+  font: inherit;
+  text-align: right;
+}
+
+.content-frame__center button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 8px;
+}
+
+.content-frame [aria-disabled='true'],
+.content-frame__keep:has([aria-disabled='true']),
+.content-frame input[readonly] {
+  opacity: 0.55;
+}
+
+.content-frame__keep [aria-disabled='true'] {
+  opacity: 1;
+}
+
+.content-frame__why {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.87em;
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  .content-frame__field input,
+  .content-frame__keep,
+  .content-frame__center button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
 /* Mirroring and turning: a row for the four icons and one for the angle. Each
    wraps under its name where a long one leaves no room. */
 .content-transform {

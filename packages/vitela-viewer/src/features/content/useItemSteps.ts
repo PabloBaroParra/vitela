@@ -1,6 +1,7 @@
 // What the edits of the selected content that answer its new ids share: the
 // order (`useContentOrder`), mirroring and turning (`useContentTransform`),
-// cropping (`useContentCrop`).
+// cropping (`useContentCrop`); and of the place and the size
+// (`useItemFrame`), which answer none.
 // Reads once per selection what its page offers, records each step through the
 // viewer's edit queue and selects the same items again.
 //
@@ -10,17 +11,22 @@
 //   a step asked for before the page is read again: each quick press is a step
 //   of its own, on the same items. A step whose page is no longer the one
 //   those ids are for (an undo went in between) is refused.
+// - An edit that answers no ids leaves them as they are, unless the page had to
+//   be written anew for it: then, and only then, the items are found where it
+//   put them, still in the same step. Where another just like one of them is in
+//   the very same place, nothing is selected: it could be either.
 // - What the page is known to refuse is not asked for: its reason is said.
 //   Where that is not known beforehand, the core's answer to the step is.
-// - What is still typed or picked for the text's look goes in first; if it is
+// - What is still typed or picked in the panel's fields goes in first; if it is
 //   refused the step is made all the same, and the reason is said after it.
 // - While something else runs, a copy is read, text is being typed or the
 //   pointer is down on the content, nothing is asked.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { SAVE_FIRST, type ContentItem, type ContentMembers, type DocumentHandle, type Edit, type EditedDocument, type Engine } from '@vitela/core';
-import { changed, type ContentQueue } from './contentEdits';
-import { membersOf, type Answered, type AnswerSlot } from './selection';
+import { changed, refusedWith, type ContentQueue } from './contentEdits';
+import { sameBase } from './contentModel';
+import { answeredItems, foundForCertain, membersOf, type Answered, type AnswerSlot } from './selection';
 import { keyOf, signatureOf } from './textLineage';
 import type { ContentClipboard } from './useContentClipboard';
 import type { ContentGroupState } from './useContentGroup';
@@ -30,13 +36,15 @@ import { useContentPress } from './useContentPress';
 /** The steps asked for in a row, on the same items. */
 export interface StepRow {
   /** Which steps: only their own controls stay on while they run. */
-  readonly of: 'order' | 'transform' | 'crop';
+  readonly of: 'order' | 'transform' | 'crop' | 'frame';
   readonly pageIndex: number;
   /** The items as they were selected for the first step. */
   readonly items: readonly ContentItem[];
   readonly grouped: boolean;
   /** What the items are called after the last step that went in. */
   readonly names: { current: Answered | null };
+  /** The items where that step left them, for steps that say so (`placed`). */
+  readonly now: { current: readonly ContentItem[] };
   /** `touches` when the first was asked for: another press on the pages ends it. */
   readonly pressed: number;
   /** The `signatureOf` they had then: what was read for it is shown while the steps run. */
@@ -47,15 +55,19 @@ export interface StepRow {
 
 /** One step, asked for now. */
 export interface ItemStep<Offer> {
-  readonly edit: (page: number, members: ContentMembers) => Edit;
+  readonly edit: (page: number, members: ContentMembers, items: readonly ContentItem[]) => Edit;
   /** What `edited` says the items are called after it. */
-  readonly answered: (edited: EditedDocument) => ContentMembers | null | undefined;
+  readonly answered?: (edited: EditedDocument) => ContentMembers | null | undefined;
+  /** For an edit that does not say: `items` where it leaves them. */
+  readonly placed?: (items: readonly ContentItem[]) => readonly ContentItem[];
   /** Why what the page offers rules it out, if it does. */
   readonly refusal: (offer: Offer) => string | null;
   /** What to say of an error of this kind, one of `kinds`. */
   readonly refused: (kind: string | null) => string | null;
   /** What to say once it is done. */
   readonly done: string;
+  /** Why something typed just before it was refused, or `null`: said again after it, as it hides what was said. */
+  readonly earlier?: Promise<string | null>;
 }
 
 /** The sentences of one kind of step. */
@@ -75,10 +87,10 @@ export interface ItemStepsInput {
   readonly clipboard: ContentClipboard;
   /** Whether a run, a paragraph or a new line is being typed. */
   readonly typing: boolean;
-  /** Takes what is still typed or picked for the text's look, before the first step of a row; answers where that leaves its new names. */
-  readonly commitLook: () => AnswerSlot | null;
-  /** Why something `commitLook` last took was refused, or `null`. */
-  readonly lookRefused: () => Promise<string | null>;
+  /** Takes what is still typed or picked in the panel's fields, before the first step of a row; answers where that leaves the new names. */
+  readonly commitFields: () => AnswerSlot | null;
+  /** Why something `commitFields` last took was refused, or `null`. */
+  readonly fieldsRefused: () => Promise<string | null>;
   /** Gives the keyboard back to the pages. */
   readonly focusPages: () => void;
   /** The steps last asked for, of any kind, until what the page offers after them is read: those of one kind end another's. The caller's, for what has to wait for them. */
@@ -99,7 +111,7 @@ interface StepKind<Offer> {
 }
 
 export function useItemSteps<Offer>(input: ItemStepsInput, { of, ask, free, kinds, sentences }: StepKind<Offer>) {
-  const { content, group, queue, clipboard, typing, commitLook, lookRefused, focusPages, setRow } = input;
+  const { engine, handle, content, group, queue, clipboard, typing, commitFields, fieldsRefused, focusPages, setRow } = input;
   const row = input.row?.of === of ? input.row : null;
   const { whileTyping, pageChanged, saveFirst } = sentences;
   const { active, keyAt, follow, followAnswered: followOne } = content;
@@ -127,6 +139,12 @@ export function useItemSteps<Offer>(input: ItemStepsInput, { of, ask, free, kind
 
   // Read through a ref too: of two presses in one render, the second is the chain's.
   const chain = useRef<StepRow | null>(null);
+  /** Why the last step asked for was refused, or `null`. */
+  const refusedLast = useRef<Promise<string | null>>(Promise.resolve(null));
+  useEffect(() => {
+    // Another kind's step may have taken its place before it was ever shown.
+    if (!row) chain.current = null;
+  });
   useEffect(() => {
     if (!row || busy) return;
     // What is selected has its new names: the next step starts from them.
@@ -138,27 +156,52 @@ export function useItemSteps<Offer>(input: ItemStepsInput, { of, ask, free, kind
   const press = useContentPress(active);
   const send = useCallback(
     (steps: StepRow, step: ItemStep<Offer>, after: AnswerSlot | null, refusedEarlier: Promise<string | null> | null) => {
-      const { names, pageIndex, items, grouped, pressed } = steps;
+      const { names, now, pageIndex, items, grouped, pressed } = steps;
       if (grouped) {
         followGroup(pageIndex, names);
         // Nothing single is selected; a press meanwhile is followed from here.
         follow(pageIndex, items[0]!.rect, null);
       } else followOne(pageIndex, items[0]!, names);
-      void apply(
+      const { placed } = step;
+      const asked = apply(
         (session) => {
           // What the items are called once what was held for them has gone in.
           if (after) names.current = after.current;
-          const now = names.current;
-          if (!now || keyOf(session, pageIndex) !== now.key) throw new Error(pageChanged);
-          return step.edit(pageIndex, now.members);
+          const named = names.current;
+          if (!named || keyOf(session, pageIndex) !== named.key) throw new Error(pageChanged);
+          return step.edit(pageIndex, named.members, now.current);
         },
         [...kinds, SAVE_FIRST],
-        (edited) => {
+        async (edited) => {
           const key = keyOf(edited, pageIndex);
-          const members = step.answered(edited);
+          const was = names.current;
+          let members = step.answered?.(edited);
+          if (placed && was && key !== null) {
+            now.current = placed(now.current);
+            members = was.members;
+            if (!sameBase(was.key, key)) {
+              const read = await engine.readPageContent(handle, pageIndex).catch(() => null);
+              const found = read && foundForCertain(read, now.current);
+              members = found && membersOf(found);
+            }
+          }
           names.current = key !== null && members ? { key, members } : null;
         },
-      ).then(async (outcome) => {
+        // What went in before it may have changed how large they are.
+        placed && after
+          ? {
+              refine: async (edit) => {
+                const { current: named } = names;
+                const read = named && answeredItems(await engine.readPageContent(handle, pageIndex), named.key, named);
+                if (!read?.length) return edit;
+                now.current = read;
+                return step.edit(pageIndex, named!.members, read);
+              },
+            }
+          : undefined,
+      );
+      refusedLast.current = asked.then((outcome) => (kindOf(outcome) === SAVE_FIRST ? saveFirst : refusedWith(outcome)));
+      void asked.then(async (outcome) => {
         const kind = kindOf(outcome);
         if (kind === SAVE_FIRST) return notify(saveFirst);
         const refusal = step.refused(kind);
@@ -171,19 +214,19 @@ export function useItemSteps<Offer>(input: ItemStepsInput, { of, ask, free, kind
         else if (changed(outcome)) say(step.done);
       });
     },
-    [followGroup, follow, followOne, apply, notify, touches, say, kinds, pageChanged, saveFirst],
+    [engine, handle, followGroup, follow, followOne, apply, notify, touches, say, kinds, pageChanged, saveFirst],
   );
 
-  /** Asks for `step` on what is selected, or says why not; whether it was asked for. */
+  /** Asks for `step` on what is selected, or says why not; whether it was asked for. `leaving`: a press on the pages may be what asks. */
   const run = useCallback(
-    (step: ItemStep<Offer>): boolean => {
-      if (!active || clipping || press.onContent()) return false;
+    (step: ItemStep<Offer>, leaving = false): boolean => {
+      if (!active || clipping || (!leaving && press.onContent())) return false;
       if (typing) {
         say(whileTyping);
         return false;
       }
       if (chain.current?.pressed === touches()) {
-        send(chain.current, step, null, null);
+        send(chain.current, step, null, step.earlier ?? null);
         return true;
       }
       if (busy || !held || !members || heldKey === undefined || signature === null) return false;
@@ -193,14 +236,15 @@ export function useItemSteps<Offer>(input: ItemStepsInput, { of, ask, free, kind
         say(refusal);
         return false;
       }
-      const after = commitLook();
+      const after = commitFields();
       const { pageIndex, items, grouped } = held;
-      chain.current = { of, pageIndex, items, grouped, names: { current: { key: heldKey, members } }, pressed: touches(), from: signature };
+      chain.current = { of, pageIndex, items, grouped, names: { current: { key: heldKey, members } }, now: { current: items }, pressed: touches(), from: signature };
       setRow(chain.current);
-      send(chain.current, step, after, lookRefused());
+      const before = [step.earlier ?? null, fieldsRefused()];
+      send(chain.current, step, after, Promise.all(before).then((reasons) => reasons.find((reason) => reason !== null) ?? null));
       return true;
     },
-    [active, clipping, press, typing, say, whileTyping, touches, send, busy, held, members, heldKey, signature, ready, read, commitLook, lookRefused, of, setRow],
+    [active, clipping, press, typing, say, whileTyping, touches, send, busy, held, members, heldKey, signature, ready, read, commitFields, fieldsRefused, of, setRow],
   );
 
   // The controls stay while a step runs, so the focus does: what was selected
@@ -215,9 +259,9 @@ export function useItemSteps<Offer>(input: ItemStepsInput, { of, ask, free, kind
   const used = useRef(false);
   /** `run`, from one of the controls. */
   const runByControl = useCallback(
-    (step: ItemStep<Offer>) => {
+    (step: ItemStep<Offer>, leaving = false) => {
       used.current = true;
-      return run(step);
+      return run(step, leaving);
     },
     [run],
   );
@@ -247,6 +291,10 @@ export function useItemSteps<Offer>(input: ItemStepsInput, { of, ask, free, kind
     carried,
     run,
     runByControl,
+    /** Where the steps asked for now leave the items' new names. */
+    names: useCallback((): AnswerSlot | null => chain.current?.names ?? null, []),
+    /** Why the last step asked for was refused, once it is known, or `null`. */
+    refusedReason: useCallback(() => refusedLast.current, []),
   };
 }
 

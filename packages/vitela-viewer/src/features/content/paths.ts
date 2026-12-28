@@ -27,12 +27,13 @@ const FLAT_PT = 1e-9;
  */
 export const MIN_PATH_PT = 1;
 
-const flat = (size: number) => Math.abs(size) < FLAT_PT;
+/** Whether a side has no length to change. */
+export const isFlat = (size: number) => Math.abs(size) < FLAT_PT;
 
 /** The handles a path at `rect` is resized from: all eight, or only those along the side it has. */
 export function pathHandles(rect: PageRect): readonly ImageHandle[] {
-  const across = flat(rect.width);
-  const down = flat(rect.height);
+  const across = isFlat(rect.width);
+  const down = isFlat(rect.height);
   if (across && down) return [];
   if (down) return ['e', 'w'];
   if (across) return ['n', 's'];
@@ -47,8 +48,8 @@ export function pathHandles(rect: PageRect): readonly ImageHandle[] {
  */
 export function resizedPathRect(rect: PageRect, handle: ImageHandle, dx: number, dy: number, proportional: boolean): PageRect {
   // Which sides move: -1 the left (top), 1 the right (bottom), 0 neither.
-  const sx = flat(rect.width) ? 0 : handle.includes('w') ? -1 : handle.includes('e') ? 1 : 0;
-  const sy = flat(rect.height) ? 0 : handle.startsWith('n') ? -1 : handle.startsWith('s') ? 1 : 0;
+  const sx = isFlat(rect.width) ? 0 : handle.includes('w') ? -1 : handle.includes('e') ? 1 : 0;
+  const sy = isFlat(rect.height) ? 0 : handle.startsWith('n') ? -1 : handle.startsWith('s') ? 1 : 0;
   const minWidth = Math.min(MIN_PATH_PT, rect.width);
   const minHeight = Math.min(MIN_PATH_PT, rect.height);
   let width = rect.width + sx * dx;

@@ -14,10 +14,15 @@ export function shownAngle(degrees: number, locale: Locale): string {
   return new Intl.NumberFormat(locale, { maximumFractionDigits: 2, useGrouping: false }).format(turn || 0);
 }
 
+/** The number typed, with either decimal sign and either minus, or `null` when it is none. */
+export function parseSigned(text: string): number | null {
+  const digits = text.trim().replace('−', '-').replace(',', '.');
+  if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(digits)) return null;
+  const value = Number(digits);
+  return Number.isFinite(value) ? value : null;
+}
+
 /** The degrees typed, or `null` when they are no number. */
 export function parseAngle(text: string): number | null {
-  const digits = text.trim().replace(/\s*°$/, '').replace('−', '-').replace(',', '.');
-  if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(digits)) return null;
-  const degrees = Number(digits);
-  return Number.isFinite(degrees) ? degrees : null;
+  return parseSigned(text.trim().replace(/\s*°$/, ''));
 }

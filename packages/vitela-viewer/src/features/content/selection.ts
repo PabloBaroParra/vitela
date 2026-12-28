@@ -126,6 +126,13 @@ export function followGroup(content: PageContent, sought: readonly Sought[]): Co
   return found;
 }
 
+/** `items` in a page written anew that left them where they are; `null` when one is not there, or another just like it is in its very place. */
+export function foundForCertain(content: PageContent, items: readonly ContentItem[]): ContentItem[] | null {
+  const found = followGroup(content, soughtOf(items, 0, 0));
+  const others = [...content.runs, ...content.images, ...content.paths].filter((item) => !found.some((taken) => sameItem(taken, item)));
+  return found.length === items.length && !others.some((other) => found.some((item) => alike(item, other))) ? found : null;
+}
+
 /**
  * Where a paste at `at` is drawn: the clip's box hangs from its top-left
  * corner in the page's own frame, so on a page drawn turned it turns about

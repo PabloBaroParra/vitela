@@ -10,6 +10,7 @@ import { useEffect, useId, useRef, type CSSProperties } from 'react';
 import { useT } from '../../i18n/LocaleContext';
 import { PALETTE } from '../annotations/drawing';
 import { colorCss, sameColor } from '../annotations/geometry';
+import { keepField } from './keepField';
 import { LinesControls } from './LinesControls';
 import { PointsField } from './PointsField';
 import { hexOf, rgbOf } from './textLook';
@@ -40,7 +41,7 @@ export function TextLookControls({ editing }: { readonly editing: TextLookEditin
   const whyId = reasons.length > 0 || hint ? `${id}-why` : undefined;
   const off = (can: boolean) => (can ? undefined : 'true');
   return (
-    <div className="text-look" role="group" aria-label={t('content.look')} aria-describedby={whyId}>
+    <div className="text-look" role="group" aria-label={t('content.look')} aria-describedby={whyId} {...keepField('.content-frame')}>
       {view.whole !== null && (
         // Its room is kept once the text is part of no paragraph: what is under it may be under a finger.
         <label className="text-look__whole" style={view.whole === 'gone' ? { visibility: 'hidden' } : undefined}>
