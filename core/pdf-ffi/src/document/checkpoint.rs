@@ -7,10 +7,12 @@
 //! directly. What is left here is how this session hands its parse, its bytes
 //! and its queue to it.
 
+use pdf_save::tracked::{self, Tracked, TrackedSession};
+
 use super::*;
 
 /// One base as this session keeps it: the parse and the bytes it came from.
-pub(super) type Base = (LopdfDocument, Vec<u8>);
+pub(super) type Base = (Arc<LopdfDocument>, Vec<u8>);
 
 impl pdf_save::CheckpointSession for DocumentState {
     type Base = Base;
@@ -48,7 +50,7 @@ impl pdf_save::CheckpointSession for DocumentState {
     }
 
     fn checkpointed_base(&self, base: LopdfDocument, bytes: Vec<u8>) -> Base {
-        (base, bytes)
+        (Arc::new(base), bytes)
     }
 
     fn replace_base(&mut self, (base, bytes): Base) -> Base {
@@ -61,16 +63,44 @@ impl pdf_save::CheckpointSession for DocumentState {
     }
 }
 
+impl TrackedSession for DocumentState {
+    fn shared_base(&self) -> Arc<LopdfDocument> {
+        self.base.clone()
+    }
+
+    fn tracked_mut(&mut self) -> &mut Tracked {
+        &mut self.tracked
+    }
+}
+
 impl DocumentState {
+    /// The groups, with every edit recorded so far taken in: an item just
+    /// added can be grouped, and one undone is not taken for it.
+    pub(crate) fn tracked_now(&mut self) -> &mut Tracked {
+        self.tracked.note_edits(&self.document.pending_edits);
+        &mut self.tracked
+    }
+
+    pub(crate) fn tracked(&self) -> &Tracked {
+        &self.tracked
+    }
+
     /// Records the page-content edit `command` through `apply`,
     /// checkpointing once when `apply` refuses it and the session may take
     /// one. See `pdf_save::content_edit::record_content`.
+    ///
+    /// The one door of every edit that may swap the base: the groups follow
+    /// their items through it.
     pub(crate) fn record_with_checkpoint(
         &mut self,
         command: Command,
-        apply: fn(&mut DocumentState, Command) -> Result<(), FfiError>,
+        apply: impl FnMut(&mut DocumentState, Command) -> Result<(), FfiError>,
     ) -> Result<(), FfiError> {
-        pdf_save::content_edit::record_content(self, command, apply)
+        let watch = tracked::watch(self);
+        let recorded = pdf_save::content_edit::record_content(self, command, apply);
+        // Told of a refusal too: it left the base as it was.
+        watch.edited(self);
+        recorded
     }
 
     pub(super) fn can_undo(&self) -> bool {
@@ -86,11 +116,17 @@ impl DocumentState {
     }
 
     pub(super) fn undo(&mut self) -> bool {
-        pdf_save::checkpoint::undo(self)
+        let watch = tracked::watch(self);
+        let stepped = pdf_save::checkpoint::undo(self);
+        watch.stepped(self, true);
+        stepped
     }
 
     pub(super) fn redo(&mut self) -> bool {
-        pdf_save::checkpoint::redo(self)
+        let watch = tracked::watch(self);
+        let stepped = pdf_save::checkpoint::redo(self);
+        watch.stepped(self, false);
+        stepped
     }
 
     pub(crate) fn may_checkpoint(&self) -> bool {

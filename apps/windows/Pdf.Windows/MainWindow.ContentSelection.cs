@@ -76,7 +76,7 @@ public sealed partial class MainWindow
             // The outer half of the hovered item's border band lies off its
             // box, where the hit-test finds nothing; a press there still
             // means the item.
-            if ((hit ?? ContentBorderMember(page, content, point, reach, hit)) is { } member) SetContentSelection(Toggled(current, member));
+            if ((hit ?? ContentBorderMember(page, content, point, reach, hit)) is { } member) SetContentSelection(ContentGroups.Toggled(current, Alone(page, member), content.Groups));
             else
             {
                 // SHIFT on empty page: a marquee that adds to what is selected.
@@ -94,6 +94,8 @@ public sealed partial class MainWindow
         }
 
         ClearContentSelection();
+        if (BeginGroupPress(slot, sessionId, content, point, args,
+                hit is { Kind: ContentHoverKind.Image } ? hit : ContentBorderMember(page, content, point, reach, hit) ?? hit)) return true;
         // An image press comes first, as on Linux (content_edit::begin_drag):
         // the selected image's body, then whatever image is on top under the
         // pointer — so the inner band of an image over the selected one
@@ -138,14 +140,6 @@ public sealed partial class MainWindow
         if (_selectedContentPath is { } path && path.PageIndex == page) start = start.Toggle(path);
         return start;
     }
-
-    private static ContentSelection Toggled(ContentSelection selection, ContentHoverMember member) => member switch
-    {
-        { Image: { } image } => selection.Toggle(image),
-        { Block: { } block } => selection.Toggle(block),
-        { Path: { } path } => selection.Toggle(path),
-        _ => selection,
-    };
 
     private void BeginSelectionGesture(PageSlot slot, string sessionId, uint page, SelectionGestureKind kind,
         AnnotationPoint point, PointerRoutedEventArgs? args, ContentSelection? baseSelection)
@@ -249,7 +243,7 @@ public sealed partial class MainWindow
         }
 
         var gathered = ContentSelection.Gather(content, MarqueeRect(completed), DrawnBounds);
-        var selection = completed.Base?.With(gathered) ?? gathered;
+        var selection = ContentGroups.Whole(completed.Base?.With(gathered) ?? gathered, content.Groups);
         SetContentSelection(selection.IsEmpty ? null : selection);
         if (selection.IsEmpty)
         {

@@ -157,7 +157,8 @@ pub fn sign_to_bytes(
 }
 
 /// Reopens signed output with the source session's credentials, without
-/// returning passwords to the shell. Retains both roles when both were known.
+/// returning passwords to the shell. Retains both roles when both were known,
+/// and the groups of the session (`crate::carry_tracked_items`).
 ///
 /// # Errors
 /// Returns the same opening errors as [`crate::open_from_bytes`].
@@ -177,11 +178,13 @@ pub fn reopen_signed_document(
                 .map(|s| s.credentials.clone()),
         )
     };
-    if let Some((user, owner)) = credentials.as_ref().and_then(|c| c.complete()) {
+    let reopened = if let Some((user, owner)) = credentials.as_ref().and_then(|c| c.complete()) {
         crate::open_with_passwords_from_bytes(bytes, user.to_owned(), owner.to_owned())
     } else {
         crate::open_from_bytes(bytes, password)
-    }
+    }?;
+    crate::carry_tracked_items(handle, &reopened);
+    Ok(reopened)
 }
 
 /// A signing failure as the boundary's error: the clause a reader can act

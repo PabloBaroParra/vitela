@@ -177,6 +177,18 @@ internal interface IPdfCore
     PdfCoreContentOutcome<ContentTransformRefusal> TransformContentSelection(IPdfCoreDocument document, PdfCoreContentSelectionEdit.Transform edit);
 
     /// <summary>
+    /// Keeps a selection's items together while the document is open, or lets
+    /// go of every group it touches (GTK #940). The document does not change.
+    /// </summary>
+    void GroupContentSelection(IPdfCoreDocument document, PdfCoreContentSelectionEdit.Group edit);
+
+    /// <summary>The groups on a page by the ids <see cref="ReadPageContent"/> answers now; cheap while there are none.</summary>
+    IReadOnlyList<PdfCoreContentGroup> ReadPageGroups(IPdfCoreDocument document, uint pageIndex);
+
+    /// <summary>Puts what <paramref name="from"/> keeps on its items on <paramref name="to"/>, opened from the file it wrote.</summary>
+    void CarryTrackedItems(IPdfCoreDocument from, IPdfCoreDocument to);
+
+    /// <summary>
     /// Copies a selection's members into a self-contained clip (B25 T-209);
     /// with <paramref name="cut"/> the members are removed too, as one undo
     /// step. Members with an unsaved edit are refused.

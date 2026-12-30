@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
@@ -83,6 +84,7 @@ public sealed partial class MainWindow
             }
             var item = new MenuFlyoutItem { Text = row.Label, IsEnabled = row.Enabled };
             if (row.Shortcut is { } keys) item.KeyboardAcceleratorTextOverride = keys;
+            if (row.Reason is { } reason) AutomationProperties.SetHelpText(item, reason);
             // A filled circle, the icon font's nearest thing to a swatch.
             if (row.Color is { } color) item.Icon = new FontIcon { Glyph = "\uE91F", Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(global::Windows.UI.Color.FromArgb(255, color.R, color.G, color.B)) };
             var run = row.Run;
@@ -106,6 +108,7 @@ public sealed partial class MainWindow
         {
             if (ContextMenuPointer(args, slot.Annotations) is not { } at || !CanvasMenuOpen) return null;
             var point = ToPdf(slot, pageIndex, at);
+            SelectGroupAt(slot, (uint)pageIndex, point);
             var hit = AnnotationsArePicked ? HitTest((uint)pageIndex, point) : null;
             if (CanvasMenu.Resolve(pageIndex, hit is not null, AnnotationsArePicked, _firstVisiblePage, _slots.Count) is not { } target) return null;
             if (target.Kind == CanvasMenuKind.Annotation)
@@ -193,7 +196,7 @@ public sealed partial class MainWindow
         };
     }
 
-    /// <summary>Page <paramref name="pageIndex"/>'s menu: Copy, what its selected text offers, its two quarter-turns, Export as images, Organize pages.</summary>
+    /// <summary>Page <paramref name="pageIndex"/>'s menu: Copy, Group and Ungroup for selected content, what its selected text offers, its two quarter-turns, Export as images, Organize pages.</summary>
     private IReadOnlyList<IReadOnlyList<ContextMenuEntry>> PageMenuSections(int pageIndex)
     {
         var idle = CanvasIdle;
@@ -201,6 +204,7 @@ public sealed partial class MainWindow
         return
         [
             [new(I18n.T("page-menu-copy"), idle && CanCopyFromCanvas(), CopyFromCanvas, "Ctrl+C")],
+            GroupEntries(),
             SelectedTextEntries(pageIndex),
             [
                 new(I18n.T("organize-page-rotate-left"), turns, async () => await RotateShownPageAsync(pageIndex, -QuarterTurnDegrees)),

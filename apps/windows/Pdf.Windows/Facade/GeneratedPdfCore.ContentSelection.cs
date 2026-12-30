@@ -95,6 +95,34 @@ internal sealed partial class GeneratedPdfCore
         catch (FfiException error) { throw Translate(error); }
     }
 
+    public void GroupContentSelection(IPdfCoreDocument document, PdfCoreContentSelectionEdit.Group edit)
+    {
+        var handle = ((GeneratedDocument)document).Handle;
+        try
+        {
+            if (edit.Together) PdfFfiMethods.GroupContentSelection(handle, Members(edit));
+            else PdfFfiMethods.UngroupContentSelection(handle, Members(edit));
+        }
+        catch (FfiException.UnsupportedOperation refusal)
+        {
+            throw new PdfCoreException(PdfCoreError.UnsupportedOperation, nameof(FfiException.UnsupportedOperation), refusal.detail);
+        }
+        catch (FfiException error) { throw Translate(error); }
+    }
+
+    public IReadOnlyList<PdfCoreContentGroup> ReadPageGroups(IPdfCoreDocument document, uint pageIndex)
+    {
+        try
+        {
+            return [.. PdfFfiMethods.ReadPageGroups(((GeneratedDocument)document).Handle, pageIndex)
+                .Select(group => new PdfCoreContentGroup(group.Runs, group.Images, group.Paths))];
+        }
+        catch (FfiException error) { throw Translate(error); }
+    }
+
+    public void CarryTrackedItems(IPdfCoreDocument from, IPdfCoreDocument to) =>
+        PdfFfiMethods.CarryTrackedItems(((GeneratedDocument)from).Handle, ((GeneratedDocument)to).Handle);
+
     public void ApplyContentSelectionEdit(IPdfCoreDocument document, PdfCoreContentSelectionEdit edit)
     {
         var handle = ((GeneratedDocument)document).Handle;

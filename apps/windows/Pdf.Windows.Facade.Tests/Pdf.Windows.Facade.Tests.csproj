@@ -53,6 +53,7 @@
     <Compile Include="..\Pdf.Windows\Facade\PdfDocumentFacade.TextStyle.cs" Link="Facade\PdfDocumentFacade.TextStyle.cs" />
     <Compile Include="..\Pdf.Windows\Facade\AnnotationStyle.cs" Link="Facade\AnnotationStyle.cs" />
     <Compile Include="..\Pdf.Windows\Facade\TextRunStyle.cs" Link="Facade\TextRunStyle.cs" />
+    <Compile Include="..\Pdf.Windows\Facade\PdfDocumentFacade.ContentGroups.cs" Link="Facade\PdfDocumentFacade.ContentGroups.cs" />
     <Compile Include="..\Pdf.Windows\Facade\PdfDocumentFacade.ContentSelection.cs" Link="Facade\PdfDocumentFacade.ContentSelection.cs" />
     <Compile Include="..\Pdf.Windows\Facade\ContentSelection.cs" Link="Facade\ContentSelection.cs" />
     <Compile Include="..\Pdf.Windows\Facade\PdfDocumentFacade.ContentClipboard.cs" Link="Facade\PdfDocumentFacade.ContentClipboard.cs" />
@@ -85,6 +86,8 @@
     <Compile Include="..\Pdf.Windows\Viewer\PageSizeText.cs" Link="Viewer\PageSizeText.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\SelectionArrange.cs" Link="Viewer\SelectionArrange.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\SelectionTransform.cs" Link="Viewer\SelectionTransform.cs" />
+    <Compile Include="..\Pdf.Windows\Viewer\ContentUnits.cs" Link="Viewer\ContentUnits.cs" />
+    <Compile Include="..\Pdf.Windows\Viewer\ContentGroups.cs" Link="Viewer\ContentGroups.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\SelectionOrder.cs" Link="Viewer\SelectionOrder.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\SelectionNudge.cs" Link="Viewer\SelectionNudge.cs" />
     <Compile Include="..\Pdf.Windows\Viewer\TurnHandle.cs" Link="Viewer\TurnHandle.cs" />

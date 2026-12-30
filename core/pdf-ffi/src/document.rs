@@ -57,7 +57,9 @@ mod checkpoint;
 
 pub(crate) struct DocumentState {
     document: Document,
-    base: LopdfDocument,
+    /// Shared, because following the groups across a checkpoint holds on to
+    /// the base it left ([`checkpoint`]).
+    base: Arc<LopdfDocument>,
     /// `None` for a freshly created document with nothing yet saved (forces
     /// a full rewrite on first save — mirrors `pdf_save::SaveInput`'s own
     /// contract).
@@ -94,6 +96,9 @@ pub(crate) struct DocumentState {
     /// second edit of an edited item needs no save and reopen. See
     /// [`checkpoint`].
     checkpoints: pdf_save::Checkpoints<checkpoint::Base>,
+    /// The groups of page items this session keeps together, on their items
+    /// whatever is edited. Never written to the file. See [`crate::groups`].
+    tracked: pdf_save::tracked::Tracked,
 }
 
 impl DocumentState {
@@ -111,7 +116,7 @@ impl DocumentState {
         let annotation_ids = pdf_annotate::AnnotationIdCursor::for_document(&document);
         DocumentState {
             document,
-            base,
+            base: Arc::new(base),
             original_bytes,
             render_doc,
             render_password,
@@ -119,6 +124,7 @@ impl DocumentState {
             opened_rotations,
             imported: pdf_save::ImportedSourceRegistry::new(),
             checkpoints: Default::default(),
+            tracked: Default::default(),
         }
     }
 

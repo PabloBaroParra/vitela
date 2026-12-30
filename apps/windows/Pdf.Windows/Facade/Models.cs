@@ -241,6 +241,9 @@ public sealed record PageContent(uint PageIndex, IReadOnlyList<ContentTextRun> T
     /// </summary>
     public IReadOnlyList<ContentTextBlock> TextBlocks { get; init; } = [];
 
+    /// <summary>The items the reader grouped (GTK #940), each group as the selection of all of it.</summary>
+    public IReadOnlyList<ContentSelection> Groups { get; init; } = [];
+
     /// <summary>The block holding <paramref name="run"/>, matched by id.</summary>
     public ContentTextBlock? BlockOf(ContentTextRun run) =>
         TextBlocks.FirstOrDefault(block => block.Runs.Any(member => member.Id == run.Id));

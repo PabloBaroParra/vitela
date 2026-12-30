@@ -22,9 +22,16 @@ internal abstract record PdfCoreContentSelectionEdit(
     public sealed record Transform(IReadOnlyList<PdfCoreContentTextRun> Runs, IReadOnlyList<PdfCoreContentImage> Images,
         IReadOnlyList<PdfCoreContentPath> Paths, ContentTransform Change) : PdfCoreContentSelectionEdit(Runs, Images, Paths);
 
+    /// <summary>One group of the members, or, not <paramref name="Together"/>, none of the groups they are in.</summary>
+    public sealed record Group(IReadOnlyList<PdfCoreContentTextRun> Runs, IReadOnlyList<PdfCoreContentImage> Images,
+        IReadOnlyList<PdfCoreContentPath> Paths, bool Together) : PdfCoreContentSelectionEdit(Runs, Images, Paths);
+
     public sealed record Remove(IReadOnlyList<PdfCoreContentTextRun> Runs, IReadOnlyList<PdfCoreContentImage> Images,
         IReadOnlyList<PdfCoreContentPath> Paths) : PdfCoreContentSelectionEdit(Runs, Images, Paths);
 }
+
+/// <summary>The ids of one group's items on a page.</summary>
+internal sealed record PdfCoreContentGroup(IReadOnlyList<ulong> Runs, IReadOnlyList<ulong> Images, IReadOnlyList<ulong> Paths);
 
 /// <summary>
 /// What a marquee or SHIFT+click gathered on one page (B25 T-208): text
@@ -108,8 +115,21 @@ public sealed class ContentSelection
 
     private HashSet<ulong> RunIds => _runIds ??= [.. Blocks.SelectMany(block => block.Runs).Select(run => run.Id)];
     private HashSet<ulong>? _runIds;
-    public bool Contains(ContentImage image) => Images.Any(member => member.Id == image.Id);
-    public bool Contains(ContentPath path) => Paths.Any(member => member.Id == path.Id);
+    private HashSet<ulong> ImageIds => _imageIds ??= [.. Images.Select(image => image.Id)];
+    private HashSet<ulong>? _imageIds;
+    private HashSet<ulong> PathIds => _pathIds ??= [.. Paths.Select(path => path.Id)];
+    private HashSet<ulong>? _pathIds;
+    public bool Contains(ContentImage image) => ImageIds.Contains(image.Id);
+    public bool Contains(ContentPath path) => PathIds.Contains(path.Id);
+
+    public bool Contains(ContentSelection other) => other.Blocks.All(Contains) && other.Images.All(Contains) && other.Paths.All(Contains);
+
+    /// <summary>Whether any item is in both.</summary>
+    public bool Overlaps(ContentSelection other) => RunIds.Overlaps(other.RunIds) || Images.Any(other.Contains) || Paths.Any(other.Contains);
+
+    /// <summary>All of <paramref name="items"/> in, or all of them out when every one was in.</summary>
+    public ContentSelection Toggle(ContentSelection items) => !Contains(items) ? With(items) : new(PageIndex, Without([.. items.Blocks]),
+        [.. Images.Where(image => !items.Contains(image))], [.. Paths.Where(path => !items.Contains(path))]);
 
     public ContentSelection Toggle(ContentTextBlock block) => Contains(block)
         ? new(PageIndex, Without([block]), Images, Paths)
@@ -127,10 +147,9 @@ public sealed class ContentSelection
     public ContentSelection With(ContentSelection other)
     {
         ContentTextBlock[] blocks = [.. other.Blocks.Where(block => !Contains(block))];
-        var (images, paths) = (Images.Select(image => image.Id).ToHashSet(), Paths.Select(path => path.Id).ToHashSet());
         return new(PageIndex, [.. Without(blocks), .. blocks],
-            [.. Images, .. other.Images.Where(image => !images.Contains(image.Id))],
-            [.. Paths, .. other.Paths.Where(path => !paths.Contains(path.Id))]);
+            [.. Images, .. other.Images.Where(image => !Contains(image))],
+            [.. Paths, .. other.Paths.Where(path => !Contains(path))]);
     }
 
     private ContentTextBlock[] Without(ContentTextBlock[] blocks)
@@ -145,7 +164,7 @@ public sealed class ContentSelection
     /// member the page no longer has drops out.
     /// </summary>
     public ContentSelection Reread(PageContent content) =>
-        Named(content, RunIds, [.. Images.Select(image => image.Id)], [.. Paths.Select(path => path.Id)]);
+        Named(content, RunIds, ImageIds, PathIds);
 
     /// <summary>What <paramref name="content"/> holds by these ids.</summary>
     internal static ContentSelection Named(PageContent content, IReadOnlyCollection<ulong> runs, IReadOnlyCollection<ulong> images, IReadOnlyCollection<ulong> paths) =>

@@ -162,6 +162,8 @@ var tests = new (string Name, Func<Task> Run)[]
     ,("places the rotation handle and settles its turn", TurnHandleTests.RunAsync)
     ,("aligns, centers, spaces and matches a selection as the reader sees the page", SelectionArrangeTests.RunAsync)
     ,("names and binds each way through the paint order", SelectionOrderTests.RunAsync)
+    ,("groups page items, takes a group whole and says why it cannot", ContentGroupTests.RunAsync)
+    ,("arranges a group as one item and leaves its sizes alone", ContentUnitsTests.RunAsync)
     ,("moves the selection with the arrows as the reader sees the page", SelectionNudgeTests.RunAsync)
     ,("writes lengths in the chosen unit and remembers it", MeasureUnitTests.RunAsync)
     ,("says whether the document matches its file, clean again once undone back to it", SaveStateTests.RunAsync)
@@ -2338,6 +2340,7 @@ static async Task ReopensProtectedBytesWithBothPasswordRolesAsync()
 
     Assert(result.IsSuccess && result.Value!.DisplayName == "protected.pdf", "the protected copy must become the current session");
     Assert(core.LastOpenWithPasswords == ("open-pw", "permissions-pw"), "the reopen must retain both roles for later full rewrites");
+    Assert(core.CarriedItems.Count == 1 && core.CarriedItems[0].From != core.CarriedItems[0].To, "the groups go from the old document to the protected one");
 }
 
 static List<PageSpan> Stack(int count, double height)
@@ -5115,7 +5118,8 @@ sealed partial class FakeDocument(uint pageCount, double widthPt = 595, double h
 
 sealed class RecordingLogger : IDiagnosticLogger
 {
-    public void Failure(PdfCoreError category, string operation, string correlationId, string? sessionId, uint? pageIndex, string sanitizedDetail) { }
+    public List<PdfCoreError> Categories { get; } = [];
+    public void Failure(PdfCoreError category, string operation, string correlationId, string? sessionId, uint? pageIndex, string sanitizedDetail) => Categories.Add(category);
 }
 
 // ---------------------------------------------------------------------

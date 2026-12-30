@@ -95,6 +95,8 @@ public sealed partial class MainWindow
             return;
         }
 
+        // With an insert armed, no selection gesture was asked above.
+        if (_contentInsertKind is not null && BeginGroupPress(slot, sessionId, content, point, args, ContentHoverMember.Of(hit))) return;
         ClearContentPathSelection();
         _selectedContentImage = hit;
         ClaimPageFocus();
