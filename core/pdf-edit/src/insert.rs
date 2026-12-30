@@ -388,6 +388,11 @@ pub(crate) fn standard_font_resource_name_in(
         }
     }
 
+    free_font_name(&fonts)
+}
+
+/// The first `FVitela{n}` that `fonts` has no font by.
+pub(crate) fn free_font_name(fonts: &Dictionary) -> String {
     for suffix in 1_u32.. {
         let candidate = format!("FVitela{suffix}");
         if fonts.get(candidate.as_bytes()).is_err() {

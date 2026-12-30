@@ -136,6 +136,11 @@ impl FontInfo {
             / 1000.0
     }
 
+    /// Whether the font's `/ToUnicode` says what `code` is.
+    pub(crate) fn is_mapped(&self, code: u8) -> bool {
+        (self.cmap.as_ref()).is_some_and(|cmap| cmap.simple(code).is_some())
+    }
+
     /// `codes` glyph by glyph, as [`Self::width_of`] measures them.
     pub fn glyphs<'a>(&self, codes: &'a [u8]) -> impl DoubleEndedIterator<Item = &'a [u8]> {
         let length = if self.cid_widths.is_some() {
@@ -403,7 +408,24 @@ fn resolve<'a>(document: &'a Document, object: &'a Object) -> &'a Object {
 
 /// Builds the 256-entry code table for a simple font: a base encoding,
 /// then `/Differences` applied over it.
-fn simple_encoding(document: &Document, font_dict: &Dictionary) -> Vec<Option<char>> {
+pub(crate) fn simple_encoding(document: &Document, font_dict: &Dictionary) -> Vec<Option<char>> {
+    encoding_over(document, font_dict, base_table)
+}
+
+/// [`simple_encoding`] without the codes that the `/Encoding` leaves to the font
+/// in the file, or to a base encoding that is not known here.
+pub(crate) fn said_encoding(document: &Document, font_dict: &Dictionary) -> Vec<Option<char>> {
+    encoding_over(document, font_dict, |base| match base {
+        "WinAnsiEncoding" | "MacRomanEncoding" | "StandardEncoding" => base_table(base),
+        _ => vec![None; 256],
+    })
+}
+
+fn encoding_over(
+    document: &Document,
+    font_dict: &Dictionary,
+    base_table: fn(&str) -> Vec<Option<char>>,
+) -> Vec<Option<char>> {
     let encoding = font_dict
         .get(b"Encoding")
         .ok()

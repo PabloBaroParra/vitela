@@ -6,6 +6,8 @@
 #[path = "text_style_roundtrip/arrange.rs"]
 mod arrange;
 mod editing_session;
+#[path = "text_style_roundtrip/family.rs"]
+mod family;
 #[path = "text_style_roundtrip/format.rs"]
 mod format;
 #[path = "text_style_roundtrip/format_after.rs"]
@@ -142,6 +144,7 @@ fn look(session: &Session, text: &str) -> (f64, Option<[f64; 3]>) {
 fn style(runs: Vec<TextRun>, size: Option<f64>, fill: Option<[f64; 3]>) -> Command {
     Command::SetTextStyle {
         texts: runs.into_iter().map(StyledText::single).collect(),
+        family: None,
         size,
         fill,
         letter_spacing: None,

@@ -903,6 +903,7 @@ fn doubled(session: &Session, nth: usize) -> Command {
     let run = session.read_page(SECOND).text_runs[nth].clone();
     Command::SetTextStyle {
         texts: vec![pdf_document::StyledText::single(run)],
+        family: None,
         size: Some(24.0),
         fill: None,
         letter_spacing: None,

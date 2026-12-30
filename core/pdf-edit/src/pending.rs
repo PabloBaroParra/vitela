@@ -544,6 +544,7 @@ mod tests {
                 lines: runs.iter().map(|run| vec![run.clone()]).collect(),
                 anchor: Default::default(),
             }],
+            family: None,
             size: Some(10.0),
             fill: None,
             letter_spacing: None,

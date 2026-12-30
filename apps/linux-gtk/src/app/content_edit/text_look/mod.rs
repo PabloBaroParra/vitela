@@ -711,6 +711,7 @@ impl Change {
 fn change(viewer: &Viewer, runs: &[TextRun], change: Change) -> bool {
     let command = Command::SetTextStyle {
         texts: runs.iter().cloned().map(StyledText::single).collect(),
+        family: None,
         size: change.size,
         fill: change.fill.map(read::rgb_of),
         letter_spacing: change.letters,
@@ -925,6 +926,7 @@ pub(crate) fn message_keys() -> Vec<&'static str> {
         TextStyleRefusal::NoSpaces,
         TextStyleRefusal::GapsTooWide,
         TextStyleRefusal::WordsPutApart,
+        TextStyleRefusal::LettersMissing,
     ];
     let rows = [
         FONT, SIZE, LETTERS, COLOR, ALIGNMENT, SPACING, MIXED, UNKNOWN,

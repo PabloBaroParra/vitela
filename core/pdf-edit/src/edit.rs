@@ -1361,7 +1361,7 @@ pub(crate) fn same_rect(left: Rect, right: Rect) -> bool {
 /// the innermost form — the same object twice, because a form's dictionary
 /// lives on its stream.
 pub(crate) struct Scope {
-    owner: ObjectId,
+    pub(crate) owner: ObjectId,
     pub(crate) stream_object: ObjectId,
 }
 

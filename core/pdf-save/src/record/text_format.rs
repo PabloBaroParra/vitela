@@ -121,7 +121,11 @@ pub(super) fn parts(command: &Command) -> Option<(Vec<Restyle>, Command)> {
 pub(super) fn changes_anything(style: &Command) -> bool {
     matches!(
         style,
-        Command::SetTextStyle { size, fill, letter_spacing, arrange, .. }
-            if size.is_some() || fill.is_some() || letter_spacing.is_some() || arrange.is_some()
+        Command::SetTextStyle { family, size, fill, letter_spacing, arrange, .. }
+            if family.is_some()
+                || size.is_some()
+                || fill.is_some()
+                || letter_spacing.is_some()
+                || arrange.is_some()
     )
 }

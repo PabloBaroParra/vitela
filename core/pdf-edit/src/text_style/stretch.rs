@@ -29,6 +29,7 @@ use std::collections::HashMap;
 use lopdf::{Document, ObjectId};
 use pdf_document::Rect;
 
+use super::family::Face;
 use super::{TextStyleRefusal, LETTER_SPACINGS_EM};
 use crate::edit::{format_number, literal_string, scope_resources};
 use crate::encoding::{resolve_font, FontInfo};
@@ -85,6 +86,21 @@ pub(super) struct Setting {
     pub(super) horizontal_scale: f64,
 }
 
+impl Setting {
+    /// That of `run` at `factor` times its size, with `letter_spacing` where
+    /// it gets another.
+    pub(super) fn of(run: &LocatedTextRun, factor: f64, letter_spacing: Option<f64>) -> Self {
+        let state = PaintState::read(&run.paint_state);
+        let placement = &run.placement;
+        Self {
+            size: placement.font_size * factor,
+            letter_spacing: letter_spacing.unwrap_or(state.char_spacing),
+            word_spacing: state.word_spacing,
+            horizontal_scale: placement.advance_scale / placement.font_size,
+        }
+    }
+}
+
 /// What a run shows, piece by piece.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(super) struct Shown {
@@ -95,7 +111,7 @@ pub(super) struct Shown {
 
 impl Shown {
     /// `operand`, a string or an array, in `font`.
-    fn of(font: &FontInfo, operand: &[u8]) -> Option<Self> {
+    pub(super) fn of(font: &FontInfo, operand: &[u8]) -> Option<Self> {
         let operations = tokenize(&[operand, b" TJ"].concat()).ok()?;
         let shown = operations.first()?.operands.first()?.clone();
         let items = match shown {
@@ -121,6 +137,41 @@ impl Shown {
         Some(Self {
             pieces,
             word_spacing: None,
+        })
+    }
+
+    /// The same letters in `face`, with what is between them as it is; `None`
+    /// when it cannot show one. `words` is the `Tw` they are shown with, by
+    /// the size.
+    ///
+    /// What `Tw` reaches goes by the code, so the space of a font of two bytes
+    /// would be made wider by it now. Then it is set to nothing, and what it
+    /// did to others is a number.
+    pub(super) fn written_in(&self, face: &Face, words: f64) -> Option<Self> {
+        let mut moved = false;
+        let mut pieces = Vec::with_capacity(self.pieces.len());
+        for piece in &self.pieces {
+            let Piece::Glyph { codes, word, .. } = piece else {
+                pieces.push((piece.clone(), false));
+                continue;
+            };
+            let codes = face.recoded(codes)?;
+            let glyphs = Self::of(&face.info, &literal_string(&codes))?.pieces;
+            let reached = |piece: &Piece| matches!(piece, Piece::Glyph { word: true, .. });
+            moved |= glyphs.iter().filter(|piece| reached(piece)).count() != usize::from(*word);
+            pieces.extend(glyphs.into_iter().map(|glyph| (glyph, false)));
+            if let Some(last) = pieces.last_mut() {
+                last.1 = *word;
+            }
+        }
+        let moved = moved && words != 0.0;
+        let with_words = |(piece, word)| {
+            let number = (moved && word).then_some(Piece::Gap(-1000.0 * words));
+            [Some(piece), number].into_iter().flatten()
+        };
+        Some(Self {
+            pieces: pieces.into_iter().flat_map(with_words).collect(),
+            word_spacing: if moved { Some(0.0) } else { self.word_spacing },
         })
     }
 

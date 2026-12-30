@@ -456,6 +456,7 @@ edit-text-look-letters-invalid = El espacio entre letras es un número de puntos
 edit-text-look-no-spaces = Los espacios entre las palabras de este texto no se pueden ensanchar, así que no se puede justificar.
 edit-text-look-gaps-too-wide = Una línea de este párrafo es demasiado corta para llenar el ancho sin huecos muy grandes, así que no se puede justificar.
 edit-text-look-words-put-apart = Los espacios entre las palabras de este texto justificado no se pueden estrechar, así que solo puede seguir justificado.
+edit-text-look-letters-missing = Algunas letras de este texto no se pueden escribir con esa fuente, así que no se puede cambiar su fuente.
 edit-insert-image = Insertar imagen
 edit-insert-image-tooltip = Haz clic en la página para insertar una imagen
 edit-replace-image = Reemplazar imagen

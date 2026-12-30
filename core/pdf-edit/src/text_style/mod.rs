@@ -1,9 +1,10 @@
-//! The size and the colour of text (#958), where the lines of a paragraph go
+//! The font family, the size and the colour of text (#958), where the lines of a paragraph go
 //! ([`arrange`], #967), the space between its letters (#970), and what a shell
 //! shows of them.
 //!
 //! A run keeps its operands, its font and its place in the stream, but for
-//! the spaces of a line that is made to fill its width ([`stretch`]). What
+//! the spaces of a line that is made to fill its width ([`stretch`]) and for
+//! the codes and the font of one given another family ([`family`]). What
 //! changes goes around it: another `Tf` size, `Tc` or fill colour before, and
 //! after it what the text that follows had, so nothing else on the page
 //! changes. `q` and `Q` are not allowed inside a text object, so each is set
@@ -21,6 +22,7 @@
 //! and colour.
 
 mod arrange;
+mod family;
 mod fill;
 mod layout;
 mod letters;
@@ -29,6 +31,8 @@ mod write;
 
 #[cfg(test)]
 mod arrange_tests;
+#[cfg(test)]
+mod family_tests;
 #[cfg(test)]
 mod justify_tests;
 #[cfg(test)]
@@ -39,7 +43,7 @@ mod tests;
 use std::ops::RangeInclusive;
 
 use lopdf::{Dictionary, Document, ObjectId};
-use pdf_document::{Arrange, ContentItemId, StyledText, TextRun};
+use pdf_document::{Arrange, ContentItemId, FontFamily, StyledText, TextRun};
 
 use crate::edit::{resolve_text_run, scope_resources};
 use crate::error::EditError;
@@ -70,6 +74,9 @@ pub const LETTER_SPACINGS_EM: RangeInclusive<f64> = -0.2..=1.0;
 /// What [`set_text_style`] changes about texts; what is `None` stays.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct TextChange {
+    /// The standard font to write the letters in, as bold and as slanted as
+    /// each run's own.
+    pub family: Option<FontFamily>,
     /// In points of the page.
     pub size: Option<f64>,
     /// RGB in `0.0..=1.0`.
@@ -77,6 +84,13 @@ pub struct TextChange {
     /// What is added after each letter, in points of the page.
     pub letter_spacing: Option<f64>,
     pub arrange: Option<Arrange>,
+}
+
+impl TextChange {
+    /// Whether it makes words longer or shorter by itself.
+    pub fn reshapes_letters(&self) -> bool {
+        self.family.is_some() || self.size.is_some() || self.letter_spacing.is_some()
+    }
 }
 
 /// Why a text cannot be given a size, a colour or another arrangement.
@@ -137,6 +151,9 @@ pub enum TextStyleRefusal {
     /// It is justified with the words put apart and no spaces between them, so
     /// nothing tells how far apart they would be.
     WordsPutApart,
+    /// Some of its letters are not known for certain, or are not in the font
+    /// family asked for.
+    LettersMissing,
 }
 
 impl std::fmt::Display for TextStyleRefusal {
@@ -163,6 +180,7 @@ impl std::fmt::Display for TextStyleRefusal {
             Self::NoSpaces => "one of its lines has no spaces to widen",
             Self::GapsTooWide => "one of its lines is too short to fill the width",
             Self::WordsPutApart => "its words are put apart with no spaces to narrow",
+            Self::LettersMissing => "some of its letters cannot be written in that font",
         })
     }
 }

@@ -214,6 +214,7 @@ export const en = {
   'content.linesGapsTooWide':
     'A line of this paragraph is too short to fill the width without very wide gaps, so it cannot be justified.',
   'content.linesWordsPutApart': 'The spaces between the words of this justified text cannot be narrowed, so it can only stay justified.',
+  'content.lookLettersMissing': 'Some letters of this text cannot be written in that font, so its font cannot be changed.',
   // Refusals.
   'content.notRetypable': 'This text cannot be retyped: its font does not say what all of its characters are.',
   'content.textPageChanged': 'The page changed before the text could be edited. Nothing was changed.',
@@ -465,6 +466,7 @@ export const es: Translation<typeof en> = {
     'Una línea de este párrafo es demasiado corta para llenar el ancho sin huecos muy grandes, así que no se puede justificar.',
   'content.linesWordsPutApart':
     'Los espacios entre las palabras de este texto justificado no se pueden estrechar, así que solo puede seguir justificado.',
+  'content.lookLettersMissing': 'Algunas letras de este texto no se pueden escribir con esa fuente, así que no se puede cambiar su fuente.',
   'content.notRetypable': 'Este texto no se puede reescribir: su fuente no indica cuáles son todos sus caracteres.',
   'content.textPageChanged': 'La página cambió antes de poder editar el texto. No se cambió nada.',
   'content.paragraphPageChanged': 'La página cambió antes de poder editar el párrafo. No se cambió nada.',

@@ -223,6 +223,7 @@ fn the_lines_of_a_word_made_larger_go_with_it() {
     let mut session = lined();
     session.record(Command::SetTextStyle {
         texts: vec![StyledText::single(run(&session, "Hello"))],
+        family: None,
         size: Some(30.0),
         fill: None,
         letter_spacing: None,
@@ -405,6 +406,7 @@ fn command(session: &Session, step: Step) -> Option<Command> {
         }),
         Step::Larger => word.map(|word| Command::SetTextStyle {
             texts: vec![StyledText::single(word.clone())],
+            family: None,
             size: Some(word.bbox.height * 1.5),
             fill: None,
             letter_spacing: None,
@@ -1246,6 +1248,7 @@ fn a_word_a_format_brings_back_over_its_line_keeps_it() {
         .collect();
     format.push(Command::SetTextStyle {
         texts: pdf_edit::styled_texts(&session.read().text_runs, &words),
+        family: None,
         size: None,
         fill: None,
         letter_spacing: None,

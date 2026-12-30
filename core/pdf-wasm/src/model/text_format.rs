@@ -162,6 +162,7 @@ impl TextFormat {
         let texts = looks.styles.iter().map(|(run, _)| run.clone());
         parts.push(Command::SetTextStyle {
             texts: texts.map(StyledText::single).collect(),
+            family: None,
             size,
             fill: fill.map(|rgb| rgb.map(|part| f64::from(part) / 255.0)),
             letter_spacing,

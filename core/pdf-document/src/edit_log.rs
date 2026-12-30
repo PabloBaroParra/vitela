@@ -18,7 +18,7 @@ use crate::content::{
 };
 use crate::document::PageId;
 use crate::document::{Document, ImportedDocumentId, Orientation, Page, PageOrigin, PageSize};
-use crate::form::{FieldValue, FormField, FormFieldId, FormFieldKind, TextStyle};
+use crate::form::{FieldValue, FontFamily, FormField, FormFieldId, FormFieldKind, TextStyle};
 use crate::metadata::DocumentInfo;
 use crate::watermark::Watermark;
 
@@ -478,9 +478,9 @@ pub enum Command {
         items: Vec<TransformItem>,
         by: Affine,
     },
-    /// Gives texts of one page a size, a colour, a letter spacing, or another
-    /// arrangement of their lines. Everything else about them stays: font,
-    /// letters, bold, italic, and which word is on which line.
+    /// Gives texts of one page a font family, a size, a colour, a letter
+    /// spacing, or another arrangement of their lines. Everything else about
+    /// them stays: letters, bold, italic, and which word is on which line.
     ///
     /// `size` is in points as the reader sees it, whatever matrices the text
     /// is drawn under. The first baseline of each text stays, and so does the
@@ -495,6 +495,9 @@ pub enum Command {
         /// Grouped by `pdf_save` when it records the command; until then
         /// each run may stand alone.
         texts: Vec<StyledText>,
+        /// The standard font its letters are written in, in the weight and
+        /// slant each run has.
+        family: Option<FontFamily>,
         size: Option<f64>,
         fill: Option<[f64; 3]>,
         /// What is added after every letter, in points as the reader sees
@@ -670,8 +673,12 @@ fn is_sound_text_style(style: &Command) -> bool {
 fn changes_text(style: &Command) -> bool {
     matches!(
         style,
-        Command::SetTextStyle { size, fill, letter_spacing, arrange, .. }
-            if size.is_some() || fill.is_some() || letter_spacing.is_some() || arrange.is_some()
+        Command::SetTextStyle { family, size, fill, letter_spacing, arrange, .. }
+            if family.is_some()
+                || size.is_some()
+                || fill.is_some()
+                || letter_spacing.is_some()
+                || arrange.is_some()
     )
 }
 

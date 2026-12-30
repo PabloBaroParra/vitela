@@ -461,8 +461,27 @@ fn is_painted(document: &Document, run: &pdf_document::TextRun) -> bool {
         .is_some_and(|entry| matches!(entry, pdf_document::Command::InsertPaintedText { .. }))
 }
 
+/// Whether an edit in the queue writes `run` in a font of another family, so
+/// that the file no longer says what it is in.
+pub(crate) fn is_given_a_family(document: &Document, run: &pdf_document::TextRun) -> bool {
+    use pdf_document::Command;
+    let gives = |command: &Command| match command {
+        Command::SetTextStyle {
+            texts,
+            family: Some(_),
+            ..
+        } => (texts.iter().flat_map(|text| text.runs()))
+            .any(|held| held.id == run.id && held.page == run.page),
+        _ => false,
+    };
+    (document.pending_edits.entries().iter()).any(|entry| match entry {
+        Command::Batch(children) => children.iter().any(gives),
+        single => gives(single),
+    })
+}
+
 /// The page of `runs` with the queue written, and the runs as it names them,
-/// when an edit in the queue gave one of them a size or a colour: the file
+/// when an edit in the queue gave one of them a font, a size or a colour: the file
 /// has the ones it had before. So too when one is a new text with a look of its
 /// own ([`is_painted`]), which no file has. `None` when neither is so, or the
 /// page is blank and holds no such text.
@@ -565,10 +584,14 @@ pub fn text_run_look_of(
     sources: ImportedSources<'_, '_>,
     run: &pdf_document::TextRun,
 ) -> Result<Option<pdf_edit::RunLook>, SaveError> {
-    if is_painted(document, run) {
+    if is_painted(document, run) || is_given_a_family(document, run) {
         let runs = std::slice::from_ref(run);
         if let Some((page, object, runs)) = resized_page(document, base, sources, runs)? {
-            return Ok(Some(pdf_edit::text_run_look(&page, object, &runs[0])?));
+            match pdf_edit::text_run_look(&page, object, &runs[0]) {
+                // That page does not always tell which run it is.
+                Err(pdf_edit::EditError::ItemNotFound(_)) if !is_painted(document, run) => {}
+                look => return Ok(Some(look?)),
+            }
         }
     }
     match page_backing(document, run.page, base, sources)? {
@@ -608,10 +631,14 @@ pub fn text_run_font_program_of(
     sources: ImportedSources<'_, '_>,
     run: &pdf_document::TextRun,
 ) -> Result<Option<pdf_edit::FontProgram>, SaveError> {
-    if is_painted(document, run) {
+    if is_painted(document, run) || is_given_a_family(document, run) {
         let runs = std::slice::from_ref(run);
         if let Some((page, object, runs)) = resized_page(document, base, sources, runs)? {
-            return Ok(pdf_edit::text_run_font_program(&page, object, &runs[0])?);
+            match pdf_edit::text_run_font_program(&page, object, &runs[0]) {
+                // That page does not always tell which run it is.
+                Err(pdf_edit::EditError::ItemNotFound(_)) if !is_painted(document, run) => {}
+                program => return Ok(program?),
+            }
         }
     }
     match page_backing(document, run.page, base, sources)? {

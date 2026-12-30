@@ -922,3 +922,91 @@ fn the_spaces_around_a_line_keep_their_width_when_it_is_only_spaced() {
         assert!(near(after.width, before.width + 9.0 * letters), "{content}");
     }
 }
+
+fn in_family(family: FontFamily) -> TextChange {
+    TextChange {
+        family: Some(family),
+        ..TextChange::default()
+    }
+}
+
+/// Written again in the codes of another font, justified text says the same
+/// and still fills its width, and it can be taken back.
+#[test]
+fn justified_text_stays_so_in_another_family() {
+    for way in WAYS {
+        let shown = String::from_utf8_lossy(way);
+        for family in [FontFamily::TimesRoman, FontFamily::Courier] {
+            let mut plain = Sheet::new(way);
+            change(&mut plain, in_family(family)).unwrap();
+            let mut sheet = Sheet::new(way);
+            let said = |sheet: &Sheet| sheet.runs().iter().map(|run| run.text.clone()).collect();
+            let before: Vec<String> = said(&sheet);
+            arrange(&mut sheet, LineAlign::Justified);
+            change(&mut sheet, in_family(family)).unwrap();
+            assert_eq!(said(&sheet), before, "{shown}");
+            // In Courier the second line comes to be too short to be filled.
+            if family == FontFamily::TimesRoman {
+                assert!(offer(&sheet).justified, "{shown}");
+                assert!(is_justified(&sheet, lines(&sheet)[0]), "{shown}");
+            }
+            arrange(&mut sheet, LEFT);
+            let (now, wanted) = (boxes(&sheet), boxes(&plain));
+            assert!(
+                all_same(&now, &wanted),
+                "{shown} {family:?} {now:?} {wanted:?}"
+            );
+        }
+    }
+}
+
+/// Two bytes a letter become one, and `Tw` must not come to reach the spaces.
+#[test]
+fn a_justified_composite_paragraph_stays_so_in_one_byte() {
+    let mut sheet = composite_sheet(
+        b"BT /F0 10 Tf 4 Tw 14 TL 100 700 Td <00010002000300010002000300010001> Tj \
+          T* <00010002000300010002000300010002> Tj T* <00010002> Tj ET",
+    );
+    let said = |sheet: &Sheet| sheet.runs().iter().map(|run| run.text.clone()).collect();
+    let before: Vec<String> = said(&sheet);
+    arrange(&mut sheet, LineAlign::Justified);
+    change(&mut sheet, in_family(FontFamily::Helvetica)).unwrap();
+    assert_eq!(said(&sheet), before);
+    assert!(is_justified(&sheet, lines(&sheet)[0]));
+    arrange(&mut sheet, LEFT);
+    // Six letters of 667 and two spaces of 278.
+    assert!(near(sheet.runs()[0].bbox.width, 45.58));
+}
+
+/// A file that filled its lines with `Tw`: one line of it alone gets another
+/// family, and what filled them can still be taken back.
+#[test]
+fn a_line_of_a_justified_file_takes_another_family() {
+    let width = |text: &str| {
+        let sheet = Sheet::new(format!("BT /F1 10 Tf 0 0 Td ({text}) Tj ET").as_bytes());
+        sheet.run(text).bbox.width
+    };
+    let words = (width(LINES[0]) + 9.0 - width(LINES[1])) / 2.0;
+    let mut sheet = Sheet::new(
+        format!(
+            "BT /F1 10 Tf 14 TL 100 700 Td 3 Tw (a longer first line) Tj \
+             T* {words} Tw (a shorter once) Tj T* 0 Tw (an end) Tj ET"
+        )
+        .as_bytes(),
+    );
+    assert!(offer(&sheet).justified);
+    let runs = sheet.runs();
+    change_runs(&mut sheet, &runs[1..2], in_family(FontFamily::Courier)).unwrap();
+    let after = sheet.runs();
+    assert_eq!(after[1].text, runs[1].text);
+    let widened = 14.0 * 6.0 + 2.0 * words;
+    assert!(near(after[1].bbox.width, widened), "{:?}", after[1].bbox);
+    for at in [0, 2] {
+        assert!(same(after[at].bbox, runs[at].bbox));
+    }
+    // The others too, or they are no paragraph.
+    let runs = [after[0].clone(), after[2].clone()];
+    change_runs(&mut sheet, &runs, in_family(FontFamily::Courier)).unwrap();
+    arrange(&mut sheet, LEFT);
+    assert!(near(sheet.runs()[1].bbox.width, 14.0 * 6.0));
+}

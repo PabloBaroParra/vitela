@@ -13,7 +13,7 @@ use pdf_manip::LopdfDocument;
 
 use crate::bridge::ImportedSources;
 use crate::error::SaveError;
-use crate::origin::{on_pending_page, text_run_look_of};
+use crate::origin::{is_given_a_family, on_pending_page, text_run_look_of};
 use crate::record::{targets, Target};
 
 /// How `run` looks with every pending edit in place: its last queued
@@ -41,7 +41,11 @@ pub fn pending_text_run_look_of(
         Ok(None) => return Ok(None),
         Err(error) => return Err(error),
     };
-    let mut now = match queued_restyle(document, run) {
+    // One in another family was read with the queue written, restyles and all,
+    // unless that page did not tell which it is.
+    let restyle = queued_restyle(document, run)
+        .filter(|(_, to)| !is_given_a_family(document, run) || file.look != *to);
+    let mut now = match restyle {
         // A style this session put on comes off by folding the restyle
         // back; one the file had needs the file's answer.
         Some((from, to)) => RunLook {

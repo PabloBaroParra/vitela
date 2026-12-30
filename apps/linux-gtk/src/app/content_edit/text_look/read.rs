@@ -192,6 +192,7 @@ pub(crate) fn refusal_key(refusal: TextStyleRefusal) -> &'static str {
         TextStyleRefusal::NoSpaces => "edit-text-look-no-spaces",
         TextStyleRefusal::GapsTooWide => "edit-text-look-gaps-too-wide",
         TextStyleRefusal::WordsPutApart => "edit-text-look-words-put-apart",
+        TextStyleRefusal::LettersMissing => "edit-text-look-letters-missing",
     }
 }
 
