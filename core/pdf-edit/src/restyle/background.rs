@@ -1,0 +1,224 @@
+//! A background colour behind a run (#1075): a filled box the size of the
+//! run, painted before its letters.
+//!
+//! A path cannot be painted inside a text object, and at the end of the page,
+//! where the underline goes ([`super::decoration`]), it would cover the
+//! letters. So the box goes in the page's stream at the last place before the
+//! run that hides no ink ([`crate::restack::place_beneath`]): after a page-wide
+//! white rectangle, before the text object. What the page paints between that
+//! place and the run covers the box, which is refused where that is most of it.
+//!
+//! It is tagged `/VBackground BMC … EMC` and found again as a line is, by its
+//! tag and by lying where this crate would draw it. It is no
+//! [`super::decoration::Line`]: those take the colour of their text.
+
+use lopdf::{Document, ObjectId};
+use pdf_document::{Rect, TextRun};
+
+use super::decoration::{self, colour_operation, fill_operator, upright, Found};
+use crate::edit::{
+    locate_run_for_style, own_page_stream, resolve_text_run, scope_resources, splice,
+};
+use crate::error::EditError;
+use crate::parse::interpreter::{text_box, LocatedContent, LocatedTextRun};
+use crate::parse::matrix::Matrix;
+use crate::parse::path::is_flat;
+use crate::parse::{read_located_content, tokenize, Operand};
+use crate::restack::{exact_operator, place_beneath};
+use crate::style::{font_dictionary, PaintState};
+use crate::text_model::is_vertical;
+
+const TAG: &str = "VBackground";
+
+/// Why a run cannot be given a background.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BackgroundRefusal {
+    /// It is painted inside a form xobject, which other pages may paint too.
+    InForm,
+    /// Something painted after the last place the colour can go covers it.
+    Covered,
+    /// It is in a layer (`/OC`), and the colour would stay when that is hidden.
+    Optional,
+    /// Its font writes from top to bottom.
+    Vertical,
+    /// Its matrices, its size or its advance leave nothing to paint behind.
+    NoArea,
+    /// Its letters are not seen: `3 Tr`, `7 Tr`, no alpha, a soft mask.
+    Invisible,
+    /// It is clipped by text, which cannot be repeated apart from it.
+    TextClip,
+    /// A component of the colour is not in `0.0..=1.0`.
+    Colour,
+}
+
+/// The colour behind `run`, if this crate put one there. A box the file drew
+/// on its own is as good as a table cell, and is not reported.
+pub fn text_run_background(
+    document: &Document,
+    page_object: ObjectId,
+    run: &TextRun,
+) -> Result<Option<[f64; 3]>, EditError> {
+    let located = read_located_content(document, page_object)?;
+    let run = locate_run_for_style(document, page_object, run)?;
+    Ok(of_run(&located, &run).and_then(|found| colour_of(&located, &found)))
+}
+
+/// Paints `to` behind `item`, in place of the colour it has there, or takes
+/// that one off (`None`). Nothing is written when it is refused.
+pub fn set_text_run_background(
+    document: &mut Document,
+    page_object: ObjectId,
+    item: &TextRun,
+    to: Option<[f64; 3]>,
+) -> Result<(), EditError> {
+    let refused = |why| Err(EditError::BackgroundRefused(why));
+    // No run is ever found by such a box.
+    let sides = [item.bbox.x, item.bbox.y, item.bbox.width, item.bbox.height];
+    if to.is_some() && !sides.iter().all(|side| side.is_finite()) {
+        return refused(BackgroundRefusal::NoArea);
+    }
+    let located = read_located_content(document, page_object)?;
+    let run = resolve_text_run(&located, item)?;
+    let found = of_run(&located, run);
+    let Some(rgb) = to else {
+        return match found {
+            Some(found) => decoration::rewrite(document, page_object, &located, &[&found], None),
+            None => Ok(()),
+        };
+    };
+    if !rgb.iter().all(|part| (0.0..=1.0).contains(part)) {
+        return refused(BackgroundRefusal::Colour);
+    }
+
+    let (stream_index, span, written) = match found {
+        Some(found) => {
+            let tagged = &located.streams[found.stream_index].bytes[found.span.clone()];
+            let own = colour_operation(tagged).map_or(0..0, |operation| operation.span);
+            let span = found.span.start + own.start..found.span.start + own.end;
+            (found.stream_index, span, fill_operator(rgb))
+        }
+        None => {
+            if let Err(why) = can_have_one(document, page_object, run) {
+                return refused(why);
+            }
+            let boxes = all(&located);
+            let is_box = |(index, at)| {
+                (boxes.iter()).any(|own| own.stream_index == index && own.span.contains(&at))
+            };
+            let bbox = expected(run);
+            let place = match place_beneath(document, page_object, &located, run, bbox, is_box)? {
+                Ok(place) => place,
+                Err(why) => return refused(why),
+            };
+            let mut out = format!("/{TAG} BMC q ").into_bytes();
+            out.extend_from_slice(&place.opening);
+            out.extend_from_slice(exact_operator(upright(run.placement.text_matrix)).as_bytes());
+            out.push(b' ');
+            out.extend_from_slice(&fill_operator(rgb));
+            let Rect {
+                x,
+                y,
+                width,
+                height,
+            } = text_space_box(run);
+            let drawn = format!(" {x:.9} {y:.9} {width:.9} {height:.9} re f Q EMC\n");
+            out.extend_from_slice(drawn.as_bytes());
+            (place.stream_index, place.offset..place.offset, out)
+        }
+    };
+    let stream = &located.streams[stream_index];
+    let destination = own_page_stream(document, page_object, stream_index, stream.object_id)?;
+    splice(document, destination, stream, span, &written)
+}
+
+/// Whether `run` has letters on the page with room behind them.
+fn can_have_one(
+    document: &Document,
+    page_object: ObjectId,
+    run: &LocatedTextRun,
+) -> Result<(), BackgroundRefusal> {
+    if !run.form_path.is_empty() {
+        return Err(BackgroundRefusal::InForm);
+    }
+    // The text of a scan: a colour under it would cover the picture of it.
+    if matches!(PaintState::read(&run.paint_state).render_mode, 3 | 7) {
+        return Err(BackgroundRefusal::Invisible);
+    }
+    let resources = scope_resources(document, page_object, &run.form_path);
+    let font = font_dictionary(document, &resources, &run.run.resource_font_name);
+    if font.is_some_and(|font| is_vertical(document, &font)) {
+        return Err(BackgroundRefusal::Vertical);
+    }
+    let bbox = text_space_box(run);
+    let placed = run.placement.text_matrix.then(run.placement.ctm);
+    if placed.invert().is_none() || is_flat(bbox.width) || is_flat(bbox.height) {
+        return Err(BackgroundRefusal::NoArea);
+    }
+    Ok(())
+}
+
+/// The run's own box ([`TextRun::bbox`]) before its matrices: what a reader
+/// is shown as the run is what gets the colour.
+pub(crate) fn text_space_box(run: &LocatedTextRun) -> Rect {
+    let rise = PaintState::read(&run.paint_state).rise;
+    let placement = &run.placement;
+    text_box(
+        Matrix::IDENTITY,
+        placement.font_size,
+        rise,
+        placement.advance,
+    )
+}
+
+/// Where this crate would paint the background of `run` now, in page space.
+fn expected(run: &LocatedTextRun) -> Rect {
+    let own = text_space_box(run);
+    let transform = upright(run.placement.text_matrix).then(run.placement.ctm);
+    transform.bounding_box(own.x, own.y, own.width, own.height)
+}
+
+/// The background of `run`: the last one painted, which is the one seen.
+fn of_run(located: &LocatedContent, run: &LocatedTextRun) -> Option<Found<()>> {
+    if !run.form_path.is_empty() {
+        return None;
+    }
+    let mut own = all(located).into_iter().rev();
+    own.find(|found| decoration::lies_at(found.bbox, expected(run)))
+}
+
+/// Every background of the page: tagged, with only what this crate writes in it.
+fn all(located: &LocatedContent) -> Vec<Found<()>> {
+    let mut found = decoration::find_tagged(located, |tag| (tag == TAG).then_some(()));
+    found.retain(|found| {
+        let tagged = &located.streams[found.stream_index].bytes[found.span.clone()];
+        let operations = tokenize(tagged).unwrap_or_default();
+        let operators: Vec<_> = operations.iter().map(|own| own.operator.as_str()).collect();
+        let clips = (operators.strip_prefix(&["BMC", "q", "cm"]))
+            .and_then(|rest| rest.strip_suffix(&["cm", "cm", "rg", "re", "f", "Q", "EMC"]));
+        let clip = ["cm", "m", "l", "c", "v", "y", "h", "re", "W", "W*", "n"];
+        clips.is_some_and(|clips| clips.iter().all(|own| clip.contains(own)))
+    });
+    found
+}
+
+fn colour_of(located: &LocatedContent, found: &Found<()>) -> Option<[f64; 3]> {
+    let tagged = &located.streams[found.stream_index].bytes[found.span.clone()];
+    let parts = colour_operation(tagged)?.operands;
+    let parts: Option<Vec<f64>> = parts.iter().map(Operand::as_f64).collect();
+    parts?.try_into().ok()
+}
+
+impl std::fmt::Display for BackgroundRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::InForm => "it is painted inside a form xobject",
+            Self::Covered => "something painted before it would cover the colour",
+            Self::Optional => "it is in a layer, which can be hidden without the colour",
+            Self::Vertical => "it is written from top to bottom",
+            Self::NoArea => "it takes up no room on the page",
+            Self::Invisible => "it is not painted itself, but laid over a picture of it",
+            Self::TextClip => "it is clipped by text, which cannot be repeated apart from it",
+            Self::Colour => "its colour is not one of red, green and blue between 0 and 1",
+        })
+    }
+}

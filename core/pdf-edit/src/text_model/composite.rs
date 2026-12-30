@@ -103,7 +103,8 @@ fn described(document: &Document, font: &Dictionary) -> Dictionary {
     part
 }
 
-fn is_vertical(document: &Document, font: &Dictionary) -> bool {
+/// Whether `font` writes from top to bottom.
+pub(crate) fn is_vertical(document: &Document, font: &Dictionary) -> bool {
     let mut next = font.get(b"Encoding").ok();
     for _ in 0..MAX_CMAPS {
         let (stream, id) = match next {

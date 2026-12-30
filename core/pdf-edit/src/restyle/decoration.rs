@@ -33,7 +33,7 @@ use crate::edit::format_number;
 use crate::error::EditError;
 use crate::parse::interpreter::{LocatedContent, LocatedTextRun};
 use crate::parse::matrix::Matrix;
-use crate::parse::{tokenize, Operand, PageStream};
+use crate::parse::{tokenize, Operand, PageStream, SpannedOperation};
 
 /// Where an underline sits and how thick it is, in fractions of the font
 /// size below / above the baseline.
@@ -100,7 +100,7 @@ fn text_space_box(line: Line, font_size: f64, advance: f64) -> Rect {
 
 /// The text matrix a line is drawn under: the run's, straightened — a slant
 /// leans the glyphs, never the line under them.
-fn upright(text_matrix: Matrix) -> Matrix {
+pub(crate) fn upright(text_matrix: Matrix) -> Matrix {
     super::synthetic::with_shear(text_matrix, 0.0)
 }
 
@@ -140,14 +140,18 @@ pub(crate) fn redrawn(
     let span = found.translate_at..found.span.end;
     let had = || {
         let bytes = &stream[span.clone()];
-        let operations = tokenize(bytes).unwrap_or_default();
-        let colour = operations.iter().find(|op| op.operator == "rg");
-        colour.map(|op| bytes[op.span.clone()].to_vec())
+        colour_operation(bytes).map(|op| bytes[op.span].to_vec())
     };
     let colour = fill.map(fill_operator).or_else(had);
     let colour = colour.unwrap_or_else(|| fill_operator(at.fill_rgb));
-    let drawn = drawn(found.line, at, &colour);
+    let drawn = drawn(found.kind, at, &colour);
     (span, drawn)
+}
+
+/// The operation that sets the colour of what is `tagged`.
+pub(crate) fn colour_operation(tagged: &[u8]) -> Option<SpannedOperation> {
+    let operations = tokenize(tagged).unwrap_or_default();
+    operations.into_iter().find(|op| op.operator == "rg")
 }
 
 /// A tagged line from past its correction to its `EMC`.
@@ -172,10 +176,11 @@ fn drawn(line: Line, at: &Placement, colour: &[u8]) -> Vec<u8> {
     out
 }
 
-/// A tagged line on the page.
+/// A tagged line on the page, or something else tagged (`T`) that is painted
+/// like one.
 #[derive(Debug, Clone)]
-pub(crate) struct Found {
-    pub(crate) line: Line,
+pub(crate) struct Found<T = Line> {
+    pub(crate) kind: T,
     pub(crate) stream_index: usize,
     /// `BMC` through `EMC`: what a removal takes out.
     pub(crate) span: Range<usize>,
@@ -191,17 +196,25 @@ pub(crate) struct Found {
 /// Every tagged line painted straight onto the page, which is the only place
 /// this crate writes them.
 pub(crate) fn find(located: &LocatedContent) -> Vec<Found> {
+    find_tagged(located, Line::of_tag)
+}
+
+/// Everything painted straight onto the page under a tag `of_tag` knows.
+pub(crate) fn find_tagged<T: Copy>(
+    located: &LocatedContent,
+    of_tag: impl Fn(&str) -> Option<T>,
+) -> Vec<Found<T>> {
     let mut found = Vec::new();
     for (stream_index, stream) in located.streams.iter().enumerate() {
         let Ok(operations) = tokenize(&stream.bytes) else {
             continue;
         };
-        let mut open: Option<(Line, usize, Option<usize>)> = None;
+        let mut open: Option<(T, usize, Option<usize>)> = None;
         for operation in &operations {
             match (operation.operator.as_str(), &mut open) {
                 ("BMC", None) => {
                     if let Some(Operand::Name(tag)) = operation.operands.first() {
-                        if let Some(line) = Line::of_tag(tag) {
+                        if let Some(line) = of_tag(tag) {
                             open = Some((line, operation.span.start, None));
                         }
                     }
@@ -223,7 +236,7 @@ pub(crate) fn find(located: &LocatedContent) -> Vec<Found> {
                         .map(|path| &path.item);
                     if let (Some(translate_at), Some(path)) = (translate_at, path) {
                         found.push(Found {
-                            line,
+                            kind: line,
                             stream_index,
                             span,
                             translate_at,
@@ -242,7 +255,7 @@ pub(crate) fn find(located: &LocatedContent) -> Vec<Found> {
 /// The tagged lines `found` holds for `run`: each lying where this crate
 /// would draw that line under it now.
 pub(crate) fn of_run<'a>(found: &'a [Found], run: &LocatedTextRun) -> Vec<&'a Found> {
-    let is_its = |found: &&Found| lies_at(found.bbox, expected(found.line, run));
+    let is_its = |found: &&Found| lies_at(found.bbox, expected(found.kind, run));
     found.iter().filter(is_its).collect()
 }
 
@@ -275,11 +288,11 @@ pub(crate) fn may_be_in(streams: &[PageStream]) -> bool {
 /// Takes `lines` off the page, or — with `shift` — moves them by that much
 /// in page space. Each page stream holding one is rewritten once, in a
 /// page-owned copy.
-pub(crate) fn rewrite(
+pub(crate) fn rewrite<T>(
     document: &mut Document,
     page_object: ObjectId,
     located: &LocatedContent,
-    lines: &[&Found],
+    lines: &[&Found<T>],
     shift: Option<(f64, f64)>,
 ) -> Result<(), EditError> {
     let mut streams: Vec<usize> = lines.iter().map(|line| line.stream_index).collect();

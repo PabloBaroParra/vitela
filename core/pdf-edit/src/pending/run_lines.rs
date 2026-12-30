@@ -98,10 +98,10 @@ impl RunLines {
         let lines = decoration::find(page).into_iter().map(|found| {
             let mut runs = page.text_runs.iter();
             let over =
-                |run: &&_| decoration::lies_at(found.bbox, decoration::expected(found.line, run));
+                |run: &&_| decoration::lies_at(found.bbox, decoration::expected(found.kind, run));
             FileLine {
                 path: found.path,
-                line: found.line,
+                line: found.kind,
                 of: runs.find(over).map(|located| located.run.id),
                 off: None,
             }

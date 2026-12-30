@@ -36,6 +36,8 @@
 //!
 //! This crate's own underline and strike lines travel with their run.
 
+mod beneath;
+
 use std::ops::Range;
 
 use lopdf::{Document, ObjectId};
@@ -50,10 +52,11 @@ use crate::insert::{append_to_content, prepend_to_content};
 use crate::parse::interpreter::{LocatedContent, PageStream};
 use crate::parse::lexer::{tokenize, Operand, SpannedOperation};
 use crate::parse::matrix::Matrix;
-use crate::parse::read_located_content;
+use crate::parse::{read_located_content, FormStep};
 use crate::path::resolve_path;
 use crate::restyle::decoration;
 use crate::selection::Selection;
+pub(crate) use beneath::place_beneath;
 
 /// Why a selection cannot be restacked the way asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -245,14 +248,9 @@ fn assemble(walk: &Walk, members: &[Member], ctm: Matrix) -> Result<Vec<u8>, Edi
         // From here on the CTM is `current` (identity, after the line above).
         let mut current = Matrix::IDENTITY;
         for clip in walk.clips_of(member.state.clip) {
-            let Clip::Path { ctm, operators } = clip else {
+            if !replay(clip, &mut current, &mut out)? {
                 return Err(EditError::NotRestackable(RestackRefusal::TextClip));
-            };
-            out.extend_from_slice(relative(*ctm, current)?.as_bytes());
-            out.push(b' ');
-            out.extend_from_slice(operators);
-            out.push(b' ');
-            current = *ctm;
+            }
         }
         out.extend_from_slice(DEFAULT_LINE_STATE);
         // A soft mask lies where the CTM was when `gs` set it, so the state
@@ -272,6 +270,20 @@ fn assemble(walk: &Walk, members: &[Member], ctm: Matrix) -> Result<Vec<u8>, Edi
     Ok(out)
 }
 
+/// Clips to `clip` again where the CTM is `current`, which becomes the clip's
+/// own. `false` for a clip text made, which cannot be.
+fn replay(clip: &Clip, current: &mut Matrix, out: &mut Vec<u8>) -> Result<bool, EditError> {
+    let Clip::Path { ctm, operators } = clip else {
+        return Ok(false);
+    };
+    out.extend_from_slice(relative(*ctm, *current)?.as_bytes());
+    out.push(b' ');
+    out.extend_from_slice(operators);
+    out.push(b' ');
+    *current = *ctm;
+    Ok(true)
+}
+
 /// The `cm` taking the CTM from `current` to `to`.
 fn relative(to: Matrix, current: Matrix) -> Result<String, EditError> {
     let inverse = current
@@ -286,7 +298,7 @@ fn relative(to: Matrix, current: Matrix) -> Result<String, EditError> {
 /// `matrix` as a `cm` with every digit it has. The usual nine decimals are
 /// too few for one that cancels another: the item would land far enough off
 /// for an edit that names it by its box not to find it again.
-fn exact_operator(matrix: Matrix) -> String {
+pub(crate) fn exact_operator(matrix: Matrix) -> String {
     let Matrix { a, b, c, d, e, f } = matrix;
     format!("{a:.15} {b:.15} {c:.15} {d:.15} {e:.15} {f:.15} cm")
 }
@@ -494,26 +506,20 @@ impl PaintOrder {
         };
         let mut items = Vec::new();
         let mut member_boxes = Vec::new();
-        let mut push = |form_path: &[crate::parse::FormStep],
-                        stream_index: usize,
-                        span: &Range<usize>,
-                        bbox: Rect| {
-            // An item inside a form is painted where the form is.
-            let (stream_index, span) = match form_path.first() {
-                Some(step) => (step.stream_index, step.operation_span.clone()),
-                None => (stream_index, span.clone()),
+        let mut push =
+            |form_path: &[FormStep], stream_index: usize, span: &Range<usize>, bbox: Rect| {
+                let (stream_index, span) = painted_at(form_path, stream_index, span);
+                let member = form_path.is_empty() && is_member(stream_index, span.start);
+                if member {
+                    member_boxes.push(bbox);
+                }
+                items.push((
+                    (stream_index, span.start),
+                    (stream_index, span.end),
+                    bbox,
+                    member,
+                ));
             };
-            let member = form_path.is_empty() && is_member(stream_index, span.start);
-            if member {
-                member_boxes.push(bbox);
-            }
-            items.push((
-                (stream_index, span.start),
-                (stream_index, span.end),
-                bbox,
-                member,
-            ));
-        };
         for run in &located.text_runs {
             push(
                 &run.form_path,
@@ -586,6 +592,18 @@ impl PaintOrder {
     }
 }
 
+/// Where on the page an item is painted: one inside a form, where the form is.
+fn painted_at(
+    form_path: &[FormStep],
+    stream_index: usize,
+    span: &Range<usize>,
+) -> (usize, Range<usize>) {
+    match form_path.first() {
+        Some(step) => (step.stream_index, step.operation_span.clone()),
+        None => (stream_index, span.clone()),
+    }
+}
+
 /// Whether two boxes share a point, edges included: a hairline rule has no
 /// height and still covers what it crosses.
 fn touches(a: Rect, b: Rect) -> bool {
@@ -618,6 +636,8 @@ struct Boundary {
     in_text: bool,
     in_path: bool,
     marked: u32,
+    /// How deep in marked content the outermost layer (`/OC`) is; 0 for none.
+    optional: u32,
 }
 
 /// The page's top-level operators walked once, keeping the state at every
@@ -629,6 +649,10 @@ struct Walk {
     end_depth: usize,
     /// Every `Q` that had no `q` to restore, by stream.
     stray_restores: Vec<(usize, Range<usize>)>,
+    /// Every `sh`: it fills the clip, and is no item of the page.
+    shadings: Vec<(usize, usize)>,
+    /// Every `Do`, with the name it draws.
+    drawn: Vec<((usize, usize), String)>,
     /// `(parent, clip)`.
     clips: Vec<(Option<usize>, Clip)>,
     /// `(parent, gs operator)`.
@@ -665,6 +689,8 @@ impl Walk {
             boundaries: Vec::new(),
             end_depth: 0,
             stray_restores: Vec::new(),
+            shadings: Vec::new(),
+            drawn: Vec::new(),
             clips: Vec::new(),
             states: Vec::new(),
         };
@@ -679,6 +705,7 @@ impl Walk {
         let mut in_text = false;
         let mut text_clips = false;
         let mut marked: u32 = 0;
+        let mut optional: u32 = 0;
         let mut path: Vec<u8> = Vec::new();
         let mut clip_rule: Option<String> = None;
 
@@ -695,6 +722,7 @@ impl Walk {
                     in_text,
                     in_path: !path.is_empty(),
                     marked,
+                    optional,
                 });
                 let verbatim = || stream.bytes[operation.span.clone()].to_vec();
                 match operation.operator.as_str() {
@@ -760,9 +788,24 @@ impl Walk {
                             text_clips = true;
                         }
                     }
+                    "sh" => walk.shadings.push((stream_index, operation.span.start)),
+                    "Do" => {
+                        if let Some(Operand::Name(name)) = operation.operands.first() {
+                            let at = (stream_index, operation.span.start);
+                            walk.drawn.push((at, name.clone()));
+                        }
+                    }
                     "BMC" | "BDC" => marked += 1,
                     "EMC" => marked = marked.saturating_sub(1),
                     _ => {}
+                }
+                if optional == 0 || optional > marked {
+                    let tag = operation
+                        .operands
+                        .first()
+                        .filter(|_| operation.operator == "BDC");
+                    let layer = matches!(tag, Some(Operand::Name(tag)) if tag == "OC");
+                    optional = if layer { marked } else { 0 };
                 }
             }
             walk.boundaries.push(Boundary {
@@ -776,6 +819,7 @@ impl Walk {
                 in_text,
                 in_path: !path.is_empty(),
                 marked,
+                optional,
             });
         }
         walk.end_depth = stack.len();
@@ -810,14 +854,17 @@ impl Walk {
     /// text object, path or marked content, and no clip or `gs` there that a
     /// member was not painted under itself.
     fn valid(&self, boundary: &Boundary, members: &[Member]) -> bool {
+        (members.iter()).all(|member| self.valid_for(boundary, &member.state))
+    }
+
+    /// The same for one thing painted in `state`.
+    fn valid_for(&self, boundary: &Boundary, state: &Boundary) -> bool {
         !boundary.in_text
             && !boundary.in_path
             && boundary.marked == 0
             && boundary.ctm.invert().is_some()
-            && members.iter().all(|member| {
-                is_ancestor(&self.clips, boundary.clip, member.state.clip)
-                    && is_ancestor(&self.states, boundary.gs, member.state.gs)
-            })
+            && is_ancestor(&self.clips, boundary.clip, state.clip)
+            && is_ancestor(&self.states, boundary.gs, state.gs)
     }
 
     fn first_valid_from(
