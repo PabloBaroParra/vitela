@@ -15,12 +15,15 @@
 
 use std::sync::Arc;
 
-use pdf_document::Document;
+use pdf_document::{Document, PageId};
+use pdf_edit::Selection;
 use pdf_manip::LopdfDocument;
 use pdf_save::tracked::{Saved, Tracked, TrackedSession};
 use pdf_save::{CheckpointSession, Checkpoints};
 
-use crate::app::state::{DocumentSession, ImportedSource, SaveBacking};
+use crate::app::state::{
+    ContentSelection, DocumentSession, ImportedSource, SaveBacking, SelectedTextBlock,
+};
 
 /// The parts of a session a checkpoint reads and swaps, and the groups and
 /// locks that follow their items across it.
@@ -287,22 +290,82 @@ pub(crate) fn reselect_after_step(session: &mut DocumentSession, undo: bool) {
     super::path::reread_selected(session);
 }
 
-/// Finds the selected image or shape again after recording an edit took a
-/// checkpoint, as [`reselect_after_step`] does: the new base showed the same
-/// page before that edit was queued on it. One that cannot be told is let go
-/// of: under the id it had, the next command would name another item.
+/// Forgets every page's parsed content after recording an edit took a
+/// checkpoint, and finds what is selected again, as [`reselect_after_step`]
+/// does: the new base showed the same page before that edit was queued on it.
+/// What cannot be told is let go of: under the id it had, the next command
+/// would name another item.
 pub(super) fn reselect_after_checkpoint(session: &mut DocumentSession) {
+    let block = session.selected_text_block.take();
+    let several = session.content_selection.take();
+    forget_page_content(session);
     let Some(document) = session.document_model.as_mut() else {
         return;
     };
     let log = std::mem::take(&mut document.pending_edits);
     super::image::reselect_after_checkpoint(session);
     super::path::reselect_after_base_swap(session);
+    let block = block.and_then(|block| {
+        let held = Selection {
+            runs: super::style_toggles::runs_of(&block.run, &block.block),
+            ..Selection::default()
+        };
+        Some((block.page_index, followed(session, &held)?))
+    });
+    let several = several
+        .and_then(|several| Some((several.page_index, followed(session, &several.members)?)));
     if let Some(document) = session.document_model.as_mut() {
         document.pending_edits = log;
     }
     super::image::reread_selected(session);
     super::path::reread_selected(session);
+    session.selected_text_block = block.and_then(|(page_index, held)| {
+        let (run, block) = super::model::as_block(reread(session, &held)?.runs);
+        Some(SelectedTextBlock {
+            page_index,
+            run,
+            block,
+        })
+    });
+    session.content_selection = several.and_then(|(page_index, held)| {
+        let members = reread(session, &held)?;
+        Some(ContentSelection {
+            page_index,
+            members,
+        })
+    });
+}
+
+/// What `held` is on the page a checkpoint wrote, or `None` unless all of it
+/// can be told. The queue must be empty, as it was when that was written.
+fn followed(session: &DocumentSession, held: &Selection) -> Option<Selection> {
+    let content = super::image::pending_content(session, page_of(held)?)?;
+    let found = pdf_save::checkpoint::follow_selection(held, &content)?;
+    Some(Selection {
+        runs: found.runs.into_iter().flatten().collect(),
+        images: found.images,
+        paths: found.paths,
+    })
+}
+
+/// `held` as its page shows it now, each item by its id, or `None` when one
+/// of them is no longer there.
+fn reread(session: &DocumentSession, held: &Selection) -> Option<Selection> {
+    let content = super::image::pending_content(session, page_of(held)?)?;
+    let runs = held.runs.iter().map(|run| content.text_run(run.id));
+    let images = held.images.iter().map(|image| content.image(image.id));
+    let paths = held.paths.iter().map(|path| content.path(path.id));
+    Some(Selection {
+        runs: runs.map(|run| run.cloned()).collect::<Option<_>>()?,
+        images: images.map(|image| image.cloned()).collect::<Option<_>>()?,
+        paths: paths.map(|path| path.cloned()).collect::<Option<_>>()?,
+    })
+}
+
+fn page_of(held: &Selection) -> Option<PageId> {
+    (held.runs.first().map(|run| run.page))
+        .or_else(|| held.images.first().map(|image| image.page))
+        .or_else(|| held.paths.first().map(|path| path.page))
 }
 
 /// One step of the live queue, back when `undo`. `false` when there is none.

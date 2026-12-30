@@ -294,7 +294,7 @@ fn shown_target(state: &ViewerState) -> Option<Target> {
 }
 
 /// A block's runs, or the run standing alone.
-fn runs_of(run: &TextRun, block: &[TextRun]) -> Vec<TextRun> {
+pub(super) fn runs_of(run: &TextRun, block: &[TextRun]) -> Vec<TextRun> {
     if block.is_empty() {
         vec![run.clone()]
     } else {

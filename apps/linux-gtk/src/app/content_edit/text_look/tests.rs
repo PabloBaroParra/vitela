@@ -1,6 +1,7 @@
 //! The rows through their widgets: what they say of each selection, one undo
 //! step per change, what stays selected, and what greys them.
 
+mod family;
 mod spacing;
 
 use gtk::prelude::*;
@@ -69,16 +70,12 @@ fn pick(fixture: &Fixture, points: &[(f64, f64)]) {
 /// What the card says, row by row; a hidden row is nothing.
 fn said(viewer: &Viewer) -> [String; 5] {
     let rows = rows(viewer);
-    let of = |reading: &Reading| {
-        let shown = reading.value.get_visible() && reading.caption.get_visible();
-        if shown {
-            reading.value.text().to_string()
-        } else {
-            String::new()
-        }
-    };
+    let font = rows
+        .font
+        .selected_item()
+        .and_downcast::<gtk::StringObject>();
     [
-        of(&rows.font),
+        font.expect("a font").string().to_string(),
         rows.size.text().to_string(),
         rows.color_text.text().to_string(),
         aligned(rows).unwrap_or_default(),
@@ -547,10 +544,16 @@ fn gtk_ui_the_rows_follow_the_tab_in_front() {
     crate::app::content_edit::open_edit_pdf(viewer);
     select_line(viewer, "Nine");
     assert_eq!(said(viewer)[1], "9");
+    family::pick_family(viewer, pdf_document::FontFamily::Courier);
+    // A refresh under way holds the tab.
+    let idle = || !viewer.state.borrow().preview_refresh_in_flight;
+    assert!(wait_until(idle));
+    assert_eq!(said(viewer)[0], "Courier");
     rows(viewer).size.set_text("50");
 
     crate::app::tabs::switch_to(viewer, 0);
     select_line(viewer, "Blue");
+    assert_eq!(said(viewer)[0], "Helvetica");
     assert_eq!(said(viewer)[1], "20", "what was half typed is dropped");
     rows(viewer).size.emit_activate();
     assert_eq!(steps(viewer), 0, "typed for the other document");
@@ -787,7 +790,7 @@ fn gtk_ui_the_rows_are_named_in_both_languages_and_do_not_widen_the_panel() {
 #[test]
 fn every_message_exists_in_both_languages() {
     let more = [
-        "edit-text-look-reading",
+        "edit-text-look-font-name",
         "edit-text-look-size-name",
         "edit-text-look-size-name-mixed",
         "edit-text-look-spacing-name",

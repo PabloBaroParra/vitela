@@ -289,3 +289,68 @@ fn a_look_is_read_after_another_text_is_moved() {
     let program = pdf_save::text_run_font_program_of(document, base, sources, &hello);
     assert_eq!(program.unwrap(), None);
 }
+
+/// Nothing tells two equal words in one place apart once the page is painted
+/// in another order: neither is said to look like the other.
+#[test]
+fn of_two_equal_words_in_one_place_neither_is_taken_for_the_other() {
+    let mut session = open(b"BT /F1 12 Tf 40 200 Td (Hello) Tj 0 0 Td (Hello) Tj ( world) Tj ET");
+    let mut hellos = shown_runs(&session, "Hello");
+    let red = hellos.pop().expect("two words");
+    for (word, fill) in [(hellos, None), (vec![red], Some(RED))] {
+        let mut command = in_family(word, FontFamily::Courier);
+        if let Command::SetTextStyle { fill: asked, .. } = &mut command {
+            *asked = fill;
+        }
+        session.try_record(command).expect("the word takes it");
+    }
+    let item = run(&session, " world");
+    let to = Rect {
+        y: 100.0,
+        ..item.bbox
+    };
+    (session.try_record(Command::MoveTextRun { item, to })).unwrap();
+
+    let words = shown_runs(&session, "Hello");
+    assert_eq!(words.len(), 2);
+    assert!(same(words[0].bbox, words[1].bbox));
+    for word in words {
+        let sources = ImportedSources::none();
+        let style = pdf_save::text_run_style_of(&session.document, &session.base, sources, &word);
+        assert!(style.is_err(), "{style:?}");
+    }
+}
+
+/// A card asks how a text looks in both of these ways.
+#[test]
+fn the_family_is_shown_after_another_text_is_moved() {
+    for (moved, y) in [(" world", 100.0), ("Hello", 60.0)] {
+        let mut session = open(HELLO);
+        give(&mut session, &["Hello"], FontFamily::Courier);
+        let item = run(&session, moved);
+        let to = Rect { y, ..item.bbox };
+        (session.try_record(Command::MoveTextRun { item, to })).unwrap();
+        let faces = [("Hello", "Courier"), (" world", "Helvetica")];
+        for (text, face) in faces {
+            assert_eq!(font_of(&session, text), face, "{moved}: {text}");
+            let selection = Selection {
+                runs: vec![run(&session, text)],
+                ..Selection::default()
+            };
+            let (document, base) = (&session.document, &session.base);
+            let sources = ImportedSources::none();
+            let offer = pdf_save::selection_offer_of(document, base, sources, &selection);
+            let styles = offer.text.expect("the page tells");
+            assert_eq!(styles[0].style.base_font, face, "{moved}: {text}");
+            assert_eq!(styles[0].style.font_size, 12.0);
+        }
+        let runs = [run(&session, "Hello")];
+        let (document, base) = (&session.document, &session.base);
+        let sources = ImportedSources::none();
+        let retype =
+            pdf_save::retype_text_block_of(document, base, sources, &runs, "Hola", false).unwrap();
+        session.try_record(retype.unwrap()).unwrap();
+        set(&mut session, &["Hola"], Some(20.0), Some(RED));
+        assert_eq!(font_of(&session, "Hola"), "Courier");
+    }
+}

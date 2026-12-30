@@ -92,7 +92,7 @@ pub(crate) struct AppearanceCard {
     written: Rc<Written>,
 }
 
-fn font_label(font: FontFamily) -> &'static str {
+pub(crate) fn font_label(font: FontFamily) -> &'static str {
     match font {
         FontFamily::Helvetica => "Helvetica",
         FontFamily::TimesRoman => "Times Roman",
@@ -183,12 +183,7 @@ impl AppearanceCard {
             ])
         };
         let list_row = |key: &str, items: &[&str], row: i32| {
-            let list = DropDown::new(Some(StringList::new(items)), None::<gtk::Expression>);
-            // The items are read whole in the open list; the button gives up
-            // their ends before it widens the panel.
-            list.set_list_factory(list.factory().as_ref());
-            list.set_factory(Some(&ellipsized()));
-            list.set_hexpand(true);
+            let list = narrow_list(&StringList::new(items));
             let caption = caption(&tr(key), list.upcast_ref(), row);
             grid.attach(&list, 1, row, 2, 1);
             (list.clone(), Row(vec![caption.upcast(), list.upcast()]))
@@ -307,6 +302,16 @@ impl AppearanceCard {
         self.color.set_sensitive(false);
         self.recent_colors.set_sensitive(false);
     }
+}
+
+/// A list of `items`, read whole while it is open; the button gives up their
+/// ends before it widens the panel.
+pub(crate) fn narrow_list(items: &StringList) -> DropDown {
+    let list = DropDown::new(Some(items.clone()), None::<gtk::Expression>);
+    list.set_list_factory(list.factory().as_ref());
+    list.set_factory(Some(&ellipsized()));
+    list.set_hexpand(true);
+    list
 }
 
 /// Draws a list's chosen item in whatever room the button has.

@@ -12,10 +12,15 @@ use super::fonts;
 use crate::app::state::DocumentSession;
 
 /// The font family a document's font resource resolved to, per
-/// (document, page, resource), so opening the editor over the same font
-/// again neither extracts its program nor registers it a second time. The
-/// document is held weakly: one dropped takes its entries' meaning with it.
-type FamilyCacheEntry = (Weak<LopdfDocument>, PageId, String, Option<String>);
+/// (document, page, resource, font), so opening the editor over the same font
+/// again neither extracts its program nor registers it a second time. The font
+/// is part of it since an edit in the queue can write some of the text of a
+/// resource in another (#1072). The document is held weakly: one dropped takes
+/// its entries' meaning with it.
+type FamilyCacheEntry = (Weak<LopdfDocument>, FontKey, Option<String>);
+
+/// A font of a document: the page, its resource name there, and its own name.
+type FontKey = (PageId, String, String);
 
 thread_local! {
     static FAMILIES: RefCell<Vec<FamilyCacheEntry>> = const { RefCell::new(Vec::new()) };
@@ -80,41 +85,40 @@ pub(super) fn read_style(
         }
     }
 
-    read.family = cached_family(&backing.base, run).unwrap_or_else(|| {
+    let key = (
+        run.page,
+        run.resource_font_name.clone(),
+        read.base_font.clone(),
+    );
+    read.family = cached_family(&backing.base, &key).unwrap_or_else(|| {
         let family = pdf_save::text_run_font_program_of(document, &backing.base, sources, run)
             .ok()
             .flatten()
             .and_then(|program| fonts::register(font_map, &program));
-        remember_family(&backing.base, run, family.clone());
+        remember_family(&backing.base, key, family.clone());
         family
     });
     read
 }
 
-/// The family cached for `run`'s font in `base`: `Some(None)` when it is
+/// The family cached for the font `key` in `base`: `Some(None)` when it is
 /// known to have none, `None` when it has not been looked up.
-fn cached_family(base: &Arc<LopdfDocument>, run: &TextRun) -> Option<Option<String>> {
+fn cached_family(base: &Arc<LopdfDocument>, key: &FontKey) -> Option<Option<String>> {
     FAMILIES.with(|families| {
         let mut families = families.borrow_mut();
         families.retain(|(document, ..)| document.strong_count() > 0);
         families
             .iter()
-            .find(|(document, page, resource, _)| {
-                std::ptr::eq(document.as_ptr(), Arc::as_ptr(base))
-                    && *page == run.page
-                    && *resource == run.resource_font_name
+            .find(|(document, of, _)| {
+                std::ptr::eq(document.as_ptr(), Arc::as_ptr(base)) && of == key
             })
             .map(|(.., family)| family.clone())
     })
 }
 
-fn remember_family(base: &Arc<LopdfDocument>, run: &TextRun, family: Option<String>) {
+fn remember_family(base: &Arc<LopdfDocument>, key: FontKey, family: Option<String>) {
     FAMILIES.with(|families| {
-        families.borrow_mut().push((
-            Arc::downgrade(base),
-            run.page,
-            run.resource_font_name.clone(),
-            family,
-        ));
+        let entry = (Arc::downgrade(base), key, family);
+        families.borrow_mut().push(entry);
     });
 }

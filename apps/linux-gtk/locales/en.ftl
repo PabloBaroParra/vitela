@@ -438,8 +438,8 @@ edit-text-look-align-justified = Justify the lines, from edge to edge but for th
 edit-text-look-spacing-name = Line spacing of the selected paragraph, in points
 edit-text-look-mixed = Mixed
 edit-text-look-unknown = Unknown
-# $caption (String) - the name of the row, such as edit-text-look-font; $value (String) - what it says.
-edit-text-look-reading = { $caption }: { $value }
+# $font (String) - the name of a font, edit-text-look-mixed or edit-text-look-unknown.
+edit-text-look-font-name = Font of the selected text: { $font }
 edit-text-look-size-name = Size of the selected text, in points
 edit-text-look-size-name-mixed = Size of the selected text, in points: mixed
 edit-text-look-letters-name = Letter spacing of the selected text, in points

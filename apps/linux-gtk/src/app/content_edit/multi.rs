@@ -630,13 +630,8 @@ pub(super) fn commit_placement(
             None => command::record_batch(session, pdf_edit::place_selection(&members, &placed)),
         };
         if result.is_ok() {
-            // As after a group move: the selection follows its members,
-            // unless a checkpoint gave them ids of a new base.
-            session.content_selection = (session.content_checkpoints.generation() == generation)
-                .then_some(ContentSelection {
-                    page_index,
-                    members: placed,
-                });
+            // As after a group move: the selection follows its members.
+            follow_members(session, generation, page_index, placed);
         }
         result
     };
@@ -650,10 +645,8 @@ pub(super) fn commit_placement(
 /// Moves the selection held on `page_index` by `(dx, dy)` as one undo step;
 /// `None` when nothing is held there.
 ///
-/// The selection follows its members to their new boxes — unless the move
-/// went through a checkpoint, which wrote the queue into a new base whose
-/// items carry ids of their own: kept, the selection would name items that
-/// base does not hold, and the next drag or delete would fail on them.
+/// The selection follows its members to their new boxes
+/// ([`follow_members`]).
 fn move_held_selection(
     session: &mut DocumentSession,
     page_index: usize,
@@ -671,13 +664,32 @@ fn move_held_selection(
         // The overlay reads every member back at its new box under the same
         // id, so the selection follows them there, and a second drag folds
         // into this batch.
-        session.content_selection =
-            (session.content_checkpoints.generation() == generation).then(|| ContentSelection {
-                page_index,
-                members: translated(&members, dx, dy),
-            });
+        follow_members(
+            session,
+            generation,
+            page_index,
+            translated(&members, dx, dy),
+        );
     }
     Some(result)
+}
+
+/// Selects `members`, what a recorded edit made of the selection, unless it
+/// went through a checkpoint since `generation`: that wrote the queue into a
+/// new base whose items carry ids of their own, and has found the selection
+/// again there, or let go of it (`checkpoint::reselect_after_checkpoint`).
+fn follow_members(
+    session: &mut DocumentSession,
+    generation: u64,
+    page_index: usize,
+    members: Selection,
+) {
+    if session.content_checkpoints.generation() == generation {
+        session.content_selection = Some(ContentSelection {
+            page_index,
+            members,
+        });
+    }
 }
 
 /// Deletes every selected item as one undo step. Returns whether there was a
@@ -955,16 +967,15 @@ mod tests {
     }
 
     /// A drag that had to go through a checkpoint lands in a new base whose
-    /// items carry ids of their own: the selection is let go rather than
-    /// kept naming items that base does not hold. A drag that did not keeps
-    /// following its members.
+    /// items carry ids of their own: the selection names those, where the
+    /// drag put them, and the next drag finds them.
     ///
     /// The checkpoint is forced the way a reader meets it: a paragraph
     /// retyped onto one more line, then only its first line dragged — a
     /// move the queue cannot take without keeping the inserted line beside
     /// it (`pdf_save::record_content_batch`).
     #[test]
-    fn a_selection_moved_through_a_checkpoint_is_let_go() {
+    fn a_selection_moved_through_a_checkpoint_is_found_again() {
         use crate::app::test_fixtures::{checkpointable_session, shown_runs};
 
         let mut session = checkpointable_session(&["First line", "Second line"]);
@@ -988,7 +999,17 @@ mod tests {
             .expect("the move records");
 
         assert_eq!(session.content_checkpoints.generation(), 1);
-        assert!(session.content_selection.is_none());
+        let held = |session: &DocumentSession| {
+            let held = session.content_selection.as_ref().expect("still selected");
+            held.members.runs.clone()
+        };
+        let moved = shown_runs(&session);
+        let moved = moved.iter().find(|run| run.text == "First line");
+        assert_eq!(held(&session).iter().collect::<Vec<_>>(), [moved.unwrap()]);
+        move_held_selection(&mut session, 0, 10.0, 0.0)
+            .expect("a selection is held")
+            .expect("the second move records");
+        assert_eq!(held(&session).len(), 1);
     }
 
     #[test]
