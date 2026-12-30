@@ -592,9 +592,9 @@ pub fn remove_text_run(
     })
 }
 
-/// Applies `edit` to `item`'s run, then takes the run's tagged lines off the
-/// page (`shift` `None`) or moves them by `shift` in page space — all on a
-/// copy that replaces `document` only once everything is written.
+/// Takes the tagged lines of `item`'s run off the page (`shift` `None`) or
+/// moves them by `shift` in page space, then applies `edit` to the run — all
+/// on a copy that replaces `document` only once everything is written.
 fn with_run_lines(
     document: &mut Document,
     page_object: ObjectId,
@@ -611,8 +611,11 @@ fn with_run_lines(
         return edit(document);
     }
     let mut working = document.clone();
-    edit(&mut working)?;
+    // The lines first: `located` has them in the page's streams as they are
+    // now, and one may be in the stream `edit` replaces. `edit` reads the page
+    // again and finds the run where it was.
     decoration::rewrite(&mut working, page_object, &located, &lines, shift)?;
+    edit(&mut working)?;
     *document = working;
     Ok(())
 }
