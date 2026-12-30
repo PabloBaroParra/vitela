@@ -11,6 +11,7 @@ use crate::app::i18n::tr;
 use crate::app::state::{DocumentSession, Viewer};
 
 use super::super::command::{annotate_refusal, command_if, model, record_checked};
+use super::super::duplicate::page_frame;
 use super::super::edit::COMMENT_LOCKED_CHANGE;
 use super::super::SELECTION_GONE;
 
@@ -24,9 +25,11 @@ pub(super) fn restyle(viewer: &Viewer, change: impl FnOnce(&mut TextStyle)) {
         let AnnotationKind::FreeText { rect, style, .. } = &after.kind else {
             return Err(tr(SELECTION_GONE));
         };
-        // The page's lower edge is y = 0 here, as it is for every annotation:
-        // see `geometry::clamped_to_page` and `pdf_render::place_rect`.
-        let room = rect.y;
+        // Down to the page's own lower edge, which is y = 0 only when its
+        // visible box starts there. Down is the text's, along the page's y
+        // whatever its turn, so a turned page asks for the same edge.
+        let lower_edge = page_frame(session, after.page).map_or(0.0, |(_, page)| page.bottom);
+        let room = rect.y - lower_edge;
         let mut style = *style;
         change(&mut style);
         pdf_annotate::restyle_free_text(&mut after, style, room).map_err(|error| match error {
