@@ -26,6 +26,7 @@ import type {
   FlattenedDocument,
   FormField,
   FreeTextLayout,
+  FreeTextStyle,
   DuplicatedDocument,
   ImportedDocument,
   OpenedDocument,
@@ -96,7 +97,13 @@ export type EngineRequest =
   | { readonly kind: 'comments'; readonly document: DocumentHandle }
   | { readonly kind: 'commentThreads'; readonly document: DocumentHandle }
   | { readonly kind: 'formFields'; readonly document: DocumentHandle }
-  | { readonly kind: 'freeTextLayout'; readonly contents: string; readonly widthPt: number; readonly heightPt: number }
+  | {
+      readonly kind: 'freeTextLayout';
+      readonly contents: string;
+      readonly widthPt: number;
+      readonly heightPt: number;
+      readonly style?: Partial<FreeTextStyle>;
+    }
   | {
       readonly kind: 'stampPlacement';
       readonly document: DocumentHandle;

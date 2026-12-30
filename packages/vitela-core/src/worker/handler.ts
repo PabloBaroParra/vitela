@@ -69,7 +69,7 @@ export async function handleRequest(engine: Engine, { id, request }: RequestEnve
       case 'formFields':
         return result(id, await engine.formFields(request.document));
       case 'freeTextLayout':
-        return result(id, await engine.freeTextLayout(request.contents, request.widthPt, request.heightPt));
+        return result(id, await engine.freeTextLayout(request.contents, request.widthPt, request.heightPt, request.style));
       case 'stampPlacement': {
         const { document, pageIndex, image, anchor } = request;
         return result(id, await engine.stampPlacement(document, pageIndex, image, anchor));

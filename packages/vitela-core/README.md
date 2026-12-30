@@ -98,14 +98,23 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   1 to 100; `dash`, `solid`, `dashed` or `dotted`), each part of it 1 pt,
   opaque and solid when left out; `restrokeAnnotation` changes the parts it
   names of one already there, and the snapshot says what each has
-  (`Annotation.stroke`). A value out of range rejects with
-  `UnsupportedOperation`. Annotation edits change no pixels — the preview leaves the
+  (`Annotation.stroke`). A text box takes an optional `style`
+  (`FreeTextStyle`: `font`, `helvetica`, `timesRoman` or `courier`; `sizePt`, 4
+  to 400; `color`), black 12 pt Helvetica in what is left out;
+  `restyleFreeText` changes the parts it names, and grows the box down when its
+  text no longer fits; the snapshot has it (`Annotation.style`). Both reject
+  with `TextBoxTooNarrow` when one letter would be wider than the box and with
+  `TextBoxNoRoom` when the page ends before the text does (an `addFreeText`
+  only when it is given a `style`); a new box is never grown, so text that runs
+  past it with page to spare is added clipped. A value out of range rejects with
+  `UnsupportedOperation`, as `restyleFreeText` does for what is no text box
+  (`AnnotationNotFound` for one that is gone). Annotation edits change no pixels — the preview leaves the
   session's annotations out — so the UI draws them itself from
   `EditedDocument.annotations` (the same list `annotations(handle)` answers),
   and they cost no preview refresh. One markup box is one annotation: mark up
   a selection over three lines with three edits. `DocumentInfo` says whether
   annotating is allowed (`annotationEditingAllowed`); a refused edit rejects
-  with `EditNotPermitted`, free text Helvetica cannot show with
+  with `EditNotPermitted`, free text its font cannot show with
   `EncodingGap`, an undecodable stamp with `InvalidImage`, an unknown id with
   `AnnotationNotFound`. `comments(handle)` lists the file's own comments
   (read-only) and the session's notes; `commentThreads(handle)` lists them
@@ -126,7 +135,7 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   file drew. A locked thread rejects with `UnsupportedOperation`. The list is not
   refused for permissions: check `textExtractionAllowed` before taking the text
   out of the document. `freeTextLayout` lays text out the way
-  a free-text box will draw it; `stampPlacement` sizes a dropped image. A
+  a free-text box will draw it (with that `style`, if one is given); `stampPlacement` sizes a dropped image. A
   stamp's image is copied to the worker, not transferred, and the engine
   never hands it back: keep it to draw the stamp.
   Forms: `formFields(handle)` lists the document's AcroForm fields
@@ -514,7 +523,7 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   init message that `createEngine` sends.
 - `EngineError`, `errorKind`, `errorMessage`, and the kind constants
   `PASSWORD_REQUIRED`, `WRONG_PASSWORD`, `TEXT_EXTRACTION_DENIED`,
-  `SIGNATURES_WOULD_BE_INVALIDATED`, `EDIT_NOT_PERMITTED`, `ENCODING_GAP`,
+  `SIGNATURES_WOULD_BE_INVALIDATED`, `EDIT_NOT_PERMITTED`, `ENCODING_GAP`, `TEXT_BOX_NO_ROOM`, `TEXT_BOX_TOO_NARROW`,
   `ANNOTATION_NOT_FOUND`, `INVALID_IMAGE`, `FORM_FIELD_NOT_FOUND`.
 - Types: `Engine`, `DocumentHandle`, `DocumentInfo`, `OpenedDocument`,
   `Edit`, `PageEdit`, `AnnotationEdit`, `MarkupKind`, `FormEdit`,
@@ -523,7 +532,7 @@ failure kind (`PasswordRequired`, `WrongPassword`, `TextExtractionDenied`,
   `ContentFontKind`, `TextBlock`, `TextLine`, `TextRunStyle`,
   `EditedDocument`, `Annotation`, `Comment`, `CommentReply`, `CommentThread`, `ReviewStatus`,
   `FormField`,
-  `RadioButton`, `FreeTextLayout`, `FreeTextLine`, `Rgb`,
+  `RadioButton`, `FreeTextLayout`, `FreeTextLine`, `FreeTextFont`, `FreeTextStyle`, `Rgb`,
   `PageRect`, `DocumentBlock`, `BlockSource`, `PreparedImport`,
   `ImportedDocument`, `DuplicatedDocument`, `DuplicateNote`, `PageSize`, `PagePoint`, `PageRects`, `RenderedPage`,
   `SearchHit`, `SearchOptions`, `TextSelection`, and the protocol types `MessagePortLike`,

@@ -13,7 +13,7 @@ import { documentEngine } from './documentEngine.js';
 import { coreEdits, coreFunctions } from './engine.js';
 import { pageArguments } from './pageText.js';
 import { instantiatePdfium, type PdfiumModule } from './pdfium.js';
-import { FORM_FIELD_NOT_FOUND } from '../core/errors.js';
+import { FORM_FIELD_NOT_FOUND, TEXT_BOX_TOO_NARROW } from '../core/errors.js';
 import type { ContentMembers, FormField, TransformChange } from '../core/types.js';
 import * as core from '../generated/engine/pdf_wasm.js';
 
@@ -424,6 +424,24 @@ describe('real pdfium chromium/7763 + core/pdf-wasm', () => {
     expect(thread).toMatchObject({ pageIndex: 0, subtype: 'Text', contents: 'Mine', author: null, date: null, color: null, resolved: false, status: null, annotationId: 2, replies: [], listed: [{ contents: 'Mine', author: null }] });
     expectBox(thread!.rect, { left: 300, top: 300, width: 20, height: 20 });
     await expect(engine.freeTextLayout('日', 100, 40)).rejects.toMatchObject({ name: 'EncodingGap' });
+
+    // The look of a text box, from its preview to the page and back out of the core.
+    const style = { font: 'courier', sizePt: 18, color: { r: 200, g: 30, b: 10 } } as const;
+    // The page is drawn a quarter turn over: the box's own width is its drawn height.
+    const boxed = { left: 100, top: 400, width: 50, height: 200 };
+    const placed = await engine.applyEdit(handle, { kind: 'addFreeText', page: 0, rect: boxed, contents: 'One line and another', style });
+    const text = placed.annotations.at(-1)!;
+    expect(text).toMatchObject({ kind: 'freeText', style, layout: await engine.freeTextLayout('One line and another', 200, 50, style) });
+    const grown = await engine.applyEdit(handle, { kind: 'restyleFreeText', id: text.id, style: { sizePt: 40 } });
+    const box = grown.annotations.at(-1)!;
+    expect(box).toMatchObject({ style: { ...style, sizePt: 40 }, layout: { overflow: false } });
+    if (box.kind !== 'freeText') throw new Error('no text box');
+    expect(box.rect.width).toBeGreaterThan(50);
+    // The edge its text starts from stays where it was.
+    expect([box.rect.left, box.rect.left + box.rect.width].some((edge) => Math.abs(edge - 100) < 0.01 || Math.abs(edge - 150) < 0.01)).toBe(true);
+    await expect(engine.applyEdit(handle, { kind: 'restyleFreeText', id: text.id, style: { sizePt: 400 } })).rejects.toMatchObject({
+      name: TEXT_BOX_TOO_NARROW,
+    });
     await engine.close(handle);
   });
 

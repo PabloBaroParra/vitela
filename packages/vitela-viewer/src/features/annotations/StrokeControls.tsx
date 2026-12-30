@@ -61,7 +61,8 @@ interface ChoiceProps<T extends string | number> {
   readonly onChoose: (value: T) => void | Promise<unknown>;
 }
 
-function Choice<T extends string | number>({ label, value, options, onChoose }: ChoiceProps<T>) {
+/** A labelled dropdown whose choice shows at once (`usePending`); the text of a box has one too. */
+export function Choice<T extends string | number>({ label, value, options, onChoose }: ChoiceProps<T>) {
   const { shown, choose } = usePending(value);
   return (
     <label className="stroke-controls__choice">

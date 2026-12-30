@@ -31,6 +31,14 @@ export const en = {
   'annotations.dashSolid': 'Solid',
   'annotations.dashDashed': 'Dashed',
   'annotations.dashDotted': 'Dotted',
+  // The text of a text box: before placing it, and once it is selected.
+  'annotations.textGroup': 'Text',
+  'annotations.textFont': 'Font',
+  'annotations.textSize': 'Text size, in points',
+  'annotations.textSizeInvalid': 'The size of a box’s text is a number of points from 4 to 400. The field was put back.',
+  'annotations.textNoRoom': 'There is no room on the page for all of the text in that font and size.',
+  'annotations.textTooNarrow': 'One letter in that font and size is wider than the box. Widen the box or choose a smaller size.',
+  'annotations.textRestyled': 'Text: {font}, {size} pt, {color}.',
   'annotations.drawBlocked': 'This PDF does not allow annotations, so Ink, Shape, Note, Free text and Image are turned off.',
 
   // What an annotation is called.
@@ -144,6 +152,13 @@ export const es: Translation<typeof en> = {
   'annotations.dashSolid': 'Continua',
   'annotations.dashDashed': 'Discontinua',
   'annotations.dashDotted': 'Punteada',
+  'annotations.textGroup': 'Texto',
+  'annotations.textFont': 'Fuente',
+  'annotations.textSize': 'Tamaño del texto, en puntos',
+  'annotations.textSizeInvalid': 'El tamaño del texto de un cuadro es un número de puntos del 4 al 400. Se ha restaurado el campo.',
+  'annotations.textNoRoom': 'No hay sitio en la página para todo el texto con esa fuente y ese tamaño.',
+  'annotations.textTooNarrow': 'Una letra con esa fuente y ese tamaño es más ancha que el cuadro. Ensancha el cuadro o elige un tamaño menor.',
+  'annotations.textRestyled': 'Texto: {font}, {size} pt, {color}.',
   'annotations.drawBlocked': 'Este PDF no permite anotaciones, así que Tinta, Forma, Nota, Texto libre e Imagen están desactivadas.',
 
   'annotations.kindHighlight': 'Resaltado',

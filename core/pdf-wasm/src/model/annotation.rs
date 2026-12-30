@@ -23,20 +23,22 @@
 //! annotations itself, from [`DocumentModel::annotations`].
 
 use pdf_annotate::{AnnotationChange, FreeTextLayout, NewAnnotation};
-use pdf_document::{AnnotationId, AnnotationKind, Color, Command, Rect};
+use pdf_document::{Annotation, AnnotationId, AnnotationKind, Color, Command, Rect, TextStyle};
 use pdf_save::{Comment, EditClass, ListedThread};
 
 use super::DocumentModel;
 use crate::error::{EngineError, ErrorKind};
 
+mod box_style;
 mod stroke;
 
+pub use box_style::{font_name, BoxStyleChange};
 pub use stroke::{Stroke, StrokeChange};
 
 /// An annotation edit the web shell can ask for — `pdf-ffi`'s annotation
 /// `FfiEditCommand`s plus `insert_image_stamp`, and what `pdf-ffi` lacks: the
-/// line of a shape or an ink stroke (`AddStroked`, `Restroke`) and a copy
-/// (`Duplicate`), in core types. Pages are 0-based positions; geometry is in
+/// line of a shape or an ink stroke (`AddStroked`, `Restroke`), the look of a
+/// text box (`AddFreeText`, `RestyleText`) and a copy (`Duplicate`), in core types. Pages are 0-based positions; geometry is in
 /// the page's unrotated PDF space.
 #[derive(Debug, Clone, PartialEq)]
 pub enum AnnotationEdit {
@@ -52,6 +54,17 @@ pub enum AnnotationEdit {
         annotation: NewAnnotation,
         stroke: StrokeChange,
     },
+    /// Adds a text box whose look is the core's default with `style` applied
+    /// to it.
+    AddFreeText {
+        page: u32,
+        rect: Rect,
+        contents: String,
+        style: BoxStyleChange,
+    },
+    /// Changes the look of text box `id`, which grows down the page if its
+    /// text no longer fits.
+    RestyleText { id: u32, style: BoxStyleChange },
     /// Changes the line of shape or ink stroke `id`.
     Restroke { id: u32, stroke: StrokeChange },
     /// Moves, resizes, recolours or retexts annotation `id`.
@@ -120,6 +133,7 @@ pub enum AnnotationShape {
     FreeText {
         rect: Rect,
         contents: String,
+        style: TextStyle,
         layout: FreeTextLayout,
     },
 }
@@ -132,10 +146,13 @@ impl DocumentModel {
     /// for a retext or a restroke that leaves things as they were. Refused with
     /// `EditNotPermitted` when the document withholds the annotate
     /// permission (asked first), `PageIndexOutOfBounds`,
-    /// `AnnotationNotFound`, `EncodingGap` (free text Helvetica cannot
-    /// show), `InvalidImage` (a stamp that is no PNG/JPEG) or
+    /// `AnnotationNotFound`, `EncodingGap` (free text no font of a
+    /// box can show), `InvalidImage` (a stamp that is no PNG/JPEG) or
     /// `UnsupportedOperation` (a change the kind cannot take, an unusable
-    /// box, a stroke no line can have). Also `EditNotPermitted` for an edit of a comment the file
+    /// box, a stroke no line can have, a look no text box can have),
+    /// `TextBoxTooNarrow` (a letter wider than the text box) or
+    /// `TextBoxNoRoom` (text that would run off the page however far down its
+    /// box went). Also `EditNotPermitted` for an edit of a comment the file
     /// carries when the file's certification forbids changing it
     /// (`pdf_save::check_file_comment_edit`, asked once the edit is built).
     pub fn apply_annotation_edit(
@@ -156,18 +173,42 @@ impl DocumentModel {
                 }
                 command
             }
+            AnnotationEdit::AddFreeText {
+                page,
+                rect,
+                contents,
+                style,
+            } => {
+                let look = style.applied_to(pdf_annotate::default_free_text_style())?;
+                // Before it takes an id. Given no look, it is the core's as ever.
+                if style != BoxStyleChange::default() {
+                    box_style::check_fits(&rect, &contents, &look, self.lower_edge(page))?;
+                }
+                let new = NewAnnotation::FreeText { rect, contents };
+                let mut command = self.build_annotation(page, new)?;
+                // The box stays as it was drawn.
+                if let Command::AddAnnotation(added) = &mut command {
+                    if let AnnotationKind::FreeText { style, .. } = &mut added.kind {
+                        *style = look;
+                    }
+                }
+                command
+            }
             AnnotationEdit::Restroke { id, stroke } => {
-                let id = core_id(id);
-                let mut after = self
-                    .document
-                    .annotations
-                    .get(id)
-                    .cloned()
-                    .ok_or(pdf_annotate::AnnotateError::AnnotationNotFound(id))?;
-                stroke::restroke(&mut after.kind, &stroke)?;
-                match pdf_annotate::replace_annotation(&self.document.annotations, after)? {
+                match self.build_changed(id, |after| stroke::restroke(&mut after.kind, &stroke))? {
                     Some(command) => command,
                     // The line it already has: nothing to record.
+                    None => return Ok(None),
+                }
+            }
+            AnnotationEdit::RestyleText { id, style } => {
+                let restyled = self.build_changed(id, |after| {
+                    let page = self.document.render_index(after.page).unwrap_or_default();
+                    box_style::restyle(after, &style, self.lower_edge(page as u32))
+                })?;
+                match restyled {
+                    Some(command) => command,
+                    // The look it already has.
                     None => return Ok(None),
                 }
             }
@@ -197,6 +238,13 @@ impl DocumentModel {
         Ok(added)
     }
 
+    /// The y, in page space, the page at position `page` ends at: 0 unless its
+    /// box begins elsewhere. The text of a box stacks towards it at every turn.
+    fn lower_edge(&self, page: u32) -> f64 {
+        let sizes = self.page_sizes();
+        sizes.get(page as usize).map_or(0.0, |s| s.origin_y_pt)
+    }
+
     /// The command that adds `annotation` on the page at position `page`.
     fn build_annotation(
         &mut self,
@@ -212,6 +260,23 @@ impl DocumentModel {
             page,
             annotation,
         )?)
+    }
+
+    /// The command that leaves annotation `id` as `change` makes it; `None`
+    /// when that is how it is.
+    fn build_changed(
+        &self,
+        id: u32,
+        change: impl FnOnce(&mut Annotation) -> Result<(), EngineError>,
+    ) -> Result<Option<Command>, EngineError> {
+        let id = core_id(id);
+        let annotations = &self.document.annotations;
+        let mut after = annotations
+            .get(id)
+            .cloned()
+            .ok_or(pdf_annotate::AnnotateError::AnnotationNotFound(id))?;
+        change(&mut after)?;
+        Ok(pdf_annotate::replace_annotation(annotations, after)?)
     }
 
     /// The command that adds a copy of annotation `id` moved by (`dx`, `dy`).
@@ -298,9 +363,14 @@ impl DocumentModel {
                         contents: contents.clone(),
                     },
                     AnnotationKind::Stamp { rect, .. } => AnnotationShape::Stamp { rect: *rect },
-                    AnnotationKind::FreeText { rect, contents, .. } => AnnotationShape::FreeText {
+                    AnnotationKind::FreeText {
+                        rect,
+                        contents,
+                        style,
+                    } => AnnotationShape::FreeText {
                         rect: *rect,
                         contents: contents.clone(),
+                        style: *style,
                         // `Some` for every free-text entry of the snapshot.
                         layout: entry.free_text?,
                     },
@@ -343,18 +413,19 @@ impl DocumentModel {
 }
 
 /// How `contents` lays out in a free-text box of `width_pt` x `height_pt`
-/// with the default style — the same layout a stored box's snapshot carries
-/// and its saved appearance has (`pdf-ffi`'s `freetext_layout`). Blank text
-/// is no error (a dialog starts empty); a character Helvetica cannot show is
+/// with the default style and `style` applied to it — the same layout a stored
+/// box's snapshot carries and its saved appearance has. Blank text
+/// is no error (a dialog starts empty); a character its font cannot show is
 /// `EncodingGap`.
 pub fn free_text_layout(
     contents: &str,
     width_pt: f64,
     height_pt: f64,
+    style: &BoxStyleChange,
 ) -> Result<FreeTextLayout, EngineError> {
     Ok(pdf_annotate::layout_free_text(
         contents,
-        &pdf_annotate::default_free_text_style(),
+        &style.applied_to(pdf_annotate::default_free_text_style())?,
         width_pt,
         height_pt,
     )?)

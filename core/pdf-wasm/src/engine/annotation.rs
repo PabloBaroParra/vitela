@@ -17,7 +17,7 @@ use super::edit::Edit;
 use super::{js_error, EditCommand, Engine};
 use crate::convert::annotation::{points_from_flat, rect, rect_values, unpack_rgb};
 use crate::dto::{AnnotationEntry, CommentEntry, CommentThreadEntry, FreeTextLines};
-use crate::model::{AnnotationEdit, StrokeChange};
+use crate::model::{AnnotationEdit, BoxStyleChange, StrokeChange};
 
 fn add(page: u32, annotation: NewAnnotation) -> EditCommand {
     EditCommand(Edit::Annotation(AnnotationEdit::Add { page, annotation }))
@@ -33,6 +33,14 @@ fn add_stroked(page: u32, annotation: NewAnnotation, stroke: StrokeChange) -> Ed
 
 fn change(id: u32, change: AnnotationChange) -> EditCommand {
     EditCommand(Edit::Annotation(AnnotationEdit::Change { id, change }))
+}
+
+fn box_style(font: Option<String>, size_pt: Option<f64>, rgb: Option<u32>) -> BoxStyleChange {
+    BoxStyleChange {
+        font,
+        size_pt,
+        color: rgb.map(unpack_rgb),
+    }
 }
 
 #[wasm_bindgen]
@@ -143,9 +151,16 @@ impl EditCommand {
         )
     }
 
-    /// A visible text box (`/FreeText`). `EncodingGap` on apply when the
-    /// text holds a character Helvetica cannot show.
+    /// A visible text box (`/FreeText`), its text in black 12 pt Helvetica
+    /// unless `font` (`helvetica`, `timesRoman` or `courier`), `sizePt` (4 to
+    /// 400) or `rgb` say otherwise. On apply, `EncodingGap` when the text
+    /// holds a character its font cannot show and `UnsupportedOperation` for
+    /// a look it cannot have. Given any of the three, also `TextBoxTooNarrow`
+    /// when one letter is wider than the box, and `TextBoxNoRoom` when the
+    /// page ends before the text does, however far down the box went; text
+    /// that only runs past the box is added as it is.
     #[wasm_bindgen(js_name = addFreeText)]
+    #[allow(clippy::too_many_arguments)]
     pub fn add_free_text(
         page: u32,
         x: f64,
@@ -153,14 +168,35 @@ impl EditCommand {
         width: f64,
         height: f64,
         contents: String,
+        font: Option<String>,
+        #[wasm_bindgen(js_name = sizePt)] size_pt: Option<f64>,
+        rgb: Option<u32>,
     ) -> Self {
-        add(
+        EditCommand(Edit::Annotation(AnnotationEdit::AddFreeText {
             page,
-            NewAnnotation::FreeText {
-                rect: rect(x, y, width, height),
-                contents,
-            },
-        )
+            rect: rect(x, y, width, height),
+            contents,
+            style: box_style(font, size_pt, rgb),
+        }))
+    }
+
+    /// Changes the look of text box `id`: what is given, the rest kept (see
+    /// `addFreeText` for what each takes). A box whose text no longer fits
+    /// grows down, its first line kept in place. On apply, `TextBoxNoRoom`
+    /// when the page ends first, `TextBoxTooNarrow` when one letter would be
+    /// wider than the box, `UnsupportedOperation` for a look it cannot have or
+    /// what is no text box, and `AnnotationNotFound`. The look it already has records nothing.
+    #[wasm_bindgen(js_name = restyleFreeText)]
+    pub fn restyle_free_text(
+        id: u32,
+        font: Option<String>,
+        #[wasm_bindgen(js_name = sizePt)] size_pt: Option<f64>,
+        rgb: Option<u32>,
+    ) -> Self {
+        EditCommand(Edit::Annotation(AnnotationEdit::RestyleText {
+            id,
+            style: box_style(font, size_pt, rgb),
+        }))
     }
 
     /// An image stamp from PNG/JPEG bytes. `InvalidImage` on apply when
@@ -287,15 +323,19 @@ impl Engine {
 }
 
 /// How `contents` lays out in a free-text box of `widthPt` x `heightPt` —
-/// the layout the box will have once added. Blank text is fine;
-/// `EncodingGap` names a character Helvetica cannot show.
+/// the layout the box will have once added with that `font` and `sizePt` (see
+/// `addFreeText`). Blank text is fine; `EncodingGap` names a character its
+/// font cannot show.
 #[wasm_bindgen(js_name = freeTextLayout)]
 pub fn free_text_layout(
     contents: &str,
     width_pt: f64,
     height_pt: f64,
+    font: Option<String>,
+    #[wasm_bindgen(js_name = sizePt)] size_pt: Option<f64>,
 ) -> Result<FreeTextLines, JsValue> {
-    crate::model::free_text_layout(contents, width_pt, height_pt)
+    let style = box_style(font, size_pt, None);
+    crate::model::free_text_layout(contents, width_pt, height_pt, &style)
         .map(Into::into)
         .map_err(js_error)
 }

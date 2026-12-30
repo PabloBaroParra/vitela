@@ -1,5 +1,5 @@
-// A number of points of the selected text's look: its name, − and +, and the
-// field between them. Presentational.
+// A number of points of a text's look (the selected text's, or a text box's):
+// its name, − and +, and the field between them. Presentational.
 //
 // It is read-only or `aria-disabled`, never `disabled`, when it may not be
 // used now: it would lose the focus while a change runs.
@@ -40,6 +40,7 @@ export function PointsField({ className, editing, field, view, caption, name, le
           inputMode={signed ? 'text' : 'decimal'}
           autoComplete="off"
           aria-label={name}
+          title={name}
           placeholder={placeholder}
           value={view.text}
           readOnly={!view.canChange}

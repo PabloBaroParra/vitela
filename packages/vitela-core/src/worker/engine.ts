@@ -58,7 +58,9 @@ export const coreEdits: CoreEdits = {
     core.EditCommand.addShape(page, x, y, w, h, rgb, width, opacity, dash),
   addInk: (page, points, rgb, width, opacity, dash) => core.EditCommand.addInk(page, points, rgb, width, opacity, dash),
   addNote: (page, x, y, w, h, contents) => core.EditCommand.addNote(page, x, y, w, h, contents),
-  addFreeText: (page, x, y, w, h, contents) => core.EditCommand.addFreeText(page, x, y, w, h, contents),
+  addFreeText: (page, x, y, w, h, contents, font, size, rgb) =>
+    core.EditCommand.addFreeText(page, x, y, w, h, contents, font, size, rgb),
+  restyleFreeText: (id, font, size, rgb) => core.EditCommand.restyleFreeText(id, font, size, rgb),
   addStamp: (page, image, x, y, w, h) => core.EditCommand.addStamp(page, image, x, y, w, h),
   moveAnnotation: (id, dx, dy) => core.EditCommand.moveAnnotation(id, dx, dy),
   duplicateAnnotation: (id, dx, dy) => core.EditCommand.duplicateAnnotation(id, dx, dy),

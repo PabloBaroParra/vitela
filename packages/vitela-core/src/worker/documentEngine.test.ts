@@ -23,7 +23,7 @@ function fakeLayout(contents: string, free: () => void = () => {}): CoreFreeText
 const annotationFunctions = {
   freeTextLayout: (contents: string) => {
     if (/[^\x20-\x7e]/.test(contents)) {
-      const error = new Error(`'${contents}' cannot be shown in Helvetica (WinAnsi)`);
+      const error = new Error(`'${contents}' cannot be shown in this font (WinAnsi)`);
       error.name = 'EncodingGap';
       throw error;
     }
@@ -122,6 +122,8 @@ interface FakeAnnotation {
   readonly color: number | undefined;
   /** Width, opacity and dash; only for a shape and ink. */
   readonly stroke?: readonly [number, number, string];
+  /** Font and size; only for a text box. */
+  readonly text?: readonly [string, number];
   readonly contents: string;
 }
 
@@ -310,6 +312,7 @@ function fakeCore(
     addInk: annotation('addInk'),
     addNote: annotation('addNote'),
     addFreeText: annotation('addFreeText'),
+    restyleFreeText: annotation('restyleFreeText'),
     addStamp: annotation('addStamp'),
     moveAnnotation: annotation('moveAnnotation'),
     duplicateAnnotation: annotation('duplicateAnnotation'),
@@ -396,6 +399,9 @@ function fakeCore(
   /** The stroke `[width, opacity, dash]` asks for, what it leaves out taken from `current`. */
   const strokeOf = (args: unknown[], current: readonly [number, number, string] = [1, 100, 'solid']) =>
     current.map((value, i) => args[i] ?? value) as unknown as readonly [number, number, string];
+  /** The font and size a text box is asked for, what is left out taken from `current`. */
+  const textOf = (args: unknown[], current: readonly [string, number] = ['helvetica', 12]) =>
+    current.map((value, i) => args[i] ?? value) as unknown as readonly [string, number];
   /** What a fake annotation edit leaves, or the error the core would give. */
   const annotate = (entry: Doc, op: string, args: unknown[]): { next: FakeAnnotation[]; added?: number } => {
     if (options.annotate === false) throw named('EditNotPermitted', 'annotation editing is not permitted');
@@ -422,7 +428,16 @@ function fakeCore(
           : kind === 'stamp'
             ? { id, pageId, kind, rect: numbers(2), points: [], color: undefined, contents: '' }
             : kind === 'note' || kind === 'freeText'
-              ? { id, pageId, kind, rect: numbers(1), points: [], color: undefined, contents: args[5] as string }
+              ? {
+                  id,
+                  pageId,
+                  kind,
+                  rect: numbers(1),
+                  points: [],
+                  color: kind === 'freeText' ? ((args[8] as number | undefined) ?? 0) : undefined,
+                  text: kind === 'freeText' ? textOf(args.slice(6)) : undefined,
+                  contents: args[5] as string,
+                }
               : {
                   id,
                   pageId,
@@ -466,6 +481,8 @@ function fakeCore(
         return replace({ ...target, color: args[1] as number });
       case 'restrokeAnnotation':
         return replace({ ...target, stroke: strokeOf(args.slice(1), target.stroke) });
+      case 'restyleFreeText':
+        return replace({ ...target, text: textOf(args.slice(1), target.text), color: (args[3] as number | undefined) ?? target.color });
       default:
         return replace({ ...target, contents: args[1] as string });
     }
@@ -1056,6 +1073,8 @@ function fakeCore(
           strokeWidthPt: a.stroke?.[0],
           strokeOpacityPercent: a.stroke?.[1],
           strokeDash: a.stroke?.[2],
+          font: a.text?.[0],
+          textSizePt: a.text?.[1],
           contents: a.contents,
           layout: a.kind === 'freeText' ? fakeLayout(a.contents, () => freed.push('layout')) : undefined,
           free: () => freed.push(`annotation:${a.id}`),
@@ -2153,7 +2172,8 @@ describe('documentEngine annotations', () => {
       [0, ...pdfBox, 0xffff00, undefined, undefined, undefined],
       [0, new Float64Array([10, 772, 30, 742]), 0xffff00, undefined, undefined, undefined],
       [0, ...pdfBox, 'Call back'],
-      [0, ...pdfBox, 'Hello box'],
+      // No look asked for: the core's own default.
+      [0, ...pdfBox, 'Hello box', undefined, undefined, undefined],
       [0, image, ...pdfBox],
     ]);
     expect(last!.annotations).toEqual([
@@ -2166,6 +2186,7 @@ describe('documentEngine annotations', () => {
         pageIndex: 0,
         rect: box,
         contents: 'Hello box',
+        style: { font: 'helvetica', sizePt: 12, color: { r: 0, g: 0, b: 0 } },
         layout: {
           fontSizePt: 12,
           lines: [
@@ -2237,6 +2258,24 @@ describe('documentEngine annotations', () => {
       { stroke: { widthPt: 4, opacityPercent: 25, dash: 'dashed' } },
       { stroke: { widthPt: 1, opacityPercent: 100, dash: 'dotted' } },
     ]);
+  });
+
+  it('adds a text box in a look, and changes the parts of it that are named', async () => {
+    const { core, edits, applied } = fakeCore();
+    const engine = documentEngine(core, upright, edits);
+    const { handle } = await engine.open(new Uint8Array([10]));
+    const style = { font: 'courier', sizePt: 14.5, color: { r: 300, g: -4, b: 127.6 } } as const;
+    const added = await engine.applyEdit(handle, { kind: 'addFreeText', page: 0, rect: box, contents: 'Hello', style });
+    expect(added.annotations).toMatchObject([{ style: { font: 'courier', sizePt: 14.5, color: { r: 255, g: 0, b: 128 } } }]);
+
+    await engine.applyEdit(handle, { kind: 'restyleFreeText', id: 0, style: { sizePt: 20 } });
+    const { annotations } = await engine.applyEdit(handle, { kind: 'restyleFreeText', id: 0, style: { color: yellow } });
+    expect(applied.map((edit) => edit.kind === 'annotation' && edit.args.slice(-3))).toEqual([
+      ['courier', 14.5, 0xff0080],
+      [undefined, 20, undefined],
+      [undefined, undefined, 0xffff00],
+    ]);
+    expect(annotations).toMatchObject([{ style: { font: 'courier', sizePt: 20, color: yellow } }]);
   });
 
   it('passes recolour, retext and removal through by id', async () => {

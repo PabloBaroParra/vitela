@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Annotation, PageSize } from '@vitela/core';
 import {
   annotationBounds,
-  canRecolor,
+  colorOf,
   canResize,
   canRetext,
   clampMove,
@@ -10,6 +10,7 @@ import {
   resizedBy,
   previewEdit,
   sameGeometry,
+  grewWithText,
   annotationLabel,
   hitArea,
   HIT_SLOP_PT,
@@ -21,6 +22,7 @@ import {
 import { viewerCatalogs } from '../../i18n/catalog';
 import { createTranslator } from '../../i18n/translate';
 import { DEFAULT_STROKE } from './stroke';
+import { DEFAULT_TEXT_STYLE } from './textBoxStyle';
 
 const t = createTranslator(viewerCatalogs, 'en');
 
@@ -51,6 +53,7 @@ const freeText: Annotation = {
   kind: 'freeText',
   rect: box,
   contents: 't',
+  style: DEFAULT_TEXT_STYLE,
   layout: { fontSizePt: 12, lines: [], overflow: false },
 };
 
@@ -82,9 +85,9 @@ describe('what each kind can do (the core refuses the rest)', () => {
     expect(canResize(ink)).toBe(false);
   });
 
-  it('recolours markup, shapes and ink only', () => {
-    expect([highlight, underline, shape, ink].every(canRecolor)).toBe(true);
-    expect([note, stamp, freeText].some(canRecolor)).toBe(false);
+  it('recolours markup, shapes, ink and the text of a box only', () => {
+    expect([highlight, underline, shape, ink, freeText].every((one) => colorOf(one) !== null)).toBe(true);
+    expect([note, stamp].map(colorOf)).toEqual([null, null]);
   });
 
   it('retypes free text only (a note cannot be retyped in the core)', () => {
@@ -102,6 +105,8 @@ describe('resizeFloor', () => {
   it('is just over the core minimum of a text box (the snapshot is 32-bit; sideways on a quarter-turned page), and a few points otherwise', () => {
     expect(resizeFloor(freeText, 0)).toEqual({ width: expect.closeTo(16.01), height: expect.closeTo(17.81) });
     expect(resizeFloor(freeText, 90)).toEqual({ width: expect.closeTo(17.81), height: expect.closeTo(16.01) });
+    const large = { ...freeText, style: { ...DEFAULT_TEXT_STYLE, sizePt: 40 } } as Annotation;
+    expect(resizeFloor(large, 0)).toEqual({ width: expect.closeTo(44.01), height: expect.closeTo(50.01) });
     expect(resizeFloor(shape, 0)).toEqual({ width: MIN_RESIZE_PT, height: MIN_RESIZE_PT });
   });
 });
@@ -213,6 +218,18 @@ describe('sameGeometry', () => {
     expect(sameGeometry(shape, { ...shape, rect: { ...box, left: 101 } } as Annotation)).toBe(false);
     const shifted = previewEdit(ink, { kind: 'moveAnnotation', id: 4, dx: 1, dy: 0 });
     expect(sameGeometry(ink, shifted)).toBe(false);
+  });
+});
+
+describe('grewWithText', () => {
+  it('is a text box with one edge moved by another font or size of its text, and nothing else', () => {
+    if (freeText.kind !== 'freeText') throw new Error('no text box');
+    const larger = { ...freeText, style: { ...freeText.style, sizePt: 30 } };
+    const taller = { ...larger, rect: { ...freeText.rect, height: freeText.rect.height + 20 } };
+    expect(grewWithText(freeText, taller)).toBe(true);
+    expect(grewWithText(freeText, { ...taller, style: freeText.style })).toBe(false);
+    expect(grewWithText(freeText, { ...taller, rect: { ...taller.rect, left: 0 } })).toBe(false);
+    expect(grewWithText(shape, { ...shape, rect: { ...box, height: 90 } } as Annotation)).toBe(false);
   });
 });
 

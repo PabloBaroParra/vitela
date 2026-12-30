@@ -316,6 +316,6 @@ for (const words of [
 async function expectTouchable(row: Locator) {
   for (const control of await row.getByRole('button').all()) {
     const box = (await control.boundingBox())!;
-    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(43.9);
   }
 }

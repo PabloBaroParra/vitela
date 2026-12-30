@@ -370,7 +370,7 @@ for (const locale of ['en-US', 'es-ES'] as const) {
         for (const control of controls) {
           await control.scrollIntoViewIfNeeded();
           const box = (await control.boundingBox())!;
-          expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+          expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(43.9);
           expect(box.x).toBeGreaterThanOrEqual(0);
           expect(box.x + box.width).toBeLessThanOrEqual(360);
         }

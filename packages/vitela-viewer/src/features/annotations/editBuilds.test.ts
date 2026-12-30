@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Annotation, PageSize } from '@vitela/core';
-import { dragBuild, duplicate, moveBy, moveTo, recolor, remove, resizeBy, resizeTo, restroke, retext } from './editBuilds';
+import { dragBuild, duplicate, moveBy, moveTo, recolor, remove, resizeBy, resizeTo, restroke, restyleText, retext } from './editBuilds';
 import { DEFAULT_STROKE } from './stroke';
+import { DEFAULT_TEXT_STYLE } from './textBoxStyle';
 
 const LETTER: PageSize = { widthPt: 612, heightPt: 792, rotationDegrees: 0 };
 const RED = { r: 220, g: 40, b: 40 };
@@ -26,6 +27,7 @@ const text: Annotation = {
   kind: 'freeText',
   rect: box,
   contents: 't',
+  style: DEFAULT_TEXT_STYLE,
   layout: { fontSizePt: 12, lines: [], overflow: false },
 };
 
@@ -118,5 +120,17 @@ describe('recolor, retext and remove', () => {
     const { width, height } = shape.rect;
     const nearCorner = { ...shape, rect: { width, height, left: LETTER.widthPt - width - 4, top: LETTER.heightPt - height } };
     expect(duplicate(nearCorner, LETTER)).toEqual({ kind: 'duplicateAnnotation', id: 3, dx: 4, dy: 0 });
+  });
+});
+
+describe('restyleText', () => {
+  const BLUE = { r: 30, g: 100, b: 230 };
+
+  it('changes what it names of a text box, its colour among it, and asks nothing for what it has', () => {
+    expect(restyleText({ sizePt: 20 })(text, LETTER)).toEqual({ kind: 'restyleFreeText', id: text.id, style: { sizePt: 20 } });
+    expect(recolor(BLUE)(text, LETTER)).toEqual({ kind: 'restyleFreeText', id: text.id, style: { color: BLUE } });
+    expect(restyleText({ font: 'helvetica', sizePt: 12 })(text, LETTER)).toBeNull();
+    expect(recolor({ r: 0, g: 0, b: 0 })(text, LETTER)).toBeNull();
+    expect(restyleText({ sizePt: 20 })(shape, LETTER)).toBeNull();
   });
 });

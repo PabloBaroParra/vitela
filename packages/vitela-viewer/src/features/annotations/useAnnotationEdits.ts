@@ -39,7 +39,7 @@ import type {
 import type { OpenDocument } from '../document/useDocument';
 import { OutlivingStepsContext, lastRefusal } from '../save/outlivingSteps';
 import type { EditBuild } from './editBuilds';
-import { sameGeometry } from './editGeometry';
+import { grewWithText, sameGeometry } from './editGeometry';
 import { markupEdits } from './geometry';
 import { behindRefusal, runs, type Ended, type History } from './undoQueue';
 
@@ -78,12 +78,19 @@ export type AddOutcome =
 export type ChangeOutcome = { readonly status: 'changed' } | Exclude<AddOutcome, { status: 'added' }>;
 
 export interface ChangeOptions {
-  /** The annotation as it was when a drag began: the change is dropped if it has moved since. */
+  /**
+   * The annotation as it was when a drag began: the change is dropped if it
+   * has moved since, other than by growing with its own text (a size typed
+   * and not entered goes in with the press that begins the drag).
+   */
   readonly grabbed?: Annotation;
+  /** What `noticed` answered when the drag began: what was said since (a size typed before it, refused) is kept. */
+  readonly noticedBefore?: number;
   /** Kinds of error the caller shows itself (see `AddOutcome`). */
   readonly shownByCaller?: readonly string[];
   /** Gets the id of the annotation the change added (a copy), before the edited document is reported (as in `add`). */
   readonly onAdded?: (id: number) => void;
+  readonly explain?: Explain;
 }
 
 /** An edit to add, or what builds it inside its step (see `add`). */
@@ -138,7 +145,11 @@ export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdi
   const [running, setRunning] = useState(0);
   const [failure, setFailure] = useState<string | null>(null);
   const failureNow = useRef(failure);
+  /** Counts the messages shown. */
+  const notices = useRef(0);
+  const noticed = useCallback(() => notices.current, []);
   const showFailure = useCallback((message: string | null) => {
+    if (message !== null) notices.current += 1;
     failureNow.current = message;
     setFailure(message);
   }, []);
@@ -214,6 +225,7 @@ export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdi
       explain?: Explain,
       keepsRefusal = press === 'redo',
       after: Promise<unknown> | null = null,
+      noticedBefore = Infinity,
     ): Promise<QueueResult> => {
       if (after) await after;
       runningNow.current += 1;
@@ -230,7 +242,9 @@ export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdi
             return { applied, complete: true };
           }
           // A redo (or a step on the page) behind a refused change runs, and the reason is still to be read.
-          if (!keepsRefusal || !behindRefusal(ended.current)) showFailure(null);
+          // So is one said since the drag this step lands began.
+          const saidSince = notices.current > noticedBefore;
+          if (!saidSince && (!keepsRefusal || !behindRefusal(ended.current))) showFailure(null);
           for (const step of steps) {
             const edited = await step();
             applied += 1;
@@ -243,7 +257,7 @@ export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdi
             onEdited(edited);
           }
           // Nothing was done: what was said before it still holds.
-          if (!recorded) showFailure(failureNow.current ?? before);
+          if (!recorded && failureNow.current === null) showFailure(before);
           return { applied, complete: true };
         } catch (error) {
           end('refused');
@@ -312,7 +326,9 @@ export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdi
       const { complete, error } = await enqueue(
         [
           async () => {
-            if (pageKey(latest.current.info, pageIndex) !== expectedKey) throw new StepDropped(t('annotations.pageChangedAdd'));
+            const { info } = latest.current;
+            // A page that is gone has a key too: the one of its position.
+            if (!info.pages[pageIndex] || pageKey(info, pageIndex) !== expectedKey) throw new StepDropped(t('annotations.pageChangedAdd'));
             const built = typeof edit === 'function' ? await edit() : edit;
             const edited = await engine.applyEdit(handle, built);
             if (edited.addedAnnotationId !== null) onAdded?.(edited.addedAnnotationId);
@@ -337,7 +353,7 @@ export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdi
       id: number,
       expectedKey: string,
       build: EditBuild,
-      { grabbed, shownByCaller, onAdded }: ChangeOptions = {},
+      { grabbed, noticedBefore, shownByCaller, onAdded, explain }: ChangeOptions = {},
     ): Promise<ChangeOutcome> => {
       if (!allowed) return { status: 'refused' };
       const { complete, error } = await enqueue(
@@ -349,7 +365,7 @@ export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdi
             const page = current && info.pages[current.pageIndex];
             if (!page) throw new StepDropped(t('annotations.gone'));
             if (pageKey(info, current.pageIndex) !== expectedKey) throw new StepDropped(t('annotations.pageChangedEdit'));
-            if (grabbed && !sameGeometry(grabbed, current)) throw new StepDropped(t('annotations.movedUnderDrag'));
+            if (grabbed && !sameGeometry(grabbed, current) && !grewWithText(grabbed, current)) throw new StepDropped(t('annotations.movedUnderDrag'));
             const edit = build(current, page);
             if (!edit) return null;
             const edited = await engine.applyEdit(handle, edit);
@@ -358,8 +374,13 @@ export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdi
           },
         ],
         shownByCaller,
+        'change',
+        explain,
+        false,
+        null,
+        noticedBefore,
       );
-      return complete ? { status: 'changed' } : failed(error);
+      return complete ? { status: 'changed' } : failed(error, explain);
     },
     [allowed, enqueue, engine, handle, t],
   );
@@ -444,5 +465,5 @@ export function useAnnotationEdits(engine: Engine, document: OpenDocument, onEdi
   /** Settles once every step asked for so far has ended (a save waits for it). */
   const settled = useCallback(() => queue.current, []);
 
-  return { allowed, pending: running > 0, failure, canUndo, canRedo, markup, add, change, apply, run, notify, undo, redo, settled };
+  return { allowed, noticed, pending: running > 0, failure, canUndo, canRedo, markup, add, change, apply, run, notify, undo, redo, settled };
 }

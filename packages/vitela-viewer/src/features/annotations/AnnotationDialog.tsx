@@ -120,14 +120,16 @@ function ResizeDialog({ dialog, annotation, page, onSubmit, onCancel }: Annotati
 
 function RetextDialog({ engine, dialog, annotation, page, onChange, onSubmit, onCancel }: AnnotationDialogProps) {
   const t = useT();
-  const { width, height } = freeTextFrame(annotationBounds(annotation), page.rotationDegrees);
+  if (annotation.kind !== 'freeText') return null;
+  const { width, height } = freeTextFrame(annotation.rect, page.rotationDegrees);
   return (
     <FreeTextDialog
       engine={engine}
       title={t('annotations.retextTitle')}
       submit={t('annotations.retextSubmit')}
-      initialText={'contents' in annotation ? annotation.contents : ''}
+      initialText={annotation.contents}
       frame={{ width, height }}
+      style={annotation.style}
       busy={dialog.busy}
       error={dialog.error}
       onChange={onChange}

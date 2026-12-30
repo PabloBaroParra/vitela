@@ -13,6 +13,7 @@
 
 import { memo, useRef, useState, type PointerEvent } from 'react';
 import type { PagePoint, PageSize, Rgb, StrokeStyle } from '@vitela/core';
+import { commitOpenField } from '../save/commitOpenField';
 import { toPagePoint } from '../text/pageRects';
 import { extendStroke, finishGesture, type ArmedTool, type Gesture } from './drawing';
 import { InkLine } from './InkLine';
@@ -30,6 +31,8 @@ interface DrawingLayerProps {
   readonly color: Rgb;
   /** The line `tool` draws; `null` when it draws none. */
   readonly stroke: StrokeStyle | null;
+  /** The size of the text a box is for: it has room for it. */
+  readonly textSizePt?: number;
   /** A new gesture cannot start: a step is running, or annotating is not allowed. */
   readonly busy: boolean;
   readonly onGesture: (pageIndex: number, pageKey: string, tool: ArmedTool, gesture: Gesture) => void;
@@ -43,7 +46,7 @@ interface Trail {
 }
 
 export const DrawingLayer = memo(function DrawingLayer(props: DrawingLayerProps) {
-  const { pageIndex, page, pageKey, scale, tool, color, busy, onGesture } = props;
+  const { pageIndex, page, pageKey, scale, tool, color, textSizePt, busy, onGesture } = props;
   const line = props.stroke ?? DEFAULT_STROKE;
   const [trail, setTrail] = useState<Trail | null>(null);
   // The gesture's own copy: moves in one frame must not read a stale state.
@@ -64,7 +67,7 @@ export const DrawingLayer = memo(function DrawingLayer(props: DrawingLayerProps)
     event.currentTarget.releasePointerCapture?.(event.pointerId);
     const points = keep ? extendStroke(drawn.points, pointOf(event), page) : drawn.points;
     update(null);
-    const gesture = keep ? finishGesture(tool, points, page) : null;
+    const gesture = keep ? finishGesture(tool, points, page, textSizePt) : null;
     if (gesture) onGesture(pageIndex, drawn.pageKey, tool, gesture);
   };
 
@@ -74,7 +77,7 @@ export const DrawingLayer = memo(function DrawingLayer(props: DrawingLayerProps)
     if (current.current?.pointerId === event.pointerId) update(null);
   };
 
-  const preview = trail && finishGesture(tool, trail.points, page);
+  const preview = trail && finishGesture(tool, trail.points, page, textSizePt);
   return (
     <div
       className="drawing-layer"
@@ -84,6 +87,8 @@ export const DrawingLayer = memo(function DrawingLayer(props: DrawingLayerProps)
         if (busy || event.button !== 0 || !event.isPrimary || current.current) return;
         // No text selection, no focus move, no native drag while drawing.
         event.preventDefault();
+        // So the size still being typed is told it was left: it is this box's.
+        if (tool === 'freeText') commitOpenField();
         event.currentTarget.setPointerCapture?.(event.pointerId);
         update({ pointerId: event.pointerId, pageKey, points: extendStroke([], pointOf(event), page) });
       }}

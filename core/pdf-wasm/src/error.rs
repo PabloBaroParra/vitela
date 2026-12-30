@@ -48,9 +48,15 @@ pub enum ErrorKind {
     /// The bytes given for an image stamp are not a PNG or JPEG the core can
     /// decode.
     InvalidImage,
-    /// Free text holds a character the box's font (Helvetica, WinAnsi)
-    /// cannot show. The message names it; the UI keeps the dialog open.
+    /// Free text holds a character no font of a text box can show (all three
+    /// are WinAnsi). The message names it; the UI keeps the dialog open.
     EncodingGap,
+    /// The page ends before the text of a text box does, in the font or the
+    /// size asked for, however far down the box grew.
+    TextBoxNoRoom,
+    /// One letter of a text box, in the font or the size asked for, would be
+    /// wider than the box: no room under it helps.
+    TextBoxTooNarrow,
     /// No form field of the document answers to that id.
     FormFieldNotFound,
     /// A typed page selection (`"1-3,7"`) the core cannot read. The message
@@ -100,6 +106,8 @@ impl ErrorKind {
             Self::AnnotationNotFound => "AnnotationNotFound",
             Self::InvalidImage => "InvalidImage",
             Self::EncodingGap => "EncodingGap",
+            Self::TextBoxNoRoom => "TextBoxNoRoom",
+            Self::TextBoxTooNarrow => "TextBoxTooNarrow",
             Self::FormFieldNotFound => "FormFieldNotFound",
             Self::InvalidPageSelection => "InvalidPageSelection",
             Self::InvalidPasswords => "InvalidPasswords",
@@ -400,7 +408,7 @@ impl From<pdf_save::ImportError> for EngineError {
 impl From<pdf_annotate::AnnotateError> for EngineError {
     /// An annotation the core would not build or change, by the kinds
     /// `pdf-ffi` gives the same failures: a missing id, an image that does
-    /// not decode and a character Helvetica cannot show keep their own kinds;
+    /// not decode and a character its font cannot show keep their own kinds;
     /// a change the kind cannot take and an unusable box are
     /// `UnsupportedOperation`.
     fn from(err: pdf_annotate::AnnotateError) -> Self {

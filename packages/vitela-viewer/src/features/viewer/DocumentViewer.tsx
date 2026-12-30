@@ -25,7 +25,7 @@ import { AnnotationsHiddenNotice, AnnotationsToggle } from '../annotations/Annot
 import { DraftDialog } from '../annotations/DraftDialog';
 import { DrawToolbar } from '../annotations/DrawToolbar';
 import { SignatureDialog } from '../annotations/SignatureDialog';
-import { recolor, restroke } from '../annotations/editBuilds';
+import { useSelectedLook } from '../annotations/useSelectedLook';
 import { useRecentColors } from '../annotations/recentColors';
 import { useAnnotationEditing } from '../annotations/useAnnotationEditing';
 import { pageKey, useAnnotationEdits } from '../annotations/useAnnotationEdits';
@@ -266,9 +266,10 @@ export function DocumentViewer({
   useEffect(() => {
     if (armed) clearSelection();
   }, [armed, clearSelection]);
+  const textSizePt = drawing.textStyle?.sizePt;
   const drawingInput = useMemo<DrawingInput | null>(
-    () => armed && { tool: armed, color: drawing.color, stroke: drawing.stroke, busy: editing.pending, onGesture: drawing.onGesture },
-    [armed, drawing.color, drawing.stroke, editing.pending, drawing.onGesture],
+    () => armed && { tool: armed, color: drawing.color, stroke: drawing.stroke, textSizePt, busy: editing.pending, onGesture: drawing.onGesture },
+    [armed, drawing.color, drawing.stroke, textSizePt, editing.pending, drawing.onGesture],
   );
 
   // Select also picks annotations: one selection at a time, text or annotation.
@@ -294,16 +295,8 @@ export function DocumentViewer({
     drawing.setColor(color);
     recentColors.remember(color);
   };
-  /** One the document did not take, refused or never asked (the viewer went away), is not remembered. */
-  const recolorSelected = async (color: Rgb) => {
-    let asked = false;
-    const { status } = await annotating.changeSelected((current, page) => {
-      const edit = recolor(color)(current, page);
-      asked = edit !== null;
-      return edit;
-    });
-    if (asked && status === 'changed') recentColors.remember(color);
-  };
+  const selectedLook = useSelectedLook(annotating.changeSelected, recentColors.remember);
+  const invalidTextSize = () => editing.notify(t('annotations.textSizeInvalid'));
 
   // A new page list drops the selection once committed; until then a markup
   // checks the page the selection was made on (its `pageKey`).
@@ -842,6 +835,7 @@ export function DocumentViewer({
               <span key={stampSaid.id}>{t('annotations.pasted', { page: stampSaid.pageIndex + 1 })}</span>
             )}
             {pageSteps.said && <span key={`page ${pageSteps.said.key}`}>{pageSteps.said.done}</span>}
+            {selectedLook.said && <span key={`look ${selectedLook.said.key}`}>{selectedLook.said.text}</span>}
             {commentActions.said && <span key={`comment ${commentActions.said.key}`}>{commentActions.said.text}</span>}
           </span>
           {/* Focusable so the keyboard can scroll it (and Escape drops a selection). */}
@@ -936,8 +930,10 @@ export function DocumentViewer({
               onDialog={annotating.openDialog}
               onDuplicate={annotating.duplicateSelected}
               recentColors={recentColors.colors}
-              onColor={recolorSelected}
-              onStroke={(change) => annotating.changeSelected(restroke(change))}
+              onColor={selectedLook.recolor}
+              onStroke={selectedLook.restroke}
+              onTextStyle={selectedLook.restyleText}
+              onInvalidSize={invalidTextSize}
               onRead={() => selected.kind === 'note' && setReading({ note: { ...selected, author: null, date: null } })}
               onRemove={annotating.removeSelected}
               onFocusLost={focusPages}
@@ -996,6 +992,9 @@ export function DocumentViewer({
                 onColor={chooseColor}
                 stroke={drawing.stroke}
                 onStroke={drawing.setStroke}
+                textStyle={drawing.textStyle}
+                onTextStyle={drawing.setTextStyle}
+                onInvalidSize={invalidTextSize}
                 onImage={drawing.pickImage}
                 allowed={editing.allowed}
                 ready={!editing.pending}
@@ -1098,6 +1097,8 @@ export function DocumentViewer({
         <DraftDialog
           engine={engine}
           draft={drawing.draft}
+          // Gone, or another's place by now: adding it is refused.
+          page={pageKeys[drawing.draft.pageIndex] === drawing.draft.pageKey ? pages[drawing.draft.pageIndex] : undefined}
           onChange={drawing.retyped}
           onSubmit={(text) => void drawing.submit(text)}
           onCancel={drawing.cancel}

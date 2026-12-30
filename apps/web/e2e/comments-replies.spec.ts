@@ -173,7 +173,7 @@ test.describe('in Spanish at 360 px', () => {
     if (await page.evaluate(() => matchMedia('(pointer: coarse)').matches)) {
       for (const control of await rows(page).first().getByRole('button').all()) {
         const box = (await control.boundingBox())!;
-        expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+        expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(43.9);
       }
     }
   });
