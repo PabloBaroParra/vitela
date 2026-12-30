@@ -424,8 +424,8 @@ edit-text-look-align-justified = Justificar las líneas, de borde a borde salvo 
 edit-text-look-spacing-name = Interlineado del párrafo seleccionado, en puntos
 edit-text-look-mixed = Varios
 edit-text-look-unknown = Desconocido
-# $caption (String) - the name of the row, such as edit-text-look-font; $value (String) - what it says.
-edit-text-look-reading = { $caption }: { $value }
+# $font (String) - the name of a font, edit-text-look-mixed or edit-text-look-unknown.
+edit-text-look-font-name = Fuente del texto seleccionado: { $font }
 edit-text-look-size-name = Tamaño del texto seleccionado, en puntos
 edit-text-look-size-name-mixed = Tamaño del texto seleccionado, en puntos: varios
 edit-text-look-letters-name = Espacio entre letras del texto seleccionado, en puntos

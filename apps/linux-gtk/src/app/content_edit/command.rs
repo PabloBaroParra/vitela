@@ -7,7 +7,7 @@
 use pdf_document::{Command, Document, ImageItem, PageId, TextRun, TransformItem};
 use pdf_edit::{EditError, TextModel};
 
-use super::checkpoint::{forget_page_content, Live};
+use super::checkpoint::Live;
 use super::PageProbe;
 use super::{locks, tracked};
 use crate::app::i18n::tr;
@@ -673,7 +673,6 @@ fn record_checkpointed(
     }?;
     watch.edited(session);
     if session.content_checkpoints.generation() != generation {
-        forget_page_content(session);
         super::checkpoint::reselect_after_checkpoint(session);
     }
     // The page under the pointer changed: the hover is a snapshot of it.

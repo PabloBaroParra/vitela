@@ -51,7 +51,7 @@ mod keep_tool_tests;
 #[cfg(test)]
 mod test_support;
 
-pub(crate) use appearance::{name_control, release_focus, AppearanceCard};
+pub(crate) use appearance::{font_label, name_control, narrow_list, release_focus, AppearanceCard};
 pub(crate) use builder::{
     placement_preview, stamp_from_image_bytes, DEFAULT_MARKUP_COLOR, MARKUP_PRESETS,
 };

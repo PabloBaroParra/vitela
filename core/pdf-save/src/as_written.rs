@@ -206,6 +206,24 @@ impl<'a> AsWritten<'a> {
         Trace::of(self.document, &self.shown, held).find(held, &self.written)
     }
 
+    /// The run `held` is written as, under the id and the font name it has
+    /// there: for reading how it looks and measuring a retype of it
+    /// (`resized_page`), and not for the queue, which goes by the id shown.
+    /// Where the order does not tell, it is the only one that says the same in
+    /// its place.
+    pub(crate) fn read_as(&self, held: &TextRun) -> Option<TextRun> {
+        match self.trace(held) {
+            Traced::At(found) => Some(found),
+            Traced::Unsure => None,
+            Traced::WhereShown => {
+                let is_there =
+                    |run: &&TextRun| run.text == held.text && same_box(run.bbox, held.bbox);
+                let mut there = self.written.iter().filter(is_there);
+                there.next().filter(|_| there.next().is_none()).cloned()
+            }
+        }
+    }
+
     /// The run `held` is written as, under the id the reader has for it,
     /// which the queue goes by. `None` when it is not there as it is shown,
     /// or could be another one.

@@ -1,7 +1,10 @@
 //! What the selected text looks like (#958): its font, size, letter spacing
 //! (#970) and colour, and for one paragraph its alignment and line spacing
-//! (#967), on the Edit page's text card under Bold, Italic and Underline. All
-//! but the font can be changed.
+//! (#967), on the Edit page's text card under Bold, Italic and Underline.
+//!
+//! The font can become one of the three a text can be given (#1072). One it has
+//! that is none of them comes before them in the list, and is there only while
+//! the text has it.
 //!
 //! It is about the same text the three toggles act on: the selected block, or
 //! the texts among several selected items, whatever else is selected with
@@ -34,13 +37,17 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{
-    Box as GtkBox, Button, DrawingArea, Entry, Grid, InputPurpose, Label, Orientation, ToggleButton,
+    Box as GtkBox, Button, DrawingArea, DropDown, Entry, Grid, InputPurpose, Label, Orientation,
+    StringList, ToggleButton,
 };
-use pdf_document::{Arrange, Color, Command, LineAlign, LineAnchor, StyledText, TextRun};
+use pdf_document::{
+    Arrange, Color, Command, FontFamily, LineAlign, LineAnchor, StyledText, TextRun,
+};
 use pdf_edit::Selection;
 
 use crate::app::annotations::{
-    choose_color, color_hex, name_control, paint_color_chip, release_focus, remember_recent_color,
+    choose_color, color_hex, font_label, name_control, narrow_list, paint_color_chip,
+    release_focus, remember_recent_color,
 };
 use crate::app::i18n::{tr, tr_args};
 use crate::app::state::{
@@ -53,8 +60,8 @@ use super::inspector::{on_commit, on_leave};
 use super::{command, image, locks, model, style_toggles};
 #[cfg(test)]
 pub(crate) use read::color_of;
-use read::UNIT;
 pub(crate) use read::{refusal_key, rgb_of, Look, Shared};
+use read::{Font, UNIT};
 
 /// What the card was last written with, so a refresh can tell a size being
 /// typed from one that is stale, and a commit what it was typed for.
@@ -64,41 +71,21 @@ struct Written {
     size: RefCell<String>,
     letters: RefCell<String>,
     spacing: RefCell<String>,
+    /// Whether the list of fonts is being written, and nobody chooses from it.
+    is_listing: Cell<bool>,
 }
 
 /// Which text the card is about: the session id moves on with every tab
 /// switch, so the same runs in another document are other ones.
 type Subject = (u64, Vec<TextRun>);
 
-/// A caption and a value that is only read.
-#[derive(Clone)]
-struct Reading {
-    caption: Label,
-    value: Label,
-}
-
-impl Reading {
-    /// Shows `text`, or hides the row.
-    fn show(&self, key: &str, text: Option<String>) {
-        self.caption.set_visible(text.is_some());
-        self.value.set_visible(text.is_some());
-        let text = text.unwrap_or_default();
-        self.value.set_text(&text);
-        // Its end may be cut off for want of room.
-        self.value.set_tooltip_text(Some(&text));
-        let name = tr_args(
-            "edit-text-look-reading",
-            &[("caption", tr(key).into()), ("value", text.into())],
-        );
-        self.value
-            .update_property(&[gtk::accessible::Property::Label(&name)]);
-    }
-}
-
 #[derive(Clone)]
 pub(crate) struct TextLookRows {
     pub(crate) root: GtkBox,
-    font: Reading,
+    /// The three fonts a text can be given, after an entry for what it has
+    /// when that is another one, several, or not known.
+    pub(crate) font: DropDown,
+    fonts: StringList,
     pub(crate) size: Entry,
     /// What is added between the letters.
     pub(crate) letters: Entry,
@@ -149,21 +136,11 @@ impl TextLookRows {
             grid.attach(&caption, 0, row, 1, 1);
             caption
         };
-        let ellipsized = || {
-            let label = Label::new(None);
-            label.set_xalign(0.0);
-            label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-            label
-        };
-        let reading = |key: &str, row: i32| {
-            let caption = caption(key, row);
-            let value = ellipsized();
-            value.set_hexpand(true);
-            grid.attach(&value, 1, row, 2, 1);
-            Reading { caption, value }
-        };
 
-        let font = reading(FONT, 0);
+        let fonts = StringList::new(&FontFamily::ALL.map(font_label));
+        let font = narrow_list(&fonts);
+        caption(FONT, 0).set_mnemonic_widget(Some(&font));
+        grid.attach(&font, 1, 0, 2, 1);
         let field = |key: &str, row: i32| {
             let entry = Entry::new();
             // Narrow, so the grid fits the narrowest tools panel.
@@ -194,7 +171,9 @@ impl TextLookRows {
                 }
             }
         });
-        let color_text = ellipsized();
+        let color_text = Label::new(None);
+        color_text.set_xalign(0.0);
+        color_text.set_ellipsize(gtk::pango::EllipsizeMode::End);
         let content = GtkBox::new(Orientation::Horizontal, 6);
         content.append(&chip);
         content.append(&color_text);
@@ -246,6 +225,7 @@ impl TextLookRows {
         Self {
             root,
             font,
+            fonts,
             size,
             letters,
             color,
@@ -260,12 +240,16 @@ impl TextLookRows {
         }
     }
 
-    /// Whether the cursor is in one of the fields.
+    /// Whether the cursor is in one of the fields, or in the list of fonts:
+    /// taken from there, that would close under whoever has it open.
     pub(super) fn has_cursor(&self) -> bool {
         let focused = self.size.root().and_then(|root| root.focus());
         focused.is_some_and(|focused| {
+            let list: &gtk::Widget = self.font.upcast_ref();
             let fields = [&self.size, &self.letters, &self.spacing];
-            (fields.into_iter()).any(|field| focused.is_ancestor(field))
+            let fields = fields.map(|field| field.upcast_ref());
+            ([list].into_iter().chain(fields))
+                .any(|field| focused == *field || focused.is_ancestor(field))
         })
     }
 
@@ -288,6 +272,42 @@ impl TextLookRows {
     fn revert_spacing(&self) {
         let text = self.written.spacing.borrow().clone();
         self.spacing.set_text(&text);
+    }
+
+    /// Has the list say the font the text has, whatever was chosen in it.
+    fn show_font(&self) {
+        let shown = self.written.of.borrow();
+        let Some((_, look)) = shown.as_ref() else {
+            return;
+        };
+        let family = match look.font {
+            Shared::One(Font::Family(family)) => Some(family),
+            _ => None,
+        };
+        let own = family.is_none().then(|| font_text(look));
+        let own: Vec<&str> = own.iter().map(String::as_str).collect();
+        let had = self.own_font_count();
+        self.written.is_listing.set(true);
+        if (0..had)
+            .map(|at| self.fonts.string(at))
+            .ne(own.iter().map(|own| Some((*own).into())))
+        {
+            self.fonts.splice(0, had, &own);
+        }
+        let at = FontFamily::ALL.iter().position(|of| Some(*of) == family);
+        self.font.set_selected(at.unwrap_or_default() as u32);
+        self.written.is_listing.set(false);
+    }
+
+    /// How many entries of the list come before the fonts a text can be given.
+    fn own_font_count(&self) -> u32 {
+        self.fonts.n_items() - FontFamily::ALL.len() as u32
+    }
+
+    /// The font that is chosen in the list; `None` for the text's own.
+    fn chosen_font(&self) -> Option<FontFamily> {
+        let at = self.font.selected().checked_sub(self.own_font_count())?;
+        FontFamily::ALL.get(at as usize).copied()
     }
 
     /// Has the button down that says where the lines are. A press moves it,
@@ -328,13 +348,6 @@ impl TextLookRows {
         self.refusal.set_visible(note.is_some());
 
         let mixed = || tr(MIXED);
-        let font = match &look.font {
-            Shared::One(name) if name.is_empty() => tr(UNKNOWN),
-            Shared::One(name) => name.clone(),
-            Shared::Mixed => mixed(),
-        };
-        self.font.show(FONT, Some(font));
-
         // The same text with the same look: a value that differs from what was
         // written is being typed. Anything else is a new reading, and wins
         // over a half-typed value.
@@ -352,6 +365,12 @@ impl TextLookRows {
             }
         }
         let look = &shown.1;
+        // Its end may be cut off for want of room, and its name has all of it.
+        let name = tr_args(
+            "edit-text-look-font-name",
+            &[("font", font_text(look).into())],
+        );
+        name_control(self.font.upcast_ref(), name, no_size.as_deref());
         // Both change what the letters take up, so the text takes both or none.
         for (entry, value, name, mixed_name) in [
             (
@@ -404,6 +423,7 @@ impl TextLookRows {
         name_control(self.spacing.upcast_ref(), name, no_spacing.as_deref());
 
         *self.written.of.borrow_mut() = Some(shown);
+        self.show_font();
         self.show_alignment();
         self.root.set_visible(true);
     }
@@ -412,6 +432,16 @@ impl TextLookRows {
         *self.written.of.borrow_mut() = None;
         release_focus(self.root.upcast_ref());
         self.root.set_visible(false);
+    }
+}
+
+/// The font of the text as the card says it.
+fn font_text(look: &Look) -> String {
+    match &look.font {
+        Shared::One(Font::Family(family)) => font_label(*family).to_string(),
+        Shared::One(Font::Other(name)) if name.is_empty() => tr(UNKNOWN),
+        Shared::One(Font::Other(name)) => name.clone(),
+        Shared::Mixed => tr(MIXED),
     }
 }
 
@@ -468,6 +498,10 @@ pub(crate) fn refresh(viewer: &Viewer) {
 /// Wires the fields and the buttons.
 pub(crate) fn connect(viewer: &Viewer) {
     let rows = &viewer.edit_panel.text_look;
+    rows.font.connect_selected_notify({
+        let viewer = viewer.clone();
+        move |_| pick_font(&viewer)
+    });
     on_commit(viewer, &rows.size, |viewer| {
         commit_size(viewer);
     });
@@ -637,6 +671,29 @@ fn still_selected(viewer: &Viewer) -> Option<(Vec<TextRun>, Look)> {
     (state.session_id == *id && members.runs == *runs).then(|| (runs.clone(), look.clone()))
 }
 
+/// Gives the text the font chosen in the list, unless the card put it there.
+fn pick_font(viewer: &Viewer) {
+    let rows = &viewer.edit_panel.text_look;
+    if rows.written.is_listing.get() {
+        return;
+    }
+    if let Some((family, (runs, look))) = rows.chosen_font().zip(still_selected(viewer)) {
+        if look.font != Shared::One(Font::Family(family)) {
+            let family = Some(family);
+            change(
+                viewer,
+                &runs,
+                Change {
+                    family,
+                    ..Change::default()
+                },
+            );
+        }
+    }
+    // Whatever came of it, the list reads the text again.
+    rows.show_font();
+}
+
 /// Asks for a colour and gives it to the text.
 fn pick_color(viewer: &Viewer) {
     let Some((runs, look)) = still_selected(viewer) else {
@@ -691,6 +748,7 @@ fn token(viewer: &Viewer) -> Option<SessionToken> {
 /// What is asked of the text; what is `None` stays.
 #[derive(Clone, Copy, Default)]
 struct Change {
+    family: Option<FontFamily>,
     size: Option<f64>,
     letters: Option<f64>,
     fill: Option<Color>,
@@ -711,7 +769,7 @@ impl Change {
 fn change(viewer: &Viewer, runs: &[TextRun], change: Change) -> bool {
     let command = Command::SetTextStyle {
         texts: runs.iter().cloned().map(StyledText::single).collect(),
-        family: None,
+        family: change.family,
         size: change.size,
         fill: change.fill.map(read::rgb_of),
         letter_spacing: change.letters,

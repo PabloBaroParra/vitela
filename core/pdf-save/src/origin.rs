@@ -21,7 +21,7 @@ use pdf_document::{Command, ContentItemId, Document, PageContent, PageId, PageOr
 use pdf_edit::{ImageFrame, ImageTurn, PastedClips, PendingPage};
 use pdf_manip::LopdfDocument;
 
-use crate::as_written::{AsWritten, Traced};
+use crate::as_written::AsWritten;
 use crate::bridge::ImportedSources;
 use crate::content::writes_on;
 use crate::error::SaveError;
@@ -532,16 +532,16 @@ fn resized_page(
         backing,
         written.text_runs,
     );
-    // One made bold or italic can be written in another font. One that is not
-    // to be told is looked for as it is held, and not found.
+    // One made bold or italic, or given another family, can be written in
+    // another font. One that is not to be told is looked for as it is held,
+    // and not found.
     let runs = (runs.iter())
-        .map(|run| match (as_written.find(run), as_written.trace(run)) {
-            (Some(found), _) => found,
-            (None, Traced::At(found)) => pdf_document::TextRun {
+        .map(|run| {
+            let found = as_written.find(run).or_else(|| as_written.read_as(run));
+            pdf_document::TextRun {
                 id: run.id,
-                ..found
-            },
-            (None, _) => run.clone(),
+                ..found.unwrap_or_else(|| run.clone())
+            }
         })
         .collect();
     Ok(Some((page, object, runs)))

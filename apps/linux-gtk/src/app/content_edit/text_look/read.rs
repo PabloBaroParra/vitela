@@ -1,7 +1,7 @@
 //! What selected text looks like, and how its size is written and read. Pure:
 //! no widgets, no session.
 
-use pdf_document::{Color, LineAlign, LineAnchor};
+use pdf_document::{Color, FontFamily, LineAlign, LineAnchor};
 use pdf_edit::{ParagraphOffer, TextStyleOffer, TextStyleRefusal, TEXT_SIZES_PT};
 
 use crate::app::content_edit::inspector::frame::parse_length;
@@ -31,9 +31,35 @@ impl<T: PartialEq> Shared<T> {
     }
 }
 
+/// The font of some text: one of those it can be given, bold and slanted
+/// alike, since Bold and Italic say that; or another, by its name.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Font {
+    Family(FontFamily),
+    Other(String),
+}
+
+impl Font {
+    fn of(base_font: &str) -> Self {
+        let name = font_name(base_font);
+        match name.as_str() {
+            "Helvetica" | "Helvetica-Bold" | "Helvetica-Oblique" | "Helvetica-BoldOblique" => {
+                Self::Family(FontFamily::Helvetica)
+            }
+            "Times-Roman" | "Times-Bold" | "Times-Italic" | "Times-BoldItalic" => {
+                Self::Family(FontFamily::TimesRoman)
+            }
+            "Courier" | "Courier-Bold" | "Courier-Oblique" | "Courier-BoldOblique" => {
+                Self::Family(FontFamily::Courier)
+            }
+            _ => Self::Other(name),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Look {
-    pub(super) font: Shared<String>,
+    pub(super) font: Shared<Font>,
     /// In points, to the field's decimals.
     pub(crate) size: Shared<f64>,
     /// What is added between its letters, the same way.
@@ -53,7 +79,7 @@ impl Look {
     pub(crate) fn of(offers: &[TextStyleOffer], paragraph: Option<ParagraphOffer>) -> Option<Self> {
         let styles = || offers.iter().map(|offer| &offer.style);
         Some(Self {
-            font: Shared::of(styles().map(|style| font_name(&style.base_font)))?,
+            font: Shared::of(styles().map(|style| Font::of(&style.base_font)))?,
             size: Shared::of(styles().map(|style| rounded(style.font_size)))?,
             letters: Shared::of(offers.iter().map(|offer| rounded(offer.letter_spacing)))?,
             color: Shared::of(
@@ -256,6 +282,22 @@ mod tests {
         assert_eq!(font_name("ABCDEF+Lato-Bold"), "Lato-Bold");
         assert_eq!(font_name("Lato+Icons"), "Lato+Icons");
         assert_eq!(font_name("abcdef+Lato"), "abcdef+Lato");
+    }
+
+    #[test]
+    fn a_face_of_a_font_text_can_be_given_goes_by_its_family() {
+        use FontFamily::{Courier, Helvetica, TimesRoman};
+        for (name, family) in [
+            ("Helvetica", Helvetica),
+            ("ABCDEF+Helvetica-BoldOblique", Helvetica),
+            ("Times-Bold", TimesRoman),
+            ("Courier-Oblique", Courier),
+        ] {
+            assert_eq!(Font::of(name), Font::Family(family), "{name}");
+        }
+        for name in ["Helvetica-Light", "TimesNewRoman", "CourierNew", ""] {
+            assert_eq!(Font::of(name), Font::Other(name.to_string()));
+        }
     }
 
     #[test]
