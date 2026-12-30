@@ -32,6 +32,7 @@ fn arranged(runs: Vec<TextRun>, arrange: Arrange) -> Command {
     };
     Command::SetTextStyle {
         texts,
+        family: None,
         size: None,
         fill: None,
         letter_spacing: None,

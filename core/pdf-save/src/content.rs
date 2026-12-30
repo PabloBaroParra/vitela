@@ -695,6 +695,7 @@ fn apply(
         }
         Command::SetTextStyle {
             texts,
+            family,
             size,
             fill,
             letter_spacing,
@@ -705,6 +706,7 @@ fn apply(
             page_object,
             texts,
             pdf_edit::TextChange {
+                family: *family,
                 size: *size,
                 fill: *fill,
                 letter_spacing: *letter_spacing,

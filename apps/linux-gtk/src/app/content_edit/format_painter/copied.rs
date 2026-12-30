@@ -82,6 +82,7 @@ impl CopiedFormat {
         let texts = states.iter().map(|state| state.run.clone());
         let style = Command::SetTextStyle {
             texts: texts.map(StyledText::single).collect(),
+            family: None,
             size,
             fill: fill.map(rgb_of),
             letter_spacing: letters,

@@ -245,7 +245,8 @@ export interface ContentMembers {
  * size (`spacingOutOfRange`). Of justifying them: the spaces between their
  * words cannot be widened (`noSpaces`), a line is too short to fill the width
  * (`gapsTooWide`), or the file's own justified words cannot be put closer
- * again, so they can only stay so (`wordsPutApart`).
+ * again, so they can only stay so (`wordsPutApart`). Of another font: some
+ * letters cannot be written in it (`lettersMissing`).
  *
  * `other` is a reason of the core's this version has no name for.
  */
@@ -271,6 +272,7 @@ export type TextStyleRefusal =
   | 'noSpaces'
   | 'gapsTooWide'
   | 'wordsPutApart'
+  | 'lettersMissing'
   | 'other';
 
 /** Where the lines of a paragraph go in the box they share; justified, all but the last fill it. */

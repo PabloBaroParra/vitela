@@ -27,6 +27,7 @@ const REFUSALS: readonly string[] = [
   'noSpaces',
   'gapsTooWide',
   'wordsPutApart',
+  'lettersMissing',
 ] satisfies TextStyleRefusal[];
 
 /** The refusal the core names `code`; one this version has no name for is `other`. */

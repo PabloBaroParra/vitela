@@ -25,6 +25,7 @@ const REFUSALS = {
   noSpaces: 'content.linesNoSpaces',
   gapsTooWide: 'content.linesGapsTooWide',
   wordsPutApart: 'content.linesWordsPutApart',
+  lettersMissing: 'content.lookLettersMissing',
   other: 'content.lookOther',
 } as const satisfies Record<TextStyleRefusal, string>;
 

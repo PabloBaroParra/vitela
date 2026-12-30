@@ -79,7 +79,7 @@ pub(crate) fn measured_format(
     let swaps = restyles
         .iter()
         .any(|(_, from, to)| changes_face(*from, *to));
-    let reshapes = swaps || asked.size.is_some() || asked.letter_spacing.is_some();
+    let reshapes = swaps || asked.reshapes_letters();
     let is_filled = !page.turned
         && reshapes
         && asked.arrange.is_none()
@@ -120,6 +120,7 @@ pub(crate) fn measured_format(
 fn asked_of(command: &Command) -> Option<(PageId, Vec<TextRun>, TextChange)> {
     let Command::SetTextStyle {
         texts,
+        family,
         size,
         fill,
         letter_spacing,
@@ -131,6 +132,7 @@ fn asked_of(command: &Command) -> Option<(PageId, Vec<TextRun>, TextChange)> {
     };
     let runs: Vec<TextRun> = texts.iter().flat_map(|text| text.runs()).cloned().collect();
     let change = TextChange {
+        family: *family,
         size: *size,
         fill: *fill,
         letter_spacing: *letter_spacing,
@@ -239,7 +241,7 @@ impl WrittenPage {
                 runs,
                 change,
             )?],
-            None if change.size.is_some() || change.letter_spacing.is_some() => {
+            None if change.reshapes_letters() => {
                 pdf_edit::sized_texts(&self.probe, self.object, all, runs)?
             }
             None => pdf_edit::styled_texts(all, runs),
@@ -384,12 +386,13 @@ impl WrittenPage {
             .collect();
         // Only what reshapes text can take `Tw` from it.
         let TextChange {
+            family,
             size,
             fill,
             letter_spacing,
             arrange,
         } = change;
-        let reshapes = size.is_some() || letter_spacing.is_some() || arrange.is_some();
+        let reshapes = change.reshapes_letters() || arrange.is_some();
         let word_spacings = if reshapes {
             let of_page = pdf_edit::word_spacings(&self.probe, self.object)?;
             (order.iter())
@@ -400,6 +403,7 @@ impl WrittenPage {
         };
         Ok(Command::SetTextStyle {
             texts,
+            family,
             size,
             fill,
             letter_spacing,

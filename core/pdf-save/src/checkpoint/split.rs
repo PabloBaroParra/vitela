@@ -75,6 +75,7 @@ fn spread(
         // The stretches stand in for the run in its line, one after the other.
         Command::SetTextStyle {
             mut texts,
+            family,
             size,
             fill,
             letter_spacing,
@@ -91,6 +92,7 @@ fn spread(
             }
             vec![Command::SetTextStyle {
                 texts,
+                family,
                 size,
                 fill,
                 letter_spacing,

@@ -556,6 +556,7 @@ fn gtk_ui_the_new_text_takes_a_size_a_lock_and_a_delete_before_it_is_saved() {
     type_at(viewer, BELOW, "Newer");
     let command = Command::SetTextStyle {
         texts: vec![StyledText::single(run(viewer, "Newer"))],
+        family: None,
         size: Some(12.0),
         fill: Some([0.0, 0.0, 1.0]),
         letter_spacing: None,

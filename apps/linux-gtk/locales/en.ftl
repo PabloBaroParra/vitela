@@ -470,6 +470,7 @@ edit-text-look-letters-invalid = Letter spacing is a number of points from -0.2 
 edit-text-look-no-spaces = The spaces between the words of this text cannot be widened, so it cannot be justified.
 edit-text-look-gaps-too-wide = A line of this paragraph is too short to fill the width without very wide gaps, so it cannot be justified.
 edit-text-look-words-put-apart = The spaces between the words of this justified text cannot be narrowed, so it can only stay justified.
+edit-text-look-letters-missing = Some letters of this text cannot be written in that font, so its font cannot be changed.
 edit-insert-image = Insert image
 edit-insert-image-tooltip = Click the page to insert a picture
 edit-replace-image = Replace image

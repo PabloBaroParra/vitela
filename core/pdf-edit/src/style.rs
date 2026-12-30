@@ -268,7 +268,7 @@ pub(crate) fn font_dictionary(
 
 /// A font's descriptor: its own, or its first descendant's for a composite
 /// font, which is where a Type0 font keeps its program.
-fn font_descriptor(document: &Document, font: &Dictionary) -> Option<Dictionary> {
+pub(crate) fn font_descriptor(document: &Document, font: &Dictionary) -> Option<Dictionary> {
     if let Some(descriptor) = font
         .get(b"FontDescriptor")
         .ok()

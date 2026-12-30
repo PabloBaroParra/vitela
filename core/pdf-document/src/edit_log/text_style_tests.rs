@@ -35,6 +35,7 @@ fn arranged(
             lines: vec![(0..).zip(pages).map(|(id, page)| run(id, *page)).collect()],
             anchor: LineAnchor::Center,
         }],
+        family: None,
         size,
         fill,
         letter_spacing: None,
@@ -152,6 +153,21 @@ fn a_letter_spacing_alone_is_a_change_unless_it_is_no_number() {
         let logged = log.apply(&mut Document::blank(), command);
         assert_eq!(logged, taken, "{spacing:?}");
     }
+}
+
+#[test]
+fn a_font_family_alone_is_a_change() {
+    let mut command = styled(&[0, 0], None, None);
+    let Command::SetTextStyle { family, .. } = &mut command else {
+        unreachable!("a text style is one");
+    };
+    *family = Some(FontFamily::Courier);
+    let mut document = Document::blank();
+    let mut log = EditLog::new();
+    assert!(log.apply(&mut document, command.clone()));
+    assert!(log.undo(&mut document) && log.entries().is_empty());
+    assert!(log.redo(&mut document));
+    assert_eq!(log.entries(), [command]);
 }
 
 /// Copying a format (#972): bold and the like of the runs, then their size.

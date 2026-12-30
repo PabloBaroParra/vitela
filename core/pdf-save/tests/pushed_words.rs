@@ -552,6 +552,7 @@ fn arranged(session: &Session, arrange: Arrange) -> Command {
     runs.retain(|run| run.text != "far");
     Command::SetTextStyle {
         texts: runs.into_iter().map(StyledText::single).collect(),
+        family: None,
         size: None,
         fill: None,
         letter_spacing: None,

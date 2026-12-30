@@ -210,6 +210,7 @@ pub(crate) fn refusal_code(refusal: TextStyleRefusal) -> String {
         R::NoSpaces => "noSpaces",
         R::GapsTooWide => "gapsTooWide",
         R::WordsPutApart => "wordsPutApart",
+        R::LettersMissing => "lettersMissing",
     };
     code.to_string()
 }

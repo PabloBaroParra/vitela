@@ -44,6 +44,7 @@ use crate::parse::{read_located_content, LocatedContent, LocatedTextRun};
 use crate::restack::PageClips;
 
 const JUSTIFIED: TextChange = TextChange {
+    family: None,
     size: None,
     fill: None,
     letter_spacing: None,
@@ -165,7 +166,7 @@ pub fn text_offer(
 }
 
 /// What to ask of `selected` so that a paragraph that is justified still is
-/// after `asked`, a size or a letter spacing: to be filled again. `asked`
+/// after `asked`, a family, a size or a letter spacing: to be filled again. `asked`
 /// itself where it is none or cannot be.
 pub fn kept_justified(
     document: &Document,
@@ -174,7 +175,7 @@ pub fn kept_justified(
     asked: TextChange,
 ) -> Result<TextChange, EditError> {
     let is_aligned = asked.arrange.is_some_and(|arrange| arrange.align.is_some());
-    if is_aligned || asked.size.is_none() && asked.letter_spacing.is_none() {
+    if is_aligned || !asked.reshapes_letters() {
         return Ok(asked);
     }
     let filled = TextChange {

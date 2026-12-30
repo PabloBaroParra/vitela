@@ -76,6 +76,7 @@ fn gtk_ui_the_queue_takes_no_command_that_names_a_locked_item() {
         },
         Command::SetTextStyle {
             texts: vec![pdf_document::StyledText::single(run.clone())],
+            family: None,
             size: Some(9.0),
             fill: None,
             letter_spacing: None,
@@ -268,6 +269,7 @@ fn gtk_ui_a_locked_underline_holds_the_edits_that_would_draw_it_again() {
     with_session(viewer, |session| lock_item(session, run.page, &item));
     let style = Command::SetTextStyle {
         texts: vec![pdf_document::StyledText::single(run.clone())],
+        family: None,
         size: Some(40.0),
         fill: None,
         letter_spacing: None,

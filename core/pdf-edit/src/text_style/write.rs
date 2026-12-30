@@ -1,19 +1,22 @@
 //! The bytes of [`set_text_style`].
 
 use std::ops::Range;
+use std::rc::Rc;
 
 use lopdf::{Dictionary, Document, ObjectId};
 use pdf_document::StyledText;
 
+use super::family::{Face, Names};
 use super::fill::{keep_what_fills, restretched};
 use super::layout::{arranged, shifts, Placed};
 use super::letters;
-use super::stretch::Shown;
+use super::stretch::{Setting, Shown};
 use super::{allowed, place_of, TextChange, TextStyleRefusal, TEXT_SIZES_PT};
 use crate::edit::{
     apply_edits, format_number, matrix_operator, own_scope, scope_resources, scope_stream, splice,
 };
 use crate::error::EditError;
+use crate::insert::ensure_standard_font_resource;
 use crate::parse::{read_located_content, Blank, LocatedContent, LocatedTextRun, Matrix};
 use crate::restyle::decoration::{self, fill_operator, Found, Placement};
 use crate::restyle::restore_text_matrix;
@@ -29,6 +32,8 @@ pub(super) struct Change {
     pub(super) place: usize,
     /// Its new size over the one it has.
     pub(super) factor: f64,
+    /// The font it is written in, where that is another.
+    pub(super) face: Option<Rc<Face>>,
     /// Its advance at that size and with its new spacing, in text space, and
     /// what of it is before its first letter and after its last.
     pub(super) grown: f64,
@@ -37,8 +42,8 @@ pub(super) struct Change {
     pub(super) letter_spacing: Option<f64>,
     /// Its new `Tw`, the same way.
     word_spacing: Option<f64>,
-    /// What it shows instead, as a `TJ`: the same letters, with other spaces
-    /// between the words.
+    /// What it shows instead, as a `TJ`: the same letters, in the codes of
+    /// another font or with other spaces between the words.
     operand: Option<Vec<u8>>,
     /// How far it moves on the page, where a run before it or a line above
     /// it pushes it along, or its line is put elsewhere.
@@ -53,6 +58,17 @@ impl Change {
     pub(super) fn show(&mut self, shown: &Shown) {
         self.operand = Some(shown.operand());
         self.word_spacing = shown.word_spacing();
+    }
+
+    /// `shown`, which `run` shows in its own font, in the one it gets.
+    pub(super) fn recoded(&self, run: &LocatedTextRun, shown: &Shown) -> Result<Shown, EditError> {
+        let Some(face) = &self.face else {
+            return Ok(shown.clone());
+        };
+        let had = PaintState::read(&run.paint_state).word_spacing;
+        let words = shown.word_spacing().unwrap_or(had);
+        let size = run.placement.font_size * self.factor;
+        (shown.written_in(face, words / size)).ok_or(refused(TextStyleRefusal::LettersMissing))
     }
 }
 
@@ -100,11 +116,21 @@ pub fn set_text_style(
             .map(|place| located.text_runs[place].form_path.clone())
             .unwrap_or_default();
         let stream = scope_stream(document, &located, &form_path, stream_index)?;
+        let resources = scope_resources(document, page_object, &form_path);
+        let mut names = Names::in_resources(document, &resources);
         let mut edits = Vec::new();
         for change in &changes {
             let run = &located.text_runs[change.place];
             if run.stream_index == stream_index && same_forms(&run.form_path, &form_path) {
-                edits.push(rewritten(run, &stream.bytes, change, fill)?);
+                let face = change.face.as_ref();
+                let font = face.map(|face| names.name(document, face.base_font));
+                edits.push(rewritten(
+                    run,
+                    &stream.bytes,
+                    change,
+                    font.as_deref(),
+                    fill,
+                )?);
             }
         }
         if !in_form {
@@ -118,6 +144,9 @@ pub fn set_text_style(
         let scope = own_scope(document, page_object, &form_path, stream_index, &stream)?;
         let whole = 0..stream.bytes.len();
         splice(document, scope.stream_object, &stream, whole, &bytes)?;
+        for (base_font, name) in names.given() {
+            ensure_standard_font_resource(document, scope.owner, &name, base_font)?;
+        }
     }
     Ok(())
 }
@@ -126,7 +155,7 @@ pub(super) fn refused(refusal: TextStyleRefusal) -> EditError {
     EditError::TextStyleRefused(refusal)
 }
 
-/// What a size, a colour and an arrangement change about each run of `text`.
+/// What a family, a size, a colour and an arrangement change about each run of `text`.
 pub(super) fn changes_of(
     document: &Document,
     page_object: ObjectId,
@@ -135,12 +164,13 @@ pub(super) fn changes_of(
     asked: TextChange,
 ) -> Result<Vec<Change>, EditError> {
     let TextChange {
+        family,
         size,
         fill,
         letter_spacing,
         arrange,
     } = asked;
-    let mut changes = Vec::new();
+    let mut changes: Vec<Change> = Vec::new();
     let mut lines = Vec::new();
     let mut reshaped = false;
     for line in text.lines.iter().filter(|line| !line.is_empty()) {
@@ -150,12 +180,27 @@ pub(super) fn changes_of(
             let run = &located.text_runs[place];
             let resources = scope_resources(document, page_object, &run.form_path);
             let (sizes, fills) = allowed(document, &resources, located, run);
-            if size.is_some() || letter_spacing.is_some() || arrange.is_some() {
+            if asked.reshapes_letters() || arrange.is_some() {
                 sizes.map_err(refused)?;
             }
             if fill.is_some() {
                 fills.map_err(refused)?;
             }
+            let face = match family {
+                Some(family) => {
+                    // Read once for the words of a text that are in one font.
+                    let same = changes.last().filter(|last| {
+                        let last = &located.text_runs[last.place];
+                        last.run.resource_font_name == run.run.resource_font_name
+                            && same_forms(&last.form_path, &run.form_path)
+                    });
+                    match same {
+                        Some(last) => last.face.clone(),
+                        None => Face::of(document, &resources, run, family)?.map(Rc::new),
+                    }
+                }
+                None => None,
+            };
             let has = visible_size(&run.placement);
             let factor = match size {
                 Some(size) if (size - has).abs() > 1e-9 => size / has,
@@ -177,12 +222,33 @@ pub(super) fn changes_of(
                 glyphs: placement.glyphs,
             };
             let becomes = |part: Blank| part.at(factor) + part.glyphs as f64 * more;
-            let grown = becomes(whole);
+            let mut grown = becomes(whole);
+            let mut blanks = placement.blanks.map(|blanks| blanks.map(becomes));
+            let mut change = Change {
+                place,
+                factor,
+                face,
+                grown,
+                blanks,
+                letter_spacing: spaced,
+                word_spacing: None,
+                operand: None,
+                shift: (0.0, 0.0),
+                stroke_follows: false,
+            };
+            if let Some(face) = change.face.clone() {
+                let stream = scope_stream(document, located, &run.form_path, run.stream_index)?;
+                let shown = Shown::of(&face.own, &stream.bytes[run.operand_span.clone()])
+                    .ok_or(refused(TextStyleRefusal::LettersMissing))?;
+                let shown = change.recoded(run, &shown)?;
+                (grown, blanks) = shown.measure(Setting::of(run, factor, spaced));
+                (change.grown, change.blanks) = (grown, blanks);
+                change.show(&shown);
+            }
             if spaced.is_some() && grown * placement.advance <= 0.0 {
                 return Err(refused(TextStyleRefusal::LetterSpacingOutOfRange));
             }
-            let blanks = placement.blanks.map(|blanks| blanks.map(becomes));
-            reshaped |= factor != 1.0 || spaced.is_some();
+            reshaped |= factor != 1.0 || spaced.is_some() || change.face.is_some();
             placed.push(Placed {
                 transform: placement.text_matrix.then(placement.ctm),
                 advance: placement.advance,
@@ -195,18 +261,8 @@ pub(super) fn changes_of(
                 factor,
             });
             let stroked = PaintState::read(&run.paint_state).render_mode == FILL_AND_STROKE;
-            let stroke_follows = stroked && strokes_in_its_fill(document, &resources, run);
-            changes.push(Change {
-                place,
-                factor,
-                grown,
-                blanks,
-                letter_spacing: spaced,
-                word_spacing: None,
-                operand: None,
-                shift: (0.0, 0.0),
-                stroke_follows,
-            });
+            change.stroke_follows = stroked && strokes_in_its_fill(document, &resources, run);
+            changes.push(change);
         }
         lines.push(placed);
     }
@@ -353,11 +409,13 @@ fn moved(run: &LocatedTextRun, shift: (f64, f64)) -> Option<Matrix> {
     })
 }
 
-/// The span of `run`'s show operation in `stream` and what goes there.
+/// The span of `run`'s show operation in `stream` and what goes there, in
+/// `font` where it gets another.
 fn rewritten(
     run: &LocatedTextRun,
     stream: &[u8],
     change: &Change,
+    font: Option<&str>,
     fill: Option<[f64; 3]>,
 ) -> Result<(Range<usize>, Vec<u8>), EditError> {
     let span = run.operation_span.clone();
@@ -379,12 +437,17 @@ fn rewritten(
         }
     }
     let placement = &run.placement;
+    if resized || font.is_some() {
+        let own = run.run.resource_font_name.as_str();
+        let select = |font: &str, size: f64| {
+            let size = format!(" {} Tf", format_number(size));
+            [name_operand(font), size.into_bytes()].concat()
+        };
+        let size = placement.font_size * change.factor;
+        push(&mut before, &select(font.unwrap_or(own), size));
+        push(&mut after, &select(own, placement.font_size));
+    }
     if resized {
-        let font = name_operand(&run.run.resource_font_name);
-        let select =
-            |size: f64| [&font, format!(" {} Tf", format_number(size)).as_bytes()].concat();
-        push(&mut before, &select(placement.font_size * change.factor));
-        push(&mut after, &select(placement.font_size));
         if let Some(width) = pen_width(run) {
             let scaled = format!("{} w", format_number(width * change.factor));
             push(&mut before, scaled.as_bytes());

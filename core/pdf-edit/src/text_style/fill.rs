@@ -15,7 +15,6 @@ use super::TextStyleRefusal;
 use crate::error::EditError;
 use crate::group::group_text_paragraphs;
 use crate::parse::{LocatedContent, LocatedTextRun};
-use crate::style::PaintState;
 
 /// Gives the runs of `lines`, which `changes` are for, the spaces between
 /// words that `align` asks for: wide enough to fill the width of all of them,
@@ -58,6 +57,9 @@ pub(super) fn restretched(
         return Err(refused(refusal));
     }
     let mut shown = parts.taken_back(&reading, &factors);
+    for (shown, change) in shown.iter_mut().flatten().zip(changes.iter()) {
+        *shown = change.recoded(&located.text_runs[change.place], shown)?;
+    }
     // As they are without what fills them, to tell how much each needs.
     let mut bare = lines.to_vec();
     remeasure(&parts, &shown, located, changes, &mut bare);
@@ -103,7 +105,7 @@ pub(super) fn restretched(
     for (at, (line, bare)) in lines.iter_mut().zip(bare).enumerate() {
         for (run, (placed, bare)) in line.iter_mut().zip(bare).enumerate() {
             let Some(change) = changes.next() else { break };
-            if parts.shows(at, run, &shown[at][run]) {
+            if change.face.is_none() && parts.shows(at, run, &shown[at][run]) {
                 continue;
             }
             any = true;
@@ -152,7 +154,8 @@ pub(super) fn keep_what_fills(
                 Some((at, run))
             });
             let shown = at.and_then(|at| parts.converted(&reading, at, change.factor));
-            if let Some(shown) = shown {
+            let run = &located.text_runs[change.place];
+            if let Some(shown) = shown.and_then(|shown| change.recoded(run, &shown).ok()) {
                 change.show(&shown);
             }
         }
@@ -172,17 +175,14 @@ fn remeasure(
         for (run, placed) in line.iter_mut().enumerate() {
             let Some(change) = changes.next() else { return };
             // Measured again the last digits can differ, so what stays is not.
-            if parts.shows(at, run, &shown[at][run]) {
+            if change.face.is_none() && parts.shows(at, run, &shown[at][run]) {
                 continue;
             }
-            let placement = &located.text_runs[change.place].placement;
-            let state = PaintState::read(&located.text_runs[change.place].paint_state);
-            (placed.grown, placed.grown_blanks) = shown[at][run].measure(Setting {
-                size: placement.font_size * change.factor,
-                letter_spacing: change.letter_spacing.unwrap_or(state.char_spacing),
-                word_spacing: state.word_spacing,
-                horizontal_scale: placement.advance_scale / placement.font_size,
-            });
+            (placed.grown, placed.grown_blanks) = shown[at][run].measure(Setting::of(
+                &located.text_runs[change.place],
+                change.factor,
+                change.letter_spacing,
+            ));
         }
     }
 }

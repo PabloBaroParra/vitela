@@ -43,6 +43,7 @@ fn changed(runs: Vec<TextRun>, asked: Asked) -> Command {
     };
     Command::SetTextStyle {
         texts,
+        family: None,
         size: asked.size,
         fill: None,
         letter_spacing: asked.letters,

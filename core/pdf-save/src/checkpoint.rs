@@ -1259,6 +1259,7 @@ fn map_targets(command: Command, map: &mut dyn FnMut(Item) -> Item) -> Command {
         },
         Command::SetTextStyle {
             texts,
+            family,
             size,
             fill,
             letter_spacing,
@@ -1276,6 +1277,7 @@ fn map_targets(command: Command, map: &mut dyn FnMut(Item) -> Item) -> Command {
                     ..text
                 })
                 .collect(),
+            family,
             size,
             fill,
             letter_spacing,

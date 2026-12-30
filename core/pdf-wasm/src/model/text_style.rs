@@ -141,6 +141,7 @@ impl DocumentModel {
         let texts = held.runs.iter().cloned().map(StyledText::single);
         let command = Command::SetTextStyle {
             texts: texts.collect(),
+            family: None,
             size: change.size,
             fill: change
                 .fill
