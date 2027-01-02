@@ -271,7 +271,8 @@ pub fn text_run_places(
         .filter_map(place_of_line);
     let boxes = background::all(&located);
     let behind = runs.iter().filter_map(|place| {
-        let own = background::of_run(&boxes, &located.text_runs[*place])?.path;
+        let own = background::behind(&located, &boxes, &located.text_runs[*place])?;
+        let own = own.0.path;
         located.paths.iter().position(|path| path.item.id == own)
     });
     let mut lines: Vec<usize> = of_them.chain(behind).collect();

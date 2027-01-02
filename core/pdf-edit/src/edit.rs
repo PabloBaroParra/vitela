@@ -34,6 +34,7 @@ use crate::parse::{
     path, read_located_content, FormStep, LocatedContent, LocatedImage, LocatedTextRun, PageStream,
     Wrapper,
 };
+use crate::restyle::{background, decoration};
 use lopdf::{Dictionary, Document, Object, ObjectId};
 use pdf_document::{ContentItemId, ImageItem, ImageSource, Rect, TextRun};
 use std::ops::Range;
@@ -62,6 +63,9 @@ use std::ops::Range;
 ///
 /// A `TJ` array collapses to a single string: its kerning described the old
 /// glyph sequence and means nothing for the new one.
+///
+/// A background this crate painted behind the run is drawn again around the new
+/// text, and so is that of a run this pushes along.
 pub fn replace_text_run(
     document: &mut Document,
     page_object: ObjectId,
@@ -121,6 +125,11 @@ pub fn replace_text_run(
         }
         Err(error) => return Err(error),
     };
+
+    if background::may_be_on(document, page_object) {
+        let pieces = [(target.run.resource_font_name.as_str(), codes)];
+        return rewrite_in_pieces(document, page_object, target, &stream, &pieces, None);
+    }
 
     let replacement = if target.operator == "TJ" {
         let mut array = vec![b'['];
@@ -395,6 +404,7 @@ fn rewrite_in_pieces(
         target.operation_span.clone(),
         &replacement,
     )?;
+    background::follow(document, &mut working, page_object, target, false)?;
     *document = working;
     Ok(())
 }
@@ -608,7 +618,6 @@ fn with_run_lines(
     shift: Option<(f64, f64)>,
     edit: impl FnOnce(&mut Document) -> Result<(), EditError>,
 ) -> Result<(), EditError> {
-    use crate::restyle::{background, decoration};
     let located = read_located_content(document, page_object)?;
     let target = resolve_text_run(&located, item)?;
     let (boxes, found) = (background::all(&located), decoration::find(&located));
@@ -617,13 +626,16 @@ fn with_run_lines(
         Some(by) => background::moved(document, page_object, &located, target, &lines, by)?,
         None => None,
     };
-    let own = background::of_run_alone(&located, target);
+    // One that is behind others too is left to [`background::follow`].
+    let behind = background::behind(&located, &boxes, target);
+    let shares = behind.is_some_and(|(_, range)| range.len() > 1);
+    let own = background::of_run_alone(&located, target).filter(|_| !shares);
     let mut drawn: Vec<_> = lines.iter().map(|line| line.untyped()).collect();
-    if again.is_some() && own.is_none() {
+    if again.is_some() && own.is_none() && !shares {
         drawn.clear();
     }
     drawn.extend(own);
-    if drawn.is_empty() && again.is_none() {
+    if drawn.is_empty() && again.is_none() && !shares {
         return edit(document);
     }
     let drawn: Vec<_> = drawn.iter().collect();
@@ -641,6 +653,7 @@ fn with_run_lines(
     if !over.is_empty() {
         crate::insert::append_to_content(&mut working, page_object, &over)?;
     }
+    background::follow(document, &mut working, page_object, target, true)?;
     *document = working;
     Ok(())
 }

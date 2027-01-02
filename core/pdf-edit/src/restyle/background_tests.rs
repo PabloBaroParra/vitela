@@ -343,6 +343,8 @@ fn a_refused_delete_leaves_it() {
     stale.text = "Other".to_string();
     let before = document.objects.clone();
     crate::remove_text_run(&mut document, page, &stale).expect_err("refused");
+    let run = content(&document, page).text_runs.remove(0);
+    crate::replace_text_run(&mut document, page, &run, "日").expect_err("refused");
     assert_eq!(document.objects, before);
 }
 
@@ -498,16 +500,14 @@ fn style(document: &mut Document, page: ObjectId, texts: &[&str], asked: TextCha
 
 /// Holds the page to have, for each run named, a box around it in its colour.
 fn hold(document: &Document, page: ObjectId, own: &[(&str, [f64; 3])], name: &str) {
-    let (boxes, runs) = (drawn(document, page), content(document, page).text_runs);
+    let boxes = drawn(document, page);
+    let runs = read_located_content(document, page).unwrap().text_runs;
     assert_eq!(boxes.len(), own.len(), "{name}");
     for (text, rgb) in own {
         assert_eq!(background(document, page, text), Some(*rgb), "{name}");
-        let mut bbox = runs.iter().find(|run| run.text == *text).unwrap().bbox;
-        if name.contains("0.2 1 100 700") {
-            // Upright under leaning letters, which the run's box has room for.
-            bbox.x += 0.05 * bbox.height;
-            bbox.width -= 0.2 * bbox.height;
-        }
+        // That of the run, but upright under leaning letters.
+        let run = runs.iter().find(|run| run.run.text == *text).unwrap();
+        let bbox = crate::restyle::background::expected(run);
         let around = boxes.iter().any(|own| close(*own, bbox));
         assert!(around, "{name}: {boxes:?} {bbox:?}");
     }
@@ -526,6 +526,15 @@ fn it_is_drawn_again_around_text_of_another_style() {
             }
             style(&mut document, page, &["Hello"], asked);
             hold(&reopened(&mut document), page, &[("Hello", YELLOW)], &name);
+            let text = ["A longer one", "Hi"][at % 2];
+            retype(&mut document, page, "Hello", text);
+            hold(&reopened(&mut document), page, &[(text, YELLOW)], &name);
+            // Faked, as the page has no such face, and back.
+            for to in [[true, false, true], [false, true, false], [false; 3]] {
+                look(&mut document, page, text, to);
+                hold(&reopened(&mut document), page, &[(text, YELLOW)], &name);
+            }
+            retype(&mut document, page, text, "Hello");
         }
 
         shift(&mut document, page, "Hello").unwrap();
@@ -537,8 +546,10 @@ fn it_is_drawn_again_around_text_of_another_style() {
         // Refused where the text is all there is.
         let _ = crate::restack_selection(&mut document, page, &selection, Restack::ToBack);
         hold(&reopened(&mut document), page, &[("Hello", GREEN)], &name);
-        let mut without = document.clone();
+        let (mut without, mut empty) = (document.clone(), document.clone());
         set(&mut without, page, "Hello", None).unwrap();
+        retype(&mut empty, page, "Hello", "");
+        assert!(drawn(&empty, page).is_empty(), "{name}");
         remove(&mut document, page, "Hello");
         assert!(drawn(&without, page).is_empty() && drawn(&document, page).is_empty());
     }
@@ -605,6 +616,10 @@ fn one_that_two_runs_share_is_drawn_again_once() {
         let other = content(&document, page).text_runs.remove(1);
         let colour = text_run_background(&document, page, &other);
         assert_eq!(colour, Ok(Some(YELLOW)), "{asked:?}");
+        retype(&mut document, page, "Hello", "Hi");
+        hold(&document, page, &[("Hi", YELLOW)], "typed again");
+        retype(&mut document, page, "Hi", "");
+        assert_eq!(drawn(&document, page).len(), 1);
     }
 }
 
@@ -628,4 +643,131 @@ fn the_lines_of_the_text_under_it_stay() {
     let mut now = content(&document, page).paths;
     now.retain(|path| !was.contains(path));
     assert!(now.len() == 1 && close(now[0].bbox, nth(&document, 1).bbox));
+}
+
+/// Types the run showing `from` again as `to`.
+fn retype(document: &mut Document, page: ObjectId, from: &str, to: &str) {
+    let runs = content(document, page).text_runs;
+    let run = runs.iter().find(|run| run.text == from).expect("the run");
+    crate::replace_text_run(document, page, run, to).unwrap();
+}
+
+/// Makes the run showing `text` bold, italic and lined, or not.
+fn look(document: &mut Document, page: ObjectId, text: &str, [bold, italic, lined]: [bool; 3]) {
+    let (underline, strike) = (lined, lined);
+    let to = TextRunLook {
+        bold,
+        italic,
+        underline,
+        strike,
+    };
+    for done in [false, true] {
+        let runs = content(document, page).text_runs;
+        let run = runs.iter().find(|run| run.text == text).expect("the run");
+        match done {
+            false => crate::restyle_text_run(document, page, run, to, to).unwrap(),
+            true => assert_eq!(text_run_look(document, page, run).unwrap().look, to),
+        }
+    }
+}
+
+/// The bold face on the page is wider than the plain one.
+#[test]
+fn one_further_along_goes_where_its_text_is_pushed() {
+    let mut resources = helvetica_resources();
+    let fonts = resources.get_mut(b"Font").unwrap().as_dict_mut().unwrap();
+    let mut bold = fonts.get(b"F1").unwrap().as_dict().unwrap().clone();
+    bold.set("BaseFont", "Helvetica-Bold");
+    fonts.set("F2", bold);
+    for (lines_first, both) in [(false, false), (false, true), (true, false), (true, true)] {
+        let (document, page) = in_one_stream(lines_first);
+        let content = bytes(&document, page);
+        let (mut document, page) = document_with_content(&content, resources.clone());
+        set(&mut document, page, " world", both.then_some(GREEN)).unwrap();
+        let own = &[("Hello", YELLOW), (" world", GREEN)][..1 + usize::from(both)];
+        for to in [
+            [true, false, true],
+            [true, false, false],
+            [false, false, true],
+        ] {
+            look(&mut document, page, "Hello", to);
+            hold(&document, page, own, &format!("{to:?}"));
+        }
+        for (from, to) in [("Hello", "Good morning"), ("Good morning", "Hi")] {
+            retype(&mut document, page, from, to);
+            hold(&document, page, &[&[(to, YELLOW)], &own[1..]].concat(), to);
+        }
+        let first = drawn(&document, page)[0];
+        retype(&mut document, page, " world", " word");
+        assert_eq!(drawn(&document, page)[0], first);
+    }
+}
+
+/// Holds the only box to go from the first of `texts` to the last, and each to
+/// have it.
+fn around_all(document: &Document, page: ObjectId, texts: &[&str]) {
+    let [own] = drawn(document, page).try_into().expect("one box");
+    let runs = content(document, page).text_runs;
+    let of = |text: &str| runs.iter().find(|run| run.text == text).unwrap().bbox;
+    let (first, last) = (of(texts[0]), of(texts[texts.len() - 1]));
+    let width = last.x + last.width - first.x;
+    assert!(close(own, Rect { width, ..first }), "{texts:?} {own:?}");
+    let has = |text: &&str| background(document, page, text) == Some(YELLOW);
+    assert!(texts.iter().all(has) && !has(&" world"), "{texts:?}");
+}
+
+/// Typed again with a letter its font lacks, a text is three runs over one box.
+#[test]
+fn the_runs_of_one_text_share_it() {
+    let pieces = ["S", "í", ", hi"];
+    let font = dictionary! { "Subtype" => "Type1", "BaseFont" => "ABCDEF+Helvetica" };
+    let resources = dictionary! { "Font" => dictionary! { "F1" => font } };
+    let (mut document, page) = document_with_content(HELLO, resources);
+    set(&mut document, page, "Hello", Some(YELLOW)).unwrap();
+    retype(&mut document, page, "Hello", &pieces.concat());
+    around_all(&document, page, &pieces);
+    for (at, to) in [(0, "As"), (1, "aa"), (2, "b")] {
+        let (mut document, mut texts) = (document.clone(), pieces);
+        retype(&mut document, page, pieces[at], to);
+        texts[at] = to;
+        around_all(&document, page, &texts);
+        look(&mut document, page, texts[1], [true, false, false]);
+        around_all(&document, page, &texts);
+        // All go to the front, or the box would hide the others.
+        let runs = vec![content(&document, page).text_runs.remove(1)];
+        let selection = crate::Selection {
+            runs,
+            ..Default::default()
+        };
+        crate::restack_selection(&mut document, page, &selection, Restack::ToFront).unwrap();
+        style(&mut document, page, &texts, changes()[1]);
+        around_all(&document, page, &texts);
+    }
+    for order in [[0, 1, 2], [2, 1, 0], [1, 0, 2]] {
+        let (mut left, mut moved) = (document.clone(), document.clone());
+        let mut texts = pieces.to_vec();
+        for (text, boxes) in order.map(|at| pieces[at]).into_iter().zip([2, 3, 3]) {
+            // Each takes a box of its own along.
+            let to = shift(&mut moved, page, text).unwrap();
+            let now = drawn(&moved, page);
+            assert!(now.len() == boxes && now.iter().any(|own| close(*own, to)));
+            remove(&mut left, page, text);
+            texts.retain(|own| *own != text);
+            match texts.is_empty() {
+                true => assert!(drawn(&left, page).is_empty()),
+                false => around_all(&left, page, &texts),
+            }
+        }
+    }
+}
+
+#[test]
+fn a_composite_run_takes_it_to_the_inserted_font() {
+    let font = dictionary! { "Subtype" => "Type0", "BaseFont" => "AAAAAA+Noto" };
+    let resources = dictionary! { "Font" => dictionary! { "F1" => font } };
+    let (mut document, page) = document_with_content(HELLO, resources);
+    let run = content(&document, page).text_runs.remove(0);
+    set_text_run_background(&mut document, page, &run, Some(YELLOW)).unwrap();
+    crate::replace_text_run_with_inserted_font(&mut document, page, &run, "Alberto").unwrap();
+    hold(&document, page, &[("Alberto", YELLOW)], "composite");
 }

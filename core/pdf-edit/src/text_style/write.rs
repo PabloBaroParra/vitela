@@ -378,11 +378,16 @@ fn boxes_of(
 ) -> Vec<(usize, Range<usize>, Vec<u8>)> {
     let (mut edits, mut taken) = (Vec::new(), Vec::new());
     for change in changes {
-        let run = &located.text_runs[change.place];
-        let own = background::of_run(boxes, run).filter(|own| !taken.contains(&own.path));
-        if let Some(own) = own {
+        let own = background::behind(located, boxes, &located.text_runs[change.place]);
+        if let Some((own, range)) = own.filter(|own| !taken.contains(&own.0.path)) {
             taken.push(own.path);
-            let edit = background::redrawn(located, own, &changed(run, change));
+            let mut after = located.text_runs[range.clone()].to_vec();
+            for change in changes.iter().filter(|own| range.contains(&own.place)) {
+                let run = &mut after[change.place - range.start];
+                *run = changed(run, change);
+            }
+            let whole = background::whole(&after);
+            let edit = whole.and_then(|whole| background::redrawn(located, own, &whole));
             edits.extend(edit.map(|(span, drawn)| (own.stream_index, span, drawn)));
         }
     }

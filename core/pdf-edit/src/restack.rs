@@ -364,8 +364,18 @@ fn plan_members(
         Ok::<(), EditError>(())
     };
 
+    // Those over one background go together: it would hide the others.
+    let mut targets = Vec::new();
     for run in &selection.runs {
         let target = resolve_text_run(located, run)?;
+        targets.push(target);
+        if let Some((_, range)) = background::behind(located, &boxes, target) {
+            targets.extend(&located.text_runs[range]);
+        }
+    }
+    targets.sort_by_key(|target| target.run.id.0);
+    targets.dedup_by_key(|target| target.run.id);
+    for target in targets {
         if !target.form_path.is_empty() {
             return Ok(Err(RestackRefusal::InForm));
         }

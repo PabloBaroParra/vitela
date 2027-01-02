@@ -209,6 +209,7 @@ pub fn restyle_text_run(
             .collect();
         crate::insert::append_to_content(&mut working, page_object, &operators)?;
     }
+    background::follow(document, &mut working, page_object, target, false)?;
     *document = working;
     Ok(())
 }
