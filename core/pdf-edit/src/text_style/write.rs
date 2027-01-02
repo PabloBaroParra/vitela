@@ -19,10 +19,10 @@ use crate::error::EditError;
 use crate::insert::ensure_standard_font_resource;
 use crate::parse::{read_located_content, Blank, LocatedContent, LocatedTextRun, Matrix};
 use crate::restyle::decoration::{self, fill_operator, Found, Placement};
-use crate::restyle::restore_text_matrix;
 use crate::restyle::synthetic::{
     colour_operations, is_stroke_colour, stroke_twin, FILL_AND_STROKE,
 };
+use crate::restyle::{background, restore_text_matrix};
 use crate::style::{colour, visible_size, PaintState};
 use crate::transform::same_forms;
 
@@ -102,10 +102,18 @@ pub fn set_text_style(
     }
     // The lines are on the page itself, whatever form their run is in.
     let found = decoration::find(&located);
-    let lines = lines_of(&located, &found, &changes, fill);
+    let boxes = background::all(&located);
+    let lines = lines_of(&located, &boxes, &found, &changes, fill);
+    // A colour is of the letters alone.
+    let boxes = match asked.reshapes_letters() || asked.arrange.is_some() {
+        true => boxes_of(&located, &boxes, &changes),
+        false => Vec::new(),
+    };
+    let on_page = lines.iter().map(|(line, _)| line.stream_index);
+    let on_page: Vec<usize> = on_page.chain(boxes.iter().map(|own| own.0)).collect();
 
     let mut form_written = false;
-    for (path_of, stream_index) in streams(&located, &changes, &lines) {
+    for (path_of, stream_index) in streams(&located, &changes, &on_page) {
         let in_form = path_of.is_some_and(|place| !located.text_runs[place].form_path.is_empty());
         if in_form && form_written {
             // Writing a form can copy the one the next is in.
@@ -139,6 +147,8 @@ pub fn set_text_style(
                     edits.push(decoration::redrawn(line, &stream.bytes, at, fill));
                 }
             }
+            let own = boxes.iter().filter(|own| own.0 == stream_index);
+            edits.extend(own.map(|(_, span, drawn)| (span.clone(), drawn.clone())));
         }
         let bytes = apply_edits(&stream.bytes, edits)?;
         let scope = own_scope(document, page_object, &form_path, stream_index, &stream)?;
@@ -328,6 +338,7 @@ fn twins(paint_state: &[u8]) -> bool {
 /// drawn from after. One that two runs could claim goes with the first.
 fn lines_of<'a>(
     located: &LocatedContent,
+    boxes: &[Found<()>],
     found: &'a [Found],
     changes: &[Change],
     fill: Option<[f64; 3]>,
@@ -335,20 +346,21 @@ fn lines_of<'a>(
     let mut lines: Vec<(&Found, Placement)> = Vec::new();
     for change in changes {
         let run = &located.text_runs[change.place];
-        for line in decoration::of_run(found, run) {
+        for line in background::lines_of(boxes, found, run) {
             let taken = |(other, _): &(&Found, Placement)| {
                 other.stream_index == line.stream_index && other.span == line.span
             };
             if lines.iter().any(taken) {
                 continue;
             }
+            let after = changed(run, change).placement;
             let placement = Placement {
                 // It is drawn after the correction it has.
                 correction: Matrix::IDENTITY,
-                ctm: run.placement.ctm,
-                text_matrix: moved(run, change.shift).unwrap_or(run.placement.text_matrix),
-                font_size: run.placement.font_size * change.factor,
-                advance: change.grown,
+                ctm: after.ctm,
+                text_matrix: after.text_matrix,
+                font_size: after.font_size,
+                advance: after.advance,
                 fill_rgb: fill.unwrap_or_default(),
             };
             lines.push((line, placement));
@@ -357,12 +369,44 @@ fn lines_of<'a>(
     lines
 }
 
+/// The edit that draws each background of the runs that change around its run,
+/// and the stream it is in. One that two runs share goes with the first.
+fn boxes_of(
+    located: &LocatedContent,
+    boxes: &[Found<()>],
+    changes: &[Change],
+) -> Vec<(usize, Range<usize>, Vec<u8>)> {
+    let (mut edits, mut taken) = (Vec::new(), Vec::new());
+    for change in changes {
+        let run = &located.text_runs[change.place];
+        let own = background::of_run(boxes, run).filter(|own| !taken.contains(&own.path));
+        if let Some(own) = own {
+            taken.push(own.path);
+            let edit = background::redrawn(located, own, &changed(run, change));
+            edits.extend(edit.map(|(span, drawn)| (own.stream_index, span, drawn)));
+        }
+    }
+    edits
+}
+
+/// `run` as `change` leaves it. Its rise stays, which no size changes.
+fn changed(run: &LocatedTextRun, change: &Change) -> LocatedTextRun {
+    let mut after = run.clone();
+    let placement = &mut after.placement;
+    placement.font_size *= change.factor;
+    placement.advance = change.grown;
+    if let Some(moved) = moved(run, change.shift) {
+        placement.text_matrix = moved;
+    }
+    after
+}
+
 /// Every stream something is written in, by the run that is in it (`None`
-/// where only a line is) and its index.
+/// where only a line or a background is, which are `on_page`) and its index.
 fn streams(
     located: &LocatedContent,
     changes: &[Change],
-    lines: &[(&Found, Placement)],
+    on_page: &[usize],
 ) -> Vec<(Option<usize>, usize)> {
     let mut streams: Vec<(Option<usize>, usize)> = Vec::new();
     for change in changes {
@@ -377,13 +421,13 @@ fn streams(
             streams.push((Some(change.place), run.stream_index));
         }
     }
-    for (line, _) in lines {
+    for on_page in on_page {
         let known = streams.iter().any(|(place, index)| {
-            *index == line.stream_index
+            index == on_page
                 && place.is_none_or(|place| located.text_runs[place].form_path.is_empty())
         });
         if !known {
-            streams.push((None, line.stream_index));
+            streams.push((None, *on_page));
         }
     }
     streams
