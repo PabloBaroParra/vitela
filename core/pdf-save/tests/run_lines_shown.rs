@@ -7,7 +7,7 @@ mod editing_session;
 
 use editing_session::{Session, FIRST};
 use lopdf::{dictionary, Object, Stream};
-use pdf_document::{Command, PathItem, Rect, StyledText, TextRun, TextRunLook};
+use pdf_document::{Command, PathItem, Rect, Restack, StyledText, TextRun, TextRunLook};
 use pdf_edit::Selection;
 
 const PLAIN: TextRunLook = TextRunLook {
@@ -1264,4 +1264,97 @@ fn a_word_a_format_brings_back_over_its_line_keeps_it() {
         assert_eq!(look(&session, &run(&session, word)), BOTH);
     }
     assert_eq!(count(&saved), 4);
+}
+
+/// [`lined`] with everything in one stream, as another program may write it.
+fn lined_in_one_stream(lines_first: bool) -> Session {
+    let mut doc = lopdf::Document::load_mem(&lined().save()).unwrap();
+    let page = doc.get_pages()[&1];
+    let mut streams: Vec<Vec<u8>> = (doc.get_page_contents(page).iter())
+        .map(|id| doc.get_object(*id).unwrap().as_stream().unwrap())
+        .map(|stream| {
+            let plain = stream.decompressed_content();
+            plain.unwrap_or_else(|_| stream.content.clone())
+        })
+        .collect();
+    assert!(streams.len() > 1);
+    if lines_first {
+        streams.rotate_left(1);
+    }
+    let content = doc.add_object(Stream::new(dictionary! {}, streams.join(&b'\n')));
+    let page = doc.get_dictionary_mut(page).unwrap();
+    page.set("Contents", content);
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).unwrap();
+    let session = Session::open(bytes);
+    assert_eq!(count(&session), 5);
+    session
+}
+
+/// `session` saved after `edit`, which has to undo.
+fn edited(session: &mut Session, edit: Command) -> Session {
+    let before = session.read();
+    session.record(edit);
+    let saved = Session::open(session.save());
+    session.undo();
+    assert_eq!(session.read(), before);
+    session.redo();
+    saved
+}
+
+#[test]
+fn lines_in_the_stream_of_their_words_go_with_them() {
+    for lines_first in [false, true] {
+        for words in [&["Hello"][..], &["world"], &["Hello", "world"]] {
+            let edit = |of: fn(&Session, &str) -> Command, session: &Session| match words {
+                [word] => of(session, word),
+                _ => Command::Batch(words.iter().map(|word| of(session, word)).collect()),
+            };
+            let mut session = lined_in_one_stream(lines_first);
+            let moves = edit(moved, &session);
+            let saved = edited(&mut session, moves);
+            assert_eq!(count(&saved), 5);
+            for word in ["Hello", "world"] {
+                lines_of(&saved, word);
+            }
+            let after_the_move = edit(removed, &session);
+            session.record(after_the_move);
+            let mut unmoved = lined_in_one_stream(lines_first);
+            let removes = edit(removed, &unmoved);
+            for saved in [session, edited(&mut unmoved, removes)] {
+                assert_eq!(count(&saved), 5 - 2 * words.len());
+                assert_eq!(saved.read().text_runs.len(), 2 - words.len());
+            }
+        }
+    }
+}
+
+/// No other program is needed: sent to the back, a word is written into the
+/// page's first stream together with its lines.
+#[test]
+fn the_lines_of_a_word_sent_to_the_back_go_with_it() {
+    for reopened in [false, true] {
+        for edit in [moved, removed] {
+            let mut session = lined();
+            let restack = Command::RestackContent {
+                runs: vec![run(&session, "world")],
+                images: Vec::new(),
+                paths: Vec::new(),
+                to: Restack::ToBack,
+            };
+            session.try_record(restack).expect("restacks");
+            if reopened {
+                session = Session::open(session.save());
+            }
+            let edit = edit(&session, "world");
+            let left = if matches!(edit, Command::RemoveTextRun(_)) {
+                3
+            } else {
+                5
+            };
+            session.try_record(edit).expect("edits");
+            let saved = Session::open(session.save());
+            assert_eq!(count(&saved), left);
+        }
+    }
 }
