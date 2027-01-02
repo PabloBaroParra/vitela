@@ -16,7 +16,8 @@
 //! restacked ([`crate::restack_selection`]) or moved ([`crate::move_text_run`]),
 //! then over whatever is there. Where its run is given another size, font,
 //! spacing or place ([`crate::set_text_style`]) it is drawn again around it, in
-//! its own place among the shapes and over whatever it reaches.
+//! its own place among the shapes and over whatever it reaches; and so it is
+//! where a retype or another face makes its run longer, or pushes it along.
 
 use std::ops::Range;
 
@@ -25,13 +26,14 @@ use pdf_document::{Command, PageId, Rect, TextRun};
 
 use super::decoration::{self, colour_operation, fill_operator, upright, Found};
 use crate::edit::{
-    locate_run_for_style, own_page_stream, resolve_text_run, scope_resources, splice,
+    apply_edits, locate_run_for_style, own_page_stream, resolve_text_run, same_rect,
+    scope_resources, splice,
 };
 use crate::error::EditError;
 use crate::parse::interpreter::{text_box, LocatedContent, LocatedTextRun};
 use crate::parse::matrix::Matrix;
 use crate::parse::path::is_flat;
-use crate::parse::{read_located_content, tokenize, Operand};
+use crate::parse::{page_streams, read_located_content, tokenize, Operand};
 use crate::path::resolve_path;
 use crate::restack::{exact_operator, place_beneath, PageClips};
 use crate::style::{font_dictionary, PaintState};
@@ -69,7 +71,8 @@ pub fn text_run_background(
 ) -> Result<Option<[f64; 3]>, EditError> {
     let located = read_located_content(document, page_object)?;
     let run = locate_run_for_style(document, page_object, run)?;
-    Ok(of_run(&all(&located), &run).and_then(|found| colour_of(&located, found)))
+    let boxes = all(&located);
+    Ok(behind(&located, &boxes, &run).and_then(|(found, _)| colour_of(&located, found)))
 }
 
 /// Paints `to` behind `item`, in place of the colour it has there, or takes
@@ -89,7 +92,7 @@ pub fn set_text_run_background(
     let located = read_located_content(document, page_object)?;
     let run = resolve_text_run(&located, item)?;
     let boxes = all(&located);
-    let found = of_run(&boxes, run);
+    let found = behind(&located, &boxes, run).map(|own| own.0);
     let Some(rgb) = to else {
         return match found {
             Some(found) => decoration::rewrite(document, page_object, &located, &[found], None),
@@ -195,8 +198,8 @@ pub(crate) fn moved(
     shift: (f64, f64),
 ) -> Result<Option<[Vec<u8>; 2]>, EditError> {
     let boxes = all(located);
-    let found = of_run(&boxes, run);
-    let Some((own, rgb)) = found.and_then(|own| Some((own, colour_of(located, own)?))) else {
+    let found = behind(located, &boxes, run);
+    let Some((own, rgb)) = found.and_then(|(own, _)| Some((own, colour_of(located, own)?))) else {
         return Ok(None);
     };
     let page = PageClips::of(document, page_object, &located.streams)?;
@@ -262,7 +265,7 @@ pub(crate) fn text_space_box(run: &LocatedTextRun) -> Rect {
 }
 
 /// Where this crate would paint the background of `run` now, in page space.
-fn expected(run: &LocatedTextRun) -> Rect {
+pub(super) fn expected(run: &LocatedTextRun) -> Rect {
     let own = text_space_box(run);
     let transform = upright(run.placement.text_matrix).then(run.placement.ctm);
     transform.bounding_box(own.x, own.y, own.width, own.height)
@@ -277,6 +280,110 @@ pub(crate) fn of_run<'a>(boxes: &'a [Found<()>], run: &LocatedTextRun) -> Option
     let start = (run.stream_index, run.operation_span.start);
     let mut own = (boxes.iter().rev()).filter(|own| (own.stream_index, own.span.start) < start);
     own.find(|found| decoration::lies_at(found.bbox, expected(run)))
+}
+
+/// The background `run` has, and the places of all the runs it is behind: the
+/// one [`of_run`] finds it for and those after it up to where it ends. A retype
+/// writes a text as several where its font lacks a letter.
+pub(crate) fn behind<'a>(
+    located: &LocatedContent,
+    boxes: &'a [Found<()>],
+    run: &LocatedTextRun,
+) -> Option<(&'a Found<()>, Range<usize>)> {
+    // Most pages have none, and a line can be of thousands of runs.
+    boxes.first()?;
+    let runs = &located.text_runs;
+    let place = runs.iter().position(|other| other.run.id == run.run.id)?;
+    let on_its_line = |first: &usize| whole(&runs[*first..=place]).is_some();
+    (0..=place).rev().take_while(on_its_line).find_map(|first| {
+        let own = of_run(boxes, &runs[first])?;
+        let to = |end| Some((end, expected(&whole(&runs[first..end])?)));
+        let mut line = (first + 1..=runs.len()).map_while(to);
+        let all = line.find(|(_, bbox)| same_rect(*bbox, own.bbox));
+        let range = first..all.map_or(first + 1, |(end, _)| end);
+        range.contains(&place).then_some((own, range))
+    })
+}
+
+/// `runs` as one: the first, as long as to the end of the last. `None` where
+/// that is not on its line.
+pub(crate) fn whole(runs: &[LocatedTextRun]) -> Option<LocatedTextRun> {
+    let (mut whole, last) = (runs.first()?.clone(), runs.last()?.placement);
+    let at = (last.text_matrix).then(whole.placement.text_matrix.invert()?);
+    whole.placement.advance = at.e + last.advance;
+    (at.f.abs() <= 1e-3 * last.font_size.abs()).then_some(whole)
+}
+
+/// Whether the page may hold a background, told without reading it.
+pub(crate) fn may_be_on(document: &Document, page_object: ObjectId) -> bool {
+    let page = document.get_dictionary(page_object);
+    let streams = page
+        .map_err(EditError::from)
+        .and_then(|page| page_streams(document, page));
+    let tagged = |bytes: &[u8]| bytes.windows(TAG.len()).any(|at| at == TAG.as_bytes());
+    streams.is_ok_and(|streams| streams.iter().any(|stream| tagged(&stream.bytes)))
+}
+
+/// Draws the backgrounds of `working` again that do not fit since `target` of
+/// `before` was written anew in its place: its own, or gone with its text, and
+/// those of what it pushes along. Where the run `leaves` instead, only what else
+/// is on its background keeps that.
+pub(crate) fn follow(
+    before: &Document,
+    working: &mut Document,
+    page_object: ObjectId,
+    target: &LocatedTextRun,
+    leaves: bool,
+) -> Result<(), EditError> {
+    // Nothing on the page follows the text of a form.
+    if !target.form_path.is_empty() || !may_be_on(before, page_object) {
+        return Ok(());
+    }
+    let located = read_located_content(before, page_object)?;
+    let (boxes, runs) = (all(&located), &located.text_runs);
+    let own = behind(&located, &boxes, target);
+    if leaves && own.as_ref().is_none_or(|own| own.1.len() == 1) {
+        return Ok(());
+    }
+    let now = read_located_content(working, page_object)?;
+    // Written anew, the target is several runs or none, and the rest as it was.
+    let more = |at: usize| at > 0 && runs[at - 1].run.id.0 >= target.run.id.0;
+    let (new, old) = (now.text_runs.len(), runs.len());
+    let after = |at| if more(at) { at + new - old } else { at };
+    let mut edits = vec![Vec::new(); now.streams.len()];
+    for (was, is) in boxes.iter().zip(&all(&now)) {
+        let its = |own: &(&Found<()>, _)| own.0.path == was.path;
+        let has = |run| behind(&located, &boxes, run).filter(its);
+        let Some((_, range)) = own
+            .clone()
+            .filter(its)
+            .or_else(|| runs.iter().find_map(has))
+        else {
+            continue;
+        };
+        let has = if leaves {
+            let left = runs[range.clone()]
+                .iter()
+                .filter(|run| run.run.id != target.run.id);
+            whole(&left.cloned().collect::<Vec<_>>())
+        } else {
+            whole(&now.text_runs[after(range.start)..after(range.end)])
+        };
+        let had = whole(&runs[range]).map(|had| expected(&had));
+        edits[is.stream_index].extend(match has {
+            Some(has) if had.is_some_and(|had| same_rect(had, expected(&has))) => None,
+            Some(has) => redrawn(&now, is, &has),
+            None => of_run_alone(&located, target).map(|_| (is.span.clone(), Vec::new())),
+        });
+    }
+    for (index, (stream, edits)) in now.streams.iter().zip(edits).enumerate() {
+        if !edits.is_empty() {
+            let bytes = apply_edits(&stream.bytes, edits)?;
+            let own = own_page_stream(working, page_object, index, stream.object_id)?;
+            splice(working, own, stream, 0..stream.bytes.len(), &bytes)?;
+        }
+    }
+    Ok(())
 }
 
 /// The background of `run`, unless another run of the page has the same one,
@@ -346,7 +453,8 @@ pub fn carried_in_batch(
     let mut carried = Vec::new();
     for (item, to) in runs {
         let run = resolve_text_run(&located, item).ok();
-        if let Some((run, own)) = run.and_then(|run| Some((run, of_run(&boxes, run)?))) {
+        let own = run.and_then(|run| Some((run, behind(&located, &boxes, run)?.0)));
+        if let Some((run, own)) = own {
             let lines = lines_of(&boxes, &found, run)
                 .into_iter()
                 .map(|line| line.path);

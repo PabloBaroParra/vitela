@@ -733,3 +733,19 @@ fn it_is_around_text_of_another_style_and_comes_back() {
         hold(&session, was);
     }
 }
+
+/// Typed again, longer and shorter, it is as [`it_is_behind_the_letters_and_around_them`]
+/// has it: behind every letter and nowhere else.
+#[test]
+fn it_is_around_text_typed_again() {
+    let written = pixels(&dressed(TEXT, &[YELLOW], 0));
+    for was in ["I", "HIGH"] {
+        let mut document = dressed(&TEXT.replace("HI", was), &[YELLOW], 0);
+        let (page, run) = (
+            document.get_pages()[&1],
+            read(&document).text_runs.remove(0),
+        );
+        pdf_edit::replace_text_run(&mut document, page, &run, "HI").unwrap();
+        assert!(pixels(&document) == written, "{was}");
+    }
+}
