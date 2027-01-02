@@ -266,3 +266,87 @@ fn text_written_downwards_is_refused() {
     font.set("Encoding", "Identity-V");
     refused(HELLO, resources, YELLOW, BackgroundRefusal::Vertical);
 }
+
+#[test]
+fn it_goes_when_its_run_is_deleted() {
+    for source in PAGES {
+        let name = String::from_utf8_lossy(source);
+        let (mut plain, plain_page) = page(source);
+        let (mut document, page) = page(source);
+        set(&mut document, page, "Hello", Some(YELLOW)).expect(&name);
+        remove(&mut plain, plain_page, "Hello");
+        remove(&mut document, page, "Hello");
+        assert_eq!(content(&document, page), content(&plain, plain_page));
+        assert_eq!(
+            words(&bytes(&document, page)),
+            words(&bytes(&plain, plain_page))
+        );
+    }
+}
+
+fn remove(document: &mut Document, page: ObjectId, text: &str) {
+    let runs = content(document, page).text_runs;
+    let run = runs.iter().find(|run| run.text == text).expect("the run");
+    crate::remove_text_run(document, page, run).expect("removed");
+}
+
+/// All of it in one stream, where each part taken out moves those after it.
+#[test]
+fn it_goes_with_the_lines_of_its_run_and_leaves_its_neighbours() {
+    for lines_first in [false, true] {
+        let hello = ("Hello", " world", GREEN, 2);
+        for (gone, kept, colour, shapes) in [hello, (" world", "Hello", YELLOW, 4)] {
+            let (mut document, page_object) = page(HELLO);
+            set(&mut document, page_object, "Hello", Some(YELLOW)).unwrap();
+            set(&mut document, page_object, " world", Some(GREEN)).unwrap();
+            let run = content(&document, page_object).text_runs.remove(0);
+            let plain = TextRunLook::default();
+            let lined = TextRunLook {
+                underline: true,
+                strike: true,
+                ..plain
+            };
+            crate::restyle_text_run(&mut document, page_object, &run, plain, lined).unwrap();
+            let located = read_located_content(&document, page_object).unwrap();
+            let mut streams: Vec<_> = located.streams.into_iter().map(|own| own.bytes).collect();
+            if lines_first {
+                streams.rotate_left(1);
+            }
+            streams.push(b"300 300 50 20 re f".to_vec());
+            let (mut document, page) = page(&streams.join(&b'\n'));
+            assert_eq!(content(&document, page).paths.len(), 5);
+
+            remove(&mut document, page, gone);
+            assert_eq!(background(&document, page, kept), Some(colour));
+            let left = content(&document, page).paths.len();
+            assert_eq!(left, shapes, "{lines_first} {gone}");
+        }
+    }
+}
+
+#[test]
+fn a_refused_delete_leaves_it() {
+    let (mut document, page) = page(HELLO);
+    set(&mut document, page, "Hello", Some(YELLOW)).unwrap();
+    let mut stale = content(&document, page).text_runs.remove(0);
+    stale.text = "Other".to_string();
+    let before = document.objects.clone();
+    crate::remove_text_run(&mut document, page, &stale).expect_err("refused");
+    assert_eq!(document.objects, before);
+}
+
+/// Bold made by showing the word twice, over one box.
+#[test]
+fn it_stays_while_another_run_has_it() {
+    let twins = b"BT /F1 12 Tf 100 700 Td (Hello) Tj 0.3 0 Td (Hello) Tj ET";
+    for first in [0, 1] {
+        let (mut document, page) = page(twins);
+        set(&mut document, page, "Hello", Some(YELLOW)).unwrap();
+        for (index, left) in [(first, true), (0, false)] {
+            let run = content(&document, page).text_runs.remove(index);
+            crate::remove_text_run(&mut document, page, &run).unwrap();
+            let boxes = content(&document, page).paths.len();
+            assert_eq!(boxes, usize::from(left));
+        }
+    }
+}

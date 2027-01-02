@@ -559,3 +559,114 @@ fn a_stray_restore_does_not_open_the_wrap() {
     let state = walk.at(red.stream_index, red.operation_span.start);
     assert_eq!(walk.clips_of(state.clip).len(), 0, "not clipped");
 }
+
+const YELLOW: [f64; 3] = [1.0, 1.0, 0.0];
+
+/// "Hello" given a background, and selected with its box or without. `/GS1` is
+/// half transparent.
+fn with_background(source: &[u8], box_too: bool) -> (Document, ObjectId, Selection) {
+    let mut resources = fixture::helvetica_resources();
+    let states = lopdf::dictionary! { "GS1" => lopdf::dictionary! { "ca" => 0.5 } };
+    resources.set("ExtGState", states);
+    let (mut document, page_object) = fixture::document_with_content(source, resources);
+    let run = run_named(&document, page_object, "Hello").runs.remove(0);
+    crate::set_text_run_background(&mut document, page_object, &run, Some(YELLOW)).unwrap();
+    let mut selection = run_named(&document, page_object, "Hello");
+    if box_too {
+        selection.paths = paths_named(&document, page_object, 100.0).paths;
+        assert_eq!(selection.paths.len(), 1);
+    }
+    (document, page_object, selection)
+}
+
+#[test]
+fn a_background_travels_with_its_run() {
+    let source = b"1 0 0 rg 90 690 200 30 re f 0 1 0 rg 91 690 200 30 re f 0 g \
+        BT /F1 12 Tf 100 700 Td (Hello) Tj ET 92 690 200 30 re S 93 690 200 30 re S";
+    for (to, place) in [
+        (Restack::Forward, 3),
+        (Restack::Backward, 1),
+        (Restack::ToFront, 4),
+        (Restack::ToBack, 0),
+    ] {
+        for box_too in [false, true] {
+            let (mut document, page_object, selection) = with_background(source, box_too);
+            let before = content(&document, page_object);
+            let offer = restack_offer(&document, page_object, &selection);
+            assert_eq!(offer, Ok([Ok(()); 4]));
+            restack_selection(&mut document, page_object, &selection, to).unwrap();
+
+            let mut expected = vec!["path@90", "path@91", "path@92", "path@93"];
+            expected.splice(place..place, ["path@100", "Hello"]);
+            let order = stacking(&document, page_object);
+            assert_eq!(order, expected, "{to:?} {box_too}");
+            let run = content(&document, page_object).text_runs.remove(0);
+            assert_eq!(run.bbox, before.text_runs[0].bbox);
+            let colour = crate::text_run_background(&document, page_object, &run);
+            assert_eq!(colour, Ok(Some(YELLOW)));
+        }
+    }
+}
+
+#[test]
+fn a_background_named_without_its_run_is_refused() {
+    let source = b"BT /F1 12 Tf 100 700 Td (Hello) Tj ET 92 690 200 30 re S";
+    let (document, page_object, mut selection) = with_background(source, true);
+    selection.runs.clear();
+    let offer = restack_offer(&document, page_object, &selection);
+    assert_eq!(offer, Ok([Err(RestackRefusal::MarkedContent); 4]));
+}
+
+/// The colour is painted before the `gs` or the clip of its text, so it has no
+/// place under those: the two go past all of it, not just past the next item.
+#[test]
+fn a_background_is_not_restacked_under_what_only_its_run_is_in() {
+    let (text, above) = (
+        "/F1 12 Tf 100 700 Td (Hello) Tj ET",
+        "92 690 200 30 re S 93 690 200 30 re S",
+    );
+    for source in [
+        format!("0 g 101 698 20 1 re f BT /GS1 gs {text} {above}"),
+        format!("0 g 101 698 20 1 re f q 0 0 600 790 re W n BT {text} {above} Q"),
+    ] {
+        let (mut document, page_object, selection) = with_background(source.as_bytes(), false);
+        restack_selection(&mut document, page_object, &selection, Restack::Forward).unwrap();
+        let order = ["path@101", "path@92", "path@93", "path@100", "Hello"];
+        assert_eq!(stacking(&document, page_object), order, "{source}");
+        let located = read_located_content(&document, page_object).unwrap();
+        let own = (located.paths.iter()).find(|path| path.item.bbox.x == 100.0);
+        assert!(!String::from_utf8_lossy(&own.unwrap().paint_state).contains("GS1"));
+    }
+}
+
+/// The same the other way: under all that is in the clip with the text.
+#[test]
+fn a_background_sent_backward_leaves_the_clip_of_its_run() {
+    let source = b"0 g 101 698 20 1 re f q 0 0 600 790 re W n \
+        92 690 200 30 re S 93 690 200 30 re S BT /F1 12 Tf 100 700 Td (Hello) Tj ET Q";
+    let (mut document, page_object, selection) = with_background(source, false);
+    restack_selection(&mut document, page_object, &selection, Restack::Backward).unwrap();
+    assert_eq!(
+        stacking(&document, page_object),
+        ["path@101", "path@100", "Hello", "path@92", "path@93"]
+    );
+}
+
+/// Text whited out, and other text with a background written in its place.
+#[test]
+fn a_background_is_not_of_the_text_painted_before_it() {
+    let source = b"BT /F1 12 Tf 100 700 Td (Old) Tj ET 1 g 90 680 200 40 re f 0 g \
+        BT /F1 12 Tf 100 700 Td (Hello) Tj ET";
+    let (mut document, page_object, _) = with_background(source, false);
+    let old = run_named(&document, page_object, "Old");
+    let colour = crate::text_run_background(&document, page_object, &old.runs[0]);
+    assert_eq!(colour, Ok(None));
+
+    let mut deleted = document.clone();
+    crate::remove_text_run(&mut deleted, page_object, &old.runs[0]).unwrap();
+    let order = stacking(&deleted, page_object);
+    assert_eq!(order, ["path@90", "path@100", "Hello"]);
+    restack_selection(&mut document, page_object, &old, Restack::ToFront).unwrap();
+    let order = stacking(&document, page_object);
+    assert_eq!(order, ["path@90", "path@100", "Hello", "Old"]);
+}

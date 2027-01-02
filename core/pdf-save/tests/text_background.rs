@@ -5,8 +5,8 @@ mod editing_session;
 
 use editing_session::raster;
 use lopdf::{dictionary, Document, Object, Stream};
-use pdf_document::PageId;
-use pdf_edit::{BackgroundRefusal, EditError};
+use pdf_document::{PageId, Restack};
+use pdf_edit::{BackgroundRefusal, EditError, Selection};
 
 const YELLOW: [f64; 3] = [1.0, 1.0, 0.0];
 
@@ -395,4 +395,87 @@ fn text_nobody_sees_is_refused() {
         assert_eq!(try_to_give(&mut document, "HI"), expected, "{text}");
         assert_eq!(document.objects == before, !seen, "{text}");
     }
+}
+
+/// Red over the left of the box, painted after the text.
+const STRIP: &str = "1 0 0 rg 90 135 20 50 re f";
+
+/// Restacks "HI" of `text`, under [`STRIP`] and with a background, every way.
+/// In `inside` the page shows the text as it is without the strip, or the
+/// strip over it.
+fn restack(text: &str, inside: [f64; 4]) {
+    let mut plain = page(text.trim_start_matches(RULE));
+    give(&mut plain, "HI");
+    let plain = pixels(&plain);
+    let mut document = page(&format!("{text} {STRIP}"));
+    give(&mut document, "HI");
+
+    let [left, bottom, right, top] = inside;
+    let hold = |document: &Document, over: bool, name: &str| {
+        let (mut ink, mut colour) = (0, 0);
+        for (index, (is, alone)) in pixels(document).iter().zip(&plain).enumerate() {
+            let (x, y) = ((index % 300) as f64 + 0.5, 299.5 - (index / 300) as f64);
+            let edge = x < left + 1.0 || x > right - 1.0 || (x - 110.0).abs() < 1.0;
+            if edge || y < bottom + 1.0 || y > top - 1.0 {
+                continue;
+            }
+            let hidden = x < 110.0 && !over;
+            let expected = if hidden { &[255, 0, 0] } else { alone };
+            assert_eq!(is, expected, "{text} {name}: ({x}, {y})");
+            ink += usize::from(x < 110.0 && is[0] < 40);
+            colour += usize::from(x < 110.0 && is[0] > 240 && is[1] > 240 && is[2] < 15);
+        }
+        assert_eq!(ink > 10 && colour > 30, over, "{name}: {ink} and {colour}");
+    };
+    hold(&document, false, "as it was");
+    for (to, over) in [
+        (Restack::Forward, true),
+        (Restack::Backward, false),
+        (Restack::ToFront, true),
+        (Restack::ToBack, false),
+    ] {
+        restack_all(&mut document, to);
+        hold(&document, over, &format!("{to:?}"));
+    }
+}
+
+#[test]
+fn it_is_restacked_with_its_text() {
+    restack(TEXT, BOX);
+}
+
+/// The rule keeps the box out of the clip, which the box then has of its own.
+#[test]
+fn it_is_restacked_in_the_clip_of_its_text() {
+    let clipped = format!("{RULE} q 0 0 125 170 re W n {TEXT} Q");
+    restack(&clipped, [100.0, 148.0, 140.0, 170.0]);
+}
+
+/// What is painted in full under a faint state stays so where that is left.
+#[test]
+fn it_is_restacked_with_the_state_it_was_painted_in() {
+    let yellow = |document: &Document| {
+        let all = pixels(document).into_iter();
+        all.filter(|at| *at == [255, 255, 0]).count()
+    };
+    let mut plain = page(TEXT);
+    give(&mut plain, "HI");
+    assert!(yellow(&plain) > 600);
+    for to in [Restack::ToFront, Restack::Forward] {
+        let mut document = page(&format!("/Faint gs q /Solid gs {TEXT} Q {STRIP}"));
+        give(&mut document, "HI");
+        restack_all(&mut document, to);
+        assert_eq!(yellow(&document), yellow(&plain), "{to:?}");
+    }
+}
+
+/// Restacks all the text of the page.
+fn restack_all(document: &mut Document, to: Restack) {
+    let page = document.get_pages()[&1];
+    let content = pdf_edit::read_page_object_content(document, page, PageId(0)).unwrap();
+    let selection = Selection {
+        runs: content.text_runs,
+        ..Selection::default()
+    };
+    pdf_edit::restack_selection(document, page, &selection, to).unwrap();
 }

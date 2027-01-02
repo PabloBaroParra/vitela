@@ -34,7 +34,9 @@
 //! (which sets the spacing of what follows). And a restack that would change
 //! nothing — nothing overlaps it above, it is already in front — says so.
 //!
-//! This crate's own underline and strike lines travel with their run.
+//! This crate's own underline and strike lines travel with their run, and so
+//! does its background, still behind it. That one may be painted before a `gs`
+//! or a clip its run is under, and then no place under those will do for it.
 
 mod beneath;
 
@@ -54,7 +56,7 @@ use crate::parse::lexer::{tokenize, Operand, SpannedOperation};
 use crate::parse::matrix::Matrix;
 use crate::parse::{read_located_content, FormStep};
 use crate::path::resolve_path;
-use crate::restyle::decoration;
+use crate::restyle::{background, decoration};
 use crate::selection::Selection;
 pub(crate) use beneath::place_beneath;
 
@@ -320,7 +322,8 @@ struct Member {
     paint_state: Vec<u8>,
     /// Its own operators, painted under `ctm`.
     body: Vec<u8>,
-    /// A line this crate drew for a run, which is painted at the page's end.
+    /// A line or a background this crate drew for a run, which is painted at
+    /// the page's end or somewhere before the run.
     is_line: bool,
     /// The state its operators start in.
     state: Boundary,
@@ -337,8 +340,9 @@ fn plan_members(
         return Err(EditError::ItemNotFound(pdf_document::ContentItemId(0)));
     }
     let lines = decoration::find(located);
+    let boxes = background::all(located);
     let mut members: Vec<Member> = Vec::new();
-    let add_line = |members: &mut Vec<Member>, line: &decoration::Found| {
+    let add_line = |members: &mut Vec<Member>, line: &decoration::Found<()>| {
         if members
             .iter()
             .any(|member| member.stream_index == line.stream_index && member.span == line.span)
@@ -352,7 +356,7 @@ fn plan_members(
             span: line.span.clone(),
             removal: Vec::new(),
             ctm: state.ctm,
-            paint_state: Vec::new(),
+            paint_state: walk.states_of(state.gs),
             body: bytes,
             is_line: true,
             state,
@@ -404,7 +408,10 @@ fn plan_members(
             state,
         });
         for line in decoration::of_run(&lines, target) {
-            add_line(&mut members, line)?;
+            add_line(&mut members, &line.untyped())?;
+        }
+        if let Some(own) = background::of_run(&boxes, target) {
+            add_line(&mut members, own)?;
         }
     }
 
@@ -438,7 +445,14 @@ fn plan_members(
             line.stream_index == target.stream_index
                 && line.span.contains(&target.operation_span.start)
         }) {
-            add_line(&mut members, line)?;
+            add_line(&mut members, &line.untyped())?;
+            continue;
+        }
+        // So is the background of a run that is a member.
+        if members.iter().any(|member| {
+            member.stream_index == target.stream_index
+                && member.span.contains(&target.operation_span.start)
+        }) {
             continue;
         }
         let body =
@@ -493,7 +507,7 @@ struct PaintOrder {
     /// Sorted by start.
     items: Vec<Painted>,
     member_boxes: Vec<Rect>,
-    /// Where the members start, leaving out the lines that follow a run.
+    /// Where the members start, leaving out what was drawn for a run.
     member_starts: Vec<(usize, usize)>,
 }
 
@@ -848,6 +862,17 @@ impl Walk {
         }
         chain.reverse();
         chain
+    }
+
+    /// The `gs` operators `head` stands for, in order.
+    fn states_of(&self, mut head: Option<usize>) -> Vec<u8> {
+        let mut operators = Vec::new();
+        while let Some(index) = head {
+            let (parent, own) = &self.states[index];
+            operators = [own, &b" "[..], &operators].concat();
+            head = *parent;
+        }
+        operators
     }
 
     /// Whether a piece can be written at `boundary` for every member: no open
