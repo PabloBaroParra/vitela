@@ -91,6 +91,9 @@ pub struct TextPlacement {
     /// What of `advance` is before the first letter a reader sees and after
     /// the last; `None` when there is none.
     pub blanks: Option<[Blank; 2]>,
+    /// The moves back in a `TJ` of over 0.2 em, together, in ems: smaller ones
+    /// are within what a background allows letters to lean out.
+    pub back: f64,
 }
 
 /// A stretch of a run with nothing to see in it: spaces, and what `Tc`, `Tw`
@@ -234,6 +237,11 @@ pub struct LocatedContent {
     pub text_runs: Vec<LocatedTextRun>,
     pub images: Vec<LocatedImage>,
     pub paths: Vec<LocatedPath>,
+    /// Where else ink may be, for what must not hide it, never to edit or
+    /// list: paths that are no item and text in a font the page lacks. The span
+    /// is the painting operator's, the id means nothing, and the segments
+    /// are far too large where the place is not known. Shadings are not here.
+    pub unlisted: Vec<LocatedPath>,
     /// The CTM left in effect once every stream has been walked.
     ///
     /// Content appended after that inherits it, so [`crate::insert`] has to
@@ -381,6 +389,7 @@ pub fn interpret(
     let mut text_runs = Vec::new();
     let mut images = Vec::new();
     let mut paths = Vec::new();
+    let mut unlisted = Vec::new();
     let mut active_forms = HashSet::new();
     let mut decode_budget = super::filter::MAX_PAGE_CONTENT_BYTES;
     interpret_streams(
@@ -394,6 +403,7 @@ pub fn interpret(
         &mut text_runs,
         &mut images,
         &mut paths,
+        &mut unlisted,
     )?;
 
     Ok(LocatedContent {
@@ -401,6 +411,7 @@ pub fn interpret(
         text_runs,
         images,
         paths,
+        unlisted,
         end_ctm: state.ctm,
         ends_in_gs: !state.ext_gstates.is_empty(),
     })
@@ -418,15 +429,27 @@ fn interpret_streams(
     text_runs: &mut Vec<LocatedTextRun>,
     images: &mut Vec<LocatedImage>,
     paths: &mut Vec<LocatedPath>,
+    unlisted: &mut Vec<LocatedPath>,
 ) -> Result<(), EditError> {
     let fonts = font_table(document, resources);
     let xobjects = xobject_table(document, resources);
     let mut stack = Vec::new();
     let mut building: Option<PathBuilder> = None;
+    let mut whole = Vec::new();
 
     for (stream_index, stream) in streams.iter().enumerate() {
         let operations = super::lexer::tokenize(&stream.bytes)?;
         for (at, operation) in operations.iter().enumerate() {
+            // Text in a font the page lacks: viewers take one of their own.
+            let lost = matches!(operation.operator.as_str(), "Tj" | "TJ" | "'" | "\"")
+                && !(state.font.as_ref()).is_some_and(|font| fonts.contains_key(font))
+                && !(operation.operands.iter()).all(|own| collect_codes(own).0.is_empty());
+            let own = path::whole(&mut whole, operation, state.ctm, lost)
+                .and_then(|own| path::located_path(own, state.ctm, stream_index, form_path, 0));
+            if let Some(mut own) = own {
+                own.paint_state = path_paint_state(state);
+                unlisted.push(own);
+            }
             match path::step(&mut building, operation, stream_index) {
                 path::PathStep::Other => {}
                 step => {
@@ -437,6 +460,7 @@ fn interpret_streams(
                         let start = located.operation_span.start;
                         let first = operations[..at].partition_point(|op| op.span.start < start);
                         located.wrapper = wrapper_of(&operations, first, at);
+                        unlisted.pop_if(|own| own.segments == located.segments);
                         paths.push(located);
                     }
                     continue;
@@ -484,6 +508,7 @@ fn interpret_streams(
                     text_runs,
                     images,
                     paths,
+                    unlisted,
                 )?;
             }
         }
@@ -512,6 +537,7 @@ fn interpret_form(
     text_runs: &mut Vec<LocatedTextRun>,
     images: &mut Vec<LocatedImage>,
     paths: &mut Vec<LocatedPath>,
+    unlisted: &mut Vec<LocatedPath>,
 ) -> Result<(), EditError> {
     if parent_path.len() >= MAX_FORM_DEPTH {
         return Err(EditError::FormNestingTooDeep {
@@ -560,6 +586,7 @@ fn interpret_form(
             text_runs,
             images,
             paths,
+            unlisted,
         )
     })();
 
@@ -840,6 +867,11 @@ fn show_text(
         return;
     }
 
+    let moves = match operand {
+        Operand::Array(items) => items.as_slice(),
+        _ => &[],
+    };
+    let back = moves.iter().filter_map(Operand::as_f64);
     let text = font.decode(&codes);
     let bbox = run_bounding_box(state, advance);
 
@@ -871,6 +903,7 @@ fn show_text(
             spacing: spacing(state, font, &codes),
             glyphs: font.glyph_count(&codes),
             blanks: blanks(state, font, operand),
+            back: back.filter(|by| *by > 200.0).sum::<f64>() / 1000.0,
         },
     });
 

@@ -6,6 +6,7 @@
 //! the text of the page, is passed over for the next one.
 
 mod composite;
+pub(crate) use composite::is_vertical;
 
 use lopdf::{Dictionary, Document, Object, ObjectId};
 use pdf_document::{Affine, FontKind, PageId, Rect, Rotation, TextPaint, TextRun};

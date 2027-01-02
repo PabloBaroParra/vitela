@@ -24,10 +24,13 @@
 //! drew on its own is not this crate's to find: it is neither reported nor
 //! removed.
 
+pub(crate) mod background;
 pub(crate) mod decoration;
 pub(crate) mod sibling;
 pub(crate) mod synthetic;
 
+#[cfg(test)]
+mod background_tests;
 #[cfg(test)]
 mod decoration_tests;
 #[cfg(test)]
@@ -45,6 +48,7 @@ use crate::error::EditError;
 use crate::parse::interpreter::{LocatedContent, LocatedTextRun, PageStream};
 use crate::parse::read_located_content;
 use crate::style::{colour, PaintState};
+pub use background::{set_text_run_background, text_run_background, BackgroundRefusal};
 use decoration::{Found, Line};
 use sibling::Face;
 use synthetic::{FILL_AND_STROKE, ITALIC_SHEAR, SHEAR_THRESHOLD};
@@ -168,7 +172,7 @@ pub fn restyle_text_run(
     let dropped: Vec<&Found> = current
         .lines
         .iter()
-        .filter(|found| !wants(to, found.line))
+        .filter(|found| !wants(to, found.kind))
         .collect();
     if !dropped.is_empty() && plan.rewrites() {
         // The run may be in the stream its lines are in, which is another one
@@ -263,7 +267,7 @@ impl Current {
     }
 
     fn has(&self, line: Line) -> bool {
-        self.lines.iter().any(|found| found.line == line)
+        self.lines.iter().any(|found| found.kind == line)
     }
 
     fn stroked(&self) -> bool {

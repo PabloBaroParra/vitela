@@ -135,6 +135,8 @@ pub enum EditError {
     NotCroppable(crate::image_crop::CropRefusal),
     /// A text cannot be given the size or the colour asked for (#958).
     TextStyleRefused(crate::text_style::TextStyleRefusal),
+    /// A run cannot be given a background colour (#1075).
+    BackgroundRefused(crate::restyle::BackgroundRefusal),
     /// A structural problem reported by lopdf while reading the document.
     Lopdf(String),
 }
@@ -231,6 +233,9 @@ impl fmt::Display for EditError {
             }
             EditError::TextStyleRefused(refusal) => {
                 write!(f, "the text cannot be changed that way: {refusal}")
+            }
+            EditError::BackgroundRefused(refusal) => {
+                write!(f, "this text cannot be given a background: {refusal}")
             }
             EditError::NotTransformable(refusal) => {
                 write!(f, "this cannot be transformed: {refusal}")

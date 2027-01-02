@@ -261,7 +261,7 @@ pub fn text_run_places(
         .map(|place| {
             let own = decoration::of_run(&found, &located.text_runs[*place]);
             decoration::Line::ALL.map(|kind| {
-                (own.iter().find(|line| line.line == kind)).and_then(|line| place_of_line(line))
+                (own.iter().find(|line| line.kind == kind)).and_then(|line| place_of_line(line))
             })
         })
         .collect();

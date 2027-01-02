@@ -153,6 +153,36 @@ pub(crate) fn step(
     }
 }
 
+/// What `operation` paints: all `built` since the last painting operator, each
+/// with its CTM, whatever is written in between; an item is only what a rewrite
+/// could replace. The span is the painting operator's, for the state there.
+/// `lost` paints where nothing tells.
+pub(crate) fn whole(
+    built: &mut Vec<(PathSegment, Matrix)>,
+    operation: &SpannedOperation,
+    ctm: Matrix,
+    lost: bool,
+) -> Option<PathStep> {
+    let segment = segment(&operation.operator, &operation.operands);
+    built.extend(segment.map(|segment| (segment, ctm)));
+    let paint = paint_of(&operation.operator);
+    let ends = paint.is_some() || operation.operator == "n";
+    let mut painted = built.split_off(if ends { 0 } else { built.len() });
+    // Viewers differ in which CTM counts when it changed on the way.
+    if lost || painted.iter().any(|(_, under)| *under != ctm) {
+        let corners = PathSegment::CurveTo([-1e9, -1e9, 1e9, -1e9, 1e9, 1e9]);
+        painted = vec![(corners, ctm), (PathSegment::LineTo(-1e9, 1e9), ctm)];
+    }
+    let paint = paint.or(lost.then_some(PathPaint::Fill))?;
+    painted.iter().find(|(own, _)| has_points(own))?;
+    Some(PathStep::Painted {
+        segments: painted.into_iter().map(|(own, _)| own).collect(),
+        span: operation.span.clone(),
+        paint,
+        paint_operator: operation.operator.clone(),
+    })
+}
+
 fn paint_of(operator: &str) -> Option<PathPaint> {
     match operator {
         "S" | "s" => Some(PathPaint::Stroke),

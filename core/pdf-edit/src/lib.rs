@@ -133,7 +133,10 @@ pub use pending::{
     PENDING_ITEM_ID_BASE,
 };
 pub use restack::{restack_offer, restack_selection, RestackOffer, RestackRefusal};
-pub use restyle::{restyle_text_run, run_lines, text_run_look, RunLook};
+pub use restyle::{
+    restyle_text_run, run_lines, set_text_run_background, text_run_background, text_run_look,
+    BackgroundRefusal, RunLook,
+};
 pub use selection::{
     mirror_selection, move_selection, place_selection, remove_selection, rotate_selection,
     transform_items, MirrorAxis, Selection,

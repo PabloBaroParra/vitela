@@ -216,6 +216,7 @@ pub(crate) struct PaintState {
     pub(crate) char_spacing: f64,
     pub(crate) word_spacing: f64,
     pub(crate) horizontal_scale: f64,
+    pub(crate) rise: f64,
     pub(crate) render_mode: u8,
 }
 
@@ -228,6 +229,7 @@ impl PaintState {
             char_spacing: 0.0,
             word_spacing: 0.0,
             horizontal_scale: 1.0,
+            rise: 0.0,
             render_mode: 0,
         };
         let Ok(operations) = tokenize(paint_state) else {
@@ -243,6 +245,7 @@ impl PaintState {
                 "Tc" => state.char_spacing = numbers.first().copied().unwrap_or(0.0),
                 "Tw" => state.word_spacing = numbers.first().copied().unwrap_or(0.0),
                 "Tz" => state.horizontal_scale = numbers.first().copied().unwrap_or(100.0) / 100.0,
+                "Ts" => state.rise = numbers.first().copied().unwrap_or(0.0),
                 "Tr" => {
                     state.render_mode = numbers
                         .first()
