@@ -290,32 +290,39 @@ fn remove(document: &mut Document, page: ObjectId, text: &str) {
     crate::remove_text_run(document, page, run).expect("removed");
 }
 
-/// All of it in one stream, where each part taken out moves those after it.
+const LINED: TextRunLook = TextRunLook {
+    bold: false,
+    italic: false,
+    underline: true,
+    strike: true,
+};
+
+/// A yellow "Hello" with both lines and a green " world", all in one stream,
+/// where each part taken out moves those after it.
+fn in_one_stream(lines_first: bool) -> (Document, ObjectId) {
+    let (mut document, page_object) = page(HELLO);
+    set(&mut document, page_object, "Hello", Some(YELLOW)).unwrap();
+    set(&mut document, page_object, " world", Some(GREEN)).unwrap();
+    let run = content(&document, page_object).text_runs.remove(0);
+    let plain = TextRunLook::default();
+    crate::restyle_text_run(&mut document, page_object, &run, plain, LINED).unwrap();
+    let located = read_located_content(&document, page_object).unwrap();
+    let mut streams: Vec<_> = located.streams.into_iter().map(|own| own.bytes).collect();
+    if lines_first {
+        streams.rotate_left(1);
+    }
+    streams.push(b"300 300 50 20 re f".to_vec());
+    let (document, page) = page(&streams.join(&b'\n'));
+    assert_eq!(content(&document, page).paths.len(), 5);
+    (document, page)
+}
+
 #[test]
 fn it_goes_with_the_lines_of_its_run_and_leaves_its_neighbours() {
     for lines_first in [false, true] {
         let hello = ("Hello", " world", GREEN, 2);
         for (gone, kept, colour, shapes) in [hello, (" world", "Hello", YELLOW, 4)] {
-            let (mut document, page_object) = page(HELLO);
-            set(&mut document, page_object, "Hello", Some(YELLOW)).unwrap();
-            set(&mut document, page_object, " world", Some(GREEN)).unwrap();
-            let run = content(&document, page_object).text_runs.remove(0);
-            let plain = TextRunLook::default();
-            let lined = TextRunLook {
-                underline: true,
-                strike: true,
-                ..plain
-            };
-            crate::restyle_text_run(&mut document, page_object, &run, plain, lined).unwrap();
-            let located = read_located_content(&document, page_object).unwrap();
-            let mut streams: Vec<_> = located.streams.into_iter().map(|own| own.bytes).collect();
-            if lines_first {
-                streams.rotate_left(1);
-            }
-            streams.push(b"300 300 50 20 re f".to_vec());
-            let (mut document, page) = page(&streams.join(&b'\n'));
-            assert_eq!(content(&document, page).paths.len(), 5);
-
+            let (mut document, page) = in_one_stream(lines_first);
             remove(&mut document, page, gone);
             assert_eq!(background(&document, page, kept), Some(colour));
             let left = content(&document, page).paths.len();
@@ -347,6 +354,110 @@ fn it_stays_while_another_run_has_it() {
             crate::remove_text_run(&mut document, page, &run).unwrap();
             let boxes = content(&document, page).paths.len();
             assert_eq!(boxes, usize::from(left));
+        }
+    }
+}
+
+/// Moves the first run showing `text`, and tells where its box should be.
+fn shift(document: &mut Document, page: ObjectId, text: &str) -> Result<Rect, EditError> {
+    let runs = content(document, page).text_runs;
+    let run = runs.iter().find(|run| run.text == text).expect("the run");
+    let to = Rect {
+        x: run.bbox.x + 37.0,
+        y: run.bbox.y - 61.0,
+        ..run.bbox
+    };
+    crate::move_text_run(document, page, run, to).map(|()| to)
+}
+
+fn drawn(document: &Document, page: ObjectId) -> Vec<Rect> {
+    let located = read_located_content(document, page).unwrap();
+    let boxes = crate::restyle::background::all(&located).into_iter();
+    boxes.map(|own| own.bbox).collect()
+}
+
+#[test]
+fn it_goes_where_its_run_goes() {
+    for source in PAGES {
+        let name = String::from_utf8_lossy(source);
+        let (mut document, page) = page(source);
+        let before = content(&document, page);
+        set(&mut document, page, "Hello", Some(YELLOW)).expect(&name);
+        let mut to = drawn(&document, page)[0];
+        for _ in 0..2 {
+            shift(&mut document, page, "Hello").expect(&name);
+            (to.x, to.y) = (to.x + 37.0, to.y - 61.0);
+            let mut document = reopened(&mut document);
+            assert_eq!(background(&document, page, "Hello"), Some(YELLOW), "{name}");
+            let [own] = drawn(&document, page).try_into().expect("one box");
+            assert!(close(own, to), "{name}: {own:?} {to:?}");
+
+            let now = content(&document, page);
+            for was in before.text_runs.iter().filter(|run| run.text != "Hello") {
+                let is = now.text_runs.iter().find(|run| run.text == was.text);
+                assert!(close(is.unwrap().bbox, was.bbox), "{name}");
+            }
+            let others = now.paths.iter().filter(|path| path.bbox != own);
+            let others: Vec<_> = others.map(|path| path.bbox).collect();
+            let were: Vec<_> = before.paths.iter().map(|path| path.bbox).collect();
+            assert_eq!(others, were, "{name}");
+            set(&mut document, page, "Hello", Some(GREEN)).unwrap();
+            assert_eq!(drawn(&document, page), [own], "in place");
+        }
+        remove(&mut document, page, "Hello");
+        assert_eq!(drawn(&document, page), []);
+    }
+}
+
+#[test]
+fn a_run_that_shares_it_moves_with_one_of_its_own() {
+    let twins = b"BT /F1 12 Tf 100 700 Td (Hello) Tj 0.3 0 Td (Hello) Tj ET";
+    let (mut document, page) = page(twins);
+    set(&mut document, page, "Hello", Some(YELLOW)).unwrap();
+    let old = drawn(&document, page)[0];
+    let to = shift(&mut document, page, "Hello").unwrap();
+    let [left, own] = drawn(&document, page).try_into().expect("two boxes");
+    assert!(left == old && close(own, to));
+    for run in content(&document, page).text_runs {
+        let colour = text_run_background(&document, page, &run);
+        assert_eq!(colour, Ok(Some(YELLOW)));
+    }
+}
+
+#[test]
+fn a_refused_move_leaves_it() {
+    let (mut document, page) = page(b"BT /F1 12 Tf 14 TL 100 700 Td 0 0 (Hello) \" ET");
+    set(&mut document, page, "Hello", Some(YELLOW)).unwrap();
+    let before = document.objects.clone();
+    shift(&mut document, page, "Hello").expect_err("refused");
+    assert_eq!(document.objects, before);
+}
+
+#[test]
+fn it_moves_under_the_lines_of_its_run() {
+    for lines_first in [false, true] {
+        for texts in [&["Hello"][..], &[" world"], &["Hello", "Hello", " world"]] {
+            let (mut document, page) = in_one_stream(lines_first);
+            for text in texts {
+                let to = shift(&mut document, page, text).unwrap();
+                assert!(drawn(&document, page).iter().any(|own| close(*own, to)));
+            }
+            assert_eq!(background(&document, page, "Hello"), Some(YELLOW));
+            assert_eq!(background(&document, page, " world"), Some(GREEN));
+            let now = content(&document, page);
+            assert_eq!(now.paths.len(), 5, "{lines_first} {texts:?}");
+            let run = now
+                .text_runs
+                .iter()
+                .find(|run| run.text == "Hello")
+                .unwrap();
+            let look = text_run_look(&document, page, run).unwrap().look;
+            assert_eq!(look, LINED, "{lines_first} {texts:?}");
+            if texts[0] == "Hello" {
+                let own = now.paths.iter().find(|path| close(path.bbox, run.bbox));
+                let lines = crate::run_lines(&document, page).unwrap();
+                assert!(lines.iter().all(|(_, line)| *line > own.unwrap().id));
+            }
         }
     }
 }

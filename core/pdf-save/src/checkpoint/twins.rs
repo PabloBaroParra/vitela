@@ -502,7 +502,9 @@ fn renumbers(entry: &Command, item: &Item) -> bool {
 /// - `RestackContent`: any item of the page, so none is told.
 /// - `MoveTextRun` (a moved block or selection is a batch of them): the run is
 ///   painted again after everything else (`bring_run_to_front` in
-///   `pdf-edit`), so none is told where one was moved to.
+///   `pdf-edit`), so none is told where one was moved to. So are its background
+///   colour and then its lines, which are shapes: [`renumbers`] does not count
+///   that yet, nor a background that goes when its run is deleted.
 /// - `RestyleTextRun` that takes a line off a run and one that gives it back,
 ///   as for a run that bold pushes along (`measured_text`): the line is painted
 ///   again after everything else, so no shape is told.

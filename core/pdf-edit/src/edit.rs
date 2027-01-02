@@ -594,9 +594,12 @@ pub fn remove_text_run(
 }
 
 /// Takes the tagged lines and the background of `item`'s run off the page
-/// (`shift` `None`) or moves the lines by `shift` in page space, then applies
-/// `edit` to the run — all on a copy that replaces `document` only once
-/// everything is written.
+/// (`shift` `None`) or moves them by `shift` in page space, and applies `edit`
+/// to the run — all on a copy that replaces `document` only once everything is
+/// written.
+///
+/// Lines alone move in place. A background is painted again just before the run
+/// is, at the end of the page, and its lines just after the run.
 fn with_run_lines(
     document: &mut Document,
     page_object: ObjectId,
@@ -608,12 +611,14 @@ fn with_run_lines(
     let located = read_located_content(document, page_object)?;
     let target = resolve_text_run(&located, item)?;
     let found = decoration::find(&located);
-    let lines = decoration::of_run(&found, target).into_iter();
-    let mut drawn: Vec<_> = lines.map(|line| line.untyped()).collect();
-    if shift.is_none() {
-        drawn.extend(background::of_run_alone(&located, target));
-    }
-    if drawn.is_empty() {
+    let lines = decoration::of_run(&found, target);
+    let mut drawn: Vec<_> = lines.iter().map(|line| line.untyped()).collect();
+    drawn.extend(background::of_run_alone(&located, target));
+    let again = match shift {
+        Some(by) => background::moved(document, page_object, &located, target, &lines, by)?,
+        None => None,
+    };
+    if drawn.is_empty() && again.is_none() {
         return edit(document);
     }
     let drawn: Vec<_> = drawn.iter().collect();
@@ -621,8 +626,16 @@ fn with_run_lines(
     // These first, and at once: `located` has them in the page's streams as
     // they are now, and one may be in the stream `edit` replaces. `edit` reads
     // the page again and finds the run where it was.
-    decoration::rewrite(&mut working, page_object, &located, &drawn, shift)?;
+    let in_place = shift.filter(|_| again.is_none());
+    decoration::rewrite(&mut working, page_object, &located, &drawn, in_place)?;
+    let [behind, over] = again.unwrap_or_default();
+    if !behind.is_empty() {
+        crate::insert::append_to_content(&mut working, page_object, &behind)?;
+    }
     edit(&mut working)?;
+    if !over.is_empty() {
+        crate::insert::append_to_content(&mut working, page_object, &over)?;
+    }
     *document = working;
     Ok(())
 }
@@ -739,8 +752,10 @@ pub(crate) fn own_page_stream(
 /// when a matrix in the run's own placement collapses to zero area and
 /// cannot be inverted.
 ///
-/// An underline or strikethrough this crate drew under the run moves with it
-/// (see `crate::restyle`).
+/// An underline, a strikethrough or a background colour this crate drew for
+/// the run moves with it (see `crate::restyle`). The colour covers whatever is
+/// where it lands, and never makes a move fail. One that another run in the
+/// same place has too stays there for that one.
 pub fn move_text_run(
     document: &mut Document,
     page_object: ObjectId,
