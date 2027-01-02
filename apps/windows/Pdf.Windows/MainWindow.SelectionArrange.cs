@@ -169,9 +169,7 @@ public sealed partial class MainWindow
         {
             var result = await _facade.PlaceContentSelectionAsync(sessionId, selection, to);
             if (_session?.SessionId != sessionId) return;
-            // A checkpoint numbers the page afresh: the old ids would name other items.
-            var same = result.IsSuccess && result.Value!.ContentBaseGeneration == _contentBaseGeneration;
-            await AfterContentSelectionEditAsync(selection, result, done, keep: same);
+            await AfterContentSelectionEditAsync(selection, result, done, keep: true);
         }
         finally { SetBusy(false); }
     }

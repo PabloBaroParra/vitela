@@ -31,7 +31,8 @@ public partial class App : Application
                 + "a click on empty page selects nothing; Ctrl+D copies the selection a step down and right, selects the "
                 + "copy and cascades, one undo step each, and duplicates a lone image as an image; Ctrl+drag drops a copy of an image, a shape, a text "
                 + "or several items and leaves the original, and Escape cancels it; the position and size fields read and type a selection's box; its buttons center, align and space it and match sizes; "
-                + "a group is picked whole by a press, SHIFT, a marquee and a right click, moves as one, is aligned as one, outlives an undo and is let go of, none of it an edit, and a double click still opens its text.");
+                + "a group is picked whole by a press, SHIFT, a marquee and a right click, moves as one, is aligned as one, outlives an undo and is let go of, none of it an edit, and a double click still opens its text; "
+                + "a move that renumbers the page leaves no part of a group selected.");
         }
         catch (Exception error) { File.WriteAllText(Path.Combine(output, "content-selection-smoke.log"), "FAIL " + error); }
         finally { _window.Close(); }
@@ -134,6 +135,45 @@ public sealed partial class MainWindow
         await DragCopySmokeAsync(original);
         await GeometrySmokeAsync(original);
         await GroupSmokeAsync(original);
+        await RenumberedMoveSmokeAsync();
+    }
+
+    /// <summary>
+    /// A move the core can only record over a new base numbers the page's items
+    /// afresh: nothing may stay selected by the old ids, where part of a group
+    /// would be, and a press takes the whole group again. An image drawn inline
+    /// and replaced is such an item; the line added is the one renumbered.
+    /// </summary>
+    private async Task RenumberedMoveSmokeAsync()
+    {
+        AnnotationPoint onText = new(312, 653), moved = new(332, 453);
+        await OpenSelectionSmokeAsync(TablePdf("BI /W 1 /H 1 /CS /RGB /BPC 8 ID abc EI"));
+        SetContentEditMode(true);
+        var sessionId = _session!.SessionId;
+        var target = await _facade.PrepareTextInsertionAsync(sessionId, 0);
+        if (!target.IsSuccess) throw new Exception(target.Error!.Message);
+        var inserted = await _facade.InsertTextRunAsync(sessionId, target.Value!, "Nuevo", 400, 650, 12);
+        if (!inserted.IsSuccess) throw new Exception(inserted.Error!.Message);
+        var logo = (await _facade.PageContentAsync(sessionId, 0)).Value!.Images.Single();
+        var replaced = await _facade.ReplaceContentImageAsync(sessionId, logo, Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="));
+        if (!replaced.IsSuccess) throw new Exception(replaced.Error!.Message);
+        await RefreshAnnotationStateAsync();
+        await RereadPageContentAsync(0);
+
+        // Every item but the footer, as one group.
+        await MarqueeAsync(new AnnotationPoint(90, 787), new AnnotationPoint(520, 590));
+        var count = _contentSelection!.Count;
+        var grouped = await _facade.GroupContentSelectionAsync(sessionId, _pageContent[0].Content!, _contentSelection, together: true);
+        if (!grouped.IsSuccess) throw new Exception(grouped.Error!.Message);
+        await RereadPageContentAsync(0);
+
+        var generation = _contentBaseGeneration;
+        await DragSelectionAsync(onText, moved);
+        if (_contentBaseGeneration == generation) throw new Exception($"The move did not renumber the page. Status: {AnnotationStatus.Text}");
+        if (_contentSelection is { } left) throw new Exception($"After a move that renumbered the page {left.Count} of {count} items stayed selected.");
+        SelectGroupAt(_slots[0], 0, moved);
+        if (_contentSelection?.Count != count) throw new Exception($"A press on the moved group takes {_contentSelection?.Count ?? 0} of {count} items.");
     }
 
     /// <summary>Ctrl+drag of an image, a shape, a text and several items: the original stays, the copy lands at the release, one undo step each.</summary>
@@ -766,13 +806,13 @@ public sealed partial class MainWindow
         if (_slots.Count == 0) throw new Exception("Pages were not laid out.");
     }
 
-    /// <summary>A client box — a stroked frame with two lines inside — a logo to its left and a footer.</summary>
-    private static byte[] TablePdf()
+    /// <summary>A client box — a stroked frame with two lines inside — a logo to its left, drawn by <paramref name="logo"/>, and a footer.</summary>
+    private static byte[] TablePdf(string logo = "/Im1 Do")
     {
-        const string content = "0.5 w 300 600 200 80 re S "
+        var content = "0.5 w 300 600 200 80 re S "
             // 30pt apart, past the 2.4 em a paragraph allows: two blocks, not one.
             + "BT /F1 12 Tf 310 650 Td (Cliente) Tj 0 -30 Td (Domingo) Tj ET "
-            + "q 60 0 0 40 100 620 cm /Im1 Do Q "
+            + $"q 60 0 0 40 100 620 cm {logo} Q "
             + "BT /F1 10 Tf 300 40 Td (Pag 1) Tj ET";
         string[] objects =
         [

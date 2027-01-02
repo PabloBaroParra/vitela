@@ -134,7 +134,9 @@ internal static class ContentClipboardParityTests
         var block = added.Blocks.Single();
         Assert(block.Runs.Select(run => run.Id).SequenceEqual([second.Id, under.Id]) && block.Text == "Cliente\nDomingo" && block.LineCount == 2
             && block.Bounds == new AnnotationRect(330, 616, 40, 26), $"the copy's own lines are its block, not {block.Text} at {block.Bounds}");
-        Assert(added.Reread(now).RunSources.Select(run => run.Id).SequenceEqual([second.Id, under.Id]), "a move takes the original along");
+        Assert(added.Reread(now, renumbered: false).RunSources.Select(run => run.Id).SequenceEqual([second.Id, under.Id]), "a move takes the original along");
+        // A checkpoint gives the ids to other items: what is still found by them is not the selection.
+        Assert(added.Reread(now, renumbered: true).IsEmpty, "a selection is not looked up by the ids of an earlier base");
 
         // SHIFT over the block the page reads takes the rest of it in, each run once, and a second one lets go of it.
         var all = ContentSelection.Gather(now, new AnnotationRect(0, 0, 612, 792), whole => whole.Bounds);

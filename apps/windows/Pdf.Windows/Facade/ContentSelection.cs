@@ -161,10 +161,12 @@ public sealed class ContentSelection
     /// <summary>
     /// The same members as <paramref name="content"/> reads them now, matched
     /// by id — what a moved selection becomes once the page is re-read. A
-    /// member the page no longer has drops out.
+    /// member the page no longer has drops out. Nothing is left once the page
+    /// is <paramref name="renumbered"/>, by an edit that took a checkpoint: the
+    /// ids would find a part of the selection, or other items.
     /// </summary>
-    public ContentSelection Reread(PageContent content) =>
-        Named(content, RunIds, ImageIds, PathIds);
+    public ContentSelection Reread(PageContent content, bool renumbered) =>
+        renumbered ? Empty(content.PageIndex) : Named(content, RunIds, ImageIds, PathIds);
 
     /// <summary>What <paramref name="content"/> holds by these ids.</summary>
     internal static ContentSelection Named(PageContent content, IReadOnlyCollection<ulong> runs, IReadOnlyCollection<ulong> images, IReadOnlyCollection<ulong> paths) =>

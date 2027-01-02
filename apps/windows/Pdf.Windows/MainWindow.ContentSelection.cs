@@ -318,7 +318,8 @@ public sealed partial class MainWindow
     /// <summary>
     /// Re-reads the edited page, re-renders it, and — after a move — keeps the
     /// same members selected where they landed, so the next drag or Delete
-    /// acts on what is painted.
+    /// acts on what is painted. An edit that renumbered the page leaves none
+    /// selected.
     /// </summary>
     private async Task AfterContentSelectionEditAsync(ContentSelection selection, OperationResult<AnnotationState> result,
         string done, bool keep)
@@ -335,12 +336,14 @@ public sealed partial class MainWindow
 
         _contentEditedPages.Add(pageIndex);
         InvalidatePageCharacters(pageIndex);
+        // Asked first: updating the controls catches up with the new base.
+        var renumbered = result.Value!.ContentBaseGeneration != _contentBaseGeneration;
         _annotationState = result.Value;
         UpdateAnnotationControls(_annotationState);
         RedrawAnnotations();
         await RereadPageContentAsync(pageIndex);
         if (keep && _pageContent.TryGetValue(pageIndex, out var state) && state.Content is { } content
-            && selection.Reread(content) is { IsEmpty: false } moved)
+            && selection.Reread(content, renumbered) is { IsEmpty: false } moved)
         {
             _contentSelection = moved;
         }
