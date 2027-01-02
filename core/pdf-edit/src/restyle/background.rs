@@ -11,6 +11,9 @@
 //! It is tagged `/VBackground BMC … EMC` and found again as a line is, by its
 //! tag and by lying where this crate would draw it. It is no
 //! [`super::decoration::Line`]: those take the colour of their text.
+//!
+//! It goes with its run when that is deleted ([`crate::remove_text_run`]) or
+//! restacked ([`crate::restack_selection`]).
 
 use lopdf::{Document, ObjectId};
 use pdf_document::{Rect, TextRun};
@@ -60,7 +63,7 @@ pub fn text_run_background(
 ) -> Result<Option<[f64; 3]>, EditError> {
     let located = read_located_content(document, page_object)?;
     let run = locate_run_for_style(document, page_object, run)?;
-    Ok(of_run(&located, &run).and_then(|found| colour_of(&located, &found)))
+    Ok(of_run(&all(&located), &run).and_then(|found| colour_of(&located, found)))
 }
 
 /// Paints `to` behind `item`, in place of the colour it has there, or takes
@@ -79,10 +82,11 @@ pub fn set_text_run_background(
     }
     let located = read_located_content(document, page_object)?;
     let run = resolve_text_run(&located, item)?;
-    let found = of_run(&located, run);
+    let boxes = all(&located);
+    let found = of_run(&boxes, run);
     let Some(rgb) = to else {
         return match found {
-            Some(found) => decoration::rewrite(document, page_object, &located, &[&found], None),
+            Some(found) => decoration::rewrite(document, page_object, &located, &[found], None),
             None => Ok(()),
         };
     };
@@ -101,7 +105,6 @@ pub fn set_text_run_background(
             if let Err(why) = can_have_one(document, page_object, run) {
                 return refused(why);
             }
-            let boxes = all(&located);
             let is_box = |(index, at)| {
                 (boxes.iter()).any(|own| own.stream_index == index && own.span.contains(&at))
             };
@@ -177,17 +180,29 @@ fn expected(run: &LocatedTextRun) -> Rect {
     transform.bounding_box(own.x, own.y, own.width, own.height)
 }
 
-/// The background of `run`: the last one painted, which is the one seen.
-fn of_run(located: &LocatedContent, run: &LocatedTextRun) -> Option<Found<()>> {
+/// The background `boxes` holds for `run`: the last one painted before it,
+/// which is the one seen behind it.
+pub(crate) fn of_run<'a>(boxes: &'a [Found<()>], run: &LocatedTextRun) -> Option<&'a Found<()>> {
     if !run.form_path.is_empty() {
         return None;
     }
-    let mut own = all(located).into_iter().rev();
+    let start = (run.stream_index, run.operation_span.start);
+    let mut own = (boxes.iter().rev()).filter(|own| (own.stream_index, own.span.start) < start);
     own.find(|found| decoration::lies_at(found.bbox, expected(run)))
 }
 
+/// The background of `run`, unless another run of the page has the same one,
+/// as the two of a bold made by showing text twice do.
+pub(crate) fn of_run_alone(located: &LocatedContent, run: &LocatedTextRun) -> Option<Found<()>> {
+    let boxes = all(located);
+    let own = of_run(&boxes, run)?;
+    let mut others = (located.text_runs.iter()).filter(|other| other.run.id != run.run.id);
+    let shared = others.any(|other| of_run(&boxes, other).is_some_and(|has| has.path == own.path));
+    (!shared).then(|| own.clone())
+}
+
 /// Every background of the page: tagged, with only what this crate writes in it.
-fn all(located: &LocatedContent) -> Vec<Found<()>> {
+pub(crate) fn all(located: &LocatedContent) -> Vec<Found<()>> {
     let mut found = decoration::find_tagged(located, |tag| (tag == TAG).then_some(()));
     found.retain(|found| {
         let tagged = &located.streams[found.stream_index].bytes[found.span.clone()];

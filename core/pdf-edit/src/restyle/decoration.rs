@@ -193,6 +193,20 @@ pub(crate) struct Found<T = Line> {
     pub(crate) path: ContentItemId,
 }
 
+impl<T> Found<T> {
+    /// The same, whatever it is: lines and boxes can be rewritten together.
+    pub(crate) fn untyped(&self) -> Found<()> {
+        Found {
+            kind: (),
+            stream_index: self.stream_index,
+            span: self.span.clone(),
+            translate_at: self.translate_at,
+            bbox: self.bbox,
+            path: self.path,
+        }
+    }
+}
+
 /// Every tagged line painted straight onto the page, which is the only place
 /// this crate writes them.
 pub(crate) fn find(located: &LocatedContent) -> Vec<Found> {
