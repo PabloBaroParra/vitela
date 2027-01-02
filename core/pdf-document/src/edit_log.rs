@@ -516,7 +516,7 @@ pub enum Command {
         /// the page: a line that was justified by it can lose it. Measured
         /// with `boxes`.
         word_spacings: Vec<f64>,
-        /// The underlines and strikes that go along, each as the page has it
+        /// Their underlines, strikes and backgrounds, each as the page has it
         /// and the box it ends up in. Measured with `boxes`.
         lines: Vec<(PathItem, Rect)>,
     },

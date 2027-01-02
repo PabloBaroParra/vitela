@@ -19,7 +19,8 @@
 //!
 //! The underline and strikethrough this crate drew under a run are drawn
 //! again where they are in the page's order, to the run's new size, place
-//! and colour.
+//! and colour. So is the background it put behind one
+//! ([`crate::restyle::background`]), in the colour that has.
 
 mod arrange;
 mod family;
@@ -49,8 +50,8 @@ use crate::edit::{resolve_text_run, scope_resources};
 use crate::error::EditError;
 use crate::group::group_text_paragraphs;
 use crate::parse::{read_located_content, LocatedContent, LocatedTextRun};
-use crate::restyle::decoration;
 use crate::restyle::synthetic::FILL_AND_STROKE;
+use crate::restyle::{background, decoration};
 use crate::style::{font_dictionary, located_style, name_of, visible_size, PaintState};
 use crate::transform::same_forms;
 use crate::TextRunStyle;
@@ -233,7 +234,7 @@ fn offers(
 pub struct TextPlaces {
     /// One per run asked about.
     pub runs: Vec<usize>,
-    /// The underlines and strikes of them all, among the shapes.
+    /// The underlines, strikes and backgrounds of them all, among the shapes.
     pub lines: Vec<usize>,
     /// The underline of each run and its strike, among the same.
     pub lines_of: Vec<[Option<usize>; 2]>,
@@ -268,7 +269,12 @@ pub fn text_run_places(
     let of_them = (runs.iter())
         .flat_map(|place| decoration::of_run(&found, &located.text_runs[*place]))
         .filter_map(place_of_line);
-    let mut lines: Vec<usize> = of_them.collect();
+    let boxes = background::all(&located);
+    let behind = runs.iter().filter_map(|place| {
+        let own = background::of_run(&boxes, &located.text_runs[*place])?.path;
+        located.paths.iter().position(|path| path.item.id == own)
+    });
+    let mut lines: Vec<usize> = of_them.chain(behind).collect();
     lines.sort_unstable();
     lines.dedup();
     Ok(TextPlaces {

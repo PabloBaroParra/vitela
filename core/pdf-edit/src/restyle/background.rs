@@ -14,7 +14,11 @@
 //!
 //! It goes with its run when that is deleted ([`crate::remove_text_run`]),
 //! restacked ([`crate::restack_selection`]) or moved ([`crate::move_text_run`]),
-//! then over whatever is there.
+//! then over whatever is there. Where its run is given another size, font,
+//! spacing or place ([`crate::set_text_style`]) it is drawn again around it, in
+//! its own place among the shapes and over whatever it reaches.
+
+use std::ops::Range;
 
 use lopdf::{Document, ObjectId};
 use pdf_document::{Command, PageId, Rect, TextRun};
@@ -128,18 +132,53 @@ pub fn set_text_run_background(
 fn operators(opening: &[u8], run: &LocatedTextRun, rgb: [f64; 3]) -> Vec<u8> {
     let mut out = format!("/{TAG} BMC q ").into_bytes();
     out.extend_from_slice(opening);
-    out.extend_from_slice(exact_operator(upright(run.placement.text_matrix)).as_bytes());
+    let matrix = upright(run.placement.text_matrix);
+    out.extend_from_slice(&drawn(matrix, run, &fill_operator(rgb)));
+    out.extend_from_slice(b" f Q EMC\n");
+    out
+}
+
+/// The box of `run` under `matrix`, from its `cm` to its `re`.
+fn drawn(matrix: Matrix, run: &LocatedTextRun, colour: &[u8]) -> Vec<u8> {
+    let mut out = exact_operator(matrix).into_bytes();
     out.push(b' ');
-    out.extend_from_slice(&fill_operator(rgb));
+    out.extend_from_slice(colour);
     let Rect {
         x,
         y,
         width,
         height,
     } = text_space_box(run);
-    let drawn = format!(" {x:.9} {y:.9} {width:.9} {height:.9} re f Q EMC\n");
-    out.extend_from_slice(drawn.as_bytes());
+    out.extend_from_slice(format!(" {x:.9} {y:.9} {width:.9} {height:.9} re").as_bytes());
     out
+}
+
+/// The box `found`, in its colour, around its run as that is `after` a change:
+/// the bytes of its stream that change and what goes there. What is before
+/// them, its clips too, stays.
+pub(crate) fn redrawn(
+    located: &LocatedContent,
+    found: &Found<()>,
+    after: &LocatedTextRun,
+) -> Option<(Range<usize>, Vec<u8>)> {
+    let tagged = &located.streams[found.stream_index].bytes[found.span.clone()];
+    let operations = tokenize(tagged).ok()?;
+    // As [`all`] has it: `cm rg re f Q EMC` at the end.
+    let [.., cm, rg, re, _, _, _] = operations.as_slice() else {
+        return None;
+    };
+    let parts: Option<Vec<f64>> = cm.operands.iter().map(Operand::as_f64).collect();
+    let [a, b, c, d, e, f] = parts?.try_into().ok()?;
+    let mut paths = located.paths.iter();
+    let path = paths.find(|path| path.item.id == found.path)?;
+    // A box that was moved is not under the CTM of its run, so the matrix is
+    // the one it has, and then from where that puts it to where the run is.
+    let placed = upright(after.placement.text_matrix).then(after.placement.ctm);
+    let matrix = placed
+        .then(path.ctm.invert()?)
+        .then(Matrix::new(a, b, c, d, e, f));
+    let span = found.span.start + cm.span.start..found.span.start + re.span.end;
+    Some((span, drawn(matrix, after, &tagged[rg.span.clone()])))
 }
 
 /// What is painted after the page's content for the background of `run` to

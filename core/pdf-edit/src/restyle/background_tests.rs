@@ -6,9 +6,13 @@ use crate::fixture::{document_with_content, document_with_streams, helvetica_res
 use crate::parse::{read_located_content, read_page_object_content};
 use crate::{
     set_text_run_background, text_run_background, text_run_look, BackgroundRefusal, EditError,
+    TextChange,
 };
 use lopdf::{dictionary, Document, Object, ObjectId, Stream};
-use pdf_document::{PageContent, PageId, Rect, TextRunLook};
+use pdf_document::{
+    Arrange, FontFamily, LineAlign, LineAnchor, PageContent, PageId, Rect, Restack, StyledText,
+    TextRun, TextRunLook,
+};
 
 const YELLOW: [f64; 3] = [1.0, 0.9, 0.2];
 const GREEN: [f64; 3] = [0.0, 0.8, 0.0];
@@ -460,4 +464,168 @@ fn it_moves_under_the_lines_of_its_run() {
             }
         }
     }
+}
+
+/// Changes of text that its background follows: size, family and spacing.
+fn changes() -> [TextChange; 5] {
+    let times = Some(FontFamily::TimesRoman);
+    [
+        (None, times, None),
+        (Some(31.0), None, None),
+        (None, None, Some(1.5)),
+        (Some(7.0), None, None),
+        (Some(20.0), times, None),
+    ]
+    .map(|(size, family, letter_spacing)| TextChange {
+        size,
+        family,
+        letter_spacing,
+        ..TextChange::default()
+    })
+}
+
+/// Gives the runs showing `texts` the style `asked`.
+fn style(document: &mut Document, page: ObjectId, texts: &[&str], asked: TextChange) {
+    let all = content(document, page).text_runs;
+    let named = |run: &&TextRun| texts.contains(&run.text.as_str());
+    let runs: Vec<_> = all.iter().filter(named).cloned().collect();
+    let texts = match asked.arrange {
+        Some(_) => vec![crate::arranged_text(document, page, &runs, asked).unwrap()],
+        None => crate::styled_texts(&all, &runs),
+    };
+    crate::set_text_style(document, page, &texts, asked).unwrap();
+}
+
+/// Holds the page to have, for each run named, a box around it in its colour.
+fn hold(document: &Document, page: ObjectId, own: &[(&str, [f64; 3])], name: &str) {
+    let (boxes, runs) = (drawn(document, page), content(document, page).text_runs);
+    assert_eq!(boxes.len(), own.len(), "{name}");
+    for (text, rgb) in own {
+        assert_eq!(background(document, page, text), Some(*rgb), "{name}");
+        let mut bbox = runs.iter().find(|run| run.text == *text).unwrap().bbox;
+        if name.contains("0.2 1 100 700") {
+            // Upright under leaning letters, which the run's box has room for.
+            bbox.x += 0.05 * bbox.height;
+            bbox.width -= 0.2 * bbox.height;
+        }
+        let around = boxes.iter().any(|own| close(*own, bbox));
+        assert!(around, "{name}: {boxes:?} {bbox:?}");
+    }
+}
+
+#[test]
+fn it_is_drawn_again_around_text_of_another_style() {
+    for source in PAGES {
+        let name = String::from_utf8_lossy(source);
+        let (mut document, page) = page(source);
+        set(&mut document, page, "Hello", Some(YELLOW)).expect(&name);
+        for (at, asked) in changes().into_iter().enumerate() {
+            if at == 3 {
+                // From here on it is not under the CTM of its run.
+                shift(&mut document, page, "Hello").unwrap();
+            }
+            style(&mut document, page, &["Hello"], asked);
+            hold(&reopened(&mut document), page, &[("Hello", YELLOW)], &name);
+        }
+
+        shift(&mut document, page, "Hello").unwrap();
+        set(&mut document, page, "Hello", Some(GREEN)).unwrap();
+        let selection = crate::Selection {
+            runs: content(&document, page).text_runs,
+            ..Default::default()
+        };
+        // Refused where the text is all there is.
+        let _ = crate::restack_selection(&mut document, page, &selection, Restack::ToBack);
+        hold(&reopened(&mut document), page, &[("Hello", GREEN)], &name);
+        let mut without = document.clone();
+        set(&mut without, page, "Hello", None).unwrap();
+        remove(&mut document, page, "Hello");
+        assert!(drawn(&without, page).is_empty() && drawn(&document, page).is_empty());
+    }
+}
+
+#[test]
+fn it_grows_with_its_lines_beside_a_neighbour_with_its_own() {
+    let own = [("Hello", YELLOW), (" world", GREEN)];
+    for asked in changes() {
+        for (lines_first, both) in [(false, false), (false, true), (true, false), (true, true)] {
+            let (mut document, page) = in_one_stream(lines_first);
+            let neighbour = drawn(&document, page)[1];
+            let texts = &["Hello", " world"][..1 + usize::from(both)];
+            style(&mut document, page, texts, asked);
+            hold(&document, page, &own, &format!("{asked:?} {texts:?}"));
+            assert!(both || drawn(&document, page)[1] == neighbour);
+            let now = content(&document, page);
+            let look = text_run_look(&document, page, &now.text_runs[0]);
+            assert!(now.paths.len() == 5 && look.unwrap().look == LINED);
+        }
+    }
+}
+
+#[test]
+fn the_ones_of_a_paragraph_go_where_its_lines_go() {
+    // The boxes are in a stream with no text.
+    let text = b"(a longer first line) Tj T* (a shorter one) Tj T* (an end) Tj ET";
+    let parts: [&[u8]; 2] = [b"BT /F1 10 Tf 14 TL 100 700 Td", text];
+    let (mut document, page) = document_with_streams(&parts, helvetica_resources());
+    let [first, second] = ["a longer first line", "a shorter one"];
+    let own = [
+        (first, YELLOW),
+        (second, GREEN),
+        ("an end", [0.0, 0.0, 1.0]),
+    ];
+    for (text, rgb) in own {
+        set(&mut document, page, text, Some(rgb)).unwrap();
+    }
+    for (align, size) in [
+        (LineAlign::To(LineAnchor::Right), None),
+        (LineAlign::To(LineAnchor::Center), Some(15.0)),
+        (LineAlign::Justified, Some(9.0)),
+    ] {
+        let (align, leading) = (Some(align), None);
+        let asked = TextChange {
+            size,
+            arrange: Some(Arrange { align, leading }),
+            ..TextChange::default()
+        };
+        style(&mut document, page, &own.map(|own| own.0), asked);
+        hold(&document, page, &own, &format!("{asked:?}"));
+    }
+}
+
+/// Bold made by showing the word twice keeps its one box.
+#[test]
+fn one_that_two_runs_share_is_drawn_again_once() {
+    for asked in changes() {
+        let (mut document, page) =
+            page(b"BT /F1 12 Tf 100 700 Td (Hello) Tj 0.1 0 Td (Hello) Tj ET");
+        set(&mut document, page, "Hello", Some(YELLOW)).unwrap();
+        style(&mut document, page, &["Hello"], asked);
+        hold(&document, page, &[("Hello", YELLOW)], &format!("{asked:?}"));
+        let other = content(&document, page).text_runs.remove(1);
+        let colour = text_run_background(&document, page, &other);
+        assert_eq!(colour, Ok(Some(YELLOW)), "{asked:?}");
+    }
+}
+
+/// Text put right over other text with lines: those are not its own.
+#[test]
+fn the_lines_of_the_text_under_it_stay() {
+    let (mut document, page) =
+        page(b"BT /F1 12 Tf 100 700 Td (Hello) Tj ET BT /F1 12 Tf 100 500 Td (Hello) Tj ET");
+    let nth = |document: &Document, at: usize| content(document, page).text_runs.remove(at);
+    let (under, over) = (nth(&document, 0), nth(&document, 1));
+    for run in [&under, &over] {
+        set_text_run_background(&mut document, page, run, Some(GREEN)).unwrap();
+    }
+    let plain = TextRunLook::default();
+    crate::restyle_text_run(&mut document, page, &under, plain, LINED).unwrap();
+    crate::move_text_run(&mut document, page, &over, under.bbox).unwrap();
+
+    let was = content(&document, page).paths;
+    let texts = [StyledText::single(nth(&document, 1))];
+    crate::set_text_style(&mut document, page, &texts, changes()[1]).unwrap();
+    let mut now = content(&document, page).paths;
+    now.retain(|path| !was.contains(path));
+    assert!(now.len() == 1 && close(now[0].bbox, nth(&document, 1).bbox));
 }

@@ -5,7 +5,9 @@ mod editing_session;
 
 use editing_session::{close, raster, rect, Session};
 use lopdf::{dictionary, Document, Object, Stream};
-use pdf_document::{Command, PageContent, PageId, PathItem, Rect, Restack, TextRunLook};
+use pdf_document::{
+    Command, PageContent, PageId, PathItem, Rect, Restack, StyledText, TextRunLook,
+};
 use pdf_edit::{BackgroundRefusal, EditError, Selection};
 
 const YELLOW: [f64; 3] = [1.0, 1.0, 0.0];
@@ -689,5 +691,45 @@ fn what_went_with_its_text_is_found_where_it_is_now() {
         let after = read(&Document::load_mem(&session.save()).unwrap()).paths;
         let is_there = |own: &PathItem| after.iter().any(|path| close(path.bbox, own.bbox));
         assert!(after.len() == 3 && wanted.iter().all(is_there), "{index}");
+    }
+}
+
+/// After each style of a queue, and each undone, the page is as if written so,
+/// box and lines too, but for a rule that the bigger box covers.
+#[test]
+fn it_is_around_text_of_another_style_and_comes_back() {
+    check(&TEXT.replace("40", "60"), [100.0, 135.0, 160.0, 195.0]);
+    check(&TEXT.replace("40", "36"), [100.0, 141.0, 136.0, 177.0]);
+    let red = Some([1.0, 0.0, 0.0]);
+    let page = |size: f64, fill: Option<[f64; 3]>| {
+        let rule = ["0.5 g 100 136 9 3 re f", ""][usize::from(size > 40.0)];
+        let text = TEXT.replace("40", &size.to_string());
+        let fill = ["0 g", "1 0 0 rg"][usize::from(fill.is_some())];
+        dressed(&format!("{rule} {fill} {text}"), &[YELLOW], 1)
+    };
+    let mut session = opened(&page(40.0, None));
+    let hold = |session: &Session, (size, fill)| {
+        let saved = Document::load_mem(&session.save()).unwrap();
+        assert_eq!(read(&saved).paths.len(), 4);
+        assert!(pixels(&saved) == pixels(&page(size, fill)), "{size}");
+    };
+    let styles = [(40.0, None), (60.0, None), (60.0, red), (36.0, red)];
+    for (at, (size, fill)) in styles.into_iter().enumerate().skip(1) {
+        session.record(Command::SetTextStyle {
+            texts: vec![StyledText::single(session.read().text_runs.remove(0))],
+            family: None,
+            size: Some(size).filter(|size| *size != styles[at - 1].0),
+            fill: fill.filter(|_| styles[at - 1].1.is_none()),
+            letter_spacing: None,
+            arrange: None,
+            boxes: Vec::new(),
+            word_spacings: Vec::new(),
+            lines: Vec::new(),
+        });
+        hold(&session, (size, fill));
+    }
+    for was in styles.into_iter().rev().skip(1) {
+        session.undo();
+        hold(&session, was);
     }
 }
