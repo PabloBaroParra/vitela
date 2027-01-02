@@ -48,6 +48,7 @@ use crate::error::EditError;
 use crate::parse::interpreter::{LocatedContent, LocatedTextRun, PageStream};
 use crate::parse::read_located_content;
 use crate::style::{colour, PaintState};
+pub use background::carried_in_batch;
 pub use background::{set_text_run_background, text_run_background, BackgroundRefusal};
 use decoration::{Found, Line};
 use sibling::Face;

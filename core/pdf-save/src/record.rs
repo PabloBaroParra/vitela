@@ -1280,7 +1280,7 @@ pub fn targets(command: &Command) -> Vec<Target> {
     }
 }
 
-fn children(command: &Command) -> &[Command] {
+pub(crate) fn children(command: &Command) -> &[Command] {
     match command {
         Command::Batch(children) => children,
         single => std::slice::from_ref(single),

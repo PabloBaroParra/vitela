@@ -17,7 +17,7 @@
 //! then over whatever is there.
 
 use lopdf::{Document, ObjectId};
-use pdf_document::{Rect, TextRun};
+use pdf_document::{Command, PageId, Rect, TextRun};
 
 use super::decoration::{self, colour_operation, fill_operator, upright, Found};
 use crate::edit::{
@@ -28,6 +28,7 @@ use crate::parse::interpreter::{text_box, LocatedContent, LocatedTextRun};
 use crate::parse::matrix::Matrix;
 use crate::parse::path::is_flat;
 use crate::parse::{read_located_content, tokenize, Operand};
+use crate::path::resolve_path;
 use crate::restack::{exact_operator, place_beneath, PageClips};
 use crate::style::{font_dictionary, PaintState};
 use crate::text_model::is_vertical;
@@ -240,13 +241,86 @@ pub(crate) fn of_run<'a>(boxes: &'a [Found<()>], run: &LocatedTextRun) -> Option
 }
 
 /// The background of `run`, unless another run of the page has the same one,
-/// as the two of a bold made by showing text twice do.
+/// as the two of a bold made by showing text twice do. One of a later stream was
+/// moved onto it, and does not count.
 pub(crate) fn of_run_alone(located: &LocatedContent, run: &LocatedTextRun) -> Option<Found<()>> {
     let boxes = all(located);
     let own = of_run(&boxes, run)?;
-    let mut others = (located.text_runs.iter()).filter(|other| other.run.id != run.run.id);
+    let beside = |other: &&LocatedTextRun| {
+        other.run.id != run.run.id && other.stream_index <= run.stream_index
+    };
+    let mut others = located.text_runs.iter().filter(beside);
     let shared = others.any(|other| of_run(&boxes, other).is_some_and(|has| has.path == own.path));
     (!shared).then(|| own.clone())
+}
+
+/// The lines of `run` among those `found` on the page, but for those over the
+/// box of other text put there since. Where it has a background of its own, one
+/// of each kind: the first painted after the run.
+pub(crate) fn lines_of<'a>(
+    boxes: &[Found<()>],
+    found: &'a [Found],
+    run: &LocatedTextRun,
+) -> Vec<&'a Found> {
+    let mut lines = decoration::of_run(found, run);
+    let own = of_run(boxes, run).map(|own| own.path);
+    lines.retain(|line| {
+        let mut under = boxes.iter().rev().filter(|own| own.start() < line.start());
+        let under = under.find(|found| decoration::lies_at(found.bbox, expected(run)));
+        under.is_none_or(|under| Some(under.path) == own)
+    });
+    if own.is_some() {
+        let start = (run.stream_index, run.operation_span.start);
+        lines.sort_by_key(|line| (line.kind as u8, line.start() < start));
+        lines.dedup_by_key(|line| line.kind);
+    }
+    lines
+}
+
+/// Which commands of `batch`, by their place in it, move on `page` a background
+/// or a line that goes anyway with the run it is of, which another command moves
+/// as far. Written too, it would be moved twice, or be where the next row
+/// looks for its own. Asked before any of `batch` is written.
+pub fn carried_in_batch(
+    document: &Document,
+    page_object: ObjectId,
+    page: PageId,
+    batch: &[Command],
+) -> Vec<usize> {
+    let (mut runs, mut paths) = (Vec::new(), Vec::new());
+    for (at, command) in batch.iter().enumerate() {
+        match command {
+            Command::MoveTextRun { item, to } if item.page == page => runs.push((item, to)),
+            Command::MovePath { item, to } if item.page == page => paths.push((at, item, to)),
+            _ => {}
+        }
+    }
+    if runs.is_empty() || paths.is_empty() {
+        return Vec::new();
+    }
+    // What cannot be read or found is for the write to refuse.
+    let Ok(located) = read_located_content(document, page_object) else {
+        return Vec::new();
+    };
+    let (boxes, found) = (all(&located), decoration::find(&located));
+    let by = |from: Rect, to: &Rect| (to.x - from.x, to.y - from.y);
+    let mut carried = Vec::new();
+    for (item, to) in runs {
+        let run = resolve_text_run(&located, item).ok();
+        if let Some((run, own)) = run.and_then(|run| Some((run, of_run(&boxes, run)?))) {
+            let lines = lines_of(&boxes, &found, run)
+                .into_iter()
+                .map(|line| line.path);
+            carried.extend(lines.chain([own.path]).map(|own| (own, by(item.bbox, to))));
+        }
+    }
+    paths.retain(|(_, item, to)| {
+        let shape = resolve_path(&located, item).map(|path| path.item.id);
+        let (x, y) = by(item.bbox, to);
+        let near = |by: (f64, f64)| (by.0 - x).abs() < 1e-6 && (by.1 - y).abs() < 1e-6;
+        shape.is_ok_and(|shape| carried.iter().any(|own| own.0 == shape && near(own.1)))
+    });
+    paths.into_iter().map(|(at, ..)| at).collect()
 }
 
 /// Every background of the page: tagged, with only what this crate writes in it.

@@ -599,7 +599,8 @@ pub fn remove_text_run(
 /// written.
 ///
 /// Lines alone move in place. A background is painted again just before the run
-/// is, at the end of the page, and its lines just after the run.
+/// is, at the end of the page, and its lines just after the run. Where another
+/// run has the same background, that one keeps it, and the lines on it.
 fn with_run_lines(
     document: &mut Document,
     page_object: ObjectId,
@@ -610,14 +611,18 @@ fn with_run_lines(
     use crate::restyle::{background, decoration};
     let located = read_located_content(document, page_object)?;
     let target = resolve_text_run(&located, item)?;
-    let found = decoration::find(&located);
-    let lines = decoration::of_run(&found, target);
-    let mut drawn: Vec<_> = lines.iter().map(|line| line.untyped()).collect();
-    drawn.extend(background::of_run_alone(&located, target));
+    let (boxes, found) = (background::all(&located), decoration::find(&located));
+    let lines = background::lines_of(&boxes, &found, target);
     let again = match shift {
         Some(by) => background::moved(document, page_object, &located, target, &lines, by)?,
         None => None,
     };
+    let own = background::of_run_alone(&located, target);
+    let mut drawn: Vec<_> = lines.iter().map(|line| line.untyped()).collect();
+    if again.is_some() && own.is_none() {
+        drawn.clear();
+    }
+    drawn.extend(own);
     if drawn.is_empty() && again.is_none() {
         return edit(document);
     }

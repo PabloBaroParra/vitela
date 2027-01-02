@@ -33,6 +33,7 @@ use lopdf::{Document as LopdfDoc, Object, ObjectId};
 use pdf_document::{Command, ContentClip, Document, PageId, Rect};
 
 use crate::error::SaveError;
+use crate::record::children;
 
 /// Whether `document` carries any page-content edit — the question
 /// [`crate::strategy`] asks to decide the writer.
@@ -129,10 +130,14 @@ pub fn replay_content_edits(
         match command {
             // A batch is one undo step, not one write: its children reach
             // the file one by one, in order, exactly as if each had been
-            // recorded on its own.
-            Command::Batch(children) => {
-                for child in children {
-                    replay_item_edit(&replay, working, child, page_objects)?;
+            // recorded on its own — but for what is [`Carried`].
+            Command::Batch(batch) => {
+                let mut carried = Carried::default();
+                for (at, child) in batch.iter().enumerate() {
+                    let page = content_page(child).and_then(|page| page_objects.get(&page));
+                    if !page.is_some_and(|page| carried.has(working, batch, at, *page)) {
+                        replay_item_edit(&replay, working, child, page_objects)?;
+                    }
                 }
                 continue;
             }
@@ -318,7 +323,8 @@ fn validate_batch(
             "a batch holds only edits of page content",
         ));
     }
-    probe_in_sequence(document, base, sources, &[], children)
+    let batch = Command::Batch(children.to_vec());
+    probe_in_sequence(document, base, sources, &[], &[batch])
 }
 
 /// Dry-runs `command` against its page **as the save will find it**: every
@@ -358,16 +364,8 @@ pub fn validate_content_command_after_pending(
             "only edits of page content can be checked against pending edits",
         ));
     }
-    let pending: Vec<Command> = document
-        .pending_edits
-        .entries()
-        .iter()
-        .flat_map(|entry| match entry {
-            Command::Batch(children) => children.clone(),
-            single => vec![single.clone()],
-        })
-        .collect();
-    probe_in_sequence(document, base, sources, &pending, commands)
+    let (pending, new) = (document.pending_edits.entries(), [command.clone()]);
+    probe_in_sequence(document, base, sources, pending, &new)
 }
 
 /// Dry-runs every pending page-content edit, in log order, against the pages
@@ -381,16 +379,8 @@ pub fn validate_pending_content_edits(
     base: &pdf_manip::LopdfDocument,
     sources: crate::bridge::ImportedSources<'_, '_>,
 ) -> Result<(), SaveError> {
-    let pending: Vec<Command> = document
-        .pending_edits
-        .entries()
-        .iter()
-        .flat_map(|entry| match entry {
-            Command::Batch(children) => children.clone(),
-            single => vec![single.clone()],
-        })
-        .collect();
-    probe_in_sequence(document, base, sources, &[], &pending)
+    let pending = document.pending_edits.entries();
+    probe_in_sequence(document, base, sources, &[], pending)
 }
 
 /// `page` as the save will find it before any further edit: a copy of its
@@ -413,12 +403,11 @@ pub(crate) fn page_after_pending(
     let mut probe = backing.as_lopdf().clone();
     let replay = Replay::over(&probe);
     for entry in document.pending_edits.entries() {
-        let commands = match entry {
-            Command::Batch(children) => children.as_slice(),
-            single => std::slice::from_ref(single),
-        };
-        for command in commands {
-            replay.apply_on(&mut probe, command, page, object)?;
+        let (batch, mut carried) = (children(entry), Carried::default());
+        for (at, command) in batch.iter().enumerate() {
+            if !carried.has(&probe, batch, at, object) {
+                replay.apply_on(&mut probe, command, page, object)?;
+            }
         }
     }
     Ok(Some((probe, object)))
@@ -450,7 +439,7 @@ fn probe_in_sequence(
     commands: &[Command],
 ) -> Result<(), SaveError> {
     let mut probes: HashMap<PageId, (LopdfDoc, ObjectId, Replay)> = HashMap::new();
-    for page in commands.iter().filter_map(content_page) {
+    for page in commands.iter().flat_map(children).filter_map(content_page) {
         if let Entry::Vacant(slot) = probes.entry(page) {
             match crate::origin::page_backing(document, page, base, sources)? {
                 // See `validate_content_command`: a blank page has nothing
@@ -467,7 +456,13 @@ fn probe_in_sequence(
             }
         }
     }
-    for command in prelude.iter().chain(commands) {
+    let mut carried = Carried::default();
+    let entries = prelude.iter().chain(commands).map(children);
+    for (batch, at) in entries.flat_map(|batch| (0..batch.len()).map(move |at| (batch, at))) {
+        let command = &batch[at];
+        if at == 0 {
+            carried = Carried::default();
+        }
         if let Command::RepeatContent { places, .. } = command {
             for (page, _) in places {
                 if let Some((probe, object, replay)) = probes.get_mut(page) {
@@ -480,7 +475,9 @@ fn probe_in_sequence(
             continue;
         };
         if let Some((probe, object, replay)) = probes.get_mut(&page) {
-            replay.apply(probe, command, *object)?;
+            if !carried.has(probe, batch, at, *object) {
+                replay.apply(probe, command, *object)?;
+            }
         }
     }
     Ok(())
@@ -533,6 +530,31 @@ pub(crate) fn content_page(command: &Command) -> Option<PageId> {
             runs.next().map(|run| run.page)
         }
         _ => None,
+    }
+}
+
+/// The children of one batch that are not written, on each page asked about:
+/// what they move goes with its text ([`pdf_edit::carried_in_batch`]).
+///
+/// Whatever takes a batch apart to write it asks this of each child in turn,
+/// but for `record::pushed`, which only looks for text in what it writes.
+#[derive(Default)]
+struct Carried(HashMap<PageId, Vec<usize>>);
+
+impl Carried {
+    /// Whether the child of `batch` at `at` is one. The first asked about on a
+    /// page finds it in `working` as it is before the batch.
+    fn has(
+        &mut self,
+        working: &LopdfDoc,
+        batch: &[Command],
+        at: usize,
+        page_object: ObjectId,
+    ) -> bool {
+        content_page(&batch[at]).is_some_and(|page| {
+            let read = || pdf_edit::carried_in_batch(working, page_object, page, batch);
+            self.0.entry(page).or_insert_with(read).contains(&at)
+        })
     }
 }
 
