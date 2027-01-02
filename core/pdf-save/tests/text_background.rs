@@ -163,8 +163,8 @@ fn it_turns_and_grows_with_its_text() {
 /// The place is before the marked content, out of the clip: it is repeated.
 #[test]
 fn it_stays_in_the_clip_of_its_text() {
-    let clipped = format!("/P BMC q 0 0 125 160 re W n {TEXT} Q EMC");
-    check(&clipped, [100.0, 140.0, 125.0, 160.0]);
+    let clipped = format!("/P BMC q 0 0 125 170 re W n {TEXT} Q EMC");
+    check(&clipped, [100.0, 140.0, 125.0, 170.0]);
 }
 
 #[test]
