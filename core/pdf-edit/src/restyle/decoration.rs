@@ -194,6 +194,11 @@ pub(crate) struct Found<T = Line> {
 }
 
 impl<T> Found<T> {
+    /// Where it is in what the page paints.
+    pub(super) fn start(&self) -> (usize, usize) {
+        (self.stream_index, self.span.start)
+    }
+
     /// The same, whatever it is: lines and boxes can be rewritten together.
     pub(crate) fn untyped(&self) -> Found<()> {
         Found {

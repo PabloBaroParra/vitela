@@ -3,9 +3,9 @@
 
 mod editing_session;
 
-use editing_session::raster;
+use editing_session::{close, raster, rect, Session};
 use lopdf::{dictionary, Document, Object, Stream};
-use pdf_document::{PageId, Rect, Restack, TextRunLook};
+use pdf_document::{Command, PageContent, PageId, PathItem, Rect, Restack, TextRunLook};
 use pdf_edit::{BackgroundRefusal, EditError, Selection};
 
 const YELLOW: [f64; 3] = [1.0, 1.0, 0.0];
@@ -537,5 +537,157 @@ fn it_is_moved_onto_what_is_there_with_its_lines() {
                 assert_eq!(*is, expected[index], "{name}: ({x}, {y})");
             }
         }
+    }
+}
+
+/// `content` with a colour of its own for each of its first runs, and both lines
+/// for the first `lined` of them.
+fn dressed(content: &str, colours: &[[f64; 3]], lined: usize) -> Document {
+    let mut document = page(content);
+    let (page, plain) = (document.get_pages()[&1], TextRunLook::default());
+    for (index, rgb) in colours.iter().enumerate() {
+        let run = read(&document).text_runs.remove(index);
+        pdf_edit::set_text_run_background(&mut document, page, &run, Some(*rgb)).unwrap();
+        let mut look = plain;
+        (look.underline, look.strike) = (index < lined, index < lined);
+        pdf_edit::restyle_text_run(&mut document, page, &run, plain, look).unwrap();
+    }
+    document
+}
+
+fn read(document: &Document) -> PageContent {
+    pdf_edit::read_page_object_content(document, document.get_pages()[&1], PageId(0)).unwrap()
+}
+
+/// All the text of the page but the first `but` runs, with its boxes and lines
+/// named too or not.
+fn picked(document: &Document, but: usize, boxes: bool, lines: bool) -> Selection {
+    let mut all = read(document);
+    let runs = all.text_runs.split_off(but);
+    let is_box = |path: &PathItem| runs.iter().any(|run| close(run.bbox, path.bbox));
+    (all.paths).retain(|path| path.bbox.height < 5.0 && lines || boxes && is_box(path));
+    let mut own = Selection::default();
+    (own.runs, own.paths) = (runs, all.paths);
+    own
+}
+
+/// `document` saved with `edit` in its queue, which is not shown repainted yet.
+fn saved(document: &Document, edit: Option<Command>) -> Document {
+    let mut session = opened(document);
+    session.try_record(edit.unwrap()).unwrap();
+    Document::load_mem(&session.save()).unwrap()
+}
+
+fn opened(document: &Document) -> Session {
+    let mut bytes = Vec::new();
+    document.clone().save_to(&mut bytes).unwrap();
+    Session::open(bytes)
+}
+
+/// Each word goes where the next one was, or not as far, and is seen as if
+/// written there, whatever is named with the text and in which order.
+#[test]
+fn words_are_moved_with_what_each_has() {
+    let (words, down) = (["12", "34", "56"], (0.0, -40.0));
+    let pages = [(words, down), (["12"; 3], down), (words, (50.0, 0.0))];
+    let colours = [YELLOW, [0.0, 1.0, 0.0], [1.0, 0.0, 1.0]];
+    for case in 0..45 {
+        let (words, step) = pages[case % 3];
+        let (boxed, lined) = [(3, 1), (3, 3), (1, 1)][case / 3 % 3];
+        let far = [1.0, -1.0, 0.625, -0.625, 0.01][case / 9];
+        let by = (step.0 * far, step.1 * far);
+        // Where the last row goes there is a shape, and its clip ends.
+        let [clip, end, over] = match far == 1.0 {
+            true => ["q 50 55 155 130 re W n ", "Q ", "0.5 g 50 15 80 45 re f "],
+            false => [""; 3],
+        };
+        let dressed = |before: &str, by: (f64, f64), after: &str| {
+            let word = |at: usize| {
+                let (x, y) = (60.0 + step.0 * at as f64, 150.0 + step.1 * at as f64);
+                let (x, y, rgb) = (x + by.0, y + by.1, ["1 0 0", "0 0 1", "0 1 1"][at]);
+                format!("{rgb} rg BT /F1 40 Tf {x} {y} Td ({}) Tj ET ", words[at])
+            };
+            let content = before.to_string() + &[0, 1, 2].map(word).concat() + after;
+            dressed(&content, &colours[..boxed], lined)
+        };
+        let seen = |document: &Document| (read(document).paths.len(), pixels(document));
+        let before = dressed(clip, (0.0, 0.0), &format!("{end}{over}"));
+        let expected = seen(&dressed(over, by, ""));
+        for named in 0..8 {
+            let mut selection = picked(&before, 0, named & 1 != 0, named & 2 != 0);
+            if named & 4 != 0 {
+                selection.runs.reverse();
+                selection.paths.reverse();
+            } else if words[0] == words[1] && far == 1.0 {
+                // Refused with no background too: it is put where its equal is.
+                continue;
+            }
+            let edit = pdf_edit::move_selection(&selection, by.0, by.1);
+            let name = format!("{words:?} {by:?} {boxed} {lined} {named}");
+            assert!(seen(&saved(&before, edit)) == expected, "{name}");
+        }
+    }
+}
+
+/// Text put right over other text leaves it what it has, which is as long as
+/// that one was before it was typed again.
+#[test]
+fn it_is_moved_onto_other_text_that_keeps_its_own() {
+    let content = format!("BT /F1 40 Tf 40 230 Td (HI) Tj ET {TEXT}");
+    for case in 0..9 {
+        let word = ["NO", "HIGH", "H"][case / 3];
+        let (boxed, lined) = [(1, 1), (2, 1), (2, 2)][case % 3];
+        let mut before = dressed(&content, &[YELLOW; 2][..boxed], lined);
+        let (page, other) = (before.get_pages()[&1], read(&before).text_runs.remove(0));
+        pdf_edit::replace_text_run(&mut before, page, &other, word).unwrap();
+        let selection = picked(&before, 1, false, false);
+        let after = saved(&before, pdf_edit::move_selection(&selection, -60.0, 80.0));
+        // The same and as far down: what comes with the text is over it.
+        let (had, has) = (up(&before), up(&after));
+        assert!(has.starts_with(&had), "{word} {boxed} {lined}");
+        assert_eq!(has.len(), boxed + 2 * lined, "{word}");
+    }
+}
+
+fn up(document: &Document) -> Vec<Rect> {
+    let paths = read(document).paths.into_iter().map(|path| path.bbox);
+    paths.filter(|bbox| bbox.y > 200.0).collect()
+}
+
+/// Of two runs in one place, each is left with the box and the lines.
+#[test]
+fn twins_part_with_all_they_shared() {
+    let before = dressed(&TEXT.replace("ET", "0.3 0 Td (HI) Tj ET"), &[YELLOW], 1);
+    for first in [0, 1] {
+        let (mut after, mut selection) = (before.clone(), picked(&before, 0, true, true));
+        selection.runs.swap(0, first);
+        for (run, moved) in selection.runs.iter().zip([3, 6]) {
+            let mut one = picked(&after, 0, true, true);
+            one.runs.retain(|own| close(own.bbox, run.bbox));
+            after = saved(&after, pdf_edit::move_selection(&one, -60.0, 80.0));
+            assert_eq!((read(&after).paths.len(), up(&after).len()), (6, moved));
+        }
+    }
+}
+
+/// It can be sent elsewhere then, in the queue and once that is written.
+#[test]
+fn what_went_with_its_text_is_found_where_it_is_now() {
+    let before = dressed(TEXT, &[YELLOW], 1);
+    let edit = pdf_edit::move_selection(&picked(&before, 0, true, true), -60.0, 80.0);
+    for (written, index) in [(false, 0), (false, 1), (true, 0), (true, 1)] {
+        let mut session = opened(&before);
+        session.try_record(edit.clone().unwrap()).unwrap();
+        let mut wanted = session.read().paths;
+        let item = wanted[index].clone();
+        let to = rect(200.0, 20.0, item.bbox.width, item.bbox.height);
+        wanted[index].bbox = to;
+        match written {
+            true => session.record_after_checkpoint(Command::MovePath { item, to }),
+            false => session.try_record(Command::MovePath { item, to }).unwrap(),
+        }
+        let after = read(&Document::load_mem(&session.save()).unwrap()).paths;
+        let is_there = |own: &PathItem| after.iter().any(|path| close(path.bbox, own.bbox));
+        assert!(after.len() == 3 && wanted.iter().all(is_there), "{index}");
     }
 }

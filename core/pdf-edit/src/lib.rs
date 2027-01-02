@@ -133,6 +133,7 @@ pub use pending::{
     PENDING_ITEM_ID_BASE,
 };
 pub use restack::{restack_offer, restack_selection, RestackOffer, RestackRefusal};
+pub use restyle::carried_in_batch;
 pub use restyle::{
     restyle_text_run, run_lines, set_text_run_background, text_run_background, text_run_look,
     BackgroundRefusal, RunLook,
