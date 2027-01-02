@@ -918,7 +918,7 @@ impl Walk {
     }
 }
 
-/// The clips a page's own operators are painted under.
+/// The clips and the state a page's own operators are painted under.
 pub(crate) struct PageClips(Walk);
 
 impl PageClips {
@@ -928,6 +928,13 @@ impl PageClips {
         streams: &[PageStream],
     ) -> Result<Self, EditError> {
         Walk::of(document, page_object, streams).map(Self)
+    }
+
+    /// The CTM the operation at `offset` of `stream_index` is painted under,
+    /// and the `gs` operators in force there, in order.
+    pub(crate) fn state_at(&self, stream_index: usize, offset: usize) -> (Matrix, Vec<u8>) {
+        let state = self.0.at(stream_index, offset);
+        (state.ctm, self.0.states_of(state.gs))
     }
 
     /// The clips the operation at `offset` of `stream_index` is painted

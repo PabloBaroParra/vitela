@@ -5,7 +5,7 @@ mod editing_session;
 
 use editing_session::raster;
 use lopdf::{dictionary, Document, Object, Stream};
-use pdf_document::{PageId, Restack};
+use pdf_document::{PageId, Rect, Restack, TextRunLook};
 use pdf_edit::{BackgroundRefusal, EditError, Selection};
 
 const YELLOW: [f64; 3] = [1.0, 1.0, 0.0];
@@ -478,4 +478,64 @@ fn restack_all(document: &mut Document, to: Restack) {
         ..Selection::default()
     };
     pdf_edit::restack_selection(document, page, &selection, to).unwrap();
+}
+
+/// "HI" with a background and both lines, moved out of its clip onto what the
+/// page paints after it: all of it is seen there, and nothing where it was.
+#[test]
+fn it_is_moved_onto_what_is_there_with_its_lines() {
+    let dress = |document: &mut Document, lined: bool| {
+        give(document, "HI");
+        let page = document.get_pages()[&1];
+        let content = pdf_edit::read_page_object_content(document, page, PageId(0)).unwrap();
+        let (run, plain) = (&content.text_runs[0], TextRunLook::default());
+        let look = TextRunLook {
+            underline: lined,
+            strike: lined,
+            ..plain
+        };
+        pdf_edit::restyle_text_run(document, page, run, plain, look).unwrap();
+        (page, run.clone())
+    };
+    let alone = [false, true].map(|lined| {
+        let mut alone = page(&TEXT.replace("100 150", "40 230"));
+        dress(&mut alone, lined);
+        pixels(&alone)
+    });
+    let at = |x: usize, y: usize| alone[1][(299 - y) * 300 + x];
+    // The underline, and the strike between the letters.
+    assert!(at(69, 225)[0] < 40 && at(69, 241)[0] < 40 && at(69, 250) == [255, 255, 0]);
+
+    let clip = "q 95 135 50 50 re W n";
+    let picture = SCAN.replace("300 0 0 300 0 0", "60 0 0 60 20 210");
+    for under in ["1 0 0 rg 30 210 30 60 re f", &picture] {
+        for (before, after) in [
+            (clip, "Q"),
+            ("/Faint gs q /Solid gs", "Q"),
+            ("2 0 0 2 0 0 cm 0.5 0 0 0.5 0 0 cm", "0.5 0 0 0.5 0 0 cm"),
+        ] {
+            // A line is as faint as the page leaves it, when it is drawn.
+            let lined = !before.contains("Faint");
+            let name = format!("{before} {after} {under}");
+            let mut document = page(&format!("{before} {TEXT} {after} {under}"));
+            let (page_object, run) = dress(&mut document, lined);
+            let to = Rect {
+                x: 40.0,
+                y: 220.0,
+                ..run.bbox
+            };
+            pdf_edit::move_text_run(&mut document, page_object, &run, to).unwrap();
+            let without = pixels(&page(&format!("{before} {after} {under}")));
+            for (index, is) in pixels(&document).iter().enumerate() {
+                let (x, y) = (index % 300, 299 - index / 300);
+                let inside = (40..80).contains(&x) && (220..260).contains(&y);
+                let expected = if inside {
+                    &alone[usize::from(lined)]
+                } else {
+                    &without
+                };
+                assert_eq!(*is, expected[index], "{name}: ({x}, {y})");
+            }
+        }
+    }
 }

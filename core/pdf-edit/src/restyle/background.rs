@@ -12,8 +12,9 @@
 //! tag and by lying where this crate would draw it. It is no
 //! [`super::decoration::Line`]: those take the colour of their text.
 //!
-//! It goes with its run when that is deleted ([`crate::remove_text_run`]) or
-//! restacked ([`crate::restack_selection`]).
+//! It goes with its run when that is deleted ([`crate::remove_text_run`]),
+//! restacked ([`crate::restack_selection`]) or moved ([`crate::move_text_run`]),
+//! then over whatever is there.
 
 use lopdf::{Document, ObjectId};
 use pdf_document::{Rect, TextRun};
@@ -27,7 +28,7 @@ use crate::parse::interpreter::{text_box, LocatedContent, LocatedTextRun};
 use crate::parse::matrix::Matrix;
 use crate::parse::path::is_flat;
 use crate::parse::{read_located_content, tokenize, Operand};
-use crate::restack::{exact_operator, place_beneath};
+use crate::restack::{exact_operator, place_beneath, PageClips};
 use crate::style::{font_dictionary, PaintState};
 use crate::text_model::is_vertical;
 
@@ -113,25 +114,72 @@ pub fn set_text_run_background(
                 Ok(place) => place,
                 Err(why) => return refused(why),
             };
-            let mut out = format!("/{TAG} BMC q ").into_bytes();
-            out.extend_from_slice(&place.opening);
-            out.extend_from_slice(exact_operator(upright(run.placement.text_matrix)).as_bytes());
-            out.push(b' ');
-            out.extend_from_slice(&fill_operator(rgb));
-            let Rect {
-                x,
-                y,
-                width,
-                height,
-            } = text_space_box(run);
-            let drawn = format!(" {x:.9} {y:.9} {width:.9} {height:.9} re f Q EMC\n");
-            out.extend_from_slice(drawn.as_bytes());
-            (place.stream_index, place.offset..place.offset, out)
+            let written = operators(&place.opening, run, rgb);
+            (place.stream_index, place.offset..place.offset, written)
         }
     };
     let stream = &located.streams[stream_index];
     let destination = own_page_stream(document, page_object, stream_index, stream.object_id)?;
     splice(document, destination, stream, span, &written)
+}
+
+/// The background of `run` in `rgb`, where `opening` takes the state to its CTM.
+fn operators(opening: &[u8], run: &LocatedTextRun, rgb: [f64; 3]) -> Vec<u8> {
+    let mut out = format!("/{TAG} BMC q ").into_bytes();
+    out.extend_from_slice(opening);
+    out.extend_from_slice(exact_operator(upright(run.placement.text_matrix)).as_bytes());
+    out.push(b' ');
+    out.extend_from_slice(&fill_operator(rgb));
+    let Rect {
+        x,
+        y,
+        width,
+        height,
+    } = text_space_box(run);
+    let drawn = format!(" {x:.9} {y:.9} {width:.9} {height:.9} re f Q EMC\n");
+    out.extend_from_slice(drawn.as_bytes());
+    out
+}
+
+/// What is painted after the page's content for the background of `run` to
+/// move by `shift` with it: the box, which goes before the run, and its `lines`
+/// as they are, which go after it. Left where they are, the box could hide them.
+/// Each keeps the `gs` it was under, as the run does, and no clip. `None` for a
+/// run without a background.
+pub(crate) fn moved(
+    document: &Document,
+    page_object: ObjectId,
+    located: &LocatedContent,
+    run: &LocatedTextRun,
+    lines: &[&Found],
+    shift: (f64, f64),
+) -> Result<Option<[Vec<u8>; 2]>, EditError> {
+    let boxes = all(located);
+    let found = of_run(&boxes, run);
+    let Some((own, rgb)) = found.and_then(|own| Some((own, colour_of(located, own)?))) else {
+        return Ok(None);
+    };
+    let page = PageClips::of(document, page_object, &located.streams)?;
+    let correction = exact_operator(crate::insert::correction_matrix(document, page_object)?);
+
+    let (_, states) = page.state_at(own.stream_index, own.span.start);
+    let placed = (run.placement.ctm).then(Matrix::translate(shift.0, shift.1));
+    let opening = format!("{correction} {} ", exact_operator(placed));
+    let drawn = operators(opening.as_bytes(), run, rgb);
+    let behind = [b"\nq ", &states[..], &drawn, b"Q\n"].concat();
+
+    let mut over = Vec::new();
+    for line in lines {
+        let (ctm, states) = page.state_at(line.stream_index, line.span.start);
+        let bytes = &located.streams[line.stream_index].bytes;
+        over.extend_from_slice(format!("\nq {correction} {} ", exact_operator(ctm)).as_bytes());
+        over.extend_from_slice(&states);
+        over.extend_from_slice(&bytes[line.span.start..line.translate_at]);
+        over.extend_from_slice(&decoration::translation(shift));
+        over.extend_from_slice(&bytes[line.translate_at..line.span.end]);
+        over.extend_from_slice(b" Q\n");
+    }
+    Ok(Some([behind, over]))
 }
 
 /// Whether `run` has letters on the page with room behind them.

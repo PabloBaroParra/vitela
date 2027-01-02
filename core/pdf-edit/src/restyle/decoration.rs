@@ -299,6 +299,11 @@ pub(crate) fn may_be_in(streams: &[PageStream]) -> bool {
     })
 }
 
+/// What moves a line by this much in page space, at its `translate_at`.
+pub(crate) fn translation((dx, dy): (f64, f64)) -> Vec<u8> {
+    format!(" 1 0 0 1 {} {} cm", format_number(dx), format_number(dy)).into_bytes()
+}
+
 /// Takes `lines` off the page, or — with `shift` — moves them by that much
 /// in page space. Each page stream holding one is rewritten once, in a
 /// page-owned copy.
@@ -321,10 +326,7 @@ pub(crate) fn rewrite<T>(
             .filter(|line| line.stream_index == stream_index)
             .map(|line| match shift {
                 None => (line.span.clone(), Vec::new()),
-                Some((dx, dy)) => (
-                    line.translate_at..line.translate_at,
-                    format!(" 1 0 0 1 {} {} cm", format_number(dx), format_number(dy)).into_bytes(),
-                ),
+                Some(shift) => (line.translate_at..line.translate_at, translation(shift)),
             })
             .collect();
         edits.sort_by_key(|(span, _)| std::cmp::Reverse(span.start));
